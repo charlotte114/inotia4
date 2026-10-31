@@ -197,12 +197,16 @@ public partial class StoryStage : Node2D
     }
 
     private ActorNode? Resolve(string target)
-    {        if (target.Length == 0 || _mapRoot is null) return null;
+    {
+        if (target.Length == 0 || _mapRoot is null) return null;
         if (target == "player") return EnsurePlayerActor();
         if (_actors.TryGetValue(target, out var existing) && GodotObject.IsInstanceValid(existing))
             return existing;
 
-        if (!_loader.World.Actors.TryGetValue(target, out var definition))
+        // 外观替换（原版 `actor-appearance` 命令）在这里生效：角色 id 仍是原来的，
+        // 素材换成它当前的外观。没换过就是它自己。
+        var appearance = AppearanceOf(target);
+        if (!_loader.World.Actors.TryGetValue(appearance, out var definition))
         {
             // 动态世界物件（story-* 那些）由 world-object 命令生成，本实现还没有。
             _missing.Add(target);
@@ -219,6 +223,48 @@ public partial class StoryStage : Node2D
         _actors[target] = actor;
 
         return actor;
+    }
+
+    /// <summary>
+    /// 某个角色当前该用哪套外观。对应原版 <c>storyWorld.actorAppearance(actor)</c>：
+    /// <c>actor-appearance</c> 命令改过就用新的，否则就是它自己。
+    /// </summary>
+    public Func<string, string>? AppearanceSource { get; set; }
+
+    private string AppearanceOf(string actor) => AppearanceSource?.Invoke(actor) ?? actor;
+
+    /// <summary>
+    /// 外观刷新（原版 <c>refresh-appearance</c>）：把舞台上的演员按当前外观重建，
+    /// 位置与朝向保留。原版是丢弃旧舞台快照后重放，这里等价地重建受影响的演员。
+    /// </summary>
+    public void RefreshAppearance()
+    {
+        foreach (var (id, actor) in _actors.ToList())
+        {
+            if (!GodotObject.IsInstanceValid(actor)) continue;
+
+            var appearance = AppearanceOf(id);
+            if (appearance == actor.Definition.Id) continue;
+
+            var position = actor.Position;
+            var facing = actor.Facing;
+            var visible = actor.Visible;
+            var characterId = _characterIds.GetValueOrDefault(actor);
+
+            _actorRoot!.RemoveChild(actor);
+            actor.Free();
+            _actors.Remove(id);
+            _characterIds.Remove(actor);
+
+            var rebuilt = Resolve(id);
+            if (rebuilt is null) continue;
+            rebuilt.Position = position;
+            rebuilt.SetFacing(facing);
+            if (characterId is not null) _characterIds[rebuilt] = characterId;
+
+            rebuilt.Visible = visible;
+            rebuilt.Modulate = new Color(1f, 1f, 1f, visible ? 1f : 0f);
+        }
     }
 
     // ── world 命令（原版世界状态投影） ────────────────────────────────────

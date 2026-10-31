@@ -1566,8 +1566,10 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
   处理——这条规则照抄 `backdropApproximation`，与 TS 版完全一致。
 - **特效不做图集合并**。原版把帧打进 `effect-atlas` 页；这里直接从横向片带切帧，
   省掉构建期的图集生成步骤，画面相同（同一批 PNG、同一组帧矩形）。
-- **`refresh-appearance` 仍未实现**：它要重算演员素材（换装／外观替换），
-  属于外观系统，与本轮的静态特效不是一回事。
+- **`refresh-appearance` 已接**（本轮）：它依赖 `actor-appearance` 世界命令（10 处），
+  舞台按「角色 id → 当前外观」取素材重建演员，位置与朝向保留。
+  与原版的差别：原版是丢弃舞台快照后整幕重放，这里只重建外观真的变了的演员——
+  画面结果相同，代价更小。
 
 ## 本轮：动作派发器（对照 `src/domain/combat-action-dispatcher.ts`）
 
@@ -1610,11 +1612,10 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
    （`validateSceneSnapshot`／`prepareCombatRestore`）等世界快照系统。
 6. **Android 导出**。导出时只复制被引用的素材，否则 192MB 会整包进 APK。中文字体已用 `SystemFont` 解决，
    导出时确认系统字体可用。
-7. **剧本演出项已全部接通**（本轮补完 `effect`／`location-effect`／`world-object`）。
-   唯一还记进「未实现」的是 `refresh-appearance`（7 处）——它要重算演员素材，
-   属于外观系统（换装／外观替换），不是静态特效。
-   注：`skill` 与 `map-visible` 两种命令在 `campaign.json` 里**根本不存在**（逐类型统计过），
-   此前把它们列进待迁移是迁移期的假设，已从清单撤掉。
+7. **剧本演出项已全部接通**（`effect`／`location-effect`／`world-object`／`refresh-appearance`／
+   `sound`／`stop-audio`／`music`／`map-effect`）。`--storyaudit 700` 的「未实现演出」稳定为 **0 类**，
+   「演出缺类型」也不再出现。注：`skill` 与 `map-visible` 两种命令在 `campaign.json` 里
+   **根本不存在**（逐类型统计过），此前把它们列进待迁移是迁移期的假设，已从清单撤掉。
 
 ## 已知差异与欠账
 
@@ -1645,8 +1646,8 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 - 主角换图时代码只换朝向，不重建动画；其他人物每次切图重建。
 - 角色片段只取第一层（多层用于叠加衣物／武器）。
 - `screen` 混合模式未实现，会打印警告后按普通叠加绘制。
-- **剧本演出项已全部接通**（`effect`／`location-effect`／`world-object`／`sound`／`stop-audio`／`music`／`map-effect`），
-  只剩 `refresh-appearance`（要外观系统）。舞台走位与玩家共用 A*，撞墙会绕路。
+- **剧本演出项已全部接通**（`effect`／`location-effect`／`world-object`／`refresh-appearance`／
+  `sound`／`stop-audio`／`music`／`map-effect`）。舞台走位与玩家共用 A*，撞墙会绕路。
 - `near` 触发用事件表里的落点近似（半径 96 像素），原版按「靠近某个世界物件」判定——
   `world-object` 的摆放已经进世界状态，但「靠近判定」还没改成读那份状态。
 - `battle` 触发（19 条，如敌人血量低于 30%）等仇恨与技能系统。

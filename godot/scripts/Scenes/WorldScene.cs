@@ -391,6 +391,8 @@ public partial class WorldScene : Node2D
         _stage = new StoryStage { Name = "Stage" };
         AddChild(_stage);
         _stage.Setup(_loader, _textures, hero);
+        // 外观替换：角色 id → 当前该用的素材（原版 storyWorld.actorAppearance）。
+        _stage.AppearanceSource = actor => _session.StoryWorld.ActorAppearance(actor);
 
         _camera = new Camera2D
         {
@@ -5047,8 +5049,9 @@ public partial class WorldScene : Node2D
             }
 
             case "refresh-appearance":
-                // 外观刷新要重算演员素材，等外观系统接上再做，先记类型不静默跳过。
-                _unsupportedStoryTypes.Add(StoryType.Of(item));
+                // 外观刷新（原版 refresh-appearance）：换过素材的演员按当前外观重建，
+                // 位置与朝向保留。
+                _stage.RefreshAppearance();
                 return;
 
             default:
