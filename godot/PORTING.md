@@ -149,15 +149,13 @@ godot/
 ## 接手点（本轮结束时的状态）
 
 前几轮搬完角色卡、名册、存档域层、自动存档、系统页、存读档界面、队伍页、菜单三页的成员化、
-读档开局、操作区 HUD 与标题页场景；这一轮把**掉落域层**搬完（见下节）。
+读档开局、操作区 HUD、标题页场景与掉落域层；这一轮把**掉落的世界接线**搬完（见下节）。
 下一轮从下面任一处接：
 
-- **掉落的世界接线**（本轮的直接续篇）：敌人死亡调 `RollEnemyLoot` → `Session.GroundLoot.Add`；
-  草丛/罐子/箱子的可破坏物结算（`RollBreakableLoot`）与宝箱（`RollChestLoot`）；
-  走到掉落附近 12px 拾取（`CollectNearby`，飞行中的不掉）；剧情接管前 `CollectAll`；
-  地面掉落视图（原版 `GroundLootView`：物品/金币图、飞行抛物线、拾取飘字）；
-  剧本 `item-drop` 命令；把奖励发进背包（品级快照还原成 `ItemInstance` 的数值）。
-  域层接口都已备好，全是场景层工作。
+- **宝箱与景物系统**（掉落接线的收尾件）：原版 `session.chests`（宝箱开启状态、
+  宝箱怪引出 `spawnBreakableEnemies`）、地图上的宝箱演员（`actor.chest` 的
+  ordinary/improved/boss 三档与 `rollChestLoot`）、剧情接管前的 `collectAll`。
+  景物怪（草丛/罐子/箱子）的掉落结算本轮已接，只差宝箱怪引出。
 - **设置页**：标题页的环境设置只有「全屏」有真实支撑；游戏内系统页那枚「设置」还是占位。
   `renderSettings` 的声音／画面／操作设置随音频系统一起搬；键位「拖动改键位」编辑器
   （`control-settings.ts`）也在这轮，存档与 resolver 已备好。
@@ -649,9 +647,46 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 132 条�
 
 ### 掉落域层相关的差异
 
-- **世界还没接线**：敌人死亡、宝箱/景物交互、拾取、地面视图、`item-drop` 命令都在
-  下一轮；本轮只搬数据与结算（接口与原版一一同名）。
-- **`DropReward.ItemDrop.Instance`（成品实例直发）** 目前只随存档保留，发放路径等世界接线。
+- **世界接线**（本轮已完成，见「本轮：掉落的世界接线」）。
+- **`DropReward.ItemDrop.Instance`（成品实例直发）**：随存档保留；剧情直发成品实例的
+  路径随宝箱/奖励系统补。
+
+## 本轮：掉落的世界接线
+
+**对应原始文件**：`src/scenes/world-scene.ts` 的 `spawnLoot`／`collectGroundLoot`／
+`receiveGroundReward`／`lootLanding`、`src/scenes/world-combat.ts` 的击败结算分支、
+`src/rendering/ground-loot.ts`（地面视图）。
+
+- **击杀结算（`WorldScene.SettleDefeatDrops`）**：景物怪（草丛/罐子/箱子）按容器等级
+  （`map.lootLevel` 优先，回退玩家等级）只掷一次；普通怪按名册存活成员逐个结算，
+  落点连击偏移 0/5/−5，Boss 首杀走 `FirstBossGuarantee`，成员保底按等级窗口记账
+  （出了带品级的装备清零、稀有度不足 2 只清装备计数）；任务掉落共享、每次击杀最多一件、
+  不随队伍人数翻倍。佣兵团技能的掉率加成（`groupModifiers`）直接当 `DropModifiers` 用。
+- **落装（`SpawnLootOnMap`）**：非堆叠物品在掉落时就地定数值（`bag.prepareDrop`，
+  品级快照进 `BagRules`）；落点嵌墙或出界按 8×8 盒就近挪到可站格。
+- **拾取（`CollectGroundLoot`）**：每帧查一次，附近 12px 内的落地掉落收进共享背包；
+  金币入 `session.gainMoney`，带实例的走 `bag.receiveDrop`，普通物品走 `bag.add`；
+  **拾取物（魔法宝石）暂留地上**——它们要进战斗资源（`combat.collectMana`），战斗系统未迁；
+  拾取飘字走伤害文字通道（原版是独立的 PickupMessages 队列）。
+- **地面视图（`scripts/Rendering/GroundLootView.cs`，新建）**：按掉落库 revision 差量重建；
+  金币用 `money-ground.png`，物品用定义里的 `groundSprite`（`ItemDefinition` 补了这个字段），
+  锚点按原图像素（原版 `setDisplayOrigin`）；挂在地图根节点人物层之下。
+- **剧本 `item-drop` 命令**：`IWorldCommandSink.DropItem` → 逐件展开数量落地面，
+  命令里的 `map` 可为别的图（掉落随库走，进图后出现）。
+- **`Session.QuestDropRequirements()`**：运行中且按「目标全达成」结算的任务的物品目标
+  （要什么/要几个/已持有几个），给 `RollQuestDrops` 用；`MapDefinition` 补 `lootLevel`。
+- **验证**：临时探针连杀 12 只蝙蝠——7 件掉落落地（3 枚金币、cloth-hat 带数值实例、
+  药草等），走近拾取后金币 90、物品全数入包，探针已删；窗口截图确认金币与药瓶
+  地面贴图按锚点落在角色脚边；140 条域测试全绿；exitcheck 新开局与读档回归全过。
+
+### 掉落接线相关的差异
+
+- **飞行抛物线动画缺席**：原版飞行中的掉落播 `pickup.hitDrop` 特效片，Godot 还没有
+  特效片段系统——飞行期间不画、落地后出现。
+- **宝箱怪引出缺席**：原版景物怪死亡可按 spawn 概率引出宝箱怪（`session.chests`），
+  那套宝箱系统还没搬；景物怪本体掉落已接。
+- **拾取物留在地上**：魔法宝石要进战斗的魔力结算，战斗系统未迁。
+- **拾取飘字走伤害文字通道**：原版 PickupMessages 有自己的队列与锚点跟随，这里简化。
 
 ## 待迁移（按依赖顺序）
 

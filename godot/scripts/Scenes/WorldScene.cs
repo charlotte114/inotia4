@@ -69,6 +69,8 @@ public partial class WorldScene : Node2D
     private Label _hud = null!;
     private Label _questHud = null!;
     private Label _hintHud = null!;
+    private InotiaStory.Rendering.GroundLootView _groundLootView = null!;
+    private int _groundLootRevision = -1;
     private ActionControls _actionControls = null!;
     private ControlLayoutPreferences? _controlLayout;
     private Label _hudNotice = null!;
@@ -932,6 +934,10 @@ public partial class WorldScene : Node2D
             RefreshShortcutPage();
         }
 
+        // 走到掉落上就捡；掉落库有变化时重建地面视图。
+        CollectGroundLoot();
+        SyncGroundLoot();
+
         // 即时提示到点淡出（原版 ui.showInstant 的 toast）。
         if (_hudNotice.Visible && Time.GetTicksMsec() > _hudNoticeUntilMs) _hudNotice.Visible = false;
 
@@ -1336,6 +1342,13 @@ public partial class WorldScene : Node2D
         var entities = MapLayerRenderer.Build(_map, _loader.PropFiles(), _mapLease, _mapRoot);
         _entities = entities;
         SpawnMapActors(entities);
+
+        // 地面掉落画在人物层下面（原版 layer depth 0.3）；随掉落库 revision 差量重建。
+        _groundLootView = new InotiaStory.Rendering.GroundLootView { Name = "GroundLoot", ZIndex = -1 }
+            .TextureOf(path => _mapLease.Texture(path))
+            .Items(_loader.Items);
+        _mapRoot.AddChild(_groundLootView);
+        _groundLootRevision = -1;
 
         if (_player.GetParent() is null) entities.AddChild(_player);
         else _player.Reparent(entities);
@@ -1930,10 +1943,199 @@ public partial class WorldScene : Node2D
         foreach (var questId in _tracker.ReportDefeat(enemy.EnemyInfo.Id))
             GD.Print($"[quest] {questId} 目标完成，可以回去交付了");
 
+        // 击杀掉落结算（原版 world-combat 的 defeat 分支）：景物怪、普通怪、任务掉落各走各的。
+        SettleDefeatDrops(enemy);
+
         var tween = CreateTween();
         tween.TweenProperty(enemy, "modulate:a", 0f, 0.45f);
         tween.TweenCallback(Callable.From(enemy.QueueFree));
     }
+
+    /// <summary>
+    /// 一次击杀的掉落结算，对照原版 <c>world-combat.ts</c> 的击败分支：
+    /// 景物怪按容器等级只掷一次；普通怪按名册存活成员逐个结算（连击落点 0/5/−5），
+    /// Boss 首杀走保底，成员保底计数按等级窗口记账；任务掉落共享、每次最多一件。
+    /// </summary>
+    private void SettleDefeatDrops(EnemyNode enemy)
+    {
+        var enemyId = enemy.EnemyInfo.Id;
+        var position = new Vec2(enemy.Position.X, enemy.Position.Y);
+        var heroLevel = _hero?.Level ?? 1;
+        var breakable = Drops.BreakableKindOf(enemyId);
+
+        if (breakable is not null)
+        {
+            // 景物怪只掷一次：地图等级优先，地图没有有效等级时沿用玩家等级。
+            var lootLevel = _map.LootLevel > 0 ? _map.LootLevel : heroLevel;
+            var rolled = Drops.RollBreakableLoot(_loader.Drops, _loader.Stats, breakable, lootLevel, heroLevel);
+            SpawnLootOnMap(_map.Id, position.X, position.Y, rolled.Rewards);
+            // 宝箱怪引出（原版 session.chests.spawnBreakableEnemies）还没有，缺席。
+            return;
+        }
+
+        if (_loader.Drops.Enemies?.GetValueOrDefault(enemyId) is { } rule && rule.NoNormalDrops != true)
+        {
+            // 没有掉落规则或原版标记「无普通掉落」的敌人不掷骰，也不消耗首杀/保底计数。
+            var chapterLevel = _map.LootLevel > 0 ? _map.LootLevel : rule.Level;
+            var pity = _loader.Drops.Pity;
+            var firstBoss = rule.Threat == "boss" && _session.LootPity.TakeBossFirstDefeat(enemyId);
+            var owners = _party?.LivingIds ?? ["player"];
+            int[] offsets = [0, 5, -5];
+            for (var index = 0; index < owners.Count; index += 1)
+            {
+                var ownerId = owners[index];
+                var member = ownerId == "player" ? null : _party?.Get(ownerId);
+                var memberLevel = member?.Level ?? heroLevel;
+                var withinWindow = pity is null || rule.Level >= memberLevel - pity.LevelWindow;
+                var (guaranteeBonus, minRarity) = Drops.FirstBossGuarantee(pity, firstBoss);
+                var equipmentBonus = guaranteeBonus != 0 || pity is null
+                    ? guaranteeBonus
+                    : _session.LootPity.EquipmentBonus(ownerId, pity);
+                var uniqueBonus = pity is null ? 0 : _session.LootPity.RareBonus(ownerId, pity);
+                var rolled = Drops.RollEnemyLoot(_loader.Drops, _loader.Stats, enemyId, memberLevel,
+                    chapterLevel, modifiers: GroupDropModifiers(),
+                    options: new Drops.EnemyLootOptions(
+                        EquipmentBonus: equipmentBonus, UniqueBonus: uniqueBonus,
+                        MinRarity: minRarity));
+                var bestRarity = 0;
+                foreach (var reward in rolled.Rewards)
+                    if (reward is Drops.DropReward.ItemDrop { Roll: { } roll })
+                        bestRarity = Math.Max(bestRarity, roll.Rarity);
+                _session.LootPity.RecordEnemy(ownerId,
+                    rolled.Rewards.OfType<Drops.DropReward.ItemDrop>().Any(reward => reward.Roll is not null),
+                    bestRarity, withinWindow);
+                var offset = offsets[index % offsets.Length];
+                SpawnLootOnMap(_map.Id, position.X + offset, position.Y, rolled.Rewards);
+            }
+        }
+
+        // 任务掉落保持共享：每次击杀最多一件，不随队伍人数翻倍。
+        SpawnLootOnMap(_map.Id, position.X, position.Y,
+            Drops.RollQuestDrops(_loader.Drops, enemyId, _session.QuestDropRequirements()));
+    }
+
+    /// <summary>佣兵团技能的掉率加成（原版 <c>party.groupModifiers()</c> 直接当 modifiers 用）。</summary>
+    private Drops.DropModifiers? GroupDropModifiers()
+    {
+        var group = _party?.GroupModifiers();
+        if (group is null) return null;
+        return new Drops.DropModifiers(
+            EquipmentDrop: group.GetValueOrDefault("equipment-drop"),
+            ScrollDrop: group.GetValueOrDefault("scroll-drop"),
+            MaterialDrop: group.GetValueOrDefault("material-drop"),
+            ChestQuality: group.GetValueOrDefault("chest-quality"));
+    }
+
+    /// <summary>在当前位置落一批奖励（原版 <c>spawnLoot</c>）。</summary>
+    private void SpawnLoot(float x, float y, IReadOnlyList<Drops.DropReward> rewards) =>
+        SpawnLootOnMap(_map.Id, x, y, rewards);
+
+    /// <summary>
+    /// 落一批奖励到某张图：非堆叠物品在掉落时就地定数值（原版 <c>bag.prepareDrop</c>），
+    /// 落点嵌墙或出界就就近挪到可站格。
+    /// </summary>
+    private void SpawnLootOnMap(string mapId, float x, float y, IReadOnlyList<Drops.DropReward> rewards)
+    {
+        if (rewards.Count == 0) return;
+        var landing = LootLanding(new Vec2(x, y));
+        var prepared = new List<Drops.DropReward>();
+        foreach (var reward in rewards)
+            prepared.Add(reward is Drops.DropReward.ItemDrop { Instance: null } item &&
+                         _loader.Items.Items.GetValueOrDefault(item.Item)?.Stackable != true
+                ? item with
+                {
+                    Instance = _bag.PrepareDrop(item.Item,
+                        item.Roll is null
+                            ? null
+                            : new InotiaStory.Domain.Character.DropRoll(item.Roll.Sockets, item.Roll)),
+                }
+                : reward);
+        _session.GroundLoot.Add(mapId, landing.X, landing.Y, prepared,
+            nowMs: (long)Time.GetTicksMsec());
+        SyncGroundLoot();
+    }
+
+    /// <summary>掉落物只落在能走过去的位置：8×8 的贴图盒找最近可站格。</summary>
+    private Vec2 LootLanding(Vec2 point)
+    {
+        if (_grid.CanStandOnTerrain(point.X, point.Y)) return point;
+        for (var radius = 8; radius <= 64; radius += 8)
+        {
+            for (var dx = -radius; dx <= radius; dx += 8)
+            for (var dy = -radius; dy <= radius; dy += 8)
+            {
+                if (Math.Abs(dx) != radius && Math.Abs(dy) != radius) continue;
+                var candidate = new Vec2(point.X + dx, point.Y + dy);
+                if (_grid.CanStandOnTerrain(candidate.X, candidate.Y)) return candidate;
+            }
+        }
+
+        return point;
+    }
+
+    /// <summary>
+    /// 一份地面奖励入账；无法结算的（例如没有战斗资源接收魔法宝石）返回 false 让掉落留在地上。
+    /// </summary>
+    private bool ReceiveGroundReward(Drops.DropReward reward)
+    {
+        switch (reward)
+        {
+            case Drops.DropReward.MoneyDrop money:
+                _session.GainMoney(money.Amount);
+                return true;
+            case Drops.DropReward.ItemDrop item:
+            {
+                var definition = _loader.Items.Items.GetValueOrDefault(item.Item);
+                // 拾取物（魔法宝石之类）要进战斗资源，战斗系统未迁——先留在地上。
+                if (definition is null || definition.IsPickup) return false;
+                if (item.Instance is not null)
+                {
+                    _bag.ReceiveDrop(item.Instance);
+                    return true;
+                }
+
+                _bag.Add(item.Item, 1);
+                return true;
+            }
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// 拾取只有一张共享背包：谁被操控，谁走到掉落上就捡进同一份背包。
+    /// 每帧查一次；附近 12px 内的落地掉落会被收走（原版 <c>collectGroundLoot</c>）。
+    /// </summary>
+    private void CollectGroundLoot()
+    {
+        var picked = _session.GroundLoot.CollectNearby(_map.Id, _position.X, _position.Y,
+            ReceiveGroundReward);
+        if (picked.Count == 0) return;
+        foreach (var drop in picked)
+        {
+            var text = drop.Reward switch
+            {
+                Drops.DropReward.MoneyDrop money => $"+{money.Amount}",
+                Drops.DropReward.ItemDrop item => $"+{_loader.Items.Items.GetValueOrDefault(item.Item)?.Name ?? item.Item}",
+                _ => string.Empty,
+            };
+            if (text.Length > 0)
+                SpawnDamageText(new Vector2(_position.X, _position.Y - 20f), text,
+                    new Color(1f, 0.85f, 0.48f));
+        }
+    }
+
+    /// <summary>掉落库有变化时重建地面视图（拾取、新增都会推 revision）。</summary>
+    private void SyncGroundLoot()
+    {
+        if (_session.GroundLoot.Revision == _groundLootRevision) return;
+        _groundLootRevision = _session.GroundLoot.Revision;
+        _groundLootView.Sync(_session.GroundLoot.ForMap(_map.Id));
+    }
+
+    /// <summary>剧本 <c>item-drop</c>：把一件物品掉在指定图的坐标上（内部逐件展开数量）。</summary>
+    public void SpawnStoryDrop(string mapId, float x, float y, string item) =>
+        SpawnLootOnMap(mapId, x, y, [new Drops.DropReward.ItemDrop(item)]);
 
     private void RevivePlayer()
     {
@@ -3004,6 +3206,12 @@ public sealed class SceneWorldCommands(InotiaStory.Scenes.WorldScene scene) : IW
 
     public void SetActorVisibility(string map, string actor, string? characterId, bool visible) =>
         scene.SetStoryActorVisibility(actor, characterId, visible);
+
+    public void DropItem(string map, float x, float y, string item, int quantity)
+    {
+        for (var index = 0; index < quantity; index += 1)
+            scene.SpawnStoryDrop(map, x, y, item);
+    }
 
     public void Travel(string map, float x, float y, string? facing)
     {

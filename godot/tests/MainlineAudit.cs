@@ -480,5 +480,7 @@ internal sealed class MainlineAudit
             if (map.Length == 0 || map == session.MapId) session.Moved(new Vec2(x, y), facing ?? "south");
             else session.EnterMap(map, new Vec2(x, y), facing ?? "south");
         }
+
+        public void DropItem(string map, float x, float y, string item, int quantity) { }
     }
 }

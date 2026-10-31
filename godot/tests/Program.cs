@@ -4450,6 +4450,9 @@ sealed class WorldCommandSpy(
     public void SetActorVisibility(string map, string actor, string? characterId, bool visible) =>
         visibilities.Add((map, actor, characterId, visible));
     public void Travel(string map, float x, float y, string? facing) => travels.Add((map, x, y));
+    public void DropItem(string map, float x, float y, string item, int quantity) => drops.Add((map, x, y, item, quantity));
+
+    public readonly List<(string Map, float X, float Y, string Item, int Quantity)> drops = [];
 }
 
 /// <summary>存档用例共用：内存键值存储，模拟 localStorage。</summary>

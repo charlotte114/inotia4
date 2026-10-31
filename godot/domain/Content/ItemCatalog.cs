@@ -64,6 +64,9 @@ public sealed class ItemDefinition
 {
     [JsonPropertyName("name")] public string Name { get; init; } = string.Empty;
 
+    /// <summary>落在地面上的小图与锚点（原版 <c>groundSprite</c>）。</summary>
+    [JsonPropertyName("groundSprite")] public GroundItemSprite? GroundSprite { get; init; }
+
     /// <summary>物品种类，例如 <c>longsword</c> / <c>shield</c> / <c>consumable</c>。
     /// 武器类型直接决定五维换算系数，是数值口径的一部分，不能当纯展示字段看。</summary>
     [JsonPropertyName("kind")] public string Kind { get; init; } = string.Empty;
@@ -238,4 +241,18 @@ public sealed class RecipeDefinition
     [JsonPropertyName("result")] public string Result { get; init; } = string.Empty;
 
     [JsonPropertyName("materials")] public ItemReward[] Materials { get; init; } = [];
+}
+
+/// <summary>地面小图：贴图路径、原生尺寸与绘制锚点（原版 <c>GroundItemSprite</c>）。</summary>
+public sealed class GroundItemSprite
+{
+    [JsonPropertyName("file")] public string File { get; init; } = string.Empty;
+
+    [JsonPropertyName("width")] public float Width { get; init; }
+
+    [JsonPropertyName("height")] public float Height { get; init; }
+
+    [JsonPropertyName("anchorX")] public float AnchorX { get; init; }
+
+    [JsonPropertyName("anchorY")] public float AnchorY { get; init; }
 }

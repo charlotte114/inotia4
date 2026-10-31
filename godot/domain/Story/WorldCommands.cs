@@ -21,6 +21,9 @@ public interface IWorldCommandSink
 
     /// <summary>切到另一张图的指定坐标。</summary>
     void Travel(string map, float x, float y, string? facing);
+
+    /// <summary>把物品掉在地面（<c>item-drop</c> 命令）；地图与坐标按命令给，可为别的图。</summary>
+    void DropItem(string map, float x, float y, string item, int quantity);
 }
 
 /// <summary><c>world:place</c> 的参数。</summary>

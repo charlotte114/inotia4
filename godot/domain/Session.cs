@@ -89,6 +89,29 @@ public sealed class Session
     /// <summary>掉落保底（原版 <c>session.lootPity</c>）：计数按成员与宝箱存。</summary>
     public LootPity LootPity { get; } = new();
 
+    /// <summary>
+    /// 任务掉落判定要用的目标清单（原版 <c>questDropRequirements</c>）：
+    /// 运行中、按「目标全达成」结算的任务里，所有物品类目标——要什么、要几个、已持有几个。
+    /// </summary>
+    public IReadOnlyList<IReadOnlyList<Drops.QuestDropRequirement>> QuestDropRequirements()
+    {
+        if (Journal is not { } journal || journal.Bag is not { } bag) return [];
+        var result = new List<IReadOnlyList<Drops.QuestDropRequirement>>();
+        foreach (var id in journal.Book.RunningQuestIds)
+        {
+            var quest = journal.Campaign?.Quests.FirstOrDefault(quest => quest.Id == id);
+            if (quest is null || journal.Book.Status(id) != Story.QuestStatus.Active ||
+                quest.Completion != "all")
+                continue;
+            var goals = quest.Goals.Where(goal => goal.Kind == "item")
+                .Select(goal => new Drops.QuestDropRequirement(goal.Target, goal.Quantity, bag.Count(goal.Target)))
+                .ToList();
+            if (goals.Count > 0) result.Add(goals);
+        }
+
+        return result;
+    }
+
     /// <summary>开局地图。对应原版 <c>session.campaign.start.map</c>，商店在建柜台时用它兜底。</summary>
     public string StartMap { get; set; } = string.Empty;
 

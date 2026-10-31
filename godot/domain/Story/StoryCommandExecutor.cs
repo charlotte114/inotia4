@@ -93,6 +93,9 @@ public sealed class StoryCommandExecutor
                 return;
 
             case "item-drop":
+                if (_worldSink is null) { _skipped.Add(type); return; }
+                ApplyItemDrop(command);
+                return;
             case "skill":
             case "map-visible":
                 _skipped.Add(type);
@@ -102,6 +105,20 @@ public sealed class StoryCommandExecutor
                 _skipped.Add(type.Length > 0 ? type : "未知命令");
                 return;
         }
+    }
+
+    /// <summary>
+    /// item-drop：把物品掉在地面。落点可为别的图（原版按 <c>map</c> 字段给）。
+    /// </summary>
+    private void ApplyItemDrop(JsonElement command)
+    {
+        var item = StoryType.Text(command, "item");
+        var quantity = StoryType.Int(command, "quantity", 1);
+        var map = StoryType.Text(command, "map");
+        var x = StoryType.Float(command, "x");
+        var y = StoryType.Float(command, "y");
+        _worldSink!.DropItem(map, x, y, item, quantity);
+        _applied.Add($"item-drop:{item}x{quantity}@{map}({x:0},{y:0})");
     }
 
     /// <summary>

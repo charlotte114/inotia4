@@ -12,6 +12,12 @@ public sealed class MapDefinition
 
     [JsonPropertyName("name")] public string Name { get; set; } = string.Empty;
 
+    /// <summary>
+    /// 本图的掉落结算等级：敌人与宝箱的章节带按它找（原版 <c>map.lootLevel</c>）；
+    /// 0 表示没有有效等级，结算回退到敌人/玩家自己的等级。
+    /// </summary>
+    [JsonPropertyName("lootLevel")] public int LootLevel { get; set; }
+
     [JsonPropertyName("width")] public int Width { get; set; }
 
     [JsonPropertyName("height")] public int Height { get; set; }
