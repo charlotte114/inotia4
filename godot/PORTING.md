@@ -148,14 +148,14 @@ godot/
 
 ## 接手点（本轮结束时的状态）
 
-前几轮搬完角色卡、名册、存档域层、自动存档、系统页、存读档界面、队伍页与人物页／背包页的
-成员化；这一轮把**技能页的成员化**搬完（见下节）。下一轮从下面任一处接：
+前几轮搬完角色卡、名册、存档域层、自动存档、系统页、存读档界面、队伍页、菜单三页的成员化
+与读档开局（`--continue`）；这一轮把**操作区 HUD**搬完（见下节）。下一轮从下面任一处接：
 
-- **读档流程的完整版**（收益最大）：游戏内读档已通（原地恢复 + 按存档落点进图），缺的是
-  标题页「继续游戏」读档开局（原版 `saved-game-loader.ts` 的 prepare/install 两段式与中断处理，
-  Godot 版还没有场景替换管线）与 `prepareSavedGame` 的场景快照校验（等世界快照系统）。
 - **设置页**（系统页里那枚「设置」还只是占位）：`renderSettings` 的声音／画面／操作设置，
-  Godot 版还没有音频与显示设置系统，随音频迁移一起做。
+  Godot 版还没有音频与显示设置系统，随音频迁移一起做；键位「拖动改键位」编辑器
+  （`control-settings.ts`）也在这轮，存档与 resolver 已备好（见下节）。
+- **标题页场景本体**（原版整个 menu scene）：需要场景切换体系，一起把「继续游戏」
+  的入口从启动参数换成真标题页。
 - **地面掉落**：`drops.ts` 的掉落表与地面物件，接上之后 `item-drop` 命令与宝箱/破罐也一起通。
 
 改完之后照旧跑这三条：
@@ -538,15 +538,49 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 132 条�
 - **世界快照仍缺席**：存档里只有落点，敌人、宝箱与剧情现场进图后是初始状态
   （与游戏内读档同一条已知差异）。
 
+## 本轮：操作区 HUD
+
+**对应原始文件**：`src/ui/phaser/action-controls.ts`（控件本体）、
+`src/ui/control-layout.ts`（默认键位与 resolver）、`src/rendering/action-controls.ts`
+（handlers 语义）、`src/ui/phaser/control-layout-viewport.ts`（安全区视口）。
+
+- **域层 `domain/Ui/ControlLayout.cs` 补全**：`ControlLayoutPreferences`（玩家拖过的键位，
+  格式对齐原版 localStorage 版本 1，0–1 归一化坐标，非法整份弃用；存储走读写端口，
+  Godot 侧落 `user://control-layout.json`）；`ControlLayoutResolver.Resolve` 完整版
+  （安全区内缩、覆盖项 `Fit` 约束、`Normalize`）；`ControlIds`／`ControlViewport`／`ControlPlacement`。
+- **`scripts/Ui/ActionControls.cs`（新建）**：普攻大钮 159×160（`button`／`button-pressed`）、
+  六格快捷位 94×94（`slot-shadow`＋`slot-ring`／`slot-pressed`，技能内图 75、物品内图 64、
+  物品数量角标 38×40 在 (32,23)）、换组钮 75×75（`swap`／`swap-pressed`）；按下叠层走
+  叠加混合（原版 `pressedAdd`）；图标只在内容或尺寸变了才重建；未就绪的格子压暗 40% 且停点击。
+- **WorldScene 接线**：attack → `PlayerAttack()`；item → 背包第一件实例走同一份 `Bag.Use`，
+  失败原因即时弹在屏幕下方（原版 `ui.showInstant` 的 toast，2.5 秒收掉）；swap →
+  `configuration.NextShortcutPage(classId)`（换快捷页，不是换操控）；每帧按当前操控成员
+  重画六格（主角走技能进度那份快捷栏，伙伴按 owner 现取）；HUD 只在世界可操控时露出
+  （面板／对话／选项／弹窗／剧情演出任一在前面就收起）。
+- **面板打开时 HUD 收起**已实测（背包页右下角无残留）；世界画面的布局与图标/角标
+  逐像素核对过（放大截图）。
+
+### 操作区 HUD 相关的差异
+
+- **技能格恒禁用**：战斗施法系统未迁，技能格 `enabled=false`——与原版「无战斗系统时」
+  同款行为；施法迁入后按 `combat.skillSlotAvailable`＋蓝量接线。
+- **物品冷却暂无**：恢复药的 `session.recovery.cooldown` 要等恢复域迁完；冷却扇形
+  （`paintFan` 的深色扇形＋亮边）届时一并补。
+- **数量角标字号 15**（原版 18 号带按内容缩放，Godot Label 没有现成的自动缩字号）。
+- **按下态的指针拖出**：原版有全局 `pointerup` 清理，Godot `ButtonUp` 只在按钮上释放时
+  弹起；拖出再松开会留高亮到下一次按下。
+- **普攻钮按下触发一次** `PlayerAttack()`（原版另有按住连击的 `BasicAttackRepeat`，属战斗系统）。
+- **键位「拖动改键位」编辑器**（`control-settings.ts`）属设置页那轮；存档与 resolver 已备好，
+  HUD 每帧已按 `Preferences.Snapshot` 重摆。
+
 ## 待迁移（按依赖顺序）
 
-1. **操作区 HUD**：右下角那排普攻／快捷位／换组按钮本体没搬，所以登记屏的圆槽只在这一屏出现，
-   也还没有「拖动改键位」那一层（`ControlLayoutPreferences` 的存档与编辑器）。
-2. **设置页**：系统页里那枚「设置」还是占位（随音频系统一起搬）。
-3. **商店页剩下的两处**：格子拖动（买卖都是点选，原版也没有拖）、按数量买卖时的长按连加
+1. **设置页**：系统页里那枚「设置」还是占位（随音频系统一起搬）。键位的「拖动改键位」编辑器
+   （`control-settings.ts`）也在这轮——`ControlLayoutPreferences` 存档与 resolver 本轮已备好。
+2. **商店页剩下的两处**：格子拖动（买卖都是点选，原版也没有拖）、按数量买卖时的长按连加
    （原版 `count-left/right` 只认点击，本作同）。NPC 的 `objective` 字段还没搬，所以商人判定少了那一条。
-4. **加载页**。当前切图只有 0.28 秒黑场，贴图解码是同步的，大地图会有一下卡顿。
-5. **存档的收尾**。域层、自动存档、系统页存／读／改名／删除、游戏内读档（原地恢复）
+3. **加载页**。当前切图只有 0.28 秒黑场，贴图解码是同步的，大地图会有一下卡顿。
+4. **存档的收尾**。域层、自动存档、系统页存／读／改名／删除、游戏内读档（原地恢复）
    都已搬完；**读档开局的核心通路已通**：`--continue <槽>`（`auto` 或 `0`–`9`）在开局时
    走原版 `resumeSlot` 的同一套——读槽 → `PrepareSavedGame` 升级校验 → `RestoreSaveGame`
    → 按存档落点进图（复用 `LoadFromSlot`，面板全关那几步开局时是空操作）。
@@ -554,9 +588,9 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 132 条�
    Godot 还没有场景切换体系，读档开局的入口暂时是启动参数；`saved-game-loader.ts` 的
    prepare/install 两段式与中断保护属于场景替换管线；`prepareSavedGame` 的场景快照校验
    （`validateSceneSnapshot`／`prepareCombatRestore`）等世界快照系统。
-6. **Android 导出**。导出时只复制被引用的素材，否则 192MB 会整包进 APK。中文字体已用 `SystemFont` 解决，
+5. **Android 导出**。导出时只复制被引用的素材，否则 192MB 会整包进 APK。中文字体已用 `SystemFont` 解决，
    导出时确认系统字体可用。
-7. **剧本里的 `item-drop`／`skill`／`map-visible` 三种命令**仍记进跳过清单：前两种要地面掉落与技能系统，
+6. **剧本里的 `item-drop`／`skill`／`map-visible` 三种命令**仍记进跳过清单：前两种要地面掉落与技能系统，
    最后一种要地图可见性系统。
 
 ## 已知差异与欠账

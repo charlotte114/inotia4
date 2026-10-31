@@ -69,6 +69,10 @@ public partial class WorldScene : Node2D
     private Label _hud = null!;
     private Label _questHud = null!;
     private Label _hintHud = null!;
+    private ActionControls _actionControls = null!;
+    private ControlLayoutPreferences? _controlLayout;
+    private Label _hudNotice = null!;
+    private ulong _hudNoticeUntilMs;
     private BagPanel? _bagPanel;
     private ShopPanel? _shopPanel;
     private CraftingPanel? _craftPanel;
@@ -897,6 +901,16 @@ public partial class WorldScene : Node2D
         SetHudLine(_questHud, QuestHud());
         SetHudLine(_hintHud, $"{InteractionHud()}{BagHud()}{ShopHud()}");
 
+        // 操作区只在「世界可操控」时露出：菜单面板、对话框、选项、弹窗与剧情演出都收起。
+        if (_actionControls is not null)
+        {
+            _actionControls.Visible = CanControl();
+            RefreshShortcutPage();
+        }
+
+        // 即时提示到点淡出（原版 ui.showInstant 的 toast）。
+        if (_hudNotice.Visible && Time.GetTicksMsec() > _hudNoticeUntilMs) _hudNotice.Visible = false;
+
         string BagHud() => _bagPanel is { IsOpen: true } || _shopPanel is { IsOpen: true } ||
                            _craftPanel is { IsOpen: true } || _skillPanel is { IsOpen: true } ||
                            _statusPanel is { IsOpen: true } || _questPanel is { IsOpen: true } ||
@@ -911,6 +925,104 @@ public partial class WorldScene : Node2D
             : _questPanel is { IsOpen: true } ? "  [Esc] 离开任务页"
             : _partyPanel is { IsOpen: true } ? "  [Esc] 离开队伍页"
             : string.Empty;
+    }
+
+    /// <summary>世界当前是否可操控：面板全关、没有对话框/选项/弹窗在前面挡着，剧情演出也没在播。</summary>
+    private bool CanControl() =>
+        !IsAnyPanelOpen() && !_storyPlaying && !_dialogue.Visible && !_choice.Visible && !_questPopup.Visible;
+
+    /// <summary>点一格快捷位的物品：找到背包里第一件该物品的实例后走同一份 <c>bag.use</c>。
+    /// 用不了（不满足使用条件）时把原因即时弹在屏幕下方（原版 <c>ui.showInstant</c>）。</summary>
+    private void UseShortcutItem(string itemId)
+    {
+        if (!CanControl()) return;
+        var entry = _bag.Entries.FirstOrDefault(value => value.ItemId == itemId);
+        if (entry is null) return;
+        try
+        {
+            _bag.Use(entry.Id);
+            RefreshCharacterFromBag();
+        }
+        catch (Exception error)
+        {
+            ShowHudNotice(error.Message);
+        }
+    }
+
+    /// <summary>换组钮：整组切换当前操控成员的快捷页（原版 <c>nextShortcutPage</c>）。</summary>
+    private void SwapShortcutPage()
+    {
+        if (!CanControl()) return;
+        var member = MemberViewOrPlayer(_party?.ControlledId ?? "player");
+        var configuration = member.IsPlayer ? (SkillConfiguration?)_skills : member.Skills;
+        configuration?.NextShortcutPage(member.ClassId);
+    }
+
+    /// <summary>
+    /// 按当前操控成员重画操作区六格。对应原版 <c>refreshShortcutPage</c>：栏位数据带缓存
+    /// （背包/技能没变就不重建），技能格的 <c>enabled</c> 在战斗施法系统迁入前恒为 false。
+    /// </summary>
+    private void RefreshShortcutPage()
+    {
+        var member = MemberViewOrPlayer(_party?.ControlledId ?? "player");
+        var configuration = member.IsPlayer ? (SkillConfiguration?)_skills : member.Skills;
+        var classId = member.ClassId;
+        var slots = new HudShortcutSlot[ShortcutLayout.SlotCount];
+        if (configuration is null)
+        {
+            _actionControls.SetShortcutPage(slots);
+            return;
+        }
+
+        // 主角走技能进度那份快捷栏（页码持久在技能配置里）；伙伴按 owner 现取一份（同样落盘）。
+        var page = configuration.ShortcutPage(classId);
+        var bar = member.IsPlayer
+            ? _skills!.Bar()
+            : ShortcutBar.For(_bag, member.Owner, configuration.ActiveSkills(_loader.Skills, classId));
+        var entries = bar.Page(page);
+        for (var index = 0; index < slots.Length; index += 1)
+        {
+            var entry = index < entries.Length ? entries[index] : null;
+            if (entry is null)
+            {
+                slots[index] = HudShortcutSlot.Empty;
+            }
+            else if (entry.Kind == ShortcutEntry.SkillKind)
+            {
+                // 施法系统未迁：技能格照原版「无战斗系统时」恒禁用。
+                slots[index] = new(entry, _loader.Skills.Skills.GetValueOrDefault(entry.Id)?.Icon, 0, false);
+            }
+            else
+            {
+                var quantity = _bag.Count(entry.Id);
+                slots[index] = new(entry, _loader.Items.Items.GetValueOrDefault(entry.Id)?.Icon, quantity,
+                    quantity > 0);
+            }
+        }
+
+        _actionControls.SetShortcutPage(slots);
+    }
+
+    /// <summary>屏幕下方的即时提示（原版 <c>app.ui.showInstant</c>），2.5 秒后由帧循环收掉。</summary>
+    private void ShowHudNotice(string message)
+    {
+        _hudNotice.Text = message;
+        _hudNotice.Visible = true;
+        _hudNoticeUntilMs = Time.GetTicksMsec() + 2500;
+    }
+
+    /// <summary>user:// 下的文本读取；文件不存在返回 null（键位偏好的存储端口）。</summary>
+    private static string? ReadUserText(string key)
+    {
+        using var file = FileAccess.Open($"user://{key}", FileAccess.ModeFlags.Read);
+        return file is null ? null : file.GetAsText();
+    }
+
+    /// <summary>user:// 下的文本写入（键位偏好的存储端口）。</summary>
+    private static void WriteUserText(string key, string content)
+    {
+        using var file = FileAccess.Open($"user://{key}", FileAccess.ModeFlags.Write);
+        file?.StoreString(content);
     }
 
     /// <summary>身边有可交互对象时的提示，带任务状态标记（！可接 / ？可交付 / …进行中）。</summary>
@@ -2241,6 +2353,42 @@ public partial class WorldScene : Node2D
 
         _stick = new VirtualStick { Name = "VirtualStick" };
         layer.AddChild(_stick);
+
+        // 操作区 HUD：普攻大钮、六格快捷位、换组钮（原版 ActionControls）。
+        // 键位偏好存 user://control-layout.json（原版是 localStorage）。
+        _controlLayout = new ControlLayoutPreferences(ReadUserText, WriteUserText);
+        _actionControls = new ActionControls { Name = "ActionControls" }
+            .Skin(_loader.ControlSkin)
+            .TextureOf(path => _heroLease.Texture(path))
+            .With(new ActionControlsHandlers(
+                Attack: () =>
+                {
+                    if (!CanControl()) return;
+                    PlayerAttack();
+                },
+                Item: UseShortcutItem,
+                Swap: SwapShortcutPage))
+            .Preferences(_controlLayout);
+        layer.AddChild(_actionControls);
+
+        // 快捷物品用不了的即时提示（原版 app.ui.showInstant 的 toast）。
+        _hudNotice = new Label
+        {
+            Name = "HudNotice",
+            Visible = false,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        _hudNotice.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterBottom);
+        _hudNotice.OffsetTop = -190f;
+        _hudNotice.OffsetBottom = -160f;
+        _hudNotice.OffsetLeft = -260f;
+        _hudNotice.OffsetRight = 260f;
+        _hudNotice.AddThemeFontSizeOverride("font_size", 17);
+        _hudNotice.AddThemeColorOverride("font_color", new Color(1f, 0.86f, 0.6f));
+        _hudNotice.AddThemeColorOverride("font_outline_color", new Color(0f, 0f, 0f, 0.9f));
+        _hudNotice.AddThemeConstantOverride("outline_size", 4);
+        layer.AddChild(_hudNotice);
 
         // 切图时铺一层黑再淡出；放在最上层，但不要吃输入。
         _fade = new ColorRect
