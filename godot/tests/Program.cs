@@ -7627,6 +7627,148 @@ run.Case("特效：角色定义解析出特效与头顶锚点", () =>
     run.True(bare.EffectAnchor is null, $"{bare.Id} 没有特效锚点");
 });
 
+run.Case("派发：普攻按挥击帧与命中帧派发，after-strike 的挥击排在接触之后", () =>
+{
+    var port = new RecordingActionPort();
+    var dispatcher = new CombatActionDispatcher(port);
+
+    var caster = new Combatant("player", "ally", new Vec2(100, 100), new CollisionBox());
+    var target = new Combatant("enemy-1", "enemy", new Vec2(120, 100), new CollisionBox());
+    port.Actors["player"] = caster;
+    port.Actors["enemy-1"] = target;
+
+    ResolvedBasicAttack Attack(string swingOrder, int swingFrame, int strikeFrame) =>
+        BasicAttackRules.Resolve(
+            new Dictionary<string, BasicAttackDefinition>
+            {
+                ["test"] = new()
+                {
+                    CycleFrames = 10,
+                    StrikeFrame = strikeFrame,
+                    SwingFrame = swingFrame,
+                    SwingOrder = swingOrder,
+                    Swings = ["slash-effect"],
+                    FrameDurationMs = 60,
+                },
+            },
+            new ActorDefinition
+            {
+                Id = "hero",
+                Clips = new Dictionary<string, ActorClip>
+                {
+                    ["attack-south"] = new() { Frames = 10, FrameWidth = 1, FrameHeight = 1, FrameRate = 1 },
+                    ["attack-north"] = new() { Frames = 10, FrameWidth = 1, FrameHeight = 1, FrameRate = 1 },
+                    ["attack-east"] = new() { Frames = 10, FrameWidth = 1, FrameHeight = 1, FrameRate = 1 },
+                    ["attack-west"] = new() { Frames = 10, FrameWidth = 1, FrameHeight = 1, FrameRate = 1 },
+                },
+            },
+            new BasicAttackBinding
+            {
+                ProfileId = "test",
+                Clips = new Dictionary<string, string>
+                {
+                    ["south"] = "attack-south",
+                    ["north"] = "attack-north",
+                    ["east"] = "attack-east",
+                    ["west"] = "attack-west",
+                },
+            });
+
+    CombatAction Action(ResolvedBasicAttack attack) => new()
+    {
+        Caster = caster,
+        Target = target,
+        Facing = "south",
+        BasicAttack = attack,
+    };
+
+    // 默认次序：挥击帧先放挥击，命中帧再结算接触。
+    var plain = Attack("", 2, 5);
+    dispatcher.Frame(Action(plain), 2, (id, hand) => port.Contact(id, hand));
+    run.True(port.Effects.Contains("slash-effect"), "挥击帧放挥击特效");
+    run.Equal(0, port.Contacts.Count, "挥击帧不结算接触");
+
+    port.Reset();
+    dispatcher.Frame(Action(plain), 5, (id, hand) => port.Contact(id, hand));
+    run.Equal("contact:enemy-1:main-hand", port.Contacts.FirstOrDefault(), "命中帧结算接触");
+
+    // after-strike：挥击要排在接触之后。
+    port.Reset();
+    var late = Attack("after-strike", 5, 5);
+    dispatcher.Frame(Action(late), 5, (id, hand) => port.Log.Add($"contact:{id}:{hand}"));
+    var contactIndex = port.Log.ToList().IndexOf("contact:enemy-1:main-hand");
+    var swingIndex = port.Log.ToList().IndexOf("effect:slash-effect");
+    run.True(contactIndex >= 0, "命中帧结算了接触");
+    run.True(swingIndex > contactIndex, $"挥击排在接触之后（实际 contact={contactIndex}、swing={swingIndex}）");
+
+    // 不在挥击帧、也不在命中帧的那一帧什么都不做，只推动作帧。
+    port.Reset();
+    dispatcher.Frame(Action(plain), 0, (_, _) => port.Log.Add("contact"));
+    run.Equal(0, port.Contacts.Count, "普通帧不结算");
+    run.Equal(0, port.Effects.Count, "普通帧不放特效");
+    run.Equal(1, port.Poses.Count, "每帧都推动作");
+});
+
+run.Case("派发：投射物普攻走飞行，抵达后才结算接触", () =>
+{
+    var port = new RecordingActionPort();
+    var dispatcher = new CombatActionDispatcher(port);
+    var caster = new Combatant("player", "ally", new Vec2(100, 100), new CollisionBox());
+    var target = new Combatant("enemy-1", "enemy", new Vec2(200, 100), new CollisionBox());
+    port.Actors["player"] = caster;
+    port.Actors["enemy-1"] = target;
+
+    var attack = BasicAttackRules.Resolve(
+        new Dictionary<string, BasicAttackDefinition>
+        {
+            ["bow"] = new()
+            {
+                CycleFrames = 8, StrikeFrame = 3, SwingFrame = 2, Swings = ["shoot"],
+                Projectile = new BasicAttackProjectile { Effect = "arrow", StepDistancePx = 16, StepDurationMs = 60 },
+                FrameDurationMs = 60,
+            },
+        },
+        new ActorDefinition
+        {
+            Id = "archer",
+            Clips = new Dictionary<string, ActorClip>
+            {
+                ["attack-south"] = new() { Frames = 8, FrameWidth = 1, FrameHeight = 1, FrameRate = 1 },
+                ["attack-north"] = new() { Frames = 8, FrameWidth = 1, FrameHeight = 1, FrameRate = 1 },
+                ["attack-east"] = new() { Frames = 8, FrameWidth = 1, FrameHeight = 1, FrameRate = 1 },
+                ["attack-west"] = new() { Frames = 8, FrameWidth = 1, FrameHeight = 1, FrameRate = 1 },
+            },
+        },
+        new BasicAttackBinding
+        {
+            ProfileId = "bow",
+            Clips = new Dictionary<string, string>
+            {
+                ["south"] = "attack-south",
+                ["north"] = "attack-north",
+                ["east"] = "attack-east",
+                ["west"] = "attack-west",
+            },
+        });
+
+    var action = new CombatAction { Caster = caster, Target = target, Facing = "south", BasicAttack = attack };
+    dispatcher.Frame(action, 3, (id, hand) => port.Contact(id, hand));
+
+    // 投射物普攻：命中帧只发飞行，接触要等飞行抵达（由 CombatRuntime 推进）。
+    run.Equal(0, port.Contacts.Count, "抵达前不结算接触");
+
+    // 把运行时推到飞行结束：飞行事件由 runtime 在推步时发出，抵达回调才结算。
+    // runtime 要求逐帧推进（每次 +1）；每段飞行排一个「下一步」的活，所以要多给几帧。
+    for (var frame = 1; frame <= 60; frame++)
+    {
+        port.Frame = frame;
+        port.Runtime.Step(frame);
+    }
+
+    run.True(port.Flights.Count > 0, "飞行过程中发出了进度事件");
+    run.Equal("contact:enemy-1:main-hand", port.Contacts.FirstOrDefault(), "飞行抵达后结算接触");
+});
+
 return run.Report();
 
 /// <summary>被动修正的比对口径必须和基准脚本一致：只取该运算种类真正用到的操作数。</summary>
@@ -8392,4 +8534,98 @@ sealed class TransitionRecorder : ITransitionPort
     }
 
     public void Effect(string name, Vec2 position) => Effects.Add(name);
+}
+
+/// <summary>
+/// 动作派发的记录端口：把「派发器要求画什么、结算什么」按顺序记下来，
+/// 用来核对派发次序。飞行与过渡用内存队列模拟，抵达由测试手动触发。
+/// </summary>
+sealed class RecordingActionPort : ICombatActionPort
+{
+    private readonly CombatRuntime _runtime;
+
+    public RecordingActionPort() => _runtime = new CombatRuntime(() => Frame);
+
+    public long Frame { get; set; }
+
+    public Dictionary<string, Combatant> Actors { get; } = [];
+
+    public List<string> Log { get; } = [];
+
+    public List<string> Effects { get; } = [];
+
+    public List<string> Contacts { get; } = [];
+
+    public List<string> Notifications { get; } = [];
+
+    public List<int> Poses { get; } = [];
+
+    public List<FlightRequest> FlightRequests { get; } = [];
+
+    public List<string> Flights { get; } = [];
+
+    public List<float> Screens { get; } = [];
+
+    private readonly List<Action<Vec2>> _arrivals = [];
+
+    public CombatRuntime Runtime => _runtime;
+
+    public BattleContent Catalog { get; } = new();
+
+    public Func<double> Random => () => 0.5;
+
+    public Combatant? Actor(string id) => Actors.GetValueOrDefault(id);
+
+    public IReadOnlyList<Combatant> Candidates() => Actors.Values.ToList();
+
+    public (int Width, int Height) Viewport() => (960, 640);
+
+    public void Pose(CombatAction action, int index) => Poses.Add(index);
+
+    public void Effect(string name, string variant, Vec2 position, string? placement = null, string? recipientId = null)
+    {
+        Effects.Add(name);
+        Log.Add($"effect:{name}");
+    }
+
+    public void Flight(FlightEvent flight)
+    {
+        Flights.Add(flight.GetType().Name);
+        Log.Add($"flight:{flight.GetType().Name}");
+    }
+
+    public void Screen(float transparency) => Screens.Add(transparency);
+
+    public void Notify(string name, IReadOnlyDictionary<string, object?> data) => Notifications.Add(name);
+
+    public bool CanSummonAt(Vec2 position, CollisionBox bounds) => true;
+
+    public Vec2? NearestSummonSpot(Vec2 position, CollisionBox bounds, Vec2? preferred = null) =>
+        preferred ?? position;
+
+    public void BeginSummons(string ownerId)
+    {
+    }
+
+    public string? Summon(string ownerId, string enemyId, Vec2 position) => $"{enemyId}#1";
+
+    /// <summary>测试用：把接触记进 <see cref="Contacts"/> 与顺序日志。</summary>
+    public void Contact(string id, string? hand)
+    {
+        Contacts.Add(hand is null ? $"contact:{id}" : $"contact:{id}:{hand}");
+        Log.Add(hand is null ? $"contact:{id}" : $"contact:{id}:{hand}");
+    }
+
+    /// <summary>测试用：清空记录，保留角色表。</summary>
+    public void Reset()
+    {
+        Log.Clear();
+        Effects.Clear();
+        Contacts.Clear();
+        Notifications.Clear();
+        Poses.Clear();
+        FlightRequests.Clear();
+        Flights.Clear();
+        Screens.Clear();
+    }
 }

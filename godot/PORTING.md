@@ -1569,15 +1569,34 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 - **`refresh-appearance` 仍未实现**：它要重算演员素材（换装／外观替换），
   属于外观系统，与本轮的静态特效不是一回事。
 
+## 本轮：动作派发器（对照 `src/domain/combat-action-dispatcher.ts`）
+
+派发器是「这一帧该放什么特效、该结算哪一下」的唯一决策点，纯域层、不碰引擎。
+本轮把它整份搬进来，并补齐它依赖的普攻定义解析。
+
+| 原项目 | 这里 | 说明 |
+|---|---|---|
+| `combat-action-dispatcher.ts` 的 `CombatActionDispatcher` | `domain/Combat/CombatActionDispatcher.cs` | 普攻与技能两条分支：普攻按挥击帧／命中帧派发，技能按十一种事件派发 |
+| `CombatActionPort` | 同文件的 `ICombatActionPort` | 表现层要实现的回调：pose／effect／flight／screen／notify／召唤落点 |
+| `ActionDispatchRunner` | 同文件的 `ActionDispatchRunner` | 派发的收尾：主体 + 「命中之后」那一步（`swingOrder: after-strike` 用它） |
+| `battle.ts` 的 `BasicAttackDefinition` 表现字段 | `Content/BattleContent.cs` | 补 `dispatch`／`projectile`／`swingOrder`／`swingPlacement`／`projectilePlacement`／`impactPlacement`／`targetEffects`／`transition`（此前是原始 JSON） |
+| `casterStrikes`／`summon`／`spawn` 三个子过程 | 同上 | 施法者多点特效、召唤落点复核与抖动、屏幕散布，逐条照搬 |
+| `resolveCueTargets` 的 impact 分支 | 复用 `CueTargets.Resolve` | 命中特效按当前目标解析 |
+
+新增测试 2 条（普攻派发次序与 `after-strike` 排序、投射物普攻「发出飞行 → 抵达才结算」），
+域测试 244 → **246 条全绿**；`--autoplay --exitcheck` 仍通过。
+
+**世界侧还没接线**：派发器需要一份常驻的 `CombatRuntime`、`CombatConditions`、
+`ICombatEffectPort` 的三个钩子（反应／已学增益／背击加成）与「姿态播放」入口，
+这些是世界战斗系统的一部分，不在本轮范围内。所以现在**派发器可用、但世界还没调它**——
+玩家普攻仍走原来的简化路径。这是刻意的：先把纯逻辑搬对并验完，接线单独一轮。
+
 ## 待迁移（按依赖顺序）
 
-1. **表现层派发与世界接线**（`combat-action-dispatcher.ts` 与 `world-combat.ts` 的命中提交）：
-   反应系统与战斗运行时已经搬完（见「本轮：反应系统与战斗运行时」），剩下的两块是：
-   ① `combat-action-dispatcher.ts`——把动作事件画出来（挥击、投射物、过渡、召唤、屏幕填充、
-   震屏），需要先补普攻定义的 `dispatch`／`projectile`／`transition` 解析；
-   ② 世界接线——场景里建 `CombatConditions` 实例、给 `Combatant.States` 写入方、
-   实现 `ICombatEffectPort` 的 `Reactions`／`LearnedBuff`／`RearBonus`，
-   并把命中提交接到 `CombatReactionPipeline` 上。这两块做完，玩家技能栏与敌人 `skills` 才能接。
+1. **派发器的世界接线**：`CombatActionDispatcher` 本身已搬完并验过（见上面「本轮：动作派发器」），
+   缺的是宿主——场景里要建常驻 `CombatRuntime` 与 `CombatConditions`、实现
+   `ICombatActionPort`（pose／effect／flight／screen／召唤落点），并把命中提交接到
+   `CombatReactionPipeline`。接上之后，玩家技能栏与敌人 `skills` 才能走真实动作。
 2. ~~音频系统~~：**本轮已完成**，见上面的「本轮：音频系统」。
 3. **商店页剩下的两处**：格子拖动（买卖都是点选，原版也没有拖）、按数量买卖时的长按连加
    （原版 `count-left/right` 只认点击，本作同）。NPC 的 `objective` 字段还没搬，所以商人判定少了那一条。

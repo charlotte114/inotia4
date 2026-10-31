@@ -32,7 +32,7 @@ public sealed class BasicAttackDefinition
     /// <summary>伤害定义原样保留（数值运算链未迁）。</summary>
     [JsonPropertyName("damage")] public JsonElement Damage { get; init; }
 
-    [JsonPropertyName("dispatch")] public JsonElement? Dispatch { get; init; }
+    [JsonPropertyName("dispatch")] public ActionDispatchDefinition? Dispatch { get; init; }
 
     [JsonPropertyName("hitEffectStyle")] public string? HitEffectStyle { get; init; }
 
@@ -63,17 +63,52 @@ public sealed class BasicAttackDefinition
     /// <summary>挥击特效帧；<c>null</c> 表示这个动作没有挥击。</summary>
     [JsonPropertyName("swingFrame")] public int? SwingFrame { get; init; }
 
+    /// <summary>同帧挥击特效在整次命中派发及其收尾之后播放。</summary>
+    [JsonPropertyName("swingOrder")] public string? SwingOrder { get; init; }
+
+    [JsonPropertyName("projectilePlacement")] public string? ProjectilePlacement { get; init; }
+
+    [JsonPropertyName("swingPlacement")] public string? SwingPlacement { get; init; }
+
+    [JsonPropertyName("impactPlacement")] public string? ImpactPlacement { get; init; }
+
     /// <summary>出手时以自身为中心收集一批敌人（范围普攻）。</summary>
     [JsonPropertyName("targeting")] public BasicAttackTargeting? Targeting { get; init; }
 
-    /// <summary>挥击特效名（表现层素材，未接线）。</summary>
-    [JsonPropertyName("swings")] public string[]? Swings { get; init; }
+    /// <summary>挥击特效名，按方向抽一条播放。</summary>
+    [JsonPropertyName("swings")] public string[] Swings { get; init; } = [];
 
-    /// <summary>命中特效名（表现层素材，未接线）。</summary>
-    [JsonPropertyName("impacts")] public string[]? Impacts { get; init; }
+    /// <summary>命中特效名；每击按 <c>impacts</c> 随机池播一条。</summary>
+    [JsonPropertyName("impacts")] public string[] Impacts { get; init; } = [];
 
-    /// <summary>投射物定义；<c>null</c> 表示近战。投射物系统未迁，先保留原样。</summary>
-    [JsonPropertyName("projectile")] public JsonElement? Projectile { get; init; }
+    /// <summary>每次接触全部播放的目标效果（原版 <c>targetEffects</c>）。</summary>
+    [JsonPropertyName("targetEffects")] public List<SkillVisualEffect>? TargetEffects { get; init; }
+
+    /// <summary>近身过渡（冲锋一类）；<c>null</c> 表示原地出手。</summary>
+    [JsonPropertyName("transition")] public SkillTransition? Transition { get; init; }
+
+    /// <summary>投射物定义；<c>null</c> 表示近战。</summary>
+    [JsonPropertyName("projectile")] public BasicAttackProjectile? Projectile { get; init; }
+
+    /// <summary>挥击是否在命中派发之后播（原版 <c>swingOrder === 'after-strike'</c>）。</summary>
+    public bool SwingAfterStrike => SwingOrder == "after-strike";
+}
+
+/// <summary>
+/// 普攻的投射物：飞行特效、步长与步时、从施法者出发的偏移。
+/// 对应原版 <c>BasicAttackDefinition.projectile</c>。
+/// </summary>
+public sealed class BasicAttackProjectile
+{
+    [JsonPropertyName("effect")] public string Effect { get; init; } = string.Empty;
+
+    [JsonPropertyName("stepDistancePx")] public float StepDistancePx { get; init; }
+
+    [JsonPropertyName("stepDurationMs")] public int StepDurationMs { get; init; }
+
+    [JsonPropertyName("offsetX")] public float OffsetX { get; init; }
+
+    [JsonPropertyName("offsetY")] public float OffsetY { get; init; }
 }
 
 /// <summary>范围普攻的选敌参数（原版 <c>targeting</c>）。</summary>
