@@ -197,8 +197,7 @@ public partial class StoryStage : Node2D
     }
 
     private ActorNode? Resolve(string target)
-    {
-        if (target.Length == 0 || _mapRoot is null) return null;
+    {        if (target.Length == 0 || _mapRoot is null) return null;
         if (target == "player") return EnsurePlayerActor();
         if (_actors.TryGetValue(target, out var existing) && GodotObject.IsInstanceValid(existing))
             return existing;
@@ -352,6 +351,65 @@ public partial class StoryStage : Node2D
         var target = StoryType.Text(item, "target");
         CameraPoint = null;
         CameraFocus = Resolve(target);
+    }
+
+    // ── 剧情特效（原版 effect／location-effect）──────────────────────────
+
+    /// <summary>
+    /// 挂在演员身上的特效（表情、光效）。对应原版 <c>effect</c> 分支：
+    /// 锚点取角色的 <c>effectAnchor</c>，演员不在画面上时什么都不做
+    /// （原版那条注释：角色隐藏时别让感叹号单独浮在地图上）。
+    /// </summary>
+    public void Effect(JsonElement item)
+    {
+        var target = StoryType.Text(item, "target");
+        var actor = Resolve(target);
+        if (actor is null || !actor.Visible) return;
+
+        var entry = _loader.World.StoryEffect(StoryType.Text(item, "effect"));
+        var clip = entry?.Clip();
+        if (clip is null)
+        {
+            _missing.Add($"effect:{StoryType.Text(item, "effect")}");
+            return;
+        }
+
+        var anchor = actor.Definition.EffectAnchor;
+        var effect = EffectSprite.Create(clip, _mapLease!, anchor?.X ?? 0f, anchor?.Y ?? 0f);
+        if (effect is null) return;
+        actor.AddChild(effect);
+    }
+
+    /// <summary>
+    /// 放在地图坐标上的特效（原版 <c>location-effect</c>）：按 <c>placement</c> 决定画在
+    /// 角色之下还是之上。坐标是地图像素，与演员同一套世界坐标。
+    /// </summary>
+    public void LocationEffect(JsonElement item)
+    {
+        var entry = _loader.World.StoryEffect(StoryType.Text(item, "effect"));
+        var clip = entry?.Clip();
+        if (clip is null || _mapRoot is null)
+        {
+            _missing.Add($"location-effect:{StoryType.Text(item, "effect")}");
+            return;
+        }
+
+        var x = StoryType.Float(item, "x");
+        var y = StoryType.Float(item, "y");
+        var effect = EffectSprite.Create(clip, _mapLease!, x, y);
+        if (effect is null) return;
+
+        // 地面层画在角色之下：挂到地图根节点并压到最低；其余挂在演员层之上。
+        if (entry!.IsGround)
+        {
+            effect.ZIndex = -1;
+            _mapRoot.AddChild(effect);
+        }
+        else
+        {
+            effect.ZIndex = (int)y + 1;
+            (_actorRoot ?? _mapRoot).AddChild(effect);
+        }
     }
 
     public void Point(JsonElement item) =>

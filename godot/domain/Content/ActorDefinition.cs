@@ -35,6 +35,15 @@ public sealed class ActorDefinition
     /// <summary>相对脚点的碰撞盒，例如 <c>{x:-8, y:-8, width:16, height:16}</c>。</summary>
     [JsonPropertyName("collision")] public CollisionBox Collision { get; set; } = new();
 
+    /// <summary>
+    /// 特效锚点（相对脚点）。剧情 <c>effect</c> 把表情／光效挂在这个点上；
+    /// 缺省是 (0,0)，即脚点本身。对应原版 <c>actor.effectAnchor ?? {x:0,y:0}</c>。
+    /// </summary>
+    [JsonPropertyName("effectAnchor")] public AnchorPoint? EffectAnchor { get; set; }
+
+    /// <summary>头顶锚点（相对脚点），头顶状态条与标记用；缺省按 (0,0)。</summary>
+    [JsonPropertyName("headAnchor")] public AnchorPoint? HeadAnchor { get; set; }
+
     public bool HasClip(string name) => Clips.ContainsKey(name);
 
     /// <summary>
@@ -100,4 +109,15 @@ public sealed class CollisionBox
     [JsonPropertyName("width")] public float Width { get; set; } = 16f;
 
     [JsonPropertyName("height")] public float Height { get; set; } = 16f;
+}
+
+/// <summary>
+/// 一个相对脚点的锚点，只有位置没有尺寸。用于 <c>effectAnchor</c>／<c>headAnchor</c>：
+/// 这两处在内容里是 <c>{x, y}</c>，与碰撞盒的四个字段不是同一个形状。
+/// </summary>
+public sealed class AnchorPoint
+{
+    [JsonPropertyName("x")] public float X { get; set; }
+
+    [JsonPropertyName("y")] public float Y { get; set; }
 }

@@ -90,6 +90,14 @@ public partial class WorldScene : Node2D
     /// <summary>音频：目录、两条循环轨与音效池。对应原版 <c>app.audio</c>。</summary>
     private GameAudio? _audio;
 
+    /// <summary>
+    /// world 命令的场景落点。演出项 <c>world-object</c> 内嵌的 command 也走这一份
+    /// （原版两者调的是同一个 <c>StoryWorldPort</c>）。
+    /// </summary>
+    private SceneWorldCommands WorldSink => _worldSink ??= new SceneWorldCommands(this);
+
+    private SceneWorldCommands? _worldSink;
+
     /// <summary>键位编辑器（原版 <c>ControlLayoutEditor</c>）。</summary>
     private ControlLayoutEditor? _layoutEditor;
     private Label _hudNotice = null!;
@@ -5007,11 +5015,34 @@ public partial class WorldScene : Node2D
                 _stage.SetMapEffect(StoryType.Bool(item, "enabled"));
                 return;
 
+            // 剧情特效两种：挂在演员身上的（表情、光效）与放在地图坐标上的。
+            // 对应 story-presenter 的 effect／location-effect 两个分支。
             case "effect":
+                _stage.Effect(item);
+                return;
+
             case "location-effect":
-            case "refresh-appearance":
+                _stage.LocationEffect(item);
+                return;
+
+            // 世界物件：把物件按内嵌的 world 命令摆上舞台。对应原版 world-object 分支
+            // （它就是把 command 当成一条 world:place 执行，然后由舞台投影出来）。
             case "world-object":
-                // 特效与世界物件各自需要一层系统，先记类型不静默跳过。
+            {
+                if (!item.TryGetProperty("command", out var command))
+                {
+                    _unsupportedStoryTypes.Add("world-object（缺 command）");
+                    return;
+                }
+
+                var skipped = new List<string>();
+                WorldCommands.Apply(command, WorldSink, skipped);
+                foreach (var note in skipped) _unsupportedStoryTypes.Add(note);
+                return;
+            }
+
+            case "refresh-appearance":
+                // 外观刷新要重算演员素材，等外观系统接上再做，先记类型不静默跳过。
                 _unsupportedStoryTypes.Add(StoryType.Of(item));
                 return;
 

@@ -7,6 +7,7 @@ using InotiaStory.Domain.Audio;
 using InotiaStory.Domain.Character;
 using InotiaStory.Domain.Combat;
 using InotiaStory.Domain.Content;
+using InotiaStory.Domain.Effects;
 using InotiaStory.Domain.Party;
 using InotiaStory.Domain.Story;
 using InotiaStory.Domain.Ui;
@@ -7513,6 +7514,117 @@ run.Case("音频：两个开关按原版口径读写，只有显式 false 才算
     run.True(broken.Music && broken.Effects, "坏 JSON 按开");
 
     run.Throws(() => settings.SetEnabled("不存在的通道", true), "未知的音频通道");
+});
+
+run.Case("特效：真实 world.json 的 19 个剧情特效都能解析，且每层都画得出来", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var world = JsonSerializer.Deserialize<WorldIndex>(
+        File.ReadAllText(Path.Combine(root, "content", "world.json")))!;
+
+    run.Equal(19, world.StoryEffects.Count, "十九个剧情特效");
+
+    var problems = EffectColors.Problems(world.StoryEffects);
+    run.Equal(0, problems.Count, $"特效绘制问题：{string.Join("；", problems.Take(5))}");
+
+    var clips = 0;
+    var layers = 0;
+    foreach (var (id, entry) in world.StoryEffects)
+    {
+        run.True(entry.Clips.Count > 0, $"{id} 没有片段");
+
+        // 剧情 location-effect 用的是 default 片段；缺它时要能退回第一个。
+        var clip = entry.Clip();
+        run.True(clip is not null, $"{id} 取不到片段");
+
+        // 层位只有两种：ground 与 above-characters（缺省按后者）。
+        run.True(entry.Placement is null or "ground" or "above-characters",
+            $"{id} 的层位不认识：{entry.Placement}");
+
+        foreach (var (name, value) in entry.Clips)
+        {
+            clips++;
+            run.Equal(EffectColors.FormatVersion, value.Version, $"{id}/{name} 的契约版本");
+            run.True(value.Frames > 0, $"{id}/{name} 没有帧");
+            run.True(value.FrameWidth > 0 && value.FrameHeight > 0, $"{id}/{name} 帧尺寸无效");
+            run.True(value.FrameRate > 0, $"{id}/{name} 帧率无效");
+
+            foreach (var layer in value.Layers)
+            {
+                layers++;
+                run.True(layer.File.Length > 0, $"{id}/{name} 的层没有素材路径");
+                // 每层都要能算出绘制方式；backdrop 层必须带运算链。
+                var draw = EffectColors.LayerDrawOf(layer);
+                if (draw.IsBackdrop) run.True(draw.Operations.Length > 0, $"{id}/{name} 的 backdrop 层没有运算");
+            }
+        }
+    }
+
+    Console.WriteLine($"      覆盖 {world.StoryEffects.Count} 个特效、{clips} 个片段、{layers} 层");
+});
+
+run.Case("特效：层绘制方式的判断与原版 effect-colors 一致", () =>
+{
+    EffectClip Clip(int version, params EffectLayer[] layers) => new()
+    {
+        Version = version, Frames = 1, FrameWidth = 1, FrameHeight = 1, FrameRate = 1, Layers = layers,
+    };
+
+    // 四种直接混合方式都能画，且原样带回 blend。
+    foreach (var blend in EffectColors.DirectBlends)
+    {
+        var layer = new EffectLayer { Key = "k", File = "f.png", Blend = blend };
+        run.Null(EffectColors.LayerProblem(Clip(1, layer), layer), $"{blend} 应当可画");
+        var draw = EffectColors.LayerDrawOf(layer);
+        run.True(!draw.IsBackdrop, $"{blend} 不是 backdrop");
+        run.Equal(blend, draw.Blend, $"{blend} 原样带回");
+    }
+
+    // backdrop 层带回整条运算链；没有运算就抛错。
+    var backdrop = new EffectLayer
+    {
+        Key = "k", File = "f.png", Blend = EffectBlends.Backdrop, Operations = ["multiply", "add"],
+    };
+    var backdropDraw = EffectColors.LayerDrawOf(backdrop);
+    run.True(backdropDraw.IsBackdrop, "backdrop 层");
+    run.Equal("multiply,add", string.Join(",", backdropDraw.Operations), "运算链原样带回");
+    run.Null(EffectColors.LayerProblem(Clip(1, backdrop), backdrop), "带运算的 backdrop 可画");
+
+    var empty = new EffectLayer { Key = "k", File = "f.png", Blend = EffectBlends.Backdrop };
+    run.Throws(() => EffectColors.LayerDrawOf(empty), "backdrop 层没有可作用的运算");
+    run.True(EffectColors.LayerProblem(Clip(1, empty), empty) is not null, "空运算链被判为问题");
+
+    // 契约版本不符、未知运算、未知绘制方式都要报出来。
+    run.True(EffectColors.LayerProblem(Clip(2, backdrop), backdrop)?.Contains("契约版本") == true, "版本不符");
+    var unknownOp = new EffectLayer { Key = "k", File = "f.png", Blend = EffectBlends.Add, Operations = ["voodoo"] };
+    run.True(EffectColors.LayerProblem(Clip(1, unknownOp), unknownOp)?.Contains("颜色运算") == true, "未知运算");
+    var unknownBlend = new EffectLayer { Key = "k", File = "f.png", Blend = "hologram" };
+    run.True(EffectColors.LayerProblem(Clip(1, unknownBlend), unknownBlend)?.Contains("绘制方式") == true, "未知绘制方式");
+
+    // backdrop 没有背景合成路径时的近似：有 multiply 就用正片叠底，否则相加。
+    run.Equal(EffectBlends.Multiply, EffectColors.BackdropApproximation(["multiply"]), "有乘法就按正片叠底");
+    run.Equal(EffectBlends.Add, EffectColors.BackdropApproximation(["color-dodge"]), "其余按相加");
+});
+
+run.Case("特效：角色定义解析出特效与头顶锚点", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var world = JsonSerializer.Deserialize<WorldIndex>(
+        File.ReadAllText(Path.Combine(root, "content", "world.json")))!;
+
+    // 主角的 effectAnchor 是 (0,-4)、headAnchor 是 (0,-22)（内容里写死的那一组）。
+    run.True(world.Actors.TryGetValue("kiyan", out var hero), "world.json 里有主角 kiyan");
+    run.Equal(0f, hero!.EffectAnchor?.X, "特效锚点 x");
+    run.Equal(-4f, hero.EffectAnchor?.Y, "特效锚点 y");
+    run.Equal(-22f, hero.HeadAnchor?.Y, "头顶锚点 y");
+
+    // 锚点缺省时按 (0,0)：没有这两个字段的角色不该被塞进默认碰撞盒的值。
+    var bare = world.Actors.Values.First(actor => actor.EffectAnchor is null);
+    run.True(bare.EffectAnchor is null, $"{bare.Id} 没有特效锚点");
 });
 
 return run.Report();

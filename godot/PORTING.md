@@ -1543,6 +1543,32 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
   已经做的缓解是 `GameAudio.Shutdown()` 在 `Quit()` 之前停播、摘节点、释放解码缓存；
   剩下的窗口在引擎内部，代码侧无法进一步收敛。**不影响功能与存档**，只是退出日志噪音。
 
+## 本轮：剧情特效与世界物件（对照 `src/rendering/effects.ts` + `story-presenter.ts`）
+
+剧本演出项最后两类补齐。至此 `--storyaudit 700` 的「未实现演出」稳定为 **0 类**。
+
+| 原项目 | 这里 | 说明 |
+|---|---|---|
+| `content.ts` 的 `EffectClip`／`EffectLayer`／`StoryEffects` | `domain/Content/WorldIndex.cs` | `world.json` 的 `storyEffects`（19 个特效）解析出片段、层、层位；`ActorDefinition` 补 `effectAnchor`／`headAnchor` |
+| `rendering/effect-colors.ts` | `domain/Effects/EffectColors.cs` | 层怎么画（四种直接混合 + `backdrop`）、契约版本校验、`backdrop` 的近似规则、整份内容的问题清单 |
+| `rendering/effects.ts` 的 `createEffect`／`setEffectClip` | `scripts/Rendering/EffectSprite.cs` | 横向片带切 `AtlasTexture` 帧、按 `frameRate` 推进、锚点比例换算、层混合材质、播完自毁 |
+| `story-presenter` 的 `effect` 分支 | `StoryStage.Effect` | 挂在演员身上，锚点取 `effectAnchor`；演员不可见时不画（原版那条注释：别让感叹号单独浮在地图上） |
+| `story-presenter` 的 `location-effect` 分支 | `StoryStage.LocationEffect` | 按地图像素坐标放置，按 `placement` 分到地面层（`ZIndex = -1`）或角色之上 |
+| `story-presenter` 的 `world-object` 分支 | `WorldScene.PlayPresentation` + `WorldSink` | 内嵌的 `command` 走同一条 `WorldCommands.Apply`（原版两者调同一个 `StoryWorldPort`），786 处全部落地 |
+
+新增测试 3 条（真实 `world.json` 的 19 个特效逐层校验、层绘制规则与版本/未知运算/未知方式、
+角色锚点解析），域测试 241 → **244 条全绿**。
+
+实现差异（行为对齐，机制不同）：
+
+- **`backdrop` 层按最接近的混合画**。原版这两类运算要读背景像素（颜色减淡按背景截顶），
+  导出阶段单独标出来；读背景的合成路径两边都还没有，所以按「有 multiply 就正片叠底、否则相加」
+  处理——这条规则照抄 `backdropApproximation`，与 TS 版完全一致。
+- **特效不做图集合并**。原版把帧打进 `effect-atlas` 页；这里直接从横向片带切帧，
+  省掉构建期的图集生成步骤，画面相同（同一批 PNG、同一组帧矩形）。
+- **`refresh-appearance` 仍未实现**：它要重算演员素材（换装／外观替换），
+  属于外观系统，与本轮的静态特效不是一回事。
+
 ## 待迁移（按依赖顺序）
 
 1. **表现层派发与世界接线**（`combat-action-dispatcher.ts` 与 `world-combat.ts` 的命中提交）：
@@ -1564,9 +1590,9 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
    （`validateSceneSnapshot`／`prepareCombatRestore`）等世界快照系统。
 6. **Android 导出**。导出时只复制被引用的素材，否则 192MB 会整包进 APK。中文字体已用 `SystemFont` 解决，
    导出时确认系统字体可用。
-7. **剧本演出项**。本轮补完音频三种（`sound`／`stop-audio`／`music`）与 `map-effect`，
-   仍记进「未实现」的是 `effect`（1686 处）、`world-object`（786 处）、
-   `location-effect`（21 处）、`refresh-appearance`（7 处）——都需要特效层与世界物件系统。
+7. **剧本演出项已全部接通**（本轮补完 `effect`／`location-effect`／`world-object`）。
+   唯一还记进「未实现」的是 `refresh-appearance`（7 处）——它要重算演员素材，
+   属于外观系统（换装／外观替换），不是静态特效。
    注：`skill` 与 `map-visible` 两种命令在 `campaign.json` 里**根本不存在**（逐类型统计过），
    此前把它们列进待迁移是迁移期的假设，已从清单撤掉。
 
@@ -1599,8 +1625,10 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 - 主角换图时代码只换朝向，不重建动画；其他人物每次切图重建。
 - 角色片段只取第一层（多层用于叠加衣物／武器）。
 - `screen` 混合模式未实现，会打印警告后按普通叠加绘制。
-- 剧本里 `effect` / `world-object` / 音频还没做：特效层、动态世界物件、音轨各需要一套系统。其余舞台指令（登场／转身／走位／退路／镜头）已能演；舞台走位与玩家共用 A*，撞墙会绕路。
-- `near` 触发用事件表里的落点近似（半径 96 像素），原版按「靠近某个世界物件」判定——等 `world-object` 系统接上再对齐。
+- **剧本演出项已全部接通**（`effect`／`location-effect`／`world-object`／`sound`／`stop-audio`／`music`／`map-effect`），
+  只剩 `refresh-appearance`（要外观系统）。舞台走位与玩家共用 A*，撞墙会绕路。
+- `near` 触发用事件表里的落点近似（半径 96 像素），原版按「靠近某个世界物件」判定——
+  `world-object` 的摆放已经进世界状态，但「靠近判定」还没改成读那份状态。
 - `battle` 触发（19 条，如敌人血量低于 30%）等仇恨与技能系统。
 - 遭遇战的敌人出手已走原版节奏（`basicAttacks` 周期与命中帧），但没有技能、仇恨与刷怪计时；胜利判定是「清场」。
 - **剧本命令已实现**：任务状态、旗标、物品给收、金钱给收、世界可见性（`world`）、
