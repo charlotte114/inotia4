@@ -5504,6 +5504,337 @@ static ResolvedBasicAttack FakeAttack(int strikeFrame, BasicAttackStrike[]? stri
     Sequence = new Dictionary<string, int[]>(),
 };
 
+// ── 仇恨账本（对照 src/domain/combat-threat.ts） ─────────────────────────
+
+run.Case("仇恨算式：减率、近身与远程权重、治疗与状态", () =>
+{
+    run.Equal(75, ThreatLedger.ReduceThreat(100, 250));
+    run.Equal(100, ThreatLedger.ReduceThreat(100));
+
+    // 矩形距离超过 30 单位按远程计（80%），近身保持 100%。
+    run.Equal(100, ThreatLedger.CalculateDamageThreat(100, 10));
+    run.Equal(80, ThreatLedger.CalculateDamageThreat(100, 31));
+    run.Equal(0, ThreatLedger.CalculateDamageThreat(0, 10));
+
+    // 治疗：近身权重 20、远程 15，再除以一百万。
+    run.Equal(20, ThreatLedger.CalculateHealingThreat(1000, 10));
+    run.Equal(15, ThreatLedger.CalculateHealingThreat(1000, 31));
+
+    // 状态：等级 × 200 ÷ 十万。
+    run.Equal(100, ThreatLedger.CalculateStateThreat(50));
+});
+
+run.Case("仇恨账本：新增、抬分、切换阈值与清空", () =>
+{
+    var ledger = new ThreatLedger();
+    run.True(ledger.Add("enemy-1", "player", 100, 3));
+    run.Equal(100, ledger.Score("enemy-1", "player"));
+
+    ledger.Add("enemy-1", "ally", 105, 4);
+    // 105 没超过当前目标的 110%，保持原目标。
+    run.Equal("player", ledger.Select("enemy-1", "player", _ => true));
+
+    ledger.Add("enemy-1", "ally", 120, 5);
+    run.Equal("ally", ledger.Select("enemy-1", "player", _ => true));
+
+    // 只升不降：已经高于下限时不动，也不刷新更新时间。
+    run.False(ledger.RaiseTo("enemy-1", "ally", 50, 9));
+    run.True(ledger.RaiseTo("enemy-1", "ally", 400, 10));
+    run.Equal(400, ledger.Score("enemy-1", "ally"));
+
+    // 嘲讽把同阵营竞争者压到施法者分数的 80%（500 × 80 ÷ 100）。
+    ledger.Add("enemy-1", "taunter", 500, 11);
+    ledger.Add("enemy-1", "rival", 900, 12);
+    run.True(ledger.ClampCompetitors("enemy-1", "taunter", _ => true));
+    run.Equal(400, ledger.Score("enemy-1", "rival"));
+    run.Equal(500, ledger.Score("enemy-1", "taunter"));
+
+    ledger.ClearOwner("enemy-1");
+    run.True(ledger.Score("enemy-1", "player") is null);
+});
+
+run.Case("仇恨账本：越距衰减、来源门与快照校验", () =>
+{
+    var ledger = new ThreatLedger();
+    ledger.Add("enemy-1", "player", 100, 1);
+    ledger.Add("enemy-1", "near", 3, 1);
+
+    // 越距的一次先减半再扣 10；不到 1 的条目直接删掉。
+    ledger.Decay((_, _) => true);
+    run.Equal(40, ledger.Score("enemy-1", "player"));
+    run.True(ledger.Score("enemy-1", "near") is null);
+
+    // 嘲讽来源门拒绝时不会建条目。
+    run.False(ledger.Add("enemy-1", "other", 10, 2, new ThreatAdditionRules(AllowedSourceId: "player")));
+    run.True(ledger.Score("enemy-1", "other") is null);
+
+    var snapshot = ledger.CaptureState();
+    var restored = new ThreatLedger();
+    restored.RestoreState(snapshot);
+    run.Equal(40, restored.Score("enemy-1", "player"));
+
+    var duplicated = new ThreatLedgerState
+    {
+        Entries =
+        [
+            new ThreatEntry { OwnerId = "a", SourceId = "b", Score = 1, UpdatedTick = 0 },
+            new ThreatEntry { OwnerId = "a", SourceId = "b", Score = 2, UpdatedTick = 0 },
+        ],
+    };
+    run.Throws(() => restored.RestoreState(duplicated), "仇恨快照包含重复来源");
+});
+
+// ── 仇恨系统（对照 src/domain/combat-threat-system.ts） ──────────────────
+
+run.Case("仇恨系统：发现只记一次，按存在权重建账", () =>
+{
+    var port = new TestThreatPort();
+    port.Add("enemy-1", "enemy", level: 10);
+    port.Add("player", "player", role: CombatThreatRole.Player);
+    var threat = port.System;
+
+    threat.Notice("enemy-1", "player");
+    // 存在仇恨 = trunc((等级 + 10) × 权重 ÷ 10) = trunc(20 × 10 ÷ 10)。
+    run.Equal(20, port.LedgerScore("enemy-1", "player"));
+    run.Equal("player", threat.Select("enemy-1", null));
+
+    threat.Notice("enemy-1", "player");
+    run.Equal(20, port.LedgerScore("enemy-1", "player"));
+
+    // 倒地来源不再可选。
+    port.Add("player", "player", role: CombatThreatRole.Player, active: false);
+    run.True(threat.Select("enemy-1", null) is null);
+});
+
+run.Case("仇恨系统：伤害记账与召唤物登场抢仇恨", () =>
+{
+    var port = new TestThreatPort();
+    port.Add("enemy-1", "enemy", level: 10, position: new Vec2(0, 0));
+    port.Add("player", "player", position: new Vec2(40, 0));
+    port.Add("summon", "player", role: CombatThreatRole.Summon, position: new Vec2(40, 0));
+    var threat = port.System;
+
+    threat.Notice("enemy-1", "player");
+    var before = port.LedgerScore("enemy-1", "player") ?? 0;
+    threat.Damage("player", "enemy-1", 100);
+    run.Equal(before + 100, port.LedgerScore("enemy-1", "player"));
+
+    // 召唤物被发现时抬到当前最高分的 120%。
+    threat.Notice("enemy-1", "summon");
+    var summonScore = port.LedgerScore("enemy-1", "summon") ?? 0;
+    run.Equal((int)Math.Ceiling((before + 100) * 120 / 100.0), summonScore);
+    run.Equal("summon", threat.Select("enemy-1", null));
+});
+
+run.Case("仇恨系统：清场与移除角色", () =>
+{
+    var port = new TestThreatPort();
+    port.Add("enemy-1", "enemy", level: 5);
+    port.Add("player", "player");
+    var threat = port.System;
+
+    threat.Notice("enemy-1", "player");
+    run.True(threat.Has("enemy-1", "player"));
+    threat.ClearOwner("enemy-1");
+    run.False(threat.Has("enemy-1", "player"));
+
+    threat.Notice("enemy-1", "player");
+    threat.RemoveActor("player");
+    run.False(threat.Has("enemy-1", "player"));
+});
+
+// ── 状态能力与察觉范围 ───────────────────────────────────────────────────
+
+run.Case("状态能力：睡眠与眩晕不能行动，定身只限制移动", () =>
+{
+    var sleeping = CombatStateRules.Capabilities(["sleep"]);
+    run.False(sleeping.CanAct);
+    run.False(sleeping.CanMove);
+
+    var immobilized = CombatStateRules.Capabilities(["immobilized"]);
+    run.True(immobilized.CanAct);
+    run.False(immobilized.CanMove);
+
+    var stealthed = CombatStateRules.Capabilities(["stealthed"]);
+    run.False(stealthed.CanTarget, "敌对选取看不到隐身");
+    run.True(CombatStateRules.Capabilities(["stealthed"], hostile: false).CanTarget, "盟友治疗仍可选");
+
+    run.False(CombatStateRules.Capabilities(["ambush"]).CanAutoApproach);
+    run.False(CombatStateRules.Capabilities(["damage-immune"]).CanReceiveDamage);
+});
+
+run.Case("察觉范围：普通按自身，全图参战至少覆盖地图对角", () =>
+{
+    var ordinary = new EnemyBehavior { AwarenessRangeUnits = 12 };
+    run.Equal(12, EnemyEngagement.AwarenessRangeUnits(ordinary, null));
+
+    var mapWide = new EnemyBehavior { AwarenessRangeUnits = 12, Engagement = "map-wide" };
+    // (640 + 480) ÷ 8 + 2 = 142。
+    run.Equal(142, EnemyEngagement.AwarenessRangeUnits(mapWide, new Rect(0, 0, 640, 480)));
+
+    var smallMap = new EnemyBehavior { AwarenessRangeUnits = 300, Engagement = "map-wide" };
+    run.Equal(300, EnemyEngagement.AwarenessRangeUnits(smallMap, new Rect(0, 0, 64, 64)),
+        "自身察觉更远时取自身");
+
+    run.Throws(() => EnemyEngagement.AwarenessRangeUnits(mapWide, null), "全图参战的敌人缺少地图边界");
+});
+
+// ── 敌人 AI（对照 src/domain/enemy-ai.ts） ───────────────────────────────
+
+run.Case("敌人 AI：主动怪靠仇恨发现目标并追近", () =>
+{
+    var port = new TestEnemyPort("enemy-1", new Vec2(0, 0), new Vec2(120, 0))
+    {
+        ThreatPort = new TestEnemyThreat(),
+        TargetId = "player",
+    };
+    var behavior = new EnemyBehavior
+    {
+        Aggression = "active",
+        AwarenessRangeUnits = 20,
+        CanMove = true,
+        MoveSpeedPxPerSecond = 40,
+    };
+    var controller = new EnemyController("enemy-1", behavior, FakeAttack(2), port);
+
+    controller.Step();
+
+    run.Equal("player", controller.CurrentTargetId());
+    run.Equal("chasing", controller.ActionState());
+    run.True(port.Threat is not null);
+    // 追近要么先直走、要么已经拿到路径点，两者都算「动起来了」。
+    run.True(port.Moves + port.Followed > 0, "主动怪要开始靠近");
+});
+
+run.Case("敌人 AI：被动怪挨打之前不理人", () =>
+{
+    var port = new TestEnemyPort("enemy-1", new Vec2(0, 0), new Vec2(24, 0))
+    {
+        ThreatPort = new TestEnemyThreat(),
+        TargetId = "player",
+    };
+    var behavior = new EnemyBehavior { Aggression = "passive", AwarenessRangeUnits = 20 };
+    var controller = new EnemyController("enemy-1", behavior, FakeAttack(2), port);
+
+    for (var frame = 0; frame < 10; frame += 1) controller.Step();
+    run.True(controller.CurrentTargetId() is null, "没被打过就不该有目标");
+
+    // 挨打：记账之后出现目标。
+    ((TestEnemyThreat)port.ThreatPort!).Add("player", 50);
+    controller.Step();
+    run.Equal("player", controller.CurrentTargetId());
+});
+
+run.Case("敌人 AI：察觉范围外不接战，全图参战不设限", () =>
+{
+    var port = new TestEnemyPort("enemy-1", new Vec2(0, 0), new Vec2(400, 0))
+    {
+        ThreatPort = new TestEnemyThreat(),
+        TargetId = "player",
+    };
+    var near = new EnemyController("enemy-1", new EnemyBehavior { Aggression = "active", AwarenessRangeUnits = 10 },
+        FakeAttack(2), port);
+    near.Step();
+    run.True(near.CurrentTargetId() is null, "400 像素远，10 个单位察觉不到");
+});
+
+run.Case("敌人 AI：aggression none 完全不动手", () =>
+{
+    var port = new TestEnemyPort("enemy-1", new Vec2(0, 0), new Vec2(16, 0));
+    var controller = new EnemyController("enemy-1", new EnemyBehavior { Aggression = "none" }, FakeAttack(2), port);
+
+    controller.Step();
+    run.Equal("idle", controller.ActionState());
+    run.True(controller.CurrentTargetId() is null);
+    run.Equal(0, port.Moves + port.Followed);
+});
+
+run.Case("敌人 AI：没有仇恨端口时按最近的敌对候选选人", () =>
+{
+    var port = new TestEnemyPort("enemy-1", new Vec2(0, 0), new Vec2(48, 0)) { TargetId = "player" };
+    var behavior = new EnemyBehavior { Aggression = "active", AwarenessRangeUnits = 20, CanMove = true };
+    var controller = new EnemyController("enemy-1", behavior, FakeAttack(2), port);
+
+    controller.Step();
+    run.Equal("player", controller.CurrentTargetId());
+});
+
+run.Case("敌人 AI：追丢之后回家，到家转待机", () =>
+{
+    // 没有仇恨端口的敌人按「察觉范围」判追丢（原版 lost 的第三条）。
+    var port = new TestEnemyPort("enemy-1", new Vec2(8, 0), new Vec2(72, 0))
+    {
+        HomePoint = new Vec2(0, 0),
+    };
+    var behavior = new EnemyBehavior
+    {
+        Aggression = "active",
+        AwarenessRangeUnits = 10,
+        CanMove = true,
+        MoveSpeedPxPerSecond = 40,
+    };
+    var controller = new EnemyController("enemy-1", behavior, FakeAttack(2), port);
+
+    controller.Step();
+    run.Equal("player", controller.CurrentTargetId());
+    run.Equal("chasing", controller.ActionState());
+
+    // 目标跑远到察觉范围之外：下一次决策就回家。
+    port.Target = port.Target with { Position = new Vec2(4000, 0) };
+    controller.Step();
+    run.Equal("returning", controller.ActionState());
+    run.True(controller.CurrentTargetId() is null);
+
+    // 已经站在家门口：下一次决策直接转待机。
+    port.Self = port.Self with { Position = port.HomePoint };
+    controller.Step();
+    run.Equal("idle", controller.ActionState());
+});
+
+run.Case("敌人 AI：闲逛按待机时长与随机数迈步", () =>
+{
+    var port = new TestEnemyPort("enemy-1", new Vec2(0, 0), new Vec2(400, 0))
+    {
+        TargetId = "player",
+        // 100 → move=1（迈步）、turn=0（转身）；步数取两次 1..4 抽样的平均。
+        Random = () => 0.01,
+    };
+    var behavior = new EnemyBehavior
+    {
+        Aggression = "passive",
+        AwarenessRangeUnits = 1,
+        CanMove = true,
+        CanTurn = true,
+        MoveSpeedPxPerSecond = 40,
+        Wander = new EnemyWander { IdleDurationMs = 120 },
+    };
+    var controller = new EnemyController("enemy-1", behavior, FakeAttack(2), port, port.Random);
+
+    controller.Step();
+    run.Equal("idle", controller.ActionState(), "待机时间没到不迈步");
+
+    controller.Step();
+    run.Equal("wandering", controller.ActionState());
+    run.True(port.Followed > 0, "迈步要交给物理系统一条路径");
+});
+
+run.Case("敌人 AI：释放条件按生命千分比与每场一次", () =>
+{
+    var port = new TestEnemyPort("enemy-1", new Vec2(0, 0), new Vec2(400, 0))
+    {
+        HealthValue = (30, 100),
+        TargetId = "player",
+    };
+    var controller = new EnemyController("enemy-1", new EnemyBehavior { Aggression = "passive" }, FakeAttack(2), port);
+
+    run.True(controller.ReleaseAllowed("always", false, "skill-a"));
+    run.True(controller.ReleaseAllowed("hp-below-30", false, "skill-a"));
+    run.True(controller.ReleaseAllowed("hp-below-95", false, "skill-a"), "30% 已经低于 95% 的阈值，可放");
+
+    port.HealthValue = (96, 100);
+    run.False(controller.ReleaseAllowed("hp-below-95", false, "skill-a"));
+});
+
 return run.Report();
 
 /// <summary>沿路点累加长度，用来区分「绕行」和「斜穿」。</summary>
@@ -5777,6 +6108,159 @@ sealed class FakeAutoSavePorts : IAutoSavePorts
     public bool Enabled() => EnabledOn;
 
     public bool Locked() => LockedOn;
+}
+
+/// <summary>仇恨系统用例：一张内存里的角色表，账本断言直接读它。</summary>
+sealed class TestThreatPort : ICombatThreatPort
+{
+    private readonly Dictionary<string, CombatThreatActor> _actors = [];
+    private readonly CombatThreatSystem _system;
+    public long Tick { get; set; }
+
+    // 账本只通过系统自己的公开入口读写，断言也用同一个入口拿分数。
+    public TestThreatPort() => _system = new CombatThreatSystem(this);
+
+    public CombatThreatSystem System => _system;
+
+    public void Add(
+        string id,
+        string team,
+        int level = 1,
+        CombatThreatRole? role = null,
+        bool active = true,
+        Vec2? position = null)
+    {
+        _actors[id] = new CombatThreatActor
+        {
+            Id = id,
+            Team = team,
+            Position = position ?? new Vec2(0, 0),
+            Bounds = new CollisionBox(),
+            Active = active,
+            Level = level,
+            SightRangeUnits = 12,
+            TracksThreat = team == "enemy",
+            Role = role,
+        };
+    }
+
+    public int? LedgerScore(string ownerId, string sourceId) =>
+        _system.CaptureState().Entries
+            .FirstOrDefault(entry => entry.OwnerId == ownerId && entry.SourceId == sourceId)?.Score;
+
+    public CombatThreatActor? Actor(string id) => _actors.GetValueOrDefault(id);
+
+    public IReadOnlyList<CombatThreatActor> Actors() => [.. _actors.Values];
+
+    public string? CurrentTarget(string ownerId) => null;
+
+    public long LogicTick() => Tick;
+
+    public int GenerationRate(string sourceId) => 1000;
+
+    public int ReductionRate(string sourceId) => 0;
+
+    public (int Physical, int Magic) NormalDamage(string sourceId) => (100, 0);
+
+    public string? TauntSource(string ownerId) => null;
+
+    public void ApplyTaunt(string sourceId, string targetId)
+    {
+    }
+
+    public void CombatStarted(string ownerId)
+    {
+    }
+}
+
+/// <summary>敌人 AI 用例：一只敌人自己的仇恨视图（方法已绑定到它）。</summary>
+sealed class TestEnemyThreat : IEnemyThreatPort
+{
+    private readonly ThreatLedger _ledger = new();
+
+    public void Add(string source, int score) => _ledger.Add("self", source, score, 0);
+
+    public void Clear() => _ledger.ClearOwner("self");
+
+    public string? Select(string? current) => _ledger.Select("self", current, _ => true);
+
+    public void Notice(string source) => _ledger.Add("self", source, 1, 0);
+
+    public bool Has(string source) => _ledger.Score("self", source) is not null;
+}
+
+/// <summary>敌人 AI 用例：开阔地、只有一个目标、账本可选。</summary>
+sealed class TestEnemyPort : IEnemyPort
+{
+    public TestEnemyPort(string id, Vec2 self, Vec2 target)
+    {
+        Self = new Combatant(id, "enemy", self, new CollisionBox(), "south");
+        Target = new Combatant("player", "player", target, new CollisionBox(), "south");
+    }
+
+    public Combatant Self;
+    public Combatant Target;
+    public string? TargetId;
+    public (int Current, int Maximum)? HealthValue;
+    public Vec2 HomePoint;
+    public Func<double> Random = () => 0.5;
+
+    public IEnemyThreatPort? ThreatPort;
+    public IEnemyThreatPort? Threat => ThreatPort;
+
+    public int Moves;
+    public int Followed;
+    public int Stops;
+    public string FacingValue = "south";
+    public Action<int>? PendingFrame;
+    public Action? PendingComplete;
+
+    public Combatant? Actor(string id) =>
+        id == Self.Id ? Self : id == Target.Id ? Target : null;
+
+    public IReadOnlyList<Combatant> Candidates() => [Target];
+
+    public string Facing() => FacingValue;
+
+    public void MoveToward(Vec2 position) => Moves += 1;
+
+    public void Stop() => Stops += 1;
+
+    public bool CanStand(Vec2 position) => true;
+
+    public Action Play(CombatAction action, Action<int> frame, Action complete)
+    {
+        PendingFrame = frame;
+        PendingComplete = complete;
+        FacingValue = action.Facing;
+        return () => { };
+    }
+
+    public void Contact(string casterId, string targetId, string hand)
+    {
+    }
+
+    public void FollowPath(Func<Vec2?> nextWaypoint)
+    {
+        Followed += 1;
+        // 物理系统会立刻问一次下一个路径点。
+        nextWaypoint();
+    }
+
+    /// <summary>让正在播的动作走完（原版由补间在时长到点后回调 complete）。</summary>
+    public void FinishPlayback()
+    {
+        PendingComplete?.Invoke();
+        PendingComplete = null;
+    }
+
+    public Vec2 Home() => HomePoint;
+
+    public (int Current, int Maximum)? Health(string id) => HealthValue;
+
+    public Rect NavigationBounds() => new(0, 0, 1024, 1024);
+
+    public void Face(string facing) => FacingValue = facing;
 }
 
 /// <summary>出手控制器用例：单角色假端口，只记调用轨迹。</summary>

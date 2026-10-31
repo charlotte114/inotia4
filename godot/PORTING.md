@@ -10,6 +10,8 @@
 
 **地图上的怪**：248 张图共 2553 个刷怪点按主角等级选档（例如训练场二层 35 个点，1 级只放 5 级档的 11 只），可破坏物槽会按 5%／2% 换成罐子怪或箱子怪；怪物按 `battle.json` 的 `behavior` 决定动不动手（树丛／罐子不还手，被动怪挨打才还手），击败后 60 秒复活、一次性生成点永久消失，血魔随存档往返。
 
+**怪物的行动**（照原版 `EnemyController` 逐个决策）：每 60 毫秒一次决策、每个物理步走一段路。主动怪按察觉范围把主角记进仇恨账本再扑上来，被动怪要挨过一次打才会还手；追近走八像素网格 A*（预算每渲染帧 512 个扩展，几十只怪一起算不卡），一路追不上就 180 毫秒重算、算不出路就 600 毫秒后再试。追丢、被撤下或仇恨清零之后自己走回出生点；带 `wander` 配置的怪在原地待机一段时间后按原版的掷骰规则闲逛（先掷要不要转身、再掷走几步）。
+
 **角色数值与初始装备**：1 级黑暗骑士按 `character-stats.json` + `items.json` 算出真实面板——徒手攻 10，配上职业初始的长剑与盾后是 **攻 18 / 魔攻 19 / 血 1672 / 防 24 / 减伤 230‰ / 命中 956‰ / 暴击 70‰ / 盾挡 120‰**。装备词条按原版算法掷骰（同一件装备永远同一组词条），强化等级按卷轴规则加值。
 
 **剧情演出与触发**：普通启动就是新的一局——先自动演开场（接下第一个任务），之后靠 593 条事件触发器推进：走到区域（`region`，178 条）、任务到状态（`quest`，192 条）、靠近物件（`near`，92 条）、选过选项（`choice`，101 条）、事件链（`event`，9 条）、进图（`map-entry`）。触发器每物理帧检查（窄区域轮询会漏），且先于出口判定（两者的区域常常重叠）。剧本遭遇战走原版那条路：`waitEncounter` 把遭遇登记成 `active` 交给世界名册布怪，剧情转 waiting、操作权交回玩家，清场或倒下后回填胜负，再从 `outcomes.won`／`lost` 续播。
@@ -156,7 +158,7 @@ godot/
     Content/                    地图、世界目录、角色定义、物品与装备数值、菜单面板与界面图
     Character/                  角色卡（等级/经验/技能点/加点/背包规则）、面板公式、装备实例、背包与快捷栏、技能进度
     Party/                      伙伴表、招募掷骰、伙伴技能成长、十八格名册与上阵
-    Combat/                     数值运算、伤害公式、命中结算、逻辑帧时钟
+    Combat/                     数值运算、伤害公式、命中结算、逻辑帧时钟、敌人 AI、仇恨账本、状态能力
     Story/                      剧本、任务簿、条件求值、NPC 交互
     Ui/                         版面常量、物品说明正文、动作菜单、金额与名称配色
     World/                      向量、矩形、通行判定、移动求解、寻路
@@ -167,15 +169,15 @@ godot/
 
 前几轮搬完角色卡、名册、存档域层、自动存档、系统页、存读档界面、队伍页、菜单三页的成员化、
 读档开局、操作区 HUD、标题页场景、掉落域层、掉落的世界接线、宝箱、职业选择、设置页与键位编辑器、
-敌人属性与世界敌人名册、剧情世界投影、剧情遭遇战、**基础攻击**（见下节）。下一轮从下面任一处接：
+敌人属性与世界敌人名册、剧情世界投影、剧情遭遇战、基础攻击、**敌人 AI 本体与仇恨账本**（见下节）。
+下一轮从下面任一处接：
 
-- **敌人 AI 本体**（`src/domain/enemy-ai.ts`、`enemy-engagement.ts`）：决策（选目标、巡逻、回位、
-  施法条件）还没迁；出手的「怎么打」已经是原版口径（`CombatController` 普攻 + `basicAttacks` 节奏），
-  还差的是「什么时候打谁」——仇恨表、威胁选择、寻路追近、巡逻与回家。
-- **战斗系统其余**（`combat*.ts` 技能与状态、玩家侧普攻与目标选择、经验结算）：敌人的出手节奏
-  本轮接上了（见下节）；玩家普攻还是占位（420 毫秒冷却 + 40 像素找最近怪 + 立即结算），技能、
-  状态、持续效果、召唤物、仇恨表与经验结算都没迁。击杀只掷掉落、不发经验；暴击光效的开关已经
-  存下来了，等战斗反馈素材系统（`battleCatalog.feedback`）搬进来才有画面可关。
+- **战斗系统其余**（`combat*.ts` 的技能与状态、玩家侧普攻与目标选择、经验结算）：敌人的「什么时候
+  打谁」本轮接上了（仇恨账本 + 决策状态机），但敌人配的**技能**还没有能施放的管道——
+  `CombatController` 只认普攻，`enemies[].skills` 也没解析，所以 AI 里那段技能筛选等于恒空。
+  玩家普攻仍是占位（420 毫秒冷却 + 40 像素找最近怪 + 立即结算）；状态、持续效果、召唤物、
+  资源恢复脉冲与经验结算都没迁。击杀只掷掉落、不发经验；暴击光效的开关已经存下来了，
+  等战斗反馈素材系统（`battleCatalog.feedback`）搬进来才有画面可关。
 - **设置页的两行音频条目**：音乐／音效要音频系统（`src/application/game-audio.ts`），
   现在 `if(audio)` 守卫下自然缺席；音频搬进来时这两行照原版位置（y=80／170）补上。
 
@@ -183,7 +185,7 @@ godot/
 
 ```bash
 dotnet build godot/InotiaStory.csproj
-dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 182 条，应全绿
+dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 198 条，应全绿
 "D:/Godot/…/Godot_v4.5.1-stable_mono_win64_console.exe" --path godot --headless -- --autoplay --exitcheck
 ```
 
@@ -191,7 +193,8 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 182 条�
 职业相关再补一条：`--classselect assassin --classstart --autoplay --exitcheck`，同样要切图成功、
 面板打印的是忍者（血 1592／攻 16）。设置相关补一条：`--settingscheck`（退出码 0）。
 敌人类再补一条：`--map training-dungeon-two --enemycheck`（退出码 0，日志里档位选中与上场数一致，
-并有 `普攻结算：贴身 90 帧，玩家生命 1672 → …` 一行——贴身怪按 basicAttacks 节奏打中玩家）。
+有 `普攻结算：贴身 90 帧，玩家生命 1672 → …` 一行——贴身怪按 basicAttacks 节奏打中玩家），
+以及 `仇恨接战：挨打前目标 无，挨打后 player` 一行——被动怪挨打之后才记目标。
 剧情世界再补一条：`--map training-dungeon-two --storycheck`（退出码 0：登记物件、在场标记、
 敌人禁用／换位／按名移除、出口开关、存档往返六项全过）。
 剧情遭遇战补两条：`--map shadow-forest-west --encountercheck`（退出码 0，上场 2/2、全灭判完成、
@@ -335,6 +338,14 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 182 条�
 | `story-world.ts` 的 `projectEntities` + `scene-visit.ts` | `WorldScene.SpawnMapActors` | 静态摆放掷出现判定 → 有效剧情摆放 → 剧情世界投影 → 场景节点（外观、朝向、可见性） |
 | `StoryWorldPort`／world 命令 | `domain/Story/WorldCommands.cs` | 九种 world 命令解析成 `StoryWorldCommand`，不认识的记跳过清单 |
 | `campaign.json` 的 `mapEntryPlacements` | `CampaignContent.EntryPlacements` + `Session.EnterMap` | 换图时按条件摆出人物，只活一次访问 |
+| `domain/combat-state.ts` | `domain/Combat/CombatStateRules.cs` | 五种状态键（sleep/stun/immobilized/stealthed/damage-immune/ambush）推出的五项能力 |
+| `domain/path-budget.ts` | `domain/Combat/PathBudget.cs` | 每渲染帧 512 个扩展，多个 AI 共享同一份额度 |
+| `domain/enemy-engagement.ts` | `domain/Combat/EnemyEngagement.cs` | 全图参战取「(宽+高)÷8+2」与自身察觉的较大者 |
+| `domain/combat-threat.ts`（整文件） | `domain/Combat/ThreatLedger.cs` | 伤害／治疗／状态三条仇恨算式；账本 256 条容量、110% 换目标、嘲讽压到 80%、越距减半再扣 10、快照校验 |
+| `domain/combat-threat-system.ts`（整文件） | `domain/Combat/CombatThreatSystem.cs` | 存在仇恨（等级+10）×角色权重、召唤物登场抬到 120%、`eligible` 过活动与隐身、`decay` 跳过当前目标 |
+| `domain/enemy-ai.ts`（整文件，技能那段除外） | `domain/Combat/EnemyAi.cs` | `EnemyController`：五态状态机、仇恨选敌、闲逛掷骰、回家、跨帧 A*（128／帧、施法前同步 1024、闲逛 512）、180 毫秒重算、600 毫秒失败重试、释放条件表 |
+| `world-combat.ts` 的 `buildEnemy` 端口 | `WorldScene.EnemyPort` / `EnemyThreatPort` / `ThreatPort` | 路径交给物理步、出生点、察觉边界、仇恨视图、`canFinishApproach` 看账本 |
+| `world-combat.ts` 的 `updateEnemies` | `WorldScene.UpdateCombat` + `MoveEnemy` | 决策在逻辑帧、位移在物理步；寻路预算每渲染帧复位 |
 
 ### 本轮新增（角色卡 · 队伍名册 · 技能成长）
 
@@ -1102,29 +1113,91 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 182 条�
 - **伤害与派发未接**：`damage`（`NumericCombatUnit` 的运算链）与 `dispatch.breaksStealth` 按原始 JSON
   留在内容里；命中数值仍由现有 `HitResolver` 按 `Fighter` 结算（原版是「先算进面板、结算再乘一次」，
   本实现的口径见 `HitResolver.RollPhysical` 注释）。
-- **接近是直线**：原版敌人用八像素网格 A* 追近（`EnemyPort.followPath`）；这里仍是直线 + 撞墙停。
-  A* 已有（`domain/World/Pathfinding.cs`），等敌人 AI 本体那一轮接上。
-- **状态系统缺席**：原版 `canTargetCombatant` 要看隐身等状态键（`combat-state.ts`），这里恒可选；
-  敌人的 `states` 字段尚未解析。
+- **接近已经改走 A***（本轮「敌人 AI 本体」接上）：追近按八像素网格寻路，见下节；
+  当时那条「直线 + 撞墙停」的占位实现已删除。
+- **状态系统缺席**：原版 `canTargetCombatant` 要看隐身等状态键（`combat-state.ts`），
+  这一轮把 `combatStateCapabilities` 与 `Combatant.States` 都接好了，但**没有任何东西会往里写键**
+  （状态施加要 `combat-conditions.ts` 与效果执行器），所以实际运行中恒为「什么都能做」。
 - **多帧补齐的口径**：渲染帧率高于逻辑帧时，控制器一次补齐被跳过的逻辑帧（与原版一致）；
   卡顿超过 4 帧就丢弃（原版没有上限，但那是 requestAnimationFrame 的世界）。
+  敌人 AI 的 `Step()` 也接在同一个循环里，所以掉帧时敌人决策会一起被限流。
+
+## 本轮：敌人 AI 本体（对照 `src/domain/enemy-ai.ts`）
+
+**对应原始文件**：`src/domain/enemy-ai.ts`（整文件，技能施放那一段除外）、
+`src/domain/enemy-engagement.ts`、`src/domain/combat-threat.ts`、`src/domain/combat-threat-system.ts`、
+`src/domain/combat-state.ts`、`src/domain/path-budget.ts`，
+接线对照 `src/scenes/world-combat.ts` 的 `buildEnemy`／`updateEnemies` 与 `src/scenes/world-combat.ts` 的仇恨端口。
+
+- **决策（`domain/Combat/EnemyAi.cs`，新建）**：`EnemyController` 的五态（idle／wandering／chasing／
+  attacking／returning）、`Tick` 的全部判定次序、`ReturnHome`／`AwaitTarget`／`Disable`／`Cancel`／
+  `Reset`／`Dispose`、`CaptureState`／`RestoreState`（含 `spentOnce` 与战斗快照）、
+  `OnContact`／`OnThreatAdded`／`TargetRemoved` 三条外部事件。
+- **寻路**：`Navigate` 的「换目标就丢搜索」「180 毫秒重算」「卡住判定」「搜索期间先直走」四条，
+  `BeginSearch`／`AdvanceSearch`（每次 128 扩展，从离当前位置最近的点续上）、
+  `ReachableNow`（施法前同步 1024 扩展）、闲逛的一次算完（512 扩展）。
+  预算来自 `PathBudget`，由场景每渲染帧复位。
+- **闲逛**：先累加待机时间，到点掷两次原生 1..100（要不要迈步、要不要转身），
+  步数取两次 1..4 抽样的平均值向下取整再乘 8 像素。
+- **仇恨**（`domain/Combat/ThreatLedger.cs`、`CombatThreatSystem.cs`，均新建）：伤害／治疗／状态
+  三条算式、存在权重 `{玩家 10, 佣兵 6, 召唤 15, 敌人 10}`、召唤物登场抬到最高分 120%、
+  换目标 110% 阈值、嘲讽压到 80%、越距 `(分数 >> 1) - 10`、256 条容量按最早更新淘汰、
+  快照拒绝重复来源与超容量。
+- **场景接线（`WorldScene`）**：`EnemyPort`（路径交给物理步、出生点、察觉边界、`canFinishApproach`
+  看账本）、`EnemyThreatPort`（绑定到这只怪的四个方法）、`ThreatPort`（仇恨系统看的世界）。
+  决策在逻辑帧（`Ai.Step()`），位移在物理步（`MoveEnemy`：剩余距离与速度取小，撞墙停）。
+  主角打中怪、怪打中主角都按原版调 `threat.damage()`；击杀／剧情移除／名册撤场／切图各清一次账本。
+- **验证**：域测试 182 → **198 条全绿**（新增 16 条：三条仇恨算式、账本切换与衰减与快照校验、
+  仇恨系统的发现／伤害／召唤抬分、状态五项能力、察觉范围、AI 的主动接战／被动还手／察觉外不接战／
+  `aggression none` 不动／无仇恨端口选最近／追丢回家／闲逛掷骰／释放条件）。
+  `--enemycheck` 新增一行「仇恨接战：挨打前目标 无，挨打后 player」，其余判据不变。
+
+### 敌人 AI 相关的差异
+
+- **技能施放那一段没搬**：原版 `tick` 里「按冷却、可否选取与释放条件筛出可用技能 → `combat.request(skill)`」
+  要战斗技能系统（`combat.ts` 的 `requestAction`、units 派发、连射、冲锋、背后瞬移），
+  那套还没迁；`enemies[].skills` 也没解析。所以 `EnemyController` 目前只走普攻分支，
+  带技能的怪在迁移版里只会普攻。**释放条件表（`hp-below-30/50/70/95/always`）与「每场一次」
+  的门已经按原版写好并有测试**，等能施放时直接接上即可。
+- **没有 `command()`**：原版那个方法给友方召唤物下达技能命令，召唤物系统整块没迁。
+- **仇恨衰减按原版脉冲节拍手工驱动**：原版在 `recoverResources` 的资源脉冲里调 `threat.decay()`，
+  脉冲本身（生命／魔法回复、再生药水）还没迁；这里用同一个 31 逻辑帧（1.86 秒）的节拍单独驱动衰减，
+  否则挨过一次打的敌人会永远咬着主角不放。脉冲系统搬进来时这一行应当并到脉冲里。
+- **`EnemySnapshot` 改名 `EnemyAiSnapshot`**：原版 `enemy-ai.ts` 与 `enemy-roster.ts` 各有一个同名类型，
+  C# 同一命名空间不能重名，名册那一份先占用了原名。
+- **`CombatSnapshot.cooldowns` 恒空**：冷却存储（`combat-cooldowns.ts`）属于技能系统，未迁。
+- **普攻命中仍是 `HitResolver` 直接结算**，不走原版「先算进面板、结算再乘一次」的运算链；
+  敌人之间的互相攻击（以及队友、召唤物）也没有实体可打——`candidates()` 里只有主角与同图敌人。
+- **`sightBonusUnits`（狙击这类射程加成）、`threatGenerationRate`／`threatReductionRate`
+  与 `normalDamage` 的伤害增幅**：都读战斗属性表，属性系统未迁，这里按原版默认值
+  （加成 0、生成率 1000、减率 0、增幅 0）。
+- **嘲讽（taunt）与状态仇恨没有触发点**：`tauntSource` 恒为「无来源限制」、`applyTaunt` 空实现，
+  因为它们都来自状态系统与召唤物；算式与账本方法都已就绪。
+- **全图参战（`engagement: map-wide`）的 Boss**：范围按原版公式取「(宽+高)÷8+2」，
+  但进图即全图仇恨要靠 `notice` 的候选扫描，而扫描里 `isAlive` 的过滤（原版多一条）没接，
+  目前按 `Actor()` 是否存在判断。
 
 ## 待迁移（按依赖顺序）
 
-1. **音频系统**：音乐／音效（`src/application/game-audio.ts`）整块没迁，设置页两行、
+1. **战斗系统本体**（`combat*.ts` 的技能、状态、玩家侧普攻与目标选择、资源恢复脉冲、经验结算）：
+   敌人 AI 的「什么时候打谁」已经接上，但「打出来是什么」还只有普攻一条路——
+   技能施放管道、状态施加（`combat-conditions.ts`）、持续效果、召唤物、仇恨的来源属性
+   与生命／魔法回复脉冲都等它。搬进来时顺带把 AI 里那段技能筛选、`command()`、
+   嘲讽触发点与资源脉冲里的 `threat.decay()` 一起补上。
+2. **音频系统**：音乐／音效（`src/application/game-audio.ts`）整块没迁，设置页两行、
    开箱／开门的音效、战斗音效都等它。搬进来之后设置页那两行按原版位置补上。
-2. **商店页剩下的两处**：格子拖动（买卖都是点选，原版也没有拖）、按数量买卖时的长按连加
+3. **商店页剩下的两处**：格子拖动（买卖都是点选，原版也没有拖）、按数量买卖时的长按连加
    （原版 `count-left/right` 只认点击，本作同）。NPC 的 `objective` 字段还没搬，所以商人判定少了那一条。
-3. **加载页**。当前切图只有 0.28 秒黑场，贴图解码是同步的，大地图会有一下卡顿。
-4. **存档的收尾**。域层、自动存档、系统页存／读／改名／删除、游戏内读档（原地恢复）
+4. **加载页**。当前切图只有 0.28 秒黑场，贴图解码是同步的，大地图会有一下卡顿。
+5. **存档的收尾**。域层、自动存档、系统页存／读／改名／删除、游戏内读档（原地恢复）
    都已搬完；**读档开局已通**，入口就是标题页（原版 menu scene 的存档列表）；
    `--continue <槽>` 与 `--titleplay <槽|new>` 保留为调试旗标。
    还欠：`saved-game-loader.ts` 的 prepare/install 两段式与中断保护属于场景替换管线
    （Godot 是单树切换、同步装配，没有可取消的间隙）；`prepareSavedGame` 的场景快照校验
    （`validateSceneSnapshot`／`prepareCombatRestore`）等世界快照系统。
-5. **Android 导出**。导出时只复制被引用的素材，否则 192MB 会整包进 APK。中文字体已用 `SystemFont` 解决，
+6. **Android 导出**。导出时只复制被引用的素材，否则 192MB 会整包进 APK。中文字体已用 `SystemFont` 解决，
    导出时确认系统字体可用。
-6. **剧本里的 `skill`／`map-visible` 两种命令**仍记进跳过清单：前者要技能系统，后者要地图可见性系统；
+7. **剧本里的 `skill`／`map-visible` 两种命令**仍记进跳过清单：前者要技能系统，后者要地图可见性系统；
    `item-drop` 的域层本轮已备好，等世界接线那轮接上。
 
 ## 已知差异与欠账
@@ -1143,8 +1216,8 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 182 条�
 - 伤害增幅只乘一次。原版 `fighter()` 把增幅预先算进 `physicalAttack`，`rollPhysicalHit` 又乘一次，本实现统一成「传原始值、只乘一次」，见 `HitResolver.RollPhysical` 的注释。
 - 战斗循环在「正式地图里有敌人」时照常跑。地图自带的 2553 个刷怪点这一轮接上了名册
   （按主角等级选档、可破坏物替换、击败后 60 秒复活/一次性生成点永久消失）；
-  敌人出手按原版节奏（见「本轮：基础攻击」），但没有技能、状态、持续效果、召唤物与仇恨表，
-  也不会巡逻、搜索与放技能。玩家普攻仍是占位（420 毫秒冷却 + 40 像素找最近怪）。
+  敌人出手按原版节奏，决策与追近走原版 AI（见「本轮：敌人 AI 本体」），
+  仍缺的是技能、状态、持续效果、召唤物与经验结算。玩家普攻仍是占位（420 毫秒冷却 + 40 像素找最近怪）。
 - 装备档位（`gradeVariants`）已解析并接入掷骰：`Roll` 接受档位播种，攻防、词条数、孔上限都按档走；开局装备仍走默认档（与职业默认档一致）。
 - **强化与宝石链路已接**（本轮）：`CharacterBagRules` 实现了 `Enchant`／`TargetProblem`／`ApplyUse`，
   所以卷轴的概率判定（大成功 +2、混沌卷轴失败降一级且不耗耐久）、耐久上限、孔满拒绝、

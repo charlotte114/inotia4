@@ -8,9 +8,28 @@ namespace InotiaStory.Domain.Combat;
 
 /// <summary>
 /// 参与动作的一方：身份、阵营、位置、碰撞盒与朝向。
-/// 对应原版 <c>Combatant</c>；<c>states</c> 那一组状态键属于状态系统，尚未迁。
+/// 对应原版 <c>Combatant</c>；<c>states</c> 那一组状态键由状态系统写入，未接时为空。
 /// </summary>
-public sealed record Combatant(string Id, string Team, Vec2 Position, CollisionBox Bounds, string? Facing = null);
+public sealed record Combatant(
+    string Id,
+    string Team,
+    Vec2 Position,
+    CollisionBox Bounds,
+    string? Facing = null,
+    IReadOnlyList<string>? States = null);
+
+/// <summary>
+/// 一次状态快照。原版 <c>CombatSnapshot</c>；<c>cooldowns</c> 要等冷却存储（技能系统）一起迁。
+/// </summary>
+public sealed record CombatSnapshot
+{
+    public required string State { get; init; }
+
+    public string? TargetId { get; init; }
+
+    public IReadOnlyDictionary<string, long> Cooldowns { get; init; } =
+        new Dictionary<string, long>();
+}
 
 /// <summary>
 /// 一次已经接受的动作。普攻只用得上这几个字段；技能相关的 <c>skill</c>／<c>charge</c>／
@@ -38,6 +57,9 @@ public interface ICombatPort
 
     IReadOnlyList<Combatant> Candidates();
 
+    /// <summary>世界被冻结时（演出、菜单暂停等）不推进动作。</summary>
+    bool IsPaused() => false;
+
     string Facing();
 
     void MoveToward(Vec2 position);
@@ -58,6 +80,11 @@ public interface ICombatPort
 
     /// <summary>接近结束时目标是否还算有效（原版 <c>canFinishApproach</c>）。</summary>
     bool CanFinishApproach(string targetId) => true;
+
+    /// <summary>清掉这一角色身上的表现层特效（原版 <c>clearEffects</c>）；没有特效层时是空操作。</summary>
+    void ClearEffects()
+    {
+    }
 }
 
 /// <summary>动作阶段。原版 <c>CombatSnapshot['state']</c>。</summary>
@@ -110,6 +137,19 @@ public sealed class CombatController
     }
 
     public CombatState State => _state;
+
+    /// <summary>原版 <c>snapshot()</c>：当前阶段、选中目标与冷却表。冷却存储未迁，表恒空。</summary>
+    public CombatSnapshot Snapshot() => new()
+    {
+        State = _state switch
+        {
+            CombatState.Approaching => "approaching",
+            CombatState.Attacking => "attacking",
+            _ => "idle",
+        },
+        TargetId = _selectedId,
+        Cooldowns = new Dictionary<string, long>(),
+    };
 
     /// <summary>只读当前选中的目标（界面上高亮的那一个）。</summary>
     public string? SelectedTargetId => _selectedId;
@@ -330,9 +370,24 @@ public sealed class CombatController
         Frame(0);
     }
 
-    public void Cancel(bool clearTarget = true)
+    /// <summary>
+    /// 成功的一次反应会改写当前目标，但不打断正在播放的动作（原版 <c>setReactionTarget</c>）。
+    /// </summary>
+    public void SetReactionTarget(string targetId) => _selectedId = targetId;
+
+    /// <summary>动作恢复只还原目标；冷却截止帧由会话里的冷却存储恢复。</summary>
+    public void RestoreState(CombatSnapshot snapshot)
     {
-        if (_state == CombatState.Idle && !clearTarget) return;
+        Cancel();
+        _selectedId = snapshot.TargetId;
+    }
+
+    /// <summary>原版 <c>reset</c>：清动作、清目标并清冷却。冷却存储未迁，只做前两件。</summary>
+    public void Reset() => Cancel(true);
+
+    public void Cancel(bool clearEffects = false, bool clearTarget = true)
+    {
+        if (_state == CombatState.Idle && (!clearTarget || _selectedId is null) && !clearEffects) return;
 
         _generation += 1;
         _cancelPlayback?.Invoke();
@@ -341,16 +396,16 @@ public sealed class CombatController
         _active = null;
         if (clearTarget) _selectedId = null;
         _port.Stop();
+        if (clearEffects) _port.ClearEffects();
     }
+
+    /// <summary>原版 <c>dispose</c>：取消一切并释放订阅。这里没有订阅，只做取消。</summary>
+    public void Dispose() => Cancel(true);
 
     /// <summary>
     /// 隐身只影响敌对选取；盟友和自身仍可获得治疗及增益。
-    /// 原版还要看 <c>states</c>（隐身、无敌等），状态系统未迁时一律可选。
+    /// 状态系统未迁时 <see cref="Combatant.States"/> 恒空，因此始终可选。
     /// </summary>
-    public static bool CanTargetCombatant(Combatant source, Combatant target)
-    {
-        _ = source;
-        _ = target;
-        return true;
-    }
+    public static bool CanTargetCombatant(Combatant source, Combatant target) =>
+        CombatStateRules.Capabilities(target.States, source.Team != target.Team).CanTarget;
 }

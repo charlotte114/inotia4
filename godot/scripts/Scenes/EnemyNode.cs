@@ -3,6 +3,7 @@ using Godot;
 using InotiaStory.Application;
 using InotiaStory.Domain.Combat;
 using InotiaStory.Domain.Content;
+using InotiaStory.Domain.World;
 
 namespace InotiaStory.Scenes;
 
@@ -51,20 +52,66 @@ public partial class EnemyNode : ActorNode
     /// 出手控制器（原版 <c>EnemyController</c> 里的 <c>combat</c>）。
     /// 接近与出手节奏都在域层，场景只提供移动、播放与命中结算。
     /// </summary>
-    public CombatController? Combat { get; private set; }
-
-    /// <summary>接上普攻：解析结果为空时这只怪不会出手（景物怪就是这种）。</summary>
-    public void AttachCombat(ResolvedBasicAttack? attack, ICombatPort port)
-    {
-        Attack = attack;
-        Combat = attack is null ? null : new CombatController(CombatId, attack, port);
-    }
+    public CombatController? Combat => Ai?.CombatController;
 
     /// <summary>
-    /// 被动怪（<c>aggression: passive</c>）挨了打才还手：原版由敌人 AI 记目标，
-    /// 这里只留一个「被招惹过」的记号。
+    /// 行为控制器（原版 <c>EnemyController</c>）：选敌、仇恨、巡逻、回家与跨帧寻路都在域层，
+    /// 场景只负责「把路径变成位移」和「把命中变成伤害」。
     /// </summary>
-    public bool Aggroed { get; private set; }
+    public EnemyController? Ai { get; private set; }
+
+    /// <summary>出生点（原版 <c>port.home()</c>）：追丢之后要回到这里。</summary>
+    public Vec2 Home { get; set; }
+
+    /// <summary>接上行为控制器；普攻为空时这只怪永远不出手（景物怪就是这种）。</summary>
+    public void AttachAi(EnemyBehavior behavior, ResolvedBasicAttack? attack, IEnemyPort port)
+    {
+        Attack = attack;
+        Ai = new EnemyController(CombatId, behavior, attack, port);
+    }
+
+    private Vec2? _moveTarget;
+    private Func<Vec2?>? _waypoints;
+
+    /// <summary>交给物理系统一条路径：每个物理步回调一次取下一个路径点。</summary>
+    public void FollowPath(Func<Vec2?> nextWaypoint)
+    {
+        _waypoints = nextWaypoint;
+        _moveTarget = null;
+    }
+
+    /// <summary>直接朝一点走（原版 <c>movement.toward</c>）。</summary>
+    public void MoveToward(Vec2 target)
+    {
+        _moveTarget = target;
+        _waypoints = null;
+    }
+
+    /// <summary>停下（原版 <c>movement.stop</c>）：清掉当前的移动意图。</summary>
+    public void HaltMotion()
+    {
+        _moveTarget = null;
+        _waypoints = null;
+    }
+
+    /// <summary>物理步要走的下一站；没有移动意图时返回 <c>null</c>。</summary>
+    public Vec2? NextMotionTarget() => _waypoints is not null ? _waypoints() : _moveTarget;
+
+    /// <summary>
+    /// 物理步更新动画。原版对 <c>canTurn: false</c> 的敌人（炮台一类）不改朝向，
+    /// 所以这里走完之后把朝向还原成走之前的那一面。
+    /// </summary>
+    public void StepMotion(Vec2 axis, bool moving, bool canTurn)
+    {
+        var facing = Facing;
+        UpdateMotion(axis, moving);
+        if (canTurn || Facing == facing) return;
+
+        // 朝向还原成走之前那一面，动画也跟着回到那一面的退待机／行走。
+        SetFacing(facing);
+        var wanted = (moving ? "walk-" : "idle-") + facing;
+        if (moving && Definition.HasClip(wanted) && Sprite.Animation.ToString() != wanted) Sprite.Play(wanted);
+    }
 
     /// <summary>按会话里记的当前血量恢复（原版名册 <c>restoreEnemy</c> 带血量回来）。</summary>
     public void RestoreHealth(int health)
@@ -80,7 +127,6 @@ public partial class EnemyNode : ActorNode
 
         var applied = Math.Min(damage, Health);
         Health -= applied;
-        Aggroed = true;
         QueueRedraw();
         FlashHurt();
         return applied;

@@ -230,8 +230,21 @@ public partial class WorldScene : Node2D
     /// <summary>正在按逻辑帧播放的普攻动作（原版挂在场景上的动作播放器）。</summary>
     private readonly List<MeleePlayback> _playbacks = [];
 
-    /// <summary>上一次物理帧的时长，敌人接近时按它算位移。</summary>
-    private float _physicsSeconds = 1f / 60f;
+    /// <summary>
+    /// 敌人 AI 共享的寻路预算（原版 <c>PathBudget(PATH_BUDGET_PER_RENDER_FRAME)</c>）。
+    /// 每渲染帧复位一次，几十只怪一起算路时不会叠成尖峰。
+    /// </summary>
+    private readonly PathBudget _pathBudget = new(PathBudgetPerRenderFrame);
+
+    private const int PathBudgetPerRenderFrame = 512;
+
+    /// <summary>仇恨账本（原版 world-combat 里的 <c>threat</c>）。敌人选敌与仇恨衰减都走它。</summary>
+    private CombatThreatSystem? _threat;
+
+    /// <summary>上一次仇恨衰减的逻辑帧；节拍取原版资源恢复脉冲的 31 帧（1.86 秒）。</summary>
+    private long _lastThreatDecayFrame;
+
+    private const long ThreatDecayIntervalFrames = 31;
 
     private Fighter _playerFighter = null!;
     private int _playerHealth;
@@ -1008,7 +1021,7 @@ public partial class WorldScene : Node2D
             // 把怪挪到玩家身边（20 像素，攻击距离内），再跑 60 帧 AI：静止怪不该挪窝。
             still.Position = new Vector2(_position.X + 20f, _position.Y);
             var placed = still.Position;
-            for (var frame = 0; frame < 60; frame += 1) UpdateEnemyBehavior(still);
+            for (var frame = 0; frame < 60; frame += 1) StepEnemyOnce(still);
             var moved = still.Position.DistanceTo(placed);
             ok &= moved < 0.01f;
             GD.Print($"[enemycheck] 静止怪 {still.EnemyInfo.Id} 位移 {moved:F2} 像素");
@@ -1024,7 +1037,7 @@ public partial class WorldScene : Node2D
             active.Position = new Vector2(_position.X + 60f, _position.Y);
             var start = active.Position;
             var startGap = start.DistanceTo(new Vector2(_position.X, _position.Y));
-            for (var frame = 0; frame < 30; frame += 1) UpdateEnemyBehavior(active);
+            for (var frame = 0; frame < 30; frame += 1) StepEnemyOnce(active);
             var gap = active.Position.DistanceTo(new Vector2(_position.X, _position.Y));
             ok &= gap < startGap - 1f;
             GD.Print($"[enemycheck] 主动怪 {active.EnemyInfo.Id} 距离 {startGap:F1} → {gap:F1}");
@@ -1044,8 +1057,7 @@ public partial class WorldScene : Node2D
             var healthBefore = _playerHealth;
             for (var frame = 0; frame < 90; frame += 1)
             {
-                UpdateEnemyBehavior(striker);
-                striker.Combat?.Update();
+                StepEnemyOnce(striker);
                 AdvancePlaybacks();
             }
 
@@ -1055,6 +1067,26 @@ public partial class WorldScene : Node2D
                      $"（周期 {striker.Attack!.EffectiveCycleFrames} 帧、命中帧 {striker.Attack.StrikeFrame}）");
             striker.Position = strikerHome;
         }
+
+        // 仇恨接战（原版 enemy-ai 的 notice → select）：被动怪挨打之前不理人，
+        // 账本里记上一笔之后就把主角当成目标。这一条验的是「仇恨表真的接上了」，
+        // 前面的主动怪那条验的是「会靠过来」。
+        var passive = _enemies.FirstOrDefault(enemy =>
+            enemy.EnemyInfo.Behavior.Aggression == "passive" && enemy.Attack is not null && enemy.Ai is not null);
+        if (passive is not null)
+        {
+            var passiveHome = passive.Position;
+            passive.Position = new Vector2(_position.X + 24f, _position.Y);
+            for (var frame = 0; frame < 30; frame += 1) StepEnemyOnce(passive);
+            var before = passive.Ai!.CurrentTargetId();
+            ThreatSystem.Damage(PlayerCombatId, passive.CombatId, 10);
+            for (var frame = 0; frame < 30; frame += 1) StepEnemyOnce(passive);
+            var after = passive.Ai.CurrentTargetId();
+            ok &= before is null && after == PlayerCombatId;
+            GD.Print($"[enemycheck] 仇恨接战：挨打前目标 {before ?? "无"}，挨打后 {after ?? "无"}");
+            passive.Position = passiveHome;
+        }
+        else GD.Print("[enemycheck] 场上没有被动的带普攻敌人，跳过仇恨接战");
 
         // 击败一只：名册撤下、会话记死、同图重建不再出现。
         var victim = _enemies.FirstOrDefault(enemy => enemy.SpawnKey is not null) ;
@@ -1416,7 +1448,6 @@ public partial class WorldScene : Node2D
     public override void _PhysicsProcess(double delta)
     {
         var seconds = (float)delta;
-        _physicsSeconds = seconds;
         _session.Advance((long)(seconds * 1000f));
 
         // 剧情演出期间冻结走位；遭遇战是交回操作权的，不属于演出。
@@ -1457,6 +1488,9 @@ public partial class WorldScene : Node2D
             // 正式地图里一旦有敌人（宝箱怪、景物怪、遭遇怪），战斗循环就要照常跑——
             // 原版世界战斗一直是开着的，这里此前只有竞技场与遭遇战会驱动。
             if (_arena || _enemies.Count > 0) UpdateCombat(seconds);
+            // 位移在物理步上推进（原版 movement-world 每个物理步读一次路径点），
+            // 与逻辑帧上的决策分开：追近的敌人不会因为掉帧而少走一段。
+            if (_enemies.Count > 0) MoveEnemies(seconds);
 
             // 触发器必须先于出口判定：两者的区域常常重叠（营地出口那 16×64 的
             // 剧情区就压在出口瓦片上），晚一帧就被切图抢走了。
@@ -2008,6 +2042,8 @@ public partial class WorldScene : Node2D
 
         ClearPlaybacks();
         _enemies.Clear();
+        // 换图/重建就是换了一批角色，账本里旧身份一律作废（原版 world-combat 清场时 threat.clear()）。
+        _threat?.Clear();
         // 同图重建沿用本次访问的名册（血魔与死亡计时记在会话里，按生成点 id 对齐）；
         // 原版 world-enemies 的 WorldEnemyRoster 就是这样重建的。
         RebuildMapEnemies();
@@ -2494,8 +2530,9 @@ public partial class WorldScene : Node2D
         var enemy = new EnemyNode { Name = $"Enemy-{definition.Id}" };
         _entities.AddChild(enemy);
         enemy.SetupEnemy(definition, _textures);
-        AttachEnemyCombat(enemy);
         enemy.Position = new Vector2(position.X, position.Y);
+        enemy.Home = position;
+        AttachEnemyCombat(enemy);
         _enemies.Add(enemy);
 
         GD.Print($"[arena] 放了 {_enemies.Count} 只 {definition.Name}，空格或 J 攻击");
@@ -2503,6 +2540,9 @@ public partial class WorldScene : Node2D
 
     private void UpdateCombat(float seconds)
     {
+        // 寻路预算每渲染帧复位一次（原版 world-combat.update 的第一行）。
+        _pathBudget.Reset();
+
         var held = Input.IsKeyPressed(Key.Space) || Input.IsKeyPressed(Key.J);
         if (held && !_attackHeld) PlayerAttack();
         _attackHeld = held;
@@ -2519,11 +2559,11 @@ public partial class WorldScene : Node2D
 
         for (var frame = 0; frame < frames; frame += 1)
         {
+            // 原版在同一个共有帧里依次调用所有角色的 step()，各自推进自己的决策时钟。
             foreach (var enemy in _enemies.ToList())
             {
                 if (enemy.Dead) continue;
-                UpdateEnemyBehavior(enemy);
-                enemy.Combat?.Update();
+                enemy.Ai?.Step();
             }
 
             AdvancePlaybacks();
@@ -2531,6 +2571,15 @@ public partial class WorldScene : Node2D
 
         // 遭遇战的胜负在 UpdateStoryEncounter 里判定：那是「清场」或「倒下」之后
         // 交回剧本的一次结算，不属于战斗循环本身。
+
+        // 恢复脉冲 31 个逻辑帧一次（原版 combat-resources 的 RESOURCE_RECOVERY_INTERVAL_MS）。
+        // 生命／魔法回复本身还没迁，这里只按同一个节拍让仇恨衰减——
+        // 没有这一条，挨过一次打的敌人会永远咬着主角不放。
+        if (_combatClock.Frame - _lastThreatDecayFrame >= ThreatDecayIntervalFrames)
+        {
+            _lastThreatDecayFrame = _combatClock.Frame;
+            _threat?.Decay();
+        }
 
         if (_playerHealth <= 0) RevivePlayer();
     }
@@ -2541,7 +2590,7 @@ public partial class WorldScene : Node2D
     /// </summary>
     private void CancelEnemyAction(EnemyNode enemy)
     {
-        enemy.Combat?.Cancel();
+        enemy.Ai?.Cancel();
         for (var index = _playbacks.Count - 1; index >= 0; index -= 1)
             if (ReferenceEquals(_playbacks[index].Node, enemy)) _playbacks.RemoveAt(index);
     }
@@ -2660,77 +2709,68 @@ public partial class WorldScene : Node2D
         var color = hit.Kind == HitKind.Critical ? new Color(1f, 0.85f, 0.25f) : new Color(1f, 1f, 1f);
         SpawnDamageText(target.Position, hit.Damage.ToString(), color, hit.Kind == HitKind.Critical);
 
+        // 原版每次正数 AddDamage 在写入 HP 之后都要记账：被打的敌人把主角记成仇恨来源，
+        // 下一次决策点就会转身找上门（被动怪也是靠这一条才会还手）。
+        _threat?.Damage(PlayerCombatId, target.CombatId, hit.Damage);
+
         if (target.Dead) KillEnemy(target);
     }
 
     /// <summary>
-    /// 敌人的一次决策（原版 <c>EnemyController.tick</c> 的简化版）。
+    /// 物理步推进所有敌人的移动意图（原版 <c>movement-world</c> 每物理步读下一个路径点）。
     ///
-    /// 敌人 AI 本体（仇恨表、巡逻、寻路追近、施法条件）还没迁；
-    /// 这一轮先把「多近能出手、出手后按什么节奏结算」换成原版口径：
-    /// 射程走 <see cref="BasicAttackRules.AttackDistance"/>，动作与命中交给
-    /// <see cref="CombatController"/>，周期与命中帧来自内容的 <c>basicAttacks</c>。
+    /// 决策在逻辑帧上（<see cref="EnemyController.Step"/>），位移在物理步上——
+    /// 两者的节奏不同：逻辑帧 60 毫秒，物理步按引擎当前帧率。
     /// </summary>
-    private void UpdateEnemyBehavior(EnemyNode enemy)
+    private void MoveEnemies(float seconds)
     {
-        var behavior = enemy.EnemyInfo.Behavior;
-
-        // none 完全不动手（草丛、罐子、箱子这类景物怪）；passive 挨过打才还手；
-        // canMove 为假的怪原地不挪。
-        if (behavior.Aggression == "none") return;
-        if (behavior.Aggression == "passive" && !enemy.Aggroed) return;
-
-        var enemyPosition = new Vec2(enemy.Position.X, enemy.Position.Y);
-        var toPlayer = _position - enemyPosition;
-        var distance = toPlayer.Length;
-
-        var awareness = MathF.Max(8f, behavior.AwarenessRangeUnits * 8f);
-        if (distance > awareness) return;
-
-        // 动作中不重新决策：出手不可被打断，等这一轮动作走完再取目标。
-        if (enemy.Combat is { State: not CombatState.Idle }) return;
-
-        var attack = enemy.Attack;
-        if (attack is null) return;
-
-        var reach = BasicAttackRules.AttackDistance(
-            enemyPosition, enemy.Definition.Collision, _position, _player.Definition.Collision);
-
-        if (reach > attack.ApproachDistanceUnits)
+        foreach (var enemy in _enemies)
         {
-            if (!behavior.CanMove) return;
-            StepEnemyToward(enemy, _position);
-            return;
+            if (enemy.Dead) continue;
+            MoveEnemy(enemy, seconds);
         }
-
-        // 进入射程：交给控制器转向、播动作、按命中帧结算。
-        enemy.Combat?.RequestTarget(PlayerCombatId, behavior.CanTurn);
     }
 
-    /// <summary>朝目标走一物理帧；撞墙就停在原地（不原地踏步）。</summary>
-    private void StepEnemyToward(EnemyNode enemy, Vec2 target)
+    /// <summary>推进一只敌人的位移意图；自检里也用它，单只驱动一条怪的物理步。</summary>
+    private void MoveEnemy(EnemyNode enemy, float seconds)
     {
-        var enemyPosition = new Vec2(enemy.Position.X, enemy.Position.Y);
-        var delta = target - enemyPosition;
-        var length = delta.Length;
-        if (length <= 0.001f)
+        var target = enemy.NextMotionTarget();
+        if (target is null)
         {
-            enemy.UpdateMotion(Vec2.Zero, false);
+            enemy.StepMotion(Vec2.Zero, false, enemy.EnemyInfo.Behavior.CanTurn);
             return;
         }
 
-        var direction = new Vec2(delta.X / length, delta.Y / length);
+        var from = new Vec2(enemy.Position.X, enemy.Position.Y);
+        var delta = target.Value - from;
+        var distance = delta.Length;
+        if (distance <= 0.001f)
+        {
+            enemy.StepMotion(Vec2.Zero, false, enemy.EnemyInfo.Behavior.CanTurn);
+            return;
+        }
+
+        var direction = new Vec2(delta.X / distance, delta.Y / distance);
         var speed = MathF.Max(10f, enemy.EnemyInfo.Behavior.MoveSpeedPxPerSecond);
-        var step = MovementSolver.Step(_grid, enemyPosition, direction * (speed * _physicsSeconds), 4f);
+        // 最后一步不越过目标点：原版按「剩余距离与速度取小」算这一步的位移。
+        var stepDistance = MathF.Min(distance, speed * seconds);
+        var step = MovementSolver.Step(_grid, from, direction * stepDistance, 4f);
 
         if (step.X != 0f || step.Y != 0f)
         {
-            enemy.Position = new Vector2(enemyPosition.X + step.X, enemyPosition.Y + step.Y);
-            enemy.UpdateMotion(direction, true);
+            enemy.Position = new Vector2(from.X + step.X, from.Y + step.Y);
+            enemy.StepMotion(direction, true, enemy.EnemyInfo.Behavior.CanTurn);
             return;
         }
 
-        enemy.UpdateMotion(direction, false);
+        enemy.StepMotion(direction, false, enemy.EnemyInfo.Behavior.CanTurn);
+    }
+
+    /// <summary>自检用：推进一逻辑帧的决策加一物理步的位移（世界循环里这两步是分开的）。</summary>
+    private void StepEnemyOnce(EnemyNode enemy)
+    {
+        enemy.Ai?.Step();
+        MoveEnemy(enemy, 1f / 60f);
     }
 
     /// <summary>敌人的一次命中结算（原版 <c>world-combat</c> 的 contact → settleHit 的敌人侧）。</summary>
@@ -2749,6 +2789,10 @@ public partial class WorldScene : Node2D
         var color = hit.Kind == HitKind.Critical ? new Color(1f, 0.85f, 0.25f) : new Color(1f, 0.55f, 0.45f);
         SpawnDamageText(new Vector2(_position.X, _position.Y), hit.Damage.ToString(), color,
             hit.Kind == HitKind.Critical);
+
+        // 玩家不记仇恨（原版仇恨账本只收 tracksThreat 的角色），所以这一行对账本无副作用；
+        // 保留它是因为原版命中结算对双方都调 damage()，取到什么由账本自己判。
+        _threat?.Damage(enemy.CombatId, PlayerCombatId, hit.Damage);
     }
 
     /// <summary>玩家的战斗视图（位置、碰撞盒、朝向）。</summary>
@@ -2761,13 +2805,13 @@ public partial class WorldScene : Node2D
             enemy.Definition.Collision, enemy.Facing);
 
     /// <summary>
-    /// 为一只怪接上普攻：解析它的 <c>basicAttack</c>（规则 + 四向攻击片段），
+    /// 为一只怪接上行为控制器：解析它的 <c>basicAttack</c>（规则 + 四向攻击片段），
     /// 并挂上场景侧的端口。景物怪没有绑定，接不上就永远不出手。
     /// </summary>
     private void AttachEnemyCombat(EnemyNode enemy)
     {
         var attack = TryResolveEnemyAttack(enemy.EnemyInfo);
-        enemy.AttachCombat(attack, new EnemyCombatPort(this, enemy));
+        enemy.AttachAi(enemy.EnemyInfo.Behavior, attack, new EnemyPort(this, enemy));
     }
 
     /// <summary>解析普攻；绑定缺失或素材不全时返回 <c>null</c> 并记一行日志，不让整只怪消失。</summary>
@@ -2788,25 +2832,24 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 一只敌人看到的战斗世界：只有主角一个候选。
-    /// 队伍成员与召唤物在世界里还没有独立实体，等战斗系统那一轮再接。
+    /// 一只敌人看到的世界（原版 <c>world-combat.buildEnemy</c> 里那份 <c>EnemyPort</c>）。
+    ///
+    /// 候选里有主角与同图的其他敌人：原版 <c>candidates()</c> 给的就是全部战斗角色，
+    /// 同阵营的在 AI 里按 team 过滤掉。队伍成员与召唤物在世界里还没有独立实体，等那一轮再接。
     /// </summary>
-    private sealed class EnemyCombatPort(WorldScene scene, EnemyNode enemy) : ICombatPort
+    private sealed class EnemyPort(WorldScene scene, EnemyNode enemy) : IEnemyPort
     {
-        public Combatant? Actor(string id) => id == PlayerCombatId
-            ? scene.PlayerCombatant()
-            : id == enemy.CombatId ? EnemyCombatant(enemy) : null;
+        public Combatant? Actor(string id) => scene.FindCombatant(id);
 
-        public IReadOnlyList<Combatant> Candidates() => [scene.PlayerCombatant()];
+        public IReadOnlyList<Combatant> Candidates() => scene.AllCombatants();
+
+        public bool IsPaused() => false;
 
         public string Facing() => enemy.Facing;
 
-        public void MoveToward(Vec2 position) => scene.StepEnemyToward(enemy, position);
+        public void MoveToward(Vec2 position) => enemy.MoveToward(position);
 
-        public void Stop()
-        {
-            // 停下只影响位移；动画由动作播放器接管，这里不去覆盖它。
-        }
+        public void Stop() => enemy.HaltMotion();
 
         public bool CanStand(Vec2 position) => scene._grid.CanStandOnTerrain(position.X, position.Y);
 
@@ -2815,6 +2858,158 @@ public partial class WorldScene : Node2D
 
         public void Contact(string casterId, string targetId, string hand) =>
             scene.SettleEnemyContact(enemy, targetId, hand);
+
+        /// <summary>追近期间目标必须仍在仇恨账本上，否则收手（原版 <c>canFinishApproach</c>）。</summary>
+        public bool CanFinishApproach(string targetId) => scene.ThreatHas(enemy.CombatId, targetId);
+
+        public void FollowPath(Func<Vec2?> nextWaypoint) => enemy.FollowPath(nextWaypoint);
+
+        public Vec2 Home() => enemy.Home;
+
+        public (int Current, int Maximum)? Health(string id) =>
+            id == enemy.CombatId ? (enemy.Health, enemy.Fighter.MaxHealth) : null;
+
+        public Rect NavigationBounds() => scene._grid.Bounds;
+
+        public PathBudget? PathBudget => scene._pathBudget;
+
+        /// <summary>地图通行表在这一张图里不会变，直接把它当冻结快照。</summary>
+        public IStandability? NavigationSnapshot() => scene._grid;
+
+        public IEnemyThreatPort? Threat => scene.EnemyThreatPortFor(enemy);
+
+        public void Face(string facing) => enemy.SetFacing(facing);
+    }
+
+    /// <summary>一只敌人看到的仇恨账本；每个方法已绑定到它自己。</summary>
+    private sealed class EnemyThreatPort(CombatThreatSystem threat, string ownerId) : IEnemyThreatPort
+    {
+        public string? Select(string? current) => threat.Select(ownerId, current);
+
+        public void Notice(string source) => threat.Notice(ownerId, source);
+
+        public bool Has(string source) => threat.Has(ownerId, source);
+
+        public void Clear() => threat.ClearOwner(ownerId);
+    }
+
+    /// <summary>
+    /// 仇恨系统看到的世界（原版 world-combat 的 <c>CombatThreatPort</c>）。
+    ///
+    /// 属性类的生成率／减率要战斗属性系统，未迁时按原版默认值：1000 与 0。
+    /// 嘲讽来源要状态系统，未迁时恒为「没有限制」，因此 applyTaunt 也不会被调用。
+    /// </summary>
+    private sealed class ThreatPort(WorldScene scene) : ICombatThreatPort
+    {
+        public CombatThreatActor? Actor(string id) => scene.FindThreatActor(id);
+
+        public IReadOnlyList<CombatThreatActor> Actors() => scene.AllThreatActors();
+
+        public string? CurrentTarget(string ownerId) => scene.FindEnemy(ownerId)?.Ai?.CurrentTargetId();
+
+        public long LogicTick() => scene._combatClock.Frame;
+
+        public int GenerationRate(string sourceId) => 1000;
+
+        public int ReductionRate(string sourceId) => 0;
+
+        /// <summary>
+        /// 嘲讽时用于补齐存在仇恨的「普攻伤害」。物理／魔法增幅率在面板里，这里取 0
+        /// （原版 physicalNormalDamage 在增幅为 0 时就是面板物攻本身）。
+        /// </summary>
+        public (int Physical, int Magic) NormalDamage(string sourceId) =>
+            scene.FindFighter(sourceId) is { } fighter
+                ? (fighter.PhysicalAttack, fighter.MagicAttack)
+                : (0, 0);
+
+        public string? TauntSource(string ownerId) => null;
+
+        public void ApplyTaunt(string sourceId, string targetId)
+        {
+        }
+
+        public void CombatStarted(string ownerId) => scene.FindEnemy(ownerId)?.Ai?.OnThreatAdded();
+    }
+
+    /// <summary>惰性建出仇恨系统：它要读场景里的角色，晚一点建没有区别。</summary>
+    private CombatThreatSystem ThreatSystem => _threat ??= new CombatThreatSystem(new ThreatPort(this));
+
+    private IEnemyThreatPort? EnemyThreatPortFor(EnemyNode enemy) =>
+        new EnemyThreatPort(ThreatSystem, enemy.CombatId);
+
+    private bool ThreatHas(string ownerId, string sourceId) => ThreatSystem.Has(ownerId, sourceId);
+
+    private EnemyNode? FindEnemy(string combatId) =>
+        _enemies.FirstOrDefault(enemy => enemy.CombatId == combatId);
+
+    private Fighter? FindFighter(string id)
+    {
+        if (id == PlayerCombatId) return _playerFighter;
+        return FindEnemy(id)?.Fighter;
+    }
+
+    /// <summary>战斗视图按身份取：主角、同图的任一只怪。</summary>
+    private Combatant? FindCombatant(string id)
+    {
+        if (id == PlayerCombatId) return PlayerCombatant();
+        var enemy = FindEnemy(id);
+        return enemy is null || enemy.Dead ? null : EnemyCombatant(enemy);
+    }
+
+    /// <summary>原版 <c>candidates()</c>：主角加场上全部敌人。</summary>
+    private IReadOnlyList<Combatant> AllCombatants()
+    {
+        var list = new List<Combatant> { PlayerCombatant() };
+        foreach (var enemy in _enemies)
+            if (!enemy.Dead) list.Add(EnemyCombatant(enemy));
+
+        return list;
+    }
+
+    private CombatThreatActor? FindThreatActor(string id)
+    {
+        if (id == PlayerCombatId)
+            return new CombatThreatActor
+            {
+                Id = PlayerCombatId,
+                Team = "player",
+                Position = _position,
+                Bounds = _player.Definition.Collision,
+                Active = _playerHealth > 0,
+                Level = _playerFighter.Level,
+                // 主角的视距取自身攻击射程的同口径值；原版读属性表，等属性系统再对齐。
+                SightRangeUnits = 0,
+                TracksThreat = false,
+                Role = CombatThreatRole.Player,
+            };
+
+        var enemy = FindEnemy(id);
+        if (enemy is null) return null;
+
+        return new CombatThreatActor
+        {
+            Id = enemy.CombatId,
+            Team = "enemy",
+            Position = new Vec2(enemy.Position.X, enemy.Position.Y),
+            Bounds = enemy.Definition.Collision,
+            Active = !enemy.Dead,
+            Level = enemy.Fighter.Level,
+            SightRangeUnits = EnemyEngagement.AwarenessRangeUnits(
+                enemy.EnemyInfo.Behavior,
+                enemy.EnemyInfo.Behavior.Engagement == "map-wide" ? _grid.Bounds : null),
+            TracksThreat = true,
+            Role = CombatThreatRole.Enemy,
+        };
+    }
+
+    private IReadOnlyList<CombatThreatActor> AllThreatActors()
+    {
+        var list = new List<CombatThreatActor>();
+        if (FindThreatActor(PlayerCombatId) is { } player) list.Add(player);
+        foreach (var enemy in _enemies.ToArray())
+            if (FindThreatActor(enemy.CombatId) is { } actor) list.Add(actor);
+
+        return list;
     }
 
     /// <summary>
@@ -2876,6 +3071,7 @@ public partial class WorldScene : Node2D
     {
         CancelEnemyAction(enemy);
         _enemies.Remove(enemy);
+        _threat?.RemoveActor(enemy.CombatId);
         GD.Print($"[arena] 击倒 {enemy.EnemyInfo.Name}");
 
         // 名册里的怪要记死亡：一次性生成点记永久死亡，其余按 60 秒复活计时
@@ -3108,6 +3304,7 @@ public partial class WorldScene : Node2D
         _player.Position = new Vector2(StartPosition.X, StartPosition.Y);
         ClearPlaybacks();
         _enemies.Clear();
+        _threat?.Clear();
         SpawnArena();
         GD.Print("[arena] 主角倒下，已重置");
     }
@@ -3495,6 +3692,7 @@ public partial class WorldScene : Node2D
                 _session.RemoveStoryEnemy(enemy.SpawnKey!);
                 CancelEnemyAction(enemy);
                 _enemies.Remove(enemy);
+                _threat?.RemoveActor(enemy.CombatId);
                 enemy.QueueFree();
                 removed.Add(enemy.SpawnKey!);
                 GD.Print($"[enemies] 剧情移除 {enemy.EnemyInfo.Id}（{enemy.SpawnKey}）");
@@ -3520,9 +3718,11 @@ public partial class WorldScene : Node2D
         var enemy = new EnemyNode { Name = $"Enemy-{placed.Key}", SpawnKey = placed.Key };
         _entities.AddChild(enemy);
         enemy.SetupEnemy(definition, _textures);
+        enemy.Position = new Vector2(placed.X, placed.Y);
+        // 出生点：原版 <c>home()</c> 读名册里的登记坐标，追丢之后回到这里。
+        enemy.Home = new Vec2(placed.X, placed.Y);
         AttachEnemyCombat(enemy);
         if (placed.Health is { } health) enemy.RestoreHealth(health);
-        enemy.Position = new Vector2(placed.X, placed.Y);
         _enemies.Add(enemy);
     }
 
@@ -3533,6 +3733,7 @@ public partial class WorldScene : Node2D
         if (enemy is null) return;
         CancelEnemyAction(enemy);
         _enemies.Remove(enemy);
+        _threat?.RemoveActor(enemy.CombatId);
         var tween = CreateTween();
         tween.TweenProperty(enemy, "modulate:a", 0f, 0.45f);
         tween.TweenCallback(Callable.From(enemy.QueueFree));
