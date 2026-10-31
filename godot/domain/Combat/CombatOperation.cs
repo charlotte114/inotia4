@@ -6,15 +6,20 @@ namespace InotiaStory.Domain.Combat;
 /// </summary>
 public sealed class CombatOperation
 {
+    [System.Text.Json.Serialization.JsonPropertyName("kind")]
     public string Kind { get; init; } = "keep";
 
+    [System.Text.Json.Serialization.JsonPropertyName("amount")]
     public int Amount { get; init; }
 
+    [System.Text.Json.Serialization.JsonPropertyName("factor")]
     public float Factor { get; init; }
 
+    [System.Text.Json.Serialization.JsonPropertyName("divisor")]
     public int Divisor { get; init; }
 
     /// <summary>千分比，例如 250 表示 25%。</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("ratePerThousand")]
     public int RatePerThousand { get; init; }
 
     public static CombatOperation Keep() => new() { Kind = "keep" };
@@ -61,8 +66,10 @@ public static class CombatOperations
 /// </summary>
 public sealed class AttributeModifier
 {
+    [System.Text.Json.Serialization.JsonPropertyName("attribute")]
     public required string Attribute { get; init; }
 
+    [System.Text.Json.Serialization.JsonPropertyName("operation")]
     public required CombatOperation Operation { get; init; }
 
     /// <summary>原版 <c>applyAttributeModifiers</c>：按次序叠加同一属性的修正。</summary>

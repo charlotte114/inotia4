@@ -24,7 +24,7 @@
 
 `--storyaudit 700` 是覆盖率的守门指标：把 693 段剧本各跑一遍（只推进状态机不演出），统计每段停在哪。当前 **693 段全部正常结束**（branch / choice / waitEncounter 都已接通；审计中遭遇战自动判胜）。
 
-**任务与战斗**：击杀计数与物品计数都会推进任务目标（265 个 `defeat` 目标 + 151 个 `item` 目标，集齐后任务变「可交付」），HUD 显示当前任务指引（`◆ 任务标题：目标 n/m`），接任务/任务完成有弹窗（`quest-popup`，475 处）。剧本遭遇战按原版语义挂起与续播：怪在场上打，清场后剧情自己接着走。敌人出手走原版口径：射程按八像素量化碰撞盒距离，出招按 `basicAttacks` 的周期与命中帧结算（93 份普攻规则、553 只敌人 548 份绑定），动作素材按逻辑帧取帧。
+**任务与战斗**：击杀计数与物品计数都会推进任务目标（265 个 `defeat` 目标 + 151 个 `item` 目标，集齐后任务变「可交付」），HUD 显示当前任务指引（`◆ 任务标题：目标 n/m`），接任务/任务完成有弹窗（`quest-popup`，475 处）。剧本遭遇战按原版语义挂起与续播：怪在场上打，清场后剧情自己接着走。敌人出手走原版口径：射程按八像素量化碰撞盒距离，出招按 `basicAttacks` 的周期与命中帧结算（93 份普攻规则、553 只敌人 548 份绑定），动作素材按逻辑帧取帧。**技能动作表已经全量解析并编译**（54 个主动动作、102 个时间轴事件、109 个结算单元），但还没有施放管道——世界里暂时不会有人放技能，敌人也只普攻。
 
 **宝箱**：地图上 87 处宝箱摆放每次进图掷一次原生 1..99（普通宝箱 29% 出现，优质宝箱降级后约 11.6%）。走到箱子身边 24 像素、正面朝着它按 `E` 开箱：按地图的宝箱等级（`chestLevel`，没有就用 `lootLevel`，再没有按 1 级）掷一次掉落，保底加成按宝箱档位记账，开出来的东西落在箱子脚下；出场规则里那 100 的槽位基数按原版公式折算（等级相当时约 1%），引出的是「古代的魔箱怪」。箱子 600 毫秒淡出后消失，本次访问不再出现；剧情摆放的一次性宝箱开过之后跨访问也不再出现。
 
@@ -160,7 +160,7 @@ godot/
     Content/                    地图、世界目录、角色定义、物品与装备数值、菜单面板与界面图
     Character/                  角色卡（等级/经验/技能点/加点/背包规则）、面板公式、装备实例、背包与快捷栏、技能进度
     Party/                      伙伴表、招募掷骰、伙伴技能成长、十八格名册与上阵
-    Combat/                     数值运算、伤害公式、命中结算、逻辑帧时钟、敌人 AI、仇恨账本、状态能力
+    Combat/                     数值运算、伤害公式、命中结算、逻辑帧时钟、敌人 AI、仇恨账本、状态能力、技能动作表与冷却
     Story/                      剧本、任务簿、条件求值、NPC 交互
     Ui/                         版面常量、物品说明正文、动作菜单、金额与名称配色
     World/                      向量、矩形、通行判定、移动求解、寻路
@@ -171,15 +171,19 @@ godot/
 
 前几轮搬完角色卡、名册、存档域层、自动存档、系统页、存读档界面、队伍页、菜单三页的成员化、
 读档开局、操作区 HUD、标题页场景、掉落域层、掉落的世界接线、宝箱、职业选择、设置页与键位编辑器、
-敌人属性与世界敌人名册、剧情世界投影、剧情遭遇战、基础攻击、**敌人 AI 本体与仇恨账本**（见下节）。
+敌人属性与世界敌人名册、剧情世界投影、剧情遭遇战、基础攻击、敌人 AI 本体与仇恨账本、
+**技能动作表与冷却**（见下节）。
 下一轮从下面任一处接：
 
-- **战斗系统其余**（`combat*.ts` 的技能与状态、玩家侧普攻与目标选择）：敌人的「什么时候打谁」
-  与击杀经验、资源恢复脉冲都已接上；还差的是**技能**——`CombatController` 只认普攻、
-  `enemies[].skills` 与 `skills.json` 的动作表都没解析，所以 AI 里那段技能筛选等于恒空。
-  玩家普攻仍是占位（420 毫秒冷却 + 40 像素找最近怪 + 立即结算）；状态、持续效果、召唤物
-  与战斗属性表（攻速、仇恨生成率等）没迁。暴击光效的开关已经存下来了，
-  等战斗反馈素材系统（`battleCatalog.feedback`）搬进来才有画面可关。
+- **技能施放管道**（`combat-action-dispatcher.ts`、`combat-effect-executor.ts`、
+  `combat-unit-execution.ts`、`combat.ts` 的 `request(skill)`）：动作表已经全量解析并编译好了，
+  但**没有任何东西会去施放它**——`CombatController` 只认普攻，冷却库、单元序列、命中结算门
+  都还没有调用方。搬这一段要连状态与增益的施加（`combat-conditions.ts`）一起，
+  否则 `state`／`buff` 单元无处落地。搬完之后 AI 里那段技能筛选、`enemies[].skills`、
+  `command()` 与嘲讽触发点才能接上。
+- **玩家侧普攻与目标选择**：仍是占位（420 毫秒冷却 + 40 像素找最近怪 + 立即结算）。
+- **战斗属性表**（攻速、仇恨生成率、技能伤害增幅等）：面板与战斗共用，缺它则装备／被动加成不生效。
+- **战斗反馈素材**（`battleCatalog.feedback`）：暴击光效的开关已经存下来了，等它进来才有画面可关。
 - **设置页的两行音频条目**：音乐／音效要音频系统（`src/application/game-audio.ts`），
   现在 `if(audio)` 守卫下自然缺席；音频搬进来时这两行照原版位置（y=80／170）补上。
 
@@ -187,7 +191,7 @@ godot/
 
 ```bash
 dotnet build godot/InotiaStory.csproj
-dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 203 条，应全绿
+dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 211 条，应全绿
 "D:/Godot/…/Godot_v4.5.1-stable_mono_win64_console.exe" --path godot --headless -- --autoplay --exitcheck
 ```
 
@@ -203,6 +207,8 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 203 条�
 剧情遭遇战补两条：`--map shadow-forest-west --encountercheck`（退出码 0，上场 2/2、全灭判完成、
 结算后残敌 0）与 `--map shadow-forest-west --encounterplay event-11`（退出码 0，日志依次出现
 `停在 event-11:done:event-11-battle`、`上场 3/3`、`胜利`、`遭遇状态 won`）。
+技能动作表补一条：`--skillcheck`（退出码 0，日志两行：`技能 90，主动动作 54，事件 102，结算单元 109，
+需要站位 21，连续施放 2，特效名 115` 与 `dark-strike 冷却 90 帧，序列 6 帧，第 8 帧事件 1，站位 True`）。
 
 ## 三个关键决定
 
@@ -352,6 +358,16 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 203 条�
 | `domain/enemy-ai.ts`（整文件，技能那段除外） | `domain/Combat/EnemyAi.cs` | `EnemyController`：五态状态机、仇恨选敌、闲逛掷骰、回家、跨帧 A*（128／帧、施法前同步 1024、闲逛 512）、180 毫秒重算、600 毫秒失败重试、释放条件表 |
 | `world-combat.ts` 的 `buildEnemy` 端口 | `WorldScene.EnemyPort` / `EnemyThreatPort` / `ThreatPort` | 路径交给物理步、出生点、察觉边界、仇恨视图、`canFinishApproach` 看账本 |
 | `world-combat.ts` 的 `updateEnemies` | `WorldScene.UpdateCombat` + `MoveEnemy` | 决策在逻辑帧、位移在物理步；寻路预算每渲染帧复位 |
+| `domain/battle.ts` 的 `SkillAction`／`SkillEvent`／`CombatUnit`／`SkillTransition`／`BattleBuffEffect`／`BuffReaction` | `domain/Combat/SkillAction.cs` + `SkillActionJson.cs` + `BattleSemantics.cs` | 十一种事件、十二种结算单元、过渡／连射／冲锋／残影、增益效果体与六种反应；判别字段派发，认不出的值直接报错 |
+| `battle.json` 的 `action` 字段 | `SkillCatalog.Action` + `SkillCatalog.Prepare` | 54 个主动动作在建目录时解析并编译（站位需求、特效／音效／召唤清单、逐帧索引） |
+| `domain/skill-action.ts`（整文件） | `domain/Combat/SkillActionRules.cs` | 动画名、触发项、特效／音效／召唤清单、站位需求、逐帧事件、序列展开、连续施放的停止与跳过 |
+| `domain/skill-action-compiler.ts` | `SkillActionCompiler`（同文件） | 编译派生字段；非连射动作的帧索引（spawn 按 [frame, until) 展开） |
+| `domain/buff-effects.ts` | `SkillActionRules.BuffEffectNames` | 增益与它能创建的每个子增益引用的特效名（递归） |
+| `domain/combat-cooldowns.ts`（整文件） | `domain/Combat/CombatCooldowns.cs` | 绝对截止帧、千分率缩放、快照只留未到点的、GM 无冷却开关不入快照 |
+| `domain/skill-unit-sequence.ts`（整文件） | `domain/Combat/SkillUnitSequence.cs` | 单元→目标两层展开、失败目标跳过后续单元、设置属性单元豁免、16 目标上限 |
+| `domain/skill-geometry.ts`（整文件） | `domain/Combat/SkillGeometry.cs` | 固定落点过渡的步进、召唤落点的八像素搜索 |
+| `domain/combat-hit-resolution.ts`（整文件） | `domain/Combat/CombatHitResolution.cs` | 命中结算深度门、死亡动作排队到最外层、待判死在场的判定 |
+| `world-combat.ts` 的 `settleHit` 结算门 | `WorldScene.PlayerAttack` + `_hits` | 伤害、仇恨记账、死亡结算包在同一个 `Run` 里，死亡走 `DeferDefeat` |
 
 ### 本轮新增（角色卡 · 队伍名册 · 技能成长）
 
@@ -1222,19 +1238,78 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 203 条�
 - **经验只发给「主角打死」的情形**：原版还算队伍成员与队伍召唤物打死的（`earnsExperience`），
   世界里暂时只有主角一方，所以判据退化成 `killerId == "player"`。
 - **掉落与经验仍然只走一条路径**：原版 `deferDefeat` 把「记死亡 → 掉落 → 任务掉落 → 撤场 → 经验」
-  排成一条链，期间用 `CombatHitResolution` 挡住多段伤害的重复结算；`CombatHitResolution`
-  （28 行）还没迁，所以多段伤害链里同一只怪理论上可能结算两次——目前每次命中都是单段，尚未触发。
+  排成一条链，期间用 `CombatHitResolution` 挡住多段伤害的重复结算。这个门已在
+  「技能动作表」那一轮迁过来并接在玩家普攻外（`WorldScene.PlayerAttack` 的 `_hits`），
+  但多段伤害链本身还没有，所以还不存在需要它挡的场景。
 - **`--level <n>` 调试参数**：它靠逐级喂经验把等级摆到某一档，现在会连带把生命回满（`AddExperience`
   的 `Refill`），与原版一致，只是这个参数本身是迁移期加的。
 
+## 本轮：技能动作表与冷却（对照 `src/domain/battle.ts` 的 `SkillAction` 与 `src/domain/skill-action.ts`）
+
+**对应原始文件**：`src/domain/battle.ts` 的 `SkillAction`／`SkillEvent`／`CombatUnit`／
+`SkillTransition`／`SkillRepeat`／`SkillCharge`／`BattleBuffEffect`／`BuffReaction`、
+`src/domain/skill-action.ts`（整文件）、`skill-action-compiler.ts`、`buff-effects.ts`、
+`combat-cooldowns.ts`、`skill-unit-sequence.ts`、`skill-geometry.ts`、`combat-hit-resolution.ts`。
+
+- **数据模型（`domain/Combat/SkillAction.cs`，新建）**：十一种技能事件、十二种结算单元
+  （数值单元直接复用普攻那套 `NumericUnit`：`{effect, source, attributeWeights, ranks}`
+  本来就是同一个类型）、过渡／连射／冲锋／残影／背后瞬移、增益效果体与六种增益反应。
+  `BattleSemantics.cs` 收着属性／状态／增益三张键表（原版是字符串联合类型，
+  在这里做运行期校验用）。
+- **解析（`SkillActionJson.cs`）**：联合类型靠判别字段（`kind`／`effect`）派发，
+  认不出的值直接抛错，和原版内容校验同一口径。`SkillCatalog.Action` 从 `JsonElement`
+  换成 `SkillAction?`，`Prepare()` 里顺带编译派生字段（原版 build 期跑 `compileSkillAction`）。
+- **规则（`SkillActionRules.cs`）**：`skillClipName`／`skillClips`、`actionCues`、
+  特效／音效／召唤三份清单（含增益内部的递归收集）、`needsTarget`（显式声明优先，
+  否则按「对敌 + 范围大于 0」的触发项推断）、`skillEvents`、`skillSequence`、
+  `settleSkillRepeat`／`skillRepeatSkippedFrames`／`skillPlaybackEvents`（连射的整次施放口径）。
+- **编译（`SkillActionCompiler`）**：非连射动作的「帧号 → 事件下标」索引，spawn 按
+  `[frame, until)` 展开。原版产出一份新对象；这里目录只建一次，所以就地写入派生字段（幂等）。
+- **冷却（`CombatCooldowns.cs`）**：绝对截止帧、`trunc(基础帧×千分率/1000)`、
+  缩放成 0 帧就不记账、快照只留未到点的、GM 无冷却开关不入快照也不清开关。
+- **单元序列（`SkillUnitSequence.cs`）**：单元→目标两层展开；某目标在一个单元里失败后，
+  后续单元跳过它（`set-attribute`／`clear-attribute` 豁免，它们不是命中判定）；
+  一次结算最多 16 个目标，重复命中同样占名额。
+- **空间（`SkillGeometry.cs`）**：固定落点过渡按 `switchFrame` 强制抵达；
+  召唤落点按朝向起手的「正前、左、右、后」顺序在八像素网格上搜第一个可站点。
+- **命中结算门（`CombatHitResolution.cs`）**：死亡动作排队到最外层结算之后执行，
+  同一目标重复登记只留最后一次。已接在玩家普攻的结算外（`WorldScene.PlayerAttack` 的 `_hits`）：
+  伤害、仇恨记账、死亡现在共用同一个 `Run`，死亡走 `DeferDefeat`。
+- **验证**：域测试 211 条全绿。其中「54 个动作与原版逐项一致」这条**不是手抄期望值**：
+  `tools/export-skill-action-fixture.mjs` 用 `node --experimental-strip-types` 直接跑原版
+  `skill-action.ts`／`skill-action-compiler.ts`，把每个技能的站位需求、三份资源清单、
+  逐帧事件索引与序列长度导出成基准（`tests/data/skill-action-output.json`），C# 侧逐项比对；
+  连射动作另外比对了每一帧的播放事件与「靶子第 3 帧倒下」的停止帧／跳过条数。
+  `--skillcheck` 在真机内容上复核：`技能 90，主动动作 54，事件 102，结算单元 109，
+  需要站位 21，连续施放 2，特效名 115`。
+
+### 技能动作相关的差异
+
+- **只有数据与规则，没有施放管道**：`CombatController` 仍只认普攻，`request(skill)`、
+  动作派发（`combat-action-dispatcher.ts`）、单元执行（`combat-effect-executor.ts`）、
+  状态与增益施加（`combat-conditions.ts`）都没迁。所以本轮新增的冷却库、单元序列、
+  动作事件取用**都还没有调用方**——它们是下一段的现成零件，不是已经生效的行为。
+- **`enemies[].skills` 与 `passiveUnits` 没解析**：敌人带哪几门技能、被动单元的修正表
+  仍在内容里没取，所以敌人 AI 的技能筛选段还是恒空。
+- **联合类型的 C# 形状**：原版是 TypeScript 字符串联合，这里用「抽象基类 + 每支一个派生类」，
+  结算单元因为数值那支与普攻共用 `NumericUnit`，改用接口 `ICombatUnit` 表示。
+- **`compileSkillAction` 就地写**：原版返回新对象、不改入参；这里目录只建一次，
+  所以直接写入 `EffectNames`／`SoundNames`／`SummonNames`／`EventFrames`／`RequiresTarget`
+  （重复调用幂等）。若将来要按伙伴成长再换一份动作，需要在 `WithGrowth` 之后再编译。
+- **`PlanSummonSpot` 没有用例**：召唤落点搜索已按原版写出来（朝向起手的四向扫描），
+  但世界里还没有召唤物，没有可对照的行为，等召唤单元接上再补。
+- **连射的播放口径只验到域层**：`skillPlaybackEvents` 的每一帧都与原版一致，
+  但「动画回到起手姿势」这件事要表现层配合，现在还没有播技能动画的地方。
+
 ## 待迁移（按依赖顺序）
 
-1. **战斗系统本体**（`combat*.ts` 的技能、状态、玩家侧普攻与目标选择）：
-   敌人 AI、击杀经验与资源恢复脉冲都已接上，但「打出来是什么」还只有普攻一条路——
-   `skills.json` 的动作表（`SkillAction`／cues／combatUnits）没解析、技能施放管道
-   （`request(skill)`、units 派发、连射、冲锋、背后瞬移）没迁、状态施加
-   （`combat-conditions.ts`）与持续效果、召唤物也都没有。搬进来时顺带把 AI 里那段技能筛选、
-   `command()`、嘲讽触发点、敌人的魔力账与 `CombatHitResolution` 一起补上。
+1. **技能施放管道**（`combat-action-dispatcher.ts`、`combat-effect-executor.ts`、
+   `combat-unit-execution.ts`、`combat-conditions.ts` 与 `combat.ts` 的 `request(skill)`）：
+   动作表已全量解析并编译（见「本轮：技能动作表与冷却」），冷却库、单元序列、命中结算门
+   也都备好了，缺的是把它们串起来的那一层——谁在什么条件下施放、事件怎么派发到表现层、
+   单元怎么落到目标身上。状态与增益的施加要和这一段一起搬，否则 `state`／`buff` 单元
+   无处落地。搬完之后 AI 里那段技能筛选、`enemies[].skills`、`command()`、嘲讽触发点、
+   敌人的魔力账与玩家侧普攻／目标选择才能接上。
 2. **音频系统**：音乐／音效（`src/application/game-audio.ts`）整块没迁，设置页两行、
    开箱／开门的音效、战斗音效都等它。搬进来之后设置页那两行按原版位置补上。
 3. **商店页剩下的两处**：格子拖动（买卖都是点选，原版也没有拖）、按数量买卖时的长按连加

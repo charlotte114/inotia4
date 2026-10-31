@@ -70,7 +70,7 @@ public sealed class CombatOperationJson
 /// 一个可计算的伤害单元（技能或普攻的一条伤害定义）。
 /// <see cref="Source"/> 决定基础值取哪一项，其余靠权重和运算修正。
 /// </summary>
-public sealed class NumericUnit
+public sealed class NumericUnit : ICombatUnit
 {
     [JsonPropertyName("effect")] public string Effect { get; init; } = "";
 
@@ -79,6 +79,12 @@ public sealed class NumericUnit
     [JsonPropertyName("attributeWeights")] public Dictionary<string, int> AttributeWeights { get; init; } = new();
 
     [JsonPropertyName("ranks")] public DamageRank[] Ranks { get; init; } = Array.Empty<DamageRank>();
+
+    /// <summary>召唤物的私有命令动作：五维与原魔攻读主人，命中归属仍是召唤物自己。</summary>
+    [JsonPropertyName("ownerValues")] public bool? OwnerValues { get; init; }
+
+    /// <summary>只对自伤单元有意义：扣完血之后再给施法者自己叠一层这份已学被动。</summary>
+    [JsonPropertyName("alsoAppliesLearnedBuff")] public string? AlsoAppliesLearnedBuff { get; init; }
 }
 
 /// <summary>准备阶段的产物：公式已经解析成一次可复用的计算。</summary>

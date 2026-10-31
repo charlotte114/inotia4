@@ -3321,7 +3321,7 @@ run.Case("技能页：展示行、说明正文与下一级预览与原版 skill-
     if (!File.Exists(fixture)) { Console.WriteLine("      跳过：没有 skill-output.json 基准"); return; }
 
     var catalog = JsonSerializer.Deserialize<SkillCatalog>(
-        File.ReadAllText(Path.Combine(root, "content", "battle.json")))!;
+        File.ReadAllText(Path.Combine(root, "content", "battle.json")), SkillActionJson.Options)!;
     catalog.Prepare();
 
     using var document = JsonDocument.Parse(File.ReadAllText(fixture));
@@ -3385,7 +3385,7 @@ run.Case("技能页：职业表与初始技能点口径和原版一致", () =>
     if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
 
     var catalog = JsonSerializer.Deserialize<SkillCatalog>(
-        File.ReadAllText(Path.Combine(root, "content", "battle.json")))!;
+        File.ReadAllText(Path.Combine(root, "content", "battle.json")), SkillActionJson.Options)!;
     catalog.Prepare();
     var items = JsonSerializer.Deserialize<ItemCatalog>(
         File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
@@ -5919,7 +5919,273 @@ run.Case("恢复脉冲：快照往返", () =>
     run.True(restored.PulseDueAtFrame(62));
 });
 
+run.Case("技能动作：54 个动作的站位、资源清单与逐帧索引与原版一致", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var fixture = Path.Combine(root, "..", "godot", "tests", "data", "skill-action-output.json");
+    if (!File.Exists(fixture)) { Console.WriteLine("      跳过：没有 skill-action-output.json 基准"); return; }
+
+    var catalog = JsonSerializer.Deserialize<SkillCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "battle.json")), SkillActionJson.Options)!;
+    catalog.Prepare();
+
+    using var document = JsonDocument.Parse(File.ReadAllText(fixture));
+    var clipFrames = document.RootElement.GetProperty("clipFrames").GetInt32();
+    var golden = document.RootElement.GetProperty("skills");
+
+    var checkedSkills = 0;
+    foreach (var entry in golden.EnumerateObject())
+    {
+        var id = entry.Name;
+        var expected = entry.Value;
+        var action = catalog.Skills[id].Action ?? throw new Exception($"{id} 没有解析出动作");
+
+        run.Equal(expected.GetProperty("requiresTarget").GetBoolean(), SkillActionRules.NeedsTarget(action), $"{id} 站位需求");
+        run.Equal(Join(expected.GetProperty("effectNames")), string.Join(",", SkillActionRules.SkillEffectNames(action)),
+            $"{id} 特效清单");
+        run.Equal(Join(expected.GetProperty("soundNames")), string.Join(",", SkillActionRules.SkillSoundNames(action)),
+            $"{id} 音效清单");
+        run.Equal(Join(expected.GetProperty("summonNames")), string.Join(",", SkillActionRules.SkillSummonNames(action)),
+            $"{id} 召唤清单");
+        run.Equal(expected.GetProperty("events").GetInt32(), action.Events.Count, $"{id} 事件数");
+
+        var frames = expected.GetProperty("eventFrames");
+        if (frames.ValueKind == JsonValueKind.Null)
+        {
+            run.Null(action.EventFrames, $"{id} 是连续施放动作，不该有帧索引");
+        }
+        else
+        {
+            var pairs = frames.EnumerateArray()
+                .Select(pair => (Frame: pair[0].GetInt32(), Indices: Join(pair[1])))
+                .ToList();
+            run.Equal(pairs.Count, action.EventFrames?.Count ?? -1, $"{id} 有事件的帧数");
+            foreach (var (frame, indices) in pairs)
+            {
+                run.True(action.EventFrames!.TryGetValue(frame, out var actual), $"{id} 缺少第 {frame} 帧");
+                run.Equal(indices, string.Join(",", actual!), $"{id} 第 {frame} 帧的事件下标");
+            }
+        }
+
+        run.Equal(Join(expected.GetProperty("sequence")),
+            string.Join(",", SkillActionRules.SkillSequence(action, 1, clipFrames)), $"{id} 逻辑帧序列");
+        checkedSkills += 1;
+    }
+
+    run.Equal(54, checkedSkills, "基准覆盖 54 个主动技能");
+});
+
+run.Case("技能动作：连续施放按整次施放取事件，靶子倒下后停在整击边界", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var fixture = Path.Combine(root, "..", "godot", "tests", "data", "skill-action-output.json");
+    if (!File.Exists(fixture)) { Console.WriteLine("      跳过：没有 skill-action-output.json 基准"); return; }
+
+    var catalog = JsonSerializer.Deserialize<SkillCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "battle.json")), SkillActionJson.Options)!;
+    catalog.Prepare();
+
+    using var document = JsonDocument.Parse(File.ReadAllText(fixture));
+    var golden = document.RootElement.GetProperty("skills");
+
+    var checkedSkills = 0;
+    foreach (var entry in golden.EnumerateObject())
+    {
+        if (!entry.Value.TryGetProperty("playback", out var playback)) continue;
+
+        var action = catalog.Skills[entry.Name].Action!;
+        var frame = 0;
+        foreach (var expectedEvents in playback.EnumerateArray())
+        {
+            var actual = SkillActionRules.SkillPlaybackEvents(action, frame, 1)
+                .Select(DescribeSkillEvent).ToList();
+            run.Equal(Join(expectedEvents), string.Join(",", actual), $"{entry.Name} 第 {frame} 帧的事件");
+            frame += 1;
+        }
+
+        // 靶子在第 3 帧倒下：停在哪一击，动画要跳过多少条。
+        var stop = entry.Value.GetProperty("repeatStop");
+        var state = new SkillActionRules.SkillRepeatState();
+        SkillActionRules.SettleSkillRepeat(action, 3, 1, false, state);
+        run.Equal(stop.GetProperty("stoppedAtFrame").ValueKind == JsonValueKind.Null
+                ? null
+                : stop.GetProperty("stoppedAtFrame").GetInt32(),
+            state.StoppedAtFrame, $"{entry.Name} 停止帧");
+        run.Equal(stop.GetProperty("skippedFrames").GetInt32(),
+            SkillActionRules.SkillRepeatSkippedFrames(action, 1, state), $"{entry.Name} 跳过的动画条目");
+        checkedSkills += 1;
+    }
+
+    run.Equal(2, checkedSkills, "基准里有两个连续施放动作");
+});
+
+run.Case("技能冷却：绝对截止帧、千分率缩放与快照", () =>
+{
+    long now = 0;
+    var store = new CombatCooldownStore(() => now);
+    var port = store.ForActor("player");
+
+    run.True(port.IsReady("skill-a"));
+    port.Start("skill-a", 100);
+    run.False(port.IsReady("skill-a"));
+
+    var snapshot = port.Snapshot();
+    run.Equal(6000L, snapshot["skill-a"].RemainingMs);
+    run.Equal(6000L, snapshot["skill-a"].DurationMs);
+
+    now = 60;
+    run.Equal(2400L, port.Snapshot()["skill-a"].RemainingMs, "过了一秒剩两秒");
+
+    now = 100;
+    run.True(port.IsReady("skill-a"));
+    run.False(port.Snapshot().ContainsKey("skill-a"), "到点的冷却不进快照");
+
+    // 千分率缩放：500‰ 就是一半，向零截断。
+    port.Start("skill-b", 101, 500);
+    var b = store.CaptureState().Actors.Single(actor => actor.ActorId == "player")
+        .Skills.Single(skill => skill.SkillId == "skill-b");
+    run.Equal(50L, b.Deadline.DurationFrames);
+    run.Equal(150L, b.Deadline.ReadyFrame);
+
+    // 缩放成 0 帧等于没有冷却，记录直接清掉。
+    port.Start("skill-c", 1, 0);
+    run.False(store.CaptureState().Actors.Single(actor => actor.ActorId == "player")
+        .Skills.Any(skill => skill.SkillId == "skill-c"));
+});
+
+run.Case("技能冷却：GM 无冷却开关不写快照，快照往返保留截止帧", () =>
+{
+    long now = 10;
+    var store = new CombatCooldownStore(() => now);
+    var port = store.ForActor("player");
+    port.Start("skill-a", 30);
+
+    store.SetFree("player", true);
+    run.True(port.IsReady("skill-a"), "无冷却开关打开后一律就绪");
+    run.Equal(0, port.Snapshot().Count, "无冷却的角色不写快照");
+    store.SetFree("player", false);
+    run.False(port.IsReady("skill-a"), "关掉开关后旧的冷却还在");
+
+    port.Start("skill-b", 30);
+    var captured = store.CaptureState();
+
+    // 清冷却保留开关：复活流程不该顺手关掉调试开关。
+    store.SetFree("player", true);
+    port.Reset();
+    run.True(port.IsReady("skill-b"));
+    run.True(store.IsFree("player"), "重置不动调试开关");
+    store.SetFree("player", false);
+
+    var restored = new CombatCooldownStore(() => now);
+    restored.RestoreState(captured);
+    var restoredPort = restored.ForActor("player");
+    run.False(restoredPort.IsReady("skill-a"), "快照往返保留截止帧");
+    run.False(restoredPort.IsReady("skill-b"));
+
+    restored.RemoveActor("player");
+    run.True(restoredPort.IsReady("skill-b"), "角色离队后冷却一起清掉");
+});
+
+run.Case("单元序列：同一目标失败后跳过，设置属性的单元不受限制", () =>
+{
+    var units = new List<ICombatUnit>
+    {
+        new NumericUnit { Effect = "physical" },
+        new SetAttributeUnit { Effect = "set-attribute", Attribute = "moveSpeed" },
+        new ClearAttributeUnit { Effect = "clear-attribute", Attribute = "moveSpeed" },
+    };
+    var port = new TestSkillUnitPort
+    {
+        TargetsByCue = [["t1", "t2"], ["t1", "t2"], ["t1", "t2"]],
+        UnitResult = (cue, target) => cue == 0 && target == "t2" ? SkillUnitOutcome.Failure : SkillUnitOutcome.Success,
+    };
+
+    var results = SkillUnitSequence.Resolve(units, port);
+    run.Equal("0:t1:Success,0:t2:Failure,1:t1:Success,1:t2:Success,2:t1:Success,2:t2:Success",
+        string.Join(",", results.Select(r => $"{r.CueIndex}:{r.TargetId}:{r.Outcome}")));
+});
+
+run.Case("单元序列：一次结算最多 16 个目标", () =>
+{
+    var units = new List<ICombatUnit> { new NumericUnit { Effect = "physical" } };
+    var many = Enumerable.Range(0, 20).Select(index => $"t{index}").ToArray();
+    var port = new TestSkillUnitPort { TargetsByCue = [many] };
+
+    var results = SkillUnitSequence.Resolve(units, port);
+    run.Equal(16, results.Count);
+    run.Equal("t15", results[^1].TargetId);
+});
+
+run.Case("技能几何：固定落点过渡按帧抵达", () =>
+{
+    var start = new Vec2(0, 0);
+    var target = new Vec2(100, 0);
+
+    var first = SkillGeometry.PositionTransitionStep(start, target, 12, 0, 3);
+    run.Equal(new Vec2(12, 0), first.Position);
+    run.False(first.Arrived);
+
+    var last = SkillGeometry.PositionTransitionStep(start, target, 12, 3, 3);
+    run.Equal(target, last.Position, "到指定帧就强制落到目标点");
+    run.True(last.Arrived);
+});
+
+run.Case("命中结算门：死亡动作排队到最外层，同一目标只执行最后一次登记", () =>
+{
+    var gate = new CombatHitResolution();
+    var order = new List<string>();
+
+    // 不在任何结算里：立刻执行。
+    gate.DeferDefeat("enemy-1", () => order.Add("immediate"));
+    run.Equal("immediate", string.Join(",", order));
+
+    order.Clear();
+    var nested = gate.Run(() =>
+    {
+        gate.DeferDefeat("enemy-1", () => order.Add("first"));
+        run.True(gate.IsAwaitingDefeat("enemy-1"), "结算中算「待判死」");
+
+        // 同一个目标再登记一次会覆盖前面的回调（原版是 Map.set）。
+        gate.DeferDefeat("enemy-1", () => order.Add("second"));
+        run.Equal(0, order.Count, "结算没结束前不执行死亡动作");
+
+        return gate.Run(() => gate.IsAwaitingDefeat("enemy-1"));
+    });
+
+    run.True(nested, "内层结算看到的仍是「待判死」");
+    run.Equal("second", string.Join(",", order), "最外层结束时只执行最后登记的那一次");
+    run.False(gate.IsAwaitingDefeat("enemy-1"), "结算结束后不再挂起");
+});
+
 return run.Report();
+
+/// <summary>技能事件在原版基准里的口径：<c>kind</c> 加帧号，units／summon 带上参数。</summary>
+static string DescribeSkillEvent(SkillEvent skillEvent) => skillEvent switch
+{
+    UnitsEvent units => $"units:{units.Cues.Count}@{units.Frame}",
+    SummonEvent summon => $"summon:{string.Join(",", summon.Creatures.Select(creature => creature.EnemyId))}@{summon.Frame}",
+    FeedbackEvent feedback => $"feedback@{feedback.Frame}",
+    CaptureTargetsEvent capture => $"capture-targets@{capture.Frame}",
+    CapturedEffectEvent captured => $"captured-effect@{captured.Frame}",
+    CastEvent cast => $"cast@{cast.Frame}",
+    CasterEvent caster => $"caster@{caster.Frame}",
+    SwingEvent swing => $"swing@{swing.Frame}",
+    ImpactEvent impact => $"impact@{impact.Frame}",
+    SpawnEvent spawn => $"spawn@{spawn.Frame}",
+    ScreenEvent screen => $"screen@{screen.Frame}",
+    _ => throw new Exception($"未知事件：{skillEvent.GetType().Name}"),
+};
+
+/// <summary>把基准里的数组拼成逗号串，比较时不用逐项写断言。</summary>
+static string Join(JsonElement array) =>
+    string.Join(",", array.EnumerateArray().Select(item => item.ValueKind == JsonValueKind.Number
+        ? item.GetRawText()
+        : item.GetString()));
+
 
 /// <summary>沿路点累加长度，用来区分「绕行」和「斜穿」。</summary>
 static float PathLength(Vec2 start, IReadOnlyList<Vec2> path)
@@ -5987,7 +6253,7 @@ static CharacterStatsCatalog ReadStats(string root) =>
 static SkillCatalog ReadSkills(string root)
 {
     var catalog = JsonSerializer.Deserialize<SkillCatalog>(
-        File.ReadAllText(Path.Combine(root, "content", "battle.json")))!;
+        File.ReadAllText(Path.Combine(root, "content", "battle.json")), SkillActionJson.Options)!;
     catalog.Prepare();
     return catalog;
 }
@@ -6385,4 +6651,16 @@ sealed class TestCombatPort : ICombatPort
     }
 
     public void Contact(string casterId, string targetId, string hand) => Contacts.Add((casterId, targetId, hand));
+}
+
+/// <summary>单元序列用例的假端口：目标表与每格结果都由用例给。</summary>
+sealed class TestSkillUnitPort : ISkillUnitSequencePort
+{
+    public required IReadOnlyList<IReadOnlyList<string>> TargetsByCue { get; init; }
+
+    public Func<int, string, SkillUnitOutcome> UnitResult { get; init; } = (_, _) => SkillUnitOutcome.Success;
+
+    public IReadOnlyList<string> Targets(int cueIndex) => TargetsByCue[cueIndex];
+
+    public SkillUnitOutcome Unit(int cueIndex, string targetId) => UnitResult(cueIndex, targetId);
 }

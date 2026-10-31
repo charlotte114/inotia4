@@ -15,11 +15,22 @@ namespace InotiaStory.Application;
 /// </summary>
 public sealed class ContentLoader
 {
-    private static readonly JsonSerializerOptions Options = new()
+    private static readonly JsonSerializerOptions Options = CreateOptions();
+
+    /// <summary>
+    /// 技能动作里的联合类型要靠判别字段派发，转换器统一在域层登记，
+    /// 免得加载器与测试用两套解析行为（<c>battle.json</c> 的 <c>action</c> 就在同一份文件里）。
+    /// </summary>
+    private static JsonSerializerOptions CreateOptions()
     {
-        AllowTrailingCommas = true,
-        ReadCommentHandling = JsonCommentHandling.Skip,
-    };
+        var options = new JsonSerializerOptions
+        {
+            AllowTrailingCommas = true,
+            ReadCommentHandling = JsonCommentHandling.Skip,
+        };
+        InotiaStory.Domain.Combat.SkillActionJson.Configure(options);
+        return options;
+    }
 
     private WorldIndex? _world;
     private BattleContent? _battle;

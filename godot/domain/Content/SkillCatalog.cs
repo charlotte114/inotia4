@@ -43,6 +43,11 @@ public sealed class SkillCatalog
             skill.Display = display;
             for (var index = 0; index < skill.Ranks.Count && index < values.Count; index += 1)
                 skill.Ranks[index].DisplayValues = values[index];
+
+            // 动作的派生字段也在建目录时算一次（原版 build 期跑 compileSkillAction）：
+            // 是否要站位、特效与音效清单、逐帧事件索引。
+            if (skill.Action is { } action) Combat.SkillActionCompiler.Compile(action);
+            if (skill.Companion?.Action is { } companionAction) Combat.SkillActionCompiler.Compile(companionAction);
         }
     }
 
@@ -93,6 +98,12 @@ public sealed class SkillDefinition
     [JsonPropertyName("ranks")] public List<SkillRank> Ranks { get; init; } = [];
 
     /// <summary>
+    /// 技能动作（时间轴事件、结算单元、过渡）。被动技能为 <c>null</c>
+    /// （原版 <c>action: SkillAction | null</c>）。加载后由 <see cref="SkillCatalog.Prepare"/> 编译派生字段。
+    /// </summary>
+    [JsonPropertyName("action")] public Combat.SkillAction? Action { get; init; }
+
+    /// <summary>
     /// 伙伴成长块（<c>battle.json</c> 的 <c>skill.companion</c>）：伙伴用自己的一档
     /// <c>ranks</c>／<c>action</c>／<c>requiredInvestedSkillPoints</c>。缺省表示这门技能没有伙伴版。
     /// </summary>
@@ -118,6 +129,8 @@ public sealed class SkillDefinition
         NormalMaxLevel = NormalMaxLevel,
         RequiredInvestedSkillPoints = growth.RequiredInvestedSkillPoints ?? RequiredInvestedSkillPoints,
         Ranks = growth.Ranks,
+        // 伙伴块里没有动作时沿用主角那一份（原版是对象展开，缺键不覆盖）。
+        Action = growth.Action ?? Action,
         Companion = Companion,
         Display = Display,
     };
@@ -139,7 +152,7 @@ public sealed class SkillGrowthDefinition
     [JsonPropertyName("ranks")] public List<SkillRank> Ranks { get; init; } = [];
 
     /// <summary>技能动作。被动技能为 <c>null</c>（原版用 <c>action: SkillAction | null</c>）。</summary>
-    [JsonPropertyName("action")] public System.Text.Json.JsonElement? Action { get; init; }
+    [JsonPropertyName("action")] public Combat.SkillAction? Action { get; init; }
 }
 
 /// <summary>一级技能数据。</summary>

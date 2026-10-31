@@ -241,6 +241,9 @@ public partial class WorldScene : Node2D
     /// <summary>仇恨账本（原版 world-combat 里的 <c>threat</c>）。敌人选敌与仇恨衰减都走它。</summary>
     private CombatThreatSystem? _threat;
 
+    /// <summary>命中结算门（原版 <c>world-combat</c> 的 <c>hitResolution</c>）：死亡动作排到最外层结算之后。</summary>
+    private readonly CombatHitResolution _hits = new();
+
     /// <summary>资源恢复脉冲的时钟（原版 <c>session.resourceRecovery</c>）：31 个逻辑帧一次。</summary>
     private readonly CombatResourceRecovery _recovery = new();
 
@@ -452,6 +455,7 @@ public partial class WorldScene : Node2D
             BeginEncounterPlay(arguments[encounterPlay + 1]);
         if (Array.IndexOf(arguments, "--enemycheck") >= 0) BeginEnemyCheck();
         if (Array.IndexOf(arguments, "--settingscheck") >= 0) BeginSettingsCheck();
+        if (Array.IndexOf(arguments, "--skillcheck") >= 0) RunSkillCheck();
 
         // --bag：开局直接把背包打开，配合 --shot 截一张版面图核对像素落点。
         // --bagselect：顺手选中包里第一件物品，核对说明面板。
@@ -930,6 +934,53 @@ public partial class WorldScene : Node2D
     /// 设置页自检（无头也能跑）：开设置页 → 三项偏好各写一次并重读 → 键位编辑器开一次。
     /// 判据是「文件真的落了、重读得到、编辑器摆出了九个控件」。
     /// </summary>
+    /// <summary>
+    /// 技能动作表自检：把 <c>battle.json</c> 的 <c>action</c> 全量解出来并编译，
+    /// 打印规模与一条取事件的样例。解析对不上会在这里抛错；正常时退出码 0。
+    /// </summary>
+    private void RunSkillCheck()
+    {
+        var catalog = _loader.Skills;
+        var actions = 0;
+        var events = 0;
+        var units = 0;
+        var needsTarget = 0;
+        var repeats = 0;
+        var effectNames = 0;
+        var failed = false;
+
+        foreach (var (id, skill) in catalog.Skills)
+        {
+            if (skill.Action is not { } action) continue;
+            actions += 1;
+            events += action.Events.Count;
+            units += action.CombatUnits?.Count ?? 0;
+            if (action.RequiresTarget == true) needsTarget += 1;
+            if (action.Repeat is not null) repeats += 1;
+
+            // 建目录时应该已经编译过；派生字段为空说明 Prepare 没走到，运行时就会每次重算。
+            if (action.EffectNames is null)
+            {
+                GD.PrintErr($"[skillcheck] {id} 没有编译特效清单");
+                failed = true;
+                continue;
+            }
+
+            effectNames += action.EffectNames.Length;
+        }
+
+        GD.Print($"[skillcheck] 技能 {catalog.Skills.Count}，主动动作 {actions}，事件 {events}，" +
+                 $"结算单元 {units}，需要站位 {needsTarget}，连续施放 {repeats}，特效名 {effectNames}");
+
+        if (catalog.Skills.GetValueOrDefault("dark-strike")?.Action is { } sample)
+            GD.Print($"[skillcheck] dark-strike 冷却 {sample.CooldownFrames} 帧，" +
+                     $"序列 {SkillActionRules.SkillSequence(sample, 1, 6).Length} 帧，" +
+                     $"第 8 帧事件 {SkillActionRules.SkillEvents(sample, 8).Count}，" +
+                     $"站位 {SkillActionRules.NeedsTarget(sample)}");
+
+        GetTree().Quit(failed ? 1 : 0);
+    }
+
     private async void BeginSettingsCheck()
     {
         var ok = true;
@@ -2730,15 +2781,25 @@ public partial class WorldScene : Node2D
             return;
         }
 
-        DamageEnemy(target, hit.Damage);
-        var color = hit.Kind == HitKind.Critical ? new Color(1f, 0.85f, 0.25f) : new Color(1f, 1f, 1f);
-        SpawnDamageText(target.Position, hit.Damage.ToString(), color, hit.Kind == HitKind.Critical);
+        // 一次命中与它触发的后续反应共用同一个「结算完再判死」的门（原版 settleHit 外层那个 run）。
+        // 目前每次命中都是单段，行为与直接结算一样；多段伤害链接进来之后，
+        // 中间环节把目标打到 0 不会提前拆掉目标。
+        _hits.Run(() =>
+        {
+            DamageEnemy(target, hit.Damage);
+            var color = hit.Kind == HitKind.Critical ? new Color(1f, 0.85f, 0.25f) : new Color(1f, 1f, 1f);
+            SpawnDamageText(target.Position, hit.Damage.ToString(), color, hit.Kind == HitKind.Critical);
 
-        // 原版每次正数 AddDamage 在写入 HP 之后都要记账：被打的敌人把主角记成仇恨来源，
-        // 下一次决策点就会转身找上门（被动怪也是靠这一条才会还手）。
-        _threat?.Damage(PlayerCombatId, target.CombatId, hit.Damage);
+            // 原版每次正数 AddDamage 在写入 HP 之后都要记账：被打的敌人把主角记成仇恨来源，
+            // 下一次决策点就会转身找上门（被动怪也是靠这一条才会还手）。
+            _threat?.Damage(PlayerCombatId, target.CombatId, hit.Damage);
 
-        if (target.Dead) KillEnemy(target, PlayerCombatId);
+            _hits.DeferDefeat(target.CombatId, () =>
+            {
+                if (target.Dead) KillEnemy(target, PlayerCombatId);
+            });
+            return true;
+        });
     }
 
     /// <summary>
