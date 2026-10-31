@@ -1,14 +1,96 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using InotiaStory.Domain.Combat;
 
 namespace InotiaStory.Domain.Content;
 
-/// <summary>battle.json 里战斗相关的部分。目前只取敌人，技能与普攻表后续再接。</summary>
+/// <summary>
+/// battle.json 里战斗相关的部分。目前取敌人与普攻规则（<c>basicAttacks</c> + 职业绑定），
+/// 技能表与效果表后续再接。
+/// </summary>
 public sealed class BattleContent
 {
     [JsonPropertyName("enemies")] public EnemyDefinition[] Enemies { get; init; } = Array.Empty<EnemyDefinition>();
+
+    /// <summary>普攻规则字典，按武器动作命名；职业与敌人用它引用其中一份。</summary>
+    [JsonPropertyName("basicAttacks")]
+    public Dictionary<string, BasicAttackDefinition> BasicAttacks { get; init; } = new();
+
+    /// <summary>职业的战斗定义。这一轮只取外观与普攻绑定，技能表在技能系统那一轮接。</summary>
+    [JsonPropertyName("classes")] public BattleClassDefinition[] Classes { get; init; } = Array.Empty<BattleClassDefinition>();
 }
 
+/// <summary>
+/// 一份普攻规则（原版 <c>BasicAttackDefinition</c>，见 <c>src/domain/battle.ts</c>）。
+///
+/// 伤害（<see cref="Damage"/>）与派发（<see cref="Dispatch"/>）按原始 JSON 留着不动：
+/// 伤害公式属于战斗结算那一轮，现在仍由 <see cref="HitResolver"/> 按面板属性算。
+/// 这一轮真正生效的是节奏与射程：周期帧数、出手帧、接近距离、选敌半径。
+/// </summary>
+public sealed class BasicAttackDefinition
+{
+    /// <summary>伤害定义原样保留（数值运算链未迁）。</summary>
+    [JsonPropertyName("damage")] public JsonElement Damage { get; init; }
+
+    [JsonPropertyName("dispatch")] public JsonElement? Dispatch { get; init; }
+
+    [JsonPropertyName("hitEffectStyle")] public string? HitEffectStyle { get; init; }
+
+    /// <summary><c>skill</c> 或 <c>weapon</c>：击中时掉哪种魔力宝石。</summary>
+    [JsonPropertyName("manaGemDrop")] public string? ManaGemDrop { get; init; }
+
+    /// <summary><c>fixed-animation</c> 表示按完整素材帧播放；缺省时周期由攻速决定。</summary>
+    [JsonPropertyName("timing")] public string? Timing { get; init; }
+
+    /// <summary>一个逻辑帧的时长。</summary>
+    [JsonPropertyName("frameDurationMs")] public int FrameDurationMs { get; init; } = CombatClock.LogicFrameMs;
+
+    /// <summary>一次普攻占用的逻辑帧数，含挥动和末帧停留。</summary>
+    [JsonPropertyName("cycleFrames")] public int CycleFrames { get; init; }
+
+    /// <summary>八像素量化的接近距离，含近身余量。</summary>
+    [JsonPropertyName("approachDistanceUnits")] public int ApproachDistanceUnits { get; init; }
+
+    /// <summary>选敌半径（像素，走 <see cref="BasicAttackRules.TargetScore"/>）。</summary>
+    [JsonPropertyName("searchRadiusPx")] public float SearchRadiusPx { get; init; }
+
+    /// <summary>出手帧：挥击或发射投射物的逻辑帧。</summary>
+    [JsonPropertyName("strikeFrame")] public int StrikeFrame { get; init; }
+
+    /// <summary>每击各自派发；动作周期可以在后续击之前结束。</summary>
+    [JsonPropertyName("strikes")] public BasicAttackStrike[]? Strikes { get; init; }
+
+    /// <summary>挥击特效帧；<c>null</c> 表示这个动作没有挥击。</summary>
+    [JsonPropertyName("swingFrame")] public int? SwingFrame { get; init; }
+
+    /// <summary>出手时以自身为中心收集一批敌人（范围普攻）。</summary>
+    [JsonPropertyName("targeting")] public BasicAttackTargeting? Targeting { get; init; }
+
+    /// <summary>挥击特效名（表现层素材，未接线）。</summary>
+    [JsonPropertyName("swings")] public string[]? Swings { get; init; }
+
+    /// <summary>命中特效名（表现层素材，未接线）。</summary>
+    [JsonPropertyName("impacts")] public string[]? Impacts { get; init; }
+
+    /// <summary>投射物定义；<c>null</c> 表示近战。投射物系统未迁，先保留原样。</summary>
+    [JsonPropertyName("projectile")] public JsonElement? Projectile { get; init; }
+}
+
+/// <summary>范围普攻的选敌参数（原版 <c>targeting</c>）。</summary>
+public sealed class BasicAttackTargeting
+{
+    [JsonPropertyName("target")] public string Target { get; init; } = "area";
+
+    [JsonPropertyName("targetRangePx")] public float TargetRangePx { get; init; }
+
+    /// <summary><c>octagonal-grid</c> 表示按八方向量化距离判定。</summary>
+    [JsonPropertyName("targetRangeMetric")] public string TargetRangeMetric { get; init; } = string.Empty;
+}
+
+/// <summary>
+/// 一个职业的战斗定义见 <see cref="BattleClassDefinition"/>（与技能目录共用同一份 JSON 形状）；
+/// 这里只补上战斗表现要用的外观与普攻绑定。
+/// </summary>
 public sealed class EnemyDefinition
 {
     [JsonPropertyName("id")] public string Id { get; init; } = string.Empty;
@@ -25,6 +107,9 @@ public sealed class EnemyDefinition
     [JsonPropertyName("actor")] public ActorDefinition Actor { get; init; } = new();
 
     [JsonPropertyName("behavior")] public EnemyBehavior Behavior { get; init; } = new();
+
+    /// <summary>这只怪的普攻绑定；景物怪与纯展示单位没有。</summary>
+    [JsonPropertyName("basicAttack")] public BasicAttackBinding? BasicAttack { get; init; }
 
     /// <summary>
     /// 转成命中结算用的数值：走 <see cref="EnemyStatsCalculator"/> 的同一套公式
@@ -98,10 +183,25 @@ public sealed class EnemyBehavior
 {
     [JsonPropertyName("aggression")] public string Aggression { get; init; } = "passive";
 
+    /// <summary>同地图内立即参战；缺省时按自身警戒范围发现敌人。</summary>
+    [JsonPropertyName("engagement")] public string? Engagement { get; init; }
+
     /// <summary>察觉距离，单位是「单位」——1 单位 = 8 像素。</summary>
     [JsonPropertyName("awarenessRangeUnits")] public int AwarenessRangeUnits { get; init; }
 
     [JsonPropertyName("moveSpeedPxPerSecond")] public float MoveSpeedPxPerSecond { get; init; }
 
-    [JsonPropertyName("canMove")] public bool CanMove { get; init; }
+    [JsonPropertyName("canMove")] public bool CanMove { get; init; } = true;
+
+    /// <summary>能不能转身面向目标；为假时出手保持原朝向。</summary>
+    [JsonPropertyName("canTurn")] public bool CanTurn { get; init; } = true;
+
+    /// <summary>闲逛节奏；没有这份配置的敌人原地待机。</summary>
+    [JsonPropertyName("wander")] public EnemyWander? Wander { get; init; }
+}
+
+public sealed class EnemyWander
+{
+    /// <summary>每次闲逛决策前的待机时间（毫秒）。</summary>
+    [JsonPropertyName("idleDurationMs")] public int IdleDurationMs { get; init; }
 }

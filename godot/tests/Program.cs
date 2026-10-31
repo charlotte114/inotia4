@@ -5266,9 +5266,245 @@ run.Case("名册：剧情遭遇按实例 id 上场，全灭才算打完", () =>
     run.Equal(0, roster.CompletedEncounters.Count);
 });
 
+run.Case("普攻序列：周期短于素材就截取，长于素材就压末帧", () =>
+{
+    run.Equal("0,1,2", string.Join(",", BasicAttackRules.AttackSequence(5, 3)));
+    run.Equal("0,1,2,2,2", string.Join(",", BasicAttackRules.AttackSequence(3, 5)));
+    run.Throws(() => BasicAttackRules.AttackSequence(0, 3), "普攻源动画帧数无效");
+    run.Throws(() => BasicAttackRules.AttackSequence(3, 0), "普攻周期帧数无效");
+});
+
+run.Case("待机帧：素材范围内照常画动作，超出后按待机取模", () =>
+{
+    run.True(BasicAttackRules.IdlePoseFrame(3, 8, 14) is null, "还在素材范围内");
+    run.Equal(1, BasicAttackRules.IdlePoseFrame(8, 8, 7), "8 % 7 = 1");
+    run.True(BasicAttackRules.IdlePoseFrame(3, 8, 0) is null, "没有待机片段就不接管");
+});
+
+run.Case("出手帧：单击按 strikeFrame，双击按 strikes 各自取", () =>
+{
+    var single = FakeAttack(4);
+    run.True(BasicAttackRules.Events(single, 3).Swing is false && BasicAttackRules.Events(single, 3).Strike is false);
+    run.Equal(1, BasicAttackRules.StrikesAtFrame(single, 4).Count, "命中帧只派发一次");
+    run.Equal("main-hand", BasicAttackRules.StrikesAtFrame(single, 4)[0]);
+
+    var dual = FakeAttack(4, [
+        new BasicAttackStrike { Frame = 2, Hand = "main-hand" },
+        new BasicAttackStrike { Frame = 7, Hand = "offhand" },
+    ]);
+    run.Equal("main-hand", BasicAttackRules.StrikesAtFrame(dual, 2)[0]);
+    run.Equal("offhand", BasicAttackRules.StrikesAtFrame(dual, 7)[0]);
+    run.Equal(0, BasicAttackRules.StrikesAtFrame(dual, 4).Count, "配置了 strikes 时 strikeFrame 不再派发");
+});
+
+run.Case("普攻解析：真实职业按绑定取规则与四向序列", () =>
+{
+    var root = FindContentRoot();
+    if (root is null)
+    {
+        Console.WriteLine("没找到 public/content，跳过普攻解析用例");
+        return;
+    }
+
+    var battle = ReadBattle(root);
+    run.True(battle.BasicAttacks.Count >= 90, $"普攻规则 {battle.BasicAttacks.Count} 份");
+    run.True(battle.Classes.Length >= 6, $"职业 {battle.Classes.Length} 个");
+
+    var knight = battle.Classes.First(@class => @class.Id == "dark-knight");
+    var attack = BasicAttackRules.Resolve(battle.BasicAttacks, knight.Actor, knight.BasicAttack);
+    run.Equal("longsword-slash", knight.BasicAttack!.ProfileId);
+    run.Equal(10, attack.EffectiveCycleFrames, "长剑周期 10 帧");
+    run.Equal(600, attack.DurationMs, "10 × 60 毫秒");
+    run.Equal(4, attack.StrikeFrame, "长剑第 4 帧命中");
+    run.Equal(4, attack.ApproachDistanceUnits);
+    run.Equal("attack-south", attack.Clips["south"]);
+    run.Equal(10, attack.Sequence["south"].Length, "攻击素材只有 8 帧，序列要补满 10 个逻辑帧");
+    run.Equal(7, attack.Sequence["south"][8], "超出素材的部分重复引用末帧");
+
+    // 548 只怪有绑定，规则全都存在；解析失败要单独报出是哪只。
+    var failures = battle.Enemies
+        .Where(enemy => enemy.BasicAttack is not null &&
+                        (enemy.BasicAttack.ProfileId is not { Length: > 0 } ||
+                         !battle.BasicAttacks.ContainsKey(enemy.BasicAttack.ProfileId)))
+        .Select(enemy => enemy.Id).ToArray();
+    run.Equal(0, failures.Length, $"普攻规则缺失的敌人：{string.Join(",", failures)}");
+});
+
+run.Case("普攻解析：绑定缺失与固定动画不匹配都要报错", () =>
+{
+    var root = FindContentRoot();
+    if (root is null)
+    {
+        Console.WriteLine("没找到 public/content，跳过普攻解析用例");
+        return;
+    }
+
+    var battle = ReadBattle(root);
+    var knight = battle.Classes.First(@class => @class.Id == "dark-knight");
+
+    run.Throws(() => BasicAttackRules.Resolve(battle.BasicAttacks, knight.Actor, null), "角色没有普攻");
+    run.Throws(() => BasicAttackRules.Resolve(battle.BasicAttacks, knight.Actor,
+        new BasicAttackBinding { ProfileId = "missing-profile", Clips = knight.BasicAttack!.Clips }), "普攻规则缺失");
+    run.Throws(() => BasicAttackRules.Resolve(battle.BasicAttacks, knight.Actor,
+        new BasicAttackBinding
+        {
+            ProfileId = "longsword-slash",
+            Clips = new Dictionary<string, string> { ["south"] = "attack-south" },
+        }), "普攻动画绑定缺失");
+
+    // 固定动画必须与素材帧数一致：把周期改成对不上的数就报错。
+    var fixedDefinition = new BasicAttackDefinition
+    {
+        Timing = "fixed-animation",
+        CycleFrames = 999,
+        FrameDurationMs = 60,
+        StrikeFrame = 4,
+    };
+    run.Throws(() => BasicAttackRules.Resolve(
+        new Dictionary<string, BasicAttackDefinition> { ["fixed"] = fixedDefinition },
+        knight.Actor,
+        new BasicAttackBinding
+        {
+            ProfileId = "fixed",
+            Clips = knight.BasicAttack!.Clips,
+        }), "固定普攻周期与素材帧数不匹配");
+});
+
+run.Case("距离口径：选敌近似距离、评分与碰撞盒射程", () =>
+{
+    run.Equal(11, BasicAttackRules.TargetDistance(new Vec2(0, 0), new Vec2(8, 8)), "八方向近似：8+8−2−4+1");
+    run.Equal(0f, BasicAttackRules.TargetScore(new Vec2(0, 0), new Vec2(60, 0), "south", 50f), "超出半径不参与选敌");
+    run.Equal(44f, BasicAttackRules.TargetScore(new Vec2(0, 0), new Vec2(0, 14), "south", 50f), "正前方加分 8");
+    run.Equal(36f, BasicAttackRules.TargetScore(new Vec2(0, 0), new Vec2(0, 14), "north", 50f), "背后没有加分");
+    run.Equal(36f, BasicAttackRules.TargetScore(new Vec2(0, 0), new Vec2(0, 14), "east", 50f), "正南目标对面向东的角色没有前向加分");
+
+    var box = new CollisionBox { X = -8, Y = -8, Width = 16, Height = 16 };
+    run.Equal(2, BasicAttackRules.AttackDistance(new Vec2(100, 100), box, new Vec2(100, 100), box), "重叠只算近身余量 2");
+    run.Equal(2, BasicAttackRules.AttackDistance(new Vec2(100, 100), box, new Vec2(116, 100), box), "盒沿相贴仍是 2");
+    run.Equal(4, BasicAttackRules.AttackDistance(new Vec2(100, 100), box, new Vec2(132, 100), box), "每 8 像素加 1");
+    run.Equal(6, BasicAttackRules.AttackDistance(new Vec2(100, 100), box, new Vec2(148, 100), box));
+});
+
+run.Case("朝向与投射物：斜向取整口径与到达判定", () =>
+{
+    run.Equal("east", BasicAttackRules.FaceTarget(new Vec2(0, 0), new Vec2(10, 5)));
+    run.Equal("south", BasicAttackRules.FaceTarget(new Vec2(0, 0), new Vec2(5, 10)));
+    run.Equal("west", BasicAttackRules.FaceTarget(new Vec2(0, 0), new Vec2(-1, 0)));
+
+    run.Equal(0, BasicAttackRules.ProjectileHeading(new Vec2(0, 0), new Vec2(10, 0)), "正右为零度");
+    run.Equal(90, BasicAttackRules.ProjectileHeading(new Vec2(0, 0), new Vec2(0, 10)), "正下为九十度");
+    run.Equal(180, BasicAttackRules.ProjectileHeading(new Vec2(0, 0), new Vec2(-10, 0)));
+    run.Equal(270, BasicAttackRules.ProjectileHeading(new Vec2(0, 0), new Vec2(0, -10)));
+
+    var (position, arrived) = BasicAttackRules.ProjectileStep(new Vec2(0, 0), new Vec2(16, 0), 4);
+    run.False(arrived);
+    run.Equal(4, (int)position.X);
+
+    var (landed, done) = BasicAttackRules.ProjectileStep(new Vec2(0, 0), new Vec2(3, 0), 4);
+    run.True(done, "目标就在脚边就直接到达");
+    run.Equal(3, (int)landed.X);
+});
+
+run.Case("出手控制器：进入射程按命中帧结算，动作走完回 idle", () =>
+{
+    var root = FindContentRoot();
+    if (root is null)
+    {
+        Console.WriteLine("没找到 public/content，跳过出手控制器用例");
+        return;
+    }
+
+    var battle = ReadBattle(root);
+    var knight = battle.Classes.First(@class => @class.Id == "dark-knight");
+    var attack = BasicAttackRules.Resolve(battle.BasicAttacks, knight.Actor, knight.BasicAttack);
+    var box = new CollisionBox();
+    var port = new TestCombatPort
+    {
+        Caster = new Combatant("enemy", "enemy", new Vec2(100, 100), box, "south"),
+        Target = new Combatant("player", "player", new Vec2(100, 100), box, "north"),
+    };
+    var controller = new CombatController("enemy", attack, port);
+
+    run.Equal("started", controller.RequestTarget("player"));
+    run.Equal(CombatState.Attacking, controller.State, "贴着打不用接近");
+    run.Equal(0, port.Contacts.Count, "第 0 帧还不是命中帧");
+    run.Equal("south", port.PlayedFacing, "出手按目标方向转身");
+
+    for (var index = 1; index <= 9; index += 1) port.PendingFrame!(index);
+    run.Equal(1, port.Contacts.Count, "第 4 帧只结算一次");
+    run.Equal(("enemy", "player", "main-hand"), port.Contacts[0]);
+
+    port.PendingComplete!();
+    run.Equal(CombatState.Idle, controller.State, "动作周期走完回到待机");
+
+    // 再来一轮：命中帧照常出现，周期各自独立。
+    port.Contacts.Clear();
+    run.Equal("started", controller.RequestTarget());
+    for (var index = 1; index <= 9; index += 1) port.PendingFrame!(index);
+    port.PendingComplete!();
+    run.Equal(1, port.Contacts.Count, "第二轮动作也只命中一次");
+});
+
+run.Case("出手控制器：够不着先追近，取消后立刻收手", () =>
+{
+    var root = FindContentRoot();
+    if (root is null)
+    {
+        Console.WriteLine("没找到 public/content，跳过出手控制器用例");
+        return;
+    }
+
+    var battle = ReadBattle(root);
+    var knight = battle.Classes.First(@class => @class.Id == "dark-knight");
+    var attack = BasicAttackRules.Resolve(battle.BasicAttacks, knight.Actor, knight.BasicAttack);
+    var box = new CollisionBox();
+    var port = new TestCombatPort
+    {
+        Caster = new Combatant("enemy", "enemy", new Vec2(100, 100), box, "south"),
+        Target = new Combatant("player", "player", new Vec2(300, 100), box, "north"),
+    };
+    var controller = new CombatController("enemy", attack, port);
+
+    run.Equal("started", controller.RequestTarget("player"));
+    run.Equal(CombatState.Approaching, controller.State, "够不着先接近");
+    run.Equal(1, port.Moves, "向目标走了一步");
+    run.Equal(0, port.Contacts.Count, "接近中不出手");
+
+    // 玩家站进射程：下一次 update 直接进入出手。
+    port.Target = port.Target with { Position = new Vec2(110, 100) };
+    controller.Update();
+    run.Equal(CombatState.Attacking, controller.State);
+
+    controller.Cancel();
+    run.Equal(CombatState.Idle, controller.State);
+    run.True(port.Cancelled, "表现层的动作要跟着取消");
+    run.True(controller.SelectedTargetId is null, "取消同时清掉选中目标");
+
+    // 目标消失：选中目标被清掉，不再出手。
+    port.Target = null;
+    controller.Update();
+    run.Equal(CombatState.Idle, controller.State);
+});
+
+/// <summary>出手控制器用例：只关心节奏与命中帧的普攻。</summary>
+static ResolvedBasicAttack FakeAttack(int strikeFrame, BasicAttackStrike[]? strikes = null) => new()
+{
+    Definition = new BasicAttackDefinition
+    {
+        CycleFrames = strikeFrame + 2,
+        FrameDurationMs = 60,
+        StrikeFrame = strikeFrame,
+        Strikes = strikes,
+        ApproachDistanceUnits = 4,
+        SearchRadiusPx = 64,
+    },
+    EffectiveCycleFrames = strikeFrame + 2,
+    DurationMs = (strikeFrame + 2) * 60,
+    Clips = new Dictionary<string, string>(),
+    Sequence = new Dictionary<string, int[]>(),
+};
+
 return run.Report();
-
-
 
 /// <summary>沿路点累加长度，用来区分「绕行」和「斜穿」。</summary>
 static float PathLength(Vec2 start, IReadOnlyList<Vec2> path)
@@ -5340,6 +5576,11 @@ static SkillCatalog ReadSkills(string root)
     catalog.Prepare();
     return catalog;
 }
+
+/// <summary>普攻用例共用：敌人、普攻规则与职业绑定。</summary>
+static BattleContent ReadBattle(string root) =>
+    JsonSerializer.Deserialize<BattleContent>(
+        File.ReadAllText(Path.Combine(root, "content", "battle.json")))!;
 
 /// <summary>伙伴用例共用：一位主角与一支空名册（招募走真实 companions.json）。</summary>
 static (BattleCharacter Hero, PartyRoster Party) ReadParty(string root, string classId)
@@ -5536,4 +5777,44 @@ sealed class FakeAutoSavePorts : IAutoSavePorts
     public bool Enabled() => EnabledOn;
 
     public bool Locked() => LockedOn;
+}
+
+/// <summary>出手控制器用例：单角色假端口，只记调用轨迹。</summary>
+sealed class TestCombatPort : ICombatPort
+{
+    public Combatant Caster = new("caster", "enemy", new Vec2(0, 0), new CollisionBox());
+    public Combatant? Target;
+    public string PlayedFacing = string.Empty;
+    public Action<int>? PendingFrame;
+    public Action? PendingComplete;
+    public Action? PendingCancel;
+    public bool Cancelled;
+    public int Moves;
+    public bool Stopped;
+    public List<(string Caster, string Target, string Hand)> Contacts = [];
+
+    public Combatant? Actor(string id) =>
+        id == Caster.Id ? Caster : id == Target?.Id ? Target : null;
+
+    public IReadOnlyList<Combatant> Candidates() => Target is null ? [] : [Target];
+
+    public string Facing() => Caster.Facing ?? "south";
+
+    public void MoveToward(Vec2 position) => Moves += 1;
+
+    public void Stop() => Stopped = true;
+
+    public bool CanStand(Vec2 position) => true;
+
+    public Action Play(CombatAction action, Action<int> frame, Action complete)
+    {
+        PlayedFacing = action.Facing;
+        PendingFrame = frame;
+        PendingComplete = complete;
+        // 取消回调只中断表现，不能反过来调 complete——原版 tween.kill 也是纯中断。
+        PendingCancel = () => Cancelled = true;
+        return PendingCancel;
+    }
+
+    public void Contact(string casterId, string targetId, string hand) => Contacts.Add((casterId, targetId, hand));
 }

@@ -1,6 +1,7 @@
 using System;
 using Godot;
 using InotiaStory.Application;
+using InotiaStory.Domain.Combat;
 using InotiaStory.Domain.Content;
 using InotiaStory.Domain.World;
 using InotiaStory.Rendering;
@@ -74,6 +75,56 @@ public partial class ActorNode : Node2D
         var durationMs = animation.FrameRate > 0f ? animation.Frames / animation.FrameRate * 1000f : 300f;
         _busyUntilMs = Time.GetTicksMsec() + (ulong)MathF.Max(120f, durationMs);
         return true;
+    }
+
+    /// <summary>
+    /// 开始一次按逻辑帧驱动的普攻（原版 `CHAR_Draw` 的取帧方式）。
+    ///
+    /// 引擎自己的动画播放器按素材帧率走，与战斗的逻辑帧（60 毫秒）不同步；
+    /// 出手帧、命中帧都按逻辑帧号判定，所以动作期间要接过取帧权：先暂停自动播放，
+    /// 之后每一逻辑帧由 <see cref="DrawAttackFrame"/> 指定画哪一张素材。
+    /// </summary>
+    public bool BeginAttack(ResolvedBasicAttack attack, string facing)
+    {
+        if (!attack.Clips.TryGetValue(facing, out var clip) || !Definition.HasClip(clip)) return false;
+
+        Facing = facing;
+        Sprite.Play(clip);
+        Sprite.Pause();
+        Sprite.Frame = 0;
+        _busyUntilMs = Time.GetTicksMsec() + (ulong)Math.Max(120, attack.DurationMs);
+        return true;
+    }
+
+    /// <summary>
+    /// 画动作的第 <paramref name="index"/> 个逻辑帧。
+    /// 素材比逻辑周期短时，超出部分按原版规则改画待机的取模帧（`idlePoseFrame`）。
+    /// </summary>
+    public void DrawAttackFrame(ResolvedBasicAttack attack, string facing, int index)
+    {
+        if (!attack.Clips.TryGetValue(facing, out var clip)) return;
+        if (!attack.Sequence.TryGetValue(facing, out var sequence) || sequence.Length == 0) return;
+        if (!Definition.Clips.TryGetValue(clip, out var source)) return;
+
+        var idleClip = "idle-" + facing;
+        var idleFrames = Definition.Clips.TryGetValue(idleClip, out var idle) ? idle.Frames : 0;
+        var pose = BasicAttackRules.IdlePoseFrame(index, source.Frames, idleFrames);
+
+        var wanted = pose is null ? clip : idleClip;
+        if (Sprite.Animation.ToString() != wanted) Sprite.Animation = wanted;
+        Sprite.Frame = pose ?? sequence[Math.Min(index, sequence.Length - 1)];
+    }
+
+    /// <summary>动作结束：交还取帧权，回到待机。</summary>
+    public void EndAttack()
+    {
+        _busyUntilMs = 0;
+
+        var wanted = "idle-" + Facing;
+        if (!Definition.HasClip(wanted)) return;
+
+        Sprite.Play(wanted);
+        Sprite.Frame = 0;
     }
 
     /// <summary>

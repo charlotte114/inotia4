@@ -192,4 +192,10 @@ public sealed class BattleClassDefinition
     [JsonPropertyName("preview")] public string Preview { get; init; } = string.Empty;
 
     [JsonPropertyName("skills")] public string[] SkillIds { get; init; } = [];
+
+    /// <summary>战斗外观（含四向攻击素材）。技能目录用不到，普攻解析要它。</summary>
+    [JsonPropertyName("actor")] public ActorDefinition Actor { get; init; } = new();
+
+    /// <summary>职业的普攻绑定：规则 id 与四向攻击片段。</summary>
+    [JsonPropertyName("basicAttack")] public Combat.BasicAttackBinding? BasicAttack { get; init; }
 }

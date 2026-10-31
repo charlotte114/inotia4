@@ -28,9 +28,6 @@ public partial class EnemyNode : ActorNode
 
     public bool Dead => Health <= 0;
 
-    /// <summary>下一次可出手的倒计时（毫秒）。负值表示随时能打。</summary>
-    public float AttackCooldownMs;
-
     public void SetupEnemy(EnemyDefinition definition, TextureCache textures)
     {
         EnemyInfo = definition;
@@ -43,6 +40,25 @@ public partial class EnemyNode : ActorNode
 
     /// <summary>生成点 id：地图自带的怪、宝箱怪都按它回写会话里的血魔与死亡计时。</summary>
     public string? SpawnKey { get; set; }
+
+    /// <summary>战斗身份：有生成点的用生成点 id（同一只怪跨帧稳定），临时怪退回节点名。</summary>
+    public string CombatId => SpawnKey ?? Name;
+
+    /// <summary>这只怪的普攻（规则 + 四向动画序列）；景物怪与纯展示单位没有。</summary>
+    public ResolvedBasicAttack? Attack { get; private set; }
+
+    /// <summary>
+    /// 出手控制器（原版 <c>EnemyController</c> 里的 <c>combat</c>）。
+    /// 接近与出手节奏都在域层，场景只提供移动、播放与命中结算。
+    /// </summary>
+    public CombatController? Combat { get; private set; }
+
+    /// <summary>接上普攻：解析结果为空时这只怪不会出手（景物怪就是这种）。</summary>
+    public void AttachCombat(ResolvedBasicAttack? attack, ICombatPort port)
+    {
+        Attack = attack;
+        Combat = attack is null ? null : new CombatController(CombatId, attack, port);
+    }
 
     /// <summary>
     /// 被动怪（<c>aggression: passive</c>）挨了打才还手：原版由敌人 AI 记目标，

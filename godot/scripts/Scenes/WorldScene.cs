@@ -220,6 +220,19 @@ public partial class WorldScene : Node2D
     private BattleContent? _battle;
     private readonly List<EnemyNode> _enemies = [];
     private readonly Random _random = new();
+
+    /// <summary>玩家的战斗身份。原版世界战斗里主角固定叫 <c>player</c>。</summary>
+    private const string PlayerCombatId = "player";
+
+    /// <summary>战斗逻辑帧时钟：世界战斗固定 60 毫秒一帧，动作与命中都按它推进。</summary>
+    private readonly CombatClock _combatClock = new();
+
+    /// <summary>正在按逻辑帧播放的普攻动作（原版挂在场景上的动作播放器）。</summary>
+    private readonly List<MeleePlayback> _playbacks = [];
+
+    /// <summary>上一次物理帧的时长，敌人接近时按它算位移。</summary>
+    private float _physicsSeconds = 1f / 60f;
+
     private Fighter _playerFighter = null!;
     private int _playerHealth;
     private float _attackCooldownMs;
@@ -995,7 +1008,7 @@ public partial class WorldScene : Node2D
             // 把怪挪到玩家身边（20 像素，攻击距离内），再跑 60 帧 AI：静止怪不该挪窝。
             still.Position = new Vector2(_position.X + 20f, _position.Y);
             var placed = still.Position;
-            for (var frame = 0; frame < 60; frame += 1) UpdateEnemy(still, 1f / 60f);
+            for (var frame = 0; frame < 60; frame += 1) UpdateEnemyBehavior(still);
             var moved = still.Position.DistanceTo(placed);
             ok &= moved < 0.01f;
             GD.Print($"[enemycheck] 静止怪 {still.EnemyInfo.Id} 位移 {moved:F2} 像素");
@@ -1011,11 +1024,36 @@ public partial class WorldScene : Node2D
             active.Position = new Vector2(_position.X + 60f, _position.Y);
             var start = active.Position;
             var startGap = start.DistanceTo(new Vector2(_position.X, _position.Y));
-            for (var frame = 0; frame < 30; frame += 1) UpdateEnemy(active, 1f / 60f);
+            for (var frame = 0; frame < 30; frame += 1) UpdateEnemyBehavior(active);
             var gap = active.Position.DistanceTo(new Vector2(_position.X, _position.Y));
             ok &= gap < startGap - 1f;
             GD.Print($"[enemycheck] 主动怪 {active.EnemyInfo.Id} 距离 {startGap:F1} → {gap:F1}");
             active.Position = home;
+        }
+
+        // 普攻节奏（原版 basicAttacks 的周期与命中帧）：把一只主动怪贴到玩家身边，
+        // 推进 90 个战斗逻辑帧（约 5.4 秒），玩家必须挨至少一次带数值的命中。
+        // 命中派发在 strikeFrame 上、动作周期结束回 idle，都由域层的控制器保证。
+        var striker = _enemies.FirstOrDefault(enemy =>
+            enemy.EnemyInfo.Behavior.Aggression == "active" && enemy.Attack is not null);
+        if (striker is not null)
+        {
+            var strikerHome = striker.Position;
+            striker.Position = new Vector2(_position.X + 12f, _position.Y);
+
+            var healthBefore = _playerHealth;
+            for (var frame = 0; frame < 90; frame += 1)
+            {
+                UpdateEnemyBehavior(striker);
+                striker.Combat?.Update();
+                AdvancePlaybacks();
+            }
+
+            var dealt = healthBefore - _playerHealth;
+            ok &= dealt > 0;
+            GD.Print($"[enemycheck] 普攻结算：贴身 90 帧，玩家生命 {healthBefore} → {_playerHealth}" +
+                     $"（周期 {striker.Attack!.EffectiveCycleFrames} 帧、命中帧 {striker.Attack.StrikeFrame}）");
+            striker.Position = strikerHome;
         }
 
         // 击败一只：名册撤下、会话记死、同图重建不再出现。
@@ -1101,7 +1139,10 @@ public partial class WorldScene : Node2D
 
         // ④ 敌人：按图禁用 → 名册撤下；剧情换位 → 新落点上场；按名移除 → 永久消失。
         // 取的是名册当前真在场的那一槽：地图上没被选中的档位不会上场，拿它验等于空转。
-        var slot = _mapRoster?.Spawns.FirstOrDefault();
+        // 可破坏物槽（5% 概率换成罐子／箱子怪）不选：它的敌人 id 是掷出来的临时身份，
+        // 按 id 禁用/移除会随掷骰结果漂，名册过滤用的始终是原始身份。
+        var slot = _mapRoster?.Spawns.FirstOrDefault(spawn => !spawn.BreakableEligible) ??
+                   _mapRoster?.Spawns.FirstOrDefault();
         if (slot is not null)
         {
             ApplyStoryCommand(new EnemyAvailabilityCommand(map, slot.EnemyId, false));
@@ -1375,6 +1416,7 @@ public partial class WorldScene : Node2D
     public override void _PhysicsProcess(double delta)
     {
         var seconds = (float)delta;
+        _physicsSeconds = seconds;
         _session.Advance((long)(seconds * 1000f));
 
         // 剧情演出期间冻结走位；遭遇战是交回操作权的，不属于演出。
@@ -1964,6 +2006,7 @@ public partial class WorldScene : Node2D
                  $"{_map.Features.Length} 个景物，{_spawnedActors} 个人物" +
                  $"（可见 {_npcs.Count}），贴图 {_textures.Count} 张");
 
+        ClearPlaybacks();
         _enemies.Clear();
         // 同图重建沿用本次访问的名册（血魔与死亡计时记在会话里，按生成点 id 对齐）；
         // 原版 world-enemies 的 WorldEnemyRoster 就是这样重建的。
@@ -2451,6 +2494,7 @@ public partial class WorldScene : Node2D
         var enemy = new EnemyNode { Name = $"Enemy-{definition.Id}" };
         _entities.AddChild(enemy);
         enemy.SetupEnemy(definition, _textures);
+        AttachEnemyCombat(enemy);
         enemy.Position = new Vector2(position.X, position.Y);
         _enemies.Add(enemy);
 
@@ -2465,16 +2509,85 @@ public partial class WorldScene : Node2D
 
         _attackCooldownMs = MathF.Max(0f, _attackCooldownMs - seconds * 1000f);
 
-        foreach (var enemy in _enemies.ToList())
+        // 战斗逻辑按 60 毫秒一帧推进（原版世界战斗同一个拍子）：
+        // 敌人的出手决策、动作帧、命中派发都排在逻辑帧上，和渲染帧率解耦。
+        // 卡顿时最多补 4 帧，避免一次掉帧把伤害结算叠成一串。
+        var before = _combatClock.Frame;
+        _combatClock.Advance((long)(seconds * 1000f));
+        var frames = _combatClock.Frame - before;
+        if (frames > 4) frames = 4;
+
+        for (var frame = 0; frame < frames; frame += 1)
         {
-            if (enemy.Dead) continue;
-            UpdateEnemy(enemy, seconds);
+            foreach (var enemy in _enemies.ToList())
+            {
+                if (enemy.Dead) continue;
+                UpdateEnemyBehavior(enemy);
+                enemy.Combat?.Update();
+            }
+
+            AdvancePlaybacks();
         }
 
         // 遭遇战的胜负在 UpdateStoryEncounter 里判定：那是「清场」或「倒下」之后
         // 交回剧本的一次结算，不属于战斗循环本身。
 
         if (_playerHealth <= 0) RevivePlayer();
+    }
+
+    /// <summary>
+    /// 撤掉一只怪身上正在播放的动作。怪被击杀、被剧情撤下或名册离场时都要清，
+    /// 否则控制器会停在 attacking，下一次决策也接不上。
+    /// </summary>
+    private void CancelEnemyAction(EnemyNode enemy)
+    {
+        enemy.Combat?.Cancel();
+        for (var index = _playbacks.Count - 1; index >= 0; index -= 1)
+            if (ReferenceEquals(_playbacks[index].Node, enemy)) _playbacks.RemoveAt(index);
+    }
+
+    /// <summary>整场清空动作（切图、竞技场重置）。节点随后会被释放，这里不回头改它们的动画。</summary>
+    private void ClearPlaybacks()
+    {
+        foreach (var playback in _playbacks) playback.Finished = true;
+        _playbacks.Clear();
+    }
+
+    /// <summary>推进所有正在播放的普攻动作：每个逻辑帧结算一次、画一帧，
+    /// 走到有效周期帧数就收尾（原版 <c>durationMs</c> 到点后回到 idle）。
+    /// </summary>
+    private void AdvancePlaybacks()
+    {
+        for (var index = _playbacks.Count - 1; index >= 0; index -= 1)
+        {
+            var playback = _playbacks[index];
+            if (playback.Finished)
+            {
+                _playbacks.RemoveAt(index);
+                continue;
+            }
+
+            if (!GodotObject.IsInstanceValid(playback.Node))
+            {
+                playback.Finished = true;
+                _playbacks.RemoveAt(index);
+                continue;
+            }
+
+            var frame = playback.Index;
+            if (frame < playback.Attack.EffectiveCycleFrames)
+            {
+                playback.Frame(frame);
+                playback.Node.DrawAttackFrame(playback.Attack, playback.Facing, frame);
+                playback.Index += 1;
+                if (playback.Index < playback.Attack.EffectiveCycleFrames) continue;
+            }
+
+            playback.Finished = true;
+            _playbacks.RemoveAt(index);
+            playback.Node.EndAttack();
+            playback.Complete?.Invoke();
+        }
     }
 
     /// <summary>
@@ -2550,11 +2663,18 @@ public partial class WorldScene : Node2D
         if (target.Dead) KillEnemy(target);
     }
 
-    private void UpdateEnemy(EnemyNode enemy, float seconds)
+    /// <summary>
+    /// 敌人的一次决策（原版 <c>EnemyController.tick</c> 的简化版）。
+    ///
+    /// 敌人 AI 本体（仇恨表、巡逻、寻路追近、施法条件）还没迁；
+    /// 这一轮先把「多近能出手、出手后按什么节奏结算」换成原版口径：
+    /// 射程走 <see cref="BasicAttackRules.AttackDistance"/>，动作与命中交给
+    /// <see cref="CombatController"/>，周期与命中帧来自内容的 <c>basicAttacks</c>。
+    /// </summary>
+    private void UpdateEnemyBehavior(EnemyNode enemy)
     {
         var behavior = enemy.EnemyInfo.Behavior;
 
-        // 敌人 AI 本体没迁，只按内容里的 behavior 做取舍（原版 enemy-ai 的等价结果）：
         // none 完全不动手（草丛、罐子、箱子这类景物怪）；passive 挨过打才还手；
         // canMove 为假的怪原地不挪。
         if (behavior.Aggression == "none") return;
@@ -2567,32 +2687,56 @@ public partial class WorldScene : Node2D
         var awareness = MathF.Max(8f, behavior.AwarenessRangeUnits * 8f);
         if (distance > awareness) return;
 
-        if (distance > 26f && behavior.CanMove)
+        // 动作中不重新决策：出手不可被打断，等这一轮动作走完再取目标。
+        if (enemy.Combat is { State: not CombatState.Idle }) return;
+
+        var attack = enemy.Attack;
+        if (attack is null) return;
+
+        var reach = BasicAttackRules.AttackDistance(
+            enemyPosition, enemy.Definition.Collision, _position, _player.Definition.Collision);
+
+        if (reach > attack.ApproachDistanceUnits)
         {
-            var speed = MathF.Max(10f, behavior.MoveSpeedPxPerSecond);
-            var direction = new Vec2(toPlayer.X / distance, toPlayer.Y / distance);
-            var step = MovementSolver.Step(_grid, enemyPosition, direction * (speed * seconds), 4f);
-
-            if (step.X != 0f || step.Y != 0f)
-            {
-                enemy.Position = new Vector2(enemyPosition.X + step.X, enemyPosition.Y + step.Y);
-                enemy.UpdateMotion(direction, true);
-            }
-            else
-            {
-                enemy.UpdateMotion(direction, false);
-            }
-
+            if (!behavior.CanMove) return;
+            StepEnemyToward(enemy, _position);
             return;
         }
 
-        // 进入攻击距离：面朝玩家、按冷却出手。
-        enemy.UpdateMotion(new Vec2(toPlayer.X / distance, toPlayer.Y / distance), false);
-        enemy.AttackCooldownMs -= seconds * 1000f;
-        if (enemy.AttackCooldownMs > 0f) return;
+        // 进入射程：交给控制器转向、播动作、按命中帧结算。
+        enemy.Combat?.RequestTarget(PlayerCombatId, behavior.CanTurn);
+    }
 
-        enemy.AttackCooldownMs = 900f;
-        enemy.PlayAttack();
+    /// <summary>朝目标走一物理帧；撞墙就停在原地（不原地踏步）。</summary>
+    private void StepEnemyToward(EnemyNode enemy, Vec2 target)
+    {
+        var enemyPosition = new Vec2(enemy.Position.X, enemy.Position.Y);
+        var delta = target - enemyPosition;
+        var length = delta.Length;
+        if (length <= 0.001f)
+        {
+            enemy.UpdateMotion(Vec2.Zero, false);
+            return;
+        }
+
+        var direction = new Vec2(delta.X / length, delta.Y / length);
+        var speed = MathF.Max(10f, enemy.EnemyInfo.Behavior.MoveSpeedPxPerSecond);
+        var step = MovementSolver.Step(_grid, enemyPosition, direction * (speed * _physicsSeconds), 4f);
+
+        if (step.X != 0f || step.Y != 0f)
+        {
+            enemy.Position = new Vector2(enemyPosition.X + step.X, enemyPosition.Y + step.Y);
+            enemy.UpdateMotion(direction, true);
+            return;
+        }
+
+        enemy.UpdateMotion(direction, false);
+    }
+
+    /// <summary>敌人的一次命中结算（原版 <c>world-combat</c> 的 contact → settleHit 的敌人侧）。</summary>
+    private void SettleEnemyContact(EnemyNode enemy, string targetId, string hand)
+    {
+        if (targetId != PlayerCombatId) return;
 
         var hit = HitResolver.RollPhysical(enemy.Fighter, _playerFighter, _random.NextDouble);
         if (hit.Kind == HitKind.Miss)
@@ -2602,7 +2746,110 @@ public partial class WorldScene : Node2D
         }
 
         _playerHealth = Math.Max(0, _playerHealth - hit.Damage);
-        SpawnDamageText(new Vector2(_position.X, _position.Y), hit.Damage.ToString(), new Color(1f, 0.55f, 0.45f));
+        var color = hit.Kind == HitKind.Critical ? new Color(1f, 0.85f, 0.25f) : new Color(1f, 0.55f, 0.45f);
+        SpawnDamageText(new Vector2(_position.X, _position.Y), hit.Damage.ToString(), color,
+            hit.Kind == HitKind.Critical);
+    }
+
+    /// <summary>玩家的战斗视图（位置、碰撞盒、朝向）。</summary>
+    private Combatant PlayerCombatant() =>
+        new(PlayerCombatId, "player", _position, _player.Definition.Collision, _player.Facing);
+
+    /// <summary>一只敌人的战斗视图。</summary>
+    private static Combatant EnemyCombatant(EnemyNode enemy) =>
+        new(enemy.CombatId, "enemy", new Vec2(enemy.Position.X, enemy.Position.Y),
+            enemy.Definition.Collision, enemy.Facing);
+
+    /// <summary>
+    /// 为一只怪接上普攻：解析它的 <c>basicAttack</c>（规则 + 四向攻击片段），
+    /// 并挂上场景侧的端口。景物怪没有绑定，接不上就永远不出手。
+    /// </summary>
+    private void AttachEnemyCombat(EnemyNode enemy)
+    {
+        var attack = TryResolveEnemyAttack(enemy.EnemyInfo);
+        enemy.AttachCombat(attack, new EnemyCombatPort(this, enemy));
+    }
+
+    /// <summary>解析普攻；绑定缺失或素材不全时返回 <c>null</c> 并记一行日志，不让整只怪消失。</summary>
+    private ResolvedBasicAttack? TryResolveEnemyAttack(EnemyDefinition definition)
+    {
+        _battle ??= _loader.Battle;
+        if (definition.BasicAttack is null) return null;
+
+        try
+        {
+            return BasicAttackRules.Resolve(_battle.BasicAttacks, definition.Actor, definition.BasicAttack);
+        }
+        catch (Exception error)
+        {
+            GD.PushWarning($"[combat] {definition.Id} 的普攻无法解析，按不出手处理：{error.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 一只敌人看到的战斗世界：只有主角一个候选。
+    /// 队伍成员与召唤物在世界里还没有独立实体，等战斗系统那一轮再接。
+    /// </summary>
+    private sealed class EnemyCombatPort(WorldScene scene, EnemyNode enemy) : ICombatPort
+    {
+        public Combatant? Actor(string id) => id == PlayerCombatId
+            ? scene.PlayerCombatant()
+            : id == enemy.CombatId ? EnemyCombatant(enemy) : null;
+
+        public IReadOnlyList<Combatant> Candidates() => [scene.PlayerCombatant()];
+
+        public string Facing() => enemy.Facing;
+
+        public void MoveToward(Vec2 position) => scene.StepEnemyToward(enemy, position);
+
+        public void Stop()
+        {
+            // 停下只影响位移；动画由动作播放器接管，这里不去覆盖它。
+        }
+
+        public bool CanStand(Vec2 position) => scene._grid.CanStandOnTerrain(position.X, position.Y);
+
+        public Action Play(CombatAction action, Action<int> frame, Action complete) =>
+            scene.PlayMeleeAction(enemy, action, frame, complete);
+
+        public void Contact(string casterId, string targetId, string hand) =>
+            scene.SettleEnemyContact(enemy, targetId, hand);
+    }
+
+    /// <summary>
+    /// 开始播放一个近身动作：先定住第 0 帧（控制器随后也会用 frame(0) 结算这一帧），
+    /// 之后由 <see cref="AdvancePlaybacks"/> 按逻辑帧推进。返回取消回调。
+    /// </summary>
+    private Action PlayMeleeAction(EnemyNode enemy, CombatAction action, Action<int> frame, Action complete)
+    {
+        var attack = action.BasicAttack;
+        if (attack is null)
+        {
+            complete();
+            return () => { };
+        }
+
+        var playback = new MeleePlayback
+        {
+            Node = enemy,
+            Attack = attack,
+            Facing = action.Facing,
+            Frame = frame,
+            Complete = complete,
+        };
+
+        enemy.BeginAttack(attack, action.Facing);
+        enemy.DrawAttackFrame(attack, action.Facing, 0);
+        _playbacks.Add(playback);
+
+        return () =>
+        {
+            if (playback.Finished) return;
+            playback.Finished = true;
+            _playbacks.Remove(playback);
+            if (GodotObject.IsInstanceValid(enemy)) enemy.EndAttack();
+        };
     }
 
     private EnemyNode? NearestEnemy(float range)
@@ -2627,6 +2874,7 @@ public partial class WorldScene : Node2D
 
     private void KillEnemy(EnemyNode enemy)
     {
+        CancelEnemyAction(enemy);
         _enemies.Remove(enemy);
         GD.Print($"[arena] 击倒 {enemy.EnemyInfo.Name}");
 
@@ -2858,6 +3106,7 @@ public partial class WorldScene : Node2D
 
         _session.Moved(StartPosition, "south");
         _player.Position = new Vector2(StartPosition.X, StartPosition.Y);
+        ClearPlaybacks();
         _enemies.Clear();
         SpawnArena();
         GD.Print("[arena] 主角倒下，已重置");
@@ -3244,6 +3493,7 @@ public partial class WorldScene : Node2D
             foreach (var enemy in command.All ? matches : matches.Take(1))
             {
                 _session.RemoveStoryEnemy(enemy.SpawnKey!);
+                CancelEnemyAction(enemy);
                 _enemies.Remove(enemy);
                 enemy.QueueFree();
                 removed.Add(enemy.SpawnKey!);
@@ -3270,6 +3520,7 @@ public partial class WorldScene : Node2D
         var enemy = new EnemyNode { Name = $"Enemy-{placed.Key}", SpawnKey = placed.Key };
         _entities.AddChild(enemy);
         enemy.SetupEnemy(definition, _textures);
+        AttachEnemyCombat(enemy);
         if (placed.Health is { } health) enemy.RestoreHealth(health);
         enemy.Position = new Vector2(placed.X, placed.Y);
         _enemies.Add(enemy);
@@ -3280,6 +3531,7 @@ public partial class WorldScene : Node2D
     {
         var enemy = _enemies.FirstOrDefault(node => node.SpawnKey == key);
         if (enemy is null) return;
+        CancelEnemyAction(enemy);
         _enemies.Remove(enemy);
         var tween = CreateTween();
         tween.TweenProperty(enemy, "modulate:a", 0f, 0.45f);
