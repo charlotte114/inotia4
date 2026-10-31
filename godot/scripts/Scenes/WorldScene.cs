@@ -1453,10 +1453,9 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 开／收技能页。原版它是菜单里的一个页签，这里先用 K 直接开。
-    ///
-    /// 队伍系统还没搬，所以 <see cref="SkillPanelContext.HasParty"/> 是 false，
-    /// 「AI 设置」「设置」两个页签按原版在无队伍时那样压在 40% 透明度上且点不动。
+    /// 开／收技能页（菜单的第三个页签，这里先用 K 直接开）。
+    /// 面板读当前选中的队员（原版 <c>selectedMemberId</c>）：技能目录读他的技能配置，
+    /// AI 频率与反击档位按他读写；「学习」与「技能点初始化」只对主角。
     /// </summary>
     private void ToggleSkills()
     {
@@ -1468,16 +1467,16 @@ public partial class WorldScene : Node2D
             return;
         }
 
-        var actorId = _loader.Campaign.Start.Actor;
-        var actor = _loader.World.Actors.GetValueOrDefault(actorId);
-        var portraits = _loader.MenuPanels.Character.Portraits;
-        var portrait = actor?.Portrait ?? "kiyan";
-        var icon = (portraits.GetValueOrDefault(portrait) ?? portraits.GetValueOrDefault("kiyan"))?.PartyIcon
-                   ?? string.Empty;
-
-        _skillPanel.Open(new SkillPanelContext(_skills, _loader.Skills, _loader.MenuPanels,
-            _loader.ControlSkin, actor?.Name ?? "主角", icon, path => _heroLease.Texture(path),
-            Party: _party, Changed: RefreshCharacterFromBag,
+        var member = MemberViewOrPlayer(_menuMemberId);
+        _skillPanel.Open(new SkillPanelContext(
+            member, _skills, _loader.Skills, _loader.MenuPanels, _loader.ControlSkin,
+            path => _heroLease.Texture(path), _bag,
+            PartyMembers.ActiveIds(_party),
+            id => PartyMembers.IconOf(_party, _loader.Campaign.Start.Actor, _loader.World,
+                _loader.MenuPanels, id),
+            Party: _party,
+            SelectMember: SelectMenuMember,
+            Changed: RefreshCharacterFromBag,
             StoryAssets: _loader.Interface.Assets, ShowPage: ShowMenuPage));
     }
 

@@ -10,19 +10,24 @@ using InotiaStory.Domain.Ui;
 namespace InotiaStory.Ui;
 
 /// <summary>
-/// 技能页要用的外部状态。<see cref="Party"/> 对应原版 <c>session.party</c>——
-/// 「AI 设置」「设置」两页要读它（自动施法频率、自动反击档位、技能点初始化），
-/// 没有名册时这两页按原版在无队伍时的样子禁用。
+/// 技能页要用的外部状态。<see cref="Member"/> 是当前选中的队员（原版 <c>selectedMemberId</c>，
+/// 与人物页／背包页共用）：技能目录读他的技能配置、AI 频率与反击档位按他读写。
+/// <see cref="HeroProgression"/> 是主角的技能进度——学习、技能点数与「技能点初始化」只对主角，
+/// 非主角时说明区显示的是「学习级别」（下一级所需角色等级），也没有「学习」按钮。
+/// <see cref="Party"/> 供「AI 设置」「设置」两页读写名册，没有名册时这两页按原版禁用。
 /// </summary>
 public sealed record SkillPanelContext(
-    StorySkillProgression Progression,
+    PartyMemberView Member,
+    StorySkillProgression? HeroProgression,
     SkillCatalog Catalog,
     MenuPanelsCatalog Panels,
     ControlSkinCatalog ControlSkin,
-    string PlayerName,
-    string PartyIcon,
     Func<string, Texture2D?> Texture,
+    Bag Bag,
+    IReadOnlyList<string> MemberIds,
+    Func<string, string?> MemberIconOf,
     PartyRoster? Party = null,
+    Action<string>? SelectMember = null,
     Action? Changed = null,
     IReadOnlyDictionary<string, string>? StoryAssets = null,
     Action<string>? ShowPage = null)
@@ -33,8 +38,27 @@ public sealed record SkillPanelContext(
 
     public bool HasParty => Party is not null;
 
-    /// <summary>当前操控的成员 id；没有队伍时恒为主角（原版 <c>selectedMemberId</c>）。</summary>
-    public string MemberId => Party?.ControlledId ?? "player";
+    /// <summary>当前选中的成员 id（原版 <c>selectedMemberId</c>）。</summary>
+    public string MemberId => Member.Id;
+
+    public bool IsPlayer => Member.IsPlayer;
+
+    /// <summary>
+    /// 当前成员的技能配置（原版 <c>configuration()</c>）：主角是 <c>session.skills</c>，
+    /// 伙伴是它自己的成长表。
+    /// </summary>
+    public SkillConfiguration Skills => Member.IsPlayer
+        ? HeroProgression!
+        : Member.Skills!;
+
+    /// <summary>
+    /// 当前成员的快捷栏（原版 <c>shortcutBar()</c> 按成员取）：主角走技能进度（页码持久），
+    /// 伙伴在背包里按 owner 取一份（同样落盘持久）。
+    /// </summary>
+    public ShortcutBar Bar() => Member.IsPlayer
+        ? HeroProgression!.Bar()
+        : ShortcutBar.For(Bag, Member.Owner,
+            Member.Skills?.ActiveSkills(Catalog, Member.ClassId) ?? []);
 }
 
 /// <summary>
@@ -234,7 +258,7 @@ public partial class SkillPanel : Control
                 _skillResetConfirm = false;
                 try
                 {
-                    context.Progression.Reset();
+                    context.HeroProgression!.Reset();
                     context.Changed?.Invoke();
                 }
                 catch (Exception error)
@@ -288,42 +312,22 @@ public partial class SkillPanel : Control
     // ── 左栏的队伍列（三格，有队伍时按上阵名单铺开）───────────────────────
 
     /// <summary>
-    /// 队员栏。原版 <c>drawPartyColumn</c>：上阵名单按序占格，点哪一格就切到那位成员身上，页面不变。
-    /// 头像规则见 <see cref="MemberIcon"/>：佣兵用职业图，主角与剧情同伴用人物立绘的小图。
+    /// 队员栏。原版人物页／背包页／技能页共用 <c>drawPartyColumn</c>（104 宽三格）：
+    /// 上阵名单按序占格，点哪一格就切到那位成员身上，页面不变（不改操控，原版 <c>selectMember</c>）。
     /// </summary>
     private void DrawPartyColumn(SkillPanelContext context)
     {
-        var ids = context.Party?.ActiveIds ?? ["player"];
-        PartyColumn.Draw(_content, context.Texture, context.Asset, ids,
-            id => MemberIcon(context, id),
-            id =>
-            {
-                if (context.Party is null || id == context.MemberId) return;
-                context.Party.SwitchControl(id);
-                context.Changed?.Invoke();
-                Render();
-            });
-    }
-
-    /// <summary>某位成员在队员栏里的头像。佣兵用职业图，其余用人物立绘的小图。</summary>
-    private static string? MemberIcon(SkillPanelContext context, string id)
-    {
-        if (id == "player") return context.PartyIcon;
-
-        var member = context.Party?.Get(id);
-        if (member is null) return context.PartyIcon;
-        if (member.Source == "mercenary")
-            return context.Asset($"party-class-{member.ClassId}") ?? context.PartyIcon;
-        return context.PartyIcon;
+        MenuMemberColumn.Draw(_content, context.Texture, context.Asset, context.MemberIds,
+            context.MemberIconOf, context.MemberId, context.SelectMember);
     }
 
     // ── 技能目录：三列格子、等级角标、未学习遮罩、选中环 ──────────────────
 
     private void DrawDirectory(SkillPanelContext context)
     {
-        var progression = context.Progression;
-        var skillIds = context.Catalog.SkillsOf(progression.ClassId);
-        var draft = progression.Draft(context.Catalog, progression.ClassId);
+        var configuration = context.Skills;
+        var skillIds = context.Catalog.SkillsOf(context.Member.ClassId);
+        var draft = configuration.Draft(context.Catalog, context.Member.ClassId);
         var positions = context.Panels.SkillPositions;
         var bleed = SkillLayouts.ScrollBleed;
 
@@ -420,8 +424,9 @@ public partial class SkillPanel : Control
         var party = context.Party;
         if (party is null) return;
 
-        var skillIds = context.Catalog.SkillsOf(context.Progression.ClassId);
-        var draft = context.Progression.Draft(context.Catalog, context.Progression.ClassId);
+        var configuration = context.Skills;
+        var skillIds = context.Catalog.SkillsOf(context.Member.ClassId);
+        var draft = configuration.Draft(context.Catalog, context.Member.ClassId);
         var positions = context.Panels.SkillPositions;
         var bleed = SkillLayouts.ScrollBleed;
 
@@ -538,7 +543,7 @@ public partial class SkillPanel : Control
             button.Modulate = new Color(1f, 1f, 1f, mode == level ? 1f : .55f);
         }
 
-        if (context.MemberId != "player") return;
+        if (!context.IsPlayer) return;   // 原版 selectedMemberId!=='player' 没有「技能点初始化」
         PanelGfx.Hit(SkillLayouts.ResetButtonX, SkillLayouts.ResetButtonY,
             SkillLayouts.ResetButtonWidth, SkillLayouts.ResetButtonHeight,
             () =>
@@ -578,8 +583,11 @@ public partial class SkillPanel : Control
 
     private void DrawHeader(SkillPanelContext context)
     {
-        PanelGfx.Text($"{context.Panels.Character.Labels.SkillPoints} {context.Progression.Points}",
-            SkillLayouts.HeaderX, SkillLayouts.HeaderY, SkillLayouts.HeaderSize, Gold, _content);
+        // 标题带三分支（原版 763 行）：主角显示技能点，剧情伙伴「伙伴技能」、佣兵「佣兵技能」。
+        var label = context.IsPlayer
+            ? $"{context.Panels.Character.Labels.SkillPoints} {context.HeroProgression?.Points ?? 0}"
+            : context.Member.Source == "story" ? "伙伴技能" : "佣兵技能";
+        PanelGfx.Text(label, SkillLayouts.HeaderX, SkillLayouts.HeaderY, SkillLayouts.HeaderSize, Gold, _content);
     }
 
     // ── 右栏说明区 ────────────────────────────────────────────────────────
@@ -588,16 +596,19 @@ public partial class SkillPanel : Control
     {
         if (_section == "settings") return;
 
-        var progression = context.Progression;
-        var skillIds = context.Catalog.SkillsOf(progression.ClassId);
+        var configuration = context.Skills;
+        var skillIds = context.Catalog.SkillsOf(context.Member.ClassId);
         if (skillIds.Count == 0) return;
 
-        var skill = context.Catalog.Skills[SelectedSkill(context)!];
-        var level = progression.Draft(context.Catalog, progression.ClassId).LevelOf(skill.Id);
+        // 成员读成长档（companion: true）；主角读本体（原版 skillForGrowth + memberSkillGrowth）。
+        var skill = context.Catalog.SkillForGrowth(SelectedSkill(context)!, !context.IsPlayer);
+        var level = configuration.Draft(context.Catalog, context.Member.ClassId).LevelOf(skill.Id);
+        // 伙伴的等级上限取它自己的 skillCaps（原版 companion.snapshot().skillCaps[id]）。
+        var maximum = context.IsPlayer
+            ? skill.NormalMaxLevel
+            : context.Member.Companion?.Snapshot().SkillCaps.GetValueOrDefault(skill.Id) ?? 0;
         // AI 页未掌握的格子只保留选中状态，右侧说明区清空（原版 UISkill_AIMainExe 调 UIDesc_SetOff）。
         if (_section == "ai" && level == 0) return;
-
-        var maximum = skill.NormalMaxLevel;
         var height = _section == "ai" ? SkillLayouts.DescriptionAiHeight : SkillLayouts.DescriptionHeight;
 
         var scroll = new ScrollContainer
@@ -621,7 +632,9 @@ public partial class SkillPanel : Control
         column.AddThemeConstantOverride("separation", 0);
         scroll.AddChild(column);
 
-        AppendRich(column, SkillDetailLines.DescriptionParts(skill, level));
+        // 伙伴的描述只写到它自己的上限为止（原版 skillDescriptionParts 的 companion maximum）。
+        AppendRich(column, SkillDetailLines.DescriptionParts(skill, level,
+            context.IsPlayer ? null : maximum));
 
         var previewHeight = 0;
         if (_section == "directory" && level < maximum && level < skill.Ranks.Count)
@@ -635,7 +648,11 @@ public partial class SkillPanel : Control
             column.AddChild(separator);
             DrawSeparator(separator);
 
-            AppendRich(column, SkillDetailLines.LearningParts(skill.Name, level, progression.LearningRequirements(skill.Id)));
+            // 原版两路：主角显示「条件／需要技能点数」，伙伴显示「学习级别： LV n」（下一级所需角色等级）。
+            AppendRich(column, SkillDetailLines.LearningParts(skill.Name, level,
+                context.IsPlayer ? context.HeroProgression?.LearningRequirements(skill.Id) : null,
+                context.IsPlayer ? null
+                    : level < skill.Ranks.Count ? skill.Ranks[level].RequiredCharacterLevel : null));
 
             var gap = new Control
             {
@@ -706,35 +723,38 @@ public partial class SkillPanel : Control
     /// </summary>
     private void DrawMenu(SkillPanelContext context, SkillDefinition skill, int level)
     {
-        var progression = context.Progression;
         var actions = new List<(string Image, bool Disabled, Action Run)>();
 
-        var cost = level < skill.Ranks.Count ? skill.Ranks[level].PointCost : 0;
-        var problem = progression.LearningProblem(skill.Id);
-        actions.Add(("skill-learn", problem is not null, () =>
+        // 「学习」只对主角出现（原版 if(progression)，伙伴的等级随角色等级自动成长）。
+        if (context.IsPlayer && context.HeroProgression is { } progression)
         {
-            try
+            var problem = progression.LearningProblem(skill.Id);
+            actions.Add(("skill-learn", problem is not null, () =>
             {
-                progression.Learn(skill.Id);
-            }
-            catch (Exception error)
-            {
-                GD.PushWarning($"技能学习失败：{skill.Id} — {error.Message}");
-                return;
-            }
+                try
+                {
+                    progression.Learn(skill.Id);
+                }
+                catch (Exception error)
+                {
+                    GD.PushWarning($"技能学习失败：{skill.Id} — {error.Message}");
+                    return;
+                }
 
-            context.Changed?.Invoke();
-            Render();
-        }));
+                context.Changed?.Invoke();
+                Render();
+            }));
+        }
 
         if (skill.IsActive)
         {
-            var assigned = level > 0 && progression.Bar().Assigned(ShortcutEntry.SkillKind, skill.Id);
+            var bar = context.Bar();
+            var assigned = level > 0 && bar.Assigned(ShortcutEntry.SkillKind, skill.Id);
             actions.Add((assigned ? "skill-shortcut-cancel" : "skill-shortcut", level == 0, () =>
             {
                 if (assigned)
                 {
-                    progression.Bar().ClearObject(ShortcutEntry.SkillKind, skill.Id);
+                    bar.ClearObject(ShortcutEntry.SkillKind, skill.Id);
                     context.Changed?.Invoke();
                     Render();
                     return;
@@ -804,14 +824,14 @@ public partial class SkillPanel : Control
     }
 
     private static ShortcutScreenContext ScreenContext(SkillPanelContext context) =>
-        new(context.Progression.Bar(), context.Catalog, context.Panels, context.ControlSkin, context.Texture);
+        new(context.Bar(), context.Catalog, context.Panels, context.ControlSkin, context.Texture);
 
     /// <summary>点一格就落格，已占用即覆盖；技能槽再点一次是取消（物品只重新落格）。</summary>
     private void AssignShortcut(int slot)
     {
         if (_context is not { } context || _shortcutEdit is not { } edit) return;
 
-        var bar = context.Progression.Bar();
+        var bar = context.Bar();
         var current = bar.Page(edit.Page)[slot];
         var same = edit.Kind == ShortcutEntry.SkillKind && current is { Kind: ShortcutEntry.SkillKind } &&
                    current.Id == edit.Id;
@@ -825,7 +845,7 @@ public partial class SkillPanel : Control
     /// <summary>当前选中的技能：选中项不在本职业技能表里时退回第一个（原版每帧都这么校正）。</summary>
     private string? SelectedSkill(SkillPanelContext context)
     {
-        var ids = context.Catalog.SkillsOf(context.Progression.ClassId);
+        var ids = context.Catalog.SkillsOf(context.Member.ClassId);
         if (ids.Count == 0) return null;
         if (_skill is { } current && ids.Contains(current)) return current;
         _skill = ids[0];
@@ -895,7 +915,7 @@ public partial class SkillPanel : Control
     {
         if (_shortcutEdit is not { } edit || _context is not { } context) return false;
         AssignShortcut(slot);
-        var row = context.Progression.Bar().Page(edit.Page);
+        var row = context.Bar().Page(edit.Page);
         GD.Print($"[skill] 第 {slot + 1} 格 → {(row[slot] is { } entry ? $"{entry.Kind}:{entry.Id}" : "空")}");
         return true;
     }
@@ -916,7 +936,7 @@ public partial class SkillPanel : Control
         if (_context is not { } context || SelectedSkill(context) is not { } id) return false;
         try
         {
-            context.Progression.Learn(id);
+            context.HeroProgression!.Learn(id);
         }
         catch (Exception error)
         {

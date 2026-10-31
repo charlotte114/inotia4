@@ -23,6 +23,9 @@ public sealed record PartyMemberView(
     string ClassName,
     string ActorName,
 
+    /// <summary>来源：<c>player</c>／<c>story</c>／<c>mercenary</c>（原版 companion.source 的三态）。</summary>
+    string Source,
+
     /// <summary>人物页的大立绘（原版 <c>memberArt().image</c>）：佣兵是职业图。</summary>
     string? PortraitImage,
 
@@ -34,6 +37,9 @@ public sealed record PartyMemberView(
 
     /// <summary>技能配置（原版 <c>configuration()</c>）：主角是 <c>session.skills</c>。</summary>
     SkillConfiguration? Skills,
+
+    /// <summary>伙伴本体；主角是 null。技能上限与佣兵团技能从它取。</summary>
+    CompanionMember? Companion,
 
     int StatPoints)
 {
@@ -65,8 +71,9 @@ public static class PartyMembers
                 "player", true, hero.Level, hero.Panel, hero.Player,
                 hero.ClassId, classes.NameOf(hero.ClassId),
                 startActor?.Name ?? id,
+                "player",
                 portrait?.Image, portrait?.PartyIcon,
-                hero, null, hero.StatPoints);
+                hero, null, null, hero.StatPoints);
         }
 
         var member = party?.Get(id);
@@ -80,9 +87,10 @@ public static class PartyMembers
             id, false, member.Level, member.Panel, member.Player,
             member.ClassId, classes.NameOf(member.ClassId),
             member.Definition.Name,
+            member.Source,
             isMercenary ? classIcon : info?.Image,
             isMercenary ? classIcon : info?.PartyIcon,
-            null, member.Skills, 0);
+            null, member.Skills, member, 0);
     }
 
     /// <summary>队员栏里某位成员的小头像（原版 <c>memberPartyIcon</c>）。</summary>
