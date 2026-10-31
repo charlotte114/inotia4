@@ -286,14 +286,32 @@ public partial class WorldScene : Node2D
         if (faceIndex >= 0 && faceIndex + 1 < arguments.Length) facing = arguments[faceIndex + 1];
 
         var mapIndex = Array.IndexOf(arguments, "--map");
-        if (mapIndex >= 0 && mapIndex + 1 < arguments.Length)
+        // --continue <槽>：标题页「继续游戏」的读档开局（原版 resumeSlot 的核心）。
+        // 读槽 → 升级校验 → 恢复会话 → 按存档落点进图；失败时退回新开局
+        // （原版失败会留在标题页，Godot 版还没有标题页场景，先退回默认开局，见 PORTING.md）。
+        var continueIndex = Array.IndexOf(arguments, "--continue");
+        if (continueIndex < 0 || continueIndex + 1 >= arguments.Length ||
+            !TryParseSlot(arguments[continueIndex + 1], out var resumeSlot))
+        {
+            if (continueIndex >= 0) GD.PushWarning("[continue] 槽号无效，退回新开局");
+        }
+        else if (LoadFromSlot(resumeSlot) is { } resumeError)
+        {
+            GD.PushWarning($"[continue] 读档失败，退回新开局：{resumeError}");
+        }
+        else
+        {
+            GD.Print($"[continue] 已从{SaveGameStore.SaveSlotLabel(resumeSlot)}继续");
+        }
+
+        if (continueIndex < 0 && mapIndex >= 0 && mapIndex + 1 < arguments.Length)
         {
             var mapId = arguments[mapIndex + 1];
             var debugMap = _loader.LoadMap(mapId);
             var center = new Vec2(debugMap.Width / 2f, debugMap.Height / 2f);
             LoadMap(mapId, FindStandable(new CollisionGrid(debugMap), center), facing);
         }
-        else
+        else if (_map is null)
         {
             LoadMap(StartMapId, StartPosition, facing);
         }
@@ -974,6 +992,25 @@ public partial class WorldScene : Node2D
             GD.PushWarning("读档失败：", error.Message);
             return error.Message;
         }
+    }
+
+    /// <summary>解析 <c>--continue</c> 的槽参数：<c>auto</c> 是自动槽，<c>0</c>–<c>9</c> 是手动槽。</summary>
+    private static bool TryParseSlot(string value, out SaveSlotRef reference)
+    {
+        if (value == "auto")
+        {
+            reference = SaveSlotRef.Auto;
+            return true;
+        }
+
+        if (int.TryParse(value, out var slot) && slot is >= 0 and <= SaveGameStore.ManualSaveSlotCount - 1)
+        {
+            reference = new SaveSlotRef(slot);
+            return true;
+        }
+
+        reference = SaveSlotRef.Auto;
+        return false;
     }
 
     /// <summary>

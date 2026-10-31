@@ -511,6 +511,33 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 132 条�
   战斗侧的换组/登机改变——菜单里没有任何页面会改操控，这与原版一致
   （原版菜单同样不改操控，操控切换在操作区的换组钮，还没搬）。
 
+## 本轮：读档开局（`--continue`）
+
+- **对应原始文件**：`main.ts` 的 `resumeSlot`（经 `SavedGameLoader.load`）里
+  prepare/install 两段的核心：`app.saves.inspect` → `prepareSavedGame` → 恢复会话 →
+  按存档落点 `scene.start(SCENE_KEYS.world, …)`，以及 `app.saveSlot` 的记录规则。
+- **产出**：`WorldScene` 的 `--continue <槽>` 启动参数与 `TryParseSlot`
+  （`auto` 是自动槽、`0`–`9` 是手动槽）。读档核心复用游戏内读档的
+  <see cref="LoadFromSlot"/>：inspect → `PrepareSavedGame`（升级链、迁移、落点校验）→
+  `RestoreSaveGame` → `LoadMap(存档地图, 落点, 朝向)`；手动槽写入 `_currentSaveSlot`
+  （自动槽不算，与原版 `app.saveSlot` 同规则）。
+- **实测**：给自动存档做金币标记后 `--continue auto` 开局，背包页金额恢复为标记值、
+  等级与地图为存档落点（黑暗骑士营地）；`--autoplay --exitcheck --continue auto` 全程
+  走完剧情链路并切图成功——恢复后的任务簿状态正确，剧情不会重播已完成的演出。
+- **失败路径**：槽号无效或读档失败时打印警告并**退回新开局**
+  （原版失败会留在标题页保留入口——Godot 还没有标题页场景，见差异）。
+
+### 读档开局相关的差异
+
+- **入口是启动参数不是标题页**。原版入口在 menu scene 的存档列表（save-board 那一套），
+  Godot 还没有场景切换体系与标题页；`--continue` 是这条通路的调试/启动入口，
+  标题页等场景体系那轮一起做。
+- **prepare/install 两段式没拆**。原版先准备候选会话、旧场景停稳后才安装，菜单取消信号
+  只持有准备阶段（AbortController）；Godot 是单场景同步装配，没有可被取消的间隙，
+  两段合为一段，中断保护（`busy`／`isCurrent`）无从谈起。
+- **世界快照仍缺席**：存档里只有落点，敌人、宝箱与剧情现场进图后是初始状态
+  （与游戏内读档同一条已知差异）。
+
 ## 待迁移（按依赖顺序）
 
 1. **操作区 HUD**：右下角那排普攻／快捷位／换组按钮本体没搬，所以登记屏的圆槽只在这一屏出现，
@@ -519,10 +546,14 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 132 条�
 3. **商店页剩下的两处**：格子拖动（买卖都是点选，原版也没有拖）、按数量买卖时的长按连加
    （原版 `count-left/right` 只认点击，本作同）。NPC 的 `objective` 字段还没搬，所以商人判定少了那一条。
 4. **加载页**。当前切图只有 0.28 秒黑场，贴图解码是同步的，大地图会有一下卡顿。
-5. **存档的收尾**。域层、自动存档、系统页存／读／改名／删除都已搬完（见「本轮：系统页与存读档界面」节）；
-   剩下标题页「继续游戏」读档开局（`saved-game-loader.ts` 的 prepare/install 两段式）、
-   以及 `prepareSavedGame` 的场景快照校验（`validateSceneSnapshot`／`prepareCombatRestore`，
-   等世界快照系统迁移）。
+5. **存档的收尾**。域层、自动存档、系统页存／读／改名／删除、游戏内读档（原地恢复）
+   都已搬完；**读档开局的核心通路已通**：`--continue <槽>`（`auto` 或 `0`–`9`）在开局时
+   走原版 `resumeSlot` 的同一套——读槽 → `PrepareSavedGame` 升级校验 → `RestoreSaveGame`
+   → 按存档落点进图（复用 `LoadFromSlot`，面板全关那几步开局时是空操作）。
+   还欠：**标题页场景本体**（原版是整个 menu scene：职业选择、存档列表、设置入口），
+   Godot 还没有场景切换体系，读档开局的入口暂时是启动参数；`saved-game-loader.ts` 的
+   prepare/install 两段式与中断保护属于场景替换管线；`prepareSavedGame` 的场景快照校验
+   （`validateSceneSnapshot`／`prepareCombatRestore`）等世界快照系统。
 6. **Android 导出**。导出时只复制被引用的素材，否则 192MB 会整包进 APK。中文字体已用 `SystemFont` 解决，
    导出时确认系统字体可用。
 7. **剧本里的 `item-drop`／`skill`／`map-visible` 三种命令**仍记进跳过清单：前两种要地面掉落与技能系统，
