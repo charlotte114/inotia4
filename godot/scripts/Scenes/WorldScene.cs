@@ -40,8 +40,14 @@ public partial class WorldScene : Node2D
     /// <summary>剧情起点：campaign.json 的 start 节点。</summary>
     private const string StartMapId = "shadow-camp";
 
-    /// <summary>开局职业。等角色创建界面接进来后由玩家选。</summary>
-    private const string StartClassId = "dark-knight";
+    /// <summary>
+    /// 没有职业选择结果时的兜底职业（原版内容里的 <c>defaultClass</c> 也是它）。
+    /// 正常路径下职业来自职业选择场景，读档时来自存档。
+    /// </summary>
+    private const string FallbackClassId = "dark-knight";
+
+    /// <summary>本局的职业。开局装配（角色卡、装备、外观、存档摘要）都以它为准。</summary>
+    private string _classId = FallbackClassId;
 
     private static readonly Vec2 StartPosition = new(120f, 312f);
 
@@ -124,6 +130,12 @@ public partial class WorldScene : Node2D
 
     /// <summary>标题页「开始游戏」点在哪个空槽（原版 <c>app.saveSlot = slot</c>）。</summary>
     public int? TitleNewSlot { get; set; }
+
+    /// <summary>
+    /// 职业选择场景的结果（原版 <c>startStory(classId)</c>）。读档开局时留空——
+    /// 那种情况下职业由存档决定。
+    /// </summary>
+    public string? TitleClassId { get; set; }
 
     /// <summary>返回标题页（原版 <c>returnToMenu</c>）；由 <see cref="Main"/> 挂上，没挂时系统页按钮如实提示。</summary>
     public Action? TitleRequest { get; set; }
@@ -248,6 +260,10 @@ public partial class WorldScene : Node2D
         _textures = new TextureCache();
         _heroLease = _textures.Lease();
 
+        // 存档槽要在建角色卡之前就位：读档开局时职业由存档决定，而职业又决定角色卡。
+        _saveSlots = new SaveSlots(new FileSaveStorage());
+        _classId = ResolveClassId();
+
         // --level <n>：把等级摆到某一档（角色卡建好之后按经验抬上去，配合 --status 核对能力点与升级预览）。
         var debugArgs = OS.GetCmdlineUserArgs();
         var levelIndex = Array.IndexOf(debugArgs, "--level");
@@ -260,12 +276,11 @@ public partial class WorldScene : Node2D
         // 任务簿读背包（物品类目标、装备判定捷径）与会话（经验、金币）。
         _journal.Bag = _bag;
         _journal.Session = _session;
-        _journal.ClassIdProvider = () => StartClassId;
+        _journal.ClassIdProvider = () => _classId;
         _session.Journal = _journal;
 
         // 自动存档（原版 main.ts 的 startAutoSave）：进图、剧情事件完成、任务接取/完成、
         // 定时四种时机合并写入唯一的自动槽。手动槽暂无界面入口（系统页还没搬）。
-        _saveSlots = new SaveSlots(new FileSaveStorage());
         _autoSaver = new AutoSaver(new AutoSavePorts(this), _journal.Book);
         _autoSaver.Start();
 
@@ -279,8 +294,13 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--panel") >= 0 ||
             Array.IndexOf(OS.GetCmdlineUserArgs(), "--gear") >= 0) PrintPanel();
 
-        if (!_loader.World.Actors.TryGetValue("kiyan", out var hero))
-            throw new InvalidOperationException("world.json 里找不到主角 kiyan");
+        var startActor = _loader.Campaign.Start.Actor;
+        if (!_loader.World.Actors.TryGetValue(startActor, out var heroActor))
+            throw new InvalidOperationException($"world.json 里找不到主角 {startActor}");
+
+        // 主角外观 = 主角定义 + 本局职业的战斗动作（原版 newStorySession 的合并）。
+        // 职业只提供 idle/walk/attack，剧情姿态（躺倒、哭、张望）仍来自主角定义。
+        var hero = StoryClassAppearance.Merge(heroActor, _loader.StoryClasses.Class(_classId));
 
         // 主角只建一次，切图时把它挪到新地图的排序节点下面，动画状态不用重建。
         _player = new ActorNode { Name = "Player" };
@@ -1224,7 +1244,7 @@ public partial class WorldScene : Node2D
     /// </summary>
     private SaveSummary SaveSummaryOf()
     {
-        var classId = StartClassId;
+        var classId = _classId;
         var storyClass = _loader.StoryClasses.Class(classId);
         // 摘要里存的是解析后的立绘路径（原版 playerPortrait()：portraits[actor.portrait] ?? portraits.kiyan），
         // 标题页与读档页拿路径直接画，不必再加载人物目录。
@@ -1466,6 +1486,36 @@ public partial class WorldScene : Node2D
     // ── 战斗 ──────────────────────────────────────────────────────────────
 
     /// <summary>
+    /// 本局职业的来路，按优先级：读档开局取存档里记的职业（原版 <c>prepareSavedGame</c>
+    /// 用存档的职业装会话）→ 职业选择场景的结果 → 内容里的默认职业。
+    /// </summary>
+    private string ResolveClassId()
+    {
+        var resume = TitleResume ?? ContinueSlot();
+        if (resume is { } slot && _saveSlots.Inspect(slot) is SlotReading.Ok ok &&
+            ok.Game.Session.ClassId is { Length: > 0 } saved &&
+            _loader.StoryClasses.Class(saved) is not null)
+            return saved;
+
+        if (TitleClassId is { Length: > 0 } chosen && _loader.StoryClasses.Class(chosen) is not null)
+            return chosen;
+
+        var fallback = _loader.StoryClasses.DefaultClass;
+        return fallback.Length > 0 && _loader.StoryClasses.Class(fallback) is not null
+            ? fallback
+            : FallbackClassId;
+    }
+
+    /// <summary>调试旗标 <c>--continue &lt;槽&gt;</c> 指定的读档槽；没给就是空。</summary>
+    private static SaveSlotRef? ContinueSlot()
+    {
+        var arguments = OS.GetCmdlineUserArgs();
+        var index = Array.IndexOf(arguments, "--continue");
+        if (index < 0 || index + 1 >= arguments.Length) return null;
+        return SaveSlotRef.TryParse(arguments[index + 1], out var slot) ? slot : null;
+    }
+
+    /// <summary>
     /// 建角色：职业基础五维 + 职业初始装备 → 面板。1 级黑暗骑士徒手只有 10 点攻，
     /// 打 120 血的蝙蝠要 14 刀；配上基础长剑与盾之后才回到正常节奏，这正是原版
     /// 「开局先给你一把武器」的原因。
@@ -1474,7 +1524,7 @@ public partial class WorldScene : Node2D
     {
         // 角色卡（原版 BattleCharacter）：等级、经验、生命魔法、技能点、五维，以及它自己的背包。
         // 背包里铺开初始随身消耗品与职业初始装备，面板从背包读，不再有另一份装备表。
-        _hero = new BattleCharacter(StartClassId, _loader.Stats, _loader.Items);
+        _hero = new BattleCharacter(_classId, _loader.Stats, _loader.Items);
         if (_session.PlayerLevel > 1) _hero.AddExperience(LevelUpExperience(_session.PlayerLevel));
         _bag = _hero.Bag;
 
@@ -1801,8 +1851,8 @@ public partial class WorldScene : Node2D
         {
             var store = new Storefront(_loader.Shops, _loader.Items, _loader.Stats, _session, shopId, _map.Id);
             _shopPanel.Open(new ShopPanelContext(store, _loader.Shops, _loader.Items, _loader.Stats,
-                _loader.MenuPanels, _session, StartClassId, _session.PlayerLevel,
-                _loader.StoryClasses.NameOf(StartClassId), _loader.StoryClasses.Names(),
+                _loader.MenuPanels, _session, _classId, _session.PlayerLevel,
+                _loader.StoryClasses.NameOf(_classId), _loader.StoryClasses.Names(),
                 path => _heroLease.Texture(path), RefreshCharacterFromBag));
             GD.Print($"[shop] {store.Shop.Name}：{store.Offers.Count} 件在架" +
                      (store.Category is { } category ? $"（{category}）" : string.Empty));
@@ -1831,7 +1881,7 @@ public partial class WorldScene : Node2D
 
         var crafting = new EquipmentCrafting(_loader.Crafting, _loader.Items, _session, _bag);
         _craftPanel.Open(new CraftingPanelContext(crafting, _loader.Items, _loader.Stats, _loader.Shops,
-            _loader.MenuPanels, _session, name, StartClassId, _loader.StoryClasses.NameOf(StartClassId),
+            _loader.MenuPanels, _session, name, _classId, _loader.StoryClasses.NameOf(_classId),
             _session.PlayerLevel, _loader.StoryClasses.Names(), path => _heroLease.Texture(path),
             Random.Shared.NextDouble, RefreshCharacterFromBag));
         GD.Print($"[craft] {name}：{crafting.Catalog.Operations.Count} 档合成（金币 {_session.Money}）");
@@ -1839,7 +1889,7 @@ public partial class WorldScene : Node2D
 
     /// <summary>把真实内容算出来的面板打到控制台，核对公式是否落地。</summary>
     private void PrintPanel()    {
-        var bare = CharacterPanel.Calculate(_loader.Stats, _loader.Items, StartClassId, 1);
+        var bare = CharacterPanel.Calculate(_loader.Stats, _loader.Items, _classId, 1);
 
         foreach (var (slot, entry) in _bag.WornInstances)
             GD.Print($"[gear] {slot}: {_loader.Items.Get(entry.ItemId).Name}" +
@@ -1851,7 +1901,7 @@ public partial class WorldScene : Node2D
         return;
 
         void Describe(string label, CharacterPanel panel) =>
-            GD.Print($"[panel] {StartClassId} 1 级（{label}，武器 {panel.WeaponKind}）：" +
+            GD.Print($"[panel] {_classId} 1 级（{label}，武器 {panel.WeaponKind}）：" +
                      $"攻 {panel.PhysicalAttack}，魔攻 {panel.MagicAttack}，血 {panel.MaxHealth}，" +
                      $"防 {panel.BaseDefense}，物理减伤 {panel.PhysicalResistance}‰，" +
                      $"命中 {panel.HitRate}‰，回避 {panel.EvasionRate}‰，" +

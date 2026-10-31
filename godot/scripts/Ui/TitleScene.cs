@@ -14,9 +14,9 @@ namespace InotiaStory.Ui;
 /// 存档槽页与游戏内系统页同一套行画法（<see cref="SaveRowView"/>）与同一份
 /// <see cref="SaveBoard"/> 几何；行框用的是 title-menu 的图。
 ///
-/// 与原版的差异：开始游戏走职业选择场景（class-select），本作只有黑暗骑士一名职业，
-/// 点空槽直接开局；「挑战模式」原版就是禁用占位；版本号的点击切 GM 调试未搬；
+/// 与原版的差异：「挑战模式」原版就是禁用占位；版本号的点击切 GM 调试未搬；
 /// 设置页只有「全屏」有真实支撑（音频／暴击光效／移动方式的系统还没迁），其余条目缺席。
+/// 点「开始游戏」进职业选择场景（原版 class-select），选完职业才装配会话。
 /// </summary>
 public partial class TitleScene : Control
 {

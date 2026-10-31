@@ -4255,6 +4255,108 @@ run.Case("掉落奖励的 JSON：kind 判别与原版同形，往返无损", () 
     run.Equal(30, moneyBack.Amount);
 });
 
+// ── 职业选择 ─────────────────────────────────────────────────────────────
+
+/// <summary>测试里读真实内容：没有内容目录（独立包）时返回 null，用例自行跳过。</summary>
+static string? ContentContentRoot() => FindContentRoot();
+
+run.Case("职业表：六个职业、默认职业、战斗动作与素材齐全", () =>
+{
+    var root = ContentContentRoot();
+    if (root is null) return;
+
+    var catalog = JsonSerializer.Deserialize<StoryClassCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "story-classes.json")), SaveGameStore.JsonOptions)!;
+
+    run.Equal(6, catalog.Classes.Length);
+    run.Equal("dark-knight", catalog.DefaultClass);
+    run.Equal(6, catalog.Classes.Select(info => info.Id).Distinct().Count(), "职业 id 不能重复");
+    run.True(catalog.Default is not null, "默认职业要在表里");
+
+    foreach (var info in catalog.Classes)
+    {
+        run.False(string.IsNullOrEmpty(info.Name), $"{info.Id} 缺名字");
+        run.False(string.IsNullOrEmpty(info.Description), $"{info.Id} 缺说明");
+        run.Equal(5, info.Attributes.Length, $"{info.Id} 应当有五行初始值");
+        run.Equal(1, info.Player.Level, $"{info.Id} 应当从 1 级开局");
+
+        // 战斗动作：四向待机／行走／攻击，进世界后按朝向切片段。
+        foreach (var clip in new[] { "idle", "walk", "attack" })
+        foreach (var direction in new[] { "south", "west", "north", "east" })
+            run.True(info.PlayerActor.Clips.ContainsKey($"{clip}-{direction}"),
+                $"{info.Id} 缺 {clip}-{direction}");
+
+        run.True(info.PreviewActor.Clips.Count > 0, $"{info.Id} 缺预览立绘");
+
+        foreach (var path in new[]
+                 {
+                     info.Icon, catalog.Background, catalog.Assets.Selected, catalog.Assets.Title,
+                     catalog.Assets.Start, catalog.Assets.StartPressed, catalog.Assets.DescriptionTop,
+                     catalog.Assets.AttributesTop, catalog.Assets.PanelLeft, catalog.Assets.PanelRight,
+                 })
+        {
+            run.True(File.Exists(Path.Combine(root, path)), $"素材缺失：{path}");
+        }
+    }
+});
+
+run.Case("职业外观：职业战斗动作覆盖同名片段，剧情姿态保留，身份不变", () =>
+{
+    static ActorClip Clip(int frames) => new() { FrameWidth = 31, FrameHeight = 41, Frames = frames };
+
+    var storyIdle = Clip(14);
+    var classIdle = Clip(12);
+    var lieSide = Clip(3);
+    var hero = new ActorDefinition
+    {
+        Id = "kiyan",
+        Name = "凯恩",
+        Portrait = "kiyan",
+        Clips = new Dictionary<string, ActorClip> { ["idle-south"] = storyIdle, ["lie-side"] = lieSide },
+    };
+    var selected = new StoryClassInfo
+    {
+        Id = "assassin",
+        PlayerActor = new ActorDefinition
+        {
+            Id = "battle-assassin",
+            Clips = new Dictionary<string, ActorClip> { ["idle-south"] = classIdle, ["attack-east"] = Clip(7) },
+        },
+    };
+
+    var merged = StoryClassAppearance.Merge(hero, selected);
+    run.Equal("kiyan", merged.Id, "身份仍是主角");
+    run.True(ReferenceEquals(merged.Clips["idle-south"], classIdle), "同名片段用职业的");
+    run.True(ReferenceEquals(merged.Clips["lie-side"], lieSide), "剧情姿态必须保留");
+    run.True(merged.Clips.ContainsKey("attack-east"), "职业独有的动作也要带上");
+
+    // 原定义不能被改（合并返回新对象）。
+    run.Equal(2, hero.Clips.Count);
+    run.False(hero.Clips.ContainsKey("attack-east"));
+
+    // 没有职业（读旧档）时原样返回。
+    run.True(ReferenceEquals(hero, StoryClassAppearance.Merge(hero, null)));
+});
+
+run.Case("职业与数值表对齐：每个职业都有基础五维与初始装备", () =>
+{
+    var root = ContentContentRoot();
+    if (root is null) return;
+
+    var catalog = JsonSerializer.Deserialize<StoryClassCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "story-classes.json")), SaveGameStore.JsonOptions)!;
+    var stats = ReadStats(root);
+    var items = JsonSerializer.Deserialize<ItemCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "items.json")), SaveGameStore.JsonOptions)!;
+
+    foreach (var info in catalog.Classes)
+    {
+        run.True(stats.Classes.ContainsKey(info.Id), $"数值表缺职业 {info.Id}");
+        run.True(items.StartingEquipment.ContainsKey(info.Id), $"初始装备表缺职业 {info.Id}");
+        run.True(items.StartingEquipmentOf(info.Id).Count > 0, $"{info.Id} 的初始装备是空的");
+    }
+});
+
 // ── 宝箱与景物 ───────────────────────────────────────────────────────────
 
 /// <summary>按顺序吐掷点结果的随机源：值域中点，避开 1..99 的桶边界。</summary>

@@ -20,6 +20,8 @@
 
 **宝箱**：地图上 87 处宝箱摆放每次进图掷一次原生 1..99（普通宝箱 29% 出现，优质宝箱降级后约 11.6%）。走到箱子身边 24 像素、正面朝着它按 `E` 开箱：按地图的宝箱等级（`chestLevel`，没有就用 `lootLevel`，再没有按 1 级）掷一次掉落，保底加成按宝箱档位记账，开出来的东西落在箱子脚下；出场规则里那 100 的槽位基数按原版公式折算（等级相当时约 1%），引出的是「古代的魔箱怪」。箱子 600 毫秒淡出后消失，本次访问不再出现；剧情摆放的一次性宝箱开过之后跨访问也不再出现。
 
+**职业选择**：标题页点「开始游戏」先进职业选择——六个职业各有图标、说明、五行初始值和一段待机预览，选中格加亮，底部「开始游戏」才真正装配会话。职业决定角色卡（1 级忍者是血 1592／攻 16／暴击 130‰，黑暗骑士是血 1672／攻 18／暴击 70‰）、初始装备与主角的战斗动作；剧情姿态仍取自主角定义。读档直接进世界，职业从存档里读（标题页存档槽会显示「LV.1 · 忍者」这样的职业名）。
+
 **背包与装备账本**：散装物品、五个分类袋各自的格位、全部页的独立格位、穿在身上的实例、伙伴装备、
 十二格快捷栏、配方本都在 `domain/Character/Bag.cs` 里，逐条照搬原版 `bag.ts`。穿脱是原子的
 （双手武器挤掉副手、副手要先有主手、换下的装备落进新装备腾出的那一格），拖动落格、整理收拢空位、
@@ -112,6 +114,7 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj
 | `--craftstep <select\|confirm\|message\|drag\|commit>` | 配 `--craft`：选目标／出报价／摆一条提示／把装备拖进合成格／一路提交 |
 | `--craftcheck` | 站到最近的融合器旁边按一次交互键，验证「有任务先对话、没任务开合成台」这条分支（无头也能跑） |
 | `--chestcheck` | 站到本图第一个宝箱旁边、正面朝向它按一次交互，打印开箱记录与地面掉落；再同图重进一次核对「箱子不再出现」（无头也能跑） |
+| `--classselect [职业]` | 直接打开职业选择场景（`--shot` 截版面；`--classstart` 立刻以该职业开局，不给职业就用默认职业） |
 | `--shotrect x,y,w,h` | 配 `--shot`：只存这一块（屏幕像素），核对按钮或某行字的落点 |
 | `--shot <帧数>` | 截图前等多少帧（默认 150）；剧情中途或演完再截时用 |
 | `--hold` | 配 `--autoplay`：剧本演完不退出，留在世界里配 `--shot` 截「剧情之后」的画面 |
@@ -124,7 +127,7 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj
 timeout 240 "D:/Godot/Godot_v4.5.1-stable_mono_win64/Godot_v4.5.1-stable_mono_win64_console.exe" --path godot -- --autoplay --exitcheck
 ```
 
-判据：日志出现 9 条 `[world] place ...（卓拉德/伯爵/士兵）→ shadow-forest-west`、**零**「找不到路」、零异常，最后 `切图成功：shadow-forest-west`。
+判据：日志出现 10 条 `[world] place ...`（9 条落到 shadow-forest-west，1 条是营地的黑暗教团士兵）、**零**「找不到路」、零异常，最后 `切图成功：shadow-forest-west`。
 
 ## 工程结构
 
@@ -152,31 +155,33 @@ godot/
 ## 接手点（本轮结束时的状态）
 
 前几轮搬完角色卡、名册、存档域层、自动存档、系统页、存读档界面、队伍页、菜单三页的成员化、
-读档开局、操作区 HUD、标题页场景、掉落域层与掉落的世界接线；这一轮把**宝箱与景物系统**搬完
-（见下节）。下一轮从下面任一处接：
+读档开局、操作区 HUD、标题页场景、掉落域层、掉落的世界接线与宝箱；这一轮把**职业选择场景
+与开局装配**搬完（见下节）。下一轮从下面任一处接：
 
 - **设置页**（`src/ui/story-ui.ts` 的 `renderSettings`，六行条目）：音乐／音效（要音频系统）、
   帧率显示、暴击光效、全屏、移动方式（虚拟摇杆／十字按键）、操作设置（键位编辑器
   `src/ui/phaser/control-layout-editor.ts`，不是 `domain/` 里的东西）。除了音频那两行，
   其余四行都不依赖音频，可以先搬；`ControlLayoutPreferences` 的存档与 resolver 已备好。
   游戏内系统页那枚「设置」现在还是占位。
-- **职业选择场景**（class-select，`src/scenes/story-class-scene.ts` 只有 59 行）：标题页「开始游戏」
-  现在点空槽直接以黑暗骑士开局；原版是先选职业再进世界（六个职业各有立绘、说明、五行初始值）。
-  难点不在版面而在开局装配：`newStorySession` 要按所选职业合并 `playerActor` 的片段，
-  角色卡与初始装备也要换成该职业的。
 - **世界敌人名册**（`src/domain/world-enemies.ts` 与 `enemy-roster.ts`）：正式地图自带 248 处
   `enemySpawns`，现在还没有名册，所以地图上是空的；宝箱怪与景物怪已经能上场，但没有刷怪计时、
   仇恨与等级档位。这块接上之后，`battle` 触发（19 条）与敌人等级缩放（`enemy-stats.ts`）才有着落。
+  注意它依赖 `session.storyWorld`（敌人可见性／剧情增删），那套世界投影还没迁——
+  要么先迁 story-world 的敌人投影，要么这一轮只做「地图档位选择 + 名册状态」不含剧情增删。
+- **战斗系统本体**（`enemy-ai.ts`、`combat*.ts`、技能与状态）：这是最大的一块，
+  现在的战斗只是竞技场那套追击 + 普攻。
 
 改完之后照旧跑这三条：
 
 ```bash
 dotnet build godot/InotiaStory.csproj
-dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 146 条，应全绿
+dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 149 条，应全绿
 "D:/Godot/…/Godot_v4.5.1-stable_mono_win64_console.exe" --path godot --headless -- --autoplay --exitcheck
 ```
 
-最后一条的判据：日志出现 9 条 `[world] place …`、零「找不到路」、零异常，最后 `切图成功：shadow-forest-west`。
+最后一条的判据：日志出现 10 条 `[world] place …`、零「找不到路」、零异常，最后 `切图成功：shadow-forest-west`。
+职业相关再补一条：`--classselect assassin --classstart --autoplay --exitcheck`，同样要切图成功、
+面板打印的是忍者（血 1592／攻 16）。
 
 ## 三个关键决定
 
@@ -292,6 +297,10 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 146 条�
 | `world-combat.ts` 的景物怪分支 | `WorldScene.SettleDefeatDrops` | 景物怪开出的怪记进 `session.chests.spawnBreakableEnemies` 再上场；掉落补上原版的队伍加成 |
 | `content.ts` 的 `map.chestLevel` / `actor.chest` / `entity.appear`、`entity.downgrade` | `MapDefinition.ChestLevel`、`ActorDefinition.Chest`、`MapEntity.Appear`、`MapEntity.Downgrade` | 内容字段按原名解析 |
 | `session.ts` 的 `session.chests` | `Session.Chests` + `SessionState.Chests` | 进图开新访问；随存档往返；旧档没有这个字段按空记录处理 |
+| `src/scenes/story-class-scene.ts` | `Ui/ClassSelectScene.cs` | 960×640 版面：背景／标题条／六格弧形图标／选中加亮／开始钮／说明面板（622 宽折行）／五行面板（右对齐数值）／放大三倍的预览人物；Esc 与关闭钮回标题页 |
+| `src/domain/story-class.ts` 的外观合并 | `domain/Content/StoryClassAppearance.cs` | 主角定义打底、职业战斗动作覆盖同名片段、剧情姿态保留 |
+| `story-classes.json` 的 background／assets／classes | `StoryClassCatalog` 扩写 | 九张版面素材、说明、图标、五行初始值、预览与战斗动作、开局血魔法经验 |
+| `main.ts` 的 `MODE_SCENES`／`enterGame`／`startStory`／`resumeSlot` | `Main` + `WorldScene.TitleClassId`／`ResolveClassId` | 标题页 → 职业选择 → 世界；读档直接进世界并从存档取职业 |
 
 ### 本轮新增（角色卡 · 队伍名册 · 技能成长）
 
@@ -621,13 +630,12 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 146 条�
 
 ### 标题页相关的差异
 
-- **职业选择场景（class-select）没搬**：原版「开始游戏」→ class-select → 选职业 → 世界；
-  本作只有黑暗骑士一名职业，点空槽直接开局（记入待迁移清单）。
 - **环境设置只有「全屏」**：背景音乐／音效（音频系统）、暴击光效（战斗表现）、
   移动方式（十字键未搬）三条缺席，随那些系统一起补。
 - **版本号点击切 GM 调试**未搬（Godot 版还没有 GM 面板）。
 - **prepare/install 两段式依旧合一**：单树同步装配没有可取消的间隙（与前几轮同一条）。
-- **空槽开局不落职业选择**：`TitleNewSlot` 只记「这格存档槽归这局」（原版 `app.saveSlot = slot`）。
+- ~~职业选择场景（class-select）没搬~~、~~空槽开局不落职业选择~~：**都已补上**，
+  见下面的「本轮：职业选择场景与开局装配」。
 
 ## 本轮：掉落域层
 
@@ -750,6 +758,48 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 146 条�
   `collectAll` 属于剧情接管前的清理（见待迁移）。
 - **`objective`／`hint` 字段仍没解析**：原版交互候选的优先级与商人的 `!objective` 判定
   都读它们，这一轮只补了宝箱需要的那几个字段。
+
+## 本轮：职业选择场景与开局装配
+
+**对应原始文件**：`src/scenes/story-class-scene.ts`（整文件）、`src/domain/story-class.ts` 的
+外观合并（`newStorySession` 第一段）、`src/main.ts` 的 `MODE_SCENES`／`enterGame`／
+`startStory`／`resumeSlot` 的职业取法。
+
+- **职业表（`domain/Content/StoryClassCatalog.cs` 扩写）**：原来只取 id 与中文名，现在补上
+  `background`、`assets`（九张版面素材）、每个职业的 `description`／`icon`／`attributes`／
+  `previewActor`／`playerActor`／`player`（开局血魔法经验）。`Default` 取 `defaultClass`。
+- **外观合并（`domain/Content/StoryClassAppearance.cs`，新建）**：照原版
+  `{...hero, clips:{...hero.clips, ...selected.playerActor.clips}}`——主角定义打底，
+  职业的四向待机／行走／攻击覆盖同名片段，剧情姿态（躺倒、哭、张望）原样保留。
+- **职业选择场景（`scripts/Ui/ClassSelectScene.cs`，新建）**：960×640 画布内缩 8 等比缩放；
+  背景 800×640 贴 x=80、标题条 434×56 在 (263,20)、职业名 28 号居中在 y=31、关闭钮 67×67
+  在 (12,16)、六格 116×114 按原版坐标围成弧形、选中格叠一层叠加混合的加亮框、
+  「开始游戏」292×77 在 (334,388)、说明面板 (42,464) 699×174（正文 23 号按 622 宽折行）、
+  五行面板 (767,464) 151×174（名字 22 号在 782、数值右对齐到 894、行高 28）、
+  预览人物站在 (480,290) 放大三倍。Esc 或关闭钮回标题页。
+- **根场景切换（`Main`）**：标题页「开始游戏」→ 职业选择 →「开始游戏」才装配会话；
+  点存档则直接进世界（原版 `resumeSlot` 不走职业选择）。`_pendingSlot` 记住新游戏落在哪个槽。
+- **世界侧（`WorldScene`）**：`TitleClassId` 收职业选择结果；`ResolveClassId()` 按
+  「存档里的职业 → 职业选择结果 → 内容默认职业」取值，**在建角色卡之前**就定下来；
+  角色卡、存档摘要、商店与合成台的职业名、面板打印都读这一个字段。
+  主角外观改用 `StoryClassAppearance.Merge(主角定义, 本局职业)`，舞台演员也用这一份
+  （原版舞台同样取会话里的 appearance）。
+- **调试旗标**：`--classselect [职业]` 直接看这一屏（配 `--shot` 截版面、配 `--classstart`
+  立刻开局）；`--titleplay new` 现在会穿过职业选择并以默认职业开局，无头链路照旧。
+- **验证**：149 条域测试全绿（新增 3 条：职业表内容与素材齐全、外观合并不改原定义、
+  六个职业在数值表与初始装备表里都有条目）；`--classselect assassin --classstart --autoplay
+  --exitcheck` 切图成功且面板是忍者（血 1592／攻 16／暴击 130‰）；读档后职业仍是忍者
+  （存档记住了职业）；`--titleplay new` 与 `--continue auto` 两条链路都过；
+  窗口截图核对职业选择页版面与忍者开局的世界画面；标题页存档槽显示「LV.1 · 忍者」。
+
+### 职业选择相关的差异
+
+- **没有加载进度与错误弹层**：原版 `ui.loading('正在准备职业…')` 与失败后的 `ui.error` 重试
+  属于加载页那套，这里内容同步读、出错就是异常。
+- **不做窗口尺寸变化时的重排**：与标题页同一处境（缩放系数在进场景时算一次）。
+- **`effectAnchor` 没迁**：原版合并外观时还会带职业的特效锚点，Godot 没有这套锚点。
+- **职业只影响角色卡与外观**：技能树、初始快捷栏按职业 id 从 `battle.json`／`items.json` 读，
+  原版也是这样——但技能系统的其余部分（升级、学习）仍按上一轮的范围。
 
 ## 待迁移（按依赖顺序）
 

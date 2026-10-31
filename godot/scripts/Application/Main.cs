@@ -10,14 +10,20 @@ namespace InotiaStory.Application;
 /// 根场景切换器（原版 main.ts 的 MODE_SCENES：menu ↔ class-select ↔ game）。
 ///
 /// 默认落标题页；带调试旗标启动时直接进世界（回归管线不动）。
-/// 标题页点「开始游戏」或某个存档后整体换成世界场景；世界里的「返回主菜单」再换回来。
-/// 切换是整树替换：标题页与世界的资源各自带租约，随节点释放。
+/// 标题页点「开始游戏」先进职业选择，选完职业再整体换成世界场景；点某个存档则直接进世界
+/// （职业从存档里读）。世界里的「返回主菜单」或职业选择页的关闭钮再换回标题页。
+/// 切换是整树替换：三屏的资源各自带租约，随节点释放。
 /// </summary>
 public partial class Main : Node
 {
     private TitleScene? _title;
+    private ClassSelectScene? _classSelect;
     private Scenes.WorldScene? _world;
     private int _shotCountdown = -1;
+    private string _shotName = "title";
+
+    /// <summary>新游戏落在哪个手动槽：职业选完才开局，所以先记在这里（原版 <c>app.saveSlot</c>）。</summary>
+    private int? _pendingSlot;
 
     public override void _Ready()
     {
@@ -34,7 +40,7 @@ public partial class Main : Node
                 InitialPage = titlePage,
                 AutoPlay = titlePlay,
             };
-            title.StartRequested = StartWorld;
+            title.StartRequested = OnTitleStart;
             AddChild(title);
             _title = title;
 
@@ -51,10 +57,33 @@ public partial class Main : Node
             return;
         }
 
+        // --classselect [职业]：直接看职业选择场景（配 --shot 截版面，配 --classstart 直接开局）。
+        if (Array.IndexOf(args, "--classselect") >= 0)
+        {
+            ShowClassSelect(null, ArgValue(args, "--classselect"));
+            var shotIndex = Array.IndexOf(args, "--shot");
+            if (shotIndex >= 0 && Array.IndexOf(args, "--classstart") < 0)
+            {
+                _shotName = "class-select";
+                _shotCountdown = shotIndex + 1 < args.Length && int.TryParse(args[shotIndex + 1], out var frames)
+                    ? frames
+                    : 150;
+                SetProcess(true);
+            }
+
+            if (Array.IndexOf(args, "--classstart") >= 0)
+            {
+                var classId = ArgValue(args, "--classselect");
+                CallDeferred(nameof(StartChosen), classId ?? string.Empty);
+            }
+
+            return;
+        }
+
         // 带任何调试旗标沿用旧入口直接进世界；不带参数才落标题页。
         if (args.Length > 0)
         {
-            StartWorld(null, null);
+            StartWorld(null, null, null);
             return;
         }
 
@@ -70,16 +99,39 @@ public partial class Main : Node
             _world = null;
         }
 
+        if (_classSelect is not null)
+        {
+            _classSelect.QueueFree();
+            _classSelect = null;
+        }
+
         if (_title is not null) return;
         var title = new TitleScene();
-        title.StartRequested = StartWorld;
+        title.StartRequested = OnTitleStart;
         AddChild(title);
         _title = title;
     }
 
-    /// <summary>进入世界：<paramref name="resume"/> 是读档开局，<paramref name="newSlot"/>
-    /// 是新游戏落在哪个手动槽（原版 <c>app.saveSlot = slot</c>）。</summary>
-    private void StartWorld(SaveSlotRef? resume, int? newSlot)
+    /// <summary>
+    /// 标题页的开局请求（原版 <c>enterGame(slot)</c>）：读档直接进世界；
+    /// 新游戏先进职业选择，选完才装配会话。
+    /// </summary>
+    private void OnTitleStart(SaveSlotRef? resume, int? newSlot)
+    {
+        if (resume is not null)
+        {
+            StartWorld(resume, newSlot, null);
+            return;
+        }
+
+        // --titleplay new 的无头链路：标题页自动按了「开始游戏」，职业选择也跟着自动开局。
+        // 注意这里不能读 _title.AutoPlay——标题页是在自己的 _Ready 里回调过来的，
+        // 那时 Main 还没把它记进字段。
+        ShowClassSelect(newSlot, null, autoPlay: ArgValue(OS.GetCmdlineUserArgs(), "--titleplay") == "new");
+    }
+
+    /// <summary>职业选择场景（原版 <c>MODE_SCENES['class-select']</c>）。</summary>
+    private void ShowClassSelect(int? newSlot, string? presetClass, bool autoPlay = false)
     {
         if (_title is not null)
         {
@@ -87,16 +139,49 @@ public partial class Main : Node
             _title = null;
         }
 
+        _pendingSlot = newSlot;
+        var scene = new ClassSelectScene
+        {
+            InitialClass = presetClass,
+            BackRequested = ShowTitle,
+            ClassChosen = StartChosen,
+            AutoPlayClass = autoPlay ? presetClass ?? string.Empty : null,
+        };
+        AddChild(scene);
+        _classSelect = scene;
+    }
+
+    private void StartChosen(string classId) => StartWorld(null, _pendingSlot, classId);
+
+    /// <summary>进入世界：<paramref name="resume"/> 是读档开局，<paramref name="newSlot"/>
+    /// 是新游戏落在哪个手动槽（原版 <c>app.saveSlot = slot</c>），<paramref name="classId"/>
+    /// 是职业选择的结果（读档时留空，职业从存档里读）。</summary>
+    private void StartWorld(SaveSlotRef? resume, int? newSlot, string? classId)
+    {
+        if (_title is not null)
+        {
+            _title.QueueFree();
+            _title = null;
+        }
+
+        if (_classSelect is not null)
+        {
+            _classSelect.QueueFree();
+            _classSelect = null;
+        }
+
         if (_world is not null)
         {
             _world.TitleResume = resume;
             _world.TitleNewSlot = newSlot;
+            _world.TitleClassId = classId;
             return;
         }
 
         var world = new Scenes.WorldScene();
         world.TitleResume = resume;
         world.TitleNewSlot = newSlot;
+        world.TitleClassId = classId;
         world.TitleRequest = ShowTitle;
         AddChild(world);
         _world = world;
@@ -113,7 +198,7 @@ public partial class Main : Node
         if (_shotCountdown > 0 && --_shotCountdown == 0) SaveShot();
     }
 
-    /// <summary>标题页截图（与 WorldScene 的 <c>SaveShot</c> 同款，落 .shots/title.png）。</summary>
+    /// <summary>标题页／职业选择页截图（与 WorldScene 的 <c>SaveShot</c> 同款，落 <c>.shots/&lt;名&gt;.png</c>）。</summary>
     private void SaveShot()
     {
         var directory = ProjectSettings.GlobalizePath("res://.shots");
@@ -127,7 +212,7 @@ public partial class Main : Node
         }
 
         var image = GetViewport().GetTexture().GetImage();
-        var path = System.IO.Path.Combine(directory, "title.png");
+        var path = System.IO.Path.Combine(directory, $"{_shotName}.png");
         image.SavePng(path);
         GD.Print($"[shot] {path}");
         GetTree().Quit();
