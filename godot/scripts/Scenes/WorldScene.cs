@@ -456,6 +456,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--enemycheck") >= 0) BeginEnemyCheck();
         if (Array.IndexOf(arguments, "--settingscheck") >= 0) BeginSettingsCheck();
         if (Array.IndexOf(arguments, "--skillcheck") >= 0) RunSkillCheck();
+        if (Array.IndexOf(arguments, "--conditioncheck") >= 0) RunConditionCheck();
 
         // --bag：开局直接把背包打开，配合 --shot 截一张版面图核对像素落点。
         // --bagselect：顺手选中包里第一件物品，核对说明面板。
@@ -979,6 +980,67 @@ public partial class WorldScene : Node2D
                      $"站位 {SkillActionRules.NeedsTarget(sample)}");
 
         GetTree().Quit(failed ? 1 : 0);
+    }
+
+    /// <summary>
+    /// 状态与增益自检：用真实内容跑一遍「被动修正 → 战斗视图 → 挂增益 → 读属性 →
+    /// 帧计时 → 状态门」，每一步都打印数值。规则对不上就在这里给出具体一行。
+    /// </summary>
+    private void RunConditionCheck()
+    {
+        var ok = true;
+        var catalog = _loader.Skills;
+        // 自检用「本职业全部技能 1 级」的默认配置：不受何时建好技能进度影响。
+        var loadout = new SkillLoadout();
+        foreach (var id in catalog.Class(_classId)?.SkillIds ?? []) loadout.Levels[id] = 1;
+        var passives = PassiveSkills.PassiveModifiers(catalog, _classId, loadout, _panel.WeaponKind);
+
+        var conditions = new CombatConditions();
+        var view = conditions.FighterView(PlayerCombatId, _playerFighter, passives);
+        GD.Print($"[conditioncheck] 被动 {passives.Count} 条（武器 {_panel.WeaponKind}）：" +
+                 $"防御 {_playerFighter.Defense}→{view.Defense}，减伤 {_playerFighter.PhysicalResistance}→" +
+                 $"{view.PhysicalResistance}，盾挡 {view.ShieldBlock}，物攻 {_playerFighter.PhysicalAttack}→{view.PhysicalAttack}");
+
+        // 黑暗之击的增益体：skillDamageBonus +210（1 级），走帧计时 75 帧、带两条持续特效。
+        if (catalog.Skills.GetValueOrDefault("dark-strike")?.Action?.CombatUnits is { } units &&
+            units.OfType<BuffCombatUnit>().FirstOrDefault() is { Ranks.Count: > 0 } buffUnit)
+        {
+            var rank = buffUnit.Ranks[0];
+            conditions.ApplyBuff(PlayerCombatId, buffUnit.Buff, rank.Strength, rank.Effect);
+            var bonus = conditions.Attribute(PlayerCombatId, "skillDamageBonus", 0);
+            var remaining = conditions.Snapshot(PlayerCombatId).FirstOrDefault(entry => entry.Kind == "buff");
+            GD.Print($"[conditioncheck] 挂上 {buffUnit.Buff}（强度 {rank.Strength}）：" +
+                     $"skillDamageBonus={bonus}，寿命 {conditions.BuffLifetimeFrames(PlayerCombatId, buffUnit.Buff)} 帧，" +
+                     $"剩余 {remaining?.RemainingMs:F0} 毫秒");
+            ok &= bonus == 210;
+
+            // 推两帧：持续特效的第一帧年龄是 1，所以这时应该已经该播了。
+            conditions.Update(120);
+            var loops = conditions.BuffLoopFrames(PlayerCombatId);
+            GD.Print($"[conditioncheck] 推进 2 帧后持续特效 {loops.Count} 条" +
+                     (loops.Count > 0 ? $"（{string.Join(",", loops.Select(loop => loop.Effect))}）" : string.Empty));
+            ok &= loops.Count > 0;
+
+            conditions.RemoveBuff(PlayerCombatId, buffUnit.Buff);
+            ok &= conditions.Attribute(PlayerCombatId, "skillDamageBonus", 0) == 0;
+        }
+        else
+        {
+            GD.PrintErr("[conditioncheck] 找不到 dark-strike 的增益单元");
+            ok = false;
+        }
+
+        // 状态门：眩晕禁行动与移动；隐身只挡敌对选取，盟友治疗不受影响。
+        conditions.ApplyState(PlayerCombatId, "stun", 1000);
+        ok &= conditions.CannotAct(PlayerCombatId) && !conditions.CanMove(PlayerCombatId);
+        conditions.RemoveState(PlayerCombatId, "stun");
+        ok &= conditions.CanAct(PlayerCombatId);
+        conditions.ApplyState(PlayerCombatId, "stealthed", 1000);
+        ok &= !conditions.CanTarget(PlayerCombatId) && conditions.CanTarget(PlayerCombatId, hostile: false);
+        conditions.Remove(PlayerCombatId);
+
+        GD.Print($"[conditioncheck] 状态门：眩晕禁行动、隐身只挡敌对选取={ok}");
+        GetTree().Quit(ok ? 0 : 1);
     }
 
     private async void BeginSettingsCheck()

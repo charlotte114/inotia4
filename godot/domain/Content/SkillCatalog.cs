@@ -104,6 +104,12 @@ public sealed class SkillDefinition
     [JsonPropertyName("action")] public Combat.SkillAction? Action { get; init; }
 
     /// <summary>
+    /// 被动单元：按等级给一条常驻属性修正。原版 <c>passiveUnits</c>；
+    /// 只出现在主角那一档，换伙伴成长档时会清掉（见 <see cref="WithGrowth"/>）。
+    /// </summary>
+    [JsonPropertyName("passiveUnits")] public List<PassiveUnit>? PassiveUnits { get; init; }
+
+    /// <summary>
     /// 伙伴成长块（<c>battle.json</c> 的 <c>skill.companion</c>）：伙伴用自己的一档
     /// <c>ranks</c>／<c>action</c>／<c>requiredInvestedSkillPoints</c>。缺省表示这门技能没有伙伴版。
     /// </summary>
@@ -131,6 +137,8 @@ public sealed class SkillDefinition
         Ranks = growth.Ranks,
         // 伙伴块里没有动作时沿用主角那一份（原版是对象展开，缺键不覆盖）。
         Action = growth.Action ?? Action,
+        // 被动单元只属于主角那一档，换伙伴时清掉。
+        PassiveUnits = null,
         Companion = Companion,
         Display = Display,
     };
@@ -153,6 +161,24 @@ public sealed class SkillGrowthDefinition
 
     /// <summary>技能动作。被动技能为 <c>null</c>（原版用 <c>action: SkillAction | null</c>）。</summary>
     [JsonPropertyName("action")] public Combat.SkillAction? Action { get; init; }
+}
+
+/// <summary>
+/// 一个被动单元：给哪个属性、在什么条件下、每级做什么运算。
+/// 对应 <c>battle.json</c> 的 <c>passiveUnits</c> 条目。
+/// </summary>
+public sealed class PassiveUnit
+{
+    [JsonPropertyName("attribute")] public required string Attribute { get; init; }
+
+    /// <summary>
+    /// <c>always</c>／<c>stealthed</c>／<c>weapon-two-handed</c>／
+    /// <c>weapon-short-or-long-sword</c>／<c>weapon-mace</c>。
+    /// </summary>
+    [JsonPropertyName("condition")] public required string Condition { get; init; }
+
+    /// <summary>每级一条运算；等级越界钳到两端。</summary>
+    [JsonPropertyName("ranks")] public List<Combat.CombatOperation> Ranks { get; init; } = [];
 }
 
 /// <summary>一级技能数据。</summary>

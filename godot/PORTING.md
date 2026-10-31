@@ -160,7 +160,7 @@ godot/
     Content/                    地图、世界目录、角色定义、物品与装备数值、菜单面板与界面图
     Character/                  角色卡（等级/经验/技能点/加点/背包规则）、面板公式、装备实例、背包与快捷栏、技能进度
     Party/                      伙伴表、招募掷骰、伙伴技能成长、十八格名册与上阵
-    Combat/                     数值运算、伤害公式、命中结算、逻辑帧时钟、敌人 AI、仇恨账本、状态能力、技能动作表与冷却
+    Combat/                     数值运算、伤害公式、命中结算、逻辑帧时钟、敌人 AI、仇恨账本、技能动作表与冷却、状态与增益容器
     Story/                      剧本、任务簿、条件求值、NPC 交互
     Ui/                         版面常量、物品说明正文、动作菜单、金额与名称配色
     World/                      向量、矩形、通行判定、移动求解、寻路
@@ -176,11 +176,10 @@ godot/
 下一轮从下面任一处接：
 
 - **技能施放管道**（`combat-action-dispatcher.ts`、`combat-effect-executor.ts`、
-  `combat-unit-execution.ts`、`combat.ts` 的 `request(skill)`）：动作表已经全量解析并编译好了，
-  但**没有任何东西会去施放它**——`CombatController` 只认普攻，冷却库、单元序列、命中结算门
-  都还没有调用方。搬这一段要连状态与增益的施加（`combat-conditions.ts`）一起，
-  否则 `state`／`buff` 单元无处落地。搬完之后 AI 里那段技能筛选、`enemies[].skills`、
-  `command()` 与嘲讽触发点才能接上。
+  `combat-unit-execution.ts`、`combat.ts` 的 `request(skill)`）：动作表、冷却、单元序列、
+  状态与增益容器都已就位，但**没有任何东西会去施放它**——`CombatController` 只认普攻。
+  下一步就是把这几块串起来：施放时的扣蓝与冷却、事件派发、单元结算、周期脉冲。
+  接完之后 AI 里那段技能筛选、`enemies[].skills`、`command()` 与嘲讽触发点才能接上。
 - **玩家侧普攻与目标选择**：仍是占位（420 毫秒冷却 + 40 像素找最近怪 + 立即结算）。
 - **战斗属性表**（攻速、仇恨生成率、技能伤害增幅等）：面板与战斗共用，缺它则装备／被动加成不生效。
 - **战斗反馈素材**（`battleCatalog.feedback`）：暴击光效的开关已经存下来了，等它进来才有画面可关。
@@ -191,7 +190,7 @@ godot/
 
 ```bash
 dotnet build godot/InotiaStory.csproj
-dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 211 条，应全绿
+dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 224 条，应全绿
 "D:/Godot/…/Godot_v4.5.1-stable_mono_win64_console.exe" --path godot --headless -- --autoplay --exitcheck
 ```
 
@@ -209,6 +208,9 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 211 条�
 `停在 event-11:done:event-11-battle`、`上场 3/3`、`胜利`、`遭遇状态 won`）。
 技能动作表补一条：`--skillcheck`（退出码 0，日志两行：`技能 90，主动动作 54，事件 102，结算单元 109，
 需要站位 21，连续施放 2，特效名 115` 与 `dark-strike 冷却 90 帧，序列 6 帧，第 8 帧事件 1，站位 True`）。
+状态与增益补一条：`--conditioncheck`（退出码 0，日志四行：`被动 3 条（武器 longsword）：防御 24→25，
+减伤 230→238…`、`挂上 dark-strike（强度 101）：skillDamageBonus=210，寿命 75 帧，剩余 4620 毫秒`、
+`推进 2 帧后持续特效 2 条（soul-sword-magic,soul-sword）`、`状态门：眩晕禁行动、隐身只挡敌对选取=True`）。
 
 ## 三个关键决定
 
@@ -368,6 +370,12 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 211 条�
 | `domain/skill-geometry.ts`（整文件） | `domain/Combat/SkillGeometry.cs` | 固定落点过渡的步进、召唤落点的八像素搜索 |
 | `domain/combat-hit-resolution.ts`（整文件） | `domain/Combat/CombatHitResolution.cs` | 命中结算深度门、死亡动作排队到最外层、待判死在场的判定 |
 | `world-combat.ts` 的 `settleHit` 结算门 | `WorldScene.PlayerAttack` + `_hits` | 伤害、仇恨记账、死亡结算包在同一个 `Run` 里，死亡走 `DeferDefeat` |
+| `domain/action-state.ts`（整文件） | `domain/Combat/ActionState.cs` | 概率门槛（1000 必成、其余对 1–999 严格小于）与状态单元的等级取值 |
+| `domain/state-application.ts`（整文件） | `domain/Combat/StateApplication.cs` | 四个拒绝理由（无来源／概率／免疫／抵抗）、三个时长折算、15/10 帧龄换算与分支选择 |
+| `domain/combat-conditions.ts`（整文件） | `domain/Combat/CombatConditions.cs` | 增益／状态存储、强度覆盖与叠层、帧计时与毫秒计时、周期脉冲回调、临时属性、资源上限缓存、属性与战斗视图、快照 |
+| `domain/passive-skills.ts`（整文件） | `domain/Combat/PassiveSkills.cs` + `SkillCatalog.PassiveUnits` | 按职业技能顺序取被动单元、五种装备／隐身条件、等级越界钳两端 |
+| `domain/combat-periodic.ts`（整文件） | `domain/Combat/CombatPeriodic.cs` | 七种周期效果 → 伤害／治疗／表现命令，血咒「先恢复再伤害」、血之盛宴改队伍恢复 |
+| `combat-damage-source.ts` 的 `normalDamageForClass` | `CombatPeriodic.NormalDamageForClass` | 术士与祭司走魔法，其余走物理 |
 
 ### 本轮新增（角色卡 · 队伍名册 · 技能成长）
 
@@ -1137,9 +1145,9 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 211 条�
   本实现的口径见 `HitResolver.RollPhysical` 注释）。
 - **接近已经改走 A***（本轮「敌人 AI 本体」接上）：追近按八像素网格寻路，见下节；
   当时那条「直线 + 撞墙停」的占位实现已删除。
-- **状态系统缺席**：原版 `canTargetCombatant` 要看隐身等状态键（`combat-state.ts`），
-  这一轮把 `combatStateCapabilities` 与 `Combatant.States` 都接好了，但**没有任何东西会往里写键**
-  （状态施加要 `combat-conditions.ts` 与效果执行器），所以实际运行中恒为「什么都能做」。
+- **状态系统还没接到世界里**：`combatStateCapabilities`、状态施加判定与
+  `CombatConditions` 容器（见「本轮：状态与增益容器」）都已迁好，但世界场景里没有实例，
+  `Combatant.States` 也没有写入方，所以实际运行中恒为「什么都能做」。
 - **多帧补齐的口径**：渲染帧率高于逻辑帧时，控制器一次补齐被跳过的逻辑帧（与原版一致）；
   卡顿超过 4 帧就丢弃（原版没有上限，但那是 requestAnimationFrame 的世界）。
   敌人 AI 的 `Step()` 也接在同一个循环里，所以掉帧时敌人决策会一起被限流。
@@ -1301,15 +1309,64 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 211 条�
 - **连射的播放口径只验到域层**：`skillPlaybackEvents` 的每一帧都与原版一致，
   但「动画回到起手姿势」这件事要表现层配合，现在还没有播技能动画的地方。
 
+## 本轮：状态与增益容器（对照 `src/domain/combat-conditions.ts`）
+
+**对应原始文件**：`src/domain/combat-conditions.ts`（整文件）、`state-application.ts`、
+`action-state.ts`、`passive-skills.ts`、`combat-periodic.ts`，以及
+`combat-damage-source.ts` 的 `normalDamageForClass`。
+
+- **准入判定（`StateApplication.cs`）**：动作单元先看来源（没有来源直接失败）与概率门槛，
+  再看「全免疫／逐状态免疫／专项免疫值」，最后按敌对来源掷一次抵抗；通过后带出三个折算
+  （状态时长、增益时长、帧龄）。`FrameStateDurationProfile` 是原版 15/10 换算与折半分支，
+  `SelectStateDurationProfile` 按两个折算选分支并在缺分支时报错。
+- **容器（`CombatConditions.cs`）**：增益与状态各一张表。同 id 增益只留最强的一份——
+  新的一份强度不高于旧的就直接拒绝，否则层数 +1（上限 `maxStacks`）并重算时长；
+  叠层不是叠运算次数，而是把运算的操作数乘上层数（`StackOperation`），百分比不会逐层连乘。
+  时长有两种口径：毫秒计时按 `tickMs` 跳周期效果，帧计时按 60 毫秒边界推进年龄，
+  `pulseAfterAgeIncrement` 决定「先加龄再判」还是「先判再加龄」。
+- **属性与战斗视图**：`Attribute` 依次套被动、增益修正、逐段斜坡与「待执行一次」的临时运算；
+  `FighterView` 就是原版 `fighter()`／GetAttr20 的产物——物攻先并物理增幅与隐身增幅，
+  减伤按防御与等级重算，副手不是盾时盾挡清零。命中结算之后只读这一份。
+- **被动（`PassiveSkills.cs`）**：按职业技能顺序遍历，条件有 `always`／`stealthed`／
+  `weapon-two-handed`／`weapon-short-or-long-sword`／`weapon-mace` 五种；
+  等级越界钳到两端。`SkillCatalog` 顺带解析了 `passiveUnits`，伙伴成长档按原版清空它。
+- **周期效果（`CombatPeriodic.cs`）**：七种周期效果换算成命令——固定伤害按层数乘；
+  血咒先算「魔攻+智力+精力×1.2」，再按吸血率决定恢复给自己还是全队，返回「先恢复、再伤害」两条；
+  `normal-damage` 按职业走物理或魔法；`light-command` 的治疗额外加 `精力/10`。
+- **验证**：域测试 224 条全绿。新增 13 条：被动修正（**168 组**，由
+  `tools/export-passive-modifiers-fixture.mjs` 跑原版 `passive-skills.ts` 生成基准，
+  覆盖六职业 × 七种主手 × 隐身 × 两级）、概率门槛与状态单元取值、状态施加的四个拒绝理由与
+  三个折算、帧龄换算与分支选择、强度覆盖／叠层／临时属性、帧计时状态到期与状态门、
+  毫秒增益的周期回调、显式解除连带母增益、快照往返与持续特效门槛、资源端口调用次序、
+  周期效果四类、战斗视图的盾挡清零。
+  `--conditioncheck` 在真机内容上复核：`被动 3 条（武器 longsword）：防御 24→25，减伤 230→238`、
+  `挂上 dark-strike（强度 101）：skillDamageBonus=210，寿命 75 帧，剩余 4620 毫秒`、
+  `推进 2 帧后持续特效 2 条`、`状态门：…=True`。
+
+### 状态与增益相关的差异
+
+- **还没有调用方**：世界场景里没有 `CombatConditions` 实例，`state`／`buff` 单元也还没有执行器，
+  所以本轮的东西**都没有接到游戏里**——`_playerFighter`／`enemy.Fighter` 仍是装配时算好的那一份，
+  `Combatant.States` 也没有写入方。等技能施放管道（下一段）接上才生效。
+- **无敌与回血端口没有实现**：`IInvincibilityPort`（GM 无敌、会话级开关）与 `IBuffResourcePort`
+  （挂增益时按上限差额回血）只有接口和测试替身；场景侧还没接，所以调试无敌与
+  `restore-health-from-max-health` 这类增益目前不产生效果。
+- **快照形状**：原版是四组 `Map` 元组，这里用字典（C# 里的 Map 对应物），
+  `StoredBuff`／`StoredState` 直接作为快照元素；原版靠 `structuredClone` 深拷贝，
+  这里在 `CaptureState` 里复制一层字典与列表。两者都还没进存档，接入时按这个形状就好。
+- **临时属性的两态**：原版是 `number | {operation}`，这里用一个
+  `TemporaryAttribute { Value | Operation }` 表示——定值直接返回，待执行的一次运算算完就写回定值。
+- **`combat-actor-lookup.ts` 没迁**：那 9 行只是「按 id 找角色」的查表口子，等服务端管道
+  定了角色表形状再一起搬，避免现在造一个用不上的索引。
+
 ## 待迁移（按依赖顺序）
 
 1. **技能施放管道**（`combat-action-dispatcher.ts`、`combat-effect-executor.ts`、
-   `combat-unit-execution.ts`、`combat-conditions.ts` 与 `combat.ts` 的 `request(skill)`）：
-   动作表已全量解析并编译（见「本轮：技能动作表与冷却」），冷却库、单元序列、命中结算门
-   也都备好了，缺的是把它们串起来的那一层——谁在什么条件下施放、事件怎么派发到表现层、
-   单元怎么落到目标身上。状态与增益的施加要和这一段一起搬，否则 `state`／`buff` 单元
-   无处落地。搬完之后 AI 里那段技能筛选、`enemies[].skills`、`command()`、嘲讽触发点、
-   敌人的魔力账与玩家侧普攻／目标选择才能接上。
+   `combat-unit-execution.ts`、`combat.ts` 的 `request(skill)` 与 `combat-runtime.ts`）：
+   动作表、冷却、单元序列、命中结算门、状态与增益容器都已就位（见前两轮），缺的是把它们
+   串起来的那一层——谁在什么条件下施放、事件怎么派发到表现层、单元怎么落到目标身上、
+   周期脉冲怎么变成伤害。搬完之后 AI 里那段技能筛选、`enemies[].skills`、`command()`、
+   嘲讽触发点、敌人的魔力账与玩家侧普攻／目标选择才能接上。
 2. **音频系统**：音乐／音效（`src/application/game-audio.ts`）整块没迁，设置页两行、
    开箱／开门的音效、战斗音效都等它。搬进来之后设置页那两行按原版位置补上。
 3. **商店页剩下的两处**：格子拖动（买卖都是点选，原版也没有拖）、按数量买卖时的长按连加

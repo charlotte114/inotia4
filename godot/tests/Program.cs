@@ -6161,7 +6161,387 @@ run.Case("命中结算门：死亡动作排队到最外层，同一目标只执�
     run.False(gate.IsAwaitingDefeat("enemy-1"), "结算结束后不再挂起");
 });
 
+run.Case("被动修正：六个职业 × 七种主手 × 隐身 × 两级与原版逐项一致", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var fixture = Path.Combine(root, "..", "godot", "tests", "data", "passive-modifiers-output.json");
+    if (!File.Exists(fixture)) { Console.WriteLine("      跳过：没有 passive-modifiers-output.json 基准"); return; }
+
+    var catalog = JsonSerializer.Deserialize<SkillCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "battle.json")), SkillActionJson.Options)!;
+    catalog.Prepare();
+
+    using var document = JsonDocument.Parse(File.ReadAllText(fixture));
+    var checkedCases = 0;
+    foreach (var item in document.RootElement.GetProperty("cases").EnumerateArray())
+    {
+        var classId = item.GetProperty("classId").GetString()!;
+        var weapon = item.GetProperty("weapon").GetString()!;
+        var stealthed = item.GetProperty("stealthed").GetBoolean();
+        var level = item.GetProperty("level").GetInt32();
+
+        var loadout = new SkillLoadout();
+        foreach (var id in catalog.Class(classId)!.SkillIds) loadout.Levels[id] = level;
+
+        var actual = PassiveSkills.PassiveModifiers(catalog, classId, loadout, weapon, stealthed)
+            .Select(DescribeModifier);
+        var expected = item.GetProperty("modifiers").EnumerateArray().Select(value => value.GetString()!);
+        run.Equal(string.Join(",", expected), string.Join(",", actual),
+            $"{classId}／{weapon}／隐身={stealthed}／{level} 级");
+        checkedCases += 1;
+    }
+
+    run.Equal(168, checkedCases, "基准覆盖 168 组");
+});
+
+run.Case("概率门槛：1000 必成，其余对 1–999 的随机数严格小于", () =>
+{
+    run.True(ActionStateRules.PassesChanceThreshold(1000, () => 0.999), "1000 不看随机数");
+    run.True(ActionStateRules.PassesChanceThreshold(500, () => 0.0), "掷出 1 < 500");
+    run.False(ActionStateRules.PassesChanceThreshold(500, () => 0.5), "掷出 500 不算通过");
+    run.True(ActionStateRules.PassesChanceThreshold(501, () => 0.5), "掷出 500 < 501");
+});
+
+run.Case("状态单元取值：等级越界钳到两端，等级表为空不施加", () =>
+{
+    var unit = new StateCombatUnit
+    {
+        Effect = "state",
+        State = "stun",
+        Ranks =
+        [
+            new StateUnitRank { ChanceThreshold = 1000, DurationMs = 500 },
+            new StateUnitRank { ChanceThreshold = 1000, DurationMs = 900 },
+        ],
+    };
+
+    run.Equal(500, ActionStateRules.ResolveActionState(unit, 0, () => 0).DurationMs);
+    run.Equal(900, ActionStateRules.ResolveActionState(unit, 9, () => 0).DurationMs);
+
+    var empty = new StateCombatUnit { Effect = "state", State = "stun" };
+    var (applies, duration) = ActionStateRules.ResolveActionState(empty, 1, () => 0);
+    run.False(applies);
+    run.Equal(0, duration);
+});
+
+run.Case("状态施加：无来源、概率、免疫、抵抗四个拒绝理由", () =>
+{
+    static StateApplicationRequest Request(string relation, string kind, int chance = 1000, int immunity = 0,
+        int resistance = 0, StateApplicationRules? rules = null) => new()
+    {
+        State = "stun",
+        SourceRelation = relation,
+        Kind = kind,
+        ChanceThreshold = chance,
+        SpecificImmunityValue = immunity,
+        ResistanceThreshold = resistance,
+        Rules = rules,
+    };
+
+    run.Equal("missing-source", StateApplication.Resolve(Request("none", "action"), () => 0).Reason);
+    run.Equal("chance", StateApplication.Resolve(Request("hostile", "action", chance: 100), () => 0.5).Reason);
+    run.Equal("immune", StateApplication.Resolve(Request("hostile", "buff", immunity: 1), () => 0).Reason);
+    run.Equal("immune", StateApplication.Resolve(
+        Request("hostile", "buff", rules: new StateApplicationRules { ImmuneToAllStates = true }), () => 0).Reason);
+    run.Equal("immune", StateApplication.Resolve(
+        Request("hostile", "buff", rules: new StateApplicationRules { ImmuneStates = ["stun"] }), () => 0).Reason);
+
+    // 抵抗只对敌对来源生效：掷出 1..999，严格小于阈值才算抗掉。
+    run.Equal("resisted", StateApplication.Resolve(Request("hostile", "buff", resistance: 500), () => 0.0).Reason);
+    run.Equal(null, StateApplication.Resolve(Request("hostile", "buff", resistance: 500), () => 0.9).Reason);
+    run.Equal(null, StateApplication.Resolve(Request("friendly", "buff", resistance: 500), () => 0.0).Reason);
+
+    // 增益附带的施加没有概率门槛；三个折算原样带出。
+    var allowed = StateApplication.Resolve(Request("hostile", "buff", rules: new StateApplicationRules
+    {
+        DurationScale = 0.5,
+        FrameDurationScale = 0.5,
+        BuffDurationScaleByState = new Dictionary<string, double> { ["stun"] = 0.5 },
+    }), () => 0);
+    run.True(allowed.Allowed);
+    run.Equal(0.5, allowed.DurationScale);
+    run.Equal(0.5, allowed.BuffDurationScale);
+    run.Equal(0.5, allowed.FrameDurationScale);
+});
+
+run.Case("状态时长：15/10 换算、折半分支与帧龄折算", () =>
+{
+    var profile = StateApplication.FrameStateDurationProfile(100);
+    run.Equal(150, profile.Normal.LastActiveFrame);
+    run.Equal(75, profile.TargetShortened!.LastActiveFrame, "50 先折半成 50 再按 15/10 换算");
+
+    StateApplicationDecision Accept(double duration, double buff) => StateApplicationDecision.Accept(duration, buff, 1);
+
+    run.Equal(150, StateApplication.SelectStateDurationProfile(profile, Accept(1, 1)).LastActiveFrame);
+    run.Equal(75, StateApplication.SelectStateDurationProfile(profile, Accept(0.5, 1)).LastActiveFrame);
+
+    var halved = new StateDurationProfile
+    {
+        Normal = new StateDurationBound { LastActiveFrame = 150 },
+        BuffShortened = new StateDurationBound { LastActiveFrame = 90 },
+    };
+    run.Equal(90, StateApplication.SelectStateDurationProfile(halved, Accept(1, 0.5)).LastActiveFrame);
+
+    var scaled = StateApplicationDecision.Accept(1, 1, 0.5);
+    run.Equal(75, StateApplication.SelectStateDurationProfile(profile, scaled).LastActiveFrame);
+    run.Throws(() => StateApplication.SelectStateDurationProfile(halved, Accept(0.5, 1)), "状态持续方案缺少 targetShortened");
+});
+
+run.Case("增益容器：强度覆盖、叠层放大操作数与临时属性优先", () =>
+{
+    var conditions = new CombatConditions();
+    var buff = MakeBuff(1000, maxStacks: 3, modifiers: [new AttributeModifier
+    {
+        Attribute = "defense", Operation = new CombatOperation { Kind = "add", Amount = 100 },
+    }]);
+
+    run.True(conditions.ApplyBuff("player", "guard", 10, buff));
+    run.Equal(110, conditions.Attribute("player", "defense", 10));
+
+    // 同强度再挂一次：层数 +1，运算数乘 2。
+    run.True(conditions.ApplyBuff("player", "guard", 10, buff));
+    run.Equal(210, conditions.Attribute("player", "defense", 10));
+    run.Equal(2, conditions.Snapshot("player").Single().StackCount);
+
+    // 更弱的一份直接被拒，原有的层数与时长都不动。
+    run.False(conditions.ApplyBuff("player", "guard", 5, buff));
+    run.Equal(210, conditions.Attribute("player", "defense", 10));
+
+    // 临时属性是定值，压过一切修正。
+    conditions.SetTemporaryAttribute("player", "defense", 777);
+    run.Equal(777, conditions.Attribute("player", "defense", 10));
+    conditions.ClearTemporaryAttribute("player", "defense");
+    run.Equal(210, conditions.Attribute("player", "defense", 10));
+
+    // 移除增益后回到基础值。
+    conditions.RemoveBuff("player", "guard");
+    run.Equal(10, conditions.Attribute("player", "defense", 10));
+});
+
+run.Case("增益容器：帧计时状态到期与状态门", () =>
+{
+    var conditions = new CombatConditions();
+    conditions.ApplyStateFrames("player", "stun", 2);
+    run.True(conditions.HasState("player", "stun"));
+    run.True(conditions.CannotAct("player"));
+    run.False(conditions.CanMove("player"));
+
+    // 最后有效步是 2：走满 3 帧还在（年龄 3 时下一帧才删），第 4 帧才消失。
+    conditions.Update(180);
+    run.True(conditions.HasState("player", "stun"), "第 3 帧还没到期");
+    conditions.Update(60);
+    run.False(conditions.HasState("player", "stun"));
+    run.True(conditions.CanAct("player"));
+
+    // 隐身只挡敌对选取，盟友治疗不受影响。
+    conditions.ApplyState("player", "stealthed", 1000);
+    run.False(conditions.CanTarget("player"));
+    run.True(conditions.CanTarget("player", hostile: false));
+});
+
+run.Case("增益容器：毫秒增益按 tickMs 回调周期效果", () =>
+{
+    var conditions = new CombatConditions();
+    var ticks = new List<int>();
+    var buff = MakeBuff(250, tickMs: 100, periodic: [new FixedDamageTick
+    {
+        Kind = "fixed-damage", Amount = 5,
+    }]);
+
+    conditions.ApplyBuff("player", "poison", 1, buff);
+    conditions.Update(100, tick =>
+    {
+        run.Equal("player", tick.TargetId);
+        run.Equal("poison", tick.BuffId);
+        ticks.Add(((FixedDamageTick)tick.Effect).Amount);
+    });
+
+    // 第一跳在第 0 毫秒就算一次，本次推进到 100 毫秒又跳一次。
+    run.Equal("5,5", string.Join(",", ticks));
+    run.True(conditions.HasBuff("player", "poison"));
+
+    conditions.Update(300);
+    run.False(conditions.HasBuff("player", "poison"), "过了 250 毫秒自然到期");
+});
+
+run.Case("增益容器：显式解除状态连带母增益，自然到期只删节点", () =>
+{
+    var conditions = new CombatConditions();
+    var buff = MakeBuff(1000, states: ["stun"]);
+
+    conditions.ApplyBuff("player", "hammer", 1, buff);
+    run.True(conditions.HasBuff("player", "hammer"));
+    run.True(conditions.HasState("player", "stun"));
+    run.Equal("hammer", conditions.Snapshot("player").Single(entry => entry.Kind == "state").OwnerBuff);
+
+    conditions.RemoveState("player", "stun");
+    run.False(conditions.HasBuff("player", "hammer"), "显式解除状态会连带移除母增益");
+
+    conditions.ApplyBuff("player", "hammer", 1, buff);
+    conditions.Update(1000);
+    run.False(conditions.HasBuff("player", "hammer"));
+    run.False(conditions.HasState("player", "stun"), "自然到期把状态一起带走");
+});
+
+run.Case("增益容器：快照往返与持续特效的帧龄门槛", () =>
+{
+    var conditions = new CombatConditions();
+    var buff = MakeBuff(4560, frames: new BuffSimulationFrames { LastActiveFrame = 75 },
+        loops: [new BuffLoopEffect { Effect = "soul-sword", FirstFrameAge = 2 }]);
+
+    conditions.ApplyBuff("player", "dark-strike", 101, buff);
+    conditions.ApplyStateFrames("player", "stun", 5);
+
+    var state = conditions.CaptureState();
+    var restored = new CombatConditions();
+    restored.RestoreState(state);
+
+    run.True(restored.HasBuff("player", "dark-strike"));
+    run.True(restored.HasState("player", "stun"));
+    run.Equal(75, restored.BuffLifetimeFrames("player", "dark-strike"));
+
+    // 帧龄 0/1 还不播，年龄到 2 才开始。
+    run.Equal(0, restored.BuffLoopFrames("player").Count);
+    restored.Update(60);
+    run.Equal(0, restored.BuffLoopFrames("player").Count, "年龄 1 还没到门槛");
+    restored.Update(60);
+    run.Equal("soul-sword", string.Join(",", restored.BuffLoopFrames("player").Select(frame => frame.Effect)));
+});
+
+run.Case("周期效果：固定伤害叠层、血咒双命令与治疗加成", () =>
+{
+    var attributes = new CombatActorAttributes
+    {
+        PhysicalAttack = 100,
+        MagicAttack = 100,
+        PhysicalDamageRate = 100,
+        MagicDamageRate = 0,
+        StealthDamageRate = 0,
+        MaxHealth = 1000,
+        PrimaryAttributes = new PrimaryAttributes { Intelligence = 20, Mentality = 10 },
+    };
+    var source = new PeriodicSource
+    {
+        ClassId = "priest",
+        Attributes = attributes,
+        LifeFeastRate = 0,
+        AttributeValue = attribute => attribute == "magicAttack" ? 200 : 0,
+    };
+
+    var fixedDamage = CombatPeriodic.Resolve(
+        new FixedDamageTick { Kind = "fixed-damage", Amount = 7 },
+        new PeriodicContext { BuffId = "poisoned", StackCount = 2, Source = source, TargetHealingRate = 1000 });
+    run.Equal(14, fixedDamage.Single().Amount, "固定伤害按层数乘");
+
+    // 血咒：base = 魔攻 100 + 智力 20 + trunc(精力 10×12/10)=12 → 132，1000‰ 就是整份。
+    var curse = CombatPeriodic.Resolve(
+        new MagicCurseTick { Kind = "magic-curse", RatePerThousand = 1000, HealEffect = "drain" },
+        new PeriodicContext { BuffId = "blood-curse", StackCount = 1, Source = source, TargetHealingRate = 1000 });
+    run.Equal(2, curse.Count, "先恢复、再打伤害");
+    run.True(curse[0] is HealSourceCommand, "没有血之盛宴时恢复给自己");
+    run.Equal("drain", ((HealSourceCommand)curse[0]).Effect);
+    run.Equal(132, curse[0].Amount);
+    run.Equal(132, curse[1].Amount);
+
+    // 治疗：先乘目标治疗加成，光明命令再按精力/10 加一点。
+    var healing = CombatPeriodic.Resolve(
+        new HealingTick
+        {
+            Kind = "healing", Attribute = "magicAttack", Operation = new CombatOperation { Kind = "keep" },
+        },
+        new PeriodicContext { BuffId = "light-command", StackCount = 1, Source = source, TargetHealingRate = 500 });
+    run.Equal(101, healing.Single().Amount, "200×50% = 100，再加 精力 10/10 = 1");
+
+    // 普通伤害按职业选物理或魔法：祭司走魔法（魔攻 100，倍率 0 → 100）。
+    var normal = CombatPeriodic.Resolve(
+        new NormalDamageTick { Kind = "normal-damage", Operation = new CombatOperation { Kind = "keep" } },
+        new PeriodicContext { BuffId = "burn", StackCount = 1, Source = source, TargetHealingRate = 1000 });
+    run.Equal(100, normal.Single().Amount);
+
+    run.Throws(() => CombatPeriodic.Resolve(
+        new MagicCurseTick { Kind = "magic-curse", RatePerThousand = 100 },
+        new PeriodicContext { BuffId = "blood-curse", StackCount = 1, Source = null, TargetHealingRate = 1000 }),
+        "requires its source actor");
+});
+
+run.Case("战斗视图：副手不是盾时盾挡清零，减伤按增益重算", () =>
+{
+    var conditions = new CombatConditions();
+    var baseFighter = new Fighter
+    {
+        Level = 1,
+        PhysicalAttack = 18,
+        Defense = 24,
+        DefenseRate = 0,
+        ShieldBlock = 120,
+        MaxHealth = 1672,
+    };
+
+    var plain = conditions.FighterView("player", baseFighter);
+    run.Equal(120, plain.ShieldBlock);
+    run.Equal(230, plain.PhysicalResistance, "24 点防御对 1 级角色是 230‰ 减伤");
+
+    conditions.ApplyBuff("player", "guardian", 1, MakeBuff(1000, modifiers: [new AttributeModifier
+    {
+        Attribute = "defense", Operation = new CombatOperation { Kind = "increase-thousandth", RatePerThousand = 500 },
+    }]));
+    var guarded = conditions.FighterView("player", baseFighter);
+    run.Equal(36, guarded.Defense, "24 × 1.5 = 36");
+    run.True(guarded.PhysicalResistance > plain.PhysicalResistance, "防御涨了减伤也要涨");
+
+    var noShield = conditions.FighterView("player", baseFighter, equipment: new FighterEquipment
+    {
+        OffhandShield = false,
+    });
+    run.Equal(0, noShield.ShieldBlock, "实际副手不是盾就没有盾挡");
+});
+
+run.Case("增益容器：挂增益时先取上限快照，再把效果交给资源端口", () =>
+{
+    var port = new TestBuffResourcePort();
+    var conditions = new CombatConditions(port);
+    conditions.ApplyBuff("player", "guardian", 1, MakeBuff(1000));
+
+    run.Equal(1, port.Captured, "挂载前后各取一次上限快照");
+    run.Equal(1, port.Applied);
+    run.Equal("player", port.LastActorId);
+    conditions.RemoveBuff("player", "guardian");
+    run.Equal(2, port.Captured, "移除时也取一次，好让上限变化能被回填");
+});
+
 return run.Report();
+
+/// <summary>被动修正的比对口径必须和基准脚本一致：只取该运算种类真正用到的操作数。</summary>
+static string DescribeModifier(AttributeModifier modifier)
+{
+    var operation = modifier.Operation;
+    var value = operation.Kind switch
+    {
+        "multiply" => operation.Factor,
+        "divide" => operation.Divisor,
+        "keep" => 0,
+        _ when operation.Kind.EndsWith("-thousandth") => operation.RatePerThousand,
+        _ => operation.Amount,
+    };
+    return $"{modifier.Attribute}:{operation.Kind}:{value}";
+}
+
+/// <summary>拼一份增益效果体：只给用例关心的字段，其余按内容里的默认值。</summary>
+static BattleBuffEffect MakeBuff(int durationMs, int maxStacks = 1, int tickMs = 0,
+    List<BuffPeriodicEffect>? periodic = null, List<AttributeModifier>? modifiers = null,
+    List<string>? states = null, BuffSimulationFrames? frames = null, List<BuffLoopEffect>? loops = null) => new()
+{
+    DurationMs = durationMs,
+    TickMs = tickMs,
+    MaxStacks = maxStacks,
+    Periodic = periodic ?? [],
+    Modifiers = modifiers ?? [],
+    States = states ?? [],
+    SimulationFrames = frames,
+    LoopEffects = loops,
+};
 
 /// <summary>技能事件在原版基准里的口径：<c>kind</c> 加帧号，units／summon 带上参数。</summary>
 static string DescribeSkillEvent(SkillEvent skillEvent) => skillEvent switch
@@ -6663,4 +7043,27 @@ sealed class TestSkillUnitPort : ISkillUnitSequencePort
     public IReadOnlyList<string> Targets(int cueIndex) => TargetsByCue[cueIndex];
 
     public SkillUnitOutcome Unit(int cueIndex, string targetId) => UnitResult(cueIndex, targetId);
+}
+
+/// <summary>增益资源端口的替身：只数调用次数，不真的改生命上限。</summary>
+sealed class TestBuffResourcePort : IBuffResourcePort
+{
+    public int Captured { get; private set; }
+
+    public int Applied { get; private set; }
+
+    public string? LastActorId { get; private set; }
+
+    public ResourceCapacities CaptureResourceCapacities(string actorId)
+    {
+        Captured += 1;
+        LastActorId = actorId;
+        return new ResourceCapacities(1672, 100);
+    }
+
+    public void OnApply(string actorId, BattleBuffEffect effect, ResourceCapacities entry)
+    {
+        Applied += 1;
+        LastActorId = actorId;
+    }
 }
