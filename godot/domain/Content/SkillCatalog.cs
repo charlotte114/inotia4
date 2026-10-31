@@ -104,6 +104,13 @@ public sealed class SkillDefinition
     [JsonPropertyName("action")] public Combat.SkillAction? Action { get; init; }
 
     /// <summary>
+    /// 逐级反应表：每一级一份「命中之后追加什么」的规则（可能为空档）。
+    /// 原版 <c>reactionsByRank</c>；只属于主角那一档，换伙伴成长档时清掉。
+    /// </summary>
+    [JsonPropertyName("reactionsByRank")]
+    public List<List<Combat.SkillReaction>?>? ReactionsByRank { get; init; }
+
+    /// <summary>
     /// 被动单元：按等级给一条常驻属性修正。原版 <c>passiveUnits</c>；
     /// 只出现在主角那一档，换伙伴成长档时会清掉（见 <see cref="WithGrowth"/>）。
     /// </summary>
@@ -137,8 +144,9 @@ public sealed class SkillDefinition
         Ranks = growth.Ranks,
         // 伙伴块里没有动作时沿用主角那一份（原版是对象展开，缺键不覆盖）。
         Action = growth.Action ?? Action,
-        // 被动单元只属于主角那一档，换伙伴时清掉。
+        // 被动单元与逐级反应表只属于主角那一档，换伙伴时清掉。
         PassiveUnits = null,
+        ReactionsByRank = null,
         Companion = Companion,
         Display = Display,
     };

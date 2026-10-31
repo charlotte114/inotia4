@@ -457,6 +457,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--settingscheck") >= 0) BeginSettingsCheck();
         if (Array.IndexOf(arguments, "--skillcheck") >= 0) RunSkillCheck();
         if (Array.IndexOf(arguments, "--conditioncheck") >= 0) RunConditionCheck();
+        if (Array.IndexOf(arguments, "--reactioncheck") >= 0) RunReactionCheck();
 
         // --bag：开局直接把背包打开，配合 --shot 截一张版面图核对像素落点。
         // --bagselect：顺手选中包里第一件物品，核对说明面板。
@@ -1041,6 +1042,131 @@ public partial class WorldScene : Node2D
 
         GD.Print($"[conditioncheck] 状态门：眩晕禁行动、隐身只挡敌对选取={ok}");
         GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>
+    /// 反应系统的真机自检：已学反应、特效清单、一条真实事件的结算、命中反应链的次序，
+    /// 以及战斗运行时的「定时任务按帧到点」。
+    /// </summary>
+    private void RunReactionCheck()
+    {
+        var ok = true;
+        var catalog = _loader.Skills;
+        var loadout = new SkillLoadout();
+        foreach (var id in catalog.Class(_classId)?.SkillIds ?? []) loadout.Levels[id] = 1;
+
+        var learned = SkillReactions.LearnedReactions(catalog, _classId, loadout);
+        GD.Print($"[reactioncheck] 已学反应 {learned.Count} 条（职业 {_classId}）：" +
+                 $"{string.Join(",", learned.Select(reaction => reaction.Kind).Distinct())}");
+        ok &= learned.Count > 0;
+
+        var withReactions = catalog.Skills.Values.Count(skill => skill.ReactionsByRank is not null);
+        var effectCount = catalog.Skills.Values.Sum(skill => SkillReactions.Effects(skill).Count);
+        GD.Print($"[reactioncheck] 带反应的技能 {withReactions} 门，反应特效名共 {effectCount} 个");
+        ok &= withReactions == 22;
+
+        // 一条真实事件：用第一门带 soul-sword 的技能那一档，骰子固定 0（必中）。
+        var sample = catalog.Skills.Values.FirstOrDefault(skill =>
+            skill.ReactionsByRank?.Any(rank => rank?.Any(reaction => reaction is SoulSwordReaction) == true) == true);
+        if (sample?.ReactionsByRank is { } ranks)
+        {
+            var reactions = ranks.First(rank => rank?.Any(reaction => reaction is SoulSwordReaction) == true)!;
+            var commands = SkillReactions.Resolve(reactions, new AttackSuccessEvent
+            {
+                OwnerId = PlayerCombatId,
+                OpponentId = "dummy",
+                DamageKind = "physical",
+                Outcome = "hit",
+                HitDamage = 100,
+            }, new FixedReactionPorts());
+            GD.Print($"[reactioncheck] {sample.Id} 物理命中：{commands.Count} 条命令（" +
+                     $"{string.Join(",", commands.Select(command => command.Kind))}）");
+            ok &= commands.Count > 0;
+        }
+        else
+        {
+            GD.PrintErr("[reactioncheck] 找不到带 soul-sword 的技能");
+            ok = false;
+        }
+
+        // 命中反应链：走一遍原版次序，看它调了哪些阶段。
+        var recorder = new RecordingReactionPort(new CombatConditions());
+        CombatReactionPipeline.Resolve(
+            new AttackContact(PlayerCombatId, "dummy", Hand: "main-hand"), new HitResult(HitKind.Hit, 40),
+            "physical", "basic-attack", recorder);
+        GD.Print($"[reactioncheck] 命中反应链 {recorder.Steps.Count} 步：" +
+                 $"{string.Join("→", recorder.Steps)}");
+        ok &= recorder.Steps.Count >= 5 && recorder.Steps[0] == "buff:physical-avoidance";
+
+        // 战斗运行时：延迟两帧的活必须在第二帧才跑。
+        long frame = 0;
+        var runtime = new CombatRuntime(() => frame);
+        var ran = 0;
+        runtime.Schedule(PlayerCombatId, 2, () => ran += 1);
+        frame += 1;
+        runtime.Step(frame);
+        var afterFirst = ran;
+        frame += 1;
+        runtime.Step(frame);
+        GD.Print($"[reactioncheck] 运行时定时任务：第 1 帧跑 {afterFirst} 次，第 2 帧跑 {ran} 次");
+        ok &= afterFirst == 0 && ran == 1;
+
+        GD.Print($"[reactioncheck] 反应系统可用={ok}");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>自检用的反应端口：骰子恒为 0（必中），已学增益给一份占位。</summary>
+    private sealed class FixedReactionPorts : ISkillReactionPorts
+    {
+        public double Random() => 0.0;
+
+        public SkillReactionBuff? LearnedBuff(string ownerId, string skill) =>
+            new(skill, 1, new BattleBuffEffect { DurationMs = 6000, TickMs = 0 });
+    }
+
+    /// <summary>自检用的反应链端口：只记阶段名，其余一律空转。</summary>
+    private sealed class RecordingReactionPort(CombatConditions conditions) : IHitReactionPort
+    {
+        public List<string> Steps { get; } = [];
+
+        public CombatConditions Conditions => conditions;
+
+        public int ActorAttribute(string id, string key) => 0;
+
+        public void React(SkillReactionEvent action) => Steps.Add(action.Kind);
+
+        public void ReactToBuff(BuffReactionEvent action) => Steps.Add($"buff:{action.Kind}");
+
+        public void LightningOfHellReaction(string casterId, string targetId) => Steps.Add("lightning");
+
+        public void GodOfJusticeReaction(string casterId, string targetId) => Steps.Add("justice");
+
+        public void SummonOwnerReactions(AttackContact contact, HitResult hit, string damageKind) =>
+            Steps.Add("summon-owner");
+
+        public void DisturbanceReaction(string casterId, string targetId) => Steps.Add("disturbance");
+
+        public bool PartySide(string id) => false;
+
+        public IReadOnlyList<string> ActivePartySlots() => [PlayerCombatId];
+
+        public void PartyRevengeReactions(string casterId, string damageKind, string outcome)
+        {
+        }
+
+        public int EquipmentLifeDrainPerThousand(string id) => 0;
+
+        public bool IsTwoHanded(string id) => false;
+
+        public void MoltenReflection(AttackContact contact, int rate)
+        {
+        }
+
+        public void HolySacrificeTransfer(AttackContact contact, HitResult hit, string damageKind)
+        {
+        }
+
+        public void AttackProc(AttackContact contact, HitResult hit, Vec2? position = null) => Steps.Add("proc");
     }
 
     private async void BeginSettingsCheck()

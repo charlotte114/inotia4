@@ -29,6 +29,7 @@ public static class SkillActionJson
         options.Converters.Add(new BuffReactionConverter());
         options.Converters.Add(new BuffPeriodicEffectConverter());
         options.Converters.Add(new BuffOnApplyConverter());
+        options.Converters.Add(new SkillReactionConverter());
     }
 
     private static JsonSerializerOptions Build()

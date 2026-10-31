@@ -24,7 +24,7 @@
 
 `--storyaudit 700` 是覆盖率的守门指标：把 693 段剧本各跑一遍（只推进状态机不演出），统计每段停在哪。当前 **693 段全部正常结束**（branch / choice / waitEncounter 都已接通；审计中遭遇战自动判胜）。
 
-**任务与战斗**：击杀计数与物品计数都会推进任务目标（265 个 `defeat` 目标 + 151 个 `item` 目标，集齐后任务变「可交付」），HUD 显示当前任务指引（`◆ 任务标题：目标 n/m`），接任务/任务完成有弹窗（`quest-popup`，475 处）。剧本遭遇战按原版语义挂起与续播：怪在场上打，清场后剧情自己接着走。敌人出手走原版口径：射程按八像素量化碰撞盒距离，出招按 `basicAttacks` 的周期与命中帧结算（93 份普攻规则、553 只敌人 548 份绑定），动作素材按逻辑帧取帧。**技能的动作表与施放管道都已就位**（54 个主动动作、102 个时间轴事件、109 个结算单元，选人／扣蓝／冷却／冲锋／瞬移／连射／单元结算全部按原版），但还没有接到任何人身上——世界里暂时不会有人放技能，敌人也只普攻。
+**任务与战斗**：击杀计数与物品计数都会推进任务目标（265 个 `defeat` 目标 + 151 个 `item` 目标，集齐后任务变「可交付」），HUD 显示当前任务指引（`◆ 任务标题：目标 n/m`），接任务/任务完成有弹窗（`quest-popup`，475 处）。剧本遭遇战按原版语义挂起与续播：怪在场上打，清场后剧情自己接着走。敌人出手走原版口径：射程按八像素量化碰撞盒距离，出招按 `basicAttacks` 的周期与命中帧结算（93 份普攻规则、553 只敌人 548 份绑定），动作素材按逻辑帧取帧。**技能的动作表、施放管道、反应系统与战斗运行时都已就位**（54 个主动动作、102 个时间轴事件、109 个结算单元，选人／扣蓝／冷却／冲锋／瞬移／连射／单元结算、二十一种技能反应与十六步命中反应链全部按原版），但还没有接到任何人身上——世界里暂时不会有人放技能，敌人也只普攻，命中后也不会有灵魂之剑一类的追加效果。
 
 **宝箱**：地图上 87 处宝箱摆放每次进图掷一次原生 1..99（普通宝箱 29% 出现，优质宝箱降级后约 11.6%）。走到箱子身边 24 像素、正面朝着它按 `E` 开箱：按地图的宝箱等级（`chestLevel`，没有就用 `lootLevel`，再没有按 1 级）掷一次掉落，保底加成按宝箱档位记账，开出来的东西落在箱子脚下；出场规则里那 100 的槽位基数按原版公式折算（等级相当时约 1%），引出的是「古代的魔箱怪」。箱子 600 毫秒淡出后消失，本次访问不再出现；剧情摆放的一次性宝箱开过之后跨访问也不再出现。
 
@@ -160,7 +160,7 @@ godot/
     Content/                    地图、世界目录、角色定义、物品与装备数值、菜单面板与界面图
     Character/                  角色卡（等级/经验/技能点/加点/背包规则）、面板公式、装备实例、背包与快捷栏、技能进度
     Party/                      伙伴表、招募掷骰、伙伴技能成长、十八格名册与上阵
-    Combat/                     数值运算、伤害公式、命中结算、逻辑帧时钟、敌人 AI、仇恨账本、技能动作表与冷却、状态与增益容器、技能施放管道
+    Combat/                     数值运算、伤害公式、命中结算、逻辑帧时钟、敌人 AI、仇恨账本、技能动作表与冷却、状态与增益容器、技能施放管道、反应系统与战斗运行时
     Story/                      剧本、任务簿、条件求值、NPC 交互
     Ui/                         版面常量、物品说明正文、动作菜单、金额与名称配色
     World/                      向量、矩形、通行判定、移动求解、寻路
@@ -172,13 +172,17 @@ godot/
 前几轮搬完角色卡、名册、存档域层、自动存档、系统页、存读档界面、队伍页、菜单三页的成员化、
 读档开局、操作区 HUD、标题页场景、掉落域层、掉落的世界接线、宝箱、职业选择、设置页与键位编辑器、
 敌人属性与世界敌人名册、剧情世界投影、剧情遭遇战、基础攻击、敌人 AI 本体与仇恨账本、
-技能动作表与冷却、**技能施放管道**（见下节）。
+技能动作表与冷却、技能施放管道、**反应系统与战斗运行时**（见下节）。
 下一轮从下面任一处接：
 
-- **技能的表现层与运行时**（`combat-action-dispatcher.ts`、`combat-runtime.ts`、
-  `skill-reactions.ts`、`combat-reaction-pipeline.ts`）：域层已经能算出「该打谁、打多少」，
-  缺的是把事件画出来、把动作排进时间轴、以及命中后的反应链。搬完之后才谈得上把玩家技能栏、
-  敌人 `skills` 与 `enemies[].skills` 的解析接上。
+- **表现层派发**（`combat-action-dispatcher.ts`）：动作时间轴的推进（`CombatRuntime`）与
+  命中后的反应链（`SkillReactions`／`CombatReactionPipeline`）都已就位，缺的是
+  「事件 → 画面」那一段——挥击槽、投射物贴图、过渡、召唤落点、屏幕填充、震屏与音效。
+  它需要先补上普攻定义里的 `dispatch`／`projectile`／`transition`／`swingOrder` 解析。
+  搬完之后才谈得上把玩家技能栏、敌人 `skills` 与 `enemies[].skills` 接上。
+- **世界接线**：`CombatConditions` 在世界里还没有实例、`Combatant.States` 没有写入方、
+  `ICombatEffectPort` 的 `Reactions`／`LearnedBuff`／`RearBonus` 也还没有实现——
+  反应系统目前只有域层与自检，没有接到任何一次真实命中上。
 - **玩家侧普攻与目标选择**：仍是占位（420 毫秒冷却 + 40 像素找最近怪 + 立即结算）。
   玩家控制器一旦接上，`CombatController` 的完整入口（手动技能、冲锋、连射）就能直接用。
 - **战斗属性表**（攻速、仇恨生成率、技能伤害增幅等）：面板与战斗共用，缺它则装备／被动加成不生效。
@@ -190,7 +194,7 @@ godot/
 
 ```bash
 dotnet build godot/InotiaStory.csproj
-dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 228 条，应全绿
+dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 237 条，应全绿
 "D:/Godot/…/Godot_v4.5.1-stable_mono_win64_console.exe" --path godot --headless -- --autoplay --exitcheck
 ```
 
@@ -211,11 +215,19 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 228 条�
 状态与增益补一条：`--conditioncheck`（退出码 0，日志四行：`被动 3 条（武器 longsword）：防御 24→25，
 减伤 230→238…`、`挂上 dark-strike（强度 101）：skillDamageBonus=210，寿命 75 帧，剩余 4620 毫秒`、
 `推进 2 帧后持续特效 2 条（soul-sword-magic,soul-sword）`、`状态门：眩晕禁行动、隐身只挡敌对选取=True`）。
+反应系统补一条：`--reactioncheck`（退出码 0，日志五行：`已学反应 5 条（职业 dark-knight）：soul-sword,
+blood-sword,shield-of-rage,flares-of-pain,wrath-of-darkness`、`带反应的技能 22 门，反应特效名共 8 个`、
+`soul-sword 物理命中：2 条命令（apply-buff,play-effect）`、
+`命中反应链 10 步：buff:physical-avoidance→summon-owner→disturbance→attack-success→physical-flare→
+buff:physical-success-threat→attack-effects→physical-hit-received→buff:physical-success→proc`、
+`运行时定时任务：第 1 帧跑 0 次，第 2 帧跑 1 次`）。
 技能施放管道这一轮的两份基准由脚本生成（改了原版函数就重跑）：
 `node --experimental-strip-types tools/export-combat-rules-fixture.mjs` 写
 `godot/tests/data/combat-rules-output.json`（选点／治疗／队伍增益／冲锋／背后瞬移／三条公式／
 触发项选人，全部是原版函数的输出，不是手抄期望值）；`tools/export-skill-action-fixture.mjs`
-仍是技能动作表那一份。
+仍是技能动作表那一份；反应这一轮的是 `node --experimental-strip-types tools/export-reactions-fixture.mjs`
+（写 `godot/tests/data/reactions-output.json`：22 门技能的特效清单、6 个职业的已学反应、26 条事件用例、
+4 条嗜血、72 条增益反应——全部是原版函数的输出，骰子用同一个 mulberry32 序列）。
 
 ## 三个关键决定
 
@@ -374,6 +386,11 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 228 条�
 | `domain/skill-unit-sequence.ts`（整文件） | `domain/Combat/SkillUnitSequence.cs` | 单元→目标两层展开、失败目标跳过后续单元、设置属性单元豁免、16 目标上限 |
 | `domain/skill-geometry.ts`（整文件） | `domain/Combat/SkillGeometry.cs` | 固定落点过渡的步进、召唤落点的八像素搜索 |
 | `domain/combat-hit-resolution.ts`（整文件） | `domain/Combat/CombatHitResolution.cs` | 命中结算深度门、死亡动作排队到最外层、待判死在场的判定 |
+| `domain/skill-reactions.ts`（整文件） | `domain/Combat/SkillReactions.cs` | 二十一种反应、十八个事件阶段、六种命令、已学反应收集、特效名收集、嗜血两段、逐阶段结算 |
+| `domain/buff-reactions.ts`（整文件） | `domain/Combat/BuffReactions.cs` | 六种增益反应与事件/命令，`mana-on-physical-success` 走 `physical-success` 事件、队伍反应只取前三槽 |
+| `domain/combat-reaction-pipeline.ts`（整文件） | `domain/Combat/CombatReactionPipeline.cs` | 十六步有序反应链与宿主端口；骰子次序与原版一致，落空/魔法盾挡提前收尾 |
+| `domain/combat-runtime.ts`（整文件） | `domain/Combat/CombatRuntime.cs` | 动作时间轴（逐帧按攻速重算）、定时任务（4096 上限）、在途攻击、过渡、暂停主、控制器注册与快照 |
+| `battle.json` 的 `reactionsByRank` | `SkillCatalog.ReactionsByRank` + `SkillReactionJson.cs` | 22 门技能各八档；伙伴成长档按原版清空 |
 | `world-combat.ts` 的 `settleHit` 结算门 | `WorldScene.PlayerAttack` + `_hits` | 伤害、仇恨记账、死亡结算包在同一个 `Run` 里，死亡走 `DeferDefeat` |
 | `domain/action-state.ts`（整文件） | `domain/Combat/ActionState.cs` | 概率门槛（1000 必成、其余对 1–999 严格小于）与状态单元的等级取值 |
 | `domain/state-application.ts`（整文件） | `domain/Combat/StateApplication.cs` | 四个拒绝理由（无来源／概率／免疫／抵抗）、三个时长折算、15/10 帧龄换算与分支选择 |
@@ -1435,14 +1452,68 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 228 条�
 - **类名带后缀**：`RearTeleport` 已被技能动作里的 `rearTeleport` 段占用，搜索函数叫
   `RearTeleportRules`（对照关系写在文件头）。
 
+## 本轮：反应系统与战斗运行时（对照 `src/domain/skill-reactions.ts` 与 `combat-runtime.ts`）
+
+**对应原始文件**：`src/domain/skill-reactions.ts`（整文件）、`buff-reactions.ts`、
+`combat-reaction-pipeline.ts`、`combat-runtime.ts`（整文件），以及 `battle.json` 的 `reactionsByRank`。
+
+- **技能反应（`SkillReactions.cs`）**：二十一种反应各一支类型（判别键 `kind`），
+  十八个事件阶段、六种命令。`LearnedReactions` 按职业技能顺序取「等级那一档」，
+  超出长度用最后一档；`Effects` 逐档收集特效名（灵魂之剑两串、血之剑的 `life-drain`、
+  残影的烟雾与隐身增益、其余走增益内部的递归收集）。
+  `Resolve` 逐阶段结算：概率门槛是「1000 以内且严格小于阈值」，
+  残影那一段**即使没学也照抽骰子**（否则后面反伤扩散与痛苦火焰会拿到不同随机数），
+  双手武器的本能阈值按 15/10 放大。`ExecuteBloodThirst` 单独一支：先恢复生命并播特效、
+  再读当前回魔属性，顺序不能反。
+- **增益反应（`BuffReactions.cs`）**：六种反应、六个事件、五种命令。非物理一律返回空；
+  武器格挡的反晕排在反制减益之前；`mana-on-physical-success` 由 `physical-success` 事件触发；
+  回避类只在落空／武器格挡／魔法盾挡时给防守方，成功队伍类只取前三槽。
+- **反应链（`CombatReactionPipeline.cs`）**：十六步按原版次序走一遍，端口把
+  「追击、反伤、转移、召唤物主人链」交回宿主。次序不能挪——骰子是按次序消耗的。
+- **运行时（`CombatRuntime.cs`）**：控制器注册与请求（手动／触发／普通三条入口）、
+  动作时间轴（动作帧数取「技能序列长度 → 普攻有效周期」，每帧按当前攻速重算周期）、
+  定时任务（同帧按登记号排序、4096 上限、先移除再执行）、在途攻击（trace 跟人、position 朝发车点、
+  目标消失就收尾）、过渡（原地／飞行／切换帧三种）、暂停主、`cancel(owner)`、快照与恢复。
+- **内容**：`SkillCatalog.ReactionsByRank` 解析 22 门技能各八档（新增
+  `SkillReactionConverter`，判别值认不出直接抛错）；伙伴成长档按原版清空。
+- **验证**：域测试 237 条全绿（新增 9 条）。其中四条是**基准比对**：
+  `tools/export-reactions-fixture.mjs` 直接跑原版 `skill-reactions.ts` 与 `buff-reactions.ts`，
+  导出 22 门技能的特效清单、6 个职业的已学反应、**26 条事件用例**（覆盖全部十八个阶段）、
+  4 条嗜血、**72 条增益反应**；骰子用同一个 mulberry32 序列，C# 侧逐条比对命令串。
+  剩下五条是运行时：定时任务按帧到点与同帧次序、动作逐帧推进与周期末收尾、
+  在途攻击逐段抵达与目标消失收尾、原地过渡到点落位、暂停冻结。
+  `--reactioncheck` 在真机内容上复核：`已学反应 5 条（职业 dark-knight）`、
+  `带反应的技能 22 门`、`soul-sword 物理命中：2 条命令`、
+  `命中反应链 10 步：buff:physical-avoidance→…→proc`、`运行时定时任务：第 1 帧跑 0 次，第 2 帧跑 1 次`。
+
+### 反应系统与运行时相关的差异
+
+- **仍然没有接到世界里**：世界场景没有 `CombatConditions` 实例、`Combatant.States` 没有写入方、
+  `ICombatEffectPort` 的 `Reactions`／`LearnedBuff`／`RearBonus` 也没有实现，
+  所以这一轮的东西**只在域层与自检里跑**，真实命中还不会触发灵魂之剑、血之剑这类反应。
+- **`combat-action-dispatcher.ts` 没迁**：它管的是挥击槽、投射物、过渡、召唤落点、屏幕填充与震屏，
+  属于「事件 → 画面」，需要先补普攻定义的 `dispatch`／`projectile`／`transition`／`swingOrder` 解析。
+  运行时的 `Fly`／`Transition` 已经在域层跑起来了，但世界里没有画它们的地方。
+- **运行时没有替换场景的播放器**：世界仍用自己的 `MeleePlayback` 与逻辑帧时钟驱动普攻，
+  行为一致，但没有 `basicAttackWait`（战栗的狂气）与「攻速随帧重算」的对应物。
+  这两条要等运行时接进场景时一起换。
+- **`learnedSkillReactions` 的伙伴分支**：原版按 `skillForGrowth` 取反应表，伙伴档没有
+  `reactionsByRank`；这里 `SkillForGrowth(id, companion: true)` 已按原版清空，但世界里的
+  伙伴技能还没接，所以只验证了主角那一档。
+- **`SkillReactionBuff` 的形状**：它本来是「技能反应」与「增益反应」共用的，
+  内容里以 `{key, rankPriority, effect}` 出现，本轮补上了 JSON 键名与反序列化。
+- **`hitReactionPort` 的两个钩子没有实现**：`moltenReflection`（灼热反伤）与
+  `holySacrificeTransfer`（圣徒之牺牲）在反应链里按次序调用了，但宿主侧要等增益系统接入才有动作。
+
 ## 待迁移（按依赖顺序）
 
-1. **技能的表现层与运行时**（`combat-action-dispatcher.ts`、`combat-runtime.ts`、
-   `skill-reactions.ts`、`combat-reaction-pipeline.ts`）：域层的「谁在什么时候施放、单元怎么结算」
-   已经齐了（见「本轮：技能施放管道」），缺的是另外三块——动作时间轴与在途攻击（投射物、
-   过渡、定时任务）、事件到特效的派发（挥击、召唤、屏幕填充、震屏）、以及反应系统
-   （灵魂之剑、血之剑、愤怒之盾等）。搬完之后 `ICombatEffectPort.Reactions`／`LearnedBuff`／
-   `RearBonus` 才有实现，才谈得上把玩家技能栏与敌人 `skills` 接上。
+1. **表现层派发与世界接线**（`combat-action-dispatcher.ts` 与 `world-combat.ts` 的命中提交）：
+   反应系统与战斗运行时已经搬完（见「本轮：反应系统与战斗运行时」），剩下的两块是：
+   ① `combat-action-dispatcher.ts`——把动作事件画出来（挥击、投射物、过渡、召唤、屏幕填充、
+   震屏），需要先补普攻定义的 `dispatch`／`projectile`／`transition` 解析；
+   ② 世界接线——场景里建 `CombatConditions` 实例、给 `Combatant.States` 写入方、
+   实现 `ICombatEffectPort` 的 `Reactions`／`LearnedBuff`／`RearBonus`，
+   并把命中提交接到 `CombatReactionPipeline` 上。这两块做完，玩家技能栏与敌人 `skills` 才能接。
 2. **音频系统**：音乐／音效（`src/application/game-audio.ts`）整块没迁，设置页两行、
    开箱／开门的音效、战斗音效都等它。搬进来之后设置页那两行按原版位置补上。
 3. **商店页剩下的两处**：格子拖动（买卖都是点选，原版也没有拖）、按数量买卖时的长按连加

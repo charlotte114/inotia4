@@ -12,9 +12,12 @@ public readonly record struct HitPresentation(string Style, bool Sound);
 
 /// <summary>
 /// 一份「已学被动」对应的反应增益（原版 <c>SkillReactionBuff</c> 的形状）。
-/// 反应系统的逻辑（<c>skill-reactions.ts</c>）还没迁，这里只保留它作为数据被引用的部分。
+/// 反应结算在 <see cref="SkillReactions"/>；这里是它在内容里被引用的形状。
 /// </summary>
-public sealed record SkillReactionBuff(string Key, int RankPriority, BattleBuffEffect Effect);
+public sealed record SkillReactionBuff(
+    [property: System.Text.Json.Serialization.JsonPropertyName("key")] string Key,
+    [property: System.Text.Json.Serialization.JsonPropertyName("rankPriority")] int RankPriority,
+    [property: System.Text.Json.Serialization.JsonPropertyName("effect")] BattleBuffEffect Effect);
 
 /// <summary>
 /// 单元效果解释器的宿主（原版 <c>CombatEffectPort</c>）。
