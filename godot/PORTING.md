@@ -148,17 +148,18 @@ godot/
 
 ## 接手点（本轮结束时的状态）
 
-前几轮搬完角色卡、名册、存档域层、自动存档、系统页与存读档界面；这一轮把**队伍页**搬完（见下节）。
-下一轮从下面任一处接：
+前几轮搬完角色卡、名册、存档域层、自动存档、系统页、存读档界面与队伍页；这一轮把
+**人物页／背包页认 `selectedMemberId`** 搬完（见下节）。下一轮从下面任一处接：
 
+- **技能页的成员化**（人物页／背包页这轮的孪生任务）：原版技能页的 `selectedMemberId`
+  与人物页共用——技能目录读成员的技能配置（`configuration()`）、AI 频率与反击档位按成员读写、
+  非主角没有「学习」按钮（`progression` 为 undefined）也没有「技能点初始化」；
+  Godot 版现在固定主角的 `Progression`，队伍列点的还是「切换操控」而不是「换面板读谁」。
 - **读档流程的完整版**（收益最大）：游戏内读档已通（原地恢复 + 按存档落点进图），缺的是
   标题页「继续游戏」读档开局（原版 `saved-game-loader.ts` 的 prepare/install 两段式与中断处理，
   Godot 版还没有场景替换管线）与 `prepareSavedGame` 的场景快照校验（等世界快照系统）。
 - **设置页**（系统页里那枚「设置」还只是占位）：`renderSettings` 的声音／画面／操作设置，
   Godot 版还没有音频与显示设置系统，随音频迁移一起做。
-- **人物页/背包页认 `selectedMemberId`**：现在两页固定按主角渲染；原版按当前操控的成员渲染，
-  面板、背包、装备槽、加点全部跟着换人。队伍页「更换装备」「技能与自动战斗设置」
-  已经在跳这两页（`PartyPanelContext.Inspect`），缺的只是把成员带过去选中。
 - **地面掉落**：`drops.ts` 的掉落表与地面物件，接上之后 `item-drop` 命令与宝箱/破罐也一起通。
 
 改完之后照旧跑这三条：
@@ -451,11 +452,46 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 132 条�
 - **弹层正文的行高是 Godot Label 实测的**（`GetMinimumSize`），与原版 canvas 测量同口径；
   技能详情每行的间距（描述 15、条目 10）照原版数值。
 
+## 本轮：人物页／背包页认 `selectedMemberId`
+
+- **对应原始文件**：`story-ui.ts` 的 `member()／actor()／memberArt()／memberPartyIcon()／
+  drawPartyColumn()／selectMember()`，`renderStatus` 与 `renderBag` 里按成员取数的各处，
+  以及装备操作带 owner 的调用点。
+- **产出**：`scripts/Ui/MenuMember.cs`（`PartyMemberView` 成员视图 + `PartyMembers` 取值工厂 +
+  `MenuMemberColumn` 队员栏）、`StatusPanel` 与 `BagPanel` 的成员化、`WorldScene` 的
+  `_menuMemberId` 与 `SelectMenuMember`。
+- **队员栏照原版 `drawPartyColumn` 逐像素**：三个 104×113 的成员按钮（(8, 49+index×113)），
+  头像 86×96 落在框内 +(9,9)；空上阵位只画框。点哪一格就切到那位成员身上，页面不变
+  （原版 `selectMember` 不改操控）；人物页在加点视图有未确认增量时先出确认框
+  （原版 `requestAllocationExit` 的保护）。
+- **人物页按成员读**：立绘（佣兵用职业图，原版 `memberArt`）、等级／职业／姓名、三条槽按
+  成员当前生命魔法与经验（此前主角固定显示满值）、五行属性行按成员面板；
+  加点圆钮 `disabled:!hero`、`toggleAllocation／resetAttributes` 对非主角直接返回、
+  「能力点: 0」照画。主角总览的战斗数值仍按「已分配五维」现算。
+- **背包页按成员读**：装备槽 `equipmentFor(owner)`、物品菜单的穿脱判定与动作带 owner
+  （`equippableSlots／emptyEquipSlot／equipProblem／equip／unequip`）、仅主角可用的道具
+  在非主角时拒绝（`BagMenu.Build` 的 `isPlayer`）、预览洞里主角用职业预览立绘、伙伴用小图、
+  快捷栏按成员现算（主角仍走技能进度那份，页码跟着走）。
+- **跳转口径**：队伍页「更换装备」「技能与自动战斗设置」现在把成员 id 带过去
+  （`_menuMemberId`），背包页立即生效；技能页还没认（见待迁移第 1 条）。
+- **实测**：132 条域测试全绿；`--autoplay --exitcheck` 回归通过；人物页／背包页截图核对
+  （队员栏三格、主角数据不变、背包网格与金额正常）。
+
+### 人物页／背包页相关的差异
+
+- **战斗数值栏没有叠成员修正**。原版非主角（与主角）的战斗数值还要过
+  `memberCombatModifiers`（技能被动、佣兵团加成、成长档），那层在 `party-combat.ts`，
+  属于战斗系统迁移范围；伙伴这一格暂按它缓存的面板现值显示。
+- **背包页的人物预览没有动画**。原版先试按成员合成的待机动画，Godot 版还没有动画预览层，
+  主角画职业预览立绘、伙伴画小图（即原版纹理未就绪时的退回分支）。
+- **技能页还没成员化**（见待迁移第 1 条）：技能目录仍读主角、队伍列仍是「切换操控」；
+  人物页与背包页已对齐。
+
 ## 待迁移（按依赖顺序）
 
-1. **人物页／技能页选中的是「队伍成员」而不是固定主角**。原版 `selectedMemberId` 决定面板读谁；
-   现在队伍列能切换操控，但人物页与背包页仍按主角渲染。队伍页的「更换装备」
-   「技能与自动战斗设置」已经在跳这两页（`PartyPanelContext.Inspect`），缺的只是把成员带过去。
+1. **技能页的成员化**。原版技能页与人物页共用 `selectedMemberId`：技能目录读成员的技能配置、
+   AI 频率与反击档位按成员读写、非主角没有「学习」按钮与「技能点初始化」；
+   Godot 版现在固定主角的 `Progression`，队伍列点的还是「切换操控」。人物页／背包页本轮已改。
 2. **操作区 HUD**：右下角那排普攻／快捷位／换组按钮本体没搬，所以登记屏的圆槽只在这一屏出现，
    也还没有「拖动改键位」那一层（`ControlLayoutPreferences` 的存档与编辑器）。
 3. **设置页**：系统页里那枚「设置」还是占位（随音频系统一起搬）。

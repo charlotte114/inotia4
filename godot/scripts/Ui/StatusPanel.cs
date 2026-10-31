@@ -10,32 +10,35 @@ using InotiaStory.Domain.Ui;
 namespace InotiaStory.Ui;
 
 /// <summary>
-/// 人物页要用的外部依赖。<see cref="Attributes"/> 是能力点账本（原版 <c>session.hero</c> 的那一半），
-/// <see cref="PanelFor"/> 按「已分配的五维」现算人物面板——加点时要用预览值算合计。
+/// 人物页要用的外部依赖。<see cref="Member"/> 是当前选中的队员（原版 <c>selectedMemberId</c>
+/// 决定面板读谁，主角与伙伴同样处理）；<see cref="PanelFor"/> 只服务主角——按「已分配的五维」
+/// 现算人物面板，加点时要用预览值算合计。非主角传 <c>_ =&gt; member.Panel</c>。
 /// </summary>
 public sealed record StatusPanelContext(
-    IAllocationOwner Attributes,
+    PartyMemberView Member,
     CharacterStatsCatalog Stats,
     ItemCatalog Items,
     StoryClassCatalog Classes,
     MenuPanelsCatalog Panels,
     IReadOnlyDictionary<string, string> StoryAssets,
-    string ClassId,
-    string ClassName,
-    string ActorName,
-    string PortraitImage,
-    string PartyIcon,
-    int Level,
-    int Experience,
     Func<PrimaryAttributes, CharacterPanel> PanelFor,
     Func<string, Texture2D?> Texture,
+    IReadOnlyList<string> MemberIds,
+    Func<string, string?> MemberIconOf,
+    Action<string>? SelectMember = null,
     Action? Changed = null,
     Action<string>? ShowPage = null)
 {
     public string? Asset(string key) => Panels.Asset(key);
 
+    /// <summary>当前是否主角：能力点账本与加点只有主角有（原版 <c>hero</c> 为 undefined 的那一路）。</summary>
+    public bool IsPlayer => Member.IsPlayer;
+
+    /// <summary>能力点账本；非主角是 null，加点圆钮按原版 <c>disabled:!hero</c> 压掉。</summary>
+    public IAllocationOwner? HeroAttributes => Member.Attributes;
+
     /// <summary>下一级所需经验；表走完（满级）是 0，原版据此显示「已满级」。</summary>
-    public int NextLevelExperience => Stats.ExperienceToNext(Level) ?? 0;
+    public int NextLevelExperience => Stats.ExperienceToNext(Member.Level) ?? 0;
 }
 
 /// <summary>
@@ -216,34 +219,46 @@ public partial class StatusPanel : Control
             PanelGfx.Image(context.Texture, context.Asset(key), x, y,
                 StatusLayouts.PortraitSize, StatusLayouts.PortraitSize, _content);
 
-        PanelGfx.Image(context.Texture, context.PortraitImage,
+        PanelGfx.Image(context.Texture, context.Member.PortraitImage,
             StatusLayouts.Portrait.X, StatusLayouts.Portrait.Y,
             StatusLayouts.Portrait.Width, StatusLayouts.Portrait.Height, _content);
 
-        PartyColumn.Draw(_content, context.Texture, context.Asset, ["player"], _ => context.PartyIcon);
+        // 队员栏：点哪一格就切到那位成员身上，页面不变（原版 selectMember）；
+        // 加点视图里有未确认增量时先出确认框（原版 selectMember 的 requestAllocationExit）。
+        MenuMemberColumn.Draw(_content, context.Texture, context.Asset, context.MemberIds,
+            context.MemberIconOf, context.Member.Id,
+            id => RequestMember(context, id));
+    }
+
+    /// <summary>队员栏的切人入口：加点视图先退（原版 requestAllocationExit 的保护）。</summary>
+    private void RequestMember(StatusPanelContext context, string id)
+    {
+        if (context.SelectMember is null) return;
+        if (RequestAllocationExit(() => RequestMember(context, id))) return;
+        context.SelectMember(id);
     }
 
     private void DrawHeader(StatusPanelContext context)
     {
-        PanelGfx.Right($"等级 {context.Level}", StatusLayouts.TextRight, StatusLayouts.LevelY,
+        PanelGfx.Right($"等级 {context.Member.Level}", StatusLayouts.TextRight, StatusLayouts.LevelY,
             StatusLayouts.TextSize, AreaText, _content);
-        PanelGfx.Right(context.ClassName, StatusLayouts.TextRight, StatusLayouts.ClassY,
+        PanelGfx.Right(context.Member.ClassName, StatusLayouts.TextRight, StatusLayouts.ClassY,
             StatusLayouts.TextSize, AreaText, _content);
-        PanelGfx.Right(context.ActorName, StatusLayouts.TextRight, StatusLayouts.NameY,
+        PanelGfx.Right(context.Member.ActorName, StatusLayouts.TextRight, StatusLayouts.NameY,
             StatusLayouts.NameSize, AreaText, _content);
     }
 
     /// <summary>生命／魔法／经验三条槽。填充是「按比例裁切」而不是拉伸，所以套一层裁剪容器。</summary>
     private void DrawGauges(StatusPanelContext context)
     {
-        var panel = context.PanelFor(context.Attributes.Allocated);
         var labels = context.Panels.Character.Labels;
+        var player = context.Member.Player;
 
         var rows = new (string Key, string Label, int Value, int Max)[]
         {
-            ("health", labels.Health, panel.MaxHealth, panel.MaxHealth),
-            ("mana", labels.Mana, panel.MaxMana, panel.MaxMana),
-            ("experience", labels.Experience, context.Experience, context.NextLevelExperience),
+            ("health", labels.Health, player.Health, player.MaxHealth),
+            ("mana", labels.Mana, player.Mana, player.MaxMana),
+            ("experience", labels.Experience, player.Experience, context.NextLevelExperience),
         };
 
         for (var index = 0; index < rows.Length; index += 1)
@@ -305,9 +320,9 @@ public partial class StatusPanel : Control
         PanelGfx.Border(context.Texture, context.Asset, StatusLayouts.AttributeX,
             StatusLayouts.AttributeBodyY, width, StatusLayouts.AttributeBodyHeight, _content);
 
-        var rows = context.Classes.Class(context.ClassId)?.Attributes ?? [];
-        var values = adjusting ? _allocation!.Attributes : context.Attributes.Attributes;
-        var allocated = context.Attributes.Allocated;
+        var rows = context.Classes.Class(context.Member.ClassId)?.Attributes ?? [];
+        var values = adjusting ? _allocation!.Attributes : context.Member.Panel.Attributes;
+        var allocated = context.HeroAttributes?.Allocated;
         var stride = adjusting ? StatusLayouts.AttributeAdjustStride : StatusLayouts.AttributeStride;
         var band = adjusting ? StatusLayouts.AttributeAdjustBand : StatusLayouts.AttributeBand;
 
@@ -331,7 +346,8 @@ public partial class StatusPanel : Control
             if (!adjusting) continue;
 
             // 右侧那串橙色的累计投入：已确认的分配加上本轮还没确认的增量。
-            var added = PrimaryAttributeMath.Get(allocated, stat) + _allocation!.PendingOf(stat);
+            var added = (allocated is null ? 0 : PrimaryAttributeMath.Get(allocated, stat))
+                        + _allocation!.PendingOf(stat);
             if (added >= 1)
                 PanelGfx.Text($"+{added}", StatusLayouts.AttributeAddedX,
                     top + StatusLayouts.AttributeRowValueOffset, StatusLayouts.AttributeTextSize, Added, _content);
@@ -341,10 +357,11 @@ public partial class StatusPanel : Control
         }
 
         // 右上那枚圆钮：加点视图是「确认」（846），总览是「查看属性加点」（661）。
+        // 原版 disabled:!hero：只有主角能进加点视图。
         var buttonX = adjusting ? StatusLayouts.AdjustButtonWideX : StatusLayouts.AdjustButtonNarrowX;
         var image = adjusting ? "confirm" : "character-adjust";
         var toggle = PanelGfx.Hit(buttonX, 0f, StatusLayouts.AdjustButtonSize, StatusLayouts.AdjustButtonSize,
-            ToggleAllocation, _content);
+            ToggleAllocation, _content, disabled: !context.IsPlayer);
         PanelGfx.Image(context.Texture, context.Asset(image),
             0f, 0f, StatusLayouts.AdjustButtonSize, StatusLayouts.AdjustButtonSize, toggle);
     }
@@ -406,7 +423,12 @@ public partial class StatusPanel : Control
         var frame = StatusLayouts.CombatFrame;
         PanelGfx.Border(context.Texture, context.Asset, frame.X, frame.Y, frame.Width, frame.Height, _content);
 
-        var values = CharacterValues.CombatValues(context.PanelFor(context.Attributes.Allocated));
+        // 主角总览按「已分配五维」现算；伙伴直接读它自己的面板（缓存含装备与成长）。
+        // 原版这里还叠 memberCombatModifiers（技能被动与佣兵团加成），那层还没迁（见 PORTING.md）。
+        var panel = context.IsPlayer
+            ? context.PanelFor(context.HeroAttributes!.Allocated)
+            : context.Member.Panel;
+        var values = CharacterValues.CombatValues(panel);
         var labels = context.Panels.Character.CombatLabels;
 
         for (var index = 0; index < labels.Length && index < values.Length; index += 1)
@@ -420,7 +442,8 @@ public partial class StatusPanel : Control
 
     private void DrawPoints(StatusPanelContext context)
     {
-        var points = _allocation?.RemainingPoints ?? context.Attributes.StatPoints;
+        // 原版 statPoints 读 hero（非主角是 0），「能力点: 0」照画。
+        var points = _allocation?.RemainingPoints ?? context.Member.StatPoints;
         var x = _adjusting ? StatusLayouts.PointsAdjustX : StatusLayouts.PointsX;
         PanelGfx.Text($"{context.Panels.Character.Labels.StatPoints} {points}", x, StatusLayouts.PointsY,
             StatusLayouts.PointsSize, AreaText, _content);
@@ -448,7 +471,7 @@ public partial class StatusPanel : Control
 
         PanelGfx.Text(StatusLayouts.ConfirmTitle, 35f, 30f, 26, Gold, modal);
 
-        var rows = context.Classes.Class(context.ClassId)?.Attributes ?? [];
+        var rows = context.Classes.Class(context.Member.ClassId)?.Attributes ?? [];
         var pending = _allocation!.Pending;
         for (var index = 0; index < PrimaryStats.All.Length; index += 1)
         {
@@ -482,7 +505,9 @@ public partial class StatusPanel : Control
         else
         {
             if (_context is not { } context) return;
-            _allocation = new AttributeAllocation(context.Attributes);
+            // 原版 selectedMemberId!=='player' 直接 return（按钮本身也已禁用）。
+            if (!context.IsPlayer || context.HeroAttributes is null) return;
+            _allocation = new AttributeAllocation(context.HeroAttributes);
             _allocationError = string.Empty;
             _adjusting = true;
         }
@@ -545,8 +570,9 @@ public partial class StatusPanel : Control
     private void ResetAttributes()
     {
         if (_context is not { } context) return;
-        context.Attributes.ResetAttributes();
-        _allocation = new AttributeAllocation(context.Attributes);
+        if (!context.IsPlayer || context.HeroAttributes is null) return;   // 原版对非主角直接 return
+        context.HeroAttributes.ResetAttributes();
+        _allocation = new AttributeAllocation(context.HeroAttributes);
         _allocationError = string.Empty;
         context.Changed?.Invoke();
         Render();
@@ -666,7 +692,7 @@ public partial class StatusPanel : Control
     }
 
     /// <summary>调试用：当前剩余能力点。</summary>
-    public int RemainingPoints => _allocation?.RemainingPoints ?? _context?.Attributes.StatPoints ?? 0;
+    public int RemainingPoints => _allocation?.RemainingPoints ?? _context?.Member.StatPoints ?? 0;
 
     /// <summary>
     /// 调试用：打印一行加点状态。已分配＝确认写回的；暂存＝这一轮还没按「确认」的；
@@ -675,7 +701,7 @@ public partial class StatusPanel : Control
     public string DescribeAllocation()
     {
         if (_context is not { } context) return string.Empty;
-        var allocated = context.Attributes.Allocated;
+        var allocated = context.HeroAttributes?.Allocated;
         var pending = _allocation is null
             ? null
             : string.Join(" ", PrimaryStats.All

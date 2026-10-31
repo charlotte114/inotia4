@@ -11,9 +11,10 @@ using InotiaStory.Domain.Ui;
 namespace InotiaStory.Ui;
 
 /// <summary>
-/// 背包面板要用的外部依赖。<see cref="Shops"/> 只为那张「带防具称呼」的十五档表，
-/// 说明正文的标题前缀按它拼（「太古的」「死亡」这些）。<see cref="Bar"/> 是主角的快捷栏
-/// （技能与物品共用那十二格），<see cref="Skills"/> 与 <see cref="ControlSkin"/> 只给登记屏用。
+/// 背包面板要用的外部依赖。<see cref="Member"/> 是当前选中的队员（原版 <c>selectedMemberId</c>）：
+/// 装备槽、穿脱与判定都按这位成员的 owner 走。<see cref="Shops"/> 只为那张「带防具称呼」的
+/// 十五档表，说明正文的标题前缀按它拼（「太古的」「死亡」这些）。<see cref="Bar"/> 是当前成员的
+/// 快捷栏（技能与物品共用那十二格），<see cref="Skills"/> 与 <see cref="ControlSkin"/> 只给登记屏用。
 /// </summary>
 public sealed record BagPanelContext(
     Bag Bag,
@@ -22,23 +23,34 @@ public sealed record BagPanelContext(
     ShopCatalog Shops,
     MenuPanelsCatalog Panels,
     IReadOnlyDictionary<string, string> StoryAssets,
-    string ClassId,
-    string ClassName,
-    int Level,
+    PartyMemberView Member,
     Func<int> Money,
     IReadOnlyDictionary<string, string> ClassNames,
     Func<string, Texture2D?> Texture,
     ShortcutBar Bar,
     SkillCatalog Skills,
     ControlSkinCatalog ControlSkin,
+    IReadOnlyList<string> MemberIds,
+    Func<string, string?> MemberIconOf,
+    Action<string>? SelectMember = null,
     Action? Changed = null,
     Action<string>? ShowPage = null,
     PartyRoster? Party = null,
     Func<string>? ReviveTarget = null,
     Action<string>? Recruited = null)
 {
-    /// <summary>菜单面板的图片键 → 路径，界面里一律按名字取。</summary>
     public string? Asset(string key) => Panels.Asset(key);
+
+    /// <summary>装备分区与穿脱判定的 owner（原版 <c>selectedMemberId</c>）。</summary>
+    public string Owner => Member.Id;
+
+    public bool IsPlayer => Member.IsPlayer;
+
+    public string ClassId => Member.ClassId;
+
+    public string ClassName => Member.ClassName;
+
+    public int Level => Member.Level;
 }
 
 
@@ -321,7 +333,7 @@ public partial class BagPanel : Control
     {
         var layout = BagLayouts.Create();
         var slots = context.Panels.EquipmentSlots;
-        var equipment = context.Bag.EquipmentFor("player");
+        var equipment = context.Bag.EquipmentFor(context.Owner);
 
         var describing = _itemResult is null && _selectedItem is not null && context.Bag.Get(_selectedItem) is not null
                          || _itemResult is not null;
@@ -340,7 +352,16 @@ public partial class BagPanel : Control
         foreach (var (key, x, y) in new (string, float, float)[] { ("character-nw", 83f, -2f), ("character-ne", 455f, -2f), ("character-sw", 83f, 392f), ("character-se", 455f, 392f) })
             Image(context.Asset(key), x, y, 41f, 41f, _content, context);
 
-        Image(context.Panels.Classes.GetValueOrDefault(context.ClassId)?.Preview, layout.Preview.X, layout.Preview.Y, 157f, 157f, _content, context);
+        // 队员栏（原版背包页与人物页共用 drawPartyColumn）：点哪格切哪位成员。
+        MenuMemberColumn.Draw(_content, context.Texture, context.Asset, context.MemberIds,
+            context.MemberIconOf, context.Owner, context.SelectMember);
+
+        // 预览洞里：主角用职业预览立绘，伙伴用小图（原版 1010 行的三元）。
+        // 原版先试按成员合成的待机动画，Godot 版还没有动画预览这一层（见 PORTING.md 差异）。
+        Image(context.IsPlayer
+                ? context.Panels.Classes.GetValueOrDefault(context.ClassId)?.Preview
+                : context.Member.PartyIcon,
+            layout.Preview.X, layout.Preview.Y, 157f, 157f, _content, context);
 
         foreach (var slot in slots)
         {
@@ -550,7 +571,7 @@ public partial class BagPanel : Control
         {
             var entry = context.Bag.Get(selectedId!)!;
             var item = context.Items.Get(entry.ItemId);
-            var worn = BagMenu.WornSlot(context.Bag, entry, "player");
+            var worn = BagMenu.WornSlot(context.Bag, entry, context.Owner);
             var body = ItemDetailLines.Build(item, entry, context.Stats.Equipment.GetValueOrDefault(entry.ItemId),
                 context.Stats, context.Shops.Grades,
                 new DescriptionMember(context.ClassId, context.Level), context.ClassNames,
@@ -583,8 +604,8 @@ public partial class BagPanel : Control
         float left, float top, ItemInstance entry, string? worn)
     {
         var shortcut = context.Bar.Assigned(ShortcutEntry.ItemKind, entry.ItemId);
-        var actions = BagMenu.Build(context.Bag, entry, "player", context.ClassId, context.Level,
-            slot => context.Panels.SlotName(slot), shortcut);
+        var actions = BagMenu.Build(context.Bag, entry, context.Owner, context.ClassId, context.Level,
+            slot => context.Panels.SlotName(slot), shortcut, context.IsPlayer);
 
         var offset = panel.Menu.Offsets[Math.Min(actions.Count, 3)];
         var rowX = left + panel.Menu.X + offset;
@@ -650,10 +671,10 @@ public partial class BagPanel : Control
             switch (action.Kind)
             {
                 case BagActionKind.Equip when action.Slot is { } slot:
-                    context.Bag.Equip(entry.Id, slot, "player", context.ClassId, context.Level);
+                    context.Bag.Equip(entry.Id, slot, context.Owner, context.ClassId, context.Level);
                     break;
                 case BagActionKind.Unequip when action.Slot is { } slot:
-                    context.Bag.Unequip(slot, "player");
+                    context.Bag.Unequip(slot, context.Owner);
                     break;
                 case BagActionKind.Use:
                     _itemResult = UseItem(context, entry);
@@ -938,7 +959,7 @@ public partial class BagPanel : Control
         // 丢在装备槽上：职业、锁定、等级与副手规则走背包同一份判定，穿不上就直接作废。
         if (target.Slot is { } slot && context.Items.Items.GetValueOrDefault(entry.ItemId)?.Equipment is not null)
         {
-            if (context.Bag.EquipProblem(entryId, slot, "player", context.ClassId, context.Level) is not null)
+            if (context.Bag.EquipProblem(entryId, slot, context.Owner, context.ClassId, context.Level) is not null)
             {
                 Render();
                 return;
@@ -982,7 +1003,7 @@ public partial class BagPanel : Control
     {
         try
         {
-            context.Bag.Equip(entryId, slot, "player", context.ClassId, context.Level);
+            context.Bag.Equip(entryId, slot, context.Owner, context.ClassId, context.Level);
             _selectedItem = null;
         }
         catch (Exception error)

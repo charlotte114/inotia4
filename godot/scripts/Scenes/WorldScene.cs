@@ -78,6 +78,12 @@ public partial class WorldScene : Node2D
     /// <summary>队伍页：名册、上阵与放逐（原版 <c>PartyPanel</c>）。</summary>
     private PartyPanel? _partyPanel;
 
+    /// <summary>
+    /// 菜单当前选中的队员（原版 <c>selectedMemberId</c>）：人物页、背包页与队伍页跳转共用，
+    /// 队员栏切人只换面板读谁，不改操控。
+    /// </summary>
+    private string _menuMemberId = "player";
+
     /// <summary>主角的技能进度（等级、技能点、快捷栏）。菜单与战斗读同一份。</summary>
     private StorySkillProgression? _skills;
 
@@ -1265,23 +1271,29 @@ public partial class WorldScene : Node2D
             return;
         }
 
-        // 快捷栏由技能进度持有（原版 session 的 shortcutBar() 也是现算），
-        // 所以物品侧的「快捷键」与技能侧登的是同一行十二格。
-        var bar = _skills?.Bar() ?? ShortcutBar.For(_bag, "player", []);
+        // 快捷栏按当前选中的成员（原版 shortcutBar()）：主角由技能进度持有（页码跟着走），
+        // 伙伴现算一行；主动技能列表取这位成员的技能配置。
+        var member = MemberViewOrPlayer(_menuMemberId);
+        var bar = member.IsPlayer
+            ? _skills?.Bar() ?? ShortcutBar.For(_bag, member.Owner, [])
+            : ShortcutBar.For(_bag, member.Owner,
+                member.Skills?.ActiveSkills(_loader.Skills, member.ClassId) ?? []);
         var names = _loader.StoryClasses.Names();
         _bagPanel.Open(new BagPanelContext(
             _bag, _loader.Items, _loader.Stats, _loader.Shops, _loader.MenuPanels,
             _loader.Interface.Assets,
-            StartClassId,
-            _loader.StoryClasses.NameOf(StartClassId),
-            _session.PlayerLevel,
+            member,
             () => _session.Money,
             names,
             path => _heroLease.Texture(path),
             bar,
             _loader.Skills,
             _loader.ControlSkin,
-            RefreshCharacterFromBag,
+            PartyMembers.ActiveIds(_party),
+            id => PartyMembers.IconOf(_party, _loader.Campaign.Start.Actor, _loader.World,
+                _loader.MenuPanels, id),
+            SelectMember: SelectMenuMember,
+            Changed: RefreshCharacterFromBag,
             ShowMenuPage,
             Party: _party,
             ReviveTarget: () => _party?.ControlledId ?? "player",
@@ -1375,8 +1387,8 @@ public partial class WorldScene : Node2D
 
     /// <summary>
     /// 开／收人物页（菜单的第一个页签，这里先用 C）。
-    /// 面板只读「能力点账本 + 现算面板」，所以加点确认后调 <see cref="RefreshCharacterFromBag"/>
-    /// 重算战斗数值，与原版「commit 之后面板跟着变」一致。
+    /// 面板读当前选中的队员（原版 <c>selectedMemberId</c>）；主角的加点确认后调
+    /// <see cref="RefreshCharacterFromBag"/> 重算战斗数值，与原版「commit 之后面板跟着变」一致。
     /// </summary>
     private void ToggleStatus()
     {
@@ -1392,27 +1404,52 @@ public partial class WorldScene : Node2D
             return;
         }
 
-        var actorId = _loader.Campaign.Start.Actor;
-        var actor = _loader.World.Actors.GetValueOrDefault(actorId);
-        var portraits = _loader.MenuPanels.Character.Portraits;
-        var portraitKey = actor?.Portrait ?? "kiyan";
-        var art = portraits.GetValueOrDefault(portraitKey) ?? portraits.GetValueOrDefault("kiyan");
-
+        var member = MemberViewOrPlayer(_menuMemberId);
         _statusPanel.Open(new StatusPanelContext(
-            _hero, _loader.Stats, _loader.Items, _loader.StoryClasses, _loader.MenuPanels,
+            member, _loader.Stats, _loader.Items, _loader.StoryClasses, _loader.MenuPanels,
             _loader.Interface.Assets,
-            StartClassId,
-            _loader.StoryClasses.NameOf(StartClassId),
-            actor?.Name ?? "主角",
-            art?.Image ?? string.Empty,
-            art?.PartyIcon ?? string.Empty,
-            _hero.Level,
-            _hero.Player.Experience,
-            allocated => CharacterPanel.Calculate(_loader.Stats, _loader.Items, StartClassId,
-                _hero.Level, allocated, _bag.WornInstances),
+            // 主角按「已分配五维」现算（加点预览要用）；伙伴直接用它缓存好的面板。
+            allocated => member.IsPlayer
+                ? CharacterPanel.Calculate(_loader.Stats, _loader.Items, member.ClassId,
+                    member.Level, allocated, _bag.WornInstances)
+                : member.Panel,
             path => _heroLease.Texture(path),
-            RefreshCharacterFromBag,
-            ShowMenuPage));
+            PartyMembers.ActiveIds(_party),
+            id => PartyMembers.IconOf(_party, _loader.Campaign.Start.Actor, _loader.World,
+                _loader.MenuPanels, id),
+            SelectMember: SelectMenuMember,
+            Changed: RefreshCharacterFromBag,
+            ShowPage: ShowMenuPage));
+    }
+
+    /// <summary>按 id 取菜单成员视图；成员刚失效（被放逐）就回主角（原版 renderNow 的回退）。</summary>
+    private PartyMemberView MemberViewOrPlayer(string id)
+    {
+        var view = PartyMembers.Of(_party, _hero, _loader.Campaign.Start.Actor,
+            _loader.World, _loader.StoryClasses, _loader.MenuPanels, id);
+        if (view is not null) return view;
+        _menuMemberId = "player";
+        return PartyMembers.Of(_party, _hero, _loader.Campaign.Start.Actor,
+            _loader.World, _loader.StoryClasses, _loader.MenuPanels, "player")!;
+    }
+
+    /// <summary>
+    /// 队员栏切人（原版 <c>selectMember(id, page)</c>）：只换面板读谁，页面不变；
+    /// 谁开着就重开谁，重建一遍上下文。
+    /// </summary>
+    private void SelectMenuMember(string id)
+    {
+        _menuMemberId = id;
+        if (_statusPanel is { IsOpen: true })
+        {
+            _statusPanel.Close();
+            ShowMenuPage(StatusPanel.Page);
+        }
+        else if (_bagPanel is { IsOpen: true })
+        {
+            _bagPanel.Close();
+            ShowMenuPage(BagPanel.Page);
+        }
     }
 
     /// <summary>
@@ -1467,9 +1504,13 @@ public partial class WorldScene : Node2D
             _loader.StoryClasses, _loader.Skills, _skills,
             _loader.MenuPanels, _loader.Interface.Assets,
             path => _heroLease.Texture(path),
-            // 「更换装备」「技能与自动战斗设置」：原版跳到背包／技能页并选中这位成员；
-            // 两页还没认 selectedMemberId（待迁移第 2 条），先只切页。
-            Inspect: (_, page) => ShowMenuPage(page),
+            // 「更换装备」「技能与自动战斗设置」：跳到背包／技能页并选中这位成员
+            // （原版 selectMember(id, page)）。技能页还没认 selectedMemberId，先记下 id。
+            Inspect: (id, page) =>
+            {
+                _menuMemberId = id;
+                ShowMenuPage(page);
+            },
             ShowPage: ShowMenuPage));
     }
 
