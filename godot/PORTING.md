@@ -12,7 +12,7 @@
 
 **角色数值与初始装备**：1 级黑暗骑士按 `character-stats.json` + `items.json` 算出真实面板——徒手攻 10，配上职业初始的长剑与盾后是 **攻 18 / 魔攻 19 / 血 1672 / 防 24 / 减伤 230‰ / 命中 956‰ / 暴击 70‰ / 盾挡 120‰**。装备词条按原版算法掷骰（同一件装备永远同一组词条），强化等级按卷轴规则加值。
 
-**剧情演出与触发**：普通启动就是新的一局——先自动演开场（接下第一个任务），之后靠 593 条事件触发器推进：走到区域（`region`，178 条）、任务到状态（`quest`，192 条）、靠近物件（`near`，92 条）、选过选项（`choice`，101 条）、事件链（`event`，9 条）、进图（`map-entry`）。触发器每物理帧检查（窄区域轮询会漏），且先于出口判定（两者的区域常常重叠）。遭遇战在剧本里按计划换图刷怪、胜负分路续走。
+**剧情演出与触发**：普通启动就是新的一局——先自动演开场（接下第一个任务），之后靠 593 条事件触发器推进：走到区域（`region`，178 条）、任务到状态（`quest`，192 条）、靠近物件（`near`，92 条）、选过选项（`choice`，101 条）、事件链（`event`，9 条）、进图（`map-entry`）。触发器每物理帧检查（窄区域轮询会漏），且先于出口判定（两者的区域常常重叠）。剧本遭遇战走原版那条路：`waitEncounter` 把遭遇登记成 `active` 交给世界名册布怪，剧情转 waiting、操作权交回玩家，清场或倒下后回填胜负，再从 `outcomes.won`／`lost` 续播。
 
 **剧情世界**：剧情改过的世界（谁被摆到哪、谁被撤下、哪些敌人按图禁用或换位、出口开关、旗标与选择）现在记在会话的 `StoryWorld` 里，随存档往返；每次进图由它投影出人物名单——营地 12 人、森林西侧 6 人，摆位、朝向与「开过的箱子不再出现」都从这份状态算出来。
 
@@ -20,7 +20,7 @@
 
 `--storyaudit 700` 是覆盖率的守门指标：把 693 段剧本各跑一遍（只推进状态机不演出），统计每段停在哪。当前 **693 段全部正常结束**（branch / choice / waitEncounter 都已接通；审计中遭遇战自动判胜）。
 
-**任务与战斗**：击杀计数与物品计数都会推进任务目标（265 个 `defeat` 目标 + 151 个 `item` 目标，集齐后任务变「可交付」），HUD 显示当前任务指引（`◆ 任务标题：目标 n/m`），接任务/任务完成有弹窗（`quest-popup`，475 处）。遭遇战按剧本计划换图刷怪，打完分胜负续走。
+**任务与战斗**：击杀计数与物品计数都会推进任务目标（265 个 `defeat` 目标 + 151 个 `item` 目标，集齐后任务变「可交付」），HUD 显示当前任务指引（`◆ 任务标题：目标 n/m`），接任务/任务完成有弹窗（`quest-popup`，475 处）。剧本遭遇战按原版语义挂起与续播：怪在场上打，清场后剧情自己接着走。
 
 **宝箱**：地图上 87 处宝箱摆放每次进图掷一次原生 1..99（普通宝箱 29% 出现，优质宝箱降级后约 11.6%）。走到箱子身边 24 像素、正面朝着它按 `E` 开箱：按地图的宝箱等级（`chestLevel`，没有就用 `lootLevel`，再没有按 1 级）掷一次掉落，保底加成按宝箱档位记账，开出来的东西落在箱子脚下；出场规则里那 100 的槽位基数按原版公式折算（等级相当时约 1%），引出的是「古代的魔箱怪」。箱子 600 毫秒淡出后消失，本次访问不再出现；剧情摆放的一次性宝箱开过之后跨访问也不再出现。
 
@@ -121,6 +121,8 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj
 | `--classselect [职业]` | 直接打开职业选择场景（`--shot` 截版面；`--classstart` 立刻以该职业开局，不给职业就用默认职业） |
 | `--enemycheck` | 档位选中的刷怪点与场上敌人对齐、静止怪不动、主动怪靠近、击败一只后同图重建不再出现（无头也能跑） |
 | `--storycheck` | 剧情世界状态自检：登记物件、`actor-visibility` 在场标记、敌人按图禁用／剧情换位／按名移除、出口开关、存档往返（退出码 0 表示全过） |
+| `--encountercheck` | 直接登记一场两怪的剧本遭遇：怪按实例前缀上场、全灭才算打完、结果写回后撤场（退出码 0 表示全过，配 `--map <有刷怪点的图>`） |
+| `--encounterplay <剧本>` | 跑一段真实的 `waitEncounter` 剧本：自动翻页但**不**自动判胜，剧情停在遭遇战 → 自检代打清场 → 续播结果分支（配 `--map shadow-forest-west --encounterplay event-11`） |
 | `--settingscheck` | 无头自检：开设置页 → 画面开关／移动方式／键位各写一次并重读 → 键盘 W 的轴 → 键位编辑器开合与拖一次普攻（退出码 0 表示全过） |
 | `--movestyle <stick\|dpad>` | 把移动方式摆到某一档（会写进偏好），配 `--shot` 核对摇杆／十字键两种皮 |
 | `--layouteditor` | 开局直接开键位编辑器（配 `--menupage settings` 与 `--shot` 截版面） |
@@ -165,11 +167,8 @@ godot/
 
 前几轮搬完角色卡、名册、存档域层、自动存档、系统页、存读档界面、队伍页、菜单三页的成员化、
 读档开局、操作区 HUD、标题页场景、掉落域层、掉落的世界接线、宝箱、职业选择、设置页与键位编辑器、
-敌人属性与世界敌人名册；这一轮把**剧情世界投影**搬完（见下节）。下一轮从下面任一处接：
+敌人属性与世界敌人名册、剧情世界投影；这一轮把**剧情遭遇战落地**接上（见下节）。下一轮从下面任一处接：
 
-- **剧情遭遇战落地**：`encounter`／`encounter-result` 的世界状态已经能存能读（`StoryWorld`），
-  但场景还没有「按遭遇生成点开打、打完回写结果」那条链路（原版 `encounterSpawnId` 与
-  `world-combat` 的遭遇分支）。
 - **敌人 AI 本体**（`src/domain/enemy-ai.ts`、`enemy-engagement.ts`）：现在只按内容里的
   `behavior.aggression`／`canMove`／`awarenessRangeUnits` 做取舍（none 不动手、passive 挨打才还手、
   不能移动的原地不动），没有仇恨表、巡逻、搜索、回位与技能施放。
@@ -183,7 +182,7 @@ godot/
 
 ```bash
 dotnet build godot/InotiaStory.csproj
-dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 169 条，应全绿
+dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 173 条，应全绿
 "D:/Godot/…/Godot_v4.5.1-stable_mono_win64_console.exe" --path godot --headless -- --autoplay --exitcheck
 ```
 
@@ -193,6 +192,9 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 169 条�
 敌人类再补一条：`--map training-dungeon-two --enemycheck`（退出码 0，日志里档位选中与上场数一致）。
 剧情世界再补一条：`--map training-dungeon-two --storycheck`（退出码 0：登记物件、在场标记、
 敌人禁用／换位／按名移除、出口开关、存档往返六项全过）。
+剧情遭遇战补两条：`--map shadow-forest-west --encountercheck`（退出码 0，上场 2/2、全灭判完成、
+结算后残敌 0）与 `--map shadow-forest-west --encounterplay event-11`（退出码 0，日志依次出现
+`停在 event-11:done:event-11-battle`、`上场 3/3`、`胜利`、`遭遇状态 won`）。
 
 ## 三个关键决定
 
@@ -238,7 +240,7 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 169 条�
 | NPC 交互与任务槽 | `domain/Story/NpcInteraction.cs` + `WorldScene` | 曼哈顿 24 像素选人、任务槽优先级（可交付独占 → 主线 → 支线 → 进行中）、按 E 交互：接取/交付/进度/闲话 |
 | 任务交付与奖励 | `NpcInteraction.Settle` | 收走 `handoverItems`（505 个任务）、发经验/金钱/物品、弹带奖励清单的完成窗 |
 | 任务弹窗 | `Ui/QuestPopup.cs` | 对应内容里 475 处 `quest-popup`，标题 + 正文 + 确定；完成时附奖励清单 |
-| 剧本遭遇战 | `WorldScene.RunEncounterAsync` | 按计划换图刷怪、打完分胜负续走；无头模式自动判胜 |
+| 剧本遭遇战 | `StoryDirector.BuildEncounter` + `WorldEnemyRoster` + `WorldScene.UpdateStoryEncounter` | `waitEncounter` 登记 active 遭遇（实例 id＝剧本:节点:内容 id）、名册按 `instance:spawn` 布怪、全灭判胜／倒下判负、结果写回后续播；无头与自动模式判胜 |
 | 事件触发器 | `domain/Story/StoryEventTable.cs` + `WorldScene.UpdateTriggers` | 593 条事件：region/quest/near/choice/event/map-entry 已接，battle 待战斗系统；每帧检查且先于出口 |
 | 独立演出舞台 | `Scenes/StoryStage.cs` | 照原版 `StoryStageScene`：舞台有自己的地图与玩家演员，世界被隐藏冻结；登场淡入、转身、A* 走位、退场、跟随镜头 |
 | world 命令 | `domain/Story/WorldCommands.cs` + `SceneWorldCommands` | place/remove-character/actor-visibility/travel，在节点演出**之前**执行（原版 prepare → begin 次序）；unknown kind 记跳过 |
@@ -938,8 +940,8 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 169 条�
 ### 世界敌人相关的差异
 
 - ~~剧情世界投影缺席~~：**已补上**（见「本轮：剧情世界投影」）。`enemySpawns`／`visible`／
-  `enemyAvailability` 现在都由 `StoryWorldState` 供数；只剩遭遇战（`encounter` 命令产生的
-  生成点与开打回写）还没接到场景。
+  `enemyAvailability`／`activeEncounters` 现在都由 `StoryWorldState` 供数；遭遇战的刷怪与胜负回写
+  在「本轮：剧情遭遇战落地」里接上。
 - **敌人 AI 只做取舍不做本体**：没有仇恨表、巡逻、搜索、回位、技能施放与反击判定；
   `passive` 的「挨打才还手」用一个 `Aggroed` 记号代替原版的目标/威胁系统。
 - **击杀不发经验**：原版击败按 `enemy-stats` 的 `experience` 结算并给队伍，这里击杀只掷掉落
@@ -991,13 +993,67 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 169 条�
 
 - **快照形状**：原版 `exits`／`choices`／`appearances` 是二元组数组，这里用同内容的字典
   （顺序对玩法没有意义，顺带省掉「重复键」那条校验）。字段名保持一致。
-- **遭遇战只存不开打**：`encounter`／`encounter-result` 的状态能存能读，但场景还没有
-  「按遭遇生成点刷怪、打完回写胜负」这条链路（原版 `encounterSpawnId`）。
+- ~~遭遇战只存不开打~~：**已接上**（见「本轮：剧情遭遇战落地」）。`waitEncounter` 会把遭遇登记成
+  `active` 交给名册布怪，全灭／倒下回填结果，剧情再从 `outcomes.won`／`lost` 续播。
 - **队伍状态只存不发**：`party-buff` 进状态、能随存档往返，但战斗系统未迁，还没有人消费它。
 - **外观替换只作用于地图人物**：`actor-appearance` 在进图投影时生效；舞台演员仍按原角色画。
 - **`exitRules` 未解析**：`campaign.json` 的这条表在本作内容里是空的，解析留给真正需要它的那一轮。
 - **`world` 条件键**：`quest`／`flag`／`choice` 都能求值，`world` 只实现了 `map` 一个键
   （原版还有一份由场景注入的 `worldContext`）。
+
+## 本轮：剧情遭遇战落地（对照 `src/domain/story-runtime.ts` 的 `waitEncounter`、`src/domain/world-enemies.ts` 的遭遇分支、`src/scenes/world-scene.ts` 的胜负回填）
+
+**对应原始文件**：`src/domain/story-runtime.ts` 的 `waitEncounter` 与 `encounterResult`、
+`src/domain/story-director.ts` 的 `encounterResult`、`src/domain/world-enemies.ts` 的
+`activeEncounters`／`completedEncounters`／`encounterSpawnId`、`src/scenes/world-scene.ts` 的
+`handleCombatDefeat` 与每帧「打完的遭遇」循环、`src/debug/headless-story.ts` 的自动判胜。
+
+- **遭遇不再是另开一个战斗场景**。原版 `waitEncounter` 做的事是：把内容里的 `encounter` 复制一份，
+  `mapFromStage` 落到当前地图、`definitionId ??= id`、实例 id 改成 `${run}:${节点}:${内容 id}`、
+  状态置 `active`，然后推一条 `encounter` 世界命令，自己转 waiting。本轮把这一整段照搬进
+  `StoryDirector`（`BuildEncounter`）：`EncounterPlan` 增加 `DefinitionId`，导演多一个
+  `CurrentMap`（场景在 `LoadMap` 里写）供 `mapFromStage` 用；命令经
+  `StoryCommandExecutor.ApplyWorld` 走与 `world` 命令同一个接收端。
+- **挂起与续播**。此前 `PlayStory` 是「遇到遭遇就 `await` 一个循环，赢了才继续」，玩家在全屏战斗里
+  等剧情，跟原版不是一回事。现在照原版的 waiting 语义改成：遇到遭遇 → 记 `_waitingEncounter` →
+  **跳出剧本循环**（`_storyPlaying=false`，操作权交回玩家），事件**不记完成**；清场或倒下后
+  `ResolveStoryEncounter` 回填结果（`ResolveEncounter` 先写 `encounter-result` 再进结果节点），
+  下一帧 `CallDeferred` 续播 `outcomes.won`／`lost`。剧本循环与续播共用 `RunStoryLoop`，
+  真正走完才 `FinishStory`（记 `MarkEventDone`、放掉事件归属）。
+- **名册（`WorldEnemyRoster`）**：`Spawns` 增加 `ActiveEncounters` 那一路——按 `instance:spawn`
+  合成生成点 id（`EncounterSpawnId`），`Respawn` 恒为 false，同一张图上的两场遭遇各记各的血；
+  `CompletedEncounters` 照原版判定「本图、active、有刷怪点、每个生成点都死了」。
+- **胜负回写（`WorldScene`）**：新增 `UpdateStoryEncounter`（每帧、先于战斗循环）——遭遇在别的图
+  就不判定（原版同样只在遭遇所在地图判胜）；本图全灭判胜，主角生命归零判负。旧占位
+  `RunEncounterAsync`（换图 + 自建敌人 + 空格连打）整段删掉；`_encounterActive`／`_encounterWon`
+  两个旗标随之消失，「剧情期间也要能走能打」的四处特判也一并去掉（挂起时本来就不算演出）。
+- **自动链路**：无头／`--autoplay` 没有战斗输入，照原版 `headless-story` 的做法在遭遇那一步直接
+  判胜（写 `encounter-result`，名册随即撤下这场怪）；刷怪点为空的遭遇也按胜利走，免得永远凑不齐
+  清场条件。
+- **调试旗标**：`--encountercheck`（直接登记一场两怪遭遇，验上场／判完成／撤场）、
+  `--encounterplay <剧本>`（跑真实 `event-11`：挂起 → 代打清场 → 续播）。
+- **验证**：173 条域测试全绿（新增 3 条：`waitEncounter` 落成遭遇实例并回填结果、没有结果分支时
+  判负不卡住、名册按实例 id 上场与全灭判定；另修正旧用例「遭遇战把胜负分开续走」的实例 id 期望）；
+  `--map shadow-forest-west --encountercheck` 退出码 0（上场 2/2、结算后残敌 0、刷怪点已清）；
+  `--map shadow-forest-west --encounterplay event-11` 退出码 0（`停在 event-11:done:event-11-battle`
+  → `上场 3/3` → `胜利` → `遭遇状态 won`，剧本 `Active=False`）；`--autoplay --exitcheck`、
+  `--classselect assassin --classstart --autoplay --exitcheck`、`--continue auto`、`--settingscheck`、
+  `--enemycheck`、`--storycheck`、`--chestcheck` 全部照旧通过。
+
+### 剧情遭遇战相关的差异
+
+- **实例 id 里的 run 段用剧本 id**：原版是 `${run.id}:${node.id}:${id}`，Godot 版没有运行实例表，
+  用剧本 id 顶上。同一段剧本重播时 id 仍唯一，跨剧本也不会撞车；只是和原版的字符串不同。
+- **不存运行态**：原版把「waiting 的 run + outcomes」写进 `StoryRuntimeSnapshot`，读档能接着等这场战斗。
+  这里导演本身不进存档，所以**在遭遇战中存档再读档，剧情不会自己续上**（遭遇的怪还在场上，
+  打完也不会接结果分支）。要修得先给导演补一份运行态快照。
+- **判胜只看生成点死亡**：原版 `completedEncounters` 还排除了「被剧情接走（capture）」的生成点，
+  Godot 版没有捕捉机制，所以只判永久死亡／复活计时两种。
+- **战败只有原地满血**：原版战败走 `showDefeat`（复活祈祷／回检查点／读档），这段还没搬；
+  现在遭遇战判负后由 `RevivePlayer` 原地站起来，交给剧本的 lost 分支。
+- **`mapFromStage` 用「当前地图」而不是舞台地图**：原版优先 `run.stage.map`。Godot 版导演没有
+  舞台快照，取 `CurrentMap`（场景在 `LoadMap` 里写），而在 `waitEncounter` 那一刻舞台刚收尾、
+  位置也已提交回正式世界，两者在实际内容里等价。
 
 ## 待迁移（按依赖顺序）
 

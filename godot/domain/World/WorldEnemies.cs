@@ -56,6 +56,12 @@ public interface IStoryEnemyWorld
 
     /// <summary>剧情指定的敌人落点（<c>enemy-location</c> 命令）。</summary>
     IReadOnlyList<WorldSpawn> EnemySpawns(string mapId);
+
+    /// <summary>
+    /// 剧情正在进行的遭遇战（原版 <c>storyWorld.activeEncounters</c>）。
+    /// 名册把它们的刷怪点铺到对应地图上——遭遇战就是地图上多出这几只怪。
+    /// </summary>
+    IReadOnlyList<StoryEncounter> ActiveEncounters { get; }
 }
 
 /// <summary>空剧情世界：没有任何禁用标记、没有剧情落点（新档开局时的实际状态）。</summary>
@@ -70,6 +76,8 @@ public sealed class EmptyStoryEnemyWorld : IStoryEnemyWorld
     public bool Visible(string id) => true;
 
     public IReadOnlyList<WorldSpawn> EnemySpawns(string mapId) => [];
+
+    public IReadOnlyList<StoryEncounter> ActiveEncounters => [];
 }
 
 /// <summary>
@@ -88,6 +96,8 @@ public sealed class StoryWorldEnemyWorld(StoryWorldState world) : IStoryEnemyWor
         .Select(location => new WorldSpawn(
             location.Id, location.EnemyId, location.X, location.Y, Respawn: location.Respawn != false))
         .ToArray();
+
+    public IReadOnlyList<StoryEncounter> ActiveEncounters => world.ActiveEncounters;
 }
 
 /// <summary>一次档位选择可用的外部判断（原版 <c>MapSpawnSelectionOptions</c>）。</summary>
@@ -160,11 +170,9 @@ public static class WorldEnemyRules
 
 /// <summary>
 /// 一张图上的敌人名册（原版 <c>WorldEnemyRoster</c>）：稳定生成点 id、可破坏物替换、
-/// 任务关键敌人，以及与场景实例的对齐（<see cref="Refresh"/> 给出该加谁、该撤谁）。
+/// 任务关键敌人、剧本遭遇战，以及与场景实例的对齐（<see cref="Refresh"/> 给出该加谁、该撤谁）。
 ///
-/// 与原版的差异：剧情世界的 <c>enemySpawns(map)</c> 与 <c>activeEncounters</c> 两个来源
-/// 依旧由空剧情世界给出（空表），等剧情世界投影与遭遇战搬完再接；
-/// <c>session.enterMap</c> 由场景在造名册之前调用（原版在构造函数里调）。
+/// 与原版的差异：<c>session.enterMap</c> 由场景在造名册之前调用（原版在构造函数里调）。
 /// </summary>
 public sealed class WorldEnemyRoster : EnemyRoster
 {
@@ -246,10 +254,34 @@ public sealed class WorldEnemyRoster : EnemyRoster
             value.AddRange(_story.EnemySpawns(_mapId));
             value.AddRange(_session.Chests.Spawns.Select(WorldSpawn.From));
 
+            // 剧本遭遇战：每场遭遇有自己的实例 id，同图两场同名敌人也各记各的血。
+            value.AddRange(_story.ActiveEncounters
+                .Where(encounter => encounter.Map == _mapId)
+                .SelectMany(encounter => encounter.Spawns.Select(spawn => new WorldSpawn(
+                    EncounterSpawnId(encounter.Id, spawn.Id), spawn.EnemyId, spawn.X, spawn.Y,
+                    Respawn: false))));
+
             _spawnsCache = (key, value);
             return value;
         }
     }
+
+    /// <summary>
+    /// 已经打完的遭遇战（原版 <c>completedEncounters()</c>）：本图、状态 active、
+    /// 有刷怪点，且每个生成点都死了（被剧情接走的捕捉不算击杀）。
+    /// </summary>
+    public IReadOnlyList<StoryEncounter> CompletedEncounters =>
+        _story.ActiveEncounters
+            .Where(encounter => encounter.Map == _mapId && encounter.Spawns.Count > 0)
+            .Where(encounter => encounter.Spawns.All(spawn =>
+            {
+                var state = _session.EnemyVitals(EncounterSpawnId(encounter.Id, spawn.Id));
+                return state.DeadPermanently || state.DeadUntilMs is not null;
+            }))
+            .ToArray();
+
+    /// <summary>一场遭遇里某个刷怪点的稳定 id（原版 <c>encounterSpawnId</c>）。</summary>
+    public static string EncounterSpawnId(string encounter, string spawn) => $"{encounter}:{spawn}";
 
     /// <summary>某个生成点当前对应的刷怪点；死亡结算要靠它拿到真实敌人身份。</summary>
     public WorldSpawn? Source(string id) => _sources.GetValueOrDefault(id);

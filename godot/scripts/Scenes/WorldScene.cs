@@ -203,8 +203,17 @@ public partial class WorldScene : Node2D
     private readonly HashSet<string> _unsupportedStoryTypes = [];
 
     // ── 剧本遭遇战 ────────────────────────────────────────────────────────
-    private bool _encounterActive;
-    private bool? _encounterWon;
+    /// <summary>
+    /// 正在等玩家打完的遭遇实例 id（原版剧本 run 的 <c>waiting.encounter</c>）。
+    /// 剧本停在 waitEncounter 就交回操作权，清场（或主角倒下）后从这里回填结果续走。
+    /// </summary>
+    private string? _waitingEncounter;
+
+    /// <summary>这一次剧本玩完后要记「已完成」的事件 id；遭遇战挂起期间保留，续播结束才落账。</summary>
+    private string? _storyOwnerScript;
+
+    /// <summary>给 <c>--encounterplay</c> 用：自动翻页但不要自动判胜，让遭遇战真的挂起等清场。</summary>
+    private bool _suppressEncounterAutoWin;
 
     // ── 战斗（--arena 模式） ─────────────────────────────────────────────
     private bool _arena;
@@ -403,6 +412,10 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--craftcheck") >= 0) BeginCraftCheck();
         if (Array.IndexOf(arguments, "--chestcheck") >= 0) BeginChestCheck();
         if (Array.IndexOf(arguments, "--storycheck") >= 0) BeginStoryCheck();
+        if (Array.IndexOf(arguments, "--encountercheck") >= 0) BeginEncounterCheck();
+        var encounterPlay = Array.IndexOf(arguments, "--encounterplay");
+        if (encounterPlay >= 0 && encounterPlay + 1 < arguments.Length)
+            BeginEncounterPlay(arguments[encounterPlay + 1]);
         if (Array.IndexOf(arguments, "--enemycheck") >= 0) BeginEnemyCheck();
         if (Array.IndexOf(arguments, "--settingscheck") >= 0) BeginSettingsCheck();
 
@@ -1149,6 +1162,155 @@ public partial class WorldScene : Node2D
         GetTree().Quit(ok ? 0 : 1);
     }
 
+    /// <summary>
+    /// <c>--encountercheck</c>：剧本遭遇战的世界一侧。
+    ///
+    /// 原版遭遇战的敌人不是另开一个战斗场景，而是「剧情世界多了一场 active 遭遇，
+    /// 名册把它铺到场上」。这里直接登记一场两怪的遭遇，验证四件事：
+    /// 怪按时上场（带实例前缀）、全灭才算打完、结果写回后撤场、清场判定不会误报。
+    /// 配 <c>--map shadow-forest-west --encountercheck</c> 跑。
+    /// </summary>
+    private async void BeginEncounterCheck()
+    {
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        if (_mapRoster is null)
+        {
+            GD.Print($"[encountercheck] 这张图没有名册，无法验证");
+            GetTree().Quit(1);
+            return;
+        }
+
+        _battle ??= _loader.Battle;
+        var enemyId = _mapRoster.Spawns.Select(spawn => spawn.EnemyId).FirstOrDefault()
+                      ?? _battle.Enemies.FirstOrDefault()?.Id ?? string.Empty;
+        if (enemyId.Length == 0)
+        {
+            GD.Print("[encountercheck] 找不到可用的敌人定义");
+            GetTree().Quit(1);
+            return;
+        }
+
+        const string id = "check:encounter";
+        _session.StoryWorld.Apply(new EncounterCommand(new StoryEncounter
+        {
+            Id = id,
+            DefinitionId = "check-encounter",
+            Map = _map.Id,
+            Status = "active",
+            Spawns =
+            [
+                new StoryEncounterSpawn { Id = "e0", EnemyId = enemyId, X = _position.X + 240f, Y = _position.Y },
+                new StoryEncounterSpawn { Id = "e1", EnemyId = enemyId, X = _position.X + 240f, Y = _position.Y + 32f },
+            ],
+        }));
+
+        for (var frame = 0; frame < 4; frame += 1)
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        string Key(string spawn) => WorldEnemyRoster.EncounterSpawnId(id, spawn);
+        var spawned = _enemies.Count(enemy => enemy.SpawnKey is not null && enemy.SpawnKey.StartsWith(id + ":", StringComparison.Ordinal));
+        var completedBefore = _mapRoster.CompletedEncounters.Count;
+        GD.Print($"[encountercheck] 登场 {spawned}/2，已打计数 {completedBefore}");
+        var ok = spawned == 2 && completedBefore == 0;
+
+        foreach (var spawn in new[] { "e0", "e1" })
+        {
+            var enemy = _enemies.FirstOrDefault(node => node.SpawnKey == Key(spawn));
+            if (enemy is null)
+            {
+                ok = false;
+                continue;
+            }
+
+            KillEnemy(enemy);
+        }
+
+        for (var frame = 0; frame < 4; frame += 1)
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        var completed = _mapRoster.CompletedEncounters.Any(encounter => encounter.Id == id);
+        GD.Print($"[encountercheck] 全灭后判完成={(completed ? "是" : "否")}");
+        ok &= completed;
+
+        // 结果写回剧情世界：遭遇离开 active，名册不再往场上布这场怪。
+        _session.StoryWorld.Apply(new EncounterResultCommand(id, "won"));
+        for (var frame = 0; frame < 4; frame += 1)
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        var left = _enemies.Count(enemy => enemy.SpawnKey is not null && enemy.SpawnKey.StartsWith(id + ":", StringComparison.Ordinal));
+        var stillSpawned = _mapRoster.Spawns.Any(spawn => spawn.Id.StartsWith(id + ":", StringComparison.Ordinal));
+        GD.Print($"[encountercheck] 结算后残敌 {left}，刷怪点{(stillSpawned ? "仍在（错）" : "已清")}");
+        ok &= left == 0 && !stillSpawned;
+
+        GD.Print($"[encountercheck] 通过：{ok}");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>
+    /// <c>--encounterplay &lt;剧本&gt;</c>：把一段带 <c>waitEncounter</c> 的真实剧本跑成
+    /// 「剧情停 → 玩家打 → 清场 → 剧情续」。
+    ///
+    /// 对白自动翻页，但不自动判胜：清场由自检代劳（把场上的遭遇怪逐个击倒），
+    /// 用来验证挂起与续播这条链路真的接上了。配
+    /// <c>--map shadow-forest-west --encounterplay event-11</c> 跑。
+    /// </summary>
+    private async void BeginEncounterPlay(string scriptId)
+    {
+        _autoStory = true;               // 对白自动翻页、走位直接落位
+        _hold = true;                    // 续播结束也别自己退出，这里要自己判
+        _suppressEncounterAutoWin = true; // 遭遇战要真的挂起等清场
+
+        PlayStory(scriptId);
+
+        var guard = 0;
+        while (_waitingEncounter is null && _storyPlaying && guard++ < 3600)
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        var id = _waitingEncounter;
+        if (id is null)
+        {
+            GD.Print($"[encounterplay] {scriptId} 没停在遭遇战（剧情播放中={_storyPlaying}）");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var encounter = _session.StoryWorld.Encounter(id);
+        var expected = encounter?.Spawns.Count ?? 0;
+        GD.Print($"[encounterplay] 停在 {id}：{expected} 个生成点，地图 {encounter?.Map}");
+
+        // 等名册把这场遭遇的怪布到场上（名册每帧对齐）。
+        var prefix = id + ":";
+        guard = 0;
+        while (guard++ < 120 &&
+               !_enemies.Any(enemy => enemy.SpawnKey is not null &&
+                                      enemy.SpawnKey.StartsWith(prefix, StringComparison.Ordinal)))
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        var spawned = _enemies.Count(enemy => enemy.SpawnKey is not null &&
+                                              enemy.SpawnKey.StartsWith(prefix, StringComparison.Ordinal));
+        GD.Print($"[encounterplay] 上场 {spawned}/{expected}");
+        var ok = expected > 0 && spawned == expected;
+
+        foreach (var enemy in _enemies
+                     .Where(node => node.SpawnKey is not null &&
+                                    node.SpawnKey.StartsWith(prefix, StringComparison.Ordinal))
+                     .ToArray())
+            KillEnemy(enemy);
+
+        // 清场 → 判定 → 结果写回 → 续播结果分支，三件事都收干净才算通过。
+        guard = 0;
+        while (guard++ < 3600 && (_waitingEncounter is not null || _storyPlaying || _story.Active))
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        var status = _session.StoryWorld.Encounter(id)?.Status;
+        GD.Print($"[encounterplay] 续播结束：遭遇状态 {status}，剧本运行中={_story.Active}");
+        ok &= status == "won";
+
+        GD.Print($"[encounterplay] 通过：{ok}");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
     private async void BeginChestCheck()    {
         // 宝箱全都有出现判定（每次进图 1..99 掷一次），所以没掷出来就重进一次图。
         MapNpc? chest = null;
@@ -1215,8 +1377,8 @@ public partial class WorldScene : Node2D
         var seconds = (float)delta;
         _session.Advance((long)(seconds * 1000f));
 
-        // 遭遇战里玩家必须能动：剧情只冻结算与触发，不冻结操作。
-        var axis = _storyPlaying && !_encounterActive
+        // 剧情演出期间冻结走位；遭遇战是交回操作权的，不属于演出。
+        var axis = _storyPlaying
             ? Vec2.Zero
             : MovementSolver.NormalizeAxis(CombineAxes());
 
@@ -1241,15 +1403,16 @@ public partial class WorldScene : Node2D
             _player.UpdateMotion(Vec2.Zero, false);
         }
 
-        // 遭遇战在剧情里也要照常打；其余情况剧情演出期间冻结世界。
-        if (_encounterActive) UpdateCombat(seconds);
-        else if (!_storyPlaying)
+        // 遭遇战不挡操作：剧本停在 waitEncounter 之后，世界照常跑，玩家自己打。
+        if (!_storyPlaying)
         {
             UpdateExitLock();
             SyncMapEnemies();
             // 剧情按名移除的敌人在这里落地（原版 applyStoryEnemyRemovals）：不算击杀，不发奖励。
             ApplyStoryEnemyRemovals();
-            // 正式地图里一旦有敌人（宝箱怪、景物怪），战斗循环就要照常跑——
+            // 剧本遭遇战的胜负判定要先于战斗：倒下这一帧就报败北，别先被原地复活盖过去。
+            UpdateStoryEncounter();
+            // 正式地图里一旦有敌人（宝箱怪、景物怪、遭遇怪），战斗循环就要照常跑——
             // 原版世界战斗一直是开着的，这里此前只有竞技场与遭遇战会驱动。
             if (_arena || _enemies.Count > 0) UpdateCombat(seconds);
 
@@ -1324,7 +1487,7 @@ public partial class WorldScene : Node2D
 
         if (_hud is null) return;
         var route = _route is null ? string.Empty : $"  →  {_route.State}";
-        var health = _arena || _encounterActive || _enemies.Count > 0
+        var health = _arena || _waitingEncounter is not null || _enemies.Count > 0
             ? $"  生命 {_playerHealth}/{_playerFighter.MaxHealth}  攻 {_panel.PhysicalAttack}  敌人 {_enemies.Count}"
             : string.Empty;
         SetHudLine(_hud, $"{_map.Name}  v{_session.Visit}  {FacingLabel(_player.Facing)}  " +
@@ -1714,7 +1877,7 @@ public partial class WorldScene : Node2D
 
         // 剧情演出期间点地面不该变成走路：这一下多半是在点对话框翻页，
         // 对话框本身现在不吃鼠标（原版就是点画面任意处翻页）。
-        if (_storyPlaying && !_encounterActive) return;
+        if (_storyPlaying) return;
 
         var target = GetGlobalMousePosition();
         if (!_grid.CanStandOnTerrain(target.X, target.Y)) return;   // 点到墙里就当作没点
@@ -1737,6 +1900,9 @@ public partial class WorldScene : Node2D
         _grid = new CollisionGrid(_map);
         _route = null;
         _spawnedActors = 0;
+
+        // 剧本的 mapFromStage 要问「现在在哪张图」；换图与切图都从这里过，一并更新。
+        _story.CurrentMap = mapId;
 
         // 正常流程舞台在剧情收尾时就释放了；这里兜底关掉（比如遭遇战换图）。
         if (_stage.Active) _stage.Release();
@@ -2305,25 +2471,60 @@ public partial class WorldScene : Node2D
             UpdateEnemy(enemy, seconds);
         }
 
-        // 遭遇战的胜负在这里判定：清场即胜，倒下即败。
-        if (_encounterActive)
-        {
-            if (_enemies.Count == 0)
-            {
-                _encounterWon = true;
-                _encounterActive = false;
-            }
-            else if (_playerHealth <= 0)
-            {
-                _encounterWon = false;
-                _encounterActive = false;
-            }
-
-            return;
-        }
+        // 遭遇战的胜负在 UpdateStoryEncounter 里判定：那是「清场」或「倒下」之后
+        // 交回剧本的一次结算，不属于战斗循环本身。
 
         if (_playerHealth <= 0) RevivePlayer();
     }
+
+    /// <summary>
+    /// 剧本遭遇战的胜负（原版 world-scene 每帧查 <c>combat.completedStoryEncounters</c>）。
+    ///
+    /// 胜：本图这场遭遇的每个生成点都躺下了；负：主角生命归零。
+    /// 只有遭遇就在当前这张图时才判定——别的图上的遭遇要等剧情把人送过去。
+    /// </summary>
+    private void UpdateStoryEncounter()
+    {
+        if (_waitingEncounter is not { Length: > 0 } id) return;
+
+        var encounter = _session.StoryWorld.Encounter(id);
+        if (encounter is null || encounter.Status != "active") return;
+        if (encounter.Map != _map.Id) return;
+
+        if (_playerHealth <= 0)
+        {
+            ResolveStoryEncounter(false);
+            return;
+        }
+
+        if (_mapRoster?.CompletedEncounters.Any(completed => completed.Id == id) == true)
+            ResolveStoryEncounter(true);
+    }
+
+    /// <summary>
+    /// 把结果交回剧本并续播结果分支。内容没配这一支时剧本就此结束
+    /// （原版会报「剧情遭遇未配置结果」，这里只记一行日志，不把玩家卡在空转里）。
+    /// </summary>
+    private void ResolveStoryEncounter(bool won)
+    {
+        var id = _waitingEncounter;
+        if (id is null) return;
+        _waitingEncounter = null;
+
+        GD.Print($"[encounter] {id} {(won ? "胜利" : "败北")}");
+
+        if (!_story.ResolveEncounter(won))
+        {
+            GD.Print($"[story] 遭遇 {id} 没有 {(won ? "won" : "lost")} 分支，剧本结束");
+            FinishStory(_storyOwnerScript);
+            _storyOwnerScript = null;
+            return;
+        }
+
+        // 从当前帧里直接开演会让演出插进这一帧剩下的逻辑；推到下一帧再续。
+        Callable.From(ContinueStory).CallDeferred();
+    }
+
 
     private void PlayerAttack()
     {
@@ -3499,7 +3700,9 @@ public partial class WorldScene : Node2D
         _layoutEditor.Closed = CloseControlEditor;
         layer.AddChild(_layoutEditor);
 
-        _story = new StoryDirector(_loader.Campaign, _journal, _bag, _session, new SceneWorldCommands(this));
+        // 同一段剧本被重跑时用序号避让实例 id（原版靠运行实例 id）；读档后也知道哪些 id 已用过。
+        _story = new StoryDirector(_loader.Campaign, _journal, _bag, _session, new SceneWorldCommands(this),
+            id => _session.StoryWorld.Encounter(id) is not null);
         _tracker = new QuestTracker(_loader.Campaign, _journal);
     }
 
@@ -3555,6 +3758,27 @@ public partial class WorldScene : Node2D
     /// </summary>
     private async void PlayStory(string scriptId)
     {
+        _storyOwnerScript = scriptId;
+        _story.Start(scriptId);
+        await RunStoryLoop();
+    }
+
+    /// <summary>
+    /// 遭遇战打完，接着演结果分支（原版 <c>storyRuntime.encounterResult</c> 恢复 waitEncounter 的运行）。
+    /// 导演已经进了结果节点，这里只把「从当前节点往下演」再跑一遍。
+    /// </summary>
+    private async void ContinueStory() => await RunStoryLoop();
+
+    /// <summary>
+    /// 从导演当前所在的节点往下演到「剧本结束」或「停在遭遇战」。
+    ///
+    /// 停在 <c>waitEncounter</c> 时**不**记事件完成：原版那一段的运行状态是 waiting，
+    /// 结果回来后续播，最后才在 <c>end</c> 上落账。
+    /// </summary>
+    private async Task RunStoryLoop()
+    {
+        var scriptId = _storyOwnerScript ?? _story.ScriptId ?? string.Empty;
+
         _storyPlaying = true;
         _dialogue.AutoAdvance = _autoStory;
 
@@ -3565,8 +3789,6 @@ public partial class WorldScene : Node2D
         var commandMark = _story.CommandLog.Count;
         var skippedMark = _story.SkippedCommands.Count;
         var unknownMark = _story.UnknownConditions.Count;
-
-        _story.Start(scriptId);
 
         var played = 0;
         var startedAt = Time.GetTicksMsec();
@@ -3582,9 +3804,24 @@ public partial class WorldScene : Node2D
 
             if (step.Kind == StoryStepKind.Encounter)
             {
-                var won = await RunEncounterAsync(step.Encounter!);
-                _story.ResolveEncounter(won);
-                continue;
+                var plan = step.Encounter!;
+
+                // 无头与自动演出没有战斗输入，按原版 headless-story 的做法直接判胜；
+                // 没有刷怪点的遭遇也没有可打的东西，同样按胜利走（否则永远凑不齐清场条件）。
+                // 判胜会写 encounter-result，名册随即撤下这场遭遇的怪。
+                if (!_suppressEncounterAutoWin &&
+                    (_autoStory || DisplayServer.GetName() == "headless" || plan.Spawns.Count == 0))
+                {
+                    GD.Print($"[encounter] {plan.Id} 自动判胜（自动模式或没有刷怪点）");
+                    _story.ResolveEncounter(true);
+                    continue;
+                }
+
+                // 真正的遭遇战：剧本转「等待」，操作权交回玩家，清场后由 UpdateStoryEncounter 续走。
+                _waitingEncounter = plan.Id;
+                GD.Print($"[encounter] {plan.Id} 开打：{plan.Spawns.Count} 个生成点，" +
+                         $"地图 {plan.Map}，当前 {_map.Id}");
+                break;
             }
 
             played++;
@@ -3594,11 +3831,16 @@ public partial class WorldScene : Node2D
         _dialogue.Close();
         _storyPlaying = false;
         CommitStage();
-        _journal.MarkEventDone(scriptId);
         _autoSaver.Request(AutoSaveReason.StoryEvent, (long)Time.GetTicksMsec());
 
-        // 自动链路：剧情播完如果还挂着切图检查（开场挡住了走路），重新出发。
-        if (_exitCheck) BeginExitCheck();
+        // 停在遭遇战：事件尚未完成，不记 done、不触发自动退出（自动模式上面已经直接判胜）。
+        if (_waitingEncounter is not null)
+        {
+            GD.Print($"[story] {scriptId} 停在遭遇战 {_waitingEncounter}，打完再续");
+            return;
+        }
+
+        FinishStory(scriptId);
 
         var elapsed = Time.GetTicksMsec() - startedAt;
         var commands = _story.CommandLog.Skip(commandMark).ToList();
@@ -3633,6 +3875,19 @@ public partial class WorldScene : Node2D
         // --hold：演完留在世界里，配合 --shot 截「剧情之后」的画面（任务指引等）。
         if (_autoStory && !_placementCheck && !_exitCheck && !_hold) GetTree().Quit();
         if (_placementCheck) CompletePlacementCheck();
+    }
+
+    /// <summary>
+    /// 一段剧本真正走完（不是停在遭遇战）：记事件完成，放掉这次剧本的归属。
+    /// 遭遇战挂起再续播时仍记原来的那个事件，避免结果分支被算成另一条事件。
+    /// </summary>
+    private void FinishStory(string? scriptId)
+    {
+        if (scriptId is { Length: > 0 }) _journal.MarkEventDone(scriptId);
+        _storyOwnerScript = null;
+
+        // 自动链路：剧情播完如果还挂着切图检查（开场挡住了走路），重新出发。
+        if (_exitCheck) BeginExitCheck();
     }
 
     /// <summary>回出生地图，看剧情旗标换来的 NPC 摆放有没有生效。</summary>
@@ -3847,66 +4102,6 @@ public partial class WorldScene : Node2D
     {
         if (_mapRoot is not null) _mapRoot.Visible = true;
         if (_player is not null) _player.Visible = true;
-    }
-
-    private async Task<bool> RunEncounterAsync(EncounterPlan plan)
-    {
-        if (_autoStory || plan.Spawns.Count == 0)
-        {
-            GD.Print($"[encounter] {plan.Id} 自动判胜（无头模式或没有刷怪点）");
-            return true;
-        }
-
-        _encounterActive = true;
-        _encounterWon = null;
-        _dialogue.Close();
-        _stage.ReleaseCamera();
-
-        if (plan.Map.Length > 0 && plan.Map != _map.Id)
-        {
-            var target = _loader.LoadMap(plan.Map);
-            var spawn = FindStandable(new CollisionGrid(target), new Vec2(target.Width / 2f, target.Height / 2f));
-            LoadMap(plan.Map, spawn, "south");
-        }
-
-        _battle ??= _loader.Battle;
-        _enemies.Clear();
-
-        foreach (var spawn in plan.Spawns)
-        {
-            var definition = _battle.Enemies.FirstOrDefault(enemy => enemy.Id == spawn.EnemyId);
-            if (definition is null)
-            {
-                GD.PushWarning($"[encounter] 找不到敌人 {spawn.EnemyId}，跳过");
-                continue;
-            }
-
-            var enemy = new EnemyNode { Name = spawn.Id };
-            _entities.AddChild(enemy);
-            enemy.SetupEnemy(definition, _textures);
-            enemy.Position = new Vector2(spawn.X, spawn.Y);
-            _enemies.Add(enemy);
-        }
-
-        if (_enemies.Count == 0)
-        {
-            _encounterActive = false;
-            GD.Print($"[encounter] {plan.Id} 没有可刷的敌人，按胜利处理");
-            return true;
-        }
-
-        GD.Print($"[encounter] {plan.Id} 开打：{_enemies.Count} 名敌人，空格或 J 攻击");
-
-        while (_encounterActive) await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
-
-        foreach (var enemy in _enemies.ToList()) enemy.QueueFree();
-        _enemies.Clear();
-
-        var result = _encounterWon == true;
-        if (!result) RevivePlayer();
-
-        GD.Print($"[encounter] {plan.Id} {(result ? "胜利" : "败北")}");
-        return result;
     }
 
     // ── 剧情触发器 ────────────────────────────────────────────────────────

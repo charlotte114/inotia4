@@ -66,6 +66,13 @@ public sealed class StoryDirector
     private readonly Dictionary<string, Dictionary<string, StoryNode>> _index = new();
     private readonly HashSet<string> _unknownConditions = new();
 
+    /// <summary>
+    /// 这个遭遇实例 id 是否已经被登记过。原版靠运行实例 id 保证唯一；Godot 版没有运行表，
+    /// 同一段剧本被两个触发器各跑一次时得自己避让（否则剧情世界会报「遭遇实例已经存在」）。
+    /// 没接这条查询时（域测试里）退回原版形状的 id。
+    /// </summary>
+    private readonly Func<string, bool>? _encounterExists;
+
     private StoryScript? _script;
     private StoryNode? _node;
     private int _indexInNode;
@@ -76,14 +83,18 @@ public sealed class StoryDirector
     /// <summary>正在等待结果的战斗；<see cref="ResolveEncounter"/> 之后清空。</summary>
     private StoryExit? _pendingEncounter;
 
+    /// <summary>挂起中的遭遇实例 id；世界提交结果时按它回填。</summary>
+    private string? _pendingEncounterId;
+
     public StoryDirector(
         CampaignContent campaign, QuestJournal? journal = null,
         Character.Bag? inventory = null, Session? session = null,
-        IWorldCommandSink? worldSink = null)
+        IWorldCommandSink? worldSink = null, Func<string, bool>? encounterExists = null)
     {
         _campaign = campaign;
         Journal = journal ?? new QuestJournal();
         _executor = new StoryCommandExecutor(Journal, inventory, session, campaign, worldSink);
+        _encounterExists = encounterExists;
     }
 
     /// <summary>脚本推进出来的任务与旗标状态。</summary>
@@ -94,6 +105,15 @@ public sealed class StoryDirector
     public string? ScriptId { get; private set; }
 
     public string? NodeId => _node?.Id;
+
+    /// <summary>
+    /// 当前所在地图（原版 <c>StoryRuntimePort.currentMap()</c>）。没有舞台的遭遇战
+    /// 用 <c>mapFromStage</c> 时靠它落到玩家脚下的这张图。由场景在换图后写入。
+    /// </summary>
+    public string? CurrentMap { get; set; }
+
+    /// <summary>挂起中的遭遇实例 id；没在等战斗时为 <c>null</c>。</summary>
+    public string? PendingEncounterId => _pendingEncounterId;
 
     /// <summary>本次剧本里真正写进世界的命令。</summary>
     public IReadOnlyList<string> CommandLog => _executor.Applied;
@@ -108,6 +128,7 @@ public sealed class StoryDirector
     {
         _chosen = null;
         _pendingEncounter = null;
+        _pendingEncounterId = null;
         Enter(scriptId, null);
     }
 
@@ -118,24 +139,33 @@ public sealed class StoryDirector
     public void Choose(string optionValue) => _chosen = optionValue;
 
     /// <summary>
-    /// 剧本战斗有了结果。胜走 <c>outcomes.won</c>，败走 <c>outcomes.lost</c>；
-    /// 原版大多只配了胜利分支——败了却没有去处时按「剧本结束」处理，不静默重开。
+    /// 剧本战斗有了结果。胜走 <c>outcomes.won</c>，败走 <c>outcomes.lost</c>。
+    ///
+    /// 先把结果写回剧情世界（原版 <c>encounter-result</c> 命令：遭遇状态从 <c>active</c>
+    /// 变 <c>won</c>／<c>lost</c>，名册据此撤下还没死的敌人），再进结果节点。
+    /// 返回是否真的接上了下一段——内容没配这一支时按「剧本结束」处理，不静默重开。
     /// </summary>
-    public void ResolveEncounter(bool won)
+    public bool ResolveEncounter(bool won)
     {
-        if (_pendingEncounter is null) return;
+        if (_pendingEncounter is null) return false;
 
         var exit = _pendingEncounter;
+        var id = _pendingEncounterId;
         _pendingEncounter = null;
+        _pendingEncounterId = null;
+
+        if (id is not null)
+            _executor.ApplyWorld(new EncounterResultCommand(id, won ? "won" : "lost"));
 
         var target = won ? exit.Outcomes?.Won : exit.Outcomes?.Lost;
         if (target?.Script is null || target.Node is null)
         {
             Active = false;
-            return;
+            return false;
         }
 
         Enter(target.Script, target.Node);
+        return true;
     }
 
     /// <summary>
@@ -221,9 +251,29 @@ public sealed class StoryDirector
                 }
 
                 case "waitEncounter":
-                    // 剧本战斗由视图层执行；打完必须调 ResolveEncounter 续走，否则剧本停在这里。
+                {
+                    // 原版 story-runtime 的 waitEncounter 分支：登记一个 active 遭遇到剧情世界，
+                    // 自己转成「等待」；敌人由世界名册按 activeEncounters 布到场上。
+                    // 打完由视图层回填结果（ResolveEncounter），剧本才继续。
+                    var plan = BuildEncounter(exit.Encounter);
+                    _executor.ApplyWorld(new EncounterCommand(new StoryEncounter
+                    {
+                        Id = plan.Id,
+                        DefinitionId = plan.DefinitionId,
+                        Map = plan.Map,
+                        Status = "active",
+                        Spawns = plan.Spawns
+                            .Select(spawn => new StoryEncounterSpawn
+                            {
+                                Id = spawn.Id, EnemyId = spawn.EnemyId, X = spawn.X, Y = spawn.Y,
+                            })
+                            .ToList(),
+                    }));
+
                     _pendingEncounter = exit;
-                    return StoryStep.EncounterStep(ParseEncounter(exit.Encounter));
+                    _pendingEncounterId = plan.Id;
+                    return StoryStep.EncounterStep(plan);
+                }
 
                 default:
                     Active = false;
@@ -265,6 +315,45 @@ public sealed class StoryDirector
             Map = StoryType.Text(encounter, "map"),
             Spawns = spawns,
         };
+    }
+
+    /// <summary>
+    /// 把内容里的 <c>encounter</c> 变成这次的实例：补上实例 id、解析 <c>mapFromStage</c>。
+    ///
+    /// 原版写成 <c>`${run.id}:${node.id}:${encounter.id}`</c>；Godot 版没有运行实例表，
+    /// 用剧本 id 代替 run id——同一段剧本重播时实例 id 依旧唯一，且同一个 id 不会跨剧本撞车。
+    /// </summary>
+    private EncounterPlan BuildEncounter(JsonElement raw)
+    {
+        var plan = ParseEncounter(raw);
+        var definitionId = plan.Id;
+        var map = plan.Map;
+        var fromStage = StoryType.Bool(raw, "mapFromStage");
+        if (fromStage) map = CurrentMap ?? map;
+
+        return new EncounterPlan
+        {
+            // 原版先 `definitionId ??= id` 再改名：内容没写 id 时两者相同。
+            Id = UniqueEncounterId($"{ScriptId}:{_node?.Id}:{definitionId}"),
+            DefinitionId = definitionId,
+            Map = map,
+            Spawns = plan.Spawns,
+        };
+    }
+
+    /// <summary>
+    /// 同一段剧本被重跑时（两个触发器共用一个脚本，或读了旧档再触发）给实例 id 加序号，
+    /// 与 <c>StoryWorldState</c> 的「实例已经存在」校验共存。第一场仍用不带序号的那个 id。
+    /// </summary>
+    private string UniqueEncounterId(string baseId)
+    {
+        if (_encounterExists is null) return baseId;
+
+        var id = baseId;
+        for (var serial = 2; _encounterExists(id); serial += 1)
+            id = $"{baseId}#{serial}";
+
+        return id;
     }
 
     private void Enter(string scriptId, string? nodeId)

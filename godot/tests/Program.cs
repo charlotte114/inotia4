@@ -852,7 +852,9 @@ run.Case("遭遇战把胜负分开续走", () =>
     winner.Start("s");
     var step = winner.Next();
     run.Equal(StoryStepKind.Encounter, step.Kind);
-    run.Equal("b1", step.Encounter!.Id);
+    // 实例 id 带剧本与节点前缀（原版 `${run.id}:${node.id}:${id}`），避免同一段剧本重播时撞车。
+    run.Equal("s:fight:b1", step.Encounter!.Id);
+    run.Equal("b1", step.Encounter.DefinitionId);
     run.Equal(1, step.Encounter.Spawns.Count);
     run.Equal("enemy-bat-1", step.Encounter.Spawns[0].EnemyId);
     winner.ResolveEncounter(true);
@@ -5126,6 +5128,144 @@ run.Case("进图条件摆放：条件成立才摆，且只活一次访问", () =
         "换图后进图人物失效");
 });
 
+run.Case("剧本 waitEncounter：落成遭遇实例写进剧情世界，结果回填后才续走", () =>
+{
+    const string json = """
+    {
+      "scripts": {
+        "s": {
+          "entry": "prep",
+          "nodes": [
+            {
+              "id": "prep",
+              "presentation": [],
+              "commands": [],
+              "exit": {
+                "type": "waitEncounter",
+                "encounter": {
+                  "id": "battle",
+                  "map": "declared-map",
+                  "mapFromStage": true,
+                  "status": "prepared",
+                  "spawns": [
+                    { "id": "enemy-0", "enemyId": "enemy-bat-1", "x": 10, "y": 20 },
+                    { "id": "enemy-1", "enemyId": "enemy-bat-1", "x": 30, "y": 40 }
+                  ]
+                },
+                "outcomes": {
+                  "won": { "script": "s", "node": "won" },
+                  "lost": { "script": "s", "node": "lost" }
+                }
+              }
+            },
+            { "id": "won", "presentation": [{ "type": "dialogue", "text": "赢了" }], "commands": [], "exit": { "type": "end" } },
+            { "id": "lost", "presentation": [{ "type": "dialogue", "text": "输了" }], "commands": [], "exit": { "type": "end" } }
+          ]
+        }
+      }
+    }
+    """;
+
+    var campaign = JsonSerializer.Deserialize<CampaignContent>(json)!;
+    var world = new StoryWorldState();
+    var director = new StoryDirector(campaign, new QuestJournal(), worldSink: new WorldStateSink(world));
+    director.CurrentMap = "stage-map";
+    director.Start("s");
+
+    var step = director.Next();
+    run.Equal(StoryStepKind.Encounter, step.Kind);
+    run.Equal("s:prep:battle", step.Encounter!.Id, "实例 id＝剧本:节点:内容 id");
+    run.Equal("battle", step.Encounter.DefinitionId, "内容里的 id 留着，重播也认得同一场战斗");
+    run.Equal("stage-map", step.Encounter.Map, "mapFromStage 落到当前地图");
+    run.Equal(2, step.Encounter.Spawns.Count);
+
+    var encounter = world.Encounter("s:prep:battle")!;
+    run.Equal("active", encounter.Status, "登记成 active，名册才会把怪布到场上");
+    run.Equal("stage-map", encounter.Map);
+
+    run.True(director.ResolveEncounter(true), "配了 won 分支就要接上");
+    run.Equal("won", world.Encounter("s:prep:battle")!.Status, "结果写回剧情世界");
+    run.Equal("赢了", StoryType.Text(director.Next().Item, "text"));
+});
+
+run.Case("剧本遭遇没有结果分支时判负也不卡住", () =>
+{
+    const string json = """
+    {
+      "scripts": {
+        "s": {
+          "entry": "prep",
+          "nodes": [
+            {
+              "id": "prep",
+              "presentation": [],
+              "commands": [],
+              "exit": {
+                "type": "waitEncounter",
+                "encounter": { "id": "battle", "map": "m", "spawns": [] },
+                "outcomes": {}
+              }
+            }
+          ]
+        }
+      }
+    }
+    """;
+
+    var campaign = JsonSerializer.Deserialize<CampaignContent>(json)!;
+    var world = new StoryWorldState();
+    var director = new StoryDirector(campaign, new QuestJournal(), worldSink: new WorldStateSink(world));
+    director.Start("s");
+    run.Equal(StoryStepKind.Encounter, director.Next().Kind);
+
+    run.False(director.ResolveEncounter(false), "没配 lost 就不能假装接上了");
+    run.True(director.PendingEncounterId is null, "挂起的遭遇要放掉，否则下一场会被顶掉");
+    // 结果仍然写回：遭遇状态必须离场，否则名册会一直挂着这场战斗的怪。
+    run.Equal("lost", world.Encounter("s:prep:battle")!.Status);
+});
+
+run.Case("名册：剧情遭遇按实例 id 上场，全灭才算打完", () =>
+{
+    var session = new Session();
+    session.EnterMap("test-map", new Vec2(0, 0), "south");
+    session.StoryWorld.Apply(new EncounterCommand(new StoryEncounter
+    {
+        Id = "s:prep:battle",
+        DefinitionId = "battle",
+        Map = "test-map",
+        Status = "active",
+        Spawns =
+        [
+            new StoryEncounterSpawn { Id = "enemy-0", EnemyId = "enemy-bat-1", X = 10, Y = 10 },
+            new StoryEncounterSpawn { Id = "enemy-1", EnemyId = "enemy-bat-1", X = 20, Y = 20 },
+        ],
+    }));
+
+    var roster = new WorldEnemyRoster(session, "test-map", [], [], heroLevel: 1, breakableSpawn: null,
+        story: new StoryWorldEnemyWorld(session.StoryWorld));
+
+    run.Equal(2, roster.Spawns.Count, "遭遇的怪都进刷怪点");
+    run.True(roster.Spawns.All(spawn => spawn.Id.StartsWith("s:prep:battle:")), "生成点 id 带实例前缀");
+    run.False(roster.Spawns[0].Respawn, "遭遇怪是一次性的，打完不再刷");
+    run.Equal(2, roster.Enemies.Count);
+    run.Equal(0, roster.CompletedEncounters.Count, "还站着就不算打完");
+
+    session.MarkEnemyDefeated("s:prep:battle:enemy-0", respawn: false);
+    var first = roster.Refresh();
+    run.Equal(1, first.Removed.Count, "死掉的撤下");
+    run.Equal(0, roster.CompletedEncounters.Count, "还剩一只就不算打完");
+
+    session.MarkEnemyDefeated("s:prep:battle:enemy-1", respawn: false);
+    roster.Refresh();
+    run.Equal(1, roster.CompletedEncounters.Count, "全灭即打完");
+
+    // 结果回填后这场遭遇离开 active，剩下的（若有）随名册撤场。
+    session.StoryWorld.Apply(new EncounterResultCommand("s:prep:battle", "won"));
+    roster.Refresh();
+    run.Equal(0, roster.Spawns.Count, "打完的遭遇不再往场上布怪");
+    run.Equal(0, roster.CompletedEncounters.Count);
+});
+
 return run.Report();
 
 
@@ -5221,6 +5361,20 @@ static ShopOffer FakeOffer(string id) => new()
     Limited = true,
     Concealed = false,
 };
+
+/// <summary>剧本遭遇战用例：命令既写进剧情世界，也留痕给断言。</summary>
+sealed class WorldStateSink(StoryWorldState world) : IWorldCommandSink
+{
+    public readonly List<StoryWorldCommand> Commands = [];
+
+    public void Apply(StoryWorldCommand command)
+    {
+        Commands.Add(command);
+        world.Apply(command);
+    }
+
+    public void DropItem(string map, float x, float y, string item, int quantity) { }
+}
 
 /// <summary>可复现的掷骰器：与 <see cref="SeededRandom"/> 同一组常数，但直接给 [0,1)。</summary>
 sealed class LcgRandom(uint seed = 12345u)

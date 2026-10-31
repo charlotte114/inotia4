@@ -39,6 +39,21 @@ public sealed class StoryCommandExecutor
     /// <summary>因为缺少系统而跳过的命令类型。</summary>
     public IReadOnlyCollection<string> Skipped => _skipped;
 
+    /// <summary>
+    /// 直接下发一条剧情世界命令（导演生成遭遇实例、结算遭遇结果时用）。
+    /// 与 <c>world</c> 命令走同一个接收端，世界状态与场景投影的先后顺序保持一致。
+    /// </summary>
+    public void ApplyWorld(StoryWorldCommand command)
+    {
+        if (_worldSink is null)
+        {
+            _skipped.Add($"world:{command.GetType().Name}");
+            return;
+        }
+
+        _worldSink.Apply(command);
+    }
+
     public void Apply(JsonElement command)
     {
         var type = StoryType.Of(command);
