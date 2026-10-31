@@ -27,32 +27,38 @@ public sealed class EnemyDefinition
     [JsonPropertyName("behavior")] public EnemyBehavior Behavior { get; init; } = new();
 
     /// <summary>
-    /// 转成命中结算用的数值。
-    ///
-    /// 命中基值与闪避基值在原版来自等级表，敌人内容里只存「加成」，所以这里用一组固定基值
-    /// （命中基值 100、闪避基值 50）。等 <c>character-stats</c> 搬过来以后要改成按等级取。
+    /// 转成命中结算用的数值：走 <see cref="EnemyStatsCalculator"/> 的同一套公式
+    /// （等级、精英、队伍人数都在那里算），命中／闪避基值也按等级取，不再用固定值。
     /// </summary>
-    public Fighter ToFighter() => new Fighter
+    public Fighter ToFighter(int playerLevel = 1, int partySize = 1, bool elite = false, int? level = null)
     {
-        Level = Level ?? 1,
-        PhysicalAttack = Attributes.PhysicalAttack,
-        MagicAttack = Attributes.MagicAttack,
-        Defense = Attributes.Defense,
-        DefenseRate = Attributes.DefenseRate,
-        PhysicalResistanceBonus = Attributes.PhysicalResistanceBonus,
-        MagicResistance = Attributes.MagicResistance,
-        MaxHealth = MaxHealth,
-        HitBase = 100,
-        HitBonus = Attributes.HitBonus,
-        EvasionBase = 50,
-        EvasionBonus = Attributes.EvasionBonus,
-        CriticalRate = Attributes.CriticalRate,
-        CriticalResistance = Attributes.CriticalResistance,
-        CriticalDamage = Attributes.CriticalDamage,
-        CriticalDamageResistance = Attributes.CriticalDamageResistance,
-        WeaponBlock = Attributes.WeaponBlock,
-        ShieldBlock = Attributes.ShieldBlock,
-    }.Resolved();
+        var stats = EnemyStatsCalculator.Calculate(this, new EnemyStatsOptions(
+            Level: level, PartySize: partySize, PlayerLevel: playerLevel, Elite: elite));
+
+        // 防御率由 Fighter.Resolved() 统一放大，所以这里给原始防御与防御率，
+        // 不能把已经乘过防御率的 EnemyStats.Defense 再填一遍。
+        return new Fighter
+        {
+            Level = stats.Level,
+            PhysicalAttack = stats.PhysicalAttack,
+            MagicAttack = stats.MagicAttack,
+            Defense = Attributes.Defense,
+            DefenseRate = Attributes.DefenseRate,
+            PhysicalResistanceBonus = Attributes.PhysicalResistanceBonus,
+            MagicResistance = stats.MagicResistance,
+            MaxHealth = stats.MaxHealth,
+            HitBase = stats.HitBase,
+            HitBonus = Attributes.HitBonus,
+            EvasionBase = stats.EvasionBase,
+            EvasionBonus = stats.EvasionBonus,
+            CriticalRate = Attributes.CriticalRate,
+            CriticalResistance = Attributes.CriticalResistance,
+            CriticalDamage = Attributes.CriticalDamage,
+            CriticalDamageResistance = Attributes.CriticalDamageResistance,
+            WeaponBlock = Attributes.WeaponBlock,
+            ShieldBlock = Attributes.ShieldBlock,
+        }.Resolved();
+    }
 }
 
 public sealed class EnemyAttributes

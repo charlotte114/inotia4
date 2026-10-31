@@ -48,6 +48,45 @@ public sealed class MapDefinition
     [JsonPropertyName("entities")] public MapEntity[] Entities { get; set; } = Array.Empty<MapEntity>();
 
     [JsonPropertyName("exits")] public MapExit[] Exits { get; set; } = Array.Empty<MapExit>();
+
+    /// <summary>
+    /// 地图自带的敌人刷怪点（原版 <c>map.enemySpawns</c>）。全库 248 张图共 2553 个点，
+    /// 其中 271 个写了 <see cref="EnemySpawn.TierLevel"/>（同一张图按主角等级分档）。
+    /// </summary>
+    [JsonPropertyName("enemySpawns")] public EnemySpawn[] EnemySpawns { get; set; } = Array.Empty<EnemySpawn>();
+
+    /// <summary>
+    /// 本图可破坏物替换出来的怪物类别（原版 <c>map.breakableSpawn</c>）：
+    /// <c>bush</c>（树丛换出的怪）／<c>jar</c>（罐子换出的怪），没写就是 <c>box</c>。
+    /// </summary>
+    [JsonPropertyName("breakableSpawn")] public string? BreakableSpawn { get; set; }
+}
+
+/// <summary>
+/// 一个刷怪点（原版 <c>content.ts</c> 的 <c>EnemySpawn</c>）。<see cref="Id"/> 是稳定身份，
+/// 名册、存档里的血魔与死亡计时都按它记。
+/// </summary>
+public sealed class EnemySpawn
+{
+    [JsonPropertyName("id")] public string Id { get; set; } = string.Empty;
+
+    [JsonPropertyName("enemyId")] public string EnemyId { get; set; } = string.Empty;
+
+    [JsonPropertyName("x")] public float X { get; set; }
+
+    [JsonPropertyName("y")] public float Y { get; set; }
+
+    /// <summary>地图被多个等级阶段复用时，本批敌人的代表等级；没写表示不分档。</summary>
+    [JsonPropertyName("tierLevel")] public int? TierLevel { get; set; }
+
+    /// <summary>原怪类别为 0 的槽允许在激活时被罐子／箱子替换。</summary>
+    [JsonPropertyName("breakableEligible")] public bool BreakableEligible { get; set; }
+
+    /// <summary>
+    /// 只可能是 <c>false</c>：击败后不再刷新（原版把它写进 <c>deadUntil:'permanent'</c>）。
+    /// 省略表示按常规间隔刷新。
+    /// </summary>
+    [JsonPropertyName("respawn")] public bool? Respawn { get; set; }
 }
 
 /// <summary>

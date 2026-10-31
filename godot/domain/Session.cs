@@ -95,6 +95,48 @@ public sealed class Session
     /// </summary>
     public World.ChestVisits Chests { get; } = new();
 
+    /// <summary>普通地图怪被击败后的复活间隔（原版 <c>DEFAULT_ENEMY_RESPAWN_MS</c>）。</summary>
+    public const long DefaultEnemyRespawnMs = 60_000;
+
+    /// <summary>
+    /// 敌人的当前血魔与死亡计时（原版 <c>session.enemyStates</c>）：键是生成点的稳定 id。
+    /// 只记战场外要留住的东西——外观与追敌都在场景里。
+    /// </summary>
+    private readonly Dictionary<string, EnemyState> _enemyStates = [];
+
+    /// <summary>读一个敌人的状态；没有记录时返回空状态（原版 <c>{...state}</c> 的语义）。</summary>
+    public EnemyState EnemyVitals(string id) =>
+        _enemyStates.TryGetValue(id, out var state) ? state : new EnemyState();
+
+    /// <summary>把当前血魔写回（原版 <c>setEnemyVitals</c>）。</summary>
+    public void SetEnemyVitals(string id, int health, int mana) =>
+        _enemyStates[id] = EnemyVitals(id) with { Health = health, Mana = mana };
+
+    /// <summary>
+    /// 记一次击败（原版 <c>enemyDefeated</c> 的记状态部分）：一次性生成点记永久死亡，
+    /// 其余按复活间隔记到期时间。任务事实与奖励由场景的击杀流程走既有通路。
+    /// </summary>
+    public void MarkEnemyDefeated(string id, bool respawn, long respawnMs = DefaultEnemyRespawnMs)
+    {
+        var state = EnemyVitals(id);
+        _enemyStates[id] = respawn
+            ? state with { DeadPermanently = false, DeadUntilMs = GameTimeMs + respawnMs }
+            : state with { DeadPermanently = true, DeadUntilMs = null };
+    }
+
+    /// <summary>
+    /// 这个生成点现在能不能上台（原版 <c>canSpawnEnemy</c>）：永久死亡永远不行，
+    /// 计时未到的也不行；计时到了就把记录清掉、重新满血出场。
+    /// </summary>
+    public bool CanSpawnEnemy(Content.EnemySpawn spawn)
+    {
+        var state = EnemyVitals(spawn.Id);
+        if (state.DeadUntilMs is null && !state.DeadPermanently) return true;
+        if (state.DeadPermanently || GameTimeMs < state.DeadUntilMs) return false;
+        _enemyStates.Remove(spawn.Id);
+        return true;
+    }
+
     /// <summary>
     /// 任务掉落判定要用的目标清单（原版 <c>questDropRequirements</c>）：
     /// 运行中、按「目标全达成」结算的任务里，所有物品类目标——要什么、要几个、已持有几个。
@@ -164,14 +206,43 @@ public sealed class Session
         Money -= amount;
     }
 
-    public void EnterMap(string mapId, Vec2 spawn, string facing)
+    public void EnterMap(string mapId, Vec2 spawn, string facing,
+        IReadOnlyList<Content.EnemySpawn>? mapEnemySpawns = null)
     {
-        if (mapId != MapId) Visit++;
+        var entering = mapId != MapId;
+
+        // 原版 session.enterMap：进入另一张地图视为一次新访问，普通地图怪恢复满血；
+        // 永久死亡、任务捕捉与宝箱／遭遇怪不在这份名单里，仍按各自规则保留。
+        if (entering && mapEnemySpawns is not null) ResetMapEnemies(mapEnemySpawns);
+
+        // 换图时清掉只属于上一次访问的敌人状态：宝箱怪的随宝箱记录清，
+        // 其余非永久死亡的一并清掉（回图即满血重来）。
+        if (entering)
+        {
+            foreach (var chestSpawn in Chests.Spawns) _enemyStates.Remove(chestSpawn.Id);
+            if (MapId.Length > 0)
+                foreach (var id in _enemyStates.Keys.ToArray())
+                    if (!_enemyStates[id].DeadPermanently) _enemyStates.Remove(id);
+        }
+
+        if (entering) Visit++;
         MapId = mapId;
         Position = spawn;
         Facing = facing;
+
         // 原版 session.enterMap 在这里开新的一次地图访问：宝箱开启记录与宝箱怪随之重建。
         Chests.EnterMap(mapId);
+    }
+
+    /// <summary>新访问重置普通地图怪；永久死亡与一次性生成点保持不变。</summary>
+    private void ResetMapEnemies(IReadOnlyList<Content.EnemySpawn> spawns)
+    {
+        foreach (var spawn in spawns)
+        {
+            if (spawn.Respawn == false) continue;
+            if (_enemyStates.TryGetValue(spawn.Id, out var state) && state.DeadPermanently) continue;
+            _enemyStates.Remove(spawn.Id);
+        }
     }
 
     public void Moved(Vec2 position, string facing)
@@ -213,6 +284,7 @@ public sealed class Session
             GroundLoot = GroundLoot.CaptureState(),
             LootPity = LootPity.CaptureState(),
             Chests = Chests.CaptureState(),
+            Enemies = _enemyStates.ToDictionary(pair => pair.Key, pair => pair.Value),
         };
     }
 
@@ -259,8 +331,27 @@ public sealed class Session
         if (state.GroundLoot is not null) GroundLoot.RestoreState(state.GroundLoot);
         if (state.LootPity is not null) LootPity.RestoreState(state.LootPity);
         if (state.Chests is not null) Chests.RestoreState(state.Chests);
+        _enemyStates.Clear();
+        foreach (var (id, enemy) in state.Enemies) _enemyStates[id] = enemy;
 
         Money = state.Money;
         GameTimeMs = state.GameTimeMs;
     }
+}
+
+/// <summary>
+/// 一个敌人的状态（原版 <c>session.ts</c> 的 <c>EnemyState</c>）：当前血魔与死亡计时。
+/// 原版把死亡写成 <c>deadUntil: number|'permanent'</c>，这里拆成「到期毫秒」与「永久」两个字段。
+/// </summary>
+public sealed record EnemyState
+{
+    public int? Health { get; init; }
+
+    public int? Mana { get; init; }
+
+    /// <summary>复活到期时间（游戏毫秒）；<c>null</c> 表示没有死亡计时。</summary>
+    public long? DeadUntilMs { get; init; }
+
+    /// <summary>永久死亡（一次性生成点）：跨图也不复活。</summary>
+    public bool DeadPermanently { get; init; }
 }

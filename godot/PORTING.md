@@ -8,6 +8,8 @@
 
 **战斗（`--arena`）**：一只 1 级蝙蝠主动追击，空格或 `J` 出招。命中走完整的闪避 → 盾挡 → 武器格挡 → 暴击判定链，伤害按防御/抗性换算，头顶血条、飘伤害数字、受击闪红、倒下淡出、主角倒下原地重置都已接好。
 
+**地图上的怪**：248 张图共 2553 个刷怪点按主角等级选档（例如训练场二层 35 个点，1 级只放 5 级档的 11 只），可破坏物槽会按 5%／2% 换成罐子怪或箱子怪；怪物按 `battle.json` 的 `behavior` 决定动不动手（树丛／罐子不还手，被动怪挨打才还手），击败后 60 秒复活、一次性生成点永久消失，血魔随存档往返。
+
 **角色数值与初始装备**：1 级黑暗骑士按 `character-stats.json` + `items.json` 算出真实面板——徒手攻 10，配上职业初始的长剑与盾后是 **攻 18 / 魔攻 19 / 血 1672 / 防 24 / 减伤 230‰ / 命中 956‰ / 暴击 70‰ / 盾挡 120‰**。装备词条按原版算法掷骰（同一件装备永远同一组词条），强化等级按卷轴规则加值。
 
 **剧情演出与触发**：普通启动就是新的一局——先自动演开场（接下第一个任务），之后靠 593 条事件触发器推进：走到区域（`region`，178 条）、任务到状态（`quest`，192 条）、靠近物件（`near`，92 条）、选过选项（`choice`，101 条）、事件链（`event`，9 条）、进图（`map-entry`）。触发器每物理帧检查（窄区域轮询会漏），且先于出口判定（两者的区域常常重叠）。遭遇战在剧本里按计划换图刷怪、胜负分路续走。
@@ -115,6 +117,7 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj
 | `--craftcheck` | 站到最近的融合器旁边按一次交互键，验证「有任务先对话、没任务开合成台」这条分支（无头也能跑） |
 | `--chestcheck` | 站到本图第一个宝箱旁边、正面朝向它按一次交互，打印开箱记录与地面掉落；再同图重进一次核对「箱子不再出现」（无头也能跑） |
 | `--classselect [职业]` | 直接打开职业选择场景（`--shot` 截版面；`--classstart` 立刻以该职业开局，不给职业就用默认职业） |
+| `--enemycheck` | 档位选中的刷怪点与场上敌人对齐、静止怪不动、主动怪靠近、击败一只后同图重建不再出现（无头也能跑） |
 | `--settingscheck` | 无头自检：开设置页 → 画面开关／移动方式／键位各写一次并重读 → 键盘 W 的轴 → 键位编辑器开合与拖一次普攻（退出码 0 表示全过） |
 | `--movestyle <stick\|dpad>` | 把移动方式摆到某一档（会写进偏好），配 `--shot` 核对摇杆／十字键两种皮 |
 | `--layouteditor` | 开局直接开键位编辑器（配 `--menupage settings` 与 `--shot` 截版面） |
@@ -158,31 +161,34 @@ godot/
 ## 接手点（本轮结束时的状态）
 
 前几轮搬完角色卡、名册、存档域层、自动存档、系统页、存读档界面、队伍页、菜单三页的成员化、
-读档开局、操作区 HUD、标题页场景、掉落域层、掉落的世界接线、宝箱与职业选择；这一轮把**设置页、
-移动控制器（摇杆／十字键）与键位编辑器**搬完（见下节）。下一轮从下面任一处接：
+读档开局、操作区 HUD、标题页场景、掉落域层、掉落的世界接线、宝箱、职业选择、设置页与键位编辑器；
+这一轮把**敌人属性与世界敌人名册**搬完（见下节）。下一轮从下面任一处接：
 
+- **剧情世界投影**（`src/domain/story-world.ts` 的 `enemySpawns`／`visible`／`enemyAvailability`
+  与 `activeEncounters`）：名册已经按这几个方法留好接口（`IStoryEnemyWorld`），目前用空实现
+  （等同新档没有任何剧情敌人标记）。搬它的时候要顺带把剧情遭遇战（`encounter` 命令、
+  `session.storyWorld.activeEncounters`）接上，`encounterSpawnId` 那条生成路径才有着落。
+- **敌人 AI 本体**（`src/domain/enemy-ai.ts`、`enemy-engagement.ts`）：现在只按内容里的
+  `behavior.aggression`／`canMove`／`awarenessRangeUnits` 做取舍（none 不动手、passive 挨打才还手、
+  不能移动的原地不动），没有仇恨表、巡逻、搜索、回位与技能施放。
+- **战斗系统本体**（`combat*.ts`、技能与状态）：这是最大的一块，现在的战斗还是竞技场那套
+  追击 + 普攻，且击杀只掷掉落、不发经验；暴击光效的开关已经存下来了，等战斗反馈素材系统
+  （`battleCatalog.feedback`）搬进来才有画面可关。
 - **设置页的两行音频条目**：音乐／音效要音频系统（`src/application/game-audio.ts`），
   现在 `if(audio)` 守卫下自然缺席；音频搬进来时这两行照原版位置（y=80／170）补上。
-- **世界敌人名册**（`src/domain/world-enemies.ts` 与 `enemy-roster.ts`）：正式地图自带 248 处
-  `enemySpawns`，现在还没有名册，所以地图上是空的；宝箱怪与景物怪已经能上场，但没有刷怪计时、
-  仇恨与等级档位。这块接上之后，`battle` 触发（19 条）与敌人等级缩放（`enemy-stats.ts`）才有着落。
-  注意它依赖 `session.storyWorld`（敌人可见性／剧情增删），那套世界投影还没迁——
-  要么先迁 story-world 的敌人投影，要么这一轮只做「地图档位选择 + 名册状态」不含剧情增删。
-- **战斗系统本体**（`enemy-ai.ts`、`combat*.ts`、技能与状态）：这是最大的一块，
-  现在的战斗只是竞技场那套追击 + 普攻；暴击光效的开关已经存下来了，等战斗反馈素材系统
-  （`battleCatalog.feedback`）搬进来才有画面可关。
 
 改完之后照旧跑这三条：
 
 ```bash
 dotnet build godot/InotiaStory.csproj
-dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 155 条，应全绿
+dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 163 条，应全绿
 "D:/Godot/…/Godot_v4.5.1-stable_mono_win64_console.exe" --path godot --headless -- --autoplay --exitcheck
 ```
 
 最后一条的判据：日志出现 10 条 `[world] place …`、零「找不到路」、零异常，最后 `切图成功：shadow-forest-west`。
 职业相关再补一条：`--classselect assassin --classstart --autoplay --exitcheck`，同样要切图成功、
 面板打印的是忍者（血 1592／攻 16）。设置相关补一条：`--settingscheck`（退出码 0）。
+敌人类再补一条：`--map training-dungeon-two --enemycheck`（退出码 0，日志里档位选中与上场数一致）。
 
 ## 三个关键决定
 
@@ -308,6 +314,13 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 155 条�
 | `ui/story-ui.ts` 的 `renderSettings` | `Ui/SystemPanel.cs` 的 `PageSettings` | 标题居中于 x=473、行距 90、960×431 滚动区（内容高 700）；帧率显示／暴击光效／全屏／移动方式四行＋「操作设置」；页签高亮「系统」 |
 | `menu-scene.ts` 的设置页 | `Ui/TitleScene.cs` 的 `RenderSettings` | 标签 x=38、按钮 x=270 的 190×67、行距 100；暴击光效／全屏／移动方式（原版标题页就没有帧率与操作设置两行） |
 | `ui/phaser/control-layout-editor.ts` | `Ui/ControlLayoutEditor.cs` | 九个预览控件按实际落点铺开、拖动归一化写偏好、左上关闭图＋居中「恢复默认」、Esc 取消拖动并重摆 |
+| `domain/enemy-stats.ts` | `domain/Combat/EnemyStats.cs` | 精英／队伍人数系数、命中与闪避基值、命中率／闪避率／物理减伤、基础经验与等级差修正（比率全千分数，取整向零） |
+| `domain/enemy-roster.ts` | `domain/Combat/EnemyRoster.cs` | 实例键 `enemy-N`、登记／恢复／移除／移动、带血魔的快照、改血改蓝、改队伍人数（先算后写） |
+| `domain/world-enemies.ts` 的 `selectMapSpawns` | `WorldEnemyRules.SelectMapSpawns` | 按主角等级取档、任务关键敌人豁免、整体不可生成时只回退一档 |
+| `domain/world-enemies.ts` 的 `WorldEnemyRoster` | `domain/World/WorldEnemies.cs` | 刷怪点＋宝箱怪＋任务敌人的合并名单、可破坏物替换与重掷、`refresh` 增删、`source` 取真实身份 |
+| `domain/quest-enemies.ts` | `domain/Story/QuestEnemyWatch.cs` | 进行中任务的击杀目标与任务物品掉落来源，按任务簿版本缓存 |
+| `content.ts` 的 `EnemySpawn`／`map.enemySpawns`／`map.breakableSpawn` | `MapDefinition.EnemySpawns`／`BreakableSpawn` | 2553 个刷怪点与替换类别按原名解析 |
+| `session.ts` 的 `enemyStates`／`canSpawnEnemy`／`enemyDefeated` | `Session.EnemyVitals`／`CanSpawnEnemy`／`MarkEnemyDefeated` + `SessionState.Enemies` | 血魔、复活到期、永久死亡；换图重置普通怪、清宝箱怪与非永久状态；随存档往返 |
 | `main.ts` 的 `MODE_SCENES`／`enterGame`／`startStory`／`resumeSlot` | `Main` + `WorldScene.TitleClassId`／`ResolveClassId` | 标题页 → 职业选择 → 世界；读档直接进世界并从存档取职业 |
 
 ### 本轮新增（角色卡 · 队伍名册 · 技能成长）
@@ -872,6 +885,61 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 155 条�
 - **改键位只在世界内生效**：标题页没有「操作设置」入口（原版也没有），所以编辑器只从
   游戏内系统页进。
 
+## 本轮：敌人属性与世界敌人名册
+
+**对应原始文件**：`src/domain/enemy-stats.ts`（整文件）、`src/domain/enemy-roster.ts`（整文件）、
+`src/domain/world-enemies.ts`（整文件）、`src/domain/quest-enemies.ts`（整文件）、
+`content.ts` 的 `EnemySpawn`／`map.enemySpawns`／`map.breakableSpawn`、
+`session.ts` 的 `enemyStates`／`enterMap` 的敌人清理／`canSpawnEnemy`／`enemyDefeated`。
+
+- **敌人数值（`domain/Combat/EnemyStats.cs`，新建）**：`calculateEnemy` 逐条照搬——精英（生命 ×3.6、
+  攻魔 ×1.2）、队伍人数（100+20×(n−1)）、命中基值 `等级×4+40`、闪避基值 `等级+10`、命中率／闪避率／
+  物理减伤的除式与 750 上限、基础经验与主角等级差修正（−8..+5），取整一律向零截断。
+  `EnemyDefinition.ToFighter()` 改走这套公式，原先「命中基值固定 100／闪避固定 50」的临时口径删掉。
+- **名册基类（`domain/Combat/EnemyRoster.cs`，新建）**：实例键 `enemy-N`、`placeEnemy`／`restoreEnemy`／
+  `removeEnemy`／`moveEnemy`、带血魔的快照、改血改蓝、`setPartySize`（先算全部再一次性写入）、
+  订阅与快照往返。
+- **世界名册（`domain/World/WorldEnemies.cs`，新建）**：
+  - `selectMapSpawns`：取不超过主角等级的最高档，低于全部档位用最低档；任务关键敌人无视档位保留；
+    选中档在当前剧情下全不可生成时只回退更低的一档。
+  - `WorldEnemyRoster`：地图刷怪点 + 宝箱／泉水／景物怪生成记录 + 任务关键敌人合成一份 `spawns`
+    （按剧情版本、宝箱版本、任务簿版本缓存）；可破坏物替换（5% 换本图的罐子／树丛怪、再 2% 换箱子怪，
+    替换结果按本次访问记账，槽位离场才重掷）；`refresh()` 给出该加谁、该撤谁。
+  - 剧情世界留了 `IStoryEnemyWorld` 接口（`Revision`／`EnemyAvailable`／`Visible`／`EnemySpawns`），
+    当前实现是**空剧情世界**（全可用、无剧情落点）——与新档没有任何剧情敌人标记时一致。
+- **任务敌人（`domain/Story/QuestEnemyWatch.cs`，新建）**：进行中任务的击杀目标 + 任务物品在
+  `drops.questItems` 里的掉落来源，按任务簿版本缓存。
+- **会话（`Session`）**：`enemyStates`（血魔、复活到期、永久死亡）、`EnemyVitals`／`SetEnemyVitals`／
+  `MarkEnemyDefeated`／`CanSpawnEnemy`；`EnterMap` 增加 `mapEnemySpawns` 参数，换图时按原版口径
+  重置普通地图怪、清掉宝箱怪与所有非永久状态；快照进出 `SessionState.Enemies`（旧档缺字段按空表）。
+- **内容**：`MapDefinition.EnemySpawns`（2553 个刷怪点）与 `MapDefinition.BreakableSpawn` 按原名解析。
+- **世界接线（`WorldScene`）**：进图时 `RebuildMapEnemies()` 造名册并按成员立成 `EnemyNode`
+  （外观取 `battle.json` 的 actor、血量取会话里记的当前值）；每帧 `SyncMapEnemies()` 对齐增删
+  （原版战斗循环每帧调 `roster.refresh()`）；开箱与砸开景物之后也走同一条同步；
+  击败时 `MarkEnemyDefeated` + 名册撤下，一次性生成点记永久死亡、其余按 60 秒复活。
+  敌人 AI 只按内容里的 `behavior` 取舍：`none` 不动手（树丛／罐子／箱子）、`passive` 挨打才还手、
+  `canMove` 为假的原地不挪。血条改成挂在贴图顶端（原先写死 −52，大个子的血条会压在身子里）。
+- **调试旗标**：`--enemycheck`（档位选中数与上场数一致、静止怪不动、主动怪靠近、击败后同图重建不再出现）。
+- **验证**：163 条域测试全绿（新增 8 条：数值公式、队伍与精英、越界报错、名册快照、档位选择与回退、
+  可破坏物替换与宝箱怪入册、死亡与复活、会话存读档）；`--map training-dungeon-two --enemycheck`
+  退出码 0（35 个刷怪点 → 1 级选中 11 个 → 上场 11 只，击败后名册剩 10、重建仍是 10）；
+  窗口截图核对地面上的狼／粘液怪与血条位置；`--autoplay --exitcheck`、`--continue auto`、
+  `--chestcheck`、`--interactcheck`、`--craftcheck`、`--settingscheck`、`--titleplay new` 全部照旧通过。
+
+### 世界敌人相关的差异
+
+- **剧情世界投影缺席**：`storyWorld.enemySpawns`／`visible`／`enemyAvailability`／`activeEncounters`
+  四个来源用空实现，所以剧情指定的敌人落点、按图禁用、剧情移除此刻都不会生效；
+  遭遇战（`encounter` 命令产生的生成点）也还没接。
+- **敌人 AI 只做取舍不做本体**：没有仇恨表、巡逻、搜索、回位、技能施放与反击判定；
+  `passive` 的「挨打才还手」用一个 `Aggroed` 记号代替原版的目标/威胁系统。
+- **击杀不发经验**：原版击败按 `enemy-stats` 的 `experience` 结算并给队伍，这里击杀只掷掉落
+  （经验公式已经搬好，等战斗结算那一轮接）。
+- **任务 `targetChanges` 未解析**：`QuestEnemyWatch` 只收击杀与物品两类目标，削弱／转化类目标缺席。
+- **强制的 `activeQuest` 生成点**：战役里的 `CampaignEnemyPlacement`（`campaign.json` 的敌人摆放）
+  还没解析，世界名册的 `questSpawns` 现在恒为空表。
+- **敌人不挡路**：原版敌人有碰撞体，这里只有外观与血条，玩家可以从怪身上走过去。
+
 ## 待迁移（按依赖顺序）
 
 1. **音频系统**：音乐／音效（`src/application/game-audio.ts`）整块没迁，设置页两行、
@@ -904,9 +972,10 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 155 条�
 - **舞台演出期间 HUD 显示的地图名/坐标仍是正式世界的**（画面是舞台地图）——收尾提交后才一致。小瑕疵，做剧情 HUD 时一并处理。
 - 演出中世界冻结是**设计行为**：世界被舞台盖住，出口/触发器/移动全部暂停，等玩家点对白翻页。
 - 伤害增幅只乘一次。原版 `fighter()` 把增幅预先算进 `physicalAttack`，`rollPhysicalHit` 又乘一次，本实现统一成「传原始值、只乘一次」，见 `HitResolver.RollPhysical` 的注释。
-- 战斗循环现在在「正式地图里有敌人」时也会跑（宝箱怪、景物怪），但战斗本体仍是竞技场那套
-  追击 + 普攻：没有技能、状态、持续效果、召唤物、仇恨与刷怪计时；地图自带的 248 处
-  `enemySpawns` 还没有名册，所以平时地图上是空的。
+- 战斗循环在「正式地图里有敌人」时照常跑，但战斗本体仍是竞技场那套追击 + 普攻：
+  没有技能、状态、持续效果、召唤物与仇恨表。地图自带的 2553 个刷怪点这一轮接上了名册
+  （按主角等级选档、可破坏物替换、击败后 60 秒复活/一次性生成点永久消失），
+  所以平时地图上是有怪的，只是它们还不会巡逻、搜索与放技能。
 - 装备档位（`gradeVariants`）已解析并接入掷骰：`Roll` 接受档位播种，攻防、词条数、孔上限都按档走；开局装备仍走默认档（与职业默认档一致）。
 - **强化与宝石链路已接**（本轮）：`CharacterBagRules` 实现了 `Enchant`／`TargetProblem`／`ApplyUse`，
   所以卷轴的概率判定（大成功 +2、混沌卷轴失败降一级且不耗耐久）、耐久上限、孔满拒绝、

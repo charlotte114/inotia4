@@ -16,6 +16,9 @@ public partial class EnemyNode : ActorNode
     private const float BarHeight = 4f;
     private const float BarOffsetY = -52f;
 
+    /// <summary>血条与贴图顶端之间的空隙（局部像素，会随镜头缩放）。</summary>
+    private const float BarGap = 6f;
+
     /// <summary>战斗数值来源。不叫 Definition 是因为基类已经用它表示外观定义。</summary>
     public EnemyDefinition EnemyInfo { get; private set; } = new();
 
@@ -34,6 +37,24 @@ public partial class EnemyNode : ActorNode
         Fighter = definition.ToFighter();
         Health = Fighter.MaxHealth;
         Setup(definition.Actor, textures);
+        // 换片段会改帧尺寸与脚点偏移，血条要跟着重画。
+        Sprite.AnimationChanged += QueueRedraw;
+    }
+
+    /// <summary>生成点 id：地图自带的怪、宝箱怪都按它回写会话里的血魔与死亡计时。</summary>
+    public string? SpawnKey { get; set; }
+
+    /// <summary>
+    /// 被动怪（<c>aggression: passive</c>）挨了打才还手：原版由敌人 AI 记目标，
+    /// 这里只留一个「被招惹过」的记号。
+    /// </summary>
+    public bool Aggroed { get; private set; }
+
+    /// <summary>按会话里记的当前血量恢复（原版名册 <c>restoreEnemy</c> 带血量回来）。</summary>
+    public void RestoreHealth(int health)
+    {
+        Health = Math.Clamp(health, 0, Fighter.MaxHealth);
+        QueueRedraw();
     }
 
     /// <summary>扣血并返回真正扣掉的量（不会扣成负数）。</summary>
@@ -43,6 +64,7 @@ public partial class EnemyNode : ActorNode
 
         var applied = Math.Min(damage, Health);
         Health -= applied;
+        Aggroed = true;
         QueueRedraw();
         FlashHurt();
         return applied;
@@ -58,13 +80,17 @@ public partial class EnemyNode : ActorNode
     {
         if (Fighter.MaxHealth <= 0) return;
 
-        DrawRect(new Rect2(-BarWidth / 2f, BarOffsetY, BarWidth, BarHeight), new Color(0f, 0f, 0f, 0.65f));
+        // 血条挂在贴图顶上：贴图偏移按锚点算（脚点在节点原点），所以不能写死 -52，
+        // 否则大个子的血条会压在身子里、小个子又会飘在半空。
+        var top = Sprite is null ? BarOffsetY : Sprite.Offset.Y - BarGap;
+
+        DrawRect(new Rect2(-BarWidth / 2f, top, BarWidth, BarHeight), new Color(0f, 0f, 0f, 0.65f));
 
         var ratio = Mathf.Clamp((float)Health / Fighter.MaxHealth, 0f, 1f);
         if (ratio <= 0f) return;
 
         DrawRect(
-            new Rect2(-BarWidth / 2f + 1f, BarOffsetY + 1f, (BarWidth - 2f) * ratio, BarHeight - 2f),
+            new Rect2(-BarWidth / 2f + 1f, top + 1f, (BarWidth - 2f) * ratio, BarHeight - 2f),
             new Color(0.86f, 0.22f, 0.22f));
     }
 }

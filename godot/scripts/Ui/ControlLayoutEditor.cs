@@ -27,7 +27,6 @@ public partial class ControlLayoutEditor : Control
     private Func<string, string?> _asset = null!;
     private ControlLayoutPreferences _preferences = null!;
     private ControlSettings _settings = null!;
-    private Func<IReadOnlyList<HudShortcutSlot>> _preview = null!;
 
     private Control _toolbar = null!;
     private Button _resetButton = null!;

@@ -54,4 +54,10 @@ public sealed class SessionState
 
     /// <summary>宝箱开启记录与宝箱怪。原版 <c>session.chests.captureState()</c>；旧档没有这个字段就按空记录处理。</summary>
     public ChestVisitsState? Chests { get; set; }
+
+    /// <summary>
+    /// 敌人的血魔与死亡计时。原版 <c>session.captureState()</c> 的 <c>enemies</c> 项
+    /// （<c>[...enemyStates]</c>，键是生成点的稳定 id）；旧档没有这个字段就按空表处理。
+    /// </summary>
+    public Dictionary<string, EnemyState> Enemies { get; set; } = new();
 }

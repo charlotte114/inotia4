@@ -1,3 +1,5 @@
+using System;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using InotiaStory.Domain;
@@ -4613,6 +4615,215 @@ run.Case("键位偏好：非法点被忽略，重置清空覆盖项", () =>
     preferences.Reset();
     run.Equal(0, preferences.Snapshot.Count);
     run.Equal(2, notified);
+});
+
+// ── 敌人属性与名册 ───────────────────────────────────────────────────────
+
+/// <summary>造一只敌人内容：只填公式用得到的字段。</summary>
+static EnemyDefinition EnemyDef(string id, int? level, int maxHealth, int physicalAttack,
+    int defense = 0, int hitBonus = 0, int evasionBonus = 0) => new()
+{
+    Id = id,
+    Name = id,
+    Level = level,
+    MaxHealth = maxHealth,
+    Attributes = new EnemyAttributes
+    {
+        PhysicalAttack = physicalAttack,
+        Defense = defense,
+        HitBonus = hitBonus,
+        EvasionBonus = evasionBonus,
+    },
+};
+
+static EnemySpawn Spawn(string id, int? tierLevel = null, bool breakable = false, bool respawn = true) => new()
+{
+    Id = id, EnemyId = $"enemy-{id}", X = 100, Y = 200, TierLevel = tierLevel,
+    BreakableEligible = breakable, Respawn = respawn ? null : false,
+};
+
+run.Case("敌人数值：等级换算、取整口径与经验修正", () =>
+{
+    var bat = EnemyDef("enemy-bat-1", 5, 120, 10, defense: 5);
+    var stats = EnemyStatsCalculator.Calculate(bat, new EnemyStatsOptions(PlayerLevel: 1));
+
+    run.Equal(5, stats.Level);
+    run.False(stats.SceneLevel, "内容里有等级就不算关卡等级");
+    run.Equal(120, stats.MaxHealth);
+    run.Equal(10, stats.PhysicalAttack);
+    run.Equal(60, stats.HitBase, "命中基值 = 等级×4+40");
+    run.Equal(15, stats.EvasionBase, "闪避基值 = 等级+10");
+    run.Equal(900, stats.HitRate, "(60×1000+20000)/(60+5+35) + 0 + 100");
+    run.Equal(174, stats.EvasionRate, "1000 - (5000×5+1000000)/(25+15+1200)");
+    run.Equal(30, stats.PhysicalResistance, "1000×5/(5+20×8)");
+    run.Equal(220, stats.BaseExperience, "物攻×10 + 生命上限");
+    run.Equal(308, stats.Experience, "主角 1 级、敌人 5 级：+4 档");
+});
+
+run.Case("敌人数值：队伍人数与精英系数", () =>
+{
+    var bat = EnemyDef("enemy-bat-1", 5, 120, 10, defense: 5);
+
+    var party = EnemyStatsCalculator.Calculate(bat,
+        new EnemyStatsOptions(PartySize: 2, PlayerLevel: 1));
+    run.Equal(144, party.MaxHealth, "两人队：生命 ×1.2");
+    run.Equal(12, party.PhysicalAttack, "两人队：物攻 ×1.2");
+    run.Equal(246, party.Experience, "经验 ×0.8 后再按等级差修正");
+
+    var elite = EnemyStatsCalculator.Calculate(bat, new EnemyStatsOptions(Elite: true));
+    run.Equal(432, elite.MaxHealth, "精英：生命 ×3.6");
+    run.Equal(12, elite.PhysicalAttack, "精英：物攻 ×1.2");
+
+    var noLevel = EnemyStatsCalculator.Calculate(EnemyDef("enemy-bush-1", null, 1, 0),
+        new EnemyStatsOptions(SceneLevel: 7));
+    run.True(noLevel.SceneLevel, "内容没写等级时按关卡等级标记");
+    run.Equal(7, noLevel.Level);
+});
+
+run.Case("敌人数值：越界参数要报错", () =>
+{
+    var bat = EnemyDef("enemy-bat-1", 5, 120, 10);
+    run.Throws(() => EnemyStatsCalculator.Calculate(bat, new EnemyStatsOptions(Level: 0)), "怪物等级");
+    run.Throws(() => EnemyStatsCalculator.Calculate(bat, new EnemyStatsOptions(Level: 108)), "怪物等级");
+    run.Throws(() => EnemyStatsCalculator.Calculate(bat, new EnemyStatsOptions(PartySize: 4)), "队伍人数");
+    run.Throws(() => EnemyStatsCalculator.Calculate(bat, new EnemyStatsOptions(PlayerLevel: 106)), "主角等级");
+});
+
+run.Case("敌人名册：登记、改血、换站位与快照往返", () =>
+{
+    var roster = new EnemyRoster();
+    var bat = EnemyDef("enemy-bat-1", 3, 100, 10);
+
+    var placed = roster.PlaceEnemy("enemy-bat-1", 10, 20);
+    run.Equal("enemy-1", placed.Key, "实例键按序号分配");
+    run.Equal(1, roster.Enemies.Count);
+
+    roster.MoveEnemy(placed.Key, 30, 40);
+    run.Equal(30f, roster.Enemies[0].X);
+
+    var snapshot = roster.EnemySnapshot(placed.Key, bat, playerLevel: 1);
+    run.Equal(100, snapshot!.MaxHealth);
+    run.Equal(100, snapshot.Health, "没写过血量就按上限");
+
+    roster.SetEnemyHealth(placed.Key, 40, bat);
+    run.Equal(40, roster.EnemySnapshot(placed.Key, bat)!.Health);
+    roster.SetEnemyHealth(placed.Key, 9999, bat);
+    run.Equal(100, roster.EnemySnapshot(placed.Key, bat)!.Health, "血量要夹到上限");
+
+    var state = roster.CaptureState();
+    var other = new EnemyRoster();
+    other.RestoreState(state);
+    run.Equal(1, other.Enemies.Count);
+    run.Equal(100, other.EnemySnapshot(placed.Key, bat)!.Health, "快照带得回当前血量（已被夹到上限）");
+
+    other.RemoveEnemy(placed.Key);
+    run.Equal(0, other.Enemies.Count);
+});
+
+run.Case("档位选择：按主角等级取最高不超出的档", () =>
+{
+    WorldSpawn Tier(string id, int tier) => new(id, $"enemy-{id}", 0, 0, tier);
+
+    var raw = new[] { Tier("a", 5), Tier("b", 5), Tier("c", 43), Tier("d", 94) };
+    run.Equal(2, WorldEnemyRules.SelectMapSpawns(raw, [], 1).Count, "1 级取最低档");
+    run.Equal("c", WorldEnemyRules.SelectMapSpawns(raw, [], 43)[0].Id);
+    run.Equal("d", WorldEnemyRules.SelectMapSpawns(raw, [], 100)[0].Id);
+
+    // 任务关键敌人无视档位。
+    var quest = WorldEnemyRules.SelectMapSpawns(raw, [], 1,
+        new MapSpawnSelectionOptions(new HashSet<string> { "enemy-d" }));
+    run.True(quest.Any(spawn => spawn.Id == "d"), "任务敌人要保留");
+
+    // 选中档在当前剧情下全不可生成时，只回退到更低的一档。
+    var fallback = WorldEnemyRules.SelectMapSpawns(raw, [], 43,
+        new MapSpawnSelectionOptions(null, spawn => spawn.Id == "a"));
+    run.Equal(2, fallback.Count, "回退到更低一档时，那一档的槽整批补上");
+    run.True(fallback.All(spawn => spawn.Id is "a" or "b"));
+});
+
+run.Case("世界名册：档位、可破坏物替换与宝箱怪都在同一份名单里", () =>
+{
+    var session = new Session();
+    session.EnterMap("test-map", new Vec2(0, 0), "south");
+
+    var mapSpawns = new[]
+    {
+        new EnemySpawn { Id = "s1", EnemyId = "enemy-bat-1", X = 10, Y = 10, TierLevel = 5, BreakableEligible = true },
+        new EnemySpawn { Id = "s2", EnemyId = "enemy-bat-1", X = 20, Y = 20, TierLevel = 5 },
+        new EnemySpawn { Id = "s3", EnemyId = "enemy-bat-1", X = 30, Y = 30, TierLevel = 40 },
+    };
+
+    // 随机数钉死在 0.01：可破坏物槽按规则换成罐子怪。
+    var roster = new WorldEnemyRoster(session, "test-map", mapSpawns, [], heroLevel: 1,
+        breakableSpawn: "jar", random: () => 0.01);
+
+    run.Equal(2, roster.Spawns.Count, "1 级只取 5 档的两个槽");
+    run.Equal(2, roster.Enemies.Count, "名册成员与刷怪点一致");
+    run.Equal("enemy-jar-1", roster.Source("s1")!.EnemyId, "可破坏物槽换成本图的罐子怪");
+    run.Equal("enemy-bat-1", roster.Source("s2")!.EnemyId, "不可替换的槽保持原怪");
+
+    session.Chests.SpawnEnemy("test-map", "spring-1", "enemy-bat-1", new Vec2(50, 50));
+    var (added, removed) = roster.Refresh();
+    run.Equal(1, added.Count, "宝箱怪进名单");
+    run.Equal(0, removed.Count);
+    run.True(roster.Spawns.Any(spawn => spawn.Id.StartsWith("spring:")), "生成记录也在刷怪点里");
+});
+
+run.Case("世界名册：击败后从名单撤下，复活计时到了再回来", () =>
+{
+    var session = new Session();
+    session.EnterMap("test-map", new Vec2(0, 0), "south");
+
+    var mapSpawns = new[] { new EnemySpawn { Id = "s1", EnemyId = "enemy-bat-1", X = 10, Y = 10 } };
+    var roster = new WorldEnemyRoster(session, "test-map", mapSpawns, [], heroLevel: 1, breakableSpawn: null);
+    run.Equal(1, roster.Enemies.Count);
+
+    session.MarkEnemyDefeated("s1", respawn: true);
+    var (added, removed) = roster.Refresh();
+    run.Equal(0, added.Count);
+    run.Equal(1, removed.Count, "死掉的怪要撤下");
+    run.Equal("s1", removed[0]);
+
+    session.Advance(Session.DefaultEnemyRespawnMs);
+    var again = roster.Refresh();
+    run.Equal(1, again.Added.Count, "计时到了重新上场");
+    run.Equal("s1", again.Added[0].Key);
+});
+
+run.Case("敌人死亡状态：一次性生成点永久不回，换图也不清", () =>
+{
+    var session = new Session();
+    session.EnterMap("first-map", new Vec2(0, 0), "south");
+    var once = Spawn("once", respawn: false);
+    var normal = Spawn("normal");
+
+    run.True(session.CanSpawnEnemy(once));
+    session.MarkEnemyDefeated("once", respawn: false);
+    session.MarkEnemyDefeated("normal", respawn: true);
+    run.False(session.CanSpawnEnemy(once));
+    run.False(session.CanSpawnEnemy(normal));
+
+    session.EnterMap("another-map", new Vec2(0, 0), "south");
+    run.False(session.CanSpawnEnemy(once), "永久死亡跨图保留");
+    run.True(session.CanSpawnEnemy(normal), "普通怪的死亡计时随换图清掉");
+
+    // 存档形状：死亡计时与永久标记要能原样往返（旧档没有 enemies 字段时按空表）。
+    var state = new SessionState
+    {
+        Enemies = new Dictionary<string, EnemyState>
+        {
+            ["once"] = new() { Health = 0, DeadPermanently = true },
+            ["normal"] = new() { Health = 12, DeadUntilMs = 60000 },
+        },
+    };
+    var json = JsonSerializer.Serialize(state, SaveGameStore.JsonOptions);
+    var back = JsonSerializer.Deserialize<SessionState>(json, SaveGameStore.JsonOptions)!;
+    run.True(back.Enemies["once"].DeadPermanently);
+    run.Equal(12, back.Enemies["normal"].Health);
+    run.Equal(60000L, back.Enemies["normal"].DeadUntilMs);
+
+    var legacy = JsonSerializer.Deserialize<SessionState>("""{"Money":0}""", SaveGameStore.JsonOptions)!;
+    run.Equal(0, legacy.Enemies.Count, "旧档没有 enemies 字段就按空表");
 });
 
 return run.Report();

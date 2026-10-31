@@ -100,6 +100,15 @@ public partial class WorldScene : Node2D
     private PartyPanel? _partyPanel;
 
     /// <summary>
+    /// 本图的敌人名册（原版 <c>new WorldEnemyRoster</c>）：档位选择、可破坏物替换、
+    /// 任务关键敌人与宝箱怪都在这里对齐。换图重建，同图重建沿用会话里的血魔。
+    /// </summary>
+    private WorldEnemyRoster? _mapRoster;
+
+    /// <summary>任务关键敌人来源（原版 <c>QuestEnemyWatch</c>）：进行中任务的击杀／物品目标。</summary>
+    private QuestEnemyWatch? _questEnemyWatch;
+
+    /// <summary>
     /// 菜单当前选中的队员（原版 <c>selectedMemberId</c>）：人物页、背包页与队伍页跳转共用，
     /// 队员栏切人只换面板读谁，不改操控。
     /// </summary>
@@ -266,6 +275,8 @@ public partial class WorldScene : Node2D
         _loader = new ContentLoader();
         // 任务簿要在内容加载后才建：它按 505 条任务定义校验并初始化状态。
         _journal = new QuestJournal(_loader.Campaign);
+        // 任务关键敌人：进行中任务的击杀目标与任务物品掉落来源，按任务簿版本缓存。
+        _questEnemyWatch = new QuestEnemyWatch(_journal, _loader.Campaign.Quests, _loader.Drops.QuestItems);
         _textures = new TextureCache();
         _heroLease = _textures.Lease();
 
@@ -389,6 +400,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--interactcheck") >= 0) BeginInteractCheck();
         if (Array.IndexOf(arguments, "--craftcheck") >= 0) BeginCraftCheck();
         if (Array.IndexOf(arguments, "--chestcheck") >= 0) BeginChestCheck();
+        if (Array.IndexOf(arguments, "--enemycheck") >= 0) BeginEnemyCheck();
         if (Array.IndexOf(arguments, "--settingscheck") >= 0) BeginSettingsCheck();
 
         // --bag：开局直接把背包打开，配合 --shot 截一张版面图核对像素落点。
@@ -936,6 +948,86 @@ public partial class WorldScene : Node2D
         GetTree().Quit(ok ? 0 : 1);
     }
 
+    /// <summary>
+    /// 世界敌人自检（无头也能跑）：档位选中的刷怪点与场上敌人对齐、静止怪不动、
+    /// 主动怪会靠近、击败后名册撤下且同图重建不再出现。
+    /// </summary>
+    private async void BeginEnemyCheck()
+    {
+        if (_map.EnemySpawns.Length == 0 || _mapRoster is null)
+        {
+            GD.Print($"[enemycheck] {_map.Id} 没有刷怪点，换一张有怪的地图（例如 training-dungeon-two）");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var ok = _enemies.Count > 0 && _enemies.Count == _mapRoster.Spawns.Count;
+        GD.Print($"[enemycheck] {_map.Id}：刷怪点 {_map.EnemySpawns.Length}，" +
+                 $"档位选中 {_mapRoster.Spawns.Count}，上场 {_enemies.Count}");
+
+        // 每只都要有贴图，否则场上只剩一条血条（原版遇到缺外观会直接抛错）。
+        var blank = _enemies.Where(enemy => enemy.Sprite?.SpriteFrames is null)
+            .Select(enemy => enemy.EnemyInfo.Id).ToArray();
+        ok &= blank.Length == 0;
+        GD.Print($"[enemycheck] 缺贴图的敌人 {blank.Length} 只{(blank.Length > 0 ? "：" + string.Join(",", blank) : string.Empty)}");
+
+        // 静止怪（aggression none：树丛、罐子、箱子）离得再近也不该挪窝。
+        var still = _enemies.FirstOrDefault(enemy => enemy.EnemyInfo.Behavior.Aggression == "none");
+        if (still is not null)
+        {
+            var home = still.Position;
+            // 把怪挪到玩家身边（20 像素，攻击距离内），再跑 60 帧 AI：静止怪不该挪窝。
+            still.Position = new Vector2(_position.X + 20f, _position.Y);
+            var placed = still.Position;
+            for (var frame = 0; frame < 60; frame += 1) UpdateEnemy(still, 1f / 60f);
+            var moved = still.Position.DistanceTo(placed);
+            ok &= moved < 0.01f;
+            GD.Print($"[enemycheck] 静止怪 {still.EnemyInfo.Id} 位移 {moved:F2} 像素");
+            still.Position = home;
+        }
+
+        // 主动怪进了察觉范围就该往玩家这边靠。
+        var active = _enemies.FirstOrDefault(enemy =>
+            enemy.EnemyInfo.Behavior.Aggression == "active" && enemy.EnemyInfo.Behavior.CanMove);
+        if (active is not null)
+        {
+            var home = active.Position;
+            active.Position = new Vector2(_position.X + 60f, _position.Y);
+            var start = active.Position;
+            var startGap = start.DistanceTo(new Vector2(_position.X, _position.Y));
+            for (var frame = 0; frame < 30; frame += 1) UpdateEnemy(active, 1f / 60f);
+            var gap = active.Position.DistanceTo(new Vector2(_position.X, _position.Y));
+            ok &= gap < startGap - 1f;
+            GD.Print($"[enemycheck] 主动怪 {active.EnemyInfo.Id} 距离 {startGap:F1} → {gap:F1}");
+            active.Position = home;
+        }
+
+        // 击败一只：名册撤下、会话记死、同图重建不再出现。
+        var victim = _enemies.FirstOrDefault(enemy => enemy.SpawnKey is not null) ;
+        if (victim?.SpawnKey is not { } key)
+        {
+            GD.Print("[enemycheck] 场上没有带生成点 id 的敌人，无法验证击败");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var spawnBefore = _mapRoster.Source(key);
+        victim.ApplyDamage(victim.Health);
+        KillEnemy(victim);
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        var gone = spawnBefore is not null &&
+                   !_session.CanSpawnEnemy(WorldEnemyRoster.ToEnemySpawn(spawnBefore));
+        GD.Print($"[enemycheck] 击败 {key}：名册剩 {_mapRoster.Enemies.Count}，" +
+                 $"会话判定可生成={!gone}");
+
+        LoadMap(_map.Id, new Vec2(_position.X, _position.Y), _player.Facing);
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        var rebuilt = _enemies.All(enemy => enemy.SpawnKey != key);
+        GD.Print($"[enemycheck] 同图重建后仍在场={!rebuilt}，上场 {_enemies.Count}");
+
+        GetTree().Quit(ok && gone && rebuilt ? 0 : 1);
+    }
+
     private async void BeginChestCheck()    {
         // 宝箱全都有出现判定（每次进图 1..99 掷一次），所以没掷出来就重进一次图。
         MapNpc? chest = null;
@@ -984,7 +1076,7 @@ public partial class WorldScene : Node2D
         var opened = _session.Chests.IsOpened(_map.Id, chest.EntityId, chest.OneTime);
         var landed = _session.GroundLoot.ForMap(_map.Id).Count - rewardsBefore;
         GD.Print($"[chestcheck] 开箱记录={(opened ? "已开" : "未开")}，" +
-                 $"地面掉落 +{landed}，宝箱怪 {_enemies.Count}，生成记录 {_session.Chests.Spawns.Count}");
+                 $"地面掉落 +{landed}，场上敌人 {_enemies.Count}，生成记录 {_session.Chests.Spawns.Count}");
 
         // 同图重建：开过的那个箱子不应该再出现，也不该重新记一次。
         var visitBefore = _session.Chests.Visit;
@@ -1033,6 +1125,7 @@ public partial class WorldScene : Node2D
         else if (!_storyPlaying)
         {
             UpdateExitLock();
+            SyncMapEnemies();
             // 正式地图里一旦有敌人（宝箱怪、景物怪），战斗循环就要照常跑——
             // 原版世界战斗一直是开着的，这里此前只有竞技场与遭遇战会驱动。
             if (_arena || _enemies.Count > 0) UpdateCombat(seconds);
@@ -1546,7 +1639,7 @@ public partial class WorldScene : Node2D
         if (_player.GetParent() is null) entities.AddChild(_player);
         else _player.Reparent(entities);
 
-        _session.EnterMap(mapId, spawn, facing);
+        _session.EnterMap(mapId, spawn, facing, _map.EnemySpawns);
         _player.Position = new Vector2(spawn.X, spawn.Y);
         _player.SetFacing(facing);
         _awaitingInputRelease = true;
@@ -1569,8 +1662,9 @@ public partial class WorldScene : Node2D
                  $"{_map.Features.Length} 个景物，{_spawnedActors} 个人物，贴图 {_textures.Count} 张");
 
         _enemies.Clear();
-        // 同图重建沿用本次访问的宝箱怪／景物怪（原版 syncChestEnemies 从会话的生成记录重建）。
-        RestoreSummonedEnemies();
+        // 同图重建沿用本次访问的名册（血魔与死亡计时记在会话里，按生成点 id 对齐）；
+        // 原版 world-enemies 的 WorldEnemyRoster 就是这样重建的。
+        RebuildMapEnemies();
         if (_arena) SpawnArena();
     }
 
@@ -2120,16 +2214,24 @@ public partial class WorldScene : Node2D
 
     private void UpdateEnemy(EnemyNode enemy, float seconds)
     {
+        var behavior = enemy.EnemyInfo.Behavior;
+
+        // 敌人 AI 本体没迁，只按内容里的 behavior 做取舍（原版 enemy-ai 的等价结果）：
+        // none 完全不动手（草丛、罐子、箱子这类景物怪）；passive 挨过打才还手；
+        // canMove 为假的怪原地不挪。
+        if (behavior.Aggression == "none") return;
+        if (behavior.Aggression == "passive" && !enemy.Aggroed) return;
+
         var enemyPosition = new Vec2(enemy.Position.X, enemy.Position.Y);
         var toPlayer = _position - enemyPosition;
         var distance = toPlayer.Length;
 
-        var awareness = MathF.Max(8f, enemy.EnemyInfo.Behavior.AwarenessRangeUnits * 8f);
+        var awareness = MathF.Max(8f, behavior.AwarenessRangeUnits * 8f);
         if (distance > awareness) return;
 
-        if (distance > 26f)
+        if (distance > 26f && behavior.CanMove)
         {
-            var speed = MathF.Max(10f, enemy.EnemyInfo.Behavior.MoveSpeedPxPerSecond);
+            var speed = MathF.Max(10f, behavior.MoveSpeedPxPerSecond);
             var direction = new Vec2(toPlayer.X / distance, toPlayer.Y / distance);
             var step = MovementSolver.Step(_grid, enemyPosition, direction * (speed * seconds), 4f);
 
@@ -2190,6 +2292,15 @@ public partial class WorldScene : Node2D
         _enemies.Remove(enemy);
         GD.Print($"[arena] 击倒 {enemy.EnemyInfo.Name}");
 
+        // 名册里的怪要记死亡：一次性生成点记永久死亡，其余按 60 秒复活计时
+        // （原版 session.enemyDefeated 的记状态部分；任务事实与奖励仍走下面既有的通路）。
+        if (enemy.SpawnKey is { Length: > 0 } key)
+        {
+            var spawn = _mapRoster?.Source(key);
+            _session.MarkEnemyDefeated(key, spawn?.Respawn ?? true);
+            _mapRoster?.RemoveEnemy(key);
+        }
+
         // 任务目标计数：击倒的可能正是某个任务要杀的人。
         foreach (var questId in _tracker.ReportDefeat(enemy.EnemyInfo.Id))
             GD.Print($"[quest] {questId} 目标完成，可以回去交付了");
@@ -2227,7 +2338,7 @@ public partial class WorldScene : Node2D
             if (rolled.Enemies.Count > 0)
             {
                 _session.Chests.SpawnBreakableEnemies(_map.Id, enemy.Name, rolled.Enemies, position);
-                SpawnSummonedEnemies(rolled.Enemies, position, "景物怪");
+                SyncMapEnemies("景物怪");
             }
 
             return;
@@ -2707,7 +2818,7 @@ public partial class WorldScene : Node2D
         _nearNpc = null;
 
         SpawnLoot(position.X, position.Y, result.Rewards);
-        SpawnChestEnemies(result.Enemies, position);
+        SyncMapEnemies("宝箱怪");
 
         var tween = CreateTween();
         tween.TweenProperty(chest.Node, "modulate:a", 0f, ChestVisits.OpenMs / 1000f);
@@ -2721,44 +2832,70 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 宝箱怪上场（原版 <c>session.chests.open</c> 记下生成点，再由
-    /// <c>combat.syncChestEnemies</c> 变成战斗实体）。落点就是箱子所在的位置。
+    /// 重建本图的名册（原版 <c>new WorldEnemyRoster(session, map, questSpawns, heroLevel, …)</c>）：
+    /// 档位选择、可破坏物替换、任务关键敌人都在域层算好，这里只把名册里的成员逐个立成战斗实体。
+    /// 同图重建时血魔与死亡计时从会话里按生成点 id 取回。
     /// </summary>
-    private void SpawnChestEnemies(IReadOnlyList<string> enemyIds, Vec2 position) =>
-        SpawnSummonedEnemies(enemyIds, position, "宝箱怪");
-
-    /// <summary>
-    /// 同图重建时把本次访问里由宝箱／泉水／景物引出的敌人重新放上地图
-    /// （原版 <c>syncChestEnemies</c> → 名册 <c>refresh()</c> 读 <c>session.chests.spawns</c>）。
-    /// 它们只活到本次访问结束，所以换图后这份记录已经清空，不会跨图复活。
-    /// </summary>
-    private void RestoreSummonedEnemies()
+    private void RebuildMapEnemies()
     {
-        foreach (var spawn in _session.Chests.Spawns)
-            SpawnSummonedEnemies([spawn.EnemyId], new Vec2(spawn.X, spawn.Y), "生成记录");
+        _mapRoster = new WorldEnemyRoster(_session, _map.Id, _map.EnemySpawns,
+            [], _hero?.Level ?? 1, _map.BreakableSpawn, _questEnemyWatch,
+            random: () => GD.Randf());
+
+        foreach (var placed in _mapRoster.Enemies) SpawnMapEnemy(placed, "进场");
+        GD.Print($"[enemies] {_map.Id}：{_map.EnemySpawns.Length} 个刷怪点，上场 {_enemies.Count} 只");
     }
 
-    private void SpawnSummonedEnemies(IReadOnlyList<string> enemyIds, Vec2 position, string source)
+    /// <summary>
+    /// 让场上敌人与名册对齐（原版 <c>roster.refresh()</c>）：撤掉离场的、补上新来的。
+    /// 宝箱开启、景物怪被砸开、任务推进都会让名册多出成员，走这里统一上场。
+    /// </summary>
+    private void SyncMapEnemies(string? source = null)
     {
-        if (enemyIds.Count == 0) return;
+        if (_mapRoster is null) return;
 
-        _battle ??= _loader.Battle;
-        foreach (var enemyId in enemyIds)
+        // 原版在战斗循环里每帧调一次 roster.refresh()：死亡计时到期、剧情隐藏、
+        // 任务推进都会让名册增删成员，这里跟着对齐。
+        var (added, removed) = _mapRoster.Refresh();
+        foreach (var key in removed) RemoveMapEnemy(key);
+        foreach (var placed in added)
         {
-            var definition = _battle.Enemies.FirstOrDefault(enemy => enemy.Id == enemyId);
-            if (definition is null)
-            {
-                GD.PushWarning($"[chest] 找不到{source}里的敌人 {enemyId}，跳过");
-                continue;
-            }
-
-            var enemy = new EnemyNode { Name = $"Enemy-{enemyId}" };
-            _entities.AddChild(enemy);
-            enemy.SetupEnemy(definition, _textures);
-            enemy.Position = new Vector2(position.X, position.Y);
-            _enemies.Add(enemy);
-            GD.Print($"[chest] {source}：{definition.Name} 上场");
+            SpawnMapEnemy(placed, source ?? "名册");
+            if (source is not null)
+                GD.Print($"[enemies] {source}：{placed.EnemyId} 上场于 ({placed.X:F0}, {placed.Y:F0})");
         }
+    }
+
+    /// <summary>名册里的一个成员立成战斗实体；血量按会话里记的当前值，没有就满血。</summary>
+    private void SpawnMapEnemy(PlacedEnemy placed, string source)
+    {
+        _battle ??= _loader.Battle;
+        var definition = _battle.Enemies.FirstOrDefault(enemy => enemy.Id == placed.EnemyId);
+        if (definition is null)
+        {
+            GD.PushWarning($"[enemies] {source}：找不到敌人 {placed.EnemyId}，跳过");
+            return;
+        }
+
+        if (_enemies.Any(enemy => enemy.SpawnKey == placed.Key)) return;
+
+        var enemy = new EnemyNode { Name = $"Enemy-{placed.Key}", SpawnKey = placed.Key };
+        _entities.AddChild(enemy);
+        enemy.SetupEnemy(definition, _textures);
+        if (placed.Health is { } health) enemy.RestoreHealth(health);
+        enemy.Position = new Vector2(placed.X, placed.Y);
+        _enemies.Add(enemy);
+    }
+
+    /// <summary>撤掉一个名册成员（离场或已击败）；外观淡出销毁。</summary>
+    private void RemoveMapEnemy(string key)
+    {
+        var enemy = _enemies.FirstOrDefault(node => node.SpawnKey == key);
+        if (enemy is null) return;
+        _enemies.Remove(enemy);
+        var tween = CreateTween();
+        tween.TweenProperty(enemy, "modulate:a", 0f, 0.45f);
+        tween.TweenCallback(Callable.From(enemy.QueueFree));
     }
 
     // ── world 命令的场景落点（SceneWorldCommands 调用） ───────────────────
