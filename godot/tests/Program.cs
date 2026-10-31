@@ -4501,6 +4501,120 @@ run.Case("宝箱记录快照：开启、消耗与宝箱怪随存档往返", () =
     run.Equal("spring:1:shadow-camp:spring-1", back.Spawns[3].Id);
 });
 
+// ── 设置（画面偏好／操作方式／键位） ────────────────────────────────────
+
+run.Case("画面开关默认全开，只有显式写 false 才算关", () =>
+{
+    var storage = new MemoryStorage();
+    var settings = new DisplaySettings(storage.Read, storage.Write);
+    run.True(settings.Fps);
+    run.True(settings.CriticalDecorations);
+
+    // 缺字段 / 只写了一半：另一项按默认开。
+    storage.Set("display-settings.json", """{"fps":false}""");
+    var half = new DisplaySettings(storage.Read, storage.Write);
+    run.False(half.Fps);
+    run.True(half.CriticalDecorations);
+
+    // 坏 JSON：整份弃用，回到默认。
+    storage.Set("display-settings.json", "{oops");
+    var broken = new DisplaySettings(storage.Read, storage.Write);
+    run.True(broken.Fps && broken.CriticalDecorations);
+});
+
+run.Case("画面开关写回存储，另一份实例读得到", () =>
+{
+    var storage = new MemoryStorage();
+    var settings = new DisplaySettings(storage.Read, storage.Write);
+    settings.SetFps(false);
+    settings.SetCriticalDecorations(false);
+
+    var text = storage.Read("display-settings.json") ?? string.Empty;
+    run.True(text.Contains("\"fps\":false") && text.Contains("\"criticalDecorations\":false"));
+
+    var reloaded = new DisplaySettings(storage.Read, storage.Write);
+    run.True(!reloaded.Fps && !reloaded.CriticalDecorations);
+});
+
+run.Case("移动方式默认摇杆，改十字键会写盘并只通知一次", () =>
+{
+    var storage = new MemoryStorage();
+    var settings = new ControlSettings(storage.Read, storage.Write);
+    run.Equal(MoveControlStyle.Stick, settings.MoveStyle);
+
+    var notified = 0;
+    using var subscription = settings.Subscribe(_ => notified += 1);
+    settings.SetMoveStyle(MoveControlStyle.Dpad);
+    run.Equal(1, notified);
+    settings.SetMoveStyle(MoveControlStyle.Dpad);
+    run.Equal(1, notified, "同值重复设置不再通知");
+
+    var reloaded = new ControlSettings(storage.Read, storage.Write);
+    run.Equal(MoveControlStyle.Dpad, reloaded.MoveStyle);
+    run.True((storage.Read("control-settings.json") ?? string.Empty).Contains("\"moveStyle\":\"dpad\""));
+
+    // 认不出的值按默认摇杆。
+    storage.Set("control-settings.json", """{"moveStyle":"wheel"}""");
+    run.Equal(MoveControlStyle.Stick, new ControlSettings(storage.Read, storage.Write).MoveStyle);
+});
+
+run.Case("键位解析：默认落点与覆盖项都按原版公式", () =>
+{
+    var viewport = new ControlViewport(960f, 640f, 0f, 0f, 0f, 0f);
+    var defaults = ControlLayoutResolver.Resolve(viewport);
+    run.Near(856f, defaults["attack"].X, 0.01f, "普攻中心 x = 960 - 104");
+    run.Near(560f, defaults["attack"].Y, 0.01f, "普攻中心 y = 640 - 80");
+    run.Near(129f, defaults["move"].X, 0.01f);
+    run.Near(511f, defaults["move"].Y, 0.01f);
+    run.Near(856f + 33f, defaults["slot-5"].X, 0.01f, "第六格按 SHORTCUT_OFFSETS 摆");
+
+    // 覆盖项是安全区里的 0–1 坐标：0.5,0.5 就是屏幕正中。
+    var moved = ControlLayoutResolver.Resolve(viewport,
+        new Dictionary<string, (float X, float Y)> { ["attack"] = (0.5f, 0.5f) });
+    run.Near(480f, moved["attack"].X, 0.01f);
+    run.Near(320f, moved["attack"].Y, 0.01f);
+});
+
+run.Case("键位覆盖项被限制在安全区内，归一化坐标可往返", () =>
+{
+    var viewport = new ControlViewport(960f, 640f, 0f, 0f, 0f, 0f);
+
+    // 拖到屏幕外：图片要完整留在安全区，中心最多到 半宽/半高 处。
+    var clamped = ControlLayoutResolver.Resolve(viewport,
+        new Dictionary<string, (float X, float Y)> { ["attack"] = (0f, 0f) });
+    run.Near(79.5f, clamped["attack"].X, 0.01f);
+    run.Near(80f, clamped["attack"].Y, 0.01f);
+
+    // Normalize 反解：同一个点归一化后再解析，落点不变。
+    var normalized = ControlLayoutResolver.Normalize(viewport, "attack", 600f, 400f);
+    run.Near(600f / 960f, normalized.X, 0.001f);
+    run.Near(400f / 640f, normalized.Y, 0.001f);
+    var round = ControlLayoutResolver.Resolve(viewport,
+        new Dictionary<string, (float X, float Y)> { ["attack"] = normalized });
+    run.Near(600f, round["attack"].X, 0.01f);
+    run.Near(400f, round["attack"].Y, 0.01f);
+});
+
+run.Case("键位偏好：非法点被忽略，重置清空覆盖项", () =>
+{
+    var storage = new MemoryStorage();
+    var preferences = new ControlLayoutPreferences(storage.Read, storage.Write);
+    var notified = 0;
+    using var subscription = preferences.Subscribe(() => notified += 1);
+
+    preferences.Set("attack", 0.5f, 0.5f);
+    run.Equal(1, notified);
+    run.True(preferences.Snapshot.ContainsKey("attack"));
+
+    preferences.Set("attack", 1.5f, 0.5f);
+    preferences.Set("nope", 0.5f, 0.5f);
+    run.Equal(1, notified, "非法点与陌生 id 都直接忽略");
+
+    preferences.Reset();
+    run.Equal(0, preferences.Snapshot.Count);
+    run.Equal(2, notified);
+});
+
 return run.Report();
 
 
@@ -4711,6 +4825,18 @@ sealed class MemorySaveStorage : ISaveStorage
     public void SetItem(string key, string value) => Items[key] = value;
 
     public void RemoveItem(string key) => Items.Remove(key);
+}
+
+/// <summary>偏好类用例共用：内存键值存储，模拟 localStorage 的读写端口。</summary>
+sealed class MemoryStorage
+{
+    private readonly Dictionary<string, string> _items = [];
+
+    public string? Read(string key) => _items.TryGetValue(key, out var value) ? value : null;
+
+    public void Write(string key, string value) => _items[key] = value;
+
+    public void Set(string key, string value) => _items[key] = value;
 }
 
 sealed class FakeAutoSavePorts : IAutoSavePorts

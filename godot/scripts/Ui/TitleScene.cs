@@ -4,6 +4,7 @@ using Godot;
 using InotiaStory.Application;
 using InotiaStory.Domain;
 using InotiaStory.Domain.Content;
+using InotiaStory.Domain.Ui;
 
 namespace InotiaStory.Ui;
 
@@ -37,6 +38,12 @@ public partial class TitleScene : Control
     private SaveSlots _saves = null!;
     private MenuPanelsCatalog _panels = null!;
     private TextureLease _lease = null!;
+
+    /// <summary>画面开关（原版 <c>displaySettings</c>）：标题页与游戏内共用同一份文件。</summary>
+    private readonly DisplaySettings _display = new(UserStorage.Read, UserStorage.Write);
+
+    /// <summary>操作方式偏好（原版 <c>controlSettings</c>）。</summary>
+    private readonly ControlSettings _controls = new(UserStorage.Read, UserStorage.Write);
 
     /// <summary>点「开始游戏」或某个存档后的开局请求：(读档槽, 新游戏槽)。由宿主（Main）挂接。</summary>
     public Action<SaveSlotRef?, int?>? StartRequested { get; set; }
@@ -274,14 +281,33 @@ public partial class TitleScene : Control
         var content = new Control { MouseFilter = MouseFilterEnum.Ignore };
         scroll.AddChild(content);
 
-        // 音频（背景音乐／音效）、暴击光效与移动方式的系统还没迁，对应条目缺席；
-        // 全屏是桌面窗口能力，走 DisplayServer 的窗口模式。
+        // 音频（背景音乐／音效）随音频系统一起搬，暂缺；其余四项在这里都是真的：
+        // 暴击光效、全屏、移动方式。原版标题页没有「帧率显示」与「操作设置」两行
+        // （那是游戏内系统页设置才有的），这里照原版保持一致。
         var rows = new List<(string Label, string Value, Action Action)>();
+        var decorations = _display.CriticalDecorations;
+        rows.Add(("暴击光效", decorations ? "开" : "关", () =>
+        {
+            _display.SetCriticalDecorations(!decorations);
+            Render();
+        }));
+
+        // 全屏是桌面窗口能力，走 DisplayServer 的窗口模式。
         var mode = DisplayServer.WindowGetMode();
         var fullscreen = mode is DisplayServer.WindowMode.ExclusiveFullscreen or DisplayServer.WindowMode.Fullscreen;
         rows.Add(("全屏", fullscreen ? "开" : "关", () =>
+        {
             DisplayServer.WindowSetMode(fullscreen ? DisplayServer.WindowMode.Windowed
-                : DisplayServer.WindowMode.Fullscreen)));
+                : DisplayServer.WindowMode.Fullscreen);
+            Render();
+        }));
+
+        var dpad = _controls.MoveStyle == MoveControlStyle.Dpad;
+        rows.Add(("移动方式", dpad ? "十字按键" : "虚拟摇杆", () =>
+        {
+            _controls.SetMoveStyle(dpad ? MoveControlStyle.Stick : MoveControlStyle.Dpad);
+            Render();
+        }));
 
         for (var index = 0; index < rows.Count; index += 1)
         {

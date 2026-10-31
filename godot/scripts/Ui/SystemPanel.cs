@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Godot;
 using InotiaStory.Domain;
 using InotiaStory.Domain.Content;
+using InotiaStory.Domain.Ui;
 
 namespace InotiaStory.Ui;
 
@@ -24,7 +25,13 @@ public sealed record SystemPanelContext(
     Action<string>? ShowPage = null,
     Action? CloseRequested = null,
     /// <summary>返回主菜单（原版 <c>returnToMenu</c>）；标题页没接时是 null，按钮退化为提示。</summary>
-    Action? ExitToTitle = null)
+    Action? ExitToTitle = null,
+    /// <summary>画面开关（帧率显示、暴击光效）；原版 <c>displaySettings</c>。</summary>
+    DisplaySettings? Display = null,
+    /// <summary>操作方式偏好（移动方式）；原版 <c>controlSettings</c>。</summary>
+    ControlSettings? Controls = null,
+    /// <summary>打开键位编辑器（原版 <c>openControlEditor</c>）。</summary>
+    Action? OpenControlEditor = null)
 {
     public string? Asset(string key) => Panels.Asset(key);
 
@@ -86,6 +93,9 @@ public partial class SystemPanel : Control
     /// <summary>滚动偏移：重画时恢复（原版 scrollOffsets 的 'slots' 项）。</summary>
     private int _slotsScroll;
 
+    /// <summary>设置页的滚动偏移（原版 <c>settingsScroll</c>，只在游戏内菜单里有）。</summary>
+    private float _settingsScroll;
+
     public override void _Ready()
     {
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -138,12 +148,21 @@ public partial class SystemPanel : Control
 
     public bool IsOpen => Visible;
 
+    /// <summary>
+    /// 暂时不画这块面板，但保持「开着」的状态（原版编辑键位时菜单本体不画）。
+    /// 藏的是内部画布而不是节点本身——节点的 <see cref="IsOpen"/> 还要供流程判断用。
+    /// </summary>
+    public void SetSuppressed(bool suppressed) => _canvas.Visible = !suppressed;
+
     /// <summary>本组页在菜单里的页名（原版 <c>this.page==='system'|'save'|'load'</c>）。</summary>
     public const string PageSystem = "system";
 
     public const string PageSave = "save";
 
     public const string PageLoad = "load";
+
+    /// <summary>设置页（原版 <c>this.page==='settings'</c>）：系统页签下的子页。</summary>
+    public const string PageSettings = "settings";
 
     public void Open(SystemPanelContext context, string page)
     {
@@ -170,6 +189,7 @@ public partial class SystemPanel : Control
     public void Close()
     {
         Visible = false;
+        SetSuppressed(false);
         _page = PageSystem;
         _loadConfirm = _saveConfirm = _deleteConfirm = _renameRef = null;
         _notice = null;
@@ -192,16 +212,25 @@ public partial class SystemPanel : Control
         PanelGfx.Clear(_content);
         PanelGfx.Clear(_modal);
 
-        // 页签只在系统页画：save／load 两页没有页签（原版 renderNow 的排除条件）。
-        if (_page == PageSystem)
-            MenuTabBar.Draw(_tabs, context.StoryAssets, context.Texture, PageSystem, ShowPage);
+        // 页签在系统页与设置页画（原版 renderNow 只排除 shop／crafting／save／load）；
+        // 设置页算系统页签的一份子页，所以高亮的是「系统」那一格。
+        if (_page is PageSystem or PageSettings)
+        {
+            var highlight = _page == PageSettings ? PageSystem : _page;
+            MenuTabBar.Draw(_tabs, context.StoryAssets, context.Texture, highlight, ShowPage);
+        }
 
         // 关闭菜单（原版 renderNow 里每页都画的右上角叉）。
+        // story-interface 的 assets 表里只有 close，没有 close-pressed（原版取到 undefined
+        // 就不画按下态），所以这里也要容忍缺图。
         var closeButton = PanelGfx.Hit(947f, 24f, 51f, 51f, () => context.CloseRequested?.Invoke(), _tabs);
         PanelGfx.Image(context.Texture, context.StoryAsset("close"), 0f, 0f, 51f, 51f, closeButton);
-        PanelGfx.Image(context.Texture, context.StoryAsset("close-pressed"), 0f, 0f, 51f, 51f, closeButton)!.Visible = false;
+        if (PanelGfx.Image(context.Texture, context.StoryAsset("close-pressed"), 0f, 0f, 51f, 51f,
+                closeButton) is { } closePressed)
+            closePressed.Visible = false;
 
         if (_page == PageSystem) RenderSystem(context);
+        else if (_page == PageSettings) RenderSettings(context);
         else RenderSaveSlots(context);
 
         RenderModals(context);
@@ -215,8 +244,7 @@ public partial class SystemPanel : Control
         {
             ("保存游戏", () => ShowPage(PageSave)),
             ("读取存档", () => ShowPage(PageLoad)),
-            // 设置页还没搬（声音／画面／操作）；条目先按原样列出，点了如实告知。
-            ("设置", () => GD.Print("[menu] 设置页还没搬（见 PORTING.md 待迁移清单）")),
+            ("设置", () => ShowPage(PageSettings)),
             ("返回主菜单", () =>
             {
                 if (context.ExitToTitle is { } exit) exit();
@@ -231,6 +259,93 @@ public partial class SystemPanel : Control
             PanelGfx.ButtonSkin(context.Texture, 300f, 66f, button);
             PanelGfx.CenteredAt(label, 150f, 33f, 288f, 22, Gold, button);
         }
+    }
+
+    /// <summary>
+    /// 设置页（原版 <c>renderSettings</c>）：标题居中于内容块 x=473，行距 90，
+    /// 条目挂在 960×431 的滚动区上，内容高 700（末尾是「操作设置」）。
+    ///
+    /// 音乐／音效两行在原版就带 <c>if(audio)</c> 守卫：音频系统没迁，这两行自然缺席。
+    /// </summary>
+    private void RenderSettings(SystemPanelContext context)
+    {
+        PanelGfx.CenteredAt("环境设置", 473f, 15f + 14f, 200f, 29, new Color("#e2cb9e"), _content);
+
+        var scroll = new ScrollContainer
+        {
+            Name = "Settings",
+            Position = Vector2.Zero,
+            Size = new Vector2(ContentSize.X, ContentSize.Y),
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        _content.AddChild(scroll);
+
+        var content = new Control
+        {
+            CustomMinimumSize = new Vector2(ContentSize.X, 700f),
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        scroll.AddChild(content);
+
+        var display = context.Display;
+        var controls = context.Controls;
+
+        // 帧率显示（默认开）
+        Row(content, context, "帧率显示", 260f, display?.Fps != false ? "开启" : "关闭",
+            () =>
+            {
+                if (display is null) return;
+                display.SetFps(!display.Fps);
+                Render();
+            });
+
+        // 暴击光效（默认开）
+        Row(content, context, "暴击光效", 350f, display?.CriticalDecorations != false ? "开启" : "关闭",
+            () =>
+            {
+                if (display is null) return;
+                display.SetCriticalDecorations(!display.CriticalDecorations);
+                Render();
+            });
+
+        // 全屏：桌面窗口能力，走 DisplayServer；原版浏览器用的是 Fullscreen API。
+        var mode = DisplayServer.WindowGetMode();
+        var fullscreen = mode is DisplayServer.WindowMode.ExclusiveFullscreen or DisplayServer.WindowMode.Fullscreen;
+        Row(content, context, "全屏", 440f, fullscreen ? "开启" : "关闭", () =>
+        {
+            DisplayServer.WindowSetMode(fullscreen
+                ? DisplayServer.WindowMode.Windowed
+                : DisplayServer.WindowMode.Fullscreen);
+            Render();
+        });
+
+        // 移动方式：虚拟摇杆 / 十字按键
+        var dpad = controls?.MoveStyle == MoveControlStyle.Dpad;
+        Row(content, context, "移动方式", 530f, dpad ? "十字按键" : "虚拟摇杆", () =>
+        {
+            if (controls is null) return;
+            controls.SetMoveStyle(dpad ? MoveControlStyle.Stick : MoveControlStyle.Dpad);
+            Render();
+        });
+
+        // 操作设置：打开键位编辑器（原版 openControlEditor）
+        var openEditor = PanelGfx.Hit(485f, 620f, 220f, 66f,
+            () => context.OpenControlEditor?.Invoke(), content);
+        PanelGfx.ButtonSkin(context.Texture, 220f, 66f, openEditor);
+        PanelGfx.CenteredAt("操作设置", 110f, 33f, 208f, 25, Gold, openEditor);
+
+        scroll.ScrollVertical = (int)_settingsScroll;
+        scroll.GetVScrollBar().ValueChanged += value => _settingsScroll = (float)value;
+    }
+
+    /// <summary>设置页的一行：左侧标签（x=260，25 号）与右侧 220×66 的开关按钮。</summary>
+    private static void Row(Control content, SystemPanelContext context, string label, float top,
+        string value, Action action)
+    {
+        PanelGfx.Text(label, 260f, top + 15f, 25, new Color("#e2cb9e"), content);
+        var button = PanelGfx.Hit(485f, top, 220f, 66f, action, content);
+        PanelGfx.ButtonSkin(context.Texture, 220f, 66f, button);
+        PanelGfx.CenteredAt(value, 110f, 33f, 208f, 25, Gold, button);
     }
 
     /// <summary>

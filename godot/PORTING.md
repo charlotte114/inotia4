@@ -4,7 +4,7 @@
 
 ## 现在能做什么
 
-启动即进入黑暗骑士团营地（`shadow-camp`）：三层地图（地面 / 景物 / 顶盖）、83 个景物、12 个地图人物、按 Y 排序的前后遮挡、镜头跟随、三种移动方式（键盘、虚拟摇杆、点地面自动寻路）、地形阻挡、**走到出口会切换地图**（带 24 像素回程锁与 0.28 秒黑场淡入）。位置、朝向、游戏时间与地图访问次数记在 `Session` 里，切图不丢。实测 164–165 fps。
+启动即进入黑暗骑士团营地（`shadow-camp`）：三层地图（地面 / 景物 / 顶盖）、83 个景物、12 个地图人物、按 Y 排序的前后遮挡、镜头跟随、三种移动方式（键盘、虚拟摇杆／符文十字键两套皮、点地面自动寻路）、地形阻挡、**走到出口会切换地图**（带 24 像素回程锁与 0.28 秒黑场淡入）。位置、朝向、游戏时间与地图访问次数记在 `Session` 里，切图不丢。实测 164–165 fps。
 
 **战斗（`--arena`）**：一只 1 级蝙蝠主动追击，空格或 `J` 出招。命中走完整的闪避 → 盾挡 → 武器格挡 → 暴击判定链，伤害按防御/抗性换算，头顶血条、飘伤害数字、受击闪红、倒下淡出、主角倒下原地重置都已接好。
 
@@ -115,6 +115,9 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj
 | `--craftcheck` | 站到最近的融合器旁边按一次交互键，验证「有任务先对话、没任务开合成台」这条分支（无头也能跑） |
 | `--chestcheck` | 站到本图第一个宝箱旁边、正面朝向它按一次交互，打印开箱记录与地面掉落；再同图重进一次核对「箱子不再出现」（无头也能跑） |
 | `--classselect [职业]` | 直接打开职业选择场景（`--shot` 截版面；`--classstart` 立刻以该职业开局，不给职业就用默认职业） |
+| `--settingscheck` | 无头自检：开设置页 → 画面开关／移动方式／键位各写一次并重读 → 键盘 W 的轴 → 键位编辑器开合与拖一次普攻（退出码 0 表示全过） |
+| `--movestyle <stick\|dpad>` | 把移动方式摆到某一档（会写进偏好），配 `--shot` 核对摇杆／十字键两种皮 |
+| `--layouteditor` | 开局直接开键位编辑器（配 `--menupage settings` 与 `--shot` 截版面） |
 | `--shotrect x,y,w,h` | 配 `--shot`：只存这一块（屏幕像素），核对按钮或某行字的落点 |
 | `--shot <帧数>` | 截图前等多少帧（默认 150）；剧情中途或演完再截时用 |
 | `--hold` | 配 `--autoplay`：剧本演完不退出，留在世界里配 `--shot` 截「剧情之后」的画面 |
@@ -155,33 +158,31 @@ godot/
 ## 接手点（本轮结束时的状态）
 
 前几轮搬完角色卡、名册、存档域层、自动存档、系统页、存读档界面、队伍页、菜单三页的成员化、
-读档开局、操作区 HUD、标题页场景、掉落域层、掉落的世界接线与宝箱；这一轮把**职业选择场景
-与开局装配**搬完（见下节）。下一轮从下面任一处接：
+读档开局、操作区 HUD、标题页场景、掉落域层、掉落的世界接线、宝箱与职业选择；这一轮把**设置页、
+移动控制器（摇杆／十字键）与键位编辑器**搬完（见下节）。下一轮从下面任一处接：
 
-- **设置页**（`src/ui/story-ui.ts` 的 `renderSettings`，六行条目）：音乐／音效（要音频系统）、
-  帧率显示、暴击光效、全屏、移动方式（虚拟摇杆／十字按键）、操作设置（键位编辑器
-  `src/ui/phaser/control-layout-editor.ts`，不是 `domain/` 里的东西）。除了音频那两行，
-  其余四行都不依赖音频，可以先搬；`ControlLayoutPreferences` 的存档与 resolver 已备好。
-  游戏内系统页那枚「设置」现在还是占位。
+- **设置页的两行音频条目**：音乐／音效要音频系统（`src/application/game-audio.ts`），
+  现在 `if(audio)` 守卫下自然缺席；音频搬进来时这两行照原版位置（y=80／170）补上。
 - **世界敌人名册**（`src/domain/world-enemies.ts` 与 `enemy-roster.ts`）：正式地图自带 248 处
   `enemySpawns`，现在还没有名册，所以地图上是空的；宝箱怪与景物怪已经能上场，但没有刷怪计时、
   仇恨与等级档位。这块接上之后，`battle` 触发（19 条）与敌人等级缩放（`enemy-stats.ts`）才有着落。
   注意它依赖 `session.storyWorld`（敌人可见性／剧情增删），那套世界投影还没迁——
   要么先迁 story-world 的敌人投影，要么这一轮只做「地图档位选择 + 名册状态」不含剧情增删。
 - **战斗系统本体**（`enemy-ai.ts`、`combat*.ts`、技能与状态）：这是最大的一块，
-  现在的战斗只是竞技场那套追击 + 普攻。
+  现在的战斗只是竞技场那套追击 + 普攻；暴击光效的开关已经存下来了，等战斗反馈素材系统
+  （`battleCatalog.feedback`）搬进来才有画面可关。
 
 改完之后照旧跑这三条：
 
 ```bash
 dotnet build godot/InotiaStory.csproj
-dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 149 条，应全绿
+dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 155 条，应全绿
 "D:/Godot/…/Godot_v4.5.1-stable_mono_win64_console.exe" --path godot --headless -- --autoplay --exitcheck
 ```
 
 最后一条的判据：日志出现 10 条 `[world] place …`、零「找不到路」、零异常，最后 `切图成功：shadow-forest-west`。
 职业相关再补一条：`--classselect assassin --classstart --autoplay --exitcheck`，同样要切图成功、
-面板打印的是忍者（血 1592／攻 16）。
+面板打印的是忍者（血 1592／攻 16）。设置相关补一条：`--settingscheck`（退出码 0）。
 
 ## 三个关键决定
 
@@ -300,6 +301,13 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 149 条�
 | `src/scenes/story-class-scene.ts` | `Ui/ClassSelectScene.cs` | 960×640 版面：背景／标题条／六格弧形图标／选中加亮／开始钮／说明面板（622 宽折行）／五行面板（右对齐数值）／放大三倍的预览人物；Esc 与关闭钮回标题页 |
 | `src/domain/story-class.ts` 的外观合并 | `domain/Content/StoryClassAppearance.cs` | 主角定义打底、职业战斗动作覆盖同名片段、剧情姿态保留 |
 | `story-classes.json` 的 background／assets／classes | `StoryClassCatalog` 扩写 | 九张版面素材、说明、图标、五行初始值、预览与战斗动作、开局血魔法经验 |
+| `application/display-settings.ts` | `domain/Ui/DisplaySettings.cs` | 帧率显示与暴击光效，默认都开、只有显式 false 才算关；落 `user://display-settings.json` |
+| `application/control-settings.ts` | `domain/Ui/ControlSettings.cs` | 移动方式 stick／dpad，默认摇杆；同值不重复通知；落 `user://control-settings.json` |
+| `ui/phaser/move-stick.ts` | `Ui/VirtualStick.cs` | 摇杆（底盘 210／头 70／限位 63／死区 8.75）与十字键（1.08 半透明底盘、四箭头 ±73、1.14／1.25、死区 12）双视图；热区 105／137；键盘历史与箭头发光；按键位偏好摆位 |
+| `ui/phaser/control-layout-viewport.ts` | `Ui/ControlViewports.cs` | 视口尺寸＋安全区内缩；只在窗口铺满屏幕时采用 `GetDisplaySafeArea`，窗口模式为 0 |
+| `ui/story-ui.ts` 的 `renderSettings` | `Ui/SystemPanel.cs` 的 `PageSettings` | 标题居中于 x=473、行距 90、960×431 滚动区（内容高 700）；帧率显示／暴击光效／全屏／移动方式四行＋「操作设置」；页签高亮「系统」 |
+| `menu-scene.ts` 的设置页 | `Ui/TitleScene.cs` 的 `RenderSettings` | 标签 x=38、按钮 x=270 的 190×67、行距 100；暴击光效／全屏／移动方式（原版标题页就没有帧率与操作设置两行） |
+| `ui/phaser/control-layout-editor.ts` | `Ui/ControlLayoutEditor.cs` | 九个预览控件按实际落点铺开、拖动归一化写偏好、左上关闭图＋居中「恢复默认」、Esc 取消拖动并重摆 |
 | `main.ts` 的 `MODE_SCENES`／`enterGame`／`startStory`／`resumeSlot` | `Main` + `WorldScene.TitleClassId`／`ResolveClassId` | 标题页 → 职业选择 → 世界；读档直接进世界并从存档取职业 |
 
 ### 本轮新增（角色卡 · 队伍名册 · 技能成长）
@@ -427,7 +435,7 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 149 条�
 
 - 游戏内读档是**原地恢复**：世界快照（敌人、宝箱、剧情现场、地面掉落）不在存档里，
   读档进图后地图是初始状态；原版是整个场景按快照重建。等世界快照系统迁移后换 prepare/install 两段式。
-- 系统页的「设置」「返回主菜单」先按原样列出，点了如实打印未迁移（设置页随音频系统一起搬）。
+- 系统页的「返回主菜单」当时还只是打印未迁移（标题页链路后来接上了）；「设置」这一轮已落地。
 - 原版改名用手机系统键盘（`prompt.show`），Godot 版用弹层 LineEdit；清洗口径同一份
   `SanitizeSaveName`（中文、英文、数字，12 字上限）。
 - 原版 `busy`/`request` 的读档中断保护（AbortController）属于场景替换管线，原地恢复用不上。
@@ -597,8 +605,7 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 149 条�
 - **按下态的指针拖出**：原版有全局 `pointerup` 清理，Godot `ButtonUp` 只在按钮上释放时
   弹起；拖出再松开会留高亮到下一次按下。
 - **普攻钮按下触发一次** `PlayerAttack()`（原版另有按住连击的 `BasicAttackRepeat`，属战斗系统）。
-- **键位「拖动改键位」编辑器**（`src/ui/phaser/control-layout-editor.ts`）属设置页那轮；存档与 resolver 已备好，
-  HUD 每帧已按 `Preferences.Snapshot` 重摆。
+- ~~键位「拖动改键位」编辑器属设置页那轮~~：**已补上**，见「本轮：设置页、移动控制器与键位编辑器」。
 
 ## 本轮：标题页场景
 
@@ -617,8 +624,8 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 149 条�
     有效档可读/改名/删除、坏档只可删、**空槽点下去直接在那格开始新游戏**（原版 `enterGame(slot)`）、
     左上关闭钮。行画法抽到共用的 `SaveRowView`（原版 `drawSaveBoardRow` 本就两处共用），
     系统页同步改走它；立绘对旧档缺失容错（少一张画不让整页失败）。
-  - 环境设置页：面板框与滚动区照原版；「全屏」走 DisplayServer 窗口模式，真实可用；
-    音频／暴击光效／移动方式的条目随那些系统一起搬，缺席。
+  - 环境设置页：面板框与滚动区照原版；暴击光效／全屏／移动方式三行都能用（这个轮次补齐），
+    音频两行仍缺席（音频系统未迁）。
   - 删除确认弹层与改名弹层（弹层框 + LineEdit + 是/否）照游戏内系统页同一套流程。
 - **存档摘要修正**：`SaveSummaryOf` 此前存的是立绘**键**（"kiyan"），原版
   `playerPortrait()` 存的是解析后的立绘**路径**——已改为经 MenuPanels portraits 表解析，
@@ -630,8 +637,7 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 149 条�
 
 ### 标题页相关的差异
 
-- **环境设置只有「全屏」**：背景音乐／音效（音频系统）、暴击光效（战斗表现）、
-  移动方式（十字键未搬）三条缺席，随那些系统一起补。
+- ~~环境设置只有「全屏」~~：**已补齐**暴击光效与移动方式（含十字键），只剩背景音乐／音效两行等音频系统。
 - **版本号点击切 GM 调试**未搬（Godot 版还没有 GM 面板）。
 - **prepare/install 两段式依旧合一**：单树同步装配没有可取消的间隙（与前几轮同一条）。
 - ~~职业选择场景（class-select）没搬~~、~~空槽开局不落职业选择~~：**都已补上**，
@@ -801,11 +807,75 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 149 条�
 - **职业只影响角色卡与外观**：技能树、初始快捷栏按职业 id 从 `battle.json`／`items.json` 读，
   原版也是这样——但技能系统的其余部分（升级、学习）仍按上一轮的范围。
 
+## 本轮：设置页、移动控制器与键位编辑器
+
+**对应原始文件**：`src/ui/story-ui.ts` 的 `renderSettings`（游戏内系统页）、
+`src/scenes/menu-scene.ts` 的设置页（标题页）、`src/application/display-settings.ts`、
+`src/application/control-settings.ts`、`src/ui/phaser/move-stick.ts`（整文件）、
+`src/ui/phaser/control-layout-editor.ts`（整文件）、`src/ui/phaser/control-layout-viewport.ts`。
+
+- **两份偏好域层（新建）**：`domain/Ui/DisplaySettings.cs`（帧率显示、暴击光效，默认都开，
+  只有显式 `false` 才算关）、`domain/Ui/ControlSettings.cs`（移动方式 `stick`／`dpad`，
+  同值不重复通知）。都按原版「本机偏好、不进存档」的性质存 `user://` 的一个文件
+  （`display-settings.json`／`control-settings.json`），读写端口与键位偏好同一套。
+- **移动控制器（`scripts/Ui/VirtualStick.cs` 重写）**：照 `move-stick.ts` 逐项搬常量——
+  摇杆底盘 210／摇杆头 70／限位 63／死区 8.75；十字键底盘放大 1.08、半透明 0.75、
+  四箭头 ±73、常态 1.14／发光 1.25、死区 12。两套视图预挂在同一容器里，切换只改显隐与热区半径
+  （摇杆 105、十字键 137）；键盘 WASD／方向键由摇杆自己记历史（最后按下的方向生效），
+  按下时摇杆头与十字箭头同样跟着动。摆位走 `ControlLayoutResolver`，键位偏好一改就重摆。
+- **安全区视口（`scripts/Ui/ControlViewports.cs`，新建）**：对应
+  `control-layout-viewport.ts`。原版取 CSS `env(safe-area-inset-*)`；这里用
+  `DisplayServer.GetDisplaySafeArea()` 减去屏幕范围，且只在窗口铺满整块屏幕（全屏／移动端）
+  时才采用，窗口模式一律按 0——与浏览器窗口模式一致。
+- **设置页（游戏内）**：系统页那枚「设置」不再打印占位，改开 `PageSettings`：标题居中于
+  内容块 x=473、行距 90、条目挂在 960×431 的滚动区里（内容高 700）。四行实体条目
+  （帧率显示、暴击光效、全屏、移动方式）＋「操作设置」按钮，位置与原版一致（x=260 标签、
+  x=485 的 220×66 开关）。设置页沿用系统页签，高亮的是「系统」那一格（原版
+  `(['settings','debug']).includes(this.page) && page==='system'`）。
+- **设置页（标题页）**：按 `menu-scene.ts` 的条目与坐标（标签 x=38、按钮 x=270 的 190×67、
+  行距 100）：暴击光效、全屏、移动方式。原版标题页本来就没有「帧率显示」与「操作设置」，
+  这里保持同样的行集。
+- **键位编辑器（`scripts/Ui/ControlLayoutEditor.cs`，新建）**：九个预览控件按实际落点铺开
+  （move 按当前移动方式画摇杆或十字键；attack／swap 单张图；六个快捷位是底影＋环＋图标，
+  物品再带数量角标与数量字），拖任意一枚即按 `normalizeControlPosition` 归一化、
+  松手写入偏好；工具条是左上角关闭图与居中的「恢复默认」。编辑期间菜单本体不画
+  （原版 `renderNow` 的 `if(ui.controlLayoutEditing){sync();return;}`，系统页整块藏起来，
+  底下不会误点）。Esc 只取消本次拖动并重摆
+  （原版 `cancelInput` → `cancel()`），关闭走关闭图，关掉后回到设置页。
+- **帧率显示**：HUD 那行调试信息里的 `N fps` 现在受「帧率显示」开关控制（原版
+  `updateFps` 的 `setVisible(displaySettings.fps)`）。
+- **顺带修掉两个旧问题**：① 游戏内系统页的关闭钮在缺少 `close-pressed` 素材时按「一定有图」解引用，
+  一开系统页就抛空引用（原版取到 undefined 就不画按下态）——改为缺图即跳过；
+  ② 操作区六格快捷位此前把「控件下标」当「槽位下标」用，首格永远空着、物品格画不出来，
+  点格子也读不到东西（`_slots` 从未被写入）——改为 `_slots[i] ⇄ _controls[i+1]`。
+- **调试旗标**：`--settingscheck`（无头自检：开设置页、三项偏好各写一次并重读、
+  键盘 W 的轴、编辑器开合与拖动）、`--movestyle <stick|dpad>`（直接换皮看版面）、
+  `--layouteditor`（开局就开编辑器，配 `--shot`）。
+- **验证**：155 条域测试全绿（新增 6 条：画面开关默认与坏档、写盘往返、移动方式通知与
+  写盘、键位默认落点、安全区夹取与归一化往返、键位偏好非法点）；`--settingscheck` 退出码 0，
+  日志逐项为 `设置页 open=True`／`fps=False 暴击光效=True`／`移动方式 Dpad，摇杆十字键=True`／
+  `键盘 W → 轴 (0,-1)`／`编辑器 open=True 控件=9`／`拖动普攻=True`；窗口截图核对
+  游戏内设置页、标题页设置页、摇杆与十字键两种皮、编辑器版面；
+  `--autoplay --exitcheck`、`--continue auto`、`--titleplay new`、`--titleplay 0`、
+  `--interactcheck`、`--craftcheck`、`--chestcheck` 全部照旧通过。
+
+### 设置相关的差异
+
+- **音乐／音效两行缺席**：原版 `if(audio)` 守卫，音频系统（`game-audio.ts`）没迁，
+  这两行按原样不出现；搬音频时补回 y=80／170 两行即可。
+- **暴击光效只有开关，没有画面**：它控制的是战斗反馈素材（`battleCatalog.feedback` 的光环／
+  爆闪），那套素材与战斗表现没迁，所以开关存得下、暂时没有可见效果。
+- **操作设置的「待登记对象」没有预览**：原版编辑器只画九个可拖控件，登记屏的待登记位
+  （`PENDING_OFFSET`）不在编辑范围，这里同样不画。
+- **拖动没有触摸/鼠标区分**：原版统一走 Phaser pointer；这里触摸与鼠标都接受，
+  同一次拖动只认一个指针。
+- **改键位只在世界内生效**：标题页没有「操作设置」入口（原版也没有），所以编辑器只从
+  游戏内系统页进。
+
 ## 待迁移（按依赖顺序）
 
-1. **设置页**：系统页里那枚「设置」还是占位。条目是音乐／音效（要音频系统）、帧率显示、
-   暴击光效、全屏、移动方式、操作设置（键位编辑器 `src/ui/phaser/control-layout-editor.ts`）——
-   除音频两行外都能先搬，`ControlLayoutPreferences` 存档与 resolver 已备好。
+1. **音频系统**：音乐／音效（`src/application/game-audio.ts`）整块没迁，设置页两行、
+   开箱／开门的音效、战斗音效都等它。搬进来之后设置页那两行按原版位置补上。
 2. **商店页剩下的两处**：格子拖动（买卖都是点选，原版也没有拖）、按数量买卖时的长按连加
    （原版 `count-left/right` 只认点击，本作同）。NPC 的 `objective` 字段还没搬，所以商人判定少了那一条。
 3. **加载页**。当前切图只有 0.28 秒黑场，贴图解码是同步的，大地图会有一下卡顿。

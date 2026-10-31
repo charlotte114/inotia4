@@ -79,6 +79,15 @@ public partial class WorldScene : Node2D
     private int _groundLootRevision = -1;
     private ActionControls _actionControls = null!;
     private ControlLayoutPreferences? _controlLayout;
+
+    /// <summary>画面开关（帧率显示、暴击光效）。</summary>
+    private DisplaySettings _displaySettings = null!;
+
+    /// <summary>操作方式偏好（移动方式）。</summary>
+    private ControlSettings _controlSettings = null!;
+
+    /// <summary>键位编辑器（原版 <c>ControlLayoutEditor</c>）。</summary>
+    private ControlLayoutEditor? _layoutEditor;
     private Label _hudNotice = null!;
     private ulong _hudNoticeUntilMs;
     private BagPanel? _bagPanel;
@@ -380,6 +389,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--interactcheck") >= 0) BeginInteractCheck();
         if (Array.IndexOf(arguments, "--craftcheck") >= 0) BeginCraftCheck();
         if (Array.IndexOf(arguments, "--chestcheck") >= 0) BeginChestCheck();
+        if (Array.IndexOf(arguments, "--settingscheck") >= 0) BeginSettingsCheck();
 
         // --bag：开局直接把背包打开，配合 --shot 截一张版面图核对像素落点。
         // --bagselect：顺手选中包里第一件物品，核对说明面板。
@@ -460,6 +470,16 @@ public partial class WorldScene : Node2D
         // --menupage <页名>：走与点顶部页签同一条路（ShowMenuPage），核对切换。
         var menuIndex = Array.IndexOf(arguments, "--menupage");
         if (menuIndex >= 0 && menuIndex + 1 < arguments.Length) ShowMenuPage(arguments[menuIndex + 1]);
+
+        // --movestyle <stick|dpad>：把移动方式摆到某一档（配 --shot 核对摇杆／十字键的皮）。
+        var styleIndex = Array.IndexOf(arguments, "--movestyle");
+        if (styleIndex >= 0 && styleIndex + 1 < arguments.Length)
+            _controlSettings.SetMoveStyle(arguments[styleIndex + 1] == "dpad"
+                ? MoveControlStyle.Dpad
+                : MoveControlStyle.Stick);
+
+        // --layouteditor：开局直接开键位编辑器（配 --shot 截版面）。
+        if (Array.IndexOf(arguments, "--layouteditor") >= 0) OpenControlEditor();
 
         // --partytab <页签>：队伍页切到 info／equipment／skills；
         // --partydismiss：开出放逐确认弹层（照 --status 的模式，配 --shot 核版面）。
@@ -844,8 +864,79 @@ public partial class WorldScene : Node2D
     /// 无头验证宝箱：站到本图第一个宝箱旁边、正面朝向它，按一次交互键，
     /// 打印开箱记录、地面掉落、宝箱怪与「同图重建之后箱子还在不在」。
     /// </summary>
-    private async void BeginChestCheck()
+    /// <summary>
+    /// 设置页自检（无头也能跑）：开设置页 → 三项偏好各写一次并重读 → 键位编辑器开一次。
+    /// 判据是「文件真的落了、重读得到、编辑器摆出了九个控件」。
+    /// </summary>
+    private async void BeginSettingsCheck()
     {
+        var ok = true;
+
+        ShowMenuPage(SystemPanel.PageSettings);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        GD.Print($"[settingscheck] 设置页 open={_systemPanel.IsOpen}");
+
+        // 画面设置：关掉帧率显示，另一份实例重读应当读到 false。
+        _displaySettings.SetFps(false);
+        var display = new DisplaySettings(ReadUserText, WriteUserText);
+        ok &= !display.Fps && display.CriticalDecorations;
+        GD.Print($"[settingscheck] 画面设置重读 fps={display.Fps} 暴击光效={display.CriticalDecorations}");
+        _displaySettings.SetFps(true);
+
+        // 操作方式：切十字键，摇杆要真的换皮。
+        _controlSettings.SetMoveStyle(MoveControlStyle.Dpad);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var controls = new ControlSettings(ReadUserText, WriteUserText);
+        ok &= controls.MoveStyle == MoveControlStyle.Dpad && _stick.DpadActive;
+        GD.Print($"[settingscheck] 移动方式重读 {controls.MoveStyle}，摇杆十字键={_stick.DpadActive}");
+        _controlSettings.SetMoveStyle(MoveControlStyle.Stick);
+
+        // 键盘：W 按下时摇杆的轴应当朝上，松开回零（原版 MoveStick 自己吃方向键）。
+        _stick.SetStickVisible(true);
+        _stick._Input(new InputEventKey { Keycode = Key.W, PhysicalKeycode = Key.W, Pressed = true });
+        var up = _stick.Axis;
+        _stick._Input(new InputEventKey { Keycode = Key.W, PhysicalKeycode = Key.W, Pressed = false });
+        ok &= up.Y < -0.99f && _stick.Axis == Vector2.Zero;
+        GD.Print($"[settingscheck] 键盘 W → 轴 {up}，松手 {_stick.Axis}");
+
+        // 键位：拖一次普攻，再重读偏好。
+        var original = _controlLayout!.Snapshot.TryGetValue("attack", out var before)
+            ? before
+            : ((float, float)?)null;
+        _controlLayout.Set("attack", 0.82f, 0.74f);
+        var layout = new ControlLayoutPreferences(ReadUserText, WriteUserText);
+        var restored = layout.Snapshot.TryGetValue("attack", out var point) &&
+                       Math.Abs(point.X - 0.82f) < 0.001f && Math.Abs(point.Y - 0.74f) < 0.001f;
+        ok &= restored;
+        GD.Print($"[settingscheck] 键位重读普攻={restored}");
+
+        // 编辑器：开一次，看九个预览控件与改过的普攻落点。
+        OpenControlEditor();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var positions = _layoutEditor!.Positions;
+        ok &= _layoutEditor.IsOpen && positions.Count == ControlIds.All.Length;
+        GD.Print($"[settingscheck] 编辑器 open={_layoutEditor.IsOpen} 控件={positions.Count} " +
+                 $"普攻落点={positions.GetValueOrDefault("attack")}");
+
+        // 拖一次普攻：起点是它现在的位置，往左上挪 40 像素。
+        var attackAt = positions.GetValueOrDefault("attack");
+        var dragged = _layoutEditor.DebugDrag("attack", attackAt, attackAt + new Vector2(-40f, -40f));
+        var draggedPoint = _controlLayout.Snapshot.TryGetValue("attack", out var moved) ? moved : (0f, 0f);
+        ok &= dragged && Math.Abs(draggedPoint.Item1 - 0.82f) > 0.01f;
+        GD.Print($"[settingscheck] 拖动普攻={dragged} 新键位={draggedPoint.Item1:F3},{draggedPoint.Item2:F3}");
+
+        _layoutEditor.Close();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        GD.Print($"[settingscheck] 关掉编辑器后回到设置页 open={_systemPanel.IsOpen}");
+
+        // 还原：去掉这次自检写下的键位覆盖项。
+        if (original is { } previous) _controlLayout.Set("attack", previous.Item1, previous.Item2);
+        else _controlLayout.Reset();
+
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
+    private async void BeginChestCheck()    {
         // 宝箱全都有出现判定（每次进图 1..99 掷一次），所以没掷出来就重进一次图。
         MapNpc? chest = null;
         for (var attempt = 0; attempt < 20 && chest is null; attempt += 1)
@@ -1021,8 +1112,8 @@ public partial class WorldScene : Node2D
             ? $"  生命 {_playerHealth}/{_playerFighter.MaxHealth}  攻 {_panel.PhysicalAttack}  敌人 {_enemies.Count}"
             : string.Empty;
         SetHudLine(_hud, $"{_map.Name}  v{_session.Visit}  {FacingLabel(_player.Facing)}  " +
-                        $"({Mathf.RoundToInt(_position.X)}, {Mathf.RoundToInt(_position.Y)})  " +
-                        $"{Engine.GetFramesPerSecond()} fps{route}{health}");
+                        $"({Mathf.RoundToInt(_position.X)}, {Mathf.RoundToInt(_position.Y)})" +
+                        $"{(_displaySettings.Fps ? $"  {Engine.GetFramesPerSecond()} fps" : string.Empty)}{route}{health}");
         SetHudLine(_questHud, QuestHud());
         SetHudLine(_hintHud, $"{InteractionHud()}{BagHud()}{ShopHud()}");
 
@@ -1030,6 +1121,7 @@ public partial class WorldScene : Node2D
         if (_actionControls is not null)
         {
             _actionControls.Visible = CanControl();
+            _stick.SetStickVisible(CanControl());
             RefreshShortcutPage();
         }
 
@@ -1140,19 +1232,11 @@ public partial class WorldScene : Node2D
         _hudNoticeUntilMs = Time.GetTicksMsec() + 2500;
     }
 
-    /// <summary>user:// 下的文本读取；文件不存在返回 null（键位偏好的存储端口）。</summary>
-    private static string? ReadUserText(string key)
-    {
-        using var file = FileAccess.Open($"user://{key}", FileAccess.ModeFlags.Read);
-        return file is null ? null : file.GetAsText();
-    }
+    /// <summary>user:// 下的文本读取；文件不存在返回 null（键位/画面/操作偏好的存储端口）。</summary>
+    private static string? ReadUserText(string key) => UserStorage.Read(key);
 
-    /// <summary>user:// 下的文本写入（键位偏好的存储端口）。</summary>
-    private static void WriteUserText(string key, string content)
-    {
-        using var file = FileAccess.Open($"user://{key}", FileAccess.ModeFlags.Write);
-        file?.StoreString(content);
-    }
+    /// <summary>user:// 下的文本写入（偏好的存储端口）。</summary>
+    private static void WriteUserText(string key, string content) => UserStorage.Write(key, content);
 
     /// <summary>身边有可交互对象时的提示，带任务状态标记（！可接 / ？可交付 / …进行中）。</summary>
     private string InteractionHud()
@@ -1299,6 +1383,13 @@ public partial class WorldScene : Node2D
     {
         if (@event is InputEventKey { Pressed: true, Echo: false } key)
         {
+            // 键位编辑器开着时只认取消键：Esc 丢掉没提交的拖动并重摆（原版 cancelInput）。
+            if (_layoutEditor is { IsOpen: true })
+            {
+                if (key.Keycode == Key.Escape) _layoutEditor.Cancel();
+                return;
+            }
+
             // 合成页开着时只认关闭键（Esc 逐级退回：先收提示／确认框，再关页）。
             if (_craftPanel is { IsOpen: true })
             {
@@ -1623,7 +1714,8 @@ public partial class WorldScene : Node2D
         if (page != StatusPanel.Page && _statusPanel is { IsOpen: true }) _statusPanel.Close();
         if (page != QuestPanel.Page && _questPanel is { IsOpen: true }) _questPanel.Close();
         if (page != PartyPanel.Page && _partyPanel is { IsOpen: true }) _partyPanel.Close();
-        var systemPages = page is SystemPanel.PageSystem or SystemPanel.PageSave or SystemPanel.PageLoad;
+        var systemPages = page is SystemPanel.PageSystem or SystemPanel.PageSave or SystemPanel.PageLoad
+            or SystemPanel.PageSettings;
         if (!systemPages && _systemPanel is { IsOpen: true }) _systemPanel.Close();
 
         switch (page)
@@ -1646,6 +1738,7 @@ public partial class WorldScene : Node2D
             case SystemPanel.PageSystem:
             case SystemPanel.PageSave:
             case SystemPanel.PageLoad:
+            case SystemPanel.PageSettings:
                 if (_systemPanel is { IsOpen: true }) _systemPanel.ShowPage(page);
                 else ToggleSystem(page);
                 break;
@@ -1670,7 +1763,31 @@ public partial class WorldScene : Node2D
             },
             ShowPage: ShowMenuPage,
             CloseRequested: () => _systemPanel.Close(),
-            ExitToTitle: () => TitleRequest?.Invoke()), page);
+            ExitToTitle: () => TitleRequest?.Invoke(),
+            Display: _displaySettings,
+            Controls: _controlSettings,
+            OpenControlEditor: OpenControlEditor), page);
+    }
+
+    /// <summary>
+    /// 打开键位编辑器（原版 <c>openControlEditor</c>）：取消未完成的拖动，
+    /// 把当前快捷栏喂给预览，再显示这一层。
+    ///
+    /// 编辑期间菜单本体不画（原版 `renderNow` 的 `if(ui.controlLayoutEditing){sync();return;}`），
+    /// 所以这里把系统页整块藏起来，免得底下的按钮还能点到。
+    /// </summary>
+    private void OpenControlEditor()
+    {
+        if (_layoutEditor is null) return;
+        _systemPanel.SetSuppressed(true);
+        _layoutEditor.Open();
+    }
+
+    /// <summary>关闭编辑器后回到设置页并重画（原版 <c>closeControlEditor</c>）。</summary>
+    private void CloseControlEditor()
+    {
+        _systemPanel.SetSuppressed(false);
+        if (_systemPanel is { IsOpen: true }) _systemPanel.ShowPage(SystemPanel.PageSettings);
     }
 
     /// <summary>开／收任务页。面板只读任务簿，不改任何任务状态。</summary>
@@ -2851,12 +2968,20 @@ public partial class WorldScene : Node2D
         _hintHud = CreateHudLabel(15, new Color(0.92f, 0.95f, 1f, 0.9f));
         hudColumn.AddChild(_hintHud);
 
-        _stick = new VirtualStick { Name = "VirtualStick" };
+        // 键位／画面／操作方式三份偏好都存 user://（原版是 localStorage）。
+        // 摇杆要用到键位与移动方式，所以先建偏好再建控件。
+        _controlLayout = new ControlLayoutPreferences(ReadUserText, WriteUserText);
+        _displaySettings = new DisplaySettings(ReadUserText, WriteUserText);
+        _controlSettings = new ControlSettings(ReadUserText, WriteUserText);
+
+        _stick = new VirtualStick { Name = "VirtualStick" }
+            .Skin(_loader.ControlSkin)
+            .TextureOf(path => _heroLease.Texture(path))
+            .Preferences(_controlLayout)
+            .Settings(_controlSettings);
         layer.AddChild(_stick);
 
         // 操作区 HUD：普攻大钮、六格快捷位、换组钮（原版 ActionControls）。
-        // 键位偏好存 user://control-layout.json（原版是 localStorage）。
-        _controlLayout = new ControlLayoutPreferences(ReadUserText, WriteUserText);
         _actionControls = new ActionControls { Name = "ActionControls" }
             .Skin(_loader.ControlSkin)
             .TextureOf(path => _heroLease.Texture(path))
@@ -2942,6 +3067,17 @@ public partial class WorldScene : Node2D
         _systemPanel = new SystemPanel { Name = "System" };
         layer.AddChild(_systemPanel);
 
+        // 键位编辑器：盖在菜单之上的一层预览（原版 ControlLayoutEditor，深度高于菜单）。
+        _layoutEditor = new ControlLayoutEditor { Name = "ControlLayoutEditor" }
+            .Skin(_loader.ControlSkin)
+            .TextureOf(path => _heroLease.Texture(path))
+            .Assets(key => _loader.MenuPanels.Asset(key))
+            .Preferences(_controlLayout!)
+            .Settings(_controlSettings);
+        _layoutEditor.Preview = () => _actionControls?.Slots ?? [];
+        _layoutEditor.Closed = CloseControlEditor;
+        layer.AddChild(_layoutEditor);
+
         _story = new StoryDirector(_loader.Campaign, _journal, _bag, _session, new SceneWorldCommands(this));
         _tracker = new QuestTracker(_loader.Campaign, _journal);
     }
@@ -2977,18 +3113,14 @@ public partial class WorldScene : Node2D
         CreateTween().TweenProperty(_fade, "modulate:a", 0f, 0.28f);
     }
 
+    /// <summary>
+    /// 方向输入的唯一来源是摇杆（原版 <c>const axis = this.stick?.axis</c>）：
+    /// 键盘 WASD／方向键在 <see cref="VirtualStick"/> 里换成同一份轴，不在这里各读一遍。
+    /// </summary>
     private Vec2 CombineAxes()
     {
-        var x = 0f;
-        var y = 0f;
-
-        if (Input.IsKeyPressed(Key.A) || Input.IsKeyPressed(Key.Left)) x -= 1f;
-        if (Input.IsKeyPressed(Key.D) || Input.IsKeyPressed(Key.Right)) x += 1f;
-        if (Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.Up)) y -= 1f;
-        if (Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down)) y += 1f;
-
-        var stick = _stick.Direction;
-        return new Vec2(x + stick.X, y + stick.Y);
+        var axis = _stick.Axis;
+        return new Vec2(axis.X, axis.Y);
     }
 
     // ── 剧本演出 ──────────────────────────────────────────────────────────

@@ -160,14 +160,17 @@ public partial class ActionControls : Control
         _handlers.Item(entry.Id);
     }
 
+    /// <summary>当前这一组的六格（键位编辑器预览与点击判定都读它）。</summary>
+    public IReadOnlyList<HudShortcutSlot> Slots => _slots;
+
     /// <summary>画当前这一组的六格。每帧都会被调，所以内部按内容差量重画。</summary>
     public void SetShortcutPage(IReadOnlyList<HudShortcutSlot> slots)
     {
-        for (var index = 0; index < _controls.Count && index < slots.Count; index += 1)
+        for (var index = 0; index < _slots.Length; index += 1)
         {
-            if (index == 0) continue;               // 0 号是普攻钮
-            if (index == _controls.Count - 1) break; // 最后一枚是换组钮
-            PaintSlot(_controls[index], slots[index]);
+            _slots[index] = index < slots.Count ? slots[index] : HudShortcutSlot.Empty;
+            // _controls 的顺序是「普攻、六格、换组」，格子在数组里从 1 号开始。
+            PaintSlot(_controls[index + 1], _slots[index]);
         }
     }
 
