@@ -1,0 +1,220 @@
+using System;
+using System.Collections.Generic;
+using InotiaStory.Domain.Character;
+using InotiaStory.Domain.World;
+
+namespace InotiaStory.Domain;
+
+/// <summary>
+/// 一次游戏的会话状态：人在哪张图、站在哪、朝哪、过了多久。
+///
+/// 原项目的 <c>Session</c> 是个大账本，装着任务、背包、队伍、战斗时钟。
+/// 这里先只收「跨图必须留住」的那部分——切一次图，人物位置和朝向不能丢，
+/// 否则每换一张图都像重新开了一局。战斗、背包、任务会按依赖顺序陆续搬进来。
+///
+/// 这个类不引用引擎，可以脱离画面测试。
+/// </summary>
+public sealed class Session
+{
+    public string MapId { get; private set; } = string.Empty;
+
+    public Vec2 Position { get; private set; }
+
+    public string Facing { get; private set; } = "south";
+
+    /// <summary>从开局累计的游戏时间（毫秒），暂停与切图都不重置。</summary>
+    public long GameTimeMs { get; private set; }
+
+    /// <summary>
+    /// 第几次进入当前地图。进入**别的地图**才加一；同图内重建（切镜头、重载）
+    /// 不算新访问，否则地图上的限时刷新会被反复重置。
+    /// </summary>
+    public int Visit { get; private set; }
+
+    /// <summary>金币。任务奖励与 <c>money-give</c>/<c>money-take</c> 命令都走这里。</summary>
+    public int Money { get; private set; }
+
+    /// <summary>
+    /// 累计经验。原版经验记在角色卡上（<c>session.hero.player.experience</c>）；
+    /// 有角色卡时这里跟着读，没有时才用会话自己的计数。
+    /// </summary>
+    public int Experience => Hero?.Player.Experience ?? _experience;
+
+    private int _experience;
+
+    /// <summary>
+    /// 背包。原项目的 <c>Session.bag</c> 在构造时就建好（没有英雄时也会造一个空包）；
+    /// 这里由场景在开局时挂上，界面与商店都从这里取。
+    /// </summary>
+    public Bag? Bag { get; set; }
+
+    /// <summary>限定库存：十八家店共用十六个货位，换图才清。对应原版 <c>session.shops</c>。</summary>
+    public ShopVisits Shops { get; } = new();
+
+    /// <summary>
+    /// 主角等级。原版读 <c>session.player.level</c>（角色卡上的等级）；
+    /// 没有挂角色卡的会话（商店单测）才用这里的兜底值。
+    /// </summary>
+    public int PlayerLevel
+    {
+        get => Hero?.Level ?? _playerLevel;
+        set => _playerLevel = value;
+    }
+
+    private int _playerLevel = 1;
+
+    /// <summary>
+    /// 主角的角色卡（原版 <c>session.hero</c>）。等级、经验、生命魔法、技能点、五维都从它读。
+    /// 由场景在开局时挂上；没有挂的会话按「没有角色」处理。
+    /// </summary>
+    public Character.BattleCharacter? Hero { get; set; }
+
+    /// <summary>
+    /// 队伍名册（原版 <c>session.party</c>）。有它才有伙伴、佣兵团技能与经验倍率。
+    /// </summary>
+    public Party.PartyRoster? Party { get; set; }
+
+    /// <summary>任务簿宿主（原版 <c>session.questBook</c> 的入口）。存档要整本任务状态。</summary>
+    public Story.QuestJournal? Journal { get; set; }
+
+    /// <summary>技能进度（原版 <c>session.skills</c>）。按职业记的技能等级与快捷组页码。</summary>
+    public Character.StorySkillProgression? Skills { get; set; }
+
+    /// <summary>开局地图。对应原版 <c>session.campaign.start.map</c>，商店在建柜台时用它兜底。</summary>
+    public string StartMap { get; set; } = string.Empty;
+
+    private static readonly IReadOnlyDictionary<string, int> NoModifiers =
+        new Dictionary<string, int>(0);
+
+    /// <summary>
+    /// 队伍加成来源。原版读 <c>session.party?.groupModifiers()</c>；这里优先读挂上的名册，
+    /// 没有名册时退回可挂的口子，都没有就是「没有任何加成」。
+    /// </summary>
+    public Func<IReadOnlyDictionary<string, int>>? PartyModifiers { get; set; }
+
+    /// <summary>队伍加成表：买价折扣 <c>buy-discount</c>、售价加成 <c>sell-price</c>（千分比）。</summary>
+    public IReadOnlyDictionary<string, int> GroupModifiers() =>
+        Party?.GroupModifiers() ?? PartyModifiers?.Invoke() ?? NoModifiers;
+
+    /// <summary>
+    /// 发放奖励。回执里的数字是展示用的，真正入账在这里。
+    /// 有角色卡时经验进角色卡（原版 <c>hero.addExperience</c>），否则记在会话上。
+    /// </summary>
+    public void GrantReward(int experience, int money)
+    {
+        if (experience > 0)
+        {
+            if (Hero is not null) Hero.AddExperience(experience);
+            else _experience += experience;
+        }
+
+        Money = int.Max(0, Money + money);   // money 允许是负数（花钱），但不许透支到负
+    }
+
+    /// <summary>收钱。对应原版 <c>gainMoney</c>：金额非法就拒绝。</summary>
+    public void GainMoney(int amount)
+    {
+        if (amount < 0 || Money + (long)amount > int.MaxValue)
+            throw new InvalidOperationException("金币数量无效");
+        Money += amount;
+    }
+
+    /// <summary>花钱。对应原版 <c>spendMoney</c>：不足或金额非法就拒绝。</summary>
+    public void SpendMoney(int amount)
+    {
+        if (amount < 0 || amount > Money) throw new InvalidOperationException("金币不足");
+        Money -= amount;
+    }
+
+    public void EnterMap(string mapId, Vec2 spawn, string facing)
+    {
+        if (mapId != MapId) Visit++;
+        MapId = mapId;
+        Position = spawn;
+        Facing = facing;
+    }
+
+    public void Moved(Vec2 position, string facing)
+    {
+        Position = position;
+        Facing = facing;
+    }
+
+    public void Advance(long deltaMs)
+    {
+        if (deltaMs > 0) GameTimeMs += deltaMs;
+    }
+
+    /// <summary>
+    /// 会话当前的职业：有角色卡取角色卡的，否则没有（原版还有剧情会话的职业设定一档，
+    /// Godot 版会话没有 <c>character</c> 成员）。
+    /// </summary>
+    public string? ClassId => Hero?.ClassId;
+
+    /// <summary>
+    /// 完整快照。对应原版 <c>captureState()</c>——各子系统自己的 <c>CaptureState()</c>
+    /// 已经返回新对象，这里只做汇集。任务簿与背包是存档的硬前提，缺了就抛错。
+    /// </summary>
+    public SessionState CaptureState()
+    {
+        var journal = Journal ?? throw new InvalidOperationException("会话没有任务簿，不能快照");
+        var bag = Bag ?? throw new InvalidOperationException("会话没有背包，不能快照");
+        return new SessionState
+        {
+            ClassId = ClassId,
+            QuestBook = journal.Book.CaptureState(),
+            Money = Money,
+            GameTimeMs = GameTimeMs,
+            Bag = bag.CaptureState(),
+            Hero = Hero?.CaptureState(),
+            Skills = Skills?.CaptureState(),
+            Party = Party?.CaptureState(),
+            Shops = Shops.CaptureState(),
+        };
+    }
+
+    /// <summary>存档用：GM 调试钉住只是现场状态，写档前剥离（原版 <c>capturePersistentState</c>）。</summary>
+    public SessionState CapturePersistentState()
+    {
+        var state = CaptureState();
+        var questBook = state.QuestBook;
+        if (questBook.DebugPins.Count > 0)
+        {
+            state.QuestBook = new Story.QuestBookState
+            {
+                Version = questBook.Version,
+                Quests = questBook.Quests,
+                RunningQuestIds = questBook.RunningQuestIds,
+                FactSequences = questBook.FactSequences,
+                // DebugPins 不进玩家存档（原版 `delete state.questBook.debugPins`）。
+            };
+        }
+
+        return state;
+    }
+
+    /// <summary>
+    /// 把存档灌回当前会话。校验全部交给各子系统自己的 <c>RestoreState</c>：
+    /// 它们对背包、任务、队伍逐项验；这里只补会话判不了的一条——存档必须出自同一个角色。
+    /// 对应原版 <c>restoreState</c>。原版还恢复 storyWorld / runtime / receipts /
+    /// 敌人状态 / 战斗时钟等，Godot 版会话没有这些子系统（见 <see cref="SessionState"/>）。
+    /// </summary>
+    public void RestoreState(SessionState state)
+    {
+        if (state.ClassId != ClassId || (state.Hero is not null) != (Hero is not null) ||
+            (state.Party is not null) != (Party is not null))
+            throw new InvalidOperationException("检查点与当前游戏角色不一致");
+        var bag = Bag ?? throw new InvalidOperationException("会话没有背包，不能恢复");
+        var journal = Journal ?? throw new InvalidOperationException("会话没有任务簿，不能恢复");
+
+        bag.RestoreState(state.Bag);
+        if (state.Hero is not null) Hero!.RestoreState(state.Hero);
+        if (state.Skills is not null) Skills?.RestoreState(state.Skills);
+        if (state.Party is not null) Party!.RestoreState(state.Party);
+        journal.Book.RestoreState(state.QuestBook);
+        Shops.RestoreState(state.Shops);
+
+        Money = state.Money;
+        GameTimeMs = state.GameTimeMs;
+    }
+}

@@ -1,0 +1,167 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using InotiaStory.Domain;
+using InotiaStory.Domain.Content;
+using InotiaStory.Domain.Party;
+using InotiaStory.Domain.Story;
+
+namespace InotiaStory.Application;
+
+/// <summary>
+/// 读取并缓存内容 JSON。字段名校验在解析阶段完成——解析不出来就是字段名对不上，
+/// 这一点由领域层测试里的「真实内容能按当前字段名解析出来」用例守住。
+/// </summary>
+public sealed class ContentLoader
+{
+    private static readonly JsonSerializerOptions Options = new()
+    {
+        AllowTrailingCommas = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+    };
+
+    private WorldIndex? _world;
+    private BattleContent? _battle;
+    private SkillCatalog? _skills;
+    private CharacterStatsCatalog? _stats;
+    private ItemCatalog? _items;
+    private CampaignContent? _campaign;
+    private CraftingCatalog? _crafting;
+    private ShopCatalog? _shops;
+    private MenuPanelsCatalog? _menuPanels;
+    private ControlSkinCatalog? _controlSkin;
+    private StoryInterfaceAssets? _interface;
+    private StoryClassCatalog? _storyClasses;
+    private CompanionCatalog? _companions;
+    private readonly Dictionary<string, MapDefinition> _maps = new();
+
+    public WorldIndex World => _world ??= Read<WorldIndex>("content/world.json");
+
+    /// <summary>角色数值表（1.5MB），同样按需加载。</summary>
+    public CharacterStatsCatalog Stats => _stats ??= Read<CharacterStatsCatalog>("content/character-stats.json");
+
+    /// <summary>物品表：装备身份、可装备职业、职业初始装备。</summary>
+    public ItemCatalog Items => _items ??= Read<ItemCatalog>("content/items.json");
+
+    /// <summary>
+    /// 剧情内容（9.5MB：693 段脚本、505 个任务）。整包解析约一百多毫秒，
+    /// 所以只在要开新游戏或进剧本时加载。
+    /// </summary>
+    public CampaignContent Campaign => _campaign ??= Read<CampaignContent>("content/campaign.json");
+
+    /// <summary>
+    /// 战斗内容（4.6MB）。只在需要时加载——整包解析要一两秒，
+    /// 普通跑图不该为它买单。
+    /// </summary>
+    public BattleContent Battle => _battle ??= Read<BattleContent>("content/battle.json");
+
+    /// <summary>
+    /// 技能表与职业表（与 <see cref="BattleContent"/> 同一个文件里的 <c>skills</c>／<c>classes</c>）。
+    /// 解析后立刻编译每门技能的展示行——原版也是建目录时跑一次 <c>compileSkillDisplay</c>，
+    /// 内容对不上就在这一步报出来，而不是等界面画到一半。
+    /// </summary>
+    public SkillCatalog Skills
+    {
+        get
+        {
+            if (_skills is not null) return _skills;
+            var catalog = Read<SkillCatalog>("content/battle.json");
+            catalog.Prepare();
+            return _skills = catalog;
+        }
+    }
+
+    /// <summary>合成目录（两档混沌）。很小，但只在打开合成台时才解析。</summary>
+    public CraftingCatalog Crafting
+    {
+        get
+        {
+            if (_crafting is not null) return _crafting;
+
+            var path = ContentRoot.Resolve("content/crafting.json");
+            if (!File.Exists(path)) throw new FileNotFoundException("找不到内容文件：content/crafting.json", path);
+
+            using var document = JsonDocument.Parse(File.ReadAllText(path), new JsonDocumentOptions
+            {
+                AllowTrailingCommas = true,
+                CommentHandling = JsonCommentHandling.Skip,
+            });
+
+            _crafting = CraftingCatalog.Parse(document.RootElement);
+            _crafting.Validate(Items);
+            return _crafting;
+        }
+    }
+
+    /// <summary>
+    /// 商店表（18 家店 + 662 条装备模板，约 1MB）。档位变体的派生要读角色数值表，
+    /// 所以解析时把 <see cref="Stats"/> 一起带过去。只在第一次走进商店时解析。
+    /// </summary>
+    public ShopCatalog Shops
+    {
+        get
+        {
+            if (_shops is not null) return _shops;
+
+            var path = ContentRoot.Resolve("content/shops.json");
+            if (!File.Exists(path)) throw new FileNotFoundException("找不到内容文件：content/shops.json", path);
+
+            using var document = JsonDocument.Parse(File.ReadAllText(path), new JsonDocumentOptions
+            {
+                AllowTrailingCommas = true,
+                CommentHandling = JsonCommentHandling.Skip,
+            });
+
+            return _shops = ShopCatalog.Parse(document.RootElement, Stats);
+        }
+    }
+
+    /// <summary>菜单面板图与十个装备槽的落点。只有 100 多 KB，打开背包时解析一次。</summary>
+    public MenuPanelsCatalog MenuPanels => _menuPanels ??= Read<MenuPanelsCatalog>("content/menu-panels.json");
+
+    /// <summary>操作区皮肤（快捷位圆环、槽阴影、换组按钮）。技能页的快捷键登记屏要用。</summary>
+    public ControlSkinCatalog ControlSkin => _controlSkin ??= Read<ControlSkinCatalog>("content/control-skin.json");
+
+    /// <summary>剧情界面图（金币图标、对话框边、小地图）。</summary>
+    public StoryInterfaceAssets Interface => _interface ??= Read<StoryInterfaceAssets>("content/story-interface.json");
+
+    /// <summary>职业表（id → 中文名）。背包等级行与「适合职业」要用。</summary>
+    public StoryClassCatalog StoryClasses => _storyClasses ??= Read<StoryClassCatalog>("content/story-classes.json");
+
+    /// <summary>
+    /// 伙伴表（47 个定义 + 逐级成长 + 招募规则 + 佣兵团技能，约 150 KB）。
+    /// 队伍名册建起来时才解析一次。
+    /// </summary>
+    public CompanionCatalog Companions =>
+        _companions ??= Read<CompanionCatalog>("content/companions.json");
+
+    public MapDefinition LoadMap(string mapId)
+    {
+        if (_maps.TryGetValue(mapId, out var cached)) return cached;
+
+        var entry = World.Maps.FirstOrDefault(map => map.Id == mapId)
+            ?? throw new KeyNotFoundException($"world.json 里没有地图 {mapId}");
+
+        var map = Read<MapDefinition>(entry.File);
+        _maps[mapId] = map;
+        return map;
+    }
+
+    /// <summary>景物键到 PNG 路径的索引，建一次就够。</summary>
+    public IReadOnlyDictionary<string, string> PropFiles()
+    {
+        var files = new Dictionary<string, string>(World.Props.Length);
+        foreach (var prop in World.Props) files[prop.Key] = prop.File;
+        return files;
+    }
+
+    private static T Read<T>(string relative) where T : class
+    {
+        var path = ContentRoot.Resolve(relative);
+        if (!File.Exists(path)) throw new FileNotFoundException($"找不到内容文件：{relative}", path);
+
+        return JsonSerializer.Deserialize<T>(File.ReadAllText(path), Options)
+            ?? throw new InvalidDataException($"内容文件解析结果为空：{relative}");
+    }
+}

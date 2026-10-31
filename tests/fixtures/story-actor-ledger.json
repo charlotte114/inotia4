@@ -1,0 +1,23 @@
+{
+  "summary": {
+    "maps": 416,
+    "scripts": 693,
+    "stages": 719,
+    "castMembers": 1610,
+    "placeIds": 977,
+    "debugTasks": 487
+  },
+  "expected": {
+    "multipleSelectors": 0,
+    "characterOnly": 1268,
+    "templates": 378,
+    "explicitWorldRefs": 111,
+    "mapFromWorldStages": 387,
+    "mapFromWorldCasts": 538,
+    "placeIds": 977,
+    "duplicatePlaceIdsAcrossMaps": 106,
+    "duplicatePlaceCharacterIds": 0,
+    "ambiguous": 0
+  },
+  "reportHash": "a47f99bcdf47462b6d8dd657dedec7c1cd8955911980479f1029e0d119929b43"
+}

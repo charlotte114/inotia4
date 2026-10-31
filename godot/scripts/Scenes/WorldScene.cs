@@ -1,0 +1,2565 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Godot;
+using InotiaStory.Application;
+using InotiaStory.Domain;
+using InotiaStory.Domain.Character;
+using InotiaStory.Domain.Combat;
+using InotiaStory.Domain.Content;
+using InotiaStory.Domain.Party;
+using InotiaStory.Domain.Story;
+using InotiaStory.Domain.Ui;
+using InotiaStory.Domain.World;
+using InotiaStory.Rendering;
+using InotiaStory.Ui;
+
+namespace InotiaStory.Scenes;
+
+/// <summary>
+/// 正式地图场景：加载一张图、画出三层、放上人物，让玩家能走、能切图。
+///
+/// 三种移动方式共用同一套判定：
+/// <list type="bullet">
+/// <item>键盘方向键／WASD；</item>
+/// <item>左下角虚拟摇杆；</item>
+/// <item>点地面自动寻路走过去。</item>
+/// </list>
+/// 战斗、剧情与存档还没接。
+/// </summary>
+public partial class WorldScene : Node2D
+{
+    /// <summary>与原项目 <c>PLAYER_MOVE_SPEED</c> 一致：每逻辑帧 8 像素，60 帧即 133.3 像素／秒。</summary>
+    private const float PlayerSpeed = 8f * 1000f / 60f;
+
+    /// <summary>原项目地图镜头倍率，视野约 20×13 格。</summary>
+    private const float CameraZoom = 3f;
+
+    /// <summary>剧情起点：campaign.json 的 start 节点。</summary>
+    private const string StartMapId = "shadow-camp";
+
+    /// <summary>开局职业。等角色创建界面接进来后由玩家选。</summary>
+    private const string StartClassId = "dark-knight";
+
+    private static readonly Vec2 StartPosition = new(120f, 312f);
+
+    /// <summary>脚点判定半径，与原项目 <c>PLAYER_RADIUS</c> 一致。</summary>
+    private const float FootRadius = 8f;
+
+    /// <summary>从出口进来后，要离开落点这么远，出口才重新生效。</summary>
+    private const float ExitLockRadius = 24f;
+
+    private ContentLoader _loader = null!;
+    private TextureCache _textures = null!;
+
+    /// <summary>主角专用租约。主角会被 reparent，所以它的贴图不能挂在某张地图的租约上。</summary>
+    private TextureLease _heroLease = null!;
+
+    /// <summary>当前地图的贴图租约。切图时整份归还，走遍全图内存不会涨。</summary>
+    private TextureLease? _mapLease;
+
+    private MapDefinition _map = null!;
+    private CollisionGrid _grid = null!;
+    private Node2D _mapRoot = null!;
+    private ActorNode _player = null!;
+    private Camera2D _camera = null!;
+    private VirtualStick _stick = null!;
+    private Label _hud = null!;
+    private Label _questHud = null!;
+    private Label _hintHud = null!;
+    private BagPanel? _bagPanel;
+    private ShopPanel? _shopPanel;
+    private CraftingPanel? _craftPanel;
+    private SkillPanel? _skillPanel;
+    private StatusPanel? _statusPanel;
+
+    /// <summary>主角的技能进度（等级、技能点、快捷栏）。菜单与战斗读同一份。</summary>
+    private StorySkillProgression? _skills;
+
+    /// <summary>
+    /// 主角的角色卡（原版 <c>session.hero</c>）：等级、经验、生命魔法、技能点、五维与背包。
+    /// 面板、技能点、加点、装备规则都从它读，不再各存一份。
+    /// </summary>
+    private BattleCharacter? _hero;
+
+    /// <summary>队伍名册（原版 <c>session.party</c>）：十八格佣兵、两个上阵位、佣兵团技能。</summary>
+    private PartyRoster? _party;
+
+    /// <summary>任务页：任务簿的只读分组视图。</summary>
+    private QuestPanel? _questPanel;
+
+    private readonly Session _session = new();
+
+    // ── 人物数值 ──────────────────────────────────────────────────────────
+    private CharacterPanel _panel = null!;
+
+    /// <summary>人物脚点的唯一来源；位置变了就写回会话，切图时自然不会丢。</summary>
+    private Vec2 _position => _session.Position;
+
+    private WalkRoute? _route;
+
+    /// <summary>切图后要求方向输入先松开一次，避免按住方向直接走回门口。</summary>
+    private bool _awaitingInputRelease;
+
+    private ColorRect _fade = null!;
+
+    private Node2D _entities = null!;
+
+    // ── 剧情 ──────────────────────────────────────────────────────────────
+    private StoryDirector _story = null!;
+    private StoryStage _stage = null!;
+    private QuestTracker _tracker = null!;
+    private QuestJournal _journal = null!;
+    private Bag _bag = null!;
+    private DialogueBox _dialogue = null!;
+    private ChoiceBox _choice = null!;
+    private QuestPopup _questPopup = null!;
+    private CanvasLayer _hudLayer = null!;
+
+    /// <summary>本图摆出来的 NPC。交互目标与剧情演员借用都从这里找。</summary>
+    private readonly List<MapNpc> _npcs = [];
+
+    /// <summary>身边 24 像素内选中的交互对象；<c>null</c> 表示身边没人可谈。</summary>
+    private MapNpc? _nearNpc;
+
+    /// <summary>上次重算任务物品目标时的背包版本，避免每帧重扫全部任务。</summary>
+    private int _questBagRevision = -1;
+
+    /// <summary>剧本演出期间冻结走位与开战，只让镜头和对话框动。</summary>
+    private bool _storyPlaying;
+
+    /// <summary>无头验证用：剧本自动翻页，不等按键也不等动画。</summary>
+    private bool _autoStory;
+
+    /// <summary>剧本里遇到但还没实现的演出类型，演完统一打印，不静默吞掉。</summary>
+    private readonly HashSet<string> _unsupportedStoryTypes = [];
+
+    // ── 剧本遭遇战 ────────────────────────────────────────────────────────
+    private bool _encounterActive;
+    private bool? _encounterWon;
+
+    // ── 战斗（--arena 模式） ─────────────────────────────────────────────
+    private bool _arena;
+    private BattleContent? _battle;
+    private readonly List<EnemyNode> _enemies = [];
+    private readonly Random _random = new();
+    private Fighter _playerFighter = null!;
+    private int _playerHealth;
+    private float _attackCooldownMs;
+    private bool _attackHeld;
+    private bool _exitLocked;
+    private Vec2 _exitLockAnchor;
+    private int _spawnedActors;
+
+    /// <summary>带 <c>--shot</c> 启动时，等画面稳定若干帧后截一张图再退出，用来核对渲染结果。</summary>
+    private int _shotCountdown = -1;
+
+    private bool _probeFps;
+    private int _frameCounter;
+
+    /// <summary>配合 <c>--autoplay</c>：演完不退出，留在世界里（多为配 <c>--shot</c> 截图）。</summary>
+    private bool _hold;
+
+    /// <summary>带 <c>--exitcheck</c> 启动时，自动走向最近的出口并验证切图，用来免手测。</summary>
+    private bool _exitCheck;
+    private int _exitCheckFrames;
+
+    /// <summary>剧情演完回出生地图走一遍摆放规则，验证「说好等你」的 NPC 真的上场。</summary>
+    private bool _placementCheck;
+
+    /// <summary>地图上的一个 NPC 摆放。characterId 区分同一 actor 的多个摆放。</summary>
+    private sealed record MapNpc(ActorNode Node, string ActorId, string? CharacterId);
+
+    public override void _Ready()
+    {
+        GameTheme.Apply(this);
+
+        // 无头模式没有按键可点：剧本自动翻页、舞台直接落位。
+        // --autoplay：窗口模式也自动翻页，专门用来在真实走位下验证剧情（卡死只在这种模式出现）。
+        _autoStory = DisplayServer.GetName() == "headless" ||
+                     Array.IndexOf(OS.GetCmdlineUserArgs(), "--autoplay") >= 0;
+
+        var shotIndex = Array.IndexOf(OS.GetCmdlineUserArgs(), "--shot");
+        if (shotIndex >= 0)
+        {
+            // --shot [帧数]：默认 150 帧；演完剧情再截图时把帧数拉长（配合 --hold）。
+            _shotCountdown = shotIndex + 1 < OS.GetCmdlineUserArgs().Length &&
+                             int.TryParse(OS.GetCmdlineUserArgs()[shotIndex + 1], out var shotFrames)
+                ? shotFrames
+                : 150;
+        }
+        _probeFps = Array.IndexOf(OS.GetCmdlineUserArgs(), "--fpsprobe") >= 0;
+        _hold = Array.IndexOf(OS.GetCmdlineUserArgs(), "--hold") >= 0;
+        _autoPress = Array.IndexOf(OS.GetCmdlineUserArgs(), "--autopress") >= 0;
+
+        _loader = new ContentLoader();
+        // 任务簿要在内容加载后才建：它按 505 条任务定义校验并初始化状态。
+        _journal = new QuestJournal(_loader.Campaign);
+        _textures = new TextureCache();
+        _heroLease = _textures.Lease();
+
+        // --level <n>：把等级摆到某一档（角色卡建好之后按经验抬上去，配合 --status 核对能力点与升级预览）。
+        var debugArgs = OS.GetCmdlineUserArgs();
+        var levelIndex = Array.IndexOf(debugArgs, "--level");
+        if (levelIndex >= 0 && levelIndex + 1 < debugArgs.Length &&
+            int.TryParse(debugArgs[levelIndex + 1], out var debugLevel) && debugLevel >= 1)
+            _session.PlayerLevel = debugLevel;
+
+        SetUpCharacter();
+
+        // 任务簿读背包（物品类目标、装备判定捷径）与会话（经验、金币）。
+        _journal.Bag = _bag;
+        _journal.Session = _session;
+        _journal.ClassIdProvider = () => StartClassId;
+
+        // 主角战斗数值对剧情遭遇战也是必需的：遭遇战开场就按面板建好，
+        // 不能等 --arena 才建——否则血量是 0，一进战斗立刻判负。
+        SetUpPlayerCombat();
+
+        _arena = Array.IndexOf(OS.GetCmdlineUserArgs(), "--arena") >= 0;
+        if (_arena) _battle = _loader.Battle;
+
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--panel") >= 0 ||
+            Array.IndexOf(OS.GetCmdlineUserArgs(), "--gear") >= 0) PrintPanel();
+
+        if (!_loader.World.Actors.TryGetValue("kiyan", out var hero))
+            throw new InvalidOperationException("world.json 里找不到主角 kiyan");
+
+        // 主角只建一次，切图时把它挪到新地图的排序节点下面，动画状态不用重建。
+        _player = new ActorNode { Name = "Player" };
+        _player.Setup(hero, _heroLease);
+
+        // 舞台是独立演出层（原版 StoryStageScene）：有自己的地图与玩家演员，
+        // 正式世界在演出期间被盖住、状态不动，收尾才把最终位置提交回来。
+        _stage = new StoryStage { Name = "Stage" };
+        AddChild(_stage);
+        _stage.Setup(_loader, _textures, hero);
+
+        _camera = new Camera2D
+        {
+            Name = "Camera",
+            Zoom = new Vector2(CameraZoom, CameraZoom),
+            PositionSmoothingEnabled = true,
+            PositionSmoothingSpeed = 10f,
+        };
+        AddChild(_camera);
+        _camera.MakeCurrent();
+
+        SetUpHud();
+
+        // 调试用：--map <id> 直接进指定地图，落点取地图中心最近的可站位置。
+        var arguments = OS.GetCmdlineUserArgs();
+        var facing = "south";
+        var faceIndex = Array.IndexOf(arguments, "--face");
+        if (faceIndex >= 0 && faceIndex + 1 < arguments.Length) facing = arguments[faceIndex + 1];
+
+        var mapIndex = Array.IndexOf(arguments, "--map");
+        if (mapIndex >= 0 && mapIndex + 1 < arguments.Length)
+        {
+            var mapId = arguments[mapIndex + 1];
+            var debugMap = _loader.LoadMap(mapId);
+            var center = new Vec2(debugMap.Width / 2f, debugMap.Height / 2f);
+            LoadMap(mapId, FindStandable(new CollisionGrid(debugMap), center), facing);
+        }
+        else
+        {
+            LoadMap(StartMapId, StartPosition, facing);
+        }
+
+        if (Array.IndexOf(arguments, "--exitcheck") >= 0) BeginExitCheck();
+        if (Array.IndexOf(arguments, "--interactcheck") >= 0) BeginInteractCheck();
+        if (Array.IndexOf(arguments, "--craftcheck") >= 0) BeginCraftCheck();
+
+        // --bag：开局直接把背包打开，配合 --shot 截一张版面图核对像素落点。
+        // --bagselect：顺手选中包里第一件物品，核对说明面板。
+        if (Array.IndexOf(arguments, "--bag") >= 0)
+        {
+            ToggleBag();
+            if (Array.IndexOf(arguments, "--bagselect") >= 0 && _bag.Entries.Count > 0)
+                _bagPanel?.SelectById(_bag.Entries[0].Id);
+            // --baggear：选中身上第一件装备，核对说明面板停在右栏（不压住分类列）。
+            if (Array.IndexOf(arguments, "--baggear") >= 0 && _bag.WornInstances.Count > 0)
+                _bagPanel?.SelectById(_bag.WornInstances.Values.First().Id, "right");
+
+            // --bagstep discard：直接摆到丢弃操作面板，优先挑一件数量大于一的，
+            // 这样「−／＋／全部」那一行也会画出来（原版 story-ui.debugUse(entry,'discard')）。
+            if (Array.IndexOf(arguments, "--bagstep") >= 0)
+            {
+                var target = _bag.Entries.FirstOrDefault(entry => entry.Quantity > 1) ?? _bag.Entries.FirstOrDefault();
+                if (target is not null) _bagPanel?.BeginDiscard(target.Id);
+            }
+
+            // --bagdrag：把第一件物品拖到第 12 格，验证落点判定与「搬过去／交换」。
+            if (Array.IndexOf(arguments, "--bagdrag") >= 0 && _bag.Entries.Count > 0)
+            {
+                var moving = _bag.Entries[0].Id;
+                var moved = _bagPanel?.DebugDrag(moving, InventoryViewKind.All, 12) ?? false;
+                GD.Print($"[bagdrag] {moving} → 第 12 格：{(moved ? "到位" : "没动")}");
+            }
+
+            // --bagshortcut：选中一件物品并进登记屏（原版点物品详情的「快捷键」）。
+            // --bagassign <格>：顺手点一格，核对物品那一侧的落格。
+            if (Array.IndexOf(arguments, "--bagshortcut") >= 0 && _bag.Entries.Count > 0)
+            {
+                _bagPanel?.DebugShortcut(_bag.Entries[0].Id);
+                var assignIndex = Array.IndexOf(arguments, "--bagassign");
+                if (assignIndex >= 0 && assignIndex + 1 < arguments.Length &&
+                    int.TryParse(arguments[assignIndex + 1], out var slot))
+                    _bagPanel?.DebugAssign(slot);
+            }
+        }
+
+        // --skills：开局直接打开技能页（配 --shot 截版面）。
+        // --skillsel <id>：选中某一门技能，核对说明区；--skilllearn：给选中项学一级。
+        if (Array.IndexOf(arguments, "--skills") >= 0)
+        {
+            // 先给一点技能点，否则「学习」永远是禁用态，截图看不出可用态。
+            for (var index = 0; index < 5; index += 1) _hero?.GrantSkillPoint();
+            ToggleSkills();
+
+            var selectIndex = Array.IndexOf(arguments, "--skillsel");
+            if (selectIndex >= 0 && selectIndex + 1 < arguments.Length)
+                _skillPanel?.SelectById(arguments[selectIndex + 1]);
+
+            if (Array.IndexOf(arguments, "--skilllearn") >= 0)
+                GD.Print($"[skill] 学习：{(_skillPanel?.LearnSelected() == true ? "成功" : "被拒")}");
+
+            // --skillshortcut：直接进快捷键登记屏（原版点说明面板的「快捷键」）。
+            if (Array.IndexOf(arguments, "--skillshortcut") >= 0)
+            {
+                var target = Array.IndexOf(arguments, "--skillsel") is var at && at >= 0 && at + 1 < arguments.Length
+                    ? arguments[at + 1]
+                    : _skillPanel?.SelectedSkillId;
+                if (target is not null) _skillPanel?.OpenShortcutScreen(target);
+            }
+
+            // --skillassign <格>：在登记屏里点某一格（0 起算），核对落格与覆盖。
+            var assignIndex = Array.IndexOf(arguments, "--skillassign");
+            if (assignIndex >= 0 && assignIndex + 1 < arguments.Length &&
+                int.TryParse(arguments[assignIndex + 1], out var slot))
+                _skillPanel?.DebugAssign(slot);
+
+            // --skillscroll <像素>：把说明区滚下去，核对分隔线与「下一级」那一段。
+            var scrollIndex = Array.IndexOf(arguments, "--skillscroll");
+            if (scrollIndex >= 0 && scrollIndex + 1 < arguments.Length &&
+                int.TryParse(arguments[scrollIndex + 1], out var offset))
+                _skillPanel?.ScrollDescription(offset);
+        }
+
+        // --menupage <页名>：走与点顶部页签同一条路（ShowMenuPage），核对切换。
+        var menuIndex = Array.IndexOf(arguments, "--menupage");
+        if (menuIndex >= 0 && menuIndex + 1 < arguments.Length) ShowMenuPage(arguments[menuIndex + 1]);
+
+        // --status：开局直接开人物页（配 --shot 截版面）。
+        // --statusadjust：进加点视图；--statusadd <stat>[:<次数>]：给某一行加点，核对余额与 +N。
+        if (Array.IndexOf(arguments, "--status") >= 0)
+        {
+            ToggleStatus();
+            if (Array.IndexOf(arguments, "--statusadjust") >= 0)
+                GD.Print($"[status] 进加点：{(_statusPanel?.DebugAdjust() == true ? "成功" : "被拒")}");
+
+            var addIndex = Array.IndexOf(arguments, "--statusadd");
+            if (addIndex >= 0 && addIndex + 1 < arguments.Length)
+            {
+                var parts = arguments[addIndex + 1].Split(':');
+                var times = parts.Length > 1 && int.TryParse(parts[1], out var count) ? count : 1;
+                for (var index = 0; index < times; index += 1) _statusPanel?.DebugChange(parts[0], 1);
+                GD.Print($"[status] {parts[0]} +{times} → {_statusPanel?.DescribeAllocation()}");
+            }
+
+            // --statuscommit：把这一轮暂存的增量按「确定」写回，核对剩余点数清账。
+            if (Array.IndexOf(arguments, "--statuscommit") >= 0)
+                GD.Print($"[status] 确认：{(_statusPanel?.DebugCommit() == true ? "写回" : "没东西可确认")} → {_statusPanel?.DescribeAllocation()}");
+        }
+
+        // --quests：开局直接开任务页（配 --shot 截版面）；--questaccept <id> 先接一个任务，
+        // 空日志在开局是正常态，接上才能看到行与详情正文。
+        if (Array.IndexOf(arguments, "--quests") >= 0)
+        {
+            var acceptIndex = Array.IndexOf(arguments, "--questaccept");
+            if (acceptIndex >= 0 && acceptIndex + 1 < arguments.Length)
+                GD.Print($"[quests] 接取 {arguments[acceptIndex + 1]}：{_journal.Accept(arguments[acceptIndex + 1])}");
+            ToggleQuests();
+        }
+
+        // --shop <id>：直接开一家店核对版面；--shopstep 摆到某个交易步骤，--shopsell 走卖的方向。
+        var shopIndex = Array.IndexOf(arguments, "--shop");
+        if (shopIndex >= 0)
+        {
+            var id = shopIndex + 1 < arguments.Length && !arguments[shopIndex + 1].StartsWith("--")
+                ? arguments[shopIndex + 1]
+                : _loader.Shops.LampShop;
+            OpenShop(id);
+
+            var stepIndex = Array.IndexOf(arguments, "--shopstep");
+            if (stepIndex >= 0 && stepIndex + 1 < arguments.Length)
+            {
+                var step = arguments[stepIndex + 1] switch
+                {
+                    "description" => TradeStep.Description,
+                    "quantity" => TradeStep.Quantity,
+                    "confirm" => TradeStep.Confirm,
+                    "notice" => TradeStep.Notice,
+                    _ => TradeStep.Description,
+                };
+                var kind = Array.IndexOf(arguments, "--shopsell") >= 0 ? TradeKind.Sell : TradeKind.Buy;
+                _shopPanel?.DebugTrade(step, kind);
+            }
+        }
+
+        // --craft：直接开融合器合成台核对版面；--craftstep select|confirm|message 摆到某一步。
+        // --craftgear 先塞一件武器和一套「混沌」材料，方便核对有目标时的整页。
+        if (Array.IndexOf(arguments, "--craft") >= 0)
+        {
+            if (Array.IndexOf(arguments, "--craftgear") >= 0)
+            {
+                _bag.Add("dagger", 1);
+                foreach (var material in _loader.Crafting.Operations[CraftingCatalog.ChaosTier].Materials)
+                    _bag.Add(material.Item, material.Quantity * 3);
+                _session.GainMoney(200000);
+            }
+
+            var machine = _loader.World.Actors.Values.FirstOrDefault(actor => actor.Service == "fusion-machine");
+            if (machine is null) GD.PushWarning("内容里没有融合器");
+            else OpenCrafting(machine.Id);
+
+            var stepIndex = Array.IndexOf(arguments, "--craftstep");
+            if (stepIndex >= 0 && stepIndex + 1 < arguments.Length)
+            {
+                switch (arguments[stepIndex + 1])
+                {
+                    case "select": _craftPanel?.DebugSelect(); break;
+                    case "confirm": _craftPanel?.DebugQuote(); break;
+                    // 切到「深渊混沌」再点一件没混沌过的装备：应当弹出「只适用于混沌道具」那条提示。
+                    case "epic":
+                        _craftPanel?.Choose(CraftingCatalog.EpicChaosTier);
+                        var gear = _bag.Entries.FirstOrDefault(entry =>
+                            _loader.Items.Get(entry.ItemId).Equipment is not null);
+                        if (gear is not null) _craftPanel?.Select(gear.Id);
+                        break;
+                    // 把第一件装备拖进合成格：与真实拖动同一条落点判定。
+                    case "drag":
+                        var moving = _bag.Entries.FirstOrDefault(entry =>
+                            _loader.Items.Get(entry.ItemId).Equipment is not null);
+                        var dropped = moving is not null && _craftPanel?.DebugDrag(moving.Id) == true;
+                        GD.Print($"[craftdrag] {moving?.ItemId ?? "无"} → 合成格：{(dropped ? "到位" : "没动")}");
+                        break;
+                    // 一路走到提交：报价 → 确认，然后报出金币、材料与目标的混沌数值。
+                    case "commit":
+                        if (_craftPanel?.DebugQuote() == true) _craftPanel.Confirm();
+                        var crafted = _bag.Entries.FirstOrDefault(entry => entry.Numbers?.Chaos is not null);
+                        GD.Print($"[craftcommit] 金币 {_session.Money}，" +
+                                 $"目标混沌 {crafted?.Numbers?.Chaos?.ValuePercent.ToString() ?? "无"}%，" +
+                                 $"秘银 {_bag.Count("mithril")}");
+                        break;
+                    // 选一件背包里没有的装备：走的是同一条「不能合成」通路，只为截下提示横带。
+                    case "message": _craftPanel?.Select("missing-item"); break;
+                }
+            }
+        }
+
+        var auditIndex = Array.IndexOf(arguments, "--texaudit");
+        if (auditIndex >= 0)
+        {
+            var count = auditIndex + 1 < arguments.Length && int.TryParse(arguments[auditIndex + 1], out var parsed)
+                ? parsed
+                : 6;
+            RunTextureAudit(count);
+            return;
+        }
+
+        var auditStoryIndex = Array.IndexOf(arguments, "--storyaudit");
+        if (auditStoryIndex >= 0)
+        {
+            var count = auditStoryIndex + 1 < arguments.Length &&
+                        int.TryParse(arguments[auditStoryIndex + 1], out var scripts)
+                ? scripts
+                : 60;
+            RunStoryAudit(count);
+            return;
+        }
+
+        var storyIndex = Array.IndexOf(arguments, "--story");
+        if (storyIndex >= 0)
+        {
+            var next = storyIndex + 1 < arguments.Length ? arguments[storyIndex + 1] : null;
+            var scriptId = next is not null && !next.StartsWith("--")
+                ? next
+                : _loader.Campaign.Start.Script ?? "event-0";
+
+            // 演完顺手回一趟营地，验证剧情摆放的 NPC（如卓拉德）真的上了场。
+            _placementCheck = Array.IndexOf(arguments, "--placementcheck") >= 0;
+            PlayStory(scriptId);
+            return;
+        }
+
+        // 没带任何调试参数就是新的一局：先演开场，之后靠触发器推进剧情。
+        // --autoplay 也是新的一局，但全程自动翻页/自动走路，用来免手测完整链路。
+        var autoplayNewGame = !Array.Exists(arguments, argument => argument.StartsWith("--")) ||
+                              Array.IndexOf(arguments, "--autoplay") >= 0 && Array.IndexOf(arguments, "--story") < 0;
+        if (autoplayNewGame)
+        {
+            var startScript = _loader.Campaign.Start.Script;
+            if (startScript is not null)
+            {
+                foreach (var trigger in _loader.Campaign.EventTable.Triggers)
+                    if (trigger.Source == "start")
+                        _journal.MarkEventStarted(trigger.Id);
+
+                GD.Print("[game] 新的一局：先演开场");
+                PlayStory(startScript);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 剧本覆盖审计：把前 n 段剧本各跑一遍（只推进状态机，不演出），
+    /// 统计每段停在哪——「正常结束」多说明解释器够用，停在 choice/waitEncounter 就是下一批要做的。
+    /// </summary>
+    private void RunStoryAudit(int count)
+    {
+        var stoppedAt = new Dictionary<string, int>();
+        var ids = _loader.Campaign.Scripts.Keys.Take(count).ToList();
+
+        foreach (var id in ids)
+        {
+            _story.Start(id);
+            var guard = 0;
+
+            while (guard++ < 20000)
+            {
+                var step = _story.Next();
+                if (step.Kind == StoryStepKind.End)
+                {
+                    var reason = step.Note ?? "正常结束";
+                    stoppedAt[reason] = stoppedAt.GetValueOrDefault(reason) + 1;
+                    break;
+                }
+
+                // 审计不打真战斗：遭遇一律判胜，看的是分支与状态推进走不走得通。
+                if (step.Kind == StoryStepKind.Encounter) _story.ResolveEncounter(true);
+            }
+
+            if (guard >= 20000) stoppedAt["超过步数上限"] = stoppedAt.GetValueOrDefault("超过步数上限") + 1;
+        }
+
+        GD.Print($"[storyaudit] 跑了 {ids.Count} 段剧本：");
+        foreach (var (reason, total) in stoppedAt.OrderByDescending(pair => pair.Value))
+            GD.Print($"[storyaudit]   {total,4}  {reason}");
+
+        var unsupported = _unsupportedStoryTypes.ToList();
+        if (unsupported.Count > 0)
+            GD.Print($"[storyaudit] 演出缺类型：{string.Join(", ", unsupported)}");
+
+        GetTree().Quit();
+    }
+
+    public override void _ExitTree()
+    {
+        _heroLease?.Dispose();
+        _mapLease?.Dispose();
+    }
+
+    /// <summary>
+    /// 租约回归：连续切若干张图再原路走回来，贴图数必须回到基线。
+    /// 回不去就说明有租约没还——这正是「切图不释放」那个洞的守门用例。
+    /// </summary>
+    private void RunTextureAudit(int mapCount)
+    {
+        var baseline = _textures.Count;
+
+        // 挑景物多的图：空地图只有地面和顶盖两张，压不出泄漏。
+        var ids = new List<string>();
+        var scanned = 0;
+        foreach (var entry in _loader.World.Maps)
+        {
+            if (ids.Count >= mapCount || ++scanned > 120) break;
+            if (_loader.LoadMap(entry.Id).Features.Length >= 20) ids.Add(entry.Id);
+        }
+
+        GD.Print($"[tex] 基线 {baseline} 张（{_textures.ImageCount} 张留像素），往返 {ids.Count} 张图：" +
+                 string.Join(", ", ids));
+
+        foreach (var id in ids.Concat(ids.AsEnumerable().Reverse()))
+        {
+            var map = _loader.LoadMap(id);
+            var spawn = FindStandable(new CollisionGrid(map), new Vec2(map.Width / 2f, map.Height / 2f));
+            LoadMap(id, spawn, "south");
+        }
+
+        LoadMap(StartMapId, StartPosition, "south");
+
+        var after = _textures.Count;
+        var passed = after <= baseline;
+        GD.Print($"[tex] {ids.Count * 2} 次切图后 {after} 张（{_textures.ImageCount} 张留像素），" +
+                 $"{(passed ? "通过" : "泄漏")}");
+        GetTree().Quit(passed ? 0 : 1);
+    }
+
+    /// <summary>从给定点开始由近到远找一个能站的位置；调试进图时避免开局卡在墙里。</summary>
+    private static Vec2 FindStandable(CollisionGrid grid, Vec2 preferred)
+    {
+        if (grid.CanStandOnTerrain(preferred.X, preferred.Y)) return preferred;
+
+        for (var ring = 1; ring < 64; ring++)
+        {
+            for (var step = 0; step < ring * 8; step++)
+            {
+                var angle = step / (ring * 8f) * Mathf.Tau;
+                var candidate = new Vec2(
+                    preferred.X + Mathf.Cos(angle) * ring * grid.TileSize,
+                    preferred.Y + Mathf.Sin(angle) * ring * grid.TileSize);
+
+                if (grid.CanStandOnTerrain(candidate.X, candidate.Y)) return candidate;
+            }
+        }
+
+        return preferred;
+    }
+
+    private void BeginExitCheck()
+    {
+        _exitCheck = true;
+        if (_map.Exits.Length == 0)
+        {
+            GD.Print("[exitcheck] 这张图没有出口");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var nearest = _map.Exits
+            .OrderBy(exit => GoalQuery.Distance(_position, new Vec2(exit.X + exit.Width / 2f, exit.Y + exit.Height / 2f)))
+            .First();
+
+        var target = new Vec2(nearest.X + nearest.Width / 2f, nearest.Y + nearest.Height / 2f);
+        _route = new WalkRoute(_grid, _position, target, PlayerSpeed);
+        GD.Print($"[exitcheck] 自动走向最近的出口 ({target.X:F0}, {target.Y:F0}) -> {nearest.Destination}");
+    }
+
+    /// <summary>
+    /// 无头验证 NPC 交互：站到杂货商人旁边，验证目标选择与交互计划真的能跑通。
+    /// 商人身上没有任务，预期结果是说一句闲话（他的 description）。
+    /// </summary>
+    private async void BeginInteractCheck()
+    {
+        var merchant = _npcs.FirstOrDefault(npc => npc.ActorId == "merchandise-dealer-b09d9585");
+        if (merchant is null)
+        {
+            GD.Print("[interactcheck] 营地里没有商人");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var eastOfMerchant = new Vec2(merchant.Node.Position.X + 16f, merchant.Node.Position.Y);
+        var spot = _grid.CanStandOnTerrain(eastOfMerchant.X, eastOfMerchant.Y)
+            ? eastOfMerchant
+            : new Vec2(merchant.Node.Position.X, merchant.Node.Position.Y);
+        _session.Moved(spot, "west");
+        _player.Position = new Vector2(_position.X, _position.Y);
+        UpdateInteraction();
+
+        if (_nearNpc is null)
+        {
+            GD.Print("[interactcheck] 没选中交互目标");
+            GetTree().Quit(1);
+            return;
+        }
+
+        GD.Print($"[interactcheck] 选中 {_nearNpc.ActorId}（{_nearNpc.CharacterId}）");
+
+        _dialogue.AutoAdvance = true;
+        TryInteract();
+
+        // 给异步交互一点时间跑完（无头模式对白自动翻页，不会卡）。
+        await ToSignal(GetTree().CreateTimer(0.5), SceneTreeTimer.SignalName.Timeout);
+        GD.Print("[interactcheck] 完成");
+        GetTree().Quit();
+    }
+
+    /// <summary>
+    /// 无头验证融合器：站到最近的融合器旁边按一次交互键，看合成页有没有按 NPC 的 service 字段打开。
+    /// </summary>
+    private async void BeginCraftCheck()
+    {
+        var machine = _npcs.FirstOrDefault(npc => IsFusionMachine(npc.ActorId));
+        if (machine is null)
+        {
+            GD.Print($"[craftcheck] {_map.Id} 里没有融合器");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var east = new Vec2(machine.Node.Position.X + 16f, machine.Node.Position.Y);
+        var spot = _grid.CanStandOnTerrain(east.X, east.Y)
+            ? east
+            : new Vec2(machine.Node.Position.X, machine.Node.Position.Y);
+        _session.Moved(spot, "west");
+        _player.Position = new Vector2(_position.X, _position.Y);
+        UpdateInteraction();
+
+        if (_nearNpc is null)
+        {
+            GD.Print("[craftcheck] 没选中交互目标");
+            GetTree().Quit(1);
+            return;
+        }
+
+        GD.Print($"[craftcheck] 选中 {_nearNpc.ActorId}（{_nearNpc.CharacterId}）");
+
+        // 原版先看任务槽：这个融合器手上刚好有可接的任务，那一下会走对话而不是开合成台。
+        // 这里把那条任务先接掉（只在本进程里），再按一次，验证的就是合成那条分支。
+        if (TakesQuestSlot(_nearNpc) && _journal.SlotFor(_nearNpc.ActorId, _nearNpc.CharacterId) is { } slot)
+        {
+            GD.Print($"[craftcheck] 该融合器有可接任务 {slot.Id}，先接掉再验合成分支");
+            _journal.Accept(slot.Id, "debug");
+        }
+
+        TryInteract();
+
+        await ToSignal(GetTree().CreateTimer(0.3), SceneTreeTimer.SignalName.Timeout);
+        var opened = _craftPanel is { IsOpen: true };
+        GD.Print($"[craftcheck] 合成台{(opened ? "已打开" : "没打开")}");
+        GetTree().Quit(opened ? 0 : 1);
+    }
+
+    public override void _PhysicsProcess(double delta)
+    {
+        var seconds = (float)delta;
+        _session.Advance((long)(seconds * 1000f));
+
+        // 遭遇战里玩家必须能动：剧情只冻结算与触发，不冻结操作。
+        var axis = _storyPlaying && !_encounterActive
+            ? Vec2.Zero
+            : MovementSolver.NormalizeAxis(CombineAxes());
+
+        if (_awaitingInputRelease)
+        {
+            if (axis.X == 0f && axis.Y == 0f) _awaitingInputRelease = false;
+            else axis = Vec2.Zero;
+        }
+
+        if (axis.X != 0f || axis.Y != 0f)
+        {
+            _route = null;   // 手动输入优先，直接打断自动走位
+            var moved = Move(axis * (PlayerSpeed * seconds));
+            _player.UpdateMotion(axis, moved);
+        }
+        else if (_route is not null)
+        {
+            FollowRoute(seconds * 1000f, seconds);
+        }
+        else
+        {
+            _player.UpdateMotion(Vec2.Zero, false);
+        }
+
+        // 遭遇战在剧情里也要照常打；其余情况剧情演出期间冻结世界。
+        if (_encounterActive) UpdateCombat(seconds);
+        else if (!_storyPlaying)
+        {
+            UpdateExitLock();
+            if (_arena) UpdateCombat(seconds);
+
+            // 触发器必须先于出口判定：两者的区域常常重叠（营地出口那 16×64 的
+            // 剧情区就压在出口瓦片上），晚一帧就被切图抢走了。
+            UpdateTriggers();
+            CheckExits();
+            UpdateInteraction();
+
+            // 任务物品（材料、信物）的数量会随剧情变动，背包变了就按它数一遍，
+            // 集齐了任务自动变「可交付」。背包版本没动就不必重算（每帧扫 505 个任务太浪费）。
+            if (_bag.Revision != _questBagRevision)
+            {
+                _questBagRevision = _bag.Revision;
+                foreach (var questId in _tracker.RefreshItemGoals(_bag))
+                    GD.Print($"[quest] {questId} 物品集齐，可以回去交付了");
+            }
+        }
+
+        // 镜头有三档优先级：剧本指定的固定点 > 剧本指定的跟随目标 > 玩家。
+        // 焦点演员可能刚被剧情退场释放（淡出结束时 QueueFree），碰之前必须验活。
+        var focus = _stage.CameraFocus;
+        _camera.GlobalPosition = _stage.CameraPoint is { } point
+            ? new Vector2(point.X, point.Y)
+            : focus is not null && GodotObject.IsInstanceValid(focus)
+                ? focus.GlobalPosition
+                : _player.GlobalPosition;
+    }
+
+    /// <summary>临时：每 24 帧推一次空格，走真实输入管线验证「按键能不能翻页」。</summary>
+    private bool _autoPress;
+    private int _pressFrames;
+
+    public override void _Process(double delta)
+    {
+        if (_autoPress && ++_pressFrames % 8 == 0)
+        {
+            Input.ParseInputEvent(new InputEventKey { Pressed = true, Keycode = Key.Space });
+            Input.ParseInputEvent(new InputEventKey { Pressed = false, Keycode = Key.Space });
+        }
+
+        if (_probeFps && ++_frameCounter % 60 == 0)
+            GD.Print($"[fps] 第 {_frameCounter} 帧：{Engine.GetFramesPerSecond()} fps");
+
+        if (_shotCountdown > 0 && --_shotCountdown == 0) SaveShot();
+
+        if (_exitCheck)
+        {
+            if (_map.Id != StartMapId)
+            {
+                GD.Print($"[exitcheck] 切图成功：{_map.Id}，落点 ({_position.X:F0}, {_position.Y:F0})");
+                _exitCheck = false;
+                GetTree().Quit();
+                return;
+            }
+
+            if (++_exitCheckFrames > 1200)
+            {
+                GD.Print($"[exitcheck] 超时：停在 ({_position.X:F0}, {_position.Y:F0})，走位状态 {_route?.State.ToString() ?? "无"}");
+                _exitCheck = false;
+                GetTree().Quit(1);
+                return;
+            }
+
+            // 自动链路排查：每秒报一次位置，看走位卡在哪。
+            if (_exitCheckFrames % 60 == 0)
+                GD.Print($"[exitcheck] 第 {_exitCheckFrames} 帧，位置 ({_position.X:F0}, {_position.Y:F0})，路线 {_route?.State.ToString() ?? "无"}");
+        }
+
+        if (_hud is null) return;
+        var route = _route is null ? string.Empty : $"  →  {_route.State}";
+        var health = _arena || _encounterActive
+            ? $"  生命 {_playerHealth}/{_playerFighter.MaxHealth}  攻 {_panel.PhysicalAttack}  敌人 {_enemies.Count}"
+            : string.Empty;
+        SetHudLine(_hud, $"{_map.Name}  v{_session.Visit}  {FacingLabel(_player.Facing)}  " +
+                        $"({Mathf.RoundToInt(_position.X)}, {Mathf.RoundToInt(_position.Y)})  " +
+                        $"{Engine.GetFramesPerSecond()} fps{route}{health}");
+        SetHudLine(_questHud, QuestHud());
+        SetHudLine(_hintHud, $"{InteractionHud()}{BagHud()}{ShopHud()}");
+
+        string BagHud() => _bagPanel is { IsOpen: true } || _shopPanel is { IsOpen: true } ||
+                           _craftPanel is { IsOpen: true } || _skillPanel is { IsOpen: true } ||
+                           _statusPanel is { IsOpen: true } || _questPanel is { IsOpen: true }
+            ? string.Empty
+            : "  [C] 人物  [I] 背包  [K] 技能  [Q] 任务";
+
+        string ShopHud() => _shopPanel is { IsOpen: true } ? "  [Esc] 离开商店"
+            : _craftPanel is { IsOpen: true } ? "  [Esc] 离开合成台"
+            : _skillPanel is { IsOpen: true } ? "  [Esc] 离开技能页"
+            : _statusPanel is { IsOpen: true } ? "  [Esc] 离开人物页"
+            : _questPanel is { IsOpen: true } ? "  [Esc] 离开任务页"
+            : string.Empty;
+    }
+
+    /// <summary>身边有可交互对象时的提示，带任务状态标记（！可接 / ？可交付 / …进行中）。</summary>
+    private string InteractionHud()
+    {
+        if (_nearNpc is not { } npc || _storyPlaying) return string.Empty;
+
+        var name = _loader.World.Actors.TryGetValue(npc.ActorId, out var definition) && definition.Name.Length > 0
+            ? definition.Name
+            : npc.ActorId;
+
+        var slot = _journal.SlotFor(npc.ActorId, npc.CharacterId);
+        var marker = slot is null
+            ? string.Empty
+            : _journal.StatusOf(slot.Id) switch
+            {
+                QuestStatus.Available => "（有任务！按 E 接）",
+                QuestStatus.Ready => "（可以交付？按 E 交）",
+                _ => "（按 E 谈进度）",
+            };
+
+        return $"【E 交谈：{name}】{marker}";
+    }
+
+    /// <summary>当前任务的指引。没有进行中的任务就不占屏幕。</summary>
+    private string QuestHud()
+    {
+        if (_tracker is null) return string.Empty;
+
+        var quest = _tracker.Guidance();
+        if (quest is null) return string.Empty;
+
+        var goal = _tracker.GoalText(quest);
+        return goal.Length > 0 ? $"◆ {quest.Title}：{goal}" : $"◆ {quest.Title}";
+    }
+
+    /// <summary>朝向的中文名。HUD 与调试输出共用，避免各写一份。</summary>
+    private static string FacingLabel(string facing) => facing switch
+    {
+        "south" => "朝南",
+        "north" => "朝北",
+        "east" => "朝东",
+        "west" => "朝西",
+        _ => facing,
+    };
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (@event is InputEventKey { Pressed: true, Echo: false } key)
+        {
+            // 合成页开着时只认关闭键（Esc 逐级退回：先收提示／确认框，再关页）。
+            if (_craftPanel is { IsOpen: true })
+            {
+                if (key.Keycode == Key.Escape) _craftPanel.Escape();
+                return;
+            }
+
+            // 商店开着时只认关闭键（Esc 逐级退回：先退交易，再关面板）。
+            if (_shopPanel is { IsOpen: true })
+            {
+                if (key.Keycode == Key.Escape) _shopPanel.Escape();
+                return;
+            }
+
+            // 背包开着时只认关闭键：别让底下的人物跟着走开，也别把空格当成出招。
+            // Esc 与技能页同序：先退登记屏，没有再关页。
+            if (_bagPanel is { IsOpen: true })
+            {
+                if (key.Keycode == Key.Escape)
+                {
+                    if (!_bagPanel.Escape()) _bagPanel.Close();
+                }
+                else if (key.Keycode == Key.I) _bagPanel.Close();
+                return;
+            }
+
+            // 技能页开着时同理；Esc 先退登记屏，没有再关页。
+            if (_skillPanel is { IsOpen: true })
+            {
+                if (key.Keycode is Key.Escape)
+                {
+                    if (!_skillPanel.Escape()) _skillPanel.Close();
+                }
+                else if (key.Keycode == Key.K) _skillPanel.Close();
+                return;
+            }
+
+            // 人物页开着时同理；Esc 先关加点确认框，没有再关页。
+            if (_statusPanel is { IsOpen: true })
+            {
+                if (key.Keycode is Key.Escape)
+                {
+                    if (!_statusPanel.Escape()) _statusPanel.Close();
+                }
+                else if (key.Keycode == Key.C) _statusPanel.Close();
+                return;
+            }
+
+            // 任务页没有弹层，Esc 直接关。
+            if (_questPanel is { IsOpen: true })
+            {
+                if (key.Keycode == Key.Escape) _questPanel.Close();
+                return;
+            }
+
+            if (key.Keycode == Key.I)
+            {
+                ToggleBag();
+                return;
+            }
+
+            if (key.Keycode == Key.K)
+            {
+                ToggleSkills();
+                return;
+            }
+
+            if (key.Keycode == Key.C)
+            {
+                ToggleStatus();
+                return;
+            }
+
+            if (key.Keycode == Key.Q)
+            {
+                ToggleQuests();
+                return;
+            }
+
+            // E 交互：和身边的人说话（接任务、交任务、闲话）。剧情演出期间不理。
+            if (key.Keycode == Key.E)
+            {
+                TryInteract();
+                return;
+            }
+
+            if (key.Keycode == Key.Space || key.Keycode == Key.J) return;   // 攻击键在战斗分支里处理
+        }
+
+        if (_bagPanel is { IsOpen: true } || _shopPanel is { IsOpen: true } ||
+            _craftPanel is { IsOpen: true } || _skillPanel is { IsOpen: true } ||
+            _statusPanel is { IsOpen: true } || _questPanel is { IsOpen: true }) return;   // 面板没吃掉的点击也不该变成走路目标
+
+        if (@event is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) return;
+
+        // 剧情演出期间点地面不该变成走路：这一下多半是在点对话框翻页，
+        // 对话框本身现在不吃鼠标（原版就是点画面任意处翻页）。
+        if (_storyPlaying && !_encounterActive) return;
+
+        var target = GetGlobalMousePosition();
+        if (!_grid.CanStandOnTerrain(target.X, target.Y)) return;   // 点到墙里就当作没点
+
+        _route = new WalkRoute(_grid, _position, new Vec2(target.X, target.Y), PlayerSpeed);
+    }
+
+    // ── 地图 ──────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// 换一张图：丢掉旧的三个图层，建新的，再把主角挪进来。
+    /// 主角节点不重建——否则切图会重置动画，看起来像「人物闪了一下」。
+    /// </summary>
+    private void LoadMap(string mapId, Vec2 spawn, string facing)
+    {
+        var previousRoot = _mapRoot;
+        var previousLease = _mapLease;
+
+        _map = _loader.LoadMap(mapId);
+        _grid = new CollisionGrid(_map);
+        _route = null;
+        _spawnedActors = 0;
+
+        // 正常流程舞台在剧情收尾时就释放了；这里兜底关掉（比如遭遇战换图）。
+        if (_stage.Active) _stage.Release();
+        RevealWorld();
+
+        // 每张图一份租约：地图人物各自租贴图，这份管地面、景物、顶盖。
+        _mapLease = _textures.Lease();
+
+        _mapRoot = new Node2D { Name = "Map" };
+        AddChild(_mapRoot);
+
+        var entities = MapLayerRenderer.Build(_map, _loader.PropFiles(), _mapLease, _mapRoot);
+        _entities = entities;
+        SpawnMapActors(entities);
+
+        if (_player.GetParent() is null) entities.AddChild(_player);
+        else _player.Reparent(entities);
+
+        _session.EnterMap(mapId, spawn, facing);
+        _player.Position = new Vector2(spawn.X, spawn.Y);
+        _player.SetFacing(facing);
+        _awaitingInputRelease = true;
+        PlayFadeIn();
+
+        UpdateCameraLimits();
+
+        // 旧图层先摘出场景树，再立刻释放——延迟释放会让旧贴图多占一帧，
+        // 连续切图时叠加起来就是那次「71 张涨到 143 张」。
+        if (previousRoot is not null)
+        {
+            RemoveChild(previousRoot);
+            previousRoot.Free();
+        }
+
+        previousLease?.Dispose();
+
+        GD.Print($"[world] {_map.Id} {_map.Width}×{_map.Height}，" +
+                 $"{_map.Features.Length} 个景物，{_spawnedActors} 个人物，贴图 {_textures.Count} 张");
+
+        _enemies.Clear();
+        if (_arena) SpawnArena();
+    }
+
+    // ── 战斗 ──────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// 建角色：职业基础五维 + 职业初始装备 → 面板。1 级黑暗骑士徒手只有 10 点攻，
+    /// 打 120 血的蝙蝠要 14 刀；配上基础长剑与盾之后才回到正常节奏，这正是原版
+    /// 「开局先给你一把武器」的原因。
+    /// </summary>
+    private void SetUpCharacter()
+    {
+        // 角色卡（原版 BattleCharacter）：等级、经验、生命魔法、技能点、五维，以及它自己的背包。
+        // 背包里铺开初始随身消耗品与职业初始装备，面板从背包读，不再有另一份装备表。
+        _hero = new BattleCharacter(StartClassId, _loader.Stats, _loader.Items);
+        if (_session.PlayerLevel > 1) _hero.AddExperience(LevelUpExperience(_session.PlayerLevel));
+        _bag = _hero.Bag;
+
+        // 原版 Session 在构造时就拿着背包与开局地图；商店与合成都从这里取。
+        _session.Bag = _bag;
+        _session.StartMap = _loader.Campaign.Start.Map;
+        _session.Hero = _hero;
+
+        // 队伍名册（原版 session.party）：十八格佣兵、两个上阵位、佣兵团技能。
+        // 招募中途失败要把整份会话（背包、名册、金币）回滚，所以把事务入口一起交给它。
+        _party = new PartyRoster(_hero, _loader.Stats, _loader.Items, _loader.Companions,
+            () => { }, transaction: action => action());
+        _session.Party = _party;
+
+        // 技能进度直接读角色卡：技能点、等级、背包都在那一份上（原版 StorySkillProgression(hero, catalog)）。
+        _skills = new StorySkillProgression(_hero, _loader.Skills);
+        _hero.SkillUseHandler = (item, skill) => _skills.ApplyItem(item, skill);
+
+        _panel = _hero.Panel;
+    }
+
+    /// <summary>
+    /// 把等级直接摆到某一档时要喂多少经验：逐级累加升级门槛。
+    /// 原版没有这条通路，它只服务于 <c>--level</c> 调试参数。
+    /// </summary>
+    private int LevelUpExperience(int targetLevel)
+    {
+        var total = 0;
+        for (var level = 1; level < targetLevel && level < _loader.Stats.MaxLevel; level += 1)
+            total += _loader.Stats.ExperienceToNext(level) ?? 0;
+        return total;
+    }
+
+    /// <summary>换装之后重算面板。血量不复位——原版也只重算数值。</summary>
+    private void RefreshCharacterFromBag()
+    {
+        _panel = _hero?.Panel ?? _panel;
+        _playerFighter = _panel.ToFighter();
+    }
+
+    /// <summary>开／收背包。开着的时候世界照旧在跑，只是不吃输入。</summary>
+    private void ToggleBag()
+    {
+        if (_bagPanel is null) { GD.PushWarning("背包面板还没建好"); return; }
+
+        if (_bagPanel.IsOpen)
+        {
+            _bagPanel.Close();
+            return;
+        }
+
+        // 快捷栏由技能进度持有（原版 session 的 shortcutBar() 也是现算），
+        // 所以物品侧的「快捷键」与技能侧登的是同一行十二格。
+        var bar = _skills?.Bar() ?? ShortcutBar.For(_bag, "player", []);
+        var names = _loader.StoryClasses.Names();
+        _bagPanel.Open(new BagPanelContext(
+            _bag, _loader.Items, _loader.Stats, _loader.Shops, _loader.MenuPanels,
+            _loader.Interface.Assets,
+            StartClassId,
+            _loader.StoryClasses.NameOf(StartClassId),
+            _session.PlayerLevel,
+            () => _session.Money,
+            names,
+            path => _heroLease.Texture(path),
+            bar,
+            _loader.Skills,
+            _loader.ControlSkin,
+            RefreshCharacterFromBag,
+            ShowMenuPage,
+            Party: _party,
+            ReviveTarget: () => _party?.ControlledId ?? "player"));
+    }
+
+    /// <summary>
+    /// 菜单页签的切换（原版 <c>show(page)</c>）。搬进来的页各有各的面板，
+    /// 所以这里是「先把别的页关掉，再开目标页」；还没搬的页先只打印一行。
+    /// </summary>
+    private void ShowMenuPage(string page)
+    {
+        if (page != BagPanel.Page && _bagPanel is { IsOpen: true }) _bagPanel.Close();
+        if (page != SkillPanel.Page && _skillPanel is { IsOpen: true }) _skillPanel.Close();
+        if (page != StatusPanel.Page && _statusPanel is { IsOpen: true }) _statusPanel.Close();
+        if (page != QuestPanel.Page && _questPanel is { IsOpen: true }) _questPanel.Close();
+
+        switch (page)
+        {
+            case BagPanel.Page:
+                if (_bagPanel is { IsOpen: false }) ToggleBag();
+                break;
+            case SkillPanel.Page:
+                if (_skillPanel is { IsOpen: false }) ToggleSkills();
+                break;
+            case StatusPanel.Page:
+                if (_statusPanel is { IsOpen: false }) ToggleStatus();
+                break;
+            case QuestPanel.Page:
+                if (_questPanel is { IsOpen: false }) ToggleQuests();
+                break;
+            default:
+                GD.Print($"[menu] 页签「{page}」还没搬（见 PORTING.md 待迁移第 3 条）");
+                break;
+        }
+    }
+
+    /// <summary>开／收任务页。面板只读任务簿，不改任何任务状态。</summary>
+    private void ToggleQuests()
+    {
+        if (_questPanel is null) { GD.PushWarning("任务面板还没建好"); return; }
+
+        if (_questPanel.IsOpen)
+        {
+            _questPanel.Close();
+            return;
+        }
+
+        _questPanel.Open(new QuestPanelContext(
+            _loader.Campaign, _journal.Book, _loader.MenuPanels, _loader.Interface.Assets,
+            id => _loader.World.Actors.GetValueOrDefault(id)?.Name ?? id,
+            path => _heroLease.Texture(path),
+            Changed: null,
+            ShowMenuPage));
+    }
+
+    /// <summary>
+    /// 开／收人物页（菜单的第一个页签，这里先用 C）。
+    /// 面板只读「能力点账本 + 现算面板」，所以加点确认后调 <see cref="RefreshCharacterFromBag"/>
+    /// 重算战斗数值，与原版「commit 之后面板跟着变」一致。
+    /// </summary>
+    private void ToggleStatus()
+    {
+        if (_statusPanel is null || _hero is null)
+        {
+            GD.PushWarning("人物面板还没建好");
+            return;
+        }
+
+        if (_statusPanel.IsOpen)
+        {
+            _statusPanel.Close();
+            return;
+        }
+
+        var actorId = _loader.Campaign.Start.Actor;
+        var actor = _loader.World.Actors.GetValueOrDefault(actorId);
+        var portraits = _loader.MenuPanels.Character.Portraits;
+        var portraitKey = actor?.Portrait ?? "kiyan";
+        var art = portraits.GetValueOrDefault(portraitKey) ?? portraits.GetValueOrDefault("kiyan");
+
+        _statusPanel.Open(new StatusPanelContext(
+            _hero, _loader.Stats, _loader.Items, _loader.StoryClasses, _loader.MenuPanels,
+            _loader.Interface.Assets,
+            StartClassId,
+            _loader.StoryClasses.NameOf(StartClassId),
+            actor?.Name ?? "主角",
+            art?.Image ?? string.Empty,
+            art?.PartyIcon ?? string.Empty,
+            _hero.Level,
+            _hero.Player.Experience,
+            allocated => CharacterPanel.Calculate(_loader.Stats, _loader.Items, StartClassId,
+                _hero.Level, allocated, _bag.WornInstances),
+            path => _heroLease.Texture(path),
+            RefreshCharacterFromBag,
+            ShowMenuPage));
+    }
+
+    /// <summary>
+    /// 开／收技能页。原版它是菜单里的一个页签，这里先用 K 直接开。
+    ///
+    /// 队伍系统还没搬，所以 <see cref="SkillPanelContext.HasParty"/> 是 false，
+    /// 「AI 设置」「设置」两个页签按原版在无队伍时那样压在 40% 透明度上且点不动。
+    /// </summary>
+    private void ToggleSkills()
+    {
+        if (_skillPanel is null || _skills is null) { GD.PushWarning("技能面板还没建好"); return; }
+
+        if (_skillPanel.IsOpen)
+        {
+            _skillPanel.Close();
+            return;
+        }
+
+        var actorId = _loader.Campaign.Start.Actor;
+        var actor = _loader.World.Actors.GetValueOrDefault(actorId);
+        var portraits = _loader.MenuPanels.Character.Portraits;
+        var portrait = actor?.Portrait ?? "kiyan";
+        var icon = (portraits.GetValueOrDefault(portrait) ?? portraits.GetValueOrDefault("kiyan"))?.PartyIcon
+                   ?? string.Empty;
+
+        _skillPanel.Open(new SkillPanelContext(_skills, _loader.Skills, _loader.MenuPanels,
+            _loader.ControlSkin, actor?.Name ?? "主角", icon, path => _heroLease.Texture(path),
+            Party: _party, Changed: RefreshCharacterFromBag,
+            StoryAssets: _loader.Interface.Assets, ShowPage: ShowMenuPage));
+    }
+
+    /// <summary>
+    /// 这个 NPC 的原版任务槽当前是否压过商店功能（待交付或可接）。对应原版 <c>takesQuestSlot</c>：
+    /// 槽位存在且状态是「可接／可交」时，先走任务，不开店。
+    /// </summary>
+    private bool TakesQuestSlot(MapNpc npc)
+    {
+        var quest = _journal.SlotFor(npc.ActorId, npc.CharacterId);
+        return quest is not null &&
+               _journal.StatusOf(quest.Id) is QuestStatus.Available or QuestStatus.Ready;
+    }
+
+    /// <summary>这个角色是不是融合器（原版按 actor 的 <c>service</c> 字段判，不看 id）。</summary>
+    private bool IsFusionMachine(string actorId) =>
+        _loader.World.Actors.TryGetValue(actorId, out var actor) && actor.Service == "fusion-machine";
+
+    /// <summary>
+    /// 开一家店。原版 <c>openShop(shopId, mapId)</c>：店面按当前地图定级，
+    /// 十六个货位全图共用（换图才清），所以这里只把当前地图 id 传进去。
+    /// </summary>
+    private void OpenShop(string shopId)
+    {
+        if (_shopPanel is null)
+        {
+            GD.PushWarning("商店面板还没建好");
+            return;
+        }
+
+        try
+        {
+            var store = new Storefront(_loader.Shops, _loader.Items, _loader.Stats, _session, shopId, _map.Id);
+            _shopPanel.Open(new ShopPanelContext(store, _loader.Shops, _loader.Items, _loader.Stats,
+                _loader.MenuPanels, _session, StartClassId, _session.PlayerLevel,
+                _loader.StoryClasses.NameOf(StartClassId), _loader.StoryClasses.Names(),
+                path => _heroLease.Texture(path), RefreshCharacterFromBag));
+            GD.Print($"[shop] {store.Shop.Name}：{store.Offers.Count} 件在架" +
+                     (store.Category is { } category ? $"（{category}）" : string.Empty));
+        }
+        catch (Exception error)
+        {
+            GD.PushWarning($"商店打开失败：{error.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 开融合器的合成页。原版 <c>openCrafting(actorId)</c>：只对 <c>service === 'fusion-machine'</c>
+    /// 的 NPC 生效，页面标题就是那个 NPC 的名字。
+    /// </summary>
+    private void OpenCrafting(string actorId)
+    {
+        if (_craftPanel is null)
+        {
+            GD.PushWarning("合成面板还没建好");
+            return;
+        }
+
+        var name = _loader.World.Actors.TryGetValue(actorId, out var actor) && actor.Name.Length > 0
+            ? actor.Name
+            : actorId;
+
+        var crafting = new EquipmentCrafting(_loader.Crafting, _loader.Items, _session, _bag);
+        _craftPanel.Open(new CraftingPanelContext(crafting, _loader.Items, _loader.Stats, _loader.Shops,
+            _loader.MenuPanels, _session, name, StartClassId, _loader.StoryClasses.NameOf(StartClassId),
+            _session.PlayerLevel, _loader.StoryClasses.Names(), path => _heroLease.Texture(path),
+            Random.Shared.NextDouble, RefreshCharacterFromBag));
+        GD.Print($"[craft] {name}：{crafting.Catalog.Operations.Count} 档合成（金币 {_session.Money}）");
+    }
+
+    /// <summary>把真实内容算出来的面板打到控制台，核对公式是否落地。</summary>
+    private void PrintPanel()    {
+        var bare = CharacterPanel.Calculate(_loader.Stats, _loader.Items, StartClassId, 1);
+
+        foreach (var (slot, entry) in _bag.WornInstances)
+            GD.Print($"[gear] {slot}: {_loader.Items.Get(entry.ItemId).Name}" +
+                     $"（+{entry.Enhancement}，词条 {entry.Numbers?.Modifiers.Count ?? 0} 条，" +
+                     $"孔 {entry.Numbers?.Sockets ?? 0}）");
+
+        Describe("徒手", bare);
+        Describe("装备后", _panel);
+        return;
+
+        void Describe(string label, CharacterPanel panel) =>
+            GD.Print($"[panel] {StartClassId} 1 级（{label}，武器 {panel.WeaponKind}）：" +
+                     $"攻 {panel.PhysicalAttack}，魔攻 {panel.MagicAttack}，血 {panel.MaxHealth}，" +
+                     $"防 {panel.BaseDefense}，物理减伤 {panel.PhysicalResistance}‰，" +
+                     $"命中 {panel.HitRate}‰，回避 {panel.EvasionRate}‰，" +
+                     $"暴击 {panel.CriticalRate}‰，盾挡 {(panel.OffHandShield ? panel.ShieldBlock : 0)}‰");
+    }
+
+    /// <summary>
+    /// 主角的战斗数值直接取面板。命中／闪避基值、防御、盾挡、暴击全部来自
+    /// <c>character-stats</c> 与初始装备，不再有手填的临时值。
+    /// </summary>
+    private void SetUpPlayerCombat()
+    {
+        _playerFighter = _panel.ToFighter();
+        _playerHealth = _playerFighter.MaxHealth;
+
+        GD.Print($"[arena] 主角 {_playerFighter.Level} 级：血 {_playerFighter.MaxHealth}，" +
+                 $"攻 {_playerFighter.PhysicalAttack}，减伤 {_playerFighter.PhysicalResistance}‰，" +
+                 $"命中 {_playerFighter.HitBase}+{_playerFighter.HitBonus}，暴击 {_playerFighter.CriticalRate}‰");
+    }
+
+    /// <summary>在主角两侧各放一只 1 级蝙蝠。</summary>
+    private void SpawnArena()
+    {
+        if (_battle is null) return;
+
+        var definition = _battle.Enemies.FirstOrDefault(enemy => enemy.Id == "enemy-bat-1")
+                         ?? _battle.Enemies.First(enemy => enemy.MaxHealth > 1);
+
+        // 只放一只：两只同时开打，1 级主角撑不到测试出招就被打死了。
+        var position = new Vec2(_position.X + 48f, _position.Y);
+        if (!_grid.CanStandOnTerrain(position.X, position.Y)) position = _position;
+
+        var enemy = new EnemyNode { Name = $"Enemy-{definition.Id}" };
+        _entities.AddChild(enemy);
+        enemy.SetupEnemy(definition, _textures);
+        enemy.Position = new Vector2(position.X, position.Y);
+        _enemies.Add(enemy);
+
+        GD.Print($"[arena] 放了 {_enemies.Count} 只 {definition.Name}，空格或 J 攻击");
+    }
+
+    private void UpdateCombat(float seconds)
+    {
+        var held = Input.IsKeyPressed(Key.Space) || Input.IsKeyPressed(Key.J);
+        if (held && !_attackHeld) PlayerAttack();
+        _attackHeld = held;
+
+        _attackCooldownMs = MathF.Max(0f, _attackCooldownMs - seconds * 1000f);
+
+        foreach (var enemy in _enemies.ToList())
+        {
+            if (enemy.Dead) continue;
+            UpdateEnemy(enemy, seconds);
+        }
+
+        // 遭遇战的胜负在这里判定：清场即胜，倒下即败。
+        if (_encounterActive)
+        {
+            if (_enemies.Count == 0)
+            {
+                _encounterWon = true;
+                _encounterActive = false;
+            }
+            else if (_playerHealth <= 0)
+            {
+                _encounterWon = false;
+                _encounterActive = false;
+            }
+
+            return;
+        }
+
+        if (_playerHealth <= 0) RevivePlayer();
+    }
+
+    private void PlayerAttack()
+    {
+        if (_attackCooldownMs > 0f) return;
+        _attackCooldownMs = 420f;
+
+        _player.PlayAttack();
+
+        var target = NearestEnemy(40f);
+        if (target is null) return;
+
+        var hit = HitResolver.RollPhysical(_playerFighter, target.Fighter, _random.NextDouble);
+        if (hit.Kind == HitKind.Miss)
+        {
+            SpawnDamageText(target.Position, "miss", new Color(0.8f, 0.8f, 0.8f));
+            return;
+        }
+
+        target.ApplyDamage(hit.Damage);
+        var color = hit.Kind == HitKind.Critical ? new Color(1f, 0.85f, 0.25f) : new Color(1f, 1f, 1f);
+        SpawnDamageText(target.Position, hit.Damage.ToString(), color, hit.Kind == HitKind.Critical);
+
+        if (target.Dead) KillEnemy(target);
+    }
+
+    private void UpdateEnemy(EnemyNode enemy, float seconds)
+    {
+        var enemyPosition = new Vec2(enemy.Position.X, enemy.Position.Y);
+        var toPlayer = _position - enemyPosition;
+        var distance = toPlayer.Length;
+
+        var awareness = MathF.Max(8f, enemy.EnemyInfo.Behavior.AwarenessRangeUnits * 8f);
+        if (distance > awareness) return;
+
+        if (distance > 26f)
+        {
+            var speed = MathF.Max(10f, enemy.EnemyInfo.Behavior.MoveSpeedPxPerSecond);
+            var direction = new Vec2(toPlayer.X / distance, toPlayer.Y / distance);
+            var step = MovementSolver.Step(_grid, enemyPosition, direction * (speed * seconds), 4f);
+
+            if (step.X != 0f || step.Y != 0f)
+            {
+                enemy.Position = new Vector2(enemyPosition.X + step.X, enemyPosition.Y + step.Y);
+                enemy.UpdateMotion(direction, true);
+            }
+            else
+            {
+                enemy.UpdateMotion(direction, false);
+            }
+
+            return;
+        }
+
+        // 进入攻击距离：面朝玩家、按冷却出手。
+        enemy.UpdateMotion(new Vec2(toPlayer.X / distance, toPlayer.Y / distance), false);
+        enemy.AttackCooldownMs -= seconds * 1000f;
+        if (enemy.AttackCooldownMs > 0f) return;
+
+        enemy.AttackCooldownMs = 900f;
+        enemy.PlayAttack();
+
+        var hit = HitResolver.RollPhysical(enemy.Fighter, _playerFighter, _random.NextDouble);
+        if (hit.Kind == HitKind.Miss)
+        {
+            SpawnDamageText(new Vector2(_position.X, _position.Y), "miss", new Color(0.8f, 0.8f, 0.8f));
+            return;
+        }
+
+        _playerHealth = Math.Max(0, _playerHealth - hit.Damage);
+        SpawnDamageText(new Vector2(_position.X, _position.Y), hit.Damage.ToString(), new Color(1f, 0.55f, 0.45f));
+    }
+
+    private EnemyNode? NearestEnemy(float range)
+    {
+        EnemyNode? nearest = null;
+        var best = range;
+
+        foreach (var enemy in _enemies)
+        {
+            if (enemy.Dead) continue;
+
+            var delta = new Vec2(enemy.Position.X, enemy.Position.Y) - _position;
+            var distance = delta.Length;
+            if (distance > best) continue;
+
+            best = distance;
+            nearest = enemy;
+        }
+
+        return nearest;
+    }
+
+    private void KillEnemy(EnemyNode enemy)
+    {
+        _enemies.Remove(enemy);
+        GD.Print($"[arena] 击倒 {enemy.EnemyInfo.Name}");
+
+        // 任务目标计数：击倒的可能正是某个任务要杀的人。
+        foreach (var questId in _tracker.ReportDefeat(enemy.EnemyInfo.Id))
+            GD.Print($"[quest] {questId} 目标完成，可以回去交付了");
+
+        var tween = CreateTween();
+        tween.TweenProperty(enemy, "modulate:a", 0f, 0.45f);
+        tween.TweenCallback(Callable.From(enemy.QueueFree));
+    }
+
+    private void RevivePlayer()
+    {
+        _playerHealth = _playerFighter.MaxHealth;
+        _player.Position = new Vector2(_position.X, _position.Y);
+        PlayFadeIn();
+
+        // 剧情遭遇战败北时在原地满血站起来，交给剧本的 lost 分支处理后续；
+        // 只有 --arena 的练习场才回出生点重摆蝙蝠。
+        if (!_arena) return;
+
+        _session.Moved(StartPosition, "south");
+        _player.Position = new Vector2(StartPosition.X, StartPosition.Y);
+        _enemies.Clear();
+        SpawnArena();
+        GD.Print("[arena] 主角倒下，已重置");
+    }
+
+    /// <summary>飘字：世界坐标上方起跳、淡出、自行销毁。</summary>
+    private void SpawnDamageText(Vector2 worldPosition, string text, Color color, bool big = false)
+    {
+        var label = new Label
+        {
+            Text = text,
+            Position = worldPosition + new Vector2(-8f, -58f),
+        };
+        label.AddThemeColorOverride("font_color", color);
+        label.AddThemeConstantOverride("font_size", big ? 22 : 16);
+        label.AddThemeConstantOverride("outline_size", 4);
+        label.AddThemeColorOverride("font_outline_color", new Color(0f, 0f, 0f, 0.85f));
+
+        _entities.AddChild(label);
+
+        var move = CreateTween();
+        move.TweenProperty(label, "position", label.Position + new Vector2(0f, -26f), 0.7f);
+
+        var fade = CreateTween();
+        fade.TweenProperty(label, "modulate:a", 0f, 0.7f);
+        fade.TweenCallback(Callable.From(label.QueueFree));
+    }
+
+    private void UpdateCameraLimits()
+    {
+        // 舞台开着时镜头属于舞台地图；世界被盖住，边界跟着舞台走。
+        var map = _stage.Active && _stage.StageMap is { } stageMap ? stageMap : _map;
+
+        _camera.LimitLeft = 0;
+        _camera.LimitTop = 0;
+        _camera.LimitRight = map.Width;
+        _camera.LimitBottom = map.Height;
+        _camera.ResetSmoothing();
+        _camera.GlobalPosition = new Vector2(_position.X, _position.Y);
+    }
+
+    private void SpawnMapActors(Node2D entities)
+    {
+        _npcs.Clear();
+
+        foreach (var entity in _map.Entities)
+        {
+            if (!_loader.World.Actors.TryGetValue(entity.Actor, out var definition))
+            {
+                GD.PushWarning($"地图实体 {entity.Id} 引用了不存在的角色 {entity.Actor}，已跳过。");
+                continue;
+            }
+
+            var actor = new ActorNode { Name = entity.Id };
+            entities.AddChild(actor);
+            actor.Setup(definition, _mapLease!, "south", entity.Flip);
+            actor.Position = new Vector2(entity.X, entity.Y);
+            _npcs.Add(new MapNpc(actor, entity.Actor, entity.CharacterId));
+            _spawnedActors++;
+        }
+
+        SpawnPlacedActors(entities);
+    }
+
+    /// <summary>
+    /// 剧情摆放的 NPC（campaign.json 的 placements，196 条）。地图实体只是静态摆放；
+    /// 「卓拉德去野营地等你」这类剧情后果靠旗标把人重新放上地图——
+    /// 没有这一步，剧情里说好的会面点就永远空着（实测：用户找不到卓拉德）。
+    /// </summary>
+    private void SpawnPlacedActors(Node2D entities)
+    {
+        foreach (var placement in _loader.Campaign.PlacementTable)
+        {
+            if (placement.Map != _map.Id) continue;
+            if (!_loader.World.Actors.TryGetValue(placement.Actor, out var definition))
+            {
+                GD.PushWarning($"摆放规则 {placement.Id} 引用了不存在的角色 {placement.Actor}，已跳过。");
+                continue;
+            }
+
+            // 无条件摆放直接上；flag/always 交给剧本解释器算——空条件按无条件处理。
+            var conditionHolds = placement.Condition.ValueKind != JsonValueKind.Object ||
+                                 _story.Evaluate(placement.Condition);
+            if (!conditionHolds) continue;
+
+            // 地图静态摆放里已经有同一个角色就别重复生成。
+            if (_npcs.Any(npc => npc.CharacterId is not null && npc.CharacterId == placement.CharacterId)) continue;
+
+            var actor = new ActorNode { Name = placement.Id };
+            entities.AddChild(actor);
+            actor.Setup(definition, _mapLease!, "south");
+            actor.Position = new Vector2(placement.X, placement.Y);
+            _npcs.Add(new MapNpc(actor, placement.Actor, placement.CharacterId));
+            _spawnedActors++;
+            GD.Print($"[placement] {placement.Id}：{definition.Name} 上场 ({placement.X:F0}, {placement.Y:F0})");
+        }
+    }
+
+    // ── NPC 交互 ──────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// 挑出身边的交互对象：原版 <c>PLAYER_DoCheckNearNPC</c> 用曼哈顿距离 24 像素，最近的一个胜出；
+    /// 有任务槽的 NPC 优先于普通闲话对象（任务目标与交付人可能摆在同一点，
+    /// 目标没记满前必须选得中目标）。
+    /// </summary>
+    private void UpdateInteraction()
+    {
+        _nearNpc = null;
+
+        MapNpc? best = null;
+        var bestDistance = float.MaxValue;
+        var bestRank = 2;
+
+        foreach (var npc in _npcs)
+        {
+            var distance = MathF.Abs(npc.Node.Position.X - _position.X) +
+                           MathF.Abs(npc.Node.Position.Y - _position.Y);
+            if (distance > 24f) continue;
+
+            var rank = _journal.SlotFor(npc.ActorId, npc.CharacterId) is null ? 1 : 0;
+            if (distance >= bestDistance && (distance != bestDistance || rank >= bestRank)) continue;
+
+            best = npc;
+            bestDistance = distance;
+            bestRank = rank;
+        }
+
+        _nearNpc = best;
+    }
+
+    /// <summary>按 E（或交互键）和身边的人说话。执行由 <see cref="NpcInteraction"/> 给出的计划。</summary>
+    private async void TryInteract()
+    {
+        if (_storyPlaying || _nearNpc is not { } npc) return;
+
+        // 融合器：任务槽没压过来就开合成页（原版 `world-scene.ts:1050`，这一支也在商店判定之前）。
+        // 有任务可接／可交时仍然先走对话，交给下面那条通路的任务分支。
+        if (IsFusionMachine(npc.ActorId) && !TakesQuestSlot(npc))
+        {
+            OpenCrafting(npc.ActorId);
+            return;
+        }
+
+        // 商人：NPC 的 actor id 就是商店 id。任务槽没压过来就开店面，不走路人对话
+        // （原版 `world-scene.ts:1058`：这一步在记「说过话」之前）。
+        if (_loader.Shops.Shops.ContainsKey(npc.ActorId) && !TakesQuestSlot(npc))
+        {
+            OpenShop(npc.ActorId);
+            return;
+        }
+
+        // 先记一次「跟这个人说过话」：talk 类目标就靠这条事实推进（原版 session.interact 同一步）。
+        foreach (var questId in _tracker.ReportTalk(npc.ActorId, npc.CharacterId))
+            GD.Print($"[quest] {questId} 对话目标达成，可以回去了");
+
+        var actor = _loader.World.Actors.TryGetValue(npc.ActorId, out var definition) ? definition : null;
+        var plan = NpcInteraction.Interact(
+            _loader.Campaign, _journal, npc.ActorId, npc.CharacterId,
+            hint: null, description: actor?.Description);
+
+        var speaker = actor?.Name is { Length: > 0 } name ? name : npc.ActorId;
+        GD.Print($"[interact] {speaker}：{plan.Kind}{(plan.QuestId.Length > 0 ? $"（{plan.QuestId}）" : string.Empty)}");
+
+        switch (plan.Kind)
+        {
+            case InteractionPlan.PlanKind.Idle:
+                await _dialogue.ShowAsync(speaker, plan.Text!, screen: false);
+                _dialogue.Close();
+                return;
+
+            case InteractionPlan.PlanKind.PlayScript:
+                PlayStory(plan.ScriptId!);
+                return;
+
+            case InteractionPlan.PlanKind.Accept:
+            {
+                var quest = _loader.Campaign.FindQuest(plan.QuestId)!;
+                QuestRules.Accept(_loader.Campaign, _journal, _bag, plan.QuestId);
+                if (quest.OnAcceptItems.Length > 0)
+                    GD.Print($"[quest] 发放任务物品：{string.Join("，", quest.OnAcceptItems.Select(i => $"{i.Item}×{i.Quantity}"))}");
+                await _questPopup.ShowAsync(quest, "start");
+                return;
+            }
+
+            case InteractionPlan.PlanKind.Complete:
+            {
+                var quest = _loader.Campaign.FindQuest(plan.QuestId)!;
+                // 结算在任务簿里一次做完：收交付物、发经验金币与奖励物品。
+                var receipt = NpcInteraction.Settle(_loader.Campaign, _journal, plan.QuestId);
+                if (receipt is null)
+                {
+                    // 目标集齐但交付物品不足——理论上不该发生，兜底说一句进度话。
+                    await _dialogue.ShowAsync(speaker, quest.ProgressText ?? "东西没带齐吧？", screen: false);
+                    _dialogue.Close();
+                    return;
+                }
+
+                await _questPopup.ShowAsync(quest, "complete", receipt);
+                return;
+            }
+
+            case InteractionPlan.PlanKind.Progress:
+                await _dialogue.ShowAsync(speaker, plan.Text ?? "加油。", screen: false);
+                _dialogue.Close();
+                return;
+        }
+    }
+
+    // ── world 命令的场景落点（SceneWorldCommands 调用） ───────────────────
+
+    /// <summary>当前地图 id，给世界命令判断落点用。</summary>
+    public string CurrentMapId => _map.Id;
+
+    /// <summary>舞台是否开着（世界被盖住）。</summary>
+    public bool StageActive => _stage.Active;
+
+    /// <summary>
+    /// 剧本 place：登记进舞台（换幕重放）；舞台没开且落点就是当前世界图时，
+    /// 直接摆成世界人物——原版世界状态投影的两条路。
+    /// </summary>
+    public void PlaceStoryActor(in WorldPlace place)
+    {
+        if (!_loader.World.Actors.TryGetValue(place.Actor, out var definition))
+        {
+            GD.PushWarning($"[world] place 找不到角色 {place.Actor}（{place.EntityId}）");
+            return;
+        }
+
+        _stage.PlaceFromWorld(place);
+
+        if (!_stage.Active && place.Map == _map.Id)
+        {
+            // 没有舞台的剧情（或对当前世界的永久摆放）：直接落成地图人物。
+            var characterId = place.CharacterId;
+            if (_npcs.Any(npc => npc.CharacterId is not null && npc.CharacterId == characterId)) return;
+
+            var actor = new ActorNode { Name = place.EntityId };
+            _entities.AddChild(actor);
+            actor.Setup(definition, _mapLease!, place.Facing ?? "south");
+            actor.Position = new Vector2(place.X, place.Y);
+            _npcs.Add(new MapNpc(actor, place.Actor, characterId));
+        }
+
+        GD.Print($"[world] place {place.EntityId}（{definition.Name}）→ {place.Map} ({place.X:F0}, {place.Y:F0})");
+    }
+
+    /// <summary>剧本 remove-character：舞台演员归舞台撤，摆放表 NPC 就地撤。</summary>
+    public void RemoveStoryActor(string? characterId)
+    {
+        if (characterId is null) return;
+
+        _stage.RemoveByCharacterId(characterId);
+
+        var npc = _npcs.FirstOrDefault(candidate => candidate.CharacterId == characterId);
+        if (npc is null) return;
+
+        _npcs.Remove(npc);
+        npc.Node.GetParent()?.RemoveChild(npc.Node);
+        npc.Node.Free();
+    }
+
+    /// <summary>剧本 actor-visibility：舞台演员与地图 NPC 都试一遍。</summary>
+    public void SetStoryActorVisibility(string actor, string? characterId, bool visible)
+    {
+        _stage.SetVisibilityByActor(actor, characterId, visible);
+
+        var npc = _npcs.FirstOrDefault(candidate =>
+            candidate.ActorId == actor && (characterId is null || candidate.CharacterId == characterId));
+        if (npc is null) return;
+
+        npc.Node.Visible = visible;
+        npc.Node.Modulate = new Color(1f, 1f, 1f, visible ? 1f : 0f);
+    }
+
+    /// <summary>剧本 travel：舞台开着就切舞台幕布；否则切正式世界。</summary>
+    public void ShowStageForTravel(string mapId, float x, float y, string facing)
+    {
+        _stage.ShowStageMap(mapId, new Vec2(x, y), facing);
+        HideWorld();
+        UpdateCameraLimits();
+    }
+
+    public void TravelWorld(string mapId, float x, float y, string facing)
+    {
+        var target = _loader.LoadMap(mapId);
+        var spawn = FindStandable(new CollisionGrid(target), new Vec2(x, y));
+        LoadMap(mapId, spawn, facing);
+        TeleportPlayer(new Vec2(x, y), facing);
+    }
+
+    public void TeleportPlayer(Vec2 position, string facing)
+    {
+        if (!_grid.CanStandOnTerrain(position.X, position.Y))
+            position = FindStandable(_grid, position);
+
+        _session.Moved(position, facing);
+        _player.Position = new Vector2(position.X, position.Y);
+        _player.SetFacing(facing);
+    }
+
+    // ── 移动 ──────────────────────────────────────────────────────────────
+
+    private bool Move(Vec2 step)
+    {
+        var applied = MovementSolver.Step(_grid, _position, step);
+        if (applied.X == 0f && applied.Y == 0f) return false;
+
+        _session.Moved(_position + applied, _player.Facing);
+        _player.Position = new Vector2(_position.X, _position.Y);
+        return true;
+    }
+
+    private void FollowRoute(float deltaMs, float seconds)
+    {
+        var waypoint = _route!.Next(_position, deltaMs);
+
+        if (_route.State != WalkState.Walking)
+        {
+            if (_route.State == WalkState.Failed) GD.PushWarning($"走位失败：{_route.Error}");
+            _route = null;
+            _player.UpdateMotion(Vec2.Zero, false);
+            return;
+        }
+
+        if (waypoint is null)
+        {
+            // 还在分帧搜路，这一帧原地不动。
+            _player.UpdateMotion(Vec2.Zero, false);
+            return;
+        }
+
+        var toTarget = waypoint.Value - _position;
+        var distance = toTarget.Length;
+        if (distance < 1e-4f) return;
+
+        var direction = new Vec2(toTarget.X / distance, toTarget.Y / distance);
+        var stepLength = MathF.Min(PlayerSpeed * seconds, distance);
+
+        var moved = Move(direction * stepLength);
+
+        // 撞到东西时把朝向留给下一次重算，播放待机而不是原地踏步。
+        _player.UpdateMotion(direction, moved);
+    }
+
+    // ── 出口 ──────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// 从出口进来时脚点正压在回程出口上。必须真的走开一段距离，
+    /// 那个出口才重新生效，否则会立刻被弹回上一张图。
+    /// </summary>
+    private void UpdateExitLock()
+    {
+        if (!_exitLocked) return;
+        if (GoalQuery.Distance(_position, _exitLockAnchor) <= ExitLockRadius) return;
+        _exitLocked = false;
+    }
+
+    private void CheckExits()
+    {
+        if (_exitLocked) return;
+
+        foreach (var exit in _map.Exits)
+        {
+            if (!OverlapsFoot(_position, exit)) continue;
+
+            var spawn = new Vec2(exit.Spawn.X, exit.Spawn.Y);
+            LoadMap(exit.Destination, spawn, exit.Facing);
+            _exitLocked = true;
+            _exitLockAnchor = spawn;
+            return;
+        }
+    }
+
+    /// <summary>
+    /// 脚底方框与出口格的相交判定。用的是整个 16×16 脚底而不是窄足底，
+    /// 所以贴着出口边缘走过也会触发——原版就是这个口径。
+    /// </summary>
+    private static bool OverlapsFoot(Vec2 point, MapExit exit) =>
+        point.X + FootRadius > exit.X && point.X - FootRadius < exit.X + exit.Width &&
+        point.Y + FootRadius > exit.Y && point.Y - FootRadius < exit.Y + exit.Height;
+
+    // ── 界面与输入 ────────────────────────────────────────────────────────
+
+    private void SetUpHud()
+    {
+        var layer = new CanvasLayer { Name = "Hud" };
+        AddChild(layer);
+        _hudLayer = layer;
+
+        // HUD 分三行：调试信息 / 任务指引 / 操作提示。原来挤在一行里，
+        // 任务标题与目标跟在最后，一旦超过 960 宽就被屏幕右缘切掉——
+        // 看上去像「任务标记卡在左上角显示不全」。改成竖排并允许自动换行，
+        // 长任务名会折到下一行，不会再被切。
+        var hudColumn = new VBoxContainer
+        {
+            Name = "HudText",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        hudColumn.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopWide);
+        hudColumn.OffsetLeft = 16f;
+        hudColumn.OffsetRight = -16f;
+        hudColumn.OffsetTop = 10f;
+        hudColumn.OffsetBottom = 10f;
+        hudColumn.AddThemeConstantOverride("separation", 2);
+        layer.AddChild(hudColumn);
+
+        _hud = CreateHudLabel(14, new Color(1f, 1f, 1f, 0.8f));
+        hudColumn.AddChild(_hud);
+
+        _questHud = CreateHudLabel(17, new Color(1f, 0.85f, 0.48f));
+        hudColumn.AddChild(_questHud);
+
+        _hintHud = CreateHudLabel(15, new Color(0.92f, 0.95f, 1f, 0.9f));
+        hudColumn.AddChild(_hintHud);
+
+        _stick = new VirtualStick { Name = "VirtualStick" };
+        layer.AddChild(_stick);
+
+        // 切图时铺一层黑再淡出；放在最上层，但不要吃输入。
+        _fade = new ColorRect
+        {
+            Name = "Fade",
+            Color = new Color(0f, 0f, 0f, 1f),
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        _fade.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        layer.AddChild(_fade);
+
+        // 对话框放在黑场之上：淡入淡出只盖画面，不该把台词一起盖掉。
+        _dialogue = new DialogueBox { Name = "Dialogue", AutoAdvance = _autoStory };
+        layer.AddChild(_dialogue);
+
+        _choice = new ChoiceBox { Name = "Choice", AutoPick = _autoStory };
+        layer.AddChild(_choice);
+
+        _questPopup = new QuestPopup { Name = "QuestPopup", AutoConfirm = _autoStory };
+        layer.AddChild(_questPopup);
+
+        // 背包页：原版按菜单键打开，这里用 I。数据层早就就位，这一层只负责画与点。
+        _bagPanel = new BagPanel { Name = "Bag" };
+        layer.AddChild(_bagPanel);
+
+        // 商店页：数据层从 `Storefront` 起，这一层只画货架、背包与两枚弹层。
+        _shopPanel = new ShopPanel { Name = "Shop" };
+        layer.AddChild(_shopPanel);
+
+        // 合成页：融合器 NPC 的装备合成，数据层是 `EquipmentCrafting`。
+        _craftPanel = new CraftingPanel { Name = "Crafting" };
+        layer.AddChild(_craftPanel);
+
+        // 技能页：原版是菜单的第二个页签，这里先用 K 直接打开（页签栏还没画）。
+        _skillPanel = new SkillPanel { Name = "Skills" };
+        layer.AddChild(_skillPanel);
+
+        // 人物页：菜单的第一个页签，这里先用 C 直接打开。
+        _statusPanel = new StatusPanel { Name = "Status" };
+        layer.AddChild(_statusPanel);
+
+        // 任务页：只读任务簿的分组视图，页签或调试参数打开。
+        _questPanel = new QuestPanel { Name = "Quests" };
+        layer.AddChild(_questPanel);
+
+        _story = new StoryDirector(_loader.Campaign, _journal, _bag, _session, new SceneWorldCommands(this));
+        _tracker = new QuestTracker(_loader.Campaign, _journal);
+    }
+
+    /// <summary>从黑场淡入；切图时给玩家一个「换了个地方」的短暂提示，也盖住贴图解码的那一下。</summary>
+    /// <summary>HUD 的一行。白字黑描边，长文本按窗口宽度折行，不会被右缘切掉。</summary>
+    private static Label CreateHudLabel(int size, Color color)
+    {
+        var label = new Label
+        {
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            Text = string.Empty,
+        };
+        label.AddThemeFontSizeOverride("font_size", size);
+        label.AddThemeColorOverride("font_color", color);
+        label.AddThemeConstantOverride("outline_size", 4);
+        label.AddThemeColorOverride("font_outline_color", new Color(0f, 0f, 0f, 0.7f));
+        return label;
+    }
+
+    /// <summary>只在文字真的变了才写回：带自动换行的 Label 每次赋值都会重排。</summary>
+    private static void SetHudLine(Label label, string text)
+    {
+        if (label.Text != text) label.Text = text;
+    }
+
+    private void PlayFadeIn()
+    {
+        if (_fade is null) return;
+        _fade.Modulate = new Color(1f, 1f, 1f, 1f);
+        CreateTween().TweenProperty(_fade, "modulate:a", 0f, 0.28f);
+    }
+
+    private Vec2 CombineAxes()
+    {
+        var x = 0f;
+        var y = 0f;
+
+        if (Input.IsKeyPressed(Key.A) || Input.IsKeyPressed(Key.Left)) x -= 1f;
+        if (Input.IsKeyPressed(Key.D) || Input.IsKeyPressed(Key.Right)) x += 1f;
+        if (Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.Up)) y -= 1f;
+        if (Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down)) y += 1f;
+
+        var stick = _stick.Direction;
+        return new Vec2(x + stick.X, y + stick.Y);
+    }
+
+    // ── 剧本演出 ──────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// 播一段剧本。演出项由领域层的 <see cref="StoryDirector"/> 逐步给出，
+    /// 这里只负责把它变成画面：对白等按键、淡入淡出走补间、舞台直接换位置。
+    ///
+    /// 用 <c>async void</c> 是因为它由引擎事件触发（不是被 await 的库函数），
+    /// 内部用 <c>_storyPlaying</c> 把走位与出口判定挡在外面。
+    /// </summary>
+    private async void PlayStory(string scriptId)
+    {
+        _storyPlaying = true;
+        _dialogue.AutoAdvance = _autoStory;
+
+        // 无头模式没有画面，走位直接落位；--autoplay 要验证真实走位，所以不瞬移。
+        _stage.Instant = DisplayServer.GetName() == "headless";
+
+        // 命令日志是整局累计的，这里记下起点，结束时只报这一段剧本自己做了什么。
+        var commandMark = _story.CommandLog.Count;
+        var skippedMark = _story.SkippedCommands.Count;
+        var unknownMark = _story.UnknownConditions.Count;
+
+        _story.Start(scriptId);
+
+        var played = 0;
+        var startedAt = Time.GetTicksMsec();
+
+        while (true)
+        {
+            var step = _story.Next();
+            if (step.Kind == StoryStepKind.End)
+            {
+                if (step.Note is not null) GD.Print($"[story] 停在：{step.Note}");
+                break;
+            }
+
+            if (step.Kind == StoryStepKind.Encounter)
+            {
+                var won = await RunEncounterAsync(step.Encounter!);
+                _story.ResolveEncounter(won);
+                continue;
+            }
+
+            played++;
+            await PlayPresentation(step.Item);
+        }
+
+        _dialogue.Close();
+        _storyPlaying = false;
+        CommitStage();
+        _journal.MarkEventDone(scriptId);
+
+        // 自动链路：剧情播完如果还挂着切图检查（开场挡住了走路），重新出发。
+        if (_exitCheck) BeginExitCheck();
+
+        var elapsed = Time.GetTicksMsec() - startedAt;
+        var commands = _story.CommandLog.Skip(commandMark).ToList();
+        var skipped = _story.SkippedCommands.Skip(skippedMark).ToList();
+        var unknown = _story.UnknownConditions.Skip(unknownMark).ToList();
+
+        GD.Print($"[story] {scriptId} 播完 {played} 项、{elapsed} 毫秒，" +
+                 $"执行命令 {commands.Count} 条，未实现演出 {_unsupportedStoryTypes.Count} 类");
+
+        if (commands.Count > 0)
+            GD.Print($"[story] 命令：{string.Join("，", commands)}");
+
+        if (skipped.Count > 0)
+            GD.Print($"[story] 跳过的命令类型：{string.Join(", ", skipped)}");
+
+        if (_unsupportedStoryTypes.Count > 0)
+            GD.Print($"[story] 未实现：{string.Join(", ", _unsupportedStoryTypes)}");
+
+        if (unknown.Count > 0)
+            GD.Print($"[story] 未知条件：{string.Join(", ", unknown)}");
+
+        // 只报「接上过」的任务：全部未接的 400 多条没有变化，打出来只是噪声。
+        var touched = _journal.Entries
+            .Where(pair => pair.Value is QuestStatus.Active or QuestStatus.Ready or QuestStatus.Completed)
+            .Select(pair => $"{pair.Key}={QuestJournal.Name(pair.Value)}")
+            .ToList();
+        if (touched.Count > 0)
+            GD.Print($"[story] 任务变化：{string.Join("，", touched)}");
+
+        // 自动模式在剧本播完后退出；但挂着的切图检查（--exitcheck）要继续走，
+        // 否则永远到不了下一个触发点，自动链路验证就断在半路。
+        // --hold：演完留在世界里，配合 --shot 截「剧情之后」的画面（任务指引等）。
+        if (_autoStory && !_placementCheck && !_exitCheck && !_hold) GetTree().Quit();
+        if (_placementCheck) CompletePlacementCheck();
+    }
+
+    /// <summary>回出生地图，看剧情旗标换来的 NPC 摆放有没有生效。</summary>
+    private void CompletePlacementCheck()
+    {
+        // 无论现在在哪张图都重建一次营地：LoadMap 会重新走摆放规则。
+        LoadMap(StartMapId, StartPosition, "south");
+
+        var placed = _npcs.Where(npc => npc.ActorId == "darius").ToList();
+        GD.Print(placed.Count > 0
+            ? $"[placementcheck] 卓拉德在营地 ({placed[0].Node.Position.X:F0}, {placed[0].Node.Position.Y:F0})，通过"
+            : "[placementcheck] 卓拉德没出现，失败");
+        GetTree().Quit(placed.Count > 0 ? 0 : 1);
+    }
+
+    private async Task PlayPresentation(JsonElement item)
+    {
+        // 原版 `perform()` 每执行一项动作前先 `ui.closeDialogue()`：台词翻过去就收框，
+        // 后面的走位、转身、镜头移动不该还压着上一句台词。之前只在整段剧本收尾时
+        // 才关框，于是「那么，我就到野营地……」之后卓拉德走掉的几秒里对话框一直挂着，
+        // 看上去就像卡死在这一句。对白/选项/任务弹窗自己占着框，不在此列。
+        switch (StoryType.Of(item))
+        {
+            case "dialogue":
+            case "choice":
+            case "quest-popup":
+                break;
+            default:
+                _dialogue.Close();
+                break;
+        }
+
+        switch (StoryType.Of(item))
+        {
+            case "dialogue":
+                await _dialogue.ShowAsync(
+                    StoryType.Text(item, "speaker"),
+                    StoryType.Text(item, "text"),
+                    StoryType.Text(item, "presentation") == "screen");
+                return;
+
+            case "instant-message":
+                await _dialogue.ShowAsync(string.Empty, StoryType.Text(item, "text"), true);
+                return;
+
+            case "wait":
+                if (!_autoStory)
+                    await ToSignal(
+                        GetTree().CreateTimer(StoryType.Int(item, "durationMs") / 1000.0),
+                        SceneTreeTimer.SignalName.Timeout);
+                return;
+
+            case "fade":
+                PlayFade(item);
+                return;
+
+            case "choice":
+            {
+                var options = new List<(string Label, string Value)>();
+                if (item.TryGetProperty("options", out var list) && list.ValueKind == JsonValueKind.Array)
+                    foreach (var option in list.EnumerateArray())
+                        options.Add((StoryType.Text(option, "label"), StoryType.Text(option, "value")));
+
+                var picked = await _choice.AskAsync(StoryType.Text(item, "prompt"), options);
+                _story.Choose(picked);
+                return;
+            }
+
+            case "stage":
+                PlayStage(item);
+                return;
+
+            case "appear":
+                _stage.Appear(item);
+                return;
+
+            case "face":
+                _stage.Face(item);
+                return;
+
+            case "pose":
+                _stage.Pose(item);
+                return;
+
+            case "show":
+                _stage.Show(item);
+                return;
+
+            case "walk":
+                await _stage.WalkAsync(item);
+                return;
+
+            case "parallel":
+                await _stage.ParallelAsync(item);
+                return;
+
+            case "leave":
+                _stage.Leave(item);
+                return;
+
+            case "camera":
+                _stage.Focus(item);
+                if (StoryType.Text(item, "motion") == "cut") _camera.ResetSmoothing();
+                return;
+
+            case "camera-point":
+                _stage.Point(item);
+                if (StoryType.Text(item, "motion") == "cut") _camera.ResetSmoothing();
+                return;
+
+            case "quest-popup":
+            {
+                var questId = StoryType.Text(item, "quest");
+                var quest = _loader.Campaign.FindQuest(questId);
+
+                if (quest is null)
+                {
+                    // 弹窗引用的任务表里没有：记下来，别让玩家对着空气点确定。
+                    _unsupportedStoryTypes.Add($"quest-popup({questId})");
+                    return;
+                }
+
+                await _questPopup.ShowAsync(quest, StoryType.Text(item, "kind", "start"));
+                return;
+            }
+
+            case "effect":
+            case "sound":
+            case "stop-audio":
+            case "location-effect":
+            case "map-effect":
+            case "refresh-appearance":
+            case "world-object":
+                // 特效、音频与世界物件各自需要一层系统，先记类型不静默跳过。
+                _unsupportedStoryTypes.Add(StoryType.Of(item));
+                return;
+
+            default:
+                _unsupportedStoryTypes.Add(StoryType.Of(item));
+                return;
+        }
+    }
+
+    /// <summary>
+    /// 淡入淡出。<c>opacity</c> 是目标不透明度（1 到黑、0 回画面），
+    /// <c>color</c> 是 0xRRGGBB，绝大多数是 0（黑），个别是 16777215（白闪）。
+    /// </summary>
+    private void PlayFade(JsonElement item)
+    {
+        var opacity = StoryType.Float(item, "opacity", 1f);
+        var duration = StoryType.Int(item, "durationMs") / 1000.0f;
+        var tint = StoryType.Int(item, "color") == 0xFFFFFF ? new Color(1f, 1f, 1f) : new Color(0f, 0f, 0f);
+
+        _fade.Color = new Color(tint.R, tint.G, tint.B, 1f);
+
+        if (duration <= 0f || _autoStory)
+        {
+            _fade.Modulate = new Color(1f, 1f, 1f, opacity);
+            return;
+        }
+
+        CreateTween().TweenProperty(_fade, "modulate:a", opacity, duration);
+    }
+
+    /// <summary>
+    /// 舞台：换图或把主角摆到指定点。<c>retainPlayerPosition</c> 表示「位置别动」，
+    /// 开场第一个舞台就是这种——它只负责确认「现在在哪张图」。
+    /// </summary>
+    private void PlayStage(JsonElement item)
+    {
+        var mapId = StoryType.Text(item, "map");
+        if (mapId.Length > 0 && mapId != _stage.StageMapId)
+        {
+            var x = StoryType.Float(item, "x", _position.X);
+            var y = StoryType.Float(item, "y", _position.Y);
+            _stage.ShowStageMap(mapId, new Vec2(x, y), StoryType.Text(item, "facing", "south"));
+        }
+
+        // 原版 setWorldCovered(true)：舞台画出来后正式世界被盖住。
+        // 玩家由舞台里的演出演员顶替，收尾时才按最终位置提交回来。
+        HideWorld();
+        UpdateCameraLimits();
+    }
+
+    /// <summary>
+    /// 剧本收尾（原版 story-commit 的 travel 语义）：演出移动过玩家，
+    /// 就把舞台玩家的最终位置提交回正式世界；没开舞台就等于世界没动过。
+    /// </summary>
+    private void CommitStage()
+    {
+        if (!_stage.Active)
+        {
+            _stage.ReleaseCamera();
+            return;
+        }
+
+        var (mapId, position, facing) = _stage.Release();
+        RevealWorld();
+
+        if (mapId.Length > 0) LoadMap(mapId, position, facing);
+    }
+
+    /// <summary>把正式世界藏起来（舞台盖住它）。世界状态、会话、出口全部冻结不动。</summary>
+    private void HideWorld()
+    {
+        _mapRoot.Visible = false;
+        _player.Visible = false;
+    }
+
+    /// <summary>世界重新可见（舞台收尾或切图后）。首次建图时世界还没搭出来，直接跳过。</summary>
+    private void RevealWorld()
+    {
+        if (_mapRoot is not null) _mapRoot.Visible = true;
+        if (_player is not null) _player.Visible = true;
+    }
+
+    private async Task<bool> RunEncounterAsync(EncounterPlan plan)
+    {
+        if (_autoStory || plan.Spawns.Count == 0)
+        {
+            GD.Print($"[encounter] {plan.Id} 自动判胜（无头模式或没有刷怪点）");
+            return true;
+        }
+
+        _encounterActive = true;
+        _encounterWon = null;
+        _dialogue.Close();
+        _stage.ReleaseCamera();
+
+        if (plan.Map.Length > 0 && plan.Map != _map.Id)
+        {
+            var target = _loader.LoadMap(plan.Map);
+            var spawn = FindStandable(new CollisionGrid(target), new Vec2(target.Width / 2f, target.Height / 2f));
+            LoadMap(plan.Map, spawn, "south");
+        }
+
+        _battle ??= _loader.Battle;
+        _enemies.Clear();
+
+        foreach (var spawn in plan.Spawns)
+        {
+            var definition = _battle.Enemies.FirstOrDefault(enemy => enemy.Id == spawn.EnemyId);
+            if (definition is null)
+            {
+                GD.PushWarning($"[encounter] 找不到敌人 {spawn.EnemyId}，跳过");
+                continue;
+            }
+
+            var enemy = new EnemyNode { Name = spawn.Id };
+            _entities.AddChild(enemy);
+            enemy.SetupEnemy(definition, _textures);
+            enemy.Position = new Vector2(spawn.X, spawn.Y);
+            _enemies.Add(enemy);
+        }
+
+        if (_enemies.Count == 0)
+        {
+            _encounterActive = false;
+            GD.Print($"[encounter] {plan.Id} 没有可刷的敌人，按胜利处理");
+            return true;
+        }
+
+        GD.Print($"[encounter] {plan.Id} 开打：{_enemies.Count} 名敌人，空格或 J 攻击");
+
+        while (_encounterActive) await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        foreach (var enemy in _enemies.ToList()) enemy.QueueFree();
+        _enemies.Clear();
+
+        var result = _encounterWon == true;
+        if (!result) RevivePlayer();
+
+        GD.Print($"[encounter] {plan.Id} {(result ? "胜利" : "败北")}");
+        return result;
+    }
+
+    // ── 剧情触发器 ────────────────────────────────────────────────────────
+
+
+    /// <summary>
+    /// 每物理帧检查一次剧情触发器。不能降频：region 触发区可能只有 16 像素宽，
+    /// 玩家 133 像素／秒走过去只要 0.12 秒，轮询会整段漏掉。
+    /// 593 条事件多数被「已触发」直接跳过，每帧全量检查的开销可以忽略。
+    /// 顺序即内容顺序，先看地点再看条件，谁先满足谁先演；
+    /// 演过的（哪怕只演了一半就中断）不再重复触发。
+    /// </summary>
+    private void UpdateTriggers()
+    {
+        foreach (var trigger in _loader.Campaign.EventTable.Triggers)
+        {
+            if (_journal.EventStarted(trigger.Id)) continue;
+            if (!TriggerPlaceMatches(trigger)) continue;
+
+            // 没有 condition 字段的事件是无条件触发（region 类大多如此），
+            // 不能交给 Evaluate——空条件在那边按「不认识」处理。
+            if (trigger.Condition.ValueKind == JsonValueKind.Object && !_story.Evaluate(trigger.Condition)) continue;
+
+            _journal.MarkEventStarted(trigger.Id);
+            GD.Print($"[trigger] {trigger.Id}（{trigger.Source}）→ {trigger.Script}");
+            PlayStory(trigger.Script);
+            return;
+        }
+    }
+
+    /// <summary>地点判定。条件本身交给 <see cref="StoryDirector.Evaluate"/>。</summary>
+    private bool TriggerPlaceMatches(StoryEventTrigger trigger)
+    {
+        switch (trigger.Source)
+        {
+            case "start":
+                // 开场由新游戏流程播，不走轮询。
+                return false;
+
+            case "region":
+            {
+                if (trigger.Map.Length > 0 && trigger.Map != _map.Id) return false;
+                if (trigger.Region is not { } region) return false;
+
+                // 与出口同口径：16×16 脚底方框与区域相交就算踩进去，
+                // 否则贴着区域边缘走会漏触发。
+                return _position.X + FootRadius > region.X && _position.X - FootRadius < region.X + region.Width &&
+                       _position.Y + FootRadius > region.Y && _position.Y - FootRadius < region.Y + region.Height;
+            }
+
+            case "map-entry":
+                return trigger.Map.Length == 0 || trigger.Map == _map.Id;
+
+            case "near":
+            {
+                // 原版按「靠近某个世界物件」判定；这里用事件表里给的落点近似，
+                // 半径 96 像素约等于半屏内。
+                const float nearRadius = 96f;
+
+                foreach (var spot in trigger.Spots)
+                    if ((spot.Map.Length == 0 || spot.Map == _map.Id) &&
+                        GoalQuery.Distance(_position, spot.Point) <= nearRadius)
+                        return true;
+
+                return false;
+            }
+
+            case "battle":
+                // 战斗中触发（敌人血量、召唤物等）要等仇恨与技能系统。
+                return false;
+
+            default:
+            {
+                // quest / choice / event：place 是 current 就没有地点限制；
+                // 是 fixed 则限定地图。
+                if (trigger.Spots.Count > 0)
+                {
+                    foreach (var spot in trigger.Spots)
+                        if (spot.Map.Length == 0 || spot.Map == _map.Id)
+                            return true;
+
+                    return false;
+                }
+
+                return true;
+            }
+        }
+    }
+
+    private void SaveShot()
+    {
+        var directory = ProjectSettings.GlobalizePath("res://.shots");
+        DirAccess.MakeDirRecursiveAbsolute(directory);
+
+        var path = System.IO.Path.Combine(directory, "world.png");
+        // 无头模式没有可读的视口纹理，截图无从谈起——直接退出，别把空引用当回归。
+        if (DisplayServer.GetName() == "headless")
+        {
+            GD.Print("[shot] 无头模式下拿不到视口画面，跳过截图");
+            GetTree().Quit();
+            return;
+        }
+
+        var image = GetViewport().GetTexture().GetImage();
+
+        // --shotrect x,y,w,h：只存一小块，用来核对某个按钮或某行字的落点。
+        var arguments = OS.GetCmdlineUserArgs();
+        var cropIndex = Array.IndexOf(arguments, "--shotrect");
+        var parts = cropIndex >= 0 && cropIndex + 1 < arguments.Length
+            ? arguments[cropIndex + 1].Split(',')
+            : [];
+        if (parts.Length == 4 &&
+            int.TryParse(parts[0], out var cx) && int.TryParse(parts[1], out var cy) &&
+            int.TryParse(parts[2], out var cw) && int.TryParse(parts[3], out var ch))
+        {
+            var region = new Rect2I(cx, cy, cw, ch).Intersection(new Rect2I(0, 0, image.GetWidth(), image.GetHeight()));
+            path = System.IO.Path.Combine(directory, "crop.png");
+            image.GetRegion(region).SavePng(path);
+        }
+        else image.SavePng(path);
+        GD.Print($"[shot] {path} fps={Engine.GetFramesPerSecond()}");
+        GetTree().Quit();
+    }
+}
+
+/// <summary>
+/// 把剧本的 world 命令落到场景上：place 摆人、remove 撤人、可见性、travel 切幕。
+/// 对应原版 <c>StoryWorldPort.prepare</c> 的场景侧：舞台开着就落舞台，
+/// 没开才落正式世界（原版由世界状态投影统一完成）。
+/// </summary>
+public sealed class SceneWorldCommands(InotiaStory.Scenes.WorldScene scene) : IWorldCommandSink
+{
+    public void Place(in WorldPlace place) => scene.PlaceStoryActor(place);
+
+    public void RemoveCharacter(string map, string? characterId, bool all) =>
+        scene.RemoveStoryActor(characterId);
+
+    public void SetActorVisibility(string map, string actor, string? characterId, bool visible) =>
+        scene.SetStoryActorVisibility(actor, characterId, visible);
+
+    public void Travel(string map, float x, float y, string? facing)
+    {
+        if (scene.StageActive) scene.ShowStageForTravel(map, x, y, facing ?? "south");
+        else scene.TravelWorld(map, x, y, facing ?? "south");
+    }
+}

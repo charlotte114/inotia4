@@ -1,0 +1,301 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using InotiaStory.Domain.Character;
+
+namespace InotiaStory.Domain.Story;
+
+/// <summary>任务状态。顺序就是原版的生命周期：锁定 → 可接 → 已接 → 可交付 → 已完成。</summary>
+public enum QuestStatus
+{
+    /// <summary>条件没满足（或内部任务），任务板上不该出现。</summary>
+    Locked,
+
+    /// <summary>可接取，任务板上可见。</summary>
+    Available,
+
+    /// <summary>已接，目标未完成。</summary>
+    Active,
+
+    /// <summary>目标已完成，等待交付。</summary>
+    Ready,
+
+    Completed,
+}
+
+/// <summary>剧本判断世界状态时用到的最小接口。</summary>
+public interface IStoryWorld
+{
+    QuestStatus StatusOf(string questId);
+
+    /// <summary>某段事件是否已经播完。</summary>
+    bool EventDone(string eventId);
+
+    /// <summary>玩家在某组选项里选过的值；没选过返回 <c>null</c>。</summary>
+    string? ChoiceOf(string choiceId);
+
+    /// <summary>剧情旗标。NPC 摆放规则（196 条）全靠它。</summary>
+    bool Flag(string name);
+}
+
+/// <summary>
+/// 世界状态 + 任务簿的持有者，对应原版 <c>Session</c> 里那一块：
+/// 剧情旗标、选项、事件进度留在会话，任务状态机全在 <see cref="Book"/>（原版 <c>quest-book.ts</c>）。
+///
+/// 任务指令走 <see cref="Apply"/>：先预演成一份 <see cref="QuestPlan"/>，把物品增减与奖励
+/// 落到背包／会话，再提交计划——与原版「整批一次提交」的写法一致。
+/// </summary>
+public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
+{
+    private readonly Dictionary<string, bool> _flags = new();
+    private readonly HashSet<string> _eventsStarted = [];
+    private readonly HashSet<string> _eventsDone = [];
+    private readonly Dictionary<string, string> _choices = new();
+
+    public QuestJournal(CampaignContent? campaign = null)
+    {
+        Campaign = campaign;
+        Book = new QuestBook(
+            campaign?.Quests ?? [],
+            BuildContext,
+            campaign?.SideQuestIds ?? new HashSet<string>());
+    }
+
+    public CampaignContent? Campaign { get; }
+
+    /// <summary>任务簿本体。状态机、目标计数、运行池、事实序号都在里面。</summary>
+    public QuestBook Book { get; }
+
+    /// <summary>任务物品与装备判定要读背包；世界场景初始化时接上。</summary>
+    public Bag? Bag { get; set; }
+
+    /// <summary>奖励的经验与金币入账到这里。</summary>
+    public Session? Session { get; set; }
+
+    /// <summary>职业决定「只有本职业能拿的奖励物品」发不发。</summary>
+    public Func<string?>? ClassIdProvider { get; set; }
+
+    /// <summary>最近一次被拒绝的任务指令原因，供日志用。</summary>
+    public string? LastRejection { get; private set; }
+
+    /// <summary>遇到不认识的条件时回报一次，剧本侧拿它打日志。</summary>
+    public Action<string>? UnknownCondition { get; set; }
+
+    // ── 任务指令 ──────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// 执行一批任务指令：预演 → 物品增减与奖励落地 → 提交。
+    /// 物品不足时在这里抛出，整批不落地（与原版事务同语义）。
+    /// </summary>
+    public QuestPlan Apply(params QuestCommand[] commands)
+    {
+        var plan = Book.Plan(commands);
+
+        foreach (var item in plan.ItemRemovals)
+        {
+            var held = Bag?.Count(item.Item) ?? 0;
+            if (held < item.Quantity)
+                throw new InvalidOperationException($"剧情物品 {item.Item} 不足");
+        }
+
+        if (Bag is not null)
+        {
+            foreach (var item in plan.ItemRemovals) Bag.Remove(item.Item, item.Quantity);
+            foreach (var item in plan.ItemGrants) Bag.Add(item.Item, item.Quantity);
+        }
+
+        foreach (var settlement in plan.Rewards)
+            Session?.GrantReward(settlement.Reward.Experience, settlement.Reward.Money);
+
+        Book.Commit(plan);
+        return plan;
+    }
+
+    /// <summary>按背包重算物品类目标与可接状态。原版每次提交结束都会跑一次。</summary>
+    public void Refresh() => Apply(QuestCommand.Refresh());
+
+    /// <summary>
+    /// 接取任务。返回是否接上；内部任务只接受 <c>script</c> 来源。
+    /// 接取时的任务道具发放、<c>talk</c> 类当场转「可交付」都在任务簿里一次做完。
+    /// </summary>
+    public bool Accept(string questId, string? source = null)
+    {
+        // 原版对「已经就是进行中」的接取是空操作，不报错；这里照做，但把「没发生接取」回报给调用方。
+        var before = StatusOf(questId);
+        if (before is QuestStatus.Active or QuestStatus.Ready) return false;
+        return TryApply([QuestCommand.Accept(questId, source: source)]);
+    }
+
+    /// <summary>目标全部达成（剧本直接判定）。</summary>
+    public bool Ready(string questId) => TryApply([QuestCommand.ScriptReady(questId)]);
+
+    /// <summary>交付结算。只能从「可交付」结算，否则拒绝。</summary>
+    public bool Complete(string questId) => TryApply([QuestCommand.Complete(questId)]);
+
+    /// <summary>
+    /// 交付结算：收走交付物、发放奖励，返回这次的结算回执。
+    /// 调用方要先确认状态是「可交付」，否则任务簿会拒绝。
+    /// </summary>
+    public QuestSettlement? Settle(string questId)
+    {
+        var plan = Apply(QuestCommand.Complete(questId));
+        return plan.Rewards.FirstOrDefault();
+    }
+
+    /// <summary>把任务退回「锁定」并清空计数（下一轮由条件决定是否重新可接）。</summary>
+    public bool Reset(string questId) => TryApply([QuestCommand.Reset(questId)]);
+
+    /// <summary>记一次事实（说过话／动过手／打倒过／招到过）。</summary>
+    public QuestPlan EmitFact(string kind, string target, string source, string? characterId = null,
+        int? quantity = null)
+    {
+        var sequence = Book.FactSequence(source) + 1;
+        return Apply(QuestCommand.EmitFact(new QuestFact
+        {
+            Kind = kind,
+            Target = target,
+            CharacterId = characterId,
+            Quantity = quantity,
+            Occurrence = new QuestFactOrigin(source, sequence),
+        }));
+    }
+
+    private bool TryApply(QuestCommand[] commands)
+    {
+        try
+        {
+            Apply(commands);
+            LastRejection = null;
+            return true;
+        }
+        catch (InvalidOperationException error)
+        {
+            LastRejection = error.Message;
+            return false;
+        }
+    }
+
+    // ── 查询 ──────────────────────────────────────────────────────────────
+
+    public QuestStatus StatusOf(string questId) => Book.Status(questId);
+
+    public bool Accepted(string questId) => Book.Accepted(questId);
+
+    public bool Visible(string questId) => Book.Visible(questId);
+
+    public int CompletedCycles(string questId) => Book.CompletedCycles(questId);
+
+    public int GoalCount(string questId, string goalId) =>
+        Book.State(questId)?.GoalCount(goalId) ?? 0;
+
+    public IReadOnlyList<string> RunningQuestIds => Book.RunningQuestIds;
+
+    /// <summary>已接任务的 id → 状态，日志与 HUD 用。</summary>
+    public IReadOnlyDictionary<string, QuestStatus> Entries =>
+        Book.ProgressEntries()
+            .Where(pair => pair.Value.Status != QuestStatus.Locked)
+            .ToDictionary(pair => pair.Key, pair => pair.Value.Status);
+
+    // ── 世界状态 ──────────────────────────────────────────────────────────
+
+    /// <summary>剧情旗标。<c>flag</c> 命令写入，后续分支条件会读它。</summary>
+    public bool Flag(string name) => _flags.TryGetValue(name, out var value) && value;
+
+    public void SetFlag(string name, bool value) => _flags[name] = value;
+
+    public IReadOnlyDictionary<string, bool> Flags => _flags;
+
+    /// <summary>事件已开演（用来防止同一段剧情反复触发）。</summary>
+    public void MarkEventStarted(string eventId) => _eventsStarted.Add(eventId);
+
+    public bool EventStarted(string eventId) => _eventsStarted.Contains(eventId);
+
+    /// <summary>事件播完。<c>event</c> 类条件（「某事件完成后」）读这个。</summary>
+    public void MarkEventDone(string eventId) => _eventsDone.Add(eventId);
+
+    public bool EventDone(string eventId) => _eventsDone.Contains(eventId);
+
+    /// <summary>玩家的选择。<c>choice</c> 类条件读这个。</summary>
+    public void RecordChoice(string choiceId, string value) => _choices[choiceId] = value;
+
+    public string? ChoiceOf(string choiceId) => _choices.GetValueOrDefault(choiceId);
+
+    // ── IStoryConditionContext ────────────────────────────────────────────
+
+    /// <summary>任务的当前状态（<see cref="IStoryConditionContext"/> 用的入口）。</summary>
+    QuestStatus IStoryConditionContext.QuestStatus(string id) => Book.Status(id);
+
+    public string EventStatus(string id) =>
+        _eventsDone.Contains(id) ? "completed" : _eventsStarted.Contains(id) ? "running" : "idle";
+
+    public int QuestCompletedCycles(string id) => Book.CompletedCycles(id);
+
+    public string? Choice(string id) => ChoiceOf(id);
+
+    public string? World(string key) => null;
+
+    private readonly Dictionary<string, QuestDefinition?> _slotCache = new();
+    private (int Journal, int Bag) _slotStamp = (-1, -1);
+
+    /// <summary>
+    /// 某个 NPC 头顶的任务槽，按「任务簿版本 + 背包版本」缓存。
+    /// 原版 <c>npcQuestSlot</c> 也是这么缓存的：HUD 每帧都问一遍，不能每帧重扫 505 个任务。
+    /// </summary>
+    public QuestDefinition? SlotFor(string actor, string? characterId)
+    {
+        if (Campaign is null) return null;
+
+        var stamp = (Book.Version, Bag?.Revision ?? -1);
+        if (stamp != _slotStamp)
+        {
+            _slotStamp = stamp;
+            _slotCache.Clear();
+        }
+
+        var key = actor + "\0" + (characterId ?? string.Empty);
+        if (!_slotCache.TryGetValue(key, out var cached))
+        {
+            cached = NpcInteraction.QuestSlot(Campaign, this, actor, characterId);
+            _slotCache[key] = cached;
+        }
+
+        return cached;
+    }
+
+    /// <summary>任务簿用的条件上下文：世界状态来自本对象，物品与职业来自背包／会话。</summary>
+    public QuestContext BuildContext() => new()
+    {
+        // 任务簿在构造时会先跑一次 refresh，那时 Book 还没赋上；这里用空条件兜住。
+        StatusOf = id => Book is null ? QuestStatus.Locked : Book.Status(id),
+        CompletedCyclesOf = id => Book is null ? 0 : Book.CompletedCycles(id),
+        EventStatusOf = EventStatus,
+        ChoiceOf = ChoiceOf,
+        FlagOf = Flag,
+        WorldOf = World,
+        ItemCount = item => Bag?.Count(item) ?? 0,
+        EquippedItemCount = item => Bag?.WornInstances.Values
+            .Count(entry => entry.ItemId == item) ?? 0,
+        ClassId = ClassIdProvider?.Invoke(),
+        Unknown = UnknownCondition,
+    };
+
+    public static string Name(QuestStatus status) => status switch
+    {
+        QuestStatus.Locked => "锁定",
+        QuestStatus.Available => "未接",
+        QuestStatus.Active => "进行中",
+        QuestStatus.Ready => "可交付",
+        QuestStatus.Completed => "已完成",
+        _ => status.ToString(),
+    };
+
+    public static QuestStatus? Parse(string text) => text switch
+    {
+        "locked" => QuestStatus.Locked,
+        "available" => QuestStatus.Available,
+        "active" => QuestStatus.Active,
+        "ready" => QuestStatus.Ready,
+        "completed" => QuestStatus.Completed,
+        _ => null,
+    };
+}

@@ -1,0 +1,533 @@
+# 迁往 Godot：进度与路线
+
+本目录是《艾诺迪亚 · 故事》的 Godot 4.5（C#）原生实现，与仓库根目录的 TypeScript 版并行存在，**共用同一份 `public/content` 和 `public/assets`**。目标平台只有原生 Android 与桌面，不做 Web 导出。
+
+## 现在能做什么
+
+启动即进入黑暗骑士团营地（`shadow-camp`）：三层地图（地面 / 景物 / 顶盖）、83 个景物、12 个地图人物、按 Y 排序的前后遮挡、镜头跟随、三种移动方式（键盘、虚拟摇杆、点地面自动寻路）、地形阻挡、**走到出口会切换地图**（带 24 像素回程锁与 0.28 秒黑场淡入）。位置、朝向、游戏时间与地图访问次数记在 `Session` 里，切图不丢。实测 164–165 fps。
+
+**战斗（`--arena`）**：一只 1 级蝙蝠主动追击，空格或 `J` 出招。命中走完整的闪避 → 盾挡 → 武器格挡 → 暴击判定链，伤害按防御/抗性换算，头顶血条、飘伤害数字、受击闪红、倒下淡出、主角倒下原地重置都已接好。
+
+**角色数值与初始装备**：1 级黑暗骑士按 `character-stats.json` + `items.json` 算出真实面板——徒手攻 10，配上职业初始的长剑与盾后是 **攻 18 / 魔攻 19 / 血 1672 / 防 24 / 减伤 230‰ / 命中 956‰ / 暴击 70‰ / 盾挡 120‰**。装备词条按原版算法掷骰（同一件装备永远同一组词条），强化等级按卷轴规则加值。
+
+**剧情演出与触发**：普通启动就是新的一局——先自动演开场（接下第一个任务），之后靠 593 条事件触发器推进：走到区域（`region`，178 条）、任务到状态（`quest`，192 条）、靠近物件（`near`，92 条）、选过选项（`choice`，101 条）、事件链（`event`，9 条）、进图（`map-entry`）。触发器每物理帧检查（窄区域轮询会漏），且先于出口判定（两者的区域常常重叠）。遭遇战在剧本里按计划换图刷怪、胜负分路续走。
+
+**舞台与世界分离**（照原版 `StoryStageScene` 复刻）：`stage` 演出项画的是**舞台自己的地图**，正式世界被隐藏、会话与出口完全冻结；舞台里的玩家是独立演出演员，走位、对白只动他；剧本收尾才把舞台玩家的最终位置用 `travel` 语义提交回正式世界。`world` 命令（place/remove-character/actor-visibility/travel）在节点演出**之前**执行（原版 prepare → begin 的次序），演员先落位，appear/walk 才有对象和坐标。
+
+`--storyaudit 700` 是覆盖率的守门指标：把 693 段剧本各跑一遍（只推进状态机不演出），统计每段停在哪。当前 **693 段全部正常结束**（branch / choice / waitEncounter 都已接通；审计中遭遇战自动判胜）。
+
+**任务与战斗**：击杀计数与物品计数都会推进任务目标（265 个 `defeat` 目标 + 151 个 `item` 目标，集齐后任务变「可交付」），HUD 显示当前任务指引（`◆ 任务标题：目标 n/m`），接任务/任务完成有弹窗（`quest-popup`，475 处）。遭遇战按剧本计划换图刷怪，打完分胜负续走。
+
+**背包与装备账本**：散装物品、五个分类袋各自的格位、全部页的独立格位、穿在身上的实例、伙伴装备、
+十二格快捷栏、配方本都在 `domain/Character/Bag.cs` 里，逐条照搬原版 `bag.ts`。穿脱是原子的
+（双手武器挤掉副手、副手要先有主手、换下的装备落进新装备腾出的那一格），拖动落格、整理收拢空位、
+堆叠与拆栈、强化与宝石写在实例上、用途没实现的物品拒绝而不销毁都已接上。面板现在从背包读装备，
+不再有第二份装备表。**页面上的拖放**也接好了：格子上按住 350 毫秒起拖，落到别的格子换位／交换、
+落到装备槽穿上、落到另一件物品上用掉；丢弃走原版那块 450×350 的操作弹层（−／＋／全部 + 确定／取消）。
+
+**融合器与合成台**：地图上的融合器（`service: fusion-machine`）按 `E` 开合成页——左栏是加工
+（合成目标格、名称与「等级／攻防」数值、四个材料格、花费、组合按钮），右栏是背包与余额，
+顶部是 NPC 名与「混沌／深渊混沌」两档页签。目标靠点选或把装备拖进那一格；点「组合」先出报价，
+再弹原版那条横贯全屏的原生提示确认；材料不足、金币不足、已到上限等情况走同一块提示显示理由
+（文案取 `menu-panels.json` 的 `itemMessages`）。提交会扣材料与金币，并按混沌规则重掷目标的数值与等级。
+
+**技能页**（按 `K` 打开）：左栏是队伍列与三列技能格——主动技能两列、被动一列，未学的格子盖一层
+半透明遮罩、学过的右下角带等级角标，选中的格子套金色大圆环；右栏是「技能点: n」标题带与说明区：
+`技能名 (LV n)` → 介绍 → 每行详情（魔耗、冷却、各项效果，数值按蓝色高亮）→ 浅蓝点线 →
+「条件：投入 n 技能点 / 需要技能点数」→ 下一级预览（只列会变的项，冷却不列，旧值→新值，魔耗蓝、效果红）。
+底部两枚原版按钮：「学习」立即扣点，「快捷键」进登记屏（已登记则变成「取消快捷键」）。
+说明区与技能格都能滚动；页签里的「AI 设置」「设置」要读队伍，队伍系统没搬，按原版无队伍时的样子
+禁用（压在 40% 透明度上）。
+
+**快捷键登记屏**：菜单整块让位，露出压暗的画面；顶部一行「请选择要设置的快捷键。」，
+右下角一排出六个圆槽与换组钮（位置按操作区默认键位算），屏幕中间偏右单独画着待登记的对象，
+左上角一枚圆形关闭钮。点一格就落格，技能槽再点一次是取消，落完留在这一屏继续登记。
+技能页的「快捷键」与背包物品详情里的「快捷键」都进这一屏（原版两处调同一个 `openShortcutScreen`），
+登的是同一行十二格；物品侧点「取消快捷键」把该物品从两组里一次清掉。
+
+**菜单页签**：人物页、背包页与技能页顶部都画着原版那排六个页签（人物／背包／技能／队伍／任务／系统）——
+命中区 102×116、x=35 步进 149、图标 78×78、文案 20 号居中，当前页不透明、其余 0.65。
+点「人物」「背包」「技能」「任务」四页可以互切；另外两页还没搬，点了只打印一行提示。
+
+**人物页**：左栏立绘卡（等级／职业／名字）与三条槽（生命／魔法／经验），中列五行属性，
+右列十二行战斗数值；右上角「能力点」带与加号进入加点视图——五行各配左右步进钮（可长按连点），
+暂存的增量以橙色 +N 显示，退出前未确认会先弹确认框，「能力初始化」一键清空已分配的点。
+
+**任务页**：左栏任务组列表（主线组在前、组内按任务表倒序，每行配 MAIN／可交付角标），
+右栏同组各段任务的详情正文——完成段整段灰掉、目标数值红字、说话人与对话目标蓝字，
+逐字断行、行尾不留起始标点；默认选中第一组并展开详情，滚动列表只收起详情不换选中项。
+
+**NPC 交互**：走到人物身边 24 像素内（曼哈顿距离，与原版同口径），HUD 出现「E 交谈」提示与任务标记。按 `E` 交互——有任务的 NPC 按原版任务槽优先级（可交付独占 → 主线 → 支线 → 进行中）走接取/交付/进度；交付会收走任务物品、发经验金钱装备、弹带奖励清单的完成窗；没任务的 NPC 说闲话（商人念他的招牌词）。
+
+已验证的切图路径：`shadow-camp` → 出口 (392, 312) → `shadow-forest-west`，落点 (40, 168)。
+
+```bash
+dotnet build godot/InotiaStory.csproj
+"D:/Godot/Godot_v4.5.1-stable_mono_win64/Godot_v4.5.1-stable_mono_win64.exe" --path godot
+
+# 打开编辑器
+... --path godot --editor
+
+# 领域层测试（零依赖，不需要 Godot）
+dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj
+```
+
+调试参数（写在 `--` 之后）：
+
+| 参数 | 作用 |
+|---|---|
+| `--shot` | 跑 150 帧后截图到 `godot/.shots/world.png` 并退出 |
+| `--fpsprobe` | 每 60 帧打印一次实时帧率 |
+| `--map <id>` | 直接进入指定地图，落点取地图中心最近的可站位置 |
+| `--face <dir>` | 进图时按指定方向站定（south / west / north / east） |
+| `--exitcheck` | 自动走向最近的出口，验证切图后退出（无头模式下也能跑） |
+| `--interactcheck` | 站到营地杂货商人旁边走一遍交互链路：选人 → 计划 → 闲话（无头也能跑） |
+| `--arena` | 在主角旁边放一只 1 级蝙蝠，验证战斗流程（空格或 `J` 攻击） |
+| `--panel` / `--gear` | 打印初始装备清单与「徒手 / 装备后」两套面板，核对数值公式 |
+| `--texaudit <n>` | 连续切 n 张景物密集地图再原路返回，贴图数回不到基线就以退出码 1 失败 |
+| `--story [脚本id]` | 播一段剧本；不填则从 `campaign.json` 的 start 开始。无头模式下自动翻页并在演完后退出 |
+| `--storyaudit <n>` | 前 n 段剧本各跑一遍，统计停在哪（正常结束 / choice / waitEncounter） |
+| `--placementcheck` | 配合 `--story`：演完回营地验证剧情摆放的 NPC（如卓拉德）真的上场 |
+| `--autoplay` | 窗口模式也自动翻页/自动走位，用来在真实走位下回归剧情链路（窗口模式舞台不瞬移） |
+| `--mainline` | 主线走查（跑在测试项目里：`dotnet run --project tests/… -- --mainline`）：按 `places` 接任务、打目标、交付，报第一个断点与卡住原因 |
+| `--bag` | 开局直接打开背包页；配 `--shot` 截版面图核对像素落点 |
+| `--bagstep discard` | 配 `--bag`：直接摆到丢弃操作面板（挑一件数量大于一的，才会画出 −／＋／全部） |
+| `--bagdrag` | 配 `--bag`：把第一件物品「拖」到第 12 格，打印是否到位（验证落点判定） |
+| `--bagselect` / `--baggear` | 配 `--bag`：分别选中背包第一件物品／身上第一件装备，核对说明面板停在左栏还是右栏 |
+| `--bagshortcut` | 配 `--bag`：进物品侧的快捷键登记屏（原版点物品详情的「快捷键」） |
+| `--bagassign <格>` | 配 `--bagshortcut`：在登记屏里点某一格（0 起算），打印落格结果 |
+| `--menupage <页名>` | 走与点顶部页签同一条路（`ShowMenuPage`）：`status` / `bag` / `skills` 可互切，其余三页只打印提示 |
+| `--status` | 开局直接打开人物页（配 `--shot` 截版面）；`--level <n>` 先把等级摆到某一档再开 |
+| `--statusadjust` / `--statusadd <属性>[:<次数>]` / `--statuscommit` | 配 `--status`：进加点视图／给某一行加点（超额自动停在点数用尽）／按「确定」写回，各打印一行账目 |
+| `--quests` / `--questaccept <任务id>` | 配 `--shot`：开任务页／先接一个任务再看（开局日志为空是正常态） |
+| `--skills` / `--skillsel <id>` / `--skilllearn` | 开技能页／选中某门技能／给选中项学一级 |
+| `--skillshortcut` / `--skillassign <格>` | 进技能侧的登记屏／在里面点某一格 |
+| `--skillscroll <像素>` | 把技能说明区滚下去，核对分隔线与「下一级」预览 |
+| `--shop <id>` | 开局直接开一家店（省略 id 用神灯商人），配 `--shot` 截商店页 |
+| `--shopstep <browse\|description\|quantity\|confirm\|notice>` | 配 `--shop`：直接把交易摆到某一步 |
+| `--shopsell` | 配 `--shopstep`：走「卖」的方向（说明面板改盖左栏） |
+| `--craft` | 开局直接开融合器的合成页（配 `--shot` 截版面）；`--craftgear` 先塞一把匕首、三套混沌材料与 20 万金币 |
+| `--craftstep <select\|confirm\|message\|drag\|commit>` | 配 `--craft`：选目标／出报价／摆一条提示／把装备拖进合成格／一路提交 |
+| `--craftcheck` | 站到最近的融合器旁边按一次交互键，验证「有任务先对话、没任务开合成台」这条分支（无头也能跑） |
+| `--shotrect x,y,w,h` | 配 `--shot`：只存这一块（屏幕像素），核对按钮或某行字的落点 |
+| `--shot <帧数>` | 截图前等多少帧（默认 150）；剧情中途或演完再截时用 |
+| `--hold` | 配 `--autoplay`：剧本演完不退出，留在世界里配 `--shot` 截「剧情之后」的画面 |
+| `--autopress` | 每 8 帧推一次空格键（走真实输入管线），用来验证「按键能不能翻页 / 能不能关任务窗」 |
+
+**自动回归链路**（覆盖用户实际游玩路径）：
+
+```bash
+# 开场 → 自动走到出口 → region 触发 event-1 → 舞台真实走位 → 收尾提交
+timeout 240 "D:/Godot/Godot_v4.5.1-stable_mono_win64/Godot_v4.5.1-stable_mono_win64_console.exe" --path godot -- --autoplay --exitcheck
+```
+
+判据：日志出现 9 条 `[world] place ...（卓拉德/伯爵/士兵）→ shadow-forest-west`、**零**「找不到路」、零异常，最后 `切图成功：shadow-forest-west`。
+
+## 工程结构
+
+```text
+godot/
+  project.godot
+  InotiaStory.csproj            引擎层；domain/ 与 tests/ 已从编译项排除
+  scenes/World.tscn             唯一场景，逻辑全在脚本里
+  scripts/
+    Application/                内容根目录、JSON 加载、贴图缓存与租约
+    Rendering/                  地图三层、颜色减淡合成、角色动画
+    Scenes/                     世界场景与人物节点
+    Ui/                         对白、选项、任务弹窗、背包页、虚拟摇杆
+  domain/                       独立类库，编译期不允许引用 Godot
+    Content/                    地图、世界目录、角色定义、物品与装备数值、菜单面板与界面图
+    Character/                  角色卡（等级/经验/技能点/加点/背包规则）、面板公式、装备实例、背包与快捷栏、技能进度
+    Party/                      伙伴表、招募掷骰、伙伴技能成长、十八格名册与上阵
+    Combat/                     数值运算、伤害公式、命中结算、逻辑帧时钟
+    Story/                      剧本、任务簿、条件求值、NPC 交互
+    Ui/                         版面常量、物品说明正文、动作菜单、金额与名称配色
+    World/                      向量、矩形、通行判定、移动求解、寻路
+  tests/                        控制台自测，dotnet run 直接跑
+```
+
+## 接手点（本轮结束时的状态）
+
+上一轮把「主角角色卡」与「队伍名册」整块搬完了；这一轮把**存档域层**搬完（见下节）。
+下一轮从下面任一处接：
+
+- **存档的场景层接线**（收益最大）：域层 `SaveGame`／`SaveSummary`／`SaveSlots`、会话状态
+  `Session.CapturePersistentState`／`RestoreState`、升级链与 `FileSaveStorage` 都已就位，缺的是
+  场景层把它们用起来——WorldScene 挂上 `Journal`／`Skills`、标题页/系统页的存读档入口、
+  自动存档（`application/auto-save.ts`）。原版的口径写在 `src/domain/save-game.ts` 的注释里。
+- **队伍页**（收益最直接）：`PartyRoster` 的域层已经齐了，缺的是菜单第四页的版面与按钮。
+  版面参考 `src/ui/story-ui.ts` 的 `renderParty`。
+- **人物页/背包页认 `selectedMemberId`**：现在两页固定按主角渲染；原版按当前操控的成员渲染，
+  面板、背包、装备槽、加点全部跟着换人。
+- **地面掉落**：`drops.ts` 的掉落表与地面物件，接上之后 `item-drop` 命令与宝箱/破罐也一起通。
+
+改完之后照旧跑这三条：
+
+```bash
+dotnet build godot/InotiaStory.csproj
+dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 125 条，应全绿
+"D:/Godot/…/Godot_v4.5.1-stable_mono_win64_console.exe" --path godot --headless -- --autoplay --exitcheck
+```
+
+最后一条的判据：日志出现 9 条 `[world] place …`、零「找不到路」、零异常，最后 `切图成功：shadow-forest-west`。
+
+## 三个关键决定
+
+**1. `domain` 是独立类库，不是文件夹。** 原项目的纪律是「领域层零 Phaser 依赖」，这里把它变成编译期约束：`InotiaStory.Domain.csproj` 根本不引用 Godot，想 import 也 import 不到。所以通行判定、移动求解这类规则可以脱离引擎跑测试，测试项目也不需要拉起 Godot 运行时。
+
+**2. 运行时读 `public/`，不让 Godot 预导入素材。** 素材有 11,556 张 PNG。走 Godot 的导入管线意味着整个素材库进包、编辑器卡在导入上、`.godot` 缓存几个 GB。原项目的做法本来就是「进这张图才加载这张图要的素材」，这里沿用：`ContentRoot` 定位到仓库的 `public/`，`TextureCache` 按需解码。导出时再写一个步骤，只把当前内容引用到的素材复制进包。
+
+**3. 不引入 NUnit。** 原项目用 `node:test` 且零外部依赖，换机器不用先还原一堆包。这里对应地写了一个几十行的断言器：`dotnet run` 就能跑，失败数决定退出码。
+
+## 已迁移
+
+| 原项目 | 这里 | 状态 |
+|---|---|---|
+| `domain/navigation.ts` 的 `canStandInRect` / `canStandOnTerrain` | `domain/World/CollisionGrid.cs` | 逐行照搬，含 1e-7 浮点容差 |
+| `PLAYER_MOVE_SPEED`（8 像素／逻辑帧） | `WorldScene.PlayerSpeed` | 数值一致 |
+| `WORLD_ZOOM_SCALE`（3 倍） | `WorldScene.CameraZoom` | 一致 |
+| `rendering/map-layers.ts` 三层绘制 | `Rendering/MapLayerRenderer.cs` | 含 depth = 景物底边 Y 的排序语义 |
+| `dodgePixel` 颜色减淡 | `Rendering/DodgeComposer.cs` | CPU 逐像素合成；翻转按原实现的右对齐 |
+| 角色片带动画与锚点 | `Rendering/CharacterSprite.cs` | 片段间帧尺寸不同，切片段时重算偏移 |
+| `clipMirrored` 朝向镜像规则 | `ActorDefinition.IsMirrored` | 四向素材听片段的 `mirrorX`，单向素材才听摆放点 `flip` |
+| 地图实体摆放、Y 排序遮挡 | `Scenes/ActorNode.cs` | 人物与景物同处一个排序节点 |
+| `domain/pathfinding.ts` 八邻接 A* | `domain/World/Pathfinding.cs` | 八像素栅格、禁止斜穿墙角、节点预算分帧；预算耗尽返回 `Pending` |
+| `domain/walk-route.ts` 走位 | `domain/World/WalkRoute.cs` | 首次 256／重算 128 节点预算、3 秒搜索超时、250 毫秒被挡重算 |
+| 出口触发与回程锁 | `WorldScene.CheckExits` | 16×16 脚底方框相交；落点 24 像素内不重复触发 |
+| `Session` 的跨图状态 | `domain/Session.cs` | 先只收位置、朝向、游戏时间、访问次数；任务/背包/战斗待迁 |
+| 切图后方向输入回中 | `WorldScene._awaitingInputRelease` | 必须先松手一次，否则按住方向会立刻走回门口 |
+| `combat-operation.ts` 九种数值运算 | `domain/Combat/CombatOperation.cs` | 向零截断，除零给 0 |
+| `action-damage.ts` + `combat-damage-source.ts` | `domain/Combat/DamageFormula.cs` | 五维权重求和除十截断；治疗不吃固定加值 |
+| `physical-hit.ts` 命中结算 | `domain/Combat/HitResolver.cs` | 闪避→盾挡→武器格挡→暴击的阈值顺序；随机数可注入 |
+| 有效防御与魔抗上限 | `domain/Combat/Fighter.cs` | 减伤 = 1000×防御/(防御+20×(等级+3))；魔抗封顶 750 |
+| 逻辑帧时钟与技能冷却 | `domain/Combat/CombatClock.cs` | 60 毫秒一帧，余数留存；冷却按可用帧记 |
+| `calculateCharacter` 面板公式 | `domain/Character/CharacterPanel.cs` | 武器系数、装备加成、词条、盾挡全部接上，与真实内容逐项吻合 |
+| `items.json` 装备身份与初始装备 | `domain/Content/ItemCatalog.cs`、`domain/Character/EquipmentSet.cs` | 槽位／职业／等级校验；职业初始装备表 |
+| `rollEquipmentNumbers` 掷骰 | `domain/Character/ItemInstance.cs` | FNV-1a 种子 + LCG，与原版同序列；词条不重复、开槽按权重 |
+| `equipmentPower` 强化加值 | `EquipmentPowerCalculator` | 卷轴规则缺失时强化不生效，与原版一致 |
+| `AssetPool` / `AssetLease` 贴图租约 | `Application/TextureCache.cs` | 引用计数，最后一个租户还完才释放贴图与像素 |
+| `character-stats.equipment` 数值表 | `domain/Content/EquipmentNumbers.cs` | 十五档变体、默认档、无前缀名全部解析；装备数值随档变化 |
+| 剧本解释（节点 / 演出 / 出口） | `domain/Story/StoryDirector.cs` | 六种出口全部接通：`next` / `end` / `branch` / `choice` / `waitEncounter` / 隐式结束 |
+| 剧本内容 DTO | `domain/Story/CampaignContent.cs` | 脚本 693、任务 505；`presentation` / `commands` 保留原始 JSON，按 `type` 取值 |
+| 剧本命令执行 | `domain/Story/StoryCommandExecutor.cs` | 任务接取（含发放任务道具）／完成／可交付／重置、旗标、物品给收（背包）、金钱给收；队伍与换装记进跳过清单 |
+| 任务状态机 | `domain/Story/QuestJournal.cs` | 未接 → 进行中 → 可交付 → 已完成；708 个分支条件全依赖它 |
+| 任务目标进度 | `domain/Story/QuestTracker.cs` | 击杀计数（265 个 defeat 目标）+ 物品计数（151 个 item 目标，按背包刷新）、集齐变「可交付」、HUD 指引 |
+| NPC 交互与任务槽 | `domain/Story/NpcInteraction.cs` + `WorldScene` | 曼哈顿 24 像素选人、任务槽优先级（可交付独占 → 主线 → 支线 → 进行中）、按 E 交互：接取/交付/进度/闲话 |
+| 任务交付与奖励 | `NpcInteraction.Settle` | 收走 `handoverItems`（505 个任务）、发经验/金钱/物品、弹带奖励清单的完成窗 |
+| 任务弹窗 | `Ui/QuestPopup.cs` | 对应内容里 475 处 `quest-popup`，标题 + 正文 + 确定；完成时附奖励清单 |
+| 剧本遭遇战 | `WorldScene.RunEncounterAsync` | 按计划换图刷怪、打完分胜负续走；无头模式自动判胜 |
+| 事件触发器 | `domain/Story/StoryEventTable.cs` + `WorldScene.UpdateTriggers` | 593 条事件：region/quest/near/choice/event/map-entry 已接，battle 待战斗系统；每帧检查且先于出口 |
+| 独立演出舞台 | `Scenes/StoryStage.cs` | 照原版 `StoryStageScene`：舞台有自己的地图与玩家演员，世界被隐藏冻结；登场淡入、转身、A* 走位、退场、跟随镜头 |
+| world 命令 | `domain/Story/WorldCommands.cs` + `SceneWorldCommands` | place/remove-character/actor-visibility/travel，在节点演出**之前**执行（原版 prepare → begin 次序）；unknown kind 记跳过 |
+| NPC 摆放规则 | `CampaignContent.PlacementTable` + `SpawnPlacedActors` | 196 条：旗标满足时把 NPC 摆上指定地图坐标（如卓拉德 → 营地 (264,344)） |
+| 收尾提交 | `WorldScene.CommitStage` | 原版 story-commit 的 travel 语义：剧本结束时把舞台玩家最终位置写回正式世界 |
+| 对白框与全屏叙述 | `Ui/DialogueBox.cs` | 对应内容里的 `presentation: "screen"` 与默认底部框；点击或空格翻页 |
+| 选项面板 | `Ui/ChoiceBox.cs` | 真按钮列表，键盘焦点与鼠标都可用；无头模式取第一项 |
+| 文本控制码（`$A`…`$Y`、`$B`、`&N`、`&P`） | `domain/Story/StoryText.cs` | 转成 BBCode；纯文本版本供日志与无头测试 |
+| 中文字形 | `Ui/GameTheme.cs` | `SystemFont` 按名字向系统要字体，桌面命中雅黑／苹方，Android 命中 Noto CJK |
+| `domain/bag.ts` 的物品事务与格位 | `domain/Character/Bag.cs` | 实例表／五个分类袋／全部页三套状态同步维护；`verifyBagState` 是同一道自检 |
+| `domain/inventory.ts` 的分类与整理次序 | `domain/Character/InventoryViews.cs` | 左右手拆武器与防具、四列网格、至少 16 格并留一行 |
+| `domain/shortcut-bar.ts` 十二格快捷栏 | `domain/Character/ShortcutBar.cs` | 技能去重「最后一次登记生效」；物品用光清掉物品格 |
+| `domain/item-application.ts` 加工提示 | `domain/ItemApplication.cs` | 九种类别逐条对应，异常带类别供界面取文案 |
+| `domain/items.ts` 的用途分派表 | `domain/ItemUseRules.cs` | 十六种用途全数列出；未实现与「界面层结算」分开 |
+| `rollEquipmentNumbers` 的实例初始化 | `domain/Character/BagRules.cs` | 身份串 `battle:职业:物品:实例编号` 与原版一致，开局装备数值不变 |
+| 面板读取 `bag.equipment` | `CharacterPanel.Calculate(…, IReadOnlyDictionary<string, ItemInstance>)` | 装备账本只剩背包一份；`EquipmentSet` 已删除 |
+| `story-condition.ts` | `domain/Story/StoryCondition.cs` | 七种条件（含 `accepted` / `settled`）；剧本出口、任务可见性共用同一份求值 |
+| `quest-book.ts`（595 行） | `domain/Story/QuestBook.cs` | 锁定/可接/进行中/可交付/已完成五态；计划-提交、写时复制、运行池、事实序号、周期、`pin-active`、`reset-side-quests`、快照校验 |
+| `quest-book.ts` 的 accept 分支 | `domain/Story/QuestRules.cs` | 接取＝写状态＋发任务道具＋`talk` 类当场转可交付，NPC 与剧本命令走同一处 |
+| `quests` 目标记账 | `domain/Story/QuestTracker.cs` | 四种事实（talk/interact/defeat/recruit）都由这里上报，不再自己存进度 |
+| `crafting.ts` + `chaos-equipment.ts` 掷骰 | `domain/Crafting.cs`、`Character/ChaosEquipment.cs` | 两档合成、报价-复核-提交、材料与金币扣除；混沌掷骰（两骰取平均、等级偏移夹取） |
+| `economy.ts` | `domain/Economy.cs` | 金币 ×10；任务奖励、掉落共用 |
+| `shop.ts` 估价与回收价 | `domain/Shop.cs` 的 `ShopValues` | 武器／防具／饰品三套公式，`pricePremium` 八倍加三万；回收价 `floor(v×2/11)+1` |
+| `shop.ts` 限定库存 | `domain/Shop.cs` 的 `ShopVisits` | 十八家店共用十六货位、换图清空、`merchandise-N` 身份串、快照往返 |
+| `shop.ts` 柜台（`Storefront`） | `domain/Shop.cs` 的 `Storefront` | 分类货架／固定商品／`random-stock`／`rare-equipment` 四种上货路径；双层权重抽档、64 条候选、珍稀固定 10 档不开孔；买卖与原版同序（先入包再扣钱） |
+| `shops.json` 内容表 | `domain/Content/ShopCatalog.cs` | 18 家店、662 条模板、15 档品质、两层稀有度权重、按图定级；校验口径照搬 `parseShops` |
+| `equipment-grade.ts` 品级抽样 | `domain/Character/EquipmentGrade.cs` | 稀有度缩放／品质下限／幸运搬权重；`RollGrade` 与 `StaticGrade` 两层权重与原版同序 |
+| `ui/item-layout.ts` | `domain/Ui/ItemLayout.cs` | 格子 74／步长 83／图标内缩 5／选中外扩 5；货币间距 103；六格分类列偏移是字面值 `0 70 139 208 277 347` |
+| `ui/bag-layout.ts` | `domain/Ui/BagLayout.cs` | 左右栏、网格、分类列、整理、金额、说明面板全套矩形；`descriptionPanel(width)` 按所盖那一栏双向平移子件 |
+| `ui/money-display.ts` | `domain/Ui/MoneyDisplay.cs` | 铜币拆金／银／铜，上限 99 999 999 |
+| `ui/item-name-color.ts` | `domain/Ui/ItemNameColor.cs` | 四档稀有度配色；混沌蓝、史诗混沌橙压过稀有度 |
+| `ui/character-values.ts` | `domain/Ui/CharacterValues.cs` | 十一项战斗数值与千分比写法（一位小数） |
+| `ui/item-detail-lines.ts` | `domain/Ui/ItemDetailLines.cs` | 说明正文行序（类型／等级／适合职业／强化耐久／孔数／攻速／攻防／职业加成／词条／技能／说明）与操作结果详情 |
+| `ui/story-ui.ts` 的 `bagMenu` | `domain/Ui/BagMenu.cs` | 卸下／装备／替换X／使用／快捷键／丢弃六种动作与置灰条件 |
+| 背包页画面 | `Ui/BagPanel.cs` | 按 `bagLayout` 逐块贴图：十槽、预览、四列网格、六格分类列、金额、整理、说明面板与动作行；`I` 开关、`Esc` 关闭 |
+| `content/menu-panels.json` | `domain/Content/MenuPanelsCatalog.cs` | 图框／格子／按钮图与十个装备槽落点、职业预览；其余页签字段按需再补 |
+| `content/story-interface.json` 的 `assets` | `domain/Content/StoryInterfaceAssets.cs` | 金币／银币／铜币图标等界面图 |
+| `ui/shop-layout.ts` | `domain/Ui/ShopLayout.cs` | 两栏／标题框／分类列／货架／背包网格／金额／角标全套矩形；`PopupFrame` 四角与四边；数量框 450×350、确认框按行数长 |
+| `ui/phaser/shop-panel.ts` 的状态机 | `domain/Ui/ShopTrade.cs` | 选中 → 说明 → 数量／确认／提示四步；上限 99／1／持有量；买卖与失败原因 |
+| 商店页画面 | `Ui/ShopPanel.cs` | 按 `shopLayout` 贴两栏与十六格货架、分类页签、六格背包筛选、金额；说明面板盖对面栏；数量框与确认框居中弹层 |
+| `ui/phaser/popup-panel.ts` | `Ui/PanelGfx.cs` 的 `PopupPanel` | 图组 19 的四角与四条边 + 内缩 35 的黑底 |
+| `ui/common-button.ts` | `domain/Ui/CommonButton.cs` + `Ui/PanelGfx.cs` 的 `ButtonSkin` | 470×112 三段式（两端各 80 不拉伸），按下叠亮图并改用叠加混合；`selected` 让亮图常亮（档位页签用） |
+| `ui/phaser/crafting-panel.ts` 的版面 | `domain/Ui/CraftingLayout.cs` | 左栏 10/0/462、右栏 484/0/395、目标格 204/48 74×74、材料 x=49 间距 104、花费 x=82 间距 103、组合 139/360 205×62；右栏直接借背包页的 `bagLayout()` |
+| `ui/phaser/crafting-panel.ts` 的状态 | `Ui/CraftingPanel.cs` | 档位切换、选中目标、报价、确认、提交；被拒理由全部走提示横带；拖动落格与背包页同一套落点判定 |
+| `domain/battle.ts` 的 `skills` / `classes` | `domain/Content/SkillCatalog.cs` | 90 门技能（每门 4–8 级）与 6 个职业；解析后立刻编译展示行，内容对不上就在加载时报错 |
+| `domain/skill-display.ts` | `domain/Character/SkillDisplay.cs` | 把「伤害增加：+21.0%」拆成模板 `{v}` + 小数位，逐级只换数值；行数／标签／模板对不上一律拒绝 |
+| `domain/skill-configuration.ts` + `story-skills.ts` | `domain/Character/SkillProgression.cs` | 按职业记的技能等级与快捷组页码；技能点＝(等级−1)×每级 ＋ 药水 − 已花；学习／技能书／初始化 |
+| `ui/skill-detail-lines.ts` | `domain/Ui/SkillDetailLines.cs` | 说明正文、学习条件、下一级预览（只列会变的项，冷却不列） |
+| `ui/story-ui.ts` 的 `renderSkills` 版面 | `domain/Ui/SkillLayout.cs` | 左栏 85/0/409×431、右栏标题带 537/0/409×53 + 内容框 537/53/409×378、队伍列 8/49 间距 113、页签 486/38 间距 118、技能格 91×89 步进、说明区 565/71 353 宽 |
+| 技能页画面 | `Ui/SkillPanel.cs` | 三列技能格、等级角标、未学遮罩、选中环、说明区与底部「学习／快捷键」两枚按钮；两处滚动位置跨重建保留 |
+| `ui/control-layout.ts` 的默认键位 | `domain/Ui/ControlLayout.cs` | 六个快捷位与换组钮相对普攻中心的偏移、待登记对象的偏移、按 960×640 等比缩放 |
+| 登记快捷键那一屏（`renderShortcutScreen`） | `Ui/ShortcutScreen.cs` + `domain/Content/ControlSkinCatalog.cs` | 六个圆槽、换组钮、待登记圆框、顶部提示、左上关闭钮；圆槽与按下叠层读 `control-skin.json`。技能页与背包页共用这一份（原版两处也调同一个 `openShortcutScreen`） |
+| `ui/story-ui.ts` 的 `renderNow` 页签栏 | `domain/Ui/MenuTabs.cs` + `Ui/MenuTabBar.cs` | 六页（人物／背包／技能／队伍／任务／系统）的文案与次序；命中区 102×116、x=35 步进 149、y=25，图标 78×78 在 +(12,0)，文案 20 号居中于 +(51,85)，非当前页 0.65 |
+| `domain/character-stats.ts` 的属性加点 | `domain/Character/AttributeAllocation.cs` + `PlayerAttributes.cs` | 能力点＝(等级−1)×每级−已分配；加减只认 ±1、超额报「没有可分配的能力点」；确认时把增量交给角色写回，被拒就原样还原 |
+| `ui/story-ui.ts` 的 `renderStatus` 版面 | `domain/Ui/StatusLayout.cs` | 内容块 (32,172) 960×431；左立绘卡、三条槽（生命/魔法/经验）、中列五行属性（行高 58 间距 66）、右列战斗数值、能力点带与对勾确认钮 |
+| 人物页画面 | `Ui/StatusPanel.cs` | 立绘、三条槽、五行属性的「当前值 +N（暂存）」、战斗数值列、加点视图（左右步进钮 + 长按连点）、退出确认框、能力初始化 |
+| 技能页与人物页的左栏队伍列 | `domain/Ui/PartyColumnLayout.cs` + `Ui/PartyColumn.cs` | 三格图框 8/49 步进 113、头像相对按钮 (9,9)；两页共用同一列（原版两页画的就是同一套坐标） |
+| `domain/quest-journal.ts` | `domain/Story/QuestJournalView.cs` | 任务日志的分组与排序：只显示已接取的任务、整组同进退、主线组在前、组内倒序；详情正文（`Text`）含完成段灰锁与对话目标兜底 |
+| `domain/quest-text.ts` + `ui/quest-popup-layout.ts` 的排版 | `domain/Story/QuestTextLayout.cs` | 控制符拆段（`$A/$R/$S/$G/$B/&N/&C` 灰锁）与逐字断行（合法断点规则）；任务窗口的五色在 draw 侧 |
+| `ui/phaser/quest-panel.ts` | `Ui/QuestPanel.cs` + `domain/Ui/QuestLayout.cs` | 两栏只画图框不铺底；左列表（行 514×56 步进 64、MAIN／可交付角标、标题让位规则）、右详情滚动（20 号字、行高 +5）；分组按任务簿版本缓存 |
+| `ui/phaser/native-message.ts` | `Ui/PanelGfx.cs` 的 `NativeMessage` | 横贯全屏的黑带（高＝文字高＋150）、上下 240 宽花纹、94×50 原生按钮（确认／是／否都是原图自带文字） |
+
+### 本轮新增（角色卡 · 队伍名册 · 技能成长）
+
+这一轮把「主角的角色卡」和「队伍名册」整块搬了过来。上一轮之前，等级、经验、生命魔法、
+技能点、能力点分散在 `Session`／`StorySkillProgression`／`PlayerAttributes` 三处，各记一份；
+现在它们都收在 `BattleCharacter` 上，其余各处只读它——原版 `session.hero` 就是这么一份账。
+
+| 原项目 | 这里 | 状态 |
+|---|---|---|
+| `domain/character-stats.ts` 的 `BattleCharacter` | `domain/Character/BattleCharacter.cs` | 等级／经验／生命魔法／技能点／能力点／面板缓存全部照搬；面板按「背包版本 + 等级 + 面板版本」三键缓存 |
+| `character-stats.ts` 注入给背包的 `BagRules` | 同上内部的 `CharacterBagRules` | 掷数值（身份串 `battle:职业:物品:实例编号`）、穿脱等级判定、`targetProblem`、`applyUse`、`enchant` 五条全接 |
+| `character-stats.ts` 的 `enhancementSucceeds` | `BattleCharacter.EnhancementSucceeds` | `1+floor(x×998) < 阈值`；混沌卷轴先判成败（失败降一级、不耗耐久），普通卷轴第二次判定再升一级（总 +2） |
+| `character-stats.ts` 的 `effectiveCharacterPanel` | `CharacterPanel.WithPassives` | 只改显示用的派生字段，`baseDefense`／`baseMagicResistance` 保持原始值 |
+| `character-stats.ts` 的 `BattleCharacterState` | `BattleCharacterState` | 等级、五维分配、生命魔法、战斗上限、经验、药水点与已花点 |
+| `domain/companion-progression.ts` | `domain/Party/CompanionProgression.cs` | 招募掷骰（`randomInteger`／`weightedIndex`／不放回抽）、技能位分组、品质权重、五维骰、技能等级按角色等级成长 |
+| `companion-progression.ts` 的 `CompanionSkillProgression` | 同上 | 继承 `SkillConfiguration`，只重写「当前等级该有几级」与「写入只接受成长值」 |
+| `domain/party.ts` 的 `CompanionMember` | `domain/Party/PartyRoster.cs` | 面板 = 职业基础 + 成长五维 − 2×基础 + 掷骰五维；装备读背包；战斗上限、经验、技能成长、AI 频率、反击档位 |
+| `domain/party.ts` 的 `PartyRoster` | 同上 | 十八格佣兵名册、两个上阵位、候补、操控切换、倒下环形换人、复活（圣文／普通卷轴／改良卷轴）、放逐、剧情入队离队、佣兵团技能合并、存档往返 |
+| `skill-configuration.ts` 的 `captureState`／`restoreState` | `SkillConfiguration.CaptureState`／`RestoreState` | 职业 → 等级表、职业 → 快捷组页码 |
+| `domain/story-skills.ts` | `domain/Character/SkillProgression.cs` 的 `StorySkillProgression` | 改为持有角色卡：技能点读 `hero.skillPoints`、背包读 `hero.bag`、初始化调 `hero.resetSkillPoints()`；新增 `ApplyItem`（技能书／洗点／卓越灵药） |
+| `battle.ts` 的 `skillForGrowth` 伙伴分支 | `SkillCatalog.SkillForGrowth` + `SkillDefinition.WithGrowth` | 用 `skill.companion` 覆盖 `ranks`／`action`／`requiredInvestedSkillPoints`，并清掉只属于主角的后续动作、被动单元与逐级反应表 |
+| `session.ts` 的 `session.hero` / `session.party` | `Session.Hero`／`Session.Party` | 等级与经验改读角色卡（没有角色卡的会话仍用兜底值）；`GroupModifiers()` 优先读名册 |
+| `session.ts` 的 `applyActorCommand` | `StoryCommandExecutor.ApplyActorCommand` | 剧本里的 `party-join`／`party-leave`／`party-control`／`health`／`mana`／`equip`／`unequip-destroy` 七种命令全部落地（此前一律记进跳过清单） |
+| `character-stats.ts` 的 `itemRandom` 副本语义 | `ItemInstance.Clone`／`Bag.CloneInstance` | 数值也深拷贝：界面拿到的副本改词条不再回写背包 |
+| `character-stats.ts` 的 `targetProblem` 里 `use.maxLevel && …` 口径 | `Bag.ApplicationProblem` | 卷轴内容里 `maxLevel: 0` 表示「不限等级」，不再被当成「要求 0 级」 |
+| 技能页的「AI 设置」页（`renderSkillAi`） | `Ui/SkillPanel.cs` 的 `DrawAi` | 两列主动技能、两列标题、两条压暗竖条、每格右侧的频率按钮（0／1／2 回绕） |
+| 技能页的「设置」页（`renderSkillSettings`） | 同上 `DrawSettings` | 自动反击三档（当前档不透明、其余 0.55）、主角专属的「技能点初始化」+ 原生确认弹窗 |
+| 技能页／人物页的左栏队伍列 | `Ui/SkillPanel.cs` 的 `DrawPartyColumn` | 按上阵名单铺格、点格切换操控；佣兵用职业图，主角与剧情同伴用立绘小图 |
+| 背包「使用」的分流 | `Ui/BagPanel.cs` 的 `UseItem` | 招募走名册、复活走队伍流程、其余交背包；技能书与洗点的效果经 `SkillUseHandler` 进技能进度 |
+
+新增测试（`godot/tests/Program.cs`，共 16 条）覆盖：面板缓存三键、经验跨级与满级、能力点与技能点余额、
+战斗上限的覆盖语义、穿脱与掷骰保留、强化与宝石词条只并一次、混沌卷轴的两次判定、法杖魔攻百分比、
+招募与名册、经验与复活、剧情入队离队、名册满员、品质权重与技能成长、佣兵团技能、上阵与倒下换人、
+复活圣文与改良卷轴、存档往返、资源投影、非法随机源、技能成长两种身份、技能点账本、物品用途分流、
+剧本演员命令。域测试从 92 条增至 **117 条，全部通过**。
+
+## 本轮：存档域层（对照 `src/domain/save-game.ts` + `src/application/saved-game.ts`）
+
+- **`domain/SaveGame.cs`**（逐条照搬 `save-game.ts`）：`SaveGameStore` 常量（`ManualSaveSlotCount = 10`、
+  `SaveFormat = 37`、`LegacySaveFormats = [36,35,34,33]`）、`SaveSlotRef`（序号或 `Auto`）、
+  `SaveSlotLabel`、`SaveSummary`、`SaveGame`、`SlotReading`／`SlotSummaryReading` 三态、
+  `ISaveStorage` 与 `NoSaveStorage` 兜底、`SaveNameMaxLength = 12` 与 `SanitizeSaveName`、
+  `SaveSummary` 汇集、`CaptureSaveGame`／`RestoreSaveGame`、`SaveSlots`
+  （键名 `inotia4.story.v1.slot0`／`.auto`、`Peek` 按原始字符串缓存摘要、`Inspect`、
+  `Write` 沿用旧名、`Erase`／`Rename` 只对手动槽开放）。
+- **`domain/SessionState.cs` + `Session` 扩展**（对照 `session.ts` 的
+  `captureStateWith`／`capturePersistentState`／`restoreState`）：会话现在挂
+  `Journal`（任务簿宿主）与 `Skills`（技能进度），`CaptureState` 汇集任务簿、金币、游戏时间、
+  背包、角色卡、技能、队伍、商店八个已迁移子系统；`CapturePersistentState` 写档前剥离 GM 调试钉；
+  `RestoreState` 先验「存档与当前角色一致」，再逐子系统恢复（校验在各子系统自己的
+  `RestoreState` 里）。
+- **`domain/SavedGameUpgrades.cs`**（照搬 `saved-game.ts`）：四代升级链 33→34→35→36→37、
+  升级在深拷贝副本上进行（`structuredClone` 用 JSON 往返等价）、`MigrateLegacyItems`
+  把已删除道具（五种骰子、`stats-reset-spell`）丢弃并把扩容背包换成对应药水、同时清格位与快捷栏引用。
+- **`scripts/Application/FileSaveStorage.cs`**：`ISaveStorage` 的文件实现，键落 `user://saves/` 下，
+  对应原版 localStorage。
+- **测试**：新增 8 条（名字清洗、槽键与保护、读槽三态、写读改擦、升级链去重、旧道具迁移、
+  会话快照 JSON 往返、SaveSlots 全链路），共 125 条全绿。
+
+**本轮的已知差异**（都源于 Godot 版会话只迁移了部分子系统）：
+
+- `SessionState` 没有 storyWorld／runtime／receipts／factSequences／trackedQuest／enemies／
+  recovery／resourceRecovery／combatClock／cooldowns／frenzyAnimations／chests／springs／
+  groundLoot／questItemGeneration／lootPity／partyItemChance——那些系统搬进来时逐个补字段。
+  升级链里 33→34（runtime 版本）与 35→36（场景快照重复演员）只推进版本号，没有可迁移的状态；
+  `MigrateLegacyItems` 只覆盖背包、快捷栏与货架，收据与地面掉落两处缺席。
+- 原版 `SaveGame.World` 是场景快照（`StoryWorldViewSnapshot`）；Godot 版还没有世界快照系统，
+  先用原始 JSON 原样透传，写进去什么读回来还是什么。
+- 原版存档 JSON 是 camelCase，这里用 `SaveGameStore.JsonOptions`（camelCase）保持同形；
+  但 Godot 版的档由 Godot 版写，还没有与原版 TS 存档互读的实测。
+- `prepareSavedGame` 的完整版（职业校验之后的世界校验、场景快照一致性）待世界快照系统迁移。
+
+## 待迁移（按依赖顺序）
+
+1. **队伍页**（菜单第四个页签）。名册与上阵的域层已经齐了（`PartyRoster`），缺的是那一页的版面与
+   「换上阵／退候补／放逐」的按钮。原版这一页还带「队伍技能一览」，数据在 `PartyRoster.GroupModifiers()`。
+2. **人物页／技能页选中的是「队伍成员」而不是固定主角**。原版 `selectedMemberId` 决定面板读谁；
+   现在队伍列能切换操控，但人物页与背包页仍按主角渲染。
+3. **操作区 HUD**：右下角那排普攻／快捷位／换组按钮本体没搬，所以登记屏的圆槽只在这一屏出现，
+   也还没有「拖动改键位」那一层（`ControlLayoutPreferences` 的存档与编辑器）。
+4. **剩下两页**：队伍／系统。系统页要存档与设置。
+5. **商店页剩下的两处**：格子拖动（买卖都是点选，原版也没有拖）、按数量买卖时的长按连加
+   （原版 `count-left/right` 只认点击，本作同）。NPC 的 `objective` 字段还没搬，所以商人判定少了那一条。
+6. **加载页**。当前切图只有 0.28 秒黑场，贴图解码是同步的，大地图会有一下卡顿。
+7. **存档的界面与场景层接线**。域层已搬完（见「本轮：存档域层」节）；剩下的是把
+   `SaveSlots` 接到系统页（存／读／改名／删除的界面）与标题页（读档开局）、
+   WorldScene 挂上 `Journal`／`Skills` 两个新成员、自动存档
+   （`application/auto-save.ts`）以及 `prepareSavedGame` 的完整版——它的场景快照校验
+   （`validateSceneSnapshot`／`prepareCombatRestore`）要等世界快照系统迁移。
+8. **Android 导出**。导出时只复制被引用的素材，否则 192MB 会整包进 APK。中文字体已用 `SystemFont` 解决，
+   导出时确认系统字体可用。
+9. **剧本里的 `item-drop`／`skill`／`map-visible` 三种命令**仍记进跳过清单：前两种要地面掉落与技能系统，
+   最后一种要地图可见性系统。
+
+## 已知差异与欠账
+
+- **HUD 分三行显示**（调试信息 / 任务指引 / 操作提示）。原版没有这条常驻任务指引——
+  任务是靠菜单里的「任务」页看的；这一行是迁移期的替代物，方便跑主线时看进度。
+  早先挤成一行，任务标题跟在最后，超过 960 宽就被屏幕右缘切掉，看着像「任务标记卡在
+  左上角显示不全」，现已拆成独立的可换行行。
+- **台词翻过就收框**（照原版 `perform()` 的 `ui.closeDialogue()`）：原实现只在整段剧本收尾
+  才关框，于是「那么，我就到野营地……」之后卓拉德走掉的那几秒里对话框一直挂着，看着像卡死。
+- **任务窗空格 / 回车确认**（照原版 `quest-popup.key`）。之前只能点按钮，键盘玩家会停在这个窗上。
+- **对话框不吃鼠标**：原版是点画面任意处翻页，这里把 Panel / RichTextLabel 的 `MouseFilter`
+  全设成 Ignore，翻页统一由 `_UnhandledInput` 收；演出期间点地面也不再变成走路目标。
+- **舞台演出期间 HUD 显示的地图名/坐标仍是正式世界的**（画面是舞台地图）——收尾提交后才一致。小瑕疵，做剧情 HUD 时一并处理。
+- 演出中世界冻结是**设计行为**：世界被舞台盖住，出口/触发器/移动全部暂停，等玩家点对白翻页。
+- 伤害增幅只乘一次。原版 `fighter()` 把增幅预先算进 `physicalAttack`，`rollPhysicalHit` 又乘一次，本实现统一成「传原始值、只乘一次」，见 `HitResolver.RollPhysical` 的注释。
+- 战斗只在 `--arena` 里跑，正式地图还没有刷怪与仇恨系统；技能、状态、持续效果、召唤物都没接。
+- 装备档位（`gradeVariants`）已解析并接入掷骰：`Roll` 接受档位播种，攻防、词条数、孔上限都按档走；开局装备仍走默认档（与职业默认档一致）。
+- **强化与宝石链路已接**（本轮）：`CharacterBagRules` 实现了 `Enchant`／`TargetProblem`／`ApplyUse`，
+  所以卷轴的概率判定（大成功 +2、混沌卷轴失败降一级且不耗耐久）、耐久上限、孔满拒绝、
+  宝石词条并入面板、技能书效果都已经按原版跑。`ItemNumbers.EnhancementRule` 现在由卷轴写入。
+  仍缺的是**地面掉落**：`PrepareDrop` 与档位掷骰都在，但没有 `drops.ts` 那张表与地面物件。
+- 手动行走仍是轴分离的贴墙滑动，没有走 A*；只有「点地寻路」用完整搜索。
+- 主角换图时代码只换朝向，不重建动画；其他人物每次切图重建。
+- 角色片段只取第一层（多层用于叠加衣物／武器）。
+- `screen` 混合模式未实现，会打印警告后按普通叠加绘制。
+- 剧本里 `effect` / `world-object` / 音频还没做：特效层、动态世界物件、音轨各需要一套系统。其余舞台指令（登场／转身／走位／退路／镜头）已能演；舞台走位与玩家共用 A*，撞墙会绕路。
+- `near` 触发用事件表里的落点近似（半径 96 像素），原版按「靠近某个世界物件」判定——等 `world-object` 系统接上再对齐。
+- `battle` 触发（19 条，如敌人血量低于 30%）等仇恨与技能系统。
+- 遭遇战的战斗本体还是 `--arena` 那套简化打斗（追击 + 普攻），没有技能、仇恨与刷怪计时；胜利判定是「清场」。
+- **剧本命令已实现**：任务状态、旗标、物品给收、金钱给收、世界可见性（`world`）、
+  队伍加入／离队、切换操控、改生命魔法、穿脱装备与「卸下并销毁」（本轮补）。
+  仍记进跳过清单的是 `item-drop`（要地面掉落）、`skill`（要技能系统）、`map-visible`（要地图可见性系统）。
+- 地图人物是静止的，没有巡逻；交互已接（按 E）：任务与闲话、商人开店、融合器开合成台；
+  宝箱、泉水、灵魂治疗师还没挂。
+- 颜色减淡用 CPU 合成，只影响全项目 3 处使用它的景物；如果以后用量变大，应改成着色器。
+
+### 任务与主线相关的差异
+
+- **`completion: talk` 在接取时直接转「可交付」**（原版 `quest-book.ts` accept 分支末行）。
+  之前接取后一直停在「进行中」，交付 NPC 只会念进度文本，主线在第一个 talk 任务
+  `quest-12 再找雷曼` 处断掉——它后面挂着 16 个事件和 quest-134/135。
+- **`interact` / `recruit` 目标仍缺触发点**。上报入口已在（`QuestTracker.ReportInteract` /
+  `ReportRecruit`），但世界物件交互系统与伙伴招募还没接，所以主线里
+  quest-150、quest-168、quest-248、quest-494 这几条在这个环节之前走不完。
+  逻辑走查里报的「第一个硬缺陷」现在是 quest-168（recruit），就是这一条。
+- **剧本里一条任务命令失败只丢这一条**。原版整批事务回滚；这里记进跳过清单后继续演，
+  免得一段剧情因为一个已经交付过的任务整段停演。
+- **`completion: story` 的任务靠剧本命令推进**，走查里停在「等待剧情结算」是正常状态，不是缺陷。
+- **任务日志分组排序、隐藏任务标记**都还没做，现在 HUD 只显示运行池里第一条指引任务。
+- **逻辑走查现在：391 个主线里完成 59，被接上过 77 个里完成 46，提前接取 0 次**。
+  锁定生效后，之前「能接到但其实前置没做完」的任务不再被递出来（那 9 次提前接取消失了）；
+  `talk` / `interact` 两类事实接上后又补回一部分，净结果是 62 → 53 → 59。
+  剩下的 332 条「卡住」绝大多数是走查器没有真实走位、到不了剧本接取点，不是规则缺陷。
+
+### 背包相关的差异
+
+- **整理的中文排序靠 `CompareInfo`**。原版用 `Intl.Collator('zh-CN', {numeric:true})`，数字按数值大小排；
+  .NET 的中文比较器没有「数字当数」这一档，所以名称里带数字的物品（如「恢复药水（中）」之外的编号名）
+  在「整理」后可能与原版次序不同。分类与名称的先后次序一致，只是数字段的比较口径有差。
+- **强化卷轴的概率与规则已接**（本轮）。`CharacterBagRules.Enchant` 按原版判两次：混沌卷轴先判
+  成败（`50000/(10+等级²)`，失败降一级且不耗耐久），普通卷轴再判一次「大成功」
+  （`1500/(等级+1+5)`，特级卷轴阈值 +300），通过则总 +2。`TargetProblem` 与 `ApplyUse` 也一起接上了。
+- **宝石词条现在会进面板**：`ApplyUse` 把宝石的词条并进 `gemModifiers`，`calculateCharacter` 会读它。
+- **档位已解析，但地面掉落系统没接**。`EquipmentGrade.RollGrade` / `StaticGrade` 已就绪，
+  `PrepareDrop` 也接受 `DropRoll.Grade`；缺的是 `drops.ts` 那张掉落表与地面物件。
+- **商店的等级与队伍加成已接真数据**。原版读 `session.player.level` 与 `session.party.groupModifiers()`；
+  现在 `Session.PlayerLevel` 读角色卡、`Session.GroupModifiers()` 优先读名册，
+  所以伙伴的买价折扣／售价加成会真的反映在报价与成交上。
+- **背包页是「同一批素材 + Godot 控件」，不是 Phaser 图集**。版面数值逐条照 `bag-layout.ts`，
+  格子、图框、按钮都贴 `menu-panels.json` 里同一批 PNG，所以画面应当一模一样；
+  差别在实现：没有图集合并、没有 Phaser 的容器树，滚动条是 Godot 自带的样式。
+- **背包页的拖放**：格子上按住 350 毫秒才变拖动（动超过 8 像素算点击），跟手的图标 72×72、不透明度 .8；
+  落点按控件当前全局矩形判命中，所以滚动与画布缩放都自动跟着。松手后的处理次序照原版 `endDrag`：
+  丢在另一件物品上（`Bag.CanApply` 成立）就先「用掉」，否则落格（`PlaceInCell` 搬走／交换），
+  再否则落到装备槽（`EquipProblem` 判过才穿）。装备槽只作落点，不能从身上往下拖——原版亦然。
+- **丢弃操作面板**是原版那块 450×350 的弹层（`tradeLayout.quantity`）：标题、物品名、说明、确定行
+  依次排在黑底里，数量大于一件时才出「−／＋／全部」一行，底部确定在左、取消在右。
+  差别只有一处：原版把这一行画在**滚动区内容**里（正文长时整块一起滚），这里正文用 RichTextLabel
+  自己滚、数量行固定贴在正文下方，所以超长说明时两者滚动范围略有不同。
+- **「使用」还没有独立操作面板**。原版 `renderOperation` 不只处理丢弃：技能书选技能、礼盒/宝箱的
+  奖励清单、配方、复活目标、洗点确认都在同一块弹层里。这些依赖技能、队伍与战斗目录，等那几块接上再补；
+  现在点「使用」直接执行并显示结果（`ItemResult`）。
+- **物品侧的快捷键登记已接**：说明面板上的「快捷键／取消快捷键」按原版判断（已登记就改成取消），
+  点「快捷键」进登记屏，点「取消」把该物品从两组里一次清掉（`PLAYER_RemoveShortcutAll`）。
+  登记屏与技能侧共用 `Ui/ShortcutScreen.cs`（原版两处也调同一个 `openShortcutScreen`），
+  进来时先把页面的拖动收掉（原版 `cancelDrag()`）；`Esc` 与左上角圆钮先退登记屏、再关页。
+- **菜单还是「一个页一块面板」，不是一个 surface 上的页集合**。原版所有页共用一个
+  `story-ui`（`this.page` 决定画哪一页），所以切页只重画、不重建，滚动位置靠
+  `scrollOffsets` 按「页名:滚动区名」跨切页保留。这里背包与技能各是一个 `Control`，
+  点页签走 `WorldScene.ShowMenuPage`：关掉当前页、开目标页。因此**切页会重开面板**，
+  背包网格与技能列表的滚动位置回到顶部（原版会记住）。
+- **队伍／系统两页还没画**，点它们的页签只打印一行提示（人物页 `C`、任务页 `Q` 或页签进入）。
+- **合成台的右栏比外框窄 12 像素**：原版 `crafting-panel.render` 画的外框在 484，却直接拿背包页的
+  `bagLayout()`（497 那套）摆网格、分类列与金额，所以分类列有 6 像素探到框外。这是原版就有的错位，
+  照搬不改；真要修的话得连外框一起挪，属于改版面而不是迁移。
+- **合成页的顶部那一行画在整块 1024 画布上**（`story-ui.ts` 里 `const v=this.surface`），
+  所以 NPC 名在屏幕 (512,25)、档位页签在 (320/520,82)，并不在 960 宽的内容块里。
+- **提示横带按字体量高**：原版读 Phaser 文本的 `height`，这里问 `Font.GetMultilineStringSize`，
+  中文单行约 29 像素，与原版一致到像素级；横带高 = 文本高 + 150。
+- **说明正文由 RichTextLabel 断行**（按字符宽度逐字折行），原版是自己量每一段的宽度再切；
+  中文等宽时两者一致，混排数字／英文时断点可能差一个字。
+- **商店页同样只共享版面、不共享绘制栈**。原版是 Phaser 的容器树，这里是 Godot 控件；
+  版面数值、绘制次序、按钮落点逐条照 `shop-layout.ts`，所以画面一致，但说明正文的换行由
+  RichTextLabel 决定（见上一条）。
+- **商人的 `objective` 字段还没搬**。原版开店的判定是「actor id 是商店 id + 没有 objective + 没有任务槽」，
+  这里少了中间那一条：`WorldEntity` 还没有 objective 概念，等世界物件系统那轮补。
+- **商店页不暂停世界**。原版菜单只是盖一层遮罩，人物照常动；这里同样只吃掉输入，没有停帧。
+- **`equipmentPower` 补上了混沌数值百分比**。原版对混沌过的装备按 `valuePercent` 缩放攻击／防御（攻击保底 1），
+  此前漏乘；商店估价与面板因此对混沌装备一致，未混沌的装备数值不变。
+
+### 技能页与快捷键登记相关的差异
+
+- **技能页现在三个分区都能进**（本轮）：技能目录、AI 设置、设置。AI 设置页按原版排
+  两列主动技能 + 每格右侧的频率按钮（0／1／2 回绕），设置页是自动反击三档 +
+  主角专属的「技能点初始化」+ 原生确认弹窗。
+- **「AI 设置」「设置」仍按 `session.party` 是否存在决定可用**：名册在场景开局就建好，
+  所以正常游戏里两页都可用；只有构造技能页时没传名册才会灰掉（与原版无队伍时同口径）。
+- **技能点初始化弹窗已接**：确认后调 `StorySkillProgression.Reset()`——清等级表、页码归零、
+  快捷栏退回默认、`hero.resetSkillPoints()` 清零药水点与已花点。Esc 先关这个弹窗。
+- **伙伴技能成长已接**：`SkillCatalog.SkillForGrowth(id, companion: true)` 用 `skill.companion`
+  覆盖 `ranks`／`action`／`requiredInvestedSkillPoints`，并清掉只属于主角的后续动作、被动单元
+  与逐级反应表。九十门技能都有伙伴档，八级一一对应。
+- **队伍列按上阵名单铺格、可切换操控**：佣兵用职业图（`party-class-<职业>`），
+  主角与剧情同伴用人物立绘的小图。原版 `drawPartyColumn` 就是这个取法。
+- **登记屏的圆槽是「照着原图摆位」而不是 HUD 实体**：右下角那排普攻／快捷位／换组按钮本体没搬
+  （见待迁移第 3 条），所以 `ShortcutScreen` 里的六个槽按 `control-layout.ts` 的偏移
+  相对屏幕中心摆出来，只在登记这一屏可见。等操作区 HUD 接上，这一屏应当改成读真实按钮的位置。
+- **登记屏是技能页与背包页共用的一份绘制**（`Ui/ShortcutScreen.cs`）。原版两处入口调的都是同一个
+  `openShortcutScreen`，绘制也只有一个 `renderShortcutScreen`，所以这里没有各写一份；
+  `ShortcutEdit` 对应原版的 `this.shortcutEdit`（`{kind, id, page}`），页码进屏时归零。
+- **拖动改键位没搬**：原版在登记屏里可以把技能格拖到圆槽上换位，这里只做「点技能格 → 点圆槽」，
+  落格判定与背包页同一套 `HasPoint`；`ControlLayoutPreferences` 的存档与可视化编辑器也还没做，
+  换过的键位只在本次会话里有效。
+- **换组钮只显示当前页码**：原版换组会翻到第二页技能并换图标组，这里能翻页、能显示页码，
+  但第二页的技能没有实体 HUD 可挂，所以只在登记屏里体现。
+- **技能页选中的是「当前操控成员」的职业技能表**：队伍列切换操控后，`MemberId` 跟着变，
+  AI 频率与反击档位也按这位成员读写。但说明区仍只画主角的技能进度——伙伴的技能等级
+  要等人物页/背包页也认 `MemberId` 那轮一起对齐。
+
+### 任务页相关的差异
+
+- **GM 调试焦点没接**：原版 `session.debugFocusQuest` 只显示某一条任务、无视隐藏规则，
+  是 GM 面板用的；这里分组函数留了 `focus` 参数但界面没传，等 GM 面板那轮一起接。
+- **开局日志为空是正常态**：任务日志只显示已接取的任务（进行中／可交付／已完成），
+  没接任务前两栏就是空的——与原版同口径；调试用 `--questaccept <id>` 先接一个。
+- **详情正文的换行与着色都走域层**（`QuestTextLayout`）：控制符 `$A/$R/$S/$G/$B/&N/&C`
+  与原版 `quest-text.ts` 逐条对照，逐字断行的合法断点规则（行尾不留起始标点）也在黄金值里验过。
+
+### 人物页相关的差异
+
+- **立绘与队伍列**：左栏立绘取职业表的 `previewActor`，与原版 `memberArt` 的取法一致；
+  队位列三格现在按上阵名单铺格（本轮接上），坐标与技能页共用 `PartyColumnLayout`。
+  但人物页本身仍只画主角——切换操控后这一页不会跟着换人，见「待迁移」第 2 条。
+- **三条槽的数值来自战斗面板**：生命/魔法按 `CharacterPanel`（等级 + 换装）算，
+  换装后经 `RefreshCharacterFromBag` 重算；经验槽读角色卡。与原版同源。
+- **加点只影响五维显示，不重算战斗数值**：原版确认加点后也不会立刻重算攻击/防御
+  （那要等下次重算面板时生效），这里保持同一口径；`PlayerAttributes` 只管五维与点数。
+- **`I` / `K` / `C` / `Q` 是迁移期加的键**：原版菜单只有 HUD 上的两枚按钮（存档、菜单），
+  没有字母快捷键；操作区 HUD（待迁移第 4 条）没搬之前，先用这四个键进出四个已搬的页。
+- **加点视图的长按连点**：按住步进钮先延迟后连发，节奏对齐原版的 `hold` 计时；
+  超额时域层抛错、界面把原话显示出来（「没有可分配的能力点」等），与原版一致。

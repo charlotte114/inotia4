@@ -1,0 +1,482 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Godot;
+using InotiaStory.Application;
+using InotiaStory.Domain.Content;
+using InotiaStory.Rendering;
+using InotiaStory.Domain.Story;
+using InotiaStory.Domain.World;
+
+namespace InotiaStory.Scenes;
+
+/// <summary>
+/// 独立演出舞台，对应原版 <c>StoryStageScene</c>。
+///
+/// 原版的铁律是**舞台与正式世界分离**：
+/// <list type="bullet">
+/// <item>舞台有自己的地图（<c>showStage</c> 现画），切图只切舞台，正式世界的地图、
+/// 会话状态、玩家位置纹丝不动；</item>
+/// <item>舞台画出来后用不透明画面盖住正式世界（原版 <c>setWorldCovered(true)</c>），
+/// 世界只停更新不重建；</item>
+/// <item>舞台里的玩家是独立的演出演员，走位、对白都只动他——
+/// 演出结束时由世界把最终位置用 <c>travel</c> 提交（原版 story-commit）。</item>
+/// </list>
+/// 之前把 stage 直接 <c>LoadMap</c> 进正式世界，出口、触发器、会话全被剧情搅乱——
+/// 这就是「卓拉德隐身」「伯爵卡墙」「对话框冻死」三个 bug 的共同根源。
+/// </summary>
+public partial class StoryStage : Node2D
+{
+    private ContentLoader _loader = null!;
+    private TextureCache _textures = null!;
+    private ActorDefinition _hero = null!;
+
+    /// <summary>舞台地图的根节点。ZIndex 高于正式世界，加上世界被隐藏，形成「盖住」。</summary>
+    private Node2D? _mapRoot;
+
+    /// <summary>Y 排序层：演员和景物互相遮挡。</summary>
+    private Node2D? _actorRoot;
+
+    private MapDefinition? _stageMap;
+    private CollisionGrid? _grid;
+    private TextureLease? _mapLease;
+
+    private readonly Dictionary<string, ActorNode> _actors = [];
+    private readonly HashSet<string> _missing = [];
+
+    /// <summary>演员的 characterId（world 命令按它撤人）。</summary>
+    private readonly Dictionary<ActorNode, string> _characterIds = [];
+
+    /// <summary>world:place 的登记表：entity id → 最后一次摆放。换幕时按当前舞台图重放。</summary>
+    private readonly Dictionary<string, WorldPlace> _placed = [];
+
+    /// <summary>舞台当前演出的地图；<c>null</c> 表示舞台没开。</summary>
+    public string? StageMapId { get; private set; }
+
+    /// <summary>舞台地图定义（相机边界用）。</summary>
+    public MapDefinition? StageMap => _stageMap;
+
+    /// <summary>舞台玩家的最终位置——演出结束时由世界提交（travel 语义）。</summary>
+    public (Vec2 Position, string Facing) PlayerExit { get; private set; }
+
+    /// <summary>演员表里找不到的目标（动态生成的世界物件等）。</summary>
+    public IReadOnlyCollection<string> MissingTargets => _missing;
+
+    /// <summary>无头/自动模式下不走位也不等待，直接落位——否则一条主线要跑几分钟。</summary>
+    public bool Instant { get; set; }
+
+    /// <summary>镜头要跟随的节点；为空表示不接管镜头。</summary>
+    public Node2D? CameraFocus { get; private set; }
+
+    /// <summary>镜头要看的固定世界坐标；优先于 <see cref="CameraFocus"/>。</summary>
+    public Vec2? CameraPoint { get; private set; }
+
+    public void Setup(ContentLoader loader, TextureCache textures, ActorDefinition hero)
+    {
+        _loader = loader;
+        _textures = textures;
+        _hero = hero;
+    }
+
+    // ── 舞台地图（原版 showStage） ────────────────────────────────────────
+
+    /// <summary>
+    /// 画舞台地图。只动舞台自己的图层，正式世界不碰——
+    /// 原版 <c>showStage</c> 里地图数据、三层渲染、NavigationWorld 全部属于舞台场景。
+    /// </summary>
+    public void ShowStageMap(string mapId, Vec2 playerPosition, string facing)
+    {
+        ReleaseMap();
+
+        // stage 命令里的坐标就是玩家的演出出发点（原版 scene 的 baseline）；
+        // 后续 appear player / walk player 会覆盖它。
+        PlayerExit = (playerPosition, facing);
+
+        _mapLease = _textures.Lease();
+        _mapRoot = new Node2D { Name = "StageMap", ZIndex = 100 };
+        AddChild(_mapRoot);
+
+        _stageMap = _loader.LoadMap(mapId);
+        _grid = new CollisionGrid(_stageMap);
+
+        // 舞台地图的三层：地面 / 景物 / 顶盖。没有地图人物——演员由 appear/place 摆，
+        // 全部挂进 Y 排序层，与景物互相遮挡。
+        _actorRoot = MapLayerRenderer.Build(_stageMap, _loader.PropFiles(), _mapLease, _mapRoot);
+
+        StageMapId = mapId;
+        CameraFocus = EnsurePlayerActor();
+
+        // 换幕后重放这批 place 里属于新地图的（原版由世界状态投影完成）。
+        foreach (var place in _placed.Values.Where(p => p.Map == mapId))
+            PlaceFromWorld(place);
+    }
+
+    /// <summary>舞台是否开着（有地图）。</summary>
+    public bool Active => StageMapId is not null;
+
+    /// <summary>
+    /// 收尾：释放舞台的一切，返回演出提交信息（原版收尾 travel 的依据）。
+    /// 玩家最终位置取舞台玩家演员的落点。
+    /// </summary>
+    public (string MapId, Vec2 Position, string Facing) Release()
+    {
+        var result = (StageMapId ?? string.Empty, PlayerExit.Position, PlayerExit.Facing);
+        ReleaseMap();
+        return result;
+    }
+
+    private void ReleaseMap()
+    {
+        foreach (var actor in _actors.Values)
+        {
+            actor.GetParent()?.RemoveChild(actor);
+            actor.Free();
+        }
+
+        _actors.Clear();
+        _characterIds.Clear();
+        CameraFocus = null;
+        CameraPoint = null;
+        _actorRoot = null;
+        _playerActor = null;
+
+        if (_mapRoot is not null)
+        {
+            RemoveChild(_mapRoot);
+            _mapRoot.Free();
+            _mapRoot = null;
+        }
+
+        _mapLease?.Dispose();
+        _mapLease = null;
+        _stageMap = null;
+        _grid = null;
+        StageMapId = null;
+    }
+
+    // ── 演员管理（原版 drawStoryCharacters：一律现建，不借正式世界的人） ──
+
+    /// <summary>舞台玩家。正式世界的玩家在演出期间是隐藏的。</summary>
+    private ActorNode? _playerActor;
+
+    private ActorNode EnsurePlayerActor()
+    {
+        if (_playerActor is not null && GodotObject.IsInstanceValid(_playerActor)) return _playerActor;
+
+        var actor = new ActorNode { Name = "player" };
+        _actorRoot!.AddChild(actor);
+        actor.Setup(_hero, _mapLease!);
+        _actors["player"] = actor;
+        _playerActor = actor;
+        return actor;
+    }
+
+    private ActorNode? Resolve(string target)
+    {
+        if (target.Length == 0 || _mapRoot is null) return null;
+        if (target == "player") return EnsurePlayerActor();
+        if (_actors.TryGetValue(target, out var existing) && GodotObject.IsInstanceValid(existing))
+            return existing;
+
+        if (!_loader.World.Actors.TryGetValue(target, out var definition))
+        {
+            // 动态世界物件（story-* 那些）由 world-object 命令生成，本实现还没有。
+            _missing.Add(target);
+            return null;
+        }
+
+        var actor = new ActorNode { Name = target };
+        _actorRoot!.AddChild(actor);
+        actor.Setup(definition, _mapLease!);
+
+        // 先藏起来：剧情里的人物是「登场」的，不是一建出来就杵在那儿。
+        actor.Visible = false;
+        actor.Modulate = new Color(1f, 1f, 1f, 0f);
+        _actors[target] = actor;
+
+        return actor;
+    }
+
+    // ── world 命令（原版世界状态投影） ────────────────────────────────────
+
+    /// <summary>
+    /// world:place：登记 + 若舞台正好在这张图上就立即摆。
+    /// 剧本的 place 都在 stage 演出项**之前**执行（进节点时），所以先登记、
+    /// 舞台画出来那一刻再统一落位——这就是原版「先写世界状态，再由舞台投影」的次序。
+    /// </summary>
+    public void PlaceFromWorld(in WorldPlace place)
+    {
+        _placed[place.EntityId] = place;
+        if (StageMapId != place.Map) return;
+
+        var actor = Resolve(place.Actor);
+        if (actor is null) return;
+
+        if (place.CharacterId is not null) _characterIds[actor] = place.CharacterId;
+
+        actor.Position = new Vector2(place.X, place.Y);
+        if (place.Facing is not null) actor.SetFacing(place.Facing);
+        actor.Visible = place.Visible;
+        actor.Modulate = new Color(1f, 1f, 1f, place.Visible ? 1f : 0f);
+    }
+
+    /// <summary>world:remove-character：按 characterId 撤掉舞台演员，并清掉摆放登记。</summary>
+    public void RemoveByCharacterId(string? characterId)
+    {
+        if (characterId is null) return;
+
+        foreach (var (entityId, place) in _placed.Where(pair => pair.Value.CharacterId == characterId).ToList())
+            _placed.Remove(entityId);
+
+        foreach (var (actor, id) in _characterIds.Where(pair => pair.Value == characterId).ToList())
+        {
+            if (!GodotObject.IsInstanceValid(actor)) continue;
+
+            if (ReferenceEquals(CameraFocus, actor)) CameraFocus = null;
+
+            _actors.Remove(actor.Name);
+            _characterIds.Remove(actor);
+            if (actor == _playerActor) _playerActor = null;
+
+            actor.GetParent()?.RemoveChild(actor);
+            actor.Free();
+        }
+    }
+
+    /// <summary>world:actor-visibility：按 actor id 显隐舞台演员。</summary>
+    public void SetVisibilityByActor(string actorId, string? characterId, bool visible)
+    {
+        if (!_actors.TryGetValue(actorId, out var actor) || !GodotObject.IsInstanceValid(actor)) return;
+        if (characterId is not null &&
+            _characterIds.TryGetValue(actor, out var own) && own != characterId) return;
+
+        actor.Visible = visible;
+        actor.Modulate = new Color(1f, 1f, 1f, visible ? 1f : 0f);
+    }
+
+    // ── 演出项 ────────────────────────────────────────────────────────────
+
+    public void Appear(JsonElement item)
+    {
+        var target = StoryType.Text(item, "target");
+        if (target.Length == 0) return;
+
+        var position = new Vec2(
+            StoryType.Float(item, "x", PositionOf(Resolve(target) ?? EnsurePlayerActor()).X),
+            StoryType.Float(item, "y", PositionOf(Resolve(target) ?? EnsurePlayerActor()).Y));
+        var facing = StoryType.Text(item, "facing", "south");
+
+        if (target == "player")
+        {
+            // 舞台玩家的落位就是演出的出发点；正式世界等收尾提交。
+            var player = EnsurePlayerActor();
+            PlayerExit = (position, facing);
+            Reveal(player);
+            player.Position = new Vector2(position.X, position.Y);
+            player.SetFacing(facing);
+            return;
+        }
+
+        var actor = Resolve(target);
+        if (actor is null) return;
+
+        Reveal(actor);
+        actor.Position = new Vector2(position.X, position.Y);
+        actor.SetFacing(facing);
+    }
+
+    public void Face(JsonElement item)
+    {
+        var facing = StoryType.Text(item, "facing", "south");
+        Resolve(StoryType.Text(item, "target"))?.SetFacing(facing);
+    }
+
+    public void Pose(JsonElement item)
+    {
+        var actor = Resolve(StoryType.Text(item, "target"));
+        if (actor is null) return;
+
+        // 目前只用到 idle；其余姿势要等动作片段齐全再接。
+        var pose = StoryType.Text(item, "pose", "idle");
+        if (pose == "idle") actor.UpdateMotion(Vec2.Zero, false);
+    }
+
+    public void Show(JsonElement item)
+    {
+        var actor = Resolve(StoryType.Text(item, "target"));
+        if (actor is not null) Reveal(actor);
+    }
+
+    /// <summary>登场：可见 + 淡入。自动模式下直接给满不透明度，免得动画停在一半。</summary>
+    private void Reveal(ActorNode actor)
+    {
+        actor.Visible = true;
+
+        if (Instant)
+        {
+            actor.Modulate = new Color(1f, 1f, 1f, 1f);
+            return;
+        }
+
+        // 补间挂在演员自己身上：释放演员时补间一起销毁，回调不会再摸已释放的对象。
+        actor.CreateTween().TweenProperty(actor, "modulate:a", 1f, 0.18f);
+    }
+
+    public void Focus(JsonElement item)
+    {
+        var target = StoryType.Text(item, "target");
+        CameraPoint = null;
+        CameraFocus = Resolve(target);
+    }
+
+    public void Point(JsonElement item) =>
+        CameraPoint = new Vec2(StoryType.Float(item, "x"), StoryType.Float(item, "y"));
+
+    /// <summary>让镜头回到玩家身上，剧本结束后调用。</summary>
+    public void ReleaseCamera()
+    {
+        CameraFocus = null;
+        CameraPoint = null;
+    }
+
+    public async Task WalkAsync(JsonElement item)
+    {
+        var target = StoryType.Text(item, "target");
+        var destination = new Vec2(StoryType.Float(item, "x"), StoryType.Float(item, "y"));
+        var speed = MathF.Max(10f, StoryType.Float(item, "speedPxPerSecond", 133.3f));
+
+        await MoveToAsync(target, destination, speed);
+
+        if (target == "player") PlayerExit = (destination, Resolve(target)?.Facing ?? PlayerExit.Facing);
+        if (StoryType.Bool(item, "followCamera")) Focus(item);
+    }
+
+    /// <summary>同时执行多条动作。<c>parallel</c> 里通常是几个士兵一起走位。</summary>
+    public async Task ParallelAsync(JsonElement item)
+    {
+        if (!item.TryGetProperty("actions", out var actions) || actions.ValueKind != JsonValueKind.Array)
+            return;
+
+        var running = new List<Task>();
+        foreach (var action in actions.EnumerateArray())
+        {
+            switch (StoryType.Of(action))
+            {
+                case "walk":
+                    running.Add(WalkAsync(action));
+                    break;
+                case "face":
+                    Face(action);
+                    break;
+                case "appear":
+                    Appear(action);
+                    break;
+                case "leave":
+                    Leave(action);
+                    break;
+                default:
+                    _missing.Add(StoryType.Of(action));
+                    break;
+            }
+        }
+
+        await Task.WhenAll(running);
+    }
+
+    public void Leave(JsonElement item)
+    {
+        var target = StoryType.Text(item, "target");
+        if (target == "player") return;
+
+        if (!_actors.TryGetValue(target, out var actor)) return;
+        _actors.Remove(target);
+        _characterIds.Remove(actor);
+
+        // 镜头正跟着他走的话先松开，否则淡出释放后 _PhysicsProcess 会摸到已释放的对象。
+        if (ReferenceEquals(CameraFocus, actor)) CameraFocus = null;
+
+        if (Instant)
+        {
+            actor.QueueFree();
+            return;
+        }
+
+        // 补间挂在演员自己身上：释放演员时补间一起销毁，回调不会再摸已释放的对象。
+        var tween = actor.CreateTween();
+        tween.TweenProperty(actor, "modulate:a", 0f, 0.3f);
+        tween.TweenCallback(Callable.From(actor.QueueFree));
+    }
+
+    private async Task MoveToAsync(string target, Vec2 destination, float speed)
+    {
+        var actor = Resolve(target);
+        if (actor is null) return;
+
+        if (Instant || _grid is null)
+        {
+            actor.Position = new Vector2(destination.X, destination.Y);
+            if (target == "player") PlayerExit = (destination, actor.Facing);
+            return;
+        }
+
+        // 舞台走位与玩家同一套 A*：分帧找路、被挡重算。
+        var route = new WalkRoute(_grid, PositionOf(actor), destination, speed);
+        var warned = false;
+
+        while (route.State is WalkState.Walking)
+        {
+            // 剧本可能边走边换幕：ReleaseMap 会立刻释放上一幕的演员，
+            // 走位协程必须安静退出，否则下一步访问就是 ObjectDisposedException。
+            if (!GodotObject.IsInstanceValid(actor)) return;
+
+            var current = PositionOf(actor);
+            var deltaSeconds = (float)GetPhysicsProcessDeltaTime();
+            var waypoint = route.Next(current, deltaSeconds * 1000f);
+
+            if (route.State == WalkState.Failed)
+            {
+                if (!warned)
+                {
+                    warned = true;
+                    GD.PushWarning($"[舞台] {target} 找不到去 ({destination.X:F0}, {destination.Y:F0}) 的路，原地停下");
+                }
+                break;
+            }
+
+            if (route.State != WalkState.Walking) break;
+            if (waypoint is null)
+            {
+                // 还在分帧搜路，这一帧原地等。
+                await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+                continue;
+            }
+
+            var toTarget = waypoint.Value - current;
+            var distance = toTarget.Length;
+            if (distance < 1e-4f)
+            {
+                await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+                continue;
+            }
+
+            var direction = new Vec2(toTarget.X / distance, toTarget.Y / distance);
+            var stepLength = MathF.Min(speed * deltaSeconds, distance);
+            var applied = MovementSolver.Step(_grid, current, direction * stepLength, 8f);
+            var next = applied.X == 0f && applied.Y == 0f ? current + direction * stepLength : current + applied;
+
+            actor.Position = new Vector2(next.X, next.Y);
+            actor.UpdateMotion(direction, true);
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        }
+
+        if (GodotObject.IsInstanceValid(actor))
+        {
+            actor.UpdateMotion(Vec2.Zero, false);
+            if (target == "player") PlayerExit = (PositionOf(actor), actor.Facing);
+        }
+    }
+
+    private static Vec2 PositionOf(ActorNode actor) => new(actor.Position.X, actor.Position.Y);
+}

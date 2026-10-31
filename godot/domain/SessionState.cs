@@ -1,0 +1,47 @@
+using System;
+using System.Collections.Generic;
+using InotiaStory.Domain.Character;
+using InotiaStory.Domain.Party;
+using InotiaStory.Domain.Story;
+
+namespace InotiaStory.Domain;
+
+/// <summary>
+/// 会话状态的存档快照，对应原版 <c>SessionState</c>（<c>session.ts</c>）。
+///
+/// 原版的这份状态装着整局游戏：任务簿、剧情世界、剧本运行时、奖励收据、敌人状态、
+/// 恢复道具、战斗时钟……这里只收 Godot 版已经迁移的子系统——没有的子系统
+/// （storyWorld / runtime / receipts / factSequences / enemies / recovery /
+/// resourceRecovery / combatClock / cooldowns / frenzyAnimations / chests / springs /
+/// groundLoot / questItemGeneration / lootPity / partyItemChance / trackedQuest）缺席，
+/// 等那些系统搬进来再补字段。字段名与原版一致，方便将来逐字对齐存档 JSON。
+/// </summary>
+public sealed class SessionState
+{
+    /// <summary>会话的职业。原版取 <c>session.character?.classId ?? session.hero?.classId</c>。</summary>
+    public string? ClassId { get; set; }
+
+    /// <summary>任务簿。原版 <c>session.questBook.captureState()</c>。</summary>
+    public QuestBookState QuestBook { get; set; } = new();
+
+    /// <summary>金币。原版 <c>session.money</c>。</summary>
+    public int Money { get; set; }
+
+    /// <summary>从开局累计的游戏时间（毫秒）。</summary>
+    public long GameTimeMs { get; set; }
+
+    /// <summary>背包账本。原版 <c>session.bag.captureState()</c>。</summary>
+    public BagState Bag { get; set; } = new();
+
+    /// <summary>主角角色卡。原版 <c>session.hero?.captureState()</c>。</summary>
+    public BattleCharacterState? Hero { get; set; }
+
+    /// <summary>技能配置。原版 <c>session.skills.captureState()</c>。</summary>
+    public SkillConfigurationState? Skills { get; set; }
+
+    /// <summary>队伍名册。原版 <c>session.party?.captureState()</c>。</summary>
+    public PartyState? Party { get; set; }
+
+    /// <summary>限定库存。原版 <c>session.shops.captureState()</c>。</summary>
+    public ShopVisitsState Shops { get; set; } = new();
+}

@@ -1,0 +1,145 @@
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using Godot;
+using InotiaStory.Domain.Story;
+
+namespace InotiaStory.Ui;
+
+/// <summary>
+/// 任务弹窗：接任务／任务完成时把标题与正文拍在屏幕中间，按确定收下。
+/// 正文用任务表里的 <c>description</c>，控制码照旧走 <see cref="StoryText"/>。
+/// </summary>
+public partial class QuestPopup : Control
+{
+    /// <summary>无头验证时不等按键。</summary>
+    public bool AutoConfirm { get; set; }
+
+    private PanelContainer _panel = null!;
+    private Label _title = null!;
+    private RichTextLabel _body = null!;
+    private TaskCompletionSource<bool>? _confirm;
+
+    public override void _Ready()
+    {
+        SetAnchorsPreset(LayoutPreset.Center);
+        MouseFilter = MouseFilterEnum.Stop;
+
+        _panel = new PanelContainer { Name = "Panel" };
+        _panel.AddThemeStyleboxOverride("panel", CreateStyle());
+        AddChild(_panel);
+
+        var margin = new MarginContainer();
+        foreach (var side in new[] { "margin_left", "margin_right", "margin_top", "margin_bottom" })
+            margin.AddThemeConstantOverride(side, 22);
+        _panel.AddChild(margin);
+
+        var column = new VBoxContainer();
+        column.AddThemeConstantOverride("separation", 10);
+        margin.AddChild(column);
+
+        _title = new Label { Name = "Title", HorizontalAlignment = HorizontalAlignment.Center };
+        _title.AddThemeFontSizeOverride("font_size", 19);
+        _title.AddThemeColorOverride("font_color", new Color(1f, 0.84f, 0.45f));
+        column.AddChild(_title);
+
+        _body = new RichTextLabel
+        {
+            Name = "Body",
+            BbcodeEnabled = true,
+            ScrollActive = false,
+            CustomMinimumSize = new Vector2(460f, 0f),
+            FitContent = true,
+        };
+        _body.AddThemeFontSizeOverride("normal_font_size", 16);
+        _body.AddThemeColorOverride("default_color", new Color(0.95f, 0.94f, 0.9f));
+        column.AddChild(_body);
+
+        var confirm = new Button
+        {
+            Name = "Confirm",
+            Text = "确定",
+            CustomMinimumSize = new Vector2(120f, 34f),
+            SizeFlagsHorizontal = SizeFlags.ShrinkCenter,
+        };
+        confirm.AddThemeFontSizeOverride("font_size", 16);
+        confirm.Pressed += Confirm;
+        column.AddChild(confirm);
+
+        Visible = false;
+    }
+
+    /// <summary>
+    /// 原版 <c>quest-popup.key</c>：空格或回车等于按下「确认」。只用鼠标才能关掉的窗
+    /// 对键盘玩家就是死路——剧情会一直停在这个弹窗上。
+    /// </summary>
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (_confirm is null || !Visible) return;
+
+        // 只认键盘：鼠标走按钮自己那条路（与原文一致），否则「点一下翻台词」的同一个
+        // 事件会连带把刚弹出来的窗一起收掉。
+        if (@event is not InputEventKey { Pressed: true, Keycode: Key.Space or Key.Enter or Key.Z }) return;
+
+        GetViewport().SetInputAsHandled();
+        Confirm();
+    }
+
+    private void Confirm()
+    {
+        if (_confirm is null) return;
+
+        Visible = false;
+        var pending = _confirm;
+        _confirm = null;
+        pending.TrySetResult(true);
+    }
+
+    /// <summary>展示一个任务并等确定。<paramref name="kind"/> 是 start / complete。</summary>
+    public Task ShowAsync(QuestDefinition quest, string kind) => ShowAsync(quest, kind, receipt: null);
+
+    /// <summary>交付完成时的重载：把奖励回执列在正文下面。</summary>
+    public async Task ShowAsync(QuestDefinition quest, string kind, RewardReceipt? receipt)
+    {
+        if (AutoConfirm) return;
+
+        _title.Text = kind == "complete" ? $"任务完成：{quest.Title}" : $"新任务：{quest.Title}";
+        _body.Text = StoryText.Bbcode(quest.Description);
+
+        if (receipt is not null)
+        {
+            var lines = new List<string>();
+            if (receipt.Experience > 0) lines.Add($"经验 {receipt.Experience}");
+            if (receipt.Money > 0) lines.Add($"金币 {receipt.Money}");
+            foreach (var item in receipt.Items) lines.Add($"{item.Item}×{item.Quantity}");
+
+            if (lines.Count > 0)
+                _body.Text += $"\n[color=#f2c14e]—— 奖励 ——————\n{string.Join("\n", lines)}[/color]";
+        }
+
+        Recenter();
+        Visible = true;
+
+        _confirm = new TaskCompletionSource<bool>();
+        await _confirm.Task;
+    }
+
+    private void Recenter()
+    {
+        var size = _panel.GetCombinedMinimumSize();
+        _panel.Position = -size / 2f;
+        _panel.Size = size;
+    }
+
+    private static StyleBoxFlat CreateStyle()
+    {
+        var style = new StyleBoxFlat
+        {
+            BgColor = new Color(0.07f, 0.08f, 0.11f, 0.96f),
+            BorderColor = new Color(0.62f, 0.55f, 0.36f, 0.95f),
+        };
+
+        style.SetBorderWidthAll(2);
+        style.SetCornerRadiusAll(6);
+        return style;
+    }
+}

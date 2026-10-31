@@ -1,0 +1,4058 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using InotiaStory.Domain;
+using InotiaStory.Domain.Character;
+using InotiaStory.Domain.Combat;
+using InotiaStory.Domain.Content;
+using InotiaStory.Domain.Party;
+using InotiaStory.Domain.Story;
+using InotiaStory.Domain.Ui;
+using InotiaStory.Domain.World;
+using InotiaStory.Domain.Tests;
+
+// 领域层自测。刻意不引入测试框架：只用 dotnet run 就能跑，和原项目用 node:test
+// 不装库是同一个取舍——换机器、换 CI 都不用先还原一堆包。
+var run = new Harness();
+
+// --mainline：主线走查，不跑断言，只把主线从头走到走不动为止并打印报告。
+if (args.Contains("--mainline"))
+{
+    var contentRoot = FindContentRoot();
+    if (contentRoot is null)
+    {
+        Console.WriteLine("没找到 public/content，无法走查主线");
+        return 1;
+    }
+
+    return MainlineAudit.Run(contentRoot);
+}
+
+run.Case("开阔地中心可以站", () =>
+{
+    var grid = Grid([
+        "...",
+        "...",
+        "...",
+    ]);
+    run.True(grid.CanStandOnTerrain(24, 24));
+});
+
+run.Case("越出地图边界一律不可站", () =>
+{
+    var grid = Grid([
+        "...",
+        "...",
+        "...",
+    ]);
+    run.False(grid.CanStandOnTerrain(-4, 24));
+    run.False(grid.CanStandOnTerrain(48 + 8, 24));
+    run.False(grid.CanStandOnTerrain(24, -4));
+});
+
+run.Case("窄足底可以贴住墙，再靠近就会被挡住", () =>
+{
+    // 第 0 列是墙，占 x 0..16。脚点半边长 4 像素，所以 x=20 时足底刚好从 16 开始。
+    var grid = Grid([
+        "#...",
+        "#...",
+        "#...",
+    ]);
+    run.True(grid.CanStandOnTerrain(20, 24), "足底左缘压在墙的右边界上应该算站得住");
+    run.False(grid.CanStandOnTerrain(18, 24), "足底探进墙里应该站不住");
+});
+
+run.Case("矩形跨格时任意一格挡住就不可站", () =>
+{
+    var grid = Grid([
+        "...",
+        "..#",
+        "...",
+    ]);
+    // 从 (0,16) 起 40×16 的横条会同时盖住第 1 行的两格。
+    run.False(grid.CanStandInRect(new Rect(0, 16, 40, 16)));
+    // 只盖住前两格的横条可以站。
+    run.True(grid.CanStandInRect(new Rect(0, 16, 30, 16)));
+});
+
+run.Case("斜走被挡住一轴时，另一轴仍然滑出去", () =>
+{
+    // 第 2 列整列是墙：往东南走时横轴被挡，纵轴照常。
+    var grid = Grid([
+        "..#",
+        "..#",
+        "..#",
+    ]);
+    var moved = MovementSolver.Step(grid, new Vec2(24, 8), new Vec2(4, 4));
+    run.Equal(0f, moved.X, "横轴应被墙挡住");
+    run.Equal(4f, moved.Y, "纵轴应照常前进");
+});
+
+run.Case("两个轴都通时整段位移都生效", () =>
+{
+    var grid = Grid([
+        "...",
+        "...",
+        "...",
+    ]);
+    var moved = MovementSolver.Step(grid, new Vec2(8, 8), new Vec2(3, 2));
+    run.Equal(3f, moved.X);
+    run.Equal(2f, moved.Y);
+});
+
+run.Case("八方向输入归一化后不比分单轴更快", () =>
+{
+    var diagonal = MovementSolver.NormalizeAxis(new Vec2(1, 1));
+    run.Near(1f, diagonal.Length, 1e-5f);
+    var single = MovementSolver.NormalizeAxis(new Vec2(1, 0));
+    run.Equal(1f, single.X);
+});
+
+run.Case("通行表比行列数短时不越界，按挡住处理", () =>
+{
+    var lenient = new MapDefinition
+    {
+        TileSize = 16,
+        Columns = 4,
+        Rows = 4,
+        Blocked = [],
+    };
+    var grid = new CollisionGrid(lenient);
+    run.False(grid.CanStandOnTerrain(8, 8), "缺数据时宁可不让人站，也不要抛异常");
+});
+
+run.Case("真实内容能按当前字段名解析出来", () =>
+{
+    var root = FindContentRoot();
+    if (root is null)
+    {
+        Console.WriteLine("      跳过：没找到 public/content，说明测试不是在仓库里跑的");
+        return;
+    }
+
+    var mapPath = Path.Combine(root, "content", "maps", "shadow-camp.json");
+    var map = JsonSerializer.Deserialize<MapDefinition>(File.ReadAllText(mapPath))!;
+
+    run.Equal("shadow-camp", map.Id);
+    run.Equal(25, map.Columns);
+    run.Equal(30, map.Rows);
+    run.Equal(400, map.Width);
+    run.Equal(480, map.Height);
+    run.Equal(25 * 30, map.Blocked.Length, "blocked 应覆盖整张图");
+    run.True(map.Features.Length > 0, "景物没解析出来说明字段名对不上");
+    run.Equal(16, map.TileSize);
+
+    // 剧情起点 (120, 312) 必须站得住，否则一进游戏就卡在墙里。
+    var grid = new CollisionGrid(map);
+    run.True(grid.CanStandOnTerrain(120, 312), "剧情起点不可站");
+
+    var world = JsonSerializer.Deserialize<WorldIndex>(
+        File.ReadAllText(Path.Combine(root, "content", "world.json")))!;
+    run.True(world.Maps.Length > 400, "地图清单条数异常");
+    run.True(world.Actors.ContainsKey("kiyan"), "主角定义没解析出来");
+    run.True(world.Actors["kiyan"].Clips.ContainsKey("walk-south"), "行走片段缺失");
+});
+
+run.Case("空地上能直线走到目标", () =>
+{
+    var grid = Grid([
+        "..........",
+        "..........",
+        "..........",
+    ]);
+    var path = Pathfinding.Find(new Vec2(16, 24), new GoalQuery(grid, new Vec2(120, 24)));
+    run.True(path is not null, "空地上不该找不到路");
+    run.True(path!.Count > 0);
+
+    // 终点判定是「距目标一格以内」，所以路点会停在目标前 8 像素，这是原实现的口径。
+    run.True(GoalQuery.Distance(path[^1], new Vec2(120, 24)) <= 8.01f, "路点应落在目标一格以内");
+    run.Near(24f, path[^1].Y, 0.01f, "直线行走不该偏离同一横行");
+});
+
+run.Case("遇到墙会绕行，而不是直接穿过去", () =>
+{
+    var grid = Grid([
+        "..........",
+        ".#######..",
+        "..........",
+    ]);
+    var start = new Vec2(8, 24);
+    var path = Pathfinding.Find(start, new GoalQuery(grid, new Vec2(152, 24)));
+    run.True(path is not null, "绕行路径不该为空");
+    run.True(PathLength(start, path!) > 160f, "直线距离 144，绕行必然更长");
+});
+
+run.Case("目标被围死时判为不可达", () =>
+{
+    var grid = Grid([
+        ".....",
+        ".###.",
+        ".#.#.",
+        ".###.",
+        ".....",
+    ]);
+    var path = Pathfinding.Find(new Vec2(8, 8), new GoalQuery(grid, new Vec2(40, 40)));
+    run.True(path is null, "围死的目标应该判不可达，而不是绕不完的圈");
+});
+
+run.Case("斜行不能从两个障碍的夹角穿过去", () =>
+{
+    var grid = Grid([
+        ".....",
+        "..#..",
+        ".#...",
+        ".....",
+    ]);
+    var start = new Vec2(24, 24);
+    var path = Pathfinding.Find(start, new GoalQuery(grid, new Vec2(40, 40)));
+    run.True(path is not null, "这两块墙之间应该还能绕过去");
+
+    var straight = MathF.Sqrt(16f * 16f + 16f * 16f);
+    var length = PathLength(start, path!);
+    run.True(length > straight + 8f, $"直线 {straight:F1}，实际 {length:F1}：说明是绕行而不是斜穿");
+});
+
+run.Case("预算用尽时返回 pending，不能当成无路", () =>
+{
+    var grid = Grid([
+        "..........",
+        "..........",
+        "..........",
+    ]);
+    var search = new PathSearch(new Vec2(16, 24), new GoalQuery(grid, new Vec2(140, 24)));
+
+    var first = search.Step(1);
+    run.Equal(PathStatus.Pending, first.Status, "只给 1 个节点预算，不该立刻下结论");
+
+    var rounds = 0;
+    while (!search.IsComplete && rounds++ < 5000) search.Step(64);
+    run.True(search.IsComplete, "分帧累加预算后应该能搜完");
+});
+
+run.Case("走位能真的走到终点", () =>
+{
+    var grid = Grid([
+        "..........",
+        "..........",
+        "..........",
+    ]);
+    var speed = 8f * 1000f / 60f;
+    var start = new Vec2(16, 24);
+    var route = new WalkRoute(grid, start, new Vec2(120, 24), speed);
+    var position = start;
+    var frames = 0;
+
+    while (route.State == WalkState.Walking && frames++ < 3000)
+    {
+        var waypoint = route.Next(position, 1000f / 60f);
+        if (waypoint is null) continue;
+
+        var toTarget = waypoint.Value - position;
+        var distance = toTarget.Length;
+        if (distance < 1e-4f) continue;
+
+        var step = MathF.Min(speed / 60f, distance);
+        position += new Vec2(toTarget.X / distance * step, toTarget.Y / distance * step);
+    }
+
+    run.Equal(WalkState.Arrived, route.State, $"最终状态 {route.State}，停在 ({position.X:F1}, {position.Y:F1})");
+});
+
+run.Case("四向角色的朝东片段靠自身镜像位，不被摆放点翻转抵消", () =>
+{
+    var actor = new ActorDefinition();
+    actor.Clips["walk-west"] = new ActorClip { FrameWidth = 39, FrameHeight = 43, Frames = 8 };
+    actor.Clips["walk-east"] = new ActorClip { FrameWidth = 39, FrameHeight = 43, Frames = 8, MirrorX = true };
+
+    var east = actor.Clips["walk-east"];
+    var west = actor.Clips["walk-west"];
+
+    run.True(actor.IsDirectional, "有东西向片段就该算四向素材");
+    run.True(actor.IsMirrored(east, false), "朝东的图要靠片段自带的镜像位翻出来");
+    run.False(actor.IsMirrored(west, false));
+    run.True(actor.IsMirrored(east, true), "摆放点的 flip 不能把东西向镜像抵消掉");
+    run.False(actor.IsMirrored(west, true), "四向角色应忽略摆放点的 flip");
+});
+
+run.Case("单向素材仍然听摆放点的翻转", () =>
+{
+    var torch = new ActorDefinition();
+    torch.Clips["idle-south"] = new ActorClip { FrameWidth = 32, FrameHeight = 32, Frames = 4 };
+
+    run.False(torch.IsDirectional);
+    run.False(torch.IsMirrored(torch.Clips["idle-south"], false));
+    run.True(torch.IsMirrored(torch.Clips["idle-south"], true));
+});
+
+run.Case("真实主角的朝东片段确实带镜像位", () =>
+{
+    var root = FindContentRoot();
+    if (root is null)
+    {
+        Console.WriteLine("      跳过：没找到 public/content");
+        return;
+    }
+
+    var world = JsonSerializer.Deserialize<WorldIndex>(
+        File.ReadAllText(Path.Combine(root, "content", "world.json")))!;
+    var hero = world.Actors["kiyan"];
+
+    run.True(hero.IsDirectional);
+    run.True(hero.Clips["walk-east"].MirrorX, "walk-east 若不带镜像位，人往右走会背对行进方向");
+    run.False(hero.Clips["walk-west"].MirrorX);
+});
+
+run.Case("会话记住位置与朝向，换图才增加访问次数", () =>
+{
+    var session = new Session();
+
+    session.EnterMap("shadow-camp", new Vec2(120, 312), "south");
+    run.Equal("shadow-camp", session.MapId);
+    run.Equal(1, session.Visit, "第一次进图算第一次访问");
+
+    // 同图重建不该算新访问，否则地图上的限时刷新会被反复重置。
+    session.EnterMap("shadow-camp", new Vec2(200, 200), "east");
+    run.Equal(1, session.Visit);
+    run.Equal(200f, session.Position.X, "落点应更新");
+    run.Equal("east", session.Facing);
+
+    session.EnterMap("shadow-forest-west", new Vec2(40, 168), "west");
+    run.Equal(2, session.Visit, "换图应增加访问次数");
+});
+
+run.Case("会话时间只前进不回退", () =>
+{
+    var session = new Session();
+    session.Advance(16);
+    session.Advance(17);
+    run.Equal(33L, session.GameTimeMs);
+
+    session.Advance(-5);
+    run.Equal(33L, session.GameTimeMs, "负数增量不该把时间拨回去");
+});
+
+run.Case("千分比运算按向零截断", () =>
+{
+    var increase = new CombatOperation { Kind = "increase-thousandth", RatePerThousand = 250 };
+    run.Equal(125, CombatOperations.Apply(100, increase));
+
+    var decrease = new CombatOperation { Kind = "decrease-thousandth", RatePerThousand = 300 };
+    run.Equal(63, CombatOperations.Apply(90, decrease), "90×0.7=63，不该四舍五入成 63.0 以外的值");
+
+    var divide = new CombatOperation { Kind = "divide", Divisor = 0 };
+    run.Equal(0, CombatOperations.Apply(100, divide), "除数为零时原版给 0，不抛异常");
+});
+
+run.Case("技能基础值取物理与魔法中较大的一条", () =>
+{
+    var best = DamageFormula.BestNormalDamage(100, 500, 0, 40, 0);
+    run.Equal(150, best, "物攻 100 加 50% 增幅 = 150，高于魔攻 40");
+});
+
+run.Case("五维贡献按权重求和再除十截断", () =>
+{
+    var unit = new NumericUnit
+    {
+        Effect = "damage",
+        Source = "physicalAttack",
+        AttributeWeights = new Dictionary<string, int> { ["strength"] = 5, ["dexterity"] = 3 },
+        Ranks = [new DamageRank { FixedAddition = 7 }],
+    };
+    var attributes = new PrimaryAttributes { Strength = 13, Dexterity = 9 };
+
+    var prepared = DamageFormula.Prepare(unit, 1, attributes)!;
+    run.Equal(9, prepared.WeightedAddition, "(5×13 + 3×9) / 10 = 9.2，截断为 9");
+    run.Equal(7, prepared.FixedAddition);
+    run.Equal(116, DamageFormula.Resolve(prepared, 100), "100 + 9 + 7");
+});
+
+run.Case("治疗不吃固定加值", () =>
+{
+    var unit = new NumericUnit
+    {
+        Effect = "heal",
+        Source = "magicAttack",
+        Ranks = [new DamageRank { FixedAddition = 50 }],
+    };
+
+    var prepared = DamageFormula.Prepare(unit, 1, new PrimaryAttributes())!;
+    run.Equal(0, prepared.FixedAddition, "治疗量由权重和运算决定，固定加值被忽略");
+});
+
+run.Case("命中率高的攻击必定命中，并按抗性减伤", () =>
+{
+    var attacker = new Fighter { Level = 10, PhysicalAttack = 200, HitBase = 100 };
+    var target = new Fighter { Level = 10, PhysicalResistance = 500, EvasionBase = 0 };
+
+    var hit = HitResolver.RollPhysical(attacker, target, () => 0.5);
+    run.Equal(HitKind.Hit, hit.Kind);
+    run.Equal(100, hit.Damage, "200 点伤害被 50% 抗性砍半");
+});
+
+run.Case("闪避值高到一定程度就会落空", () =>
+{
+    var attacker = new Fighter { Level = 10, PhysicalAttack = 200, HitBase = 100 };
+    var target = new Fighter { Level = 10, EvasionBase = 0, EvasionBonus = 750 };
+
+    var hit = HitResolver.RollPhysical(attacker, target, () => 0.5);
+    run.Equal(HitKind.Miss, hit.Kind, "750 闪避加成应把 500 的掷点吃掉");
+});
+
+run.Case("暴击按暴击率触发，伤害再乘暴击倍率", () =>
+{
+    var attacker = new Fighter { Level = 10, PhysicalAttack = 100, HitBase = 100, CriticalRate = 500, CriticalDamage = 1000 };
+    var target = new Fighter { Level = 10, EvasionBase = 0 };
+
+    var critical = HitResolver.RollPhysical(attacker, target, () => 0.3);
+    run.Equal(HitKind.Critical, critical.Kind);
+    run.Equal(200, critical.Damage, "100 点基础伤害乘 2 倍暴击");
+
+    var normal = HitResolver.RollPhysical(attacker, target, () => 0.9);
+    run.Equal(HitKind.Hit, normal.Kind, "掷点高过暴击率就是普攻");
+});
+
+run.Case("盾挡会落在普攻之前的判定顺序里", () =>
+{
+    var attacker = new Fighter { Level = 10, PhysicalAttack = 100, HitBase = 100 };
+    var target = new Fighter { Level = 10, EvasionBase = 0, ShieldBlock = 500 };
+
+    var blocked = HitResolver.RollPhysical(attacker, target, () => 0.3);
+    run.Equal(HitKind.ShieldBlock, blocked.Kind);
+    run.True(blocked.Damage < 100, $"盾挡应该减伤，实际 {blocked.Damage}");
+});
+
+run.Case("防御换算成减伤比例", () =>
+{
+    var resolved = new Fighter { Level = 10, Defense = 220, DefenseRate = 0 }.Resolved();
+    // 1000×220 /(220 + 20×13) = 458，即约 45.8% 减伤。
+    run.Equal(458, resolved.PhysicalResistance);
+});
+
+run.Case("冷却按有效帧数计算，到帧即可用", () =>
+{
+    var cooldowns = new CooldownStore();
+    cooldowns.Start("basic", 100, 800, 0);
+    run.False(cooldowns.IsReady("basic", 79));
+    run.True(cooldowns.IsReady("basic", 80), "加速到 80% 后 100 帧变 80 帧");
+    run.Equal(10, cooldowns.RemainingFrames("basic", 70));
+});
+
+run.Case("战斗时钟只推进整数帧，余数留到下次", () =>
+{
+    var clock = new CombatClock();
+    clock.Advance(100);
+    run.Equal(1L, clock.Frame, "100 毫秒是 1 帧，余 40");
+    clock.Advance(20);
+    run.Equal(2L, clock.Frame, "余的 40 加上 20 凑满第二帧");
+});
+
+run.Case("角色面板按职业基础五维算出真实数值", () =>
+{
+    var catalog = new CharacterStatsCatalog
+    {
+        Classes = new Dictionary<string, ClassAttributes>
+        {
+            ["dark-knight"] = new() { Strength = 13, Dexterity = 9, Vitality = 12, Intelligence = 9, Mentality = 5 },
+        },
+    };
+
+    var panel = CharacterPanel.Calculate(catalog, new ItemCatalog(), "dark-knight", 1);
+
+    // 徒手：力量 13×0.5 截断得 6，敏捷 9 折半得 4。
+    run.Equal(10, panel.PhysicalAttack);
+    run.Equal(640 + 72 * 1 + 80 * 12, panel.MaxHealth);
+    run.Equal(12, panel.BaseDefense);
+    run.Equal(130, panel.PhysicalResistance, "1000×12/(12+20×(1+3)) = 130");
+    run.Equal(56, panel.HitBase, "4×(敏捷 9 + 精力 5)");
+    run.Equal(926, panel.HitRate);
+    run.Equal(173, panel.EvasionRate);
+});
+
+run.Case("等级只影响含等级的项", () =>
+{
+    var catalog = new CharacterStatsCatalog
+    {
+        Classes = new Dictionary<string, ClassAttributes>
+        {
+            ["dark-knight"] = new() { Strength = 13, Dexterity = 9, Vitality = 12, Intelligence = 9, Mentality = 5 },
+        },
+    };
+
+    var level1 = CharacterPanel.Calculate(catalog, new ItemCatalog(), "dark-knight", 1);
+    var level10 = CharacterPanel.Calculate(catalog, new ItemCatalog(), "dark-knight", 10);
+
+    run.Equal(level1.MaxHealth + 72 * 9, level10.MaxHealth, "每级加 72 点血");
+    run.Equal(level1.PhysicalAttack, level10.PhysicalAttack, "五维没变，攻击不该变");
+    run.True(level10.PhysicalResistance < level1.PhysicalResistance, "等级越高，同样的防御提供的减伤越低");
+});
+
+run.Case("自己加的点会算进五维和派生值", () =>
+{
+    var catalog = new CharacterStatsCatalog
+    {
+        Classes = new Dictionary<string, ClassAttributes>
+        {
+            ["dark-knight"] = new() { Strength = 13, Dexterity = 9, Vitality = 12, Intelligence = 9, Mentality = 5 },
+        },
+    };
+
+    var allocated = new PrimaryAttributes { Strength = 5 };
+    var panel = CharacterPanel.Calculate(catalog, new ItemCatalog(), "dark-knight", 1, allocated);
+
+    run.Equal(18, panel.Attributes.Strength);
+    run.Equal(13, panel.PhysicalAttack, "力量 18×0.5 截断得 9，加敏捷 4");
+});
+
+run.Case("初始装备按原版公式得出真实面板", () =>
+{
+    var root = FindContentRoot();
+    if (root is null)
+    {
+        Console.WriteLine("      跳过：没找到 public/content");
+        return;
+    }
+
+    var stats = JsonSerializer.Deserialize<CharacterStatsCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "character-stats.json")))!;
+    var items = JsonSerializer.Deserialize<ItemCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
+
+    // 开局装备由背包铺开（原版 Session.bag 是唯一账本），面板从背包读。
+    var bag = new Bag(() => { }, items, "dark-knight", seed: true,
+        new EquipmentBagRules(stats, items, "dark-knight"));
+    run.Equal(2, bag.WornIds.Count, "黑暗骑士开局是长剑 + 盾");
+    run.Equal("basic-longsword", bag.WornInstances["main-hand"].ItemId);
+    run.Equal("basic-shield", bag.WornInstances["off-hand"].ItemId);
+
+    var panel = CharacterPanel.Calculate(stats, items, "dark-knight", 1, null, bag.WornInstances);
+
+    run.Equal("longsword", panel.WeaponKind);
+    run.Equal(18, panel.PhysicalAttack, "武器 7 + 力量 13×0.6 截断 7 + 敏捷 9 折半 4");
+    run.Equal(19, panel.MagicAttack, "魔法 5 + 智力 9 + 精力 5");
+    run.Equal(24, panel.BaseDefense, "盾 12 + 体力 12");
+    run.Equal(230, panel.PhysicalResistance, "1000×24/(24+20×(1+3))");
+    run.Equal(956, panel.HitRate, "命中基础 56，加成 30");
+    run.Equal(70, panel.CriticalRate, "默认 30 + 长剑 40");
+    run.Equal(120, panel.ShieldBlock);
+    run.True(panel.OffHandShield, "副手是盾时盾挡才生效");
+    run.Equal(1672, panel.MaxHealth);
+});
+
+run.Case("武器种类决定五维换算系数", () =>
+{
+    var catalog = new CharacterStatsCatalog
+    {
+        Classes = new Dictionary<string, ClassAttributes>
+        {
+            ["dark-knight"] = new() { Strength = 13, Dexterity = 9, Vitality = 12, Intelligence = 9, Mentality = 5 },
+        },
+        Equipment = new Dictionary<string, EquipmentNumbers>
+        {
+            ["two"] = new() { Attack = 0 },
+            ["long"] = new() { Attack = 0 },
+            ["staff"] = new() { Attack = 0 },
+        },
+    };
+
+    var items = new ItemCatalog
+    {
+        Items = new Dictionary<string, ItemDefinition>
+        {
+            ["two"] = new() { Kind = "two-handed", Equipment = new EquipmentSlotDefinition { Slot = "main-hand" } },
+            ["long"] = new() { Kind = "longsword", Equipment = new EquipmentSlotDefinition { Slot = "main-hand" } },
+            ["staff"] = new() { Kind = "staff", Equipment = new EquipmentSlotDefinition { Slot = "main-hand" } },
+        },
+    };
+
+    CharacterPanel With(string? itemId)
+    {
+        var worn = new Dictionary<string, ItemInstance>();
+        if (itemId is not null) worn["main-hand"] = new ItemInstance { Id = "t", ItemId = itemId };
+        return CharacterPanel.Calculate(catalog, items, "dark-knight", 1, null, worn);
+    }
+
+    // 力量 13：双手 700‰ 得 9、长剑 600‰ 得 7、其余 500‰ 得 6；敏捷 9 一律折半得 4。
+    run.Equal(13, With("two").PhysicalAttack);
+    run.Equal(11, With("long").PhysicalAttack);
+    run.Equal(10, With("staff").PhysicalAttack, "法杖按 500‰ 计力量");
+    run.Equal(10, With(null).PhysicalAttack, "徒手同样 500‰");
+
+    // 法杖给智力 600‰、精力 600‰；长剑满额（各 9 与 5），徒手两项都是 0。
+    run.Equal(8, With("staff").MagicAttack);
+    run.Equal(0, With(null).MagicAttack, "空手没有魔攻");
+});
+
+run.Case("同一身份掷出的词条每次都一样", () =>
+{
+    var first = new SeededRandom("battle:dark-knight:basic-longsword:1");
+    var second = new SeededRandom("battle:dark-knight:basic-longsword:1");
+
+    for (var index = 0; index < 8; index++) run.Equal(first.Next(0, 1000), second.Next(0, 1000));
+
+    // 身份不同就该是另一条序列，否则所有装备会共用同一组词条。
+    run.True(new SeededRandom("battle:dark-knight:basic-shield:1").Next(0, 1000000) !=
+             new SeededRandom("battle:dark-knight:basic-longsword:1").Next(0, 1000000));
+});
+
+run.Case("强化等级按卷轴规则加攻击", () =>
+{
+    var definition = new EquipmentNumbers { Attack = 7 };
+    var entry = new ItemInstance
+    {
+        Id = "x",
+        ItemId = "basic-longsword",
+        Enhancement = 5,
+        Numbers = new ItemNumbers
+        {
+            EnhancementRule = new EnhancementRule { Step = 1, Threshold = 3, Extra = 1 },
+        },
+    };
+
+    // 5×1 + (5−3+1)×1 = 8，加基础 7 得 15。
+    run.Equal(15, EquipmentPowerCalculator.Power(definition, entry).Attack);
+
+    // 没有卷轴规则时强化不生效——装备不是凭空 +N。
+    entry.Numbers.EnhancementRule = null;
+    run.Equal(7, EquipmentPowerCalculator.Power(definition, entry).Attack);
+});
+
+run.Case("装备校验拦住职业、槽位与等级不符", () =>
+{
+    var sword = new ItemDefinition
+    {
+        Name = "长剑",
+        Level = 1,
+        Equipment = new EquipmentSlotDefinition { Slot = "main-hand", Classes = ["dark-knight", "warrior"] },
+    };
+    var lateSword = new ItemDefinition
+    {
+        Name = "晚熟长剑",
+        Level = 20,
+        Equipment = new EquipmentSlotDefinition { Slot = "main-hand", Classes = ["dark-knight"] },
+    };
+
+    var catalog = new ItemCatalog
+    {
+        Items = new Dictionary<string, ItemDefinition> { ["sword"] = sword, ["late-sword"] = lateSword },
+    };
+    var bag = new Bag(() => { }, catalog, "dark-knight",
+        rules: new EquipmentBagRules(new CharacterStatsCatalog(), catalog, "dark-knight", () => 1));
+    bag.Add("sword");
+    bag.Add("late-sword");
+    var swordId = bag.Entries.First(entry => entry.ItemId == "sword").Id;
+    var lateId = bag.Entries.First(entry => entry.ItemId == "late-sword").Id;
+
+    run.Equal(null, bag.EquipProblem(swordId, "main-hand"), "长剑 1 级能装");
+    run.True(bag.EquipProblem(swordId, "main-hand", classId: "warlock") is not null, "术士不该能装长剑");
+    run.True(bag.EquipProblem(swordId, "off-hand") is not null, "槽位不符要拦");
+    run.True(bag.EquipProblem(lateId, "main-hand") is not null, "等级不够要拦");
+});
+
+run.Case("剧本先执行命令再走分支", () =>
+{
+    const string json = """
+    {
+      "scripts": {
+        "s": {
+          "entry": "a",
+          "nodes": [
+            {
+              "id": "a",
+              "presentation": [],
+              "commands": [{ "type": "quest", "command": { "type": "accept", "quest": "q1" } }],
+              "exit": {
+                "type": "branch",
+                "condition": { "type": "quest", "quest": "q1", "status": "active" },
+                "then": { "script": "s", "node": "accepted" },
+                "otherwise": { "script": "s", "node": "missed" }
+              }
+            },
+            {
+              "id": "accepted",
+              "presentation": [{ "type": "dialogue", "text": "接下了" }],
+              "commands": [],
+              "exit": { "type": "end" }
+            },
+            {
+              "id": "missed",
+              "presentation": [{ "type": "dialogue", "text": "没接上" }],
+              "commands": [],
+              "exit": { "type": "end" }
+            }
+          ]
+        }
+      },
+      "quests": [ { "id": "q1", "title": "测试任务", "completion": "story" } ]
+    }
+    """;
+
+    var campaign = JsonSerializer.Deserialize<CampaignContent>(json)!;
+    var journal = new QuestJournal(campaign);
+    var director = new StoryDirector(campaign, journal);
+    director.Start("s");
+
+    var step = director.Next();
+    run.Equal("dialogue", step.Type);
+    run.Equal("接下了", StoryType.Text(step.Item, "text"), "命令先把任务置为进行中，分支才走 then");
+    run.Equal(QuestStatus.Active, journal.StatusOf("q1"));
+    run.Equal(StoryStepKind.End, director.Next().Kind, "节点演完就该结束");
+});
+
+run.Case("条件不成立时走 otherwise", () =>
+{
+    const string json = """
+    {
+      "scripts": {
+        "s": {
+          "entry": "a",
+          "nodes": [
+            {
+              "id": "a",
+              "presentation": [],
+              "commands": [],
+              "exit": {
+                "type": "branch",
+                "condition": { "type": "quest", "quest": "q1", "status": "completed" },
+                "then": { "script": "s", "node": "yes" },
+                "otherwise": { "script": "s", "node": "no" }
+              }
+            },
+            { "id": "yes", "presentation": [{ "type": "dialogue", "text": "是" }], "commands": [], "exit": { "type": "end" } },
+            { "id": "no", "presentation": [{ "type": "dialogue", "text": "否" }], "commands": [], "exit": { "type": "end" } }
+          ]
+        }
+      },
+      "quests": [ { "id": "q1", "title": "测试任务", "completion": "story" } ]
+    }
+    """;
+
+    var campaign = JsonSerializer.Deserialize<CampaignContent>(json)!;
+    var journal = new QuestJournal(campaign);
+
+    // 走真实指令把 q1 推到「已完成」：接取 → 可交付 → 结算。
+    journal.Accept("q1", "script");
+    journal.Ready("q1");
+    journal.Complete("q1");
+    run.Equal(QuestStatus.Completed, journal.StatusOf("q1"));
+
+    var director = new StoryDirector(campaign, journal);
+    director.Start("s");
+    run.Equal("是", StoryType.Text(director.Next().Item, "text"), "已完成就该走 then");
+});
+
+run.Case("没有背包系统时命令记进跳过清单", () =>
+{
+    var executor = new StoryCommandExecutor(new QuestJournal());
+    using var document = JsonDocument.Parse("""{ "type": "item-give", "item": "healing-potion-s", "quantity": 1 }""");
+    executor.Apply(document.RootElement);
+
+    run.Equal(0, executor.Applied.Count);
+    run.True(executor.Skipped.Contains("item-give"), "跳过的类型必须留痕，不能静默成功");
+});
+
+run.Case("文本控制码转成 BBCode 且不丢字", () =>
+{
+    var formatted = StoryText.Bbcode("$R刺杀$B伯爵&N第二行");
+    run.True(formatted.Contains("[color=#ff0000]刺杀"), "红色片段要转成 BBCode");
+    run.True(formatted.Contains("[/color]伯爵"), "颜色段要显式闭合");
+    run.True(formatted.Contains("伯爵\n第二行"), "&N 是换行");
+
+    run.Equal("刺杀伯爵\n第二行", StoryText.Plain("$R刺杀$B伯爵&N第二行"));
+    run.Equal("[点]", StoryText.Plain("[点]"), "方括号是正文，不该被吃掉");
+});
+
+run.Case("选项按玩家的值查 cases，没选就落第一项", () =>
+{
+    const string json = """
+    {
+      "scripts": {
+        "s": {
+          "entry": "ask",
+          "nodes": [
+            {
+              "id": "ask",
+              "presentation": [
+                { "type": "choice", "prompt": "想知道什么？", "options": [
+                  { "label": "关于升级", "value": "option-0" },
+                  { "label": "没事了", "value": "option-1" } ] }
+              ],
+              "commands": [],
+              "exit": {
+                "type": "choice",
+                "choice": "choice-1",
+                "cases": {
+                  "option-0": { "script": "s", "node": "explain" },
+                  "option-1": { "script": "s", "node": "bye" }
+                }
+              }
+            },
+            { "id": "explain", "presentation": [{ "type": "dialogue", "text": "升级要靠经验" }], "commands": [], "exit": { "type": "end" } },
+            { "id": "bye", "presentation": [{ "type": "dialogue", "text": "再见" }], "commands": [], "exit": { "type": "end" } }
+          ]
+        }
+      },
+      "quests": []
+    }
+    """;
+
+    var campaign = JsonSerializer.Deserialize<CampaignContent>(json)!;
+
+    var picked = new StoryDirector(campaign, new QuestJournal());
+    picked.Start("s");
+    var prompt = picked.Next();
+    run.Equal("choice", prompt.Type);
+    run.Equal("想知道什么？", StoryType.Text(prompt.Item, "prompt"));
+    picked.Choose("option-1");
+    run.Equal("再见", StoryType.Text(picked.Next().Item, "text"), "选第二项就该走 bye");
+
+    // 没有选过（或值不认识）时不能把玩家卡住，落第一项。
+    var fallback = new StoryDirector(campaign, new QuestJournal());
+    fallback.Start("s");
+    fallback.Next();
+    run.Equal("升级要靠经验", StoryType.Text(fallback.Next().Item, "text"));
+});
+
+run.Case("遭遇战把胜负分开续走", () =>
+{
+    const string json = """
+    {
+      "scripts": {
+        "s": {
+          "entry": "fight",
+          "nodes": [
+            {
+              "id": "fight",
+              "presentation": [],
+              "commands": [],
+              "exit": {
+                "type": "waitEncounter",
+                "encounter": {
+                  "id": "b1", "map": "m1", "status": "prepared",
+                  "spawns": [ { "id": "e0", "enemyId": "enemy-bat-1", "x": 100, "y": 100 } ]
+                },
+                "outcomes": {
+                  "won": { "script": "s", "node": "won" },
+                  "lost": { "script": "s", "node": "lost" }
+                }
+              }
+            },
+            { "id": "won", "presentation": [{ "type": "dialogue", "text": "赢了" }], "commands": [], "exit": { "type": "end" } },
+            { "id": "lost", "presentation": [{ "type": "dialogue", "text": "输了" }], "commands": [], "exit": { "type": "end" } }
+          ]
+        }
+      },
+      "quests": []
+    }
+    """;
+
+    var campaign = JsonSerializer.Deserialize<CampaignContent>(json)!;
+
+    var winner = new StoryDirector(campaign, new QuestJournal());
+    winner.Start("s");
+    var step = winner.Next();
+    run.Equal(StoryStepKind.Encounter, step.Kind);
+    run.Equal("b1", step.Encounter!.Id);
+    run.Equal(1, step.Encounter.Spawns.Count);
+    run.Equal("enemy-bat-1", step.Encounter.Spawns[0].EnemyId);
+    winner.ResolveEncounter(true);
+    run.Equal("赢了", StoryType.Text(winner.Next().Item, "text"), "胜利走 outcomes.won");
+
+    var loser = new StoryDirector(campaign, new QuestJournal());
+    loser.Start("s");
+    loser.Next();
+    loser.ResolveEncounter(false);
+    run.Equal("输了", StoryType.Text(loser.Next().Item, "text"), "败北走 outcomes.lost");
+});
+
+run.Case("击杀计数集齐后任务变为可交付", () =>
+{
+    const string json = """
+    {
+      "quests": [
+        {
+          "id": "hunt", "title": "猎杀行动",
+          "goals": [ { "id": "g", "kind": "defeat", "target": "enemy-wolf-1", "quantity": 2, "label": "头狼" } ]
+        }
+      ],
+      "scripts": {}
+    }
+    """;
+
+    var campaign = JsonSerializer.Deserialize<CampaignContent>(json)!;
+    var journal = new QuestJournal(campaign);
+    var tracker = new QuestTracker(campaign, journal);
+
+    run.Equal(null, tracker.Guidance(), "没接任务时没有指引");
+
+    journal.Accept("hunt");
+    run.Equal(0, tracker.ReportDefeat("enemy-other").Count, "打错目标不计数");
+
+    run.Equal(0, tracker.ReportDefeat("enemy-wolf-1").Count, "第一只还不够");
+    run.Equal(1, tracker.CountOf("hunt", "g"));
+
+    var ready = tracker.ReportDefeat("enemy-wolf-1");
+    run.Equal(1, ready.Count);
+    run.Equal("hunt", ready[0]);
+    run.Equal(QuestStatus.Ready, journal.StatusOf("hunt"), "数量集齐就该可交付");
+    run.Equal("头狼 2/2（可交付）", tracker.GoalText(campaign.FindQuest("hunt")!));
+    run.Equal("hunt", tracker.Guidance()!.Id);
+});
+
+run.Case("NPC 任务槽：可交付独占，其次主线，再次支线，最后进行中", () =>
+{
+    const string json = """
+    {
+      "quests": [
+        {
+          "id": "side-1", "title": "支线", "giver": "npc-a", "giverCharacterId": "npc-1",
+          "delivery": "npc-a", "deliveryCharacterId": "npc-1",
+          "goals": [ { "id": "g", "kind": "defeat", "target": "wolf", "quantity": 1 } ]
+        },
+        {
+          "id": "main-1", "title": "主线", "giver": "npc-a", "giverCharacterId": "npc-1",
+          "completion": "story", "goals": []
+        },
+        {
+          "id": "active-1", "title": "进行中", "giver": "npc-a", "giverCharacterId": "npc-1",
+          "delivery": "npc-a", "deliveryCharacterId": "npc-1", "progressText": "快去打狼",
+          "goals": [ { "id": "g", "kind": "defeat", "target": "boar", "quantity": 1 } ]
+        },
+        {
+          "id": "other", "title": "别人的任务", "giver": "npc-b", "giverCharacterId": "npc-2",
+          "completion": "story", "goals": []
+        }
+      ],
+      "questGroups": [ { "id": "g1", "kind": "main", "questIds": ["main-1"] } ],
+      "scripts": {}
+    }
+    """;
+
+    var campaign = JsonSerializer.Deserialize<CampaignContent>(json)!;
+    var journal = new QuestJournal(campaign);
+    var tracker = new QuestTracker(campaign, journal);
+
+    // 全都没接时：主线可接优先于支线可接。
+    run.Equal("main-1", NpcInteraction.QuestSlot(campaign, journal, "npc-a", "npc-1")!.Id);
+    run.Equal("other", NpcInteraction.QuestSlot(campaign, journal, "npc-b", "npc-2")!.Id,
+        "other 的发布人是 npc-b，槽要归它");
+    run.Null(NpcInteraction.QuestSlot(campaign, journal, "npc-x", null), "没人发布的 NPC 没有任务槽");
+
+    // 接了主线后：可接的支线顶到槽里。
+    journal.Accept("main-1");
+    run.Equal("side-1", NpcInteraction.QuestSlot(campaign, journal, "npc-a", "npc-1")!.Id);
+
+    // 支线可交付时独占整个槽。
+    journal.Accept("side-1");
+    journal.Accept("active-1");
+    tracker.ReportDefeat("wolf");
+    run.Equal("side-1", NpcInteraction.QuestSlot(campaign, journal, "npc-a", "npc-1")!.Id);
+
+    // 交付掉支线后：进行中的任务进槽（内容顺序里 main-1 先 Accept，排第一），说进度话。
+    journal.Complete("side-1");
+    run.Equal("main-1", NpcInteraction.QuestSlot(campaign, journal, "npc-a", "npc-1")!.Id);
+    run.Equal(InteractionPlan.PlanKind.Progress,
+        NpcInteraction.Interact(campaign, journal, "npc-a", "npc-1", null, null).Kind);
+});
+
+run.Case("交互计划：接取走脚本或直发，可交付结算，进行中给进度", () =>
+{
+    const string json = """
+    {
+      "quests": [
+        {
+          "id": "with-script", "title": "有脚本", "giver": "npc-a",
+          "offerScript": "offer:quest", "completeScript": "complete:quest",
+          "completion": "story", "goals": []
+        },
+        {
+          "id": "direct", "title": "直发", "giver": "npc-b",
+          "progressText": "还没好", "completion": "story", "goals": []
+        }
+      ],
+      "scripts": {}
+    }
+    """;
+
+    var campaign = JsonSerializer.Deserialize<CampaignContent>(json)!;
+    var journal = new QuestJournal(campaign);
+
+    var offer = NpcInteraction.Interact(campaign, journal, "npc-a", null, null, null);
+    run.Equal(InteractionPlan.PlanKind.PlayScript, offer.Kind);
+    run.Equal("offer:quest", offer.ScriptId);
+
+    var direct = NpcInteraction.Interact(campaign, journal, "npc-b", null, null, null);
+    run.Equal(InteractionPlan.PlanKind.Accept, direct.Kind);
+    run.Equal("direct", direct.QuestId);
+
+    journal.Accept("direct");
+    var progress = NpcInteraction.Interact(campaign, journal, "npc-b", null, null, null);
+    run.Equal(InteractionPlan.PlanKind.Progress, progress.Kind);
+    run.Equal("还没好", progress.Text);
+
+    journal.Ready("direct");
+    var complete = NpcInteraction.Interact(campaign, journal, "npc-b", null, null, null);
+    run.Equal(InteractionPlan.PlanKind.Complete, complete.Kind);
+
+    // 没任务的 NPC：说闲话，有 hint 用 hint，否则描述，再否则一路小心。
+    run.Equal("商店打烊了。", NpcInteraction.Interact(campaign, journal, "npc-c", null, "商店打烊了。", null).Text);
+    run.Equal("一路小心。", NpcInteraction.Interact(campaign, journal, "npc-c", null, null, null).Text);
+});
+
+run.Case("交付结算：收走交付物、发放奖励，物品不足不结算", () =>
+{
+    const string json = """
+    {
+      "quests": [
+        {
+          "id": "deliver", "title": "送信", "completion": "story",
+          "handoverItems": [ { "item": "letter", "quantity": 1 } ],
+          "rewards": { "experience": 100, "money": 50, "items": [ { "item": "sword", "quantity": 1 } ] },
+          "goals": []
+        }
+      ],
+      "scripts": {}
+    }
+    """;
+
+    var campaign = JsonSerializer.Deserialize<CampaignContent>(json)!;
+    var inventory = new Bag();
+    var journal = new QuestJournal(campaign) { Bag = inventory };
+
+    run.Null(NpcInteraction.Settle(campaign, journal, "deliver"), "没接的任务不能结算");
+
+    journal.Accept("deliver", "script");
+    journal.Ready("deliver");
+    run.Null(NpcInteraction.Settle(campaign, journal, "deliver"), "信没带够不能结算");
+
+    inventory.Add("letter", 1);
+    var receipt = NpcInteraction.Settle(campaign, journal, "deliver")!;
+    run.Equal(100, receipt.Experience);
+    run.Equal(500, receipt.Money, "体验版金币奖励放大 10 倍");
+    run.Equal(1, receipt.Items.Count);
+    run.Equal(("sword", 1), (receipt.Items[0].Item, receipt.Items[0].Quantity));
+
+    run.Equal(0, inventory.Count("letter"), "信交出去了");
+    run.Equal(1, inventory.Count("sword"), "奖励到包");
+    run.Equal(QuestStatus.Completed, journal.StatusOf("deliver"), "结算后任务完成");
+});
+
+run.Case("剧本命令：队伍、操控与穿脱都由角色卡结算", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var stats = ReadStats(root);
+    var items = JsonSerializer.Deserialize<ItemCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
+    var companions = JsonSerializer.Deserialize<CompanionCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "companions.json")))!;
+    var hero = new BattleCharacter("dark-knight", stats, items);
+    var party = new PartyRoster(hero, stats, items, companions, () => { });
+    var session = new Session { Bag = hero.Bag, Hero = hero, Party = party };
+    var executor = new StoryCommandExecutor(new QuestJournal(), hero.Bag, session);
+
+    static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement;
+
+    // 剧情入队：定义必须来自 companions.json 的 source: story。
+    var story = companions.Definitions.Values.First(definition => definition.SourceOrDefault == "story");
+    executor.Apply(Parse($$"""{"type":"party-join","companion":"{{story.Id}}"}"""));
+    run.True(party.Get($"story-{story.Id}") is not null, "剧情伙伴进了名册");
+    run.True(executor.Applied.Any(entry => entry.StartsWith("party-join")), "记进已执行清单");
+
+    executor.Apply(Parse($$"""{"type":"party-control","member":"story-{{story.Id}}"}"""));
+    run.Equal($"story-{story.Id}", party.ControlledId, "操控权交给剧情伙伴");
+
+    executor.Apply(Parse("""{"type":"health","member":"player","value":"full"}"""));
+    run.Equal(hero.Player.MaxHealth, hero.Player.Health, "value: full 回满");
+    executor.Apply(Parse("""{"type":"health","member":"player","value":5}"""));
+    run.Equal(5, hero.Player.Health, "指定数值");
+    executor.Apply(Parse("""{"type":"mana","member":"player","value":3}"""));
+    run.Equal(3, hero.Player.Mana);
+
+    // 穿装备：create 走 addEquipped，不带 create 则从背包里找那一件。
+    var gear = items.StartingEquipmentOf("dark-knight");
+    var mainHand = gear["main-hand"];
+    executor.Apply(Parse($$"""{"type":"equip","member":"player","item":"{{mainHand}}","slot":"main-hand","create":true}"""));
+    run.Equal(mainHand, hero.Bag.WornInstances["main-hand"].ItemId, "新建并穿上主手");
+
+    executor.Apply(Parse($$"""{"type":"unequip-destroy","member":"player","item":"{{mainHand}}"}"""));
+    run.True(!hero.Bag.EquipmentFor("player").ContainsKey("main-hand"), "卸下并销毁");
+
+    executor.Apply(Parse($$"""{"type":"party-leave","companion":"{{story.Id}}"}"""));
+    run.True(party.Get($"story-{story.Id}") is null, "剧情伙伴离队");
+});
+
+run.Case("剧本命令：物品与金钱给收都真入账", () =>
+{
+    var journal = new QuestJournal();
+    var inventory = new Bag();
+    var session = new Session();
+    var executor = new StoryCommandExecutor(journal, inventory, session);
+
+    static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement;
+
+    executor.Apply(Parse("""{"type":"item-give","item":"potion","quantity":2}"""));
+    run.Equal(2, inventory.Count("potion"));
+
+    executor.Apply(Parse("""{"type":"item-take","item":"potion","quantity":1}"""));
+    run.Equal(1, inventory.Count("potion"));
+
+    executor.Apply(Parse("""{"type":"item-take","item":"potion","quantity":5}"""));
+    run.Equal(1, inventory.Count("potion"), "不够就一个都不拿");
+
+    executor.Apply(Parse("""{"type":"item-take","item":"potion","quantity":5,"allowPartial":true}"""));
+    run.Equal(0, inventory.Count("potion"), "allowPartial 有多少拿多少");
+
+    session.GrantReward(0, 100);
+    executor.Apply(Parse("""{"type":"money-take","amount":30}"""));
+    run.Equal(70, session.Money);
+
+    executor.Apply(Parse("""{"type":"money-take","amount":500}"""));
+    run.Equal(70, session.Money, "钱不够不扣");
+    executor.Apply(Parse("""{"type":"money-take","amount":500,"allowPartial":true}"""));
+    run.Equal(0, session.Money, "allowPartial 清空");
+});
+
+run.Case("任务物品集齐后自动变可交付", () =>
+{
+    const string json = """
+    {
+      "quests": [
+        {
+          "id": "gather", "title": "采药",
+          "onAcceptItems": [ { "item": "empty-bag", "quantity": 1 } ],
+          "goals": [ { "id": "g", "kind": "item", "target": "herb", "quantity": 3, "label": "草药" } ]
+        }
+      ],
+      "scripts": {}
+    }
+    """;
+
+    var campaign = JsonSerializer.Deserialize<CampaignContent>(json)!;
+    var inventory = new Bag();
+    var journal = new QuestJournal(campaign) { Bag = inventory };
+    var tracker = new QuestTracker(campaign, journal);
+
+    journal.Accept("gather");
+    inventory.Add("herb", 2);
+    run.Equal(0, tracker.RefreshItemGoals(inventory).Count, "两棵不够");
+
+    inventory.Add("herb", 1);
+    var ready = tracker.RefreshItemGoals(inventory);
+    run.Equal(1, ready.Count);
+    run.Equal("gather", ready[0]);
+    run.Equal(QuestStatus.Ready, journal.StatusOf("gather"));
+
+    // 可交付之后不再刷新（结算前背包怎么变都不回退状态）。
+    run.Equal(0, tracker.RefreshItemGoals(inventory).Count);
+});
+
+run.Case("任务道具随剧本接取命令发放", () =>
+{
+    const string json = """
+    {
+      "quests": [
+        {
+          "id": "q", "title": "带东西跑腿", "completion": "story",
+          "onAcceptItems": [ { "item": "parcel", "quantity": 1 } ],
+          "goals": []
+        }
+      ],
+      "scripts": {
+        "s": {
+          "entry": "n1",
+          "nodes": [
+            {
+              "id": "n1", "presentation": [],
+              "commands": [ { "type": "quest", "command": { "type": "accept", "quest": "q" } } ],
+              "exit": { "type": "end" }
+            }
+          ]
+        }
+      }
+    }
+    """;
+
+    var campaign = JsonSerializer.Deserialize<CampaignContent>(json)!;
+    var inventory = new Bag();
+    var journal = new QuestJournal(campaign) { Bag = inventory };
+    var director = new StoryDirector(campaign, journal, inventory);
+
+    director.Start("s");
+    director.Next();
+
+    run.Equal(1, inventory.Count("parcel"), "接任务就应该拿到包裹");
+});
+
+run.Case("world 命令解析：place/remove/visibility/travel 全部落到 sink", () =>
+{
+    var placed = new List<WorldPlace>();
+    var removed = new List<(string Map, string? CharacterId, bool All)>();
+    var visibilities = new List<(string Map, string Actor, string? CharacterId, bool Visible)>();
+    var travels = new List<(string Map, float X, float Y)>();
+
+    var sink = new WorldCommandSpy(placed, removed, visibilities, travels);
+    var executor = new StoryCommandExecutor(new QuestJournal(), worldSink: sink);
+
+    static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement;
+
+    executor.Apply(Parse("""
+    {"type":"world","command":{"kind":"place","scope":"visit","entity":{
+        "id":"story-character-npc-40","actor":"darius","characterId":"npc-40",
+        "map":"shadow-forest-west","x":8,"y":136,"facing":"south","visible":true}}}
+    """));
+    executor.Apply(Parse("""
+    {"type":"world","command":{"kind":"remove-character","characterId":"npc-109","map":"shadow-forest-west","all":false}}
+    """));
+    executor.Apply(Parse("""
+    {"type":"world","command":{"kind":"actor-visibility","map":"silent-cave-depths","actor":"earl-grafton","characterId":"npc-109","visible":false}}
+    """));
+    executor.Apply(Parse("""
+    {"type":"world","command":{"kind":"travel","map":"shadow-camp","x":264,"y":344,"facing":"south"}}
+    """));
+    executor.Apply(Parse("""{"type":"world","command":{"kind":"audio-bgm","track":"x"}}"""));
+
+    run.Equal(1, placed.Count);
+    run.Equal(("story-character-npc-40", "shadow-forest-west", "darius", "npc-40", 8f, 136f, "south", true, "visit"),
+        (placed[0].EntityId, placed[0].Map, placed[0].Actor, placed[0].CharacterId,
+         placed[0].X, placed[0].Y, placed[0].Facing, placed[0].Visible, placed[0].Scope));
+
+    run.Equal(1, removed.Count);
+    run.Equal(("shadow-forest-west", "npc-109", false), removed[0]);
+
+    run.Equal(1, visibilities.Count);
+    run.Equal(("silent-cave-depths", "earl-grafton", "npc-109", false), visibilities[0]);
+
+    run.Equal(1, travels.Count);
+    run.Equal(("shadow-camp", 264f, 344f), travels[0]);
+
+    run.True(executor.Skipped.Contains("world:audio-bgm"), "不认识的 kind 记跳过，不静默");
+});
+
+// ── 背包：逐条对照原项目 tests/bag.test.ts 与 tests/inventory.test.ts ─────────
+
+static ItemDefinition Def(string name, string category, string? slot = null, bool stackable = true,
+    ItemUse? use = null, int level = 1, int sockets = 0, bool enchantable = false, bool locked = false,
+    bool twoHanded = false, bool dualWield = false, string? priceKind = null, bool discardable = true)
+{
+    return new ItemDefinition
+    {
+        Name = name,
+        Category = category,
+        Stackable = stackable,
+        Discardable = discardable,
+        Level = level,
+        PriceKind = priceKind,
+        Use = use,
+        Equipment = slot is null
+            ? null
+            : new EquipmentSlotDefinition
+            {
+                Slot = slot, Classes = [], TwoHanded = twoHanded, DualWield = dualWield,
+                Locked = locked, SocketCapacity = sockets, Enchantable = enchantable,
+            },
+    };
+}
+
+static ItemCatalog CatalogOf(params (string Id, ItemDefinition Definition)[] items)
+{
+    var catalog = new ItemCatalog();
+    foreach (var (id, definition) in items) catalog.Items[id] = definition;
+    return catalog;
+}
+
+run.Case("背包按左右手把装备拆成武器与防具，不重不漏", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var items = JsonSerializer.Deserialize<ItemCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
+
+    var equipment = items.Items.Where(pair => pair.Value.Category == "equipment" && !pair.Value.IsPickup)
+        .Select(pair => pair.Key).ToList();
+    var weapons = equipment.Where(id => InventoryViews.PouchFor(items.Items[id]) == InventoryPouch.Weapon).ToList();
+    var armour = equipment.Where(id => InventoryViews.PouchFor(items.Items[id]) == InventoryPouch.Armor).ToList();
+
+    run.Equal(equipment.Count, weapons.Count + armour.Count, "武器与防具刚好覆盖全部装备");
+    run.True(weapons.Count > 0 && armour.Count > 0, "两边都不该为空");
+    run.Equal(InventoryPouch.Weapon, InventoryViews.PouchFor(items.Items["basic-longsword"]));
+    // 原版按左右手位置拆：副手的盾与主手一样归武器袋，身体件才归防具袋。
+    run.Equal(InventoryPouch.Weapon, InventoryViews.PouchFor(items.Items["basic-shield"]));
+    run.Equal(InventoryPouch.Armor, InventoryViews.PouchFor(items.Items["robe"]));
+    run.Equal(InventoryPouch.Consumable, InventoryViews.PouchFor(items.Items["healing-potion-m"]));
+});
+
+run.Case("堆叠物品合并、不可堆叠物品一件一格", () =>
+{
+    var catalog = CatalogOf(
+        ("potion", Def("药水", "consumable")),
+        ("sword", Def("剑", "equipment", "main-hand", stackable: false)));
+    var bag = new Bag(() => { }, catalog);
+
+    bag.Add("potion", 3);
+    bag.Add("potion", 2);
+    run.Equal(1, bag.Entries.Count, "同一种可堆叠物品只占一个实例");
+    run.Equal(5, bag.Count("potion"));
+
+    bag.Add("sword", 2);
+    run.Equal(2, bag.Entries.Count(entry => entry.ItemId == "sword"), "武器一件一个实例");
+    bag.VerifyConsistency();
+});
+
+run.Case("拖动物品：同袋交换、跨袋拒绝、原格留空", () =>
+{
+    var catalog = CatalogOf(
+        ("potion", Def("药水", "consumable")), ("potion2", Def("药水二", "consumable")),
+        ("sword", Def("剑", "equipment", "main-hand", stackable: false)));
+    var bag = new Bag(() => { }, catalog);
+    bag.Add("potion");
+    bag.Add("potion2");
+    bag.Add("sword");
+
+    var drinks = bag.PouchCells[InventoryPouch.Consumable];
+    var first = drinks[0]!.Id;
+    var second = drinks[1]!.Id;
+
+    run.True(bag.PlaceInCell(first, InventoryViewKind.Consumable, 1), "同袋内可以交换");
+    run.Equal(second, bag.PouchCells[InventoryPouch.Consumable][0]!.Id);
+    run.Equal(first, bag.PouchCells[InventoryPouch.Consumable][1]!.Id);
+
+    var sword = bag.Entries.First(entry => entry.ItemId == "sword").Id;
+    run.False(bag.PlaceInCell(sword, InventoryViewKind.Consumable, 0), "武器不能拖进消耗袋");
+    run.False(bag.PlaceInCell(first, InventoryViewKind.Consumable, 1), "落回自己那一格不算移动");
+    bag.VerifyConsistency();
+});
+
+run.Case("整理收拢空位、按分类与名称排序，重复整理不再通知", () =>
+{
+    var catalog = CatalogOf(
+        ("potion", Def("药水", "consumable")), ("herb", Def("草药", "material")),
+        ("sword", Def("剑", "equipment", "main-hand", stackable: false)));
+    var notifications = 0;
+    var bag = new Bag(() => notifications++, catalog);
+
+    bag.Add("potion");
+    bag.Add("herb");
+    bag.Add("sword");
+    bag.PlaceInCell(bag.Entries.First(entry => entry.ItemId == "potion").Id,
+        InventoryViewKind.Consumable, 5);
+    run.Equal(6, bag.PouchCells[InventoryPouch.Consumable].Count, "有空格时袋会长到那一格");
+
+    bag.Organize();
+    var before = notifications;
+    var categories = bag.AllCells.Where(entry => entry is not null).Select(entry => entry!.ItemId).ToList();
+    run.Equal("sword", categories[0], "装备排在最前");
+    run.Equal("potion", categories[1]);
+    run.Equal("herb", categories[2]);
+    run.Equal(3, bag.AllCells.Count, "空位被收拢");
+
+    bag.Organize();
+    run.Equal(before, notifications, "顺序与空位都没变就不通知");
+});
+
+run.Case("穿脱原子完成：双手武器挤掉副手，副手先要有主手", () =>
+{
+    var catalog = new ItemCatalog
+    {
+        DualWieldClasses = ["warrior"],
+        Items = new Dictionary<string, ItemDefinition>
+        {
+            ["sword"] = Def("剑", "equipment", "main-hand", stackable: false, priceKind: "weapon"),
+            ["greatsword"] = Def("巨剑", "equipment", "main-hand", stackable: false, twoHanded: true),
+            ["shield"] = Def("盾", "equipment", "off-hand", stackable: false),
+        },
+    };
+    var bag = new Bag(() => { }, catalog, "warrior");
+
+    bag.Add("sword");
+    bag.Add("greatsword");
+    bag.Add("shield");
+    string Id(string item) => bag.Entries.First(entry => entry.ItemId == item).Id;
+
+    bag.Equip(Id("sword"), "main-hand");
+    bag.Equip(Id("shield"), "off-hand");
+    run.Equal(2, bag.WornIds.Count);
+
+    string Worn() => string.Join(",", bag.WornInstances.Keys.OrderBy(slot => slot));
+    var before = Worn();
+    var plan = bag.PlanEquip(Id("greatsword"), "main-hand");
+    run.Equal(before, Worn(), "只算计划不动背包");
+    run.Equal(1, plan.Count, "双手武器会挤掉副手");
+
+    bag.Equip(Id("greatsword"), "main-hand");
+    run.Equal("greatsword", bag.WornInstances["main-hand"].ItemId);
+    run.False(bag.WornIds.ContainsKey("off-hand"));
+    run.Equal(1, bag.Count("shield"), "换下的盾回到背包");
+    bag.VerifyConsistency();
+});
+
+run.Case("装备判定与实际穿脱同口径，且不改变背包", () =>
+{
+    var catalog = CatalogOf(
+        ("sword", Def("剑", "equipment", "main-hand", stackable: false, level: 1)),
+        ("late", Def("晚熟剑", "equipment", "main-hand", stackable: false, level: 20)));
+    var bag = new Bag(() => { }, catalog, "dark-knight",
+        rules: new EquipmentBagRules(new CharacterStatsCatalog(), catalog, "dark-knight", () => 1));
+
+    bag.Add("sword");
+    bag.Add("late");
+    var sword = bag.Entries.First(entry => entry.ItemId == "sword").Id;
+    var late = bag.Entries.First(entry => entry.ItemId == "late").Id;
+    var revision = bag.Revision;
+
+    run.Null(bag.EquipProblem(sword, "main-hand"), "1 级长剑能装");
+    run.True(bag.EquipProblem(late, "main-hand") is not null, "等级不够要说明原因");
+    run.True(bag.EquipProblem(sword, "off-hand") is not null, "槽位不符要拦");
+    run.Equal(revision, bag.Revision, "判定不写背包");
+    run.Equal(0, bag.WornIds.Count);
+});
+
+run.Case("坏掉的背包状态在恢复时被拒，原状态保留", () =>
+{
+    var catalog = CatalogOf(("potion", Def("药水", "consumable")));
+    var bag = new Bag(() => { }, catalog);
+    bag.Add("potion", 2);
+
+    var state = bag.CaptureState();
+    state.AllCells.Clear();
+    var refused = false;
+    try { bag.RestoreState(state); }
+    catch (InvalidOperationException) { refused = true; }
+
+    run.True(refused, "全部页缺物品就是不签");
+    run.Equal(2, bag.Count("potion"), "拒绝后背包原样保留");
+});
+
+run.Case("用途没实现的物品被拒且不消耗，卓越灵药能过", () =>
+{
+    var catalog = CatalogOf(
+        ("rune", Def("符文", "consumable", use: new ItemUse { Kind = ItemUseRules.Dungeon })),
+        ("odd", Def("怪东西", "consumable", use: new ItemUse { Kind = ItemUseRules.Consume })),
+        ("supreme-elixir", Def("卓越灵药", "consumable", use: new ItemUse { Kind = ItemUseRules.Consume })));
+    var bag = new Bag(() => { }, catalog);
+    bag.Add("rune");
+    bag.Add("odd");
+    bag.Add("supreme-elixir");
+
+    string Id(string item) => bag.Entries.First(entry => entry.ItemId == item).Id;
+
+    run.Throws(() => bag.Use(Id("rune")), ItemUseRules.UseNotImplemented);
+    run.Throws(() => bag.Use(Id("odd")), ItemUseRules.UseNotImplemented);
+    run.Equal(1, bag.Count("rune"), "拒绝时不消耗");
+    run.Equal(1, bag.Count("odd"));
+
+    var result = bag.Use(Id("supreme-elixir"));
+    run.Equal(ItemUseRules.Consume, result.Kind);
+    run.Equal(0, bag.Count("supreme-elixir"), "能用就正常消耗");
+});
+
+run.Case("强化与宝石写在实例上，孔满不再镶嵌", () =>
+{
+    var catalog = CatalogOf(
+        ("sword", Def("剑", "equipment", "main-hand", stackable: false, sockets: 1,
+            enchantable: true, priceKind: "weapon")),
+        ("scroll", Def("强化卷轴", "material", use: new ItemUse { Kind = ItemUseRules.Enchant, Target = "weapon" })),
+        ("gem", Def("宝石", "material", use: new ItemUse { Kind = ItemUseRules.Socket })));
+    var bag = new Bag(() => { }, catalog);
+    bag.Add("sword");
+    bag.Add("gem");
+    bag.Add("gem");
+    bag.Add("scroll");
+
+    var sword = bag.Entries.First(entry => entry.ItemId == "sword").Id;
+    string First(string item) => bag.Entries.First(entry => entry.ItemId == item).Id;
+
+    var enchanted = bag.Use(First("scroll"), sword);
+    run.Equal(1, bag.Get(sword)!.Enhancement, "没有强化规则时按必定 +1");
+    run.Equal("剑 强化 +1", enchanted.Message);
+
+    bag.Use(First("gem"), sword);
+    run.Equal(1, bag.Get(sword)!.Gems.Count);
+
+    var full = false;
+    try { bag.Use(First("gem"), sword); }
+    catch (ItemApplicationException error) { full = error.Notice == ItemNotice.SocketFull; }
+    run.True(full, "孔满要给 socket-full");
+    run.Equal(1, bag.Count("gem"), "被拒的宝石不消耗");
+    bag.VerifyConsistency();
+});
+
+run.Case("快捷栏：同一技能只留最后一格，库存见底清掉物品格", () =>
+{
+    var catalog = CatalogOf(("potion", Def("药水", "consumable")));
+    var bag = new Bag(() => { }, catalog);
+    bag.Add("potion", 1);
+
+    var bar = ShortcutBar.For(bag, "player", ["slash", "heal"], "potion");
+    run.Equal(12, bar.Row().Length);
+    run.Equal("slash", bar.Row()[0]!.Id);
+    run.Equal("potion", bar.Row()[5]!.Id);
+
+    bar.Assign(1, 0, new ShortcutEntry(ShortcutEntry.SkillKind, "slash"));
+    run.Equal(1, bar.Row().Count(entry => entry is { Kind: ShortcutEntry.SkillKind, Id: "slash" }),
+        "同一技能只剩一格");
+    run.True(bar.Assigned(ShortcutEntry.SkillKind, "slash"));
+
+    bag.Remove("potion", 1);
+    run.False(bar.Row().Any(entry => entry is { Kind: ShortcutEntry.ItemKind, Id: "potion" }),
+        "药水用光，快捷栏里的物品格一起清掉");
+});
+
+run.Case("接取任务：talk 类当场可交付，其它类留在进行中并发放任务道具", () =>
+{
+    var campaign = new CampaignContent
+    {
+        Quests =
+        [
+            new QuestDefinition
+            {
+                Id = "talk-quest", Title = "只说话", Completion = "talk",
+                OnAcceptItems = [new QuestHandover { Item = "note", Quantity = 1 }],
+            },
+            new QuestDefinition
+            {
+                Id = "kill-quest", Title = "要打怪", Completion = "all",
+                Goals = [new QuestGoal { Id = "g", Kind = "defeat", Target = "wolf", Quantity = 1 }],
+            },
+        ],
+    };
+    var catalog = CatalogOf(("note", Def("纸条", "material")));
+    var bag = new Bag(() => { }, catalog);
+    var journal = new QuestJournal(campaign) { Bag = bag };
+
+    run.True(QuestRules.Accept(campaign, journal, bag, "talk-quest"));
+    run.Equal(QuestStatus.Ready, journal.StatusOf("talk-quest"), "talk 类接取即达成，只差一次对话");
+    run.Equal(1, bag.Count("note"), "接取时发的任务道具要进背包");
+
+    QuestRules.Accept(campaign, journal, bag, "kill-quest");
+    run.Equal(QuestStatus.Active, journal.StatusOf("kill-quest"), "有目标的任务仍从进行中开始");
+    run.False(QuestRules.Accept(campaign, journal, bag, "kill-quest"), "已接的任务不会重复接取");
+});
+
+run.Case("任务簿：条件未满足锁定，前置完成后自动可接", () =>
+{
+    var campaign = new CampaignContent
+    {
+        Quests =
+        [
+            new QuestDefinition { Id = "first", Title = "第一步", Completion = "story" },
+            new QuestDefinition
+            {
+                Id = "second", Title = "第二步", Completion = "story",
+                AvailableWhen = JsonDocument.Parse(
+                    """{"type":"quest","quest":"first","status":"completed"}""").RootElement,
+            },
+        ],
+    };
+    var journal = new QuestJournal(campaign);
+
+    run.Equal(QuestStatus.Locked, journal.StatusOf("second"), "前置没完成时是锁定");
+    run.False(journal.Accept("second", "script"), "锁定的任务接不了");
+
+    journal.Accept("first", "script");
+    journal.Ready("first");
+    journal.Complete("first");
+    run.Equal(QuestStatus.Available, journal.StatusOf("second"), "前置完成后自动解锁");
+    run.True(journal.Accept("second", "script"));
+});
+
+run.Case("任务簿：内部任务只能由剧情授予", () =>
+{
+    var campaign = new CampaignContent
+    {
+        Quests = [new QuestDefinition { Id = "hidden", Title = "内部", Completion = "internal" }],
+    };
+    var journal = new QuestJournal(campaign);
+
+    run.Equal(QuestStatus.Locked, journal.StatusOf("hidden"), "内部任务永远不进可接");
+    run.False(journal.Visible("hidden"), "内部任务不可见");
+    run.False(journal.Accept("hidden", "interaction"), "NPC 给不了内部任务");
+    run.True(journal.Accept("hidden", "script"), "剧情可以授予");
+    run.Equal(QuestStatus.Active, journal.StatusOf("hidden"));
+});
+
+run.Case("任务簿：事实按来源序号去重，characterId 优先比对", () =>
+{
+    var campaign = new CampaignContent
+    {
+        Quests =
+        [
+            new QuestDefinition
+            {
+                Id = "talker", Title = "找人说话", Completion = "all",
+                Goals = [new QuestGoal { Id = "g", Kind = "talk", Target = "guard", CharacterId = "npc-guard", Quantity = 2 }],
+            },
+        ],
+    };
+    var journal = new QuestJournal(campaign);
+    journal.Accept("talker", "script");
+
+    run.Equal(1, journal.EmitFact("talk", "guard", "talk").ItemGrants.Count + journal.GoalCount("talker", "g"),
+        "第一次说话记一格");
+    run.Equal(1, journal.GoalCount("talker", "g"));
+
+    // 同一来源同一序号重复上报要被挡掉。
+    journal.Apply(QuestCommand.EmitFact(new QuestFact
+    {
+        Kind = "talk", Target = "guard",
+        Occurrence = new QuestFactOrigin("talk", 1),
+    }));
+    run.Equal(1, journal.GoalCount("talker", "g"), "旧序号不再计数");
+
+    // 目标写了 characterId 时，actor 对不上就不算。
+    journal.Apply(QuestCommand.EmitFact(new QuestFact
+    {
+        Kind = "talk", Target = "guard", CharacterId = "npc-other",
+        Occurrence = new QuestFactOrigin("talk", 2),
+    }));
+    run.Equal(1, journal.GoalCount("talker", "g"), "characterId 不符不计数");
+
+    journal.Apply(QuestCommand.EmitFact(new QuestFact
+    {
+        Kind = "talk", Target = "guard", CharacterId = "npc-guard",
+        Occurrence = new QuestFactOrigin("talk", 3),
+    }));
+    run.Equal(QuestStatus.Ready, journal.StatusOf("talker"), "集齐就转可交付");
+});
+
+run.Case("任务簿：重复任务结一轮后回到锁定并清空计数", () =>
+{
+    var campaign = new CampaignContent
+    {
+        Quests =
+        [
+            new QuestDefinition
+            {
+                Id = "daily", Title = "每日狩猎", Completion = "all", Repeat = true,
+                Goals = [new QuestGoal { Id = "g", Kind = "defeat", Target = "wolf", Quantity = 1 }],
+            },
+        ],
+    };
+    var journal = new QuestJournal(campaign);
+    var tracker = new QuestTracker(campaign, journal);
+
+    journal.Accept("daily", "script");
+    tracker.ReportDefeat("wolf");
+    run.Equal(QuestStatus.Ready, journal.StatusOf("daily"));
+
+    journal.Complete("daily");
+    // 结算把它写回锁定，随后 refresh 因为条件允许又放回「可接」——原版同一处写法。
+    run.Equal(QuestStatus.Available, journal.StatusOf("daily"), "结完一轮又能接");
+    run.False(journal.RunningQuestIds.Contains("daily"), "已移出运行池");
+    run.Equal(0, journal.GoalCount("daily", "g"), "计数清零");
+    run.Equal(1, journal.CompletedCycles("daily"), "完成过一轮");
+
+    run.True(journal.Accept("daily", "script"));
+    run.Equal(QuestStatus.Active, journal.StatusOf("daily"));
+    run.Equal(1, journal.Book.State("daily")!.Cycle, "周期加一");
+});
+
+run.Case("任务簿：清空支线收回交付物，主线不动", () =>
+{
+    var json = """
+    {
+      "quests": [
+        {
+          "id": "side", "title": "支线", "completion": "story",
+          "handoverItems": [ { "item": "letter", "quantity": 1 } ]
+        },
+        { "id": "main", "title": "主线", "completion": "story" }
+      ],
+      "questGroups": [ { "id": "g1", "kind": "side", "questIds": ["side"] } ]
+    }
+    """;
+
+    var campaign = JsonSerializer.Deserialize<CampaignContent>(json)!;
+    var inventory = new Bag();
+    inventory.Add("letter", 2);
+    var journal = new QuestJournal(campaign) { Bag = inventory };
+
+    journal.Accept("side", "script");
+    journal.Accept("main", "script");
+    run.Equal(2, inventory.Count("letter"));
+
+    journal.Apply(QuestCommand.ResetSideQuests());
+
+    // 清空同样先写锁定，refresh 再按条件放回可接；关键是运行池和交付物都清干净了。
+    run.Equal(QuestStatus.Available, journal.StatusOf("side"), "支线被清回可接状态");
+    run.False(journal.RunningQuestIds.Contains("side"), "移出运行池");
+    run.Equal(1, journal.Book.State("side")!.Cycle, "周期加一");
+    run.Equal(1, inventory.Count("letter"), "交付物被收回");
+    run.Equal(QuestStatus.Active, journal.StatusOf("main"), "主线不受影响");
+});
+
+run.Case("任务簿：坏快照被拒，原状态保留", () =>
+{
+    var campaign = new CampaignContent
+    {
+        Quests = [new QuestDefinition { Id = "q", Title = "任务", Completion = "story" }],
+    };
+    var journal = new QuestJournal(campaign);
+    journal.Accept("q", "script");
+
+    var captured = journal.Book.CaptureState();
+    var state = new QuestBookState
+    {
+        Version = 4, Quests = captured.Quests, RunningQuestIds = captured.RunningQuestIds,
+        FactSequences = captured.FactSequences, DebugPins = captured.DebugPins,
+    };
+    var refused = false;
+    try { journal.Book.RestoreState(state); }
+    catch (InvalidOperationException) { refused = true; }
+
+    run.True(refused, "版本不对就不签");
+    run.Equal(QuestStatus.Active, journal.StatusOf("q"), "拒绝后原状态保留");
+});
+
+run.Case("合成：装备不可合成、材料不足、金币不足各自拒绝，成功则写混沌并扣料扣钱", () =>
+{
+    var items = new ItemCatalog
+    {
+        Items = new Dictionary<string, ItemDefinition>
+        {
+            ["sword"] = new()
+            {
+                Name = "长剑", Category = "equipment", Stackable = false, Level = 10,
+                PriceKind = "weapon", BasePrice = 100,
+                Equipment = new EquipmentSlotDefinition { Slot = "main-hand" },
+            },
+            ["potion"] = new() { Name = "药水", Category = "consumable", BasePrice = 10 },
+            ["mithril"] = new() { Name = "秘银", Category = "material" },
+        },
+    };
+    var stats = new CharacterStatsCatalog
+    {
+        Equipment = new Dictionary<string, EquipmentNumbers>
+        {
+            ["sword"] = new() { Attack = 10, MagicPercent = [80, 90], EnhancementUses = [1, 3], SocketLimit = 4 },
+        },
+    };
+    var catalog = new CraftingCatalog
+    {
+        Operations = new Dictionary<string, CraftingOperation>
+        {
+            ["chaos"] = new()
+            {
+                Name = "混沌", CostPerLevel = 700,
+                Materials = [new CraftingMaterial { Item = "mithril", Quantity = 6 }],
+                Rule = new CraftingRule
+                {
+                    ValueDelta = [-23, 25], ValueBounds = [0, 150],
+                    LevelDiceDivisor = 40, LevelClampDivisor = 10,
+                },
+            },
+            ["epic-chaos"] = new()
+            {
+                Name = "深渊混沌", CostPerLevel = 900,
+                Materials = [new CraftingMaterial { Item = "mithril", Quantity = 8 }],
+                Rule = new CraftingRule
+                {
+                    ValueDelta = [-20, 22], ValueBounds = [0, 200],
+                    LevelDiceDivisor = 30, LevelClampDivisor = 10,
+                },
+            },
+        },
+    };
+
+    var bag = new Bag(() => { }, items, "dark-knight",
+        rules: new EquipmentBagRules(stats, items, "dark-knight"));
+    var session = new Session();
+    var crafting = new EquipmentCrafting(catalog, items, session, bag);
+
+    bag.Add("sword");
+    bag.Add("potion");
+    var sword = bag.Entries.First(entry => entry.ItemId == "sword").Id;
+    var potion = bag.Entries.First(entry => entry.ItemId == "potion").Id;
+
+    run.Equal(CraftingCatalog.Notice.Incompatible, crafting.TargetProblem("chaos", potion), "药水不能合成");
+    run.Equal(CraftingCatalog.Notice.Target, crafting.TargetProblem("chaos", "nope"), "找不到目标");
+
+    var materials = false;
+    try { crafting.Quote("chaos", sword); }
+    catch (CraftingError error) { materials = error.Notice == CraftingCatalog.Notice.Materials; }
+    run.True(materials, "材料不够要拦");
+
+    bag.Add("mithril", 6);
+    var money = false;
+    try { crafting.Quote("chaos", sword); }
+    catch (CraftingError error) { money = error.Notice == CraftingCatalog.Notice.Money; }
+    run.True(money, "钱不够要拦");
+
+    session.GainMoney(700 * 10);
+    var quote = crafting.Quote("chaos", sword);
+    run.Equal(7000, quote.Cost, "费用＝装备等级 × 每级价");
+
+    crafting.Commit(quote, () => 0.5);
+    run.Equal(0, bag.Count("mithril"), "材料扣掉");
+    run.Equal(0, session.Money, "钱扣掉");
+    run.Equal("chaos", bag.Get(sword)!.Numbers!.Chaos!.Tier, "写下混沌结果");
+    run.Equal(CraftingCatalog.Notice.Incompatible, crafting.TargetProblem("epic-chaos", potion),
+        "非装备在深渊混沌那里同样先判不兼容");
+});
+
+run.Case("合成目录：真实 crafting.json 能解析并通过材料校验", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "content", "crafting.json")));
+    var catalog = CraftingCatalog.Parse(document.RootElement);
+    run.Equal(2, catalog.Operations.Count, "固定两档");
+
+    var items = JsonSerializer.Deserialize<ItemCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
+    catalog.Validate(items);
+
+    run.Equal("混沌", catalog.Operations["chaos"].Name);
+    run.Equal(150, catalog.Operations["chaos"].Rule.ValueBounds[1]);
+    run.Equal(200, catalog.Operations["epic-chaos"].Rule.ValueBounds[1]);
+});
+
+run.Case("商店表：真实 shops.json 能解析，装备键序与内容一致", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var items = JsonSerializer.Deserialize<ItemCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
+    var stats = JsonSerializer.Deserialize<CharacterStatsCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "character-stats.json")))!;
+    using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "content", "shops.json")));
+    var catalog = ShopCatalog.Parse(document.RootElement, stats);
+
+    run.Equal(18, catalog.Shops.Count, "固定十八家店");
+    run.Equal("神灯商人", catalog.Shops[catalog.LampShop].Name);
+    run.Equal(15, catalog.Grades.Length);
+    run.Equal(662, catalog.Equipment.Count, "662 条装备模板");
+
+    // 随机货架取「前 64 条」，所以装备表的键序必须与 JSON 一致，字典枚举顺序得当作契约。
+    var first = catalog.Equipment.Keys.Take(3).ToArray();
+    run.Equal("dagger short-sword dirk", string.Join(' ', first), "装备键序按内容原样");
+
+    var dagger = catalog.Equipment["dagger"];
+    run.Equal(15, dagger.Variants!.Length, "十五档");
+    run.Equal(128, dagger.ConcealedPrices.Length, "128 级隐匿报价");
+    run.Equal(4, dagger.Variants[0].Attack, "生锈的匕首攻击");
+    run.Equal("生锈的", dagger.Variants[0].GradeName);
+    run.Equal(3, catalog.MapShopLevels["shadow-training-dungeon1-5e8c19b4"], "地图等级");
+
+    // 分类图片齐全：每家店的分类都要有图标与选中态图标，否则商店面板画不出来。
+    foreach (var shop in catalog.Shops.Values)
+        foreach (var category in shop.Categories)
+        {
+            run.True(catalog.Assets.ContainsKey($"{category}-selected"), $"{category} 缺少选中态图片");
+            run.True(items.Items.Count > 0);
+        }
+});
+
+run.Case("商店估价：与原版 shop.ts 的 itemValue / saleValue 逐项一致", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var fixture = Path.Combine(root, "..", "godot", "tests", "data", "shop-prices.json");
+    if (!File.Exists(fixture)) { Console.WriteLine("      跳过：没有 shop-prices.json 基准"); return; }
+
+    var items = JsonSerializer.Deserialize<ItemCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
+    var stats = JsonSerializer.Deserialize<CharacterStatsCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "character-stats.json")))!;
+
+    using var document = JsonDocument.Parse(File.ReadAllText(fixture));
+
+    // 基准里的实例状态：两条词条、档位攻防、+5 强化、魔法占比 80%。
+    ItemInstance Worn(string id) => new()
+    {
+        Id = "owned-1",
+        ItemId = id,
+        Enhancement = 5,
+        Numbers = new ItemNumbers
+        {
+            MagicPercent = 80,
+            Sockets = 2,
+            EnhancementUses = 3,
+            BaseAttack = 11,
+            BaseDefense = 4,
+            EnhancementRule = new EnhancementRule { Step = 2, Threshold = 4, Extra = 3 },
+            Modifiers = { new Modifier { Stat = "strength", Value = 3 }, new Modifier { Stat = "criticalRate", Value = 9 } },
+        },
+    };
+
+    foreach (var row in document.RootElement.GetProperty("rows").EnumerateArray())
+    {
+        var id = row[0].GetString()!;
+        run.Equal(row[1].GetInt32(), ShopValues.ItemValue(items, stats, id), $"{id} 裸价");
+        run.Equal(row[2].GetInt32(), ShopValues.ItemValue(items, stats, id, Worn(id)), $"{id} 穿戴价");
+    }
+
+    foreach (var row in document.RootElement.GetProperty("sales").EnumerateArray())
+    {
+        var id = row[0].GetString()!;
+        run.Equal(row[1].GetInt32(), ShopValues.SaleValue(ShopValues.ItemValue(items, stats, id)), $"{id} 回收价");
+    }
+
+    run.Equal(0, ShopValues.SaleValue(0), "零价物品没有回收价");
+});
+
+run.Case("商店：分类货架按物品种类铺满十六格", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (catalog, items, stats) = ReadShops(root);
+    var session = new Session { StartMap = "shadow-camp" };
+    var shop = new Storefront(catalog, items, stats, session, "weapons-dealer-f31d78ce", "shadow-camp");
+
+    run.Equal("dagger", shop.Category, "默认选中第一个分类");
+    run.Equal(9, shop.Offers.Count, "内容里九把可售匕首，全部上架");
+    run.True(shop.Offers.Count <= 16, "货架显示前十六格");
+
+    foreach (var offer in shop.Offers)
+    {
+        run.Equal("dagger", items.Get(offer.Instance.ItemId).Kind, "只上匕首");
+        run.False(offer.Limited, "分类货架不限购");
+        run.True(offer.Instance.Numbers is not null, "分类货架是装备，必须掷数值");
+    }
+
+    // 换分类要重铺；同一个分类重复选择不动（原版直接 return）。
+    var before = shop.Offers[0].Id;
+    shop.SelectCategory("dagger");
+    run.Equal(before, shop.Offers[0].Id, "同一分类不重铺");
+    shop.SelectCategory("longsword");
+    run.Equal("longsword", items.Get(shop.Offers[0].Instance.ItemId).Kind, "换分类后换成长剑");
+
+    var missing = false;
+    try { shop.SelectCategory("shield"); }
+    catch (InvalidOperationException) { missing = true; }
+    run.True(missing, "分类不在店内要报错");
+});
+
+run.Case("商店：限定货位全图共十六格，换图才清空", () =>
+{
+    var visits = new ShopVisits();
+    visits.EnterMap("shadow-camp");
+
+    var firstCapacity = 0;
+    var first = visits.Open("a", capacity =>
+    {
+        firstCapacity = capacity;
+        return Enumerable.Range(0, 10).Select(index => FakeOffer($"a-{index}")).ToList();
+    });
+    run.Equal(16, firstCapacity, "第一家店拿到十六格");
+    run.Equal(10, first.Count);
+
+    var secondCapacity = 0;
+    visits.Open("b", capacity => { secondCapacity = capacity; return []; });
+    run.Equal(6, secondCapacity, "货位按已占用数递减");
+
+    // 再进同一家店拿到的是同一批货，不会重新上货。
+    var again = visits.Open("a", _ => throw new Exception("不该再上货"));
+    run.Equal(10, again.Count);
+    run.Equal("a-0", again[0].Id);
+
+    run.Equal("merchandise-1", visits.Identity());
+    run.Equal("merchandise-2", visits.Identity());
+
+    // 同图重进不清空，换图才清空。
+    visits.EnterMap("shadow-camp");
+    var sameMap = 0;
+    visits.Open("c", capacity => { sameMap = capacity; return []; });
+    run.Equal(6, sameMap, "同图不清空");
+
+    visits.EnterMap("silent-cave-depths");
+    var newMap = 0;
+    visits.Open("d", capacity => { newMap = capacity; return []; });
+    run.Equal(16, newMap, "换图后货位复位");
+
+    // 存档往返：货架上的实例要连词条一起带回来。
+    var state = visits.CaptureState();
+    var restored = new ShopVisits();
+    restored.RestoreState(state);
+    var restoredCapacity = 0;
+    restored.Open("e", capacity => { restoredCapacity = capacity; return []; });
+    run.Equal(16 - 0, restoredCapacity, "还原后按同一张图继续");
+});
+
+run.Case("商店：货架不超过十六格，全图限购货合计也就十六件", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (catalog, items, stats) = ReadShops(root);
+    var session = new Session { StartMap = "shadow-camp", PlayerLevel = 10 };
+
+    var crooked = new Storefront(catalog, items, stats, session, "crooked-street-vendor-582a688d",
+        "shadow-camp", new LcgRandom().Next);
+    run.True(crooked.Offers.Count is > 4 and <= 16, "四件常驻 + 随机货，最多十六格");
+    run.Equal(4, crooked.Offers.Count(offer => !offer.Limited), "常驻商品四件");
+
+    // 同一张图的第二家店只剩前面没占满的货位：两家店的限购货合计不超过十六。
+    var lamp = new Storefront(catalog, items, stats, session, "lamp-dealer-007", "shadow-camp",
+        new LcgRandom(7).Next);
+    var limited = crooked.Offers.Count(offer => offer.Limited) + lamp.Offers.Count(offer => offer.Limited);
+    run.True(limited <= 16, $"全图限购货 {limited} 件不该超过十六");
+
+    // 分类店的货架也截到十六格（铺四十八格、只显示前十六）。
+    var weapons = new Storefront(catalog, items, stats, new Session { StartMap = "shadow-camp" },
+        "weapons-dealer-f31d78ce", "shadow-camp");
+    run.True(weapons.Offers.Count is > 0 and <= 16, $"货架 {weapons.Offers.Count} 件，不超过十六");
+});
+
+run.Case("商店：买价按店家倍率、卖价按回收价，金币一进一出", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (catalog, items, stats) = ReadShops(root);
+    var bag = new Bag(() => { }, items, "dark-knight", rules: new EquipmentBagRules(stats, items, "dark-knight"));
+    var session = new Session { StartMap = "shadow-camp", Bag = bag };
+    var shop = new Storefront(catalog, items, stats, session, "merchandise-dealer-b09d9585", "shadow-camp");
+
+    var potion = shop.Offers.First(offer => offer.Instance.ItemId == "healing-potion-s");
+    var price = ShopValues.ItemValue(items, stats, "healing-potion-s");
+    run.Equal(price, shop.BuyPrice(potion.Id), "杂货店倍率 100%，价格就是估价");
+
+    session.GainMoney(price * 3);
+    var paid = shop.Buy(potion.Id, 2);
+    run.Equal(price * 2, paid, "买两瓶的钱");
+    run.Equal(price, session.Money, "钱包扣掉");
+    run.Equal(2, bag.Count("healing-potion-s"), "两瓶入包");
+
+    // 常驻堆叠商品一次最多一组九十九。
+    var tooMany = false;
+    try { shop.Buy(potion.Id, 100); }
+    catch (InvalidOperationException error) when (error.Message.Contains("购买数量无效")) { tooMany = true; }
+    run.True(tooMany, "超过一组要拦");
+
+    var entry = bag.Entries.First(item => item.ItemId == "healing-potion-s");
+    var sale = shop.SellPrice(entry);
+    run.Equal(ShopValues.SaleValue(price), sale, "回收价");
+    var earned = shop.Sell(entry.Id, 1);
+    run.Equal(sale, earned, "卖一瓶的收入");
+    run.Equal(price + sale, session.Money, "钱回到钱包");
+    run.Equal(1, bag.Count("healing-potion-s"), "背包剩一瓶");
+
+    // 队伍加成走千分比：买价打折、卖价加成。
+    session.PartyModifiers = () => new Dictionary<string, int>
+    {
+        ["buy-discount"] = 100,
+        ["sell-price"] = 200,
+    };
+    run.Equal(price - price / 10, shop.BuyPrice(potion.Id), "一成折扣");
+    run.Equal(ShopValues.SaleValue(price) + ShopValues.SaleValue(price) / 5, shop.SellPrice(entry), "两成加成");
+
+    // 珍稀装备限购一件。
+    var rare = new Storefront(catalog, items, stats, new Session { StartMap = "shadow-camp" }, "rare-items-dealer-2d609a7f",
+        "shadow-camp", new LcgRandom(3).Next);
+    var limited = rare.Offers.First();
+    run.True(limited.Limited, "珍品店都是掷出来的限购货");
+    var overLimit = false;
+    try { rare.Buy(limited.Id, 2); }
+    catch (InvalidOperationException error) when (error.Message.Contains("购买数量无效")) { overLimit = true; }
+    run.True(overLimit, "限购一件");
+});
+
+run.Case("商店：隐匿报价直接取等级表，不按估价折算", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (catalog, items, stats) = ReadShops(root);
+    var session = new Session { StartMap = "shadow-camp", PlayerLevel = 12 };
+    var shop = new Storefront(catalog, items, stats, session, "rare-items-dealer-2d609a7f", "shadow-camp",
+        new LcgRandom(11).Next);
+
+    var concealed = shop.Offers.Where(offer => offer.Concealed).ToList();
+    run.True(concealed.Count > 0, "珍品店的货都隐匿报价");
+
+    foreach (var offer in concealed)
+    {
+        var table = catalog.Equipment[offer.Instance.ItemId].ConcealedPrices[12];
+        run.Equal(table, shop.BuyPrice(offer.Id), $"{offer.Instance.ItemId} 的隐匿报价");
+    }
+});
+
+run.Case("装备档位：按两层权重抽档，静态档取默认索引", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var stats = JsonSerializer.Deserialize<CharacterStatsCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "character-stats.json")))!;
+    run.Equal(15, stats.Grades.Length, "十五档品质");
+
+    var dagger = stats.Equipment["dagger"];
+    run.Equal(15, dagger.GradeVariants.Length, "匕首十五档");
+    run.Equal(2, dagger.DefaultGrade, "默认第 2 档");
+
+    // 稀有度权重把稀有档清空后必须回退到可用档，而不是抽到空档。
+    var profile = new GradeProfile { Weights = [700, 230, 70, 0, 0], MinRarity = 0, Luck = 0 };
+    run.Equal("700 230 70 0 0", string.Join(' ', EquipmentGrade.RarityWeights(profile)));
+
+    var luck = new GradeProfile { Weights = [700, 230, 70, 0, 0], Luck = 10 };
+    run.Equal("680 230 90 0 0", string.Join(' ', EquipmentGrade.RarityWeights(luck)), "幸运搬权重");
+
+    var random = new LcgRandom(5);
+    var roll = EquipmentGrade.RollGrade(stats, dagger, profile, random.Next)!;
+    run.True(roll.Grade is >= 0 and <= 9, "地面随机只到 9 档");
+    run.Equal(dagger.GradeVariants[roll.Grade].Attack, roll.Attack, "攻防来自选中档");
+    run.Equal(dagger.GradeVariants[roll.Grade].Name, roll.GradeName, "档名来自选中档");
+
+    var stat = EquipmentGrade.StaticGrade(stats, dagger)!;
+    run.Equal(2, stat.Grade, "静态档取默认索引");
+    run.Equal(dagger.GradeVariants[2].Attack, stat.Attack);
+
+    // 没有档位表的装备返回空，调用方回退到默认档。
+    run.Null(EquipmentGrade.RollGrade(stats, new EquipmentNumbers { GradeVariants = [] }, profile, random.Next));
+});
+
+run.Case("装备力量：混沌装备按数值百分比缩放，攻击保底 1", () =>
+{
+    var definition = new EquipmentNumbers { Attack = 20, Defense = 10, MagicPercent = [50, 50] };
+    var entry = new ItemInstance { Id = "x", ItemId = "x" };
+    entry.Numbers = new ItemNumbers
+    {
+        MagicPercent = 50,
+        Chaos = new EquipmentChaos(EquipmentChaos.ChaosTier, 50, 0),
+    };
+
+    var power = EquipmentPowerCalculator.Power(definition, entry);
+    run.Equal(10, power.Attack, "两成攻击砍半");
+    run.Equal(5, power.MagicAttack, "魔攻跟着攻击走");
+    run.Equal(5, power.Defense, "防御同样缩放");
+
+    entry.Numbers.Chaos = new EquipmentChaos(EquipmentChaos.ChaosTier, 0, 0);
+    run.Equal(1, EquipmentPowerCalculator.Power(definition, entry).Attack, "攻击保底 1");
+});
+
+run.Case("背包：说明正文与原版 itemDescriptionBody 逐行一致", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var fixture = Path.Combine(root, "..", "godot", "tests", "data", "item-descriptions.json");
+    if (!File.Exists(fixture)) { Console.WriteLine("      跳过：没有 item-descriptions.json 基准"); return; }
+
+    var (shops, items, stats) = ReadShops(root);
+    using var document = JsonDocument.Parse(File.ReadAllText(fixture));
+
+    var checkedRows = 0;
+    foreach (var row in document.RootElement.GetProperty("rows").EnumerateArray())
+    {
+        var label = row.GetProperty("label").GetString()!;
+        var itemId = row.GetProperty("item").GetString()!;
+
+        var entry = new ItemInstance
+        {
+            Id = "owned-1",
+            ItemId = itemId,
+            Enhancement = row.GetProperty("enhancement").GetInt32(),
+        };
+
+        if (row.GetProperty("numbers").ValueKind == JsonValueKind.Object)
+        {
+            var spec = row.GetProperty("numbers");
+            var numbers = new ItemNumbers
+            {
+                Grade = spec.TryGetProperty("grade", out var grade) ? grade.GetInt32() : null,
+                MagicPercent = spec.TryGetProperty("magicPercent", out var magic) ? magic.GetInt32() : 0,
+                Sockets = spec.TryGetProperty("sockets", out var sockets) ? sockets.GetInt32() : 0,
+                EnhancementUses = spec.TryGetProperty("enhancementUses", out var uses) ? uses.GetInt32() : 0,
+            };
+
+            foreach (var modifier in spec.GetProperty("modifiers").EnumerateArray())
+                numbers.Modifiers.Add(new Modifier
+                {
+                    Stat = modifier.GetProperty("stat").GetString()!,
+                    Value = modifier.GetProperty("value").GetInt32(),
+                });
+            foreach (var gem in spec.GetProperty("gemModifiers").EnumerateArray())
+                numbers.GemModifiers.Add(new Modifier
+                {
+                    Stat = gem.GetProperty("stat").GetString()!,
+                    Value = gem.GetProperty("value").GetInt32(),
+                });
+            if (spec.TryGetProperty("chaos", out var chaos))
+                numbers.Chaos = new EquipmentChaos(
+                    chaos.GetProperty("tier").GetString()!,
+                    chaos.GetProperty("valuePercent").GetInt32(),
+                    chaos.GetProperty("levelOffset").GetInt32());
+
+            entry.Numbers = numbers;
+        }
+
+        DescriptionMember? member = null;
+        if (row.GetProperty("member").ValueKind == JsonValueKind.Object)
+        {
+            var who = row.GetProperty("member");
+            member = new DescriptionMember(who.GetProperty("classId").GetString()!, who.GetProperty("level").GetInt32());
+        }
+
+        Dictionary<string, string>? classNames = null;
+        if (row.GetProperty("classNames").ValueKind == JsonValueKind.Object)
+        {
+            classNames = [];
+            foreach (var pair in row.GetProperty("classNames").EnumerateObject())
+                classNames[pair.Name] = pair.Value.GetString()!;
+        }
+
+        DescriptionSkill? skill = null;
+        if (row.GetProperty("skill").ValueKind == JsonValueKind.Object)
+        {
+            var info = row.GetProperty("skill");
+            skill = new DescriptionSkill(info.GetProperty("name").GetString()!, info.GetProperty("className").GetString()!);
+        }
+
+        var body = ItemDetailLines.Build(items.Get(itemId), entry, stats.Equipment.GetValueOrDefault(itemId),
+            stats, shops.Grades, member, classNames, skill, row.GetProperty("concealed").GetBoolean());
+
+        var text = body.Rows.Count > 0 ? DescriptionTextPart.Plain(body.Rows[0].Parts!) : string.Empty;
+        run.Equal(row.GetProperty("title").GetString(), body.Title, $"{label} 标题");
+        run.Equal(row.GetProperty("color").ValueKind == JsonValueKind.Null
+            ? null
+            : row.GetProperty("color").GetString(), body.Color, $"{label} 标题色");
+        run.Equal(row.GetProperty("sockets").GetInt32(), body.Sockets, $"{label} 孔数");
+        run.Equal(row.GetProperty("text").GetString(), text, $"{label} 正文");
+        checkedRows += 1;
+    }
+
+    run.True(checkedRows >= 90, $"基准里 {checkedRows} 条都对齐了");
+});
+
+run.Case("背包：版面数值与原版 bag-layout / item-layout 一致", () =>
+{
+    var layout = BagLayouts.Create();
+    run.Equal(85f, layout.LeftFrame.X);
+    run.Equal(409f, layout.LeftFrame.Width);
+    run.Equal(496f, layout.BagFrame.X);
+    run.Equal(395f, layout.BagFrame.Width);
+    run.Equal(214f, layout.Preview.X, "预览洞 = 左框 85 + 局部 129");
+    run.Equal(110f, layout.Preview.Y);
+    run.Equal(530f, layout.Grid.X, "网格组 = 右框 496 + 组内 34");
+    run.Equal(27f, layout.Grid.Y);
+    run.Equal(323f, layout.Grid.Width);
+    run.Equal(83f, layout.Grid.Stride, "格子步长 0x53");
+    run.Equal(4, layout.Grid.Columns);
+    run.Equal(885f, layout.SideButtons.X, "分类列 = 右框 496 + 组内 389");
+    run.Equal(871.5f, layout.Organize.X, "整理与分类列水平居中");
+    run.Equal(530f, layout.Money.X, "金额落点 = 右框 496 + 34");
+    run.Equal(365f, layout.Money.Y);
+    run.Equal("67 47", $"{layout.Badge.X} {layout.Badge.Y}");
+
+    // 六个分类按钮的偏移是字面值，不是 57 的整数倍（69/69/69/70 那些）。
+    run.Equal("0 70 139 208 277 347", string.Join(" ", ItemLayout.SideButtonOffsets));
+    run.Equal(74f, ItemLayout.SlotSize);
+    run.Equal(103f, ItemLayout.Money.Stride);
+
+    run.Equal("head,neck,ring,accessory,body,back,main-hand,off-hand,hands,feet",
+        string.Join(",", BagLayouts.EquipmentSlotOrder));
+
+    // 金额拆档：满档 9999 金 99 银 99 铜，负数与溢出都夹住。
+    var rich = MoneyDisplay.SplitMoney(99_999_999);
+    run.Equal("9999 99 99", $"{rich.Gold} {rich.Silver} {rich.Copper}");
+    var over = MoneyDisplay.SplitMoney(200_000_000);
+    run.Equal("9999 99 99", $"{over.Gold} {over.Silver} {over.Copper}", "超出上限按上限显示");
+    var odd = MoneyDisplay.SplitMoney(1_234_567);
+    run.Equal("123 45 67", $"{odd.Gold} {odd.Silver} {odd.Copper}");
+    run.Equal("0 0 0", $"{MoneyDisplay.SplitMoney(-5).Gold} {MoneyDisplay.SplitMoney(-5).Silver} {MoneyDisplay.SplitMoney(-5).Copper}");
+
+    run.Equal("23.0%", CharacterValues.Percentage(230), "千分比写成一位小数");
+    run.Equal("-0.5%", CharacterValues.Percentage(-5));
+});
+
+run.Case("背包：动作菜单按穿着、可穿槽与用途给出", () =>
+{
+    var catalog = CatalogOf(
+        ("blade", Def("剑", "equipment", "main-hand", stackable: false, priceKind: "weapon")),
+        ("helm", Def("盔", "equipment", "head", stackable: false, priceKind: "armor")),
+        ("potion", Def("药水", "consumable", use: new ItemUse { Kind = "recover-health" })),
+        ("rune", Def("符文", "consumable", use: new ItemUse { Kind = "dungeon" })),
+        ("trash", Def("杂物", "material")));
+
+    var bag = new Bag(() => { }, catalog, "knight", seed: false, new EquipmentBagRules(
+        new CharacterStatsCatalog(), catalog, "knight"));
+
+    // 空手：给「装备」，目标槽位是那个空槽。
+    bag.Add("blade");
+    bag.Add("helm");
+    bag.Add("potion");
+    bag.Add("rune");
+    bag.Add("trash");
+
+    var bladeId = bag.Entries.First(entry => entry.ItemId == "blade").Id;
+    var actions = BagMenu.Build(bag, bag.Get(bladeId)!, "player", "knight", 1, slot => slot);
+    run.Equal("装备", actions[0].Label);
+    run.Equal("main-hand", actions[0].Slot);
+    run.False(actions[0].Disabled, "等级够、槽空着，装备是可点的");
+
+    // 穿上之后只剩「卸下」。
+    bag.Equip(bladeId, "main-hand", "player", "knight", 1);
+    var worn = BagMenu.Build(bag, bag.Get(bladeId)!, "player", "knight", 1, slot => slot);
+    run.Equal(1, worn.Count, "穿着的只给卸下一个动作");
+    run.Equal(BagActionKind.Unequip, worn[0].Kind);
+
+    // 消耗品：使用 + 丢弃；符文用途未实现 → 使用置灰。
+    var potionId = bag.Entries.First(entry => entry.ItemId == "potion").Id;
+    var potion = BagMenu.Build(bag, bag.Get(potionId)!, "player", "knight", 1, slot => slot);
+    run.Equal("使用", potion[0].Label);
+    run.False(potion[0].Disabled, "回血药水可用");
+    run.Equal(BagActionKind.Discard, potion[^1].Kind);
+
+    var runeId = bag.Entries.First(entry => entry.ItemId == "rune").Id;
+    var rune = BagMenu.Build(bag, bag.Get(runeId)!, "player", "knight", 1, slot => slot);
+    run.True(rune[0].Disabled, "地牢符文还没实现，使用置灰");
+
+    // 不可丢的杂物：既不装备也不使用，只有丢弃一条（可丢）。
+    var trashId = bag.Entries.First(entry => entry.ItemId == "trash").Id;
+    var trash = BagMenu.Build(bag, bag.Get(trashId)!, "player", "knight", 1, slot => slot);
+    run.Equal(1, trash.Count);
+    run.Equal(BagActionKind.Discard, trash[0].Kind);
+});
+
+run.Case("背包：说明面板按盖住的那一栏取宽，子件跟着平移", () =>
+{
+    var full = BagLayouts.Description;
+    run.Equal(442f, full.Width, "设计宽度 442");
+    run.Equal(358f, full.Scroll.Width);
+
+    // 盖背包栏时让开右侧分类列：384 宽，滚动区、关闭钮、底部按钮行都收 58。
+    var bag = BagLayouts.DescriptionPanel(BagLayouts.BagDescriptionWidth);
+    run.Equal(384f, bag.Width);
+    run.Equal(300f, bag.Scroll.Width, "滚动区跟着收窄");
+    run.Equal(323f, bag.Close.X, "关闭钮贴回右边缘");
+    run.Equal(319f, bag.Menu.Width, "按钮行跟着收窄");
+
+    // 分类商店的货架栏 462 比设计宽度还宽，子件要往外撑。
+    var shelf = BagLayouts.DescriptionPanel(462f);
+    run.Equal(462f, shelf.Width);
+    run.Equal(378f, shelf.Scroll.Width);
+    run.Equal(401f, shelf.Close.X);
+    run.Equal(397f, shelf.Menu.Width);
+
+    // 一栏的左右落点就是左右框的 x。
+    run.Equal(85f, full.LeftX);
+    run.Equal(496f, full.RightX);
+});
+
+run.Case("商店：两栏版面与分类列落点照原版 shop-layout", () =>
+{
+    var classified = ShopLayouts.Create(true);
+    run.Equal(18f, classified.LeftFrame.X, "分类店左框 x");
+    run.Equal(462f, classified.LeftFrame.Width, "分类店左框宽");
+    run.Equal(484f, classified.BagFrame.X, "背包栏 x");
+    run.Equal(431f, classified.BagFrame.Height, "两栏同高");
+    run.Equal(131f, classified.Title.X - classified.LeftFrame.X, "分类页标题框固定 +131");
+    run.Equal(-35f, classified.Title.Y, "标题框压在顶边上方 35");
+    run.Equal(117f, classified.Shelf.X - classified.LeftFrame.X, "分类店货架让开分类列");
+    run.Equal(86f, classified.Shelf.Y, "分类店货架纵向");
+    run.Equal(873f, classified.SideButtons.X, "六格分类列 = 右框 +389");
+    run.Equal(518f, classified.Bag.X, "背包网格 = 右框 +34");
+    run.Equal(27f, classified.Bag.Y, "背包网格纵向 +27");
+    run.Equal(518f, classified.Money.X, "金额与网格左对齐");
+    run.Equal(365f, classified.Money.Y, "金额纵向 +365");
+    run.Equal(67f, classified.Badge.X, "数量角标右对齐于 +67");
+    run.Equal(93f, classified.CategoryColumn.Divider.X - classified.LeftFrame.X, "分类列竖条 +93");
+    run.Equal(88f, classified.Category.Button.Width, "分类按钮宽");
+    run.Equal(69f, classified.Category.Button.Stride, "分类按钮紧排");
+
+    var plain = ShopLayouts.Create(false);
+    run.Equal(85f, plain.LeftFrame.X, "一般商店左框 x");
+    run.Equal(395f, plain.LeftFrame.Width, "一般商店左框宽");
+    run.Equal(138f, plain.Title.X, "288 宽标题框居中（395−288 除二截断）");
+    run.Equal(36f, plain.Shelf.X - plain.LeftFrame.X, "一般商店货架 +36");
+    run.Equal(80f, plain.Shelf.Y, "一般商店货架纵向 +80");
+});
+
+run.Case("商店：弹层框高随行数长，按钮始终 125×55", () =>
+{
+    var quantity = TradeLayouts.Quantity;
+    run.Equal(450f, quantity.Width, "数量框宽");
+    run.Equal(350f, quantity.Height, "数量框高");
+    run.Equal(45f, quantity.Button.Left, "确定在左");
+    run.Equal(280f, quantity.Button.Right, "取消在右");
+    run.Equal(275f, quantity.Button.Y, "按钮行纵向");
+    run.Equal(233f, quantity.Count.X, "数量文字左对齐于 +233");
+    run.Equal(209f, quantity.Step.Right, "右箭头偏移");
+
+    // 正文不多时框高固定 350，正文在 35～235 的黑底里纵向居中。
+    var one = TradeLayouts.Message(1, true);
+    run.Equal(350f, one.Height, "一行加金额仍是 350");
+    run.Equal(95f, one.Text.Y, "一行时正文起点");
+    run.Equal(141f, one.TextPlate.Y, "金额紧接正文");
+
+    // 六行加金额超出正文区，框高跟着长。
+    var many = TradeLayouts.Message(6, true);
+    run.Equal(365f, many.Height, "六行加金额：250 + 115");
+    run.Equal(35f, many.Text.Y, "撑满时正文顶到黑底上沿");
+});
+
+run.Case("角色卡：面板按背包版本与等级缓存，三者任一变化才重算", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var stats = ReadStats(root);
+    var items = JsonSerializer.Deserialize<ItemCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
+    var hero = new BattleCharacter("dark-knight", stats, items);
+
+    var first = hero.Panel;
+    run.True(ReferenceEquals(hero.Panel, first), "背包与等级都没变时复用同一份面板");
+
+    var material = items.Items.First(pair => !pair.Value.IsPickup && pair.Value.Category == "material").Key;
+    hero.Bag.Add(material);
+    run.True(!ReferenceEquals(hero.Panel, first), "背包变化后重新计算");
+
+    var afterBag = hero.Panel;
+    hero.AddExperience(stats.ExperienceToNext(1) ?? 0);
+    run.True(!ReferenceEquals(hero.Panel, afterBag), "升级后重新计算");
+
+    var afterLevel = hero.Panel;
+    hero.Allocate("strength", 1);
+    run.True(!ReferenceEquals(hero.Panel, afterLevel), "分配属性后重新计算");
+
+    var afterAllocation = hero.Panel;
+    var state = hero.CaptureState();
+    state.Allocation["strength"] += 1;
+    hero.RestoreState(state);
+    run.True(!ReferenceEquals(hero.Panel, afterAllocation), "读档恢复属性后重新计算");
+});
+
+run.Case("角色卡：经验跨过原生门槛，升级回满，满级停住", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var stats = ReadStats(root);
+    var items = JsonSerializer.Deserialize<ItemCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
+    var hero = new BattleCharacter("dark-knight", stats, items);
+    var threshold = stats.ExperienceToNext(1) ?? 0;
+
+    hero.SetHealth(1);
+    hero.SetMana(2);
+    run.Equal(0, hero.AddExperience(threshold - 1), "差一点不升级");
+    run.Equal(1, hero.Level);
+    run.Equal(threshold - 1, hero.Player.Experience);
+    run.Equal(1, hero.Player.Health, "没升级就不回血");
+    run.Equal(2, hero.Player.Mana);
+
+    run.Equal(1, hero.AddExperience(1), "补上最后一点升一级");
+    run.Equal(2, hero.Level);
+    run.Equal(0, hero.Player.Experience);
+    run.Equal(hero.Player.MaxHealth, hero.Player.Health, "升级回满生命");
+    run.Equal(hero.Player.MaxMana, hero.Player.Mana, "升级回满魔法");
+
+    var second = stats.ExperienceToNext(2) ?? 0;
+    var third = stats.ExperienceToNext(3) ?? 0;
+    run.Equal(2, hero.AddExperience(second + third + 7), "一次跨两级");
+    run.Equal(4, hero.Level);
+    run.Equal(7, hero.Player.Experience);
+
+    run.Throws(() => hero.AddExperience(-1), "经验奖励无效");
+    hero.AddExperience(int.MaxValue);
+    run.Equal(stats.MaxLevel, hero.Level, "满级");
+    run.Equal(0, hero.AddExperience(100), "满级不再吃经验");
+    run.Equal(0, hero.Player.Experience, "满级经验清零");
+});
+
+run.Case("角色卡：能力点与技能点的原生余额，初始化只清自己那份", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var stats = ReadStats(root);
+    var items = JsonSerializer.Deserialize<ItemCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
+    var hero = new BattleCharacter("dark-knight", stats, items);
+    var initial = hero.Panel;
+
+    run.Equal(0, hero.StatPoints, "1 级没有能力点");
+    run.Equal(0, hero.SkillPoints, "1 级没有技能点");
+    run.Throws(() => hero.Allocate("strength", 1), "没有可分配的属性点");
+
+    var next = hero.Player.NextLevelExperience;
+    hero.AddExperience(next);
+    run.Equal(stats.StatPointsPerLevel, hero.StatPoints, "升级给能力点");
+    run.Equal(stats.SkillPointsPerLevel, hero.SkillPoints, "升级给技能点");
+
+    hero.Allocate("vitality", 1);
+    run.Equal(initial.MaxHealth + 72 + 80, hero.Panel.MaxHealth, "每级 72 点生命、每点体力 80 点");
+    run.Equal(stats.StatPointsPerLevel - 1, hero.StatPoints);
+    hero.Allocate("vitality", -1);
+    run.Equal(stats.StatPointsPerLevel, hero.StatPoints, "减回去还回点数");
+    run.Throws(() => hero.Allocate("vitality", -1), "该属性没有已分配的点数");
+
+    hero.AddExperience(int.MaxValue);
+    run.Equal(stats.MaxLevel, hero.Level);
+    run.Equal((stats.MaxLevel - 1) * stats.StatPointsPerLevel, hero.StatPoints, "满级能力点");
+    run.Equal((stats.MaxLevel - 1) * stats.SkillPointsPerLevel, hero.SkillPoints, "满级技能点");
+    run.Equal(0, hero.Player.NextLevelExperience, "满级没有下一级门槛");
+
+    hero.Allocate("intelligence", 1);
+    hero.ResetAttributes();
+    run.Equal((stats.MaxLevel - 1) * stats.StatPointsPerLevel, hero.StatPoints, "初始化还回全部点数");
+    run.Equal(0, PrimaryAttributeMath.Total(hero.Allocated), "已分配归零");
+    run.Equal(hero.Player.MaxHealth, hero.Player.Health, "初始化后按新上限回血");
+});
+
+run.Case("角色卡：战斗期资源上限只覆盖读数，不清零也不提前夹取", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var stats = ReadStats(root);
+    var items = JsonSerializer.Deserialize<ItemCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
+    var hero = new BattleCharacter("dark-knight", stats, items);
+    var baseline = hero.Player;
+
+    hero.SetHealth(baseline.MaxHealth - 100);
+    hero.SetMana(baseline.MaxMana - 20);
+    hero.SetCombatResourceLimits(baseline.MaxHealth + 300, baseline.MaxMana + 40);
+    run.Equal(baseline.MaxHealth + 300, hero.Player.MaxHealth);
+    run.Equal(baseline.MaxHealth - 100, hero.Player.Health, "提高上限不自动回血");
+    run.Equal(baseline.MaxMana + 40, hero.Player.MaxMana);
+    run.Equal(baseline.MaxMana - 20, hero.Player.Mana);
+
+    hero.SetHealth(baseline.MaxHealth + 300);
+    hero.SetMana(baseline.MaxMana + 40);
+    hero.SetCombatResourceLimits(baseline.MaxHealth, baseline.MaxMana);
+    run.Equal(baseline.MaxHealth, hero.Player.MaxHealth);
+    run.Equal(baseline.MaxHealth + 300, hero.Player.Health, "降低上限也不立刻夹取");
+    run.Equal(baseline.MaxMana, hero.Player.MaxMana);
+    run.Equal(baseline.MaxMana + 40, hero.Player.Mana);
+
+    hero.SetCombatResourceCapacity("maxHealth", baseline.MaxHealth);
+    run.Equal(baseline.MaxHealth, hero.Player.Health, "单项改上限才夹取这一项");
+    run.Equal(baseline.MaxMana + 40, hero.Player.Mana);
+
+    hero.SetCombatResourceCapacity("maxMana", baseline.MaxMana);
+    run.Equal(baseline.MaxMana, hero.Player.Mana);
+
+    hero.SetCombatResourceCapacity("maxHealth", 0);
+    run.Equal(0, hero.Player.MaxHealth);
+    run.Equal(0, hero.Player.Health, "上限归零时生命跟着归零");
+    hero.SetCombatResourceLimits(baseline.MaxHealth, baseline.MaxMana);
+    run.Equal(0, hero.Player.Health, "恢复上限不会把人复活");
+    hero.SetHealth(25);
+    run.Equal(25, hero.Player.Health);
+});
+
+run.Case("角色卡：资源写入口只动自己那一项，负数技能消耗按余额拒绝", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var stats = ReadStats(root);
+    var items = JsonSerializer.Deserialize<ItemCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
+    var hero = new BattleCharacter("dark-knight", stats, items);
+    var baseline = hero.Player;
+
+    // 原版 spendMana 不校验非负：负数就是「加魔法」。
+    run.True(hero.SpendMana(-50), "负消耗通过");
+    run.Equal(baseline.MaxMana + 50, hero.Player.Mana);
+    hero.SetHealth(baseline.MaxHealth - 50);
+
+    hero.SetCombatResourceLimits(baseline.MaxHealth - 100, baseline.MaxMana);
+    hero.SetMana(20);
+    run.Equal(baseline.MaxHealth - 50, hero.Player.Health, "改魔法不动生命");
+
+    hero.SetCombatResourceCapacity("maxHealth", 0);
+    run.Equal(0, hero.Player.MaxHealth);
+    run.Equal(0, hero.Player.Health);
+    run.Equal(20, hero.Player.Mana);
+    hero.SetCombatResourceLimits(baseline.MaxHealth, baseline.MaxMana);
+    run.Equal(0, hero.Player.Health, "恢复上限不会把人复活");
+    hero.SetHealth(25);
+    run.Equal(25, hero.Player.Health);
+});
+
+run.Case("角色卡：提高体力后再同步战斗上限，不会把倒下的人复活", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var stats = ReadStats(root);
+    var items = JsonSerializer.Deserialize<ItemCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
+    var hero = new BattleCharacter("dark-knight", stats, items);
+
+    hero.AddExperience(stats.ExperienceToNext(1) ?? 0);
+    hero.SetCombatResourceLimits(hero.Panel.MaxHealth, hero.Panel.MaxMana);
+    var previousMaximum = hero.Player.MaxHealth;
+
+    hero.SetHealth(0);
+    hero.Allocate("vitality", 1);
+    hero.SetCombatResourceLimits(hero.Panel.MaxHealth, hero.Panel.MaxMana);
+    run.Equal(previousMaximum + 80, hero.Player.MaxHealth, "体力 +1 带来 80 点生命上限");
+    run.Equal(0, hero.Player.Health, "仍是倒下的状态");
+
+    hero.ClearCombatResourceLimits();
+    run.Equal(0, hero.Player.Health, "清掉战斗上限也不复活");
+});
+
+run.Case("角色卡：穿脱装备按等级判定，卸下后实例的掷骰原样保留", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var stats = ReadStats(root);
+    var items = JsonSerializer.Deserialize<ItemCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
+    var hero = new BattleCharacter("warrior", stats, items);
+    var bag = hero.Bag;
+
+    // 把所有非拾取物品塞进包里，挑一件「同职业可用的双持武器」做用例。
+    foreach (var (id, definition) in items.Items)
+        if (!definition.IsPickup) bag.Add(id);
+
+    var high = bag.Entries.First(entry =>
+    {
+        var definition = items.Items[entry.ItemId];
+        return definition.Equipment is { DualWield: true, Locked: false } equipment &&
+               equipment.Allows(hero.ClassId) && definition.Level > 90;
+    });
+    var low = bag.Entries.First(entry =>
+    {
+        var definition = items.Items[entry.ItemId];
+        return definition.Equipment is { DualWield: true, Locked: false } equipment &&
+               equipment.Allows(hero.ClassId) && definition.Level == 1;
+    });
+
+    var before = bag.EquipmentFor("player");
+    run.Throws(() => bag.Equip(high.Id, "main-hand"), "需要等级");
+    run.Equal(before.Count, bag.EquipmentFor("player").Count, "被拒后装备表不变");
+
+    hero.AddExperience(int.MaxValue);
+    bag.Equip(high.Id, "main-hand");
+    bag.Equip(low.Id, "off-hand");
+    var rolled = bag.Get(high.Id)!;
+    bag.Unequip("main-hand");
+
+    run.True(!bag.EquipmentFor("player").ContainsKey("main-hand"), "主手空出来");
+    run.True(!bag.EquipmentFor("player").ContainsKey("off-hand"), "双持副手跟着卸下");
+    run.Equal(rolled.Numbers!.MagicPercent, bag.Get(high.Id)!.Numbers!.MagicPercent, "掷骰原样保留");
+    run.Equal(rolled.Numbers.EnhancementUses, bag.Get(high.Id)!.Numbers!.EnhancementUses);
+    run.True(bag.Entries.Any(entry => entry.Id == low.Id), "副手回到背包");
+    run.Equal(hero.Panel.MaxHealth, hero.Player.Health);
+});
+
+run.Case("角色卡：固定掷骰可复现，强化改真实攻击，宝石词条只并一次", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var stats = ReadStats(root);
+    var items = JsonSerializer.Deserialize<ItemCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
+    var hero = new BattleCharacter("dark-knight", stats, items);
+    var replica = new BattleCharacter("dark-knight", stats, items);
+
+    // 原版这条用例先把全部非拾取物品塞进背包，再挑卷轴与宝石。
+    // 掷骰的对照要在「两边都还是开局物品」时做，否则格位次序对不上。
+    var replicaEntries = replica.Bag.Entries;
+    var heroEntries = hero.Bag.Entries;
+    run.Equal(replicaEntries.Count, heroEntries.Count, "同职业开局背包格数相同");
+    for (var index = 0; index < replicaEntries.Count; index += 1)
+    {
+        run.Equal(replicaEntries[index].ItemId, heroEntries[index].ItemId, "开局物品次序一致");
+        run.Equal(replicaEntries[index].Numbers?.MagicPercent, heroEntries[index].Numbers?.MagicPercent, "掷骰一致");
+    }
+
+    foreach (var (id, definition) in items.Items)
+        if (!definition.IsPickup) hero.Bag.Add(id);
+
+    var bag = hero.Bag;
+    var weaponId = bag.WornIds["main-hand"];
+    var weapon = bag.Get(weaponId)!;
+    run.Equal(3, weapon.Numbers!.EnhancementUses, "长剑开局三次强化耐久");
+
+    var scroll = bag.Entries.First(entry =>
+    {
+        var use = items.Items[entry.ItemId].Use;
+        return use is { Kind: "enchant", Target: "weapon", MaxLevel: 33 };
+    });
+
+    var before = hero.Panel;
+    var power = EquipmentPowerCalculator.Power(stats.GetEquipment(weapon.ItemId), weapon);
+    // 随机源取高值：第二次判定（+2）不通过，结果就是确定的 +1。
+    bag.Use(scroll.Id, weaponId, null, () => 0.99);
+    var enhanced = bag.Get(weaponId)!;
+    run.Equal(1, enhanced.Enhancement, "强化到 +1");
+    run.Equal(2, enhanced.Numbers!.EnhancementUses, "耐久用掉一次");
+
+    var newPower = EquipmentPowerCalculator.Power(stats.GetEquipment(weapon.ItemId), enhanced);
+    run.Equal(power.Attack + 1, newPower.Attack, "长剑每级 +1 攻");
+    run.Equal(before.PhysicalAttack + 1, hero.Panel.PhysicalAttack, "面板攻击跟着涨");
+
+    var mismatch = bag.Entries.First(entry =>
+    {
+        var use = items.Items[entry.ItemId].Use;
+        return use is { Kind: "enchant", Target: "weapon", MaxLevel: 66 };
+    });
+    run.Equal("与一般的强化卷轴不同。", bag.TargetProblem(mismatch.Id, weaponId), "换一张不同档的卷轴被拒");
+
+    // 界面拿到的是副本：改副本不会影响背包里那一件。
+    var view = bag.Get(weaponId)!;
+    view.Numbers!.Modifiers.Add(new Modifier { Stat = "strength", Value = 999 });
+    run.Equal(enhanced.Numbers.Modifiers.Count, bag.Get(weaponId)!.Numbers!.Modifiers.Count, "副本改动不回写");
+
+    var socketed = bag.Entries.First(entry =>
+    {
+        var definition = items.Items[entry.ItemId];
+        return definition.Equipment is { Locked: false } equipment && equipment.Allows(hero.ClassId) &&
+               (entry.Numbers?.Sockets ?? 0) > 0;
+    });
+    var gem = bag.Entries.First(entry => items.Items[entry.ItemId].Use?.Kind == "socket");
+    var modifier = gem.Numbers!.Modifiers[0];
+    bag.Use(gem.Id, socketed.Id);
+    var socketedAfter = bag.Get(socketed.Id)!;
+    run.Equal(1, socketedAfter.Numbers!.GemModifiers.Count, "宝石词条并进装备");
+    run.Equal(modifier.Stat, socketedAfter.Numbers.GemModifiers[0].Stat);
+    run.Equal(modifier.Value, socketedAfter.Numbers.GemModifiers[0].Value);
+    run.Equal(1, socketedAfter.Gems.Count, "宝石记在实例上");
+
+    run.Throws(() => bag.Use(gem.Id, socketed.Id), "物品已不在背包中");
+    hero.Recover();
+    run.Equal(1, bag.Get(socketed.Id)!.Numbers!.GemModifiers.Count, "重算面板不会重复并词条");
+});
+
+run.Case("角色卡：混沌卷轴先判成败、不消耗耐久，普通卷轴第二次判定再升一级", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var stats = ReadStats(root);
+    var items = JsonSerializer.Deserialize<ItemCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
+    var hero = new BattleCharacter("dark-knight", stats, items);
+    var bag = hero.Bag;
+
+    foreach (var (id, definition) in items.Items)
+        if (!definition.IsPickup) bag.Add(id);
+
+    run.True(stats.Enchantments.ContainsKey("chaos-weapon-scroll"), "混沌武器卷轴有规则");
+    run.True(stats.Enchantments.ContainsKey("chaos-armor-scroll"), "混沌防具卷轴有规则");
+    run.Equal(300, stats.EnhancementRuleFor("sp-weapon-enhance-scroll", "dagger")?.BonusChance,
+        "特级卷轴的第二次判定阈值 +300");
+    run.True(stats.EnhancementRuleFor("novice-weapon-scroll", "dagger")?.BonusChance is null,
+        "普通卷轴没有加成");
+
+    var chaos = bag.Entries.First(entry =>
+    {
+        var use = items.Items[entry.ItemId].Use;
+        return use is { Kind: "enchant", Target: "weapon", RequiresEnhanced: true };
+    });
+    var weaponId = bag.WornIds["main-hand"];
+
+    // 混沌卷轴要求「已强化过」：等级为 0 时被领域拒绝。
+    run.Equal("至少需要强化+1以上。", bag.TargetProblem(chaos.Id, weaponId), "混沌卷轴要求先强化过");
+
+    void AtLevel(int level)
+    {
+        var state = bag.CaptureState();
+        var target = state.Instances.First(entry => entry.Id == weaponId);
+        target.Enhancement = level;
+        target.Numbers!.EnhancementUses = 0;
+        bag.RestoreState(state);
+    }
+
+    // 等级 20 时第一次判定阈值是 50000/(10+400)=121，随机取高值必然失败 → 降一级。
+    AtLevel(20);
+    bag.Use(chaos.Id, weaponId, null, () => 0.999);
+    run.Equal(19, bag.Get(weaponId)!.Enhancement, "混沌失败降一级");
+    run.Equal(0, bag.Get(weaponId)!.Numbers!.EnhancementUses, "混沌卷轴不消耗耐久");
+
+    bag.Add(chaos.ItemId);
+    var second = bag.Entries.First(entry => entry.ItemId == chaos.ItemId && entry.Id != chaos.Id).Id;
+
+    // 等级 1 时第一次成功；第二次阈值 1500/(2+5)=214，随机取低值再升一级（总 +2）。
+    AtLevel(1);
+    bag.Use(second, weaponId, null, () => 0);
+    run.Equal(3, bag.Get(weaponId)!.Enhancement, "混沌成功升两级");
+    run.Equal(0, bag.Get(weaponId)!.Numbers!.EnhancementUses, "仍不消耗耐久");
+});
+
+run.Case("角色卡：法杖与宝珠的魔攻走掷出的武器百分比", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var stats = ReadStats(root);
+    var items = JsonSerializer.Deserialize<ItemCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
+    var hero = new BattleCharacter("warlock", stats, items);
+    var weapon = hero.Bag.WornInstances["main-hand"];
+
+    run.Equal(130, weapon.Numbers!.MagicPercent, "术士法杖的魔法占比掷到 130");
+    var power = EquipmentPowerCalculator.Power(stats.GetEquipment(weapon.ItemId), weapon);
+    run.True(power.MagicAttack > 0, "法杖有魔攻分量");
+
+    var panel = CharacterPanel.Calculate(stats, items, "warlock", 1, null,
+        new Dictionary<string, ItemInstance> { ["main-hand"] = weapon });
+    run.Equal(power.MagicAttack + 9 + 6, panel.MagicAttack, "法杖 600‰ 智力 + 600‰ 精力");
+
+    var enhanced = weapon.DeepClone();
+    enhanced.Enhancement = 10;
+    enhanced.Numbers!.EnhancementRule = new EnhancementRule { Step = 7, Threshold = 10, Extra = 1 };
+    run.Equal(power.Attack + 71,
+        EquipmentPowerCalculator.Power(stats.GetEquipment(weapon.ItemId), enhanced).Attack,
+        "十级强化：7×10 + 超过阈值那一级再 +1");
+});
+
+run.Case("伙伴：招募掷骰、十八格名册、上阵两人与放逐", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (hero, party) = ReadParty(root, "dark-knight");
+
+    hero.Bag.Add("mercenary-emblem-assassin");
+    var badge = hero.Bag.Entries.First(entry => entry.ItemId == "mercenary-emblem-assassin");
+    var first = party.Recruit(badge.Id, () => 0).Member;
+
+    run.Equal("assassin", first.ClassId, "徽章限定职业");
+    run.Equal(0, hero.Bag.Count("mercenary-emblem-assassin"), "徽章被收走");
+    run.Equal("player", string.Join(",", party.ActiveIds), "招募不等于上阵");
+    run.Equal(18, party.Snapshot().RosterSlots.Count, "十八格名册");
+
+    party.DeployFirstAvailable(first.Id);
+    run.Equal("player," + first.Id, string.Join(",", party.ActiveIds), "第一个上阵位");
+    run.True(hero.Bag.EquipmentFor(first.Id).ContainsKey("main-hand"), "伙伴穿上职业初始武器");
+
+    hero.Bag.Add("hero-emblem", 2);
+    var second = party.Recruit(hero.Bag.Entries.First(entry => entry.ItemId == "hero-emblem").Id, () => 0).Member;
+    run.True(second.Definition.Elite, "英雄徽章招到精英");
+    party.DeployFirstAvailable(second.Id);
+
+    var third = party.Recruit(hero.Bag.Entries.First(entry => entry.ItemId == "hero-emblem").Id, () => .2).Member;
+    run.Equal(3, party.ActiveIds.Count, "上阵位只有两个");
+    run.Equal(third.Id, party.Snapshot().Reserves[0], "第三个留在候补");
+
+    party.Reserve(first.Id);
+    party.DeployFirstAvailable(third.Id);
+    run.Equal("player," + third.Id + "," + second.Id, string.Join(",", party.ActiveIds), "换人上阵");
+
+    run.True(party.SwitchControl(second.Id), "切到第二位上阵伙伴");
+    run.Throws(() => party.Dismiss(second.Id), "请先将佣兵移出队伍");
+    party.Reserve(second.Id);
+    party.Dismiss(second.Id);
+    run.Equal("player", party.ControlledId, "放逐后操控权交回主角");
+    run.Equal(0, hero.Bag.EquipmentFor(second.Id).Count, "放逐时装备一并销毁");
+    run.True(party.Get(second.Id) is null, "名册里不再有这个人");
+});
+
+run.Case("伙伴：存活的上阵成员吃经验，复活卷轴回一成资源", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (hero, party) = ReadParty(root, "dark-knight");
+    hero.Bag.Add("mercenary-emblem-priest");
+    var member = party.Recruit(hero.Bag.Entries.First(entry => entry.ItemId == "mercenary-emblem-priest").Id, () => 0).Member;
+    party.DeployFirstAvailable(member.Id);
+
+    member.SetHealth(0);
+    run.True(!party.SwitchControl(member.Id), "倒下的伙伴切不过去");
+
+    var before = member.Player.Experience;
+    party.AddExperience(25);
+    run.Equal(before, member.Player.Experience, "倒下的伙伴不吃经验");
+
+    hero.Bag.Add("resurrection-scroll");
+    var scroll = hero.Bag.Entries.First(entry => entry.ItemId == "resurrection-scroll");
+    run.Equal("revive", party.Revive(member.Id, scroll.Id).Kind);
+    run.Equal((int)Math.Floor(member.Player.MaxHealth * .1), member.Player.Health, "普通卷轴回一成生命");
+    run.Equal((int)Math.Floor(member.Player.MaxMana * .1), member.Player.Mana, "魔法同样回一成");
+    run.Equal(0, hero.Bag.Count("resurrection-scroll"), "卷轴被消耗");
+
+    party.AddExperience(25);
+    run.True(member.Player.Experience > before, "复活之后照常吃经验");
+});
+
+run.Case("伙伴：剧情入队不挤掉已上阵的人，离队返回 true", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (_, party) = ReadParty(root, "dark-knight");
+    var story = party.Catalog.Definitions.Values.First(definition => definition.SourceOrDefault == "story");
+
+    var member = party.JoinStory(story.Id);
+    run.True(ReferenceEquals(party.JoinStory(story.Id), member), "重复加入返回同一个人");
+    run.True(party.ActiveIds.Contains(member.Id), "有空位就上阵");
+    run.True(party.LeaveStory(story.Id), "剧情伙伴可以离队");
+    run.True(party.Get(member.Id) is null);
+});
+
+run.Case("伙伴：名册满员时拒绝招募且不吞徽章，放逐后补进原格", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (hero, party) = ReadParty(root, "dark-knight");
+    var members = new List<CompanionMember>();
+    for (var index = 0; index < PartyRoster.MercenarySlotCount; index += 1)
+    {
+        hero.Bag.Add("mercenary-emblem-black-knight");
+        var badge = hero.Bag.Entries.First(entry => entry.ItemId == "mercenary-emblem-black-knight");
+        members.Add(party.Recruit(badge.Id, () => 0).Member);
+    }
+
+    var slots = party.Snapshot().RosterSlots;
+    run.Equal(PartyRoster.MercenarySlotCount, slots.Count, "十八格全开");
+    for (var index = 0; index < members.Count; index += 1)
+        run.Equal(members[index].Id, slots[index], "按入队次序占格");
+
+    hero.Bag.Add("mercenary-emblem-black-knight");
+    var extra = hero.Bag.Entries.First(entry => entry.ItemId == "mercenary-emblem-black-knight");
+    run.Throws(() => party.Recruit(extra.Id, () => 0), "佣兵名册已满");
+    run.Equal(1, hero.Bag.Count("mercenary-emblem-black-knight"), "被拒时徽章还在");
+
+    party.Dismiss(members[4].Id);
+    var replacement = party.Recruit(extra.Id, () => 0).Member;
+    run.Equal(replacement.Id, party.Snapshot().RosterSlots[4], "补进空出来的那一格");
+});
+
+run.Case("伙伴：招募按原生品质权重与属性骰掷数值，技能等级按角色等级成长", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (hero, party) = ReadParty(root, "dark-knight");
+
+    CompanionMember Recruit(string emblem, double roll)
+    {
+        hero.Bag.Add(emblem);
+        var badge = hero.Bag.Entries.First(entry => entry.ItemId == emblem);
+        return party.Recruit(badge.Id, () => roll).Member;
+    }
+
+    var common = Recruit("mercenary-emblem-black-knight", 0);
+    var trained = Recruit("mercenary-emblem-black-knight", .99);
+    var rare = Recruit("hero-emblem", 0);
+
+    run.Equal(0, common.Definition.Quality ?? 0, "普通徽章招普通品质");
+    run.Equal(1, trained.Definition.Quality ?? 0, "高随机值招到训练品质");
+    run.Equal(2, rare.Definition.Quality ?? 0, "英雄徽章招到稀有品质");
+
+    run.Equal(10, common.Generated.BaseAttributes.Strength, "五维来自属性骰，不是职业基础值");
+    run.True(common.Generated.BaseAttributes.Strength != 13, "与职业基础五维不同");
+    run.Equal(1, common.Snapshot().SkillLevels["dark-strike"], "第一个技能天生 1 级");
+    run.Equal(0, common.Snapshot().SkillLevels.GetValueOrDefault("firestorm"), "没抽到的技能 0 级");
+    run.True(common.Generated.SkillCaps.Count < 15, "只抽到一部分技能");
+    run.Equal(2, rare.Generated.GroupSkills.Count, "稀有品质抽两条佣兵团技能");
+
+    // 技能等级按角色等级跨门槛成长，到上限就停。
+    var skillId = "dark-strike";
+    var thresholds = party.Catalog.Generation.Training[skillId].RequiredLevels;
+    var cap = common.Generated.SkillCaps[skillId];
+
+    common.Skills.UpdateLevel(thresholds[1] - 1);
+    run.Equal(1, common.Skills.SkillLevels()[skillId], "没到第二个门槛还是 1 级");
+    common.Skills.UpdateLevel(thresholds[1]);
+    run.Equal(2, common.Skills.SkillLevels()[skillId], "过门槛升一级");
+    common.Skills.UpdateLevel(105);
+    run.Equal(cap, common.Skills.SkillLevels()[skillId], "封顶在掷出的上限");
+
+    // 伙伴技能不能手改：写入只能等于成长算出来的那一份。
+    var battle = ReadSkills(root);
+    var draft = common.Skills.Draft(battle, common.ClassId);
+    draft.Levels["firestorm"] = 9;
+    run.Throws(() => common.Skills.Save(battle, common.ClassId, draft), "佣兵技能随角色等级成长");
+});
+
+run.Case("伙伴：候补也提供佣兵团技能，重复不叠加，全部放逐后失效", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (hero, party) = ReadParty(root, "dark-knight");
+
+    CompanionMember Recruit()
+    {
+        hero.Bag.Add("mercenary-emblem-black-knight");
+        var badge = hero.Bag.Entries.First(entry => entry.ItemId == "mercenary-emblem-black-knight");
+        return party.Recruit(badge.Id, () => 0).Member;
+    }
+
+    var first = Recruit();
+    var second = Recruit();
+    run.Equal(100, party.GroupModifiers().GetValueOrDefault("low-health-resistance"), "黑暗骑士的佣兵团技能");
+
+    party.AddExperience(25);
+    run.Equal(25, first.Player.Experience, "候补也吃经验");
+    run.Equal(25, second.Player.Experience);
+
+    party.Dismiss(first.Id);
+    run.Equal(100, party.GroupModifiers().GetValueOrDefault("low-health-resistance"), "还有一个就还在");
+    party.Dismiss(second.Id);
+    run.True(!party.GroupModifiers().ContainsKey("low-health-resistance"), "全部放逐后失效");
+});
+
+run.Case("伙伴：上阵位不隐式替换，倒下时环形换人，全灭才返回 true", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (hero, party) = ReadParty(root, "dark-knight");
+
+    CompanionMember Recruit()
+    {
+        hero.Bag.Add("mercenary-emblem-black-knight");
+        var badge = hero.Bag.Entries.First(entry => entry.ItemId == "mercenary-emblem-black-knight");
+        return party.Recruit(badge.Id, () => 0).Member;
+    }
+
+    var first = Recruit();
+    var second = Recruit();
+    var third = Recruit();
+    party.DeployFirstAvailable(first.Id);
+    party.DeployFirstAvailable(second.Id);
+
+    run.Throws(() => party.DeployFirstAvailable(third.Id), "上阵位置已满");
+    run.Throws(() => party.Deploy(third.Id, 1), "上阵位置已占用");
+
+    party.SwitchControl(first.Id);
+    first.SetHealth(0);
+    run.True(!party.OnDefeat(first.Id), "还有活着的人");
+    run.Equal(second.Id, party.ControlledId, "操控权交给下一个活着的上阵位");
+
+    run.Throws(() => party.Reserve(first.Id), "阵亡队员无法移出队伍");
+    second.SetHealth(0);
+    party.OnDefeat(second.Id);
+    run.Equal("player", party.ControlledId, "回到主角");
+    run.Equal("player", string.Join(",", party.Snapshot().Living), "只剩主角活着");
+
+    hero.SetHealth(0);
+    run.True(party.OnDefeat("player"), "全灭");
+    run.Equal(0, party.Snapshot().Living.Count);
+});
+
+run.Case("伙伴：复活圣文要全队阵亡，改良卷轴回满", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (hero, party) = ReadParty(root, "dark-knight");
+    hero.Bag.Add("mercenary-emblem-black-knight");
+    var member = party.Recruit(hero.Bag.Entries.First(entry => entry.ItemId == "mercenary-emblem-black-knight").Id, () => 0).Member;
+    party.DeployFirstAvailable(member.Id);
+
+    hero.Bag.Add("resurrection-prayer");
+    var prayer = hero.Bag.Entries.First(entry => entry.ItemId == "resurrection-prayer");
+
+    member.SetHealth(0);
+    run.Throws(() => party.Revive(member.Id, prayer.Id), "复活圣文只能在全队阵亡时使用");
+    run.Equal(1, hero.Bag.Count("resurrection-prayer"), "被拒时不消耗");
+
+    hero.SetHealth(0);
+    party.Revive("player", prayer.Id);
+    run.Equal(hero.Player.MaxHealth, hero.Player.Health, "圣文回满主角生命");
+    run.Equal(member.Player.MaxHealth, member.Player.Health, "圣文回满伙伴生命");
+    run.Equal(member.Player.MaxMana, member.Player.Mana, "魔法同样回满");
+    run.Equal(0, hero.Bag.Count("resurrection-prayer"), "圣文被消耗");
+    run.Throws(() => party.Revive("player", prayer.Id), "复活道具不可用");
+
+    member.SetHealth(0);
+    hero.Bag.Add("improved-resurrection-scroll");
+    party.Revive(member.Id, hero.Bag.Entries.First(entry => entry.ItemId == "improved-resurrection-scroll").Id);
+    run.Equal(member.Player.MaxHealth, member.Player.Health, "改良卷轴回满生命");
+    run.Equal(member.Player.MaxMana, member.Player.Mana, "改良卷轴回满魔法");
+});
+
+run.Case("伙伴：存档往返保留战斗上限与反击档位，不重复发放资源", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (hero, party) = ReadParty(root, "dark-knight");
+    hero.Bag.Add("mercenary-emblem-black-knight");
+    var member = party.Recruit(hero.Bag.Entries.First(entry => entry.ItemId == "mercenary-emblem-black-knight").Id, () => 0).Member;
+
+    var maxHealth = member.Player.MaxHealth + 500;
+    member.SetCombatResourceLimits(maxHealth, 400);
+    member.SetHealth(maxHealth - 20);
+
+    var state = party.CaptureState();
+    party.RestoreState(state);
+    var restored = party.Get(member.Id)!;
+    restored.SetCombatResourceLimits(maxHealth, 400);
+    run.Equal(maxHealth - 20, restored.Player.Health, "战斗上限不会被重复加上");
+    run.Equal(maxHealth, restored.Player.MaxHealth);
+
+    run.Equal(2, party.Counterattack("player"), "主角默认反击启用");
+    run.Equal(2, party.Counterattack(member.Id), "伙伴默认反击启用");
+    party.SetCounterattack("player", 1);
+    party.SetCounterattack(member.Id, 0);
+    run.Throws(() => party.SetCounterattack(member.Id, 3), "反击档位需要是 0–2");
+
+    var again = party.CaptureState();
+    party.RestoreState(again);
+    run.Equal(1, party.Counterattack("player"), "主角档位跨存档保留");
+    run.Equal(0, party.Counterattack(member.Id), "伙伴档位跨存档保留");
+    run.Equal(0, party.Counterattack("missing"), "不存在的成员是 0");
+});
+
+run.Case("伙伴：资源投影只动自己那一项，上限归零时生命跟着归零", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (hero, party) = ReadParty(root, "dark-knight");
+    hero.Bag.Add("mercenary-emblem-black-knight");
+    var member = party.Recruit(hero.Bag.Entries.First(entry => entry.ItemId == "mercenary-emblem-black-knight").Id, () => 0).Member;
+    var baseline = member.Player;
+
+    member.SetHealth(baseline.MaxHealth - 100);
+    member.SpendMana(-40);
+    member.SetCombatResourceLimits(baseline.MaxHealth + 300, baseline.MaxMana);
+    run.Equal(baseline.MaxHealth - 100, member.Player.Health, "提高上限不回血");
+    run.Equal(baseline.MaxMana + 40, member.Player.Mana);
+
+    member.SetHealth(baseline.MaxHealth + 300);
+    member.SetCombatResourceLimits(baseline.MaxHealth, baseline.MaxMana);
+    run.Equal(baseline.MaxHealth + 300, member.Player.Health, "降低上限不立刻夹取");
+
+    member.SetMana(20);
+    run.Equal(baseline.MaxHealth + 300, member.Player.Health, "改魔法不动生命");
+    member.SpendMana(-300);
+    member.SetCombatResourceCapacity("maxHealth", baseline.MaxHealth);
+    run.Equal(baseline.MaxHealth, member.Player.Health, "单项改上限才夹取");
+    run.Equal(320, member.Player.Mana);
+
+    member.SetCombatResourceCapacity("maxMana", baseline.MaxMana);
+    run.Equal(baseline.MaxMana, member.Player.Mana);
+    member.SetCombatResourceCapacity("maxHealth", 0);
+    run.Equal(0, member.Player.MaxHealth);
+    run.Equal(0, member.Player.Health);
+    member.SetCombatResourceLimits(baseline.MaxHealth, baseline.MaxMana);
+    run.Equal(0, member.Player.Health, "恢复上限不复活");
+    member.SetHealth(25);
+    run.Equal(25, member.Player.Health);
+});
+
+run.Case("伙伴：非法随机源不会动背包与名册", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (hero, party) = ReadParty(root, "dark-knight");
+    hero.Bag.Add("hero-emblem");
+    var badge = hero.Bag.Entries.First(entry => entry.ItemId == "hero-emblem");
+
+    run.Throws(() => party.Recruit(badge.Id, () => 1), "招募随机值无效");
+    run.Equal(1, hero.Bag.Count("hero-emblem"), "徽章还在");
+    run.Equal(0, party.Snapshot().Members.Count, "名册没变");
+});
+
+run.Case("技能成长：九十门技能两种身份各有八级，伙伴档位覆盖主角档位", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var catalog = ReadSkills(root);
+    run.Equal(90, catalog.Skills.Count, "技能总数");
+
+    foreach (var (id, skill) in catalog.Skills)
+    {
+        run.True(skill.Companion is not null, $"{id} 缺少伙伴成长块");
+        foreach (var member in new[] { "player", "story-companion", "recruited-companion" })
+        {
+            var selected = catalog.SkillForGrowth(id, member != "player");
+            var levels = selected.Ranks.Select(rank => rank.Level).ToList();
+            run.Equal("1,2,3,4,5,6,7,8", string.Join(",", levels), $"{id}/{member} 的级次");
+        }
+    }
+
+    // 伙伴档位确实换了一套数值：黑暗打击的伤害率两档不同。
+    var hero = catalog.SkillForGrowth("dark-strike", false);
+    var companion = catalog.SkillForGrowth("dark-strike", true);
+    run.True(!ReferenceEquals(hero.Ranks, companion.Ranks), "伙伴用的是另一份等级表");
+    run.Equal(1, hero.Ranks[0].PointCost);
+    run.Equal(2, companion.Ranks[0].PointCost);
+});
+
+run.Case("技能成长：主角的技能点记在角色卡上，初始化只清药水与已花掉的", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var stats = ReadStats(root);
+    var items = JsonSerializer.Deserialize<ItemCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
+    var catalog = ReadSkills(root);
+    var hero = new BattleCharacter("dark-knight", stats, items);
+    var progression = new StorySkillProgression(hero, catalog);
+
+    // 升到 3 级给两点技能点，够学一级（原版那条用例也是 3 级）。
+    hero.AddExperience((stats.ExperienceToNext(1) ?? 0) + (stats.ExperienceToNext(2) ?? 0));
+    run.Equal(2, progression.Points, "3 级给两点");
+
+    var skillId = catalog.SkillsOf("dark-knight")[0];
+    var cost = catalog.Skills[skillId].Ranks[1].PointCost;
+    var learned = progression.Learn(skillId);
+    run.Equal(2, learned, "学到 2 级");
+    run.Equal(2 - cost, progression.Points, "扣掉这一级的 pointCost");
+
+    hero.GrantSkillPoint();
+    run.Equal(3 - cost, progression.Points, "药水加一点");
+
+    progression.Reset();
+    run.Equal(2, progression.Points, "初始化后只剩等级带来的那两点");
+    run.Equal(1, progression.Draft(catalog, "dark-knight").LevelOf(skillId), "回到初始技能");
+    run.Equal(1, progression.ResetVersion, "初始化次数 +1");
+});
+
+run.Case("技能成长：物品用途里的技能书、洗点与灵药都由技能进度结算", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var stats = ReadStats(root);
+    var items = JsonSerializer.Deserialize<ItemCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
+    var catalog = ReadSkills(root);
+    var hero = new BattleCharacter("dark-knight", stats, items);
+    var progression = new StorySkillProgression(hero, catalog);
+
+    run.Equal("获得 1 个技能点", progression.ApplyItem(ItemUseRules.SkillPointItem), "卓越灵药给一点技能点");
+    run.Equal(1, progression.Points);
+
+    // 洗点药水按内容里的真实 id 走：原版 applyItem 的 reset-skills 分支。
+    run.Equal("已初始化技能与技能点", progression.ApplyItem("skills-reset-spell"), "洗点药水走技能进度");
+
+    run.True(progression.ApplyItem("healing-potion-s") is null, "其它用途不由技能进度结算");
+});
+
+run.Case("商店：点货先弹说明，不可出售直接提示", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (catalog, items, stats) = ReadShops(root);
+    var bag = new Bag(() => { }, items, "dark-knight", rules: new EquipmentBagRules(stats, items, "dark-knight"));
+    var session = new Session { StartMap = "shadow-camp", Bag = bag };
+    var shop = new Storefront(catalog, items, stats, session, "crooked-street-vendor-582a688d", "shadow-camp");
+    var trade = new ShopTrade(shop, session);
+
+    var offer = shop.Offers.First(item => !item.Sold);
+    run.True(trade.Select(TradeKind.Buy, offer.Id), "选中货架上的第一件");
+    run.Equal(TradeStep.Description, trade.Step, "先停在说明面板");
+    run.True(!trade.ModalOpen, "说明面板不算弹层");
+
+    trade.BeginTrade();
+    run.Equal(trade.Maximum() > 1 ? TradeStep.Quantity : TradeStep.Confirm, trade.Step,
+        "能多买的问数量，否则直接确认");
+    trade.Cancel();
+    run.True(!trade.Active, "取消后没有选中");
+
+    // 任务物品不能卖：原版跳过说明直接给提示框。
+    var questId = items.Items.First(pair => pair.Value.Category == "quest").Key;
+    bag.Add(questId);
+    var questEntry = bag.Entries.First(entry => entry.ItemId == questId);
+    run.True(trade.Select(TradeKind.Sell, questEntry.Id), "选得中任务物品");
+    run.Equal(TradeStep.Notice, trade.Step, "不可出售直接落到提示");
+});
+
+run.Case("商店：数量上限按堆叠与限购、确认后一进一出", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (catalog, items, stats) = ReadShops(root);
+    var bag = new Bag(() => { }, items, "dark-knight", rules: new EquipmentBagRules(stats, items, "dark-knight"));
+    var session = new Session { StartMap = "shadow-camp", Bag = bag };
+    var shop = new Storefront(catalog, items, stats, session, "merchandise-dealer-b09d9585", "shadow-camp");
+    var trade = new ShopTrade(shop, session);
+
+    var potion = shop.Offers.First(offer => offer.Instance.ItemId == "healing-potion-s");
+    trade.Select(TradeKind.Buy, potion.Id);
+    run.Equal(99, trade.Maximum(), "常驻堆叠商品一次一组九十九");
+
+    trade.BeginTrade();
+    run.Equal(TradeStep.Quantity, trade.Step, "能多买的先问数量");
+    trade.Adjust(1);
+    run.Equal(2, trade.Quantity, "加一件");
+    trade.Adjust(-5);
+    run.Equal(1, trade.Quantity, "减到 1 就停");
+    trade.Adjust(1);
+    run.Equal(2, trade.Quantity, "再要一件");
+
+    var price = shop.BuyPrice(potion.Id);
+    session.GainMoney(price * 3);
+    trade.ToConfirm();
+    run.Equal(TradeStep.Confirm, trade.Step, "确定后进确认框");
+    run.Equal(price * 2, trade.Total(), "总额 = 单价 × 数量");
+    run.True(!trade.Insufficient(), "钱够");
+
+    run.Equal<string?>(null, trade.Confirm(), "买入成功");
+    run.Equal(price, session.Money, "三瓶的钱扣掉两瓶");
+    run.Equal(2, bag.Count("healing-potion-s"), "两瓶入包");
+    run.True(!trade.Active, "成交后没有选中");
+
+    // 钱不够时确认框置灰，点了有错误信息但不动钱包。
+    var lamp = new Storefront(catalog, items, stats, session, "lamp-dealer-007", "silent-cave-depths",
+        new LcgRandom(3).Next);
+    var second = new ShopTrade(lamp, session);
+    var expensive = lamp.Offers.FirstOrDefault(offer => !offer.Sold && lamp.BuyPrice(offer.Id) > session.Money);
+    if (expensive is not null)
+    {
+        second.Select(TradeKind.Buy, expensive.Id);
+        second.BeginTrade();
+        second.ToConfirm();
+        run.True(second.Insufficient(), "买不起");
+        run.Equal("金币不足", second.Confirm(), "报金币不足");
+    }
+});
+
+run.Case("技能页：展示行、说明正文与下一级预览与原版 skill-display / skill-detail-lines 逐字一致", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var fixture = Path.Combine(root, "..", "godot", "tests", "data", "skill-output.json");
+    if (!File.Exists(fixture)) { Console.WriteLine("      跳过：没有 skill-output.json 基准"); return; }
+
+    var catalog = JsonSerializer.Deserialize<SkillCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "battle.json")))!;
+    catalog.Prepare();
+
+    using var document = JsonDocument.Parse(File.ReadAllText(fixture));
+    var golden = document.RootElement.GetProperty("skills");
+
+    var ranksChecked = 0;
+    var levelsChecked = 0;
+
+    foreach (var entry in golden.EnumerateObject())
+    {
+        var id = entry.Name;
+        run.True(catalog.Skills.ContainsKey(id), $"技能表缺 {id}");
+        var skill = catalog.Skills[id];
+
+        // 每级详情：标签 + 替换过数值的文本，与 node 跑原版 skillDetailEntries 的结果逐行比。
+        foreach (var (expectedRank, index) in entry.Value.GetProperty("ranks").EnumerateArray()
+                     .Select((value, position) => (value, position)))
+        {
+            var actual = SkillDisplay.Entries(skill, skill.Ranks[index])
+                .Select(item => $"{item.Label}|{item.Text}");
+            var want = expectedRank.GetProperty("entries").EnumerateArray().Select(item => item.GetString());
+            run.Equal(string.Join("\n", want), string.Join("\n", actual), $"{id} 第 {index + 1} 级的详情行");
+            run.Equal(expectedRank.GetProperty("pointCost").GetInt32(), skill.Ranks[index].PointCost,
+                $"{id} 第 {index + 1} 级的技能点消耗");
+            ranksChecked++;
+        }
+
+        foreach (var level in entry.Value.GetProperty("levels").EnumerateArray())
+        {
+            var value = level.GetProperty("level").GetInt32();
+
+            var description = DescriptionTextPart.Plain(SkillDetailLines.DescriptionParts(skill, value));
+            run.Equal(level.GetProperty("description").GetString(), description, $"{id} LV{value} 的说明正文");
+
+            var expectedLearning = level.GetProperty("learning").GetString()!;
+            if (expectedLearning.Length > 0)
+            {
+                // 基准里的条件固定是「要 7 点、这一级花 3 点、条件未满足、点数够」。
+                var requirements = new SkillLearningRequirements(value, 3, 0, 7, false, false, true);
+                var learning = DescriptionTextPart.Plain(SkillDetailLines.LearningParts(skill.Name, value, requirements));
+                run.Equal(expectedLearning, learning, $"{id} LV{value} 的学习条件");
+            }
+
+            var preview = SkillDetailLines.NextLevelPreview(skill.Ranks, value, skill.Kind,
+                    skill.NormalMaxLevel, skill.Display)
+                .Select(row => $"{row.Label}|{row.From}|{row.To}|{row.Kind}");
+            var expectedPreview = level.GetProperty("preview").EnumerateArray().Select(item => item.GetString());
+            run.Equal(string.Join("\n", expectedPreview), string.Join("\n", preview), $"{id} LV{value} 的下一级预览");
+
+            levelsChecked++;
+        }
+    }
+
+    Console.WriteLine($"      覆盖 {golden.EnumerateObject().Count()} 门技能、{ranksChecked} 级数值、{levelsChecked} 段说明");
+    run.True(ranksChecked > 400, "等级数据太少，基准可能没生成完整");
+});
+
+run.Case("技能页：职业表与初始技能点口径和原版一致", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var catalog = JsonSerializer.Deserialize<SkillCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "battle.json")))!;
+    catalog.Prepare();
+    var items = JsonSerializer.Deserialize<ItemCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
+    var stats = JsonSerializer.Deserialize<CharacterStatsCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "character-stats.json")))!;
+
+    using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "..", "godot", "tests", "data", "skill-output.json")));
+    var goldenClasses = document.RootElement.GetProperty("classes").EnumerateArray().ToList();
+    run.Equal(goldenClasses.Count, catalog.Classes.Length, "职业数量");
+    foreach (var expected in goldenClasses)
+    {
+        var id = expected.GetProperty("id").GetString()!;
+        var skills = expected.GetProperty("skills").EnumerateArray().Select(item => item.GetString()!).ToList();
+        run.Equal(string.Join(",", skills), string.Join(",", catalog.SkillsOf(id)), $"{id} 的技能表次序");
+    }
+
+    // 主角：1 级时技能点是 0；每升一级给 skillPointsPerLevel 点。
+    // 技能进度照原版读角色卡，等级靠喂经验抬上去。
+    var hero = new BattleCharacter("dark-knight", stats, items);
+    var progression = new StorySkillProgression(hero, catalog);
+    run.Equal(0, progression.Points, "1 级没有技能点");
+
+    // 初始配置：第一个技能 1 级、其余 0 级（原版 story-skills 的 draft）。
+    var draft = progression.Draft(catalog, "dark-knight");
+    var skillIds = catalog.SkillsOf("dark-knight");
+    run.Equal(1, draft.LevelOf(skillIds[0]), "初始主动技能是 1 级");
+    run.Equal(0, draft.LevelOf(skillIds[1]), "第二个技能从 0 级开始");
+
+    // 升到 3 级之后可以学一级，花掉的是那一级的 pointCost。
+    hero.AddExperience((stats.ExperienceToNext(1) ?? 0) + (stats.ExperienceToNext(2) ?? 0));
+    run.Equal(3, hero.Level, "喂够经验升到 3 级");
+    var rank = progression.LearningRequirements(skillIds[0]);
+    run.Equal(2, progression.Points, "3 级给两点技能点");
+    var before = progression.Points;
+    var next = progression.Learn(skillIds[0]);
+    run.Equal(2, next, "学到 2 级");
+    run.Equal(before - catalog.Skills[skillIds[0]].Ranks[1].PointCost, progression.Points, "扣的是 2 级的 pointCost");
+    run.True(progression.InvestedPoints() > 0, "投入点数按累计行统计");
+
+    // 初始化：等级回到初始配置，药水给的点与已花掉的都清零（原版 resetSkillPoints：
+    // 点数回到「(等级−1)×每级技能点」，3 级就是 2 点）。
+    progression.Reset();
+    run.Equal(2, progression.Points, "初始化后只剩等级带来的技能点");
+    run.Equal(1, progression.Draft(catalog, "dark-knight").LevelOf(skillIds[0]), "初始化后回到初始技能");
+});
+
+run.Case("任务日志：分组、排序与详情正文与原版 quest-journal 逐字一致", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var fixture = Path.Combine(root, "..", "godot", "tests", "data", "quest-output.json");
+    if (!File.Exists(fixture)) { Console.WriteLine("      跳过：没有 quest-output.json 基准"); return; }
+
+    var campaign = JsonSerializer.Deserialize<CampaignContent>(
+        File.ReadAllText(Path.Combine(root, "content", "campaign.json")))!;
+
+    using var document = JsonDocument.Parse(File.ReadAllText(fixture));
+    var runs = document.RootElement.GetProperty("runs");
+
+    static Dictionary<string, QuestProgress> States(JsonElement source) =>
+        source.EnumerateObject().ToDictionary(
+            quest => quest.Name,
+            quest => new QuestProgress
+            {
+                Status = quest.Value.GetProperty("status").GetString() switch
+                {
+                    "active" => QuestStatus.Active,
+                    "ready" => QuestStatus.Ready,
+                    "completed" => QuestStatus.Completed,
+                    "available" => QuestStatus.Available,
+                    _ => QuestStatus.Locked,
+                },
+                Goals = quest.Value.GetProperty("goals").EnumerateObject().ToDictionary(
+                    goal => goal.Name, goal => goal.Value.GetInt32()),
+                CompletedCycles = quest.Value.TryGetProperty("completedCycles", out var cycles) ? cycles.GetInt32() : 0,
+            });
+
+    var groupsChecked = 0;
+    foreach (var runCase in new[] { "A", "B" })
+    {
+        var states = States(document.RootElement.GetProperty("states").GetProperty(runCase));
+        var golden = runs.GetProperty(runCase).EnumerateArray().ToList();
+        var actual = QuestJournalView.Groups(campaign, states);
+        run.Equal(golden.Count, actual.Count, $"第 {runCase} 轮的组数");
+        for (var index = 0; index < Math.Min(golden.Count, actual.Count); index += 1)
+        {
+            var expected = golden[index];
+            var group = actual[index];
+            run.Equal(expected.GetProperty("id").GetString(), group.Definition.Id, $"第 {runCase} 轮第 {index + 1} 组的 id");
+            run.Equal(expected.GetProperty("kind").GetString(), group.Definition.Kind, $"{group.Definition.Id} 的主支线");
+            run.Equal(expected.GetProperty("ready").GetBoolean(), group.Ready, $"{group.Definition.Id} 的可交付标记");
+            var entries = expected.GetProperty("entries").EnumerateArray().ToList();
+            run.Equal(entries.Count, group.Entries.Count, $"{group.Definition.Id} 的段数");
+            for (var entry = 0; entry < Math.Min(entries.Count, group.Entries.Count); entry += 1)
+            {
+                run.Equal(entries[entry].GetProperty("id").GetString(), group.Entries[entry].Quest.Id,
+                    $"{group.Definition.Id} 第 {entry + 1} 段的任务 id");
+                run.Equal(entries[entry].GetProperty("status").GetString(),
+                    group.Entries[entry].State.Status switch
+                    {
+                        QuestStatus.Active => "active",
+                        QuestStatus.Ready => "ready",
+                        QuestStatus.Completed => "completed",
+                        _ => "other",
+                    }, $"{group.Definition.Id} 第 {entry + 1} 段的状态");
+            }
+
+            run.Equal(expected.GetProperty("text").GetString(),
+                QuestJournalView.Text(group, id => id), $"{group.Definition.Id} 的详情正文");
+            groupsChecked++;
+        }
+    }
+
+    // 排版：控制符拆段与按字断行，测宽用「每字 10px」，与 node 侧同一条规则。
+    var samples = 0;
+    foreach (var sample in document.RootElement.GetProperty("textLayout").EnumerateArray())
+    {
+        var value = sample.GetProperty("value").GetString()!;
+        // C# 按字拆段，原版按连续同语气合并；比较前把相邻同语气的片段并回去。
+        var merged = new List<string>();
+        foreach (var part in QuestTextLayout.Parts(value))
+        {
+            var rendered = part.IsBreak ? "BREAK" : $"{part.Tone.ToString().ToLower()}|{part.Text}";
+            if (part.IsBreak || merged.Count == 0 || merged[^1].StartsWith("BREAK") ||
+                merged[^1].Split('|')[0] != part.Tone.ToString().ToLower())
+                merged.Add(rendered);
+            else merged[^1] = merged[^1] + part.Text;
+        }
+
+        var parts = merged.AsEnumerable();
+        var expectedParts = sample.GetProperty("parts").EnumerateArray().Select(item => item.GetString());
+        run.Equal(string.Join("\n", expectedParts), string.Join("\n", parts), "控制符拆段");
+
+        static float Measure(string text) => text.Length * 10f;
+        var lines = QuestTextLayout.Layout(QuestTextLayout.Parts(value), 100f, Measure);
+        var actualLines = lines.Select(line => string.Join("\n", line.Runs
+                .Select(runItem => $"{runItem.Tone.ToString().ToLower()}|{runItem.X}|{runItem.Text}"))
+            + $"\nWIDTH|{line.Width}");
+        var expectedLines = sample.GetProperty("lines").EnumerateArray().Select(line =>
+            string.Join("\n", line.GetProperty("runs").EnumerateArray().Select(item => item.GetString()))
+            + $"\nWIDTH|{line.GetProperty("width").GetSingle()}");
+        run.Equal(string.Join("||", expectedLines), string.Join("||", actualLines), "断行与色段");
+        samples++;
+    }
+
+    var runA = runs.GetProperty("A").EnumerateArray().Count();
+    var runB = runs.GetProperty("B").EnumerateArray().Count();
+    Console.WriteLine($"      覆盖 {runA} + {runB} 组任务、{groupsChecked} 段正文、{samples} 段排版");
+});
+
+// ---------- 存档（对照 src/domain/save-game.ts + src/application/saved-game.ts） ----------
+
+SaveGame MakeGame()
+{
+    var game = new SaveGame
+    {
+        Format = SaveGameStore.SaveFormat,
+        Summary = new SaveSummary
+        {
+            ClassId = "dark-knight",
+            ClassName = "黑暗骑士",
+            Portrait = "portrait.png",
+            Level = 3,
+            MapId = "shadow-camp",
+            MapName = "黑暗骑士团营地",
+        },
+        Session = new SessionState
+        {
+            ClassId = "dark-knight",
+            Money = 1200,
+            GameTimeMs = 45678,
+            Bag = new BagState
+            {
+                Instances = [],
+                Shortcuts = [new BagOwnerShortcuts("player",
+                    new List<ShortcutEntry?>(new ShortcutEntry?[12]))],
+            },
+            Shops = new ShopVisitsState { Stock = [] },
+        },
+        World = new JsonObject { ["location"] = new JsonObject { ["map"] = "shadow-camp" } },
+    };
+    return game;
+}
+
+run.Case("存档名字只保留中文、英文和数字，超长截断", () =>
+{
+    run.Equal("暗黑骑士Kiyan01", SaveGameStore.SanitizeSaveName(" 暗黑骑士！Kiyan－01 "));
+    run.Equal(12, SaveGameStore.SanitizeSaveName(new string('甲', 20)).Length, "超长截断到 12 字");
+    run.Equal("", SaveGameStore.SanitizeSaveName("!!!"), "全部被过滤时返回空串");
+});
+
+run.Case("存档槽键名与原版一致，越界与自动槽受保护", () =>
+{
+    var storage = new MemorySaveStorage();
+    var slots = new SaveSlots(storage);
+    slots.Write(0, MakeGame());
+    run.True(storage.Items.ContainsKey("inotia4.story.v1.slot0"), "手动槽键形如 inotia4.story.v1.slot0");
+    slots.Write(SaveSlotRef.Auto, MakeGame());
+    run.True(storage.Items.ContainsKey("inotia4.story.v1.auto"), "自动槽键是 inotia4.story.v1.auto");
+
+    run.Throws(() => slots.Write(10, MakeGame()), "存档槽编号无效");
+    run.Throws(() => slots.Erase(SaveSlotRef.Auto), "自动存档不能删除或改名");
+    run.Throws(() => slots.Rename(SaveSlotRef.Auto, "x"), "自动存档不能删除或改名");
+});
+
+run.Case("读槽三态：空、坏内容、版本不符按原版口径", () =>
+{
+    var storage = new MemorySaveStorage();
+    var slots = new SaveSlots(storage);
+    run.True(slots.Peek(0) is SlotSummaryReading.Empty);
+    run.True(slots.Inspect(0) is SlotReading.Empty);
+
+    storage.Items["inotia4.story.v1.slot0"] = "{not json";
+    run.True(slots.Peek(0) is SlotSummaryReading.Unreadable badJson &&
+        badJson.Reason == "存档内容不是有效 JSON");
+
+    storage.Items["inotia4.story.v1.slot0"] = "42";
+    run.True(slots.Peek(0) is SlotSummaryReading.Unreadable notObject &&
+        notObject.Reason == "存档内容不是对象");
+
+    // 比可读范围更旧的版本按空槽显示（原版：开发阶段的版本不符槽显示 EMPTY）。
+    storage.Items["inotia4.story.v1.slot0"] =
+        """{"format":32,"summary":{"classId":"dark-knight","mapId":"shadow-camp","level":1},"session":{},"world":{}}""";
+    run.True(slots.Peek(0) is SlotSummaryReading.Empty, "format 32 不在可读清单里按空槽显示");
+
+    // 比可读范围更新的版本同样按空槽（37 之后是未来版本）。
+    storage.Items["inotia4.story.v1.slot0"] =
+        """{"format":38,"summary":{"classId":"dark-knight","mapId":"shadow-camp","level":1},"session":{},"world":{}}""";
+    run.True(slots.Peek(0) is SlotSummaryReading.Empty);
+
+    storage.Items["inotia4.story.v1.slot0"] =
+        """{"format":"37","summary":{"classId":"dark-knight","mapId":"shadow-camp","level":1},"session":{},"world":{}}""";
+    run.True(slots.Inspect(0) is SlotReading.Unreadable badFormat &&
+        badFormat.Reason == "存档缺少有效版本", "format 不是数字按缺少有效版本");
+
+    storage.Items["inotia4.story.v1.slot0"] =
+        """{"format":37,"summary":{"classId":"dark-knight","mapId":"shadow-camp","level":1},"session":{}}""";
+    run.True(slots.Inspect(0) is SlotReading.Unreadable noWorld &&
+        noWorld.Reason == "存档缺少会话或世界状态");
+
+    storage.Items["inotia4.story.v1.slot0"] =
+        """{"format":37,"summary":{"classId":"dark-knight","mapId":"shadow-camp","level":"三"},"session":{},"world":{}}""";
+    run.True(slots.Inspect(0) is SlotReading.Unreadable badSummary &&
+        badSummary.Reason == "存档摘要无效", "level 不是数字按摘要无效");
+});
+
+run.Case("写读改擦：覆盖沿用旧名、改名过滤、缓存随写失效", () =>
+{
+    var storage = new MemorySaveStorage();
+    var slots = new SaveSlots(storage);
+    var game = MakeGame();
+    game.Summary.Name = "骑士甲";
+    slots.Write(0, game);
+    run.True(slots.Peek(0) is SlotSummaryReading.Ok first && first.Summary.Name == "骑士甲");
+
+    // 不带名字覆盖：沿用那个槽原来的自定义名字。
+    slots.Write(0, MakeGame());
+    run.True(slots.Peek(0) is SlotSummaryReading.Ok kept &&
+        kept.Summary.Name == "骑士甲", "覆盖旧档时沿用自定义名字");
+
+    // 改名：过滤后为空清掉自定义名字。
+    run.Null(slots.Rename(0, "###"));
+    run.True(slots.Peek(0) is SlotSummaryReading.Ok cleared && cleared.Summary.Name is null,
+        "空名清掉自定义名字");
+
+    run.Equal("abcdef", slots.Rename(0, "abc!!def"));
+    run.True(slots.Peek(0) is SlotSummaryReading.Ok renamed && renamed.Summary.Name == "abcdef");
+
+    slots.Erase(0);
+    run.True(slots.Peek(0) is SlotSummaryReading.Empty);
+    run.Throws(() => slots.Rename(0, "x"), "这个存档槽里没有可以改名的存档");
+});
+
+run.Case("升级链 33→37：版本逐级推进，34→35 把同一技能收敛到最后一格", () =>
+{
+    var game = MakeGame();
+    game.Format = 33;
+    game.Session.Bag.Shortcuts =
+    [
+        new("player", new List<ShortcutEntry?>
+        {
+            new("skill", "slash"), new("skill", "guard"),
+            new("skill", "slash"), null,
+            new("item", "healing-potion-m"), null,
+            new("skill", "guard"), null, null, null, null, null,
+        }),
+    ];
+
+    var upgraded = SavedGameUpgrades.Upgrade(game);
+    run.Equal(SaveGameStore.SaveFormat, upgraded.Format, "33→34→35→36→37 逐级推进");
+
+    var row = upgraded.Session.Bag.Shortcuts[0].Row;
+    run.Null(row[0], "第一次登记的 slash 被最后一次覆盖");
+    run.Null(row[1], "第一次登记的 guard 被最后一次覆盖");
+    run.Equal("slash", row[2]?.Id, "slash 保留最后一格");
+    run.Equal("item", row[4]?.Kind, "物品沿用可占多格规则");
+    run.Equal("guard", row[6]?.Id, "guard 保留最后一格");
+
+    run.Throws(() => SavedGameUpgrades.Upgrade(new SaveGame { Format = 32 }),
+        "存档版本不受支持");
+    run.Throws(() => SavedGameUpgrades.Upgrade(new SaveGame { Format = 38 }),
+        "存档版本不受支持", "未来版本同样拒绝");
+});
+
+run.Case("已删除道具迁移：扩容背包换成药水，其余丢弃并清格位与快捷栏", () =>
+{
+    var game = MakeGame();
+    game.Session.Bag.Instances =
+    [
+        new ItemInstance { Id = "i1", ItemId = "handbag", Quantity = 1 },
+        new ItemInstance { Id = "i2", ItemId = "novice-dice", Quantity = 1 },
+        new ItemInstance { Id = "i3", ItemId = "healing-potion-m", Quantity = 3 },
+    ];
+    game.Session.Bag.Pouches = new Dictionary<string, List<string?>>
+    {
+        ["consumable"] = ["i3", "i2", null],
+        ["etc"] = ["i1"],
+    };
+    game.Session.Bag.AllCells = ["i3", "i2", "i1", null];
+    game.Session.Bag.Shortcuts = [new BagOwnerShortcuts("player",
+    [
+        new ShortcutEntry("item", "standard-dice"), new ShortcutEntry("item", "small-bag"),
+        null, null, null, null, null, null, null, null, null, null,
+    ])];
+    game.Session.Shops = new ShopVisitsState
+    {
+        Stock =
+        [
+            KeyValuePair.Create("shop-1", new List<ShopOffer>
+            {
+                new()
+                {
+                    Id = "merchandise-1",
+                    Instance = new ItemInstance { Id = "m1", ItemId = "chaos-dice", Quantity = 1 },
+                    Limited = true,
+                    Concealed = false,
+                },
+                new()
+                {
+                    Id = "merchandise-2",
+                    Instance = new ItemInstance { Id = "m2", ItemId = "healing-potion-m", Quantity = 5 },
+                    Limited = false,
+                    Concealed = false,
+                },
+            }),
+        ],
+    };
+
+    var migrated = SavedGameUpgrades.MigrateLegacyItems(game);
+    var items = migrated.Session.Bag.Instances;
+    run.Equal(2, items.Count, "骰子实例被丢弃");
+    run.Equal("healing-potion-m", items.Single(entry => entry.Id == "i1").ItemId,
+        "handbag 换成中瓶治疗药水");
+    run.Equal("healing-potion-m", items.Single(entry => entry.Id == "i3").ItemId);
+
+    var consumable = migrated.Session.Bag.Pouches["consumable"];
+    run.Equal("i3", consumable[0]);
+    run.Null(consumable[1], "丢弃的骰子格位清空");
+    var allCells = migrated.Session.Bag.AllCells;
+    run.Equal("i3", allCells[0]);
+    run.Equal("i1", allCells[1]);
+    run.Null(allCells[2], "末尾补位空格");
+    run.Null(migrated.Session.Bag.Shortcuts[0].Row[0], "快捷栏里的骰子清掉");
+    run.Equal("healing-potion-l", migrated.Session.Bag.Shortcuts[0].Row[1]?.Id, "small-bag 换成大瓶药水");
+
+    var stock = migrated.Session.Shops.Stock[0].Value;
+    run.Equal(1, stock.Count, "货架上的骰子下架");
+    run.Equal("healing-potion-m", stock[0].Instance.ItemId);
+
+    // 没有旧道具时不深拷贝，原样返回同一份存档（原版 needsMigration 短路）。
+    var clean = MakeGame();
+    run.True(ReferenceEquals(clean, SavedGameUpgrades.MigrateLegacyItems(clean)),
+        "没有旧道具时原样返回同一份存档");
+});
+
+run.Case("会话状态抓取与恢复：金币、时间、背包、技能、队伍、任务簿往返", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (hero, party) = ReadParty(root, "dark-knight");
+    var skills = new StorySkillProgression(hero, ReadSkills(root));
+    var campaign = JsonSerializer.Deserialize<CampaignContent>(
+        File.ReadAllText(Path.Combine(root, "content", "campaign.json")))!;
+    var journal = new QuestJournal(campaign);
+    var session = new Session { Bag = hero.Bag, Hero = hero, Party = party, Skills = skills, Journal = journal };
+
+    session.GainMoney(500);
+    session.Advance(32100);
+    hero.AddExperience(900);
+    hero.Bag.Add("healing-potion-m", 2);
+    skills.RestoreState(skills.CaptureState());
+    session.Shops.EnterMap("shadow-camp");
+
+    var captured = session.CapturePersistentState();
+    run.Equal(500, captured.Money);
+    run.Equal(32100L, captured.GameTimeMs);
+    run.Equal("dark-knight", captured.ClassId);
+    run.True(captured.Hero is not null && captured.Hero.Level == hero.Level);
+    run.True(captured.Bag.Instances.Any(entry => entry.ItemId == "healing-potion-m"),
+        "背包里的药水进了快照");
+    run.True(captured.Party is not null, "名册进了快照");
+
+    // JSON 往返：序列化再读回，字符串应当逐字一致。
+    var json = JsonSerializer.Serialize(captured, SaveGameStore.JsonOptions);
+    var roundTrip = JsonSerializer.Deserialize<SessionState>(json, SaveGameStore.JsonOptions)!;
+    run.Equal(JsonSerializer.Serialize(roundTrip, SaveGameStore.JsonOptions), json, "会话快照 JSON 往返逐字一致");
+
+    // 灌回一个同职业的新会话。
+    var (freshHero, freshParty) = ReadParty(root, "dark-knight");
+    var freshSkills = new StorySkillProgression(freshHero, ReadSkills(root));
+    var fresh = new Session
+    {
+        Bag = freshHero.Bag, Hero = freshHero, Party = freshParty,
+        Skills = freshSkills, Journal = new QuestJournal(campaign),
+    };
+    fresh.RestoreState(roundTrip);
+    run.Equal(500, fresh.Money);
+    run.Equal(32100L, fresh.GameTimeMs);
+    run.Equal(hero.Level, freshHero.Level, "等级跟着存档走");
+    run.Equal(hero.Bag.Count("healing-potion-m"), freshHero.Bag.Count("healing-potion-m"),
+        "药水数量跟着存档走");
+
+    // 恢复后再抓一份，应与最初抓的一致。
+    var recaptured = JsonSerializer.Serialize(fresh.CapturePersistentState(), SaveGameStore.JsonOptions);
+    run.Equal(json, recaptured, "恢复后再抓一份与最初逐字一致");
+});
+
+run.Case("存档写出与读回：SaveSlots 全链路", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (hero, party) = ReadParty(root, "dark-knight");
+    var session = new Session { Bag = hero.Bag, Hero = hero, Party = party, Journal = new QuestJournal() };
+    session.GainMoney(77);
+    var summary = SaveGameStore.SaveSummary(session, "shadow-camp", "黑暗骑士团营地", "黑暗骑士", "p.png");
+    var game = SaveGameStore.CaptureSaveGame(session, new JsonObject { ["note"] = "world" }, summary);
+    run.Equal(SaveGameStore.SaveFormat, game.Format);
+    run.True(game.Summary.SavedAt is not null, "写档时刻进了摘要");
+
+    var storage = new MemorySaveStorage();
+    var slots = new SaveSlots(storage);
+    slots.Write(2, game);
+
+    run.Equal("存档槽 3", SaveGameStore.SaveSlotLabel(2));
+    run.Equal("自动存档", SaveGameStore.SaveSlotLabel(SaveSlotRef.Auto));
+
+    var reading = slots.Inspect(2);
+    run.True(reading is SlotReading.Ok ok, "写进去的槽能整份读回");
+    var restored = ((SlotReading.Ok)reading).Game;
+    run.Equal(77, restored.Session.Money);
+    run.Equal("shadow-camp", restored.Summary.MapId);
+    run.Equal("world", restored.World?["note"]?.GetValue<string>(), "世界 JSON 原样透传");
+
+    // 灌回另一个会话，金币跟着走。
+    var (freshHero, freshParty) = ReadParty(root, "dark-knight");
+    var fresh = new Session
+    {
+        Bag = freshHero.Bag, Hero = freshHero, Party = freshParty, Journal = new QuestJournal(),
+    };
+    SaveGameStore.RestoreSaveGame(fresh, restored);
+    run.Equal(77, fresh.Money, "读档后金币跟着存档走");
+});
+
+return run.Report();
+
+
+
+/// <summary>沿路点累加长度，用来区分「绕行」和「斜穿」。</summary>
+static float PathLength(Vec2 start, IReadOnlyList<Vec2> path)
+{
+    var total = 0f;
+    var previous = start;
+    foreach (var point in path)
+    {
+        total += GoalQuery.Distance(previous, point);
+        previous = point;
+    }
+
+    return total;
+}
+
+static CollisionGrid Grid(string[] rows, int tileSize = 16)
+{
+    var columns = rows[0].Length;
+    var blocked = new List<bool>(rows.Length * columns);
+    foreach (var row in rows)
+    {
+        foreach (var cell in row) blocked.Add(cell == '#');
+    }
+
+    return new CollisionGrid(new MapDefinition
+    {
+        TileSize = tileSize,
+        Columns = columns,
+        Rows = rows.Length,
+        Width = columns * tileSize,
+        Height = rows.Length * tileSize,
+        Blocked = blocked.ToArray(),
+    });
+}
+
+static string? FindContentRoot()
+{
+    var directory = new DirectoryInfo(AppContext.BaseDirectory);
+    while (directory is not null)
+    {
+        var candidate = Path.Combine(directory.FullName, "public", "content", "world.json");
+        if (File.Exists(candidate)) return Path.Combine(directory.FullName, "public");
+        directory = directory.Parent;
+    }
+
+    return null;
+}
+
+/// <summary>商店用例共用：物品表、数值表与已校验的商店表。</summary>
+static (ShopCatalog Catalog, ItemCatalog Items, CharacterStatsCatalog Stats) ReadShops(string root){
+    var items = JsonSerializer.Deserialize<ItemCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
+    var stats = JsonSerializer.Deserialize<CharacterStatsCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "character-stats.json")))!;
+    using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "content", "shops.json")));
+    return (ShopCatalog.Parse(document.RootElement, stats), items, stats);
+}
+
+/// <summary>角色卡用例共用：角色数值表。</summary>
+static CharacterStatsCatalog ReadStats(string root) =>
+    JsonSerializer.Deserialize<CharacterStatsCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "character-stats.json")))!;
+
+/// <summary>技能用例共用：已编译展示行的技能表。</summary>
+static SkillCatalog ReadSkills(string root)
+{
+    var catalog = JsonSerializer.Deserialize<SkillCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "battle.json")))!;
+    catalog.Prepare();
+    return catalog;
+}
+
+/// <summary>伙伴用例共用：一位主角与一支空名册（招募走真实 companions.json）。</summary>
+static (BattleCharacter Hero, PartyRoster Party) ReadParty(string root, string classId)
+{
+    var stats = ReadStats(root);
+    var items = JsonSerializer.Deserialize<ItemCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
+    var companions = JsonSerializer.Deserialize<CompanionCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "companions.json")))!;
+    var hero = new BattleCharacter(classId, stats, items);
+    return (hero, new PartyRoster(hero, stats, items, companions, () => { }));
+}
+
+/// <summary>造一件只关心格位、不关心数值的货，用来单测货位容量。</summary>
+static ShopOffer FakeOffer(string id) => new()
+{
+    Id = id,
+    Instance = new ItemInstance { Id = id, ItemId = "healing-potion-s" },
+    Limited = true,
+    Concealed = false,
+};
+
+/// <summary>可复现的掷骰器：与 <see cref="SeededRandom"/> 同一组常数，但直接给 [0,1)。</summary>
+sealed class LcgRandom(uint seed = 12345u)
+{
+    private uint _state = seed;
+
+    public double Next()
+    {
+        _state = unchecked(_state * 1664525u + 1013904223u);
+        return _state / 4294967296.0;
+    }
+}
+
+/// 最小的断言与计分器：一个用例抛异常即算失败，其余继续跑。
+
+sealed class Harness
+{
+    private int _passed;
+    private int _failed;
+
+    public void Case(string name, Action body)
+    {
+        try
+        {
+            body();
+            _passed++;
+            Console.WriteLine($"  ok   {name}");
+        }
+        catch (Exception error)
+        {
+            _failed++;
+            Console.WriteLine($"  FAIL {name}");
+            Console.WriteLine($"       {error.Message}");
+        }
+    }
+
+    public void True(bool value, string message = "期望为真")
+    {
+        if (!value) throw new Exception(message);
+    }
+
+    public void False(bool value, string message = "期望为假")
+    {
+        if (value) throw new Exception(message);
+    }
+
+    public void Null(object? value, string message = "期望为空")
+    {
+        if (value is not null) throw new Exception(message);
+    }
+
+    public void Equal<T>(T expected, T actual, string? message = null)
+    {
+        if (!EqualityComparer<T>.Default.Equals(expected, actual))
+            throw new Exception(message ?? $"期望 {expected}，实际 {actual}");
+    }
+
+    /// <summary>断言这段动作抛错，而且错误消息里带着预期的那句话。</summary>
+    public void Throws(Action action, string expectedMessagePart, string? message = null)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception error)
+        {
+            if (!error.Message.Contains(expectedMessagePart))
+                throw new Exception(message ??
+                    $"期望错误包含「{expectedMessagePart}」，实际「{error.Message}」");
+            return;
+        }
+
+        throw new Exception(message ?? $"期望抛出「{expectedMessagePart}」，但没有抛错");
+    }
+
+    public void Near(float expected, float actual, float tolerance, string? message = null)
+    {
+        if (MathF.Abs(expected - actual) > tolerance)
+            throw new Exception(message ?? $"期望 {expected}±{tolerance}，实际 {actual}");
+    }
+
+    public int Report()
+    {
+        Console.WriteLine();
+        Console.WriteLine($"通过 {_passed}，失败 {_failed}");
+        return _failed == 0 ? 0 : 1;
+    }
+}
+
+sealed class WorldCommandSpy(
+    List<WorldPlace> placed,
+    List<(string, string?, bool)> removed,
+    List<(string, string, string?, bool)> visibilities,
+    List<(string, float, float)> travels) : IWorldCommandSink
+{
+    public void Place(in WorldPlace place) => placed.Add(place);
+    public void RemoveCharacter(string map, string? characterId, bool all) => removed.Add((map, characterId, all));
+    public void SetActorVisibility(string map, string actor, string? characterId, bool visible) =>
+        visibilities.Add((map, actor, characterId, visible));
+    public void Travel(string map, float x, float y, string? facing) => travels.Add((map, x, y));
+}
+
+/// <summary>存档用例共用：内存键值存储，模拟 localStorage。</summary>
+sealed class MemorySaveStorage : ISaveStorage
+{
+    public readonly Dictionary<string, string> Items = new();
+
+    public string? GetItem(string key) => Items.TryGetValue(key, out var value) ? value : null;
+
+    public void SetItem(string key, string value) => Items[key] = value;
+
+    public void RemoveItem(string key) => Items.Remove(key);
+}
