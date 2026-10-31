@@ -90,6 +90,12 @@ public sealed class Session
     public LootPity LootPity { get; } = new();
 
     /// <summary>
+    /// 宝箱开启记录与宝箱怪（原版 <c>session.chests</c>）：属于一次地图访问，
+    /// 同图重建沿用，换图才清。
+    /// </summary>
+    public World.ChestVisits Chests { get; } = new();
+
+    /// <summary>
     /// 任务掉落判定要用的目标清单（原版 <c>questDropRequirements</c>）：
     /// 运行中、按「目标全达成」结算的任务里，所有物品类目标——要什么、要几个、已持有几个。
     /// </summary>
@@ -164,6 +170,8 @@ public sealed class Session
         MapId = mapId;
         Position = spawn;
         Facing = facing;
+        // 原版 session.enterMap 在这里开新的一次地图访问：宝箱开启记录与宝箱怪随之重建。
+        Chests.EnterMap(mapId);
     }
 
     public void Moved(Vec2 position, string facing)
@@ -204,6 +212,7 @@ public sealed class Session
             Shops = Shops.CaptureState(),
             GroundLoot = GroundLoot.CaptureState(),
             LootPity = LootPity.CaptureState(),
+            Chests = Chests.CaptureState(),
         };
     }
 
@@ -249,6 +258,7 @@ public sealed class Session
         Shops.RestoreState(state.Shops);
         if (state.GroundLoot is not null) GroundLoot.RestoreState(state.GroundLoot);
         if (state.LootPity is not null) LootPity.RestoreState(state.LootPity);
+        if (state.Chests is not null) Chests.RestoreState(state.Chests);
 
         Money = state.Money;
         GameTimeMs = state.GameTimeMs;

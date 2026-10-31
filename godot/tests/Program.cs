@@ -4255,6 +4255,150 @@ run.Case("掉落奖励的 JSON：kind 判别与原版同形，往返无损", () 
     run.Equal(30, moneyBack.Amount);
 });
 
+// ── 宝箱与景物 ───────────────────────────────────────────────────────────
+
+/// <summary>按顺序吐掷点结果的随机源：值域中点，避开 1..99 的桶边界。</summary>
+static Func<double> DiceValues(params int[] values)
+{
+    var index = 0;
+    return () => (values[Math.Min(index++, values.Length - 1)] - 1 + 0.5) / 99.0;
+}
+
+run.Case("宝箱记录：开箱只记一次、同图重建沿用、换图清空生成记录", () =>
+{
+    var visits = new ChestVisits();
+    visits.EnterMap("shadow-camp");
+    run.Equal(1, visits.Visit);
+
+    var result = visits.Open("shadow-camp", "chest-1", new Vec2(64, 96),
+        () => new Drops.ChestOpenResult([new Drops.DropReward.MoneyDrop(5)], ["enemy-ancient-mimic-1"]));
+    run.True(result is not null, "第一次开箱要有结果");
+    run.True(visits.IsOpened("shadow-camp", "chest-1"), "开过就是开过了");
+    run.Null(visits.Open("shadow-camp", "chest-1", new Vec2(64, 96),
+        () => new Drops.ChestOpenResult([], [])), "同一个箱子不能再开一次");
+
+    // 宝箱怪的生成记录：id 里带访问序号、地图与实体，且不刷新。
+    run.Equal(1, visits.Spawns.Count);
+    run.Equal("chest:1:shadow-camp:chest-1:0", visits.Spawns[0].Id);
+    run.Equal("enemy-ancient-mimic-1", visits.Spawns[0].EnemyId);
+    run.False(visits.Spawns[0].Respawn, "宝箱怪只活到本次访问结束");
+
+    // 同图重建：开启记录与生成记录都沿用（原版「同图场景重建继续使用这份记录」）。
+    visits.EnterMap("shadow-camp");
+    run.Equal(1, visits.Visit, "同图不算新访问");
+    run.True(visits.IsOpened("shadow-camp", "chest-1"));
+    run.Equal(1, visits.Spawns.Count);
+
+    // 换图才是新访问：开启记录清空，宝箱怪随之消失。
+    visits.EnterMap("shadow-forest-west");
+    run.Equal(2, visits.Visit);
+    run.False(visits.IsOpened("shadow-forest-west", "chest-1"));
+    run.Equal(0, visits.Spawns.Count);
+});
+
+run.Case("一次性宝箱：按「地图:实体」跨访问保留，掷点抛错要撤回记录", () =>
+{
+    var visits = new ChestVisits();
+    visits.EnterMap("mansion");
+    run.True(visits.Open("mansion", "chest-a", Vec2.Zero,
+        () => new Drops.ChestOpenResult([], []), oneTime: true) is not null);
+    run.True(visits.IsOpened("mansion", "chest-a", oneTime: true));
+
+    visits.EnterMap("village");
+    visits.EnterMap("mansion");
+    run.True(visits.IsOpened("mansion", "chest-a", oneTime: true), "换图往返之后仍算已消耗");
+    run.Null(visits.Open("mansion", "chest-a", Vec2.Zero,
+        () => new Drops.ChestOpenResult([], []), oneTime: true), "一次性宝箱只能领一次");
+
+    // 掷点抛错：记录撤回，箱子还能再开（原版 open 的 try/catch）。
+    var broken = new ChestVisits();
+    broken.EnterMap("mansion");
+    run.Throws(() => broken.Open("mansion", "chest-b", Vec2.Zero,
+            () => throw new InvalidOperationException("宝箱掉落规则缺失"), oneTime: true), "宝箱掉落规则缺失");
+    run.False(broken.IsOpened("mansion", "chest-b", true), "失败不应留下已消耗记录");
+    run.True(broken.Open("mansion", "chest-b", Vec2.Zero,
+        () => new Drops.ChestOpenResult([], []), oneTime: true) is not null, "撤回之后还能再开");
+});
+
+run.Case("出现判定：1..99 闭区间，优质宝箱没过第二道关就降级", () =>
+{
+    MapEntity Chest() => new()
+    {
+        Id = "improved-chest-1",
+        Actor = "improved-treasure-box",
+        Appear = new EntityAppearRule { AtMost = 29 },
+        Downgrade = new EntityDowngradeRule { AtLeast = 60, Actor = "treasure-box" },
+    };
+
+    run.Null(ChestPlacement.RollPlacement(Chest(), DiceValues(30)), "掷出 30 超过 29，这次不摆");
+    var appeared = ChestPlacement.RollPlacement(Chest(), DiceValues(29, 60));
+    run.True(appeared is not null, "掷出 29 在 29 以内，要出现");
+    run.Equal("improved-treasure-box", appeared!.Actor, "第二道关过了还是优质宝箱");
+
+    var downgraded = ChestPlacement.RollPlacement(Chest(), DiceValues(29, 59));
+    run.Equal("treasure-box", downgraded!.Actor, "第二道关没过降级成普通宝箱");
+    run.Equal("improved-chest-1", downgraded.Id, "降级只换角色，摆放 id 不变");
+
+    // 没有 appear/downgrade 的摆放原样返回。
+    var plain = new MapEntity { Id = "merchant-1", Actor = "merchant" };
+    run.True(ReferenceEquals(plain, ChestPlacement.RollPlacement(plain, DiceValues(1))));
+});
+
+run.Case("交互距离：24 像素曼哈顿、矩形间隙档、朝向判定", () =>
+{
+    var from = new Vec2(100, 100);
+    run.True(ChestReach.NearInteractable(from, new Vec2(124, 100)), "24 像素以内算身边");
+    run.False(ChestReach.NearInteractable(from, new Vec2(125, 100)), "25 像素就不算了");
+
+    // 矩形间隙档：两个 16×16 脚底方框的间隙之和 ÷ 8 不超过 6。
+    run.True(ChestReach.NearInteractive(from, new Vec2(164, 100), blocking: true), "间隙 48 → 刚好够得着");
+    run.False(ChestReach.NearInteractive(from, new Vec2(165, 100), blocking: true), "间隙 49 → 够不着");
+    run.False(ChestReach.NearInteractive(from, new Vec2(164, 100), blocking: false), "非阻挡对象只有 24 像素");
+
+    // 朝向取间隙较大的那一轴；两轴相等时按东西算，正方向朝东。
+    run.True(ChestReach.FacesTarget(from, "east", new Vec2(140, 100)));
+    run.False(ChestReach.FacesTarget(from, "north", new Vec2(140, 100)));
+    run.True(ChestReach.FacesTarget(from, "south", new Vec2(100, 140)));
+    run.True(ChestReach.FacesTarget(from, "west", new Vec2(60, 110)));
+    run.True(ChestReach.FacesTarget(from, "east", new Vec2(100, 100)), "同一格两轴间隙相等，按东西算且 dx=0 视为朝东");
+});
+
+run.Case("宝箱掉落：按档位与等级结算，等级越界要报错", () =>
+{
+    var catalog = ParsedDropCatalog();
+    var stats = new CharacterStatsCatalog();
+
+    // 测试目录的普通宝箱只有金币槽（100/10000），等级 5 对玩家 5 → 必中。
+    var loot = Drops.RollChestLoot(catalog, stats, "ordinary", 5, 5, Zero());
+    run.Equal(1, loot.Rewards.Count);
+    run.True(loot.Rewards[0] is Drops.DropReward.MoneyDrop, "普通宝箱这一档只有金币");
+
+    run.Throws(() => Drops.RollChestLoot(catalog, stats, "ordinary", 0, 5, Zero()), "宝箱掉落等级无效");
+    run.Throws(() => Drops.RollChestLoot(catalog, stats, "boss", 5, 5, Zero()), "宝箱掉落规则缺失");
+});
+
+run.Case("宝箱记录快照：开启、消耗与宝箱怪随存档往返", () =>
+{
+    var visits = new ChestVisits();
+    visits.EnterMap("shadow-camp");
+    visits.Open("shadow-camp", "chest-1", new Vec2(64, 96),
+        () => new Drops.ChestOpenResult([], ["enemy-ancient-mimic-1"]));
+    visits.SpawnBreakableEnemies("shadow-camp", "bush-1", ["enemy-bat-1", "enemy-bat-1"], new Vec2(32, 32));
+    visits.SpawnEnemy("shadow-camp", "spring-1", "enemy-slime-1", new Vec2(48, 48));
+
+    var state = visits.CaptureState();
+    var json = JsonSerializer.Serialize(state, SaveGameStore.JsonOptions);
+    var back = new ChestVisits();
+    back.RestoreState(JsonSerializer.Deserialize<ChestVisitsState>(json, SaveGameStore.JsonOptions)!);
+
+    run.Equal("shadow-camp", back.MapId);
+    run.Equal(1, back.Visit);
+    run.True(back.IsOpened("shadow-camp", "chest-1"));
+    run.Equal(4, back.Spawns.Count, "宝箱怪 + 两只景物怪 + 泉水怪");
+    run.Equal("breakable:1:shadow-camp:bush-1:1", back.Spawns[2].Id);
+    run.Equal("spring:1:shadow-camp:spring-1", back.Spawns[3].Id);
+});
+
 return run.Report();
 
 

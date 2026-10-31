@@ -24,6 +24,12 @@ public sealed class ActorDefinition
     /// </summary>
     [JsonPropertyName("service")] public string Service { get; set; } = string.Empty;
 
+    /// <summary>
+    /// 这个角色是可开的宝箱，值就是掉落目录里的宝箱档位（<c>ordinary</c> / <c>improved</c> / <c>boss</c>）。
+    /// <c>null</c> 表示不是宝箱。对应原版 <c>ActorDefinition.chest</c>。
+    /// </summary>
+    [JsonPropertyName("chest")] public string? Chest { get; set; }
+
     [JsonPropertyName("clips")] public Dictionary<string, ActorClip> Clips { get; set; } = new();
 
     /// <summary>相对脚点的碰撞盒，例如 <c>{x:-8, y:-8, width:16, height:16}</c>。</summary>

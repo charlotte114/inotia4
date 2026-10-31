@@ -208,7 +208,17 @@ public partial class WorldScene : Node2D
     private bool _placementCheck;
 
     /// <summary>地图上的一个 NPC 摆放。characterId 区分同一 actor 的多个摆放。</summary>
-    private sealed record MapNpc(ActorNode Node, string ActorId, string? CharacterId);
+    /// <param name="OneTime">
+    /// 是不是剧情摆放的一次性实体（原版 <c>session.storyWorld.isPlaced(entity.id)</c>）。
+    /// 一次性的宝箱开启后跨地图访问都保持已开启。
+    /// </param>
+    private sealed record MapNpc(
+        ActorNode Node, string EntityId, string ActorId, string? CharacterId, ActorDefinition Definition,
+        bool OneTime = false)
+    {
+        /// <summary>这个摆放是不是可开的宝箱（原版 <c>actor.chest</c>），值是宝箱档位。</summary>
+        public string? ChestKind => Definition.Chest;
+    }
 
     public override void _Ready()
     {
@@ -349,6 +359,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--exitcheck") >= 0) BeginExitCheck();
         if (Array.IndexOf(arguments, "--interactcheck") >= 0) BeginInteractCheck();
         if (Array.IndexOf(arguments, "--craftcheck") >= 0) BeginCraftCheck();
+        if (Array.IndexOf(arguments, "--chestcheck") >= 0) BeginChestCheck();
 
         // --bag：开局直接把背包打开，配合 --shot 截一张版面图核对像素落点。
         // --bagselect：顺手选中包里第一件物品，核对说明面板。
@@ -809,6 +820,72 @@ public partial class WorldScene : Node2D
         GetTree().Quit(opened ? 0 : 1);
     }
 
+    /// <summary>
+    /// 无头验证宝箱：站到本图第一个宝箱旁边、正面朝向它，按一次交互键，
+    /// 打印开箱记录、地面掉落、宝箱怪与「同图重建之后箱子还在不在」。
+    /// </summary>
+    private async void BeginChestCheck()
+    {
+        // 宝箱全都有出现判定（每次进图 1..99 掷一次），所以没掷出来就重进一次图。
+        MapNpc? chest = null;
+        for (var attempt = 0; attempt < 20 && chest is null; attempt += 1)
+        {
+            if (attempt > 0) LoadMap(_map.Id, new Vec2(_position.X, _position.Y), _player.Facing);
+            UpdateInteraction();
+            chest = _npcs.FirstOrDefault(npc => npc.ChestKind is not null);
+        }
+
+        if (chest is null)
+        {
+            GD.Print($"[chestcheck] {_map.Id} 连续 20 次进图都没掷出宝箱");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var target = new Vec2(chest.Node.Position.X, chest.Node.Position.Y);
+        GD.Print($"[chestcheck] {_map.Id} 的宝箱 {chest.EntityId}（{chest.ChestKind}）在 ({target.X:F0}, {target.Y:F0})");
+
+        // 站到箱子正南 24 像素（「身边」的边界内），朝北面对它；南方站不下就站到东边朝西。
+        var south = new Vec2(target.X, target.Y + 24f);
+        var east = new Vec2(target.X + 24f, target.Y);
+        string facing;
+        Vec2 spot;
+        if (_grid.CanStandOnTerrain(south.X, south.Y)) { spot = south; facing = "north"; }
+        else if (_grid.CanStandOnTerrain(east.X, east.Y)) { spot = east; facing = "west"; }
+        else { spot = target; facing = "south"; }
+
+        _session.Moved(spot, facing);
+        _player.Position = new Vector2(spot.X, spot.Y);
+        _player.SetFacing(facing);
+        UpdateInteraction();
+
+        if (_nearNpc is null)
+        {
+            GD.Print("[chestcheck] 没选中宝箱");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var rewardsBefore = _session.GroundLoot.ForMap(_map.Id).Count;
+        TryInteract();
+        await ToSignal(GetTree().CreateTimer(0.2), SceneTreeTimer.SignalName.Timeout);
+
+        var opened = _session.Chests.IsOpened(_map.Id, chest.EntityId, chest.OneTime);
+        var landed = _session.GroundLoot.ForMap(_map.Id).Count - rewardsBefore;
+        GD.Print($"[chestcheck] 开箱记录={(opened ? "已开" : "未开")}，" +
+                 $"地面掉落 +{landed}，宝箱怪 {_enemies.Count}，生成记录 {_session.Chests.Spawns.Count}");
+
+        // 同图重建：开过的那个箱子不应该再出现，也不该重新记一次。
+        var visitBefore = _session.Chests.Visit;
+        LoadMap(_map.Id, spot, facing);
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        var stillOpenable = _npcs.Any(npc => npc.EntityId == chest.EntityId);
+        GD.Print($"[chestcheck] 重进图：访问序号 {visitBefore}→{_session.Chests.Visit}，" +
+                 $"原箱子{(stillOpenable ? "又可开了（错）" : "不再出现")}");
+
+        GetTree().Quit(opened && landed > 0 && !stillOpenable ? 0 : 1);
+    }
+
     public override void _PhysicsProcess(double delta)
     {
         var seconds = (float)delta;
@@ -845,7 +922,9 @@ public partial class WorldScene : Node2D
         else if (!_storyPlaying)
         {
             UpdateExitLock();
-            if (_arena) UpdateCombat(seconds);
+            // 正式地图里一旦有敌人（宝箱怪、景物怪），战斗循环就要照常跑——
+            // 原版世界战斗一直是开着的，这里此前只有竞技场与遭遇战会驱动。
+            if (_arena || _enemies.Count > 0) UpdateCombat(seconds);
 
             // 触发器必须先于出口判定：两者的区域常常重叠（营地出口那 16×64 的
             // 剧情区就压在出口瓦片上），晚一帧就被切图抢走了。
@@ -918,7 +997,7 @@ public partial class WorldScene : Node2D
 
         if (_hud is null) return;
         var route = _route is null ? string.Empty : $"  →  {_route.State}";
-        var health = _arena || _encounterActive
+        var health = _arena || _encounterActive || _enemies.Count > 0
             ? $"  生命 {_playerHealth}/{_playerFighter.MaxHealth}  攻 {_panel.PhysicalAttack}  敌人 {_enemies.Count}"
             : string.Empty;
         SetHudLine(_hud, $"{_map.Name}  v{_session.Visit}  {FacingLabel(_player.Facing)}  " +
@@ -1063,6 +1142,9 @@ public partial class WorldScene : Node2D
         var name = _loader.World.Actors.TryGetValue(npc.ActorId, out var definition) && definition.Name.Length > 0
             ? definition.Name
             : npc.ActorId;
+
+        // 宝箱走原版的「按攻击键开箱」那条通路，这里换成 E：正面朝着箱子才开得开。
+        if (npc.ChestKind is not null) return $"【E 开箱：{name}】";
 
         var slot = _journal.SlotFor(npc.ActorId, npc.CharacterId);
         var marker = slot is null
@@ -1376,6 +1458,8 @@ public partial class WorldScene : Node2D
                  $"{_map.Features.Length} 个景物，{_spawnedActors} 个人物，贴图 {_textures.Count} 张");
 
         _enemies.Clear();
+        // 同图重建沿用本次访问的宝箱怪／景物怪（原版 syncChestEnemies 从会话的生成记录重建）。
+        RestoreSummonedEnemies();
         if (_arena) SpawnArena();
     }
 
@@ -1967,9 +2051,18 @@ public partial class WorldScene : Node2D
         {
             // 景物怪只掷一次：地图等级优先，地图没有有效等级时沿用玩家等级。
             var lootLevel = _map.LootLevel > 0 ? _map.LootLevel : heroLevel;
-            var rolled = Drops.RollBreakableLoot(_loader.Drops, _loader.Stats, breakable, lootLevel, heroLevel);
+            var rolled = Drops.RollBreakableLoot(_loader.Drops, _loader.Stats, breakable, lootLevel, heroLevel,
+                modifiers: GroupDropModifiers());
             SpawnLootOnMap(_map.Id, position.X, position.Y, rolled.Rewards);
-            // 宝箱怪引出（原版 session.chests.spawnBreakableEnemies）还没有，缺席。
+
+            // 景物里可能开出一只怪（原版 session.chests.spawnBreakableEnemies）：记进本次访问的
+            // 生成记录，再按记录把怪放上地图；同图重建时由记录重建。
+            if (rolled.Enemies.Count > 0)
+            {
+                _session.Chests.SpawnBreakableEnemies(_map.Id, enemy.Name, rolled.Enemies, position);
+                SpawnSummonedEnemies(rolled.Enemies, position, "景物怪");
+            }
+
             return;
         }
 
@@ -2194,20 +2287,40 @@ public partial class WorldScene : Node2D
     {
         _npcs.Clear();
 
-        foreach (var entity in _map.Entities)
+        foreach (var raw in _map.Entities)
         {
-            if (!_loader.World.Actors.TryGetValue(entity.Actor, out var definition))
+            if (!_loader.World.Actors.TryGetValue(raw.Actor, out var definition))
             {
-                GD.PushWarning($"地图实体 {entity.Id} 引用了不存在的角色 {entity.Actor}，已跳过。");
+                GD.PushWarning($"地图实体 {raw.Id} 引用了不存在的角色 {raw.Actor}，已跳过。");
                 continue;
             }
 
+            // 出现判定（原版 generateMapEntities → rollPlacement）：每次进图重掷一次 1..99，
+            // 没出现就不摆；优质宝箱没过第二道关就降级成普通宝箱。
+            var rolled = ChestPlacement.RollPlacement(raw, _random.NextDouble);
+            if (rolled is null) continue;
+            if (rolled.Actor != raw.Actor &&
+                !_loader.World.Actors.TryGetValue(rolled.Actor, out definition))
+            {
+                GD.PushWarning($"地图实体 {raw.Id} 降级到了不存在的角色 {rolled.Actor}，已跳过。");
+                continue;
+            }
+
+            var entity = rolled;
             var actor = new ActorNode { Name = entity.Id };
             entities.AddChild(actor);
             actor.Setup(definition, _mapLease!, "south", entity.Flip);
             actor.Position = new Vector2(entity.X, entity.Y);
-            _npcs.Add(new MapNpc(actor, entity.Actor, entity.CharacterId));
             _spawnedActors++;
+
+            // 本次访问已经开过的宝箱照原版留着节点但不画、不参与交互（原版 visible=false）。
+            if (definition.Chest is not null && _session.Chests.IsOpened(_map.Id, entity.Id))
+            {
+                actor.Visible = false;
+                continue;
+            }
+
+            _npcs.Add(new MapNpc(actor, entity.Id, entity.Actor, entity.CharacterId, definition));
         }
 
         SpawnPlacedActors(entities);
@@ -2241,8 +2354,18 @@ public partial class WorldScene : Node2D
             entities.AddChild(actor);
             actor.Setup(definition, _mapLease!, "south");
             actor.Position = new Vector2(placement.X, placement.Y);
-            _npcs.Add(new MapNpc(actor, placement.Actor, placement.CharacterId));
             _spawnedActors++;
+
+            // 剧情摆放的宝箱是一次性奖励：开过之后连读档进图也不再出现
+            // （原版 isOpened(map, id, oneTime: storyWorld.isPlaced(id))）。
+            if (definition.Chest is not null && _session.Chests.IsOpened(_map.Id, placement.Id, oneTime: true))
+            {
+                actor.Visible = false;
+                continue;
+            }
+
+            _npcs.Add(new MapNpc(actor, placement.Id, placement.Actor, placement.CharacterId, definition,
+                OneTime: true));
             GD.Print($"[placement] {placement.Id}：{definition.Name} 上场 ({placement.X:F0}, {placement.Y:F0})");
         }
     }
@@ -2253,21 +2376,34 @@ public partial class WorldScene : Node2D
     /// 挑出身边的交互对象：原版 <c>PLAYER_DoCheckNearNPC</c> 用曼哈顿距离 24 像素，最近的一个胜出；
     /// 有任务槽的 NPC 优先于普通闲话对象（任务目标与交付人可能摆在同一点，
     /// 目标没记满前必须选得中目标）。
+    ///
+    /// 距离档照原版 <c>nearInteractive</c> 的两级判定：宝箱只认 24 像素；
+    /// 其余对象在 24 像素外还有一道「脚底矩形间隙 ≤ 6 个 8 像素单位」的兜底，
+    /// 让路障、栅栏这类大体积机关贴着边缘也够得着。原版这一档的开关是
+    /// <c>!!actor.collision</c>——内容里 693 个角色只有 7 个灯柱／出口标记／桥没有碰撞盒，
+    /// 它们本来也进不了候选，所以这里恒按「有碰撞盒」处理。
     /// </summary>
     private void UpdateInteraction()
     {
         _nearNpc = null;
 
+        var controlled = new Vec2(_position.X, _position.Y);
         MapNpc? best = null;
         var bestDistance = float.MaxValue;
         var bestRank = 2;
 
         foreach (var npc in _npcs)
         {
-            var distance = MathF.Abs(npc.Node.Position.X - _position.X) +
-                           MathF.Abs(npc.Node.Position.Y - _position.Y);
-            if (distance > 24f) continue;
+            var target = new Vec2(npc.Node.Position.X, npc.Node.Position.Y);
+            var reachable = npc.ChestKind is not null
+                ? ChestReach.NearInteractable(controlled, target)
+                : ChestReach.NearInteractive(controlled, target, blocking: true);
+            if (!reachable) continue;
+            if (!npc.Node.Visible) continue;
+            if (npc.ChestKind is not null &&
+                _session.Chests.IsOpened(_map.Id, npc.EntityId, npc.OneTime)) continue;
 
+            var distance = MathF.Abs(target.X - controlled.X) + MathF.Abs(target.Y - controlled.Y);
             var rank = _journal.SlotFor(npc.ActorId, npc.CharacterId) is null ? 1 : 0;
             if (distance >= bestDistance && (distance != bestDistance || rank >= bestRank)) continue;
 
@@ -2283,6 +2419,18 @@ public partial class WorldScene : Node2D
     private async void TryInteract()
     {
         if (_storyPlaying || _nearNpc is not { } npc) return;
+
+        // 宝箱：原版走的是攻击键那条 <c>interact()</c>——必须正面朝着目标才开得开，
+        // 没朝着就是一下普攻（这里没有普攻，所以直接不开）。
+        if (npc.ChestKind is { } chestKind)
+        {
+            var facing = _player.Facing;
+            if (!ChestReach.FacesTarget(new Vec2(_position.X, _position.Y), facing,
+                    new Vec2(npc.Node.Position.X, npc.Node.Position.Y)))
+                return;
+            OpenChest(npc, chestKind);
+            return;
+        }
 
         // 融合器：任务槽没压过来就开合成页（原版 `world-scene.ts:1050`，这一支也在商店判定之前）。
         // 有任务可接／可交时仍然先走对话，交给下面那条通路的任务分支。
@@ -2357,6 +2505,95 @@ public partial class WorldScene : Node2D
         }
     }
 
+    // ── 宝箱 ──────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// 开箱，对照原版 <c>world-scene.ts</c> 的 <c>openChest</c>：距离要够得着（矩形间隙档），
+    /// 掉落按地图的宝箱等级掷一次（<c>chestLevel</c> → <c>lootLevel</c> → 1 级），
+    /// 保底加成按「宝箱档位」记账，开箱怪随记录一起出场，箱子 600 毫秒淡出后隐藏。
+    /// 一次性宝箱（剧情摆放）开过之后跨地图访问都不再出现。
+    /// </summary>
+    private void OpenChest(MapNpc chest, string kind)
+    {
+        if (!CanControl() || !chest.Node.Visible) return;
+
+        var position = new Vec2(chest.Node.Position.X, chest.Node.Position.Y);
+        if (!ChestReach.CanReach(new Vec2(_position.X, _position.Y), position)) return;
+
+        var map = _map;
+        var level = map.ChestLevel ?? (map.LootLevel > 0 ? map.LootLevel : 1);
+        var pity = _loader.Drops.Pity;
+        var equipmentBonus = pity is null ? 0 : _session.LootPity.ChestEquipmentBonus(kind, pity);
+
+        var result = _session.Chests.Open(map.Id, chest.EntityId, position, () =>
+        {
+            var rolled = Drops.RollChestLoot(_loader.Drops, _loader.Stats, kind, level, _hero?.Level ?? 1,
+                _random.NextDouble, GroupDropModifiers(), equipmentBonus);
+            _session.LootPity.RecordChest(kind,
+                rolled.Rewards.Any(reward => reward is Drops.DropReward.ItemDrop { Roll: not null }));
+            return rolled;
+        }, chest.OneTime);
+        if (result is null) return;
+
+        // 开过的箱子当场退出交互（原版 disableInteractive + movement.setEnabled(false)）。
+        _npcs.Remove(chest);
+        _nearNpc = null;
+
+        SpawnLoot(position.X, position.Y, result.Rewards);
+        SpawnChestEnemies(result.Enemies, position);
+
+        var tween = CreateTween();
+        tween.TweenProperty(chest.Node, "modulate:a", 0f, ChestVisits.OpenMs / 1000f);
+        tween.TweenCallback(Callable.From(() =>
+        {
+            if (GodotObject.IsInstanceValid(chest.Node)) chest.Node.Visible = false;
+        }));
+
+        GD.Print($"[chest] {chest.EntityId}（{kind}，{level} 级）：{result.Rewards.Count} 份奖励，" +
+                 $"{result.Enemies.Count} 只宝箱怪");
+    }
+
+    /// <summary>
+    /// 宝箱怪上场（原版 <c>session.chests.open</c> 记下生成点，再由
+    /// <c>combat.syncChestEnemies</c> 变成战斗实体）。落点就是箱子所在的位置。
+    /// </summary>
+    private void SpawnChestEnemies(IReadOnlyList<string> enemyIds, Vec2 position) =>
+        SpawnSummonedEnemies(enemyIds, position, "宝箱怪");
+
+    /// <summary>
+    /// 同图重建时把本次访问里由宝箱／泉水／景物引出的敌人重新放上地图
+    /// （原版 <c>syncChestEnemies</c> → 名册 <c>refresh()</c> 读 <c>session.chests.spawns</c>）。
+    /// 它们只活到本次访问结束，所以换图后这份记录已经清空，不会跨图复活。
+    /// </summary>
+    private void RestoreSummonedEnemies()
+    {
+        foreach (var spawn in _session.Chests.Spawns)
+            SpawnSummonedEnemies([spawn.EnemyId], new Vec2(spawn.X, spawn.Y), "生成记录");
+    }
+
+    private void SpawnSummonedEnemies(IReadOnlyList<string> enemyIds, Vec2 position, string source)
+    {
+        if (enemyIds.Count == 0) return;
+
+        _battle ??= _loader.Battle;
+        foreach (var enemyId in enemyIds)
+        {
+            var definition = _battle.Enemies.FirstOrDefault(enemy => enemy.Id == enemyId);
+            if (definition is null)
+            {
+                GD.PushWarning($"[chest] 找不到{source}里的敌人 {enemyId}，跳过");
+                continue;
+            }
+
+            var enemy = new EnemyNode { Name = $"Enemy-{enemyId}" };
+            _entities.AddChild(enemy);
+            enemy.SetupEnemy(definition, _textures);
+            enemy.Position = new Vector2(position.X, position.Y);
+            _enemies.Add(enemy);
+            GD.Print($"[chest] {source}：{definition.Name} 上场");
+        }
+    }
+
     // ── world 命令的场景落点（SceneWorldCommands 调用） ───────────────────
 
     /// <summary>当前地图 id，给世界命令判断落点用。</summary>
@@ -2389,7 +2626,7 @@ public partial class WorldScene : Node2D
             _entities.AddChild(actor);
             actor.Setup(definition, _mapLease!, place.Facing ?? "south");
             actor.Position = new Vector2(place.X, place.Y);
-            _npcs.Add(new MapNpc(actor, place.Actor, characterId));
+            _npcs.Add(new MapNpc(actor, place.EntityId, place.Actor, characterId, definition, OneTime: true));
         }
 
         GD.Print($"[world] place {place.EntityId}（{definition.Name}）→ {place.Map} ({place.X:F0}, {place.Y:F0})");

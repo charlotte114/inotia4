@@ -18,6 +18,8 @@
 
 **任务与战斗**：击杀计数与物品计数都会推进任务目标（265 个 `defeat` 目标 + 151 个 `item` 目标，集齐后任务变「可交付」），HUD 显示当前任务指引（`◆ 任务标题：目标 n/m`），接任务/任务完成有弹窗（`quest-popup`，475 处）。遭遇战按剧本计划换图刷怪，打完分胜负续走。
 
+**宝箱**：地图上 87 处宝箱摆放每次进图掷一次原生 1..99（普通宝箱 29% 出现，优质宝箱降级后约 11.6%）。走到箱子身边 24 像素、正面朝着它按 `E` 开箱：按地图的宝箱等级（`chestLevel`，没有就用 `lootLevel`，再没有按 1 级）掷一次掉落，保底加成按宝箱档位记账，开出来的东西落在箱子脚下；出场规则里那 100 的槽位基数按原版公式折算（等级相当时约 1%），引出的是「古代的魔箱怪」。箱子 600 毫秒淡出后消失，本次访问不再出现；剧情摆放的一次性宝箱开过之后跨访问也不再出现。
+
 **背包与装备账本**：散装物品、五个分类袋各自的格位、全部页的独立格位、穿在身上的实例、伙伴装备、
 十二格快捷栏、配方本都在 `domain/Character/Bag.cs` 里，逐条照搬原版 `bag.ts`。穿脱是原子的
 （双手武器挤掉副手、副手要先有主手、换下的装备落进新装备腾出的那一格），拖动落格、整理收拢空位、
@@ -109,6 +111,7 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj
 | `--craft` | 开局直接开融合器的合成页（配 `--shot` 截版面）；`--craftgear` 先塞一把匕首、三套混沌材料与 20 万金币 |
 | `--craftstep <select\|confirm\|message\|drag\|commit>` | 配 `--craft`：选目标／出报价／摆一条提示／把装备拖进合成格／一路提交 |
 | `--craftcheck` | 站到最近的融合器旁边按一次交互键，验证「有任务先对话、没任务开合成台」这条分支（无头也能跑） |
+| `--chestcheck` | 站到本图第一个宝箱旁边、正面朝向它按一次交互，打印开箱记录与地面掉落；再同图重进一次核对「箱子不再出现」（无头也能跑） |
 | `--shotrect x,y,w,h` | 配 `--shot`：只存这一块（屏幕像素），核对按钮或某行字的落点 |
 | `--shot <帧数>` | 截图前等多少帧（默认 150）；剧情中途或演完再截时用 |
 | `--hold` | 配 `--autoplay`：剧本演完不退出，留在世界里配 `--shot` 截「剧情之后」的画面 |
@@ -149,24 +152,27 @@ godot/
 ## 接手点（本轮结束时的状态）
 
 前几轮搬完角色卡、名册、存档域层、自动存档、系统页、存读档界面、队伍页、菜单三页的成员化、
-读档开局、操作区 HUD、标题页场景与掉落域层；这一轮把**掉落的世界接线**搬完（见下节）。
-下一轮从下面任一处接：
+读档开局、操作区 HUD、标题页场景、掉落域层与掉落的世界接线；这一轮把**宝箱与景物系统**搬完
+（见下节）。下一轮从下面任一处接：
 
-- **宝箱与景物系统**（掉落接线的收尾件）：原版 `session.chests`（宝箱开启状态、
-  宝箱怪引出 `spawnBreakableEnemies`）、地图上的宝箱演员（`actor.chest` 的
-  ordinary/improved/boss 三档与 `rollChestLoot`）、剧情接管前的 `collectAll`。
-  景物怪（草丛/罐子/箱子）的掉落结算本轮已接，只差宝箱怪引出。
-- **设置页**：标题页的环境设置只有「全屏」有真实支撑；游戏内系统页那枚「设置」还是占位。
-  `renderSettings` 的声音／画面／操作设置随音频系统一起搬；键位「拖动改键位」编辑器
-  （`control-settings.ts`）也在这轮，存档与 resolver 已备好。
-- **职业选择场景**（class-select）：标题页「开始游戏」现在点空槽直接以黑暗骑士开局；
-  原版是先选职业再进世界。
+- **设置页**（`src/ui/story-ui.ts` 的 `renderSettings`，六行条目）：音乐／音效（要音频系统）、
+  帧率显示、暴击光效、全屏、移动方式（虚拟摇杆／十字按键）、操作设置（键位编辑器
+  `src/ui/phaser/control-layout-editor.ts`，不是 `domain/` 里的东西）。除了音频那两行，
+  其余四行都不依赖音频，可以先搬；`ControlLayoutPreferences` 的存档与 resolver 已备好。
+  游戏内系统页那枚「设置」现在还是占位。
+- **职业选择场景**（class-select，`src/scenes/story-class-scene.ts` 只有 59 行）：标题页「开始游戏」
+  现在点空槽直接以黑暗骑士开局；原版是先选职业再进世界（六个职业各有立绘、说明、五行初始值）。
+  难点不在版面而在开局装配：`newStorySession` 要按所选职业合并 `playerActor` 的片段，
+  角色卡与初始装备也要换成该职业的。
+- **世界敌人名册**（`src/domain/world-enemies.ts` 与 `enemy-roster.ts`）：正式地图自带 248 处
+  `enemySpawns`，现在还没有名册，所以地图上是空的；宝箱怪与景物怪已经能上场，但没有刷怪计时、
+  仇恨与等级档位。这块接上之后，`battle` 触发（19 条）与敌人等级缩放（`enemy-stats.ts`）才有着落。
 
 改完之后照旧跑这三条：
 
 ```bash
 dotnet build godot/InotiaStory.csproj
-dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 132 条，应全绿
+dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 146 条，应全绿
 "D:/Godot/…/Godot_v4.5.1-stable_mono_win64_console.exe" --path godot --headless -- --autoplay --exitcheck
 ```
 
@@ -278,6 +284,14 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 132 条�
 | `domain/quest-text.ts` + `ui/quest-popup-layout.ts` 的排版 | `domain/Story/QuestTextLayout.cs` | 控制符拆段（`$A/$R/$S/$G/$B/&N/&C` 灰锁）与逐字断行（合法断点规则）；任务窗口的五色在 draw 侧 |
 | `ui/phaser/quest-panel.ts` | `Ui/QuestPanel.cs` + `domain/Ui/QuestLayout.cs` | 两栏只画图框不铺底；左列表（行 514×56 步进 64、MAIN／可交付角标、标题让位规则）、右详情滚动（20 号字、行高 +5）；分组按任务簿版本缓存 |
 | `ui/phaser/native-message.ts` | `Ui/PanelGfx.cs` 的 `NativeMessage` | 横贯全屏的黑带（高＝文字高＋150）、上下 240 宽花纹、94×50 原生按钮（确认／是／否都是原图自带文字） |
+| `domain/chests.ts` 的 `ChestVisits` | `domain/World/Chests.cs` | 一次地图访问的开启记录与宝箱怪生成记录；`open` 先记后掷、掷错撤回；同图重建沿用、换图清空；一次性宝箱按「地图:实体」跨访问保留 |
+| `chests.ts` 的 `rollPlacement` | `ChestPlacement.RollPlacement` | 每次进图掷原生 1..99；`appear.atMost` 不过就不摆，`downgrade.atLeast` 不过就换成普通宝箱（摆放 id 不变） |
+| `chests.ts` 的 `nearInteractable` / `nearInteractive` / `canReachChest` / `facesTarget` | `ChestReach` | 24 像素曼哈顿；24 像素外的矩形间隙档（两轴间隙之和 ÷ 8 ≤ 6）；朝向取间隙较大的那一轴 |
+| `world-scene.ts` 的 `openChest` | `WorldScene.OpenChest` | 地图宝箱等级（`chestLevel` → `lootLevel` → 1）、保底加成按档位记账、掉落落在箱脚、600 毫秒淡出后隐藏、开过的当场退出交互 |
+| `world-combat.ts` 的 `syncChestEnemies` | `WorldScene.SpawnSummonedEnemies` / `RestoreSummonedEnemies` | 生成记录里的怪按落点上场；同图重建时按记录重建（血量不随快照恢复） |
+| `world-combat.ts` 的景物怪分支 | `WorldScene.SettleDefeatDrops` | 景物怪开出的怪记进 `session.chests.spawnBreakableEnemies` 再上场；掉落补上原版的队伍加成 |
+| `content.ts` 的 `map.chestLevel` / `actor.chest` / `entity.appear`、`entity.downgrade` | `MapDefinition.ChestLevel`、`ActorDefinition.Chest`、`MapEntity.Appear`、`MapEntity.Downgrade` | 内容字段按原名解析 |
+| `session.ts` 的 `session.chests` | `Session.Chests` + `SessionState.Chests` | 进图开新访问；随存档往返；旧档没有这个字段按空记录处理 |
 
 ### 本轮新增（角色卡 · 队伍名册 · 技能成长）
 
@@ -574,7 +588,7 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 132 条�
 - **按下态的指针拖出**：原版有全局 `pointerup` 清理，Godot `ButtonUp` 只在按钮上释放时
   弹起；拖出再松开会留高亮到下一次按下。
 - **普攻钮按下触发一次** `PlayerAttack()`（原版另有按住连击的 `BasicAttackRepeat`，属战斗系统）。
-- **键位「拖动改键位」编辑器**（`control-settings.ts`）属设置页那轮；存档与 resolver 已备好，
+- **键位「拖动改键位」编辑器**（`src/ui/phaser/control-layout-editor.ts`）属设置页那轮；存档与 resolver 已备好，
   HUD 每帧已按 `Preferences.Snapshot` 重摆。
 
 ## 本轮：标题页场景
@@ -683,15 +697,65 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 132 条�
 
 - **飞行抛物线动画缺席**：原版飞行中的掉落播 `pickup.hitDrop` 特效片，Godot 还没有
   特效片段系统——飞行期间不画、落地后出现。
-- **宝箱怪引出缺席**：原版景物怪死亡可按 spawn 概率引出宝箱怪（`session.chests`），
-  那套宝箱系统还没搬；景物怪本体掉落已接。
 - **拾取物留在地上**：魔法宝石要进战斗的魔力结算，战斗系统未迁。
 - **拾取飘字走伤害文字通道**：原版 PickupMessages 有自己的队列与锚点跟随，这里简化。
 
+## 本轮：宝箱与景物系统
+
+**对应原始文件**：`src/domain/chests.ts`（整文件：`CHEST_OPEN_MS`、`ChestVisits`、
+`rollPlacement`、`nearInteractable`／`nearInteractive`／`canReachChest`／`facesTarget`）、
+`src/scenes/world-scene.ts` 的 `openChest`／`chestOpened`／`updateInteractionTarget`／
+`createActor` 里的宝箱分支、`src/scenes/world-combat.ts` 的景物怪分支与 `syncChestEnemies`。
+
+- **`domain/World/Chests.cs`（新建）**：`ChestVisits` 逐条照搬——一次地图访问的 `map`／`visit`／
+  `opened`／`consumed`／`enemies`／`revision`，`CaptureState`／`RestoreState`、`EnterMap`
+  （换图才开新访问）、`IsOpened(map, entity, oneTime)`（一次性走「地图:实体」键）、
+  `SpawnEnemy`（泉水）、`SpawnBreakableEnemies`（景物）、`Open`（先记后掷、掷错撤回、
+  生成记录 id 形如 `chest:访问序号:地图:实体:序号`）。
+- **出场判定**：`ChestPlacement.RollPlacement` 照原版掷原生 1..99 两次；降级只换角色，
+  摆放 id 与坐标不变。地图 87 处宝箱摆放全部走这条。
+- **距离与朝向（`ChestReach`）**：宝箱只认脚底曼哈顿 24 像素；其余对象在 24 像素外还有
+  「两个 16×16 脚底矩形的间隙之和 ÷ 8 ≤ 6」的兜底。开箱要求正面朝着箱子
+  （原版按攻击键那条 `CHAR_GetDirectionForCharacter` 判定）。
+- **开箱（`WorldScene.OpenChest`）**：`chestLevel` → `lootLevel` → 1 级的等级口径、
+  保底加成按宝箱档位记账（`LootPity.ChestEquipmentBonus` / `RecordChest`）、
+  掉落落在箱脚、宝箱怪按落点上场、600 毫秒线性淡出后隐藏、开过的当场退出交互。
+- **宝箱怪与景物怪**：`SpawnSummonedEnemies` 按生成记录放上地图；同图重建时
+  `RestoreSummonedEnemies` 从 `session.chests.spawns` 重建（原版 `syncChestEnemies`）；
+  景物怪死亡时把 `RollBreakableLoot` 开出的怪记进生成记录再上场。
+- **战斗循环**：正式地图里一旦有敌人（宝箱怪／景物怪），`UpdateCombat` 就照常跑——
+  此前只有 `--arena` 与遭遇战会驱动它。
+- **内容与存档**：`MapDefinition.ChestLevel`、`ActorDefinition.Chest`、`MapEntity.Appear`／
+  `Downgrade`（`WithActor` 浅拷贝）、`Session.Chests`、`SessionState.Chests`
+  （旧档没有该字段按空记录处理，存档版本不动）。
+- **调试旗标 `--chestcheck`**：站到本图第一个宝箱身旁（正南 24 像素，站不下就东侧）、
+  正面朝向它按一次交互，打印开箱记录／地面掉落／宝箱怪；随后同图重进一次，
+  核对「箱子不再出现、访问序号不变」。**实测**：`--map shadow-forest-west --chestcheck`
+  连跑三次都是「开箱记录=已开，地面掉落 +1/+5/+10，重进图可开宝箱 0 个」，退出码 0；
+  用临时探针放一只宝箱怪确认它 240 血、落在箱脚、同图重建后仍在（探针已删）。
+
+### 宝箱相关的差异
+
+- **交互键是 `E` 不是攻击键**：原版开箱挂在攻击键上（`interact()` 返回假才转普攻），
+  这里世界交互统一走 `E`，所以朝向判定保留、普攻那条退路没有。
+- **NPC 的交互距离跟着改用原版两级判定**：此前只认 24 像素，现在 24 像素外还有矩形间隙档；
+  原版这一档的开关是 `!!actor.collision`，而内容里 693 个角色只有 7 个灯柱／出口标记／桥
+  没有碰撞盒（它们本来也进不了候选），所以恒按「有碰撞盒」处理。
+- **宝箱怪上场时是满血**：原版血量记在 `session.enemyStates`，同图重建按快照恢复；
+  敌人状态表没迁，这里重建即满血。
+- **战斗本体还是竞技场那套**（追击 + 普攻，没有技能、仇恨、刷怪计时），只是现在也会在
+  正式地图里跑；倒下按 `RevivePlayer` 原地满血站起。
+- **开箱音效缺席**（`app.audio.ui('chestOpen')`）：音频系统未迁。
+- **泉水、灵魂治疗师、宝箱里的 `collectAll`** 仍缺席：前两者要泉水系统与治疗流程，
+  `collectAll` 属于剧情接管前的清理（见待迁移）。
+- **`objective`／`hint` 字段仍没解析**：原版交互候选的优先级与商人的 `!objective` 判定
+  都读它们，这一轮只补了宝箱需要的那几个字段。
+
 ## 待迁移（按依赖顺序）
 
-1. **设置页**：系统页里那枚「设置」还是占位（随音频系统一起搬）。键位的「拖动改键位」编辑器
-   （`control-settings.ts`）也在这轮——`ControlLayoutPreferences` 存档与 resolver 本轮已备好。
+1. **设置页**：系统页里那枚「设置」还是占位。条目是音乐／音效（要音频系统）、帧率显示、
+   暴击光效、全屏、移动方式、操作设置（键位编辑器 `src/ui/phaser/control-layout-editor.ts`）——
+   除音频两行外都能先搬，`ControlLayoutPreferences` 存档与 resolver 已备好。
 2. **商店页剩下的两处**：格子拖动（买卖都是点选，原版也没有拖）、按数量买卖时的长按连加
    （原版 `count-left/right` 只认点击，本作同）。NPC 的 `objective` 字段还没搬，所以商人判定少了那一条。
 3. **加载页**。当前切图只有 0.28 秒黑场，贴图解码是同步的，大地图会有一下卡顿。
@@ -720,7 +784,9 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 132 条�
 - **舞台演出期间 HUD 显示的地图名/坐标仍是正式世界的**（画面是舞台地图）——收尾提交后才一致。小瑕疵，做剧情 HUD 时一并处理。
 - 演出中世界冻结是**设计行为**：世界被舞台盖住，出口/触发器/移动全部暂停，等玩家点对白翻页。
 - 伤害增幅只乘一次。原版 `fighter()` 把增幅预先算进 `physicalAttack`，`rollPhysicalHit` 又乘一次，本实现统一成「传原始值、只乘一次」，见 `HitResolver.RollPhysical` 的注释。
-- 战斗只在 `--arena` 里跑，正式地图还没有刷怪与仇恨系统；技能、状态、持续效果、召唤物都没接。
+- 战斗循环现在在「正式地图里有敌人」时也会跑（宝箱怪、景物怪），但战斗本体仍是竞技场那套
+  追击 + 普攻：没有技能、状态、持续效果、召唤物、仇恨与刷怪计时；地图自带的 248 处
+  `enemySpawns` 还没有名册，所以平时地图上是空的。
 - 装备档位（`gradeVariants`）已解析并接入掷骰：`Roll` 接受档位播种，攻防、词条数、孔上限都按档走；开局装备仍走默认档（与职业默认档一致）。
 - **强化与宝石链路已接**（本轮）：`CharacterBagRules` 实现了 `Enchant`／`TargetProblem`／`ApplyUse`，
   所以卷轴的概率判定（大成功 +2、混沌卷轴失败降一级且不耗耐久）、耐久上限、孔满拒绝、
@@ -737,8 +803,8 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 132 条�
 - **剧本命令已实现**：任务状态、旗标、物品给收、金钱给收、世界可见性（`world`）、
   队伍加入／离队、切换操控、改生命魔法、穿脱装备与「卸下并销毁」（本轮补）。
   仍记进跳过清单的是 `item-drop`（要地面掉落）、`skill`（要技能系统）、`map-visible`（要地图可见性系统）。
-- 地图人物是静止的，没有巡逻；交互已接（按 E）：任务与闲话、商人开店、融合器开合成台；
-  宝箱、泉水、灵魂治疗师还没挂。
+- 地图人物是静止的，没有巡逻；交互已接（按 E）：任务与闲话、商人开店、融合器开合成台、开宝箱；
+  泉水、灵魂治疗师还没挂。
 - 颜色减淡用 CPU 合成，只影响全项目 3 处使用它的景物；如果以后用量变大，应改成着色器。
 
 ### 任务与主线相关的差异

@@ -18,6 +18,12 @@ public sealed class MapDefinition
     /// </summary>
     [JsonPropertyName("lootLevel")] public int LootLevel { get; set; }
 
+    /// <summary>
+    /// 宝箱专用等级（原版 <c>map.chestLevel</c>）：没写时按 <see cref="LootLevel"/> 取值，
+    /// 再没有就按 1 级结算。
+    /// </summary>
+    [JsonPropertyName("chestLevel")] public int? ChestLevel { get; set; }
+
     [JsonPropertyName("width")] public int Width { get; set; }
 
     [JsonPropertyName("height")] public int Height { get; set; }
@@ -84,6 +90,42 @@ public sealed class MapEntity
     [JsonPropertyName("flip")] public bool Flip { get; set; }
 
     [JsonPropertyName("characterId")] public string? CharacterId { get; set; }
+
+    /// <summary>
+    /// 出现判定：每次进图掷原生 1..99，不超过 <see cref="EntityAppearRule.AtMost"/> 才生成。
+    /// 见 <see cref="World.ChestPlacement.RollPlacement"/>（原版 <c>MAP_AddNPCItemLocation</c>）。
+    /// </summary>
+    [JsonPropertyName("appear")] public EntityAppearRule? Appear { get; set; }
+
+    /// <summary>出现之后再掷一次原生 1..99，没到 <see cref="EntityDowngradeRule.AtLeast"/> 就换成 <see cref="EntityDowngradeRule.Actor"/>。</summary>
+    [JsonPropertyName("downgrade")] public EntityDowngradeRule? Downgrade { get; set; }
+
+    /// <summary>同一份摆放的浅拷贝，只换角色（降级用）。</summary>
+    public MapEntity WithActor(string actor) => new()
+    {
+        Id = Id,
+        Actor = actor,
+        X = X,
+        Y = Y,
+        Flip = Flip,
+        CharacterId = CharacterId,
+        Appear = Appear,
+        Downgrade = Downgrade,
+    };
+}
+
+/// <summary>掷出 1..99，超过 <see cref="AtMost"/> 就不生成这个摆放。</summary>
+public sealed class EntityAppearRule
+{
+    [JsonPropertyName("atMost")] public int AtMost { get; set; }
+}
+
+/// <summary>再掷一次 1..99，低于 <see cref="AtLeast"/> 就换成 <see cref="Actor"/> 指向的对象。</summary>
+public sealed class EntityDowngradeRule
+{
+    [JsonPropertyName("atLeast")] public int AtLeast { get; set; }
+
+    [JsonPropertyName("actor")] public string Actor { get; set; } = string.Empty;
 }
 
 /// <summary>出口格：踩上去切到 <see cref="Destination"/> 这张图的 <see cref="Spawn"/> 坐标。</summary>
