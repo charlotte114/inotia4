@@ -34,7 +34,8 @@ public sealed record BagPanelContext(
     Action? Changed = null,
     Action<string>? ShowPage = null,
     PartyRoster? Party = null,
-    Func<string>? ReviveTarget = null)
+    Func<string>? ReviveTarget = null,
+    Action<string>? Recruited = null)
 {
     /// <summary>菜单面板的图片键 → 路径，界面里一律按名字取。</summary>
     public string? Asset(string key) => Panels.Asset(key);
@@ -625,7 +626,10 @@ public partial class BagPanel : Control
         {
             var party = context.Party
                         ?? throw new InvalidOperationException("当前会话没有队伍，无法招募");
-            var (_, result) = party.Recruit(entry.Id);
+            var (member, result) = party.Recruit(entry.Id);
+            // 原版招募成功就跳到队伍页并选中新人（confirmOperation 里的 page='party'）；
+            // 失败时 Recruit 直接抛异常，走不到这里。
+            context.Recruited?.Invoke(member.Id);
             return result;
         }
 

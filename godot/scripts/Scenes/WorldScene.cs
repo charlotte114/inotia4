@@ -75,6 +75,9 @@ public partial class WorldScene : Node2D
     private SkillPanel? _skillPanel;
     private StatusPanel? _statusPanel;
 
+    /// <summary>队伍页：名册、上阵与放逐（原版 <c>PartyPanel</c>）。</summary>
+    private PartyPanel? _partyPanel;
+
     /// <summary>主角的技能进度（等级、技能点、快捷栏）。菜单与战斗读同一份。</summary>
     private StorySkillProgression? _skills;
 
@@ -372,6 +375,13 @@ public partial class WorldScene : Node2D
         // --menupage <页名>：走与点顶部页签同一条路（ShowMenuPage），核对切换。
         var menuIndex = Array.IndexOf(arguments, "--menupage");
         if (menuIndex >= 0 && menuIndex + 1 < arguments.Length) ShowMenuPage(arguments[menuIndex + 1]);
+
+        // --partytab <页签>：队伍页切到 info／equipment／skills；
+        // --partydismiss：开出放逐确认弹层（照 --status 的模式，配 --shot 核版面）。
+        var partyTabIndex = Array.IndexOf(arguments, "--partytab");
+        if (partyTabIndex >= 0 && partyTabIndex + 1 < arguments.Length)
+            _partyPanel?.DebugTab(arguments[partyTabIndex + 1]);
+        if (Array.IndexOf(arguments, "--partydismiss") >= 0) _partyPanel?.DebugDismiss();
 
         // --status：开局直接开人物页（配 --shot 截版面）。
         // --statusadjust：进加点视图；--statusadd <stat>[:<次数>]：给某一行加点，核对余额与 +N。
@@ -865,7 +875,8 @@ public partial class WorldScene : Node2D
 
         string BagHud() => _bagPanel is { IsOpen: true } || _shopPanel is { IsOpen: true } ||
                            _craftPanel is { IsOpen: true } || _skillPanel is { IsOpen: true } ||
-                           _statusPanel is { IsOpen: true } || _questPanel is { IsOpen: true }
+                           _statusPanel is { IsOpen: true } || _questPanel is { IsOpen: true } ||
+                           _partyPanel is { IsOpen: true }
             ? string.Empty
             : "  [C] 人物  [I] 背包  [K] 技能  [Q] 任务";
 
@@ -874,6 +885,7 @@ public partial class WorldScene : Node2D
             : _skillPanel is { IsOpen: true } ? "  [Esc] 离开技能页"
             : _statusPanel is { IsOpen: true } ? "  [Esc] 离开人物页"
             : _questPanel is { IsOpen: true } ? "  [Esc] 离开任务页"
+            : _partyPanel is { IsOpen: true } ? "  [Esc] 离开队伍页"
             : string.Empty;
     }
 
@@ -943,6 +955,7 @@ public partial class WorldScene : Node2D
             if (_skillPanel is { IsOpen: true }) _skillPanel.Close();
             if (_statusPanel is { IsOpen: true }) _statusPanel.Close();
             if (_questPanel is { IsOpen: true }) _questPanel.Close();
+            if (_partyPanel is { IsOpen: true }) _partyPanel.Close();
             if (_systemPanel is { IsOpen: true }) _systemPanel.Close();
 
             SaveGameStore.RestoreSaveGame(_session, prepared.Game);
@@ -976,7 +989,7 @@ public partial class WorldScene : Node2D
         _bagPanel is { IsOpen: true } || _shopPanel is { IsOpen: true } ||
         _craftPanel is { IsOpen: true } || _skillPanel is { IsOpen: true } ||
         _statusPanel is { IsOpen: true } || _questPanel is { IsOpen: true } ||
-        _systemPanel is { IsOpen: true };
+        _partyPanel is { IsOpen: true } || _systemPanel is { IsOpen: true };
 
     public override void _Notification(int what)
     {
@@ -1068,6 +1081,16 @@ public partial class WorldScene : Node2D
                 return;
             }
 
+            // 队伍页开着时只认关闭键：Esc 先收弹层（放逐确认、技能详情），没有再关页。
+            if (_partyPanel is { IsOpen: true })
+            {
+                if (key.Keycode == Key.Escape)
+                {
+                    if (!_partyPanel.Escape()) _partyPanel.Close();
+                }
+                return;
+            }
+
             if (key.Keycode == Key.I)
             {
                 ToggleBag();
@@ -1104,7 +1127,8 @@ public partial class WorldScene : Node2D
 
         if (_bagPanel is { IsOpen: true } || _shopPanel is { IsOpen: true } ||
             _craftPanel is { IsOpen: true } || _skillPanel is { IsOpen: true } ||
-            _statusPanel is { IsOpen: true } || _questPanel is { IsOpen: true }) return;   // 面板没吃掉的点击也不该变成走路目标
+            _statusPanel is { IsOpen: true } || _questPanel is { IsOpen: true } ||
+            _partyPanel is { IsOpen: true }) return;   // 面板没吃掉的点击也不该变成走路目标
 
         if (@event is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) return;
 
@@ -1260,7 +1284,14 @@ public partial class WorldScene : Node2D
             RefreshCharacterFromBag,
             ShowMenuPage,
             Party: _party,
-            ReviveTarget: () => _party?.ControlledId ?? "player"));
+            ReviveTarget: () => _party?.ControlledId ?? "player",
+            // 招募成功跳队伍页并选中新人（原版 confirmOperation 的 page='party'）。
+            Recruited: id =>
+            {
+                _bagPanel?.Close();
+                ShowMenuPage(PartyPanel.Page);
+                _partyPanel?.Select(id);
+            }));
     }
 
     /// <summary>
@@ -1273,6 +1304,7 @@ public partial class WorldScene : Node2D
         if (page != SkillPanel.Page && _skillPanel is { IsOpen: true }) _skillPanel.Close();
         if (page != StatusPanel.Page && _statusPanel is { IsOpen: true }) _statusPanel.Close();
         if (page != QuestPanel.Page && _questPanel is { IsOpen: true }) _questPanel.Close();
+        if (page != PartyPanel.Page && _partyPanel is { IsOpen: true }) _partyPanel.Close();
         var systemPages = page is SystemPanel.PageSystem or SystemPanel.PageSave or SystemPanel.PageLoad;
         if (!systemPages && _systemPanel is { IsOpen: true }) _systemPanel.Close();
 
@@ -1289,6 +1321,9 @@ public partial class WorldScene : Node2D
                 break;
             case QuestPanel.Page:
                 if (_questPanel is { IsOpen: false }) ToggleQuests();
+                break;
+            case PartyPanel.Page:
+                if (_partyPanel is { IsOpen: false }) ToggleParty();
                 break;
             case SystemPanel.PageSystem:
             case SystemPanel.PageSave:
@@ -1407,6 +1442,35 @@ public partial class WorldScene : Node2D
             _loader.ControlSkin, actor?.Name ?? "主角", icon, path => _heroLease.Texture(path),
             Party: _party, Changed: RefreshCharacterFromBag,
             StoryAssets: _loader.Interface.Assets, ShowPage: ShowMenuPage));
+    }
+
+    /// <summary>
+    /// 开／收队伍页（菜单的第四个页签）。面板只读名册快照来画，
+    /// 上阵／候补／放逐直接改 <see cref="PartyRoster"/>。
+    /// </summary>
+    private void ToggleParty()
+    {
+        if (_partyPanel is null || _party is null || _skills is null)
+        {
+            GD.PushWarning("队伍面板还没建好");
+            return;
+        }
+
+        if (_partyPanel.IsOpen)
+        {
+            _partyPanel.Close();
+            return;
+        }
+
+        _partyPanel.Open(new PartyPanelContext(
+            _party, _loader.Campaign.Start.Actor, _loader.World,
+            _loader.StoryClasses, _loader.Skills, _skills,
+            _loader.MenuPanels, _loader.Interface.Assets,
+            path => _heroLease.Texture(path),
+            // 「更换装备」「技能与自动战斗设置」：原版跳到背包／技能页并选中这位成员；
+            // 两页还没认 selectedMemberId（待迁移第 2 条），先只切页。
+            Inspect: (_, page) => ShowMenuPage(page),
+            ShowPage: ShowMenuPage));
     }
 
     /// <summary>
@@ -2144,6 +2208,10 @@ public partial class WorldScene : Node2D
         // 任务页：只读任务簿的分组视图，页签或调试参数打开。
         _questPanel = new QuestPanel { Name = "Quests" };
         layer.AddChild(_questPanel);
+
+        // 队伍页：名册两页九宫格与详情栏，页签打开。
+        _partyPanel = new PartyPanel { Name = "Party" };
+        layer.AddChild(_partyPanel);
 
         // 系统页与存读档：原版 story-ui 的 system／save／load 三页共用这一组弹层。
         _systemPanel = new SystemPanel { Name = "System" };
