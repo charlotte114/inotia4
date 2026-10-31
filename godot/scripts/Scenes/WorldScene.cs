@@ -302,7 +302,7 @@ public partial class WorldScene : Node2D
     /// </param>
     private sealed record MapNpc(
         ActorNode Node, string EntityId, string ActorId, string? CharacterId, ActorDefinition Definition,
-        bool OneTime = false)
+        bool OneTime = false, string? Objective = null, string? Hint = null)
     {
         /// <summary>这个摆放是不是可开的宝箱（原版 <c>actor.chest</c>），值是宝箱档位。</summary>
         public string? ChestKind => Definition.Chest;
@@ -3919,7 +3919,8 @@ public partial class WorldScene : Node2D
                 continue;
             }
 
-            _npcs.Add(new MapNpc(actor, entity.Id, entity.Actor, entity.CharacterId, definition, oneTime));
+            _npcs.Add(new MapNpc(actor, entity.Id, entity.Actor, entity.CharacterId, definition, oneTime,
+                entity.Objective, entity.Hint));
         }
     }
 
@@ -3976,7 +3977,10 @@ public partial class WorldScene : Node2D
                 _session.Chests.IsOpened(_map.Id, npc.EntityId, npc.OneTime)) continue;
 
             var distance = MathF.Abs(target.X - controlled.X) + MathF.Abs(target.Y - controlled.Y);
+            // 任务槽优先；没有任务槽但有 objective 的物件仍算可交互（原版
+            // `interactionCandidate` 把 `entity.objective` 与 hint／service 并列）。
             var rank = _journal.SlotFor(npc.ActorId, npc.CharacterId) is null ? 1 : 0;
+            if (rank > 0 && npc.Objective is not null) rank = 0;
             if (distance >= bestDistance && (distance != bestDistance || rank >= bestRank)) continue;
 
             best = npc;
@@ -4012,9 +4016,10 @@ public partial class WorldScene : Node2D
             return;
         }
 
-        // 商人：NPC 的 actor id 就是商店 id。任务槽没压过来就开店面，不走路人对话
-        // （原版 `world-scene.ts:1058`：这一步在记「说过话」之前）。
-        if (_loader.Shops.Shops.ContainsKey(npc.ActorId) && !TakesQuestSlot(npc))
+        // 商人：NPC 的 actor id 就是商店 id。原版的判定是三条并列：
+        // 「actor id 是商店 id」「没有 objective」「任务槽没压过来」——
+        // 有 objective 的摊位是任务目标物，先走交互而不是开店。
+        if (_loader.Shops.Shops.ContainsKey(npc.ActorId) && npc.Objective is null && !TakesQuestSlot(npc))
         {
             OpenShop(npc.ActorId);
             return;

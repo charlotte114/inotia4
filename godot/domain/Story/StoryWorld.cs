@@ -40,6 +40,12 @@ public sealed record StoryEntityState
     public bool? Removed { get; init; }
 
     public string? Hint { get; init; }
+
+    /// <summary>
+    /// 交互可以推进的任务目标 id（原版 <c>entity.objective</c>）。
+    /// 商人判定要用它：有 objective 的摊位先走交互，不开店。
+    /// </summary>
+    public string? Objective { get; init; }
 }
 
 /// <summary>剧情遭遇里的一个生成点（原版 <c>StoryEncounterSpawn</c>）。</summary>
@@ -495,6 +501,7 @@ public sealed class StoryWorldState
                     Visible = entity.Visible ?? previous?.Visible,
                     Removed = false,
                     Hint = entity.Hint ?? previous?.Hint,
+                    Objective = entity.Objective ?? previous?.Objective,
                 };
 
                 // 任何可见登记都会把角色明确摆出来，撤销这张图上「角色不在场」的旧标记：
@@ -652,6 +659,7 @@ public sealed class StoryWorldState
             Downgrade = entity.Downgrade,
             Authority = over.Authority ?? entity.Authority,
             Hint = over.Hint ?? entity.Hint,
+            Objective = over.Objective ?? entity.Objective,
         };
     }
 
@@ -668,6 +676,7 @@ public sealed class StoryWorldState
         Downgrade = definition?.Downgrade,
         Authority = PlacementAuthority.Of(entity),
         Hint = entity.Hint ?? definition?.Hint,
+        Objective = entity.Objective ?? definition?.Objective,
     };
 
     public StoryWorldSnapshot CaptureState() => new()

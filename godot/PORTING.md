@@ -1598,8 +1598,9 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
    `ICombatActionPort`（pose／effect／flight／screen／召唤落点），并把命中提交接到
    `CombatReactionPipeline`。接上之后，玩家技能栏与敌人 `skills` 才能走真实动作。
 2. ~~音频系统~~：**本轮已完成**，见上面的「本轮：音频系统」。
-3. **商店页剩下的两处**：格子拖动（买卖都是点选，原版也没有拖）、按数量买卖时的长按连加
-   （原版 `count-left/right` 只认点击，本作同）。NPC 的 `objective` 字段还没搬，所以商人判定少了那一条。
+3. ~~商店页剩下的两处~~：**本轮已补 `objective`**——`MapEntity`／`StoryEntityState` 都解析了它，
+   商人判定按原版三条并列（商店 id + 没有 objective + 任务槽没压过来），交互候选也按它提优先级。
+   拖动与长按连加仍按原版口径不做（原版 `count-left/right` 只认点击）。
 4. **加载页**。当前切图只有 0.28 秒黑场，贴图解码是同步的，大地图会有一下卡顿。
 5. **存档的收尾**。域层、自动存档、系统页存／读／改名／删除、游戏内读档（原地恢复）
    都已搬完；**读档开局已通**，入口就是标题页（原版 menu scene 的存档列表）；
@@ -1725,8 +1726,9 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 - **商店页同样只共享版面、不共享绘制栈**。原版是 Phaser 的容器树，这里是 Godot 控件；
   版面数值、绘制次序、按钮落点逐条照 `shop-layout.ts`，所以画面一致，但说明正文的换行由
   RichTextLabel 决定（见上一条）。
-- **商人的 `objective` 字段还没搬**。原版开店的判定是「actor id 是商店 id + 没有 objective + 没有任务槽」，
-  这里少了中间那一条：`WorldEntity` 还没有 objective 概念，等世界物件系统那轮补。
+- ~~商人的 `objective` 字段还没搬~~：**已补**（本轮）。原版开店的判定是
+  「actor id 是商店 id + 没有 objective + 没有任务槽」，三条现在都在；`campaign.json` 里
+  299 处 `objective` 会随剧本 place 命令进世界状态，交互候选也按它提优先级。
 - **商店页不暂停世界**。原版菜单只是盖一层遮罩，人物照常动；这里同样只吃掉输入，没有停帧。
 - **`equipmentPower` 补上了混沌数值百分比**。原版对混沌过的装备按 `valuePercent` 缩放攻击／防御（攻击保底 1），
   此前漏乘；商店估价与面板因此对混沌装备一致，未混沌的装备数值不变。

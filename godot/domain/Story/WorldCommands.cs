@@ -81,6 +81,7 @@ public static class WorldCommands
                             ? StoryType.Bool(entity, "visible")
                             : true,
                         Hint = OptionalText(entity, "hint"),
+                        Objective = OptionalText(entity, "objective"),
                     },
                     VisitScope: StoryType.Text(body, "scope") == "visit"));
                 return;

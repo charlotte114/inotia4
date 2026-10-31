@@ -7769,6 +7769,33 @@ run.Case("派发：投射物普攻走飞行，抵达后才结算接触", () =>
     run.Equal("contact:enemy-1:main-hand", port.Contacts.FirstOrDefault(), "飞行抵达后结算接触");
 });
 
+run.Case("世界物件：objective 从剧本 place 命令进世界状态，并参与商人判定", () =>
+{
+    static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement;
+
+    var world = new StoryWorldState();
+    var sink = new WorldStateSink(world);
+    var skipped = new List<string>();
+
+    WorldCommands.Apply(Parse("""
+        {"type":"world","command":{"kind":"place","scope":"visit","entity":{
+          "id":"story-object-1","map":"shadow-camp","actor":"story-boulder","x":100,"y":200,
+          "objective":"quest-target-1","hint":"一块巨石"}}}
+    """), sink, skipped);
+    run.Equal(0, skipped.Count, "place 命令被接受");
+
+    var entity = world.Entity("story-object-1") ?? throw new Exception("物件没进世界状态");
+    run.Equal("quest-target-1", entity.Objective, "objective 进了世界状态");
+    run.Equal("一块巨石", entity.Hint, "hint 也进了世界状态");
+
+    // 没有 objective 的摆放保持 null（商人判定要靠这条）。
+    WorldCommands.Apply(Parse("""
+        {"type":"world","command":{"kind":"place","entity":{
+          "id":"story-object-2","map":"shadow-camp","actor":"merchant","x":0,"y":0}}}
+    """), sink, skipped);
+    run.Null(world.Entity("story-object-2")?.Objective, "没写 objective 就是 null");
+});
+
 return run.Report();
 
 /// <summary>被动修正的比对口径必须和基准脚本一致：只取该运算种类真正用到的操作数。</summary>

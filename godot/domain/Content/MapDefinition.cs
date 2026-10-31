@@ -148,6 +148,19 @@ public sealed class MapEntity
     /// <summary>剧情给这个物件的提示文字（原版 <c>hint</c>）；没写就是没有。</summary>
     [JsonPropertyName("hint")] public string? Hint { get; set; }
 
+    /// <summary>
+    /// 交互可以推进的目标 id（对应任务目标里的 <c>target</c>）。
+    /// 原版开店的判定是「actor id 是商店 id + **没有 objective** + 没有任务槽」，
+    /// 所以这一条决定商人到底开不开店。
+    /// </summary>
+    [JsonPropertyName("objective")] public string? Objective { get; set; }
+
+    /// <summary>交互成功后提示「获得了物品」而不是「目标达成」。</summary>
+    [JsonPropertyName("collectible")] public bool Collectible { get; set; }
+
+    /// <summary>交互成功后播放的剧情脚本 id。</summary>
+    [JsonPropertyName("afterInteractScript")] public string? AfterInteractScript { get; set; }
+
     /// <summary>同一份摆放的浅拷贝，只换角色（降级用）。</summary>
     public MapEntity WithActor(string actor) => new()
     {
@@ -161,6 +174,9 @@ public sealed class MapEntity
         Downgrade = Downgrade,
         Authority = Authority,
         Hint = Hint,
+        Objective = Objective,
+        Collectible = Collectible,
+        AfterInteractScript = AfterInteractScript,
     };
 }
 
