@@ -120,6 +120,32 @@ public sealed class ContentLoader
     /// <summary>菜单面板图与十个装备槽的落点。只有 100 多 KB，打开背包时解析一次。</summary>
     public MenuPanelsCatalog MenuPanels => _menuPanels ??= Read<MenuPanelsCatalog>("content/menu-panels.json");
 
+    /// <summary>
+    /// 掉落目录（敌人/宝箱/景物/任务掉落与池子），读入即做全量校验——
+    /// 校验过的目录才能参与结算，与原版 <c>parseDrops</c> 同一口径。
+    /// </summary>
+    public Drops.DropCatalog Drops
+    {
+        get
+        {
+            if (_drops is not null) return _drops;
+
+            var path = ContentRoot.Resolve("content/drops.json");
+            if (!File.Exists(path)) throw new FileNotFoundException("找不到内容文件：content/drops.json", path);
+
+            using var document = JsonDocument.Parse(File.ReadAllText(path), new JsonDocumentOptions
+            {
+                AllowTrailingCommas = true,
+                CommentHandling = JsonCommentHandling.Skip,
+            });
+
+            return _drops = InotiaStory.Domain.Drops.ParseDrops(
+                document.RootElement, Items, Battle.Enemies.Select(enemy => enemy.Id).ToList());
+        }
+    }
+
+    private Drops.DropCatalog? _drops;
+
     /// <summary>操作区皮肤（快捷位圆环、槽阴影、换组按钮）。技能页的快捷键登记屏要用。</summary>
     public ControlSkinCatalog ControlSkin => _controlSkin ??= Read<ControlSkinCatalog>("content/control-skin.json");
 

@@ -149,15 +149,20 @@ godot/
 ## 接手点（本轮结束时的状态）
 
 前几轮搬完角色卡、名册、存档域层、自动存档、系统页、存读档界面、队伍页、菜单三页的成员化、
-读档开局与操作区 HUD；这一轮把**标题页场景**搬完（见下节），主场景换成 `Main.tscn` 根切换器。
+读档开局、操作区 HUD 与标题页场景；这一轮把**掉落域层**搬完（见下节）。
 下一轮从下面任一处接：
 
+- **掉落的世界接线**（本轮的直接续篇）：敌人死亡调 `RollEnemyLoot` → `Session.GroundLoot.Add`；
+  草丛/罐子/箱子的可破坏物结算（`RollBreakableLoot`）与宝箱（`RollChestLoot`）；
+  走到掉落附近 12px 拾取（`CollectNearby`，飞行中的不掉）；剧情接管前 `CollectAll`；
+  地面掉落视图（原版 `GroundLootView`：物品/金币图、飞行抛物线、拾取飘字）；
+  剧本 `item-drop` 命令；把奖励发进背包（品级快照还原成 `ItemInstance` 的数值）。
+  域层接口都已备好，全是场景层工作。
 - **设置页**：标题页的环境设置只有「全屏」有真实支撑；游戏内系统页那枚「设置」还是占位。
   `renderSettings` 的声音／画面／操作设置随音频系统一起搬；键位「拖动改键位」编辑器
   （`control-settings.ts`）也在这轮，存档与 resolver 已备好。
 - **职业选择场景**（class-select）：标题页「开始游戏」现在点空槽直接以黑暗骑士开局；
   原版是先选职业再进世界。
-- **地面掉落**：`drops.ts` 的掉落表与地面物件，接上之后 `item-drop` 命令与宝箱/破罐也一起通。
 
 改完之后照旧跑这三条：
 
@@ -612,6 +617,42 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 132 条�
 - **prepare/install 两段式依旧合一**：单树同步装配没有可取消的间隙（与前几轮同一条）。
 - **空槽开局不落职业选择**：`TitleNewSlot` 只记「这格存档槽归这局」（原版 `app.saveSlot = slot`）。
 
+## 本轮：掉落域层
+
+**对应原始文件**：`src/domain/drops.ts`（掉落目录与结算）、`src/domain/loot-pity.ts`（温和保底）、
+`src/domain/ground-loot.ts`（地面掉落库）。
+
+- **`domain/Drops.cs`（新建）**：目录类型与全量校验（任务掉落、装备池、敌人规则、宝箱与景物、
+  随机池、v3 的章节带/稀有度/保底配置）+ 结算核心——槽位判定用原版公式
+  `floor(floor(2×基础×怪物等级/(怪物等级+玩家等级))×(1000+itemChance)/1000)`，
+  槽位次序照原表（money→equipment→consumable→…→unique→fixed）；装备等级窗口、
+  固定掉落千分权表、unique 按等级上限筛选、容器（宝箱/景物）把参与结算的玩家等级封顶到容器等级、
+  章节带稀有度缩放。`RollEnemyDrops`／`RollQuestDrops`（1..99 闭区间阈值）／
+  `RollBreakableLoot`（box 有 49/1000 换幸运箱）／`RollEnemyLoot`（threat 分层 profile）／
+  `RollChestLoot`／`FirstBossGuarantee`。
+- **`domain/LootPity.cs`（新建）**：按成员与宝箱的连败计数、装备/稀有双计数、
+  Boss 首杀一次性保底、快照往返与计数校验。
+- **`domain/GroundLoot.cs`（新建）**：`GroundLootStore`——按图索引、每图 64 件封顶淘汰最旧、
+  飞行抛物线状态按帧推进、附近 12px 拾取（飞行中的不掉）、剧情接管前全拾、
+  快照往返。`DropReward` 的 JSON 转换器与原版同形（`{kind:"item"|"money", …}`），
+  已挂进 `SaveGameStore.JsonOptions`；`DropRoll` 品级快照可序列化。
+- **`Session` 挂上 `GroundLoot` 与 `LootPity`**，随 `SessionState`（`groundLoot`／`lootPity`
+  两个新字段）进存档；旧档没有这两个字段就保持空库。
+- **`DropChoice` 手动转换器**：池子里的选项「字段存在但为 null」（＝这一格什么都不掉）
+  与「字段缺省」必须区分开，`JsonElement?` 做不到，用手动读对象。
+- **`ContentLoader.Drops`**：读 `content/drops.json` 即做全量校验；真实目录
+  （v3、550 个敌人、6 张池子、6 段章节带）整份通过。主线走查（`--mainline`）开头
+  会先打掉落目录校验结果。
+- **测试 +8**：目录校验正反例、金币金额公式（level 5 → MoneyGain(5)=50）、
+  任务掉落阈值闭区间、景物掉落等级封顶、装备槽保底必中、保底连败/清零/首杀、
+  地面库拾取/飞行/封顶/快照往返、奖励 JSON 往返。
+
+### 掉落域层相关的差异
+
+- **世界还没接线**：敌人死亡、宝箱/景物交互、拾取、地面视图、`item-drop` 命令都在
+  下一轮；本轮只搬数据与结算（接口与原版一一同名）。
+- **`DropReward.ItemDrop.Instance`（成品实例直发）** 目前只随存档保留，发放路径等世界接线。
+
 ## 待迁移（按依赖顺序）
 
 1. **设置页**：系统页里那枚「设置」还是占位（随音频系统一起搬）。键位的「拖动改键位」编辑器
@@ -627,8 +668,8 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 132 条�
    （`validateSceneSnapshot`／`prepareCombatRestore`）等世界快照系统。
 5. **Android 导出**。导出时只复制被引用的素材，否则 192MB 会整包进 APK。中文字体已用 `SystemFont` 解决，
    导出时确认系统字体可用。
-6. **剧本里的 `item-drop`／`skill`／`map-visible` 三种命令**仍记进跳过清单：前两种要地面掉落与技能系统，
-   最后一种要地图可见性系统。
+6. **剧本里的 `skill`／`map-visible` 两种命令**仍记进跳过清单：前者要技能系统，后者要地图可见性系统；
+   `item-drop` 的域层本轮已备好，等世界接线那轮接上。
 
 ## 已知差异与欠账
 

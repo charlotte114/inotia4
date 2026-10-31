@@ -80,6 +80,15 @@ public sealed class Session
     /// <summary>技能进度（原版 <c>session.skills</c>）。按职业记的技能等级与快捷组页码。</summary>
     public Character.StorySkillProgression? Skills { get; set; }
 
+    /// <summary>
+    /// 地面掉落（原版 <c>groundLootFor(session)</c> 的 WeakMap 槽）：随会话走，
+    /// 切图与读档都保留。
+    /// </summary>
+    public GroundLootStore GroundLoot { get; } = new();
+
+    /// <summary>掉落保底（原版 <c>session.lootPity</c>）：计数按成员与宝箱存。</summary>
+    public LootPity LootPity { get; } = new();
+
     /// <summary>开局地图。对应原版 <c>session.campaign.start.map</c>，商店在建柜台时用它兜底。</summary>
     public string StartMap { get; set; } = string.Empty;
 
@@ -170,6 +179,8 @@ public sealed class Session
             Skills = Skills?.CaptureState(),
             Party = Party?.CaptureState(),
             Shops = Shops.CaptureState(),
+            GroundLoot = GroundLoot.CaptureState(),
+            LootPity = LootPity.CaptureState(),
         };
     }
 
@@ -213,6 +224,8 @@ public sealed class Session
         if (state.Party is not null) Party!.RestoreState(state.Party);
         journal.Book.RestoreState(state.QuestBook);
         Shops.RestoreState(state.Shops);
+        if (state.GroundLoot is not null) GroundLoot.RestoreState(state.GroundLoot);
+        if (state.LootPity is not null) LootPity.RestoreState(state.LootPity);
 
         Money = state.Money;
         GameTimeMs = state.GameTimeMs;

@@ -48,8 +48,24 @@ internal sealed class MainlineAudit
             File.ReadAllText(Path.Combine(contentRoot, "content", "campaign.json")), options)!;
         var items = JsonSerializer.Deserialize<ItemCatalog>(
             File.ReadAllText(Path.Combine(contentRoot, "content", "items.json")), options)!;
+        DropsParse(items, contentRoot);
 
         return new MainlineAudit(campaign, items).Walk();
+    }
+
+    /// <summary>掉落目录走真实文件校验：550 个敌人的掉率表，错一条都不许过。</summary>
+    private static void DropsParse(ItemCatalog items, string contentRoot)
+    {
+        var options = new JsonSerializerOptions { AllowTrailingCommas = true };
+        var drops = JsonDocument.Parse(
+            File.ReadAllText(Path.Combine(contentRoot, "content", "drops.json")),
+            new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
+        var battle = JsonSerializer.Deserialize<BattleContent>(
+            File.ReadAllText(Path.Combine(contentRoot, "content", "battle.json")), options)!;
+        var catalog = Drops.ParseDrops(drops.RootElement, items,
+            battle.Enemies.Select(enemy => enemy.Id).ToList());
+        Console.WriteLine($"掉落目录：v{catalog.Version}，敌人 {catalog.Enemies!.Count} 条、" +
+                          $"池子 {catalog.Pools!.Count} 张、章节带 {catalog.ChapterBands!.Length} 段");
     }
 
     private int Walk()

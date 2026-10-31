@@ -13,7 +13,7 @@ namespace InotiaStory.Domain;
 /// 恢复道具、战斗时钟……这里只收 Godot 版已经迁移的子系统——没有的子系统
 /// （storyWorld / runtime / receipts / factSequences / enemies / recovery /
 /// resourceRecovery / combatClock / cooldowns / frenzyAnimations / chests / springs /
-/// groundLoot / questItemGeneration / lootPity / partyItemChance / trackedQuest）缺席，
+/// questItemGeneration / partyItemChance / trackedQuest）缺席，
 /// 等那些系统搬进来再补字段。字段名与原版一致，方便将来逐字对齐存档 JSON。
 /// </summary>
 public sealed class SessionState
@@ -44,4 +44,10 @@ public sealed class SessionState
 
     /// <summary>限定库存。原版 <c>session.shops.captureState()</c>。</summary>
     public ShopVisitsState Shops { get; set; } = new();
+
+    /// <summary>地面掉落。原版 <c>session.groundLoot.captureState()</c>。</summary>
+    public GroundLootStore.GroundLootState? GroundLoot { get; set; }
+
+    /// <summary>掉落保底计数。原版 <c>session.lootPity.captureState()</c>。</summary>
+    public LootPity.LootPityState? LootPity { get; set; }
 }

@@ -4009,6 +4009,252 @@ run.Case("自动存档：后台直写跳过去抖与最小间隔", () =>
     run.Equal(2, ports.Writes, "进程可能被回收，不等间隔直接写");
 });
 
+// ── 掉落 ─────────────────────────────────────────────────────────────────
+
+static JsonObject DropCatalogNode(int version = 2) => new JsonObject
+{
+    ["version"] = version,
+    ["questItems"] = new JsonObject
+    {
+        ["enemy-slime-1"] = new JsonArray(
+            new JsonObject { ["item"] = "slime-jelly", ["threshold"] = 50 }),
+    },
+    ["chests"] = new JsonObject
+    {
+        ["ordinary"] = new JsonObject
+        {
+            ["pool"] = "slime", ["rolls"] = 1,
+            ["chances"] = new JsonObject
+            {
+                ["money"] = 100, ["equipment"] = 0, ["consumable"] = 0,
+                ["upgrade"] = 0, ["crafting"] = 0, ["misc"] = 0, ["unique"] = 0, ["fixed"] = 0,
+            },
+            ["fixed"] = new JsonArray(),
+            ["uniqueChance"] = new JsonObject { ["numerator"] = 100, ["levelOffset"] = 2 },
+        },
+        ["improved"] = new JsonObject
+        {
+            ["pool"] = "slime", ["rolls"] = 3,
+            ["chances"] = new JsonObject
+            {
+                ["money"] = 0, ["equipment"] = 0, ["consumable"] = 0,
+                ["upgrade"] = 0, ["crafting"] = 0, ["misc"] = 0, ["unique"] = 0, ["fixed"] = 0,
+            },
+            ["fixed"] = new JsonArray(),
+            ["uniqueChance"] = new JsonObject { ["numerator"] = 100, ["levelOffset"] = 2 },
+        },
+    },
+    ["breakables"] = new JsonObject
+    {
+        ["bush"] = new JsonObject
+        {
+            ["pool"] = "slime", ["rolls"] = 1,
+            ["chances"] = new JsonObject
+            {
+                ["money"] = 0, ["equipment"] = 0, ["consumable"] = 500,
+                ["upgrade"] = 0, ["crafting"] = 0, ["misc"] = 0, ["unique"] = 0, ["fixed"] = 0,
+            },
+            ["fixed"] = new JsonArray(),
+            ["uniqueChance"] = new JsonObject { ["numerator"] = 100, ["levelOffset"] = 2 },
+        },
+    },
+    ["enemies"] = new JsonObject
+    {
+        ["enemy-slime-1"] = new JsonObject
+        {
+            ["level"] = 5, ["pool"] = "slime", ["rolls"] = 1,
+            ["chances"] = new JsonObject
+            {
+                ["money"] = 100, ["equipment"] = 0, ["consumable"] = 0,
+                ["upgrade"] = 0, ["crafting"] = 0, ["misc"] = 0, ["unique"] = 0, ["fixed"] = 0,
+            },
+            ["fixed"] = new JsonArray(),
+        },
+    },
+    ["pools"] = new JsonObject
+    {
+        ["slime"] = new JsonObject
+        {
+            ["consumable"] = new JsonArray(
+                new JsonObject { ["item"] = "slime-jelly", ["weight"] = 1000 }),
+        },
+    },
+    ["equipment"] = new JsonObject
+    {
+        ["weapon"] = new JsonArray(new JsonObject { ["item"] = "sword-1", ["dropLevel"] = 1 }),
+        ["armor"] = new JsonArray(),
+        ["special"] = new JsonArray(),
+        ["unique"] = new JsonArray(),
+        ["epic"] = new JsonArray(),
+    },
+};
+
+static ItemCatalog DropItems() => JsonSerializer.Deserialize<ItemCatalog>(
+    """{"items":{"sword-1":{"category":"equipment"},"slime-jelly":{"category":"consumable"}}}""",
+    SaveGameStore.JsonOptions)!;
+
+static Drops.DropCatalog ParsedDropCatalog(int version = 2) => Drops.ParseDrops(
+    JsonDocument.Parse(DropCatalogNode(version).ToJsonString()).RootElement,
+    DropItems(), ["enemy-slime-1", "enemy-bush-1"]);
+
+/// <summary>恒 0 的随机源：所有掷点都取第 0 档。</summary>
+static Func<double> Zero() => () => 0.0;
+
+run.Case("掉落目录：合法结构过校验，缺字段与装备池错误要报错", () =>
+{
+    var catalog = ParsedDropCatalog();
+    run.Equal(2, catalog.Version);
+
+    var broken = DropCatalogNode();
+    ((JsonObject)broken).Remove("enemies");
+    run.Throws(() => Drops.ParseDrops(
+            JsonDocument.Parse(broken.ToJsonString()).RootElement,
+            DropItems(), ["enemy-slime-1"]),
+        "掉落目录版本或结构无效", "enemies 缺失要报错");
+
+    var badPool = DropCatalogNode();
+    ((JsonObject)((JsonObject)badPool["pools"]!)["slime"]!)["consumable"] = new JsonArray(
+        new JsonObject { ["item"] = "unknown-item", ["weight"] = 1000 });
+    run.Throws(() => Drops.ParseDrops(
+            JsonDocument.Parse(badPool.ToJsonString()).RootElement,
+            DropItems(), ["enemy-slime-1"]),
+        "随机掉落池无效", "池子里的物品必须存在");
+});
+
+run.Case("怪物掉落：0 概率槽位不出货，金币槽按等级与原版公式算金额", () =>
+{
+    var catalog = ParsedDropCatalog();
+    // 金币槽 100/10000、等级 5 vs 玩家 5：rate=floor(floor(2*100*5/10)*1)=100，恒 0 随机必中。
+    var rewards = Drops.RollEnemyDrops(catalog, "enemy-slime-1", 5, Zero());
+    var money = rewards.OfType<Drops.DropReward.MoneyDrop>().Single();
+    // percent=50+draw(51)=50 → 3+floor(4*5*50/500)=5 → MoneyGain(5)=50。
+    run.Equal(50, money.Amount);
+});
+
+run.Case("任务掉落：阈值用 1..99 的闭区间掷点，已达标不再掉", () =>
+{
+    var catalog = ParsedDropCatalog();
+    var quests = new IReadOnlyList<Drops.QuestDropRequirement>[]
+    {
+        [new Drops.QuestDropRequirement("slime-jelly", 3, 0)],
+    };
+    var hit = Drops.RollQuestDrops(catalog, "enemy-slime-1", quests, Zero());
+    run.Equal(1, hit.Count, "1 ≤ 阈值 50，命中");
+
+    var done = Drops.RollQuestDrops(catalog, "enemy-slime-1",
+        [[new Drops.QuestDropRequirement("slime-jelly", 3, 3)]], Zero());
+    run.Equal(0, done.Count, "已经持有够数，不再掉");
+});
+
+run.Case("景物掉落：按容器等级封顶玩家等级，普通槽成功后抽池子", () =>
+{
+    var catalog = ParsedDropCatalog();
+    // 草丛 consumable 槽 500：玩家 100 级、容器 1 级 → rate=floor(floor(2*500*1/101)*1)=9 → 恒 0 随机命中。
+    var result = Drops.RollBreakableLoot(catalog, new CharacterStatsCatalog(), "bush", 1, 100, Zero());
+    var item = result.Rewards.OfType<Drops.DropReward.ItemDrop>().Single();
+    run.Equal("slime-jelly", item.Item);
+});
+
+run.Case("怪物掉落：装备槽带保底加值必中，品级快照进奖励", () =>
+{
+    var catalog = ParsedDropCatalog();
+    // equipment 槽基础 0，保底加值 10000 是明确的必中（原版 success 的口径）。
+    var result = Drops.RollEnemyLoot(catalog, new CharacterStatsCatalog(), "enemy-slime-1", 5, 5, Zero(),
+        options: new Drops.EnemyLootOptions(EquipmentBonus: 10000));
+    var item = result.Rewards.OfType<Drops.DropReward.ItemDrop>().Single();
+    run.Equal("sword-1", item.Item);
+    // 品级快照：没有 gradeVariants 的目录物品不出快照，奖励仍带物品。
+    run.Null(item.Roll);
+});
+
+run.Case("保底：连败累计、出货清零、首杀只认一次", () =>
+{
+    var pity = new LootPity();
+    var config = new Drops.PityConfig
+    {
+        Equipment = new Drops.RatePair { StepPermille = 100, CapPermille = 500 },
+        Rare = new Drops.RatePair { StepPermille = 50, CapPermille = 250 },
+    };
+    pity.RecordEnemy("player", equipment: false, bestRarity: 0, withinWindow: true);
+    pity.RecordEnemy("player", equipment: false, bestRarity: 0, withinWindow: true);
+    run.Equal(200, pity.EquipmentBonus("player", config));
+    run.Equal(100, pity.RareBonus("player", config));
+
+    pity.RecordEnemy("player", equipment: true, bestRarity: 1, withinWindow: true);
+    run.Equal(0, pity.EquipmentBonus("player", config), "出了装备清零");
+    run.Equal(150, pity.RareBonus("player", config), "稀有度不足 2 只清装备计数，rare 继续累计");
+
+    run.True(pity.TakeBossFirstDefeat("enemy-boss-1"));
+    run.False(pity.TakeBossFirstDefeat("enemy-boss-1"), "首杀保底只触发一次");
+    var (_, minRarity) = Drops.FirstBossGuarantee(new Drops.PityConfig
+    {
+        Equipment = config.Equipment,
+        Rare = config.Rare,
+        BossGuarantee = new Drops.BossGuaranteeConfig { Equipment = true, MinRarity = 2 },
+    }, firstDefeat: true);
+    run.Equal(2, minRarity);
+});
+
+run.Case("地面掉落：拾取半径与飞行排除、每图 64 件封顶、快照往返", () =>
+{
+    var store = new GroundLootStore();
+    store.Add("map-1", 10, 10, [new Drops.DropReward.MoneyDrop(30)]);
+    store.Add("map-1", 10, 10, [new Drops.DropReward.ItemDrop("slime-jelly")]);
+    store.Add("map-1", 40, 10, [new Drops.DropReward.MoneyDrop(5)]);
+    store.Add("map-2", 10, 10, [new Drops.DropReward.MoneyDrop(1)]);
+    run.Equal(3, store.ForMap("map-1").Count);
+    run.Equal(1, store.ForMap("map-2").Count);
+
+    // 飞行中的不掉：addFlying 落点即拾取点，飞行期间 collect 不到。
+    store.AddFlying("map-1", (0, 0), (10, 10, 2), "gem-1", 500);
+    run.Equal(4, store.ForMap("map-1").Count);
+    var near = store.CollectNearby("map-1", 10, 10, _ => true);
+    run.Equal(2, near.Count, "飞行中的宝石与 30px 外的金币不在附近");
+
+    store.Advance("map-1", 600);
+    near = store.CollectNearby("map-1", 10, 10, _ => true);
+    run.Equal(1, near.Count, "落地后的宝石可拾");
+    run.Equal(1, store.ForMap("map-1").Count, "只剩 30px 外的那枚金币");
+
+    // 封顶：一次塞 66 件，插入序即 id 序，最早的 2 件被淘汰，只留最新 64 件。
+    var before = store.CaptureState().NextId;
+    store.Add("map-3", 0, 0, Enumerable.Range(0, 66)
+        .Select(_ => (Drops.DropReward)new Drops.DropReward.MoneyDrop(1)).ToList());
+    run.Equal(64, store.ForMap("map-3").Count);
+    run.Equal(before + 3, store.ForMap("map-3")
+        .Min(drop => int.Parse(drop.Id["ground-".Length..])), "最早的两件被淘汰");
+
+    // 快照往返：掉落与飞行状态都保留。
+    store.AddFlying("map-4", (0, 0), (5, 5, 1), "gem-2", 800);
+    var state = store.CaptureState();
+    var restored = new GroundLootStore();
+    restored.RestoreState(state);
+    run.Equal(store.ForMap("map-4").Count, restored.ForMap("map-4").Count);
+    run.True(restored.ForMap("map-4").Single().Flight is not null, "飞行状态随快照保留");
+});
+
+run.Case("掉落奖励的 JSON：kind 判别与原版同形，往返无损", () =>
+{
+    var instance = new ItemInstance { Id = "inst-1", ItemId = "sword-1", Quantity = 1 };
+    var roll = new Drops.DropRoll(2, "精良", 12, 4, 1, 0, 1, Sockets: true);
+    var options = SaveGameStore.JsonOptions;
+    var json = JsonSerializer.Serialize<Drops.DropReward>(
+        new Drops.DropReward.ItemDrop("sword-1", instance, roll), options);
+    var node = JsonNode.Parse(json)!.AsObject();
+    run.Equal("item", (string?)node["kind"]);
+    run.Equal("sword-1", (string?)node["item"]);
+    run.Equal(1, (int?)node["quantity"]);
+
+    var back = JsonSerializer.Deserialize<Drops.DropReward>(json, options);
+    run.True(back is Drops.DropReward.ItemDrop restored && restored.Item == "sword-1" &&
+             restored.Instance!.ItemId == "sword-1" && restored.Roll!.Rarity == 1 && restored.Roll.Sockets);
+
+    var moneyJson = JsonSerializer.Serialize<Drops.DropReward>(new Drops.DropReward.MoneyDrop(30), options);
+    run.Equal("money", (string?)JsonNode.Parse(moneyJson)!["kind"]);
+    var moneyBack = (Drops.DropReward.MoneyDrop)JsonSerializer.Deserialize<Drops.DropReward>(moneyJson, options)!;
+    run.Equal(30, moneyBack.Amount);
+});
+
 return run.Report();
 
 

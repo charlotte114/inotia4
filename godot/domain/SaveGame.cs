@@ -100,6 +100,7 @@ public static class SaveGameStore
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Converters = { new DropRewardConverter() },
     };
 }
 
