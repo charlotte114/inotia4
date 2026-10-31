@@ -469,16 +469,15 @@ internal sealed class MainlineAudit
 
     private sealed class TravelSink(Session session) : IWorldCommandSink
     {
-        public void Place(in WorldPlace place) { }
-
-        public void RemoveCharacter(string map, string? characterId, bool all) { }
-
-        public void SetActorVisibility(string map, string actor, string? characterId, bool visible) { }
-
-        public void Travel(string map, float x, float y, string? facing)
+        /// <summary>只关心转场：其余命令这里不落场景（这一份用例不跑演出）。</summary>
+        public void Apply(StoryWorldCommand command)
         {
-            if (map.Length == 0 || map == session.MapId) session.Moved(new Vec2(x, y), facing ?? "south");
-            else session.EnterMap(map, new Vec2(x, y), facing ?? "south");
+            if (command is not TravelCommand travel) return;
+
+            var map = travel.Destination.Map;
+            var point = new Vec2(travel.Destination.X, travel.Destination.Y);
+            if (map.Length == 0 || map == session.MapId) session.Moved(point, travel.Destination.Facing);
+            else session.EnterMap(map, point, travel.Destination.Facing);
         }
 
         public void DropItem(string map, float x, float y, string item, int quantity) { }

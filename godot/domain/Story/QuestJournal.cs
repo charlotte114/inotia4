@@ -196,12 +196,23 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
             .Where(pair => pair.Value.Status != QuestStatus.Locked)
             .ToDictionary(pair => pair.Key, pair => pair.Value.Status);
 
+    /// <summary>
+    /// 剧情世界（原版 <c>session.storyWorld</c>）。接上以后，剧情旗标与玩家选择都记在它里面——
+    /// 原版这两个集合本来就住在 <c>StoryWorldState</c>，任务簿只是读它们。
+    /// 没有接会话的独立用法（单测、工具）仍用本类自己的字典。
+    /// </summary>
+    public StoryWorldState? StoryWorld { get; set; }
+
     // ── 世界状态 ──────────────────────────────────────────────────────────
 
     /// <summary>剧情旗标。<c>flag</c> 命令写入，后续分支条件会读它。</summary>
-    public bool Flag(string name) => _flags.TryGetValue(name, out var value) && value;
+    public bool Flag(string name) => StoryWorld?.HasFlag(name) ?? (_flags.TryGetValue(name, out var value) && value);
 
-    public void SetFlag(string name, bool value) => _flags[name] = value;
+    public void SetFlag(string name, bool value)
+    {
+        if (StoryWorld is not null) StoryWorld.Apply(new FlagCommand(name, value));
+        else _flags[name] = value;
+    }
 
     public IReadOnlyDictionary<string, bool> Flags => _flags;
 
@@ -216,9 +227,14 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
     public bool EventDone(string eventId) => _eventsDone.Contains(eventId);
 
     /// <summary>玩家的选择。<c>choice</c> 类条件读这个。</summary>
-    public void RecordChoice(string choiceId, string value) => _choices[choiceId] = value;
+    public void RecordChoice(string choiceId, string value)
+    {
+        if (StoryWorld is not null) StoryWorld.Apply(new ChoiceCommand(choiceId, value));
+        else _choices[choiceId] = value;
+    }
 
-    public string? ChoiceOf(string choiceId) => _choices.GetValueOrDefault(choiceId);
+    public string? ChoiceOf(string choiceId) =>
+        StoryWorld?.Choice(choiceId) ?? _choices.GetValueOrDefault(choiceId);
 
     // ── IStoryConditionContext ────────────────────────────────────────────
 
@@ -232,7 +248,11 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
 
     public string? Choice(string id) => ChoiceOf(id);
 
-    public string? World(string key) => null;
+    /// <summary>
+    /// 世界键。<c>map</c> 取当前落点所在的地图（原版 <c>worldValue</c>），
+    /// 其余键没有内容在用，返回 <c>null</c>。
+    /// </summary>
+    public string? World(string key) => key == "map" ? StoryWorld?.CurrentLocation?.Map : null;
 
     private readonly Dictionary<string, QuestDefinition?> _slotCache = new();
     private (int Journal, int Bag) _slotStamp = (-1, -1);

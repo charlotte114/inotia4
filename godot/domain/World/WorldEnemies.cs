@@ -72,6 +72,24 @@ public sealed class EmptyStoryEnemyWorld : IStoryEnemyWorld
     public IReadOnlyList<WorldSpawn> EnemySpawns(string mapId) => [];
 }
 
+/// <summary>
+/// 真正的剧情世界投影（原版 <c>WorldEnemyRoster</c> 直接读 <c>session.storyWorld</c> 的同几个方法）。
+/// 名册只读这几项：版本号、按图禁用、物件可见性、剧情指定的敌人落点。
+/// </summary>
+public sealed class StoryWorldEnemyWorld(StoryWorldState world) : IStoryEnemyWorld
+{
+    public int Revision => world.Revision;
+
+    public bool EnemyAvailable(string mapId, string enemyId) => world.EnemyAvailable(mapId, enemyId);
+
+    public bool Visible(string id) => world.Visible(id);
+
+    public IReadOnlyList<WorldSpawn> EnemySpawns(string mapId) => world.EnemySpawns(mapId)
+        .Select(location => new WorldSpawn(
+            location.Id, location.EnemyId, location.X, location.Y, Respawn: location.Respawn != false))
+        .ToArray();
+}
+
 /// <summary>一次档位选择可用的外部判断（原版 <c>MapSpawnSelectionOptions</c>）。</summary>
 public sealed record MapSpawnSelectionOptions(
     IReadOnlySet<string>? QuestEnemies = null,

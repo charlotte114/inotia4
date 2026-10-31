@@ -14,6 +14,8 @@
 
 **剧情演出与触发**：普通启动就是新的一局——先自动演开场（接下第一个任务），之后靠 593 条事件触发器推进：走到区域（`region`，178 条）、任务到状态（`quest`，192 条）、靠近物件（`near`，92 条）、选过选项（`choice`，101 条）、事件链（`event`，9 条）、进图（`map-entry`）。触发器每物理帧检查（窄区域轮询会漏），且先于出口判定（两者的区域常常重叠）。遭遇战在剧本里按计划换图刷怪、胜负分路续走。
 
+**剧情世界**：剧情改过的世界（谁被摆到哪、谁被撤下、哪些敌人按图禁用或换位、出口开关、旗标与选择）现在记在会话的 `StoryWorld` 里，随存档往返；每次进图由它投影出人物名单——营地 12 人、森林西侧 6 人，摆位、朝向与「开过的箱子不再出现」都从这份状态算出来。
+
 **舞台与世界分离**（照原版 `StoryStageScene` 复刻）：`stage` 演出项画的是**舞台自己的地图**，正式世界被隐藏、会话与出口完全冻结；舞台里的玩家是独立演出演员，走位、对白只动他；剧本收尾才把舞台玩家的最终位置用 `travel` 语义提交回正式世界。`world` 命令（place/remove-character/actor-visibility/travel）在节点演出**之前**执行（原版 prepare → begin 的次序），演员先落位，appear/walk 才有对象和坐标。
 
 `--storyaudit 700` 是覆盖率的守门指标：把 693 段剧本各跑一遍（只推进状态机不演出），统计每段停在哪。当前 **693 段全部正常结束**（branch / choice / waitEncounter 都已接通；审计中遭遇战自动判胜）。
@@ -118,6 +120,7 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj
 | `--chestcheck` | 站到本图第一个宝箱旁边、正面朝向它按一次交互，打印开箱记录与地面掉落；再同图重进一次核对「箱子不再出现」（无头也能跑） |
 | `--classselect [职业]` | 直接打开职业选择场景（`--shot` 截版面；`--classstart` 立刻以该职业开局，不给职业就用默认职业） |
 | `--enemycheck` | 档位选中的刷怪点与场上敌人对齐、静止怪不动、主动怪靠近、击败一只后同图重建不再出现（无头也能跑） |
+| `--storycheck` | 剧情世界状态自检：登记物件、`actor-visibility` 在场标记、敌人按图禁用／剧情换位／按名移除、出口开关、存档往返（退出码 0 表示全过） |
 | `--settingscheck` | 无头自检：开设置页 → 画面开关／移动方式／键位各写一次并重读 → 键盘 W 的轴 → 键位编辑器开合与拖一次普攻（退出码 0 表示全过） |
 | `--movestyle <stick\|dpad>` | 把移动方式摆到某一档（会写进偏好），配 `--shot` 核对摇杆／十字键两种皮 |
 | `--layouteditor` | 开局直接开键位编辑器（配 `--menupage settings` 与 `--shot` 截版面） |
@@ -161,13 +164,12 @@ godot/
 ## 接手点（本轮结束时的状态）
 
 前几轮搬完角色卡、名册、存档域层、自动存档、系统页、存读档界面、队伍页、菜单三页的成员化、
-读档开局、操作区 HUD、标题页场景、掉落域层、掉落的世界接线、宝箱、职业选择、设置页与键位编辑器；
-这一轮把**敌人属性与世界敌人名册**搬完（见下节）。下一轮从下面任一处接：
+读档开局、操作区 HUD、标题页场景、掉落域层、掉落的世界接线、宝箱、职业选择、设置页与键位编辑器、
+敌人属性与世界敌人名册；这一轮把**剧情世界投影**搬完（见下节）。下一轮从下面任一处接：
 
-- **剧情世界投影**（`src/domain/story-world.ts` 的 `enemySpawns`／`visible`／`enemyAvailability`
-  与 `activeEncounters`）：名册已经按这几个方法留好接口（`IStoryEnemyWorld`），目前用空实现
-  （等同新档没有任何剧情敌人标记）。搬它的时候要顺带把剧情遭遇战（`encounter` 命令、
-  `session.storyWorld.activeEncounters`）接上，`encounterSpawnId` 那条生成路径才有着落。
+- **剧情遭遇战落地**：`encounter`／`encounter-result` 的世界状态已经能存能读（`StoryWorld`），
+  但场景还没有「按遭遇生成点开打、打完回写结果」那条链路（原版 `encounterSpawnId` 与
+  `world-combat` 的遭遇分支）。
 - **敌人 AI 本体**（`src/domain/enemy-ai.ts`、`enemy-engagement.ts`）：现在只按内容里的
   `behavior.aggression`／`canMove`／`awarenessRangeUnits` 做取舍（none 不动手、passive 挨打才还手、
   不能移动的原地不动），没有仇恨表、巡逻、搜索、回位与技能施放。
@@ -181,7 +183,7 @@ godot/
 
 ```bash
 dotnet build godot/InotiaStory.csproj
-dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 163 条，应全绿
+dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 169 条，应全绿
 "D:/Godot/…/Godot_v4.5.1-stable_mono_win64_console.exe" --path godot --headless -- --autoplay --exitcheck
 ```
 
@@ -189,6 +191,8 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 163 条�
 职业相关再补一条：`--classselect assassin --classstart --autoplay --exitcheck`，同样要切图成功、
 面板打印的是忍者（血 1592／攻 16）。设置相关补一条：`--settingscheck`（退出码 0）。
 敌人类再补一条：`--map training-dungeon-two --enemycheck`（退出码 0，日志里档位选中与上场数一致）。
+剧情世界再补一条：`--map training-dungeon-two --storycheck`（退出码 0：登记物件、在场标记、
+敌人禁用／换位／按名移除、出口开关、存档往返六项全过）。
 
 ## 三个关键决定
 
@@ -322,6 +326,11 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 163 条�
 | `content.ts` 的 `EnemySpawn`／`map.enemySpawns`／`map.breakableSpawn` | `MapDefinition.EnemySpawns`／`BreakableSpawn` | 2553 个刷怪点与替换类别按原名解析 |
 | `session.ts` 的 `enemyStates`／`canSpawnEnemy`／`enemyDefeated` | `Session.EnemyVitals`／`CanSpawnEnemy`／`MarkEnemyDefeated` + `SessionState.Enemies` | 血魔、复活到期、永久死亡；换图重置普通怪、清宝箱怪与非永久状态；随存档往返 |
 | `main.ts` 的 `MODE_SCENES`／`enterGame`／`startStory`／`resumeSlot` | `Main` + `WorldScene.TitleClassId`／`ResolveClassId` | 标题页 → 职业选择 → 世界；读档直接进世界并从存档取职业 |
+| `domain/story-world.ts`（整文件） | `domain/Story/StoryWorld.cs` | 剧情世界状态机：物件登记／撤下、出口开关、旗标与选择、敌人禁用／换位／移除、队伍状态、遭遇战进度、当前落点、投影、快照校验 |
+| `domain/actor-authority.ts` | `PlacementAuthority`（同文件） | 按 id 前缀解码 `registered`／`npc`／`story`／`static`，显式字段优先 |
+| `story-world.ts` 的 `projectEntities` + `scene-visit.ts` | `WorldScene.SpawnMapActors` | 静态摆放掷出现判定 → 有效剧情摆放 → 剧情世界投影 → 场景节点（外观、朝向、可见性） |
+| `StoryWorldPort`／world 命令 | `domain/Story/WorldCommands.cs` | 九种 world 命令解析成 `StoryWorldCommand`，不认识的记跳过清单 |
+| `campaign.json` 的 `mapEntryPlacements` | `CampaignContent.EntryPlacements` + `Session.EnterMap` | 换图时按条件摆出人物，只活一次访问 |
 
 ### 本轮新增（角色卡 · 队伍名册 · 技能成长）
 
@@ -928,9 +937,9 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 163 条�
 
 ### 世界敌人相关的差异
 
-- **剧情世界投影缺席**：`storyWorld.enemySpawns`／`visible`／`enemyAvailability`／`activeEncounters`
-  四个来源用空实现，所以剧情指定的敌人落点、按图禁用、剧情移除此刻都不会生效；
-  遭遇战（`encounter` 命令产生的生成点）也还没接。
+- ~~剧情世界投影缺席~~：**已补上**（见「本轮：剧情世界投影」）。`enemySpawns`／`visible`／
+  `enemyAvailability` 现在都由 `StoryWorldState` 供数；只剩遭遇战（`encounter` 命令产生的
+  生成点与开打回写）还没接到场景。
 - **敌人 AI 只做取舍不做本体**：没有仇恨表、巡逻、搜索、回位、技能施放与反击判定；
   `passive` 的「挨打才还手」用一个 `Aggroed` 记号代替原版的目标/威胁系统。
 - **击杀不发经验**：原版击败按 `enemy-stats` 的 `experience` 结算并给队伍，这里击杀只掷掉落
@@ -939,6 +948,56 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 163 条�
 - **强制的 `activeQuest` 生成点**：战役里的 `CampaignEnemyPlacement`（`campaign.json` 的敌人摆放）
   还没解析，世界名册的 `questSpawns` 现在恒为空表。
 - **敌人不挡路**：原版敌人有碰撞体，这里只有外观与血条，玩家可以从怪身上走过去。
+
+## 本轮：剧情世界投影（对照 `src/domain/story-world.ts`）
+
+**对应原始文件**：`src/domain/story-world.ts`（整文件）、`src/domain/actor-authority.ts`（整文件）、
+`src/scenes/story-scene.ts` 的 world-object 分支、`src/domain/map-placement.ts`（整文件）、
+`src/domain/scene-visit.ts` 的 `projectEntities` 那一段、`session.ts` 的 `enterMap`／`canSpawnEnemy`／
+`removeStoryEnemy`／`movePlayer`、`campaign.json` 的 `mapEntryPlacements`。
+
+- **状态机（`domain/Story/StoryWorld.cs`，新建）**：逐条照 `StoryWorldState` —— 物件表（含 `authority`／
+  `mapVisit`／`visible`／`removed`／`hint`）、出口开关、旗标、选择、遭遇战、当前落点、访问号、
+  敌人移除记录、敌人落点、外观替换、队伍状态；17 种命令各是一个类型，`Apply` 按类型分发，
+  原版抛错的地方照旧抛（位置无效、遭遇重复、结果冲突、快照非法）。
+- **投影（`ProjectEntities`）**：照原版两步——① 静态摆放先让位给「同人物的登记副本」，再套用剧情覆盖
+  （位置、可见性、撤下、外观），并按 `actorVisible` 挡掉被撤下的角色；② 把只存在于剧情里的物件补进来，
+  定义表提供外观与翻转。`Visible(id)`／`IsPlaced(id)`／`ActorAppearance(actor)` 一并搬。
+- **地图人物生成（`WorldScene.SpawnMapActors` 重写）**：原来是「静态摆放 + 摆放表按条件各扫一遍」，
+  现在改成原版三步：静态摆放掷出现判定（被当前有效剧情摆放顶掉的先剔掉）→ 加上条件成立的剧情摆放
+  → 交给投影。可见性由「剧情可见 + 本图在场 + 宝箱已开」三条合成，一次性宝箱按 `IsPlaced` 判定。
+- **世界命令（`domain/Story/WorldCommands.cs` 重写）**：`place`／`remove-character`／`actor-visibility`／
+  `travel`／`remove-enemy`／`enemy-location`／`enemy-availability`／`actor-appearance`／`party-buff`／
+  `exit`／`flag`／`choice`／`show`／`hide`／`remove` 全部解析成状态命令；`IWorldCommandSink` 收敛成
+  `Apply(StoryWorldCommand)` + `DropItem`。场景侧先写状态再更新看得见的节点（同物件再次登记是覆盖，
+  正式登记副本会顶掉同人物的静态副本）。
+- **旗标与选择的归属**：原版这两样住在 `storyWorld` 里，Godot 版此前由任务簿自带一份且**不进存档**。
+  本轮 `QuestJournal` 在有剧情世界时把 `Flag`／`SetFlag`／`ChoiceOf`／`RecordChoice` 全部转给它，
+  于是旗标与选择第一次真正随存档往返（`Session.Journal` 赋值时自动接线）。
+- **会话（`Session`）**：`StoryWorld`、`MapEntryPlacements`、`MovePlayer`（同图重定位）、
+  `RemoveStoryEnemy`（撤下并记永久死亡，不发奖励）、`CanSpawnEnemy` 增加剧情可见性判定；
+  `SessionState.StoryWorld` 随存档往返（旧档缺字段按「没有剧情改动」）。
+- **敌人与出口**：世界名册改接 `StoryWorldEnemyWorld`（`EnemyAvailable`／`Visible`／`EnemySpawns`／
+  `Revision`）；每帧结算 `pendingEnemyRemovals`（`ApplyStoryEnemyRemovals`，不算击杀、不掉落）；
+  出口按 `ExitEnabled` 判定（内容里 3073 个出口都没有 id，所以按「地图:目标:格子」合成稳定身份）。
+- **调试旗标**：`--storycheck`（登记物件／在场标记／敌人禁用与换位与按名移除／出口开关／存档往返）。
+- **验证**：170 条域测试全绿（新增 7 条：投影与访问寿命、移除与在场标记、敌人三项、出口与旗标与选择、
+  遭遇战与非法快照、快照 JSON 往返、进图条件摆放）；`--map training-dungeon-two --storycheck` 退出码 0；
+  `--autoplay --exitcheck` 切图成功（10 条 `[world] place`，投影日志显示营地 12 人、森林 6 人）；
+  `--continue auto`、`--chestcheck`、`--interactcheck`、`--craftcheck`、`--settingscheck`、
+  `--enemycheck`、`--titleplay new`／`--titleplay 0`／`--classselect assassin --classstart` 全部照旧通过。
+
+### 剧情世界相关的差异
+
+- **快照形状**：原版 `exits`／`choices`／`appearances` 是二元组数组，这里用同内容的字典
+  （顺序对玩法没有意义，顺带省掉「重复键」那条校验）。字段名保持一致。
+- **遭遇战只存不开打**：`encounter`／`encounter-result` 的状态能存能读，但场景还没有
+  「按遭遇生成点刷怪、打完回写胜负」这条链路（原版 `encounterSpawnId`）。
+- **队伍状态只存不发**：`party-buff` 进状态、能随存档往返，但战斗系统未迁，还没有人消费它。
+- **外观替换只作用于地图人物**：`actor-appearance` 在进图投影时生效；舞台演员仍按原角色画。
+- **`exitRules` 未解析**：`campaign.json` 的这条表在本作内容里是空的，解析留给真正需要它的那一轮。
+- **`world` 条件键**：`quest`／`flag`／`choice` 都能求值，`world` 只实现了 `map` 一个键
+  （原版还有一份由场景注入的 `worldContext`）。
 
 ## 待迁移（按依赖顺序）
 

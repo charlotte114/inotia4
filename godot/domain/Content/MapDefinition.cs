@@ -139,6 +139,15 @@ public sealed class MapEntity
     /// <summary>出现之后再掷一次原生 1..99，没到 <see cref="EntityDowngradeRule.AtLeast"/> 就换成 <see cref="EntityDowngradeRule.Actor"/>。</summary>
     [JsonPropertyName("downgrade")] public EntityDowngradeRule? Downgrade { get; set; }
 
+    /// <summary>
+    /// 这个对象是谁放下的（原版 <c>authority</c>）：<c>registered</c>／<c>npc</c>／<c>story</c>／<c>static</c>。
+    /// 内容里几乎不写，读取时按 id 前缀解码（见 <see cref="Story.PlacementAuthority"/>）。
+    /// </summary>
+    [JsonPropertyName("authority")] public string? Authority { get; set; }
+
+    /// <summary>剧情给这个物件的提示文字（原版 <c>hint</c>）；没写就是没有。</summary>
+    [JsonPropertyName("hint")] public string? Hint { get; set; }
+
     /// <summary>同一份摆放的浅拷贝，只换角色（降级用）。</summary>
     public MapEntity WithActor(string actor) => new()
     {
@@ -150,6 +159,8 @@ public sealed class MapEntity
         CharacterId = CharacterId,
         Appear = Appear,
         Downgrade = Downgrade,
+        Authority = Authority,
+        Hint = Hint,
     };
 }
 
@@ -170,6 +181,12 @@ public sealed class EntityDowngradeRule
 /// <summary>出口格：踩上去切到 <see cref="Destination"/> 这张图的 <see cref="Spawn"/> 坐标。</summary>
 public sealed class MapExit
 {
+    /// <summary>
+    /// 出口的稳定身份（原版 <c>exit.id</c>，可以没有）。剧情用 <c>exit</c> 命令按它开关出口；
+    /// 没写时按目标与格子位置合成（见 <see cref="Story.StoryWorldState.StoryExitId"/>）。
+    /// </summary>
+    [JsonPropertyName("id")] public string? Id { get; set; }
+
     [JsonPropertyName("x")] public float X { get; set; }
 
     [JsonPropertyName("y")] public float Y { get; set; }

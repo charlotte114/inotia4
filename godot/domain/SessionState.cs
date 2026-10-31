@@ -56,6 +56,12 @@ public sealed class SessionState
     public ChestVisitsState? Chests { get; set; }
 
     /// <summary>
+    /// 剧情世界（原版 <c>session.storyWorld.captureState()</c>）：剧情摆放、撤下、敌人禁用与换位、
+    /// 出口开关、旗标、选择、遭遇战进度、当前落点。旧档没有这个字段就按「没有剧情改动」处理。
+    /// </summary>
+    public StoryWorldSnapshot? StoryWorld { get; set; }
+
+    /// <summary>
     /// 敌人的血魔与死亡计时。原版 <c>session.captureState()</c> 的 <c>enemies</c> 项
     /// （<c>[...enemyStates]</c>，键是生成点的稳定 id）；旧档没有这个字段就按空表处理。
     /// </summary>

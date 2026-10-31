@@ -124,6 +124,9 @@ public sealed class ActorPlacement
 
     public float Y { get; init; }
 
+    /// <summary>摆放时的朝向（进图条件摆放会写）；没写就是 <c>south</c>。</summary>
+    public string? Facing { get; init; }
+
     /// <summary><c>flag</c> 或 <c>always</c>。空表示无条件。</summary>
     public JsonElement Condition { get; init; }
 }

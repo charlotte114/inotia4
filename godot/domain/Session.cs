@@ -75,7 +75,19 @@ public sealed class Session
     public Party.PartyRoster? Party { get; set; }
 
     /// <summary>任务簿宿主（原版 <c>session.questBook</c> 的入口）。存档要整本任务状态。</summary>
-    public Story.QuestJournal? Journal { get; set; }
+    public Story.QuestJournal? Journal
+    {
+        get => _journal;
+        set
+        {
+            _journal = value;
+            // 旗标与选择在原版住在 storyWorld 里；任务簿接上会话时就转由它保管，
+            // 免得两旁各记一份、读档只回来一半。
+            if (value is not null) value.StoryWorld = StoryWorld;
+        }
+    }
+
+    private Story.QuestJournal? _journal;
 
     /// <summary>技能进度（原版 <c>session.skills</c>）。按职业记的技能等级与快捷组页码。</summary>
     public Character.StorySkillProgression? Skills { get; set; }
@@ -94,6 +106,19 @@ public sealed class Session
     /// 同图重建沿用，换图才清。
     /// </summary>
     public World.ChestVisits Chests { get; } = new();
+
+    /// <summary>
+    /// 剧情世界（原版 <c>session.storyWorld</c>）：剧情把世界改成了什么样——谁在哪、
+    /// 谁被撤下、哪些敌人禁用或换位、出口开关、旗标与选择、遭遇战进度、当前落点。
+    /// 进图时由它投影出地图人物名单。
+    /// </summary>
+    public Story.StoryWorldState StoryWorld { get; } = new();
+
+    /// <summary>
+    /// 换图时要按条件摆出来的人物（原版 <c>campaign.mapEntryPlacements</c>）。
+    /// 场景在开局时把内容里的那一份挂上来；没挂就等于这张内容没有进图摆放。
+    /// </summary>
+    public IReadOnlyList<Story.ActorPlacement> MapEntryPlacements { get; set; } = [];
 
     /// <summary>普通地图怪被击败后的复活间隔（原版 <c>DEFAULT_ENEMY_RESPAWN_MS</c>）。</summary>
     public const long DefaultEnemyRespawnMs = 60_000;
@@ -130,10 +155,46 @@ public sealed class Session
     /// </summary>
     public bool CanSpawnEnemy(Content.EnemySpawn spawn)
     {
+        // 剧情可以让某个生成点先不可见（<c>remove</c> 命令），这类怪不上场，
+        // 与「打死了在等复活」是两件事（原版 canSpawnEnemy 先看剧情可见性）。
+        if (!StoryWorld.Visible(spawn.Id)) return false;
+
         var state = EnemyVitals(spawn.Id);
         if (state.DeadUntilMs is null && !state.DeadPermanently) return true;
         if (state.DeadPermanently || GameTimeMs < state.DeadUntilMs) return false;
         _enemyStates.Remove(spawn.Id);
+        return true;
+    }
+
+    /// <summary>
+    /// 剧情按名移除一个敌人（原版 <c>removeStoryEnemy</c>）：世界状态记「撤下」，
+    /// 同时把它记成永久死亡——它不是玩家击杀，所以不发经验、不掉落。
+    /// </summary>
+    public void RemoveStoryEnemy(string id)
+    {
+        StoryWorld.Apply(new Story.ToggleEntityCommand("remove", id));
+        _enemyStates[id] = EnemyVitals(id) with
+        {
+            Health = 0,
+            DeadPermanently = true,
+            DeadUntilMs = null,
+        };
+    }
+
+    /// <summary>
+    /// 只把玩家挪到同一张图上的新位置（原版 <c>movePlayer</c>）：不换图、不开新访问，
+    /// 只把落点写进剧情世界。
+    /// </summary>
+    public bool MovePlayer(Story.StoryLocation destination)
+    {
+        var current = StoryWorld.CurrentLocation;
+        if (current is not null && destination.Map != current.Map)
+            throw new InvalidOperationException("换图要走剧情转场命令");
+        if (current is not null && current.X == destination.X && current.Y == destination.Y &&
+            current.Facing == destination.Facing)
+            return false;
+
+        StoryWorld.Apply(new Story.TravelCommand(destination));
         return true;
     }
 
@@ -230,6 +291,28 @@ public sealed class Session
         Position = spawn;
         Facing = facing;
 
+        // 换图时按条件摆出「进图人物」（原版 session.enterMap 紧接着的那一段）：
+        // 条件成立就以只活一次访问的方式登记，离开这张图自动作废。
+        if (entering && MapEntryPlacements.Count > 0)
+            foreach (var entry in MapEntryPlacements)
+            {
+                if (entry.Map != mapId) continue;
+                if (Journal is not null && !Story.StoryCondition.Evaluate(entry.Condition, Journal)) continue;
+
+                StoryWorld.Apply(new Story.PlaceCommand(new Story.StoryEntityState
+                {
+                    Id = entry.Id,
+                    Map = entry.Map,
+                    Actor = entry.Actor,
+                    CharacterId = entry.CharacterId,
+                    Authority = Story.PlacementAuthority.Of(entry.Id, null),
+                    X = entry.X,
+                    Y = entry.Y,
+                    Facing = entry.Facing,
+                    Visible = true,
+                }, VisitScope: true));
+            }
+
         // 原版 session.enterMap 在这里开新的一次地图访问：宝箱开启记录与宝箱怪随之重建。
         Chests.EnterMap(mapId);
     }
@@ -284,6 +367,7 @@ public sealed class Session
             GroundLoot = GroundLoot.CaptureState(),
             LootPity = LootPity.CaptureState(),
             Chests = Chests.CaptureState(),
+            StoryWorld = StoryWorld.CaptureState(),
             Enemies = _enemyStates.ToDictionary(pair => pair.Key, pair => pair.Value),
         };
     }
@@ -331,6 +415,7 @@ public sealed class Session
         if (state.GroundLoot is not null) GroundLoot.RestoreState(state.GroundLoot);
         if (state.LootPity is not null) LootPity.RestoreState(state.LootPity);
         if (state.Chests is not null) Chests.RestoreState(state.Chests);
+        if (state.StoryWorld is not null) StoryWorld.RestoreState(state.StoryWorld);
         _enemyStates.Clear();
         foreach (var (id, enemy) in state.Enemies) _enemyStates[id] = enemy;
 

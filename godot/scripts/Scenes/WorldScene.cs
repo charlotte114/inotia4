@@ -298,6 +298,8 @@ public partial class WorldScene : Node2D
         _journal.Session = _session;
         _journal.ClassIdProvider = () => _classId;
         _session.Journal = _journal;
+        // 进图条件摆放（campaign.json 的 mapEntryPlacements，9 条）。
+        _session.MapEntryPlacements = _loader.Campaign.EntryPlacements;
 
         // 自动存档（原版 main.ts 的 startAutoSave）：进图、剧情事件完成、任务接取/完成、
         // 定时四种时机合并写入唯一的自动槽。手动槽暂无界面入口（系统页还没搬）。
@@ -400,6 +402,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--interactcheck") >= 0) BeginInteractCheck();
         if (Array.IndexOf(arguments, "--craftcheck") >= 0) BeginCraftCheck();
         if (Array.IndexOf(arguments, "--chestcheck") >= 0) BeginChestCheck();
+        if (Array.IndexOf(arguments, "--storycheck") >= 0) BeginStoryCheck();
         if (Array.IndexOf(arguments, "--enemycheck") >= 0) BeginEnemyCheck();
         if (Array.IndexOf(arguments, "--settingscheck") >= 0) BeginSettingsCheck();
 
@@ -1028,6 +1031,124 @@ public partial class WorldScene : Node2D
         GetTree().Quit(ok && gone && rebuilt ? 0 : 1);
     }
 
+    /// <summary>
+    /// 剧情世界自检：登记物件、在场标记、敌人禁用／换位／按名移除、出口开关，
+    /// 最后走一遍存档往返。判据都落在「投影出来的场景」上，而不是只看状态值。
+    /// 配 <c>--map training-dungeon-two --storycheck</c> 跑（那张图有刷怪点）。
+    /// </summary>
+    private async void BeginStoryCheck()
+    {
+        var ok = true;
+        var map = _map.Id;
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        // ① 剧情登记一个人物：正式登记（不随访问过期），换图／读档后都该还在。
+        var actor = _loader.World.Actors.ContainsKey("shadow-soldier") ? "shadow-soldier" : "kiyan";
+        const string entityId = "story-check-npc";
+        const string characterId = "story-check-char";
+        var place = new StoryLocation { Map = map, X = _position.X + 32f, Y = _position.Y };
+        ApplyStoryCommand(new PlaceCommand(new StoryEntityState
+        {
+            Id = entityId,
+            Map = map,
+            Actor = actor,
+            CharacterId = characterId,
+            Authority = PlacementAuthority.Registered,
+            X = place.X,
+            Y = place.Y,
+            Visible = true,
+        }));
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        var spawned = _npcs.FirstOrDefault(npc => npc.EntityId == entityId);
+        ok &= spawned is not null;
+        GD.Print($"[storycheck] 登记物件：{(spawned is null ? "未上场" : "已上场")}" +
+                 $"，世界记录 {_session.StoryWorld.Entity(entityId)?.Id ?? "无"}");
+
+        // ② 重进图：登记物件必须由投影重新摆出来（而不是靠场景里那份残留）。
+        LoadMap(map, new Vec2(_position.X, _position.Y), _player.Facing);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var afterReload = _npcs.FirstOrDefault(npc => npc.EntityId == entityId);
+        ok &= afterReload is not null;
+        GD.Print($"[storycheck] 重进图后登记物件：{(afterReload is null ? "丢失" : "还在")}");
+
+        // ③ 在场标记：actor-visibility 关掉之后，本图这个人物的剧情实例与静态副本都不该出现。
+        ApplyStoryCommand(new ActorVisibilityCommand(map, actor, characterId, false));
+        LoadMap(map, new Vec2(_position.X, _position.Y), _player.Facing);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var absent = _npcs.FirstOrDefault(npc => npc.EntityId == entityId);
+        ok &= absent is null;
+        GD.Print($"[storycheck] 角色不在场标记：{(absent is null ? "生效" : "没生效")}");
+        ApplyStoryCommand(new ActorVisibilityCommand(map, actor, characterId, true));
+        LoadMap(map, new Vec2(_position.X, _position.Y), _player.Facing);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var back = _npcs.FirstOrDefault(npc => npc.EntityId == entityId);
+        ok &= back is not null;
+        GD.Print($"[storycheck] 恢复在场：{(back is null ? "没回来" : "回来了")}");
+
+        // ④ 敌人：按图禁用 → 名册撤下；剧情换位 → 新落点上场；按名移除 → 永久消失。
+        // 取的是名册当前真在场的那一槽：地图上没被选中的档位不会上场，拿它验等于空转。
+        var slot = _mapRoster?.Spawns.FirstOrDefault();
+        if (slot is not null)
+        {
+            ApplyStoryCommand(new EnemyAvailabilityCommand(map, slot.EnemyId, false));
+            SyncMapEnemies();
+            var disabled = _enemies.Count(enemy => enemy.SpawnKey == slot.Id);
+            ok &= disabled == 0;
+            GD.Print($"[storycheck] 敌人禁用：槽 {slot.Id}（{slot.EnemyId}）剩 {disabled} 只");
+
+            ApplyStoryCommand(new EnemyAvailabilityCommand(map, slot.EnemyId, true));
+            SyncMapEnemies();
+            var enabled = _enemies.Count(enemy => enemy.SpawnKey == slot.Id);
+            ok &= enabled > 0;
+            GD.Print($"[storycheck] 敌人恢复：槽 {slot.Id} 回到 {enabled} 只");
+
+            ApplyStoryCommand(new EnemyLocationCommand(slot.EnemyId,
+                new StoryLocation { Map = map, X = _position.X + 56f, Y = _position.Y + 56f }));
+            SyncMapEnemies();
+            var located = _enemies.FirstOrDefault(enemy =>
+                enemy.SpawnKey == "story-located-" + slot.EnemyId);
+            ok &= located is not null;
+            GD.Print($"[storycheck] 剧情换位：{(located is null ? "未上场" : "已上场")}" +
+                     $"（{located?.Position.X:F0}, {located?.Position.Y:F0}）");
+
+            ApplyStoryCommand(new RemoveEnemyCommand(slot.EnemyId, map, true));
+            ApplyStoryEnemyRemovals();
+            var left = _enemies.Count(enemy => enemy.EnemyInfo.Id == slot.EnemyId);
+            ok &= left == 0;
+            GD.Print($"[storycheck] 按名移除：{slot.EnemyId} 剩 {left} 只");
+        }
+        else
+        {
+            GD.Print($"[storycheck] {map} 没有在场的刷怪槽，跳过敌人三项");
+        }
+
+        // ⑤ 出口开关。
+        if (_map.Exits.FirstOrDefault() is { } exit)
+        {
+            var exitId = StoryWorldState.StoryExitId(map, exit);
+            ApplyStoryCommand(new ExitCommand(exitId, false));
+            ok &= !_session.StoryWorld.ExitEnabled(map, exit);
+            GD.Print($"[storycheck] 出口关闭：{exitId}，" +
+                     $"可走={_session.StoryWorld.ExitEnabled(map, exit)}");
+            ApplyStoryCommand(new ExitCommand(exitId, true));
+        }
+
+        // ⑥ 存档往返：世界状态走一遍 JSON，再装回会话并重新进图投影。
+        var json = JsonSerializer.Serialize(_session.CaptureState(), SaveGameStore.JsonOptions);
+        var snapshot = JsonSerializer.Deserialize<SessionState>(json, SaveGameStore.JsonOptions)!;
+        _session.RestoreState(snapshot);
+        LoadMap(map, new Vec2(_position.X, _position.Y), _player.Facing);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var survived = _npcs.Any(npc => npc.EntityId == entityId);
+        ok &= survived;
+        GD.Print($"[storycheck] 存档往返：登记物件 {(survived ? "仍在" : "丢失")}，" +
+                 $"快照 {json.Length} 字节");
+
+        GD.Print($"[storycheck] 通过：{ok}");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
     private async void BeginChestCheck()    {
         // 宝箱全都有出现判定（每次进图 1..99 掷一次），所以没掷出来就重进一次图。
         MapNpc? chest = null;
@@ -1126,6 +1247,8 @@ public partial class WorldScene : Node2D
         {
             UpdateExitLock();
             SyncMapEnemies();
+            // 剧情按名移除的敌人在这里落地（原版 applyStoryEnemyRemovals）：不算击杀，不发奖励。
+            ApplyStoryEnemyRemovals();
             // 正式地图里一旦有敌人（宝箱怪、景物怪），战斗循环就要照常跑——
             // 原版世界战斗一直是开着的，这里此前只有竞技场与遭遇战会驱动。
             if (_arena || _enemies.Count > 0) UpdateCombat(seconds);
@@ -1625,6 +1748,20 @@ public partial class WorldScene : Node2D
         _mapRoot = new Node2D { Name = "Map" };
         AddChild(_mapRoot);
 
+        // 进图先记剧情落点（原版 prepareSceneVisit 的第一件事）：换图会开新的一次访问，
+        // 只活一次访问的过场人物与临时敌人随之作废——所以必须早于人物投影。
+        _session.StoryWorld.Apply(new TravelCommand(new StoryLocation
+        {
+            Map = mapId,
+            X = spawn.X,
+            Y = spawn.Y,
+            Facing = facing,
+        }));
+
+        // 会话进图：宝箱、商店、敌人状态各自按「换没换图」结算，同样要早于投影——
+        // 否则投影看到的还是上一张图的宝箱开启记录与访问序号。
+        _session.EnterMap(mapId, spawn, facing, _map.EnemySpawns);
+
         var entities = MapLayerRenderer.Build(_map, _loader.PropFiles(), _mapLease, _mapRoot);
         _entities = entities;
         SpawnMapActors(entities);
@@ -1639,7 +1776,6 @@ public partial class WorldScene : Node2D
         if (_player.GetParent() is null) entities.AddChild(_player);
         else _player.Reparent(entities);
 
-        _session.EnterMap(mapId, spawn, facing, _map.EnemySpawns);
         _player.Position = new Vector2(spawn.X, spawn.Y);
         _player.SetFacing(facing);
         _awaitingInputRelease = true;
@@ -1659,7 +1795,8 @@ public partial class WorldScene : Node2D
         previousLease?.Dispose();
 
         GD.Print($"[world] {_map.Id} {_map.Width}×{_map.Height}，" +
-                 $"{_map.Features.Length} 个景物，{_spawnedActors} 个人物，贴图 {_textures.Count} 张");
+                 $"{_map.Features.Length} 个景物，{_spawnedActors} 个人物" +
+                 $"（可见 {_npcs.Count}），贴图 {_textures.Count} 张");
 
         _enemies.Clear();
         // 同图重建沿用本次访问的名册（血魔与死亡计时记在会话里，按生成点 id 对齐）；
@@ -2561,92 +2698,110 @@ public partial class WorldScene : Node2D
         _camera.GlobalPosition = new Vector2(_position.X, _position.Y);
     }
 
+    /// <summary>
+    /// 把这张图上的角色摆出来。三步照原版 <c>scene-visit.ts</c>：
+    /// ① 静态摆放掷出现判定（<c>rollPlacement</c>），被当前有效剧情摆放顶掉的先剔掉；
+    /// ② 加上当前条件成立的剧情摆放（<c>campaign.placements</c>）；
+    /// ③ 交给剧情世界投影（<c>storyWorld.projectEntities</c>）——谁在哪、谁被撤下、
+    ///    只活一次访问的过场副本是否过期，全由那份状态说了算。
+    /// </summary>
     private void SpawnMapActors(Node2D entities)
     {
         _npcs.Clear();
 
+        var authored = _loader.Campaign.PlacementTable
+            .Where(placement => placement.Map == _map.Id).ToArray();
+        var activeAuthored = authored.Where(IsAuthoredActive).ToArray();
+
+        var candidates = new List<MapEntity>(_map.Entities.Length + activeAuthored.Length);
         foreach (var raw in _map.Entities)
         {
-            if (!_loader.World.Actors.TryGetValue(raw.Actor, out var definition))
-            {
-                GD.PushWarning($"地图实体 {raw.Id} 引用了不存在的角色 {raw.Actor}，已跳过。");
-                continue;
-            }
+            // 本图有同一个人物的有效剧情摆放时，静态副本让位（原版 replacesMapEntity）。
+            if (activeAuthored.Any(placement => ReplacesMapEntity(placement, raw))) continue;
 
             // 出现判定（原版 generateMapEntities → rollPlacement）：每次进图重掷一次 1..99，
             // 没出现就不摆；优质宝箱没过第二道关就降级成普通宝箱。
             var rolled = ChestPlacement.RollPlacement(raw, _random.NextDouble);
-            if (rolled is null) continue;
-            if (rolled.Actor != raw.Actor &&
-                !_loader.World.Actors.TryGetValue(rolled.Actor, out definition))
+            if (rolled is not null) candidates.Add(rolled);
+        }
+
+        foreach (var placement in activeAuthored)
+        {
+            candidates.Add(new MapEntity
             {
-                GD.PushWarning($"地图实体 {raw.Id} 降级到了不存在的角色 {rolled.Actor}，已跳过。");
+                Id = placement.Id,
+                Actor = placement.Actor,
+                CharacterId = placement.CharacterId,
+                X = placement.X,
+                Y = placement.Y,
+                Authority = PlacementAuthority.Of(placement.Id, null),
+            });
+        }
+
+        // 剧情摆放的定义表给「只存在于剧情里」的物件提供外观与翻转（原版传 campaign.placements）。
+        var definitions = authored.Select(placement => new MapEntity
+        {
+            Id = placement.Id,
+            Actor = placement.Actor,
+            CharacterId = placement.CharacterId,
+            X = placement.X,
+            Y = placement.Y,
+            Authority = PlacementAuthority.Of(placement.Id, null),
+        }).ToArray();
+
+        var projected = _session.StoryWorld.ProjectEntities(
+            _map.Id, candidates, definitions, _session.StoryWorld.Visit);
+        GD.Print($"[project] {_map.Id} 候选 {candidates.Count}（静态＋剧情摆放），" +
+                 $"投影 {projected.Count}，其中剧情登记 {projected.Count(entity => _session.StoryWorld.IsPlaced(entity.Id))}");
+        foreach (var entity in projected)
+        {
+            // 剧情可以给角色换外观（actor-appearance），名字指向的角色才是要画的那个。
+            var appearance = _session.StoryWorld.ActorAppearance(entity.Actor);
+            if (!_loader.World.Actors.TryGetValue(appearance, out var definition))
+            {
+                GD.PushWarning($"地图实体 {entity.Id} 引用了不存在的角色 {appearance}，已跳过。");
                 continue;
             }
 
-            var entity = rolled;
             var actor = new ActorNode { Name = entity.Id };
             entities.AddChild(actor);
-            actor.Setup(definition, _mapLease!, "south", entity.Flip);
+            // 朝向：剧情登记过的按登记的，否则沿用「翻转且朝东片段存在就朝东」的老口径（原版同上）。
+            var facing = _session.StoryWorld.Entity(entity.Id)?.Facing
+                         ?? (entity.Flip && definition.HasClip("idle-east") ? "east" : "south");
+            actor.Setup(definition, _mapLease!, facing, entity.Flip);
             actor.Position = new Vector2(entity.X, entity.Y);
             _spawnedActors++;
 
-            // 本次访问已经开过的宝箱照原版留着节点但不画、不参与交互（原版 visible=false）。
-            if (definition.Chest is not null && _session.Chests.IsOpened(_map.Id, entity.Id))
+            // 开过的一次性宝箱照原版留着节点但不画、不参与交互（原版 visible=false）。
+            var oneTime = _session.StoryWorld.IsPlaced(entity.Id);
+            if (!IsEntityVisible(entity, definition, oneTime))
             {
                 actor.Visible = false;
                 continue;
             }
 
-            _npcs.Add(new MapNpc(actor, entity.Id, entity.Actor, entity.CharacterId, definition));
+            _npcs.Add(new MapNpc(actor, entity.Id, entity.Actor, entity.CharacterId, definition, oneTime));
         }
-
-        SpawnPlacedActors(entities);
     }
+
+    /// <summary>剧情摆放当前是否成立：世界没把它撤下，且条件成立（原版 <c>session.visible</c>）。</summary>
+    private bool IsAuthoredActive(ActorPlacement placement) =>
+        _session.StoryWorld.Visible(placement.Id) && _story.Evaluate(placement.Condition);
+
+    /// <summary>剧情摆放是否顶掉同一个人物的静态副本（原版 <c>replacesMapEntity</c>）。</summary>
+    private static bool ReplacesMapEntity(ActorPlacement authored, MapEntity entity) =>
+        !string.IsNullOrEmpty(authored.CharacterId) && !string.IsNullOrEmpty(entity.CharacterId)
+            ? authored.CharacterId == entity.CharacterId
+            : authored.Actor == entity.Actor;
 
     /// <summary>
-    /// 剧情摆放的 NPC（campaign.json 的 placements，196 条）。地图实体只是静态摆放；
-    /// 「卓拉德去野营地等你」这类剧情后果靠旗标把人重新放上地图——
-    /// 没有这一步，剧情里说好的会面点就永远空着（实测：用户找不到卓拉德）。
+    /// 这个人物该不该画（原版 <c>scene-visit.ts</c> 里那条 visible 组合判定）：
+    /// 剧情可见性、本图在场标记，以及「开过的一次性宝箱不再出现」。
     /// </summary>
-    private void SpawnPlacedActors(Node2D entities)
-    {
-        foreach (var placement in _loader.Campaign.PlacementTable)
-        {
-            if (placement.Map != _map.Id) continue;
-            if (!_loader.World.Actors.TryGetValue(placement.Actor, out var definition))
-            {
-                GD.PushWarning($"摆放规则 {placement.Id} 引用了不存在的角色 {placement.Actor}，已跳过。");
-                continue;
-            }
-
-            // 无条件摆放直接上；flag/always 交给剧本解释器算——空条件按无条件处理。
-            var conditionHolds = placement.Condition.ValueKind != JsonValueKind.Object ||
-                                 _story.Evaluate(placement.Condition);
-            if (!conditionHolds) continue;
-
-            // 地图静态摆放里已经有同一个角色就别重复生成。
-            if (_npcs.Any(npc => npc.CharacterId is not null && npc.CharacterId == placement.CharacterId)) continue;
-
-            var actor = new ActorNode { Name = placement.Id };
-            entities.AddChild(actor);
-            actor.Setup(definition, _mapLease!, "south");
-            actor.Position = new Vector2(placement.X, placement.Y);
-            _spawnedActors++;
-
-            // 剧情摆放的宝箱是一次性奖励：开过之后连读档进图也不再出现
-            // （原版 isOpened(map, id, oneTime: storyWorld.isPlaced(id))）。
-            if (definition.Chest is not null && _session.Chests.IsOpened(_map.Id, placement.Id, oneTime: true))
-            {
-                actor.Visible = false;
-                continue;
-            }
-
-            _npcs.Add(new MapNpc(actor, placement.Id, placement.Actor, placement.CharacterId, definition,
-                OneTime: true));
-            GD.Print($"[placement] {placement.Id}：{definition.Name} 上场 ({placement.X:F0}, {placement.Y:F0})");
-        }
-    }
+    private bool IsEntityVisible(MapEntity entity, ActorDefinition definition, bool oneTime) =>
+        _session.StoryWorld.Visible(entity.Id) &&
+        _session.StoryWorld.ActorVisible(_map.Id, entity.Actor, entity.CharacterId) &&
+        !(definition.Chest is not null && _session.Chests.IsOpened(_map.Id, entity.Id, oneTime));
 
     // ── NPC 交互 ──────────────────────────────────────────────────────────
 
@@ -2840,7 +2995,7 @@ public partial class WorldScene : Node2D
     {
         _mapRoster = new WorldEnemyRoster(_session, _map.Id, _map.EnemySpawns,
             [], _hero?.Level ?? 1, _map.BreakableSpawn, _questEnemyWatch,
-            random: () => GD.Randf());
+            random: () => GD.Randf(), story: new StoryWorldEnemyWorld(_session.StoryWorld));
 
         foreach (var placed in _mapRoster.Enemies) SpawnMapEnemy(placed, "进场");
         GD.Print($"[enemies] {_map.Id}：{_map.EnemySpawns.Length} 个刷怪点，上场 {_enemies.Count} 只");
@@ -2864,6 +3019,38 @@ public partial class WorldScene : Node2D
             if (source is not null)
                 GD.Print($"[enemies] {source}：{placed.EnemyId} 上场于 ({placed.X:F0}, {placed.Y:F0})");
         }
+    }
+
+    /// <summary>
+    /// 剧情按名移除敌人（原版 <c>applyStoryEnemyRemovals</c>）：命令里给地图就只在本图生效，
+    /// <c>all</c> 决定撤一个还是全部同名。撤下的怪记成永久死亡，不发经验、不掉落。
+    /// </summary>
+    private void ApplyStoryEnemyRemovals()
+    {
+        var commands = _session.StoryWorld.PendingEnemyRemovals;
+        if (commands.Count == 0) return;
+
+        var removed = new HashSet<string>();
+        foreach (var command in commands)
+        {
+            if (command.Map is { Length: > 0 } map && map != _map.Id) continue;
+
+            var matches = _enemies
+                .Where(enemy => enemy.SpawnKey is not null && !removed.Contains(enemy.SpawnKey) &&
+                                enemy.EnemyInfo.Id == command.EnemyId)
+                .ToArray();
+
+            foreach (var enemy in command.All ? matches : matches.Take(1))
+            {
+                _session.RemoveStoryEnemy(enemy.SpawnKey!);
+                _enemies.Remove(enemy);
+                enemy.QueueFree();
+                removed.Add(enemy.SpawnKey!);
+                GD.Print($"[enemies] 剧情移除 {enemy.EnemyInfo.Id}（{enemy.SpawnKey}）");
+            }
+        }
+
+        _session.StoryWorld.ConsumeEnemyRemovals();
     }
 
     /// <summary>名册里的一个成员立成战斗实体；血量按会话里记的当前值，没有就满血。</summary>
@@ -2907,61 +3094,142 @@ public partial class WorldScene : Node2D
     public bool StageActive => _stage.Active;
 
     /// <summary>
+    /// 套用一条剧情世界命令：先改剧情世界状态（原版 <c>storyWorld.apply</c>），
+    /// 再更新当前看得见的那部分。场景只是这份状态的一次投影，换图与读档都会重新投影。
+    /// </summary>
+    public void ApplyStoryCommand(StoryWorldCommand command)
+    {
+        _session.StoryWorld.Apply(command);
+
+        switch (command)
+        {
+            case PlaceCommand place:
+                PlaceStoryActor(place);
+                break;
+
+            case RemoveCharacterCommand remove:
+                RemoveStoryActor(remove.CharacterId, remove.All);
+                break;
+
+            case ActorVisibilityCommand visibility:
+                SetStoryActorVisibility(visibility.Actor, visibility.CharacterId, visibility.Visible);
+                break;
+
+            case TravelCommand travel:
+                TravelWorld(travel.Destination.Map, travel.Destination.X, travel.Destination.Y,
+                    travel.Destination.Facing);
+                break;
+
+            case ToggleEntityCommand toggle:
+                ToggleStoryEntity(toggle);
+                break;
+
+            // 敌人相关命令（remove-enemy／enemy-location／enemy-availability）由名册按剧情世界的
+            // 版本号在下一帧对齐；exit／flag／choice／party-buff／actor-appearance 只在状态里生效。
+        }
+    }
+
+    /// <summary>
     /// 剧本 place：登记进舞台（换幕重放）；舞台没开且落点就是当前世界图时，
     /// 直接摆成世界人物——原版世界状态投影的两条路。
     /// </summary>
-    public void PlaceStoryActor(in WorldPlace place)
+    private void PlaceStoryActor(PlaceCommand command)
     {
-        if (!_loader.World.Actors.TryGetValue(place.Actor, out var definition))
+        var entity = command.Entity;
+        var appearance = _session.StoryWorld.ActorAppearance(entity.Actor!);
+        if (!_loader.World.Actors.TryGetValue(appearance, out var definition))
         {
-            GD.PushWarning($"[world] place 找不到角色 {place.Actor}（{place.EntityId}）");
+            GD.PushWarning($"[world] place 找不到角色 {appearance}（{entity.Id}）");
             return;
         }
 
-        _stage.PlaceFromWorld(place);
+        _stage.PlaceFromWorld(new WorldPlace(
+            entity.Id, entity.Map!, entity.Actor!, entity.CharacterId,
+            entity.X ?? 0f, entity.Y ?? 0f, entity.Facing, entity.Visible != false,
+            command.VisitScope ? "visit" : null));
 
-        if (!_stage.Active && place.Map == _map.Id)
+        if (!_stage.Active && entity.Map == _map.Id)
         {
-            // 没有舞台的剧情（或对当前世界的永久摆放）：直接落成地图人物。
-            var characterId = place.CharacterId;
-            if (_npcs.Any(npc => npc.CharacterId is not null && npc.CharacterId == characterId)) return;
+            var existing = _npcs.FirstOrDefault(npc => npc.EntityId == entity.Id);
+            if (existing is not null)
+            {
+                // 同一物件再次登记是覆盖：就地挪过去，不再多摆一个（原版 place 的语义）。
+                existing.Node.Position = new Vector2(entity.X ?? 0f, entity.Y ?? 0f);
+                if (entity.Facing is { Length: > 0 } facing) existing.Node.SetFacing(facing);
+                existing.Node.Visible = entity.Visible != false;
+            }
+            else
+            {
+                // 正式登记副本要顶掉同一个人物的静态副本，否则同图会站两个同名 NPC
+                // （原版投影里的 located 集合做的就是这件事）。
+                if (PlacementAuthority.Of(entity) == PlacementAuthority.Registered &&
+                    !string.IsNullOrEmpty(entity.CharacterId))
+                {
+                    var duplicate = _npcs.FirstOrDefault(npc =>
+                        npc.CharacterId == entity.CharacterId &&
+                        PlacementAuthority.Of(npc.EntityId, null) != PlacementAuthority.Registered);
+                    if (duplicate is not null)
+                    {
+                        _npcs.Remove(duplicate);
+                        duplicate.Node.QueueFree();
+                    }
+                }
 
-            var actor = new ActorNode { Name = place.EntityId };
-            _entities.AddChild(actor);
-            actor.Setup(definition, _mapLease!, place.Facing ?? "south");
-            actor.Position = new Vector2(place.X, place.Y);
-            _npcs.Add(new MapNpc(actor, place.EntityId, place.Actor, characterId, definition, OneTime: true));
+                var actor = new ActorNode { Name = entity.Id };
+                _entities.AddChild(actor);
+                actor.Setup(definition, _mapLease!, entity.Facing ?? "south");
+                actor.Position = new Vector2(entity.X ?? 0f, entity.Y ?? 0f);
+                _npcs.Add(new MapNpc(actor, entity.Id, entity.Actor!, entity.CharacterId, definition,
+                    _session.StoryWorld.IsPlaced(entity.Id)));
+            }
         }
 
-        GD.Print($"[world] place {place.EntityId}（{definition.Name}）→ {place.Map} ({place.X:F0}, {place.Y:F0})");
+        GD.Print($"[world] place {entity.Id}（{definition.Name}）→ {entity.Map} ({entity.X:F0}, {entity.Y:F0})");
     }
 
-    /// <summary>剧本 remove-character：舞台演员归舞台撤，摆放表 NPC 就地撤。</summary>
-    public void RemoveStoryActor(string? characterId)
+    /// <summary>剧本 remove-character：舞台演员归舞台撤，地图人物就地撤（<paramref name="all"/> 决定撤几个）。</summary>
+    public void RemoveStoryActor(string? characterId, bool all = true)
     {
         if (characterId is null) return;
 
         _stage.RemoveByCharacterId(characterId);
 
-        var npc = _npcs.FirstOrDefault(candidate => candidate.CharacterId == characterId);
-        if (npc is null) return;
-
-        _npcs.Remove(npc);
-        npc.Node.GetParent()?.RemoveChild(npc.Node);
-        npc.Node.Free();
+        foreach (var npc in _npcs.Where(candidate => candidate.CharacterId == characterId).ToArray())
+        {
+            _npcs.Remove(npc);
+            npc.Node.QueueFree();
+            if (!all) break;
+        }
     }
 
-    /// <summary>剧本 actor-visibility：舞台演员与地图 NPC 都试一遍。</summary>
+    /// <summary>剧本 actor-visibility：舞台演员与地图人物都试一遍。</summary>
     public void SetStoryActorVisibility(string actor, string? characterId, bool visible)
     {
         _stage.SetVisibilityByActor(actor, characterId, visible);
 
-        var npc = _npcs.FirstOrDefault(candidate =>
-            candidate.ActorId == actor && (characterId is null || candidate.CharacterId == characterId));
+        foreach (var npc in _npcs)
+        {
+            if (npc.ActorId != actor) continue;
+            if (characterId is not null && npc.CharacterId != characterId) continue;
+            npc.Node.Visible = visible;
+            npc.Node.Modulate = new Color(1f, 1f, 1f, visible ? 1f : 0f);
+        }
+    }
+
+    /// <summary>剧本 show／hide／remove：按物件 id 改当前场景里的那一个。</summary>
+    private void ToggleStoryEntity(ToggleEntityCommand toggle)
+    {
+        var npc = _npcs.FirstOrDefault(candidate => candidate.EntityId == toggle.Id);
         if (npc is null) return;
 
-        npc.Node.Visible = visible;
-        npc.Node.Modulate = new Color(1f, 1f, 1f, visible ? 1f : 0f);
+        if (toggle.Kind == "remove")
+        {
+            _npcs.Remove(npc);
+            npc.Node.QueueFree();
+            return;
+        }
+
+        npc.Node.Visible = toggle.Kind == "show";
     }
 
     /// <summary>剧本 travel：舞台开着就切舞台幕布；否则切正式世界。</summary>
@@ -2974,6 +3242,12 @@ public partial class WorldScene : Node2D
 
     public void TravelWorld(string mapId, float x, float y, string facing)
     {
+        if (_stage.Active)
+        {
+            ShowStageForTravel(mapId, x, y, facing);
+            return;
+        }
+
         var target = _loader.LoadMap(mapId);
         var spawn = FindStandable(new CollisionGrid(target), new Vec2(x, y));
         LoadMap(mapId, spawn, facing);
@@ -2986,6 +3260,14 @@ public partial class WorldScene : Node2D
             position = FindStandable(_grid, position);
 
         _session.Moved(position, facing);
+        // 传送也要写进剧情落点（原版 world-scene 里 `session.movePlayer` 就在这一步）。
+        _session.MovePlayer(new StoryLocation
+        {
+            Map = _map.Id,
+            X = position.X,
+            Y = position.Y,
+            Facing = facing,
+        });
         _player.Position = new Vector2(position.X, position.Y);
         _player.SetFacing(facing);
     }
@@ -3053,6 +3335,8 @@ public partial class WorldScene : Node2D
 
         foreach (var exit in _map.Exits)
         {
+            // 剧情可以把出口关掉（原版 exitEnabled）：关着的那格踩上去也不走。
+            if (!_session.StoryWorld.ExitEnabled(_map.Id, exit)) continue;
             if (!OverlapsFoot(_position, exit)) continue;
 
             var spawn = new Vec2(exit.Spawn.X, exit.Spawn.Y);
@@ -3749,29 +4033,16 @@ public partial class WorldScene : Node2D
 }
 
 /// <summary>
-/// 把剧本的 world 命令落到场景上：place 摆人、remove 撤人、可见性、travel 切幕。
-/// 对应原版 <c>StoryWorldPort.prepare</c> 的场景侧：舞台开着就落舞台，
-/// 没开才落正式世界（原版由世界状态投影统一完成）。
+/// 把剧本的 world 命令落到场景上：先写剧情世界状态，再更新看得见的那部分。
+/// 对应原版 <c>StoryWorldPort.prepare</c>：舞台开着就落舞台，没开才落正式世界。
 /// </summary>
 public sealed class SceneWorldCommands(InotiaStory.Scenes.WorldScene scene) : IWorldCommandSink
 {
-    public void Place(in WorldPlace place) => scene.PlaceStoryActor(place);
-
-    public void RemoveCharacter(string map, string? characterId, bool all) =>
-        scene.RemoveStoryActor(characterId);
-
-    public void SetActorVisibility(string map, string actor, string? characterId, bool visible) =>
-        scene.SetStoryActorVisibility(actor, characterId, visible);
+    public void Apply(StoryWorldCommand command) => scene.ApplyStoryCommand(command);
 
     public void DropItem(string map, float x, float y, string item, int quantity)
     {
         for (var index = 0; index < quantity; index += 1)
             scene.SpawnStoryDrop(map, x, y, item);
-    }
-
-    public void Travel(string map, float x, float y, string? facing)
-    {
-        if (scene.StageActive) scene.ShowStageForTravel(map, x, y, facing ?? "south");
-        else scene.TravelWorld(map, x, y, facing ?? "south");
     }
 }

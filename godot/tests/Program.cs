@@ -4826,6 +4826,306 @@ run.Case("敌人死亡状态：一次性生成点永久不回，换图也不清"
     run.Equal(0, legacy.Enemies.Count, "旧档没有 enemies 字段就按空表");
 });
 
+// ── 剧情世界 ─────────────────────────────────────────────────────────────
+
+run.Case("剧情世界：登记副本顶掉静态副本，过场副本只活一次访问", () =>
+{
+    var world = new StoryWorldState();
+    var baseList = new[]
+    {
+        new MapEntity { Id = "npc-1", Actor = "guard", X = 10f, Y = 20f, CharacterId = "char-1" },
+        new MapEntity { Id = "npc-2", Actor = "guard", X = 30f, Y = 40f, CharacterId = "char-2" },
+    };
+
+    world.Apply(new TravelCommand(new StoryLocation { Map = "map-a", X = 0f, Y = 0f }));
+    run.Equal(1, world.Visit, "第一次转场就是第 1 次访问");
+
+    // 正式登记（registered）：同一个人物的静态副本要让位，位置以登记为准。
+    world.Apply(new PlaceCommand(new StoryEntityState
+    {
+        Id = "quest-npc-located-char-1", Map = "map-a", Actor = "guard", CharacterId = "char-1",
+        Authority = PlacementAuthority.Registered, X = 50f, Y = 60f,
+    }));
+
+    var projected = world.ProjectEntities("map-a", baseList);
+    run.Equal(2, projected.Count, "登记副本顶掉静态副本后仍是两个人物");
+    run.Equal(50f, projected.First(entity => entity.CharacterId == "char-1").X, "位置按登记副本");
+    run.Equal("npc-2", projected.Single(entity => entity.CharacterId == "char-2").Id);
+    run.True(world.IsPlaced("quest-npc-located-char-1"));
+    run.False(world.IsPlaced("npc-1"), "静态摆放不算剧情登记");
+
+    // 过场副本（scope=visit）只活到当前这次访问。
+    world.Apply(new PlaceCommand(new StoryEntityState
+    {
+        Id = "story-temp", Map = "map-a", Actor = "guard", CharacterId = "char-3",
+        X = 1f, Y = 2f,
+    }, VisitScope: true));
+    run.True(world.ProjectEntities("map-a", []).Any(entity => entity.Id == "story-temp"));
+    world.Apply(new TravelCommand(new StoryLocation { Map = "map-b", X = 0f, Y = 0f }));
+    run.False(world.ProjectEntities("map-a", []).Any(entity => entity.Id == "story-temp"),
+        "换图后过场副本作废");
+
+    // 提前为下一张图摆的过场副本，进那张图时正好有效（序章先演、再走过去的写法）。
+    var ahead = new StoryWorldState();
+    ahead.Apply(new TravelCommand(new StoryLocation { Map = "map-a", X = 0f, Y = 0f }));
+    ahead.Apply(new PlaceCommand(new StoryEntityState
+    {
+        Id = "story-ahead", Map = "map-b", Actor = "guard", CharacterId = "char-4", X = 5f, Y = 6f,
+    }, VisitScope: true));
+    ahead.Apply(new TravelCommand(new StoryLocation { Map = "map-b", X = 0f, Y = 0f }));
+    run.Equal(2, ahead.Visit);
+    run.True(ahead.ProjectEntities("map-b", []).Any(entity => entity.Id == "story-ahead"),
+        "提前为下一张图摆的过场人物进图时在位");
+});
+
+run.Case("剧情世界：remove-character 与 actor-visibility 挡住静态副本", () =>
+{
+    var world = new StoryWorldState();
+    world.Apply(new TravelCommand(new StoryLocation { Map = "map-a", X = 0f, Y = 0f }));
+
+    var baseList = new[]
+    {
+        new MapEntity { Id = "npc-1", Actor = "guard", X = 10f, Y = 20f, CharacterId = "char-1" },
+        new MapEntity { Id = "npc-2", Actor = "merchant", X = 30f, Y = 40f, CharacterId = "char-2" },
+    };
+
+    // 撤掉一个角色：本图没有剧情副本时，静态副本也要一起消失。
+    world.Apply(new RemoveCharacterCommand("char-1", "map-a", true));
+    var afterRemove = world.ProjectEntities("map-a", baseList);
+    run.False(afterRemove.Any(entity => entity.CharacterId == "char-1"), "静态副本被挡住");
+    run.True(afterRemove.Any(entity => entity.CharacterId == "char-2"));
+    run.False(world.ActorVisible("map-a", "guard", "char-1"));
+
+    // 重新登记要撤销这条标记，否则重新登场的人物永远不出现。
+    world.Apply(new PlaceCommand(new StoryEntityState
+    {
+        Id = "quest-npc-located-char-1", Map = "map-a", Actor = "guard", CharacterId = "char-1",
+        X = 12f, Y = 22f, Authority = PlacementAuthority.Registered,
+    }));
+    run.True(world.ActorVisible("map-a", "guard", "char-1"), "重新登记撤销不在场标记");
+    run.True(world.ProjectEntities("map-a", baseList).Any(entity => entity.CharacterId == "char-1"));
+
+    // actor-visibility 只管本图这个人物，不动别人。
+    world.Apply(new ActorVisibilityCommand("map-a", "merchant", "char-2", false));
+    var hidden = world.ProjectEntities("map-a", baseList);
+    run.False(hidden.Any(entity => entity.CharacterId == "char-2"));
+    world.Apply(new ActorVisibilityCommand("map-a", "merchant", "char-2", true));
+    run.True(world.ProjectEntities("map-a", baseList).Any(entity => entity.CharacterId == "char-2"));
+
+    // show／hide／remove 按物件 id 改可见性。
+    run.True(world.Visible("quest-npc-located-char-1"));
+    world.Apply(new ToggleEntityCommand("hide", "quest-npc-located-char-1"));
+    run.False(world.Visible("quest-npc-located-char-1"));
+    world.Apply(new ToggleEntityCommand("show", "quest-npc-located-char-1"));
+    run.True(world.Visible("quest-npc-located-char-1"));
+    world.Apply(new ToggleEntityCommand("remove", "quest-npc-located-char-1"));
+    run.False(world.Visible("quest-npc-located-char-1"));
+    run.False(world.ProjectEntities("map-a", baseList)
+        .Any(entity => entity.Id == "quest-npc-located-char-1"));
+});
+
+run.Case("剧情世界：敌人禁用、换位与按名移除", () =>
+{
+    var world = new StoryWorldState();
+    world.Apply(new TravelCommand(new StoryLocation { Map = "map-a", X = 0f, Y = 0f }));
+
+    run.True(world.EnemyAvailable("map-a", "enemy-bat-1"));
+    run.True(world.EnemyAvailable("map-b", "enemy-bat-1"), "按图禁用只影响那一张图");
+    world.Apply(new EnemyAvailabilityCommand("map-a", "enemy-bat-1", false));
+    run.False(world.EnemyAvailable("map-a", "enemy-bat-1"));
+    world.Apply(new EnemyAvailabilityCommand("map-a", "enemy-bat-1", true));
+    run.True(world.EnemyAvailable("map-a", "enemy-bat-1"));
+
+    world.Apply(new EnemyLocationCommand("enemy-bat-1",
+        new StoryLocation { Map = "map-a", X = 12f, Y = 34f }));
+    var spawns = world.EnemySpawns("map-a");
+    run.Equal(1, spawns.Count);
+    run.Equal("story-located-enemy-bat-1", spawns[0].Id, "剧情落点有自己的稳定 id");
+    run.Equal(12f, spawns[0].X);
+    run.Equal(0, world.EnemySpawns("map-b").Count, "落点按图归属");
+
+    world.Apply(new EnemyLocationCommand("enemy-bat-1", null));
+    run.Equal(0, world.EnemySpawns("map-a").Count, "落点可以撤销");
+
+    world.Apply(new RemoveEnemyCommand("enemy-bat-1", "map-a", true));
+    run.Equal(1, world.PendingEnemyRemovals.Count);
+    run.Equal("enemy-bat-1", world.PendingEnemyRemovals[0].EnemyId);
+    run.True(world.PendingEnemyRemovals[0].All);
+    world.ConsumeEnemyRemovals();
+    run.Equal(0, world.PendingEnemyRemovals.Count, "取走之后清空");
+
+    run.Throws(() => world.Apply(new PlaceCommand(new StoryEntityState
+    {
+        Id = "", Map = "map-a", Actor = "guard", X = 1f, Y = 1f,
+    })), "剧情角色位置无效", "缺 id 的登记要当场报错");
+});
+
+run.Case("剧情世界：出口、旗标、选择、外观与队伍状态", () =>
+{
+    var world = new StoryWorldState();
+    var exit = new MapExit
+    {
+        X = 0f, Y = 0f, Width = 16f, Height = 16f, Destination = "map-b", Spawn = new MapPoint(),
+    };
+
+    run.True(world.ExitEnabled("map-a", exit), "没被关过的出口是开的");
+    world.Apply(new ExitCommand(StoryWorldState.StoryExitId("map-a", exit), false));
+    run.False(world.ExitEnabled("map-a", exit));
+    world.Apply(new ExitCommand(StoryWorldState.StoryExitId("map-a", exit), true));
+    run.True(world.ExitEnabled("map-a", exit));
+
+    run.False(world.HasFlag("met-earl"));
+    world.Apply(new FlagCommand("met-earl", true));
+    run.True(world.HasFlag("met-earl"));
+    world.Apply(new FlagCommand("met-earl", false));
+    run.False(world.HasFlag("met-earl"));
+
+    run.Equal(null, world.Choice("ask"));
+    world.Apply(new ChoiceCommand("ask", "yes"));
+    run.Equal("yes", world.Choice("ask"));
+    run.Equal("yes", world.ChoiceValues()["ask"]);
+
+    run.Equal("guard", world.ActorAppearance("guard"), "没换过外观就是自己");
+    world.Apply(new ActorAppearanceCommand("guard", "guard-alt"));
+    run.Equal("guard-alt", world.ActorAppearance("guard"));
+
+    world.Apply(new PartyBuffCommand("shield", 3));
+    run.Equal(1, world.PendingPartyBuffs.Count);
+    run.Equal(3, world.PendingPartyBuffs[0].Strength);
+    world.ConsumePartyBuffs(1);
+    run.Equal(0, world.PendingPartyBuffs.Count, "取走之后清空");
+
+    // 每次命令都会推进版本号：名册与投影据此判缓存过期。
+    var revision = world.Revision;
+    world.Apply(new FlagCommand("another", true));
+    run.True(world.Revision > revision);
+});
+
+run.Case("剧情世界：遭遇战状态与非法快照", () =>
+{
+    var world = new StoryWorldState();
+    world.Apply(new EncounterCommand(new StoryEncounter
+    {
+        Id = "enc-1", Map = "map-a", DefinitionId = "boss-1",
+        Spawns = [new StoryEncounterSpawn { Id = "s1", EnemyId = "enemy-bat-1", X = 1f, Y = 2f }],
+    }));
+    run.Equal(0, world.ActiveEncounters.Count, "刚建好的遭遇还没开打");
+    world.Apply(new EncounterResultCommand("enc-1", "active"));
+    run.Equal(1, world.ActiveEncounters.Count);
+    run.Equal("active", world.EncounterStatuses()["enc-1"].Status);
+    world.Apply(new EncounterResultCommand("enc-1", "won"));
+    run.Equal(0, world.ActiveEncounters.Count);
+
+    run.Throws(() => world.Apply(new EncounterResultCommand("enc-1", "lost")),
+        "剧情遭遇结果冲突", "已经判过的遭遇不能改判");
+    run.Throws(() => world.Apply(new EncounterCommand(new StoryEncounter
+    {
+        Id = "enc-1", Map = "map-a",
+        Spawns = [new StoryEncounterSpawn { Id = "s1", EnemyId = "enemy-bat-1", X = 0f, Y = 0f }],
+    })), "剧情遭遇实例已经存在");
+    run.Throws(() => world.Apply(new EncounterResultCommand("missing", "won")),
+        "剧情遭遇不存在");
+
+    run.Throws(() => new StoryWorldState().RestoreState(new StoryWorldSnapshot { MapVisit = -1 }),
+        "剧情地图访问版本无效", "负的访问号要拒绝");
+    run.Throws(() => new StoryWorldState().RestoreState(new StoryWorldSnapshot
+    {
+        Encounters = [new StoryEncounter { Id = "enc-2", Map = "", Spawns = [] }],
+    }), "剧情遭遇快照无效", "缺地图的遭遇要拒绝");
+    run.Throws(() => new StoryWorldState().RestoreState(new StoryWorldSnapshot
+    {
+        Entities = [new StoryEntityState { Id = "e1", Facing = "northeast" }],
+    }), "剧情角色快照朝向无效");
+});
+
+run.Case("剧情世界：快照 JSON 往返", () =>
+{
+    var world = new StoryWorldState();
+    world.Apply(new TravelCommand(new StoryLocation { Map = "map-a", X = 4f, Y = 8f, Facing = "east" }));
+    world.Apply(new FlagCommand("met-earl", true));
+    world.Apply(new ChoiceCommand("ask", "yes"));
+    world.Apply(new ActorAppearanceCommand("guard", "guard-alt"));
+    world.Apply(new PartyBuffCommand("shield", 3));
+    world.Apply(new PlaceCommand(new StoryEntityState
+    {
+        Id = "quest-npc-located-char-1", Map = "map-a", Actor = "guard", CharacterId = "char-1",
+        X = 50f, Y = 60f, Facing = "north", Authority = PlacementAuthority.Registered,
+    }));
+    world.Apply(new EnemyLocationCommand("enemy-bat-1",
+        new StoryLocation { Map = "map-a", X = 12f, Y = 34f }, NoRespawn: true));
+    world.Apply(new RemoveEnemyCommand("enemy-bat-2", null, false));
+
+    var json = JsonSerializer.Serialize(world.CaptureState(), SaveGameStore.JsonOptions);
+    var copy = new StoryWorldState();
+    copy.RestoreState(JsonSerializer.Deserialize<StoryWorldSnapshot>(json, SaveGameStore.JsonOptions)!);
+
+    run.Equal(world.Visit, copy.Visit, "访问号往返");
+    run.Equal("map-a", copy.CurrentLocation!.Map);
+    run.Equal("east", copy.CurrentLocation.Facing);
+    run.True(copy.HasFlag("met-earl"));
+    run.Equal("yes", copy.Choice("ask"));
+    run.Equal("guard-alt", copy.ActorAppearance("guard"));
+    run.Equal(1, copy.PendingPartyBuffs.Count);
+    run.Equal("north", copy.Entity("quest-npc-located-char-1")!.Facing);
+    run.Equal(1, copy.EnemySpawns("map-a").Count);
+    run.Equal(false, copy.EnemySpawns("map-a")[0].Respawn, "不刷新的落点往返后仍是 false");
+    run.Equal(1, copy.PendingEnemyRemovals.Count);
+    run.False(copy.PendingEnemyRemovals[0].All);
+    var reprojected = copy.ProjectEntities("map-a", []);
+    run.Equal(1, reprojected.Count, "重投影只剩快照里登记的那一个");
+    run.Equal("quest-npc-located-char-1", reprojected[0].Id);
+
+    // 旧档没有 storyWorld 字段：按「没有剧情改动」处理。
+    var legacy = JsonSerializer.Deserialize<SessionState>("""{"Money":0}""", SaveGameStore.JsonOptions)!;
+    run.Equal(null, legacy.StoryWorld, "旧档缺 storyWorld 就是空");
+});
+
+run.Case("进图条件摆放：条件成立才摆，且只活一次访问", () =>
+{
+    const string json = """
+    {
+      "start": { "map": "map-a", "x": 0, "y": 0, "actor": "kiyan" },
+      "scripts": {},
+      "quests": [],
+      "mapEntryPlacements": [
+        { "id": "entry-1", "characterId": "char-1", "actor": "guard", "map": "map-a",
+          "x": 10, "y": 20, "facing": "east",
+          "condition": { "type": "flag", "flag": "luna-here" } }
+      ]
+    }
+    """;
+
+    var campaign = JsonSerializer.Deserialize<CampaignContent>(json)!;
+    run.Equal(1, campaign.EntryPlacements.Count, "进图摆放要解析出来");
+    run.Equal("east", campaign.EntryPlacements[0].Facing, "facing 也要解析");
+
+    var session = new Session { Journal = new QuestJournal(campaign) };
+    session.MapEntryPlacements = campaign.EntryPlacements;
+
+    void Travel(string map) => session.StoryWorld.Apply(
+        new TravelCommand(new StoryLocation { Map = map, X = 0f, Y = 0f }));
+
+    Travel("map-a");
+    session.EnterMap("map-a", new Vec2(0f, 0f), "south");
+    run.Equal(null, session.StoryWorld.Entity("entry-1"), "条件不成立就不摆");
+
+    // 条件成立后重新进这张图：人物摆出来，并且记成当前这一号访问。
+    session.Journal!.SetFlag("luna-here", true);
+    Travel("map-b");
+    session.EnterMap("map-b", new Vec2(0f, 0f), "south");
+    Travel("map-a");
+    session.EnterMap("map-a", new Vec2(0f, 0f), "south");
+    var placed = session.StoryWorld.Entity("entry-1");
+    run.True(placed is not null, "条件成立后进图要摆出来");
+    run.Equal(session.StoryWorld.Visit, placed!.MapVisit, "记成当前访问号");
+    run.Equal("east", placed.Facing);
+
+    // 离开这张图：只活一次访问的登记随之作废。
+    Travel("map-b");
+    run.False(session.StoryWorld.ProjectEntities("map-a", []).Any(entity => entity.Id == "entry-1"),
+        "换图后进图人物失效");
+});
+
 return run.Report();
 
 
@@ -5016,12 +5316,30 @@ sealed class WorldCommandSpy(
     List<(string, string, string?, bool)> visibilities,
     List<(string, float, float)> travels) : IWorldCommandSink
 {
-    public void Place(in WorldPlace place) => placed.Add(place);
-    public void RemoveCharacter(string map, string? characterId, bool all) => removed.Add((map, characterId, all));
-    public void SetActorVisibility(string map, string actor, string? characterId, bool visible) =>
-        visibilities.Add((map, actor, characterId, visible));
-    public void Travel(string map, float x, float y, string? facing) => travels.Add((map, x, y));
-    public void DropItem(string map, float x, float y, string item, int quantity) => drops.Add((map, x, y, item, quantity));
+    /// <summary>把剧情世界命令记成原来那几张表，用例断言不用改。</summary>
+    public void Apply(StoryWorldCommand command)
+    {
+        switch (command)
+        {
+            case PlaceCommand place when place.Entity is { } entity:
+                placed.Add(new WorldPlace(entity.Id, entity.Map!, entity.Actor!, entity.CharacterId,
+                    entity.X ?? 0f, entity.Y ?? 0f, entity.Facing, entity.Visible != false,
+                    place.VisitScope ? "visit" : null));
+                break;
+            case RemoveCharacterCommand remove:
+                removed.Add((remove.Map, remove.CharacterId, remove.All));
+                break;
+            case ActorVisibilityCommand visibility:
+                visibilities.Add((visibility.Map, visibility.Actor, visibility.CharacterId, visibility.Visible));
+                break;
+            case TravelCommand travel:
+                travels.Add((travel.Destination.Map, travel.Destination.X, travel.Destination.Y));
+                break;
+        }
+    }
+
+    public void DropItem(string map, float x, float y, string item, int quantity) =>
+        drops.Add((map, x, y, item, quantity));
 
     public readonly List<(string Map, float X, float Y, string Item, int Quantity)> drops = [];
 }

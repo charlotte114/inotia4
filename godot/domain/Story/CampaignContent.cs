@@ -137,6 +137,25 @@ public sealed class CampaignContent
 
     [JsonPropertyName("placements")] public JsonElement[] Placements { get; init; } = [];
 
+    /// <summary>进图时按条件摆放的人物（原版 <c>campaign.mapEntryPlacements</c>，9 条）。</summary>
+    [JsonPropertyName("mapEntryPlacements")] public JsonElement MapEntryPlacements { get; init; }
+
+    private ActorPlacement[]? _entryTable;
+
+    /// <summary>
+    /// 换图时要按条件摆出来的人物。原版在 <c>session.enterMap</c> 里读它：
+    /// 条件成立就以「只活一次访问」的方式登记（酒馆里的露娜、路边的信使这类）。
+    /// </summary>
+    public IReadOnlyList<ActorPlacement> EntryPlacements
+    {
+        get
+        {
+            if (_entryTable is not null) return _entryTable;
+            _entryTable = ParsePlacements(MapEntryPlacements);
+            return _entryTable;
+        }
+    }
+
     private ActorPlacement[]? _placementTable;
 
     /// <summary>
@@ -150,31 +169,44 @@ public sealed class CampaignContent
         {
             if (_placementTable is not null) return _placementTable;
 
-            var list = new List<ActorPlacement>(Placements.Length);
-            foreach (var element in Placements)
-            {
-                if (element.ValueKind != JsonValueKind.Object) continue;
-
-                var placement = new ActorPlacement
-                {
-                    Id = StoryType.Text(element, "id"),
-                    Actor = StoryType.Text(element, "actor"),
-                    CharacterId = element.TryGetProperty("characterId", out var characterId) &&
-                                  characterId.ValueKind == JsonValueKind.String
-                        ? characterId.GetString()
-                        : null,
-                    Map = StoryType.Text(element, "map"),
-                    X = StoryType.Float(element, "x"),
-                    Y = StoryType.Float(element, "y"),
-                    Condition = element.TryGetProperty("condition", out var condition) ? condition : default,
-                };
-
-                if (placement.Actor.Length > 0 && placement.Map.Length > 0) list.Add(placement);
-            }
-
-            _placementTable = list.ToArray();
+            _placementTable = ParsePlacements(Placements.AsEnumerable());
             return _placementTable;
         }
+    }
+
+    /// <summary>把一份摆放数组解析成记录；缺 actor 或 map 的条目丢掉（与原版解析同口径）。</summary>
+    private static ActorPlacement[] ParsePlacements(JsonElement raw) =>
+        raw.ValueKind == JsonValueKind.Array ? ParsePlacements(raw.EnumerateArray()) : [];
+
+    private static ActorPlacement[] ParsePlacements(IEnumerable<JsonElement> elements)
+    {
+        var list = new List<ActorPlacement>();
+        foreach (var element in elements)
+        {
+            if (element.ValueKind != JsonValueKind.Object) continue;
+
+            var placement = new ActorPlacement
+            {
+                Id = StoryType.Text(element, "id"),
+                Actor = StoryType.Text(element, "actor"),
+                CharacterId = element.TryGetProperty("characterId", out var characterId) &&
+                              characterId.ValueKind == JsonValueKind.String
+                    ? characterId.GetString()
+                    : null,
+                Map = StoryType.Text(element, "map"),
+                X = StoryType.Float(element, "x"),
+                Y = StoryType.Float(element, "y"),
+                Facing = element.TryGetProperty("facing", out var facing) &&
+                         facing.ValueKind == JsonValueKind.String
+                    ? facing.GetString()
+                    : null,
+                Condition = element.TryGetProperty("condition", out var condition) ? condition : default,
+            };
+
+            if (placement.Actor.Length > 0 && placement.Map.Length > 0) list.Add(placement);
+        }
+
+        return list.ToArray();
     }
 
     public StoryScript GetScript(string id) =>
