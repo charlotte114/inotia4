@@ -114,6 +114,28 @@ public readonly record struct SaveSlotRef(int? Slot)
     public static implicit operator SaveSlotRef(int slot) => new(slot);
 
     public bool IsAuto => Slot is null;
+
+    /// <summary>
+    /// 解析槽号文本：<c>auto</c> 是自动槽，<c>0</c>–<c>9</c> 是手动槽
+    /// （原版标题页与 <c>--continue</c> 调试旗标共用这条口径）。
+    /// </summary>
+    public static bool TryParse(string value, out SaveSlotRef reference)
+    {
+        if (value == "auto")
+        {
+            reference = Auto;
+            return true;
+        }
+
+        if (int.TryParse(value, out var slot) && slot is >= 0 and <= SaveGameStore.ManualSaveSlotCount - 1)
+        {
+            reference = new SaveSlotRef(slot);
+            return true;
+        }
+
+        reference = Auto;
+        return false;
+    }
 }
 
 /// <summary>

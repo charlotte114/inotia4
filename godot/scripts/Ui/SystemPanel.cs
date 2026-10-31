@@ -22,7 +22,9 @@ public sealed record SystemPanelContext(
     /// <summary>删除了某个手动槽且它正是当前槽（原版清 <c>app.saveSlot</c>）。</summary>
     Action<SaveSlotRef>? Deleted = null,
     Action<string>? ShowPage = null,
-    Action? CloseRequested = null)
+    Action? CloseRequested = null,
+    /// <summary>返回主菜单（原版 <c>returnToMenu</c>）；标题页没接时是 null，按钮退化为提示。</summary>
+    Action? ExitToTitle = null)
 {
     public string? Asset(string key) => Panels.Asset(key);
 
@@ -215,7 +217,11 @@ public partial class SystemPanel : Control
             ("读取存档", () => ShowPage(PageLoad)),
             // 设置页还没搬（声音／画面／操作）；条目先按原样列出，点了如实告知。
             ("设置", () => GD.Print("[menu] 设置页还没搬（见 PORTING.md 待迁移清单）")),
-            ("返回主菜单", () => GD.Print("[menu] 返回主菜单还没搬（标题页流程未迁移）")),
+            ("返回主菜单", () =>
+            {
+                if (context.ExitToTitle is { } exit) exit();
+                else GD.Print("[menu] 返回主菜单还没接（标题页流程未迁移）");
+            }),
         };
         var gap = Math.Min(95f, (398f - 66f) / Math.Max(1, actions.Count - 1));
         for (var index = 0; index < actions.Count; index += 1)
@@ -273,7 +279,7 @@ public partial class SystemPanel : Control
     }
 
     /// <summary>一行存档的读数、动作与行内控件；自动槽在存档页没有动作（原版 saveRow）。</summary>
-    private SaveBoardRow RowOf(SystemPanelContext context, SaveSlotRef reference, bool loading)
+    private SaveRowView.Row RowOf(SystemPanelContext context, SaveSlotRef reference, bool loading)
     {
         var reading = context.Slots.Peek(reference);
         var title = SaveBoard.RowTitle(reference, reading);
@@ -300,80 +306,15 @@ public partial class SystemPanel : Control
             _ => null,
         };
 
-        return new SaveBoardRow(reading, action, slotLabel, title, auto, controls);
+        return new SaveRowView.Row(reading, action, title, auto, controls);
     }
 
-    private sealed record SaveBoardRow(
-        SlotSummaryReading Reading,
-        Action? Action,
-        string Label,
-        string Title,
-        bool Auto,
-        List<(string Text, string Label, Action Action)>? Controls);
-
-    /// <summary>画一行存档（原版 <c>drawSaveBoardRow</c>）。<paramref name="originX"/> 是行框左缘，
-    /// <paramref name="top"/> 是行框顶；画进滚动区时坐标相对容器。</summary>
-    private void DrawRow(SystemPanelContext context, float originX, float top, SaveBoardRow row,
+    /// <summary>画一行存档。行画法在 <see cref="SaveRowView"/>（原版 drawSaveBoardRow 两处共用）。</summary>
+    private void DrawRow(SystemPanelContext context, float originX, float top, SaveRowView.Row row,
         Control? parent = null)
     {
-        parent ??= _content;
-        var texture = context.Texture;
-        PanelGfx.Image(texture, context.StoryAsset("save-slot"), originX, top,
-            SaveBoard.FrameWidth, SaveBoard.FrameHeight, parent);
-        var left = originX + SaveBoard.RowInset;
-        var bottom = top + SaveBoard.RowInset;
-
-        if (row.Reading is SlotSummaryReading.Ok ok)
-        {
-            var summary = ok.Summary;
-            // 立绘只给高度，宽度按原图比例：人物页立绘是竖幅的胸像。
-            var portraitPath = summary.Portrait;
-            if (portraitPath is { Length: > 0 } && texture(portraitPath) is { } portrait)
-            {
-                var width = portrait.GetHeight() > 0
-                    ? SaveBoard.PortraitHeight * portrait.GetWidth() / portrait.GetHeight()
-                    : 0f;
-                PanelGfx.Image(texture, portraitPath, left + 20f, bottom + 12f, width,
-                    SaveBoard.PortraitHeight, parent);
-            }
-
-            PanelGfx.Text(row.Title, left + 170f, bottom + 14f, 22, SlotTextColor, parent);
-            PanelGfx.Text(summary.MapName, left + 170f, bottom + 48f, 20, SlotTextColor, parent);
-            PanelGfx.Text($"LV.{summary.Level} · {summary.ClassName}", left + 170f, bottom + 78f, 18,
-                SlotTextColor, parent);
-            var savedAt = SaveBoard.FormatSavedAt(summary.SavedAt);
-            if (savedAt.Length > 0)
-                PanelGfx.Text(savedAt, left + 170f, bottom + 106f, 18, SlotTimeTextColor, parent);
-        }
-        else
-        {
-            PanelGfx.Image(texture, context.StoryAsset("save-empty"),
-                originX + (SaveBoard.PanelWidth - SaveBoard.EmptyWidth) / 2f,
-                top + (SaveBoard.FrameHeight - SaveBoard.EmptyHeight) / 2f,
-                SaveBoard.EmptyWidth, SaveBoard.EmptyHeight, parent);
-            // 空槽由 EMPTY 图本身表示；只有自动槽还需要名字，手动槽不再重复写「存档槽 N」。
-            if (row.Auto)
-                PanelGfx.Text(row.Title, left + 170f, bottom + 58f, 22, SlotTextColor, parent);
-        }
-
-        if (row.Action is not null)
-        {
-            var width = row.Controls is { Count: > 0 } ? SaveBoard.RowWidth - SaveBoard.ControlColumn : SaveBoard.RowWidth;
-            PanelGfx.Hit(left, bottom, width, SaveBoard.RowHeight, row.Action, parent);
-        }
-
-        if (row.Controls is not { } controls) return;
-        for (var index = 0; index < controls.Count; index += 1)
-        {
-            var (text, label, action) = controls[index];
-            var x = left + SaveBoard.RowWidth - SaveBoard.ControlWidth;
-            var y = bottom + (index == 0 ? 20f : 76f);
-            var button = PanelGfx.Hit(x, y, SaveBoard.ControlWidth, 44f, action, parent);
-            PanelGfx.ButtonSkin(texture, SaveBoard.ControlWidth, 44f, button);
-            PanelGfx.CenteredAt(text, SaveBoard.ControlWidth / 2f, 22f, SaveBoard.ControlWidth - 8f, 20,
-                new Color("#f3deb0"), button);
-            button.TooltipText = label;
-        }
+        SaveRowView.Draw(context.Texture, context.StoryAsset("save-slot"), context.StoryAsset("save-empty"),
+            originX, top, row, parent ?? _content);
     }
 
     // ---------------------------------------------------------------- actions
@@ -584,8 +525,4 @@ public partial class SystemPanel : Control
     }
 
     private static readonly Color Gold = new("#f3deb0");
-
-    private static readonly Color SlotTextColor = new(SaveBoard.SlotTextHex);
-
-    private static readonly Color SlotTimeTextColor = new(SaveBoard.SlotTimeTextHex);
 }

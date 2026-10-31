@@ -117,6 +117,15 @@ public partial class WorldScene : Node2D
     /// <summary>最近一次手动保存落在哪个槽（原版 <c>app.saveSlot</c>）；自动槽不算。</summary>
     private SaveSlotRef? _currentSaveSlot;
 
+    /// <summary>标题页带来的读档开局（原版菜单入口的 <c>resumeSlot</c>）；由 <see cref="Main"/> 挂上。</summary>
+    public SaveSlotRef? TitleResume { get; set; }
+
+    /// <summary>标题页「开始游戏」点在哪个空槽（原版 <c>app.saveSlot = slot</c>）。</summary>
+    public int? TitleNewSlot { get; set; }
+
+    /// <summary>返回标题页（原版 <c>returnToMenu</c>）；由 <see cref="Main"/> 挂上，没挂时系统页按钮如实提示。</summary>
+    public Action? TitleRequest { get; set; }
+
     // ── 人物数值 ──────────────────────────────────────────────────────────
     private CharacterPanel _panel = null!;
 
@@ -290,22 +299,37 @@ public partial class WorldScene : Node2D
         if (faceIndex >= 0 && faceIndex + 1 < arguments.Length) facing = arguments[faceIndex + 1];
 
         var mapIndex = Array.IndexOf(arguments, "--map");
-        // --continue <槽>：标题页「继续游戏」的读档开局（原版 resumeSlot 的核心）。
-        // 读槽 → 升级校验 → 恢复会话 → 按存档落点进图；失败时退回新开局
-        // （原版失败会留在标题页，Godot 版还没有标题页场景，先退回默认开局，见 PORTING.md）。
+        // 标题页入口：读档开局（原版菜单 resumeSlot 的核心）或新游戏记槽（app.saveSlot = slot）。
+        if (TitleResume is { } titleResume)
+        {
+            if (LoadFromSlot(titleResume) is { } titleError)
+                GD.PushWarning($"[title] 读档失败，退回新开局：{titleError}");
+            else
+                GD.Print($"[title] 已从{SaveGameStore.SaveSlotLabel(titleResume)}继续");
+        }
+        else if (TitleNewSlot is { } titleSlot)
+        {
+            _currentSaveSlot = new SaveSlotRef(titleSlot);
+        }
+
+        // --continue <槽>：调试旗标形式的读档开局（同一套核心；标题页接通后保留给回归用）。
+        // 读槽 → 升级校验 → 恢复会话 → 按存档落点进图；失败时退回新开局。
         var continueIndex = Array.IndexOf(arguments, "--continue");
-        if (continueIndex < 0 || continueIndex + 1 >= arguments.Length ||
-            !TryParseSlot(arguments[continueIndex + 1], out var resumeSlot))
+        if (TitleResume is null && continueIndex >= 0)
         {
-            if (continueIndex >= 0) GD.PushWarning("[continue] 槽号无效，退回新开局");
-        }
-        else if (LoadFromSlot(resumeSlot) is { } resumeError)
-        {
-            GD.PushWarning($"[continue] 读档失败，退回新开局：{resumeError}");
-        }
-        else
-        {
-            GD.Print($"[continue] 已从{SaveGameStore.SaveSlotLabel(resumeSlot)}继续");
+            if (continueIndex + 1 >= arguments.Length ||
+                !SaveSlotRef.TryParse(arguments[continueIndex + 1], out var resumeSlot))
+            {
+                GD.PushWarning("[continue] 槽号无效，退回新开局");
+            }
+            else if (LoadFromSlot(resumeSlot) is { } resumeError)
+            {
+                GD.PushWarning($"[continue] 读档失败，退回新开局：{resumeError}");
+            }
+            else
+            {
+                GD.Print($"[continue] 已从{SaveGameStore.SaveSlotLabel(resumeSlot)}继续");
+            }
         }
 
         if (continueIndex < 0 && mapIndex >= 0 && mapIndex + 1 < arguments.Length)
@@ -1106,25 +1130,6 @@ public partial class WorldScene : Node2D
         }
     }
 
-    /// <summary>解析 <c>--continue</c> 的槽参数：<c>auto</c> 是自动槽，<c>0</c>–<c>9</c> 是手动槽。</summary>
-    private static bool TryParseSlot(string value, out SaveSlotRef reference)
-    {
-        if (value == "auto")
-        {
-            reference = SaveSlotRef.Auto;
-            return true;
-        }
-
-        if (int.TryParse(value, out var slot) && slot is >= 0 and <= SaveGameStore.ManualSaveSlotCount - 1)
-        {
-            reference = new SaveSlotRef(slot);
-            return true;
-        }
-
-        reference = SaveSlotRef.Auto;
-        return false;
-    }
-
     /// <summary>
     /// 存档摘要的唯一捕获口：职业名与立绘在存档时就展开，标题页读档不必再加载职业目录
     /// （原版 <c>saveSummaryOf</c>）。立绘先存素材键，读档页用同一张 <c>MenuPanels</c> 表取回纹理。
@@ -1133,10 +1138,15 @@ public partial class WorldScene : Node2D
     {
         var classId = StartClassId;
         var storyClass = _loader.StoryClasses.Class(classId);
+        // 摘要里存的是解析后的立绘路径（原版 playerPortrait()：portraits[actor.portrait] ?? portraits.kiyan），
+        // 标题页与读档页拿路径直接画，不必再加载人物目录。
+        var portraits = _loader.MenuPanels.Character.Portraits;
         var portraitKey = _loader.World.Actors.TryGetValue(_loader.Campaign.Start.Actor, out var actor)
             ? actor.Portrait ?? "kiyan"
             : "kiyan";
-        return SaveGameStore.SaveSummary(_session, _map.Id, _map.Name, storyClass?.Name ?? classId, portraitKey);
+        var portrait = portraits.GetValueOrDefault(portraitKey)?.Image
+                       ?? portraits.GetValueOrDefault("kiyan")?.Image ?? string.Empty;
+        return SaveGameStore.SaveSummary(_session, _map.Id, _map.Name, storyClass?.Name ?? classId, portrait);
     }
 
     /// <summary>演出或任何菜单页开着都算锁定：自动存档等解锁后再写（原版 <c>app.locked || director.busy</c>）。</summary>
@@ -1512,7 +1522,8 @@ public partial class WorldScene : Node2D
                 if (_currentSaveSlot == reference) _currentSaveSlot = null;
             },
             ShowPage: ShowMenuPage,
-            CloseRequested: () => _systemPanel.Close()), page);
+            CloseRequested: () => _systemPanel.Close(),
+            ExitToTitle: () => TitleRequest?.Invoke()), page);
     }
 
     /// <summary>开／收任务页。面板只读任务簿，不改任何任务状态。</summary>

@@ -148,14 +148,15 @@ godot/
 
 ## 接手点（本轮结束时的状态）
 
-前几轮搬完角色卡、名册、存档域层、自动存档、系统页、存读档界面、队伍页、菜单三页的成员化
-与读档开局（`--continue`）；这一轮把**操作区 HUD**搬完（见下节）。下一轮从下面任一处接：
+前几轮搬完角色卡、名册、存档域层、自动存档、系统页、存读档界面、队伍页、菜单三页的成员化、
+读档开局与操作区 HUD；这一轮把**标题页场景**搬完（见下节），主场景换成 `Main.tscn` 根切换器。
+下一轮从下面任一处接：
 
-- **设置页**（系统页里那枚「设置」还只是占位）：`renderSettings` 的声音／画面／操作设置，
-  Godot 版还没有音频与显示设置系统，随音频迁移一起做；键位「拖动改键位」编辑器
-  （`control-settings.ts`）也在这轮，存档与 resolver 已备好（见下节）。
-- **标题页场景本体**（原版整个 menu scene）：需要场景切换体系，一起把「继续游戏」
-  的入口从启动参数换成真标题页。
+- **设置页**：标题页的环境设置只有「全屏」有真实支撑；游戏内系统页那枚「设置」还是占位。
+  `renderSettings` 的声音／画面／操作设置随音频系统一起搬；键位「拖动改键位」编辑器
+  （`control-settings.ts`）也在这轮，存档与 resolver 已备好。
+- **职业选择场景**（class-select）：标题页「开始游戏」现在点空槽直接以黑暗骑士开局；
+  原版是先选职业再进世界。
 - **地面掉落**：`drops.ts` 的掉落表与地面物件，接上之后 `item-drop` 命令与宝箱/破罐也一起通。
 
 改完之后照旧跑这三条：
@@ -573,6 +574,44 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 132 条�
 - **键位「拖动改键位」编辑器**（`control-settings.ts`）属设置页那轮；存档与 resolver 已备好，
   HUD 每帧已按 `Preferences.Snapshot` 重摆。
 
+## 本轮：标题页场景
+
+**对应原始文件**：`src/scenes/menu-scene.ts`（标题页）、`src/main.ts` 的
+`enterGame`／`returnToMenu`／MODE_SCENES（场景切换）、行画法此前已随 save-board 抽到域层。
+
+- **根切换器 `scripts/Application/Main.cs`（新建）+ `scenes/Main.tscn`**：主场景从 World.tscn
+  换成 Main.tscn。默认落标题页；带调试旗标启动时直接进世界（回归管线全部不动）。
+  标题页点存档/空槽后整树换成世界场景（`TitleResume`／`TitleNewSlot` 两个入口属性）；
+  世界系统页的「返回主菜单」经 `TitleRequest` 回调换回标题页（原版 `returnToMenu`）。
+- **`scripts/Ui/TitleScene.cs`（新建）**：主页／存档槽／环境设置三页共用一块 1200×640
+  设计画布（原版 `UiSurface(1200,640)` 等比缩放居中），背景图盖满窗口 cover 缩放。
+  - 主页：logo、左右副标题、开始游戏（→存档槽页）、环境设置、挑战模式（原版就是禁用占位）、
+    右下角版本号 v0.0.1 与同人声明。
+  - 存档槽页：自动存档置顶（有存档即可读）、十个手动槽滚动区按写入时间倒序、
+    有效档可读/改名/删除、坏档只可删、**空槽点下去直接在那格开始新游戏**（原版 `enterGame(slot)`）、
+    左上关闭钮。行画法抽到共用的 `SaveRowView`（原版 `drawSaveBoardRow` 本就两处共用），
+    系统页同步改走它；立绘对旧档缺失容错（少一张画不让整页失败）。
+  - 环境设置页：面板框与滚动区照原版；「全屏」走 DisplayServer 窗口模式，真实可用；
+    音频／暴击光效／移动方式的条目随那些系统一起搬，缺席。
+  - 删除确认弹层与改名弹层（弹层框 + LineEdit + 是/否）照游戏内系统页同一套流程。
+- **存档摘要修正**：`SaveSummaryOf` 此前存的是立绘**键**（"kiyan"），原版
+  `playerPortrait()` 存的是解析后的立绘**路径**——已改为经 MenuPanels portraits 表解析，
+  游戏内存档的立绘从此能画出来；标题页顺带暴露并修掉了这个隐患。
+- **调试旗标**：`--titlepage <home|slots|settings>`（看版面）、`--titleplay <auto|new|0-9>`
+  （自动开局，配合 `--autoplay --exitcheck` 走「标题页→世界」完整链路）、Main 侧 `--shot`。
+- **验证**：132 条域测试全绿；三条链路 exitcheck 全过——标题页读档开局、标题页新开局、
+  调试直进世界（`切图成功：shadow-forest-west`）；主页／存档槽页／设置页截图逐项核对。
+
+### 标题页相关的差异
+
+- **职业选择场景（class-select）没搬**：原版「开始游戏」→ class-select → 选职业 → 世界；
+  本作只有黑暗骑士一名职业，点空槽直接开局（记入待迁移清单）。
+- **环境设置只有「全屏」**：背景音乐／音效（音频系统）、暴击光效（战斗表现）、
+  移动方式（十字键未搬）三条缺席，随那些系统一起补。
+- **版本号点击切 GM 调试**未搬（Godot 版还没有 GM 面板）。
+- **prepare/install 两段式依旧合一**：单树同步装配没有可取消的间隙（与前几轮同一条）。
+- **空槽开局不落职业选择**：`TitleNewSlot` 只记「这格存档槽归这局」（原版 `app.saveSlot = slot`）。
+
 ## 待迁移（按依赖顺序）
 
 1. **设置页**：系统页里那枚「设置」还是占位（随音频系统一起搬）。键位的「拖动改键位」编辑器
@@ -581,12 +620,10 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 132 条�
    （原版 `count-left/right` 只认点击，本作同）。NPC 的 `objective` 字段还没搬，所以商人判定少了那一条。
 3. **加载页**。当前切图只有 0.28 秒黑场，贴图解码是同步的，大地图会有一下卡顿。
 4. **存档的收尾**。域层、自动存档、系统页存／读／改名／删除、游戏内读档（原地恢复）
-   都已搬完；**读档开局的核心通路已通**：`--continue <槽>`（`auto` 或 `0`–`9`）在开局时
-   走原版 `resumeSlot` 的同一套——读槽 → `PrepareSavedGame` 升级校验 → `RestoreSaveGame`
-   → 按存档落点进图（复用 `LoadFromSlot`，面板全关那几步开局时是空操作）。
-   还欠：**标题页场景本体**（原版是整个 menu scene：职业选择、存档列表、设置入口），
-   Godot 还没有场景切换体系，读档开局的入口暂时是启动参数；`saved-game-loader.ts` 的
-   prepare/install 两段式与中断保护属于场景替换管线；`prepareSavedGame` 的场景快照校验
+   都已搬完；**读档开局已通**，入口就是标题页（原版 menu scene 的存档列表）；
+   `--continue <槽>` 与 `--titleplay <槽|new>` 保留为调试旗标。
+   还欠：`saved-game-loader.ts` 的 prepare/install 两段式与中断保护属于场景替换管线
+   （Godot 是单树切换、同步装配，没有可取消的间隙）；`prepareSavedGame` 的场景快照校验
    （`validateSceneSnapshot`／`prepareCombatRestore`）等世界快照系统。
 5. **Android 导出**。导出时只复制被引用的素材，否则 192MB 会整包进 APK。中文字体已用 `SystemFont` 解决，
    导出时确认系统字体可用。
