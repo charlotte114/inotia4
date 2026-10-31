@@ -152,4 +152,71 @@ public static class SavedGameUpgrades
         node["itemId"] = itemId;
         return System.Text.Json.JsonSerializer.Deserialize<ItemInstance>(node, SaveGameStore.JsonOptions)!;
     }
+
+    /// <summary>
+    /// 读档准备：升级到当前版本、迁移旧道具，然后校验职业与落点。逐条对照原版
+    /// <c>prepareSavedGame</c>；其中场景快照两段（<c>generatedEntities</c> 查重、
+    /// <c>validateSceneSnapshot</c> 与主角位置一致性）依赖世界快照系统，Godot 版的
+    /// 世界字段是原始 JSON 透传，等快照系统迁移后补上。原版在这里新建会话并把档灌回去
+    /// 返回 <c>{session, world, map}</c>；Godot 版会话由场景层装配，所以只返回校验产物，
+    /// 会话恢复走 <see cref="SaveGameStore.RestoreSaveGame"/>。
+    /// </summary>
+    public static PreparedSavedGame PrepareSavedGame(SaveGame game,
+        Content.StoryClassCatalog storyClasses, Content.WorldIndex world)
+    {
+        var upgraded = MigrateLegacyItems(Upgrade(game));
+
+        var selected = Array.Find(storyClasses.Classes, entry => entry.Id == upgraded.Summary.ClassId);
+        if (selected is null) throw new InvalidOperationException("存档记录的职业在当前内容里不存在");
+
+        var location = upgraded.World?["location"];
+        var mapId = location?["map"]?.GetValue<string>();
+        var x = ReadNumber(location?["x"]);
+        var y = ReadNumber(location?["y"]);
+        var facing = location?["facing"]?.GetValue<string>();
+
+        var map = Array.Find(world.Maps, entry => entry.Id == mapId);
+        if (map is null || upgraded.Summary.MapId != mapId || !double.IsFinite(x) || !double.IsFinite(y) ||
+            facing is not ("north" or "south" or "east" or "west"))
+            throw new InvalidOperationException("存档记录的地图或位置无效");
+
+        return new PreparedSavedGame
+        {
+            Game = upgraded,
+            MapId = mapId!,
+            X = x,
+            Y = y,
+            Facing = facing!,
+            Map = map,
+        };
+    }
+
+    /// <summary>JSON 数字可能是整数或浮点（GetValue&lt;double&gt; 对整数节点会抛），统一按文本解析；
+    /// 解析不出按 NaN 走校验失败。</summary>
+    private static double ReadNumber(JsonNode? node)
+    {
+        if (node is null || node.GetValueKind() != System.Text.Json.JsonValueKind.Number) return double.NaN;
+        return double.TryParse(node.ToJsonString(), System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out var value) ? value : double.NaN;
+    }
+}
+
+/// <summary>读档校验后的产物：升级完的存档、落点与地图条目。对应原版
+/// <c>prepareSavedGame</c> 返回的 <c>{session, world, map}</c>——会话由场景层装配后
+/// 调 <see cref="SaveGameStore.RestoreSaveGame"/> 恢复，所以这里不建会话。</summary>
+public sealed class PreparedSavedGame
+{
+    public SaveGame Game { get; init; } = null!;
+
+    /// <summary>存档记录的落点（原版 <c>world.location</c>）。</summary>
+    public string MapId { get; init; } = string.Empty;
+
+    public double X { get; init; }
+
+    public double Y { get; init; }
+
+    public string Facing { get; init; } = string.Empty;
+
+    /// <summary>落点所在地图条目（原版 <c>map</c>）。</summary>
+    public Content.MapEntry Map { get; init; } = null!;
 }

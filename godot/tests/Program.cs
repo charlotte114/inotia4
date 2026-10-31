@@ -3848,6 +3848,83 @@ run.Case("存档写出与读回：SaveSlots 全链路", () =>
     run.Equal(77, fresh.Money, "读档后金币跟着存档走");
 });
 
+// ---------- 存档板与读档校验（对照 save-board.ts + prepareSavedGame） ----------
+
+run.Case("手动槽按写入时间倒序，空槽与坏档排后面、按槽号稳定排列", () =>
+{
+    var storage = new MemorySaveStorage();
+    var slots = new SaveSlots(storage);
+    // 槽 5 最旧、槽 2 最新；槽 0 是坏档，槽 7 空着。
+    var old1 = MakeGame(); old1.Summary.SavedAt = 1000;
+    var newest = MakeGame(); newest.Summary.SavedAt = 9000;
+    var mid = MakeGame(); mid.Summary.SavedAt = 5000;
+    slots.Write(5, old1);
+    slots.Write(2, newest);
+    slots.Write(9, mid);
+    storage.Items[SaveSlots.DefaultPrefix + ".slot0"] = "不是JSON";
+
+    var order = SaveBoard.NewestFirstSlots(slot => slots.Peek(slot));
+    run.Equal("2,9,5,0,1,3,4,6,7,8", string.Join(',', order), "最新的排最前，空槽与坏档按槽号垫底");
+});
+
+run.Case("行标题：自动槽固定，手动槽用自定义名或默认；时间按本地时区补零", () =>
+{
+    run.Equal("自动存档", SaveBoard.RowTitle(SaveSlotRef.Auto, new SlotSummaryReading.Empty()));
+    var named = new SaveSummary { Name = "骑士团", MapId = "m" };
+    run.Equal("骑士团", SaveBoard.RowTitle(3, new SlotSummaryReading.Ok(named)));
+    var unnamed = new SaveSummary { MapId = "m" };
+    run.Equal("存档槽 4", SaveBoard.RowTitle(3, new SlotSummaryReading.Ok(unnamed)));
+    run.Equal("存档槽 4", SaveBoard.RowTitle(3, new SlotSummaryReading.Empty()));
+
+    // 2026-10-19 21:04 本地时间 → epoch 毫秒 → 再格式化回来。
+    var at = new DateTimeOffset(2026, 10, 19, 21, 4, 0, DateTimeOffset.Now.Offset).ToUnixTimeMilliseconds();
+    run.Equal("2026-10-19 21:04", SaveBoard.FormatSavedAt(at));
+    run.Equal("", SaveBoard.FormatSavedAt(null));
+});
+
+run.Case("读档准备：升级+旧道具迁移，职业与落点校验", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var storyClasses = JsonSerializer.Deserialize<StoryClassCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "story-classes.json")))!;
+    var world = JsonSerializer.Deserialize<WorldIndex>(
+        File.ReadAllText(Path.Combine(root, "content", "world.json")))!;
+    var firstMap = world.Maps[0];
+
+    // 职业不在表里 → 拒读（原版第一道校验）。
+    var alien = MakeGame();
+    alien.Summary.ClassId = "no-such-class";
+    alien.World = new JsonObject { ["location"] = new JsonObject { ["map"] = firstMap.Id, ["x"] = 100, ["y"] = 100, ["facing"] = "south" } };
+    run.Throws(() => SavedGameUpgrades.PrepareSavedGame(alien, storyClasses, world), "存档记录的职业在当前内容里不存在");
+
+    // 地图不存在、朝向非法 → 拒读。
+    var badMap = MakeGame();
+    badMap.Summary.ClassId = storyClasses.Classes[0].Id;
+    badMap.Summary.MapId = "no-such-map";
+    badMap.World = new JsonObject { ["location"] = new JsonObject { ["map"] = "no-such-map", ["x"] = 1, ["y"] = 1, ["facing"] = "south" } };
+    run.Throws(() => SavedGameUpgrades.PrepareSavedGame(badMap, storyClasses, world), "存档记录的地图或位置无效");
+
+    var badFacing = MakeGame();
+    badFacing.Summary.ClassId = storyClasses.Classes[0].Id;
+    badFacing.Summary.MapId = firstMap.Id;
+    badFacing.World = new JsonObject { ["location"] = new JsonObject { ["map"] = firstMap.Id, ["x"] = 1, ["y"] = 1, ["facing"] = "up" } };
+    run.Throws(() => SavedGameUpgrades.PrepareSavedGame(badFacing, storyClasses, world), "存档记录的地图或位置无效");
+
+    // 合法档：位置与地图条目原样带出。
+    var good = MakeGame();
+    good.Summary.ClassId = storyClasses.Classes[0].Id;
+    good.Summary.MapId = firstMap.Id;
+    good.World = new JsonObject { ["location"] = new JsonObject { ["map"] = firstMap.Id, ["x"] = 123.5, ["y"] = 66, ["facing"] = "north" } };
+    var prepared = SavedGameUpgrades.PrepareSavedGame(good, storyClasses, world);
+    run.Equal(SaveGameStore.SaveFormat, prepared.Game.Format, "升级到当前版本");
+    run.Equal(firstMap.Id, prepared.MapId);
+    run.Equal(123.5, prepared.X);
+    run.Equal("north", prepared.Facing);
+    run.Equal(firstMap.Id, prepared.Map.Id);
+});
+
 // ---------- 自动存档（对照 src/application/auto-save.ts） ----------
 
 

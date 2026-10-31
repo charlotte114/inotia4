@@ -98,6 +98,12 @@ public partial class WorldScene : Node2D
     /// <summary>自动存档（原版 <c>main.ts</c> 的 <c>autoSaver</c>）：四种触发合并低频写入。</summary>
     private AutoSaver _autoSaver = null!;
 
+    /// <summary>系统页与存读档（原版 <c>story-ui</c> 的 system／save／load 三页）。</summary>
+    private SystemPanel _systemPanel = null!;
+
+    /// <summary>最近一次手动保存落在哪个槽（原版 <c>app.saveSlot</c>）；自动槽不算。</summary>
+    private SaveSlotRef? _currentSaveSlot;
+
     // ── 人物数值 ──────────────────────────────────────────────────────────
     private CharacterPanel _panel = null!;
 
@@ -906,6 +912,52 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
+    /// 摘要与快照的唯一捕获口：手动保存与自动存档共用（原版 <c>captureSaveRecord</c>）。
+    /// 世界还没就绪（换图、未进图）时返回 null；Godot 版暂无世界快照，先记最小落点。
+    /// </summary>
+    private SaveGame? CaptureSaveGame()
+    {
+        if (_map is null) return null;
+        var world = SaveWorldPlaceholder.Location(_map.Id, _position.X, _position.Y, _player.Facing);
+        return SaveGameStore.CaptureSaveGame(_session, world, SaveSummaryOf());
+    }
+
+    /// <summary>
+    /// 读一个槽：读档→升级→校验→恢复会话→按存档落点进图。原版把这套拆在
+    /// <c>resumeSlot</c>（SavedGameLoader 的 prepare/install 两段式，含中断）里；
+    /// Godot 版没有场景替换管线，先做原地恢复——世界快照（敌人、宝箱、剧情现场）
+    /// 不在存档里，进图后是初始状态，这是已知差异。成功返回 null，失败返回提示。
+    /// </summary>
+    private string? LoadFromSlot(SaveSlotRef reference)
+    {
+        if (_saveSlots.Inspect(reference) is not SlotReading.Ok ok)
+            return "存档读取失败。";
+        try
+        {
+            var prepared = SavedGameUpgrades.PrepareSavedGame(ok.Game, _loader.StoryClasses, _loader.World);
+
+            // 菜单都关掉再动会话：恢复途中的面板还攥着旧状态（原版 install 前先 stopCurrent）。
+            if (_bagPanel is { IsOpen: true }) _bagPanel.Close();
+            if (_shopPanel is { IsOpen: true }) _shopPanel.Close();
+            if (_craftPanel is { IsOpen: true }) _craftPanel.Close();
+            if (_skillPanel is { IsOpen: true }) _skillPanel.Close();
+            if (_statusPanel is { IsOpen: true }) _statusPanel.Close();
+            if (_questPanel is { IsOpen: true }) _questPanel.Close();
+            if (_systemPanel is { IsOpen: true }) _systemPanel.Close();
+
+            SaveGameStore.RestoreSaveGame(_session, prepared.Game);
+            _currentSaveSlot = reference.IsAuto ? _currentSaveSlot : reference;
+            LoadMap(prepared.MapId, new Vec2((float)prepared.X, (float)prepared.Y), prepared.Facing);
+            return null;
+        }
+        catch (Exception error)
+        {
+            GD.PushWarning("读档失败：", error.Message);
+            return error.Message;
+        }
+    }
+
+    /// <summary>
     /// 存档摘要的唯一捕获口：职业名与立绘在存档时就展开，标题页读档不必再加载职业目录
     /// （原版 <c>saveSummaryOf</c>）。立绘先存素材键，读档页用同一张 <c>MenuPanels</c> 表取回纹理。
     /// </summary>
@@ -923,7 +975,8 @@ public partial class WorldScene : Node2D
     private bool IsAnyPanelOpen() =>
         _bagPanel is { IsOpen: true } || _shopPanel is { IsOpen: true } ||
         _craftPanel is { IsOpen: true } || _skillPanel is { IsOpen: true } ||
-        _statusPanel is { IsOpen: true } || _questPanel is { IsOpen: true };
+        _statusPanel is { IsOpen: true } || _questPanel is { IsOpen: true } ||
+        _systemPanel is { IsOpen: true };
 
     public override void _Notification(int what)
     {
@@ -935,14 +988,7 @@ public partial class WorldScene : Node2D
     /// <summary>自动存档端口：世界场景自己当「应用」（原版 main.ts 里 startAutoSave 传的那组回调）。</summary>
     private sealed class AutoSavePorts(WorldScene scene) : IAutoSavePorts
     {
-        public SaveGame? Capture()
-        {
-            // 世界还没就绪（换图、未进图）时让这一次不写；Godot 版暂无世界快照，先记最小落点。
-            if (scene._map is null) return null;
-            var world = SaveWorldPlaceholder.Location(
-                scene._map.Id, scene._position.X, scene._position.Y, scene._player.Facing);
-            return SaveGameStore.CaptureSaveGame(scene._session, world, scene.SaveSummaryOf());
-        }
+        public SaveGame? Capture() => scene.CaptureSaveGame();
 
         public void Write(SaveGame game) => scene._saveSlots.Write(SaveSlotRef.Auto, game);
 
@@ -1227,6 +1273,8 @@ public partial class WorldScene : Node2D
         if (page != SkillPanel.Page && _skillPanel is { IsOpen: true }) _skillPanel.Close();
         if (page != StatusPanel.Page && _statusPanel is { IsOpen: true }) _statusPanel.Close();
         if (page != QuestPanel.Page && _questPanel is { IsOpen: true }) _questPanel.Close();
+        var systemPages = page is SystemPanel.PageSystem or SystemPanel.PageSave or SystemPanel.PageLoad;
+        if (!systemPages && _systemPanel is { IsOpen: true }) _systemPanel.Close();
 
         switch (page)
         {
@@ -1242,10 +1290,33 @@ public partial class WorldScene : Node2D
             case QuestPanel.Page:
                 if (_questPanel is { IsOpen: false }) ToggleQuests();
                 break;
+            case SystemPanel.PageSystem:
+            case SystemPanel.PageSave:
+            case SystemPanel.PageLoad:
+                if (_systemPanel is { IsOpen: true }) _systemPanel.ShowPage(page);
+                else ToggleSystem(page);
+                break;
             default:
-                GD.Print($"[menu] 页签「{page}」还没搬（见 PORTING.md 待迁移第 3 条）");
+                GD.Print($"[menu] 页签「{page}」还没搬（见 PORTING.md 待迁移清单）");
                 break;
         }
+    }
+
+    /// <summary>开系统页。三个子页（系统／存档槽／读取存档）共用一块面板，页内自己切。</summary>
+    private void ToggleSystem(string page)
+    {
+        _systemPanel.Open(new SystemPanelContext(
+            _saveSlots, _loader.MenuPanels, _loader.Interface.Assets,
+            path => _heroLease.Texture(path),
+            CaptureSaveGame,
+            LoadFromSlot,
+            Saved: reference => _currentSaveSlot = reference,
+            Deleted: reference =>
+            {
+                if (_currentSaveSlot == reference) _currentSaveSlot = null;
+            },
+            ShowPage: ShowMenuPage,
+            CloseRequested: () => _systemPanel.Close()), page);
     }
 
     /// <summary>开／收任务页。面板只读任务簿，不改任何任务状态。</summary>
@@ -2073,6 +2144,10 @@ public partial class WorldScene : Node2D
         // 任务页：只读任务簿的分组视图，页签或调试参数打开。
         _questPanel = new QuestPanel { Name = "Quests" };
         layer.AddChild(_questPanel);
+
+        // 系统页与存读档：原版 story-ui 的 system／save／load 三页共用这一组弹层。
+        _systemPanel = new SystemPanel { Name = "System" };
+        layer.AddChild(_systemPanel);
 
         _story = new StoryDirector(_loader.Campaign, _journal, _bag, _session, new SceneWorldCommands(this));
         _tracker = new QuestTracker(_loader.Campaign, _journal);

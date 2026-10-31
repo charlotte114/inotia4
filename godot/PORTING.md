@@ -148,13 +148,14 @@ godot/
 
 ## 接手点（本轮结束时的状态）
 
-前两轮搬完角色卡、名册与存档域层；这一轮把**存档接进了场景**（见下节）。
+前三轮搬完角色卡、名册、存档域层与自动存档；这一轮把**系统页与存读档界面**搬完（见下节）。
 下一轮从下面任一处接：
 
-- **系统页与读档流程**（收益最大）：自动存档已在写 `user://saves/inotia4.story.v1.auto.json`，
-  缺的是把它读回来——系统页（存／读／改名／删除十个手动槽与自动槽的界面）、标题页「继续游戏」
-  读档开局（原版 `saved-game-loader.ts` + `prepareSavedGame` 的场景装配）、`Session.Moved` 之后
-  位置写入 `World.location` 的映射。
+- **读档流程的完整版**（收益最大）：游戏内读档已通（原地恢复 + 按存档落点进图），缺的是
+  标题页「继续游戏」读档开局（原版 `saved-game-loader.ts` 的 prepare/install 两段式与中断处理，
+  Godot 版还没有场景替换管线）与 `prepareSavedGame` 的场景快照校验（等世界快照系统）。
+- **设置页**（系统页里那枚「设置」还只是占位）：`renderSettings` 的声音／画面／操作设置，
+  Godot 版还没有音频与显示设置系统，随音频迁移一起做。
 - **队伍页**（收益最直接）：`PartyRoster` 的域层已经齐了，缺的是菜单第四页的版面与按钮。
   版面参考 `src/ui/story-ui.ts` 的 `renderParty`。
 - **人物页/背包页认 `selectedMemberId`**：现在两页固定按主角渲染；原版按当前操控的成员渲染，
@@ -165,7 +166,7 @@ godot/
 
 ```bash
 dotnet build godot/InotiaStory.csproj
-dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 129 条，应全绿
+dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 132 条，应全绿
 "D:/Godot/…/Godot_v4.5.1-stable_mono_win64_console.exe" --path godot --headless -- --autoplay --exitcheck
 ```
 
@@ -375,6 +376,39 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 129 条�
 - 原版 `enabled()` 里的 `debugFocusQuest`（GM 调试现场停写）没有对应物——Godot 版还没有
   GM 调试现场机制；竞技场演示局（`--arena`）不写。
 
+## 本轮：系统页与存读档界面（对照 `src/ui/story-ui.ts` 的 system/save/load 三页 + `save-board.ts`）
+
+- **`domain/SaveBoard.cs`**（逐条照搬 `ui/phaser/save-board.ts` 的纯逻辑部分，放进域层是为了
+  能脱离引擎测试）：`SAVE_BOARD` 几何（668×530 面板、634×150 行、166 行距、17 内缩、668×184 行框）、
+  `SaveBoardLayout`（自动槽 56 起、列表 222 起、滚动区 386 高）、`NewestFirstSlots`
+  （按写入时间倒序、空槽与坏档按槽号垫底，每槽只读一次）、`RowTitle`、`FormatSavedAt`
+  （本地时区手工补零）。立绘高 126、EMPTY 图 173×68、行内控件列宽 96+20 也照抄。
+- **`domain/SavedGameUpgrades.PrepareSavedGame`**（照搬 `prepareSavedGame` 的可搬部分）：
+  升级到当前版本 → 迁移旧道具 → 职业存在性校验 → 落点（地图存在、摘要地图一致、坐标有限、
+  朝向四向）校验；原版的新建会话改由场景层做（Godot 会话由 WorldScene 装配后走
+  `RestoreSaveGame`），场景快照两段校验缺席（世界 JSON 透传，等快照系统）。
+- **`scripts/Ui/SystemPanel.cs`**：系统页（保存游戏／读取存档／设置／返回主菜单四项，
+  间距按条数收缩）+ 存档槽/读取存档两页（自动槽置顶只读，手动槽滚动区 newest-first；
+  行内画立绘、自定义名、地图名、LV·职业、存档时间；空槽画 EMPTY 图；ok 槽有改名/删除、
+  坏档只剩删除）。确认弹层三条（读取覆盖进度／覆盖存档／删除不可恢复）与提示弹层
+  （保存成功/失败/当前地图无法存档）走 `PanelGfx.NativeMessage`；改名是弹层框 + LineEdit。
+  页签只在系统页画（save/load 两页没有页签，原版同）。
+- **WorldScene 接线**：`ShowMenuPage` 增加 system/save/load 三页；捕获口收敛为
+  `CaptureSaveGame()`（自动存档与手动保存共用，原版 `captureSaveRecord`）；`_currentSaveSlot`
+  记最近一次手动保存的槽（删除时清掉，原版 `app.saveSlot`）；读档 `LoadFromSlot`：
+  Inspect → PrepareSavedGame → 关全部面板 → RestoreSaveGame → 按存档落点 LoadMap。
+- **实测**：`--autoplay --hold` 冒烟（临时旗标，验后已删）：写槽 0 后金币 +1234 再读档，
+  金币回滚到存档值、按落点重新进图；132 条域测试全绿；exitcheck 回归通过。
+
+**本轮的已知差异**：
+
+- 游戏内读档是**原地恢复**：世界快照（敌人、宝箱、剧情现场、地面掉落）不在存档里，
+  读档进图后地图是初始状态；原版是整个场景按快照重建。等世界快照系统迁移后换 prepare/install 两段式。
+- 系统页的「设置」「返回主菜单」先按原样列出，点了如实打印未迁移（设置页随音频系统一起搬）。
+- 原版改名用手机系统键盘（`prompt.show`），Godot 版用弹层 LineEdit；清洗口径同一份
+  `SanitizeSaveName`（中文、英文、数字，12 字上限）。
+- 原版 `busy`/`request` 的读档中断保护（AbortController）属于场景替换管线，原地恢复用不上。
+
 ## 待迁移（按依赖顺序）
 
 1. **队伍页**（菜单第四个页签）。名册与上阵的域层已经齐了（`PartyRoster`），缺的是那一页的版面与
@@ -387,11 +421,10 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 129 条�
 5. **商店页剩下的两处**：格子拖动（买卖都是点选，原版也没有拖）、按数量买卖时的长按连加
    （原版 `count-left/right` 只认点击，本作同）。NPC 的 `objective` 字段还没搬，所以商人判定少了那一条。
 6. **加载页**。当前切图只有 0.28 秒黑场，贴图解码是同步的，大地图会有一下卡顿。
-7. **存档的界面与场景层接线**。域层已搬完（见「本轮：存档域层」节）；剩下的是把
-   `SaveSlots` 接到系统页（存／读／改名／删除的界面）与标题页（读档开局）、
-   WorldScene 挂上 `Journal`／`Skills` 两个新成员、自动存档
-   （`application/auto-save.ts`）以及 `prepareSavedGame` 的完整版——它的场景快照校验
-   （`validateSceneSnapshot`／`prepareCombatRestore`）要等世界快照系统迁移。
+7. **存档的收尾**。域层、自动存档、系统页存／读／改名／删除都已搬完（见「本轮：系统页与存读档界面」节）；
+   剩下标题页「继续游戏」读档开局（`saved-game-loader.ts` 的 prepare/install 两段式）、
+   设置页、以及 `prepareSavedGame` 的场景快照校验（`validateSceneSnapshot`／`prepareCombatRestore`，
+   等世界快照系统迁移）。
 8. **Android 导出**。导出时只复制被引用的素材，否则 192MB 会整包进 APK。中文字体已用 `SystemFont` 解决，
    导出时确认系统字体可用。
 9. **剧本里的 `item-drop`／`skill`／`map-visible` 三种命令**仍记进跳过清单：前两种要地面掉落与技能系统，
