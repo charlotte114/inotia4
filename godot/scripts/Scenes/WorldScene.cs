@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Godot;
 using InotiaStory.Application;
 using InotiaStory.Domain;
+using InotiaStory.Domain.Audio;
 using InotiaStory.Domain.Character;
 using InotiaStory.Domain.Combat;
 using InotiaStory.Domain.Content;
@@ -85,6 +86,9 @@ public partial class WorldScene : Node2D
 
     /// <summary>操作方式偏好（移动方式）。</summary>
     private ControlSettings _controlSettings = null!;
+
+    /// <summary>音频：目录、两条循环轨与音效池。对应原版 <c>app.audio</c>。</summary>
+    private GameAudio? _audio;
 
     /// <summary>键位编辑器（原版 <c>ControlLayoutEditor</c>）。</summary>
     private ControlLayoutEditor? _layoutEditor;
@@ -757,17 +761,32 @@ public partial class WorldScene : Node2D
         if (unsupported.Count > 0)
             GD.Print($"[storyaudit] 演出缺类型：{string.Join(", ", unsupported)}");
 
-        GetTree().Quit();
+        QuitGame();
     }
 
     public override void _ExitTree()
     {
         _heroLease?.Dispose();
         _mapLease?.Dispose();
+        // 音频的解码缓存是 Resource，不随节点树回收；这里兜底再收一次
+        // （正常路径是退出前先调 QuitGame，见那里）。
+        _audio?.Shutdown();
+        _audio = null;
+        PanelGfx.UiSound = null;
     }
 
     /// <summary>
-    /// 租约回归：连续切若干张图再原路走回来，贴图数必须回到基线。
+    /// 退出游戏。音频要先收尾再交给引擎：Godot 退出时先清节点、后清 Resource，
+    /// 正在循环的 MP3 流要到播放器停下之后才回收，否则会被算成 ObjectDB 泄漏。
+    /// </summary>
+    private void QuitGame(int exitCode = 0)
+    {
+        _audio?.Shutdown();
+        _audio = null;
+        GetTree().Quit(exitCode);
+    }
+
+    /// <summary>租约回归：连续切若干张图再原路走回来，贴图数必须回到基线。
     /// 回不去就说明有租约没还——这正是「切图不释放」那个洞的守门用例。
     /// </summary>
     private void RunTextureAudit(int mapCount)
@@ -2075,6 +2094,38 @@ public partial class WorldScene : Node2D
         // 页面即将隐藏、进程可能被系统回收时同步写一次自动存档（原版 flushForBackground）。
         if (what == (int)NotificationWMCloseRequest || what == (int)NotificationApplicationPaused)
             _autoSaver?.FlushForBackground((long)Time.GetTicksMsec());
+
+        // 应用被挂起（切到后台、被系统暂停）时新起的音效与循环轨都不该出声。
+        // 原版对应 <c>app.suspended</c>（document.hidden 或竖屏），由 main.ts 的
+        // setSuspended 调 <c>sound.pauseAll()</c>／<c>resumeAll()</c>。
+        if (what == (int)NotificationApplicationPaused) _audioSuspended = true;
+        else if (what == (int)NotificationApplicationResumed) _audioSuspended = false;
+    }
+
+    /// <summary>应用是否被挂起（原版 <c>app.suspended</c>）。音频据此不出声。</summary>
+    private bool IsAudioSuspended() => _audioSuspended;
+
+    private bool _audioSuspended;
+
+    /// <summary>进剧情前记下的正式世界音轨；剧本收尾时恢复。原版 story-presenter 的 baseline.audio。</summary>
+    private (string? Music, string? Ambience)? _storyAudioBaseline;
+
+    /// <summary>
+    /// 把正式世界的音轨恢复回去。原版在剧本快照回滚与收尾两处都调
+    /// <c>restoreStoryAudio(baseline.audio)</c>；目录里已没有那条音乐时只警告、不中断。
+    /// </summary>
+    private void RestoreStoryAudioBaseline()
+    {
+        if (_storyAudioBaseline is not { } baseline) return;
+        _storyAudioBaseline = null;
+        try
+        {
+            _audio?.RestoreStoryAudio(baseline.Music, baseline.Ambience);
+        }
+        catch (InvalidOperationException error)
+        {
+            GD.PushWarning($"[story] 恢复音轨失败：{error.Message}");
+        }
     }
 
     /// <summary>自动存档端口：世界场景自己当「应用」（原版 main.ts 里 startAutoSave 传的那组回调）。</summary>
@@ -2270,6 +2321,10 @@ public partial class WorldScene : Node2D
         // 会话进图：宝箱、商店、敌人状态各自按「换没换图」结算，同样要早于投影——
         // 否则投影看到的还是上一张图的宝箱开启记录与访问序号。
         _session.EnterMap(mapId, spawn, facing, _map.EnemySpawns);
+
+        // 进图换 BGM／环境音。原版 audio.enterMap 在场景转场时调；地图记录里两项都为 null
+        // 表示「保留当前」，所以只在该图有配置时才换。
+        _audio?.EnterMap(mapId);
 
         var entities = MapLayerRenderer.Build(_map, _loader.PropFiles(), _mapLease, _mapRoot);
         _entities = entities;
@@ -2509,6 +2564,8 @@ public partial class WorldScene : Node2D
             ExitToTitle: () => TitleRequest?.Invoke(),
             Display: _displaySettings,
             Controls: _controlSettings,
+            Audio: _audio?.Settings,
+            SetAudio: (channel, enabled) => _audio?.SetEnabled(channel, enabled),
             OpenControlEditor: OpenControlEditor), page);
     }
 
@@ -2963,6 +3020,8 @@ public partial class WorldScene : Node2D
         if (target is null) return;
 
         var hit = HitResolver.RollPhysical(_playerFighter, target.Fighter, _random.NextDouble);
+        // 命中反馈音效（原版 playerHit）：武器种类取主手，落空／暴击／被格挡／普通各有对应声。
+        _audio?.PlayerHit(_panel.WeaponKind, HitKindName(hit.Kind), target.EnemyInfo.Id);
         if (hit.Kind == HitKind.Miss)
         {
             SpawnDamageText(target.Position, "miss", new Color(0.8f, 0.8f, 0.8f));
@@ -3047,12 +3106,30 @@ public partial class WorldScene : Node2D
         MoveEnemy(enemy, 1f / 60f);
     }
 
+    /// <summary>
+    /// 命中种类转成原版 <c>PhysicalHit['kind']</c> 的字符串。音频表按这套名字分支：
+    /// <c>miss</c>／<c>hit</c>／<c>critical</c> 之外（盾挡、武器格挡）一律算「被格挡」。
+    /// </summary>
+    private static string HitKindName(HitKind kind) => kind switch
+    {
+        HitKind.Miss => "miss",
+        HitKind.Critical => "critical",
+        HitKind.Hit => "hit",
+        HitKind.ShieldBlock => "shield-block",
+        HitKind.WeaponBlock => "weapon-block",
+        _ => "hit",
+    };
+
     /// <summary>敌人的一次命中结算（原版 <c>world-combat</c> 的 contact → settleHit 的敌人侧）。</summary>
     private void SettleEnemyContact(EnemyNode enemy, string targetId, string hand)
     {
         if (targetId != PlayerCombatId) return;
 
         var hit = HitResolver.RollPhysical(enemy.Fighter, _playerFighter, _random.NextDouble);
+        // 怪物出手音效（原版 commitAttack 里按施法者 id 调 monsterAttack）。
+        _audio?.MonsterAttack(enemy.EnemyInfo.Id);
+        // 打在我方身上的盾挡有专门一声（原版 `hit.kind==='shield-block' && memberOf(target)`）。
+        if (hit.Kind == HitKind.ShieldBlock) _audio?.ShieldBlock();
         if (hit.Kind == HitKind.Miss)
         {
             SpawnDamageText(new Vector2(_position.X, _position.Y), "miss", new Color(0.8f, 0.8f, 0.8f));
@@ -3430,6 +3507,8 @@ public partial class WorldScene : Node2D
         CancelEnemyAction(enemy);
         _enemies.Remove(enemy);
         _threat?.RemoveActor(enemy.CombatId);
+        // 死亡音效（原版在 deferDefeat 确认死亡那一处调 monsterDeath）。
+        _audio?.MonsterDeath(enemy.EnemyInfo.Id);
         GD.Print($"[arena] 击倒 {enemy.EnemyInfo.Name}");
 
         // 名册里的怪要记死亡：一次性生成点记永久死亡，其余按 60 秒复活计时
@@ -3491,9 +3570,11 @@ public partial class WorldScene : Node2D
             return;
         }
 
-        // 升级：经验清零、生命魔力回满、面板按新等级重算（原版 outcomes.levelUp 的画面上没有音效层）。
+        // 升级：经验清零、生命魔力回满、面板按新等级重算。
+        // 原版 world-combat 在 levelUp 之后调 audio.playerLevelUp()，这里照做。
         RefreshCharacterFromBag();
         SetPlayerHealth(PlayerMaxHealth);
+        _audio?.PlayerLevelUp();
         GD.Print($"[exp] +{reward}（{enemy.EnemyInfo.Name}）→ 升到 {after} 级，" +
                  $"血 {PlayerMaxHealth}，攻 {_panel.PhysicalAttack}");
     }
@@ -3958,6 +4039,7 @@ public partial class WorldScene : Node2D
             {
                 var quest = _loader.Campaign.FindQuest(plan.QuestId)!;
                 QuestRules.Accept(_loader.Campaign, _journal, _bag, plan.QuestId);
+                _audio?.Ui("questStart");
                 if (quest.OnAcceptItems.Length > 0)
                     GD.Print($"[quest] 发放任务物品：{string.Join("，", quest.OnAcceptItems.Select(i => $"{i.Item}×{i.Quantity}"))}");
                 await _questPopup.ShowAsync(quest, "start");
@@ -3977,6 +4059,7 @@ public partial class WorldScene : Node2D
                     return;
                 }
 
+                _audio?.Ui("questComplete");
                 await _questPopup.ShowAsync(quest, "complete", receipt);
                 return;
             }
@@ -4017,6 +4100,8 @@ public partial class WorldScene : Node2D
             return rolled;
         }, chest.OneTime);
         if (result is null) return;
+
+        _audio?.Ui("chestOpen");
 
         // 开过的箱子当场退出交互（原版 disableInteractive + movement.setEnabled(false)）。
         _npcs.Remove(chest);
@@ -4452,6 +4537,14 @@ public partial class WorldScene : Node2D
         _displaySettings = new DisplaySettings(ReadUserText, WriteUserText);
         _controlSettings = new ControlSettings(ReadUserText, WriteUserText);
 
+        // 音频：目录（audio.json）+ 音乐／音效两个开关。原版在音频场景里建、播放跨场景；
+        // 这里挂在世界场景上——它活得和世界一样久，切图不会重建。
+        _audio = new GameAudio(this, _loader.Audio, new AudioSettings(ReadUserText, WriteUserText),
+            () => IsAudioSuspended());
+        _audio.PrepareUi();
+        // 菜单按钮统一经 PanelGfx.Hit 建，选中音挂在那一个入口上（原版挂全局事件总线）。
+        PanelGfx.UiSound = name => _audio?.Ui(name);
+
         _stick = new VirtualStick { Name = "VirtualStick" }
             .Skin(_loader.ControlSkin)
             .TextureOf(path => _heroLease.Texture(path))
@@ -4638,6 +4731,12 @@ public partial class WorldScene : Node2D
         _storyPlaying = true;
         _dialogue.AutoAdvance = _autoStory;
 
+        // 进剧情：先记下正式世界的音轨，再把两条循环轨停掉（原版 audio.enterStory）。
+        // 剧情自己按剧本点音乐与音效；收尾时把这一份恢复回去
+        // （原版 story-presenter 的 snapshot.audio 就是干这个的）。
+        _storyAudioBaseline ??= _audio?.CaptureStoryAudio();
+        _audio?.EnterStory();
+
         // 无头模式没有画面，走位直接落位；--autoplay 要验证真实走位，所以不瞬移。
         _stage.Instant = DisplayServer.GetName() == "headless";
 
@@ -4687,6 +4786,8 @@ public partial class WorldScene : Node2D
         _dialogue.Close();
         _storyPlaying = false;
         CommitStage();
+        // 剧本收尾：把正式世界的音轨恢复回去（原版 story-presenter 的 baseline.audio）。
+        RestoreStoryAudioBaseline();
         _autoSaver.Request(AutoSaveReason.StoryEvent, (long)Time.GetTicksMsec());
 
         // 停在遭遇战：事件尚未完成，不记 done、不触发自动退出（自动模式上面已经直接判胜）。
@@ -4870,14 +4971,47 @@ public partial class WorldScene : Node2D
                 return;
             }
 
-            case "effect":
+            // 剧情音频三种：放一条音效、停掉剧情音频、点播 BGM。
+            // 对应 story-presenter 的 sound／stop-audio／music 三个分支。
             case "sound":
+                _audio?.Effect(StoryType.Text(item, "sound"));
+                return;
+
             case "stop-audio":
-            case "location-effect":
+                _audio?.StopStoryAudio();
+                return;
+
+            case "music":
+            {
+                // 原版 `music` 的载荷是 `{ sound: string | null }`；null 表示停。
+                var track = item.TryGetProperty("sound", out var sound) &&
+                            sound.ValueKind == JsonValueKind.String
+                    ? sound.GetString()
+                    : null;
+                try
+                {
+                    _audio?.SetStoryMusic(track);
+                }
+                catch (InvalidOperationException error)
+                {
+                    // 剧本引用了目录里没有的 BGM：记类型，别让整段剧情停演。
+                    _unsupportedStoryTypes.Add($"music({track})");
+                    GD.PushWarning($"[story] {error.Message}");
+                }
+
+                return;
+            }
+
+            // 地图效果开关（原版 0x32／0x33 写 MAP_nBaseEffect）：按 BT.601 亮度重新着色。
             case "map-effect":
+                _stage.SetMapEffect(StoryType.Bool(item, "enabled"));
+                return;
+
+            case "effect":
+            case "location-effect":
             case "refresh-appearance":
             case "world-object":
-                // 特效、音频与世界物件各自需要一层系统，先记类型不静默跳过。
+                // 特效与世界物件各自需要一层系统，先记类型不静默跳过。
                 _unsupportedStoryTypes.Add(StoryType.Of(item));
                 return;
 

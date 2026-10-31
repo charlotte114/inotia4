@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using InotiaStory.Domain;
+using InotiaStory.Domain.Audio;
 using InotiaStory.Domain.Content;
 using InotiaStory.Domain.Ui;
 
@@ -30,6 +31,10 @@ public sealed record SystemPanelContext(
     DisplaySettings? Display = null,
     /// <summary>操作方式偏好（移动方式）；原版 <c>controlSettings</c>。</summary>
     ControlSettings? Controls = null,
+    /// <summary>音频偏好（音乐／音效两个开关）；原版 <c>audio.settings</c>。</summary>
+    AudioSettings? Audio = null,
+    /// <summary>切换音频开关后立刻重算循环轨（原版 <c>audio.setEnabled</c>）。</summary>
+    Action<string, bool>? SetAudio = null,
     /// <summary>打开键位编辑器（原版 <c>openControlEditor</c>）。</summary>
     Action? OpenControlEditor = null)
 {
@@ -265,7 +270,9 @@ public partial class SystemPanel : Control
     /// 设置页（原版 <c>renderSettings</c>）：标题居中于内容块 x=473，行距 90，
     /// 条目挂在 960×431 的滚动区上，内容高 700（末尾是「操作设置」）。
     ///
-    /// 音乐／音效两行在原版就带 <c>if(audio)</c> 守卫：音频系统没迁，这两行自然缺席。
+    /// 次序照原版：音乐（80）、音效（170）、帧率显示（260）、暴击光效（350）、全屏（440）、
+    /// 移动方式（530）、操作设置（620）。音乐／音效两行在原版带 <c>if(audio)</c> 守卫，
+    /// 这里同样在音频层缺席时整行不画。
     /// </summary>
     private void RenderSettings(SystemPanelContext context)
     {
@@ -289,6 +296,23 @@ public partial class SystemPanel : Control
 
         var display = context.Display;
         var controls = context.Controls;
+        var audio = context.Audio;
+
+        // 音乐／音效：原版这两行读 audio.settings，点一下就翻转并立刻重算循环轨。
+        if (audio is not null)
+        {
+            Row(content, context, "音乐", 80f, audio.Music ? "开启" : "关闭", () =>
+            {
+                context.SetAudio?.Invoke("music", !audio.Music);
+                Render();
+            });
+
+            Row(content, context, "音效", 170f, audio.Effects ? "开启" : "关闭", () =>
+            {
+                context.SetAudio?.Invoke("effects", !audio.Effects);
+                Render();
+            });
+        }
 
         // 帧率显示（默认开）
         Row(content, context, "帧率显示", 260f, display?.Fps != false ? "开启" : "关闭",

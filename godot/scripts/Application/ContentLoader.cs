@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using InotiaStory.Domain;
+using InotiaStory.Domain.Audio;
 using InotiaStory.Domain.Content;
 using InotiaStory.Domain.Party;
 using InotiaStory.Domain.Story;
@@ -45,6 +46,7 @@ public sealed class ContentLoader
     private StoryInterfaceAssets? _interface;
     private StoryClassCatalog? _storyClasses;
     private CompanionCatalog? _companions;
+    private AudioCatalog? _audio;
     private readonly Dictionary<string, MapDefinition> _maps = new();
 
     public WorldIndex World => _world ??= Read<WorldIndex>("content/world.json");
@@ -172,6 +174,12 @@ public sealed class ContentLoader
     /// </summary>
     public CompanionCatalog Companions =>
         _companions ??= Read<CompanionCatalog>("content/companions.json");
+
+    /// <summary>
+    /// 音频目录（13 首 BGM、170 条音效、武器与怪物反馈表，约 140 KB）。
+    /// 建音频层时才解析一次。
+    /// </summary>
+    public AudioCatalog Audio => _audio ??= Read<AudioCatalog>("content/audio.json");
 
     public MapDefinition LoadMap(string mapId)
     {

@@ -3,6 +3,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using InotiaStory.Domain;
+using InotiaStory.Domain.Audio;
 using InotiaStory.Domain.Character;
 using InotiaStory.Domain.Combat;
 using InotiaStory.Domain.Content;
@@ -7374,6 +7375,145 @@ string CanonicalJson(JsonElement item)
         _ => throw new Exception($"基准里有未知的命令种类：{kind}"),
     };
 }
+
+run.Case("音频：目录按真实 audio.json 解析，武器与怪物反馈表齐备", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var catalog = JsonSerializer.Deserialize<AudioCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "audio.json")))!;
+
+    run.Equal(3, catalog.Version, "目录版本");
+    run.Equal("BGM09", catalog.MenuMusic, "菜单音乐");
+    run.Equal(13, catalog.Music.Count, "十三首 BGM");
+    run.Equal(170, catalog.Effects.Count, "一百七十条音效");
+    run.Equal(54, catalog.Skills.Count, "五十四门技能音效");
+
+    // 每条 BGM 与环境音都要能在 effects／music 表里找到路径。
+    foreach (var (id, path) in catalog.Music)
+        run.True(path.Length > 0, $"{id} 的 BGM 路径为空");
+    foreach (var (map, entry) in catalog.Maps)
+    {
+        if (entry.Music is { Length: > 0 } music)
+            run.True(catalog.Music.ContainsKey(music), $"{map} 引用了不存在的 BGM {music}");
+        if (entry.Ambience is { Length: > 0 } ambience)
+            run.True(catalog.Effects.ContainsKey(ambience), $"{map} 引用了不存在的环境音 {ambience}");
+    }
+
+    // 十种武器都有反馈表；徒手没有落空声（原版就是 null）。
+    run.Equal(10, catalog.Combat.Weapons.Count, "十种武器的反馈表");
+    run.True(catalog.Combat.Weapons["unarmed"].Miss is null, "徒手没有落空声");
+    run.True(catalog.Combat.Weapons["longsword"].Normal.Length == 2, "长剑两种普通命中音");
+    run.Equal(8, catalog.Combat.Weapons["longsword"].Normal[0].Weight, "长剑主音权重 8");
+    run.Equal(2, catalog.Combat.Weapons["longsword"].Normal[1].Weight, "长剑副音权重 2");
+
+    // 界面音效十一项都要有名字。
+    foreach (var key in new[] { "open", "move", "select", "questStart", "questComplete",
+                 "heal", "loot", "itemMove", "chestOpen", "enchant", "craft" })
+        run.True(catalog.Ui.Of(key).Length > 0, $"界面音效 {key} 为空");
+    run.Equal("UI_Menu_select", catalog.Ui.Of("select"), "选中音");
+    run.Equal(string.Empty, catalog.Ui.Of("不存在的键"), "未知键返回空串");
+});
+
+run.Case("音频：命中反馈按原版次序选音（落空→敌人受击→暴击→格挡→加权普通）", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var catalog = JsonSerializer.Deserialize<AudioCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "audio.json")))!;
+
+    // 落空只取该武器的落空声，不看敌人受击声。
+    run.Equal("Weapon_Sword_Miss", AudioCueRules.PlayerHit(catalog, "longsword", "miss", null, () => 0));
+    run.True(AudioCueRules.PlayerHit(catalog, "unarmed", "miss", null, () => 0) is null, "徒手落空没有声音");
+
+    // 打中的敌人自带受击声时优先用它，暴击也压不过它（原版就是这个次序）。
+    var struckEnemy = catalog.Enemies.First(pair => pair.Value.Struck is { Length: > 0 });
+    run.Equal(struckEnemy.Value.Struck,
+        AudioCueRules.PlayerHit(catalog, "longsword", "critical", struckEnemy.Key, () => 0),
+        "敌人受击声优先于暴击声");
+
+    // 没有敌人受击声时才轮到暴击／格挡。
+    run.Equal("Weapon_Sword_Critical",
+        AudioCueRules.PlayerHit(catalog, "longsword", "critical", null, () => 0), "暴击声");
+    run.Equal("Weapon_Punch",
+        AudioCueRules.PlayerHit(catalog, "longsword", "shield-block", null, () => 0), "盾挡算被格挡");
+    run.Equal("Weapon_Punch",
+        AudioCueRules.PlayerHit(catalog, "longsword", "weapon-block", null, () => 0), "武器格挡同理");
+
+    // 普通命中按权重抽：长剑 8:2，随机值 0.79 落在主音、0.80 落在副音。
+    run.Equal("Weapon_Sword_Attack",
+        AudioCueRules.PlayerHit(catalog, "longsword", "hit", null, () => 0.79), "低随机值取主音");
+    run.Equal("Weapon_Sword_Attack_voice",
+        AudioCueRules.PlayerHit(catalog, "longsword", "hit", null, () => 0.80), "高随机值取副音");
+
+    // 未知武器退回徒手（原版 `?? weapons.unarmed`）。
+    run.Equal("Weapon_Punch",
+        AudioCueRules.PlayerHit(catalog, "unknown-kind", "hit", null, () => 0), "未知武器退回徒手");
+
+    run.Throws(() => AudioCueRules.PlayerHit(catalog, "longsword", "hit", null, () => 1), "音频随机值无效");
+});
+
+run.Case("音频：战斗预加载清单覆盖升级、盾挡、全部武器与敌人反馈", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var catalog = JsonSerializer.Deserialize<AudioCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "audio.json")))!;
+
+    var names = AudioCueRules.PrepareCombatNames(catalog, ["dark-strike", null], ["extra-sound"]);
+    var set = names.Where(name => !string.IsNullOrEmpty(name)).ToHashSet();
+
+    run.True(set.Contains(AudioCueRules.LevelUpEffect), "升级音在清单里");
+    run.True(set.Contains(catalog.Combat.ShieldBlock), "盾挡音在清单里");
+    run.True(set.Contains(catalog.Combat.PeriodicDamage), "持续伤害音在清单里");
+    run.True(set.Contains("Weapon_Sword_Attack"), "武器普通命中音在清单里");
+    run.True(set.Contains("Weapon_Sword_Miss"), "武器落空音在清单里");
+    run.True(set.Contains(catalog.Skills["dark-strike"]), "技能音在清单里");
+    run.True(set.Contains("extra-sound"), "动作自带音在清单里");
+
+    // 敌人三条都进清单：随便取一只验证。
+    var enemy = catalog.Enemies.Values.First(entry => entry.Attack is { Length: > 0 });
+    run.True(set.Contains(enemy.Attack!), "敌人出手音在清单里");
+
+    run.Equal(11, AudioCueRules.PrepareUiNames(catalog).Count(name => !string.IsNullOrEmpty(name)),
+        "界面音效十一条");
+});
+
+run.Case("音频：两个开关按原版口径读写，只有显式 false 才算关", () =>
+{
+    var store = new Dictionary<string, string>();
+    var settings = new AudioSettings(key => store.GetValueOrDefault(key), (key, value) => store[key] = value);
+
+    run.True(settings.Music, "默认开音乐");
+    run.True(settings.Effects, "默认开音效");
+
+    // 值没变就是空操作，不落盘。
+    run.True(!settings.SetEnabled("music", true), "重复设置不算改动");
+    run.True(!store.ContainsKey(AudioSettings.StorageKey), "没有改动就不落盘");
+
+    run.True(settings.SetEnabled("effects", false), "关音效");
+    run.True(!settings.Effects);
+    run.True(store.ContainsKey(AudioSettings.StorageKey), "改动后落盘");
+
+    // 重新读回来还是关着。
+    var reloaded = new AudioSettings(key => store.GetValueOrDefault(key), (key, value) => store[key] = value);
+    run.True(reloaded.Music, "音乐仍是开");
+    run.True(!reloaded.Effects, "音效仍是关");
+
+    // 缺字段与坏 JSON 都按「开」处理（原版 `saved.music !== false`）。
+    store[AudioSettings.StorageKey] = "{}";
+    var empty = new AudioSettings(key => store.GetValueOrDefault(key), (key, value) => store[key] = value);
+    run.True(empty.Music && empty.Effects, "缺字段按开");
+
+    store[AudioSettings.StorageKey] = "not json";
+    var broken = new AudioSettings(key => store.GetValueOrDefault(key), (key, value) => store[key] = value);
+    run.True(broken.Music && broken.Effects, "坏 JSON 按开");
+
+    run.Throws(() => settings.SetEnabled("不存在的通道", true), "未知的音频通道");
+});
 
 return run.Report();
 

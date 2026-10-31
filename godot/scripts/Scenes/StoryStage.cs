@@ -124,8 +124,31 @@ public partial class StoryStage : Node2D
     {
         var result = (StageMapId ?? string.Empty, PlayerExit.Position, PlayerExit.Facing);
         ReleaseMap();
+        // 地图效果随舞台相机一起消失（原版不随切图复位，只在剧情结束时清掉）。
+        MapEffectTone.Reset();
         return result;
     }
+
+    /// <summary>
+    /// 地图效果开关。原版 <c>0x32</c>／<c>0x33</c> 写 <c>MAP_nBaseEffect</c>，
+    /// 打开后世界层每帧走 <c>GRP_AddColorTone(2,0)</c>。这里用舞台根节点的材质表达同一件事：
+    /// 整棵舞台（地图三层 + 演员）一起被重新着色，与「把世界层包进去」等价。
+    /// </summary>
+    public void SetMapEffect(bool enabled)
+    {
+        if (!MapEffectTone.SetEnabled(enabled)) return;
+
+        if (!enabled)
+        {
+            Material = null;
+            return;
+        }
+
+        _toneMaterial ??= MapEffectTone.CreateMaterial();
+        Material = _toneMaterial;
+    }
+
+    private ShaderMaterial? _toneMaterial;
 
     private void ReleaseMap()
     {

@@ -12,6 +12,13 @@ namespace InotiaStory.Ui;
 /// </summary>
 internal static class PanelGfx
 {
+    /// <summary>
+    /// 按钮被点选时播的界面音效（原版 <c>UI_EVENTS.select</c> → <c>audio.ui('select')</c>）。
+    /// 原版挂在 Phaser 的全局事件总线上，所以每个 <c>v.button(...)</c> 都会响；
+    /// 这里所有按钮都经 <see cref="Hit"/> 建，于是接在这一个入口上，语义等价。
+    /// </summary>
+    public static Action<string>? UiSound { get; set; }
+
     public static void Clear(Node node)
     {
         foreach (var child in node.GetChildren())
@@ -81,7 +88,12 @@ internal static class PanelGfx
         };
         foreach (var state in new[] { "normal", "hover", "pressed", "disabled", "focus" })
             button.AddThemeStyleboxOverride(state, EmptyStyle());
-        button.Pressed += action;
+        // 原版 widget 在按下时先发 UI_EVENTS.select 再执行动作；顺序保持一致。
+        button.Pressed += () =>
+        {
+            UiSound?.Invoke("select");
+            action();
+        };
         parent.AddChild(button);
         return button;
     }

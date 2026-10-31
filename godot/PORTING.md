@@ -152,8 +152,8 @@ godot/
   InotiaStory.csproj            引擎层；domain/ 与 tests/ 已从编译项排除
   scenes/World.tscn             唯一场景，逻辑全在脚本里
   scripts/
-    Application/                内容根目录、JSON 加载、贴图缓存与租约
-    Rendering/                  地图三层、颜色减淡合成、角色动画
+    Application/                内容根目录、JSON 加载、贴图缓存与租约、音频播放层
+    Rendering/                  地图三层、颜色减淡合成、角色动画、地图效果着色器
     Scenes/                     世界场景与人物节点
     Ui/                         对白、选项、任务弹窗、背包页、虚拟摇杆
   domain/                       独立类库，编译期不允许引用 Godot
@@ -164,6 +164,7 @@ godot/
     Story/                      剧本、任务簿、条件求值、NPC 交互
     Ui/                         版面常量、物品说明正文、动作菜单、金额与名称配色
     World/                      向量、矩形、通行判定、移动求解、寻路
+    Audio/                      音频目录、偏好（音乐/音效两个开关）、命中反馈选音与预加载清单
   tests/                        控制台自测，dotnet run 直接跑
 ```
 
@@ -187,14 +188,14 @@ godot/
   玩家控制器一旦接上，`CombatController` 的完整入口（手动技能、冲锋、连射）就能直接用。
 - **战斗属性表**（攻速、仇恨生成率、技能伤害增幅等）：面板与战斗共用，缺它则装备／被动加成不生效。
 - **战斗反馈素材**（`battleCatalog.feedback`）：暴击光效的开关已经存下来了，等它进来才有画面可关。
-- **设置页的两行音频条目**：音乐／音效要音频系统（`src/application/game-audio.ts`），
-  现在 `if(audio)` 守卫下自然缺席；音频搬进来时这两行照原版位置（y=80／170）补上。
+- ~~设置页的两行音频条目~~：**已补**（本轮音频系统，见下面的「本轮：音频系统」）。
+- **战斗反馈素材**（`battleCatalog.feedback`）：暴击光效的开关已经存下来了，等它进来才有画面可关。
 
 改完之后照旧跑这三条：
 
 ```bash
 dotnet build godot/InotiaStory.csproj
-dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 237 条，应全绿
+dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 241 条，应全绿
 "D:/Godot/…/Godot_v4.5.1-stable_mono_win64_console.exe" --path godot --headless -- --autoplay --exitcheck
 ```
 
@@ -720,8 +721,8 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
     有效档可读/改名/删除、坏档只可删、**空槽点下去直接在那格开始新游戏**（原版 `enterGame(slot)`）、
     左上关闭钮。行画法抽到共用的 `SaveRowView`（原版 `drawSaveBoardRow` 本就两处共用），
     系统页同步改走它；立绘对旧档缺失容错（少一张画不让整页失败）。
-  - 环境设置页：面板框与滚动区照原版；暴击光效／全屏／移动方式三行都能用（这个轮次补齐），
-    音频两行仍缺席（音频系统未迁）。
+  - 环境设置页：面板框与滚动区照原版；音乐／音效／暴击光效／全屏／移动方式五行都能用
+    （音频两行是本轮补的）。
   - 删除确认弹层与改名弹层（弹层框 + LineEdit + 是/否）照游戏内系统页同一套流程。
 - **存档摘要修正**：`SaveSummaryOf` 此前存的是立绘**键**（"kiyan"），原版
   `playerPortrait()` 存的是解析后的立绘**路径**——已改为经 MenuPanels portraits 表解析，
@@ -733,7 +734,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 
 ### 标题页相关的差异
 
-- ~~环境设置只有「全屏」~~：**已补齐**暴击光效与移动方式（含十字键），只剩背景音乐／音效两行等音频系统。
+- ~~环境设置只有「全屏」~~：**已补齐**暴击光效、移动方式（含十字键）与音乐／音效两行。
 - **版本号点击切 GM 调试**未搬（Godot 版还没有 GM 面板）。
 - **prepare/install 两段式依旧合一**：单树同步装配没有可取消的间隙（与前几轮同一条）。
 - ~~职业选择场景（class-select）没搬~~、~~空槽开局不落职业选择~~：**都已补上**，
@@ -855,7 +856,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
   敌人状态表没迁，这里重建即满血。
 - **战斗本体还是竞技场那套**（追击 + 普攻，没有技能、仇恨、刷怪计时），只是现在也会在
   正式地图里跑；倒下按 `RevivePlayer` 原地满血站起。
-- **开箱音效缺席**（`app.audio.ui('chestOpen')`）：音频系统未迁。
+- ~~开箱音效缺席~~：**已补**（本轮音频系统，`_audio?.Ui("chestOpen")` 在 `OpenChest` 里）。
 - **泉水、灵魂治疗师、宝箱里的 `collectAll`** 仍缺席：前两者要泉水系统与治疗流程，
   `collectAll` 属于剧情接管前的清理（见待迁移）。
 - **`objective`／`hint` 字段仍没解析**：原版交互候选的优先级与商人的 `!objective` 判定
@@ -957,8 +958,8 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 
 ### 设置相关的差异
 
-- **音乐／音效两行缺席**：原版 `if(audio)` 守卫，音频系统（`game-audio.ts`）没迁，
-  这两行按原样不出现；搬音频时补回 y=80／170 两行即可。
+- ~~音乐／音效两行缺席~~：**已补**（本轮音频系统）。两行在 y=80／170，与原版位置一致；
+  点击翻转开关并立刻重算对应循环轨（原版 `audio.setEnabled`）。
 - **暴击光效只有开关，没有画面**：它控制的是战斗反馈素材（`battleCatalog.feedback` 的光环／
   爆闪），那套素材与战斗表现没迁，所以开关存得下、暂时没有可见效果。
 - **操作设置的「待登记对象」没有预览**：原版编辑器只画九个可拖控件，登记屏的待登记位
@@ -1505,6 +1506,43 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 - **`hitReactionPort` 的两个钩子没有实现**：`moltenReflection`（灼热反伤）与
   `holySacrificeTransfer`（圣徒之牺牲）在反应链里按次序调用了，但宿主侧要等增益系统接入才有动作。
 
+## 本轮：音频系统（对照 `src/application/game-audio.ts`）
+
+音频整块补齐。原版是 Phaser 的 SoundManager + 加载队列；Godot 侧改成「两条循环轨各一个
+`AudioStreamPlayer`、音效走一个小播放器池」，语义与调用点逐条对齐。
+
+| 原项目 | 这里 | 说明 |
+|---|---|---|
+| `audio.json` 的 `AudioCatalog` | `domain/Audio/AudioCatalog.cs` | 13 首 BGM、170 条音效、10 种武器反馈、敌人三条、11 项界面音效、54 门技能音效 |
+| `game-audio.ts` 的 `AudioPreferences`／`preferences()` | `domain/Audio/AudioSettings.cs` | 只有显式 `false` 才算关；缺字段与坏 JSON 按开；本机偏好落 `user://audio-settings.json` |
+| `playerHit` 的选音次序 | `domain/Audio/AudioCueRules.cs` 的 `PlayerHit` | 落空 → 敌人受击声 → 暴击 → 被格挡 → 按权重抽普通命中；未知武器退回徒手 |
+| `prepareCombat`／`prepareUi` | `AudioCueRules.PrepareCombatNames`／`PrepareUiNames` | 升级音、盾挡、持续伤害、全部武器四种反馈、全部敌人三条、参战技能与动作自带音 |
+| `GameAudio` 本体 | `scripts/Application/GameAudio.cs` | `enterMenu`／`enterStory`／`enterMap`／`setStoryMusic`／`stopStoryAudio`／`captureStoryAudio`／`restoreStoryAudio`／`effect`／`ui`／`playerHit`／`shieldBlock`／`periodicDamage`／`playerLevelUp`／`playerSkill`／`monsterAttack`／`monsterDeath`／`prepare*` |
+| 设置页的音乐／音效两行 | `Ui/SystemPanel.cs` 的 `RenderSettings` | 位置照原版：音乐 80、音效 170，帧率 260、暴击 350、全屏 440、移动方式 530、操作设置 620 |
+| `UI_EVENTS.select` → `audio.ui('select')` | `Ui/PanelGfx.cs` 的 `UiSound` | 原版挂在 Phaser 全局事件总线，每个按钮都响；这里所有按钮都经 `PanelGfx.Hit` 建，接在那一个入口上 |
+| 剧本 `sound`／`stop-audio`／`music` | `WorldScene.PlayPresentation` | 三种演出项从「未实现」变成真执行；`music` 的 `null` 表示停 |
+| 剧本 `map-effect` | `Rendering/MapEffectTone.cs` + `StoryStage.SetMapEffect` | 原版 `0x32`／`0x33` 写 `MAP_nBaseEffect`，每帧走 `GRP_AddColorTone(2,0)`；这里把 `mapEffectTone` 那个 4×5 颜色矩阵写成 canvas_item 着色器 |
+| 命中／击杀／升级／开箱／接交任务音效 | `WorldScene` 的 `PlayerAttack`／`SettleEnemyContact`／`KillEnemy`／`GrantDefeatExperience`／`OpenChest`／`InteractWithNpc` | 调用点照原版：`playerHit`、`monsterAttack`、`shieldBlock`、`monsterDeath`、`playerLevelUp`、`chestOpen`、`questStart`／`questComplete` |
+
+新增测试 4 条（目录解析与引用完整性、选音次序与权重、预加载清单、偏好读写），
+域测试从 237 条增至 **241 条，全部通过**；`--storyaudit 700` 仍是 **693 段全部正常结束**，
+`--autoplay --exitcheck` 仍通过（`切图成功：shadow-forest-west`，零「找不到路」）。
+
+两处与原版的实现差异（行为一致，机制不同）：
+
+- **没有加载队列**。Phaser 要先把音频解码进 cache，所以原版有 `pending`／`queued`／`failedUntil`
+  与「加载完再补播」的队列；Godot 的 `AudioStreamMP3.LoadFromFile` 是同步读盘，没有等待窗口，
+  补播队列因此没有对象。原版的 `retainedMusic`（保留上一首 BGM 的解码缓存）同理退化成
+  「按路径缓存解码结果」。
+- **音效是固定 12 条播放器轮流复用**，不是每次 new 一个。原版没有上限（可无限叠加），
+  这里池子够大时行为一致（同时叠放互不打断），只是省掉反复建节点。
+- **退出时偶发的 ObjectDB 泄漏警告**：无头回归里大约一半的运行会在退出时打印
+  `ObjectDB instances leaked at exit`，指向 `AudioStreamMP3` 与它的 playback。
+  已确认是**引擎退出清理与音频线程的回收竞态**，不是代码持有的稳定引用：
+  同样的运行有干净退出、也有告警退出；而把音频层整个关掉（`--noaudio`）后连跑 6 次全干净。
+  已经做的缓解是 `GameAudio.Shutdown()` 在 `Quit()` 之前停播、摘节点、释放解码缓存；
+  剩下的窗口在引擎内部，代码侧无法进一步收敛。**不影响功能与存档**，只是退出日志噪音。
+
 ## 待迁移（按依赖顺序）
 
 1. **表现层派发与世界接线**（`combat-action-dispatcher.ts` 与 `world-combat.ts` 的命中提交）：
@@ -1514,8 +1552,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
    ② 世界接线——场景里建 `CombatConditions` 实例、给 `Combatant.States` 写入方、
    实现 `ICombatEffectPort` 的 `Reactions`／`LearnedBuff`／`RearBonus`，
    并把命中提交接到 `CombatReactionPipeline` 上。这两块做完，玩家技能栏与敌人 `skills` 才能接。
-2. **音频系统**：音乐／音效（`src/application/game-audio.ts`）整块没迁，设置页两行、
-   开箱／开门的音效、战斗音效都等它。搬进来之后设置页那两行按原版位置补上。
+2. ~~音频系统~~：**本轮已完成**，见上面的「本轮：音频系统」。
 3. **商店页剩下的两处**：格子拖动（买卖都是点选，原版也没有拖）、按数量买卖时的长按连加
    （原版 `count-left/right` 只认点击，本作同）。NPC 的 `objective` 字段还没搬，所以商人判定少了那一条。
 4. **加载页**。当前切图只有 0.28 秒黑场，贴图解码是同步的，大地图会有一下卡顿。
@@ -1527,8 +1564,11 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
    （`validateSceneSnapshot`／`prepareCombatRestore`）等世界快照系统。
 6. **Android 导出**。导出时只复制被引用的素材，否则 192MB 会整包进 APK。中文字体已用 `SystemFont` 解决，
    导出时确认系统字体可用。
-7. **剧本里的 `skill`／`map-visible` 两种命令**仍记进跳过清单：前者要技能系统，后者要地图可见性系统；
-   `item-drop` 的域层本轮已备好，等世界接线那轮接上。
+7. **剧本演出项**。本轮补完音频三种（`sound`／`stop-audio`／`music`）与 `map-effect`，
+   仍记进「未实现」的是 `effect`（1686 处）、`world-object`（786 处）、
+   `location-effect`（21 处）、`refresh-appearance`（7 处）——都需要特效层与世界物件系统。
+   注：`skill` 与 `map-visible` 两种命令在 `campaign.json` 里**根本不存在**（逐类型统计过），
+   此前把它们列进待迁移是迁移期的假设，已从清单撤掉。
 
 ## 已知差异与欠账
 
