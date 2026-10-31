@@ -51,6 +51,9 @@ public sealed class Fighter
 
     public int MagicDamageRate { get; init; }
 
+    /// <summary>魔法单元的条件增幅（千分率）：只有带 <c>usesSkillDamageBuff</c> 的技能才读它。</summary>
+    public int ConditionalMagicDamageRate { get; init; }
+
     public bool StealthAttackEnabled { get; init; }
 
     public int StealthDamageRate { get; init; }
@@ -96,6 +99,7 @@ public sealed class Fighter
             ShieldBlock = ShieldBlock,
             PhysicalDamageRate = PhysicalDamageRate,
             MagicDamageRate = MagicDamageRate,
+            ConditionalMagicDamageRate = ConditionalMagicDamageRate,
             StealthAttackEnabled = StealthAttackEnabled,
             StealthDamageRate = StealthDamageRate,
         };

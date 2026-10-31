@@ -6511,6 +6511,323 @@ run.Case("增益容器：挂增益时先取上限快照，再把效果交给资�
     run.Equal(2, port.Captured, "移除时也取一次，好让上限变化能被回填");
 });
 
+
+run.Case("技能施放：真实内容里 54 个动作的每个单元都能落地", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var catalog = JsonSerializer.Deserialize<SkillCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "battle.json")), SkillActionJson.Options)!;
+    catalog.Prepare();
+
+    var conditions = new CombatConditions();
+    var port = new TestEffectPort(conditions);
+    var executor = new CombatEffectExecutor(port);
+
+    var actions = 0;
+    var units = 0;
+    var success = 0;
+    var failure = 0;
+    var skipped = 0;
+    foreach (var skill in catalog.Skills.Values)
+    {
+        if (skill.Action?.CombatUnits is not { Count: > 0 } list) continue;
+        actions += 1;
+        for (var index = 0; index < list.Count; index += 1)
+        {
+            units += 1;
+            var outcome = executor.Execute(new SkillUnitHit
+            {
+                CasterId = "caster",
+                Skill = new SkillPlayback(skill.Id, skill.Action, 1),
+                CueIndex = index,
+                TargetId = "enemy",
+            });
+            if (outcome == SkillUnitOutcome.Success) success += 1;
+            else if (outcome == SkillUnitOutcome.Skipped) skipped += 1;
+            else failure += 1;
+        }
+    }
+
+    // 数字来自 battle.json 的当前内容：动作 54、单元 109（见 --skillcheck 的统计）。
+    run.Equal(54, actions, "主动动作数");
+    run.Equal(109, units, "结算单元数");
+    run.Equal(units, success + failure + skipped, "每个单元都要给出一个结果");
+    run.True(success > 60, $"多数单元应当结算成功（实际 {success}）");
+    run.Equal(0, skipped, "同一批假角色上不该出现跳过");
+});
+
+run.Case("战斗规则：选点／治疗／队伍增益／冲锋／背后瞬移／三条公式与原版逐项一致", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var fixture = Path.Combine(root, "..", "godot", "tests", "data", "combat-rules-output.json");
+    if (!File.Exists(fixture)) { Console.WriteLine("      跳过：没有 combat-rules-output.json 基准"); return; }
+
+    using var document = JsonDocument.Parse(File.ReadAllText(fixture));
+    var data = document.RootElement;
+
+    static Vec2 Point(JsonElement value) =>
+        new(value.GetProperty("x").GetSingle(), value.GetProperty("y").GetSingle());
+
+    static Combatant Actor(JsonElement value)
+    {
+        var bounds = value.GetProperty("bounds");
+        var box = new CollisionBox
+        {
+            X = bounds.GetProperty("x").GetSingle(),
+            Y = bounds.GetProperty("y").GetSingle(),
+            Width = bounds.GetProperty("width").GetSingle(),
+            Height = bounds.GetProperty("height").GetSingle(),
+        };
+        var states = value.TryGetProperty("states", out var list)
+            ? list.EnumerateArray().Select(item => item.GetString()!).ToList()
+            : null;
+        return new Combatant(value.GetProperty("id").GetString()!, value.GetProperty("team").GetString()!,
+            Point(value.GetProperty("position")), box,
+            value.TryGetProperty("facing", out var facing) ? facing.GetString() : null, states);
+    }
+
+    static List<Combatant> Actors(JsonElement list) => list.EnumerateArray().Select(Actor).ToList();
+
+    // 范围普攻的选点（当前目标 / 凝视目标 / 评分搜索三条分支）。
+    var splash = data.GetProperty("splashSelect");
+    var splashSource = Actor(splash.GetProperty("source"));
+    var splashPool = Actors(splash.GetProperty("pool"));
+    var splashRange = splash.GetProperty("rangeUnits").GetInt32();
+    foreach (var item in splash.GetProperty("cases").EnumerateArray())
+    {
+        var options = item.GetProperty("options");
+        var selection = AttackSplash.SelectCenter(splashSource, splashPool, splashRange,
+            options.TryGetProperty("currentTargetId", out var current) ? current.GetString() : null,
+            options.TryGetProperty("gazeTargetId", out var gaze) ? gaze.GetString() : null,
+            options.TryGetProperty("retainCurrentTarget", out var retain) && retain.GetBoolean());
+        var expectedTarget = item.GetProperty("targetId");
+        run.Equal(expectedTarget.ValueKind == JsonValueKind.Null ? null : expectedTarget.GetString(),
+            selection.TargetId, $"选点目标 {options}");
+        run.Equal(Point(item.GetProperty("center")), selection.Center, $"选点中心 {options}");
+        run.Equal(item.GetProperty("consumedGaze").GetBoolean(), selection.ConsumedGaze, "消耗凝视");
+    }
+
+    // 范围收集：次序、免伤目标占名额、16 个上限。
+    var splashTargets = data.GetProperty("splashTargets");
+    run.Equal(string.Join(",", splashTargets.GetProperty("targets").EnumerateArray().Select(item => item.GetString())),
+        string.Join(",", AttackSplash.Targets(Actor(splashTargets.GetProperty("source")),
+            Point(splashTargets.GetProperty("center")), Actors(splashTargets.GetProperty("pool")),
+            splashTargets.GetProperty("rangeUnits").GetInt32()).Select(actor => actor.Id)));
+
+    // 治疗评分与选人。
+    foreach (var item in data.GetProperty("healScore").GetProperty("cases").EnumerateArray())
+        run.Equal(item.GetProperty("score").GetInt32(),
+            HealTarget.Score(item.GetProperty("health").GetInt32(), item.GetProperty("maxHealth").GetInt32(),
+                item.GetProperty("dealt").GetBoolean()));
+
+    var heal = data.GetProperty("healSelect");
+    var healSlots = heal.GetProperty("slots").EnumerateArray().Select(item => new HealSlot(
+        Actor(item.GetProperty("actor")), item.GetProperty("active").GetBoolean(),
+        item.GetProperty("hasDisplay").GetBoolean(),
+        item.TryGetProperty("score", out var score) ? score.GetInt32() : null)).ToList();
+    run.Equal(heal.GetProperty("target").GetString(),
+        HealTarget.Select(Actor(heal.GetProperty("caster")), healSlots, heal.GetProperty("rangeUnits").GetInt32()).Id);
+
+    // 队伍增益：三槽上限与「0 表示不限距离」。
+    var party = data.GetProperty("partyBuff");
+    var partyCaster = Actor(party.GetProperty("caster"));
+    var partySlots = party.GetProperty("slots").EnumerateArray().Select(item => new PartyBuffSlot(
+        Actor(item.GetProperty("actor")), item.GetProperty("active").GetBoolean(),
+        item.GetProperty("hasDisplay").GetBoolean())).ToList();
+    foreach (var item in party.GetProperty("cases").EnumerateArray())
+        run.Equal(string.Join(",", item.GetProperty("targets").EnumerateArray().Select(value => value.GetString())),
+            string.Join(",", PartyBuffTargets.Resolve(partyCaster, partySlots,
+                item.GetProperty("rangeUnits").GetInt32()).Select(actor => actor.Id)),
+            $"队伍增益 range={item.GetProperty("rangeUnits").GetInt32()}");
+
+    // 冲锋：贴身、可达、被墙围住。
+    var chargeBlock = data.GetProperty("charge");
+    var definition = chargeBlock.GetProperty("charge");
+    var charge = new SkillCharge
+    {
+        ArrivalFrame = definition.GetProperty("arrivalFrame").GetInt32(),
+        CloseDistanceUnits = definition.GetProperty("closeDistanceUnits").GetInt32(),
+        LungeDistancePx = definition.GetProperty("lungeDistancePx").GetSingle(),
+        StoppingDistanceUnits = definition.GetProperty("stoppingDistanceUnits").GetInt32(),
+        GridSizePx = definition.GetProperty("gridSizePx").GetInt32(),
+    };
+    foreach (var item in chargeBlock.GetProperty("cases").EnumerateArray())
+    {
+        var blocked = item.GetProperty("blocked").EnumerateArray().Select(value => value.GetString()!)
+            .ToHashSet();
+        var plan = TargetCharge.Plan(
+            new Combatant("caster", "player", Point(item.GetProperty("caster")), new CollisionBox()),
+            new Combatant("target", "enemy", Point(item.GetProperty("target")), new CollisionBox()),
+            charge, point => !blocked.Contains($"{point.X},{point.Y}"));
+        var expectedDestination = item.GetProperty("destination");
+        run.Equal(expectedDestination.ValueKind == JsonValueKind.Null ? (Vec2?)null : Point(expectedDestination),
+            plan?.Destination, $"冲锋落点 {item.GetProperty("name").GetString()}");
+        run.Equal(item.GetProperty("close").ValueKind == JsonValueKind.Null ? (bool?)null : item.GetProperty("close").GetBoolean(),
+            plan?.Close, $"冲锋贴身标记 {item.GetProperty("name").GetString()}");
+    }
+
+    // 背后瞬移：四向、边界裁剪、不可达。
+    foreach (var item in data.GetProperty("rearTeleport").GetProperty("cases").EnumerateArray())
+    {
+        var blocked = item.GetProperty("blocked").EnumerateArray().Select(value => value.GetString()!)
+            .ToHashSet();
+        var bounds = item.GetProperty("bounds");
+        var spot = RearTeleportRules.Plan(
+            new Combatant("caster", "player", Point(item.GetProperty("caster")), new CollisionBox()),
+            new Combatant("target", "enemy", Point(item.GetProperty("target")), new CollisionBox(),
+                // 基准脚本的 actor() 给 facing 设了 'south' 默认值：缺键就意味着用了默认值。
+                item.TryGetProperty("facing", out var targetFacing) ? targetFacing.GetString() : "south"),
+            point => !blocked.Contains($"{point.X},{point.Y}"),
+            point => !blocked.Contains($"{point.X},{point.Y}"),
+            bounds.ValueKind == JsonValueKind.Null
+                ? null
+                : new Rect(bounds.GetProperty("x").GetSingle(), bounds.GetProperty("y").GetSingle(),
+                    bounds.GetProperty("width").GetSingle(), bounds.GetProperty("height").GetSingle()));
+        var expectedSpot = item.GetProperty("spot");
+        run.Equal(expectedSpot.ValueKind == JsonValueKind.Null ? (Vec2?)null : Point(expectedSpot), spot,
+            $"瞬移落点 {item.GetProperty("name").GetString()}");
+    }
+
+    // 吸蓝、治疗倍率、攻速周期。
+    var arithmetic = data.GetProperty("arithmetic");
+    foreach (var item in arithmetic.GetProperty("drain").EnumerateArray())
+    {
+        var result = ManaDrain.Drain(item.GetProperty("amount").GetInt32(), item.GetProperty("targetMana").GetInt32(),
+            item.GetProperty("casterMana").GetInt32(), item.GetProperty("maxMana").GetInt32());
+        run.Equal(item.GetProperty("targetManaAfter").GetInt32(), result.TargetMana, "吸蓝后的目标魔力");
+        run.Equal(item.GetProperty("casterManaAfter").GetInt32(), result.CasterMana, "吸蓝后的施法者魔力");
+        run.Equal(item.GetProperty("deducted").GetInt32(), result.Deducted);
+    }
+
+    foreach (var item in arithmetic.GetProperty("healing").EnumerateArray())
+        run.Equal(item.GetProperty("amount").GetInt32(),
+            ActionHealing.Apply(37, item.GetProperty("rate").GetInt32()));
+
+    foreach (var item in arithmetic.GetProperty("cycle").EnumerateArray())
+        run.Equal(item.GetProperty("frames").GetInt32(),
+            CombatTempo.AttackCycleFrames(item.GetProperty("base").GetInt32(),
+                item.GetProperty("rate").GetInt32(), item.GetProperty("strike").GetInt32()));
+
+    // 触发项选人：九种 target 分支与射程加成。
+    var cues = data.GetProperty("cueTargets");
+    var cueCaster = Actor(cues.GetProperty("caster"));
+    var cuePool = Actors(cues.GetProperty("pool"));
+    var cueSlots = cues.GetProperty("slots").EnumerateArray().Select(item => (PartyBuffSlot?)new PartyBuffSlot(
+        Actor(item.GetProperty("actor")), item.GetProperty("active").GetBoolean(),
+        item.GetProperty("hasDisplay").GetBoolean())).ToList();
+    int? HealScoreOf(string id) => id == "self" ? 90 : id == "ally-near" ? 40 : null;
+    foreach (var item in cues.GetProperty("cases").EnumerateArray())
+    {
+        var bonus = item.TryGetProperty("rangeBonus", out var rangeBonus) ? rangeBonus.GetInt32() : 0;
+        var selectedId = item.GetProperty("selected");
+        var selected = selectedId.ValueKind == JsonValueKind.Null
+            ? null
+            : cuePool.FirstOrDefault(actor => actor.Id == selectedId.GetString());
+        var picked = CueTargets.Resolve(item.GetProperty("target").GetString()!,
+            item.GetProperty("range").GetSingle(),
+            item.GetProperty("metric").ValueKind == JsonValueKind.Null ? null : item.GetProperty("metric").GetString(),
+            cueCaster, selected, cuePool, cueSlots, bonus, HealScoreOf);
+        run.Equal(string.Join(",", item.GetProperty("targets").EnumerateArray().Select(value => value.GetString())),
+            string.Join(",", picked.Select(actor => actor.Id)),
+            $"触发项 {item.GetProperty("target").GetString()} range={item.GetProperty("range").GetInt32()}");
+    }
+});
+
+run.Case("战斗控制器：技能扣蓝、先占冷却，单元按触发项落到目标身上", () =>
+{
+    var action = new SkillAction
+    {
+        CooldownFrames = 90,
+        ApproachDistanceUnits = 4,
+        SearchRadiusPx = 200,
+        CombatUnits = [new SimpleCombatUnit { Effect = "visual" }],
+        Events =
+        [
+            new UnitsEvent
+            {
+                Frame = 2,
+                Cues = [new SkillEffectCue { Target = "current", TargetRangePx = 32 }],
+            },
+        ],
+    };
+    var skill = new SkillPlayback("dark-strike", action, 1, 30);
+    var store = new CombatCooldownStore(() => 0);
+    var port = new TestCombatPort { Store = store, Mana = 100 };
+    port.Target = new Combatant("player", "player", new Vec2(20, 0), new CollisionBox(), "south");
+    var controller = new CombatController("caster", null, port);
+
+    run.Equal("started", controller.Request(skill, "player"));
+    run.Equal(30, port.Spent, "起手就扣蓝");
+    run.False(store.ForActor("caster").IsReady("dark-strike"), "起手就占冷却");
+
+    port.PendingFrame?.Invoke(2);
+    run.Equal(1, port.Units.Count, "第 2 帧派发一次单元");
+    run.Equal("player", port.Units[0].TargetId);
+    run.Equal("dark-strike", port.Units[0].Skill.Id);
+
+    // 冷却没到点之前不许再放。
+    port.PendingComplete?.Invoke();
+    run.Equal(CombatState.Idle, controller.State);
+    run.Equal("cooldown", controller.Request(skill, "player"));
+});
+
+run.Case("效果解释器：物理单元走命中结算，无敌只挡血量不挡其它单元", () =>
+{
+    var conditions = new CombatConditions();
+    var port = new TestEffectPort(conditions);
+    var executor = new CombatEffectExecutor(port);
+
+    var action = new SkillAction
+    {
+        CooldownFrames = 0,
+        ApproachDistanceUnits = 4,
+        SearchRadiusPx = 100,
+        CombatUnits =
+        [
+            new NumericUnit
+            {
+                Effect = "physical",
+                Source = "physicalAttack",
+                Ranks = [new DamageRank { FixedAddition = 10 }],
+            },
+        ],
+    };
+    var skill = new SkillPlayback("test-strike", action, 1);
+
+    var result = executor.Execute(new SkillUnitHit
+    {
+        CasterId = "caster", Skill = skill, CueIndex = 0, TargetId = "enemy",
+    });
+    run.Equal(SkillUnitOutcome.Success, result);
+    run.Equal(1, port.Hits.Count);
+    run.Equal(HitKind.Hit, port.Hits[0].Kind);
+    run.Equal(10, port.Hits[0].Damage);
+
+    // GM 无敌只挡 HP 伤害：伤害单元失败，但表现上仍要画一个 0。
+    conditions.SetInvincible("enemy", true);
+    var blocked = executor.Execute(new SkillUnitHit
+    {
+        CasterId = "caster", Skill = skill, CueIndex = 0, TargetId = "enemy",
+    });
+    run.Equal(SkillUnitOutcome.Failure, blocked);
+    run.Equal(1, port.Shown.Count, "挡下来的那一下也要给表现层一个 0 伤害");
+    run.Equal(0, port.Shown[0].Damage);
+
+    // 目标离场直接跳过，施法者离场算失败。
+    run.Equal(SkillUnitOutcome.Skipped, executor.Execute(new SkillUnitHit
+    {
+        CasterId = "caster", Skill = skill, CueIndex = 0, TargetId = "gone",
+    }));
+    run.Equal(SkillUnitOutcome.Failure, executor.Execute(new SkillUnitHit
+    {
+        CasterId = "gone", Skill = skill, CueIndex = 0, TargetId = "enemy",
+    }));
+});
+
 return run.Report();
 
 /// <summary>被动修正的比对口径必须和基准脚本一致：只取该运算种类真正用到的操作数。</summary>
@@ -6956,7 +7273,7 @@ sealed class TestEnemyPort : IEnemyPort
 
     public void Stop() => Stops += 1;
 
-    public bool CanStand(Vec2 position) => true;
+    public bool CanStand(Vec2 position, string? clearanceActorId = null) => true;
 
     public Action Play(CombatAction action, Action<int> frame, Action complete)
     {
@@ -6966,7 +7283,17 @@ sealed class TestEnemyPort : IEnemyPort
         return () => { };
     }
 
-    public void Contact(string casterId, string targetId, string hand)
+    /// <summary>动作内容派发：测试里只需要普攻的命中回调。</summary>
+    public void Frame(CombatAction action, int index, Action<string, string?> contact,
+        SkillUnitsReady unitsReady, Action? areaContact = null)
+    {
+        _ = unitsReady;
+        if (action.Skill is not null || action.BasicAttack is null) return;
+        foreach (var hand in BasicAttackRules.StrikesAtFrame(action.BasicAttack, index))
+            if (action.Target is { } target) contact(target.Id, hand);
+    }
+
+    public void Contact(AttackContact contact)
     {
     }
 
@@ -7006,6 +7333,28 @@ sealed class TestCombatPort : ICombatPort
     public int Moves;
     public bool Stopped;
     public List<(string Caster, string Target, string Hand)> Contacts = [];
+    public List<SkillUnitHit> Units = [];
+    public CombatCooldownStore? Store;
+    public int Mana = 100;
+    public int Spent;
+
+    public IActorCooldownPort Cooldowns => Store?.ForActor(Caster.Id) ?? AlwaysReadyCooldownPort.Instance;
+
+    public bool CanSpendMana(int cost) => Mana >= cost;
+
+    public bool SpendMana(int cost)
+    {
+        if (Mana < cost) return false;
+        Mana -= cost;
+        Spent += cost;
+        return true;
+    }
+
+    public SkillUnitOutcome Unit(SkillUnitHit hit)
+    {
+        Units.Add(hit);
+        return SkillUnitOutcome.Success;
+    }
 
     public Combatant? Actor(string id) =>
         id == Caster.Id ? Caster : id == Target?.Id ? Target : null;
@@ -7018,7 +7367,7 @@ sealed class TestCombatPort : ICombatPort
 
     public void Stop() => Stopped = true;
 
-    public bool CanStand(Vec2 position) => true;
+    public bool CanStand(Vec2 position, string? clearanceActorId = null) => true;
 
     public Action Play(CombatAction action, Action<int> frame, Action complete)
     {
@@ -7030,7 +7379,27 @@ sealed class TestCombatPort : ICombatPort
         return PendingCancel;
     }
 
-    public void Contact(string casterId, string targetId, string hand) => Contacts.Add((casterId, targetId, hand));
+    /// <summary>动作内容派发：普攻走命中回调，技能走触发项结算。</summary>
+    public void Frame(CombatAction action, int index, Action<string, string?> contact,
+        SkillUnitsReady unitsReady, Action? areaContact = null)
+    {
+        _ = areaContact;
+        if (action.Skill is { } skill)
+        {
+            foreach (var item in SkillActionRules.SkillPlaybackEvents(skill.Action, index, skill.Level ?? 1,
+                         action.RepeatState))
+                if (item is UnitsEvent units)
+                    unitsReady(new SkillUnitsArrival { Event = units, SelectedTargetId = action.Target?.Id });
+            return;
+        }
+
+        if (action.BasicAttack is null) return;
+        foreach (var hand in BasicAttackRules.StrikesAtFrame(action.BasicAttack, index))
+            if (action.Target is { } target) contact(target.Id, hand);
+    }
+
+    public void Contact(AttackContact contact) =>
+        Contacts.Add((contact.CasterId, contact.TargetId, contact.Hand ?? "main-hand"));
 }
 
 /// <summary>单元序列用例的假端口：目标表与每格结果都由用例给。</summary>
@@ -7066,4 +7435,91 @@ sealed class TestBuffResourcePort : IBuffResourcePort
         Applied += 1;
         LastActorId = actorId;
     }
+}
+
+/// <summary>
+/// 效果解释器的替身：只提供属性表、资源与两次命中记录；其余按最小可运行实现。
+/// </summary>
+sealed class TestEffectPort : ICombatEffectPort
+{
+    private readonly HashSet<string> _actors = ["caster", "enemy"];
+
+    public TestEffectPort(CombatConditions conditions) => Conditions = conditions;
+
+    public CombatConditions Conditions { get; }
+
+    public CombatThreatSystem? Threat => null;
+
+    public List<HitResult> Hits { get; } = [];
+
+    public List<HitResult> Shown { get; } = [];
+
+    public double Random() => 0.0;
+
+    public T Run<T>(Func<T> work) => work();
+
+    public bool Available(string id) => _actors.Contains(id);
+
+    /// <summary>施法者一方是玩家，其余都是敌人。</summary>
+    public bool PartySide(string id) => id == "caster";
+
+    public Fighter? Fighter(string id) => id switch
+    {
+        "caster" => new Fighter { Level = 1, HitBase = 100, PhysicalAttack = 10 },
+        "enemy" => new Fighter { Level = 1, HitBase = 100 },
+        _ => null,
+    };
+
+    public Vec2? Position(string id) => _actors.Contains(id) ? Vec2.Zero : null;
+
+    public Vitals? Vitals(string id) => _actors.Contains(id) ? new Vitals(100, 50, 100) : null;
+
+    public int Attribute(string id, string key) => 0;
+
+    public string ValueSourceId(string id, ICombatUnit unit) => id;
+
+    public PreparedDamage? Prepare(SkillUnitHit hit) =>
+        DamageFormula.Prepare((NumericUnit)hit.Skill.Action.CombatUnits![hit.CueIndex], hit.Skill.Level ?? 1,
+            PrimaryAttributeMath.Zero());
+
+    public bool ApplyBuff(string id, string buffId, int strength, BattleBuffEffect effect, string sourceId) => true;
+
+    public StateApplicationRequest StateRequest(string sourceId, string targetId, string state) =>
+        new() { State = state, SourceRelation = "hostile", Kind = "action" };
+
+    public void StateAccepted(string targetId, string state)
+    {
+    }
+
+    public SkillUnitOutcome CommandSummons(SkillUnitHit hit) => SkillUnitOutcome.Success;
+
+    public SkillUnitOutcome Summon(SkillUnitHit hit, SummonCombatUnit unit, int rank) => SkillUnitOutcome.Success;
+
+    public void RestoreHealth(string id, int amount)
+    {
+    }
+
+    public void SetMana(string id, int value)
+    {
+    }
+
+    public void HealAccepted(string sourceId, string targetId)
+    {
+    }
+
+    public SkillReactionBuff? LearnedBuff(string id, string key) => null;
+
+    public int RearBonus(string sourceId, string targetId) => 0;
+
+    public void Reactions(SkillUnitHit hit, HitResult result, string kind, Vec2? position)
+    {
+    }
+
+    public void Hit(SkillUnitHit hit, HitResult result, HitPresentation presentation) => Hits.Add(result);
+
+    public void DropMana(string id, int damage, Vec2? position, string? kind)
+    {
+    }
+
+    public void ShowHit(SkillUnitHit hit, HitResult result, HitPresentation presentation) => Shown.Add(result);
 }

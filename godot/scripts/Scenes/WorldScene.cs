@@ -3061,13 +3061,30 @@ public partial class WorldScene : Node2D
 
         public void Stop() => enemy.HaltMotion();
 
-        public bool CanStand(Vec2 position) => scene._grid.CanStandOnTerrain(position.X, position.Y);
+        /// <summary>强制位移的整盒落位；敌人不会冲锋，这里只回答地形能不能站。</summary>
+        public bool CanStand(Vec2 position, string? clearanceActorId = null) =>
+            scene._grid.CanStandOnTerrain(position.X, position.Y);
 
         public Action Play(CombatAction action, Action<int> frame, Action complete) =>
             scene.PlayMeleeAction(enemy, action, frame, complete);
 
-        public void Contact(string casterId, string targetId, string hand) =>
-            scene.SettleEnemyContact(enemy, targetId, hand);
+        /// <summary>
+        /// 一帧的动作内容派发。原版这一层是 <c>combat-action-dispatcher.ts</c>（挥击、投射物、
+        /// 过渡、召唤、屏幕特效都在里面）；表现层那一整套还没迁，所以这里只做普攻的命中派发——
+        /// 也正是旧版控制器自己干的那件事。敌人不会放技能，技能分支留空。
+        /// </summary>
+        public void Frame(CombatAction action, int index, Action<string, string?> contact,
+            SkillUnitsReady unitsReady, Action? areaContact = null)
+        {
+            _ = unitsReady;
+            if (action.Skill is not null || action.BasicAttack is null) return;
+
+            foreach (var hand in BasicAttackRules.StrikesAtFrame(action.BasicAttack, index))
+                if (action.Target is { } target) contact(target.Id, hand);
+        }
+
+        public void Contact(AttackContact contact) =>
+            scene.SettleEnemyContact(enemy, contact.TargetId, contact.Hand ?? "main-hand");
 
         /// <summary>追近期间目标必须仍在仇恨账本上，否则收手（原版 <c>canFinishApproach</c>）。</summary>
         public bool CanFinishApproach(string targetId) => scene.ThreatHas(enemy.CombatId, targetId);

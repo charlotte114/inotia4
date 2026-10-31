@@ -39,7 +39,7 @@ public sealed class BasicAttackBinding
 /// 装配时解析出的普攻：规则、角色动画，以及按方向展开的逻辑帧序列。
 /// 对应 <c>src/domain/battle.ts</c> 的 <c>ResolvedBasicAttack</c>。
 /// </summary>
-public sealed class ResolvedBasicAttack
+public sealed class ResolvedBasicAttack : IApproachProfile
 {
     public required BasicAttackDefinition Definition { get; init; }
 

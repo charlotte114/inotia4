@@ -31,13 +31,18 @@ public static class HitResolver
     /// <summary>
     /// 一次物理命中。
     ///
-    /// 注意 <paramref name="attacker"/> 要传**原始**攻击力：伤害增幅在这里乘一次。
-    /// 原版把增幅预先算进了 <c>fighter().physicalAttack</c>，再由这里乘第二次，
-    /// 那是个容易踩的重复计算；本实现统一成「传原始值、只乘一次」。
+    /// <paramref name="baseDamage"/> 要传**原始**攻击力：伤害增幅在这里乘一次。
+    /// 原版把增幅预先算进了 <c>fighter().physicalAttack</c>，再由这里乘第二次（容易踩的重复计算）；
+    /// 本实现统一成「传原始值、只乘一次」。
+    ///
+    /// <paramref name="skillPhysicalAttack"/> 是隐身状态下技能额外吃的那一份物攻读取器：
+    /// 原版只在施法者隐身且单元带 <c>usesSkillDamageBuff</c> 时才加，
+    /// 加的量只乘隐身增幅（不再乘物理增幅与额外增幅）。
     /// </summary>
     public static HitResult RollPhysical(
         Fighter attacker, Fighter target, Func<double> random,
-        int? baseDamage = null, int extraDamageRate = 0, int hitRateAdjustment = 0)
+        int? baseDamage = null, int extraDamageRate = 0, int hitRateAdjustment = 0,
+        Func<int>? skillPhysicalAttack = null)
     {
         var hitRate = Div(attacker.HitBase * 1000 + 20000, attacker.HitBase + target.EvasionBase + 25)
                       + Math.Max(0, attacker.HitBonus) + 100;
@@ -73,6 +78,9 @@ public static class HitResolver
         var stealthRate = attacker.StealthAttackEnabled ? attacker.StealthDamageRate : 0;
         var damage = Div((baseDamage ?? attacker.PhysicalAttack) *
                          (1000 + attacker.PhysicalDamageRate + stealthRate + extraDamageRate), 1000);
+
+        if (attacker.StealthAttackEnabled && skillPhysicalAttack is not null)
+            damage += Div(skillPhysicalAttack() * (1000 + stealthRate), 1000);
 
         if (kind == HitKind.WeaponBlock) damage = Div(damage * 700, 1000);
         damage = Div(damage * (1000 - target.PhysicalResistance), 1000);

@@ -24,7 +24,7 @@
 
 `--storyaudit 700` 是覆盖率的守门指标：把 693 段剧本各跑一遍（只推进状态机不演出），统计每段停在哪。当前 **693 段全部正常结束**（branch / choice / waitEncounter 都已接通；审计中遭遇战自动判胜）。
 
-**任务与战斗**：击杀计数与物品计数都会推进任务目标（265 个 `defeat` 目标 + 151 个 `item` 目标，集齐后任务变「可交付」），HUD 显示当前任务指引（`◆ 任务标题：目标 n/m`），接任务/任务完成有弹窗（`quest-popup`，475 处）。剧本遭遇战按原版语义挂起与续播：怪在场上打，清场后剧情自己接着走。敌人出手走原版口径：射程按八像素量化碰撞盒距离，出招按 `basicAttacks` 的周期与命中帧结算（93 份普攻规则、553 只敌人 548 份绑定），动作素材按逻辑帧取帧。**技能动作表已经全量解析并编译**（54 个主动动作、102 个时间轴事件、109 个结算单元），但还没有施放管道——世界里暂时不会有人放技能，敌人也只普攻。
+**任务与战斗**：击杀计数与物品计数都会推进任务目标（265 个 `defeat` 目标 + 151 个 `item` 目标，集齐后任务变「可交付」），HUD 显示当前任务指引（`◆ 任务标题：目标 n/m`），接任务/任务完成有弹窗（`quest-popup`，475 处）。剧本遭遇战按原版语义挂起与续播：怪在场上打，清场后剧情自己接着走。敌人出手走原版口径：射程按八像素量化碰撞盒距离，出招按 `basicAttacks` 的周期与命中帧结算（93 份普攻规则、553 只敌人 548 份绑定），动作素材按逻辑帧取帧。**技能的动作表与施放管道都已就位**（54 个主动动作、102 个时间轴事件、109 个结算单元，选人／扣蓝／冷却／冲锋／瞬移／连射／单元结算全部按原版），但还没有接到任何人身上——世界里暂时不会有人放技能，敌人也只普攻。
 
 **宝箱**：地图上 87 处宝箱摆放每次进图掷一次原生 1..99（普通宝箱 29% 出现，优质宝箱降级后约 11.6%）。走到箱子身边 24 像素、正面朝着它按 `E` 开箱：按地图的宝箱等级（`chestLevel`，没有就用 `lootLevel`，再没有按 1 级）掷一次掉落，保底加成按宝箱档位记账，开出来的东西落在箱子脚下；出场规则里那 100 的槽位基数按原版公式折算（等级相当时约 1%），引出的是「古代的魔箱怪」。箱子 600 毫秒淡出后消失，本次访问不再出现；剧情摆放的一次性宝箱开过之后跨访问也不再出现。
 
@@ -160,7 +160,7 @@ godot/
     Content/                    地图、世界目录、角色定义、物品与装备数值、菜单面板与界面图
     Character/                  角色卡（等级/经验/技能点/加点/背包规则）、面板公式、装备实例、背包与快捷栏、技能进度
     Party/                      伙伴表、招募掷骰、伙伴技能成长、十八格名册与上阵
-    Combat/                     数值运算、伤害公式、命中结算、逻辑帧时钟、敌人 AI、仇恨账本、技能动作表与冷却、状态与增益容器
+    Combat/                     数值运算、伤害公式、命中结算、逻辑帧时钟、敌人 AI、仇恨账本、技能动作表与冷却、状态与增益容器、技能施放管道
     Story/                      剧本、任务簿、条件求值、NPC 交互
     Ui/                         版面常量、物品说明正文、动作菜单、金额与名称配色
     World/                      向量、矩形、通行判定、移动求解、寻路
@@ -172,15 +172,15 @@ godot/
 前几轮搬完角色卡、名册、存档域层、自动存档、系统页、存读档界面、队伍页、菜单三页的成员化、
 读档开局、操作区 HUD、标题页场景、掉落域层、掉落的世界接线、宝箱、职业选择、设置页与键位编辑器、
 敌人属性与世界敌人名册、剧情世界投影、剧情遭遇战、基础攻击、敌人 AI 本体与仇恨账本、
-**技能动作表与冷却**（见下节）。
+技能动作表与冷却、**技能施放管道**（见下节）。
 下一轮从下面任一处接：
 
-- **技能施放管道**（`combat-action-dispatcher.ts`、`combat-effect-executor.ts`、
-  `combat-unit-execution.ts`、`combat.ts` 的 `request(skill)`）：动作表、冷却、单元序列、
-  状态与增益容器都已就位，但**没有任何东西会去施放它**——`CombatController` 只认普攻。
-  下一步就是把这几块串起来：施放时的扣蓝与冷却、事件派发、单元结算、周期脉冲。
-  接完之后 AI 里那段技能筛选、`enemies[].skills`、`command()` 与嘲讽触发点才能接上。
+- **技能的表现层与运行时**（`combat-action-dispatcher.ts`、`combat-runtime.ts`、
+  `skill-reactions.ts`、`combat-reaction-pipeline.ts`）：域层已经能算出「该打谁、打多少」，
+  缺的是把事件画出来、把动作排进时间轴、以及命中后的反应链。搬完之后才谈得上把玩家技能栏、
+  敌人 `skills` 与 `enemies[].skills` 的解析接上。
 - **玩家侧普攻与目标选择**：仍是占位（420 毫秒冷却 + 40 像素找最近怪 + 立即结算）。
+  玩家控制器一旦接上，`CombatController` 的完整入口（手动技能、冲锋、连射）就能直接用。
 - **战斗属性表**（攻速、仇恨生成率、技能伤害增幅等）：面板与战斗共用，缺它则装备／被动加成不生效。
 - **战斗反馈素材**（`battleCatalog.feedback`）：暴击光效的开关已经存下来了，等它进来才有画面可关。
 - **设置页的两行音频条目**：音乐／音效要音频系统（`src/application/game-audio.ts`），
@@ -190,7 +190,7 @@ godot/
 
 ```bash
 dotnet build godot/InotiaStory.csproj
-dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 224 条，应全绿
+dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 228 条，应全绿
 "D:/Godot/…/Godot_v4.5.1-stable_mono_win64_console.exe" --path godot --headless -- --autoplay --exitcheck
 ```
 
@@ -211,6 +211,11 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 224 条�
 状态与增益补一条：`--conditioncheck`（退出码 0，日志四行：`被动 3 条（武器 longsword）：防御 24→25，
 减伤 230→238…`、`挂上 dark-strike（强度 101）：skillDamageBonus=210，寿命 75 帧，剩余 4620 毫秒`、
 `推进 2 帧后持续特效 2 条（soul-sword-magic,soul-sword）`、`状态门：眩晕禁行动、隐身只挡敌对选取=True`）。
+技能施放管道这一轮的两份基准由脚本生成（改了原版函数就重跑）：
+`node --experimental-strip-types tools/export-combat-rules-fixture.mjs` 写
+`godot/tests/data/combat-rules-output.json`（选点／治疗／队伍增益／冲锋／背后瞬移／三条公式／
+触发项选人，全部是原版函数的输出，不是手抄期望值）；`tools/export-skill-action-fixture.mjs`
+仍是技能动作表那一份。
 
 ## 三个关键决定
 
@@ -376,6 +381,13 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 224 条�
 | `domain/passive-skills.ts`（整文件） | `domain/Combat/PassiveSkills.cs` + `SkillCatalog.PassiveUnits` | 按职业技能顺序取被动单元、五种装备／隐身条件、等级越界钳两端 |
 | `domain/combat-periodic.ts`（整文件） | `domain/Combat/CombatPeriodic.cs` | 七种周期效果 → 伤害／治疗／表现命令，血咒「先恢复再伤害」、血之盛宴改队伍恢复 |
 | `combat-damage-source.ts` 的 `normalDamageForClass` | `CombatPeriodic.NormalDamageForClass` | 术士与祭司走魔法，其余走物理 |
+| `domain/combat.ts`（整文件） | `domain/Combat/CombatController.cs`（重写） | 技能请求／手动接管／触发动作、扣蓝与冷却、冲锋、背后瞬移、捕获目标、连射整击边界、units 派发、`resolveCueTargets` 拆到 `CueTargets.cs` |
+| `domain/combat-unit-execution.ts`（整文件） | `domain/Combat/CombatUnitExecution.cs` | 单元→目标两层展开的宿主：复用上一次目标、目标区域选点、逐单元准备数值、失败历史与收尾回调 |
+| `domain/combat-effect-executor.ts`（整文件） | `domain/Combat/CombatEffectExecutor.cs` | 十二种单元分支、敌对伤害门与无敌门、等级取档、命中与吸蓝／治疗钩子 |
+| `domain/attack-splash.ts` + `rect-distance.ts`（整文件） | `domain/Combat/AttackSplash.cs` + `RectDistance.cs` | 范围选点三分支、按角色池收集（16 上限）、矩形格距 |
+| `domain/heal-target.ts`（整文件） | `domain/Combat/HealTarget.cs` | 治疗评分（13/10 放大）与按格距 +2 的选人 |
+| `domain/party-buff-targets.ts` + `party-slots.ts`（整文件） | `domain/Combat/PartyBuffTargets.cs` | 三队伍槽、阵营与显示资格、0 表示不限距离 |
+| `domain/target-charge.ts`、`rear-teleport.ts`、`mana-drain.ts`、`action-healing.ts`、`combat-tempo.ts`（整文件） | `TargetCharge.cs`、`RearTeleport.cs`（类名 `RearTeleportRules`）、`ManaDrain.cs`、`ActionHealing.cs`、`CombatTempo.cs` | 冲锋 A*（101 步上限）、四向背后搜索、吸蓝三段、治疗倍率、攻速周期 |
 
 ### 本轮新增（角色卡 · 队伍名册 · 技能成长）
 
@@ -1345,9 +1357,9 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 224 条�
 
 ### 状态与增益相关的差异
 
-- **还没有调用方**：世界场景里没有 `CombatConditions` 实例，`state`／`buff` 单元也还没有执行器，
-  所以本轮的东西**都没有接到游戏里**——`_playerFighter`／`enemy.Fighter` 仍是装配时算好的那一份，
-  `Combatant.States` 也没有写入方。等技能施放管道（下一段）接上才生效。
+- **还没有调用方**：世界场景里没有 `CombatConditions` 实例，所以本轮的东西**都没有接到游戏里**——
+  `_playerFighter`／`enemy.Fighter` 仍是装配时算好的那一份，`Combatant.States` 也没有写入方。
+  `state`／`buff` 单元的执行器已在「技能施放管道」那一轮补上（见下节），但场景侧仍未实例化。
 - **无敌与回血端口没有实现**：`IInvincibilityPort`（GM 无敌、会话级开关）与 `IBuffResourcePort`
   （挂增益时按上限差额回血）只有接口和测试替身；场景侧还没接，所以调试无敌与
   `restore-health-from-max-health` 这类增益目前不产生效果。
@@ -1359,14 +1371,78 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 224 条�
 - **`combat-actor-lookup.ts` 没迁**：那 9 行只是「按 id 找角色」的查表口子，等服务端管道
   定了角色表形状再一起搬，避免现在造一个用不上的索引。
 
+## 本轮：技能施放管道（对照 `src/domain/combat.ts` 与 `combat-effect-executor.ts`）
+
+**对应原始文件**：`src/domain/combat.ts`（整文件，重写控制器）、`combat-unit-execution.ts`、
+`combat-effect-executor.ts`、`attack-splash.ts`、`rect-distance.ts`、`heal-target.ts`、
+`party-buff-targets.ts`、`party-slots.ts`、`target-charge.ts`、`rear-teleport.ts`、
+`mana-drain.ts`、`action-healing.ts`、`combat-tempo.ts`。
+
+- **控制器（`CombatController.cs`，整文件重写）**：从「只认普攻」扩到原版的全部入口——
+  `request`／`requestManualSkill`／`requestTriggeredAction`（手动技能可以接管普攻，主动技能之间仍要等），
+  扣蓝（先 `canSpendMana`、进入出手时再 `spendMana`）、冷却（起手即占）、
+  射程加成同时放宽起手搜索与追近、`canAutoApproach` 与 `canFinishApproach`、
+  冲锋（贴身的顶身段与抵达帧）、背后瞬移（找不到落点就摘掉 units 事件、动画照播）、
+  捕获目标、连射的「整击边界」与「发射帧转身」、`units` 事件交给 `executeSkillUnits`、
+  以及 `snapshot()` 里的真实冷却表。
+- **单元执行（`CombatUnitExecution.cs`）**：`reuse-previous` 复用上一次目标、`target-area`
+  先选点再改写当前目标、每个单元准备一次数值、失败目标穿透到后续单元、`resolved` 只对非跳过回报。
+- **效果解释器（`CombatEffectExecutor.cs`）**：十二种单元分支。先过「目标在不在场 → 施法者在不在场 →
+  单元存不存在 → 战斗视图拿不拿得到」，再过敌对伤害门（免伤）与无敌门（只挡 HP），
+  然后按等级取档、按 `source` 读来源属性算数值。增益／状态吃概率门槛，状态还要走
+  `StateApplication` 的三个折算；治疗按 `healingPowerRate` 放大并只把「实际回上去的量」记进仇恨；
+  吸蓝按目标实际扣除、施法者拿满额；自伤先打自己再叠一层已学被动；
+  物理／魔法单元走 `HitResolver`，带 `usesSkillDamageBuff` 时读 `skillDamageBonus` 并在命中后
+  清掉 `dark-strike`。
+- **选人与位移规则**：范围选点（当前目标／凝视目标／评分搜索）、按角色池收集（免伤目标占名额、
+  16 上限）、治疗选人（13/10 放大评分、矩形格距 +2）、队伍增益（三槽、0 表示不限距离）、
+  冲锋 A*（101 步上限、四邻接）、背后瞬移（四向按「背后→两侧→正面」逐格试）。
+- **接口形状**：`ICombatPort` 补到原版的完整面子（冷却、法力、队伍槽、治疗候选、整盒定位、
+  可达性、地图边界、`Frame` 派发、`Unit`／`PrepareUnit`／`UnitFeedback`／`RunUnitSequence`），
+  能省的都用默认实现省掉了；`CombatSnapshot.Cooldowns` 从「恒空的帧数字典」改成真实的
+  `Cooldown` 表，与原版对齐。
+- **验证**：域测试 228 条全绿。新增 4 条，其中两条是**基准比对**：
+  `tools/export-combat-rules-fixture.mjs` 直接跑原版 `attack-splash.ts`、`heal-target.ts`、
+  `party-buff-targets.ts`、`target-charge.ts`、`rear-teleport.ts`、`mana-drain.ts`、
+  `action-healing.ts`、`combat-tempo.ts` 与 `combat.ts` 的 `resolveCueTargets`，
+  把 6 组选点、20 个范围目标、6 组治疗评分、3 组队伍增益、3 组冲锋、5 组瞬移、14 条公式与
+  11 组触发项选人导出成 `tests/data/combat-rules-output.json`，C# 侧逐项比对；
+  另一条拿真实 `battle.json` 把 **54 个动作的 109 个单元**全跑一遍（每个单元都必须给出结果，
+  跳过数为 0）。剩下两条是控制器（扣蓝、起手占冷却、`units` 派发到目标）与
+  效果解释器（物理单元命中 10 点、无敌只挡血量、离场跳过／施法者离场失败）。
+
+### 技能施放相关的差异
+
+- **表现层派发没迁**：`combat-action-dispatcher.ts` 管的是挥击槽、投射物、过渡、召唤落点、
+  屏幕填充与震屏——全是表现层。本轮只在场景的敌人端口里实现了「普攻的命中回调」这一小段
+  （`EnemyPort.Frame`），技能的事件派发**在场景里还没有落点**：域层算得出该放什么，
+  但没人画。敌人的 `Frame` 分支因此对技能直接返回。
+- **`combat-runtime.ts` 没迁**：动作时间轴、帧时长累加、在途投射物、定时任务与 `cancel(owner)`。
+  场景仍用自己的 `MeleePlayback` + 逻辑帧时钟驱动动作；两者行为一致，但原版那份
+  「`basicAttackWait` 等待动作」「攻速随帧重算」「`hasPendingBasicStrike`」都没有对应物。
+- **反应系统没迁**：`skill-reactions.ts`（262 行）与 `combat-reaction-pipeline.ts`（100 行）
+  都没搬，所以 `ICombatEffectPort` 的 `Reactions`／`LearnedBuff`／`RearBonus` 目前没有实现，
+  灵魂之剑、血之剑、愤怒之盾这类「命中后追加效果」不会发生。测试替身把它们写成空操作。
+- **世界里还没有人放技能**：玩家侧没有控制器（普攻仍是占位），技能页只读；敌人的
+  `enemies[].skills` 与 `passiveUnits` 也没解析。所以这一轮接的是**管道**，
+  不是「玩家已经能放技能」。
+- **`selectBasicAttack`（双持／战栗的狂气）留空**：要靠装备与衣柜配方，装备系统那部分没迁，
+  钩子保留成「原样返回普攻规则」。
+- **`basicAttackWait` 与 `BasicAttackSelection` 没迁**：战栗的狂气带的那段等待动作没有对应类型，
+  所以 `SelectBasicAttack` 直接返回普攻本体的类型。
+- **冲锋的整盒判定**：`canPlaceBody` 只实现了地形判定，没有「身体压墙」的整盒查询；
+  敌人也不会冲锋，所以暂时只影响将来的玩家侧。
+- **类名带后缀**：`RearTeleport` 已被技能动作里的 `rearTeleport` 段占用，搜索函数叫
+  `RearTeleportRules`（对照关系写在文件头）。
+
 ## 待迁移（按依赖顺序）
 
-1. **技能施放管道**（`combat-action-dispatcher.ts`、`combat-effect-executor.ts`、
-   `combat-unit-execution.ts`、`combat.ts` 的 `request(skill)` 与 `combat-runtime.ts`）：
-   动作表、冷却、单元序列、命中结算门、状态与增益容器都已就位（见前两轮），缺的是把它们
-   串起来的那一层——谁在什么条件下施放、事件怎么派发到表现层、单元怎么落到目标身上、
-   周期脉冲怎么变成伤害。搬完之后 AI 里那段技能筛选、`enemies[].skills`、`command()`、
-   嘲讽触发点、敌人的魔力账与玩家侧普攻／目标选择才能接上。
+1. **技能的表现层与运行时**（`combat-action-dispatcher.ts`、`combat-runtime.ts`、
+   `skill-reactions.ts`、`combat-reaction-pipeline.ts`）：域层的「谁在什么时候施放、单元怎么结算」
+   已经齐了（见「本轮：技能施放管道」），缺的是另外三块——动作时间轴与在途攻击（投射物、
+   过渡、定时任务）、事件到特效的派发（挥击、召唤、屏幕填充、震屏）、以及反应系统
+   （灵魂之剑、血之剑、愤怒之盾等）。搬完之后 `ICombatEffectPort.Reactions`／`LearnedBuff`／
+   `RearBonus` 才有实现，才谈得上把玩家技能栏与敌人 `skills` 接上。
 2. **音频系统**：音乐／音效（`src/application/game-audio.ts`）整块没迁，设置页两行、
    开箱／开门的音效、战斗音效都等它。搬进来之后设置页那两行按原版位置补上。
 3. **商店页剩下的两处**：格子拖动（买卖都是点选，原版也没有拖）、按数量买卖时的长按连加
@@ -1397,6 +1473,7 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 224 条�
 - **舞台演出期间 HUD 显示的地图名/坐标仍是正式世界的**（画面是舞台地图）——收尾提交后才一致。小瑕疵，做剧情 HUD 时一并处理。
 - 演出中世界冻结是**设计行为**：世界被舞台盖住，出口/触发器/移动全部暂停，等玩家点对白翻页。
 - 伤害增幅只乘一次。原版 `fighter()` 把增幅预先算进 `physicalAttack`，`rollPhysicalHit` 又乘一次，本实现统一成「传原始值、只乘一次」，见 `HitResolver.RollPhysical` 的注释。
+  隐身影技能追加的那一份物攻（`skillPhysicalAttack`）按原版加在乘完增幅之后、只乘隐身增幅，这一项是本轮补上的。
 - 战斗循环在「正式地图里有敌人」时照常跑。地图自带的 2553 个刷怪点这一轮接上了名册
   （按主角等级选档、可破坏物替换、击败后 60 秒复活/一次性生成点永久消失）；
   敌人出手按原版节奏，决策与追近走原版 AI（见「本轮：敌人 AI 本体」），击杀经验与资源恢复

@@ -280,7 +280,7 @@ public sealed class RearTeleport
 }
 
 /// <summary>一次技能动作：素材动画 + 按逻辑帧排列的执行事件。</summary>
-public sealed class SkillAction
+public sealed class SkillAction : IApproachProfile
 {
     /// <summary>起手要求副手有盾（发现于 <c>shield-bash</c>）。</summary>
     [JsonPropertyName("requiredOffhand")] public string? RequiredOffhand { get; init; }

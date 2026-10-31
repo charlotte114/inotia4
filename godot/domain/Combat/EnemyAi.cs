@@ -80,7 +80,7 @@ public sealed class EnemyAiSnapshot
 
     public string? TargetId { get; init; }
 
-    public IReadOnlyDictionary<string, long> Cooldowns { get; init; } = new Dictionary<string, long>();
+    public IReadOnlyDictionary<string, Cooldown> Cooldowns { get; init; } = new Dictionary<string, Cooldown>();
 }
 
 /// <summary>敌人控制器的完整内部状态（原版 <c>EnemyControllerState</c>）。</summary>
@@ -229,7 +229,7 @@ public sealed class EnemyController
     {
         State = _state,
         TargetId = _targetId,
-        Cooldowns = _combat?.Snapshot().Cooldowns ?? new Dictionary<string, long>(),
+        Cooldowns = _combat?.Snapshot().Cooldowns ?? new Dictionary<string, Cooldown>(),
     };
 
     /// <summary>只读行为阶段；不需要冷却快照时用这个。</summary>

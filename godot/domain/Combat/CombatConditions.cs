@@ -846,6 +846,7 @@ public sealed class CombatConditions
             StealthAttackEnabled = stealthAttackEnabled,
             StealthDamageRate = stealthDamageRate,
             MagicDamageRate = Value("magicDamageRate", 0),
+            ConditionalMagicDamageRate = Value("conditionalMagicDamageRate", baseValue.ConditionalMagicDamageRate),
             MagicAttack = Value("magicAttack", baseValue.MagicAttack),
             CriticalRate = Value("criticalRate", baseValue.CriticalRate),
             CriticalResistance = Value("criticalResistance", baseValue.CriticalResistance),

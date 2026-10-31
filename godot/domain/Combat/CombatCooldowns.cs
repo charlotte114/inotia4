@@ -22,6 +22,27 @@ public interface IActorCooldownPort
     Dictionary<string, Cooldown> Snapshot();
 }
 
+/// <summary>
+/// 一份「永远就绪」的冷却视图：给没有冷却账的角色（敌人、测试替身）当缺省值用。
+/// 原版这类角色同样只是没有 <c>cooldowns</c> 记录，读出来永远是空表。
+/// </summary>
+public sealed class AlwaysReadyCooldownPort : IActorCooldownPort
+{
+    public static readonly AlwaysReadyCooldownPort Instance = new();
+
+    public bool IsReady(string skillId) => true;
+
+    public void Start(string skillId, int baseFrames, int ratePerThousand = 1000)
+    {
+    }
+
+    public void Reset()
+    {
+    }
+
+    public Dictionary<string, Cooldown> Snapshot() => [];
+}
+
 /// <summary>一条冷却的绝对截止帧（原版 <c>CooldownDeadline</c>）。</summary>
 public sealed class CooldownDeadline
 {
