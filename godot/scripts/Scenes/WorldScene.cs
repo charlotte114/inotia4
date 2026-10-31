@@ -92,6 +92,12 @@ public partial class WorldScene : Node2D
 
     private readonly Session _session = new();
 
+    /// <summary>存档槽（原版 <c>app.saves</c>）：手动槽与唯一的自动槽都落 <c>user://saves/</c>。</summary>
+    private SaveSlots _saveSlots = null!;
+
+    /// <summary>自动存档（原版 <c>main.ts</c> 的 <c>autoSaver</c>）：四种触发合并低频写入。</summary>
+    private AutoSaver _autoSaver = null!;
+
     // ── 人物数值 ──────────────────────────────────────────────────────────
     private CharacterPanel _panel = null!;
 
@@ -157,6 +163,8 @@ public partial class WorldScene : Node2D
     private int _shotCountdown = -1;
 
     private bool _probeFps;
+
+    private int _probeFrames;
     private int _frameCounter;
 
     /// <summary>配合 <c>--autoplay</c>：演完不退出，留在世界里（多为配 <c>--shot</c> 截图）。</summary>
@@ -213,6 +221,13 @@ public partial class WorldScene : Node2D
         _journal.Bag = _bag;
         _journal.Session = _session;
         _journal.ClassIdProvider = () => StartClassId;
+        _session.Journal = _journal;
+
+        // 自动存档（原版 main.ts 的 startAutoSave）：进图、剧情事件完成、任务接取/完成、
+        // 定时四种时机合并写入唯一的自动槽。手动槽暂无界面入口（系统页还没搬）。
+        _saveSlots = new SaveSlots(new FileSaveStorage());
+        _autoSaver = new AutoSaver(new AutoSavePorts(this), _journal.Book);
+        _autoSaver.Start();
 
         // 主角战斗数值对剧情遭遇战也是必需的：遭遇战开场就按面板建好，
         // 不能等 --arena 才建——否则血量是 0，一进战斗立刻判负。
@@ -794,6 +809,9 @@ public partial class WorldScene : Node2D
 
     public override void _Process(double delta)
     {
+        // 自动存档的每帧驱动：去抖/重试到期落盘、任务簿轮询、定时间隔触发（原版用 setTimeout/setInterval）。
+        _autoSaver?.Update((long)Time.GetTicksMsec());
+
         if (_autoPress && ++_pressFrames % 8 == 0)
         {
             Input.ParseInputEvent(new InputEventKey { Pressed = true, Keycode = Key.Space });
@@ -885,6 +903,54 @@ public partial class WorldScene : Node2D
 
         var goal = _tracker.GoalText(quest);
         return goal.Length > 0 ? $"◆ {quest.Title}：{goal}" : $"◆ {quest.Title}";
+    }
+
+    /// <summary>
+    /// 存档摘要的唯一捕获口：职业名与立绘在存档时就展开，标题页读档不必再加载职业目录
+    /// （原版 <c>saveSummaryOf</c>）。立绘先存素材键，读档页用同一张 <c>MenuPanels</c> 表取回纹理。
+    /// </summary>
+    private SaveSummary SaveSummaryOf()
+    {
+        var classId = StartClassId;
+        var storyClass = _loader.StoryClasses.Class(classId);
+        var portraitKey = _loader.World.Actors.TryGetValue(_loader.Campaign.Start.Actor, out var actor)
+            ? actor.Portrait ?? "kiyan"
+            : "kiyan";
+        return SaveGameStore.SaveSummary(_session, _map.Id, _map.Name, storyClass?.Name ?? classId, portraitKey);
+    }
+
+    /// <summary>演出或任何菜单页开着都算锁定：自动存档等解锁后再写（原版 <c>app.locked || director.busy</c>）。</summary>
+    private bool IsAnyPanelOpen() =>
+        _bagPanel is { IsOpen: true } || _shopPanel is { IsOpen: true } ||
+        _craftPanel is { IsOpen: true } || _skillPanel is { IsOpen: true } ||
+        _statusPanel is { IsOpen: true } || _questPanel is { IsOpen: true };
+
+    public override void _Notification(int what)
+    {
+        // 页面即将隐藏、进程可能被系统回收时同步写一次自动存档（原版 flushForBackground）。
+        if (what == (int)NotificationWMCloseRequest || what == (int)NotificationApplicationPaused)
+            _autoSaver?.FlushForBackground((long)Time.GetTicksMsec());
+    }
+
+    /// <summary>自动存档端口：世界场景自己当「应用」（原版 main.ts 里 startAutoSave 传的那组回调）。</summary>
+    private sealed class AutoSavePorts(WorldScene scene) : IAutoSavePorts
+    {
+        public SaveGame? Capture()
+        {
+            // 世界还没就绪（换图、未进图）时让这一次不写；Godot 版暂无世界快照，先记最小落点。
+            if (scene._map is null) return null;
+            var world = SaveWorldPlaceholder.Location(
+                scene._map.Id, scene._position.X, scene._position.Y, scene._player.Facing);
+            return SaveGameStore.CaptureSaveGame(scene._session, world, scene.SaveSummaryOf());
+        }
+
+        public void Write(SaveGame game) => scene._saveSlots.Write(SaveSlotRef.Auto, game);
+
+        /// <summary>只在游戏进行中启用。Godot 版还没有调试现场（debugFocus），竞技场演示局不写。</summary>
+        public bool Enabled() => !scene._arena;
+
+        /// <summary>演出与菜单锁着时不抢写：等解锁后再写，免得存到一半的状态。</summary>
+        public bool Locked() => scene._storyPlaying || scene.IsAnyPanelOpen();
     }
 
     /// <summary>朝向的中文名。HUD 与调试输出共用，避免各写一份。</summary>
@@ -1043,6 +1109,7 @@ public partial class WorldScene : Node2D
         _player.Position = new Vector2(spawn.X, spawn.Y);
         _player.SetFacing(facing);
         _awaitingInputRelease = true;
+        _autoSaver.Request(AutoSaveReason.MapEntry, (long)Time.GetTicksMsec());
         PlayFadeIn();
 
         UpdateCameraLimits();
@@ -1093,6 +1160,7 @@ public partial class WorldScene : Node2D
         // 技能进度直接读角色卡：技能点、等级、背包都在那一份上（原版 StorySkillProgression(hero, catalog)）。
         _skills = new StorySkillProgression(_hero, _loader.Skills);
         _hero.SkillUseHandler = (item, skill) => _skills.ApplyItem(item, skill);
+        _session.Skills = _skills;
 
         _panel = _hero.Panel;
     }
@@ -2106,6 +2174,7 @@ public partial class WorldScene : Node2D
         _storyPlaying = false;
         CommitStage();
         _journal.MarkEventDone(scriptId);
+        _autoSaver.Request(AutoSaveReason.StoryEvent, (long)Time.GetTicksMsec());
 
         // 自动链路：剧情播完如果还挂着切图检查（开场挡住了走路），重新出发。
         if (_exitCheck) BeginExitCheck();

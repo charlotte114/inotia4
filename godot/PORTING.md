@@ -148,13 +148,13 @@ godot/
 
 ## 接手点（本轮结束时的状态）
 
-上一轮把「主角角色卡」与「队伍名册」整块搬完了；这一轮把**存档域层**搬完（见下节）。
+前两轮搬完角色卡、名册与存档域层；这一轮把**存档接进了场景**（见下节）。
 下一轮从下面任一处接：
 
-- **存档的场景层接线**（收益最大）：域层 `SaveGame`／`SaveSummary`／`SaveSlots`、会话状态
-  `Session.CapturePersistentState`／`RestoreState`、升级链与 `FileSaveStorage` 都已就位，缺的是
-  场景层把它们用起来——WorldScene 挂上 `Journal`／`Skills`、标题页/系统页的存读档入口、
-  自动存档（`application/auto-save.ts`）。原版的口径写在 `src/domain/save-game.ts` 的注释里。
+- **系统页与读档流程**（收益最大）：自动存档已在写 `user://saves/inotia4.story.v1.auto.json`，
+  缺的是把它读回来——系统页（存／读／改名／删除十个手动槽与自动槽的界面）、标题页「继续游戏」
+  读档开局（原版 `saved-game-loader.ts` + `prepareSavedGame` 的场景装配）、`Session.Moved` 之后
+  位置写入 `World.location` 的映射。
 - **队伍页**（收益最直接）：`PartyRoster` 的域层已经齐了，缺的是菜单第四页的版面与按钮。
   版面参考 `src/ui/story-ui.ts` 的 `renderParty`。
 - **人物页/背包页认 `selectedMemberId`**：现在两页固定按主角渲染；原版按当前操控的成员渲染，
@@ -165,7 +165,7 @@ godot/
 
 ```bash
 dotnet build godot/InotiaStory.csproj
-dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 125 条，应全绿
+dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 129 条，应全绿
 "D:/Godot/…/Godot_v4.5.1-stable_mono_win64_console.exe" --path godot --headless -- --autoplay --exitcheck
 ```
 
@@ -348,6 +348,32 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 125 条�
 - 原版存档 JSON 是 camelCase，这里用 `SaveGameStore.JsonOptions`（camelCase）保持同形；
   但 Godot 版的档由 Godot 版写，还没有与原版 TS 存档互读的实测。
 - `prepareSavedGame` 的完整版（职业校验之后的世界校验、场景快照一致性）待世界快照系统迁移。
+
+## 本轮：存档场景层接线（对照 `src/application/auto-save.ts` + `main.ts` 的 startAutoSave）
+
+- **`domain/AutoSave.cs`**（逐条照搬 `auto-save.ts`）：`AutoSaver` 四种触发
+  （进图／剧情事件完成／任务接取完成／定时）合并低频写入，去抖 1200ms、最小间隔 2000ms、
+  重试 2000ms、定时默认 300 秒；`FlushForBackground` 跳过间隔同步写。原版用
+  setTimeout/setInterval，这里把时间改成调用方喂进来的毫秒数（`Update(nowMs)` 每帧驱动），
+  行为等价且能脱离引擎测试——因此这个类放在域层（原版在 application 层，但它本来就不碰 DOM）。
+- **WorldScene 接线**（对照 `main.ts` 的 `startAutoSave` 端口组）：`Session` 现在挂上
+  `Journal` 与 `Skills`；`SaveSlots` + `FileSaveStorage` 落 `user://saves/`；
+  `AutoSavePorts.Capture` 是手动保存与自动存档共用的唯一捕获口（原版 `captureSaveRecord`），
+  摘要在存档时就展开职业名与立绘键；`Locked` = 演出中或任一菜单页开着；
+  `_Notification`（窗口关闭／Android 后台）触发同步写。触发点：`LoadMap` 完成后
+  （map-entry）、`_journal.MarkEventDone` 后（story-event）、任务簿版本变化且任务接取/完成
+  （quest，原版 `watchQuests` 的订阅改为每帧按版本号增量比较）、定时（timer）。
+- **实测**：`--autoplay --hold` 跑 25 秒后 `user://saves/inotia4.story.v1.auto.json` 落盘，
+  49KB：format 37、摘要（黑暗骑士／黑暗骑士团营地／立绘 kiyan）、session 八个子系统
+  （背包 3 实例 + 2 件初始装备、505 条任务状态、技能/队伍/商店），world 记最小落点。
+
+**本轮的已知差异**：
+
+- 自动存档的 `World` 字段目前只记最小落点（`SaveWorldPlaceholder`），等世界快照系统迁移后
+  换成完整场景快照。
+- 读档流程还没做：自动槽写了没人读。系统页（手动槽界面）与标题页读档是下一步。
+- 原版 `enabled()` 里的 `debugFocusQuest`（GM 调试现场停写）没有对应物——Godot 版还没有
+  GM 调试现场机制；竞技场演示局（`--arena`）不写。
 
 ## 待迁移（按依赖顺序）
 
