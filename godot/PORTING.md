@@ -12,6 +12,8 @@
 
 **怪物的行动**（照原版 `EnemyController` 逐个决策）：每 60 毫秒一次决策、每个物理步走一段路。主动怪按察觉范围把主角记进仇恨账本再扑上来，被动怪要挨过一次打才会还手；追近走八像素网格 A*（预算每渲染帧 512 个扩展，几十只怪一起算不卡），一路追不上就 180 毫秒重算、算不出路就 600 毫秒后再试。追丢、被撤下或仇恨清零之后自己走回出生点；带 `wander` 配置的怪在原地待机一段时间后按原版的掷骰规则闲逛（先掷要不要转身、再掷走几步）。
 
+**打怪有经验，站着会回血**：击杀普通怪按原版 `calculateEnemy` 的 `experience` 项给经验（等级差修正 ±8／+5 档、队伍人数每多一人折减 20%），经验够了当场升级——面板重算、生命魔力回满，HUD 与人物页同步。景物怪、自检代打不计经验。每 31 个逻辑帧（1.86 秒）一次资源恢复脉冲：主角按「成员档」回 `trunc((960+36×等级)÷10)` 点生命与 8 点魔力，怪物的生命基数是 0（原版就是 0）只回魔；同一个脉冲顺带让仇恨账本衰减一次。
+
 **角色数值与初始装备**：1 级黑暗骑士按 `character-stats.json` + `items.json` 算出真实面板——徒手攻 10，配上职业初始的长剑与盾后是 **攻 18 / 魔攻 19 / 血 1672 / 防 24 / 减伤 230‰ / 命中 956‰ / 暴击 70‰ / 盾挡 120‰**。装备词条按原版算法掷骰（同一件装备永远同一组词条），强化等级按卷轴规则加值。
 
 **剧情演出与触发**：普通启动就是新的一局——先自动演开场（接下第一个任务），之后靠 593 条事件触发器推进：走到区域（`region`，178 条）、任务到状态（`quest`，192 条）、靠近物件（`near`，92 条）、选过选项（`choice`，101 条）、事件链（`event`，9 条）、进图（`map-entry`）。触发器每物理帧检查（窄区域轮询会漏），且先于出口判定（两者的区域常常重叠）。剧本遭遇战走原版那条路：`waitEncounter` 把遭遇登记成 `active` 交给世界名册布怪，剧情转 waiting、操作权交回玩家，清场或倒下后回填胜负，再从 `outcomes.won`／`lost` 续播。
@@ -172,11 +174,11 @@ godot/
 敌人属性与世界敌人名册、剧情世界投影、剧情遭遇战、基础攻击、**敌人 AI 本体与仇恨账本**（见下节）。
 下一轮从下面任一处接：
 
-- **战斗系统其余**（`combat*.ts` 的技能与状态、玩家侧普攻与目标选择、经验结算）：敌人的「什么时候
-  打谁」本轮接上了（仇恨账本 + 决策状态机），但敌人配的**技能**还没有能施放的管道——
-  `CombatController` 只认普攻，`enemies[].skills` 也没解析，所以 AI 里那段技能筛选等于恒空。
-  玩家普攻仍是占位（420 毫秒冷却 + 40 像素找最近怪 + 立即结算）；状态、持续效果、召唤物、
-  资源恢复脉冲与经验结算都没迁。击杀只掷掉落、不发经验；暴击光效的开关已经存下来了，
+- **战斗系统其余**（`combat*.ts` 的技能与状态、玩家侧普攻与目标选择）：敌人的「什么时候打谁」
+  与击杀经验、资源恢复脉冲都已接上；还差的是**技能**——`CombatController` 只认普攻、
+  `enemies[].skills` 与 `skills.json` 的动作表都没解析，所以 AI 里那段技能筛选等于恒空。
+  玩家普攻仍是占位（420 毫秒冷却 + 40 像素找最近怪 + 立即结算）；状态、持续效果、召唤物
+  与战斗属性表（攻速、仇恨生成率等）没迁。暴击光效的开关已经存下来了，
   等战斗反馈素材系统（`battleCatalog.feedback`）搬进来才有画面可关。
 - **设置页的两行音频条目**：音乐／音效要音频系统（`src/application/game-audio.ts`），
   现在 `if(audio)` 守卫下自然缺席；音频搬进来时这两行照原版位置（y=80／170）补上。
@@ -185,7 +187,7 @@ godot/
 
 ```bash
 dotnet build godot/InotiaStory.csproj
-dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 198 条，应全绿
+dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 203 条，应全绿
 "D:/Godot/…/Godot_v4.5.1-stable_mono_win64_console.exe" --path godot --headless -- --autoplay --exitcheck
 ```
 
@@ -194,7 +196,8 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 198 条�
 面板打印的是忍者（血 1592／攻 16）。设置相关补一条：`--settingscheck`（退出码 0）。
 敌人类再补一条：`--map training-dungeon-two --enemycheck`（退出码 0，日志里档位选中与上场数一致，
 有 `普攻结算：贴身 90 帧，玩家生命 1672 → …` 一行——贴身怪按 basicAttacks 节奏打中玩家），
-以及 `仇恨接战：挨打前目标 无，挨打后 player` 一行——被动怪挨打之后才记目标。
+以及 `仇恨接战：挨打前目标 无，挨打后 player` 一行——被动怪挨打之后才记目标、
+`资源脉冲：790 → …` 一行——受伤后按脉冲回血、`击杀经验：1 级 0 → 1 级 …` 一行——玩家打死的普通怪要发经验。
 剧情世界再补一条：`--map training-dungeon-two --storycheck`（退出码 0：登记物件、在场标记、
 敌人禁用／换位／按名移除、出口开关、存档往返六项全过）。
 剧情遭遇战补两条：`--map shadow-forest-west --encountercheck`（退出码 0，上场 2/2、全灭判完成、
@@ -340,6 +343,9 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 198 条�
 | `campaign.json` 的 `mapEntryPlacements` | `CampaignContent.EntryPlacements` + `Session.EnterMap` | 换图时按条件摆出人物，只活一次访问 |
 | `domain/combat-state.ts` | `domain/Combat/CombatStateRules.cs` | 五种状态键（sleep/stun/immobilized/stealthed/damage-immune/ambush）推出的五项能力 |
 | `domain/path-budget.ts` | `domain/Combat/PathBudget.cs` | 每渲染帧 512 个扩展，多个 AI 共享同一份额度 |
+| `domain/combat-resources.ts` | `domain/Combat/CombatResources.cs` | 默认每脉冲恢复（成员 `trunc((960+36×等级)÷10)`、怪物 0）、法力消耗千分率、31 帧脉冲时钟与快照 |
+| `world-combat.ts` 的 `recoverResources` | `WorldScene.RecoverResources` | 每脉冲给在场角色回生命（主角与怪物两档），脉冲末尾 `threat.decay()` |
+| `world-combat.ts` 的击败经验 | `WorldScene.GrantDefeatExperience` | `calculateEnemy(...).experience` → `party.addExperience`；景物怪与非玩家击杀不计 |
 | `domain/enemy-engagement.ts` | `domain/Combat/EnemyEngagement.cs` | 全图参战取「(宽+高)÷8+2」与自身察觉的较大者 |
 | `domain/combat-threat.ts`（整文件） | `domain/Combat/ThreatLedger.cs` | 伤害／治疗／状态三条仇恨算式；账本 256 条容量、110% 换目标、嘲讽压到 80%、越距减半再扣 10、快照校验 |
 | `domain/combat-threat-system.ts`（整文件） | `domain/Combat/CombatThreatSystem.cs` | 存在仇恨（等级+10）×角色权重、召唤物登场抬到 120%、`eligible` 过活动与隐身、`decay` 跳过当前目标 |
@@ -1177,13 +1183,58 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 198 条�
   但进图即全图仇恨要靠 `notice` 的候选扫描，而扫描里 `isAlive` 的过滤（原版多一条）没接，
   目前按 `Actor()` 是否存在判断。
 
+## 本轮：战斗资源脉冲与击杀经验（对照 `src/domain/combat-resources.ts` 与 `world-combat.ts` 的击败分支）
+
+**对应原始文件**：`src/domain/combat-resources.ts`（整文件）、
+`src/scenes/world-combat.ts` 的 `recoverResources`／`restoreHealth`／`restoreMana`，
+以及 `settleHit` 的 `deferDefeat` 里那段经验结算与 `roster.setEnemyHealth` 回写。
+
+- **资源（`domain/Combat/CombatResources.cs`，新建）**：`DefaultResourceAttributes`（成员每脉冲
+  `trunc((960+36×等级)÷10)` 点生命、怪物 0；两者都 8 点魔力；法力系数成员 1000／怪物 0）、
+  `CalculateManaCost`（两个千分率相减后向零截断，截断到 0 就是 0）、
+  `CombatResourceRecovery`（31 帧一次、`deadlineTick < frame` 才算到点、一次跨多个脉冲保留相位、
+  快照往返、帧倒退直接拒绝）。
+- **场景接线**：`UpdateCombat` 每逻辑帧问一次 `PulseDueAtFrame`，到点就按「主角 + 场上活着的敌人」
+  组一份 `ResourceRecoveryActor` 列表交给 `AdvanceToFrame`，逐条应用生命（主角写角色卡、
+  敌人写节点并回写名册），每个脉冲末尾调 `threat.decay()`——上一轮那条手工的 31 帧衰减节拍随之删除。
+- **主角生命改为读角色卡**：原来场景自己拿一个 `_playerHealth` 字段记，现在改成
+  `_hero.Player.Health` 的只读转发 + `SetPlayerHealth` 写回（原版 `session.hero.player.health`
+  就是唯一账）。受击、回复、升级回满、复活都写同一处，读档的血量也不会再被场景盖成满血。
+- **敌人血量回写名册**：伤害与回复都经 `roster.setEnemyHealth`（原版同口径），同图重建沿用。
+- **击杀经验（`GrantDefeatExperience`）**：按实例自己的等级与精英标记算
+  `calculateEnemy(...).experience`，`party.addExperience` 分给全队（候补也吃、
+  已上阵且等级高于主角的不吃）；升级当场重算面板并回满。景物怪、以及非玩家击杀（自检代打）不计。
+- **验证**：域测试 203 条全绿（新增 5 条：默认恢复值、法力消耗截断、脉冲节拍到点与只给活人、
+  跨多脉冲相位、快照往返与帧倒退报错）；`--enemycheck` 新增 `击杀经验：1 级 0 → 1 级 3561` 一行；
+  `--autoplay --exitcheck`、`--encountercheck`、`--encounterplay event-11`、`--storycheck`、
+  `--continue auto` 全部通过；窗口截图 165 fps，HUD 生命 1672/1672。
+
+### 战斗资源与经验相关的差异
+
+- **敌人没有魔力账**：脉冲里算出了怪物的 `manaRecoveryPerPulse`，但 `EnemyNode` 只跟踪生命，
+  没有落点；玩家侧的魔力写回角色卡（`BattleCharacter.SetMana`）。等技能系统要扣蓝时再把
+  敌人的魔力补上（`PlacedEnemy.Mana` 与 `Session.SetEnemyVitals` 都已就绪）。
+- **恢复属性只取默认表**：装备、技能、Buff 对 `healthRecoveryPerPulse`／`manaRecoveryPerPulse`／
+  `manaCostRate` 的修改要战斗属性表（未迁），所以伙伴的「再生药水」一类加成目前不生效。
+- **`emergencyRecovery`（每脉冲多回 3×等级）恒为 false**：它来自 Buff（`monster-emergency-recovery`）。
+- **升级只有数值与面板变化，没有表现**：原版 `outcomes.levelUp` 会播一圈光效、音效也一起，
+  这两套（特效层／音频）都没迁；现在只打印一行 `[exp] … → 升到 n 级`。
+- **经验只发给「主角打死」的情形**：原版还算队伍成员与队伍召唤物打死的（`earnsExperience`），
+  世界里暂时只有主角一方，所以判据退化成 `killerId == "player"`。
+- **掉落与经验仍然只走一条路径**：原版 `deferDefeat` 把「记死亡 → 掉落 → 任务掉落 → 撤场 → 经验」
+  排成一条链，期间用 `CombatHitResolution` 挡住多段伤害的重复结算；`CombatHitResolution`
+  （28 行）还没迁，所以多段伤害链里同一只怪理论上可能结算两次——目前每次命中都是单段，尚未触发。
+- **`--level <n>` 调试参数**：它靠逐级喂经验把等级摆到某一档，现在会连带把生命回满（`AddExperience`
+  的 `Refill`），与原版一致，只是这个参数本身是迁移期加的。
+
 ## 待迁移（按依赖顺序）
 
-1. **战斗系统本体**（`combat*.ts` 的技能、状态、玩家侧普攻与目标选择、资源恢复脉冲、经验结算）：
-   敌人 AI 的「什么时候打谁」已经接上，但「打出来是什么」还只有普攻一条路——
-   技能施放管道、状态施加（`combat-conditions.ts`）、持续效果、召唤物、仇恨的来源属性
-   与生命／魔法回复脉冲都等它。搬进来时顺带把 AI 里那段技能筛选、`command()`、
-   嘲讽触发点与资源脉冲里的 `threat.decay()` 一起补上。
+1. **战斗系统本体**（`combat*.ts` 的技能、状态、玩家侧普攻与目标选择）：
+   敌人 AI、击杀经验与资源恢复脉冲都已接上，但「打出来是什么」还只有普攻一条路——
+   `skills.json` 的动作表（`SkillAction`／cues／combatUnits）没解析、技能施放管道
+   （`request(skill)`、units 派发、连射、冲锋、背后瞬移）没迁、状态施加
+   （`combat-conditions.ts`）与持续效果、召唤物也都没有。搬进来时顺带把 AI 里那段技能筛选、
+   `command()`、嘲讽触发点、敌人的魔力账与 `CombatHitResolution` 一起补上。
 2. **音频系统**：音乐／音效（`src/application/game-audio.ts`）整块没迁，设置页两行、
    开箱／开门的音效、战斗音效都等它。搬进来之后设置页那两行按原版位置补上。
 3. **商店页剩下的两处**：格子拖动（买卖都是点选，原版也没有拖）、按数量买卖时的长按连加
@@ -1216,8 +1267,9 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 198 条�
 - 伤害增幅只乘一次。原版 `fighter()` 把增幅预先算进 `physicalAttack`，`rollPhysicalHit` 又乘一次，本实现统一成「传原始值、只乘一次」，见 `HitResolver.RollPhysical` 的注释。
 - 战斗循环在「正式地图里有敌人」时照常跑。地图自带的 2553 个刷怪点这一轮接上了名册
   （按主角等级选档、可破坏物替换、击败后 60 秒复活/一次性生成点永久消失）；
-  敌人出手按原版节奏，决策与追近走原版 AI（见「本轮：敌人 AI 本体」），
-  仍缺的是技能、状态、持续效果、召唤物与经验结算。玩家普攻仍是占位（420 毫秒冷却 + 40 像素找最近怪）。
+  敌人出手按原版节奏，决策与追近走原版 AI（见「本轮：敌人 AI 本体」），击杀经验与资源恢复
+  也已接上（见「本轮：战斗资源脉冲与击杀经验」），仍缺的是技能、状态、持续效果与召唤物。
+  玩家普攻仍是占位（420 毫秒冷却 + 40 像素找最近怪）。
 - 装备档位（`gradeVariants`）已解析并接入掷骰：`Roll` 接受档位播种，攻防、词条数、孔上限都按档走；开局装备仍走默认档（与职业默认档一致）。
 - **强化与宝石链路已接**（本轮）：`CharacterBagRules` 实现了 `Enchant`／`TargetProblem`／`ApplyUse`，
   所以卷轴的概率判定（大成功 +2、混沌卷轴失败降一级且不耗耐久）、耐久上限、孔满拒绝、

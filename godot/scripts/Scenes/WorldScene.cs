@@ -241,13 +241,21 @@ public partial class WorldScene : Node2D
     /// <summary>仇恨账本（原版 world-combat 里的 <c>threat</c>）。敌人选敌与仇恨衰减都走它。</summary>
     private CombatThreatSystem? _threat;
 
-    /// <summary>上一次仇恨衰减的逻辑帧；节拍取原版资源恢复脉冲的 31 帧（1.86 秒）。</summary>
-    private long _lastThreatDecayFrame;
-
-    private const long ThreatDecayIntervalFrames = 31;
+    /// <summary>资源恢复脉冲的时钟（原版 <c>session.resourceRecovery</c>）：31 个逻辑帧一次。</summary>
+    private readonly CombatResourceRecovery _recovery = new();
 
     private Fighter _playerFighter = null!;
-    private int _playerHealth;
+
+    /// <summary>
+    /// 主角当前生命。唯一的账在角色卡上（原版 <c>session.hero.player.health</c>），
+    /// 场景不再另存一份：受击、回复、升级回满、复活都写回角色卡。
+    /// </summary>
+    private int _playerHealth => _hero?.Player.Health ?? 0;
+
+    private void SetPlayerHealth(int value) => _hero?.SetHealth(value);
+
+    /// <summary>当前生命上限：取角色卡（战斗期覆盖值优先），没有角色卡时退回面板。</summary>
+    private int PlayerMaxHealth => _hero?.Player.MaxHealth ?? _playerFighter.MaxHealth;
     private float _attackCooldownMs;
     private bool _attackHeld;
     private bool _exitLocked;
@@ -1068,6 +1076,14 @@ public partial class WorldScene : Node2D
             striker.Position = strikerHome;
         }
 
+        // 资源恢复脉冲：把战斗时钟推过两个脉冲，主角生命必须回升（成员档每脉冲
+        // trunc((960+36×等级)÷10) 点）。受伤之后在营地里也会慢慢回血就靠这一条。
+        var healthBeforePulse = _playerHealth;
+        for (var cycle = 0; cycle < 3; cycle += 1) UpdateCombat(2f);
+        var recovered = _playerHealth - healthBeforePulse;
+        ok &= recovered > 0;
+        GD.Print($"[enemycheck] 资源脉冲：{healthBeforePulse} → {_playerHealth}（+{recovered}）");
+
         // 仇恨接战（原版 enemy-ai 的 notice → select）：被动怪挨打之前不理人，
         // 账本里记上一笔之后就把主角当成目标。这一条验的是「仇恨表真的接上了」，
         // 前面的主动怪那条验的是「会靠过来」。
@@ -1088,8 +1104,9 @@ public partial class WorldScene : Node2D
         }
         else GD.Print("[enemycheck] 场上没有被动的带普攻敌人，跳过仇恨接战");
 
-        // 击败一只：名册撤下、会话记死、同图重建不再出现。
-        var victim = _enemies.FirstOrDefault(enemy => enemy.SpawnKey is not null) ;
+        // 击败一只：名册撤下、会话记死、同图重建不再出现；玩家打死的要发经验。
+        var victim = _enemies.FirstOrDefault(enemy =>
+            enemy.SpawnKey is not null && Drops.BreakableKindOf(enemy.EnemyInfo.Id) is null);
         if (victim?.SpawnKey is not { } key)
         {
             GD.Print("[enemycheck] 场上没有带生成点 id 的敌人，无法验证击败");
@@ -1098,13 +1115,22 @@ public partial class WorldScene : Node2D
         }
 
         var spawnBefore = _mapRoster.Source(key);
+        var expBefore = _hero?.Player.Experience ?? 0;
+        var levelBefore = _hero?.Level ?? 1;
         victim.ApplyDamage(victim.Health);
-        KillEnemy(victim);
+        KillEnemy(victim, PlayerCombatId);
         await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
         var gone = spawnBefore is not null &&
                    !_session.CanSpawnEnemy(WorldEnemyRoster.ToEnemySpawn(spawnBefore));
         GD.Print($"[enemycheck] 击败 {key}：名册剩 {_mapRoster.Enemies.Count}，" +
                  $"会话判定可生成={!gone}");
+
+        // 经验：玩家打死普通怪要发经验（升级时经验会清零，所以按「经验变了或升级了」判）。
+        var expAfter = _hero?.Player.Experience ?? 0;
+        var levelAfter = _hero?.Level ?? 1;
+        var earned = expAfter != expBefore || levelAfter > levelBefore;
+        ok &= earned;
+        GD.Print($"[enemycheck] 击杀经验：{levelBefore} 级 {expBefore} → {levelAfter} 级 {expAfter}");
 
         LoadMap(_map.Id, new Vec2(_position.X, _position.Y), _player.Facing);
         await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
@@ -1487,7 +1513,9 @@ public partial class WorldScene : Node2D
             UpdateStoryEncounter();
             // 正式地图里一旦有敌人（宝箱怪、景物怪、遭遇怪），战斗循环就要照常跑——
             // 原版世界战斗一直是开着的，这里此前只有竞技场与遭遇战会驱动。
-            if (_arena || _enemies.Count > 0) UpdateCombat(seconds);
+            // 现在资源恢复脉冲也挂在同一个循环上（回血回蓝、仇恨衰减），
+            // 所以没有敌人的地图同样要推进，否则在营地里就永远不会回血。
+            UpdateCombat(seconds);
             // 位移在物理步上推进（原版 movement-world 每个物理步读一次路径点），
             // 与逻辑帧上的决策分开：追近的敌人不会因为掉帧而少走一段。
             if (_enemies.Count > 0) MoveEnemies(seconds);
@@ -2508,7 +2536,9 @@ public partial class WorldScene : Node2D
     private void SetUpPlayerCombat()
     {
         _playerFighter = _panel.ToFighter();
-        _playerHealth = _playerFighter.MaxHealth;
+        // 生命就是角色卡上的那一份（新建角色时构造里已经回满，读档则带着存档血量），
+        // 这里只按当前面板的上限夹一次，不要把读档的血量盖成满血。
+        SetPlayerHealth(_playerHealth);
 
         GD.Print($"[arena] 主角 {_playerFighter.Level} 级：血 {_playerFighter.MaxHealth}，" +
                  $"攻 {_playerFighter.PhysicalAttack}，减伤 {_playerFighter.PhysicalResistance}‰，" +
@@ -2572,14 +2602,9 @@ public partial class WorldScene : Node2D
         // 遭遇战的胜负在 UpdateStoryEncounter 里判定：那是「清场」或「倒下」之后
         // 交回剧本的一次结算，不属于战斗循环本身。
 
-        // 恢复脉冲 31 个逻辑帧一次（原版 combat-resources 的 RESOURCE_RECOVERY_INTERVAL_MS）。
-        // 生命／魔法回复本身还没迁，这里只按同一个节拍让仇恨衰减——
-        // 没有这一条，挨过一次打的敌人会永远咬着主角不放。
-        if (_combatClock.Frame - _lastThreatDecayFrame >= ThreatDecayIntervalFrames)
-        {
-            _lastThreatDecayFrame = _combatClock.Frame;
-            _threat?.Decay();
-        }
+        // 资源恢复脉冲：每 31 个逻辑帧（1.86 秒）给在场角色回一次生命与魔力，
+        // 顺便让仇恨账本衰减一次（原版 recoverResources 里 threat.decay() 就挂在这里）。
+        RecoverResources();
 
         if (_playerHealth <= 0) RevivePlayer();
     }
@@ -2705,7 +2730,7 @@ public partial class WorldScene : Node2D
             return;
         }
 
-        target.ApplyDamage(hit.Damage);
+        DamageEnemy(target, hit.Damage);
         var color = hit.Kind == HitKind.Critical ? new Color(1f, 0.85f, 0.25f) : new Color(1f, 1f, 1f);
         SpawnDamageText(target.Position, hit.Damage.ToString(), color, hit.Kind == HitKind.Critical);
 
@@ -2713,7 +2738,7 @@ public partial class WorldScene : Node2D
         // 下一次决策点就会转身找上门（被动怪也是靠这一条才会还手）。
         _threat?.Damage(PlayerCombatId, target.CombatId, hit.Damage);
 
-        if (target.Dead) KillEnemy(target);
+        if (target.Dead) KillEnemy(target, PlayerCombatId);
     }
 
     /// <summary>
@@ -2785,7 +2810,7 @@ public partial class WorldScene : Node2D
             return;
         }
 
-        _playerHealth = Math.Max(0, _playerHealth - hit.Damage);
+        SetPlayerHealth(_playerHealth - hit.Damage);
         var color = hit.Kind == HitKind.Critical ? new Color(1f, 0.85f, 0.25f) : new Color(1f, 0.55f, 0.45f);
         SpawnDamageText(new Vector2(_position.X, _position.Y), hit.Damage.ToString(), color,
             hit.Kind == HitKind.Critical);
@@ -2793,6 +2818,68 @@ public partial class WorldScene : Node2D
         // 玩家不记仇恨（原版仇恨账本只收 tracksThreat 的角色），所以这一行对账本无副作用；
         // 保留它是因为原版命中结算对双方都调 damage()，取到什么由账本自己判。
         _threat?.Damage(enemy.CombatId, PlayerCombatId, hit.Damage);
+    }
+
+    /// <summary>
+    /// 一次资源恢复脉冲（原版 <c>world-combat.recoverResources</c>）。
+    ///
+    /// 主角按「成员档」回生命与魔力，怪物按「怪物档」回（怪物档的生命基数是 0，只有增益类
+    /// 才会往上加）。每个脉冲之后让仇恨账本衰减一次——原版 <c>threat.decay()</c> 就挂在这里。
+    /// </summary>
+    private void RecoverResources()
+    {
+        if (!_recovery.PulseDueAtFrame(_combatClock.Frame)) return;
+
+        var actors = new List<ResourceRecoveryActor>();
+        var heroLevel = _hero?.Level ?? 1;
+        var member = CombatResources.DefaultResourceAttributes("member", heroLevel);
+        actors.Add(new ResourceRecoveryActor(PlayerCombatId, _playerHealth > 0, heroLevel,
+            member.HealthRecoveryPerPulse, member.ManaRecoveryPerPulse));
+
+        // 怪物的每脉冲恢复同样走默认表：回血为 0，回魔 8（魔力账未接，见 PORTING.md）。
+        foreach (var enemy in _enemies)
+        {
+            if (enemy.Dead) continue;
+            var monster = CombatResources.DefaultResourceAttributes("monster", enemy.Fighter.Level);
+            actors.Add(new ResourceRecoveryActor(enemy.CombatId, true, enemy.Fighter.Level,
+                monster.HealthRecoveryPerPulse, monster.ManaRecoveryPerPulse));
+        }
+
+        foreach (var pulse in _recovery.AdvanceToFrame(_combatClock.Frame, actors))
+        {
+            foreach (var amount in pulse.Amounts)
+            {
+                if (amount.ActorId == PlayerCombatId)
+                {
+                    SetPlayerHealth(_playerHealth + amount.HealthAmount);
+                    _hero?.SetMana(_hero.Player.Mana + amount.ManaAmount);
+                    continue;
+                }
+
+                var enemy = FindEnemy(amount.ActorId);
+                if (enemy is null || enemy.Dead) continue;
+                RestoreEnemyHealth(enemy, enemy.Health + amount.HealthAmount);
+            }
+
+            _threat?.Decay();
+        }
+    }
+
+    /// <summary>把一只怪的血量抬到某个值，并回写名册（原版 <c>roster.setEnemyHealth</c>）。</summary>
+    private void RestoreEnemyHealth(EnemyNode enemy, int health)
+    {
+        enemy.RestoreHealth(health);
+        if (enemy.SpawnKey is { Length: > 0 } key)
+            _mapRoster?.SetEnemyHealth(key, enemy.Health, enemy.EnemyInfo);
+    }
+
+    /// <summary>对一只怪造成伤害并把结果回写名册，供同图重建沿用。</summary>
+    private int DamageEnemy(EnemyNode enemy, int damage)
+    {
+        var applied = enemy.ApplyDamage(damage);
+        if (enemy.SpawnKey is { Length: > 0 } key)
+            _mapRoster?.SetEnemyHealth(key, enemy.Health, enemy.EnemyInfo);
+        return applied;
     }
 
     /// <summary>玩家的战斗视图（位置、碰撞盒、朝向）。</summary>
@@ -3067,7 +3154,12 @@ public partial class WorldScene : Node2D
         return nearest;
     }
 
-    private void KillEnemy(EnemyNode enemy)
+    /// <summary>
+    /// 一只怪倒下。对应原版 <c>world-combat</c> 的 deferDefeat 分支：
+    /// 记死亡、任务事实、掉落，最后按击杀者发经验。
+    /// <paramref name="killerId"/> 为 <c>null</c> 表示不是玩家打死的（自检代打就是这样）。
+    /// </summary>
+    private void KillEnemy(EnemyNode enemy, string? killerId = null)
     {
         CancelEnemyAction(enemy);
         _enemies.Remove(enemy);
@@ -3076,11 +3168,11 @@ public partial class WorldScene : Node2D
 
         // 名册里的怪要记死亡：一次性生成点记永久死亡，其余按 60 秒复活计时
         // （原版 session.enemyDefeated 的记状态部分；任务事实与奖励仍走下面既有的通路）。
-        if (enemy.SpawnKey is { Length: > 0 } key)
+        var spawn = enemy.SpawnKey is { Length: > 0 } key ? _mapRoster?.Source(key) : null;
+        if (enemy.SpawnKey is { Length: > 0 } spawnKey)
         {
-            var spawn = _mapRoster?.Source(key);
-            _session.MarkEnemyDefeated(key, spawn?.Respawn ?? true);
-            _mapRoster?.RemoveEnemy(key);
+            _session.MarkEnemyDefeated(spawnKey, spawn?.Respawn ?? true);
+            _mapRoster?.RemoveEnemy(spawnKey);
         }
 
         // 任务目标计数：击倒的可能正是某个任务要杀的人。
@@ -3090,9 +3182,54 @@ public partial class WorldScene : Node2D
         // 击杀掉落结算（原版 world-combat 的 defeat 分支）：景物怪、普通怪、任务掉落各走各的。
         SettleDefeatDrops(enemy);
 
+        // 经验：只有队伍成员（含其召唤物）打死才算，景物怪不算。数值按原版
+        // calculateEnemy 的 experience 项（等级差修正 + 队伍人数折减）。
+        GrantDefeatExperience(enemy, killerId);
+
         var tween = CreateTween();
         tween.TweenProperty(enemy, "modulate:a", 0f, 0.45f);
         tween.TweenCallback(Callable.From(enemy.QueueFree));
+    }
+
+    /// <summary>
+    /// 一次击杀的经验（原版 <c>calculateEnemy(...).experience</c> 与 <c>party.addExperience</c>）。
+    /// 景物怪不发经验；击杀者不是主角时也不发（世界里暂时只有主角一方，召唤物未迁）。
+    /// </summary>
+    private void GrantDefeatExperience(EnemyNode enemy, string? killerId)
+    {
+        if (killerId != PlayerCombatId || _party is null) return;
+        if (Drops.BreakableKindOf(enemy.EnemyInfo.Id) is not null) return;
+
+        var heroLevel = _hero?.Level ?? 1;
+        // 等级与精英标记取这个实例自己的（原版 before.level / before.elite），
+        // 不是内容里的默认值——档位选怪时同一只怪在不同等级档上经验不同。
+        var placed = enemy.SpawnKey is { Length: > 0 } key
+            ? _mapRoster?.EnemySnapshot(key, enemy.EnemyInfo, heroLevel)
+            : null;
+        var stats = EnemyStatsCalculator.Calculate(enemy.EnemyInfo, new EnemyStatsOptions(
+            Level: placed?.Stats.Level,
+            Elite: placed?.Stats.Elite,
+            PartySize: Math.Max(1, _party.LivingIds.Count),
+            PlayerLevel: heroLevel));
+
+        var reward = stats.Experience;
+        if (reward <= 0) return;
+
+        var before = _hero?.Level ?? heroLevel;
+        _party.AddExperience(reward);
+
+        var after = _hero?.Level ?? before;
+        if (after == before)
+        {
+            GD.Print($"[exp] +{reward}（{enemy.EnemyInfo.Name}），共 {_hero?.Player.Experience ?? 0}");
+            return;
+        }
+
+        // 升级：经验清零、生命魔力回满、面板按新等级重算（原版 outcomes.levelUp 的画面上没有音效层）。
+        RefreshCharacterFromBag();
+        SetPlayerHealth(PlayerMaxHealth);
+        GD.Print($"[exp] +{reward}（{enemy.EnemyInfo.Name}）→ 升到 {after} 级，" +
+                 $"血 {PlayerMaxHealth}，攻 {_panel.PhysicalAttack}");
     }
 
     /// <summary>
@@ -3292,7 +3429,7 @@ public partial class WorldScene : Node2D
 
     private void RevivePlayer()
     {
-        _playerHealth = _playerFighter.MaxHealth;
+        SetPlayerHealth(_playerFighter.MaxHealth);
         _player.Position = new Vector2(_position.X, _position.Y);
         PlayFadeIn();
 

@@ -5835,6 +5835,90 @@ run.Case("敌人 AI：释放条件按生命千分比与每场一次", () =>
     run.False(controller.ReleaseAllowed("hp-below-95", false, "skill-a"));
 });
 
+// ── 战斗资源（对照 src/domain/combat-resources.ts） ───────────────────────
+
+run.Case("资源默认值：成员按等级回血回魔，怪物不回血", () =>
+{
+    var levelOne = CombatResources.DefaultResourceAttributes("member", 1);
+    run.Equal(99, levelOne.HealthRecoveryPerPulse, "trunc((960 + 36×1) ÷ 10)");
+    run.Equal(8, levelOne.ManaRecoveryPerPulse);
+    run.Equal(1000, levelOne.ManaCostRate);
+
+    var levelFifty = CombatResources.DefaultResourceAttributes("member", 50);
+    run.Equal(276, levelFifty.HealthRecoveryPerPulse, "trunc((960 + 36×50) ÷ 10)");
+
+    var monster = CombatResources.DefaultResourceAttributes("monster", 30);
+    run.Equal(0, monster.HealthRecoveryPerPulse, "怪物每脉冲不回血");
+    run.Equal(8, monster.ManaRecoveryPerPulse);
+    run.Equal(0, monster.ManaCostRate);
+});
+
+run.Case("法力消耗：两个千分率相减后向零截断", () =>
+{
+    run.Equal(100, CombatResources.CalculateManaCost(100, 1000, 0));
+    run.Equal(80, CombatResources.CalculateManaCost(100, 800, 0));
+    run.Equal(75, CombatResources.CalculateManaCost(100, 1000, 250));
+    // 截断到 0 就是 0（原版的 `cost||0`），不会因为负号变成 -0。
+    run.Equal(0, CombatResources.CalculateManaCost(1, 500, 0));
+});
+
+run.Case("恢复脉冲：31 个逻辑帧一次，只给活着的人加", () =>
+{
+    var recovery = new CombatResourceRecovery();
+    IReadOnlyList<ResourceRecoveryActor> actors =
+    [
+        new("player", true, 1, 99, 8),
+        new("dead", false, 1, 99, 8),
+        new("emergency", true, 10, 0, 8, EmergencyRecovery: true),
+    ];
+
+    run.False(recovery.PulseDueAtFrame(30), "第 30 帧还不到点");
+    run.True(recovery.PulseDueAtFrame(31));
+
+    var pulses = recovery.AdvanceToFrame(31, actors);
+    run.Equal(1, pulses.Count);
+    run.Equal(31 * 60L, pulses[0].AtMs, "脉冲落在第 31 帧的毫秒位置");
+    run.Equal(2, pulses[0].Amounts.Count, "倒地的人不进脉冲");
+    run.Equal(99, pulses[0].Amounts[0].HealthAmount);
+    // 紧急恢复多给 3×等级 点生命。
+    run.Equal(30, pulses[0].Amounts[1].HealthAmount);
+
+    run.False(recovery.PulseDueAtFrame(31), "同一帧不重复触发");
+    run.True(recovery.PulseDueAtFrame(62));
+});
+
+run.Case("恢复脉冲：一次跨多个脉冲仍保留相位", () =>
+{
+    var recovery = new CombatResourceRecovery();
+    IReadOnlyList<ResourceRecoveryActor> actors = [new("player", true, 1, 99, 8)];
+
+    var pulses = recovery.AdvanceToFrame(93, actors);
+    run.Equal(3, pulses.Count, "第 31 / 62 / 93 帧各一次");
+    run.Equal(31 * 60L, pulses[0].AtMs);
+    run.Equal(93 * 60L, pulses[2].AtMs);
+    run.False(recovery.PulseDueAtFrame(93));
+
+    // 时钟倒退是调用方的错，域层直接拒绝。
+    run.Throws(() => recovery.AdvanceToFrame(10, actors), "资源恢复帧无效");
+});
+
+run.Case("恢复脉冲：快照往返", () =>
+{
+    var recovery = new CombatResourceRecovery();
+    IReadOnlyList<ResourceRecoveryActor> actors = [new("player", true, 1, 99, 8)];
+    recovery.AdvanceToFrame(45, actors);
+
+    var state = recovery.CaptureState();
+    run.Equal(45 * 60L, state.ElapsedMs, "推进到第 45 帧就是 2700 毫秒");
+    run.Equal(61L, state.DeadlineTick, "第 31 帧之后截止帧推到 61");
+
+    var restored = new CombatResourceRecovery();
+    restored.RestoreState(state);
+    run.Equal(45L, restored.CurrentTick);
+    run.False(restored.PulseDueAtFrame(45));
+    run.True(restored.PulseDueAtFrame(62));
+});
+
 return run.Report();
 
 /// <summary>沿路点累加长度，用来区分「绕行」和「斜穿」。</summary>
