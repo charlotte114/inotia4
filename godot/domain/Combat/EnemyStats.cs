@@ -120,8 +120,8 @@ public static class EnemyStatsCalculator
 
         return new EnemyStats(
             attributes.MaxMana, physicalAttack, magicAttack, defense, attributes.DefenseRate,
-            attributes.PhysicalResistanceBonus, attributes.MagicResistance, attributes.HitBonus,
-            attributes.EvasionBonus, attributes.CriticalRate, attributes.CriticalResistance,
+            attributes.PhysicalResistanceBonus, Math.Min(750, attributes.MagicResistance), attributes.HitBonus,
+            evasionBonus, attributes.CriticalRate, attributes.CriticalResistance,
             attributes.CriticalDamageResistance, attributes.CriticalDamage, attributes.WeaponBlock,
             attributes.ShieldBlock,
             level,
