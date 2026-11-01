@@ -188,7 +188,7 @@ public sealed class GroundLootStore
     /// <summary>原版快照走 structuredClone：实例与品级快照都是独立一份，改副本不动到地面。</summary>
     private static Drops.DropReward CloneReward(Drops.DropReward reward) => reward switch
     {
-        Drops.DropReward.ItemDrop item => item with { Instance = item.Instance?.Clone() },
+        Drops.DropReward.ItemDrop item => item with { Instance = item.Instance?.DeepClone() },
         _ => reward,
     };
 }
