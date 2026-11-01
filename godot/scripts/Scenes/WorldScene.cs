@@ -271,7 +271,7 @@ public partial class WorldScene : Node2D
     /// </summary>
     private CombatConditions? _conditions;
 
-    private CombatRuntime CombatRuntime => _combatRuntime ??= new CombatRuntime(() => _combatClock.Frame);
+    public CombatRuntime CombatRuntime => _combatRuntime ??= new CombatRuntime(() => _combatClock.Frame);
 
     /// <summary>
     /// 建状态容器。两个端口都只是转发：资源容量读角色卡，无敌状态记在场景里
@@ -294,7 +294,6 @@ public partial class WorldScene : Node2D
 
     /// <summary>当前生命上限：取角色卡（战斗期覆盖值优先），没有角色卡时退回面板。</summary>
     private int PlayerMaxHealth => _hero?.Player.MaxHealth ?? _playerFighter.MaxHealth;
-    private float _attackCooldownMs;
     private bool _attackHeld;
     private bool _exitLocked;
     private Vec2 _exitLockAnchor;
@@ -495,6 +494,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--skillcheck") >= 0) RunSkillCheck();
         if (Array.IndexOf(arguments, "--conditioncheck") >= 0) RunConditionCheck();
         if (Array.IndexOf(arguments, "--reactioncheck") >= 0) RunReactionCheck();
+        if (Array.IndexOf(arguments, "--attackcheck") >= 0) BeginPlayerAttackCheck();
 
         // --bag：开局直接把背包打开，配合 --shot 截一张版面图核对像素落点。
         // --bagselect：顺手选中包里第一件物品，核对说明面板。
@@ -1093,6 +1093,74 @@ public partial class WorldScene : Node2D
         conditions.Remove(PlayerCombatId);
 
         GD.Print($"[conditioncheck] 状态门：眩晕禁行动、隐身只挡敌对选取={ok}");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>
+    /// 主角普攻的真机自检：按一次普攻键 → 控制器接单 → 运行时按逻辑帧推进 →
+    /// 派发器在命中帧结算。判据是「怪物真的掉血」「派发器真的推过帧」「动作回到 idle」。
+    ///
+    /// 这条链路此前是场景里手写的 420 毫秒冷却 + 直接结算，没有动作帧、没有挥击特效；
+    /// 现在走的是与原版同样的 <c>CombatController</c> + <c>CombatActionDispatcher</c>。
+    /// </summary>
+    private async void BeginPlayerAttackCheck()
+    {
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        var target = _enemies.FirstOrDefault(enemy => !enemy.Dead);
+        if (target is null)
+        {
+            GD.Print($"[attackcheck] {_map.Id} 场上没有敌人，换一张有怪的地图（例如 training-dungeon-two）");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var home = target.Position;
+        target.Position = new Vector2(_position.X + 14f, _position.Y);
+
+        EnsurePlayerCombat();
+        var controller = _playerCombat;
+        var rule = controller is null ? "无" : "有";
+        var healthBefore = target.Health;
+
+        GD.Print($"[attackcheck] 目标 {target.EnemyInfo.Id}，普攻规则 {rule}，" +
+                 $"生命 {healthBefore}，动作开始前状态 {PlayerActionState}");
+
+        // 单次普攻可能落空（命中掷骰不过），所以最多试四次，见到掉血就停。
+        var started = CombatState.Idle;
+        var dispatched = 0;
+        var contacts = 0;
+        var swings = 0;
+        var frames = 0;
+        while (swings < 4 && healthBefore - target.Health == 0)
+        {
+            _playerDispatchedFrames = 0;
+            _playerContacts = 0;
+            PlayerAttack();
+            if (swings == 0) started = PlayerActionState;
+            if (PlayerActionState == CombatState.Idle) break;
+
+            // 一步 60 毫秒＝一个逻辑帧；最多推 60 帧（3.6 秒）或到动作收尾为止。
+            for (var guard = 0; guard < 60 && PlayerActionState != CombatState.Idle; guard += 1)
+            {
+                UpdateCombat(0.06f);
+                frames += 1;
+            }
+
+            dispatched += _playerDispatchedFrames;
+            contacts += _playerContacts;
+            swings += 1;
+        }
+
+        var dealt = healthBefore - target.Health;
+        var finished = PlayerActionState;
+        target.Position = home;
+
+        var ok = started != CombatState.Idle && dealt > 0 && dispatched > 0 && contacts > 0 &&
+                 finished == CombatState.Idle;
+        GD.Print($"[attackcheck] 请求后状态 {started}，{swings} 次普攻／{frames} 帧后 {finished}，" +
+                 $"派发 {dispatched} 帧、接触 {contacts} 次，目标生命 {healthBefore} → {target.Health}（-{dealt}）");
         GetTree().Quit(ok ? 0 : 1);
     }
 
@@ -1796,8 +1864,15 @@ public partial class WorldScene : Node2D
         if (axis.X != 0f || axis.Y != 0f)
         {
             _route = null;   // 手动输入优先，直接打断自动走位
+            _combatApproach = null;
             var moved = Move(axis * (PlayerSpeed * seconds));
             _player.UpdateMotion(axis, moved);
+        }
+        else if (_combatApproach is { } chase)
+        {
+            // 战斗追近（原版 movement.toward）：直线走，不走 A*。
+            _route = null;
+            FollowCombatApproach(chase, seconds);
         }
         else if (_route is not null)
         {
@@ -2411,6 +2486,9 @@ public partial class WorldScene : Node2D
                  $"（可见 {_npcs.Count}），贴图 {_textures.Count} 张");
 
         ClearPlaybacks();
+        // 换图也把主角的动作撤掉：动作里的目标身份属于上一张图，留着只会在新图上空转。
+        _playerCombat?.Cancel();
+        _player.EndAttack();
         _enemies.Clear();
         // 换图/重建就是换了一批角色，账本里旧身份一律作废（原版 world-combat 清场时 threat.clear()）。
         _threat?.Clear();
@@ -2921,8 +2999,6 @@ public partial class WorldScene : Node2D
         if (held && !_attackHeld) PlayerAttack();
         _attackHeld = held;
 
-        _attackCooldownMs = MathF.Max(0f, _attackCooldownMs - seconds * 1000f);
-
         // 战斗逻辑按 60 毫秒一帧推进（原版世界战斗同一个拍子）：
         // 敌人的出手决策、动作帧、命中派发都排在逻辑帧上，和渲染帧率解耦。
         // 卡顿时最多补 4 帧，避免一次掉帧把伤害结算叠成一串。
@@ -3061,44 +3137,16 @@ public partial class WorldScene : Node2D
     }
 
 
+    /// <summary>
+    /// 一次普攻输入。对应原版 <c>world-combat.attack()</c> 的无参分支：
+    /// 交给控制器判断能不能出手、打谁、要不要先追近，再由运行时按逻辑帧推进动作。
+    /// 冷却不再是场景里的固定毫秒数——节奏由普攻规则的有效周期帧数与攻速决定。
+    /// </summary>
     private void PlayerAttack()
     {
-        if (_attackCooldownMs > 0f) return;
-        _attackCooldownMs = 420f;
-
-        _player.PlayAttack();
-
-        var target = NearestEnemy(40f);
-        if (target is null) return;
-
-        var hit = HitResolver.RollPhysical(_playerFighter, target.Fighter, _random.NextDouble);
-        // 命中反馈音效（原版 playerHit）：武器种类取主手，落空／暴击／被格挡／普通各有对应声。
-        _audio?.PlayerHit(_panel.WeaponKind, HitKindName(hit.Kind), target.EnemyInfo.Id);
-        if (hit.Kind == HitKind.Miss)
-        {
-            SpawnDamageText(target.Position, "miss", new Color(0.8f, 0.8f, 0.8f));
-            return;
-        }
-
-        // 一次命中与它触发的后续反应共用同一个「结算完再判死」的门（原版 settleHit 外层那个 run）。
-        // 目前每次命中都是单段，行为与直接结算一样；多段伤害链接进来之后，
-        // 中间环节把目标打到 0 不会提前拆掉目标。
-        _hits.Run(() =>
-        {
-            DamageEnemy(target, hit.Damage);
-            var color = hit.Kind == HitKind.Critical ? new Color(1f, 0.85f, 0.25f) : new Color(1f, 1f, 1f);
-            SpawnDamageText(target.Position, hit.Damage.ToString(), color, hit.Kind == HitKind.Critical);
-
-            // 原版每次正数 AddDamage 在写入 HP 之后都要记账：被打的敌人把主角记成仇恨来源，
-            // 下一次决策点就会转身找上门（被动怪也是靠这一条才会还手）。
-            _threat?.Damage(PlayerCombatId, target.CombatId, hit.Damage);
-
-            _hits.DeferDefeat(target.CombatId, () =>
-            {
-                if (target.Dead) KillEnemy(target, PlayerCombatId);
-            });
-            return true;
-        });
+        if (_storyPlaying) return;
+        EnsurePlayerCombat();
+        CombatRuntime.Request(PlayerCombatId);
     }
 
     /// <summary>
@@ -3504,7 +3552,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>战斗视图按身份取：主角、同图的任一只怪。</summary>
-    private Combatant? FindCombatant(string id)
+    public Combatant? FindCombatant(string id)
     {
         if (id == PlayerCombatId) return PlayerCombatant();
         var enemy = FindEnemy(id);
@@ -3512,13 +3560,433 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>原版 <c>candidates()</c>：主角加场上全部敌人。</summary>
-    private IReadOnlyList<Combatant> AllCombatants()
+    public IReadOnlyList<Combatant> AllCombatants()
     {
         var list = new List<Combatant> { PlayerCombatant() };
         foreach (var enemy in _enemies)
             if (!enemy.Dead) list.Add(EnemyCombatant(enemy));
 
         return list;
+    }
+
+    // ── 动作派发要的落点（原版 world-combat 的同名成员）────────────────────
+
+    /// <summary>战斗内容（敌人、普攻、特效索引）。派发器要按名字查特效片段。</summary>
+    public BattleContent BattleContent => _battle ??= _loader.Battle;
+
+    /// <summary>派发器用的随机源：与战斗命中结算同一个（可复现）。</summary>
+    public Func<double> RandomSource => _random.NextDouble;
+
+    /// <summary>
+    /// 把一个战斗角色的动画推到动作的第几个逻辑帧。找不到这个片段就保持不动——
+    /// 原版 <c>projectFrame</c> 也是「有就画、没有就算了」。
+    /// </summary>
+    public void PoseCombatFrame(CombatAction action, int index)
+    {
+        var node = ResolveActorNode(action.Caster.Id);
+        if (node is null) return;
+
+        if (action.Skill is { } skill)
+        {
+            var name = skill.Clips?.GetValueOrDefault(action.Facing)
+                       ?? SkillActionRules.SkillClipName(skill.Id, action.Facing);
+            if (!node.Definition.HasClip(name)) return;
+            if (node.Sprite.Animation.ToString() != name) node.Sprite.Play(name);
+            return;
+        }
+
+        if (action.BasicAttack is { } attack) node.DrawAttackFrame(attack, action.Facing, index);
+    }
+
+    /// <summary>战斗身份 → 场景节点：主角或同图的任一只怪。</summary>
+    private ActorNode? ResolveActorNode(string id)
+    {
+        if (id == PlayerCombatId) return _player;
+        var enemy = FindEnemy(id);
+        return enemy is { Dead: false } ? enemy : null;
+    }
+
+    /// <summary>这个战斗角色是否还算活：主角看生命，敌人看是否已倒下。</summary>
+    public bool IsCombatantAlive(string id)
+    {
+        if (id == PlayerCombatId) return _playerHealth > 0;
+        var enemy = FindEnemy(id);
+        return enemy is { Dead: false };
+    }
+
+    /// <summary>
+    /// 放一个战斗特效。<paramref name="variant"/> 是朝向（<c>south</c> 这类），
+    /// 素材按「特效名 → 四向片段」查。缺素材时记一行警告、不中断派发。
+    /// </summary>
+    public void SpawnAttackEffect(string name, string variant, Vec2 position, string? placement)
+    {
+        var clip = BattleContent.EffectClip(name, variant);
+        if (clip is null)
+        {
+            GD.PushWarning($"[effect] 战斗特效缺失：{name}（{variant}）");
+            return;
+        }
+
+        var sprite = EffectSprite.Create(clip, _mapLease!, position.X, position.Y);
+        if (sprite is null) return;
+        if (placement == "above-characters") sprite.ZIndex = AboveCharactersZIndex;
+        else if (placement == "ground") sprite.ZIndex = -1;
+        _mapRoot?.AddChild(sprite);
+    }
+
+    /// <summary>
+    /// 「压在人物之上」的层号。原版按层深度排；这里沿用地图自己的三档
+    /// （地面 -1000／人物按 Y／树冠 1000），取比树冠高一档。
+    /// 注意 Godot 的 CanvasItem 层号上限是 4096，不能随手写个大数。
+    /// </summary>
+    private const int AboveCharactersZIndex = 1001;
+
+    /// <summary>
+    /// 在途攻击的进度事件。原版把这三段翻译成场景里的飞行特效：
+    /// 起步建节点、每步挪位置、结束销毁。
+    /// </summary>
+    public void ApplyFlightEvent(FlightEvent flight)
+    {
+        switch (flight)
+        {
+            case FlightStartEvent start:
+            {
+                var sprite = SpawnFlightVisual(start.Effect, start.Position, start.Heading);
+                if (sprite is not null) _flights[start.Id] = sprite;
+                break;
+            }
+
+            case FlightStepEvent step:
+                if (_flights.TryGetValue(step.Id, out var moving)) moving.Position = new Vector2(step.Position.X, step.Position.Y);
+                break;
+
+            case FlightEndEvent end:
+                if (!_flights.Remove(end.Id, out var done)) break;
+                if (GodotObject.IsInstanceValid(done)) done.QueueFree();
+                break;
+        }
+    }
+
+    /// <summary>在途攻击的节点表：飞行 id → 场景节点。结束时按 id 销毁。</summary>
+    private readonly Dictionary<int, Node2D> _flights = [];
+
+    private Node2D? SpawnFlightVisual(string effect, Vec2 position, int heading)
+    {
+        var facing = heading switch
+        {
+            >= 45 and < 135 => "south",
+            >= 135 and < 225 => "west",
+            >= 225 and < 315 => "north",
+            _ => "east",
+        };
+        var clip = BattleContent.EffectClip(effect, facing);
+        if (clip is null)
+        {
+            GD.PushWarning($"[effect] 在途特效缺失：{effect}");
+            return null;
+        }
+
+        var sprite = EffectSprite.Create(clip, _mapLease!, position.X, position.Y, loop: true);
+        if (sprite is null) return null;
+        sprite.ZIndex = AboveCharactersZIndex;
+        _mapRoot?.AddChild(sprite);
+        return sprite;
+    }
+
+    /// <summary>整屏填充（原版 <c>screen</c> 事件）：一层按透明度压上来的颜色。</summary>
+    public void FlashScreen(float transparency)
+    {
+        if (transparency <= 0f) return;
+        var color = new Color(1f, 1f, 1f, Mathf.Clamp(transparency, 0f, 1f));
+        _fade.Color = color;
+        _fade.Modulate = new Color(1f, 1f, 1f, 1f);
+        CreateTween().TweenProperty(_fade, "modulate:a", 0f, .18f);
+    }
+
+    /// <summary>派发通知（原版 <c>notify</c>）：调试与自检观察派发次序用。</summary>
+    public void NotifyCombat(string name, IReadOnlyDictionary<string, object?> data)
+    {
+        if (!_combatNotices) return;
+        GD.Print($"[combat] {name}：{string.Join("，", data.Select(pair => $"{pair.Key}={pair.Value}"))}");
+    }
+
+    /// <summary>是否打印派发通知。默认关，<c>--combatlog</c> 打开。</summary>
+    private bool _combatNotices;
+
+    /// <summary>召唤落点是否可站（整盒不压地形）。</summary>
+    public bool CanSummonAt(Vec2 position, CollisionBox bounds) =>
+        _grid is not null && _grid.CanStandInRect(new Rect(
+            position.X + bounds.X, position.Y + bounds.Y, bounds.Width, bounds.Height));
+
+    /// <summary>
+    /// 从主人位置找最近的整盒可站点。原版 <c>nearestSummonSpot</c> 也是按八像素栅格搜索；
+    /// 这里用同一套网格做环形扩散，找到第一个可站的就返回。
+    /// </summary>
+    public Vec2? NearestSummonSpot(Vec2 position, CollisionBox bounds, Vec2? preferred = null)
+    {
+        if (preferred is { } want && CanSummonAt(want, bounds)) return want;
+
+        const int grid = 8;
+        for (var radius = grid; radius <= 96; radius += grid)
+        for (var dx = -radius; dx <= radius; dx += grid)
+        for (var dy = -radius; dy <= radius; dy += grid)
+        {
+            if (Math.Abs(dx) != radius && Math.Abs(dy) != radius) continue;
+            var spot = new Vec2(position.X + dx, position.Y + dy);
+            if (CanSummonAt(spot, bounds)) return spot;
+        }
+
+        return null;
+    }
+
+    /// <summary>开始一轮召唤（原版 <c>beginSummons</c>）：清掉该主人上一次的召唤物名单。</summary>
+    public void BeginSummons(string ownerId) => _summonsByOwner[ownerId] = [];
+
+    private readonly Dictionary<string, List<string>> _summonsByOwner = [];
+
+    /// <summary>
+    /// 召唤一只生物：按敌人 id 立一个战斗实体，返回它的战斗身份。
+    /// 原版把它挂到主人的召唤组里，主人离场时一起撤；这里记在同一张表里。
+    /// </summary>
+    public string? SummonCreature(string ownerId, string enemyId, Vec2 position)
+    {
+        var definition = _loader.Battle.Enemies.FirstOrDefault(enemy => enemy.Id == enemyId);
+        if (definition is null)
+        {
+            GD.PushWarning($"[summon] 找不到敌人定义：{enemyId}");
+            return null;
+        }
+
+        var node = new EnemyNode { Name = $"summon-{++_summonSerial}" };
+        _entities.AddChild(node);
+        node.SetupEnemy(definition, _textures);
+        node.Position = new Vector2(position.X, position.Y);
+        node.Home = position;
+        _enemies.Add(node);
+
+        AttachEnemyCombat(node);
+        var id = node.CombatId;
+        if (!_summonsByOwner.TryGetValue(ownerId, out var list)) _summonsByOwner[ownerId] = list = [];
+        list.Add(id);
+        return id;
+    }
+
+    private int _summonSerial;
+
+    // ── 主角的动作控制器（原版 world-combat.createPartyController 的主角那一路）──────
+
+    /// <summary>主角的战斗控制器；第一次出手时装配，之后常驻。</summary>
+    private CombatController? _playerCombat;
+
+    /// <summary>派发器的场景落点（画特效、播姿态、找召唤点）。</summary>
+    private SceneActionPort? _actionPort;
+
+    private CombatActionDispatcher? _dispatcher;
+
+    /// <summary>剧情演出期间冻结，动作也不推进（原版 <c>runtime.paused</c> 的一个来由）。</summary>
+    public bool StoryPlaying => _storyPlaying;
+
+    public string PlayerFacing => _player.Facing;
+
+    public Rect MapBounds => _grid.Bounds;
+
+    /// <summary>主角的战斗动作是否还在播（原版 <c>attackState !== 'idle'</c>）。</summary>
+    public CombatState PlayerActionState => _playerCombat?.ActionState() ?? CombatState.Idle;
+
+    /// <summary>装配主角的控制器并登记到常驻运行时；重复调用无副作用。</summary>
+    private void EnsurePlayerCombat()
+    {
+        if (_playerCombat is not null) return;
+
+        var attack = ResolvePlayerAttack();
+        var port = new PlayerCombatPort(this);
+        _playerCombat = new CombatController(PlayerCombatId, attack, port);
+        CombatRuntime.RegisterActor(PlayerCombatId, _playerCombat);
+    }
+
+    /// <summary>
+    /// 主角的普攻规则：取当前职业的战斗定义（规则 id + 四向攻击片段）。
+    /// 解析不出来时返回 <c>null</c>——控制器于是「请求普攻也放不出来」，
+    /// 与敌人那边「绑定缺失就永远不出手」同一个口径。
+    /// </summary>
+    private ResolvedBasicAttack? ResolvePlayerAttack()
+    {
+        _battle ??= _loader.Battle;
+        var definition = _battle.Classes.FirstOrDefault(@class => @class.Id == _classId);
+        if (definition?.BasicAttack is null) return null;
+
+        try
+        {
+            return BasicAttackRules.Resolve(_battle.BasicAttacks, definition.Actor, definition.BasicAttack);
+        }
+        catch (Exception error)
+        {
+            GD.PushWarning($"[combat] {_classId} 的普攻无法解析，主角按不能普攻处理：{error.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 开始播主角的一个动作。原版 <c>playAction</c>：先落朝向，再把动作交给
+    /// <c>runtime.play</c> 按逻辑帧推进；这里同样由运行时排帧，场景只接收回调。
+    /// </summary>
+    public Action PlayPlayerAction(CombatAction action, Action<int> frame, Action complete)
+    {
+        FacePlayer(action.Facing);
+        _combatApproach = null;
+
+        if (action.BasicAttack is { } attack) _player.BeginAttack(attack, action.Facing);
+
+        var sourceFrames = action.BasicAttack is { } basic
+            ? (_player.Definition.Clips.TryGetValue(basic.Clips.GetValueOrDefault(action.Facing) ?? string.Empty,
+                out var clip) ? clip.Frames : 1)
+            : 1;
+        var frameMs = action.BasicAttack?.FrameDurationMs ?? CombatClock.LogicFrameMs;
+
+        var cancel = CombatRuntime.Play(action, new ActionTiming(sourceFrames, frameMs), frame, () =>
+        {
+            _player.EndAttack();
+            complete();
+        });
+
+        return () =>
+        {
+            cancel();
+            _player.EndAttack();
+        };
+    }
+
+    /// <summary>
+    /// 一帧的动作内容派发。原版包在一层命中结算作用域里（<c>CombatHitResolution.run</c>），
+    /// 这里同样——派发过程中的多段命中要等最外层收尾才拆目标。
+    /// </summary>
+    public void DispatchPlayerFrame(CombatAction action, int index, Action<string, string?> contact,
+        SkillUnitsReady unitsReady, Action? areaContact)
+    {
+        _actionPort ??= new SceneActionPort(this);
+        _dispatcher ??= new CombatActionDispatcher(_actionPort);
+        _playerDispatchedFrames += 1;
+
+        _hits.Run(() =>
+        {
+            // feedback 与 dispatch 两处回调留给技能表现（音效、破隐、震屏），
+            // 普攻用不到；缺省就是「照常执行、不做额外动作」。
+            _dispatcher.Frame(action, index,
+                (targetId, hand) => contact(targetId, hand), unitsReady,
+                area: areaContact);
+            return true;
+        });
+    }
+
+    /// <summary>
+    /// 主角的一次命中：结算物理命中、出声、飘数字、记仇恨、排死亡。
+    /// 这一段就是旧版 <c>PlayerAttack</c> 里「找到目标之后」的部分，原样搬过来，
+    /// 只是触发时机改由派发器按命中帧给。
+    /// </summary>
+    public void SettlePlayerContact(string targetId, string? hand)
+    {
+        _ = hand;   // 副手／主手的区分属于双持那一轮，这里两种都按同一份面板结算
+
+        var target = targetId == PlayerCombatId ? null : FindEnemy(targetId);
+        if (target is null || target.Dead) return;
+        _playerContacts += 1;
+
+        var hit = HitResolver.RollPhysical(_playerFighter, target.Fighter, _random.NextDouble);
+        // 命中反馈音效（原版 playerHit）：武器种类取主手，落空／暴击／被格挡／普通各有对应声。
+        _audio?.PlayerHit(_panel.WeaponKind, HitKindName(hit.Kind), target.EnemyInfo.Id);
+        if (hit.Kind == HitKind.Miss)
+        {
+            SpawnDamageText(target.Position, "miss", new Color(0.8f, 0.8f, 0.8f));
+            return;
+        }
+
+        // 一次命中与它触发的后续反应共用同一个「结算完再判死」的门（原版 settleHit 外层那个 run）。
+        _hits.Run(() =>
+        {
+            DamageEnemy(target, hit.Damage);
+            var color = hit.Kind == HitKind.Critical ? new Color(1f, 0.85f, 0.25f) : new Color(1f, 1f, 1f);
+            SpawnDamageText(target.Position, hit.Damage.ToString(), color, hit.Kind == HitKind.Critical);
+
+            // 原版每次正数 AddDamage 在写入 HP 之后都要记账：被打的敌人把主角记成仇恨来源，
+            // 下一次决策点就会转身找上门（被动怪也是靠这一条才会还手）。
+            _threat?.Damage(PlayerCombatId, target.CombatId, hit.Damage);
+
+            _hits.DeferDefeat(target.CombatId, () =>
+            {
+                if (target.Dead) KillEnemy(target, PlayerCombatId);
+            });
+            return true;
+        });
+    }
+
+    /// <summary>动作被撤掉时清掉主角身上的表现层残留。</summary>
+    public void ClearPlayerActionVisuals()
+    {
+        CombatRuntime.Cancel(PlayerCombatId);
+        _player.EndAttack();
+    }
+
+    /// <summary>派发器给主角推过多少帧（只给自检看：证明动作真的走了派发链）。</summary>
+    private int _playerDispatchedFrames;
+
+    /// <summary>派发器给主角派过多少次接触（只给自检看）。</summary>
+    private int _playerContacts;
+
+    /// <summary>主角的追近目标（原版 <c>movement.toward</c>：每帧朝它直线走一步）。</summary>
+    private Vec2? _combatApproach;
+
+    public void ApproachCombatTarget(Vec2 target)
+    {
+        _combatApproach = target;
+        var delta = target - _position;
+        if (delta.Length > 0.01f) FacePlayer(BasicAttackRules.FaceTarget(_position, target));
+    }
+
+    public void StopCombatApproach() => _combatApproach = null;
+
+    public void FacePlayer(string facing) => _player.SetFacing(facing);
+
+    /// <summary>强制落位（背后瞬移这类技能用）。</summary>
+    public void PlacePlayer(Vec2 position)
+    {
+        _session.Moved(position, _player.Facing);
+        _player.Position = new Vector2(position.X, position.Y);
+    }
+
+    /// <summary>主角的碰撞盒在这个位置能不能整盒站住。</summary>
+    public bool CanPlayerStandAt(Vec2 position)
+    {
+        if (_grid is null) return false;
+        var bounds = _player.Definition.Collision;
+        return _grid.CanStandInRect(new Rect(position.X + bounds.X, position.Y + bounds.Y,
+            bounds.Width, bounds.Height));
+    }
+
+    /// <summary>
+    /// 这个点能不能走到。原版用 <c>navigation.path(actor, position, 512)</c> 判空；
+    /// 这里只有走位路线会做 A*，所以这一轮按「不检查」处理——它只影响尚未接入的技能位移。
+    /// </summary>
+    public bool? CanPlayerReach(Vec2 position)
+    {
+        _ = position;
+        return null;
+    }
+
+    /// <summary>追近：朝目标直线走一步（原版 <c>movement.toward</c>，不寻路）。</summary>
+    private void FollowCombatApproach(Vec2 target, float seconds)
+    {
+        var delta = target - _position;
+        var distance = delta.Length;
+        if (distance < 1e-4f)
+        {
+            _player.UpdateMotion(Vec2.Zero, false);
+            return;
+        }
+
+        var direction = new Vec2(delta.X / distance, delta.Y / distance);
+        var stepLength = MathF.Min(PlayerSpeed * seconds, distance);
+        var moved = Move(direction * stepLength);
+        _player.UpdateMotion(direction, moved);
     }
 
     private CombatThreatActor? FindThreatActor(string id)
@@ -3600,26 +4068,6 @@ public partial class WorldScene : Node2D
             _playbacks.Remove(playback);
             if (GodotObject.IsInstanceValid(enemy)) enemy.EndAttack();
         };
-    }
-
-    private EnemyNode? NearestEnemy(float range)
-    {
-        EnemyNode? nearest = null;
-        var best = range;
-
-        foreach (var enemy in _enemies)
-        {
-            if (enemy.Dead) continue;
-
-            var delta = new Vec2(enemy.Position.X, enemy.Position.Y) - _position;
-            var distance = delta.Length;
-            if (distance > best) continue;
-
-            best = distance;
-            nearest = enemy;
-        }
-
-        return nearest;
     }
 
     /// <summary>

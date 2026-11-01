@@ -65,18 +65,6 @@ public partial class ActorNode : Node2D
     /// <summary>挥击动作播放期间不接受移动动画覆盖，否则出招会被走路瞬间打断。</summary>
     private ulong _busyUntilMs;
 
-    /// <summary>播一次攻击动作，时长按片段的帧数与帧率算出来。</summary>
-    public bool PlayAttack()
-    {
-        var clip = "attack-" + Facing;
-        if (!Definition.Clips.TryGetValue(clip, out var animation)) return false;
-
-        Sprite.Play(clip);
-        var durationMs = animation.FrameRate > 0f ? animation.Frames / animation.FrameRate * 1000f : 300f;
-        _busyUntilMs = Time.GetTicksMsec() + (ulong)MathF.Max(120f, durationMs);
-        return true;
-    }
-
     /// <summary>
     /// 开始一次按逻辑帧驱动的普攻（原版 `CHAR_Draw` 的取帧方式）。
     ///

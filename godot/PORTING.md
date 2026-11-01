@@ -124,6 +124,7 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj
 | `--chestcheck` | 站到本图第一个宝箱旁边、正面朝向它按一次交互，打印开箱记录与地面掉落；再同图重进一次核对「箱子不再出现」（无头也能跑） |
 | `--classselect [职业]` | 直接打开职业选择场景（`--shot` 截版面；`--classstart` 立刻以该职业开局，不给职业就用默认职业） |
 | `--enemycheck` | 档位选中的刷怪点与场上敌人对齐、静止怪不动、主动怪靠近、把主动怪贴身后推 90 逻辑帧验证普攻命中、击败一只后同图重建不再出现（无头也能跑） |
+| `--attackcheck` | 贴一只怪到身边按一次普攻，验证「控制器接单 → 派发器逐帧 → 命中帧结算 → 回 idle」（无头也能跑，配 `--map <有怪的图>`） |
 | `--storycheck` | 剧情世界状态自检：登记物件、`actor-visibility` 在场标记、敌人按图禁用／剧情换位／按名移除、出口开关、存档往返（退出码 0 表示全过） |
 | `--encountercheck` | 直接登记一场两怪的剧本遭遇：怪按实例前缀上场、全灭才算打完、结果写回后撤场（退出码 0 表示全过，配 `--map <有刷怪点的图>`） |
 | `--encounterplay <剧本>` | 跑一段真实的 `waitEncounter` 剧本：自动翻页但**不**自动判胜，剧情停在遭遇战 → 自检代打清场 → 续播结果分支（配 `--map shadow-forest-west --encounterplay event-11`） |
@@ -1612,13 +1613,59 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 `ICombatEffectPort` 的二十五个成员。后者的 `Attribute`／`StateRequest` 要先有「被动与增益求值」
 接到世界，否则只能给半成品数值——宁可分开做，也不先用错的数跑起来。
 
+## 本轮：主角普攻走真实动作链（对照 `src/scenes/world-combat.ts` 的 `attack`／`createPartyController` 与 `src/domain/combat.ts` 的 `CombatController`）
+
+上一轮把派发器搬完、把常驻运行时与状态容器就位，但世界没调它——玩家普攻仍是「420 毫秒冷却 +
+找 40 像素内最近的怪 + 直接结算」。本轮把这条占位路径换成原版那条：
+**请求 → 控制器选目标/追近 → 运行时按逻辑帧推进 → 派发器逐帧派发 → 命中帧结算**。
+
+| 原项目 | 这里 | 说明 |
+|---|---|---|
+| `world-combat.attack()` 的无参分支 | `WorldScene.PlayerAttack` | 只做「交给控制器请求」；不再自己判冷却、不再自己找怪 |
+| `runtime.request({actorId, mode:'normal'})` | `CombatRuntime.Request(PlayerCombatId)` | 拒绝时原样返回（忙/没目标），不再有隐式重试 |
+| `new CombatController(id, attack, port)` | `WorldScene.EnsurePlayerCombat` | 首次出手时装配并 `RegisterActor` 登记到常驻运行时 |
+| `createPartyController` 的玩家端口 | `scripts/Scenes/PlayerCombatPort.cs` | actor／candidates／isAlive／facing／moveToward／stop／canStand／play／frame／contact／clearEffects |
+| `movement.toward` | `ApproachCombatTarget` + `FollowCombatApproach` | 每帧朝目标直线走一步，不走 A*；手动输入优先打断它 |
+| `playAction` | `PlayPlayerAction` | 落朝向 → `BeginAttack` 接过取帧权 → `runtime.play` 按逻辑帧推到收尾 |
+| `presentActionFrame`（`dispatcherFor(...).frame`） | `DispatchPlayerFrame` | 包在 `CombatHitResolution.run` 里，多段命中要等最外层收尾才拆目标 |
+| `attackContact` 的物理部分 | `SettlePlayerContact` | 沿用原有掷骰／扣血／飘字／记仇恨／排死亡，只是触发时机改由命中帧给 |
+| 派发器的 `pose`（`presenter.projectFrame`） | `PoseCombatFrame` | 普攻按逻辑帧取素材帧（`DrawAttackFrame`）；技能按 `skill-<id>-<朝向>` |
+| `presenter.renderEffect`／`renderFlight`／`screenFill` | `SpawnAttackEffect`／`ApplyFlightEvent`／`FlashScreen` | `SceneActionPort` 的落点，特效按四向索引取素材 |
+| `battleCatalog.attackEffects` | `BattleContent.AttackEffects` + `EffectClip()` | 158 条；按朝向取，缺朝向退回 `south`，查不到返回空 |
+| `battleCatalog.feedback` | `BattleContent.Feedback` | `digits` 是五组（敌／敌暴击／我／我暴击／落空）、`shakeOffsets` 是 `{x,y}` 点表，照原类型解析 |
+
+顺带修掉一个真实错误：特效层号原来写成 `ZIndex = 10000`，超出 Godot 的
+`CANVAS_ITEM_Z_MAX`（4096），每放一次特效都会报一条引擎错误。现在按地图自己的三档
+（地面 -1000／人物按 Y／树冠 1000）取「比树冠高一档」的 1001。
+
+新增 `--attackcheck`（配 `--map <有怪的图>`）：贴一只怪到身边，按一次普攻键，断言
+「请求后状态不是 idle」「派发器真的推过帧」「命中帧真的派生了接触」「怪物掉血」「动作回到 idle」。
+因为它走的是真实输入之外的同一条 `PlayerAttack`，落空（掷骰不过）会连试最多四次。
+实测 `training-dungeon-two`：派发 30 帧、接触 3 次、734 → 721。
+
+域测试 **248 条全绿**（新增 1 条：`attackEffects` 158 条与 `feedback` 五组数字按真实内容解析）；
+`--enemycheck`、`--autoplay --exitcheck` 均通过。
+
+**已完成**：普攻的整条链（含挥击／命中特效、投射物普攻的飞行、`after-strike` 排序、在途攻击收尾）。
+
+**仍待完成（同一块工作的下一段）**：
+
+- **命中反馈的表现层**仍是旧的「飘字 + 音效」。原版 `showHit` 会按 `feedback` 出数字贴图、
+  普通／技能／暴击三种冲击、暴击光环与爆闪、震屏——这些走 `ICombatEffectPort` 的二十五个成员，
+  而其中的 `Attribute`／`StateRequest` 要先有「被动与增益求值接到世界」，所以整块留到下一轮。
+- **技能分支没接**：法力、冷却、单元结算、归属判定都还没有，`Request` 目前只会发普攻。
+- **敌人仍走旧的手写播放循环**（`MeleePlayback` + `AdvancePlaybacks`），没并到 `runtime.play`。
+  两套并存是这一轮的取舍：先让主角走对，再把敌人挪过来，免得一次改两边、出问题分不清是谁的。
+- 特效的落点只区分 `above-characters`／`ground`／其余，原版的 `attached`／相对受击者的落点还没做。
+- `CanReach` 返回 `null`（不检查可达性），只影响尚未接入的技能位移。
+
 ## 待迁移（按依赖顺序）
 
-1. **派发器的世界接线**：`CombatActionDispatcher` 已搬完并验过；常驻 `CombatRuntime` 与
-   `CombatConditions` 也已就位（见上面「本轮：战斗运行时与状态容器的世界接线」）。
-   还缺两块：① `ICombatActionPort` 的实现（pose／effect／flight／screen／召唤落点）；
-   ② `ICombatEffectPort` 的二十五个成员，其中 `Attribute`／`StateRequest` 要先有
-   「被动与增益求值接到世界」。接上之后，玩家技能栏与敌人 `skills` 才能走真实动作。
+1. **命中反馈与技能分支**（派发器的世界接线后半段）。派发器、常驻运行时、状态容器、
+   `ICombatActionPort` 的实现与主角普攻的真实动作链都已就位（见上面「本轮：主角普攻走真实动作链」）。
+   还缺两块：① `ICombatEffectPort` 的二十五个成员，其中 `Attribute`／`StateRequest` 要先有
+   「被动与增益求值接到世界」；② 技能请求（法力、冷却、单元结算）。接上之后，玩家技能栏与
+   敌人 `skills` 才能走真实动作，命中反馈也才会从「飘字」变成原版那套数字贴图与冲击。
 2. ~~音频系统~~：**本轮已完成**，见上面的「本轮：音频系统」。
 3. ~~商店页剩下的两处~~：**本轮已补 `objective`**——`MapEntity`／`StoryEntityState` 都解析了它，
    商人判定按原版三条并列（商店 id + 没有 objective + 任务槽没压过来），交互候选也按它提优先级。
@@ -1656,7 +1703,8 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
   （按主角等级选档、可破坏物替换、击败后 60 秒复活/一次性生成点永久消失）；
   敌人出手按原版节奏，决策与追近走原版 AI（见「本轮：敌人 AI 本体」），击杀经验与资源恢复
   也已接上（见「本轮：战斗资源脉冲与击杀经验」），仍缺的是技能、状态、持续效果与召唤物。
-  玩家普攻仍是占位（420 毫秒冷却 + 40 像素找最近怪）。
+  玩家普攻已走真实动作链（控制器选目标与追近、派发器按帧给挥击与命中），
+  但命中反馈的表现仍是「飘字 + 音效」，没有原版那套数字贴图与冲击（见「本轮：主角普攻走真实动作链」）。
 - 装备档位（`gradeVariants`）已解析并接入掷骰：`Roll` 接受档位播种，攻防、词条数、孔上限都按档走；开局装备仍走默认档（与职业默认档一致）。
 - **强化与宝石链路已接**（本轮）：`CharacterBagRules` 实现了 `Enchant`／`TargetProblem`／`ApplyUse`，
   所以卷轴的概率判定（大成功 +2、混沌卷轴失败降一级且不耗耐久）、耐久上限、孔满拒绝、
