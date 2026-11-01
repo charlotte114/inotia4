@@ -315,6 +315,7 @@ public sealed class Session
 
         // 原版 session.enterMap 在这里开新的一次地图访问：宝箱开启记录与宝箱怪随之重建。
         Chests.EnterMap(mapId);
+        Shops.EnterMap(mapId);
     }
 
     /// <summary>新访问重置普通地图怪；永久死亡与一次性生成点保持不变。</summary>
