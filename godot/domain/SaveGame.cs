@@ -16,10 +16,10 @@ public static class SaveGameStore
     /// 存档格式版本。记录结构或校验口径变了就加一，并在读档侧的升级链里补上从上一版
     /// 读回的迁移；比 <see cref="LegacySaveFormats"/> 更旧的档才按空槽处理。
     /// </summary>
-    public const int SaveFormat = 37;
+    public const int SaveFormat = 38;
 
     /// <summary>仍然能读回并升级到当前格式的旧版本；新增升级步骤时同步加入这里。</summary>
-    public static readonly int[] LegacySaveFormats = [36, 35, 34, 33];
+    public static readonly int[] LegacySaveFormats = [37, 36, 35, 34, 33];
 
     public static bool IsReadableSaveFormat(int format) =>
         format == SaveFormat || LegacySaveFormats.Contains(format);

@@ -129,6 +129,7 @@ public sealed class CompanionState
     public SkillConfigurationState Skills { get; set; } = new();
 
     /// <summary>战斗期的生命／魔法上限覆盖；<c>null</c> 表示用面板值。</summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(ResourceLimitsConverter))]
     public (int MaxHealth, int MaxMana)? CombatResourceLimits { get; set; }
 
     public List<KeyValuePair<string, int>> AiFrequency { get; set; } = [];

@@ -18,6 +18,7 @@ public sealed class BattleCharacterState
     public int Mana { get; set; }
 
     /// <summary>战斗期的生命／魔法上限覆盖；<c>null</c> 表示直接用面板值。</summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(ResourceLimitsConverter))]
     public (int MaxHealth, int MaxMana)? ResourceLimits { get; set; }
 
     public int Experience { get; set; }

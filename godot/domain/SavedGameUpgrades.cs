@@ -44,6 +44,12 @@ public static class SavedGameUpgrades
 
     private static void Upgrade36(SaveGame game)
     {
+        game.Format = 37;
+    }
+
+    private static void Upgrade37(SaveGame game)
+    {
+        // ResourceLimitsConverter 在读取边界把旧 {} 转为 null，原有具名上限保持不变。
         game.Format = SaveGameStore.SaveFormat;
     }
 
@@ -61,6 +67,7 @@ public static class SavedGameUpgrades
                 case 34: Upgrade34(upgraded); break;
                 case 35: Upgrade35(upgraded); break;
                 case 36: Upgrade36(upgraded); break;
+                case 37: Upgrade37(upgraded); break;
                 default: throw new InvalidOperationException("存档版本不受支持");
             }
         }
