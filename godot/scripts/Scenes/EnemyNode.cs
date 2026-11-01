@@ -39,6 +39,43 @@ public partial class EnemyNode : ActorNode
         Sprite.AnimationChanged += QueueRedraw;
     }
 
+    /// <summary>
+    /// 把召唤物按主人等级派生的属性盖到战斗数值上（原版 <c>CHAR_GetAttrFromSummonMonster</c>
+    /// 的落点）：未列出的项沿用召唤物自己的数据。
+    /// </summary>
+    public void ApplySummonStats(SummonStats stats)
+    {
+        var fighter = Fighter;
+        Fighter = new Fighter
+        {
+            Level = fighter.Level,
+            PhysicalAttack = stats.PhysicalAttack ?? fighter.PhysicalAttack,
+            MagicAttack = stats.MagicAttack ?? fighter.MagicAttack,
+            Defense = fighter.Defense,
+            DefenseRate = fighter.DefenseRate,
+            PhysicalResistanceBonus = stats.PhysicalResistanceBonus,
+            MagicResistance = stats.MagicResistance,
+            MaxHealth = stats.MaxHealth,
+            HitBase = fighter.HitBase,
+            HitBonus = fighter.HitBonus,
+            EvasionBase = fighter.EvasionBase,
+            EvasionBonus = fighter.EvasionBonus,
+            CriticalRate = fighter.CriticalRate,
+            CriticalResistance = fighter.CriticalResistance,
+            CriticalDamage = fighter.CriticalDamage,
+            CriticalDamageResistance = fighter.CriticalDamageResistance,
+            WeaponBlock = fighter.WeaponBlock,
+            ShieldBlock = fighter.ShieldBlock,
+        }.Resolved();
+        Health = Fighter.MaxHealth;
+    }
+
+    /// <summary>召唤的主人战斗身份；<c>null</c> 表示野生怪。</summary>
+    public string? SummonedBy { get; set; }
+
+    /// <summary>召唤剩余寿命（毫秒）；<c>null</c> 表示常驻。</summary>
+    public int? SummonRemainingMs { get; set; }
+
     /// <summary>生成点 id：地图自带的怪、宝箱怪都按它回写会话里的血魔与死亡计时。</summary>
     public string? SpawnKey { get; set; }
 

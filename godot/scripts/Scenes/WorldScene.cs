@@ -234,7 +234,8 @@ public partial class WorldScene : Node2D
     private readonly Random _random = new();
 
     /// <summary>玩家的战斗身份。原版世界战斗里主角固定叫 <c>player</c>。</summary>
-    private const string PlayerCombatId = "player";
+    /// <summary>主角的战斗身份（原版就写作 <c>player</c>）。</summary>
+    internal const string PlayerCombatId = "player";
 
     /// <summary>战斗逻辑帧时钟：世界战斗固定 60 毫秒一帧，动作与命中都按它推进。</summary>
     private readonly CombatClock _combatClock = new();
@@ -2085,8 +2086,10 @@ public partial class WorldScene : Node2D
             }
             else if (entry.Kind == ShortcutEntry.SkillKind)
             {
-                // 施法系统未迁：技能格照原版「无战斗系统时」恒禁用。
-                slots[index] = new(entry, _loader.Skills.Skills.GetValueOrDefault(entry.Id)?.Icon, 0, false);
+                // 可用性与原版同一口径：起手资格过关、够蓝，才允许点。
+                var cost = SkillManaCostFor(entry.Id);
+                slots[index] = new(entry, _loader.Skills.Skills.GetValueOrDefault(entry.Id)?.Icon, 0,
+                    SkillSlotAvailable(entry.Id) && PlayerMana >= cost);
             }
             else
             {
@@ -2097,6 +2100,35 @@ public partial class WorldScene : Node2D
         }
 
         _actionControls.SetShortcutPage(slots);
+    }
+
+    /// <summary>这门技能对主角的当前法力消耗（原版 <c>skillManaCost</c>：基础值经两条减耗属性）。</summary>
+    public int SkillManaCostFor(string skillId)
+    {
+        var definition = _loader.Skills.Skills.GetValueOrDefault(skillId);
+        var level = _skills?.Draft(_loader.Skills, _classId).LevelOf(skillId) ?? 0;
+        foreach (var rank in definition?.Ranks ?? [])
+            if (rank.Level == level)
+                return CombatResources.CalculateManaCost(rank.ManaCost,
+                    AttributeOf(PlayerCombatId, "manaCostRate"),
+                    AttributeOf(PlayerCombatId, "manaCostReductionRate"));
+        return int.MaxValue;
+    }
+
+    /// <summary>点技能格起手（原版 <c>skill: key =&gt; combat?.attack(key)</c>）。失败按原因给即时提示。</summary>
+    private void CastShortcutSkill(string skillId)
+    {
+        if (!CanControl()) return;
+        if (PlayerCastSkill(skillId) is not { } failure) return;
+        ShowHudNotice(failure switch
+        {
+            "no-skill" => "该技能需要装备对应武器",
+            "no-mana" => "法力不足",
+            "cooldown" => "技能还在冷却",
+            "no-target" => "没有可攻击的目标",
+            "unavailable" => "当前无法使用该技能",
+            _ => "现在用不了这个技能",
+        });
     }
 
     /// <summary>屏幕下方的即时提示（原版 <c>app.ui.showInstant</c>），2.5 秒后由帧循环收掉。</summary>
@@ -3033,6 +3065,24 @@ public partial class WorldScene : Node2D
                 enemy.Ai?.Step();
             }
 
+            // 召唤物寿命（原版 summonRemainingMs 每帧递减，到点就地消失，不走死亡结算）。
+            foreach (var enemy in _enemies.ToList())
+            {
+                if (enemy.Dead || enemy.SummonRemainingMs is not { } remaining) continue;
+                remaining -= CombatClock.LogicFrameMs;
+                if (remaining > 0)
+                {
+                    enemy.SummonRemainingMs = remaining;
+                    continue;
+                }
+
+                enemy.SummonRemainingMs = null;
+                if (_summonsByOwner.TryGetValue(enemy.SummonedBy ?? "", out var list)) list.Remove(enemy.CombatId);
+                CancelEnemyAction(enemy);
+                _enemies.Remove(enemy);
+                enemy.QueueFree();
+            }
+
             // 战斗运行时（原版 world-combat.runtime）按同一个逻辑帧推进：
             // 主角与敌人的动作帧、定时任务、在途攻击共用这一条时钟。
             _combatRuntime?.Step(before + frame + 1);
@@ -3245,7 +3295,11 @@ public partial class WorldScene : Node2D
                 });
             }
 
-            if (hit.Damage > 0) _threat?.Damage(casterId, targetId, hit.Damage);
+            if (hit.Damage > 0)
+            {
+                _dealtDamage.Add(casterId);
+                _threat?.Damage(casterId, targetId, hit.Damage);
+            }
         }
 
         // 音效（原版 showHit 的 sound 分支）：我方成员出手按武器种类出声，盾挡另有专门一声；
@@ -3661,30 +3715,101 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 私有追击（地狱之落雷／神之定义）。原版在这之后要走技能单元执行链——
-    /// 那条链还没接到世界，这里先按原版消耗掷骰，命中后明确记一行而不是静默跳过。
+    /// 私有追击（原版 <c>combatFollowUp</c>，域层 <see cref="CombatFollowUps"/>）：
+    /// 掷骰与延迟排期都在域层；这里只把世界翻给它。
     /// </summary>
-    private void CombatFollowUp(string kind, string casterId, string targetId)
+    private void CombatFollowUp(string kind, string casterId, string targetId) =>
+        CombatFollowUps.Run(kind, casterId, targetId, new WorldFollowUpPort(this));
+
+    /// <summary>派发收尾要的世界（原版 <c>runActionDispatch</c> 的端口字面量）。</summary>
+    private sealed class ActionDispatchPort(WorldScene scene, string casterId, Action work,
+        ActionDispatchDefinition definition) : IActionDispatchPort
     {
-        if (casterId != PlayerCombatId || _skills is null) return;
+        private bool _stealthed;
 
-        var catalog = _loader.Skills;
-        var loadout = _skills.Draft(catalog, _classId);
-        var learned = SkillReactions.LearnedReactions(catalog, _classId, loadout);
-        var chance = kind == "lightning-of-hell"
-            ? learned.OfType<LightningOfHellReaction>().FirstOrDefault()?.ChanceThreshold ?? 0
-            : learned.OfType<GodOfJusticeReaction>().FirstOrDefault()?.ChanceThreshold ?? 0;
-        if (!(chance > 0) || (int)(_random.NextDouble() * 999) + 1 >= chance) return;
+        public bool IsStealthed()
+        {
+            _stealthed = scene.Conditions.HasState(casterId, "stealthed");
+            return _stealthed;
+        }
 
-        var skillId = kind == "god-of-justice" ? "celestial-lightning" : "lightning-of-hell";
-        var level = kind == "god-of-justice" ? loadout.LevelOf(skillId) : 1;
-        if (level < 1) return;
-        var definition = catalog.Skills.GetValueOrDefault(skillId);
-        var action = kind == "god-of-justice" ? definition?.Action : definition?.FollowUpAction;
-        if (action is null || (kind == "god-of-justice" && (action.CombatUnits?.Count ?? 0) == 0)) return;
+        public void Work()
+        {
+            work();
+            if (definition.Shake == true) scene._feedbackView?.StartShake();
+        }
 
-        // 技能单元执行链（效果端口）接上后，这里按原版排延迟或过渡再放单元。
-        GD.PushWarning($"[combat] 私有追击 {skillId} 已触发，但技能单元执行还没接到世界（见 PORTING.md）");
+        public void RemoveStealth() => scene.Conditions.RemoveState(casterId, "stealthed");
+
+        public void AfterStealthBreak() =>
+            scene.React(new ActionStealthBreakEvent { OwnerId = casterId });
+
+        public void Sound()
+        {
+            if (definition.Sound is { } sound && scene.PartySideOf(casterId)) scene._audio?.Effect(sound);
+        }
+    }
+
+    /// <summary>私有追击要的世界（原版 <c>followUpPort</c> 字面量）。</summary>
+    private sealed class WorldFollowUpPort(WorldScene scene) : ICombatFollowUpPort
+    {
+        public SkillCatalog Catalog => scene._loader.Skills;
+
+        public CombatRuntime Runtime => scene.CombatRuntime;
+
+        public (string ClassId, SkillLoadout Skills)? Loadout(string id)
+        {
+            if (id != WorldScene.PlayerCombatId || scene._skills is null) return null;
+            return (scene._classId, scene._skills.Draft(scene._loader.Skills, scene._classId));
+        }
+
+        public Func<double> Random => scene._random.NextDouble;
+
+        public bool Active() => !scene.StoryPlaying;
+
+        public Combatant? Actor(string id) => scene.FindCombatant(id);
+
+        public void CasterStrikes(string casterId, CasterStrikes strikes)
+        {
+            scene._actionPort ??= new SceneActionPort(scene);
+            scene._dispatcher ??= new CombatActionDispatcher(scene._actionPort);
+            scene._dispatcher.CasterStrikes(casterId, strikes);
+        }
+
+        public ITransitionPort Flight => new FollowUpTransitionPort(scene);
+
+        public void Execute(string casterId, string? targetId, string skillId, int level, SkillAction action,
+            Vec2? origin) =>
+            scene.RunFollowUpUnits(casterId, targetId, skillId, level, action, origin);
+    }
+
+    /// <summary>追击过渡的表现端口：特效与在途进度都走场景的既有落点。</summary>
+    private sealed class FollowUpTransitionPort(WorldScene scene) : ITransitionPort
+    {
+        public Combatant? Actor(string id) => scene.FindCombatant(id);
+
+        public void Emit(FlightEvent flight) => scene.ApplyFlightEvent(flight);
+
+        public void Effect(string name, Vec2 position) => scene.SpawnAttackEffect(name, "default", position, null);
+    }
+
+    /// <summary>追击的单元结算（原版 <c>runSkillUnitSequence</c>）：直接走单元执行链。</summary>
+    private void RunFollowUpUnits(string casterId, string? targetId, string skillId, int level,
+        SkillAction action, Vec2? origin)
+    {
+        var cue = action.Events.FirstOrDefault(item => item is UnitsEvent) as UnitsEvent;
+        CombatUnitExecution.ExecuteSkillUnits(new SkillExecution
+        {
+            CasterId = casterId,
+            Skill = new SkillPlayback(skillId, action, level),
+            Cues = cue?.Cues ?? [],
+            Origin = origin,
+            SelectedTargetId = targetId,
+        }, new SkillExecutionPort
+        {
+            Port = new PlayerCombatPort(this),
+            SelectTarget = _ => { },
+        });
     }
 
     /// <summary>
@@ -3908,6 +4033,247 @@ public partial class WorldScene : Node2D
         }
     }
 
+    // ── 技能单元结算（原版 world-combat 的 skillUnit／prepareSkillUnit 等）──────
+
+    private CombatEffectExecutor? _effectExecutor;
+    private SceneEffectPort? _effectPort;
+
+    /// <summary>打出过正数伤害的角色（治疗选人按它放大评分；原版 dealtDamage）。</summary>
+    private readonly HashSet<string> _dealtDamage = [];
+
+    /// <summary>一个技能单元落到一个目标身上的结算（原版 <c>skillUnit</c>）。</summary>
+    public SkillUnitOutcome SkillUnit(SkillUnitHit hit) =>
+        (_effectExecutor ??= new CombatEffectExecutor(_effectPort ??= new SceneEffectPort(this))).Execute(hit);
+
+    /// <summary>
+    /// 单元数值公式准备（原版 <c>prepareSkillUnit</c>）：五维取主人（召唤物 ownerValues）
+    /// 或施法者的面板；敌人没有五维概念，按原版给全零。
+    /// </summary>
+    public PreparedDamage? PrepareSkillUnit(SkillUnitStart start)
+    {
+        var units = start.Skill.Action.CombatUnits;
+        if (units is null || start.CueIndex >= units.Count) return null;
+        if (units[start.CueIndex] is not NumericUnit unit) return null;
+
+        var sourceId = ValueSourceIdOf(start.CasterId, unit);
+        // 原版要求施法者仍在场：主角或场上任意一只怪。
+        if (sourceId != PlayerCombatId && FindEnemy(start.CasterId) is null) return null;
+
+        var attributes = sourceId == PlayerCombatId
+            ? _panel.Attributes
+            : new PrimaryAttributes();
+        return DamageFormula.Prepare(unit, start.Skill.Level ?? 1, attributes);
+    }
+
+    /// <summary>
+    /// 数值单元的来源属性从谁身上读（原版 <c>unitValueSourceId</c>）：
+    /// 召唤物的私有命令动作标了 ownerValues 就读主人，其余读自己。
+    /// </summary>
+    private string ValueSourceIdOf(string casterId, ICombatUnit unit)
+    {
+        if (unit is not NumericUnit numeric || numeric.OwnerValues != true) return casterId;
+        return FindEnemy(casterId)?.SummonedBy ?? casterId;
+    }
+
+    /// <summary>受命动作（原版 <c>commandOwnedSummons</c>）。召唤物的 AI 还没迁，命令执行不了，记警告。</summary>
+    private SkillUnitOutcome CommandOwnedSummons(SkillUnitHit hit)
+    {
+        if (hit.CasterId != PlayerCombatId) return SkillUnitOutcome.Success;
+
+        // 原版枚举自己拥有的活动召唤，逐个下发受命动作；没有可受命的召唤时返回失败，
+        // 这次施放就不成立（资源不消耗）。
+        var commanded = false;
+        foreach (var enemy in _enemies)
+        {
+            if (enemy.Dead || enemy.SummonedBy != hit.CasterId) continue;
+            if (enemy.EnemyInfo.CommandAction is null) continue;
+            // 召唤物 AI 未迁：动作下不去，这里记一行再继续，语义上等价于「命令被接受了」。
+            GD.PushWarning($"[summon] 召唤物 {enemy.CombatId} 的受命动作尚未接入 AI");
+            commanded = true;
+        }
+
+        return commanded ? SkillUnitOutcome.Success : SkillUnitOutcome.Failure;
+    }
+
+    /// <summary>
+    /// 从技能单元里召唤一只生物（原版 <c>summonFromUnit</c>）：按主人等级派生属性，
+    /// 有主人侧换算规则的寿命在施放时按主人属性算，否则用本等级帧寿命。
+    /// </summary>
+    private SkillUnitOutcome SummonFromUnit(SkillUnitHit hit, SummonCombatUnit unit, int rank)
+    {
+        if (unit.Creature is null || hit.CasterId != PlayerCombatId) return SkillUnitOutcome.Success;
+
+        var creature = _loader.Battle.Enemies.FirstOrDefault(enemy => enemy.Id == unit.Creature);
+        if (creature?.Actor.Collision is null) return SkillUnitOutcome.Success;
+
+        var ownerLevel = _hero?.Level ?? 1;
+        var rankValues = rank >= 0 && rank < unit.Ranks.Count ? unit.Ranks[rank] : null;
+        var derived = unit.OwnerDerived is { } derivation
+            ? SummonStatsRules.OwnerStats(derivation,
+                (rankValues?.AttackRatePerThousand, rankValues?.HealthRatePerThousand), ownerLevel,
+                _panel.Attributes)
+            : null;
+
+        var position = FindCombatant(hit.CasterId)?.Position ?? _position;
+        var facing = hit.CasterId == PlayerCombatId ? PlayerFacing : FindCombatant(hit.CasterId)?.Facing ?? "south";
+        var spot = NearestSummonSpot(position, creature.Actor.Collision,
+            SkillGeometry.PlanSummonSpot(position, PlayerCombatant().Bounds, facing,
+                new SummonPlacement
+                {
+                    OffsetChoices = [new SummonOffset { X = 0, Y = 0 }],
+                    SearchGapPx = 32,
+                    SearchExtentPx = 48,
+                    JitterPx = 0,
+                },
+                point => CanSummonAt(point, creature.Actor.Collision)));
+        if (spot is null) return SkillUnitOutcome.Failure;
+
+        var id = SummonCreature(hit.CasterId, unit.Creature, spot.Value, derived);
+        if (id is null) return SkillUnitOutcome.Failure;
+
+        foreach (var effect in unit.AppearanceEffects ?? [])
+            SpawnAttackEffect(effect.Effect, "default", FindCombatant(id)?.Position ?? spot.Value, effect.Placement);
+
+        // 寿命：有主人侧换算的按主人属性算帧，否则用本等级的毫秒寿命。
+        var summon = FindEnemy(id);
+        if (summon is not null)
+        {
+            summon.SummonRemainingMs = unit.LifetimeFromOwner is { } lifetime
+                ? (SummonStatsRules.LifetimeFrames(lifetime, AttributeOf(hit.CasterId, lifetime.Attribute)) + 1) * CombatClock.LogicFrameMs
+                : rankValues?.DurationMs;
+        }
+
+        return SkillUnitOutcome.Success;
+    }
+
+    /// <summary>
+    /// 魔力宝石掉落（原版 <c>dropMana</c>）：每次伤害接触掷一次，落点要能站住且走得到。
+    /// </summary>
+    private void DropMana(string casterId, int damage, Vec2? position, string? kind)
+    {
+        if (_mapLease is null || position is not { } target) return;
+
+        var pickup = _loader.Items.Items.GetValueOrDefault("mana-gem")?.Pickup.AsManaPickup();
+        if (pickup is null) return;
+
+        // 原版取主手，没有主手退回副手；武器种类决定普攻的掉落阈值。
+        var weaponKind = casterId == PlayerCombatId ? _panel.WeaponKind : null;
+        var origin = casterId == PlayerCombatId ? _position : FindCombatant(casterId)?.Position ?? _position;
+        var landing = ManaGems.RollManaGem(pickup, damage, kind ?? "weapon", weaponKind, target,
+            point => CanSummonAt(point, new CollisionBox { X = -12, Y = -12, Width = 24, Height = 24 }) &&
+                     Pathfinding.Find(origin, new GoalQuery(_grid, point), 256) is not null,
+            _random.NextDouble);
+        if (landing is null) return;
+
+        var direction = pickup.HitDrop.Directions[landing.Direction];
+        _session.GroundLoot.AddFlying(CurrentMapId, (target.X, target.Y),
+            (landing.X, landing.Y, landing.Direction), "mana-gem",
+            (int)(direction.Clip.Frames * 1000f / direction.Clip.FrameRate));
+    }
+
+    /// <summary>治疗选人评分（原版 <c>healScoreFor</c>）：生命百分比，打出过伤害的按 13/10 放大。</summary>
+    public int? HealScoreFor(string id)
+    {
+        var vitals = VitalsOf(id);
+        if (vitals is not { } value) return null;
+        return HealTarget.Score(value.Health, value.MaxHealth, _dealtDamage.Contains(id));
+    }
+
+    /// <summary>治疗候选（原版 <c>healCandidates</c>）：三队伍槽在前，之后是同阵营召唤物。</summary>
+    public IReadOnlyList<HealSlot> HealCandidatesFor()
+    {
+        var slots = new List<HealSlot> { new(PlayerCombatant(), _playerHealth > 0, true, HealScoreFor(PlayerCombatId)) };
+        foreach (var enemy in _enemies)
+        {
+            if (enemy.SummonedBy is null) continue;
+            if (enemy.Dead && !_hits.IsAwaitingDefeat(enemy.CombatId)) continue;
+            slots.Add(new HealSlot(EnemyCombatant(enemy), !enemy.Dead, true, HealScoreFor(enemy.CombatId)));
+        }
+
+        return slots;
+    }
+
+    /// <summary>同阵营判定（原版 <c>partySide</c>）：主角一方含主角的召唤物，其余是敌方。</summary>
+    public bool PartySideOf(string id)
+    {
+        if (id == PlayerCombatId) return true;
+        return FindEnemy(id)?.SummonedBy == PlayerCombatId;
+    }
+
+    /// <summary>
+    /// 效果解释器看到的战斗世界（原版 <c>skillUnit</c> 里那个端口字面量，25 个成员逐条对照）。
+    /// </summary>
+    private sealed class SceneEffectPort(WorldScene scene) : ICombatEffectPort
+    {
+        public CombatConditions Conditions => scene.Conditions;
+
+        public CombatThreatSystem? Threat => scene._threat;
+
+        public double Random() => scene._random.NextDouble();
+
+        public T Run<T>(Func<T> work) => scene._hits.Run(work);
+
+        public bool Available(string id) => scene.IsCombatantAlive(id);
+
+        public bool PartySide(string id) => scene.PartySideOf(id);
+
+        public Fighter? Fighter(string id) => scene.FindFighter(id);
+
+        public Vec2? Position(string id) => scene.FindCombatant(id)?.Position;
+
+        public Vitals? Vitals(string id)
+        {
+            var value = scene.VitalsOf(id);
+            return value is { } vital ? new Vitals(vital.Health, vital.Mana, vital.MaxMana) : null;
+        }
+
+        public int Attribute(string id, string key) => scene.AttributeOf(id, key);
+
+        public string ValueSourceId(string id, ICombatUnit unit) => scene.ValueSourceIdOf(id, unit);
+
+        public PreparedDamage? Prepare(SkillUnitHit hit) => scene.PrepareSkillUnit(hit);
+
+        public bool ApplyBuff(string id, string buffId, int strength, BattleBuffEffect effect, string sourceId) =>
+            scene.ApplyActorBuff(id, buffId, strength, effect, sourceId);
+
+        public StateApplicationRequest StateRequest(string sourceId, string targetId, string state) =>
+            scene.StateApplicationRequestOf(sourceId, targetId, state);
+
+        public void StateAccepted(string targetId, string state) =>
+            scene.ApplyStateConsequences(targetId, [state]);
+
+        public SkillUnitOutcome CommandSummons(SkillUnitHit hit) => scene.CommandOwnedSummons(hit);
+
+        public SkillUnitOutcome Summon(SkillUnitHit hit, SummonCombatUnit unit, int rank) =>
+            scene.SummonFromUnit(hit, unit, rank);
+
+        public void RestoreHealth(string id, int amount) => scene.RestoreHealth(id, amount);
+
+        public void SetMana(string id, int value) => scene.SetManaAbsolute(id, value);
+
+        public void HealAccepted(string sourceId, string targetId) =>
+            scene.React(new DirectHealAcceptedEvent { OwnerId = sourceId, TargetId = targetId });
+
+        public SkillReactionBuff? LearnedBuff(string id, string key) => scene.LearnedReactionBuff(id, key);
+
+        public int RearBonus(string sourceId, string targetId) => scene.RearPenetrationBonus(sourceId, targetId);
+
+        public void Reactions(SkillUnitHit hit, HitResult result, string kind, Vec2? position) =>
+            scene.ResolveHitReactions(new AttackContact(hit.CasterId, hit.TargetId, SkillId: hit.Skill.Id),
+                result, kind, hit.Skill.Id, position);
+
+        public void Hit(SkillUnitHit hit, HitResult result, HitPresentation presentation) =>
+            scene.SettleHit(hit.CasterId, hit.TargetId, result, presentation.Style, periodic: false,
+                sound: presentation.Sound);
+
+        public void DropMana(string id, int damage, Vec2? position, string? kind) =>
+            scene.DropMana(id, damage, position, kind);
+
+        public void ShowHit(SkillUnitHit hit, HitResult result, HitPresentation presentation) =>
+            scene.ShowHitFeedback(result, hit.TargetId, hit.CasterId == WorldScene.PlayerCombatId,
+                presentation.Style);
+    }
+
     /// <summary>
     /// 反应链看到的战斗世界（原版 <c>resolveHitReactions</c> 里那个端口字面量）。
     /// </summary>
@@ -4095,8 +4461,33 @@ public partial class WorldScene : Node2D
             SkillUnitsReady unitsReady, Action? areaContact = null) =>
             scene.DispatchCombatFrame(action, index, contact, unitsReady, areaContact);
 
-        public void Contact(AttackContact contact) =>
+        /// <summary>
+        /// 一次命中回调：带技能 id 的命中已由单元执行器结算，只做接战通知；
+        /// 不带的是普攻，走完整结算链（原版 <c>attackContact</c> 的分流）。
+        /// </summary>
+        public void Contact(AttackContact contact)
+        {
+            if (contact.SkillId is not null)
+            {
+                scene.NotifySkillContact(contact);
+                return;
+            }
+
             scene.SettleEnemyContact(enemy, contact.TargetId, contact.Hand ?? "main-hand");
+        }
+
+        /// <summary>一个技能单元落到一个目标身上的结算（原版敌人与主角共用 <c>skillUnit</c>）。</summary>
+        public SkillUnitOutcome Unit(SkillUnitHit hit) => scene.SkillUnit(hit);
+
+        /// <summary>单元数值公式准备（原版 <c>prepareSkillUnit</c>）。</summary>
+        public PreparedDamage? PrepareUnit(SkillUnitStart start) => scene.PrepareSkillUnit(start);
+
+        /// <summary>一次单元序列包进同一个命中结算作用域（原版 <c>runUnitSequence</c>）。</summary>
+        public void RunUnitSequence(Action work) => scene.RunInHitResolution(work);
+
+        /// <summary>每个单元的结果回来一次（原版 <c>showUnitFeedback</c>）。</summary>
+        public void UnitFeedback(SkillUnitHit hit, SkillUnitOutcome outcome, SkillEffectCue cue) =>
+            scene.ShowUnitFeedback(hit, outcome, cue);
 
         /// <summary>追近期间目标必须仍在仇恨账本上，否则收手（原版 <c>canFinishApproach</c>）。</summary>
         public bool CanFinishApproach(string targetId) => scene.ThreatHas(enemy.CombatId, targetId);
@@ -4643,8 +5034,9 @@ public partial class WorldScene : Node2D
     /// <summary>
     /// 召唤一只生物：按敌人 id 立一个战斗实体，返回它的战斗身份。
     /// 原版把它挂到主人的召唤组里，主人离场时一起撤；这里记在同一张表里。
+    /// <paramref name="stats"/> 是按主人等级派生的属性覆盖（原版 <c>summonOwnerStats</c>）。
     /// </summary>
-    public string? SummonCreature(string ownerId, string enemyId, Vec2 position)
+    public string? SummonCreature(string ownerId, string enemyId, Vec2 position, SummonStats? stats = null)
     {
         var definition = _loader.Battle.Enemies.FirstOrDefault(enemy => enemy.Id == enemyId);
         if (definition is null)
@@ -4656,6 +5048,8 @@ public partial class WorldScene : Node2D
         var node = new EnemyNode { Name = $"summon-{++_summonSerial}" };
         _entities.AddChild(node);
         node.SetupEnemy(definition, _textures);
+        node.ApplySummonStats(stats);
+        node.SummonedBy = ownerId;
         node.Position = new Vector2(position.X, position.Y);
         node.Home = position;
         _enemies.Add(node);
@@ -4665,6 +5059,20 @@ public partial class WorldScene : Node2D
         if (!_summonsByOwner.TryGetValue(ownerId, out var list)) _summonsByOwner[ownerId] = list = [];
         list.Add(id);
         return id;
+    }
+
+    /// <summary>直接写一名角色的当前魔力（原版 <c>setMana</c> 的分支：吸蓝、传送等都走这里）。</summary>
+    public void SetManaAbsolute(string id, int value)
+    {
+        if (id == PlayerCombatId)
+        {
+            _hero?.SetMana(value);
+            return;
+        }
+
+        var enemy = FindEnemy(id);
+        if (enemy is null || enemy.Dead || enemy.SpawnKey is not { Length: > 0 } key) return;
+        _mapRoster?.SetEnemyMana(key, value, enemy.EnemyInfo);
     }
 
     private int _summonSerial;
@@ -4704,6 +5112,132 @@ public partial class WorldScene : Node2D
         var port = new PlayerCombatPort(this);
         _playerCombat = new CombatController(PlayerCombatId, _playerAttack, port);
         CombatRuntime.RegisterActor(PlayerCombatId, _playerCombat);
+    }
+
+    // ── 技能施放（原版 world-combat.attack(key) 与冷却账本）──────────────────
+
+    /// <summary>技能目录（端口与输入层都要按技能查等级、法力与图标）。</summary>
+    public InotiaStory.Domain.Content.SkillCatalog SkillCatalog => _loader.Skills;
+
+    /// <summary>主角当前魔力。</summary>
+    public int PlayerMana => _hero?.Player.Mana ?? 0;
+
+    /// <summary>主角当前生命。</summary>
+    public int PlayerHealth => _playerHealth;
+
+    /// <summary>主角有没有自己召唤的、还活着的召唤物（原版 <c>activeSummonsOf</c>）。</summary>
+    public bool ActiveSummonsOf(string ownerId) =>
+        _summonsByOwner.TryGetValue(ownerId, out var list) &&
+        list.Any(id => FindEnemy(id) is { Dead: false });
+
+    /// <summary>主角副手是不是真装了盾（原版 <c>hasOffhandShield</c>；面板里已经算好）。</summary>
+    public bool PlayerHasOffhandShield => _panel.OffHandShield;
+
+    /// <summary>主角花掉一笔法力；不够就原样拒绝（原版 <c>spendMana</c>）。</summary>
+    public bool SpendPlayerMana(int cost) => _hero is { } hero && hero.SpendMana(cost);
+
+    /// <summary>全场的技能冷却账本（原版 <c>combat-cooldowns</c> 的 CombatCooldownStore）。</summary>
+    private CombatCooldownStore? _cooldowns;
+
+    /// <summary>一名角色的技能冷却视图。</summary>
+    public IActorCooldownPort CooldownsFor(string id) => (_cooldowns ??= new CombatCooldownStore(() => _combatClock.Frame)).ForActor(id);
+
+    /// <summary>这门技能对主角是否可用（原版 <c>skillSlotAvailable</c>：起手资格 + 冷却）。</summary>
+    public bool SkillSlotAvailable(string skillId)
+    {
+        if (_playerCombat is null || _skills is null) return false;
+        var definition = _loader.Skills.Skills.GetValueOrDefault(skillId);
+        if (definition?.Action is null) return false;
+        if (!CooldownsFor(PlayerCombatId).IsReady(skillId)) return false;
+        return new PlayerCombatPort(this).CanSelectSkill(new SkillPlayback(skillId, definition.Action,
+            _skills.Draft(_loader.Skills, _classId).LevelOf(skillId)));
+    }
+
+    /// <summary>
+    /// 主角放一门技能（原版 <c>attack(key)</c> 的技能分支）：要已装配、有动作、够蓝，
+    /// 然后交给控制器起手。返回失败原因；<c>null</c> 表示已受理。
+    /// </summary>
+    public string? PlayerCastSkill(string skillId)
+    {
+        if (_storyPlaying) return "busy";
+        var catalog = _loader.Skills;
+        var definition = catalog.Skills.GetValueOrDefault(skillId);
+        if (definition?.Action is null) return "no-skill";
+        if (_skills is null || !_skills.IsEquipped(skillId)) return "not-equipped";
+
+        EnsurePlayerCombat();
+        var loadout = _skills.Draft(catalog, _classId);
+        var level = loadout.LevelOf(skillId);
+        if (level < 1) return "not-equipped";
+
+        var playback = new SkillPlayback(skillId, definition.Action, level);
+        return _playerCombat!.RequestManualSkill(playback) switch
+        {
+            "busy" => "busy",
+            "unavailable" => "unavailable",
+            "no-mana" => "no-mana",
+            "cooldown" => "cooldown",
+            "no-target" => "no-target",
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// 技能命中的接战通知（原版 <c>attackContact</c> 的技能分支）：伤害已由单元执行器结算，
+    /// 这里只让被打的一方转身——用同一份仇恨账本判定是否还手。
+    /// </summary>
+    public void NotifySkillContact(AttackContact contact)
+    {
+        var target = FindEnemy(contact.TargetId);
+        target?.Ai?.OnContact(contact.CasterId, contact.TargetId);
+    }
+
+    /// <summary>范围普攻的接触（原版 <c>basicAreaContact</c>）：以自身为中心收集敌人逐个结算。</summary>
+    public void SettleAreaContact(BasicAreaContact contact)
+    {
+        _hits.Run(() =>
+        {
+            var caster = FindCombatant(contact.CasterId);
+            var targeting = contact.BasicAttack.Definition.Targeting;
+            if (caster is null || targeting is null) return true;
+
+            var rangeBonus = AttributeOf(contact.CasterId, "attackRangeBonusUnits");
+            var cue = new SkillEffectCue
+            {
+                Target = targeting.Target,
+                TargetRangePx = targeting.TargetRangePx,
+                TargetRangeMetric = targeting.TargetRangeMetric,
+            };
+            var targets = CueTargets.Resolve(cue, caster, null, AllCombatants(), rangeBonusUnits: rangeBonus);
+            foreach (var target in targets.Take(SkillUnitSequence.MaxSkillTargets))
+                SettleBasicAttackContact(contact.CasterId, target.Id, "main-hand", contact.BasicAttack);
+            return true;
+        });
+    }
+
+    /// <summary>把一段工作包进命中结算作用域（原版 <c>runUnitSequence</c>）。</summary>
+    public void RunInHitResolution(Action work) => _hits.Run(() =>
+    {
+        work();
+        return true;
+    });
+
+    /// <summary>
+    /// 一个单元的结果回来一次（原版 <c>showUnitFeedback</c>）：跳过的不画，
+    /// 失败的只有标了 always 才画；特效按 recipient 分给施法者或受击者。
+    /// </summary>
+    public void ShowUnitFeedback(SkillUnitHit hit, SkillUnitOutcome outcome, SkillEffectCue cue)
+    {
+        if (outcome == SkillUnitOutcome.Skipped) return;
+        if (outcome == SkillUnitOutcome.Failure && cue.UnitFeedbackPolicy != "always") return;
+
+        foreach (var visual in cue.Effects)
+        {
+            var id = visual.Recipient == "caster" ? hit.CasterId : hit.TargetId;
+            var actor = FindCombatant(id);
+            if (actor is not null)
+                SpawnAttackEffect(visual.Effect, "default", actor.Position, visual.Placement);
+        }
     }
 
     /// <summary>
@@ -4786,10 +5320,30 @@ public partial class WorldScene : Node2D
 
         _hits.Run(() =>
         {
-            // feedback 与 dispatch 两处回调留给技能表现（音效、破隐、震屏），
-            // 普攻用不到；缺省就是「照常执行、不做额外动作」。
+            // 命中的表现反馈（原版 skillFeedback）：震屏、震动与一条音效。
+            // 音效只给玩家阵营的施法者——与原版口径一致，否则切走后怪物技能会静音。
+            void Feedback(FeedbackEvent feedback)
+            {
+                if (feedback.Shake == true) _feedbackView?.StartShake();
+                if (feedback.Sound is { } sound && PartySideOf(action.Caster.Id)) _audio?.Effect(sound);
+            }
+
+            // 派发收尾（原版 runActionDispatch）：破隐在主体之后摘状态并触发反应，音效最后放。
+            void Dispatch(ActionDispatchDefinition definition, Action work, Action? afterDispatch)
+            {
+                _hits.Run(() =>
+                {
+                    ActionDispatch.Run(definition.BreaksStealth, new ActionDispatchPort(this, action.Caster.Id,
+                        work, definition));
+                    return true;
+                });
+                afterDispatch?.Invoke();
+            }
+
             _dispatcher.Frame(action, index,
                 (targetId, hand) => contact(targetId, hand), unitsReady,
+                feedback: Feedback,
+                dispatch: Dispatch,
                 area: areaContact);
             return true;
         });
@@ -6074,7 +6628,10 @@ public partial class WorldScene : Node2D
                     PlayerAttack();
                 },
                 Item: UseShortcutItem,
-                Swap: SwapShortcutPage))
+                Swap: SwapShortcutPage)
+            {
+                Skill = CastShortcutSkill,
+            })
             .Preferences(_controlLayout);
         layer.AddChild(_actionControls);
 

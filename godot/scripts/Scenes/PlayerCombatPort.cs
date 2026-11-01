@@ -4,14 +4,10 @@ using InotiaStory.Domain.Combat;
 using InotiaStory.Domain.World;
 
 namespace InotiaStory.Scenes;
-
 /// <summary>
 /// 主角看到的战斗世界。对应原版 <c>world-combat.createPartyController</c> 里给
 /// <c>new CombatController(id, attack, port)</c> 的那份端口——它把「控制器要问的事」
 /// 翻译成场景里的走位、地形与表现，控制器本身只管节奏与目标选取。
-///
-/// 这一轮只接普攻：技能相关成员（法力、冷却、单元结算）保持缺省，
-/// 因为技能栏与法力系统还没接到世界，先用错的数跑起来不如先不接。
 /// </summary>
 public sealed class PlayerCombatPort(WorldScene scene) : ICombatPort
 {
@@ -24,6 +20,58 @@ public sealed class PlayerCombatPort(WorldScene scene) : ICombatPort
 
     /// <summary>即时生命仍为正；已经倒下（或正在等死亡收尾）的不算活。</summary>
     public bool IsAlive(string id) => scene.IsCombatantAlive(id);
+
+    /// <summary>主角自己的冷却视图（原版 <c>port.cooldowns</c>）。</summary>
+    public IActorCooldownPort Cooldowns => scene.CooldownsFor(WorldScene.PlayerCombatId);
+
+    /// <summary>治疗选人：主角一方的候选池（原版 <c>healCandidates</c>）。</summary>
+    public IReadOnlyList<HealSlot> HealCandidates() => scene.HealCandidatesFor();
+
+    /// <summary>治疗评分（原版 <c>healScoreFor</c>）。</summary>
+    public int? HealScore(string id) => scene.HealScoreFor(id);
+
+    /// <summary>
+    /// 手动技能的起手资格（原版 <c>canSelectSkill</c>）：生命门槛严格大于、
+    /// 需要活动召唤的必须有召唤、要求副手盾的要真装了盾。
+    /// </summary>
+    public bool CanSelectSkill(SkillPlayback skill)
+    {
+        var action = skill.Action;
+        var maxHealth = scene.ResourceCapacityOf(WorldScene.PlayerCombatId, "maxHealth");
+        var health = scene.PlayerHealth;
+        // 严格大于：等于门槛不可起手。也要求自己的生命上限缓存有效。
+        if (action.MinHealthRatePerThousand is { } gate && !(maxHealth > 0) ||
+            action.MinHealthRatePerThousand is { } gateValue &&
+            health <= (int)Math.Truncate(maxHealth * (double)gateValue / 1000))
+            return false;
+
+        // 原版条件 37：没有自己的活动召唤就不能起手，判定放在扣蓝与冷却之前。
+        if (action.RequiresActiveSummon && !scene.ActiveSummonsOf(WorldScene.PlayerCombatId)) return false;
+
+        if (action.RequiredOffhand != "shield") return true;
+        return scene.PlayerHasOffhandShield;
+    }
+
+    /// <summary>这门技能的法力消耗（原版 <c>port.manaCost</c>）：基础值经施法者的两条减耗属性。</summary>
+    public int? ManaCost(SkillPlayback skill)
+    {
+        var ranks = scene.SkillCatalog.Skills.GetValueOrDefault(skill.Id)?.Ranks;
+        if (ranks is null) return skill.ManaCost;
+        var level = skill.Level ?? 1;
+        foreach (var rank in ranks)
+        {
+            if (rank.Level != level) continue;
+            return CombatResources.CalculateManaCost(rank.ManaCost,
+                scene.AttributeOf(WorldScene.PlayerCombatId, "manaCostRate"),
+                scene.AttributeOf(WorldScene.PlayerCombatId, "manaCostReductionRate"));
+        }
+
+        return null;
+    }
+
+    public bool CanSpendMana(int cost) => scene.PlayerMana >= cost;
+
+    public bool SpendMana(int cost) => scene.SpendPlayerMana(cost);
 
     /// <summary>狙击这类被动的射程加成（原版 <c>actorAttribute(id,'attackRangeBonusUnits')</c>）。</summary>
     public int RangeBonusUnits(string id) => scene.AttributeOf(id, "attackRangeBonusUnits");
@@ -68,7 +116,36 @@ public sealed class PlayerCombatPort(WorldScene scene) : ICombatPort
         scene.DispatchCombatFrame(action, index, contact, unitsReady, areaContact);
 
     /// <summary>一次命中：谁打谁、用哪只手。结算与表现都在场景里。</summary>
-    public void Contact(AttackContact contact) => scene.SettlePlayerContact(contact.TargetId, contact.Hand);
+    /// <summary>
+    /// 一次命中回调（原版 <c>attackContact</c> 的分流）：带技能 id 的命中已经由单元执行器
+    /// 结算过伤害，这里只做接战通知；不带的是普攻，走完整结算链。
+    /// </summary>
+    public void Contact(AttackContact contact)
+    {
+        if (contact.SkillId is not null)
+        {
+            scene.NotifySkillContact(contact);
+            return;
+        }
+
+        scene.SettlePlayerContact(contact.TargetId, contact.Hand);
+    }
+
+    /// <summary>范围普攻的接触（原版 <c>basicAreaContact</c>）：以自身为中心收集敌人逐个结算。</summary>
+    public void AreaContact(BasicAreaContact contact) => scene.SettleAreaContact(contact);
+
+    /// <summary>一个技能单元落到一个目标身上的结算（原版 <c>skillUnit</c>）。</summary>
+    public SkillUnitOutcome Unit(SkillUnitHit hit) => scene.SkillUnit(hit);
+
+    /// <summary>单元数值公式准备（原版 <c>prepareSkillUnit</c>）。</summary>
+    public PreparedDamage? PrepareUnit(SkillUnitStart start) => scene.PrepareSkillUnit(start);
+
+    /// <summary>一次单元序列包进同一个命中结算作用域（原版 <c>runUnitSequence</c>）。</summary>
+    public void RunUnitSequence(Action work) => scene.RunInHitResolution(work);
+
+    /// <summary>每个单元的结果回来一次：画数字、冲击与出声（原版 <c>showUnitFeedback</c>）。</summary>
+    public void UnitFeedback(SkillUnitHit hit, SkillUnitOutcome outcome, SkillEffectCue cue) =>
+        scene.ShowUnitFeedback(hit, outcome, cue);
 
     /// <summary>停止动作时撤掉表现层残留（原版 <c>clearEffects</c>）。</summary>
     public void ClearEffects() => scene.ClearPlayerActionVisuals();

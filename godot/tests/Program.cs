@@ -5332,6 +5332,54 @@ run.Case("普攻解析：真实职业按绑定取规则与四向序列", () =>
     run.Equal(0, failures.Length, $"普攻规则缺失的敌人：{string.Join(",", failures)}");
 });
 
+run.Case("魔力宝石掉落与派发收尾：阈值、方向回退、破隐次序", () =>
+{
+    var pickup = new ManaPickupDefinition
+    {
+        PercentOfCollectorMaxMana = 20,
+        HitDrop = new ManaHitDropDefinition
+        {
+            RollMaximum = 999,
+            SkillThreshold = 10,
+            WeaponThresholds = new Dictionary<string, int> { ["longsword"] = 70 },
+            JitterPx = 0,
+            Directions =
+            [
+                new ManaDropDirection { Name = "a", X = 10, Y = 0, Clip = new EffectClip { Frames = 9, FrameRate = 16.66f } },
+                new ManaDropDirection { Name = "b", X = -10, Y = 0, Clip = new EffectClip { Frames = 9, FrameRate = 16.66f } },
+            ],
+        },
+    };
+
+    static ManaLanding? Roll(ManaPickupDefinition pickup, double[] dice, Func<Vec2, bool> reachable) =>
+        ManaGems.RollManaGem(pickup, 13, "skill", null, new Vec2(100, 100), reachable, new Dice(dice).Next);
+
+    // 骰值 1+0 < 阈值 10 → 掉落；第一个方向可达。
+    var landed = Roll(pickup, [0.0], _ => true);
+    run.True(landed is not null, "过阈值线就掉落");
+    run.Equal(110, landed!.X, "按方向 a 的偏移落在 (110,100)");
+
+    // 第一个方向不可达 → 回退到第二个方向；全部不可达 → 不掉。
+    run.Equal(90, Roll(pickup, [0.0], point => point.X < 100)!.X, "回退到方向 b");
+    run.True(Roll(pickup, [0.0], _ => false) is null, "没有可达方向就不掉");
+
+    // 骰值越过阈值线（1+999 ≥ 10）不掉；伤害为零不掉；武器没有阈值不掉。
+    run.True(Roll(pickup, [0.999], _ => true) is null, "越过阈值线不掉");
+    run.True(ManaGems.RollManaGem(pickup, 0, "skill", null, new Vec2(100, 100), _ => true,
+        new Dice([0.0]).Next) is null, "零伤害不掉");
+    run.True(ManaGems.RollManaGem(pickup, 13, "weapon", "bow", new Vec2(100, 100), _ => true,
+        new Dice([0.0]).Next) is null, "没有阈值不掉");
+
+    // 派发收尾：破隐在主体之后摘状态、触发反应；没隐身就只跑主体。
+    var log = new List<string>();
+    ActionDispatch.Run(true, new ActionDispatchProbe(log));
+    run.Equal("is-stealthed,work,remove-stealth,after-break,sound", string.Join(",", log), "破隐次序");
+    log.Clear();
+    ActionDispatch.Run(false, new ActionDispatchProbe(log, stealthed: false));
+    // 不破隐的动作短路：连「是否隐身」都不问。
+    run.Equal("work,sound", string.Join(",", log), "不破隐就只跑主体与音效");
+});
+
 run.Case("攻击附率执行器：六阶段按序掷骰、火附溅射决定下一段、重入被拒", () =>
 {
     var log = new List<string>();
@@ -9030,3 +9078,21 @@ file sealed class Dice(params double[] values)
         return value;
     }
 }
+/// <summary>派发收尾的测试替身：把每一步记下来。</summary>
+file sealed class ActionDispatchProbe(List<string> log, bool stealthed = true) : IActionDispatchPort
+{
+    public bool IsStealthed()
+    {
+        log.Add("is-stealthed");
+        return stealthed;
+    }
+
+    public void Work() => log.Add("work");
+
+    public void RemoveStealth() => log.Add("remove-stealth");
+
+    public void AfterStealthBreak() => log.Add("after-break");
+
+    public void Sound() => log.Add("sound");
+}
+

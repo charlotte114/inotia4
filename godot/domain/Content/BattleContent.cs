@@ -197,6 +197,16 @@ public sealed class EnemyDefinition
     [JsonPropertyName("stateRules")] public StateApplicationRules? StateRules { get; init; }
 
     /// <summary>
+    /// 这只怪会的技能（原版 <c>skills</c>）：有 <c>action</c> 的才能放，没有的只是图鉴条目。
+    /// </summary>
+    [JsonPropertyName("skills")] public List<EnemyPlayableSkill>? Skills { get; init; }
+
+    /// <summary>
+    /// 召唤物主人的受命动作（原版 <c>commandAction</c>）：有它的召唤物才能被「行动」命令驱动。
+    /// </summary>
+    [JsonPropertyName("commandAction")] public EnemyPlayableSkill? CommandAction { get; init; }
+
+    /// <summary>
     /// 转成命中结算用的数值：走 <see cref="EnemyStatsCalculator"/> 的同一套公式
     /// （等级、精英、队伍人数都在那里算），命中／闪避基值也按等级取，不再用固定值。
     /// </summary>
@@ -229,6 +239,39 @@ public sealed class EnemyDefinition
             ShieldBlock = Attributes.ShieldBlock,
         }.Resolved();
     }
+}
+
+/// <summary>
+/// 一只怪能放的一门技能（原版 <c>EnemyPlayableSkill</c>）。等级、法力与出手频率都在这一层；
+/// <c>skills</c> 里没有 <c>action</c> 的条目只是图鉴说明，这里不收。
+/// </summary>
+public sealed class EnemyPlayableSkill
+{
+    [JsonPropertyName("previewNote")] public string? PreviewNote { get; init; }
+
+    [JsonPropertyName("level")] public int? Level { get; init; }
+
+    [JsonPropertyName("manaCost")] public int? ManaCost { get; init; }
+
+    [JsonPropertyName("frequency")] public int? Frequency { get; init; }
+
+    /// <summary><c>hp-below-30</c> 这类血量门槛；缺省恒可放。</summary>
+    [JsonPropertyName("releaseCondition")] public string? ReleaseCondition { get; init; }
+
+    /// <summary>每场战斗只释放一次（原版 MONSKILLBASE 第 4 字节的语义）。</summary>
+    [JsonPropertyName("once")] public bool? Once { get; init; }
+
+    [JsonPropertyName("id")] public required string Id { get; init; }
+
+    [JsonPropertyName("name")] public string Name { get; init; } = string.Empty;
+
+    [JsonPropertyName("action")] public Combat.SkillAction? Action { get; init; }
+
+    /// <summary>伙伴召唤物的受命动作换成这一份（原版 <c>companionAction</c>）。</summary>
+    [JsonPropertyName("companionAction")] public Combat.SkillAction? CompanionAction { get; init; }
+
+    /// <summary>四向施法片段；缺朝向退回 south。</summary>
+    [JsonPropertyName("clips")] public Dictionary<string, string>? Clips { get; init; }
 }
 
 public sealed class EnemyAttributes

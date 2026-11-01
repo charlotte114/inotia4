@@ -17,7 +17,11 @@ public sealed record HudShortcutSlot(ShortcutEntry? Entry, string? Icon, int Qua
 
 /// <summary>操作区三个动作的回调。对应原版 <c>ActionControlsHandlers</c>：
 /// attack 是普攻，item 是快捷物品，swap 是换快捷页（原版 <c>nextShortcutPage</c>）。</summary>
-public sealed record ActionControlsHandlers(Action Attack, Action<string> Item, Action Swap);
+public sealed record ActionControlsHandlers(Action Attack, Action<string> Item, Action Swap)
+{
+    /// <summary>点技能格起手（原版 <c>skill: key =&gt; combat?.attack(key)</c>）；缺省表示施法系统未接。</summary>
+    public Action<string>? Skill { get; init; }
+}
 
 /// <summary>
 /// 操作区 HUD：右下角普攻大钮、六格快捷位与换组钮。对应原版
@@ -156,7 +160,12 @@ public partial class ActionControls : Control
     {
         var entry = index < _slots.Length ? _slots[index].Entry : null;
         if (entry is null) return;
-        if (entry.Kind == ShortcutEntry.SkillKind) return; // 施法系统未迁：技能格暂不可点。
+        if (entry.Kind == ShortcutEntry.SkillKind)
+        {
+            _handlers.Skill?.Invoke(entry.Id);
+            return;
+        }
+
         _handlers.Item(entry.Id);
     }
 

@@ -1754,19 +1754,43 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 **这一块还欠的**：召唤物的主人反应（召唤物还进不了世界，入口按原版守卫留空）；
 魔力宝石掉落（`dropMana`，掉落那一轮）；私有追击（地狱之落雷／神之定义）的
 技能单元执行——掷骰按原版消耗，触发后明确记警告。
+（后两项与召唤进世界已在下一轮补上，见「本轮：技能单元结算与技能施放」。）
 
+## 本轮：技能单元结算与技能施放（对照 `world-combat.skillUnit`／`attack(key)` 与 `combat-unit-execution.ts`）
 
+效果端口（`ICombatEffectPort` 全部二十五名）与技能请求两条链都接上了。
 
+| 原项目 | 这里 | 说明 |
+|---|---|---|
+| `skillUnit` 的端口字面量 | `SceneEffectPort`（嵌套类） | 二十五名逐条对照：可用性、阵营、战斗视图、属性、`prepareSkillUnit`、`applyActorBuff`、状态请求、召唤受命、召唤、回血、写魔、治疗反应、已学增益、背后渗透、反应链、`settleHit`、`dropMana`、免疫提示 |
+| `prepareSkillUnit`／`unitValueSourceId` | `PrepareSkillUnit`／`ValueSourceIdOf` | 五维取面板（召唤物 ownerValues 读主人）；敌人没有五维按原版给全零 |
+| `commandOwnedSummons`／`summonFromUnit` | 同名 | 受命动作记账（AI 未迁，记警告）；召唤按主人等级派生属性（`summon-stats.ts` → `SummonStats.cs`），寿命在施放时按主人属性换算 |
+| `dropMana` | `DropMana` | `mana-gems.ts` → `ManaGems.cs`：阈值分技能/武器两套、四向落点带抖动、不可达回退下一个方向；落进 `GroundLootStore.AddFlying` |
+| `combatFollowUp` | `CombatFollowUps.Run`（域层整文件） | 掷骰、延迟与过渡排期在域层；单元结算走同一条 `ExecuteSkillUnits` |
+| `runActionDispatch` | `ActionDispatch.Run`（域件 `action-dispatch.ts`） | 破隐在主体之后摘状态并触发反应，音效最后放；不破隐的动作短路到「不问隐身」 |
+| `skillFeedback` | `Feedback` 回调 | 震屏与音效只给玩家阵营的施法者 |
+| `attack(key)` 技能分支 | `PlayerCastSkill` | 已装配 + 有动作 + 起手资格（`canSelectSkill`：生命门槛严格大于、需要召唤、副手盾）+ 够蓝 + 不在冷却；失败原因给即时提示 |
+| `skillSlotAvailable`／快捷栏 | `SkillSlotAvailable`／`RefreshShortcutPage` | HUD 技能格按「起手资格 + 够蓝」启用；`ActionControls` 加 `Skill` 回调 |
+| `cooldowns` | `CombatCooldownStore` 接逻辑时钟 | 控制器在 play 时自动 `Start`，视角逐角色取 |
+| `healScoreFor`／`healCandidates` | 同名 | 打出过伤害的角色评分放大 13/10（`dealtDamage` 集合挂在 `SettleHit`） |
+| `attackContact` 的技能分流 | `Contact` 分支 | 带技能 id 的命中已由单元执行器结算，只做接战通知——不走普攻结算链（否则双倍伤害） |
 
-**仍待完成**：命中反馈的表现层（`ICombatEffectPort`）与技能分支——见下一条。
+召唤物现在会真的进世界：`SummonEvent` 落点找到就立实体（`SummonCreature` 带 `SummonStats` 覆盖）、
+寿命逐帧递减到点消失（不走死亡结算）、治疗候选与扰乱候选都看得见它。
+
+内容补解析：敌人的 `skills`／`commandAction`（`EnemyPlayableSkill`）；物品 `pickup` 按需解析成 `ManaPickupDefinition`。
+
+验证：域测试 **256 条全绿**（+1：宝石掉落阈值/方向回退、派发破隐次序）；
+`--attackcheck`、`--enemycheck`、`--reactioncheck`、`--autoplay --exitcheck` 全过，零 ERROR。
+
+**这一块还欠的**：召唤物的受命动作执行（`FriendlySummonController` 482 行，AI 整块未迁——
+受命记账后明确记警告）；召唤物攻击的「主人反应」入口（`summonOwnerReactions`）；
+伙伴/佣兵槽（`partyBuffSlots` 只有主角一位）。
 
 ## 待迁移（按依赖顺序）
 
-1. **技能分支与效果端口**。派发器、常驻运行时、状态容器、`ICombatActionPort` 的实现、
-   主角普攻的真实动作链、命中反馈的画面与**属性求值链**都已就位（分别见上面三轮）。
-   还缺两块：① `ICombatEffectPort` 的二十五个成员——`Attribute` 现在有 `AttributeOf` 兜底，
-   剩下的是 `StateRequest`／`ApplyBuff` 的装备与被动填充、召唤与单元提交；
-   ② 技能请求（法力、冷却、单元结算）。接上之后，玩家技能栏与敌人 `skills` 才能走真实动作。
+1. ~~技能分支与效果端口~~：**本轮已完成**（见上面「本轮：技能单元结算与技能施放」）。
+   还剩召唤物的受命 AI 与伙伴槽。
 2. ~~音频系统~~：**本轮已完成**，见上面的「本轮：音频系统」。
 3. ~~商店页剩下的两处~~：**本轮已补 `objective`**——`MapEntity`／`StoryEntityState` 都解析了它，
    商人判定按原版三条并列（商店 id + 没有 objective + 任务槽没压过来），交互候选也按它提优先级。
