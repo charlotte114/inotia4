@@ -106,7 +106,8 @@ public partial class ChoiceBox : Control
 
     private void Reset()
     {
-        foreach (var child in _options.GetChildren()) child.QueueFree();
+        // 同帧打开下一组选项时，旧按钮必须先离树，焦点才能交给新列表第一项。
+        PanelGfx.Clear(_options);
     }
 
     /// <summary>按内容尺寸重新居中：选项数量不一，固定尺寸会留一大片空白。</summary>
