@@ -2949,7 +2949,8 @@ public partial class WorldScene : Node2D
             // 与逻辑帧上的决策分开：追近的敌人不会因为掉帧而少走一段。
             if (_enemies.Count > 0) MoveEnemies(seconds);
             // 伙伴的位移同在物理步上（原版 movement 以 party 层注册，同一套物理步）。
-            foreach (var ally in _allies) ally.Node.StepMotion(PlayerSpeed);
+            foreach (var ally in _allies)
+                if (ally.MemberId != ControlledId) ally.Node.StepMotion(PlayerSpeed * seconds);
 
             // 触发器必须先于出口判定：两者的区域常常重叠（营地出口那 16×64 的
             // 剧情区就压在出口瓦片上），晚一帧就被切图抢走了。
