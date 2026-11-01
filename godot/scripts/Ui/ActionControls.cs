@@ -73,8 +73,9 @@ public partial class ActionControls : Control
             ["button"], "button-pressed", () => _handlers.Attack(), badge: false);
         for (var index = 0; index < ShortcutLayout.SlotCount; index += 1)
         {
+            var slotIndex = index;
             var slot = BuildControl(SlotSize, SlotSize,
-                ["slot-shadow", "slot-ring"], "slot-pressed", () => Activate(index), badge: true);
+                ["slot-shadow", "slot-ring"], "slot-pressed", () => Activate(slotIndex), badge: true);
             _controls.Add(slot);
         }
 

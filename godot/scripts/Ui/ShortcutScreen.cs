@@ -74,9 +74,10 @@ public static class ShortcutScreen
         var slots = context.Bar.Page(edit.Page);
         for (var slot = 0; slot < ShortcutLayout.SlotCount; slot += 1)
         {
+            var slotIndex = slot;
             var center = ToDesign(ControlLayouts.ShortcutPoint(viewport.X, viewport.Y, slot));
             var hit = PanelGfx.Hit(center.X - SlotHitSize / 2f, center.Y - SlotHitSize / 2f,
-                SlotHitSize, SlotHitSize, () => assign(slot), screen);
+                SlotHitSize, SlotHitSize, () => assign(slotIndex), screen);
             SlotFace(context, hit, slots[slot], SlotHitSize);
         }
 
