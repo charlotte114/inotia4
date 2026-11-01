@@ -8816,7 +8816,7 @@ public partial class WorldScene : Node2D
                 return;
 
             case "fade":
-                PlayFade(item);
+                await PlayFadeAsync(item);
                 return;
 
             case "choice":
@@ -8967,7 +8967,7 @@ public partial class WorldScene : Node2D
     /// 淡入淡出。<c>opacity</c> 是目标不透明度（1 到黑、0 回画面），
     /// <c>color</c> 是 0xRRGGBB，绝大多数是 0（黑），个别是 16777215（白闪）。
     /// </summary>
-    private void PlayFade(JsonElement item)
+    private async Task PlayFadeAsync(JsonElement item)
     {
         var opacity = StoryType.Float(item, "opacity", 1f);
         var duration = StoryType.Int(item, "durationMs") / 1000.0f;
@@ -8981,7 +8981,9 @@ public partial class WorldScene : Node2D
             return;
         }
 
-        CreateTween().TweenProperty(_fade, "modulate:a", opacity, duration);
+        var fade = CreateTween();
+        fade.TweenProperty(_fade, "modulate:a", opacity, duration);
+        await ToSignal(fade, Tween.SignalName.Finished);
     }
 
     /// <summary>
