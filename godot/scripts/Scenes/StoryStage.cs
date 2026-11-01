@@ -373,14 +373,45 @@ public partial class StoryStage : Node2D
         if (target == "player") PlayerExit = (PlayerExit.Position, facing);
     }
 
-    public void Pose(JsonElement item)
+    public async Task PoseAsync(JsonElement item)
     {
         var actor = Resolve(StoryType.Text(item, "target"));
         if (actor is null) return;
 
-        // 目前只用到 idle；其余姿势要等动作片段齐全再接。
         var pose = StoryType.Text(item, "pose", "idle");
-        if (pose == "idle") actor.UpdateMotion(Vec2.Zero, false);
+        var clip = pose + "-" + actor.Facing;
+        if (!actor.Sprite.SpriteFrames.HasAnimation(clip))
+            throw new InvalidOperationException($"角色动作缺少资源：{actor.Definition.Id}/{clip}");
+        var hold = StoryType.Bool(item, "hold") && pose != "idle";
+        Action? complete = null;
+        if (!Instant)
+        {
+            actor.Sprite.SpriteFrames.SetAnimationLoop(clip, pose == "idle");
+            actor.Sprite.Play(clip);
+            actor.Sprite.SetFrameAndProgress(0, 0);
+            if (pose != "idle" && !hold)
+            {
+                complete = () =>
+                {
+                    if (GodotObject.IsInstanceValid(actor) && actor.Sprite.Animation.ToString() == clip)
+                        actor.SetFacing(actor.Facing);
+                };
+                actor.Sprite.AnimationFinished += complete;
+            }
+            var duration = StoryType.Int(item, "durationMs");
+            if (duration > 0)
+                await ToSignal(GetTree().CreateTimer(duration / 1000.0), SceneTreeTimer.SignalName.Timeout);
+        }
+
+        if (!GodotObject.IsInstanceValid(actor)) return;
+        if (complete is not null) actor.Sprite.AnimationFinished -= complete;
+        if (hold)
+        {
+            actor.Sprite.Play(clip);
+            actor.Sprite.Pause();
+            actor.Sprite.Frame = actor.Sprite.SpriteFrames.GetFrameCount(clip) - 1;
+        }
+        else actor.SetFacing(actor.Facing);
     }
 
     public void Show(JsonElement item)

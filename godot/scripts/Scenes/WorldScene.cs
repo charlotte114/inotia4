@@ -8844,7 +8844,7 @@ public partial class WorldScene : Node2D
                 return;
 
             case "pose":
-                _stage.Pose(item);
+                await _stage.PoseAsync(item);
                 return;
 
             case "show":
