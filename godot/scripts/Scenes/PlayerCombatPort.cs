@@ -72,9 +72,9 @@ public sealed class PlayerCombatPort(WorldScene scene) : ICombatPort
         return null;
     }
 
-    public bool CanSpendMana(int cost) => scene.PlayerMana >= cost;
+    public bool CanSpendMana(int cost) => scene.IsInvincible(WorldScene.PlayerCombatId) || scene.PlayerMana >= cost;
 
-    public bool SpendMana(int cost) => scene.SpendPlayerMana(cost);
+    public bool SpendMana(int cost) => scene.IsInvincible(WorldScene.PlayerCombatId) || scene.SpendPlayerMana(cost);
 
     /// <summary>狙击这类被动的射程加成（原版 <c>actorAttribute(id,'attackRangeBonusUnits')</c>）。</summary>
     public int RangeBonusUnits(string id) => scene.AttributeOf(id, "attackRangeBonusUnits");
