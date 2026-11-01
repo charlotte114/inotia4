@@ -130,6 +130,7 @@ public partial class StoryStage : Node2D
         ReleaseMap();
         // 地图效果随舞台相机一起消失（原版不随切图复位，只在剧情结束时清掉）。
         MapEffectTone.Reset();
+        Material = null;
         return result;
     }
 
