@@ -11,8 +11,8 @@ using InotiaStory.Domain.Story;
 namespace InotiaStory.Application;
 
 /// <summary>
-/// 读取并缓存内容 JSON。字段名校验在解析阶段完成——解析不出来就是字段名对不上，
-/// 这一点由领域层测试里的「真实内容能按当前字段名解析出来」用例守住。
+/// 读取并缓存共用的内容 JSON。反序列化只建立模型，不能替代字段和跨目录关系校验；
+/// 已有显式校验在各加载入口执行，尚未对应的校验边界见迁移自检清单。
 /// </summary>
 public sealed class ContentLoader
 {

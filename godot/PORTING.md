@@ -1,5 +1,7 @@
 # 迁往 Godot：进度与路线
 
+> 本文是历史迁移记录。当前逐文件对应、修复验证和剩余差异请看 [迁移自检报告](MIGRATION_REVIEW.md) 与 [逐文件清单](MIGRATION_AUDIT.json)；本文的“已迁移”描述不代替与原实现的核对结论。
+
 本目录是《艾诺迪亚 · 故事》的 Godot 4.5（C#）原生实现，与仓库根目录的 TypeScript 版并行存在，**共用同一份 `public/content` 和 `public/assets`**。目标平台只有原生 Android 与桌面，不做 Web 导出。
 
 ## 现在能做什么

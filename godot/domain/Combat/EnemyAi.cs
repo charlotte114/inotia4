@@ -124,9 +124,8 @@ public sealed class EnemyControllerState
 /// 敌人行为控制器（对应 <c>src/domain/enemy-ai.ts</c>，整文件）。
 ///
 /// 只决定目标、路径和动作；位置推进及碰撞仍由场景物理系统负责。
-/// 技能有关的两处（<c>request(skill)</c> 与 <c>command</c>）要等战斗技能系统，
-/// 见本文件末尾的说明；其余决策（选敌、仇恨、巡逻、回家、跨帧寻路、释放条件）
-/// 全部按原版逐条搬来。
+/// 技能选择、命令施放与普攻共用战斗控制器；选敌、仇恨、巡逻、回家、
+/// 跨帧寻路及技能释放条件按原版处理。
 /// </summary>
 public sealed class EnemyController
 {
@@ -220,7 +219,6 @@ public sealed class EnemyController
         _random = random ?? (() => Random.Shared.NextDouble());
 
         // 原版的 CombatController 只在「有普攻或有技能或有共享控制器」时创建。
-        // 技能列表未迁（见文件末尾），所以这里就等于「有没有普攻」。
         if (basicAttack is not null || _skills.Count > 0 || sharedCombat is not null)
             _combat = sharedCombat ?? new CombatController(id, basicAttack,
                 port.Threat is null ? port : new EnemyCombatPort(port, this));
@@ -430,7 +428,6 @@ public sealed class EnemyController
 
     /// <summary>
     /// 原版释放条件：MONSKILLBASE 第 1 字节的 MONAIINFOBASE 行，以及每场只放一次的门。
-    /// 技能施放本身要等技能系统，但这个判定是纯函数，等级表先按原版写好。
     /// </summary>
     public bool ReleaseAllowed(string? releaseCondition, bool once, string skillId)
     {
@@ -699,8 +696,7 @@ public sealed class EnemyController
             return;
         }
 
-        // 技能分支（原版按冷却、可否选取与释放条件筛出可用技能后 request）要等战斗技能系统：
-        // 目前内容里的敌人技能没有解析，列表恒空，这一段等于不生效，见文件末尾说明。
+        // 没有可用技能时，再尝试普攻。
         if (_attack is not null && (_port.Threat is not null || distance <= _attack.ApproachDistanceUnits))
         {
             if (HoldImmobileAction(actor, target, _attack.ApproachDistanceUnits)) return;
