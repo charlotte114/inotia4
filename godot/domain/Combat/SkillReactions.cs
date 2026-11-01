@@ -590,8 +590,8 @@ public static class SkillReactions
     }
 
     /// <summary>概率门槛：1000 以内、且严格小于阈值才算抽中（原版 <c>succeeds</c>）。</summary>
-    public static bool Succeeds(int threshold, double random) =>
-        threshold > 0 && Math.Floor(random * 999) + 1 < threshold;
+    public static bool Succeeds(int threshold, Func<double> random) =>
+        threshold > 0 && Math.Floor(random() * 999) + 1 < threshold;
 
     /// <summary>成功命中：落空不算；魔法被盾挡也不算。</summary>
     public static bool SuccessfulAttack(AttackReactionEvent attack) =>
@@ -609,7 +609,7 @@ public static class SkillReactions
         Action<SkillReactionCommand> apply)
     {
         if (action.DamageKind != "physical" || !SuccessfulAttack(action)) return;
-        if (action.ChanceThreshold < 200 || !Succeeds(action.ChanceThreshold, random())) return;
+        if (action.ChanceThreshold < 200 || !Succeeds(action.ChanceThreshold, random)) return;
 
         var rate = Math.Max(0, lifeDrainPerThousand());
         apply(new RestoreReactionHealthCommand
@@ -650,7 +650,7 @@ public static class SkillReactions
                 foreach (var reaction in reactions)
                 {
                     if (reaction is not SoulSwordReaction soul) continue;
-                    if (!Succeeds(soul.ChanceThreshold, ports.Random())) continue;
+                    if (!Succeeds(soul.ChanceThreshold, ports.Random)) continue;
 
                     var buff = ports.LearnedBuff(success.OwnerId, soul.BuffFromLearnedSkill);
                     if (buff is not null) Apply(buff, success.OwnerId);
@@ -678,7 +678,7 @@ public static class SkillReactions
             case PhysicalAttackEffectsEvent effects:
             {
                 if (effects.DamageKind != "physical" || !SuccessfulAttack(effects)) return commands;
-                if (!Succeeds(effects.ArmorBreakChance, ports.Random())) return commands;
+                if (!Succeeds(effects.ArmorBreakChance, ports.Random)) return commands;
                 var buff = ports.LearnedBuff(effects.OwnerId, "armor-penetration");
                 if (buff is not null) Apply(buff, effects.OpponentId);
                 break;
@@ -687,7 +687,7 @@ public static class SkillReactions
             case PhysicalRevengeEvent revenge:
             {
                 if (revenge.DamageKind != "physical" || !SuccessfulAttack(revenge)) return commands;
-                if (!Succeeds(revenge.ChanceThreshold, ports.Random())) return commands;
+                if (!Succeeds(revenge.ChanceThreshold, ports.Random)) return commands;
                 var buff = ports.LearnedBuff(revenge.OwnerId, "revenge-incarnate");
                 if (buff is not null) Apply(buff, revenge.OwnerId);
                 break;
@@ -717,7 +717,7 @@ public static class SkillReactions
                 foreach (var reaction in reactions)
                 {
                     if (reaction is not CleverFellowReaction fellow || fellow.ChanceThreshold <= 0) continue;
-                    if (!Succeeds(fellow.ChanceThreshold, ports.Random())) continue;
+                    if (!Succeeds(fellow.ChanceThreshold, ports.Random)) continue;
                     commands.Add(new ResetReactionCooldownsCommand { TargetId = clever.OwnerId });
                 }
 
@@ -732,7 +732,7 @@ public static class SkillReactions
                 var threshold = instinct.MainHandTwoHanded
                     ? (int)Math.Truncate(instinct.ChanceThreshold * 15 / 10.0)
                     : instinct.ChanceThreshold;
-                if (!Succeeds(threshold, ports.Random())) break;
+                if (!Succeeds(threshold, ports.Random)) break;
                 commands.Add(new ResetReactionCooldownsCommand { TargetId = instinct.OwnerId });
                 break;
             }
@@ -782,7 +782,7 @@ public static class SkillReactions
                 // 防御方的物理落空或武器格挡：阈值来自被动写入，非零才抽样，严格小于才触发。
                 if (defense.DamageKind != "physical") break;
                 if (defense.Outcome != "miss" && defense.Outcome != "weapon-block") break;
-                if (!Succeeds(defense.ChanceThreshold, ports.Random())) break;
+                if (!Succeeds(defense.ChanceThreshold, ports.Random)) break;
                 commands.Add(new ResetReactionCooldownsCommand { TargetId = defense.OwnerId });
                 break;
             }
@@ -810,7 +810,7 @@ public static class SkillReactions
                 foreach (var reaction in reactions)
                 {
                     if (reaction is not FlaresOfPainReaction pain) continue;
-                    if (!Succeeds(pain.ChanceThreshold, ports.Random())) continue;
+                    if (!Succeeds(pain.ChanceThreshold, ports.Random)) continue;
                     // 概率先抽，再判动作与熔岩护甲。
                     if (effects.ActionId == "firestorm" || effects.HasMoltenArmor)
                         Apply(pain.Buff, effects.OpponentId);
@@ -823,7 +823,7 @@ public static class SkillReactions
             {
                 foreach (var reaction in reactions)
                     if (reaction is FlaresOfPainReaction pain &&
-                        Succeeds(pain.ChanceThreshold, ports.Random()))
+                        Succeeds(pain.ChanceThreshold, ports.Random))
                         Apply(pain.Buff, molten.OpponentId);
                 break;
             }
@@ -847,7 +847,7 @@ public static class SkillReactions
             {
                 foreach (var reaction in reactions)
                     if (reaction is OrdinationPrayerReaction prayer &&
-                        Succeeds(prayer.ChanceThreshold, ports.Random()))
+                        Succeeds(prayer.ChanceThreshold, ports.Random))
                         Apply(prayer.Buff, heal.TargetId);
                 break;
             }
@@ -856,7 +856,7 @@ public static class SkillReactions
             {
                 foreach (var reaction in reactions)
                     if (reaction is WrathOfDarknessReaction wrath &&
-                        Succeeds(wrath.ChanceThreshold, ports.Random()))
+                        Succeeds(wrath.ChanceThreshold, ports.Random))
                         Apply(wrath.Buff, received.OwnerId);
                 break;
             }
