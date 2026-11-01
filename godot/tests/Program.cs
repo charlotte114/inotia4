@@ -5332,6 +5332,103 @@ run.Case("普攻解析：真实职业按绑定取规则与四向序列", () =>
     run.Equal(0, failures.Length, $"普攻规则缺失的敌人：{string.Join(",", failures)}");
 });
 
+run.Case("攻击附率执行器：六阶段按序掷骰、火附溅射决定下一段、重入被拒", () =>
+{
+    var log = new List<string>();
+    var executor = new AttackProcExecutor();
+
+    // 全部命中（骰 0 → 1 < 任意正阈值）、火附收 1 目 → 下一段照常：
+    // 风击伤害+眩晕 → 火附溅射 → 冰击 → 圣击 → 暗击 → 毒击，共六段。
+    Dice dice = new(Enumerable.Repeat(0.0, 8).ToArray());
+    var result = executor.Execute(1000, new AttackProcTestPort(dice.Next, log, SplashCount: 1));
+    run.Equal(AttackProcExecutor.AttackProcStatus.Completed, result.Status);
+    run.Equal(6, result.StagesExecuted, "六段全部执行");
+    run.True(log.Contains("damage:700"), "风击伤害 700‰");
+    run.True(log.Contains("buff:attack-stun"), "风击带眩晕");
+    run.Equal(1, log.Count(entry => entry == "splash:500"), "火附走溅射");
+    run.True(log.Contains("buff:attack-slow"), "冰击带减速");
+    run.True(log.Contains("buff:divine-defense-break"), "圣击带破防");
+    run.True(log.Contains("buff:darkness-strike-impact"), "暗击带重击");
+    run.True(log.Contains("buff:poisoned"), "毒击带中毒");
+
+    // 空溅射重试火附：火附第二次照旧命中、第三次骰出 1.0（骰值 1000）越过阈值才放手，
+    // 之后的冰击到毒击照常走完——共七段（风击 + 三次火附 + 三段 + 毒击）。
+    log.Clear();
+    var retryDice = new Dice(0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    var retry = executor.Execute(1000, new AttackProcTestPort(retryDice.Next, log, SplashCount: 0));
+    run.Equal(AttackProcExecutor.AttackProcStatus.Completed, retry.Status);
+    run.Equal(7, retry.StagesExecuted, "风击 + 两次火附 + 跳过的一次 + 其余三段");
+    run.Equal(1, log.Count(entry => entry == "splash:500"), "只有第一次火附走了溅射");
+    run.True(log.Contains("buff:attack-stun"), "风击在第一段");
+    run.True(log.Contains("buff:poisoned"), "毒击在最后一段");
+
+    // 概率为零的段不消耗骰子（短路在掷骰之前），但段照走。
+    log.Clear();
+    var zero = executor.Execute(1000, new AttackProcTestPort(() => 0.0, log, ZeroChances: true));
+    run.Equal(6, zero.StagesExecuted, "零概率仍走完六段");
+    run.Equal(0, log.Count, "零概率不结算");
+
+    // 执行中再入被拒；预算用尽按预算返回。
+    var busy = executor.Execute(1000, new AttackProcTestPort(() =>
+    {
+        var nested = executor.Execute(1000, new AttackProcTestPort(() => 0.0, log, ZeroChances: true));
+        run.Equal(AttackProcExecutor.AttackProcStatus.Reentrant, nested.Status, "执行中再入被拒");
+        return 0.0;
+    }, log, ZeroChances: true), budget: 0);
+    run.Equal(AttackProcExecutor.AttackProcStatus.BudgetExhausted, busy.Status);
+});
+
+run.Case("魔焰装甲：反射基数、溅射掷骰与目标剔除", () =>
+{
+    // 怪物看物攻，角色看有效防御（防御 ×(1000+防御率)）。
+    run.Equal(120, MoltenArmor.ReflectionDamage(new MoltenArmor.DefenseSource("monster", PhysicalAttack: 120, 0, 0), 1000));
+    run.Equal(180, MoltenArmor.ReflectionDamage(
+        new MoltenArmor.DefenseSource("character", 0, Defense: 150, DefenseRate: 200), 1000));
+    run.Equal(60, MoltenArmor.ReflectionDamage(
+        new MoltenArmor.DefenseSource("monster", PhysicalAttack: 120, 0, 0), 500), "千分率按比例");
+    run.Equal(0, MoltenArmor.ReflectionDamage(
+        new MoltenArmor.DefenseSource("monster", PhysicalAttack: 120, 0, 0), -50), "负千分率按 0 算");
+
+    // 溅射掷骰：1..999 与阈值比；命中给一半（截断），未命中给空。
+    run.Equal(60, MoltenArmor.RollSplash(120, 1000, () => 0.0), "阈值拉满必中，溅射取一半");
+    run.Equal(null, MoltenArmor.RollSplash(120, 100, () => 0.999), "骰 1000 不小于阈值 100 时未中");
+    run.Equal(0, MoltenArmor.RollSplash(0, 1000, () => 0.0), "零伤害也可能成功溅出 0 点");
+
+    // 溅射目标剔除原攻击者。
+    var source = new Combatant("defender", "enemy", new Vec2(100, 100), new CollisionBox());
+    var attacker = new Combatant("attacker", "player", new Vec2(132, 100), new CollisionBox());
+    var bystander = new Combatant("bystander", "player", new Vec2(116, 100), new CollisionBox());
+    var targets = MoltenArmor.SplashTargets(source, new Vec2(116, 100), [attacker, bystander], "attacker");
+    run.Equal(1, targets.Count);
+    run.Equal("bystander", targets[0].Id, "原攻击者被剔除");
+});
+
+run.Case("扰乱候选：格距门槛、召唤物优先、有效防御严格更高", () =>
+{
+    DisturbanceActor Actor(string id, Vec2 position, bool sameCamp, bool ownSummon, int defense) =>
+        new(position, new CollisionBox(), id, sameCamp, ownSummon, defense);
+
+    var self = Actor("self", new Vec2(0, 0), true, false, 100);
+
+    // 敌方不在候选里；格距超 64 格的不算；防御不严格高于自己的不算。
+    var enemy = Actor("enemy", new Vec2(8, 0), false, false, 500);
+    var far = Actor("far", new Vec2(600, 0), true, false, 500);
+    var weaker = Actor("weaker", new Vec2(16, 0), true, false, 90);
+    var stronger = Actor("stronger", new Vec2(16, 0), true, false, 140);
+
+    var pick = Disturbance.Candidate(self, [enemy, far, weaker, stronger]);
+    run.Equal("stronger", pick);
+
+    // 自己拥有的召唤物立刻优先，哪怕防御更低。
+    var summon = Actor("summon", new Vec2(16, 0), true, true, 10);
+    run.Equal("summon", Disturbance.Candidate(self, [stronger, summon]));
+
+    // 相等防御保留先遇到的：候选顺序就是角色注册顺序。
+    var first = Actor("first", new Vec2(16, 0), true, false, 140);
+    var second = Actor("second", new Vec2(24, 0), true, false, 140);
+    run.Equal("first", Disturbance.Candidate(self, [first, second]));
+});
+
 run.Case("装备词条：攻击附率、减仇恨、副手率与恢复三件", () =>
 {
     static ItemInstance With(params (string Stat, int Value)[] modifiers)
@@ -8166,7 +8263,7 @@ static SkillCatalog ReadSkills(string root)
 /// <summary>普攻用例共用：敌人、普攻规则与职业绑定。</summary>
 static BattleContent ReadBattle(string root) =>
     JsonSerializer.Deserialize<BattleContent>(
-        File.ReadAllText(Path.Combine(root, "content", "battle.json")))!;
+        File.ReadAllText(Path.Combine(root, "content", "battle.json")), SkillActionJson.Options)!;
 
 /// <summary>伙伴用例共用：一位主角与一支空名册（招募走真实 companions.json）。</summary>
 static (BattleCharacter Hero, PartyRoster Party) ReadParty(string root, string classId)
@@ -8894,5 +8991,42 @@ sealed class RecordingActionPort : ICombatActionPort
         FlightRequests.Clear();
         Flights.Clear();
         Screens.Clear();
+    }
+}
+
+file sealed class AttackProcTestPort(Func<double> random, List<string> log,
+    int SplashCount = 0, bool ZeroChances = false)
+    : AttackProcExecutor.IAttackProcPort
+{
+    public Func<double>? Random => random;
+
+    public int ReadChance(string key) => ZeroChances ? 0 : 1000;
+
+    public void ApplyDamage(int amount) => log.Add($"damage:{amount}");
+
+    public void ApplyBuff(string key) => log.Add($"buff:{key}");
+
+    public int FireSplash(int amount)
+    {
+        log.Add($"splash:{amount}");
+        return SplashCount;
+    }
+}
+
+/// <summary>扰动候选的测试替身：位置、阵营、是否自己的召唤物与有效防御。</summary>
+file sealed record DisturbanceActor(
+    Vec2 Position, CollisionBox Bounds, string Id, bool SameCamp, bool OwnSummon, int EffectiveDefense)
+    : Disturbance.IActor;
+
+/// <summary>按顺序取骰的小队列，取空时停在最后一个值（执行器不该再取）。</summary>
+file sealed class Dice(params double[] values)
+{
+    private int _index;
+
+    public double Next()
+    {
+        var value = values[Math.Min(_index, values.Length - 1)];
+        _index += 1;
+        return value;
     }
 }

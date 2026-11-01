@@ -30,6 +30,13 @@ public sealed class BattleContent
     [JsonPropertyName("feedback")] public CombatFeedbackDefinition? Feedback { get; init; }
 
     /// <summary>
+    /// 攻击附率附带的增益（眩晕／减速／破防／重击／中毒，14 条）。
+    /// 对应原版 <c>battleCatalog.statusAttackBuffs</c>。
+    /// </summary>
+    [JsonPropertyName("statusAttackBuffs")]
+    public Dictionary<string, BattleBuffEffect>? StatusAttackBuffs { get; init; }
+
+    /// <summary>
     /// 取一个特效在指定朝向上的片段；没有这个朝向时退回 <c>south</c>，
     /// 两者都没有返回 <c>null</c>（原版也是按方向取、取不到就不画）。
     /// </summary>
@@ -56,8 +63,12 @@ public sealed class EffectDirections
 /// </summary>
 public sealed class BasicAttackDefinition
 {
-    /// <summary>伤害定义原样保留（数值运算链未迁）。</summary>
-    [JsonPropertyName("damage")] public JsonElement Damage { get; init; }
+    /// <summary>
+    /// 伤害定义（原版 <c>damage: NumericCombatUnit &amp; {effect}</c>）：基数来源、五维权重与
+    /// 每级公式。普攻的基数由 <see cref="DamageFormula"/> 按施法者属性算出，
+    /// <c>effect</c> 决定走物理还是魔法结算、以及掉哪种魔力宝石那一类反应。
+    /// </summary>
+    [JsonPropertyName("damage")] public NumericUnit Damage { get; init; } = new();
 
     [JsonPropertyName("dispatch")] public ActionDispatchDefinition? Dispatch { get; init; }
 
@@ -172,6 +183,18 @@ public sealed class EnemyDefinition
 
     /// <summary>这只怪的普攻绑定；景物怪与纯展示单位没有。</summary>
     [JsonPropertyName("basicAttack")] public BasicAttackBinding? BasicAttack { get; init; }
+
+    /// <summary>
+    /// 明确不接受增益的单位（原版 <c>acceptsBuffs</c>，全场只有三只）；
+    /// 缺省按接受处理。
+    /// </summary>
+    [JsonPropertyName("acceptsBuffs")] public bool? AcceptsBuffs { get; init; }
+
+    /// <summary>
+    /// 固有状态规则（免疫全部状态／免疫某些状态／时长折算）。原版 <c>stateRules</c>，
+    /// 141 只怪带这项；缺省按没有特殊规则处理。
+    /// </summary>
+    [JsonPropertyName("stateRules")] public StateApplicationRules? StateRules { get; init; }
 
     /// <summary>
     /// 转成命中结算用的数值：走 <see cref="EnemyStatsCalculator"/> 的同一套公式

@@ -104,6 +104,12 @@ public sealed class SkillDefinition
     [JsonPropertyName("action")] public Combat.SkillAction? Action { get; init; }
 
     /// <summary>
+    /// 私有追击用的动作（原版 <c>followUpAction</c>）：地狱之落雷的那一份，
+    /// 由神之定义／地狱之落雷的反应触发，不消耗蓝量与冷却。
+    /// </summary>
+    [JsonPropertyName("followUpAction")] public Combat.SkillAction? FollowUpAction { get; init; }
+
+    /// <summary>
     /// 逐级反应表：每一级一份「命中之后追加什么」的规则（可能为空档）。
     /// 原版 <c>reactionsByRank</c>；只属于主角那一档，换伙伴成长档时清掉。
     /// </summary>

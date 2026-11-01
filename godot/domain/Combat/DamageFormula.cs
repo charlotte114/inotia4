@@ -114,6 +114,15 @@ public static class DamageFormula
             PhysicalNormalDamage(physicalAttack, physicalDamageRate, stealthDamageRate),
             MagicNormalDamage(magicAttack, magicDamageRate));
 
+    /// <summary>
+    /// 按职业取普攻基数：术士与牧师走魔法，其余走物理（原版 <c>normalDamageForClass</c>）。
+    /// </summary>
+    public static int NormalDamageForClass(int physicalAttack, int physicalDamageRate, int stealthDamageRate,
+        int magicAttack, int magicDamageRate, string? classId) =>
+        classId is "warlock" or "priest"
+            ? MagicNormalDamage(magicAttack, magicDamageRate)
+            : PhysicalNormalDamage(physicalAttack, physicalDamageRate, stealthDamageRate);
+
     /// <summary>按等级取公式、算五维贡献。等级越界时钳到最近的一级。</summary>
     public static PreparedDamage? Prepare(NumericUnit unit, int rank, PrimaryAttributes attributes)
     {

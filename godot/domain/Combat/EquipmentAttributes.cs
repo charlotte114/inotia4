@@ -125,6 +125,33 @@ public static class EquipmentAttributes
     public static int OffhandPhysicalAttack(int physicalAttack, int mainHandPower, int offhandPower) =>
         (physicalAttack - mainHandPower) / 2 + offhandPower;
 
+    /// <summary>
+    /// 装备攒出的状态免疫值：睡抗（<c>sleepResistance</c>）与晕抗（<c>stunResistance</c>）两档，
+    /// 其余状态没有对应词条（对照 <c>src/domain/equipment-state-immunity.ts</c>，整文件）。
+    /// </summary>
+    public static int StateImmunity(IReadOnlyList<ItemInstance> equipped, string state)
+    {
+        var option = state switch
+        {
+            "sleep" => "sleepResistance",
+            "stun" => "stunResistance",
+            _ => null,
+        };
+        if (option is null) return 0;
+
+        var value = 0;
+        foreach (var item in equipped)
+        {
+            if (item.Numbers is null) continue;
+            foreach (var modifier in item.Numbers.Modifiers)
+                if (modifier.Stat == option) value += modifier.Value;
+            foreach (var modifier in item.Numbers.GemModifiers)
+                if (modifier.Stat == option) value += modifier.Value;
+        }
+
+        return value;
+    }
+
     /// <summary>装备攒出的三项恢复相关词条（对照 <c>src/domain/equipment-recovery.ts</c>，整文件）。</summary>
     public readonly record struct RecoveryModifiers(
         int LifeDrainPerThousand,

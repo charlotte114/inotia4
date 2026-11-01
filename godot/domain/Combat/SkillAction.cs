@@ -524,6 +524,32 @@ public sealed class BattleBuffEffect
     [JsonPropertyName("stateDurationProfiles")] public Dictionary<string, StateDurationProfile>? StateDurationProfiles { get; init; }
 
     [JsonPropertyName("periodic")] public List<BuffPeriodicEffect> Periodic { get; init; } = [];
+
+    /// <summary>
+    /// 浅拷贝：列表引用照抄（内容来自解析好的表，当作不可变），
+    /// 时长与寿命帧可覆盖。原版 <c>withLifetimeFrames</c> 的展开复制就是这件事。
+    /// </summary>
+    public BattleBuffEffect Copy(int? durationMs = null, BuffSimulationFrames? simulationFrames = null) => new()
+    {
+        DurationMs = durationMs ?? DurationMs,
+        TickMs = TickMs,
+        AppearanceColors = AppearanceColors,
+        SimulationFrames = simulationFrames ?? SimulationFrames,
+        ApplicationEffect = ApplicationEffect,
+        OnApply = OnApply,
+        OnAccepted = OnAccepted,
+        LoopEffects = LoopEffects,
+        Reactions = Reactions,
+        MaxStacks = MaxStacks,
+        Modifiers = Modifiers,
+        InvalidatesAttributes = InvalidatesAttributes,
+        AttributeRamps = AttributeRamps,
+        DurationRateFromOwner = DurationRateFromOwner,
+        DurationFramesFromOwner = DurationFramesFromOwner,
+        States = States,
+        StateDurationProfiles = StateDurationProfiles,
+        Periodic = Periodic,
+    };
 }
 
 public sealed class BuffColor

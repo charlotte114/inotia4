@@ -3208,23 +3208,758 @@ public partial class WorldScene : Node2D
     };
 
     /// <summary>敌人的一次命中结算（原版 <c>world-combat</c> 的 contact → settleHit 的敌人侧）。</summary>
-    private void SettleEnemyContact(EnemyNode enemy, string targetId, string hand)
+    private void SettleEnemyContact(EnemyNode enemy, string targetId, string hand) =>
+        SettleBasicAttackContact(enemy.CombatId, targetId, hand, enemy.Attack);
+
+    /// <summary>
+    /// 一次命中的提交（原版 <c>settleHit</c>）：扣血、排死亡、记仇恨、命中反馈。
+    /// 反应链里溅射／附率／反射的后续伤害也走这里，递归深度由 <see cref="CombatHitResolution"/> 管。
+    /// </summary>
+    private void SettleHit(string casterId, string targetId, HitResult hit,
+        string style = "weapon", bool periodic = false, bool sound = true)
     {
-        if (targetId != PlayerCombatId) return;
+        if (!Conditions.CanLoseHealth(targetId)) return;
 
-        var hit = HitResolver.RollPhysical(enemy.Fighter, _playerFighter, _random.NextDouble);
-        // 怪物出手音效（原版 commitAttack 里按施法者 id 调 monsterAttack）。
-        _audio?.MonsterAttack(enemy.EnemyInfo.Id);
-        // 打在我方身上的盾挡有专门一声（原版 `hit.kind==='shield-block' && memberOf(target)`）。
-        if (hit.Kind == HitKind.ShieldBlock) _audio?.ShieldBlock();
-        ShowHitFeedback(hit, _player, casterControlled: false, enemy.Attack);
+        if (hit.Damage != 0)
+        {
+            if (hit.Damage > 0) Conditions.RemoveState(targetId, "sleep");
+
+            if (targetId == PlayerCombatId)
+            {
+                var player = _hero?.Player;
+                if (player is null) return;
+                var wasAlive = player.Value.Health > 0;
+                SetPlayerHealth(player.Value.Health - hit.Damage);
+                // 主角倒下：原版 memberDefeated 走整队倒下管线；世界这边目前是倒下后原地复活。
+                if (wasAlive && _playerHealth == 0)
+                    _hits.DeferDefeat(targetId, () => { if (_playerHealth == 0) RevivePlayer(); });
+            }
+            else
+            {
+                var target = FindEnemy(targetId);
+                if (target is null || target.Dead) return;
+                DamageEnemy(target, hit.Damage);
+                _hits.DeferDefeat(targetId, () =>
+                {
+                    if (target.Dead) KillEnemy(target, casterId);
+                });
+            }
+
+            if (hit.Damage > 0) _threat?.Damage(casterId, targetId, hit.Damage);
+        }
+
+        // 音效（原版 showHit 的 sound 分支）：我方成员出手按武器种类出声，盾挡另有专门一声；
+        // 怪物出手在伤害为正时出声。
+        if (sound)
+        {
+            if (casterId == PlayerCombatId)
+                _audio?.PlayerHit(_panel.WeaponKind, HitKindName(hit.Kind),
+                    FindEnemy(targetId)?.EnemyInfo.Id);
+            if (hit.Kind == HitKind.ShieldBlock && targetId == PlayerCombatId) _audio?.ShieldBlock();
+        }
+
+        if (hit.Damage > 0 && casterId != PlayerCombatId)
+        {
+            var attacker = FindEnemy(casterId);
+            if (attacker is not null) _audio?.MonsterAttack(attacker.EnemyInfo.Id);
+        }
+
+        ShowHitFeedback(hit, targetId, casterId == PlayerCombatId, style, periodic);
+    }
+
+    /// <summary>
+    /// 一次命中之后的有序反应链（原版 <c>resolveHitReactions</c> →
+    /// <see cref="CombatReactionPipeline.Resolve"/>）。
+    /// 每一步的先后都不能挪：骰子按次序消耗。
+    /// </summary>
+    private void ResolveHitReactions(AttackContact contact, HitResult hit, string damageKind,
+        string actionId, Vec2? targetPosition) =>
+        CombatReactionPipeline.Resolve(contact, hit, damageKind, actionId,
+            new WorldReactionPort(this), targetPosition);
+
+    // ── 命中反应链的宿主实现（原版 world-combat 的 react／applyActorBuff 等）──────
+
+    /// <summary>整包攻击属性（原版 <c>actorAttributes</c>）：物攻与魔攻未乘伤害增幅，附率与普攻基数都以它为基础。</summary>
+    private (int PhysicalAttack, int MagicAttack, int PhysicalDamageRate, int MagicDamageRate,
+        int StealthDamageRate, int MaxHealth, PrimaryAttributes Primary)? ActorAttributesOf(string id)
+    {
+        var isPlayer = id == PlayerCombatId;
+        var enemy = isPlayer ? null : FindEnemy(id);
+        if (!isPlayer && enemy is null) return null;
+
+        var passives = PassivesOf(id);
+        int Attribute(string key, int original) => Math.Max(0, Conditions.Attribute(id, key, original, passives));
+        var fighter = isPlayer ? _playerFighter : enemy!.Fighter;
+        var panel = isPlayer ? _panel : null;
+
+        return (
+            Attribute("physicalAttack", panel?.PhysicalAttack ?? fighter.PhysicalAttack),
+            Attribute("magicAttack", panel?.MagicAttack ?? fighter.MagicAttack),
+            Attribute("physicalDamageRate", 0),
+            Attribute("magicDamageRate", 0),
+            Conditions.Attribute(id, "stealthAttackEnabled", 0, passives) > 0
+                ? Conditions.Attribute(id, "stealthDamageRate", 0, passives)
+                : 0,
+            Attribute("maxHealth", panel?.MaxHealth ?? fighter.MaxHealth),
+            panel?.Attributes ?? new PrimaryAttributes());
+    }
+
+    /// <summary>伤害定义的来源键（原版 <c>ActionDamageSource</c> 的字段）：按名字取施法者的那一项。</summary>
+    private static int DamageSourceValue(
+        (int PhysicalAttack, int MagicAttack, int PhysicalDamageRate, int MagicDamageRate,
+            int StealthDamageRate, int MaxHealth, PrimaryAttributes Primary) attributes, string source) =>
+        source switch
+        {
+            "physicalAttack" => attributes.PhysicalAttack,
+            "magicAttack" => attributes.MagicAttack,
+            "maxHealth" => attributes.MaxHealth,
+            "bestNormalDamage" => DamageFormula.BestNormalDamage(
+                attributes.PhysicalAttack, attributes.PhysicalDamageRate, attributes.StealthDamageRate,
+                attributes.MagicAttack, attributes.MagicDamageRate),
+            _ => 0,
+        };
+
+    /// <summary>
+    /// 背后渗透（原版 <c>rearPenetrationBonus</c>）：目标当前没在打攻击者才生效。
+    /// 目标是谁由各自的控制器答：主角看选中的目标，敌人看 AI 的当前目标。
+    /// </summary>
+    private int RearPenetrationBonus(string attackerId, string targetId)
+    {
+        var rate = AttributeOf(attackerId, "rearPenetrationRate");
+        if (rate <= 0) return 0;
+        return CurrentTargetOf(targetId) == attackerId ? 0 : rate;
+    }
+
+    /// <summary>这一角色当前在打谁（原版 <c>currentTargetOf</c>）。</summary>
+    private string? CurrentTargetOf(string id)
+    {
+        if (id == PlayerCombatId) return _playerCombat?.SelectedTargetId;
+        return FindEnemy(id)?.Ai?.CurrentTargetId();
+    }
+
+    /// <summary>
+    /// 一条技能反应（原版 <c>react</c>）：血之盛宴走专门的执行序，其余按已学等级解析出
+    /// 命令再逐条施加。四种物理事件自带阈值，不需要查已学表。
+    /// </summary>
+    private void React(SkillReactionEvent reaction)
+    {
+        void Apply(SkillReactionCommand command) => ApplyReactionCommand(command, reaction.OwnerId);
+
+        if (reaction is BloodThirstEvent thirst)
+        {
+            SkillReactions.ExecuteBloodThirst(thirst, _random.NextDouble,
+                () => AttributeOf(thirst.OwnerId, "bloodThirstLifeDrainPerThousand"),
+                () => AttributeOf(thirst.OwnerId, "bloodThirstManaRecovery"),
+                Apply);
+            return;
+        }
+
+        IReadOnlyList<SkillReaction> reactions = [];
+        if (reaction is not PhysicalAttackEffectsEvent and not PhysicalRevengeEvent
+            and not PhysicalInstinctEvent and not PhysicalDefenseInstinctEvent)
+        {
+            // 原版只查队伍成员的已学等级；敌人（与召唤物主人不在队里时）在这里直接返回。
+            if (reaction.OwnerId != PlayerCombatId || _skills is null) return;
+            reactions = SkillReactions.LearnedReactions(_loader.Skills, _classId,
+                _skills.Draft(_loader.Skills, _classId));
+        }
+
+        var commands = SkillReactions.Resolve(reactions, reaction,
+            new FixedRandomPorts(_random.NextDouble, (owner, skill) => LearnedReactionBuff(owner, skill)));
+        foreach (var command in commands) Apply(command);
+    }
+
+    /// <summary>一条增益反应（原版 <c>reactToBuff</c>）：角色身上已有增益的触发项解析出命令。</summary>
+    private void ReactToBuff(BuffReactionEvent reaction)
+    {
+        foreach (var command in BuffReactions.Resolve(Conditions.BuffReactions(reaction.OwnerId), reaction))
+        {
+            switch (command)
+            {
+                case ApplyBuffReactionCommand buff:
+                    ApplyActorBuff(buff.TargetId, buff.Buff.Key, buff.Buff.RankPriority, buff.Buff.Effect,
+                        buff.SourceId);
+                    break;
+
+                case RestoreBuffManaCommand mana:
+                    RestoreMana(mana.TargetId, mana.Amount);
+                    break;
+
+                case PlayBuffReactionEffectCommand effect:
+                    ShowAttachedEffect(effect.Effect, effect.TargetId);
+                    break;
+
+                case RedistributeThreatCommand redistribute:
+                    // 仇恨转移（原版 threat.redistribute）：把来源的仇恨记账挪到目标名下。
+                    _threat?.RedistributeAfterPhysicalHit(redistribute.SourceId, redistribute.TargetId,
+                        redistribute.Damage);
+                    break;
+
+                case ApplyBuffStateCommand state:
+                    ApplyReactionState(state.AttributeOwner, state.TargetId, state.State, state.DurationAttribute);
+                    break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 反应直接施加的一个状态（原版 <c>applyReactionState</c>）：时长按施法者属性取，
+    /// 走帧状态档（原版 <c>frameStateDurationProfile</c>：正常 15/10、被目标缩时再折半）。
+    /// </summary>
+    private void ApplyReactionState(string attributeOwner, string targetId, string state, string durationAttribute)
+    {
+        var duration = AttributeOf(attributeOwner, durationAttribute);
+        if (duration <= 0) return;
+
+        var request = StateApplicationRequestOf(attributeOwner, targetId, state);
+        var decision = StateApplication.Resolve(request, _random.NextDouble);
+        if (!decision.Allowed) return;
+
+        var normal = (int)Math.Truncate(duration * 15 / 10.0);
+        var shortened = (int)Math.Truncate((duration >> 1) * 15 / 10.0);
+        Conditions.ApplyStateFrames(targetId, state,
+            decision.DurationScale == 0.5 ? shortened : normal, attributeOwner);
+        ApplyStateConsequences(targetId, [state]);
+    }
+
+    /// <summary>把反应命令落到世界上（原版 <c>react</c> 的 <c>apply</c> 闭包）。</summary>
+    private void ApplyReactionCommand(SkillReactionCommand command, string ownerId)
+    {
+        switch (command)
+        {
+            case RestoreReactionHealthCommand restore:
+                RestoreHealth(restore.TargetId, restore.Amount);
+                break;
+
+            case RestoreReactionManaCommand mana:
+                RestoreMana(mana.TargetId, mana.Amount);
+                break;
+
+            case PlayReactionEffectCommand effect:
+                ShowAttachedEffect(effect.Effect, effect.TargetId);
+                break;
+
+            case ResetReactionCooldownsCommand reset:
+                // 技能冷却表还没接到世界（技能本身还不能施放），此刻没有可重置的东西。
+                _ = reset;
+                break;
+
+            case ApplyPartyBuffCommand party:
+                foreach (var id in ActivePartySlots())
+                    ApplyActorBuff(id, party.Buff.Key, party.Buff.RankPriority, party.Buff.Effect, party.SourceId);
+                break;
+
+            case ApplyReactionBuffCommand buff:
+                ApplyActorBuff(buff.TargetId, buff.Buff.Key, buff.Buff.RankPriority, buff.Buff.Effect, buff.SourceId);
+                break;
+        }
+    }
+
+    /// <summary>反应画出的一个特效：挂在目标身上（原版 <c>showEffects(…, placement:'attached')</c>）。</summary>
+    private void ShowAttachedEffect(string effect, string targetId)
+    {
+        var node = ResolveActorNode(targetId);
+        var clip = BattleContent.EffectClip(effect, "default");
+        if (node is null || clip is null) return;
+
+        var anchor = node.Definition.EffectAnchor;
+        var sprite = EffectSprite.Create(clip, _mapLease!, anchor?.X ?? 0f, anchor?.Y ?? 0f);
+        if (sprite is null) return;
+        sprite.ZIndex = 1;
+        node.AddChild(sprite);
+    }
+
+    /// <summary>活动队伍槽（原版 <c>activePartySlots</c>）。队伍成员还没有世界实体，目前只有主角。</summary>
+    private IReadOnlyList<string> ActivePartySlots() => [PlayerCombatId];
+
+    /// <summary>
+    /// 给一名角色叠一层增益（原版 <c>applyActorBuff</c>）：主人侧寿命换算、深呼吸的增量帧、
+    /// 状态准入判定、接受后的子增益与状态后果都在这一步。目标离场或明确不接受增益时直接拒绝。
+    /// </summary>
+    private bool ApplyActorBuff(string targetId, string key, int priority, BattleBuffEffect effect, string sourceId)
+    {
+        var enemy = FindEnemy(targetId);
+        if (enemy is not null && enemy.EnemyInfo.AcceptsBuffs == false) return false;
+
+        var applied = effect;
+        // 有主人侧寿命换算的 Buff（亲和精灵）在施放时用施法者的属性定上限，之后不再重算：
+        // 直接在上限帧上乘 (1000+主人比例)/1000，只取整一次（原版 ownerRateFrames）。
+        if (effect.DurationRateFromOwner is { } rate)
+        {
+            var frames = (int)Math.Truncate(rate.BaseFrames * (1000.0 + AttributeOf(sourceId, rate.Attribute)) / 1000);
+            applied = WithLifetimeFrames(applied, frames);
+        }
+
+        // 深呼吸：施法者的增量按原版 15/10 换算成帧，加在本 Buff 自己的上限上。
+        if (applied.DurationFramesFromOwner is { } bonus && applied.SimulationFrames is not null)
+        {
+            var frames = (int)Math.Truncate(AttributeOf(sourceId, bonus.Attribute) * 15 / 10.0);
+            applied = WithLifetimeFrames(applied, applied.SimulationFrames.LastActiveFrame + frames);
+        }
+
+        var initialized = new List<string>();
+        var accepted = Conditions.ApplyBuff(targetId, key, priority, applied, sourceId, state =>
+        {
+            var decision = StateApplication.Resolve(StateApplicationRequestOf(sourceId, targetId, state),
+                _random.NextDouble);
+            if (!decision.Allowed) return null;
+
+            var profile = applied.StateDurationProfiles?.GetValueOrDefault(state);
+            if (profile is null) throw new InvalidOperationException($"增益缺少状态寿命：{key}/{state}");
+            initialized.Add(state);
+            return StateApplication.SelectStateDurationProfile(profile, decision);
+        });
+        if (!accepted) return false;
+
+        ApplyAcceptedBuffEffects(sourceId, targetId, applied);
+        // 施加提示（applicationEffect）要挂在施法者的表现层上， Buff 施加的漂浮图标还没迁。
+
+        // 主角的上限可能被增益改掉（生命上限类），按原版 syncCombatResourceLimits 立即同步。
+        if (targetId == PlayerCombatId && _hero is not null)
+        {
+            var (baseHealth, baseMana) = BaseResourceCapacity(PlayerCombatId);
+            var passives = PassivesOf(PlayerCombatId);
+            _hero.SetCombatResourceLimits(
+                Math.Max(0, Conditions.Attribute(PlayerCombatId, "maxHealth", baseHealth, passives)),
+                Math.Max(0, Conditions.Attribute(PlayerCombatId, "maxMana", baseMana, passives)));
+        }
+
+        ApplyStateConsequences(targetId,
+            initialized.Where(state => Conditions.HasState(targetId, state)).ToList());
+        return true;
+    }
+
+    /// <summary>
+    /// 被接受之后才执行的动作（原版 <c>applyAcceptedEffects</c>）：目前只有魔甲一条，
+    /// 给施法者自己建破灭之魔甲；两对父子增益复制父的总寿命上限，狙击用自己的公式上限。
+    /// </summary>
+    private void ApplyAcceptedBuffEffects(string sourceId, string targetId, BattleBuffEffect effect)
+    {
+        foreach (var accepted in effect.OnAccepted ?? [])
+        {
+            var child = LearnedReactionBuff(sourceId, accepted.Skill);
+            if (child is null) continue;
+
+            BattleBuffEffect inherited = child.Effect;
+            if (accepted.Skill is "bard-of-destruction" or "deep-breath")
+            {
+                var parentKey = accepted.Skill == "bard-of-destruction" ? "summon-bard" : "energy-bodhi";
+                if (Conditions.BuffLifetimeFrames(sourceId, parentKey) is { } parentCap)
+                    inherited = WithLifetimeFrames(child.Effect, parentCap);
+            }
+
+            var recipient = accepted.Target == "source" ? sourceId : targetId;
+            ApplyActorBuff(recipient, child.Key, child.RankPriority, inherited, sourceId);
+        }
+    }
+
+    /// <summary>
+    /// 把寿命上限改写成给定帧数，时长跟着换算（(帧数+1)×60 毫秒），其余字段照抄
+    /// （原版 <c>withLifetimeFrames</c>）。
+    /// </summary>
+    private static BattleBuffEffect WithLifetimeFrames(BattleBuffEffect effect, int lastActiveFrame) =>
+        effect.Copy(
+            durationMs: (lastActiveFrame + 1) * CombatClock.LogicFrameMs,
+            simulationFrames: new BuffSimulationFrames
+            {
+                LastActiveFrame = lastActiveFrame,
+                PulseIntervalFrames = effect.SimulationFrames?.PulseIntervalFrames,
+                PulseAfterAgeIncrement = effect.SimulationFrames?.PulseAfterAgeIncrement,
+            });
+
+    /// <summary>
+    /// 一次状态施加的宿主填充（原版 <c>stateApplicationRequest</c>）：
+    /// 来源关系、目标的固有规则、装备免疫与实时抵抗，全在这里读齐。
+    /// </summary>
+    private StateApplicationRequest StateApplicationRequestOf(string sourceId, string targetId, string state)
+    {
+        var sourceIsPlayer = sourceId == PlayerCombatId;
+        var targetIsPlayer = targetId == PlayerCombatId;
+        var sourceExists = sourceIsPlayer || FindEnemy(sourceId) is not null;
+        var targetExists = targetIsPlayer || FindEnemy(targetId) is not null;
+
+        var sourceParty = sourceIsPlayer;
+        var targetParty = targetIsPlayer;
+        var equipped = targetIsPlayer ? EquippedInstances(targetId) : [];
+        var immunity = EquipmentAttributes.StateImmunity(equipped, state);
+        var immunityAttribute = state == "sleep" ? "sleepImmunity" : state == "stun" ? "stunImmunity" : null;
+        var passives = PassivesOf(targetId);
+
+        return new StateApplicationRequest
+        {
+            State = state,
+            Kind = "buff",
+            SourceRelation = !sourceExists || !targetExists
+                ? "none"
+                : sourceParty == targetParty ? "friendly" : "hostile",
+            Rules = targetIsPlayer ? null : FindEnemy(targetId)?.EnemyInfo.StateRules,
+            SpecificImmunityValue = immunityAttribute is null
+                ? 0
+                : Conditions.Attribute(targetId, immunityAttribute, immunity, passives),
+            ResistanceThreshold = targetIsPlayer
+                ? 0
+                : Conditions.Attribute(targetId, "stateResistance", 0, passives),
+        };
+    }
+
+    /// <summary>
+    /// 状态落上去的世界后果（原版 <c>applyStateConsequences</c> 的世界侧部分）：
+    /// 动不了的状态会打断当前动作，让控制器下一次决策重新开始。
+    /// </summary>
+    private void ApplyStateConsequences(string targetId, IReadOnlyList<string> states)
+    {
+        var disables = false;
+        foreach (var state in states)
+            if (state is "immobilized" or "stun" or "sleep") disables = true;
+
+        if (!disables) return;
+        if (targetId == PlayerCombatId)
+        {
+            _playerCombat?.Cancel();
+            return;
+        }
+
+        var enemy = FindEnemy(targetId);
+        if (enemy is not null) CancelEnemyAction(enemy);
+    }
+
+    /// <summary>
+    /// 「已学到的那一级」的增益定义（原版 <c>learnedReactionBuff</c>）：
+    /// 破甲／复仇化身／破坏诗人／深呼吸／狙击／血之复仇这六项读反应表里
+    /// 「已学到的那一级」，从里面挑出同名反应带的子增益；口哨走动作单元里的增益项。
+    /// </summary>
+    private SkillReactionBuff? LearnedReactionBuff(string ownerId, string skillId)
+    {
+        if (ownerId != PlayerCombatId || _skills is null) return null;
+
+        var catalog = _loader.Skills;
+        var loadout = _skills.Draft(catalog, _classId);
+        var level = loadout.LevelOf(skillId);
+        if (level < 1) return null;
+
+        var definition = catalog.Skills.GetValueOrDefault(skillId);
+
+        if (skillId is "armor-penetration" or "revenge-incarnate" or "bard-of-destruction"
+            or "deep-breath" or "sniping" or "blood-revenge")
+        {
+            var ranks = definition?.ReactionsByRank;
+            var index = Math.Min(level, ranks?.Count ?? 0) - 1;
+            if (ranks is null || index < 0 || ranks[index] is not { } tier) return null;
+            return tier.FirstOrDefault(reaction => reaction.Kind == skillId) is global::InotiaStory.Domain.Combat.ISkillReactionWithBuff
+                { } withBuff ? withBuff.Buff : null;
+        }
+
+        if (skillId == "whist")
+        {
+            var unit = definition?.Action?.CombatUnits?.OfType<BuffCombatUnit>().FirstOrDefault();
+            if (unit is null || unit.Ranks.Count == 0) return null;
+            var rank = unit.Ranks[Math.Min(level, unit.Ranks.Count) - 1];
+            return new SkillReactionBuff(unit.Buff, rank.Strength, rank.Effect);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 私有追击（地狱之落雷／神之定义）。原版在这之后要走技能单元执行链——
+    /// 那条链还没接到世界，这里先按原版消耗掷骰，命中后明确记一行而不是静默跳过。
+    /// </summary>
+    private void CombatFollowUp(string kind, string casterId, string targetId)
+    {
+        if (casterId != PlayerCombatId || _skills is null) return;
+
+        var catalog = _loader.Skills;
+        var loadout = _skills.Draft(catalog, _classId);
+        var learned = SkillReactions.LearnedReactions(catalog, _classId, loadout);
+        var chance = kind == "lightning-of-hell"
+            ? learned.OfType<LightningOfHellReaction>().FirstOrDefault()?.ChanceThreshold ?? 0
+            : learned.OfType<GodOfJusticeReaction>().FirstOrDefault()?.ChanceThreshold ?? 0;
+        if (!(chance > 0) || (int)(_random.NextDouble() * 999) + 1 >= chance) return;
+
+        var skillId = kind == "god-of-justice" ? "celestial-lightning" : "lightning-of-hell";
+        var level = kind == "god-of-justice" ? loadout.LevelOf(skillId) : 1;
+        if (level < 1) return;
+        var definition = catalog.Skills.GetValueOrDefault(skillId);
+        var action = kind == "god-of-justice" ? definition?.Action : definition?.FollowUpAction;
+        if (action is null || (kind == "god-of-justice" && (action.CombatUnits?.Count ?? 0) == 0)) return;
+
+        // 技能单元执行链（效果端口）接上后，这里按原版排延迟或过渡再放单元。
+        GD.PushWarning($"[combat] 私有追击 {skillId} 已触发，但技能单元执行还没接到世界（见 PORTING.md）");
+    }
+
+    /// <summary>
+    /// 召唤物命中的主人侧反应（原版 <c>summonOwnerReactions</c>）。
+    /// 召唤物还进不了世界，这里按原版守卫直接返回——有召唤物时它自己就会进到这层。
+    /// </summary>
+    private void SummonOwnerReactions(AttackContact contact, HitResult hit, string damageKind)
+    {
+        _ = (contact, hit, damageKind);
+    }
+
+    /// <summary>
+    /// 扰乱（原版 <c>disturbanceReaction</c>）：受击方抽一次已学的扰乱阈值，
+    /// 抽中后从同阵营候选里挑一个去嘲讽攻击者。
+    /// </summary>
+    private void DisturbanceReaction(string attackerId, string defenderId)
+    {
+        if (defenderId != PlayerCombatId || _skills is null) return;
+
+        var catalog = _loader.Skills;
+        var threshold = SkillReactions.LearnedReactions(catalog, _classId, _skills.Draft(catalog, _classId))
+            .OfType<DisturbanceReaction>().FirstOrDefault()?.ChanceThreshold ?? 0;
+        if (!(threshold > 0) || (int)(_random.NextDouble() * 999) + 1 >= threshold) return;
+
+        var self = FindCombatant(defenderId);
+        if (self is null) return;
+
+        var selfDefense = Fighter.EffectiveDefense(
+            Math.Max(0, AttributeOf(defenderId, "defense")), Math.Max(0, AttributeOf(defenderId, "defenseRate")));
+        var candidates = new List<Disturbance.IActor>();
+        foreach (var actor in AllCombatants())
+        {
+            var defense = Fighter.EffectiveDefense(
+                Math.Max(0, AttributeOf(actor.Id, "defense")), Math.Max(0, AttributeOf(actor.Id, "defenseRate")));
+            candidates.Add(new DisturbanceCandidate(actor, actor.Team == self.Team,
+                OwnSummon: false, defense));
+        }
+
+        var candidateId = Disturbance.Candidate(
+            new DisturbanceCandidate(self, SameCamp: true, OwnSummon: false, selfDefense), candidates);
+        if (candidateId is null || candidateId == CurrentTargetOf(attackerId)) return;
+        _threat?.Taunt(candidateId, attackerId);
+    }
+
+    private sealed record DisturbanceCandidate(
+        Combatant Actor, bool SameCamp, bool OwnSummon, int EffectiveDefense)
+        : Disturbance.IActor
+    {
+        public string Id => Actor.Id;
+
+        public Vec2 Position => Actor.Position;
+
+        public CollisionBox Bounds => Actor.Bounds;
+    }
+
+    /// <summary>
+    /// 血之复仇（原版 <c>partyRevengeReactions</c>）：每个学过它的队伍槽各判一次自己的已学等级；
+    /// 来源就是该队员自己，所以不经过被攻击者。
+    /// </summary>
+    private void PartyRevengeReactions(string attackerId, string damageKind, string outcome)
+    {
+        foreach (var id in ActivePartySlots())
+            React(new BloodRevengeEvent
+            {
+                OwnerId = id,
+                OpponentId = attackerId,
+                DamageKind = damageKind,
+                Outcome = outcome,
+            });
+    }
+
+    /// <summary>
+    /// 魔焰装甲的反射（原版 <c>moltenReflection</c>）：按防御方的物攻或有效防御算反射量，
+    /// 再按火附率掷一次溅射，最后给防御方记一条「反射完成」。
+    /// </summary>
+    private void MoltenReflection(AttackContact contact, int ratePerThousand)
+    {
+        var defenderId = contact.TargetId;
+        var attackerId = contact.CasterId;
+        var defender = FindEnemy(defenderId);
+        var isMonster = defender is not null;
+        var source = isMonster
+            ? new MoltenArmor.DefenseSource("monster", PhysicalAttack: AttributeOf(defenderId, "physicalAttack"), 0, 0)
+            : new MoltenArmor.DefenseSource("character", 0,
+                Defense: AttributeOf(defenderId, "defense"), DefenseRate: AttributeOf(defenderId, "defenseRate"));
+        var damage = MoltenArmor.ReflectionDamage(source, ratePerThousand);
+        MoltenDirectDamage(defenderId, attackerId, damage);
+
+        var splash = MoltenArmor.RollSplash(damage, AttributeOf(defenderId, "fireSplashChance"), _random.NextDouble);
+        if (splash is { } amount)
+        {
+            var defenderNode = ResolveActorNode(defenderId);
+            if (defenderNode is not null && FindCombatant(defenderId) is { } sourceCombatant)
+            {
+                var selection = AttackSplash.SelectCenter(sourceCombatant, AllCombatants(), 4,
+                    CurrentTargetOf(defenderId));
+                foreach (var target in MoltenArmor.SplashTargets(sourceCombatant, selection.Center,
+                             AllCombatants(), attackerId))
+                    MoltenDirectDamage(defenderId, target.Id, amount);
+            }
+        }
+
+        React(new MoltenReflectionCompletedEvent { OwnerId = defenderId, OpponentId = attackerId });
+    }
+
+    /// <summary>反射伤害的提交（原版 <c>moltenDirectDamage</c>；被打断控制的 AI 反应那几行待召唤与伙伴轮）。</summary>
+    private void MoltenDirectDamage(string casterId, string targetId, int damage)
+    {
+        if (damage <= 0 || !Conditions.CanLoseHealth(targetId)) return;
+        SettleHit(casterId, targetId, new HitResult(HitKind.Hit, damage));
+    }
+
+    /// <summary>
+    /// 圣徒之牺牲的伤害转嫁（原版 <c>holySacrificeTransfer</c>）：物理多一条
+    /// 「乘积至少 1000」门槛；两类都要求转移量严格小于主伤害。
+    /// </summary>
+    private void HolySacrificeTransfer(AttackContact contact, HitResult hit, string damageKind)
+    {
+        var rate = AttributeOf(contact.TargetId, "damageTransferPerThousand");
+        if (rate <= 0) return;
+
+        var protector = Conditions.Snapshot(contact.TargetId)
+            .FirstOrDefault(condition => condition.Kind == "buff" && condition.Id == "holy-sacrifice")?.SourceId;
+        if (protector is null || !IsCombatantAlive(protector)) return;
+
+        var damage = hit.Damage;
+        var transferred = (int)Math.Truncate(damage * (double)rate / 1000);
+        if (damageKind == "physical" && damage * rate < 1000) return;
+        if (transferred >= damage) return;
+
+        var protectorFighter = FindFighter(protector);
+        if (protectorFighter is null) return;
+        var resistance = damageKind == "physical"
+            ? protectorFighter.PhysicalResistance
+            : protectorFighter.MagicResistance;
+        var damageToProtector = (int)Math.Truncate(transferred * (1000 - resistance) / 1000.0);
+        hit = hit with { Damage = damage - transferred };
+        if (damageToProtector > 0 && Conditions.CanLoseHealth(protector))
+            SettleHit(contact.CasterId, protector, new HitResult(HitKind.Hit, damageToProtector));
+    }
+
+    /// <summary>
+    /// 攻击附率（原版 <c>attackProc</c>）：六阶段按固定次序掷骰，伤害与增益都在同一条
+    /// 同步链里提交。基数按职业取物理或魔法那一档。
+    /// </summary>
+    private void AttackProc(AttackContact contact, HitResult hit, Vec2? targetPosition = null)
+    {
         if (hit.Kind == HitKind.Miss) return;
+        if (hit.Damage <= 0) return;
 
-        SetPlayerHealth(_playerHealth - hit.Damage);
+        var attributes = ActorAttributesOf(contact.CasterId);
+        if (attributes is null) return;
+        var classId = contact.CasterId == PlayerCombatId ? _classId : FindEnemy(contact.CasterId)?.EnemyInfo.Id;
+        var baseDamage = DamageFormula.NormalDamageForClass(
+            attributes.Value.PhysicalAttack, attributes.Value.PhysicalDamageRate, attributes.Value.StealthDamageRate,
+            attributes.Value.MagicAttack, attributes.Value.MagicDamageRate, null);
 
-        // 玩家不记仇恨（原版仇恨账本只收 tracksThreat 的角色），所以这一行对账本无副作用；
-        // 保留它是因为原版命中结算对双方都调 damage()，取到什么由账本自己判。
-        _threat?.Damage(enemy.CombatId, PlayerCombatId, hit.Damage);
+        _attackProcs.Execute(baseDamage, new AttackProcPort(this, contact));
+    }
+
+    /// <summary>附率伤害的提交（原版 <c>attackProcDamage</c>）。</summary>
+    private void AttackProcDamage(string casterId, string targetId, int amount)
+    {
+        if (amount <= 0 || FindCombatant(targetId) is null || !Conditions.CanLoseHealth(targetId)) return;
+        SettleHit(casterId, targetId, new HitResult(HitKind.Hit, amount));
+    }
+
+    /// <summary>同图攻击溅射的中心（原版 <c>attackSplashCenter</c>）：当前目标可及就用它。</summary>
+    private Vec2 AttackSplashCenter(Combatant source, IReadOnlyList<Combatant> candidates, int rangeUnits)
+    {
+        var selection = AttackSplash.SelectCenter(source, candidates, rangeUnits,
+            CurrentTargetOf(source.Id));
+        if (selection.TargetId is { } targetId && targetId != CurrentTargetOf(source.Id))
+            _playerCombat?.SetReactionTarget(targetId);
+        return selection.Center;
+    }
+
+    /// <summary>装备攒出的吸血千分率（原版 <c>equipmentRecovery</c> 的第一项）。</summary>
+    private int EquipmentLifeDrainPerThousand(string id) =>
+        EquipmentAttributes.Recovery(EquippedInstances(id)).LifeDrainPerThousand;
+
+    /// <summary>主手是不是双手武器（原版 <c>isTwoHanded</c>）。</summary>
+    private bool IsTwoHanded(string id)
+    {
+        if (id != PlayerCombatId || _hero is null) return false;
+        var mainHand = _hero.Bag.EquipmentItems().GetValueOrDefault("main-hand");
+        return mainHand is { Length: > 0 } &&
+               _loader.Items.Items.GetValueOrDefault(mainHand)?.Equipment?.TwoHanded == true;
+    }
+
+    private readonly AttackProcExecutor _attackProcs = new();
+
+    /// <summary>附率执行器看到的宿主回调（原版 <c>attackProc</c> 里那个内联端口）。</summary>
+    private sealed class AttackProcPort(WorldScene scene, AttackContact contact)
+        : AttackProcExecutor.IAttackProcPort
+    {
+        public Func<double>? Random => scene._random.NextDouble;
+
+        public int ReadChance(string key) => scene.AttributeOf(contact.CasterId, key);
+
+        public void ApplyDamage(int amount) =>
+            scene.AttackProcDamage(contact.CasterId, contact.TargetId, amount);
+
+        public void ApplyBuff(string key)
+        {
+            var effect = scene.BattleContent.StatusAttackBuffs?.GetValueOrDefault(key);
+            if (effect is not null)
+                scene.ApplyActorBuff(contact.TargetId, key, 0, effect, contact.CasterId);
+        }
+
+        public int FireSplash(int amount)
+        {
+            var source = scene.FindCombatant(contact.CasterId);
+            if (source is null) return 0;
+            var candidates = scene.AllCombatants();
+            var center = scene.AttackSplashCenter(source, candidates, 3);
+            var targets = AttackSplash.Targets(source, center, candidates, 3);
+            foreach (var target in targets)
+                scene.AttackProcDamage(contact.CasterId, target.Id, amount);
+            return targets.Count;
+        }
+    }
+
+    /// <summary>
+    /// 反应链看到的战斗世界（原版 <c>resolveHitReactions</c> 里那个端口字面量）。
+    /// </summary>
+    private sealed class WorldReactionPort(WorldScene scene) : IHitReactionPort
+    {
+        public CombatConditions Conditions => scene.Conditions;
+
+        public int ActorAttribute(string id, string key) => scene.AttributeOf(id, key);
+
+        public void React(SkillReactionEvent action) => scene.React(action);
+
+        public void ReactToBuff(BuffReactionEvent action) => scene.ReactToBuff(action);
+
+        public void LightningOfHellReaction(string casterId, string targetId) =>
+            scene.CombatFollowUp("lightning-of-hell", casterId, targetId);
+
+        public void GodOfJusticeReaction(string casterId, string targetId) =>
+            scene.CombatFollowUp("god-of-justice", casterId, targetId);
+
+        public void SummonOwnerReactions(AttackContact contact, HitResult hit, string damageKind) =>
+            scene.SummonOwnerReactions(contact, hit, damageKind);
+
+        public void DisturbanceReaction(string casterId, string targetId) =>
+            scene.DisturbanceReaction(casterId, targetId);
+
+        public bool PartySide(string id) => id == WorldScene.PlayerCombatId;
+
+        public IReadOnlyList<string> ActivePartySlots() => scene.ActivePartySlots();
+
+        public void PartyRevengeReactions(string casterId, string damageKind, string outcome) =>
+            scene.PartyRevengeReactions(casterId, damageKind, outcome);
+
+        public int EquipmentLifeDrainPerThousand(string id) => scene.EquipmentLifeDrainPerThousand(id);
+
+        public bool IsTwoHanded(string id) => scene.IsTwoHanded(id);
+
+        public void MoltenReflection(AttackContact contact, int rate) => scene.MoltenReflection(contact, rate);
+
+        public void HolySacrificeTransfer(AttackContact contact, HitResult hit, string damageKind) =>
+            scene.HolySacrificeTransfer(contact, hit, damageKind);
+
+        public void AttackProc(AttackContact contact, HitResult hit, Vec2? position = null) =>
+            scene.AttackProc(contact, hit, position);
+    }
+
+    /// <summary>自检与反应解析共用的端口：随机源 + 已学增益查询。</summary>
+    private sealed class FixedRandomPorts(Func<double> random, Func<string, string, SkillReactionBuff?> learnedBuff)
+        : ISkillReactionPorts
+    {
+        public double Random() => random();
+
+        public SkillReactionBuff? LearnedBuff(string ownerId, string skill) => learnedBuff(ownerId, skill);
     }
 
     /// <summary>
@@ -4061,37 +4796,58 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 主角的一次命中：结算物理命中、出声、飘数字、记仇恨、排死亡。
-    /// 这一段就是旧版 <c>PlayerAttack</c> 里「找到目标之后」的部分，原样搬过来，
-    /// 只是触发时机改由派发器按命中帧给。
+    /// 主角的一次命中：交给普攻接触的完整结算链（原版 <c>attackContact</c>）。
     /// </summary>
     public void SettlePlayerContact(string targetId, string? hand)
     {
-        _ = hand;   // 副手／主手的区分属于双持那一轮，这里两种都按同一份面板结算
-
-        var target = targetId == PlayerCombatId ? null : FindEnemy(targetId);
-        if (target is null || target.Dead) return;
         _playerContacts += 1;
+        SettleBasicAttackContact(PlayerCombatId, targetId, hand, _playerAttack);
+    }
 
-        var hit = HitResolver.RollPhysical(_playerFighter, target.Fighter, _random.NextDouble);
-        // 命中反馈音效（原版 playerHit）：武器种类取主手，落空／暴击／被格挡／普通各有对应声。
-        _audio?.PlayerHit(_panel.WeaponKind, HitKindName(hit.Kind), target.EnemyInfo.Id);
-        ShowHitFeedback(hit, target, casterControlled: true);
-        if (hit.Kind == HitKind.Miss) return;
-
-        // 一次命中与它触发的后续反应共用同一个「结算完再判死」的门（原版 settleHit 外层那个 run）。
+    /// <summary>
+    /// 一次普攻接触的完整结算（原版 <c>attackContact</c> 的主体）：
+    /// 基数按普攻的伤害定义与施法者属性算 → 背后渗透 → 物理／魔法各自掷骰 →
+    /// 命中反应链 → 提交伤害。魔力宝石掉落在掉落那一轮接。
+    /// </summary>
+    private void SettleBasicAttackContact(string casterId, string targetId, string? hand,
+        ResolvedBasicAttack? attack)
+    {
+        // 一次命中与它触发的整条反应链共用同一个「结算完再判死」的门（原版外层那个 run）。
         _hits.Run(() =>
         {
-            DamageEnemy(target, hit.Damage);
-
-            // 原版每次正数 AddDamage 在写入 HP 之后都要记账：被打的敌人把主角记成仇恨来源，
-            // 下一次决策点就会转身找上门（被动怪也是靠这一条才会还手）。
-            _threat?.Damage(PlayerCombatId, target.CombatId, hit.Damage);
-
-            _hits.DeferDefeat(target.CombatId, () =>
+            if (!Conditions.CanLoseHealth(targetId))
             {
-                if (target.Dead) KillEnemy(target, PlayerCombatId);
-            });
+                ShowHitFeedback(new HitResult(HitKind.Hit, 0), targetId,
+                    casterId == PlayerCombatId, attack?.Definition.HitEffectStyle ?? "weapon");
+                return true;
+            }
+
+            var source = FindFighter(casterId);
+            var target = FindFighter(targetId);
+            if (source is null || target is null || attack is null) return true;
+
+            var damage = attack.Definition.Damage;
+            var damageKind = string.IsNullOrEmpty(damage.Effect) ? "physical" : damage.Effect;
+            var attributes = ActorAttributesOf(casterId);
+            if (attributes is null) return true;
+
+            // 背后渗透走物理伤害率那一项，先看目标当前在打谁；魔法不加。
+            var rear = damageKind == "physical" ? RearPenetrationBonus(casterId, targetId) : 0;
+
+            // 普攻基数：伤害定义的来源键（普攻内容都用 bestNormalDamage）按施法者属性解析。
+            var prepared = DamageFormula.Prepare(damage, 1, attributes.Value.Primary);
+            var amount = prepared is null
+                ? 0
+                : DamageFormula.Resolve(prepared, DamageSourceValue(attributes.Value, prepared.Source));
+
+            var hit = damageKind == "magic"
+                ? HitResolver.RollMagic(source, target, _random.NextDouble, amount)
+                : HitResolver.RollPhysical(source, target, _random.NextDouble, amount, rear);
+
+            ResolveHitReactions(new AttackContact(casterId, targetId, Hand: hand, BasicAttack: attack),
+                hit, damageKind, "basic-attack",
+                FindCombatant(targetId)?.Position);
+            SettleHit(casterId, targetId, hit, attack.Definition.HitEffectStyle ?? "weapon");
             return true;
         });
     }
@@ -4508,7 +5264,15 @@ public partial class WorldScene : Node2D
         GD.Print("[arena] 主角倒下，已重置");
     }
 
-    /// <summary>飘字：世界坐标上方起跳、淡出、自行销毁。</summary>
+    /// <summary>按战斗身份取受击者画反馈；找不到节点就整段跳过。</summary>
+    private void ShowHitFeedback(HitResult hit, string targetId, bool casterControlled,
+        string style = "weapon", bool periodic = false)
+    {
+        var node = ResolveActorNode(targetId);
+        if (node is null) return;
+        ShowHitFeedback(hit, node, casterControlled, style, periodic);
+    }
+
     /// <summary>
     /// 一次命中的画面反馈（原版 <c>world-combat.showHit</c> 的表现部分）。
     ///
@@ -4517,14 +5281,14 @@ public partial class WorldScene : Node2D
     /// 队伍成员与召唤物在世界里还没有独立实体，所以「我方」目前就等于主角。
     /// </summary>
     private void ShowHitFeedback(HitResult hit, ActorNode target, bool casterControlled,
-        ResolvedBasicAttack? attack = null, bool periodic = false)
+        string style = "weapon", bool periodic = false)
     {
         if (_feedbackView is null || BattleContent.Feedback is not { } definition) return;
 
         var isPlayer = ReferenceEquals(target, _player);
         var feedback = new CombatHitFeedback(
             hit,
-            attack?.Definition.HitEffectStyle ?? "weapon",
+            style,
             periodic,
             CasterControlled: casterControlled,
             TargetFriendly: isPlayer,
