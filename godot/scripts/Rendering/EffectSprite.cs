@@ -46,7 +46,7 @@ public partial class EffectSprite : Node2D
         {
             var draw = EffectColors.LayerDrawOf(layer);
             var blend = draw.IsBackdrop ? EffectColors.BackdropApproximation(draw.Operations) : draw.Blend!;
-            var animated = BuildLayer(clip, layer, textures, blend);
+            var animated = BuildLayer(clip, layer, textures, blend, loop);
             if (animated is null) continue;
             sprite.AddChild(animated);
             sprite._layers.Add(animated);
@@ -68,7 +68,7 @@ public partial class EffectSprite : Node2D
     /// 把一层建成 <see cref="AnimatedSprite2D"/>：横向片带切帧、按片段锚点定偏移、
     /// 按混合方式定材质。混合方式只认得出三种，其余按普通画。
     /// </summary>
-    private static AnimatedSprite2D? BuildLayer(EffectClip clip, EffectLayer layer, TextureLease textures, string blend)
+    private static AnimatedSprite2D? BuildLayer(EffectClip clip, EffectLayer layer, TextureLease textures, string blend, bool loop)
     {
         if (string.IsNullOrEmpty(layer.File)) return null;
 
@@ -87,6 +87,7 @@ public partial class EffectSprite : Node2D
         if (frames.HasAnimation("default")) frames.RemoveAnimation("default");
         frames.AddAnimation("default");
         frames.SetAnimationSpeed("default", clip.FrameRate);
+        frames.SetAnimationLoop("default", loop);
 
         for (var index = 0; index < clip.Frames; index++)
         {
@@ -139,7 +140,7 @@ public partial class EffectSprite : Node2D
         if (_elapsedMs < _lifetimeMs) return;
 
         if (DestroyOnFinish) QueueFree();
-        else foreach (var layer in _layers) layer.Stop();
+        else foreach (var layer in _layers) layer.Pause();
     }
 
     /// <summary>
@@ -207,6 +208,8 @@ public partial class EffectSprite : Node2D
         {
             _delayRemainingMs -= milliseconds;
             if (_delayRemainingMs > 0f) return;
+            milliseconds = -_delayRemainingMs;
+            _delayRemainingMs = 0f;
             foreach (var layer in _layers) layer.Visible = true;
         }
 
