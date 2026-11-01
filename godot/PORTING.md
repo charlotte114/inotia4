@@ -1680,6 +1680,30 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 验证：`--enemycheck`（普攻结算 1672→862、资源脉冲 +198、仇恨接战、击败与重建全部通过）、
 `--attackcheck`（派发 10 帧、接触 1 次、734→708）、`--autoplay --exitcheck`，三条都零 ERROR。
 
+## 本轮：命中反馈画到屏幕上（对照 `src/rendering/combat-feedback.ts` 的 `CombatFeedback`）
+
+上一轮把「这一下该画什么」的判定搬进了域层（`combat-feedback.ts`），但画面仍是飘字占位。
+本轮把画的部分搬进来，替掉普攻与怪物命中两处的 `SpawnDamageText`。
+
+| 原项目 | 这里 | 说明 |
+|---|---|---|
+| `CombatFeedback`（渲染类，94 行） | `scripts/Rendering/CombatFeedbackView.cs` | 32 个数字槽、冲击的 attached 两种落法、暴击震屏 |
+| `createEffect(...)` + `anims` 序列 | `EffectSprite.CreateSequenced` | 数字第 4 帧按停留帧数重复、每位延迟 60 毫秒起步，引擎动画表表达不了，改为逐帧步进 |
+| `attackEffects[name].clips.default` | `EffectClip(name, "default")` | 冲击类素材按 `default` 取；数字素材按数字字符（`0`…`9`）取，不是朝向 |
+| `camera.setFollowOffset` 震屏 | `Camera2D.Offset` 逐段推 | 按 `shakeOffsets` 每段 60 毫秒，收尾还原 |
+| `world-combat.showHit` 的表现部分 | `WorldScene.ShowHitFeedback` | 域层判完交给视图；音效仍走原有那条 |
+| `Array(32)` 数字槽 + `reusableDigit` | 同名同义 | 空槽优先，满了挑进度最大的复用；尚未过延迟的不参与 |
+
+主角与怪物的命中结算现在都走 `ShowHitFeedback`；`SpawnDamageText` 只留给拾取提示
+（捡钱、捡物品的原版提示也是同一种文字）。
+
+`--attackcheck` 增加「画出了数字」断言：实测 13 点伤害出现 3 位数字（含怪物反击的一位）。
+验证：`--attackcheck`、`--enemycheck`、`--autoplay --exitcheck` 全过，零 ERROR。
+
+**这一块还欠的**：受击者的白闪（原版 `statusColors.flash`）与震动反馈（`navigator.vibrate`）；
+暴击装饰开关（原版读 `displaySettings.criticalDecorations`，这里恒开）。
+
+
 **仍待完成**：命中反馈的表现层（`ICombatEffectPort`）与技能分支——见下一条。
 
 ## 待迁移（按依赖顺序）
