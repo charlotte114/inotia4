@@ -1703,16 +1703,39 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 **这一块还欠的**：受击者的白闪（原版 `statusColors.flash`）与震动反馈（`navigator.vibrate`）；
 暴击装饰开关（原版读 `displaySettings.criticalDecorations`，这里恒开）。
 
+## 本轮：属性求值接到世界（对照 `world-combat.actorAttribute` 与 `resourceCapacityInputs`／`readResourceCapacity`）
+
+原版所有战斗数值都过 `actorAttribute` 一条链：**容器临时修正 → 基础值（面板／敌人档／
+默认表／装备词条）→ 被动与增益**，最后按名单钳非负。此前世界只有「角色卡直接读数」，
+被动与增益两层是空的——这正是效果端口一直没接的原因。
+
+| 原项目 | 这里 | 说明 |
+|---|---|---|
+| `actorAttribute(id, key)` | `WorldScene.AttributeOf` | 分支次序照搬：缓存 → bestNormalDamage → 攻击附率六键 → 减仇恨 → 副手率 → 威胁生成 → 恢复四键（叠加装备词条）→ 面板／战斗档 → 叠被动增益 → 钳非负 |
+| `equipment-attack-procs.ts`／`equipment-threat.ts`／`equipment-recovery.ts`／`dual-wield.ts` | `domain/Combat/EquipmentAttributes.cs` | 四个小文件合成一份：攻击附率、减仇恨、副手三件、恢复三词条 |
+| `resourceCapacityInputs`／`readResourceCapacity` | `ResourceCapacityOf` | 容器按「基础值 + 被动」缓存；重算出的主角上限写回角色卡战斗期覆盖（`setCombatResourceCapacity`） |
+| `partyPassives(id)` | `PassivesOf(id)` | 主角被动按当前技能配置与隐身状态取；**队伍光环一层没接**（队员还没有世界实体） |
+| `play` 里的 `getAttackSpeedRate` | `PlayCombatAction` 给动作赋回调 | 基础 1000、每帧取当前值；主角与敌人都接。`CombatAction.GetAttackSpeedRate` 因此由 init 改 set |
+| `rangeBonusUnits` | `PlayerCombatPort.RangeBonusUnits` | 狙击这类被动的射程加成 |
+
+`--attackcheck` 补一段属性链观察（攻速／射程加成／生命上限／六附率）并守门
+（攻速 ≥ 1000、上限 > 0）。实测暗黑骑士 1 级：攻速 1000、射程 +0 格、上限 1672、六附率全 0
+（开局装备没有这类词条——数值合理）。
+
+验证：域测试 **252 条全绿**（+1：四组装备词条函数）；`--attackcheck`、`--enemycheck`、
+`--autoplay --exitcheck` 全过，零 ERROR。
+
+
 
 **仍待完成**：命中反馈的表现层（`ICombatEffectPort`）与技能分支——见下一条。
 
 ## 待迁移（按依赖顺序）
 
-1. **命中反馈与技能分支**（派发器的世界接线后半段）。派发器、常驻运行时、状态容器、
-   `ICombatActionPort` 的实现与主角普攻的真实动作链都已就位（见上面「本轮：主角普攻走真实动作链」）。
-   还缺两块：① `ICombatEffectPort` 的二十五个成员，其中 `Attribute`／`StateRequest` 要先有
-   「被动与增益求值接到世界」；② 技能请求（法力、冷却、单元结算）。接上之后，玩家技能栏与
-   敌人 `skills` 才能走真实动作，命中反馈也才会从「飘字」变成原版那套数字贴图与冲击。
+1. **技能分支与效果端口**。派发器、常驻运行时、状态容器、`ICombatActionPort` 的实现、
+   主角普攻的真实动作链、命中反馈的画面与**属性求值链**都已就位（分别见上面三轮）。
+   还缺两块：① `ICombatEffectPort` 的二十五个成员——`Attribute` 现在有 `AttributeOf` 兜底，
+   剩下的是 `StateRequest`／`ApplyBuff` 的装备与被动填充、召唤与单元提交；
+   ② 技能请求（法力、冷却、单元结算）。接上之后，玩家技能栏与敌人 `skills` 才能走真实动作。
 2. ~~音频系统~~：**本轮已完成**，见上面的「本轮：音频系统」。
 3. ~~商店页剩下的两处~~：**本轮已补 `objective`**——`MapEntity`／`StoryEntityState` 都解析了它，
    商人判定按原版三条并列（商店 id + 没有 objective + 任务槽没压过来），交互候选也按它提优先级。
