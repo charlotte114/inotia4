@@ -32,7 +32,7 @@ public static class TargetCharge
         for (var visited = 0; open.Count > 0 && visited < MaxPathSearchSteps; visited += 1)
         {
             // 原版每次取「已走步数 + 曼哈顿距离」最小的一格；排序稳定，同分先来的先展开。
-            open.Sort((a, b) => a.Cost + Distance(a.Point, goal) - (b.Cost + Distance(b.Point, goal)));
+            open = open.OrderBy(step => step.Cost + Distance(step.Point, goal)).ToList();
             var current = open[0];
             open.RemoveAt(0);
             if (current.Cost != costs[current.Point]) continue;
