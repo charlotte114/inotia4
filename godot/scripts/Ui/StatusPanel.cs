@@ -627,7 +627,7 @@ public partial class StatusPanel : Control
         Change(hold.Stat, hold.Delta);
         // 每一步都会重画并换掉按钮，所以这里只改计时器，不去碰已经释放的控件。
         if (_hold is null) return;
-        _hold.Remaining += hold.Started ? StatusLayouts.HoldRepeatSeconds : StatusLayouts.HoldDelaySeconds;
+        _hold.Remaining += StatusLayouts.HoldRepeatSeconds;
         _hold.Started = true;
     }
 
