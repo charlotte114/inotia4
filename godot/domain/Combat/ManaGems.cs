@@ -55,25 +55,26 @@ public static class ManaGems
 
         int Roll(int maximum)
         {
-            var value = Math.Max(0, Math.Min(1 - double.Epsilon, random()));
+            var value = Math.Max(0, Math.Min(1 - 2.220446049250313e-16, random()));
             return (int)Math.Floor(value * maximum);
         }
 
         if (1 + Roll(drop.RollMaximum) >= threshold) return null;
 
         var first = Roll(drop.Directions.Count);
+        ManaLanding? landing = null;
         for (var attempt = 0; attempt < drop.Directions.Count; attempt++)
         {
             var direction = (first + attempt) % drop.Directions.Count;
             var offset = drop.Directions[direction];
-            var landing = new ManaLanding(
+            landing = new ManaLanding(
                 target.X + offset.X + Roll(drop.JitterPx * 2 + 1) - drop.JitterPx,
                 target.Y + offset.Y + Roll(drop.JitterPx * 2 + 1) - drop.JitterPx,
                 direction);
             if (reachable(new Vec2(landing.X, landing.Y))) return landing;
         }
 
-        return null;
+        return landing;
     }
 
     /// <summary>恢复结果：恢复量、真正回了蓝的成员与要出特效的成员。</summary>
