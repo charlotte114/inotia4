@@ -307,6 +307,8 @@ public sealed class QuestGuidance
     [JsonPropertyName("available")] public string Available { get; init; } = string.Empty;
 
     [JsonPropertyName("active")] public string Active { get; init; } = string.Empty;
+
+    [JsonPropertyName("counterLabel")] public string? CounterLabel { get; init; }
 }
 
 /// <summary>详情里说明的对话对象，不参与完成计数。</summary>
