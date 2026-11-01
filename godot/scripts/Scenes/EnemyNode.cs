@@ -29,10 +29,10 @@ public partial class EnemyNode : ActorNode
 
     public bool Dead => Health <= 0;
 
-    public void SetupEnemy(EnemyDefinition definition, TextureCache textures)
+    public void SetupEnemy(EnemyDefinition definition, TextureCache textures, Fighter? fighter = null)
     {
         EnemyInfo = definition;
-        Fighter = definition.ToFighter();
+        Fighter = fighter ?? definition.ToFighter();
         Health = Fighter.MaxHealth;
         Setup(definition.Actor, textures);
         // 换片段会改帧尺寸与脚点偏移，血条要跟着重画。

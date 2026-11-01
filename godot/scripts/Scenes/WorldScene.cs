@@ -8012,7 +8012,9 @@ public partial class WorldScene : Node2D
 
         var enemy = new EnemyNode { Name = $"Enemy-{placed.Key}", SpawnKey = placed.Key };
         _entities.AddChild(enemy);
-        enemy.SetupEnemy(definition, _textures);
+        enemy.SetupEnemy(definition, _textures,
+            definition.ToFighter(_hero?.Level ?? 1, _mapRoster?.PartySize ?? 1,
+                placed.Elite ?? false, placed.Level));
         enemy.Position = new Vector2(placed.X, placed.Y);
         // 出生点：原版 <c>home()</c> 读名册里的登记坐标，追丢之后回到这里。
         enemy.Home = new Vec2(placed.X, placed.Y);
