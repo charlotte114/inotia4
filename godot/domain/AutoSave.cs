@@ -202,7 +202,11 @@ public sealed class AutoSaver
     }
 
     /// <summary>定时存档；重复调用会先停掉旧计时器。</summary>
-    public void Start(int intervalMs = DefaultIntervalMs) => _intervalMs = intervalMs;
+    public void Start(int intervalMs = DefaultIntervalMs)
+    {
+        _intervalMs = intervalMs;
+        _nextTimerAt = long.MinValue;
+    }
 
     public void Stop()
     {
