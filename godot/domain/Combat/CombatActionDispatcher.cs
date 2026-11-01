@@ -333,7 +333,7 @@ public sealed class CombatActionDispatcher(ICombatActionPort port)
 
                 case ImpactEvent impact:
                     foreach (var recipient in CueTargets.Resolve(
-                                 "current", float.PositiveInfinity, null, caster, target, port.Candidates()))
+                                 impact.Target, float.PositiveInfinity, null, caster, target, port.Candidates()))
                         Visual(impact.Effect, "default", recipient);
                     break;
 
