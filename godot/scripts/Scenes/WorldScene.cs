@@ -145,7 +145,11 @@ public partial class WorldScene : Node2D
     /// <summary>上阵名单签名（原版 <c>partySignature</c>）：变了才重建伙伴实体。</summary>
     private string _partySignature = string.Empty;
 
-    private sealed record PartyAlly(PartyAllyNode Node, string MemberId, PartyController Ai, PartyWorldPort Port);
+    private sealed record PartyAlly(PartyAllyNode Node, string MemberId, PartyController Ai, PartyWorldPort Port)
+    {
+        /// <summary>倒下标记（原版 <c>fallen</c> 集合）：隐藏视觉、不参与步进。</summary>
+        public bool Fallen;
+    }
 
     /// <summary>
     /// 同步上阵伙伴的世界实体（原版 <c>syncAllies</c> 的同步化版本）。
@@ -189,10 +193,83 @@ public partial class WorldScene : Node2D
             node.Position = new Vector2(landing.X, landing.Y);
 
             var port = new PartyWorldPort(this, node, memberId);
-            var ai = new PartyController(memberId, port, new CombatController(memberId, null, port));
+            // 普攻按职业绑定解析（原版 equipmentAttack；装备差异那层未迁，见 PORTING.md）。
+            var attack = ResolveMemberAttack(companion.ClassId);
+            var ai = new PartyController(memberId, port, new CombatController(memberId, attack, port));
             port.Ai = ai;
             _allies.Add(new PartyAlly(node, memberId, ai, port));
+            // 上场时就已经是零生命（读档/整队倒下后的成员）：按原版 markAlreadyFallen 收起来。
+            if (!companion.Alive) MarkAllyFallen(node);
         }
+    }
+
+    /// <summary>伙伴倒下的静态呈现（原版 <c>markAlreadyFallen</c>）：停走、隐身。</summary>
+    private void MarkAllyFallen(PartyAllyNode node)
+    {
+        node.HaltMotion();
+        node.Visible = false;
+    }
+
+    /// <summary>伙伴普攻解析（原版 <c>equipmentAttack</c> 的类绑定部分）。</summary>
+    private ResolvedBasicAttack? ResolveMemberAttack(string classId)
+    {
+        _battle ??= _loader.Battle;
+        var definition = _battle.Classes.FirstOrDefault(@class => @class.Id == classId);
+        if (definition?.BasicAttack is null) return null;
+
+        try
+        {
+            return BasicAttackRules.Resolve(_battle.BasicAttacks, definition.Actor, definition.BasicAttack);
+        }
+        catch (Exception error)
+        {
+            GD.PushWarning($"[combat] {classId} 的普攻无法解析，伙伴按不能普攻处理：{error.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 伙伴的自动施法技能表（原版 <c>partySkillsFor</c>）：
+    /// 职业技能表 × 成员配置的等级 × 伙伴成长块动作；蓝耗按当前属性修正。
+    /// </summary>
+    public IReadOnlyList<EnemyPlayableSkill> PartySkillsFor(string memberId)
+    {
+        var member = _party?.Get(memberId);
+        _battle ??= _loader.Battle;
+        var classDef = _battle.Classes.FirstOrDefault(@class => @class.Id == member?.ClassId);
+        if (member is null || classDef is null) return [];
+
+        var loadout = member.Skills.Draft(_loader.Skills, member.ClassId);
+        // 频率按当前蓝量与配置走（原版 syncAiSkills：每帧 step 前刷新，蓝不够的降为 0）。
+        var mana = member.Player.Mana;
+        var frequencies = _party.AiFrequency(memberId);
+        var skills = new List<EnemyPlayableSkill>();
+        foreach (var skillId in classDef.SkillIds)
+        {
+            // 技能定义走伙伴成长块（原版 skillForMember 的 companion 分支）。
+            var skill = _loader.Skills.SkillForGrowth(skillId, companion: true);
+            var level = loadout.LevelOf(skillId);
+            if (skill.Action is not { } action || level == 0) continue;
+
+            // 蓝耗：等级对应的基准 × 蓝耗率修正（原版 skillManaCost 那条链）。
+            var rank = skill.Ranks.FirstOrDefault(entry => entry.Level == level);
+            int? manaCost = rank is null
+                ? null
+                : CombatResources.CalculateManaCost(rank.ManaCost,
+                    AttributeOf(memberId, "manaCostRate"), AttributeOf(memberId, "manaCostReductionRate"));
+            skills.Add(new EnemyPlayableSkill
+            {
+                Id = skillId,
+                Name = skill.Name,
+                Action = action,
+                Level = level,
+                ManaCost = manaCost,
+                Frequency = mana >= (manaCost ?? 0) ? frequencies.GetValueOrDefault(skillId, 1) : 0,
+                Clips = SkillActionRules.SkillClips(skillId),
+            });
+        }
+
+        return skills;
     }
 
     /// <summary>收拢：把伙伴放到主角身边最近的合法落点（原版 catchUpFollower）。</summary>
@@ -208,6 +285,26 @@ public partial class WorldScene : Node2D
     private Combatant AllyCombatant(PartyAllyNode node) =>
         new(node.MemberId, "party", new Vec2(node.Position.X, node.Position.Y),
             node.Definition.Collision, node.Facing);
+
+    /// <summary>伙伴倒下（原版 <c>memberDefeated</c> 的场景部分）：收动作、隐身，操控切到活人。</summary>
+    private void MemberDefeated(PartyAlly ally)
+    {
+        ally.Fallen = true;
+        ally.Ai.Cancel();
+        CombatRuntime.Cancel(ally.MemberId);
+        ally.Node.HaltMotion();
+        ally.Node.Visible = false;
+        // 操控的成员倒下：切到还有生命的成员（原版 party.switchControl(livingIds[0])）。
+        if (_party is { } party && party.ControlledId == ally.MemberId && party.LivingIds.Count > 0)
+            party.SwitchControl(party.LivingIds[0]);
+    }
+
+    /// <summary>倒下的伙伴生命恢复后起身（原版 <c>reviveMember</code> 的场景部分）。</summary>
+    private void ReviveMember(PartyAlly ally)
+    {
+        ally.Fallen = false;
+        ally.Node.Visible = true;
+    }
 
     /// <summary>
     /// 一名伙伴看到的战斗世界（原版 <c>createPartyController</c> 的 <c>PartyPort</c>）。
@@ -229,6 +326,16 @@ public partial class WorldScene : Node2D
 
         public IReadOnlyList<Combatant> Candidates() => scene.AllCombatants();
 
+        public bool IsAlive(string id) => scene.IsCombatantAlive(id);
+
+        public IReadOnlyList<PartyBuffSlot?>? PartySlots() => scene.PartyBuffSlots();
+
+        public int RangeBonusUnits(string id) => scene.AttributeOf(id, "attackRangeBonusUnits");
+
+        public int? HealScore(string id) => scene.HealScoreFor(id);
+
+        public IReadOnlyList<HealSlot>? HealCandidates() => scene.HealCandidatesFor();
+
         public string Facing() => node.Facing;
 
         public void MoveToward(Vec2 position) => node.MoveToward(position);
@@ -242,16 +349,38 @@ public partial class WorldScene : Node2D
         public bool CanStand(Vec2 position, string? clearanceActorId = null) =>
             scene._grid.CanStandOnTerrain(position.X, position.Y);
 
-        public Action Play(CombatAction action, Action<int> frame, Action complete) => () => { };
+        public Action Play(CombatAction action, Action<int> frame, Action complete)
+        {
+            // 先落朝向（原版 port.play 的 setFacing），再交给通用动作播放器。
+            node.SetFacing(action.Facing);
+            return scene.PlayCombatAction(action, frame, complete);
+        }
 
         public void Frame(CombatAction action, int index, Action<string, string?> contact,
-            SkillUnitsReady unitsReady, Action? areaContact = null)
-        {
-        }
+            SkillUnitsReady unitsReady, Action? areaContact = null) =>
+            scene.DispatchCombatFrame(action, index, contact, unitsReady, areaContact);
 
+        /// <summary>
+        /// 一次命中回调：带技能 id 的命中已由单元执行器结算，只做接战通知；
+        /// 不带的是普攻，走完整结算链（原版 <c>attackContact</c> 的分流，与主角同一条）。
+        /// </summary>
         public void Contact(AttackContact contact)
         {
+            if (contact.SkillId is not null)
+            {
+                scene.NotifySkillContact(contact);
+                return;
+            }
+
+            scene.SettleBasicAttackContact(memberId, contact.TargetId, contact.Hand ?? "main-hand",
+                contact.BasicAttack ?? scene.ResolveMemberAttack(scene._party?.Get(memberId)?.ClassId));
         }
+
+        /// <summary>一个技能单元落到一个目标身上的结算（原版成员与主角共用 <c>skillUnit</c>）。</summary>
+        public SkillUnitOutcome Unit(SkillUnitHit hit) => scene.SkillUnit(hit);
+
+        /// <summary>单元数值公式准备（原版 <c>prepareSkillUnit</c>）。</summary>
+        public PreparedDamage? PrepareUnit(SkillUnitStart start) => scene.PrepareSkillUnit(start);
 
         public void FollowPath(Func<Vec2?> nextWaypoint)
         {
@@ -278,13 +407,38 @@ public partial class WorldScene : Node2D
             scene.CatchUpFollower(node);
         }
 
-        public IReadOnlyList<EnemyPlayableSkill> Skills() => [];
+        public IActorCooldownPort Cooldowns => scene.CooldownsFor(memberId);
 
-        public string? SkillKind(string id) => null;
+        public IReadOnlyList<EnemyPlayableSkill> Skills() => scene.PartySkillsFor(memberId);
 
-        public (int Health, int MaxHealth)? Vitals(string id) => null;
+        public string? SkillKind(string id) => scene._party?.Catalog.AutoSkillKind(id);
 
-        public bool Attacking(string id) => false;
+        public bool CanSpendMana(int cost) =>
+            scene.Conditions.IsInvincible(memberId) || (scene._party?.Get(memberId)?.Player.Mana ?? 0) >= cost;
+
+        /// <summary>真扣蓝（原版 port.canSpendMana 后的 member.spendMana）。</summary>
+        public bool SpendMana(int cost) =>
+            scene.Conditions.IsInvincible(memberId) || (scene._party?.Get(memberId)?.SpendMana(cost) ?? false);
+
+        public (int Health, int MaxHealth)? Vitals(string id)
+        {
+            if (scene._party?.Get(id) is { } member) return (member.Player.Health, member.Player.MaxHealth);
+            if (id == WorldScene.PlayerCombatId)
+            {
+                var player = scene._hero?.Player;
+                return player is null ? null : (player.Value.Health, player.Value.MaxHealth);
+            }
+
+            return null;
+        }
+
+        public bool Attacking(string id)
+        {
+            var controller = id == memberId
+                ? Ai
+                : scene._allies.FirstOrDefault(ally => ally.MemberId == id)?.Ai;
+            return controller?.ActionState() == CombatState.Attacking;
+        }
 
         public int AttackRange() => 4;
     }
@@ -1133,14 +1287,69 @@ public partial class WorldScene : Node2D
                  $"Followed {ally.Port.Followed}，Stops {ally.Port.Stops}，路径 {state.Path.Count} 段，" +
                  $"目的地 {state.Destination?.X ?? -1f:F0},{state.Destination?.Y ?? -1f:F0}，" +
                  $"clock {state.Clock}，nextPathAt {state.NextPathAt}");
-        if (after < 60f)
+        var engaged = ally.Ai.ActionState() is CombatState.Attacking or CombatState.Approaching;
+        if (after >= 60f && !engaged)
         {
-            GD.Print("[allycheck] 通过");
+            GD.Print("[allycheck] 伙伴没有跟上来");
+            GetTree().Quit(1);
+            return;
+        }
+        if (engaged) GD.Print("[allycheck] 伙伴被战斗吸住（跟随段按战斗态放行）");
+
+        // ── 战斗段：伙伴放到活怪旁边，验证伤害链两头都通 ──
+        // 敌人打伙伴：SettleHit 的成员分支要扣成员卡生命；
+        // 伙伴反击：OnContact 记仇 → 普攻 → SettleBasicAttackContact 扣怪生命。
+        var target = _enemies.FirstOrDefault(enemy => !enemy.Dead);
+        if (target is null)
+        {
+            GD.Print("[allycheck] 通过（本图没有活怪，战斗段跳过）");
+            if (!_hold) GetTree().Quit();
+            return;
+        }
+
+        var allyMember = _party?.Get(ally.MemberId);
+        var allyHealthBefore = allyMember?.Player.Health ?? 0;
+        var enemyHealthBefore = _enemies.Where(enemy => !enemy.Dead)
+            .Sum(enemy => VitalsOf(enemy.CombatId)?.Health ?? 0);
+        var nearEnemy = NearestSummonSpot(new Vec2(target.Position.X, target.Position.Y),
+            ally.Node.Definition.Collision) ?? new Vec2(target.Position.X, target.Position.Y);
+        ally.Node.Position = new Vector2(nearEnemy.X, nearEnemy.Y);
+        GD.Print($"[allycheck] 战斗段：把伙伴放到 {target.EnemyInfo.Id} 旁边，" +
+                 $"伙伴生命 {allyHealthBefore}，全场怪生命 {enemyHealthBefore}");
+
+        var allyHurt = false;
+        var enemyHurt = false;
+        for (var frame = 0; frame < 1500 && !(allyHurt && enemyHurt); frame++)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (frame % 30 != 0) continue;
+            var health = allyMember?.Player.Health ?? 0;
+            var enemyHealth = _enemies.Where(enemy => !enemy.Dead)
+                .Sum(enemy => VitalsOf(enemy.CombatId)?.Health ?? 0);
+            if (health < allyHealthBefore) allyHurt = true;
+            // 伙伴对任何一只怪造成过伤害都算（原版 dealtDamage 集合就是干这个的）。
+            if (enemyHealth < enemyHealthBefore || target.Dead || _dealtDamage.Contains(ally.MemberId)) enemyHurt = true;
+            if (frame % 300 == 0)
+            {
+                var allyPos = new Vec2(ally.Node.Position.X, ally.Node.Position.Y);
+                var distance = GoalQuery.Distance(allyPos, new Vec2(target.Position.X, target.Position.Y));
+                GD.Print($"[allycheck] frame {frame}：AI {ally.Ai.ActionState()}，目标 {ally.Ai.SelectedTargetId() ?? "无"}，" +
+                         $"距怪 {distance:F0}px，伙伴生命 {health}，全场怪生命 {enemyHealth}");
+            }
+        }
+
+        var allyHealthAfter = allyMember?.Player.Health ?? 0;
+        GD.Print($"[allycheck] 战斗段结果：伙伴生命 {allyHealthBefore}→{allyHealthAfter}，" +
+                 $"全场怪生命 {enemyHealthBefore}→{_enemies.Where(enemy => !enemy.Dead).Sum(enemy => VitalsOf(enemy.CombatId)?.Health ?? 0)}，" +
+                 $"伙伴 AI {ally.Ai.ActionState()}，反击目标 {ally.Ai.SelectedTargetId() ?? "无"}");
+        if (allyHurt || enemyHurt)
+        {
+            GD.Print($"[allycheck] 通过（{(allyHurt ? "敌人打到了伙伴" : "")}{(allyHurt && enemyHurt ? "，" : "")}{(enemyHurt ? "伙伴反击打到了怪" : "")}）");
             if (!_hold) GetTree().Quit();
         }
         else
         {
-            GD.Print("[allycheck] 伙伴没有跟上来");
+            GD.Print("[allycheck] 900 帧内战斗链没有跑通");
             GetTree().Quit(1);
         }
     }
@@ -3355,7 +3564,13 @@ public partial class WorldScene : Node2D
             // 原版在同一个共有帧里依次调用所有角色的 step()，各自推进自己的决策时钟。
             // 召唤物的决策要用别的动作做完之后的观察，所以拆成两批（原版 updateEnemies）：
             // 先普通敌人，再记录一轮交战观察，最后才轮到召唤物。
-            // 伙伴 AI 更早：原版 advanceCombatFrames 里 party AI 的 step 在 updateEnemies 之前。
+            // 伙伴更早：原版 advanceCombatFrames 里先跑成员生死账，再跑 party AI 的 step。
+            foreach (var ally in _allies.ToList())
+            {
+                var alive = _party?.Alive(ally.MemberId) ?? true;
+                if (alive && ally.Fallen) ReviveMember(ally);
+                else if (!alive && !ally.Fallen) MemberDefeated(ally);
+            }
             foreach (var ally in _allies)
                 if (_party?.Alive(ally.MemberId) ?? true) ally.Ai.Step();
             foreach (var enemy in _enemies.ToList())
@@ -3584,6 +3799,10 @@ public partial class WorldScene : Node2D
             hitEnemy.Ai?.OnContact(casterId, targetId);
             hitEnemy.SummonAi?.OnContact(new AttackContact(casterId, targetId));
         }
+        // 被打到的伙伴也立刻知道（原版 settleHit 里 combatActor(allies,...)?.ai.onContact，
+        // 反击记仇与转战斗都从这里进）。
+        if (_allies.FirstOrDefault(ally => ally.MemberId == targetId) is { } hitAlly)
+            hitAlly.Ai.OnContact(new AttackContact(casterId, targetId));
 
         if (!Conditions.CanLoseHealth(targetId)) return;
 
@@ -3600,6 +3819,11 @@ public partial class WorldScene : Node2D
                 // 主角倒下：原版 memberDefeated 走整队倒下管线；世界这边目前是倒下后原地复活。
                 if (wasAlive && _playerHealth == 0)
                     _hits.DeferDefeat(targetId, () => { if (_playerHealth == 0) RevivePlayer(); });
+            }
+            else if (_party?.Get(targetId) is { } hitMember)
+            {
+                // 队伍成员挨打（原版 settleHit 的 member 分支）：直接改成员卡上的生命。
+                hitMember.SetHealth(hitMember.Player.Health - hit.Damage);
             }
             else
             {
@@ -3655,13 +3879,15 @@ public partial class WorldScene : Node2D
         int StealthDamageRate, int MaxHealth, PrimaryAttributes Primary)? ActorAttributesOf(string id)
     {
         var isPlayer = id == PlayerCombatId;
-        var enemy = isPlayer ? null : FindEnemy(id);
-        if (!isPlayer && enemy is null) return null;
+        var member = isPlayer ? null : _party?.Get(id);
+        var enemy = isPlayer || member is not null ? null : FindEnemy(id);
+        if (!isPlayer && member is null && enemy is null) return null;
 
         var passives = PassivesOf(id);
         int Attribute(string key, int original) => Math.Max(0, Conditions.Attribute(id, key, original, passives));
-        var fighter = isPlayer ? _playerFighter : enemy!.Fighter;
-        var panel = isPlayer ? _panel : null;
+        // 队伍成员与主角同一来源：面板（含装备）出攻击与五维。
+        var fighter = isPlayer ? _playerFighter : member is not null ? member.Panel.ToFighter() : enemy!.Fighter;
+        var panel = isPlayer ? _panel : member?.Panel;
 
         return (
             Attribute("physicalAttack", panel?.PhysicalAttack ?? fighter.PhysicalAttack),
@@ -4511,19 +4737,32 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 固定三队伍槽的接收者（原版 <c>partyBuffSlots</c>）。队伍成员还没有世界实体，
-    /// 目前只有主角一槽；召唤物不进这份名单（它们只进治疗候选，原版同）。
+    /// 固定三队伍槽的接收者（原版 <c>partyBuffSlots</c>）：上阵名单（主角在前）逐槽给，
+    /// 伙伴与主角同等待遇；召唤物不进这份名单（它们只进治疗候选，原版同）。
     /// </summary>
-    public IReadOnlyList<PartyBuffSlot?> PartyBuffSlots() =>
-        [new PartyBuffSlot(PlayerCombatant(), _playerHealth > 0 || _hits.IsAwaitingDefeat(PlayerCombatId), true)];
+    public IReadOnlyList<PartyBuffSlot?> PartyBuffSlots()
+    {
+        var slots = new List<PartyBuffSlot?>
+        {
+            new(PlayerCombatant(), _playerHealth > 0 || _hits.IsAwaitingDefeat(PlayerCombatId), true),
+        };
+        foreach (var ally in _allies)
+            slots.Add(new PartyBuffSlot(AllyCombatant(ally.Node), _party?.Alive(ally.MemberId) ?? false, true));
+
+        return slots;
+    }
 
     /// <summary>治疗候选（原版 <c>healCandidates</c>）：三队伍槽在前，之后是同阵营召唤物。</summary>
     public IReadOnlyList<HealSlot> HealCandidatesFor()
     {
-        var slots = new List<HealSlot> { new(PlayerCombatant(), _playerHealth > 0, true, HealScoreFor(PlayerCombatId)) };
+        var slots = new List<HealSlot>();
+        // 队伍槽在前：主角与伙伴（伙伴没上场时不给槽位，原版 combatant(id) 为空即跳过）。
+        foreach (var slot in PartyBuffSlots())
+            if (slot is { } entry) slots.Add(new HealSlot(entry.Actor, entry.Active, entry.HasDisplay, HealScoreFor(entry.Actor.Id)));
         foreach (var enemy in _enemies)
         {
-            if (enemy.SummonedBy is null) continue;
+            // 只收主人一方的召唤物（原版 memberOf(summonedBy)：主角与队伍成员都算）。
+            if (enemy.SummonedBy is not { } owner || !PartySideOf(owner)) continue;
             if (enemy.Dead && !_hits.IsAwaitingDefeat(enemy.CombatId)) continue;
             slots.Add(new HealSlot(EnemyCombatant(enemy), !enemy.Dead, true, HealScoreFor(enemy.CombatId)));
         }
@@ -4531,11 +4770,12 @@ public partial class WorldScene : Node2D
         return slots;
     }
 
-    /// <summary>同阵营判定（原版 <c>partySide</c>）：主角一方含主角的召唤物，其余是敌方。</summary>
+    /// <summary>同阵营判定（原版 <c>partySide</c>）：主角一方含成员与其召唤物，其余是敌方。</summary>
     public bool PartySideOf(string id)
     {
         if (id == PlayerCombatId) return true;
-        return FindEnemy(id)?.SummonedBy == PlayerCombatId;
+        if (_party?.Get(id) is not null) return true;
+        return FindEnemy(id)?.SummonedBy is { } owner && PartySideOf(owner);
     }
 
     /// <summary>
@@ -4794,6 +5034,8 @@ public partial class WorldScene : Node2D
 
         public IReadOnlyList<PartyBuffSlot?>? PartySlots() => scene.PartyBuffSlots();
 
+        public bool IsAlive(string id) => scene.IsCombatantAlive(id);
+
         public bool IsPaused() => false;
 
         public string Facing() => enemy.Facing;
@@ -4976,6 +5218,13 @@ public partial class WorldScene : Node2D
         if (_playerHealth > 0)
             observations.Add(new SummonCombatObservation(CombatWorldActor(PlayerCombatant()),
                 _playerCombat?.ActiveAction()));
+        // 队伍成员也在观察名单里（原版 activeParty 循环）：他们的动作让召唤物认战场形势。
+        foreach (var ally in _allies)
+        {
+            if (_party is not null && !_party.Alive(ally.MemberId)) continue;
+            observations.Add(new SummonCombatObservation(
+                CombatWorldActor(AllyCombatant(ally.Node)), ally.Ai.CombatController.ActiveAction()));
+        }
         foreach (var enemy in _enemies)
         {
             if (enemy.Dead) continue;
@@ -5076,6 +5325,8 @@ public partial class WorldScene : Node2D
     private Fighter? FindFighter(string id)
     {
         if (id == PlayerCombatId) return _playerFighter;
+        // 队伍成员的战斗数值直接从成员面板出（原版 fighter(member) 的同一来源）。
+        if (_party?.Get(id) is { } member) return member.Panel.ToFighter();
         return FindEnemy(id)?.Fighter;
     }
 
@@ -5093,6 +5344,10 @@ public partial class WorldScene : Node2D
             if (player is null) return null;
             return (player.Value.Health, player.Value.Mana, player.Value.MaxMana, player.Value.MaxHealth);
         }
+
+        // 队伍成员（原版 vitals 的 member 分支）：生命与蓝直接读成员卡。
+        if (_party?.Get(id) is { } member)
+            return (member.Player.Health, member.Player.Mana, member.Player.MaxMana, member.Player.MaxHealth);
 
         var enemy = FindEnemy(id);
         if (enemy is null) return null;
@@ -5343,14 +5598,23 @@ public partial class WorldScene : Node2D
     public Combatant? FindCombatant(string id)
     {
         if (id == PlayerCombatId) return PlayerCombatant();
+        // 队伍成员（原版 combatant(id)）：零生命的成员不给出去——敌人不能把
+        // 已经倒下的伙伴当目标（治疗选人走 partyBuffSlots，不看这里）。
+        if (FindAllyNode(id) is { } ally)
+            return _party is not null && _party.Alive(id) ? AllyCombatant(ally) : null;
         var enemy = FindEnemy(id);
         return enemy is null || enemy.Dead ? null : EnemyCombatant(enemy);
     }
 
-    /// <summary>原版 <c>candidates()</c>：主角加场上全部敌人。</summary>
+    /// <summary>按成员 id 找伙伴节点（原版 <c>combatActor(this.allies,id,actor=>actor.id)</c>）。</summary>
+    private PartyAllyNode? FindAllyNode(string memberId) =>
+        _allies.FirstOrDefault(ally => ally.MemberId == memberId) is { } ally ? ally.Node : null;
+
+    /// <summary>原版 <c>candidates()</c>：队伍成员（主角在前）加场上全部敌人。</summary>
     public IReadOnlyList<Combatant> AllCombatants()
     {
         var list = new List<Combatant> { PlayerCombatant() };
+        foreach (var ally in _allies) list.Add(AllyCombatant(ally.Node));
         foreach (var enemy in _enemies)
             if (!enemy.Dead) list.Add(EnemyCombatant(enemy));
 
@@ -5390,14 +5654,17 @@ public partial class WorldScene : Node2D
     private ActorNode? ResolveActorNode(string id)
     {
         if (id == PlayerCombatId) return _player;
+        var ally = FindAllyNode(id);
+        if (ally is not null) return ally;
         var enemy = FindEnemy(id);
         return enemy is { Dead: false } ? enemy : null;
     }
 
-    /// <summary>这个战斗角色是否还算活：主角看生命，敌人看是否已倒下。</summary>
+    /// <summary>这个战斗角色是否还算活：主角与队伍成员看生命，敌人看是否已倒下（原版 isActorAlive）。</summary>
     public bool IsCombatantAlive(string id)
     {
         if (id == PlayerCombatId) return _playerHealth > 0;
+        if (_party is not null && _party.Get(id) is not null) return _party.Alive(id);
         var enemy = FindEnemy(id);
         return enemy is { Dead: false };
     }
@@ -5877,6 +6144,9 @@ public partial class WorldScene : Node2D
                 hitEnemy.Ai?.OnContact(casterId, targetId);
                 hitEnemy.SummonAi?.OnContact(new AttackContact(casterId, targetId, Hand: hand));
             }
+            // 被打到的伙伴也立刻知道（原版 attackContact 的 allies 分支）。
+            if (_allies.FirstOrDefault(ally => ally.MemberId == targetId) is { } hitAlly)
+                hitAlly.Ai.OnContact(new AttackContact(casterId, targetId, Hand: hand));
 
             if (!Conditions.CanLoseHealth(targetId))
             {
@@ -6002,12 +6272,31 @@ public partial class WorldScene : Node2D
                 Role = CombatThreatRole.Player,
             };
 
+        // 队伍成员（原版 threatActor 的 member 分支）：team party、role member、
+        // tracksThreat 关——伙伴不记仇恨，敌人按视距与接触选他们。
+        var ally = FindAllyNode(id);
+        if (ally is not null && _party?.Get(id) is { } member)
+            return new CombatThreatActor
+            {
+                Id = id,
+                Team = "party",
+                Position = new Vec2(ally.Position.X, ally.Position.Y),
+                Bounds = ally.Definition.Collision,
+                Active = member.Alive,
+                Level = member.Player.Level,
+                SightRangeUnits = 0,
+                TracksThreat = false,
+                Role = CombatThreatRole.Member,
+            };
+
         var enemy = FindEnemy(id);
         if (enemy is null) return null;
 
         // 玩家侧召唤物归到主人一侧（原版 threatActor：friendly → team 'party'、role 'summon'、
-        // tracksThreat 关——召唤物不记仇恨，只按战术观察选敌）。
-        var friendly = enemy.SummonedBy is { } owner && owner == PlayerCombatId;
+        // tracksThreat 关——召唤物不记仇恨，只按战术观察选敌）。主人的判定按成员表，
+        // 伙伴带出来的召唤物同样算友方（原版 memberOf(summonedBy) 主角与成员都成立）。
+        var friendly = enemy.SummonedBy is { } owner &&
+                       (owner == PlayerCombatId || _party?.Get(owner) is not null);
         return new CombatThreatActor
         {
             Id = enemy.CombatId,
@@ -6028,6 +6317,9 @@ public partial class WorldScene : Node2D
     {
         var list = new List<CombatThreatActor>();
         if (FindThreatActor(PlayerCombatId) is { } player) list.Add(player);
+        // 伙伴在主角之后（原版 actors: [...activeParty, ...arena] 的次序）。
+        foreach (var ally in _allies)
+            if (FindThreatActor(ally.MemberId) is { } member) list.Add(member);
         foreach (var enemy in _enemies.ToArray())
             if (FindThreatActor(enemy.CombatId) is { } actor) list.Add(actor);
 

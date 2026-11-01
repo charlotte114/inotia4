@@ -1884,13 +1884,44 @@ C# 的 `Regroup()` 是带缺省实现的接口成员（no-op），收拢兜底�
 配 `--hold --shot` 可截图核对）；`--autoplay --exitcheck`、`--enemycheck`、`--storycheck`、
 `--attackcheck`、`--continue auto --exitcheck` 全过；窗口截图确认伙伴贴身站位与渲染层次正常。
 
+## 本轮：伙伴战斗结算接线（对照 `combatant()`/`combatants()`/`threatActor`/`settleHit` 成员分支/`partySkillsFor`/`syncAiSkills`）
+
+上一轮刻意留的中间态这一轮补完：伙伴正式进战斗。
+
+| 原项目 | 这里 | 说明 |
+|---|---|---|
+| `combatant(id)` 的成员分支 | `WorldScene.FindCombatant` | 伙伴战斗视图（team party）；**零生命的成员不返回**（敌人不能选倒下的伙伴当目标，原版同） |
+| `combatants()` | `AllCombatants` | 上阵成员（主角在前）+ 全场敌人 |
+| `threatActor` 的 member 分支 | `FindThreatActor` | role=Member、tracksThreat 关；主人判定按成员表（伙伴带出的召唤物也算友方） |
+| `isActorAlive` | `IsCombatantAlive` | 成员看角色卡生命；`EnemyPort.IsAlive` 一并补上（原版有，此前缺省恒真） |
+| `settleHit` 的成员分支 | `SettleHit` | 伙伴挨打直接改成员卡生命；`attackContact`/`settleHit` 的伙伴 `onContact` 通知（反击记仇入口） |
+| `memberDefeated`/`reviveMember`/`markAlreadyFallen` | `MemberDefeated`/`ReviveMember`/`MarkAllyFallen` | 逻辑帧生死账：零生命收动作隐身、操控切到活人（`switchControl` 的最小实现）；生命恢复起身 |
+| `partySkillsFor`+`syncAiSkills` | `PartySkillsFor` | 职业技能表 × 成员配置等级 × 伙伴成长块动作；频率按当前蓝量与 `aiFrequency` 每帧刷新；蓝耗走 `CalculateManaCost` 修正链 |
+| `PartyPort` 完整化 | `PartyWorldPort` | Play/Frame 走通用动作播放器；Contact 分流普攻/技能；`Unit`/`PrepareUnit` 接技能单元执行器；`CanSpendMana`/`SpendMana` 真扣成员蓝；`Vitals`/`Attacking`/`IsAlive`/`HealScore`/`HealCandidates`/`PartySlots` 全部接真数据 |
+| `actorAttributes` | `ActorAttributesOf` | 补成员分支（此前伙伴 id 返回 null → 伙伴打不出任何伤害，自检抓到） |
+| `partyBuffSlots`/`healCandidates` | `PartyBuffSlots`/`HealCandidatesFor` | 上阵成员逐槽给（原版三队伍槽）；治疗候选含成员槽，同阵营召唤物判定按成员表 |
+
+验证：`--allycheck` 扩到战斗段（伙伴放到活怪旁：敌人打伙伴 562→398 走成员卡生命；
+伙伴反击让全场怪掉血、`dealtDamage` 记到伙伴 id——两条链都通）；
+域测试 270 全绿；autoplay/enemy/story/attack/continue 回归全过。
+
+**已知差异**：
+- 操控切换只做了「成员倒下切活人」的最小实现；玩家主动 `switchControl`、被控成员的 heroAi（主角托管 AI）未迁。
+- 头顶状态条（OverheadStatus）与伙伴战斗状态随存档往返（原版在 world 快照里）未迁。
+- 伙伴普攻按职业绑定解析（原版 `equipmentAttack` 还有一层装备差异）。
+- 成员死亡的完整管线（倒下动画、经验分摊）未迁，当前是静默隐身 + 切操控。
+
 ## 待迁移（按依赖顺序）
+
+0. **伙伴进战斗的结算接线已完成**（见上面「本轮：伙伴战斗结算接线」）。
+   还剩操控切换（原版 `switchControl`／主角的 heroAi，成员倒下时已做最小切换）、
+   头顶状态条、伙伴战斗状态随存档往返。
 
 1. ~~技能分支与效果端口~~：**本轮已完成**（见上面「本轮：技能单元结算与技能施放」）。
    召唤物的受命 AI 与队伍槽接收者（`PartySlots`）也已接上（见「本轮：召唤物受命 AI」
    与「本轮：伙伴槽与加载页」）；队伍 AI 域层已落位（见「本轮：队伍 AI 域层」），
    伙伴实体上场与跟随已接通（见「本轮：伙伴实体上场与跟随」）；
-   还剩伙伴进战斗的结算接线（战斗候选、伤害链、自动施法、操控切换）。
+   战斗候选、伤害链与自动施法已接上（见「本轮：伙伴战斗结算接线」）；还剩操控切换。
 2. ~~音频系统~~：**本轮已完成**，见上面的「本轮：音频系统」。
 3. ~~商店页剩下的两处~~：**本轮已补 `objective`**——`MapEntity`／`StoryEntityState` 都解析了它，
    商人判定按原版三条并列（商店 id + 没有 objective + 任务槽没压过来），交互候选也按它提优先级。
