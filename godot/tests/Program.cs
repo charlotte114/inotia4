@@ -7806,6 +7806,157 @@ run.Case("派发：投射物普攻走飞行，抵达后才结算接触", () =>
     run.Equal("contact:enemy-1:main-hand", port.Contacts.FirstOrDefault(), "飞行抵达后结算接触");
 });
 
+run.Case("命中反馈：可见性、数字分组与冲击判定", () =>
+{
+    // 主角打敌人：看得见、数字走敌方组、普通命中放普通冲击、不震屏。
+    var hit = new CombatHitFeedback(new HitResult(HitKind.Hit, 42), "weapon",
+        Periodic: false, CasterControlled: true, TargetFriendly: false, TargetParty: false,
+        InvolvesControlled: true);
+    var plan = CombatFeedback.Plan(hit);
+    run.True(plan.Digits, "真掉血要出数字");
+    run.Equal("enemy", plan.DigitStyle);
+    run.Equal("normal", plan.Impact);
+    run.True(plan.Flash, "掉血要闪");
+    run.False(plan.Shake, "非暴击不震屏");
+
+    // 落空：数字走 miss 组，冲击是落空特效。
+    var miss = hit with { Hit = new HitResult(HitKind.Miss, 0) };
+    var missPlan = CombatFeedback.Plan(miss);
+    run.True(missPlan.Digits);
+    run.Equal("miss", missPlan.DigitStyle);
+    run.Equal("miss", missPlan.Impact);
+    run.False(missPlan.Flash, "落空不闪");
+
+    // 格挡算「有伤害但不是 hit」，冲击为空。
+    var block = hit with { Hit = new HitResult(HitKind.ShieldBlock, 0) };
+    var blockPlan = CombatFeedback.Plan(block);
+    run.Equal(null, blockPlan.Impact, "格挡不放冲击");
+    run.False(blockPlan.Digits, "零伤害不出数字");
+
+    // 暴击：主角出手才放暴击冲击并震屏。
+    var critical = hit with { Hit = new HitResult(HitKind.Critical, 90) };
+    var criticalPlan = CombatFeedback.Plan(critical);
+    run.Equal("critical", criticalPlan.Impact);
+    run.True(criticalPlan.Shake, "主角出手的暴击要震屏");
+    run.Equal("enemyCritical", criticalPlan.DigitStyle, "暴击数字走敌方暴击组");
+
+    // 不是主角参与的暴击：不画暴击冲击，也不震屏。
+    var npcCritical = critical with { CasterControlled = false, InvolvesControlled = false, TargetParty = false };
+    run.Equal(null, CombatFeedback.Plan(npcCritical).Impact, "看不到的那一下不放暴击冲击");
+
+    // 我方被暴击：数字走我方暴击组，看得见（目标是我方）。
+    var partyHit = new CombatHitFeedback(new HitResult(HitKind.Critical, 30), "weapon",
+        Periodic: false, CasterControlled: false, TargetFriendly: true, TargetParty: true,
+        InvolvesControlled: false);
+    var partyPlan = CombatFeedback.Plan(partyHit);
+    run.Equal("partyCritical", partyPlan.DigitStyle);
+    run.True(partyPlan.Digits, "我方挨打要出数字");
+
+    // 持续伤害：有数字但不放冲击、不震屏。
+    var periodic = critical with { Periodic = true };
+    var periodicPlan = CombatFeedback.Plan(periodic);
+    run.True(periodicPlan.Digits);
+    run.Equal(null, periodicPlan.Impact, "持续伤害不放冲击");
+    run.False(periodicPlan.Shake, "持续伤害不震屏");
+});
+
+run.Case("命中反馈：素材选择按原版次序，关掉装饰也先抽一次爆闪", () =>
+{
+    var definition = new CombatFeedbackDefinition
+    {
+        Digits = new CombatDamageDigits
+        {
+            Enemy = ["digit-enemy"],
+            EnemyCritical = ["digit-enemy-critical"],
+            Miss = ["digit-miss"],
+        },
+        NormalImpacts = ["impact-a", "impact-b"],
+        SkillImpact = "impact-skill",
+        CriticalImpact = "impact-critical",
+        CriticalRing = "ring",
+        CriticalBursts = ["burst"],
+        MissEffect = "miss-ripple",
+    };
+
+    var critical = new CombatHitFeedback(new HitResult(HitKind.Critical, 10), "weapon",
+        Periodic: false, CasterControlled: true, TargetFriendly: false, TargetParty: false,
+        InvolvesControlled: true);
+
+    // 暴击：冲击 + 光环（跟随）+ 爆闪（不跟随），次序就是原版的 push 次序。
+    var decorated = CombatFeedback.Select(critical, definition, () => 0.0);
+    run.Equal(3, decorated.Impacts.Count, "暴击三处素材");
+    run.Equal("impact-critical", decorated.Impacts[0].Name);
+    run.True(decorated.Impacts[0].Attached, "冲击跟着受击者");
+    run.Equal("ring", decorated.Impacts[1].Name);
+    run.Equal("burst", decorated.Impacts[2].Name);
+    run.False(decorated.Impacts[2].Attached, "爆闪不跟随");
+    run.Equal("digit-enemy-critical", decorated.DigitEffect, "暴击数字走敌方暴击组");
+
+    // 关掉装饰：只剩冲击，但随机数仍被抽一次（否则同种子后续序列会变）。
+    var calls = 0;
+    Func<double> Counting() => () =>
+    {
+        calls += 1;
+        return 0.0;
+    };
+
+    calls = 0;
+    var plainDecorated = CombatFeedback.Select(critical, definition, Counting());
+    var withDecorations = calls;
+    calls = 0;
+    var plainBare = CombatFeedback.Select(critical, definition, Counting(), criticalDecorations: false);
+    run.Equal(1, plainBare.Impacts.Count, "关掉装饰只剩冲击");
+    run.Equal(withDecorations, calls, "关掉装饰时随机消耗次数不变");
+
+    // 普通命中按池子抽一个。
+    var normal = critical with { Hit = new HitResult(HitKind.Hit, 10) };
+    var picked = CombatFeedback.Select(normal, definition, () => 0.99);
+    run.Equal("impact-b", picked.Impacts[0].Name, "0.99 抽到池子最后一个");
+    run.Equal("digit-enemy", picked.DigitEffect);
+
+    // 技能样式固定用技能冲击。
+    var skill = normal with { Style = "skill" };
+    run.Equal("impact-skill", CombatFeedback.Select(skill, definition, () => 0.0).Impacts[0].Name);
+
+    // 落空用落空特效与落空数字。
+    var miss = normal with { Hit = new HitResult(HitKind.Miss, 0) };
+    var missed = CombatFeedback.Select(miss, definition, () => 0.0);
+    run.Equal("miss-ripple", missed.Impacts[0].Name);
+    run.Equal("digit-miss", missed.DigitEffect);
+
+    // 全素材清单覆盖数字、冲击、光环、爆闪与落空（1+1+1+2+1+1+1+1+1 = 10 条）。
+    run.Equal(10, definition.AllEffects().Count, "素材清单条数");
+});
+
+run.Case("命中反馈：数字逐位摆放、第 4 帧按停留帧数重复、池满挑进度最大的", () =>
+{
+    var digits = CombatFeedback.DamageDigits(1234);
+    run.Equal(4, digits.Count);
+    run.Equal(1, digits[0].Digit);
+    run.Equal(-16f, digits[0].X, "四位数字从 -16 起铺开");
+    run.Equal(8f, digits[3].X);
+    run.Equal(0f, digits[0].Y);
+    run.Equal(2f, digits[1].Y, "偶数位错开两像素");
+    run.Equal(180, digits[3].DelayMs, "每位延后 60 毫秒");
+    run.Equal(0, digits[3].HoldFrames, "最后一位停得最短");
+
+    var miss = CombatFeedback.DamageDigits(0, miss: true);
+    run.Equal(1, miss.Count);
+    run.Equal(10, miss[0].Digit, "落空画素材 10");
+    run.Equal(0f, miss[0].X);
+    run.Equal(0f, miss[0].Y);
+
+    var sequence = CombatFeedback.DigitSequence(6, 3);
+    run.Equal(9, sequence.Count, "6 帧 + 第 4 帧多重复 3 次");
+    run.Equal(4, sequence[4]);
+    run.Equal(4, sequence[7], "第 4 帧重复到第 7 项");
+    run.Equal(5, sequence[8]);
+
+    run.Equal(-1, CombatFeedback.ReusableDigit([0, 0, 0]), "都没推进时不能复用");
+    run.Equal(1, CombatFeedback.ReusableDigit([1, 3, 2]), "挑进度最大的");
+    run.Equal(2, CombatFeedback.ReusableDigit([0, 1, 2]));
+});
+
 run.Case("世界物件：objective 从剧本 place 命令进世界状态，并参与商人判定", () =>
 {
     static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement;
