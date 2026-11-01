@@ -24,7 +24,8 @@ public partial class ChoiceBox : Control
 
     public override void _Ready()
     {
-        SetAnchorsPreset(LayoutPreset.Center);
+        // 同 QuestPopup：只设锚点的话控件 rect 是 (0,0)+(0,0)，面板会被摆到屏幕外。
+        SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         MouseFilter = MouseFilterEnum.Stop;
 
         _panel = new PanelContainer { Name = "Panel" };
@@ -112,8 +113,8 @@ public partial class ChoiceBox : Control
     private void Recenter()
     {
         var size = _panel.GetCombinedMinimumSize();
-        _panel.Position = -size / 2f;
         _panel.Size = size;
+        _panel.Position = (GetViewportRect().Size - size) / 2f;
     }
 
     private static StyleBoxFlat CreateStyle()

@@ -21,7 +21,10 @@ public partial class QuestPopup : Control
 
     public override void _Ready()
     {
-        SetAnchorsPreset(LayoutPreset.Center);
+        // 铺满视口：面板按视口居中摆（见 Recenter），鼠标在这里整片挡掉。
+        // 只设锚点不落偏移的话控件 rect 是 (0,0)+(0,0)，面板会被摆到 (-size/2)，
+        // 整个弹窗跑到屏幕左上角外面，只剩「确定」的角露出来。
+        SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         MouseFilter = MouseFilterEnum.Stop;
 
         _panel = new PanelContainer { Name = "Panel" };
@@ -126,8 +129,8 @@ public partial class QuestPopup : Control
     private void Recenter()
     {
         var size = _panel.GetCombinedMinimumSize();
-        _panel.Position = -size / 2f;
         _panel.Size = size;
+        _panel.Position = (GetViewportRect().Size - size) / 2f;
     }
 
     private static StyleBoxFlat CreateStyle()

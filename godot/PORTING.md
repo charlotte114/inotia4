@@ -1932,6 +1932,28 @@ C# 的 `Regroup()` 是带缺省实现的接口成员（no-op），收拢兜底�
 **已知差异**：召唤物分组（`summonGroups`）与 `damageCount` 全队共享计数未进快照；
 主角托管 AI 未迁，主角的 AI 状态恒为空；快照不校验版本（格式跟随会话升级器）。
 
+## 本轮：任务弹窗／选项框居中（修「确定」跑到屏幕左上角、卡住不能推进）
+
+**症状**：接任务/交任务的弹窗只在屏幕左上角露出一小块（一个细边框小框，里面半个「确定」），
+剧情停在那里等确认，演出收不了尾，玩家卡在营地里出不去。
+
+**根因**：`QuestPopup._Ready` 用 `SetAnchorsPreset(LayoutPreset.Center)`——**只设锚点、不落偏移**，
+控件 rect 还是 `(0,0)+(0,0)`；而 `Recenter()` 又按 `_panel.Position = -size/2` 摆面板，
+于是整块面板被摆到 `(-254,-87.5)`，只剩右下角（「确定」按钮那一片）留在画面内。
+`ChoiceBox`（剧情选项框）是同一份代码结构，问题完全一样——主线里的选项面板同样在屏幕外，
+选项根本点不到。
+
+**修复**：两处都改成 `SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect)`（顺带把整片视口都挡掉，
+弹窗期间不会误点到下面的按键），`Recenter()` 改成按视口尺寸居中：
+`_panel.Position = (GetViewportRect().Size - size) / 2f`。
+
+**验证**：新增 `--popupcheck`（打印视口 / 控件 rect / 面板 global）：修前 `rect=(0,0)(0,0)`、
+`panel=(-254,-87.5)`，修后 `rect=(0,0)(960,640)`、`panel=(226,232.5)`；截图核对弹窗居中完整。
+新增 `--storyflowcheck` 端到端：从营地踩进剧情区 → 演出自动跑完 → 断言正式世界变成
+`shadow-forest-west (216,168)`（修前这条会卡在弹窗上，玩家进不去下一张图）。
+回归：`--storyblockcheck`／`--autoplay`／`--storycheck`／`--enemycheck`／`--attackcheck`／
+`--allycheck`／`--savecheck`／`--switchcheck`／`--continue auto` 全过，域测试 270 全绿。
+
 ## 本轮：演出期间冻结出口／触发器／交互（修「卓拉德消失」）
 
 **症状**（实际游玩复现）：从营地走进通往影子丛林的那个路口，event-1 起演后舞台上的人全部不见了

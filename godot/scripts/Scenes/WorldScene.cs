@@ -946,6 +946,8 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--savecheck") >= 0) BeginSaveCheck();
         if (Array.IndexOf(arguments, "--switchcheck") >= 0) BeginSwitchCheck();
         if (Array.IndexOf(arguments, "--storyblockcheck") >= 0) BeginStoryBlockCheck();
+        if (Array.IndexOf(arguments, "--popupcheck") >= 0) BeginPopupCheck();
+        if (Array.IndexOf(arguments, "--storyflowcheck") >= 0) BeginStoryFlowCheck();
         // --loadingshot：把加载页摆出来配 --shot 截图核对（正常流程它只在切图的一两帧里出现）。
         if (Array.IndexOf(arguments, "--loadingshot") >= 0)
             _loading?.Show("正在前往新的地方…", 0.35f);
@@ -1631,6 +1633,67 @@ public partial class WorldScene : Node2D
             GD.Print($"[savecheck] 未通过：{string.Join("；", problems)}");
             GetTree().Quit(1);
         }
+    }
+
+    /// <summary>
+    /// 端到端走一遍「营地 → 影子丛林」：踩进剧情区触发 event-1，让演出自动跑完，
+    /// 断言收尾提交后正式世界真的换成 shadow-forest-west（否则玩家会卡在营地出不去）。
+    /// </summary>
+    private async void BeginStoryFlowCheck()
+    {
+        // 自动模式下剧本收尾会自己退出进程（见 FinishStory），这里要自己判，先按住。
+        _hold = true;
+        _session.Moved(new Vec2(388f, 320f), _player.Facing);
+        _player.Position = new Vector2(_position.X, _position.Y);
+
+        var problems = new List<string>();
+        for (var frame = 0; frame < 3600; frame++)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+            if (frame > 120 && !_storyPlaying && _map.Id != "shadow-camp") break;
+        }
+
+        if (_storyPlaying) problems.Add("演出没有结束");
+        if (_map.Id != "shadow-forest-west") problems.Add($"正式世界仍是 {_map.Id}");
+        GD.Print($"[storyflowcheck] 结束：演出 {(_storyPlaying ? "仍在进行" : "已结束")}，" +
+                 $"正式世界 {_map.Id} ({(int)_position.X},{(int)_position.Y})，" +
+                 $"v{_session.Visit}");
+
+        if (problems.Count == 0)
+        {
+            GD.Print("[storyflowcheck] 通过");
+            GetTree().Quit();
+        }
+        else
+        {
+            GD.Print($"[storyflowcheck] 未通过：{string.Join("；", problems)}");
+            GetTree().Quit(1);
+        }
+    }
+
+    /// <summary>
+    /// 任务弹窗几何探针：把它摆出来，打印面板的实际位置与尺寸。
+    /// 「确定」露在左上角一个角、其余都在屏幕外时，就是原点算错了。
+    /// </summary>
+    private async void BeginPopupCheck()
+    {
+        var quest = _loader.Campaign.FindQuest("grafton-mission");
+        if (quest is null)
+        {
+            GD.Print("[popupcheck] 任务表里没有 grafton-mission");
+            GetTree().Quit(1);
+            return;
+        }
+
+        _ = _questPopup.ShowAsync(quest, "start");
+        for (var frame = 0; frame < 5; frame++)
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        var panel = _questPopup.GetNode<PanelContainer>("Panel");
+        var viewport = GetViewport().GetVisibleRect();
+        GD.Print($"[popupcheck] 视口 {viewport.Size}，弹窗控件 rect={_questPopup.GetRect()}，" +
+                 $"面板 global={panel.GlobalPosition} size={panel.Size}");
+        if (!_hold) GetTree().Quit();
     }
 
     /// <summary>
