@@ -5332,6 +5332,58 @@ run.Case("普攻解析：真实职业按绑定取规则与四向序列", () =>
     run.Equal(0, failures.Length, $"普攻规则缺失的敌人：{string.Join(",", failures)}");
 });
 
+run.Case("装备词条：攻击附率、减仇恨、副手率与恢复三件", () =>
+{
+    static ItemInstance With(params (string Stat, int Value)[] modifiers)
+    {
+        var item = new ItemInstance { Id = "x", ItemId = "x" };
+        item.Numbers = new ItemNumbers();
+        foreach (var (stat, value) in modifiers) item.Numbers.Modifiers.Add(new Modifier { Stat = stat, Value = value });
+        return item;
+    }
+
+    // 宝石选项按 optionAttributes 映射到六个属性键；同名词条累加。
+    var procs = EquipmentAttributes.AttackProcs(
+    [
+        With(("fire", 120), ("wind", 90)),
+        With(("freeze", 60), ("fire", 30)),
+        With(("divine", 10), ("darkness", 20), ("poison", 40)),
+    ]);
+    run.Equal(150, procs.FireSplashChance, "火附率两件累加");
+    run.Equal(90, procs.WindStrikeChance);
+    run.Equal(60, procs.FrostStrikeChance);
+    run.Equal(10, procs.DivineStrikeChance);
+    run.Equal(20, procs.DarknessStrikeChance);
+    run.Equal(40, procs.PoisonStrikeChance);
+
+    // 减仇恨按 aggroReduction 合计（有符号），钳位交给宿主。
+    var threat = EquipmentAttributes.ThreatReduction([With(("aggroReduction", -100)), With(("aggroReduction", 250))]);
+    run.Equal(150, threat);
+
+    // 副手率：只有双持两职业有基础值，皮甲再 +50。
+    run.Equal(0, EquipmentAttributes.BaseOffhandAttackChance("warlock", "dagger", "leather"));
+    run.Equal(140, EquipmentAttributes.BaseOffhandAttackChance("assassin", "dagger", "plate"));
+    run.Equal(100, EquipmentAttributes.BaseOffhandAttackChance("assassin", "longsword", ""));
+    run.Equal(90, EquipmentAttributes.BaseOffhandAttackChance("warrior", "axe", ""));
+    run.Equal(190, EquipmentAttributes.BaseOffhandAttackChance("assassin", "dagger", "leather"));
+
+    // 副手掷骰：有资格才掷、率是零也掷（保随机序列），骰值 1..999。
+    run.False(EquipmentAttributes.ChooseDualWield("warlock", true, 0.0, 900), "非双持职业不掷");
+    run.False(EquipmentAttributes.ChooseDualWield("assassin", false, 0.0, 900), "没有副手不掷");
+    run.True(EquipmentAttributes.ChooseDualWield("assassin", true, 0.0, 900), "骰 1 < 900");
+    run.False(EquipmentAttributes.ChooseDualWield("assassin", true, 0.999, 0), "率为零也掷，但不中");
+
+    // 副手替换主武器的贡献并把余下的原始攻减半：(200-80)/2 + 60。
+    run.Equal(120, EquipmentAttributes.OffhandPhysicalAttack(200, 80, 60));
+
+    // 恢复三件：吸血与省魔钳到非负，回魔保留原值。
+    var recovery = EquipmentAttributes.Recovery(
+        [With(("lifeSteal", -30), ("manaRegen", 12), ("spellExpert", 40))]);
+    run.Equal(0, recovery.LifeDrainPerThousand, "吸血负值钳到零");
+    run.Equal(12, recovery.ManaRecoveryPerPulse);
+    run.Equal(40, recovery.ManaCostReductionRate);
+});
+
 run.Case("特效索引与命中反馈：真实内容按四向片段与五组数字解析", () =>
 {
     var root = FindContentRoot();
