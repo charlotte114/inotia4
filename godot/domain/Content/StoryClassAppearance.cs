@@ -27,6 +27,8 @@ public static class StoryClassAppearance
             Service = hero.Service,
             Chest = hero.Chest,
             Collision = hero.Collision,
+            EffectAnchor = selected.PlayerActor.EffectAnchor ?? hero.EffectAnchor,
+            HeadAnchor = hero.HeadAnchor,
             Clips = clips,
         };
     }
