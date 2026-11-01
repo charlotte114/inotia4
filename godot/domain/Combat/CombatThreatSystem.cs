@@ -199,7 +199,7 @@ public sealed class CombatThreatSystem
             var highest = _ledger.Highest(ownerId, id => id != sourceId && Eligible(owner, id));
             var hold = highest is null
                 ? 0
-                : Math.Min(MaxThreatScore, (int)Math.Ceiling(highest.Value * SummonArrivalRate / 100.0));
+                : (int)Math.Min(MaxThreatScore, Math.Ceiling(highest.Value * (double)SummonArrivalRate / 100));
 
             _ledger.RaiseTo(ownerId, sourceId, Math.Max(presence, hold), _port.LogicTick());
         }
