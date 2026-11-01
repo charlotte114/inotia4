@@ -47,6 +47,7 @@ public partial class VirtualStick : Control
     private ControlLayoutPreferences? _preferences;
     private ControlSettings? _settings;
     private IDisposable? _settingsSubscription;
+    private IDisposable? _preferencesSubscription;
 
     private TextureRect _stickBase = null!;
     private TextureRect _stickKnob = null!;
@@ -128,7 +129,7 @@ public partial class VirtualStick : Control
 
         ApplyStyle(_settings?.MoveStyle ?? MoveControlStyle.Stick);
 
-        _preferences?.Subscribe(Layout);
+        _preferencesSubscription = _preferences?.Subscribe(Layout);
         _settingsSubscription = _settings?.Subscribe(ApplyStyle);
         Resized += Layout;
         Layout();
@@ -136,6 +137,8 @@ public partial class VirtualStick : Control
 
     public override void _ExitTree()
     {
+        _preferencesSubscription?.Dispose();
+        _preferencesSubscription = null;
         _settingsSubscription?.Dispose();
         _settingsSubscription = null;
     }

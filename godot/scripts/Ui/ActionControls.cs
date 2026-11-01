@@ -45,6 +45,7 @@ public partial class ActionControls : Control
     private Func<string, Texture2D?> _texture = null!;
     private ActionControlsHandlers _handlers = null!;
     private ControlLayoutPreferences? _preferences;
+    private IDisposable? _preferencesSubscription;
 
     private readonly List<HudControl> _controls = [];
     private HudControl _attack = null!;
@@ -85,8 +86,14 @@ public partial class ActionControls : Control
 
         // 键位变化（玩家在设置里拖过、或换分辨率）立即重摆。
         Resized += Layout;
-        _preferences?.Subscribe(Layout);
+        _preferencesSubscription = _preferences?.Subscribe(Layout);
         Layout();
+    }
+
+    public override void _ExitTree()
+    {
+        _preferencesSubscription?.Dispose();
+        _preferencesSubscription = null;
     }
 
     /// <summary>一枚圆钮：底图若干、按下叠层（叠加混合）、透明命中区；快捷位再带一枚数量角标。</summary>
