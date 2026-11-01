@@ -11,7 +11,7 @@ namespace InotiaStory.Domain.World;
 /// </summary>
 public sealed class CollisionGrid : IStandability
 {
-    private const float Epsilon = 1e-7f;
+    private const double Epsilon = 1e-7;
 
     private readonly bool[] _blocked;
 
@@ -40,10 +40,10 @@ public sealed class CollisionGrid : IStandability
     {
         if (TileSize <= 0 || Columns <= 0 || Rows <= 0) return false;
 
-        var left = (int)MathF.Floor((rect.X + Epsilon) / TileSize);
-        var right = (int)MathF.Floor((rect.Right - Epsilon) / TileSize);
-        var top = (int)MathF.Floor((rect.Y + Epsilon) / TileSize);
-        var bottom = (int)MathF.Floor((rect.Bottom - Epsilon) / TileSize);
+        var left = (int)Math.Floor((rect.X + Epsilon) / TileSize);
+        var right = (int)Math.Floor(((double)rect.X + rect.Width - Epsilon) / TileSize);
+        var top = (int)Math.Floor((rect.Y + Epsilon) / TileSize);
+        var bottom = (int)Math.Floor(((double)rect.Y + rect.Height - Epsilon) / TileSize);
 
         for (var row = top; row <= bottom; row++)
         {
