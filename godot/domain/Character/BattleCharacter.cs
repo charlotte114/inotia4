@@ -120,7 +120,7 @@ public sealed class BattleCharacter : IAllocationOwner
     /// <summary>已分配的五维（玩家自己加的那部分，不含职业基础）。</summary>
     public PrimaryAttributes Allocated => Build(_allocation);
 
-    /// <summary>当前五维：职业基础 + 已分配。<see cref="IAllocationOwner"/> 的读法。</summary>
+    /// <summary>基础五维：职业基础 + 已分配。</summary>
     public PrimaryAttributes Attributes
     {
         get
@@ -129,6 +129,9 @@ public sealed class BattleCharacter : IAllocationOwner
             return PrimaryAttributeMath.Add(baseAttributes, Allocated);
         }
     }
+
+    /// <summary>加点预览以当前装备面板为基础，与原版 AttributeAllocation 相同。</summary>
+    PrimaryAttributes IAllocationOwner.Attributes => Panel.Attributes;
 
     /// <summary>还能分配的点数：(等级−1)×每级能力点 − 已分配的。</summary>
     public int StatPoints =>

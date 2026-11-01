@@ -78,7 +78,7 @@ public interface IAllocationOwner
     /// <summary>还能分配的点数：(等级−1)×每级能力点 − 已分配的。</summary>
     int StatPoints { get; }
 
-    /// <summary>当前五维（职业基础 + 已分配）。</summary>
+    /// <summary>当前五维；角色卡提供包含装备加成的面板值。</summary>
     PrimaryAttributes Attributes { get; }
 
     /// <summary>已经确认分配出去的五维（不含职业基础）。界面按它显示橙色的 +N。</summary>
