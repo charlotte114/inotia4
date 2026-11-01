@@ -169,7 +169,7 @@ public class EnemyRoster
             var minimumHealth = before.Health > 0 ? 1 : 0;
             changes.Add((placed, placed.Health is null
                 ? null
-                : Math.Max(minimumHealth, before.Health * after.MaxHealth / before.MaxHealth)));
+                : Math.Max(minimumHealth, (int)Math.Truncate(before.Health * (double)after.MaxHealth / before.MaxHealth))));
         }
 
         _partySize = size;
