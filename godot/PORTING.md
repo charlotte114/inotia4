@@ -1932,7 +1932,34 @@ C# 的 `Regroup()` 是带缺省实现的接口成员（no-op），收拢兜底�
 **已知差异**：召唤物分组（`summonGroups`）与 `damageCount` 全队共享计数未进快照；
 主角托管 AI 未迁，主角的 AI 状态恒为空；快照不校验版本（格式跟随会话升级器）。
 
+## 本轮：操控切换与状态 HUD（对照 `status-hud.ts`/`switchControl`/`syncControlled`/`heroAi`）
+
+最后一块功能迁移：世界内状态 HUD + 把操控切给伙伴 + 主角托管 AI。
+
+| 原项目 | 这里 | 说明 |
+|---|---|---|
+| `StatusHud`（268 行） | `scripts/Ui/StatusHud.cs` + `domain/Content/StatusHudSkin.cs` | 皮肤照 `status-hud.json` 逐字段解析；大面板（头像框/等级/三条槽）+ 队友面板；布局照原版 `layout()`：大面板右上角（右缘按 inset 对齐）、队友列在其下竖排（行距先压缩、面板后压缩，800×480 参考单位换算）；点队友面板切操控，倒下面板变暗且不可点 |
+| `switchControl`/`syncControlled` | `WorldScene.SwitchControl` | 队伍换被控者 → 停旧被控者走位、取消全部成员 AI、防按住一帧 |
+| `controlledId`/`controlledVisual` | `ControlledId`/`ControlledNode()` | 镜头、方向键、普攻/技能快捷位、调试 HUD 生命行都改读当前操控者（出口/触发/交互仍锚主角——原版就是主角位） |
+| 手动普攻/技能路由 | `PlayerAttack`/`PlayerCastSkill` | `CombatRuntime.Request(ControlledId)`；伙伴控制器登记进常驻运行时（换图/离队注销） |
+| `heroAi` | `HeroPartyPort` + `_heroAi` | 主角托管 AI 与手动操控共用同一份 `CombatController`（原版同构）；跟随路径经 `_heroFollow` 走 `Move` 的碰撞与落账管线；反击档读 `HeroCounterattack`；技能表走 `PartySkillsFor('player')`（会话技能配置 + heroAiFrequency 频率） |
+| 步进次序 | `UpdateCombat` | 被控伙伴不跑 AI（原版 `id===controlledId` continue）；操控不在主角时 `heroAi.Step()` |
+
+验证：新增 `--switchcheck`（切给伙伴 → 主角被托管 AI 拉着跟到 25px → 普攻键落在被控伙伴
+身上（怪掉血）→ 切回主角）；`--allycheck` 截图核对状态 HUD 版面（大面板右上角、
+队友面板竖排、无重影）；270 域测试全绿；autoplay/enemy/story/attack/continue 回归全过。
+
+**已知差异**：
+- 目标窗口（`target` 面板）与状态图标（`buffIcons`）未迁；大面板「找回焦点」点击是空操作（焦点指挥未迁）。
+- 伙伴没有快捷栏装配表（`IsEquipped` 只在主角配置上）：学过的技能即可施放。
+- 快捷位冷却仍读主角控制器；`UseShortcutItem` 的使用对象恒为主角（原版按 controlledId）。
+- 安全区（`readSafeArea`）与切换按钮限位（`swap` 键位）未接：队友列下限取设计稿高。
+- `--switchcheck` 偶发失败：主角托管 AI 可能在检查期间抢先击杀样本怪（竞态，重跑即可）。
+
 ## 待迁移（按依赖顺序）
+
+0. **操控切换已完成**（见上面「本轮：操控切换与状态 HUD」）。
+   代码迁移到此收尾，剩工程项：**Android 导出**（导出预设 + 只复制被引用素材）。
 
 0. **世界快照与存档收尾已完成**（见上面「本轮：世界快照与存档」）。
    剩下的小尾巴：`prepareCombatRestore` 的逐项校验（原版按上阵名单清成员、校验技能 id）

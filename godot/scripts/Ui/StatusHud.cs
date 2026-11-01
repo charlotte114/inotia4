@@ -1,0 +1,304 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using InotiaStory.Domain.Combat;
+using InotiaStory.Domain.Content;
+
+namespace InotiaStory.Ui;
+
+/// <summary>一位成员的瞬时数值（原版 <c>MemberValues</c>：等级 + 三条槽）。</summary>
+public sealed record StatusMemberValues(int Level, int Health, int MaxHealth, int Mana, int MaxMana,
+    int Experience, int NextLevelExperience);
+
+/// <summary>
+/// 世界内状态 HUD（原版 <c>ui/phaser/status-hud.ts</c>）：左上主角大面板 + 其余成员的
+/// 队友面板。点队友面板切换操控者（原版 onSelect → world-combat.switchControl）；
+/// 大面板点击只找回焦点。目标窗口与状态图标（buffIcons）未迁，见 PORTING.md。
+/// </summary>
+public sealed partial class StatusHud : Control
+{
+    private StatusHudSkin _skin = null!;
+    private Func<string, Texture2D?> _texture = null!;
+    private Func<StatusMemberValues> _readControlled = null!;
+    private Func<IReadOnlyList<(string Id, StatusMemberValues Values, bool Living, string? Portrait)>> _readMembers = null!;
+    private Action<string> _onSelect = _ => { };
+
+    private Gauge? _health;
+    private Gauge? _mana;
+    private Gauge? _experience;
+    private Label? _level;
+
+    private sealed class MemberPanel
+    {
+        public required Control Root;
+        public required TextureRect Portrait;
+        public required Label Level;
+        public required Gauge Health;
+        public required Gauge Mana;
+        public required Gauge Experience;
+        public string? Id;
+    }
+
+    private readonly List<MemberPanel> _panels = [];
+
+    /// <summary>注入皮肤、贴图与数据源；必须在加入场景树之前调用。</summary>
+    public StatusHud Skin(StatusHudSkin skin, Func<string, Texture2D?> texture)
+    {
+        _skin = skin;
+        _texture = texture;
+        return this;
+    }
+
+    public StatusHud Data(Func<StatusMemberValues> readControlled,
+        Func<IReadOnlyList<(string Id, StatusMemberValues Values, bool Living, string? Portrait)>> readMembers,
+        Action<string> onSelect)
+    {
+        _readControlled = readControlled;
+        _readMembers = readMembers;
+        _onSelect = onSelect;
+        return this;
+    }
+
+    public override void _Ready()
+    {
+        MouseFilter = MouseFilterEnum.Ignore;
+        BuildPlayerPanel();
+        // 队友面板：槽位数就是上限（原版 member.slots），先建好、按需显隐。
+        foreach (var _ in _skin.Member.Slots)
+        {
+            var panel = BuildMemberPanel();
+            _panels.Add(panel);
+            AddChild(panel.Root);
+        }
+        Layout();
+    }
+
+    // ── 布局（原版 status-hud.layout：右上角大面板 + 其下竖排队友面板）──────
+
+    /// <summary>800×480 参考单位换算（原版 layout 的 size）。</summary>
+    private float HudScale => MathF.Min(960f / 800f, 640f / 480f);
+
+    private void Layout()
+    {
+        var size = HudScale;
+        // 大面板右上角：右缘对齐以素材可见边框为准（inset.right）。
+        var playerEdge = _skin.Player.Width - _skin.Player.Inset.Right;
+        _playerRoot.Position = new Vector2(960f - playerEdge * size, 0f);
+        _playerRoot.Scale = new Vector2(size, size);
+
+        // 队友列从大面板下缘往下排（原版 memberColumnLayout：行距先压缩、最后压缩面板）。
+        var count = _panels.Count(panel => panel.Root.Visible);        var columnGap = 10f * size;
+        var rowGap = 8f * size;
+        var start = _skin.Player.Height * size + columnGap;
+        var limit = 640f - 8f * size;
+        var available = MathF.Max(0f, limit - start);
+        var gap = count > 1 ? MathF.Min(rowGap, available / (count - 1)) : 0f;
+        var scale = count == 0 ? 1f
+            : MathF.Min(1f, MathF.Max(0f, (available - (count - 1) * gap) / (count * _skin.Member.Height * size)));
+        var memberEdge = _skin.Member.Width - _skin.Member.Inset.Right;
+        var row = _skin.Member.Height * size * scale;
+        var columnScale = size * scale;
+        var top = start;
+        foreach (var panel in _panels)
+        {
+            if (!panel.Root.Visible) continue;
+            panel.Root.Scale = new Vector2(columnScale, columnScale);
+            panel.Root.Position = new Vector2(960f - memberEdge * columnScale, top);
+            top += row + gap;
+        }
+    }
+
+    // ── 大面板 ────────────────────────────────────────────────────────────
+
+    private Control _playerRoot = null!;
+
+    private void BuildPlayerPanel()
+    {
+        var layout = _skin.Player;
+        _playerRoot = new Control
+        {
+            Size = new Vector2(layout.Width, layout.Height),
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        AddChild(_playerRoot);
+
+        // 头像在框体之下：框体压住头像下缘（原版同一叠法）。
+        var portrait = Picture(_skin.Assets.GetValueOrDefault("player-portrait"), layout.Portrait);
+        _playerRoot.AddChild(portrait);
+        var frame = Picture(_skin.Assets.GetValueOrDefault("player-frame"),
+            new Domain.Content.StatusRectSkin { Width = layout.Width, Height = layout.Height });
+        _playerRoot.AddChild(frame);
+
+        _level = HudText(17);
+        _level.Position = new Vector2(layout.Level.X + layout.Level.Width / 2f,
+            layout.Level.Y + layout.Level.Height / 2f);
+        _playerRoot.AddChild(_level);
+
+        _health = BuildGauge(_playerRoot, "health", layout.Gauges);
+        _mana = BuildGauge(_playerRoot, "mana", layout.Gauges);
+        _experience = BuildGauge(_playerRoot, "experience", layout.Gauges);
+    }
+
+    // ── 队友面板 ──────────────────────────────────────────────────────────
+
+    private MemberPanel BuildMemberPanel()
+    {
+        var layout = _skin.Member;
+        var root = new Control
+        {
+            Size = new Vector2(layout.Width, layout.Height),
+            MouseFilter = MouseFilterEnum.Stop,
+        };
+
+        var portrait = Picture(_skin.Assets.GetValueOrDefault("member-portrait"), layout.Portrait);
+        root.AddChild(portrait);
+        var frame = Picture(_skin.Assets.GetValueOrDefault("member-frame"),
+            new Domain.Content.StatusRectSkin { Width = layout.Width, Height = layout.Height });
+        root.AddChild(frame);
+
+        var level = HudText(14);
+        level.Position = new Vector2(layout.Level.X + layout.Level.Width / 2f,
+            layout.Level.Y + layout.Level.Height / 2f);
+        root.AddChild(level);
+
+        var panel = new MemberPanel
+        {
+            Root = root,
+            Portrait = portrait,
+            Level = level,
+            Health = BuildGauge(root, "health", layout.Gauges)!,
+            Mana = BuildGauge(root, "mana", layout.Gauges)!,
+            Experience = BuildGauge(root, "experience", layout.Gauges)!,
+        };
+
+        // 点面板切换操控（原版 memberPanel pointerup → onSelect）。
+        root.GuiInput += @event =>
+        {
+            if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } &&
+                panel.Id is { } id)
+                _onSelect(id);
+        };
+        return panel;
+    }
+
+    // ── 每帧调和 ──────────────────────────────────────────────────────────
+
+    /// <summary>写当前操控者的大面板与队友面板；数值没变的槽不重画（原版 Gauge 的 width 缓存）。</summary>
+    public void Refresh()
+    {
+        if (_health is null) return;
+        var controlled = _readControlled();
+        _health.Update(controlled.Health, controlled.MaxHealth);
+        _mana.Update(controlled.Mana, controlled.MaxMana);
+        _experience.Update(controlled.Experience, controlled.NextLevelExperience);
+        if (_level is not null) _level.Text = controlled.Level.ToString();
+
+        var members = _readMembers();
+        for (var index = 0; index < _panels.Count; index++)
+        {
+            var panel = _panels[index];
+            // 大面板常驻当前操控者；竖排只列其余成员（原版 memberPanelIds）。
+            if (index >= members.Count)
+            {
+                panel.Root.Visible = false;
+                panel.Id = null;
+                continue;
+            }
+
+            var (id, values, living, portrait) = members[index];
+            panel.Root.Visible = true;
+            panel.Id = id;
+            var texture = _texture(living ? portrait ?? _skin.Assets.GetValueOrDefault("member-portrait")
+                : _skin.Assets.GetValueOrDefault(id == "player" ? "player-portrait-down" : "member-portrait-down"));
+            if (texture is not null) panel.Portrait.Texture = texture;
+            panel.Level.Text = values.Level.ToString();
+            panel.Health.Update(values.Health, values.MaxHealth);
+            panel.Mana.Update(values.Mana, values.MaxMana);
+            panel.Experience.Update(values.Experience, values.NextLevelExperience);
+            panel.Root.Modulate = living ? Colors.White : new Color(1f, 1f, 1f, 0.55f);
+        }
+        Layout();
+    }
+
+    // ── 小部件 ────────────────────────────────────────────────────────────
+
+    private TextureRect Picture(string? path, Domain.Content.StatusRectSkin layout)
+    {
+        var rect = new TextureRect
+        {
+            Position = new Vector2(layout.X, layout.Y),
+            Size = new Vector2(layout.Width, layout.Height),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        var texture = path is null ? null : _texture(path);
+        if (texture is not null) rect.Texture = texture;
+        return rect;
+    }
+
+    private Gauge? BuildGauge(Control root, string kind, Dictionary<string, StatusGaugeSkin> gauges)
+    {
+        if (!gauges.TryGetValue(kind, out var layout)) return null;
+        string? Asset(string part) => _skin.Assets.GetValueOrDefault($"{kind}-{part}");
+        var gauge = new Gauge(layout, Asset, _texture);
+        root.AddChild(gauge.Fill);
+        root.AddChild(gauge.Start);
+        root.AddChild(gauge.End);
+        return gauge;
+    }
+
+    private static Label HudText(int size) => new()
+    {
+        Text = string.Empty,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+        MouseFilter = MouseFilterEnum.Ignore,
+    };
+
+    /// <summary>三段贴图的进度条（原版 Gauge）：填充按比例裁宽，端帽跟着填充右缘走。</summary>
+    private sealed class Gauge(StatusGaugeSkin layout, Func<string, string?> assetPath,
+        Func<string, Texture2D?> texture)
+    {
+        public readonly TextureRect Fill = Part(layout, assetPath, texture, "fill",
+            layout.X + layout.FillOffset, layout.FillWidth);
+        public readonly TextureRect Start = Part(layout, assetPath, texture, "start", layout.X, layout.StartWidth);
+        public readonly TextureRect End = Part(layout, assetPath, texture, "end",
+            layout.X + layout.FillOffset + layout.FillWidth, layout.EndWidth);
+
+        private float _width = -1f;
+
+        private static TextureRect Part(StatusGaugeSkin layout, Func<string, string?> assetPath,
+            Func<string, Texture2D?> texture, string part, float x, float width)
+        {
+            var rect = new TextureRect
+            {
+                Position = new Vector2(x, layout.Y),
+                Size = new Vector2(width, layout.Height),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.Scale,
+                MouseFilter = MouseFilterEnum.Ignore,
+            };
+            var path = assetPath(part);
+            var image = path is null ? null : texture(path);
+            if (image is not null) rect.Texture = image;
+            return rect;
+        }
+
+        public void Update(int value, int max)
+        {
+            // 原版 gaugeFillWidth：比例取整、空槽整条隐藏。
+            var width = max <= 0 ? 0f : layout.FillWidth * Math.Clamp((float)value / max, 0f, 1f);
+            if (MathF.Abs(width - _width) < 0.5f) return;
+            _width = width;
+            Fill.Size = new Vector2(width, layout.Height);
+            Fill.Position = new Vector2(layout.X + layout.FillOffset, layout.Y);
+            End.Position = new Vector2(layout.X + layout.FillOffset + width, layout.Y);
+            var visible = width > 0.5f;
+            Fill.Visible = visible;
+            Start.Visible = visible;
+            End.Visible = visible;
+        }
+    }
+}

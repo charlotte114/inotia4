@@ -43,6 +43,8 @@ public sealed class ContentLoader
     private ShopCatalog? _shops;
     private MenuPanelsCatalog? _menuPanels;
     private ControlSkinCatalog? _controlSkin;
+
+    private StatusHudSkin? _statusHud;
     private StoryInterfaceAssets? _interface;
     private StoryClassCatalog? _storyClasses;
     private CompanionCatalog? _companions;
@@ -161,6 +163,9 @@ public sealed class ContentLoader
 
     /// <summary>操作区皮肤（快捷位圆环、槽阴影、换组按钮）。技能页的快捷键登记屏要用。</summary>
     public ControlSkinCatalog ControlSkin => _controlSkin ??= Read<ControlSkinCatalog>("content/control-skin.json");
+
+    /// <summary>状态 HUD 皮肤（原版 <c>app.statusHud</c>）：主角大面板 + 队友面板的框与槽。</summary>
+    public StatusHudSkin StatusHud => _statusHud ??= Read<StatusHudSkin>("content/status-hud.json");
 
     /// <summary>剧情界面图（金币图标、对话框边、小地图）。</summary>
     public StoryInterfaceAssets Interface => _interface ??= Read<StoryInterfaceAssets>("content/story-interface.json");

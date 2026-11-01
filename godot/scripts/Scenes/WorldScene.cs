@@ -152,6 +152,44 @@ public partial class WorldScene : Node2D
         public bool Fallen;
     }
 
+    /// <summary>世界内状态 HUD（原版 <c>statusHud</c>）：大面板 + 队友面板，点击切操控。</summary>
+    private StatusHud? _statusHud;
+
+    /// <summary>主角的托管 AI（原版 <c>heroAi</c>）：操控不在主角身上时，主角自己跟队打怪。</summary>
+    private PartyController? _heroAi;
+
+    /// <summary>主角托管 AI 的跟随路径（原版 PartyPort.followPath 的回写）。</summary>
+    private Func<Vec2?>? _heroFollow;
+
+    /// <summary>当前操控的成员（原版 <c>controlledId</c>）：没有队伍时恒是主角。</summary>
+    private string ControlledId => _party?.ControlledId ?? PlayerCombatId;
+
+    /// <summary>当前操控成员的世界节点；操控者切给伙伴时镜头与输入都跟着它。</summary>
+    private ActorNode ControlledNode() =>
+        ControlledId == PlayerCombatId ? _player : FindAllyNode(ControlledId) ?? _player;
+
+    /// <summary>
+    /// 切换操控（原版 <c>switchControl</c>）：队伍换被控者后停掉旧被控者的走位与动作、
+    /// 取消全部成员 AI（下一逻辑帧各自重判），输入与镜头随之跟到新被控者身上。
+    /// </summary>
+    public bool SwitchControl(string id)
+    {
+        if (_party is null || !_party.SwitchControl(id)) return false;
+        _route = null;
+        _combatApproach = null;
+        _heroFollow = null;
+        foreach (var ally in _allies)
+        {
+            ally.Ai.Cancel();
+            ally.Node.HaltMotion();
+        }
+
+        _heroAi?.Cancel();
+        // 防按住：换人那一瞬按着的方向键不许立刻带着新被控者跑。
+        _awaitingInputRelease = true;
+        return true;
+    }
+
     /// <summary>
     /// 同步上阵伙伴的世界实体（原版 <c>syncAllies</c> 的同步化版本）。
     /// 落点以主角为锚点（原版 partyLanding 的整盒判定，用召唤落点同款环形扩散近似）；
@@ -170,6 +208,7 @@ public partial class WorldScene : Node2D
             if (active.Contains(ally.MemberId) && GodotObject.IsInstanceValid(ally.Node)) continue;
             if (GodotObject.IsInstanceValid(ally.Node)) ally.Node.QueueFree();
             ally.Ai.Dispose();
+            CombatRuntime.RemoveActor(ally.MemberId);
             _allies.Remove(ally);
         }
 
@@ -198,6 +237,8 @@ public partial class WorldScene : Node2D
             var attack = ResolveMemberAttack(companion.ClassId);
             var ai = new PartyController(memberId, port, new CombatController(memberId, attack, port));
             port.Ai = ai;
+            // 登记进常驻运行时：被控时手动普攻/技能走同一份 Request 入口（原版 partyControllers）。
+            CombatRuntime.RegisterActor(memberId, ai.CombatController);
             _allies.Add(new PartyAlly(node, memberId, ai, port));
             // 上场时就已经是零生命（读档/整队倒下后的成员）：按原版 markAlreadyFallen 收起来。
             if (!companion.Alive) MarkAllyFallen(node);
@@ -232,23 +273,32 @@ public partial class WorldScene : Node2D
     /// <summary>
     /// 伙伴的自动施法技能表（原版 <c>partySkillsFor</c>）：
     /// 职业技能表 × 成员配置的等级 × 伙伴成长块动作；蓝耗按当前属性修正。
+    /// 主角同一条路：技能配置在会话里（原版 skillConfiguration 的 player 分支）。
     /// </summary>
     public IReadOnlyList<EnemyPlayableSkill> PartySkillsFor(string memberId)
     {
-        var member = _party?.Get(memberId);
+        var isPlayer = memberId == PlayerCombatId;
+        var member = isPlayer ? null : _party?.Get(memberId);
+        var classId = isPlayer ? _classId : member?.ClassId;
         _battle ??= _loader.Battle;
-        var classDef = _battle.Classes.FirstOrDefault(@class => @class.Id == member?.ClassId);
-        if (member is null || classDef is null) return [];
+        var classDef = _battle.Classes.FirstOrDefault(@class => @class.Id == classId);
+        if (classDef is null) return [];
 
-        var loadout = member.Skills.Draft(_loader.Skills, member.ClassId);
+        // 技能等级：主角读会话技能配置，伙伴读自己的成长配置（原版 configuration().draft）。
+        var loadout = isPlayer
+            ? _skills?.Draft(_loader.Skills, _classId)
+            : member!.Skills.Draft(_loader.Skills, member.ClassId);
+        if (loadout is null) return [];
+
         // 频率按当前蓝量与配置走（原版 syncAiSkills：每帧 step 前刷新，蓝不够的降为 0）。
-        var mana = member.Player.Mana;
-        var frequencies = _party.AiFrequency(memberId);
+        var mana = isPlayer ? _hero?.Player.Mana ?? 0 : member!.Player.Mana;
+        var frequencies = _party?.AiFrequency(memberId) ?? [];
         var skills = new List<EnemyPlayableSkill>();
         foreach (var skillId in classDef.SkillIds)
         {
-            // 技能定义走伙伴成长块（原版 skillForMember 的 companion 分支）。
-            var skill = _loader.Skills.SkillForGrowth(skillId, companion: true);
+            // 技能定义走伙伴成长块（原版 skillForMember 的 companion 分支）；
+            // 主角原样取（原版 skillForGrowth 的 hero 分支）。
+            var skill = _loader.Skills.SkillForGrowth(skillId, companion: !isPlayer);
             var level = loadout.LevelOf(skillId);
             if (skill.Action is not { } action || level == 0) continue;
 
@@ -444,8 +494,100 @@ public partial class WorldScene : Node2D
         public int AttackRange() => 4;
     }
 
+    /// <summary>
+    /// 主角托管 AI 看到的队伍世界（原版 <c>createPartyController('player')</code> 的 PartyPort）。
+    /// 战斗行为（接近/出手/结算）全部复用 <see cref="PlayerCombatPort"/>——托管与手动共用同一份
+    /// 控制器；这里只补队伍 AI 需要的额外几件：队长、队伍战斗判定、技能表与跟随路径回写。
+    /// </summary>
+    private sealed class HeroPartyPort(WorldScene scene) : IPartyPort
+    {
+        public Combatant? Actor(string id) => scene.FindCombatant(id);
+
+        public IReadOnlyList<Combatant> Candidates() => scene.AllCombatants();
+
+        public bool IsAlive(string id) => scene.IsCombatantAlive(id);
+
+        public bool IsPaused() => scene.StoryPlaying;
+
+        public IActorCooldownPort Cooldowns => scene.CooldownsFor(WorldScene.PlayerCombatId);
+
+        public IReadOnlyList<PartyBuffSlot?>? PartySlots() => scene.PartyBuffSlots();
+
+        public int RangeBonusUnits(string id) => scene.AttributeOf(id, "attackRangeBonusUnits");
+
+        public int? HealScore(string id) => scene.HealScoreFor(id);
+
+        public IReadOnlyList<HealSlot>? HealCandidates() => scene.HealCandidatesFor();
+
+        public string Facing() => scene.PlayerFacing;
+
+        public void MoveToward(Vec2 position) => scene.ApproachCombatTarget(position);
+
+        public void Stop() => scene.StopCombatApproach();
+
+        public bool CanStand(Vec2 position, string? clearanceActorId = null) =>
+            scene.CanPlayerStandAt(position);
+
+        public Rect NavigationBounds() => scene.MapBounds;
+
+        public Action Play(CombatAction action, Action<int> frame, Action complete) =>
+            scene.PlayCombatAction(action, frame, complete);
+
+        public void Frame(CombatAction action, int index, Action<string, string?> contact,
+            SkillUnitsReady unitsReady, Action? areaContact = null) =>
+            scene.DispatchCombatFrame(action, index, contact, unitsReady, areaContact);
+
+        public void Contact(AttackContact contact) =>
+            scene.SettlePlayerContact(contact.TargetId, contact.Hand);
+
+        public SkillUnitOutcome Unit(SkillUnitHit hit) => scene.SkillUnit(hit);
+
+        public PreparedDamage? PrepareUnit(SkillUnitStart start) => scene.PrepareSkillUnit(start);
+
+        public void RunUnitSequence(Action work) => scene.RunInHitResolution(work);
+
+        public Combatant? Leader() => scene.FindCombatant(scene.ControlledId);
+
+        public string? FocusTarget() => null;
+
+        /// <summary>整队是否在战斗：与伙伴端口同一份战术观察（原版 awareness.inCombat）。</summary>
+        public bool InCombat() => scene.SummonAwareness.InCombat(scene.SummonNow);
+
+        public CounterattackMode Counterattack() =>
+            (CounterattackMode)Math.Clamp(scene._party?.HeroCounterattack ?? 2, 0, 2);
+
+        public int DamageCount() => 0;
+
+        public void FollowPath(Func<Vec2?> nextWaypoint) => scene._heroFollow = nextWaypoint;
+
+        /// <summary>跟随队长长时间没进展：把主角收到被控者身边（原版 catchUpFollower）。</summary>
+        public void Regroup()
+        {
+            scene._heroFollow = null;
+            var leader = Leader();
+            if (leader is null) return;
+            var landing = scene.NearestSummonSpot(leader.Position, scene._player.Definition.Collision);
+            if (landing is { } spot) scene.PlacePlayer(spot);
+        }
+
+        public IReadOnlyList<EnemyPlayableSkill> Skills() => scene.PartySkillsFor(WorldScene.PlayerCombatId);
+
+        public string? SkillKind(string id) => scene._party?.Catalog.AutoSkillKind(id);
+
+        public (int Health, int MaxHealth)? Vitals(string id) =>
+            scene.VitalsOf(id) is { } vitals ? (vitals.Health, vitals.MaxHealth) : null;
+
+        public bool Attacking(string id) =>
+            id == WorldScene.PlayerCombatId
+                ? scene.PlayerActionState == CombatState.Attacking
+                : scene._allies.FirstOrDefault(ally => ally.MemberId == id)?.Ai.ActionState() == CombatState.Attacking;
+
+        public int AttackRange() => 4;
+    }
+
     /// <summary>任务页：任务簿的只读分组视图。</summary>
     private QuestPanel? _questPanel;
+
 
     private readonly Session _session = new();
 
@@ -802,6 +944,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--interactcheck") >= 0) BeginInteractCheck();
         if (Array.IndexOf(arguments, "--allycheck") >= 0) BeginAllyCheck();
         if (Array.IndexOf(arguments, "--savecheck") >= 0) BeginSaveCheck();
+        if (Array.IndexOf(arguments, "--switchcheck") >= 0) BeginSwitchCheck();
         // --loadingshot：把加载页摆出来配 --shot 截图核对（正常流程它只在切图的一两帧里出现）。
         if (Array.IndexOf(arguments, "--loadingshot") >= 0)
             _loading?.Show("正在前往新的地方…", 0.35f);
@@ -1487,6 +1630,144 @@ public partial class WorldScene : Node2D
             GD.Print($"[savecheck] 未通过：{string.Join("；", problems)}");
             GetTree().Quit(1);
         }
+    }
+
+    /// <summary>
+    /// 无头验证操控切换（原版 switchControl + heroAi）：把操控切给伙伴 → 主角应被托管 AI
+    /// 拉着跟上来 → 普攻键打给被控的伙伴 → 切回主角。
+    /// </summary>
+    private async void BeginSwitchCheck()
+    {
+        var definitionId = _loader.Companions.Definitions
+            .FirstOrDefault(pair => pair.Value.SourceOrDefault == "story").Key;
+        if (definitionId is null)
+        {
+            GD.Print("[switchcheck] 内容里没有伙伴定义");
+            GetTree().Quit(1);
+            return;
+        }
+
+        try
+        {
+            _party?.JoinStory(definitionId);
+        }
+        catch (Exception error)
+        {
+            GD.Print($"[switchcheck] 伙伴入队失败：{error.Message}");
+            GetTree().Quit(1);
+            return;
+        }
+
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        SyncAllies();
+        var ally = _allies.FirstOrDefault();
+        if (ally is null)
+        {
+            GD.Print("[switchcheck] 伙伴实体没有上场");
+            GetTree().Quit(1);
+            return;
+        }
+
+        // —— 切给伙伴 ——
+        if (!SwitchControl(ally.MemberId) || ControlledId != ally.MemberId)
+        {
+            GD.Print("[switchcheck] 切换操控失败");
+            GetTree().Quit(1);
+            return;
+        }
+        GD.Print($"[switchcheck] 操控切给 {ally.MemberId}，主角 ({_position.X:F0},{_position.Y:F0})");
+
+        // 把伙伴挪到 120px 外的合法落点：主角应被托管 AI 拉着跟上来。
+        var moved = false;
+        for (var offset = 120f; offset <= 240f; offset += 8f)
+        {
+            var candidate = new Vec2(_position.X + offset, _position.Y);
+            var snapped = NearestSummonSpot(candidate, ally.Node.Definition.Collision);
+            if (snapped is not { } spot || GoalQuery.Distance(spot, _position) < 100f) continue;
+            ally.Node.Position = new Vector2(spot.X, spot.Y);
+            moved = true;
+            break;
+        }
+        if (!moved)
+        {
+            GD.Print("[switchcheck] 找不到 100px 外的合法落点");
+            GetTree().Quit(1);
+            return;
+        }
+        ally.Node.HaltMotion();
+        var heroPosBefore = new Vec2(_position.X, _position.Y);
+        var allyPos = new Vec2(ally.Node.Position.X, ally.Node.Position.Y);
+
+        for (var frame = 0; frame < 240; frame++)
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        var heroDrift = GoalQuery.Distance(new Vec2(_position.X, _position.Y), heroPosBefore);
+        var heroToAlly = GoalQuery.Distance(new Vec2(_position.X, _position.Y), allyPos);
+        GD.Print($"[switchcheck] 主角移动 {heroDrift:F0}px，距伙伴 {heroToAlly:F0}px，" +
+                 $"主角 AI {_heroAi?.ActionState().ToString() ?? "无"}");
+        if (heroDrift < 40f || heroToAlly > 72f)
+        {
+            GD.Print("[switchcheck] 主角没有跟上来（托管 AI 未生效）");
+            GetTree().Quit(1);
+            return;
+        }
+
+        // —— 普攻打给被控的伙伴 ——
+        // 挑离伙伴最近的活怪，落点必须真的贴上（搜索半径 64px 内），否则普攻请求会 no-target。
+        var target = _enemies.Where(enemy => !enemy.Dead)
+            .OrderBy(enemy => GoalQuery.Distance(new Vec2(ally.Node.Position.X, ally.Node.Position.Y),
+                new Vec2(enemy.Position.X, enemy.Position.Y)))
+            .FirstOrDefault();
+        if (target is not null)
+        {
+            var enemyHealthBefore = VitalsOf(target.CombatId)?.Health ?? 0;
+            var landed = false;
+            for (var attempt = 0; attempt < 3 && !landed; attempt++)
+            {
+                var nearEnemy = NearestSummonSpot(new Vec2(target.Position.X, target.Position.Y),
+                    ally.Node.Definition.Collision) ?? new Vec2(target.Position.X, target.Position.Y);
+                if (GoalQuery.Distance(nearEnemy,
+                        new Vec2(target.Position.X, target.Position.Y)) > 48f)
+                    continue;
+                ally.Node.Position = new Vector2(nearEnemy.X, nearEnemy.Y);
+                ally.Ai.Cancel();
+                for (var frame = 0; frame < 60; frame++)
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                var request = CombatRuntime.Request(ControlledId);
+                PlayerAttack();
+                var distance = GoalQuery.Distance(new Vec2(ally.Node.Position.X, ally.Node.Position.Y),
+                    new Vec2(target.Position.X, target.Position.Y));
+                GD.Print($"[switchcheck] 第 {attempt + 1} 次请求：{request.Reason ?? "started"}，" +
+                         $"距怪 {distance:F0}px，落点合法 {nearEnemy}");
+                for (var frame = 0; frame < 300; frame++)
+                {
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    if (_dealtDamage.Contains(ally.MemberId)) break;
+                }
+
+                landed = _dealtDamage.Contains(ally.MemberId);
+            }
+
+            var enemyHealthAfter = VitalsOf(target.CombatId)?.Health ?? 0;
+            GD.Print($"[switchcheck] 伙伴普攻：怪生命 {enemyHealthBefore}→{enemyHealthAfter}，" +
+                     $"伙伴 AI {ally.Ai.ActionState()}");
+            if (!landed)
+            {
+                GD.Print("[switchcheck] 被控伙伴的普攻没有落到怪身上");
+                GetTree().Quit(1);
+                return;
+            }
+        }
+
+        // —— 切回主角 ——
+        if (!SwitchControl(PlayerCombatId) || ControlledId != PlayerCombatId)
+        {
+            GD.Print("[switchcheck] 切回主角失败");
+            GetTree().Quit(1);
+            return;
+        }
+        GD.Print("[switchcheck] 通过");
+        if (!_hold) GetTree().Quit();
     }
 
     /// <summary>
@@ -2470,26 +2751,13 @@ public partial class WorldScene : Node2D
             else axis = Vec2.Zero;
         }
 
-        if (axis.X != 0f || axis.Y != 0f)
+        if (ControlledId != PlayerCombatId)
         {
-            _route = null;   // 手动输入优先，直接打断自动走位
-            _combatApproach = null;
-            var moved = Move(axis * (PlayerSpeed * seconds));
-            _player.UpdateMotion(axis, moved);
-        }
-        else if (_combatApproach is { } chase)
-        {
-            // 战斗追近（原版 movement.toward）：直线走，不走 A*。
-            _route = null;
-            FollowCombatApproach(chase, seconds);
-        }
-        else if (_route is not null)
-        {
-            FollowRoute(seconds * 1000f, seconds);
+            StepControlledMember(axis, seconds);
         }
         else
         {
-            _player.UpdateMotion(Vec2.Zero, false);
+            StepPlayerMotion(axis, seconds);
         }
 
         // 遭遇战不挡操作：剧本停在 waitEncounter 之后，世界照常跑，玩家自己打。
@@ -2528,14 +2796,14 @@ public partial class WorldScene : Node2D
             }
         }
 
-        // 镜头有三档优先级：剧本指定的固定点 > 剧本指定的跟随目标 > 玩家。
+        // 镜头有三档优先级：剧本指定的固定点 > 剧本指定的跟随目标 > 当前操控者。
         // 焦点演员可能刚被剧情退场释放（淡出结束时 QueueFree），碰之前必须验活。
         var focus = _stage.CameraFocus;
         _camera.GlobalPosition = _stage.CameraPoint is { } point
             ? new Vector2(point.X, point.Y)
             : focus is not null && GodotObject.IsInstanceValid(focus)
                 ? focus.GlobalPosition
-                : _player.GlobalPosition;
+                : ControlledNode().GlobalPosition;
     }
 
     /// <summary>临时：每 24 帧推一次空格，走真实输入管线验证「按键能不能翻页」。</summary>
@@ -2549,6 +2817,8 @@ public partial class WorldScene : Node2D
 
         // 上阵名单每帧对签名：剧情招募／队伍页换人后立即重建伙伴实体（原版 syncAllies 的轮询）。
         SyncAllies();
+        // 状态 HUD 每帧调和（原版 statusHud 的 refresh 挂会话订阅；这里直接按帧，数值没变不重画）。
+        _statusHud?.Refresh();
 
         if (_autoPress && ++_pressFrames % 8 == 0)
         {
@@ -2586,8 +2856,14 @@ public partial class WorldScene : Node2D
 
         if (_hud is null) return;
         var route = _route is null ? string.Empty : $"  →  {_route.State}";
-        var health = _arena || _waitingEncounter is not null || _enemies.Count > 0
-            ? $"  生命 {_playerHealth}/{_playerFighter.MaxHealth}  攻 {_panel.PhysicalAttack}  敌人 {_enemies.Count}"
+        // 生命行读当前操控者（原版大面板就是 controlledState）；不走 MemberViewOrPlayer，
+        // 免得菜单的选中成员被每帧的兜底改写。
+        var controlledView = PartyMembers.Of(_party, _hero, _loader.Campaign.Start.Actor,
+            _loader.World, _loader.StoryClasses, _loader.MenuPanels, ControlledId);
+        var health = controlledView is not null &&
+                     (_arena || _waitingEncounter is not null || _enemies.Count > 0)
+            ? $"  {controlledView.ActorName} 生命 {controlledView.Player.Health}/{controlledView.Player.MaxHealth}" +
+              $"  攻 {controlledView.Panel.PhysicalAttack}  敌人 {_enemies.Count}"
             : string.Empty;
         SetHudLine(_hud, $"{_map.Name}  v{_session.Visit}  {FacingLabel(_player.Facing)}  " +
                         $"({Mathf.RoundToInt(_position.X)}, {Mathf.RoundToInt(_position.Y)})" +
@@ -2629,6 +2905,34 @@ public partial class WorldScene : Node2D
     /// <summary>世界当前是否可操控：面板全关、没有对话框/选项/弹窗在前面挡着，剧情演出也没在播。</summary>
     private bool CanControl() =>
         !IsAnyPanelOpen() && !_storyPlaying && !_dialogue.Visible && !_choice.Visible && !_questPopup.Visible;
+
+    /// <summary>当前操控成员的瞬时数值（原版 <c>controlledState</c>：大面板读它）。</summary>
+    private StatusMemberValues ReadControlledValues()
+    {
+        var view = MemberViewOrPlayer(ControlledId);
+        return new StatusMemberValues(view.Level, view.Player.Health, view.Player.MaxHealth,
+            view.Player.Mana, view.Player.MaxMana, view.Player.Experience, view.Player.NextLevelExperience);
+    }
+
+    /// <summary>队友面板的名单：上阵成员里除当前操控者之外的每一位（原版 memberPanelIds）。</summary>
+    private IReadOnlyList<(string Id, StatusMemberValues Values, bool Living, string? Portrait)> ReadOtherMembers()
+    {
+        var list = new List<(string, StatusMemberValues, bool, string?)>();
+        foreach (var id in PartyMembers.ActiveIds(_party))
+        {
+            if (id == ControlledId) continue;
+            var view = PartyMembers.Of(_party, _hero, _loader.Campaign.Start.Actor,
+                _loader.World, _loader.StoryClasses, _loader.MenuPanels, id);
+            if (view is null) continue;
+            list.Add((id,
+                new StatusMemberValues(view.Level, view.Player.Health, view.Player.MaxHealth,
+                    view.Player.Mana, view.Player.MaxMana, view.Player.Experience, view.Player.NextLevelExperience),
+                _party?.Alive(id) ?? view.Player.Health > 0,
+                view.PartyIcon));
+        }
+
+        return list;
+    }
 
     /// <summary>点一格快捷位的物品：找到背包里第一件该物品的实例后走同一份 <c>bag.use</c>。
     /// 用不了（不满足使用条件）时把原因即时弹在屏幕下方（原版 <c>ui.showInstant</c>）。</summary>
@@ -3187,7 +3491,7 @@ public partial class WorldScene : Node2D
         foreach (var ally in _allies)
         {
             ally.Ai.Cancel();
-            CombatRuntime.Cancel(ally.MemberId);
+            CombatRuntime.RemoveActor(ally.MemberId);
         }
         _allies.Clear();
         _partySignature = string.Empty;
@@ -3228,6 +3532,8 @@ public partial class WorldScene : Node2D
         // 原版 world-enemies 的 WorldEnemyRoster 就是这样重建的。
         RebuildMapEnemies();
         if (_arena) SpawnArena();
+        // 主角控制器与托管 AI 随图就绪（原版 world-combat 建好了 heroAi 才开始跑帧）。
+        EnsurePlayerCombat();
         ApplyWorldRestore();
     }
 
@@ -3836,7 +4142,13 @@ public partial class WorldScene : Node2D
                 else if (!alive && !ally.Fallen) MemberDefeated(ally);
             }
             foreach (var ally in _allies)
+            {
+                // 被控的伙伴不跑 AI（原版 id===controlledId continue）：他此刻是玩家的手。
+                if (ally.MemberId == ControlledId) continue;
                 if (_party?.Alive(ally.MemberId) ?? true) ally.Ai.Step();
+            }
+            // 主角的托管 AI：操控不在主角身上且主角还活着（原版 heroAi?.step()）。
+            if (ControlledId != PlayerCombatId && _playerHealth > 0) _heroAi?.Step();
             foreach (var enemy in _enemies.ToList())
             {
                 if (enemy.Dead) continue;
@@ -3971,7 +4283,8 @@ public partial class WorldScene : Node2D
     {
         if (_storyPlaying) return;
         EnsurePlayerCombat();
-        CombatRuntime.Request(PlayerCombatId);
+        // 普攻打给当前操控者（原版 this.combat 就是 controlledId 的控制器）。
+        CombatRuntime.Request(ControlledId);
     }
 
     /// <summary>
@@ -6144,6 +6457,9 @@ public partial class WorldScene : Node2D
         var port = new PlayerCombatPort(this);
         _playerCombat = new CombatController(PlayerCombatId, _playerAttack, port);
         CombatRuntime.RegisterActor(PlayerCombatId, _playerCombat);
+        // 主角的托管 AI 与手动操控共用同一份控制器（原版 heroAi = PartyController('player', port, combat)）：
+        // 被控时它是主角的手，没被控时逻辑帧上由 Step 托管。
+        _heroAi ??= new PartyController(PlayerCombatId, new HeroPartyPort(this), _playerCombat);
     }
 
     // ── 技能施放（原版 world-combat.attack(key) 与冷却账本）──────────────────
@@ -6195,6 +6511,28 @@ public partial class WorldScene : Node2D
         var catalog = _loader.Skills;
         var definition = catalog.Skills.GetValueOrDefault(skillId);
         if (definition?.Action is null) return "no-skill";
+
+        // 被控者不是主角：走他的技能配置与控制器（原版 combat.attack(key) 同一份入口）。
+        if (ControlledId != PlayerCombatId)
+        {
+            var ally = _allies.FirstOrDefault(entry => entry.MemberId == ControlledId);
+            var member = _party?.Get(ControlledId);
+            if (ally is null || member is null) return "unavailable";
+            // 伙伴没有快捷栏装配表（IsEquipped 只在主角配置上）：学过就能放，记为差异。
+            var memberLevel = member.Skills.Draft(catalog, member.ClassId).LevelOf(skillId);
+            if (memberLevel < 1) return "not-equipped";
+            var memberPlayback = new SkillPlayback(skillId, definition.Action, memberLevel);
+            return ally.Ai.CombatController.RequestManualSkill(memberPlayback) switch
+            {
+                "busy" => "busy",
+                "unavailable" => "unavailable",
+                "no-mana" => "no-mana",
+                "cooldown" => "cooldown",
+                "no-target" => "no-target",
+                _ => null,
+            };
+        }
+
         if (_skills is null || !_skills.IsEquipped(skillId)) return "not-equipped";
 
         EnsurePlayerCombat();
@@ -7567,6 +7905,82 @@ public partial class WorldScene : Node2D
         return true;
     }
 
+    /// <summary>
+    /// 主角的物理步移动（原版 movement-world 的玩家那份）：手动优先，其次战斗接近，
+    /// 再是点击走位，最后是托管 AI 的跟随路径（<see cref="_heroFollow"/>）。
+    /// </summary>
+    private void StepPlayerMotion(Vec2 axis, float seconds)
+    {
+        if (axis.X != 0f || axis.Y != 0f)
+        {
+            // 手动输入优先，直接打断自动走位。
+            _route = null;
+            _combatApproach = null;
+            _heroFollow = null;
+            var moved = Move(axis * (PlayerSpeed * seconds));
+            _player.UpdateMotion(axis, moved);
+        }
+        else if (_combatApproach is { } chase)
+        {
+            // 战斗追近（原版 movement.toward）：直线走，不走 A*。
+            _route = null;
+            FollowCombatApproach(chase, seconds);
+        }
+        else if (_route is not null)
+        {
+            FollowRoute(seconds * 1000f, seconds);
+        }
+        else if (_heroFollow?.Invoke() is { } waypoint)
+        {
+            // 托管 AI 的跟随路径（原版 movement.followPath）：走 Move 同一条碰撞与落账管线。
+            var toTarget = waypoint - _position;
+            var distance = toTarget.Length;
+            if (distance <= 0.5f)
+            {
+                _player.UpdateMotion(Vec2.Zero, false);
+                return;
+            }
+
+            var direction = new Vec2(toTarget.X / distance, toTarget.Y / distance);
+            var step = MathF.Min(distance, PlayerSpeed * seconds);
+            var moved = Move(direction * step);
+            _player.UpdateMotion(direction, moved);
+        }
+        else
+        {
+            _player.UpdateMotion(Vec2.Zero, false);
+        }
+    }
+
+    /// <summary>
+    /// 操控在伙伴身上时的物理步（原版输入与移动层都指向 controlledVisual）：
+    /// 方向键带格子碰撞地推伙伴节点；主角由托管 AI 驱动（战斗接近走
+    /// <see cref="_combatApproach"/>，跟随走 <see cref="_heroFollow"/>）。
+    /// </summary>
+    private void StepControlledMember(Vec2 axis, float seconds)
+    {
+        var allyNode = FindAllyNode(ControlledId);
+        if (allyNode is not null)
+        {
+            if (axis.X != 0f || axis.Y != 0f)
+            {
+                // 手动推伙伴：按键清掉 AI 的移动意图（他此刻不被 AI 步进，不会抢）。
+                allyNode.HaltMotion();
+                var from = new Vec2(allyNode.Position.X, allyNode.Position.Y);
+                var applied = MovementSolver.Step(_grid, from, axis * (PlayerSpeed * seconds));
+                var moved = applied.X != 0f || applied.Y != 0f;
+                if (moved) allyNode.Position = new Vector2(from.X + applied.X, from.Y + applied.Y);
+                allyNode.UpdateMotion(axis, moved);
+            }
+            else
+            {
+                allyNode.StepMotion(PlayerSpeed * seconds);
+            }
+        }
+
+        StepPlayerMotion(Vec2.Zero, seconds);
+    }
+
     private void FollowRoute(float deltaMs, float seconds)
     {
         var waypoint = _route!.Next(_position, deltaMs);
@@ -7710,6 +8124,18 @@ public partial class WorldScene : Node2D
             })
             .Preferences(_controlLayout);
         layer.AddChild(_actionControls);
+
+        // 状态 HUD（原版 statusHud）：左上大面板读当前操控者，队友面板点击切换操控。
+        _statusHud = new StatusHud { Name = "StatusHud" }
+            .Skin(_loader.StatusHud, path => _heroLease.Texture(path))
+            .Data(
+                ReadControlledValues,
+                ReadOtherMembers,
+                id =>
+                {
+                    if (CanControl()) SwitchControl(id);
+                });
+        layer.AddChild(_statusHud);
 
         // 快捷物品用不了的即时提示（原版 app.ui.showInstant 的 toast）。
         _hudNotice = new Label
