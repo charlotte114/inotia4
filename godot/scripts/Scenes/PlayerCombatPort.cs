@@ -27,6 +27,9 @@ public sealed class PlayerCombatPort(WorldScene scene) : ICombatPort
     /// <summary>治疗选人：主角一方的候选池（原版 <c>healCandidates</c>）。</summary>
     public IReadOnlyList<HealSlot> HealCandidates() => scene.HealCandidatesFor();
 
+    /// <summary>固定三队伍槽（原版 <c>partyBuffSlots</c>）；队伍成员还没有世界实体，只有主角一槽。</summary>
+    public IReadOnlyList<PartyBuffSlot?>? PartySlots() => scene.PartyBuffSlots();
+
     /// <summary>治疗评分（原版 <c>healScoreFor</c>）。</summary>
     public int? HealScore(string id) => scene.HealScoreFor(id);
 

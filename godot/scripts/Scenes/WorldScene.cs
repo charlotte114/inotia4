@@ -183,6 +183,12 @@ public partial class WorldScene : Node2D
 
     private ColorRect _fade = null!;
 
+    /// <summary>加载页（原版 formal-ui 的 loadingState 模态层）；切图与读档时盖在黑场之上。</summary>
+    private InotiaStory.Ui.LoadingOverlay? _loading;
+
+    /// <summary>正在换图（原版 <c>loadingWorld</c>）：加载排进下一帧之后、落地之前，出口与再切图一律挡住。</summary>
+    private bool _loadingWorld;
+
     private Node2D _entities = null!;
 
     // ── 剧情 ──────────────────────────────────────────────────────────────
@@ -488,6 +494,9 @@ public partial class WorldScene : Node2D
 
         if (Array.IndexOf(arguments, "--exitcheck") >= 0) BeginExitCheck();
         if (Array.IndexOf(arguments, "--interactcheck") >= 0) BeginInteractCheck();
+        // --loadingshot：把加载页摆出来配 --shot 截图核对（正常流程它只在切图的一两帧里出现）。
+        if (Array.IndexOf(arguments, "--loadingshot") >= 0)
+            _loading?.Show("正在前往新的地方…", 0.35f);
         if (Array.IndexOf(arguments, "--craftcheck") >= 0) BeginCraftCheck();
         if (Array.IndexOf(arguments, "--chestcheck") >= 0) BeginChestCheck();
         if (Array.IndexOf(arguments, "--storycheck") >= 0) BeginStoryCheck();
@@ -2207,7 +2216,7 @@ public partial class WorldScene : Node2D
     /// Godot 版没有场景替换管线，先做原地恢复——世界快照（敌人、宝箱、剧情现场）
     /// 不在存档里，进图后是初始状态，这是已知差异。成功返回 null，失败返回提示。
     /// </summary>
-    private string? LoadFromSlot(SaveSlotRef reference)
+    private string? LoadFromSlot(SaveSlotRef reference, bool showLoading = false)
     {
         if (_saveSlots.Inspect(reference) is not SlotReading.Ok ok)
             return "存档读取失败。";
@@ -2227,7 +2236,13 @@ public partial class WorldScene : Node2D
 
             SaveGameStore.RestoreSaveGame(_session, prepared.Game);
             _currentSaveSlot = reference.IsAuto ? _currentSaveSlot : reference;
-            LoadMap(prepared.MapId, new Vec2((float)prepared.X, (float)prepared.Y), prepared.Facing);
+            // 开局读档（--continue／标题页）在 _Ready 里同步进图，回归链路依赖它立刻就绪；
+            // 游戏内系统页读档走加载页，下一帧再建图（原版两路都在 ui.loading 的遮盖下）。
+            if (showLoading)
+                LoadMapWithLoading(prepared.MapId, new Vec2((float)prepared.X, (float)prepared.Y),
+                    prepared.Facing, "正在读取存档…", 0f);
+            else
+                LoadMap(prepared.MapId, new Vec2((float)prepared.X, (float)prepared.Y), prepared.Facing);
             return null;
         }
         catch (Exception error)
@@ -2556,6 +2571,30 @@ public partial class WorldScene : Node2D
         if (_arena) SpawnArena();
     }
 
+    /// <summary>
+    /// 玩家侧的换图入口（原版 changeMap/gmTravel：先 <c>ui.loading('正在前往新的地方…')</c>
+    /// 再重启场景）。先让加载页画出来，下一帧再做同步的建图——贴图解码就在那一帧里，
+    /// 加载页因此至少能停留一帧；真正的逐段进度原版来自异步素材加载，这里没有，记为差异。
+    /// </summary>
+    private void LoadMapWithLoading(string mapId, Vec2 spawn, string facing, string label, float progress)
+    {
+        if (_loadingWorld) return;
+        _loadingWorld = true;
+        _loading?.Show(label, progress);
+        Callable.From(() =>
+        {
+            _loadingWorld = false;
+            try
+            {
+                LoadMap(mapId, spawn, facing);
+            }
+            finally
+            {
+                _loading?.HideOverlay();
+            }
+        }).CallDeferred();
+    }
+
     // ── 战斗 ──────────────────────────────────────────────────────────────
 
     /// <summary>
@@ -2737,7 +2776,7 @@ public partial class WorldScene : Node2D
             _saveSlots, _loader.MenuPanels, _loader.Interface.Assets,
             path => _heroLease.Texture(path),
             CaptureSaveGame,
-            LoadFromSlot,
+            reference => LoadFromSlot(reference, true),
             Saved: reference => _currentSaveSlot = reference,
             Deleted: reference =>
             {
@@ -4223,6 +4262,13 @@ public partial class WorldScene : Node2D
         return HealTarget.Score(value.Health, value.MaxHealth, _dealtDamage.Contains(id));
     }
 
+    /// <summary>
+    /// 固定三队伍槽的接收者（原版 <c>partyBuffSlots</c>）。队伍成员还没有世界实体，
+    /// 目前只有主角一槽；召唤物不进这份名单（它们只进治疗候选，原版同）。
+    /// </summary>
+    public IReadOnlyList<PartyBuffSlot?> PartyBuffSlots() =>
+        [new PartyBuffSlot(PlayerCombatant(), _playerHealth > 0 || _hits.IsAwaitingDefeat(PlayerCombatId), true)];
+
     /// <summary>治疗候选（原版 <c>healCandidates</c>）：三队伍槽在前，之后是同阵营召唤物。</summary>
     public IReadOnlyList<HealSlot> HealCandidatesFor()
     {
@@ -4497,6 +4543,8 @@ public partial class WorldScene : Node2D
         public Combatant? Actor(string id) => scene.FindCombatant(id);
 
         public IReadOnlyList<Combatant> Candidates() => scene.AllCombatants();
+
+        public IReadOnlyList<PartyBuffSlot?>? PartySlots() => scene.PartyBuffSlots();
 
         public bool IsPaused() => false;
 
@@ -6672,6 +6720,7 @@ public partial class WorldScene : Node2D
 
     public void TravelWorld(string mapId, float x, float y, string facing)
     {
+        if (_loadingWorld) return;
         if (_stage.Active)
         {
             ShowStageForTravel(mapId, x, y, facing);
@@ -6680,7 +6729,7 @@ public partial class WorldScene : Node2D
 
         var target = _loader.LoadMap(mapId);
         var spawn = FindStandable(new CollisionGrid(target), new Vec2(x, y));
-        LoadMap(mapId, spawn, facing);
+        LoadMapWithLoading(mapId, spawn, facing, "正在前往新的地方…", 0f);
         TeleportPlayer(new Vec2(x, y), facing);
     }
 
@@ -6766,11 +6815,11 @@ public partial class WorldScene : Node2D
         foreach (var exit in _map.Exits)
         {
             // 剧情可以把出口关掉（原版 exitEnabled）：关着的那格踩上去也不走。
-            if (!_session.StoryWorld.ExitEnabled(_map.Id, exit)) continue;
+            if (_loadingWorld || !_session.StoryWorld.ExitEnabled(_map.Id, exit)) continue;
             if (!OverlapsFoot(_position, exit)) continue;
 
             var spawn = new Vec2(exit.Spawn.X, exit.Spawn.Y);
-            LoadMap(exit.Destination, spawn, exit.Facing);
+            LoadMapWithLoading(exit.Destination, spawn, exit.Facing, "正在前往新的地方…", 0f);
             _exitLocked = true;
             _exitLockAnchor = spawn;
             return;
@@ -6886,6 +6935,10 @@ public partial class WorldScene : Node2D
         };
         _fade.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         layer.AddChild(_fade);
+
+        // 加载页盖在黑场之上：文字与进度条按原版 960×640 稿摆位（stretch 模式自动缩放）。
+        _loading = new InotiaStory.Ui.LoadingOverlay { Name = "Loading" };
+        layer.AddChild(_loading);
 
         // 对话框放在黑场之上：淡入淡出只盖画面，不该把台词一起盖掉。
         _dialogue = new DialogueBox { Name = "Dialogue", AutoAdvance = _autoStory };

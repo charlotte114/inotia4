@@ -1814,15 +1814,45 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 与 `captureState`/`restoreState` 已就绪待接；`summonedBySkill` 字段缺席；`displayOnlyReason` 未解析（
 `autonomousTarget` 按 aggression != none 判定）。
 
+## 本轮：伙伴槽与加载页（对照 `world-combat.partyBuffSlots` 与 formal-ui 的 loadingState）
+
+**伙伴槽**：`ICombatPort.PartySlots()`（固定三队伍槽的接收者，原版 `partyBuffSlots`）此前是缺省
+null——「party／party-ally」的捕获目标因此永远落空。现在主角控制器与敌人端口都实现了它：
+当前队伍只有主角一槽（`active = 生命 > 0 或命中结算正在等死`，`hasDisplay = true`），
+召唤物不进这份名单（原版同，只进治疗候选）。TS 第 1310 行那份属于未迁的队伍 AI 端口，
+等伙伴进战斗那轮一起接。固定三槽的上阵名单（`activePartySlots`）此前已就位。
+
+**加载页**：新增 `Ui/LoadingOverlay.cs`——原版 formal-ui 里 `ui.loadingState` 的模态层：
+全屏黑幕、说明文字 (480,476) 居中、560×5 进度条 (200,531)（轨道 `0xeee2cc` 30%、填充 `0xe2c88d`）。
+三个玩家侧入口改走「先显示、下一帧再建图」：
+
+| 原项目 | 这里 |
+|---|---|
+| `changeMap` 的 `ui.loading('正在前往新的地方…')` | 走出口触发，`LoadMapWithLoading` 排进下一帧 |
+| `gmTravel` 同上 | `TravelWorld`（剧情 travel 命令与 GM 传送共用） |
+| 存读档的 `ui.loading('正在读取存档…')` | 游戏内系统页读档走加载页；开局读档（`--continue`／标题页）保持 `_Ready` 同步进图，回归链路依赖它立刻就绪 |
+
+换图期间 `_loadingWorld` 挡住出口重入与再切图（原版 `loadingWorld` 同义）。
+调试旗标 `--loadingshot` 把加载页摆出来配 `--shot` 截图核对。
+
+**差异**：原版的进度来自异步素材加载的真实百分比（0.5 起步、逐段推进）；Godot 建图是同步的，
+进度条只有起步一档，加载页停留的时间就是建图那一帧的实际时长。「重新加载／返回主菜单」按钮
+没搬——失败重试的入口（`loadingState.retry`）在这条链路上还没有对应物。
+
+验证：域测试 265 条全绿；`--autoplay --exitcheck`、`--continue auto --exitcheck`、`--storycheck`、
+`--attackcheck`、`--enemycheck` 全过；窗口截图核对加载页版面（`--loadingshot --shot`）。
+
 ## 待迁移（按依赖顺序）
 
 1. ~~技能分支与效果端口~~：**本轮已完成**（见上面「本轮：技能单元结算与技能施放」）。
-   召唤物的受命 AI 也已接上（见上面「本轮：召唤物受命 AI」）；还剩伙伴槽。
+   召唤物的受命 AI 与队伍槽接收者（`PartySlots`）也已接上（见「本轮：召唤物受命 AI」
+   与「本轮：伙伴槽与加载页」）；还剩队伍 AI（伙伴进战斗，`party-ai.ts` 整块）。
 2. ~~音频系统~~：**本轮已完成**，见上面的「本轮：音频系统」。
 3. ~~商店页剩下的两处~~：**本轮已补 `objective`**——`MapEntity`／`StoryEntityState` 都解析了它，
    商人判定按原版三条并列（商店 id + 没有 objective + 任务槽没压过来），交互候选也按它提优先级。
    拖动与长按连加仍按原版口径不做（原版 `count-left/right` 只认点击）。
-4. **加载页**。当前切图只有 0.28 秒黑场，贴图解码是同步的，大地图会有一下卡顿。
+4. ~~加载页~~：**本轮已完成**，见上面的「本轮：伙伴槽与加载页」。
+   还欠的是异步素材加载的真实进度与失败重试按钮。
 5. **存档的收尾**。域层、自动存档、系统页存／读／改名／删除、游戏内读档（原地恢复）
    都已搬完；**读档开局已通**，入口就是标题页（原版 menu scene 的存档列表）；
    `--continue <槽>` 与 `--titleplay <槽|new>` 保留为调试旗标。
