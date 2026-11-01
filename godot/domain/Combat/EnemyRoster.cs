@@ -126,7 +126,7 @@ public class EnemyRoster
             BoundedHealth(placed.Mana ?? stats.MaxMana, stats.MaxMana));
     }
 
-    public void SetEnemyHealth(string key, int value, Content.EnemyDefinition definition)
+    public virtual void SetEnemyHealth(string key, int value, Content.EnemyDefinition definition)
     {
         var placed = _enemies.FirstOrDefault(enemy => enemy.Key == key && enemy.EnemyId == definition.Id);
         var snapshot = EnemySnapshot(key, definition);
@@ -138,7 +138,7 @@ public class EnemyRoster
         Notify();
     }
 
-    public void SetEnemyMana(string key, int value, Content.EnemyDefinition definition)
+    public virtual void SetEnemyMana(string key, int value, Content.EnemyDefinition definition)
     {
         var placed = _enemies.FirstOrDefault(enemy => enemy.Key == key && enemy.EnemyId == definition.Id);
         var snapshot = EnemySnapshot(key, definition);
@@ -153,7 +153,7 @@ public class EnemyRoster
     /// <summary>
     /// 改模拟队伍人数：先算好全部新血量，再一次性写入，订阅者读到的血量与上限保持一致。
     /// </summary>
-    public void SetPartySize(int size, IReadOnlyList<Content.EnemyDefinition> definitions)
+    public virtual void SetPartySize(int size, IReadOnlyList<Content.EnemyDefinition> definitions)
     {
         EnemyStatsCalculator.PartySize(size);
         if (size == _partySize) return;

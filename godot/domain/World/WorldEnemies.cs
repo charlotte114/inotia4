@@ -362,6 +362,35 @@ public sealed class WorldEnemyRoster : EnemyRoster
     /// <summary>血魔改动同步写回会话（原版覆写 setEnemyHealth／setEnemyMana 的用意）。</summary>
     public void SetEnemyVitals(string key, int health, int mana) => _session.SetEnemyVitals(key, health, mana);
 
+    public override void SetEnemyHealth(string key, int value, EnemyDefinition definition)
+    {
+        base.SetEnemyHealth(key, value, definition);
+        PersistVitals(key, definition);
+    }
+
+    public override void SetEnemyMana(string key, int value, EnemyDefinition definition)
+    {
+        base.SetEnemyMana(key, value, definition);
+        PersistVitals(key, definition);
+    }
+
+    public override void SetPartySize(int size, IReadOnlyList<EnemyDefinition> definitions)
+    {
+        if (size == PartySize) return;
+        base.SetPartySize(size, definitions);
+        foreach (var placed in Enemies)
+        {
+            var definition = definitions.FirstOrDefault(enemy => enemy.Id == placed.EnemyId);
+            if (definition is not null) PersistVitals(placed.Key, definition);
+        }
+    }
+
+    private void PersistVitals(string key, EnemyDefinition definition)
+    {
+        var snapshot = EnemySnapshot(key, definition, _session.Hero?.Level ?? 1);
+        if (snapshot is not null) _session.SetEnemyVitals(key, snapshot.Health, snapshot.Mana);
+    }
+
     /// <summary>把刷怪点转成会话要的 <see cref="EnemySpawn"/>（判定可生成、记死亡都用它）。</summary>
     public static EnemySpawn ToEnemySpawn(WorldSpawn spawn) => new()
     {
