@@ -279,6 +279,8 @@ public sealed class CombatRuntime
     public Action Play(CombatAction action, ActionTiming timing, Action<int> frame, Action complete)
     {
         if (_closed) throw new InvalidOperationException("战斗运行实例已关闭");
+        if (timing.SourceFrames < 1 || !float.IsFinite(timing.FrameDurationMs) || timing.FrameDurationMs <= 0)
+            throw new ArgumentException("战斗动作周期无效", nameof(timing));
 
         var frames = action.Skill is { } skill
             ? SkillActionRules.SkillSequence(skill.Action, skill.Level ?? 1, timing.SourceFrames).Length
