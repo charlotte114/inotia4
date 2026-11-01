@@ -5,8 +5,8 @@ using InotiaStory.Domain.Combat;
 namespace InotiaStory.Domain.Content;
 
 /// <summary>
-/// battle.json 里战斗相关的部分。目前取敌人与普攻规则（<c>basicAttacks</c> + 职业绑定），
-/// 技能表与效果表后续再接。
+/// battle.json 里战斗相关的部分：敌人、普攻规则（<c>basicAttacks</c> + 职业绑定）、
+/// 特效索引（<c>attackEffects</c>）与命中反馈素材（<c>feedback</c>）。
 /// </summary>
 public sealed class BattleContent
 {
@@ -18,6 +18,80 @@ public sealed class BattleContent
 
     /// <summary>职业的战斗定义。这一轮只取外观与普攻绑定，技能表在技能系统那一轮接。</summary>
     [JsonPropertyName("classes")] public BattleClassDefinition[] Classes { get; init; } = Array.Empty<BattleClassDefinition>();
+
+    /// <summary>
+    /// 特效索引：特效名 → 四个方向的片段。技能与普攻里的 <c>effect</c> 字段按它取素材。
+    /// 对应原版 <c>BattleCatalog.attackEffects</c>（158 条）。
+    /// </summary>
+    [JsonPropertyName("attackEffects")]
+    public Dictionary<string, EffectDirections> AttackEffects { get; init; } = new();
+
+    /// <summary>命中反馈素材（数字、冲击、暴击光环等）。对应原版 <c>battleCatalog.feedback</c>。</summary>
+    [JsonPropertyName("feedback")] public BattleFeedbackDefinition? Feedback { get; init; }
+
+    /// <summary>
+    /// 取一个特效在指定朝向上的片段；没有这个朝向时退回 <c>south</c>，
+    /// 两者都没有返回 <c>null</c>（原版也是按方向取、取不到就不画）。
+    /// </summary>
+    public EffectClip? EffectClip(string effect, string facing)
+    {
+        if (!AttackEffects.TryGetValue(effect, out var directions)) return null;
+        if (directions.Clips.TryGetValue(facing, out var clip)) return clip;
+        return directions.Clips.GetValueOrDefault("south");
+    }
+}
+
+/// <summary>一个特效的四向片段（原版 <c>attackEffects[name].clips</c>）。</summary>
+public sealed class EffectDirections
+{
+    [JsonPropertyName("clips")] public Dictionary<string, EffectClip> Clips { get; init; } = new();
+}
+
+/// <summary>
+/// 命中反馈素材。对应原版 <c>battleCatalog.feedback</c>：伤害数字、普通／技能／暴击冲击、
+/// 暴击光环与爆闪、落空特效、震屏偏移。
+/// </summary>
+public sealed class BattleFeedbackDefinition
+{
+    /// <summary>伤害数字按阵营分五组（敌方／敌方暴击／我方／我方暴击／落空）。</summary>
+    [JsonPropertyName("digits")] public BattleDamageDigits Digits { get; init; } = new();
+
+    [JsonPropertyName("normalImpacts")] public string[] NormalImpacts { get; init; } = [];
+
+    [JsonPropertyName("skillImpact")] public string? SkillImpact { get; init; }
+
+    [JsonPropertyName("criticalImpact")] public string? CriticalImpact { get; init; }
+
+    [JsonPropertyName("criticalRing")] public string? CriticalRing { get; init; }
+
+    [JsonPropertyName("criticalBursts")] public string[] CriticalBursts { get; init; } = [];
+
+    [JsonPropertyName("missEffect")] public string? MissEffect { get; init; }
+
+    /// <summary>暴击震屏的位移偏移表，逐帧取。</summary>
+    [JsonPropertyName("shakeOffsets")] public BattleShakeOffset[] ShakeOffsets { get; init; } = [];
+}
+
+/// <summary>伤害数字素材池。对应原版 <c>feedback.digits</c> 的五个键。</summary>
+public sealed class BattleDamageDigits
+{
+    [JsonPropertyName("enemy")] public string[] Enemy { get; init; } = [];
+
+    [JsonPropertyName("enemyCritical")] public string[] EnemyCritical { get; init; } = [];
+
+    [JsonPropertyName("party")] public string[] Party { get; init; } = [];
+
+    [JsonPropertyName("partyCritical")] public string[] PartyCritical { get; init; } = [];
+
+    [JsonPropertyName("miss")] public string[] Miss { get; init; } = [];
+}
+
+/// <summary>一帧震屏偏移。对应原版 <c>feedback.shakeOffsets</c> 里的 <c>Point</c>。</summary>
+public sealed class BattleShakeOffset
+{
+    [JsonPropertyName("x")] public float X { get; init; }
+
+    [JsonPropertyName("y")] public float Y { get; init; }
 }
 
 /// <summary>

@@ -5332,6 +5332,43 @@ run.Case("普攻解析：真实职业按绑定取规则与四向序列", () =>
     run.Equal(0, failures.Length, $"普攻规则缺失的敌人：{string.Join(",", failures)}");
 });
 
+run.Case("特效索引与命中反馈：真实内容按四向片段与五组数字解析", () =>
+{
+    var root = FindContentRoot();
+    if (root is null)
+    {
+        Console.WriteLine("没找到 public/content，跳过特效索引用例");
+        return;
+    }
+
+    var battle = ReadBattle(root);
+    run.Equal(158, battle.AttackEffects.Count, "attackEffects 条数与内容一致");
+
+    // 普攻挥击这一条四个方向都在，且片段带层（绘制顺序就是层的顺序）。
+    run.True(battle.AttackEffects.TryGetValue("sword-swing", out var swing), "有 sword-swing");
+    run.Equal(4, swing!.Clips.Count, "四向齐全");
+    var south = battle.EffectClip("sword-swing", "south");
+    run.True(south is not null, "取得到 south 片段");
+    run.Equal(3, south!.Frames, "south 三帧");
+    run.Equal(38, south.FrameWidth);
+    run.True(south.Layers.Length >= 1, "片段至少一层");
+
+    // 没有这个朝向就退回 south；查不到的特效返回空，不抛错。
+    run.True(ReferenceEquals(battle.EffectClip("sword-swing", "up"), south), "未知朝向退回 south");
+    run.True(battle.EffectClip("sword-swing", "north") is not null, "north 存在");
+    run.True(battle.EffectClip("no-such-effect", "south") is null, "缺特效返回空");
+
+    var feedback = battle.Feedback;
+    run.True(feedback is not null, "feedback 解析出来了");
+    run.Equal(3, feedback!.Digits.Enemy.Length, "敌方数字三张");
+    run.Equal(1, feedback.Digits.Miss.Length, "落空数字一张");
+    run.Equal(5, feedback.NormalImpacts.Length);
+    run.Equal(4, feedback.CriticalBursts.Length);
+    run.Equal(6, feedback.ShakeOffsets.Length);
+    run.Equal(-6f, feedback.ShakeOffsets[0].X);
+    run.Equal(6f, feedback.ShakeOffsets[1].Y);
+});
+
 run.Case("普攻解析：绑定缺失与固定动画不匹配都要报错", () =>
 {
     var root = FindContentRoot();
