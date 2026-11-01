@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Godot;
 using InotiaStory.Application;
@@ -800,6 +801,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--exitcheck") >= 0) BeginExitCheck();
         if (Array.IndexOf(arguments, "--interactcheck") >= 0) BeginInteractCheck();
         if (Array.IndexOf(arguments, "--allycheck") >= 0) BeginAllyCheck();
+        if (Array.IndexOf(arguments, "--savecheck") >= 0) BeginSaveCheck();
         // --loadingshot：把加载页摆出来配 --shot 截图核对（正常流程它只在切图的一两帧里出现）。
         if (Array.IndexOf(arguments, "--loadingshot") >= 0)
             _loading?.Show("正在前往新的地方…", 0.35f);
@@ -1350,6 +1352,139 @@ public partial class WorldScene : Node2D
         else
         {
             GD.Print("[allycheck] 900 帧内战斗链没有跑通");
+            GetTree().Quit(1);
+        }
+    }
+
+    /// <summary>
+    /// 无头验证世界快照往返（原版 captureState/restoreState）：招募伙伴、制造可核对的
+    /// 世界状态（伙伴反击记仇、条件、敌人朝向），内存里捕获存档，扰动世界后整图恢复，
+    /// 逐项比对。全程不落盘，不碰真实存档槽。
+    /// </summary>
+    private async void BeginSaveCheck()
+    {
+        // —— 准备：招募一名剧情伙伴（与 allycheck 同源）——
+        var definitionId = _loader.Companions.Definitions
+            .FirstOrDefault(pair => pair.Value.SourceOrDefault == "story").Key;
+        if (definitionId is null)
+        {
+            GD.Print("[savecheck] 内容里没有伙伴定义");
+            GetTree().Quit(1);
+            return;
+        }
+
+        try
+        {
+            _party?.JoinStory(definitionId);
+        }
+        catch (Exception error)
+        {
+            GD.Print($"[savecheck] 伙伴入队失败：{error.Message}");
+            GetTree().Quit(1);
+            return;
+        }
+
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        SyncAllies();
+        var ally = _allies.FirstOrDefault();
+        if (ally is null)
+        {
+            GD.Print("[savecheck] 伙伴实体没有上场");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var target = _enemies.FirstOrDefault(enemy => !enemy.Dead);
+        if (target is null)
+        {
+            GD.Print("[savecheck] 本图没有活怪，快照往返缺敌人样本");
+            GetTree().Quit(1);
+            return;
+        }
+
+        // —— 制造可核对的世界状态 ——
+        // ① 伙伴的反击记仇指向这只怪（进 PartyControllerState.Retaliation）；
+        // ② 伙伴身上挂一个嘲讽条件（进 CombatConditionsState）；
+        // ③ 怪的朝向拧到 west（直接比对字段）。
+        ally.Ai.OnContact(new AttackContact(target.CombatId, ally.MemberId));
+        Conditions.ApplyStateFrames(ally.MemberId, "taunted", 600, target.CombatId);
+        target.SetFacing("west");
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        var allyPosBefore = new Vec2(ally.Node.Position.X, ally.Node.Position.Y);
+        var captured = CaptureSaveGame();
+        if (captured is null)
+        {
+            GD.Print("[savecheck] 捕获失败");
+            GetTree().Quit(1);
+            return;
+        }
+        GD.Print($"[savecheck] 捕获完成：{captured.Summary.MapId}，" +
+                 $"世界 {captured.World?.ToJsonString().Length ?? 0} 字节");
+
+        // —— 扰动：把世界改得面目全非 ——
+        var moved = false;
+        for (var offset = 48f; offset <= 240f; offset += 8f)
+        {
+            var candidate = new Vec2(_position.X - offset, _position.Y);
+            var snapped = NearestSummonSpot(candidate, ally.Node.Definition.Collision);
+            if (snapped is not { } spot || GoalQuery.Distance(spot, _position) < 40f) continue;
+            ally.Node.Position = new Vector2(spot.X, spot.Y);
+            moved = true;
+            break;
+        }
+        Conditions.RemoveState(ally.MemberId, "taunted");
+        target.SetFacing("north");
+        for (var frame = 0; frame < 30; frame++)
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        GD.Print($"[savecheck] 扰动完成：伙伴挪动 {moved}，条件已清，怪朝向 {target.Facing}");
+
+        // —— 恢复：走读档同一条管线（升级→会话恢复→建图→铺快照）——
+        try
+        {
+            var prepared = SavedGameUpgrades.PrepareSavedGame(captured, _loader.StoryClasses, _loader.World);
+            SaveGameStore.RestoreSaveGame(_session, prepared.Game);
+            _pendingWorldRestore = prepared.Game.World is null
+                ? null
+                : JsonSerializer.Deserialize<WorldSnapshotState>(prepared.Game.World, SaveGameStore.JsonOptions);
+            if (_pendingWorldRestore is { HasWorld: false }) _pendingWorldRestore = null;
+            LoadMap(prepared.MapId, new Vec2((float)prepared.X, (float)prepared.Y), prepared.Facing);
+        }
+        catch (Exception error)
+        {
+            GD.Print($"[savecheck] 恢复失败：{error.Message}");
+            GetTree().Quit(1);
+            return;
+        }
+
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var allyAfter = _allies.FirstOrDefault(entry => entry.MemberId == ally.MemberId);
+        var enemyAfter = _enemies.FirstOrDefault(entry => entry.CombatId == target.CombatId);
+        var problems = new List<string>();
+
+        if (allyAfter is null) problems.Add("伙伴没有重新上场");
+        else
+        {
+            var allyPosAfter = new Vec2(allyAfter.Node.Position.X, allyAfter.Node.Position.Y);
+            var drift = GoalQuery.Distance(allyPosAfter, allyPosBefore);
+            if (drift > 24f) problems.Add($"伙伴位置漂移 {drift:F0}px");
+            var retaliation = allyAfter.Ai.CaptureState().Retaliation;
+            if (retaliation != target.CombatId) problems.Add($"反击记仇丢失（现为 {retaliation ?? "无"}）");
+            var taunted = Conditions.Snapshot(ally.MemberId).Any(entry => entry.Id == "taunted");
+            if (!taunted) problems.Add("嘲讽条件没有恢复");
+        }
+
+        if (enemyAfter is null) problems.Add("样本怪没有重建");
+        else if (enemyAfter.Facing != "west") problems.Add($"怪的朝向没有恢复（现为 {enemyAfter.Facing}）");
+
+        if (problems.Count == 0)
+        {
+            GD.Print("[savecheck] 通过");
+            if (!_hold) GetTree().Quit();
+        }
+        else
+        {
+            GD.Print($"[savecheck] 未通过：{string.Join("；", problems)}");
             GetTree().Quit(1);
         }
     }
@@ -2651,13 +2786,72 @@ public partial class WorldScene : Node2D
 
     /// <summary>
     /// 摘要与快照的唯一捕获口：手动保存与自动存档共用（原版 <c>captureSaveRecord</c>）。
-    /// 世界还没就绪（换图、未进图）时返回 null；Godot 版暂无世界快照，先记最小落点。
+    /// 世界还没就绪（换图、未进图）时返回 null。
     /// </summary>
     private SaveGame? CaptureSaveGame()
     {
         if (_map is null) return null;
-        var world = SaveWorldPlaceholder.Location(_map.Id, _position.X, _position.Y, _player.Facing);
-        return SaveGameStore.CaptureSaveGame(_session, world, SaveSummaryOf());
+        return SaveGameStore.CaptureSaveGame(_session, CaptureWorldState(), SaveSummaryOf());
+    }
+
+    /// <summary>
+    /// 世界战斗快照（原版 <c>world-combat.captureState</c>）：条件、仇恨、成员位置与 AI、
+    /// 场上敌人（含召唤物寿命与 AI）。成员生命/装备在会话持久态里，这里不重复。
+    /// </summary>
+    private JsonNode? CaptureWorldState()
+    {
+        var state = new WorldSnapshotState
+        {
+            Location = new WorldLocationSaved
+            {
+                Map = _map!.Id,
+                X = _position.X,
+                Y = _position.Y,
+                Facing = _player.Facing,
+            },
+            Conditions = _conditions?.CaptureState(),
+            Threat = _threat?.CaptureState(),
+            Party = [],
+            Enemies = [],
+        };
+
+        // 队伍成员：主角记落点，伙伴记落点 + AI（跟随目标、反击记仇、寻路余路）。
+        state.Party.Add(new WorldMemberSaved
+        {
+            Id = PlayerCombatId,
+            X = _position.X,
+            Y = _position.Y,
+            Facing = _player.Facing,
+            Fallen = _playerHealth <= 0,
+        });
+        foreach (var ally in _allies)
+        {
+            if (_party?.Get(ally.MemberId) is not { } member) continue;
+            state.Party.Add(new WorldMemberSaved
+            {
+                Id = ally.MemberId,
+                X = ally.Node.Position.X,
+                Y = ally.Node.Position.Y,
+                Facing = ally.Node.Facing,
+                Fallen = !member.Alive,
+                Ai = ally.Ai.CaptureState(),
+            });
+        }
+
+        // 场上敌人：朝向、召唤剩余寿命与各自 AI 的记忆。
+        foreach (var enemy in _enemies)
+        {
+            state.Enemies.Add(new WorldEnemySaved
+            {
+                Id = enemy.CombatId,
+                Facing = enemy.Facing,
+                SummonRemainingMs = enemy.SummonRemainingMs,
+                EnemyAi = enemy.SummonAi is null ? enemy.Ai?.CaptureState() : null,
+                SummonAi = enemy.SummonAi?.CaptureState(),
+            });
+        }
+
+        return JsonSerializer.SerializeToNode(state, SaveGameStore.JsonOptions);
     }
 
     /// <summary>
@@ -2686,6 +2880,11 @@ public partial class WorldScene : Node2D
 
             SaveGameStore.RestoreSaveGame(_session, prepared.Game);
             _currentSaveSlot = reference.IsAuto ? _currentSaveSlot : reference;
+            // 世界快照（原版 install 里的 world-combat.restoreState）：建图完成后铺回去。
+            _pendingWorldRestore = prepared.Game.World is null
+                ? null
+                : JsonSerializer.Deserialize<WorldSnapshotState>(prepared.Game.World, SaveGameStore.JsonOptions);
+            if (_pendingWorldRestore is { HasWorld: false }) _pendingWorldRestore = null;
             // 开局读档（--continue／标题页）在 _Ready 里同步进图，回归链路依赖它立刻就绪；
             // 游戏内系统页读档走加载页，下一帧再建图（原版两路都在 ui.loading 的遮盖下）。
             if (showLoading)
@@ -2983,7 +3182,13 @@ public partial class WorldScene : Node2D
 
         if (_player.GetParent() is null) entities.AddChild(_player);
         else _player.Reparent(entities);
-        // 伙伴实体随地图层重建：旧图销毁时它们一起没了，这里按名册重新立起来。
+        // 伙伴实体随地图层重建：先取消各自的动作与运行时登记——旧节点马上随图层释放，
+        // 挂着的播放回调下一帧会摸到已释放的节点（原版 destroyAlly 的 ai.dispose() 同义）。
+        foreach (var ally in _allies)
+        {
+            ally.Ai.Cancel();
+            CombatRuntime.Cancel(ally.MemberId);
+        }
         _allies.Clear();
         _partySignature = string.Empty;
         SyncAllies();
@@ -3023,6 +3228,65 @@ public partial class WorldScene : Node2D
         // 原版 world-enemies 的 WorldEnemyRoster 就是这样重建的。
         RebuildMapEnemies();
         if (_arena) SpawnArena();
+        ApplyWorldRestore();
+    }
+
+    /// <summary>待恢复的世界快照（读档进图时置入，建图完成后消费一次）。</summary>
+    private WorldSnapshotState? _pendingWorldRestore;
+
+    /// <summary>
+    /// 把读档带来的世界快照铺回刚建好的地图（原版 <c>world-combat.restoreState</code>）：
+    /// 条件与仇恨账本整份替换，伙伴归位 + AI 记忆恢复，场上敌人恢复朝向与 AI。
+    /// 成员生命在会话态里已经恢复，这里只管世界侧。
+    /// </summary>
+    private void ApplyWorldRestore()
+    {
+        var state = _pendingWorldRestore;
+        _pendingWorldRestore = null;
+        if (state is null) return;
+
+        // 条件与仇恨（原版 conditions.restoreState／threat.restoreState 整份替换）。
+        if (state.Conditions is { } conditions) Conditions.RestoreState(conditions);
+        if (state.Threat is { } threat) ThreatSystem.RestoreState(threat);
+
+        // 队伍成员：主角的落点由 LoadMap 处理好了；伙伴按存档位置归位并恢复 AI。
+        // 换图后伙伴节点要等签名比对重建，这里先显式拉起来再铺位置。
+        SyncAllies();
+        foreach (var saved in state.Party)
+        {
+            if (saved.Id == PlayerCombatId) continue;
+            var ally = _allies.FirstOrDefault(entry => entry.MemberId == saved.Id);
+            if (ally is null) continue;
+            var landing = NearestSummonSpot(new Vec2((float)saved.X, (float)saved.Y),
+                ally.Node.Definition.Collision) ?? new Vec2((float)saved.X, (float)saved.Y);
+            ally.Node.Position = new Vector2(landing.X, landing.Y);
+            ally.Node.SetFacing(saved.Facing);
+            ally.Ai.RestoreState(saved.Ai);
+            // 存档里已经倒下的成员直接收起（原版 markAlreadyFallen）；活着的不用动。
+            if (saved.Fallen || _party is not { } party || !party.Alive(saved.Id))
+            {
+                ally.Fallen = true;
+                ally.Node.HaltMotion();
+                ally.Node.Visible = false;
+            }
+        }
+
+        // 场上敌人：按场上键对齐（CombatId 就是生成点键），恢复朝向、召唤寿命与 AI 记忆。
+        foreach (var saved in state.Enemies)
+        {
+            var enemy = _enemies.FirstOrDefault(entry => entry.CombatId == saved.Id);
+            if (enemy is null) continue;
+            enemy.SetFacing(saved.Facing);
+            enemy.SummonRemainingMs = saved.SummonRemainingMs;
+            if (saved.SummonAi is { } summonState)
+            {
+                enemy.SummonAi?.RestoreState(summonState);
+            }
+            else if (saved.EnemyAi is { } enemyState)
+            {
+                enemy.Ai?.RestoreState(enemyState);
+            }
+        }
     }
 
     /// <summary>
