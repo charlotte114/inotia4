@@ -103,12 +103,13 @@ public static class WorldCommands
                 return;
 
             case "travel":
+                var destination = body.GetProperty("destination");
                 sink.Apply(new TravelCommand(new StoryLocation
                 {
-                    Map = StoryType.Text(body, "map"),
-                    X = StoryType.Float(body, "x"),
-                    Y = StoryType.Float(body, "y"),
-                    Facing = OptionalText(body, "facing") ?? "south",
+                    Map = StoryType.Text(destination, "map"),
+                    X = StoryType.Float(destination, "x"),
+                    Y = StoryType.Float(destination, "y"),
+                    Facing = OptionalText(destination, "facing") ?? "south",
                 }));
                 return;
 
@@ -164,13 +165,13 @@ public static class WorldCommands
 
             case "flag":
                 sink.Apply(new FlagCommand(
-                    StoryType.Text(body, "flag"),
-                    !body.TryGetProperty("value", out var flagValue) || flagValue.ValueKind != JsonValueKind.False));
+                    StoryType.Text(body, "id"),
+                    StoryType.Bool(body, "value")));
                 return;
 
             case "choice":
                 sink.Apply(new ChoiceCommand(
-                    StoryType.Text(body, "choice"),
+                    StoryType.Text(body, "id"),
                     ScalarText(body, "value")));
                 return;
 
@@ -178,6 +179,15 @@ public static class WorldCommands
             case "hide":
             case "remove":
                 sink.Apply(new ToggleEntityCommand(kind, StoryType.Text(body, "id")));
+                return;
+
+            case "encounter":
+                sink.Apply(new EncounterCommand(body.GetProperty("encounter").Deserialize<StoryEncounter>(SaveGameStore.JsonOptions)
+                    ?? throw new JsonException("剧情遭遇缺少内容")));
+                return;
+
+            case "encounter-result":
+                sink.Apply(new EncounterResultCommand(StoryType.Text(body, "id"), StoryType.Text(body, "result")));
                 return;
 
             default:
