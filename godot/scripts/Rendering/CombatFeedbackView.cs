@@ -104,6 +104,11 @@ public sealed class CombatFeedbackView(
             sprite.ZIndex = AboveCharactersZIndex;
             root.AddChild(sprite);
             _digits[slot] = sprite;
+            var digitSlot = slot;
+            sprite.TreeExited += () =>
+            {
+                if (ReferenceEquals(_digits[digitSlot], sprite)) _digits[digitSlot] = null;
+            };
             DrawnDigits += 1;
             Track(sprite);
         }
