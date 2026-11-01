@@ -22,7 +22,7 @@ public sealed class SceneBuffResourcePort(WorldScene scene) : IBuffResourcePort
     /// </summary>
     public void OnApply(string actorId, BattleBuffEffect effect, ResourceCapacities entry)
     {
-        foreach (var application in effect.OnApply)
+        foreach (var application in effect.OnApply ?? [])
         {
             switch (application)
             {
