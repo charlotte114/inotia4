@@ -572,7 +572,7 @@ public static class Drops
     {
         if (level is < 0 or > 255) throw new InvalidOperationException("景物掉落等级无效");
         random ??= System.Random.Shared.NextDouble;
-        var selected = kind == "box" && modifiers?["chest-quality"] is not null &&
+        var selected = kind == "box" && (modifiers?["chest-quality"] ?? 0) != 0 &&
                        Draw(random, 999) + 1 <= 49
             ? "fortunate-box"
             : kind;
