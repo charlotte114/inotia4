@@ -6570,7 +6570,7 @@ public partial class WorldScene : Node2D
         var node = new EnemyNode { Name = $"summon-{++_summonSerial}" };
         _entities.AddChild(node);
         node.SetupEnemy(definition, _textures);
-        node.ApplySummonStats(stats);
+        if (stats is not null) node.ApplySummonStats(stats);
         node.SummonedBy = ownerId;
         node.Position = new Vector2(position.X, position.Y);
         node.Home = position;
