@@ -1932,6 +1932,41 @@ C# 的 `Regroup()` 是带缺省实现的接口成员（no-op），收拢兜底�
 **已知差异**：召唤物分组（`summonGroups`）与 `damageCount` 全队共享计数未进快照；
 主角托管 AI 未迁，主角的 AI 状态恒为空；快照不校验版本（格式跟随会话升级器）。
 
+## 本轮：演出期间冻结出口／触发器／交互（修「卓拉德消失」）
+
+**症状**（实际游玩复现）：从营地走进通往影子丛林的那个路口，event-1 起演后舞台上的人全部不见了
+（卓拉德、黑暗教团士兵、贝勒塞士兵都不在场），对白照常往下播，调试 HUD 的地图名已经变成
+「影子丛林1」、坐标是 `(40,168)`。
+
+**根因**：营地东侧那段 16×64 的剧情区**压在出口瓦片上**。`_PhysicsProcess` 里触发器的顺序
+刻意排在出口判定之前（注释里写着这件事），于是同一帧里：
+
+1. `UpdateTriggers()` 起 event-1 → 舞台打开（shadow-forest-west）、`appear` 让卓拉德登场；
+2. 紧接着 `CheckExits()` **没有「演出中」守卫** → 脚底还压在出口格上 → `LoadMapWithLoading`
+   切到影子丛林；
+3. `LoadMap` 开头有 `if (_stage.Active) _stage.Release();`（给遭遇战换图留的兜底）——
+   舞台连同全部演员当场释放，而对白循环还在往下演。
+
+于是「人已经在森林里、对白在播、一个演员都没有」，和 HUD 显示正式世界坐标完全对得上。
+
+**修复**（原版演出期间整个世界冻结，这三样本来就该停）：
+
+| 位置 | 改动 |
+|---|---|
+| `CheckExits` | 演出中直接 return（`_storyPlaying`） |
+| `UpdateTriggers` | 演出中／停在遭遇战时不撒新剧本（两段演出并行会各自从同一个导演取步，先结束的那条会提前收尾提交） |
+| `UpdateInteraction` | 演出中不选交互目标（免得对话框与演出对白抢焦点） |
+
+**顺带修的 HUD 读数**：调试 HUD 的生命段原来读 `PartyMemberView.Player`，个别状态下是空值，
+显示成「凯恩 生命 0/0」（真实是 1672）。改读战斗结算同一份账本 `VitalsOf(ControlledId)`。
+
+**验证**：新增 `--storyblockcheck`——把玩家挪进营地那段剧情区，断言「剧情起演后舞台仍在、
+舞台地图是 shadow-forest-west、正式世界仍是 shadow-camp、演员表里有 darius」。
+A/B 过：去掉 `CheckExits` 的守卫即复现（舞台被释放、正式世界切到 shadow-forest-west、
+演员 0 个、卓拉德缺席），装回守卫通过；窗口截图核对舞台站位正常。
+回归：`--autoplay`／`--enemycheck`／`--attackcheck`／`--storycheck`／`--allycheck`／
+`--savecheck`／`--switchcheck`／`--continue auto` 全过，域测试 270 全绿。
+
 ## 本轮：操控切换与状态 HUD（对照 `status-hud.ts`/`switchControl`/`syncControlled`/`heroAi`）
 
 最后一块功能迁移：世界内状态 HUD + 把操控切给伙伴 + 主角托管 AI。

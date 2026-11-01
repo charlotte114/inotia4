@@ -945,6 +945,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--allycheck") >= 0) BeginAllyCheck();
         if (Array.IndexOf(arguments, "--savecheck") >= 0) BeginSaveCheck();
         if (Array.IndexOf(arguments, "--switchcheck") >= 0) BeginSwitchCheck();
+        if (Array.IndexOf(arguments, "--storyblockcheck") >= 0) BeginStoryBlockCheck();
         // --loadingshot：把加载页摆出来配 --shot 截图核对（正常流程它只在切图的一两帧里出现）。
         if (Array.IndexOf(arguments, "--loadingshot") >= 0)
             _loading?.Show("正在前往新的地方…", 0.35f);
@@ -1628,6 +1629,67 @@ public partial class WorldScene : Node2D
         else
         {
             GD.Print($"[savecheck] 未通过：{string.Join("；", problems)}");
+            GetTree().Quit(1);
+        }
+    }
+
+    /// <summary>
+    /// 无头验证「剧情区压在出口瓦片上」这一条：把玩家挪进营地东侧的 event-1 触发区
+    /// （(384,304) 16×64，正压在通往影子丛林的出口上）。触发器起剧情后，同一帧的
+    /// 出口判定不能把图切走——否则 LoadMap 会顺手 release 舞台，演员当场消失。
+    /// </summary>
+    private async void BeginStoryBlockCheck()
+    {
+        // 自动翻页会把整段演出几百毫秒跑完并收尾提交，那样就测不到「演出中」的现场；
+        // 关掉自动翻页，让它停在第一段对白上。
+        _autoStory = false;
+
+        _session.Moved(new Vec2(388f, 320f), _player.Facing);
+        _player.Position = new Vector2(_position.X, _position.Y);
+        _route = null;
+        _combatApproach = null;
+
+        var started = false;
+        for (var frame = 0; frame < 240; frame++)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+            if (!_storyPlaying) continue;
+            started = true;
+            break;
+        }
+
+        if (!started)
+        {
+            GD.Print("[storyblockcheck] 240 帧内没有触发剧情");
+            GetTree().Quit(1);
+            return;
+        }
+
+        // 等舞台建出来、卓拉德登场（最多 90 帧）。
+        for (var frame = 0; frame < 90; frame++)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+            if (_stage.ActorsSnapshot().ContainsKey("darius")) break;
+        }
+
+        var problems = new List<string>();
+        if (!_stage.Active) problems.Add("舞台被释放了");
+        if (_stage.StageMapId != "shadow-forest-west") problems.Add($"舞台地图是 {_stage.StageMapId ?? "无"}");
+        if (_map.Id != "shadow-camp") problems.Add($"正式世界被切到了 {_map.Id}");
+        if (!_stage.ActorsSnapshot().ContainsKey("darius")) problems.Add("舞台上没有卓拉德");
+
+        GD.Print($"[storyblockcheck] 剧情中：舞台 {_stage.StageMapId ?? "无"}，" +
+                 $"正式世界 {_map.Id}，演员 {_stage.ActorsSnapshot().Count} 个，" +
+                 $"卓拉德{(_stage.ActorsSnapshot().ContainsKey("darius") ? "在场" : "缺席")}");
+
+        if (problems.Count == 0)
+        {
+            GD.Print("[storyblockcheck] 通过");
+            if (!_hold) GetTree().Quit();
+        }
+        else
+        {
+            GD.Print($"[storyblockcheck] 未通过：{string.Join("；", problems)}");
             GetTree().Quit(1);
         }
     }
@@ -2860,9 +2922,12 @@ public partial class WorldScene : Node2D
         // 免得菜单的选中成员被每帧的兜底改写。
         var controlledView = PartyMembers.Of(_party, _hero, _loader.Campaign.Start.Actor,
             _loader.World, _loader.StoryClasses, _loader.MenuPanels, ControlledId);
-        var health = controlledView is not null &&
+        // 生命读战斗结算同一份账本（VitalsOf）：面板视图的 Player 在部分状态下是空值，
+        // 早先直接取它显示过「凯恩 生命 0/0」，与真实生命 1672 不符。
+        var vitals = VitalsOf(ControlledId);
+        var health = controlledView is not null && vitals is { } value &&
                      (_arena || _waitingEncounter is not null || _enemies.Count > 0)
-            ? $"  {controlledView.ActorName} 生命 {controlledView.Player.Health}/{controlledView.Player.MaxHealth}" +
+            ? $"  {controlledView.ActorName} 生命 {value.Health}/{value.MaxHealth}" +
               $"  攻 {controlledView.Panel.PhysicalAttack}  敌人 {_enemies.Count}"
             : string.Empty;
         SetHudLine(_hud, $"{_map.Name}  v{_session.Visit}  {FacingLabel(_player.Facing)}  " +
@@ -7424,6 +7489,8 @@ public partial class WorldScene : Node2D
     private void UpdateInteraction()
     {
         _nearNpc = null;
+        // 演出期间不响应交互（原版演出时世界冻结；也免得对话框与演出对话抢焦点）。
+        if (_storyPlaying) return;
 
         var controlled = new Vec2(_position.X, _position.Y);
         MapNpc? best = null;
@@ -8029,6 +8096,10 @@ public partial class WorldScene : Node2D
     private void CheckExits()
     {
         if (_exitLocked) return;
+        // 演出期间出口必须关着（原版演出时整个世界冻结）。
+        // 剧情区常常压在出口瓦片上：触发器先起剧情，同一帧的出口判定就会直接切图，
+        // LoadMap 又会顺手 _stage.Release()——舞台演员当场消失、正文还在播。
+        if (_storyPlaying) return;
 
         foreach (var exit in _map.Exits)
         {
@@ -8704,6 +8775,10 @@ public partial class WorldScene : Node2D
     /// </summary>
     private void UpdateTriggers()
     {
+        // 演出进行中不再起新剧本：两段演出并行会各自从同一个导演里取步，
+        // 先结束的那条会提前收尾提交，后一条就演在已释放的舞台上。
+        if (_storyPlaying || _waitingEncounter is not null) return;
+
         foreach (var trigger in _loader.Campaign.EventTable.Triggers)
         {
             if (_journal.EventStarted(trigger.Id)) continue;

@@ -64,6 +64,9 @@ public partial class StoryStage : Node2D
     /// <summary>演员表里找不到的目标（动态生成的世界物件等）。</summary>
     public IReadOnlyCollection<string> MissingTargets => _missing;
 
+    /// <summary>调试探针用：当前演员表的只读快照。</summary>
+    public IReadOnlyDictionary<string, ActorNode> ActorsSnapshot() => _actors;
+
     /// <summary>无头/自动模式下不走位也不等待，直接落位——否则一条主线要跑几分钟。</summary>
     public bool Instant { get; set; }
 
@@ -209,6 +212,7 @@ public partial class StoryStage : Node2D
         if (!_loader.World.Actors.TryGetValue(appearance, out var definition))
         {
             // 动态世界物件（story-* 那些）由 world-object 命令生成，本实现还没有。
+            GD.Print($"[stage] 找不到演员「{target}」（外观 {appearance}），登场/走位会跳过它");
             _missing.Add(target);
             return null;
         }
@@ -348,7 +352,11 @@ public partial class StoryStage : Node2D
         }
 
         var actor = Resolve(target);
-        if (actor is null) return;
+        if (actor is null)
+        {
+            GD.Print($"[stage] appear 跳过：舞台没有「{target}」这个演员");
+            return;
+        }
 
         Reveal(actor);
         actor.Position = new Vector2(position.X, position.Y);
