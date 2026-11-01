@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Godot;
 using InotiaStory.Application;
 using InotiaStory.Domain.Content;
+using InotiaStory.Domain.Combat;
 using InotiaStory.Rendering;
 using InotiaStory.Domain.Story;
 using InotiaStory.Domain.World;
@@ -193,7 +194,8 @@ public partial class StoryStage : Node2D
 
         var actor = new ActorNode { Name = "player" };
         _actorRoot!.AddChild(actor);
-        actor.Setup(_hero, _mapLease!);
+        actor.Setup(_hero, _mapLease!, PlayerExit.Facing);
+        actor.Position = new Vector2(PlayerExit.Position.X, PlayerExit.Position.Y);
         _actors["player"] = actor;
         _playerActor = actor;
         return actor;
@@ -366,7 +368,9 @@ public partial class StoryStage : Node2D
     public void Face(JsonElement item)
     {
         var facing = StoryType.Text(item, "facing", "south");
-        Resolve(StoryType.Text(item, "target"))?.SetFacing(facing);
+        var target = StoryType.Text(item, "target");
+        Resolve(target)?.SetFacing(facing);
+        if (target == "player") PlayerExit = (PlayerExit.Position, facing);
     }
 
     public void Pose(JsonElement item)
@@ -481,11 +485,20 @@ public partial class StoryStage : Node2D
         var target = StoryType.Text(item, "target");
         var destination = new Vec2(StoryType.Float(item, "x"), StoryType.Float(item, "y"));
         var speed = MathF.Max(10f, StoryType.Float(item, "speedPxPerSecond", 133.3f));
-
+        var actor = Resolve(target);
+        if (actor is null) return;
+        var facing = BasicAttackRules.FaceTarget(PositionOf(actor), destination);
+        var followCamera = StoryType.Bool(item, "followCamera");
+        if (followCamera) Focus(item);
         await MoveToAsync(target, destination, speed);
-
-        if (target == "player") PlayerExit = (destination, Resolve(target)?.Facing ?? PlayerExit.Facing);
-        if (StoryType.Bool(item, "followCamera")) Focus(item);
+        if (!GodotObject.IsInstanceValid(actor)) return;
+        actor.SetFacing(facing);
+        if (target == "player") PlayerExit = (PositionOf(actor), facing);
+        if (followCamera)
+        {
+            CameraFocus = null;
+            CameraPoint = PositionOf(actor);
+        }
     }
 
     /// <summary>同时执行多条动作。<c>parallel</c> 里通常是几个士兵一起走位。</summary>
@@ -549,7 +562,7 @@ public partial class StoryStage : Node2D
         var actor = Resolve(target);
         if (actor is null) return;
 
-        if (Instant || _grid is null)
+        if (Instant || _grid is null || !actor.Visible)
         {
             actor.Position = new Vector2(destination.X, destination.Y);
             if (target == "player") PlayerExit = (destination, actor.Facing);
@@ -558,7 +571,6 @@ public partial class StoryStage : Node2D
 
         // 舞台走位与玩家同一套 A*：分帧找路、被挡重算。
         var route = new WalkRoute(_grid, PositionOf(actor), destination, speed);
-        var warned = false;
 
         while (route.State is WalkState.Walking)
         {
@@ -572,12 +584,8 @@ public partial class StoryStage : Node2D
 
             if (route.State == WalkState.Failed)
             {
-                if (!warned)
-                {
-                    warned = true;
-                    GD.PushWarning($"[舞台] {target} 找不到去 ({destination.X:F0}, {destination.Y:F0}) 的路，原地停下");
-                }
-                break;
+                actor.UpdateMotion(Vec2.Zero, false);
+                throw new InvalidOperationException($"剧情道路不可达：{target} → ({destination.X}, {destination.Y})");
             }
 
             if (route.State != WalkState.Walking) break;
@@ -599,15 +607,19 @@ public partial class StoryStage : Node2D
             var direction = new Vec2(toTarget.X / distance, toTarget.Y / distance);
             var stepLength = MathF.Min(speed * deltaSeconds, distance);
             var applied = MovementSolver.Step(_grid, current, direction * stepLength, 8f);
-            var next = applied.X == 0f && applied.Y == 0f ? current + direction * stepLength : current + applied;
+            var next = current + applied;
 
             actor.Position = new Vector2(next.X, next.Y);
             actor.UpdateMotion(direction, true);
             await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
         }
 
+        if (route.State == WalkState.Failed)
+            throw new InvalidOperationException($"剧情道路不可达：{target} → ({destination.X}, {destination.Y})");
+
         if (GodotObject.IsInstanceValid(actor))
         {
+            actor.Position = new Vector2(destination.X, destination.Y);
             actor.UpdateMotion(Vec2.Zero, false);
             if (target == "player") PlayerExit = (PositionOf(actor), actor.Facing);
         }
