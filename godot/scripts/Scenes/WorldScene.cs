@@ -948,6 +948,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--storyblockcheck") >= 0) BeginStoryBlockCheck();
         if (Array.IndexOf(arguments, "--popupcheck") >= 0) BeginPopupCheck();
         if (Array.IndexOf(arguments, "--storyflowcheck") >= 0) BeginStoryFlowCheck();
+        if (Array.IndexOf(arguments, "--exitdiagnose") >= 0) BeginExitDiagnose();
         // --loadingshot：把加载页摆出来配 --shot 截图核对（正常流程它只在切图的一两帧里出现）。
         if (Array.IndexOf(arguments, "--loadingshot") >= 0)
             _loading?.Show("正在前往新的地方…", 0.35f);
@@ -1633,6 +1634,51 @@ public partial class WorldScene : Node2D
             GD.Print($"[savecheck] 未通过：{string.Join("；", problems)}");
             GetTree().Quit(1);
         }
+    }
+
+    /// <summary>
+    /// 出口诊断：把玩家挪到当前图最近出口前，逐项打印「出口为什么没生效」的闸门状态。
+    /// 配合 --continue 读玩家存档跑，就能看到卡住时到底是哪一道闸门关着。
+    /// </summary>
+    private async void BeginExitDiagnose()
+    {
+        _hold = true;
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        var exit = _map.Exits
+            .OrderBy(e => GoalQuery.Distance(_position, new Vec2(e.X + e.Width / 2f, e.Y + e.Height / 2f)))
+            .FirstOrDefault();
+        if (exit is null)
+        {
+            GD.Print("[exitdiagnose] 当前地图没有出口");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var target = new Vec2(exit.X + exit.Width / 2f, exit.Y + exit.Height / 2f);
+        _session.Moved(new Vec2(target.X - 8f, target.Y), _player.Facing);
+        _player.Position = new Vector2(_position.X, _position.Y);
+        GD.Print($"[exitdiagnose] 地图 {_map.Id}（{_map.Exits.Count()} 个出口），挪到 ({_position.X:F0},{_position.Y:F0})，" +
+                 $"目标出口 {exit.X},{exit.Y} → {exit.Destination}");
+
+        var moved = false;
+        for (var frame = 0; frame < 240; frame++)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+            if (frame % 40 == 0)
+            {
+                var distance = GoalQuery.Distance(_position, target);
+                GD.Print($"[exitdiagnose] 第 {frame} 帧：位置 ({_position.X:F0},{_position.Y:F0}) 距出口 {distance:F0}px，" +
+                         $"演出中={_storyPlaying} 出口锁={_exitLocked}(锚 {_exitLockAnchor.X:F0},{_exitLockAnchor.Y:F0}) " +
+                         $"载图中={_loadingWorld} 出口开={_session.StoryWorld.ExitEnabled(_map.Id, exit)} " +
+                         $"压格={OverlapsFoot(_position, exit)} 地图={_map.Id}");
+            }
+
+            if (_map.Id == exit.Destination) { moved = true; break; }
+        }
+
+        GD.Print(moved ? "[exitdiagnose] 已切图" : "[exitdiagnose] 240 帧内没有切图");
+        GetTree().Quit(moved ? 0 : 1);
     }
 
     /// <summary>
@@ -8041,6 +8087,17 @@ public partial class WorldScene : Node2D
     /// </summary>
     private void StepPlayerMotion(Vec2 axis, float seconds)
     {
+        // 演出期间世界冻结：点地寻路、战斗追近、托管跟随一律停手。
+        // 只挡方向键是不够的——鼠标点地会绕过轴输入继续走，演出卡住时看起来像"能动但出不去"。
+        if (_storyPlaying)
+        {
+            _route = null;
+            _combatApproach = null;
+            _heroFollow = null;
+            _player.UpdateMotion(Vec2.Zero, false);
+            return;
+        }
+
         if (axis.X != 0f || axis.Y != 0f)
         {
             // 手动输入优先，直接打断自动走位。
@@ -8415,6 +8472,14 @@ public partial class WorldScene : Node2D
     /// </summary>
     private async void PlayStory(string scriptId)
     {
+        // 两段演出并行会各自从同一个导演取步，先结束的那条会提前收尾提交、
+        // 把后一条正在用的舞台释放掉（演员当场消失）。演出中不允许再起一段。
+        if (_storyPlaying)
+        {
+            GD.PushWarning($"[story] 已在演出中，忽略 {scriptId}");
+            return;
+        }
+
         _storyOwnerScript = scriptId;
         _story.Start(scriptId);
         await RunStoryLoop();
@@ -8488,12 +8553,29 @@ public partial class WorldScene : Node2D
             }
 
             played++;
-            await PlayPresentation(step.Item);
+            // 单个演出项失败（缺素材、空引用等）只丢这一步，不能让异常逃出循环：
+            // 逃出去 _storyPlaying 就永远是 true，出口/触发器/交互会一路锁死。
+            try
+            {
+                await PlayPresentation(step.Item);
+            }
+            catch (Exception error)
+            {
+                GD.PushWarning($"[story] 演出项 {StoryType.Of(step.Item)} 失败：{error}");
+            }
         }
 
         _dialogue.Close();
         _storyPlaying = false;
-        CommitStage();
+        try
+        {
+            CommitStage();
+        }
+        catch (Exception error)
+        {
+            GD.PushWarning($"[story] 收尾提交失败：{error}");
+            _stage.Release();
+        }
         // 剧本收尾：把正式世界的音轨恢复回去（原版 story-presenter 的 baseline.audio）。
         RestoreStoryAudioBaseline();
         _autoSaver.Request(AutoSaveReason.StoryEvent, (long)Time.GetTicksMsec());

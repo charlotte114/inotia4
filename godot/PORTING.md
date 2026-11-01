@@ -1932,6 +1932,35 @@ C# 的 `Regroup()` 是带缺省实现的接口成员（no-op），收拢兜底�
 **已知差异**：召唤物分组（`summonGroups`）与 `damageCount` 全队共享计数未进快照；
 主角托管 AI 未迁，主角的 AI 状态恒为空；快照不校验版本（格式跟随会话升级器）。
 
+## 本轮：演出状态不再可能卡死（修「站在出口上不传送」）
+
+**症状**：演出卡在中间之后，人还在营地里，走到出口格上没有任何反应——出口全灭。
+
+**根因链**（上一轮补了「演出期间冻结出口」之后才显形）：
+
+1. `RunStoryLoop` 里任何一个演出项抛异常，`async void` 会把它吞掉并从循环里逃出去，
+   `_storyPlaying` 永远停在 `true`；
+2. 于是 `CheckExits` 的守卫一直在挡住出口，`UpdateTriggers`／`UpdateInteraction` 同样失效；
+3. 之所以「还能走」，是因为 `StepPlayerMotion` 只挡了方向键（轴输入），
+   **点地寻路的 `_route`／战斗追近／托管跟随都还在跑**——鼠标点地能走，看起来像"能动但出不去"。
+
+**修复**：
+
+| 位置 | 改动 |
+|---|---|
+| `RunStoryLoop` | 单个演出项用 try/catch 包住，失败只丢这一步并打警告，绝不逃出循环 |
+| `RunStoryLoop` 收尾 | `CommitStage` 也包一层，失败时兜底 `_stage.Release()`（状态照样复位） |
+| `PlayStory` | 演出中拒绝再起一段（两段并行会共用同一个导演，先结束的那条会提前提交、释放后一条的舞台） |
+| `StepPlayerMotion` | 演出中清掉 `_route`／`_combatApproach`／`_heroFollow`，点地寻路同样冻结 |
+
+**诊断**：新增 `--exitdiagnose`（配合 `--continue` 读玩家存档跑）：把玩家挪到最近出口前，
+每 40 帧打印位置、距出口距离、演出中／出口锁／载图中／出口是否开启／是否压格／当前地图，
+一眼看出是哪道闸门关着。
+
+**验证**：`--storyflowcheck`（真实按键 `--autopress` 模式）演出 11.4 秒播完、世界切到
+shadow-forest-west (216,168)；用玩家存档跑 `--exitdiagnose` 也在第一帧完成切图。
+回归：storyblockcheck／autoplay／storycheck／enemy／attack／ally／save／switch／continue 全过，270 域测试全绿。
+
 ## 本轮：任务弹窗／选项框居中（修「确定」跑到屏幕左上角、卡住不能推进）
 
 **症状**：接任务/交任务的弹窗只在屏幕左上角露出一小块（一个细边框小框，里面半个「确定」），
