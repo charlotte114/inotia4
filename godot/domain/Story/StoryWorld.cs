@@ -305,11 +305,12 @@ public sealed class StoryWorldState
 
     public StoryEntityState? Entity(string id) => _entities.GetValueOrDefault(id);
 
-    public StoryEncounter? Encounter(string id) => _encounters.GetValueOrDefault(id);
+    public StoryEncounter? Encounter(string id) =>
+        _encounters.TryGetValue(id, out var encounter) ? CloneEncounter(encounter) : null;
 
     /// <summary>正在进行（<c>active</c>）的遭遇战。</summary>
     public IReadOnlyList<StoryEncounter> ActiveEncounters =>
-        _encounters.Values.Where(encounter => encounter.Status == "active").ToArray();
+        _encounters.Values.Where(encounter => encounter.Status == "active").Select(CloneEncounter).ToArray();
 
     /// <summary>出口的稳定身份：没写 id 时按目标与格子位置合成（原版 <c>storyExitId</c>）。</summary>
     public static string StoryExitId(string map, MapExit exit) =>
@@ -612,7 +613,7 @@ public sealed class StoryWorldState
                 if (_encounters.ContainsKey(encounter.Encounter.Id))
                     throw new InvalidOperationException(
                         "剧情遭遇实例已经存在：" + encounter.Encounter.Id);
-                _encounters[encounter.Encounter.Id] = encounter.Encounter;
+                _encounters[encounter.Encounter.Id] = CloneEncounter(encounter.Encounter);
                 return;
             }
 
@@ -685,7 +686,7 @@ public sealed class StoryWorldState
         Exits = new Dictionary<string, bool>(_exits),
         Flags = _flags.ToList(),
         Choices = new Dictionary<string, string>(_choices),
-        Encounters = _encounters.Values.ToList(),
+        Encounters = _encounters.Values.Select(CloneEncounter).ToList(),
         Location = _location,
         MapVisit = _mapVisit,
         EnemyRemovals = _enemyRemovals.ToList(),
@@ -700,7 +701,20 @@ public sealed class StoryWorldState
     /// </summary>
     public static StoryWorldSnapshot PrepareRestore(StoryWorldSnapshot state)
     {
-        var result = state;
+        var result = new StoryWorldSnapshot
+        {
+            Entities = state.Entities.ToList(),
+            Exits = new Dictionary<string, bool>(state.Exits),
+            Flags = state.Flags.ToList(),
+            Choices = new Dictionary<string, string>(state.Choices),
+            Encounters = state.Encounters.Select(CloneEncounter).ToList(),
+            Location = state.Location,
+            MapVisit = state.MapVisit,
+            EnemyRemovals = state.EnemyRemovals?.ToList(),
+            EnemyLocations = state.EnemyLocations?.ToList(),
+            Appearances = state.Appearances is null ? null : new Dictionary<string, string>(state.Appearances),
+            PartyBuffs = state.PartyBuffs?.ToList(),
+        };
 
         foreach (var removal in result.EnemyRemovals ?? [])
             if (string.IsNullOrEmpty(removal.EnemyId))
@@ -792,6 +806,10 @@ public sealed class StoryWorldState
         _enemyLocations.Clear();
         foreach (var location in restored.EnemyLocations ?? []) _enemyLocations[location.EnemyId] = location;
     }
+
+    // 其余状态记录只有不可变标量；遭遇的生成点列表还需单独复制。
+    private static StoryEncounter CloneEncounter(StoryEncounter encounter) =>
+        encounter with { Spawns = encounter.Spawns.ToList() };
 
     private static void ValidateEncounter(StoryEncounter encounter)
     {
