@@ -604,7 +604,7 @@ public sealed class Bag
                                   InventoryViews.PouchFor(Catalog.Items.GetValueOrDefault(leftItem))) -
                               Array.IndexOf(InventoryViews.Pouches,
                                   InventoryViews.PouchFor(Catalog.Items.GetValueOrDefault(rightItem)));
-                return byPouch != 0 ? byPouch : ranks[left] - ranks[right];
+                return byPouch != 0 ? byPouch : ranks[leftItem] - ranks[rightItem];
             });
 
             // 有空格时即使序已排好也要压缩，否则「整理」对空位不起作用。
