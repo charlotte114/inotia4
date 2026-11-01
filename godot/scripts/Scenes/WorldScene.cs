@@ -259,6 +259,29 @@ public partial class WorldScene : Node2D
     /// <summary>资源恢复脉冲的时钟（原版 <c>session.resourceRecovery</c>）：31 个逻辑帧一次。</summary>
     private readonly CombatResourceRecovery _recovery = new();
 
+    /// <summary>
+    /// 战斗运行时（原版 <c>world-combat.runtime</c>）：动作帧、定时任务、在途攻击共用一个时钟。
+    /// 时钟就是逻辑帧号，所以它按帧推进而不是按毫秒。
+    /// </summary>
+    private CombatRuntime? _combatRuntime;
+
+    /// <summary>
+    /// 状态与增益容器（原版 <c>world-combat.conditions</c>）。场景里只有一份，
+    /// 战斗与面板都读它。资源容量与无敌的读写走会话。
+    /// </summary>
+    private CombatConditions? _conditions;
+
+    private CombatRuntime CombatRuntime => _combatRuntime ??= new CombatRuntime(() => _combatClock.Frame);
+
+    /// <summary>
+    /// 建状态容器。两个端口都只是转发：资源容量读角色卡，无敌状态记在场景里
+    /// （原版 <c>session.isInvincible</c>，GM 开关用，不进存档）。
+    /// </summary>
+    private CombatConditions Conditions => _conditions ??= new CombatConditions(
+        new SceneBuffResourcePort(this), new SceneInvincibilityPort(this));
+
+    private readonly HashSet<string> _invincible = [];
+
     private Fighter _playerFighter = null!;
 
     /// <summary>
@@ -1139,6 +1162,21 @@ public partial class WorldScene : Node2D
         runtime.Step(frame);
         GD.Print($"[reactioncheck] 运行时定时任务：第 1 帧跑 {afterFirst} 次，第 2 帧跑 {ran} 次");
         ok &= afterFirst == 0 && ran == 1;
+
+        // 常驻的战斗运行时与状态容器：世界循环每逻辑帧推一次 runtime，
+        // 状态容器的两个端口接到会话（资源上限、无敌开关）。
+        _combatRuntime = null;
+        _conditions = null;
+        var live = CombatRuntime;
+        live.Schedule(PlayerCombatId, 1, () => { });
+        var conditions = Conditions;
+        SetInvincible(PlayerCombatId, true);
+        var invincible = conditions.IsInvincible(PlayerCombatId);
+        SetInvincible(PlayerCombatId, false);
+        var vitals = VitalsOf(PlayerCombatId);
+        GD.Print($"[reactioncheck] 常驻运行时与状态容器：无敌读写={invincible}，" +
+                 $"主角上限 血 {vitals?.MaxHealth}／魔 {vitals?.MaxMana}");
+        ok &= invincible && !conditions.IsInvincible(PlayerCombatId) && vitals is { MaxHealth: > 0 };
 
         GD.Print($"[reactioncheck] 反应系统可用={ok}");
         GetTree().Quit(ok ? 0 : 1);
@@ -2903,6 +2941,10 @@ public partial class WorldScene : Node2D
             }
 
             AdvancePlaybacks();
+
+            // 战斗运行时（原版 world-combat.runtime）也按同一个逻辑帧推进：
+            // 动作帧、定时任务、在途攻击共用这一条时钟。
+            _combatRuntime?.Step(_combatClock.Frame);
         }
 
         // 遭遇战的胜负在 UpdateStoryEncounter 里判定：那是「清场」或「倒下」之后
@@ -3386,6 +3428,79 @@ public partial class WorldScene : Node2D
     {
         if (id == PlayerCombatId) return _playerFighter;
         return FindEnemy(id)?.Fighter;
+    }
+
+    // ── 状态容器要的读写口（原版 world-combat 的同名成员）────────────────
+
+    /// <summary>
+    /// 该角色当前的生命与魔力上限。主角读角色卡（含战斗期覆盖值），敌人读名册里的实例。
+    /// 原版 <c>readResourceCapacity</c> 会先叠被动，那一层还没接（见 PORTING.md）。
+    /// </summary>
+    public (int Health, int Mana, int MaxMana, int MaxHealth)? VitalsOf(string id)
+    {
+        if (id == PlayerCombatId)
+        {
+            var player = _hero?.Player;
+            if (player is null) return null;
+            return (player.Value.Health, player.Value.Mana, player.Value.MaxMana, player.Value.MaxHealth);
+        }
+
+        var enemy = FindEnemy(id);
+        if (enemy is null) return null;
+        var snapshot = enemy.SpawnKey is { Length: > 0 } key
+            ? _mapRoster?.EnemySnapshot(key, enemy.EnemyInfo, _hero?.Level ?? 1)
+            : null;
+        if (snapshot is null) return null;
+        return (snapshot.Health, snapshot.Mana, snapshot.MaxMana, snapshot.MaxHealth);
+    }
+
+    /// <summary>回血：主角写角色卡，敌人写名册实例（原版 <c>restoreHealth</c> 的两条分支）。</summary>
+    public void RestoreHealth(string id, int amount)
+    {
+        if (amount <= 0) return;
+
+        if (id == PlayerCombatId)
+        {
+            var player = _hero?.Player;
+            if (player is null) return;
+            _hero!.SetHealth(Math.Min(player.Value.MaxHealth, player.Value.Health + amount));
+            return;
+        }
+
+        var enemy = FindEnemy(id);
+        if (enemy is null || enemy.Dead || enemy.SpawnKey is not { Length: > 0 } key) return;
+        var snapshot = _mapRoster?.EnemySnapshot(key, enemy.EnemyInfo, _hero?.Level ?? 1);
+        if (snapshot is null || snapshot.Health <= 0) return;
+        _mapRoster!.SetEnemyHealth(key, Math.Min(snapshot.MaxHealth, snapshot.Health + amount), enemy.EnemyInfo);
+    }
+
+    /// <summary>回蓝：数值夹在 0 与上限之间（原版 <c>setMana</c> 的写法）。</summary>
+    public void RestoreMana(string id, int amount)
+    {
+        if (amount <= 0) return;
+
+        if (id == PlayerCombatId)
+        {
+            var player = _hero?.Player;
+            if (player is null) return;
+            _hero!.SetMana(Math.Min(player.Value.MaxMana, player.Value.Mana + amount));
+            return;
+        }
+
+        var enemy = FindEnemy(id);
+        if (enemy is null || enemy.Dead || enemy.SpawnKey is not { Length: > 0 } key) return;
+        var snapshot = _mapRoster?.EnemySnapshot(key, enemy.EnemyInfo, _hero?.Level ?? 1);
+        if (snapshot is null || snapshot.Health <= 0) return;
+        _mapRoster!.SetEnemyMana(key, Math.Max(0, Math.Min(snapshot.MaxMana, snapshot.Mana + amount)), enemy.EnemyInfo);
+    }
+
+    /// <summary>GM 的无敌开关。原版记在会话上、刻意不进存档；这里同理。</summary>
+    public bool IsInvincible(string id) => _invincible.Contains(id);
+
+    public void SetInvincible(string id, bool enabled)
+    {
+        if (enabled) _invincible.Add(id);
+        else _invincible.Remove(id);
     }
 
     /// <summary>战斗视图按身份取：主角、同图的任一只怪。</summary>

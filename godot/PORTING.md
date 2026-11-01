@@ -1593,12 +1593,32 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 这些是世界战斗系统的一部分，不在本轮范围内。所以现在**派发器可用、但世界还没调它**——
 玩家普攻仍走原来的简化路径。这是刻意的：先把纯逻辑搬对并验完，接线单独一轮。
 
+## 本轮：战斗运行时与状态容器的世界接线（第一步）
+
+派发器的宿主开始就位。这一步只建「常驻实例 + 时钟 + 两个端口」，不改任何现有战斗行为。
+
+| 原项目 | 这里 | 说明 |
+|---|---|---|
+| `world-combat.runtime`（`new CombatRuntime(()=>session.combatTick)`） | `WorldScene.CombatRuntime` | 逻辑帧循环里逐帧 `Step`，与敌人决策、动作播放同一个拍子 |
+| `world-combat.conditions`（`createConditions`） | `WorldScene.Conditions` | 场景里唯一一份；资源容量与无敌两个端口接会话 |
+| `captureResourceCapacities`／`onApply` | `SceneBuffResourcePort` | 容量读角色卡／名册实例；`onApply` 两条分支（按上限比例回血、立即加魔）照搬 |
+| `session.isInvincible` 三个回调 | `SceneInvincibilityPort` | 记在场景的集合里，刻意不进存档（原版同） |
+| `restoreHealth`／`setMana` | `WorldScene.RestoreHealth`／`RestoreMana` | 主角写角色卡、敌人写名册实例；数值夹在 0 与上限之间 |
+
+`--reactioncheck` 增加一段守门：常驻运行时能排活、无敌读写来回、主角上限读得到（1672／200）。
+域测试仍是 **247 条全绿**；`--autoplay --exitcheck` 通过。
+
+**还没接的**：`ICombatActionPort` 的实现（pose／effect／flight／screen／召唤落点）与
+`ICombatEffectPort` 的二十五个成员。后者的 `Attribute`／`StateRequest` 要先有「被动与增益求值」
+接到世界，否则只能给半成品数值——宁可分开做，也不先用错的数跑起来。
+
 ## 待迁移（按依赖顺序）
 
-1. **派发器的世界接线**：`CombatActionDispatcher` 本身已搬完并验过（见上面「本轮：动作派发器」），
-   缺的是宿主——场景里要建常驻 `CombatRuntime` 与 `CombatConditions`、实现
-   `ICombatActionPort`（pose／effect／flight／screen／召唤落点），并把命中提交接到
-   `CombatReactionPipeline`。接上之后，玩家技能栏与敌人 `skills` 才能走真实动作。
+1. **派发器的世界接线**：`CombatActionDispatcher` 已搬完并验过；常驻 `CombatRuntime` 与
+   `CombatConditions` 也已就位（见上面「本轮：战斗运行时与状态容器的世界接线」）。
+   还缺两块：① `ICombatActionPort` 的实现（pose／effect／flight／screen／召唤落点）；
+   ② `ICombatEffectPort` 的二十五个成员，其中 `Attribute`／`StateRequest` 要先有
+   「被动与增益求值接到世界」。接上之后，玩家技能栏与敌人 `skills` 才能走真实动作。
 2. ~~音频系统~~：**本轮已完成**，见上面的「本轮：音频系统」。
 3. ~~商店页剩下的两处~~：**本轮已补 `objective`**——`MapEntity`／`StoryEntityState` 都解析了它，
    商人判定按原版三条并列（商店 id + 没有 objective + 任务槽没压过来），交互候选也按它提优先级。
