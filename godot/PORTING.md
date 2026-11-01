@@ -1722,8 +1722,39 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 （攻速 ≥ 1000、上限 > 0）。实测暗黑骑士 1 级：攻速 1000、射程 +0 格、上限 1672、六附率全 0
 （开局装备没有这类词条——数值合理）。
 
-验证：域测试 **252 条全绿**（+1：四组装备词条函数）；`--attackcheck`、`--enemycheck`、
+验证：域测试 **255 条全绿**（+1：四组装备词条函数）；`--attackcheck`、`--enemycheck`、
 `--autoplay --exitcheck` 全过，零 ERROR。
+
+## 本轮：命中反应链接到世界（对照 `world-combat` 的 `resolveHitReactions` 与各反应宿主函数）
+
+原版每次命中之后有一条 16 步的有序反应链（域层 `CombatReactionPipeline` 早已搬好），
+宿主端口一直空着——血之复仇、扰乱、魔焰反射、攻击附率这些「打中之后才会发生的事」全都没有。
+本轮把宿主补齐并接进普攻接触结算。
+
+| 原项目 | 这里 | 说明 |
+|---|---|---|
+| `attackContact`（主体） | `SettleBasicAttackContact` | 伤害定义的基数（`actionDamage`）→ 背后渗透 → 物理/魔法掷骰 → 反应链 → 提交；主角与怪物共用 |
+| `settleHit` | `SettleHit` | 扣血、清睡眠、排死亡、仇恨、命中反馈与音效；反应链的递归伤害也走它 |
+| `react`／`reactToBuff` | `React`／`ReactToBuff` | 按已学等级解析命令（血之盛宴走专门执行序）；命令落到回血/回魔/特效/重置冷却/叠增益 |
+| `applyActorBuff` | `ApplyActorBuff` | 主人侧寿命换算（亲和精灵的 `ownerRateFrames`）、深呼吸增量帧、状态准入判定、接受后的子增益（魔甲父子复制规则） |
+| `stateApplicationRequest` | `StateApplicationRequestOf` | 来源关系、目标固有规则（141 只怪的 `stateRules`）、装备免疫、实时抵抗 |
+| `attackProc`／`attackProcDamage` | `AttackProc`／`AttackProcDamage` | 六阶段掷骰（`attack-proc.ts` → `AttackProc.cs`），火附溅射按角色池收集 |
+| `moltenReflection`／`holySacrificeTransfer` | 同名 | 魔焰反射按物攻或有效防御算基数再掷溅射；圣祭转嫁带物理的 1000 门槛 |
+| `disturbanceReaction`／`partyRevengeReactions` | 同名 | 扰乱抽已学阈值后挑候选嘲讽（`disturbance.ts` → `Disturbance.cs`）；血之复仇逐槽判定 |
+| `learnedReactionBuff` | 同名 | 六个被动读反应表「已学到的那一级」，口哨走动作单元 |
+| `applyStateConsequences` | `ApplyStateConsequences` | 动不了的状态打断当前动作 |
+| 普攻 `damage` 字段 | `BasicAttackDefinition.Damage` → `NumericUnit` | 基数按施法者属性解析（`bestNormalDamage` 等来源键），不再绕开伤害定义 |
+
+内容补解析：敌人的 `acceptsBuffs`（3 只）与 `stateRules`（141 只）、`statusAttackBuffs`（14 条）、
+技能的 `followUpAction`；`BattleBuffEffect` 补 `Copy`。
+
+验证：域测试 **255 条全绿**（+3：附率执行器、魔焰装甲、扰乱候选）；
+`--attackcheck`、`--enemycheck`、`--reactioncheck`、`--autoplay --exitcheck` 全过，零 ERROR。
+
+**这一块还欠的**：召唤物的主人反应（召唤物还进不了世界，入口按原版守卫留空）；
+魔力宝石掉落（`dropMana`，掉落那一轮）；私有追击（地狱之落雷／神之定义）的
+技能单元执行——掷骰按原版消耗，触发后明确记警告。
+
 
 
 
