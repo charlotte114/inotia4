@@ -133,6 +133,8 @@ public partial class EffectSprite : Node2D
     {
         if (_looping) return;
 
+        if (_sequence is not null) StepSequence(delta);
+
         _elapsedMs += (float)delta * 1000f;
         if (_elapsedMs < _lifetimeMs) return;
 
@@ -140,9 +142,80 @@ public partial class EffectSprite : Node2D
         else foreach (var layer in _layers) layer.Stop();
     }
 
-    /// <summary>当前是否还在播（一次性特效播完就停）。</summary>
+    /// <summary>
+    /// 当前是否还在播（一次性特效播完就停）。
+    /// </summary>
     public bool Playing => !_looping && _elapsedMs < _lifetimeMs;
 
     /// <summary>层数，自检与测试用。</summary>
     public int LayerCount => _layers.Count;
+
+    // ── 按给定帧序列手动播放（伤害数字）──────────────────────────────────
+
+    private IReadOnlyList<int>? _sequence;
+    private int _sequenceStep;
+    private float _sequenceAccumMs;
+    private float _delayRemainingMs;
+    private float _frameDurationMs;
+
+    /// <summary>序列已经推进到第几步（延迟期间为 0）。数字池满时按它挑进度最大的复用。</summary>
+    public int SequenceIndex => _sequenceStep;
+
+    /// <summary>延迟过完了没有（还没出现的数字不参与复用判定）。</summary>
+    public bool SequenceStarted => _sequence is not null && _delayRemainingMs <= 0f;
+
+    /// <summary>
+    /// 按「逻辑帧 → 素材帧」的序列播放。原版给每一位伤害数字建一条动画
+    /// （<c>frames: sequence.map(frame =&gt; ({key, frame}))</c>），按片段帧率推进，
+    /// 起步还有一段 <paramref name="delayMs"/> 的延迟。
+    ///
+    /// 这里不用引擎的动画表：序列里有重复帧（第 4 帧按停留帧数重复），
+    /// 逐帧步进比换算成动画索引更直白，也更好核对。
+    /// </summary>
+    public static EffectSprite? CreateSequenced(EffectClip clip, TextureLease textures, float x, float y,
+        IReadOnlyList<int> sequence, int delayMs)
+    {
+        if (sequence.Count == 0) return null;
+
+        // 先按普通方式建层（循环模式起步，下面立刻改成手动步进）。
+        var sprite = Create(clip, textures, x, y, loop: true);
+        if (sprite is null) return null;
+
+        sprite._looping = false;
+        sprite._sequence = sequence;
+        sprite._sequenceStep = 0;
+        sprite._sequenceAccumMs = 0f;
+        sprite._delayRemainingMs = delayMs;
+        sprite._frameDurationMs = 1000f / MathF.Max(1f, clip.FrameRate);
+        sprite._lifetimeMs = delayMs + sequence.Count * sprite._frameDurationMs;
+
+        foreach (var layer in sprite._layers)
+        {
+            layer.Pause();
+            layer.Frame = sequence[0];
+            layer.Visible = delayMs <= 0;
+        }
+
+        return sprite;
+    }
+
+    private void StepSequence(double delta)
+    {
+        var milliseconds = (float)delta * 1000f;
+
+        if (_delayRemainingMs > 0f)
+        {
+            _delayRemainingMs -= milliseconds;
+            if (_delayRemainingMs > 0f) return;
+            foreach (var layer in _layers) layer.Visible = true;
+        }
+
+        _sequenceAccumMs += milliseconds;
+        while (_sequenceAccumMs >= _frameDurationMs && _sequenceStep < _sequence!.Count - 1)
+        {
+            _sequenceAccumMs -= _frameDurationMs;
+            _sequenceStep += 1;
+            foreach (var layer in _layers) layer.Frame = _sequence[_sequenceStep];
+        }
+    }
 }

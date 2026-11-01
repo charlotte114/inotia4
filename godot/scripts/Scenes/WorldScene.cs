@@ -1130,6 +1130,7 @@ public partial class WorldScene : Node2D
         var contacts = 0;
         var swings = 0;
         var frames = 0;
+        var digitsBefore = _feedbackView?.DrawnDigits ?? 0;
         while (swings < 4 && healthBefore - target.Health == 0)
         {
             _playerDispatchedFrames = 0;
@@ -1152,12 +1153,14 @@ public partial class WorldScene : Node2D
 
         var dealt = healthBefore - target.Health;
         var finished = PlayerActionState;
+        var digits = (_feedbackView?.DrawnDigits ?? 0) - digitsBefore;
         target.Position = home;
 
         var ok = started != CombatState.Idle && dealt > 0 && dispatched > 0 && contacts > 0 &&
-                 finished == CombatState.Idle;
+                 digits > 0 && finished == CombatState.Idle;
         GD.Print($"[attackcheck] 请求后状态 {started}，{swings} 次普攻／{frames} 帧后 {finished}，" +
-                 $"派发 {dispatched} 帧、接触 {contacts} 次，目标生命 {healthBefore} → {target.Health}（-{dealt}）");
+                 $"派发 {dispatched} 帧、接触 {contacts} 次、画出数字 {digits} 位，" +
+                 $"目标生命 {healthBefore} → {target.Health}（-{dealt}）");
         GetTree().Quit(ok ? 0 : 1);
     }
 
@@ -2456,6 +2459,11 @@ public partial class WorldScene : Node2D
         _mapRoot.AddChild(_groundLootView);
         _groundLootRevision = -1;
 
+        // 命中反馈（数字、冲击、震屏）由地图持有：动作结束或被打断都不会提前销毁已出现的数字。
+        _feedbackView?.Clear();
+        _feedbackView = new InotiaStory.Rendering.CombatFeedbackView(
+            entities, () => BattleContent, _mapLease, _camera);
+
         if (_player.GetParent() is null) entities.AddChild(_player);
         else _player.Reparent(entities);
 
@@ -3197,16 +3205,10 @@ public partial class WorldScene : Node2D
         _audio?.MonsterAttack(enemy.EnemyInfo.Id);
         // 打在我方身上的盾挡有专门一声（原版 `hit.kind==='shield-block' && memberOf(target)`）。
         if (hit.Kind == HitKind.ShieldBlock) _audio?.ShieldBlock();
-        if (hit.Kind == HitKind.Miss)
-        {
-            SpawnDamageText(new Vector2(_position.X, _position.Y), "miss", new Color(0.8f, 0.8f, 0.8f));
-            return;
-        }
+        ShowHitFeedback(hit, _player, casterControlled: false, enemy.Attack);
+        if (hit.Kind == HitKind.Miss) return;
 
         SetPlayerHealth(_playerHealth - hit.Damage);
-        var color = hit.Kind == HitKind.Critical ? new Color(1f, 0.85f, 0.25f) : new Color(1f, 0.55f, 0.45f);
-        SpawnDamageText(new Vector2(_position.X, _position.Y), hit.Damage.ToString(), color,
-            hit.Kind == HitKind.Critical);
 
         // 玩家不记仇恨（原版仇恨账本只收 tracksThreat 的角色），所以这一行对账本无副作用；
         // 保留它是因为原版命中结算对双方都调 damage()，取到什么由账本自己判。
@@ -3738,6 +3740,9 @@ public partial class WorldScene : Node2D
     /// <summary>主角的战斗控制器；第一次出手时装配，之后常驻。</summary>
     private CombatController? _playerCombat;
 
+    /// <summary>命中反馈的画面（数字、冲击、震屏）；每次进图重建。</summary>
+    private InotiaStory.Rendering.CombatFeedbackView? _feedbackView;
+
     /// <summary>派发器的场景落点（画特效、播姿态、找召唤点）。</summary>
     private SceneActionPort? _actionPort;
 
@@ -3753,14 +3758,17 @@ public partial class WorldScene : Node2D
     /// <summary>主角的战斗动作是否还在播（原版 <c>attackState !== 'idle'</c>）。</summary>
     public CombatState PlayerActionState => _playerCombat?.ActionState() ?? CombatState.Idle;
 
+    /// <summary>主角的普攻规则；命中反馈按它的 <c>hitEffectStyle</c> 取素材。</summary>
+    private ResolvedBasicAttack? _playerAttack;
+
     /// <summary>装配主角的控制器并登记到常驻运行时；重复调用无副作用。</summary>
     private void EnsurePlayerCombat()
     {
         if (_playerCombat is not null) return;
 
-        var attack = ResolvePlayerAttack();
+        _playerAttack = ResolvePlayerAttack();
         var port = new PlayerCombatPort(this);
-        _playerCombat = new CombatController(PlayerCombatId, attack, port);
+        _playerCombat = new CombatController(PlayerCombatId, _playerAttack, port);
         CombatRuntime.RegisterActor(PlayerCombatId, _playerCombat);
     }
 
@@ -3864,18 +3872,13 @@ public partial class WorldScene : Node2D
         var hit = HitResolver.RollPhysical(_playerFighter, target.Fighter, _random.NextDouble);
         // 命中反馈音效（原版 playerHit）：武器种类取主手，落空／暴击／被格挡／普通各有对应声。
         _audio?.PlayerHit(_panel.WeaponKind, HitKindName(hit.Kind), target.EnemyInfo.Id);
-        if (hit.Kind == HitKind.Miss)
-        {
-            SpawnDamageText(target.Position, "miss", new Color(0.8f, 0.8f, 0.8f));
-            return;
-        }
+        ShowHitFeedback(hit, target, casterControlled: true);
+        if (hit.Kind == HitKind.Miss) return;
 
         // 一次命中与它触发的后续反应共用同一个「结算完再判死」的门（原版 settleHit 外层那个 run）。
         _hits.Run(() =>
         {
             DamageEnemy(target, hit.Damage);
-            var color = hit.Kind == HitKind.Critical ? new Color(1f, 0.85f, 0.25f) : new Color(1f, 1f, 1f);
-            SpawnDamageText(target.Position, hit.Damage.ToString(), color, hit.Kind == HitKind.Critical);
 
             // 原版每次正数 AddDamage 在写入 HP 之后都要记账：被打的敌人把主角记成仇恨来源，
             // 下一次决策点就会转身找上门（被动怪也是靠这一条才会还手）。
@@ -4302,6 +4305,33 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>飘字：世界坐标上方起跳、淡出、自行销毁。</summary>
+    /// <summary>
+    /// 一次命中的画面反馈（原版 <c>world-combat.showHit</c> 的表现部分）。
+    ///
+    /// 「该画什么」由域层的 <see cref="CombatFeedback"/> 判：可见性、数字分组、冲击类型、是否震屏；
+    /// 这里只把结果交给 <see cref="CombatFeedbackView"/> 画出来。
+    /// 队伍成员与召唤物在世界里还没有独立实体，所以「我方」目前就等于主角。
+    /// </summary>
+    private void ShowHitFeedback(HitResult hit, ActorNode target, bool casterControlled,
+        ResolvedBasicAttack? attack = null, bool periodic = false)
+    {
+        if (_feedbackView is null || BattleContent.Feedback is not { } definition) return;
+
+        var isPlayer = ReferenceEquals(target, _player);
+        var feedback = new CombatHitFeedback(
+            hit,
+            attack?.Definition.HitEffectStyle ?? "weapon",
+            periodic,
+            CasterControlled: casterControlled,
+            TargetFriendly: isPlayer,
+            TargetParty: isPlayer,
+            InvolvesControlled: casterControlled || isPlayer);
+
+        _feedbackView.Show(feedback, target, CombatFeedback.Select(feedback, definition, _random.NextDouble),
+            CombatFeedback.Plan(feedback));
+    }
+
+    /// <summary>伤害数字与拾取提示的占位文字（数字贴图接管前的那套，只剩非战斗用途）。</summary>
     private void SpawnDamageText(Vector2 worldPosition, string text, Color color, bool big = false)
     {
         var label = new Label
