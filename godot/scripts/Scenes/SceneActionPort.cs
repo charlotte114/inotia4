@@ -43,7 +43,7 @@ public sealed class SceneActionPort(WorldScene scene) : ICombatActionPort
     public void Pose(CombatAction action, int index) => scene.PoseCombatFrame(action, index);
 
     public void Effect(string name, string variant, Vec2 position, string? placement = null, string? recipientId = null) =>
-        scene.SpawnAttackEffect(name, variant, position, placement);
+        scene.SpawnAttackEffect(name, variant, position, placement, recipientId);
 
     public void Flight(FlightEvent flight) => scene.ApplyFlightEvent(flight);
 

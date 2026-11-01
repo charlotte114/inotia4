@@ -52,6 +52,8 @@ public sealed class BattleContent
 public sealed class EffectDirections
 {
     [JsonPropertyName("clips")] public Dictionary<string, EffectClip> Clips { get; init; } = new();
+
+    [JsonPropertyName("attachmentPoint")] public string? AttachmentPoint { get; init; }
 }
 
 /// <summary>

@@ -5540,7 +5540,7 @@ public partial class WorldScene : Node2D
         if (id is null) return SkillUnitOutcome.Failure;
 
         foreach (var effect in unit.AppearanceEffects ?? [])
-            SpawnAttackEffect(effect.Effect, "default", FindCombatant(id)?.Position ?? spot.Value, effect.Placement);
+            SpawnAttackEffect(effect.Effect, "default", FindCombatant(id)?.Position ?? spot.Value, effect.Placement, id);
 
         // 寿命：有主人侧换算的按主人属性算帧，否则用本等级的毫秒寿命。
         var summon = FindEnemy(id);
@@ -6572,7 +6572,7 @@ public partial class WorldScene : Node2D
     /// 放一个战斗特效。<paramref name="variant"/> 是朝向（<c>south</c> 这类），
     /// 素材按「特效名 → 四向片段」查。缺素材时记一行警告、不中断派发。
     /// </summary>
-    public void SpawnAttackEffect(string name, string variant, Vec2 position, string? placement)
+    public void SpawnAttackEffect(string name, string variant, Vec2 position, string? placement, string? recipientId = null)
     {
         var clip = BattleContent.EffectClip(name, variant);
         if (clip is null)
@@ -6581,8 +6581,24 @@ public partial class WorldScene : Node2D
             return;
         }
 
+        var recipient = recipientId is not null ? ResolveActorNode(recipientId) : null;
+        if (placement == "attached")
+        {
+            if (recipient is null) return;
+            var anchor = BattleContent.AttackEffects.GetValueOrDefault(name)?.AttachmentPoint == "feet"
+                ? new Vec2(0, 0)
+                : recipient.Definition.EffectAnchor is { } point ? new Vec2(point.X, point.Y) : Vec2.Zero;
+            position = anchor;
+        }
+
         var sprite = EffectSprite.Create(clip, _mapLease!, position.X, position.Y);
         if (sprite is null) return;
+        if (placement == "attached")
+        {
+            sprite.ZIndex = 1;
+            recipient!.AddChild(sprite);
+            return;
+        }
         if (placement == "above-characters") sprite.ZIndex = AboveCharactersZIndex;
         else if (placement == "ground") sprite.ZIndex = -1;
         _mapRoot?.AddChild(sprite);
@@ -6935,7 +6951,7 @@ public partial class WorldScene : Node2D
             var id = visual.Recipient == "caster" ? hit.CasterId : hit.TargetId;
             var actor = FindCombatant(id);
             if (actor is not null)
-                SpawnAttackEffect(visual.Effect, "default", actor.Position, visual.Placement);
+                SpawnAttackEffect(visual.Effect, "default", actor.Position, visual.Placement, id);
         }
     }
 
