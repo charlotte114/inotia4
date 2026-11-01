@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 using InotiaStory.Domain.Content;
 
 namespace InotiaStory.Domain.Character;
@@ -95,8 +96,10 @@ public sealed class ItemNumbers
     /// <summary>混沌合成写入的属性；净化会把它删掉。对应原版 <c>numbers.chaos</c>。</summary>
     public EquipmentChaos? Chaos { get; set; }
 
+    [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
     public List<Modifier> Modifiers { get; } = [];
 
+    [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
     public List<Modifier> GemModifiers { get; } = [];
 
     /// <summary>
@@ -141,6 +144,7 @@ public sealed class ItemInstance
     public int Enhancement { get; set; }
 
     /// <summary>已镶嵌的宝石物品 id。一件装备的孔位与宝石是实例自己的事实。</summary>
+    [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
     public List<string> Gems { get; } = [];
 
     /// <summary>技能书学到的技能；同一物品按技能分成不同实例。</summary>
