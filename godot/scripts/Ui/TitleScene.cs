@@ -119,6 +119,8 @@ public partial class TitleScene : Control
         else if (SaveSlotRef.TryParse(play, out var slot)) StartRequested?.Invoke(slot, null);
     }
 
+    public override void _ExitTree() => _lease?.Dispose();
+
     // ------------------------------------------------------------------ pages
 
     private void Render()
