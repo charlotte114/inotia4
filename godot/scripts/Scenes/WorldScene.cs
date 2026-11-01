@@ -5840,17 +5840,16 @@ public partial class WorldScene : Node2D
     {
         var attack = TryResolveEnemyAttack(enemy.EnemyInfo);
         // 玩家侧召唤物走受命 AI（原版 buildEnemy：placed.summonedBy && memberOf(placed.summonedBy)）。
-        // 这个移植里战斗中的队伍只有主角一名，主人是主角即玩家侧召唤。
-        if (enemy.SummonedBy is { } owner && owner == PlayerCombatId)
+        if (enemy.SummonedBy is { } owner && (owner == PlayerCombatId || _party?.Get(owner) is not null))
         {
             enemy.AttachSummonAi(enemy.EnemyInfo.Behavior, attack,
                 new FriendlySummonPort(this, enemy, owner), owner,
                 enemy.EnemyInfo.Id == "enemy-beast-companion-1"
                     ? FriendlySummonRole.Beast
                     : FriendlySummonRole.HellSoldier);
-            return;
         }
-        enemy.AttachAi(enemy.EnemyInfo.Behavior, attack, new EnemyPort(this, enemy));
+        else enemy.AttachAi(enemy.EnemyInfo.Behavior, attack, new EnemyPort(this, enemy));
+        if (enemy.Combat is { } combat) CombatRuntime.RegisterActor(enemy.CombatId, combat);
     }
 
     /// <summary>解析普攻；绑定缺失或素材不全时返回 <c>null</c> 并记一行日志，不让整只怪消失。</summary>
@@ -5886,7 +5885,9 @@ public partial class WorldScene : Node2D
 
         public bool IsAlive(string id) => scene.IsCombatantAlive(id);
 
-        public bool IsPaused() => false;
+        public bool IsPaused() => scene.CombatRuntime.Paused;
+
+        public IActorCooldownPort Cooldowns => scene.CooldownsFor(enemy.CombatId);
 
         public string Facing() => enemy.Facing;
 
@@ -5938,14 +5939,16 @@ public partial class WorldScene : Node2D
             scene.ShowUnitFeedback(hit, outcome, cue);
 
         /// <summary>追近期间目标必须仍在仇恨账本上，否则收手（原版 <c>canFinishApproach</c>）。</summary>
-        public bool CanFinishApproach(string targetId) => scene.ThreatHas(enemy.CombatId, targetId);
+        public bool CanFinishApproach(string targetId) =>
+            scene.PartySideOf(enemy.CombatId) || scene.ThreatHas(enemy.CombatId, targetId);
 
         public void FollowPath(Func<Vec2?> nextWaypoint) => enemy.FollowPath(nextWaypoint);
 
         public Vec2 Home() => enemy.Home;
 
         public (int Current, int Maximum)? Health(string id) =>
-            id == enemy.CombatId ? (enemy.Health, enemy.Fighter.MaxHealth) : null;
+            id == enemy.CombatId ? (enemy.Health, enemy.Fighter.MaxHealth) :
+            scene.VitalsOf(id) is { } vitals ? (vitals.Health, vitals.MaxHealth) : null;
 
         public Rect NavigationBounds() => scene._grid.Bounds;
 
@@ -5954,7 +5957,7 @@ public partial class WorldScene : Node2D
         /// <summary>地图通行表在这一张图里不会变，直接把它当冻结快照。</summary>
         public IStandability? NavigationSnapshot() => scene._grid;
 
-        public IEnemyThreatPort? Threat => scene.EnemyThreatPortFor(enemy);
+        public IEnemyThreatPort? Threat => scene.PartySideOf(enemy.CombatId) ? null : scene.EnemyThreatPortFor(enemy);
 
         public void Face(string facing) => enemy.SetFacing(facing);
     }
@@ -5981,7 +5984,7 @@ public partial class WorldScene : Node2D
         : EnemyPort(scene, enemy), IFriendlySummonPort
     {
         public SummonTactics Tactics() =>
-            scene.SummonAwareness.Tactics(ownerId, [WorldScene.PlayerCombatId]);
+            scene.SummonAwareness.Tactics(ownerId, scene.ActivePartySlots());
 
         public bool TryRecall() => scene.TryRecallSummon(enemy);
 

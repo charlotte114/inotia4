@@ -111,7 +111,7 @@ public partial class EnemyNode : ActorNode
     public void AttachAi(EnemyBehavior behavior, ResolvedBasicAttack? attack, IEnemyPort port)
     {
         Attack = attack;
-        Ai = new EnemyController(CombatId, behavior, attack, port);
+        Ai = new EnemyController(CombatId, behavior, attack, port, skills: EnemyInfo.Skills);
     }
 
     /// <summary>接上玩家侧召唤物的受命 AI（原版 <c>new FriendlySummonController(...)</c>）。</summary>

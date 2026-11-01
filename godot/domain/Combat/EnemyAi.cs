@@ -163,6 +163,7 @@ public sealed class EnemyController
     private readonly string _id;
     private readonly EnemyBehavior _behavior;
     private readonly ResolvedBasicAttack? _attack;
+    private readonly IReadOnlyList<EnemyPlayableSkill> _skills;
     private readonly IEnemyPort _port;
     private readonly CombatController? _combat;
     private readonly Func<double> _random;
@@ -207,17 +208,22 @@ public sealed class EnemyController
         EnemyBehavior behavior,
         ResolvedBasicAttack? basicAttack,
         IEnemyPort port,
-        Func<double>? random = null)
+        Func<double>? random = null,
+        IReadOnlyList<EnemyPlayableSkill>? skills = null,
+        CombatController? sharedCombat = null)
     {
         _id = id;
         _behavior = behavior;
         _attack = basicAttack;
+        _skills = skills?.Where(skill => skill.Action is not null).ToList() ?? [];
         _port = port;
         _random = random ?? (() => Random.Shared.NextDouble());
 
         // 原版的 CombatController 只在「有普攻或有技能或有共享控制器」时创建。
         // 技能列表未迁（见文件末尾），所以这里就等于「有没有普攻」。
-        if (basicAttack is not null) _combat = new CombatController(id, basicAttack, port);
+        if (basicAttack is not null || _skills.Count > 0 || sharedCombat is not null)
+            _combat = sharedCombat ?? new CombatController(id, basicAttack,
+                port.Threat is null ? port : new EnemyCombatPort(port, this));
     }
 
     /// <summary>原版 <c>combatController</c>：宿主拿去注册到战斗运行时。</summary>
@@ -337,6 +343,23 @@ public sealed class EnemyController
         if (!_disposed) _threatCombatActive = true;
     }
 
+    public bool Command(EnemyPlayableSkill skill, string? targetId, int level)
+    {
+        if (_disposed || _combat is null || skill.Action is null ||
+            _state == EnemyAiState.Returning || _behavior.Aggression == "none") return false;
+        var started = _combat.RequestTriggeredAction(Playback(skill, level), targetId, _behavior.CanTurn) == "started";
+        if (started)
+        {
+            if (targetId is not null) _targetId = targetId;
+            _pendingReturn = false;
+            _state = _combat.State == CombatState.Attacking ? EnemyAiState.Attacking : EnemyAiState.Chasing;
+        }
+        return started;
+    }
+
+    private static SkillPlayback Playback(EnemyPlayableSkill skill, int? level = null) =>
+        new(skill.Id, skill.Action!, level ?? skill.Level, skill.ManaCost, skill.Clips);
+
     public void TargetRemoved(string targetId, string reason = "hidden")
     {
         var current = _port.Threat is not null ? _combat?.SelectedTargetId : _targetId;
@@ -418,7 +441,7 @@ public sealed class EnemyController
         var health = _port.Health(_id);
         if (health is null || health.Value.Maximum <= 0) return false;
 
-        return health.Value.Current > 0 && health.Value.Current * 100 <= health.Value.Maximum * rate.Value;
+        return health.Value.Current > 0 && health.Value.Current * 100.0 <= health.Value.Maximum * (double)rate.Value;
     }
 
     private bool InAwareness(Combatant actor, Combatant target) =>
@@ -557,6 +580,7 @@ public sealed class EnemyController
                 foreach (var candidate in _port.Candidates())
                 {
                     if (candidate.Id == _id || candidate.Team == actor.Team) continue;
+                    if (MapWide && !_port.IsAlive(candidate.Id)) continue;
                     if (!InAwareness(actor, candidate) || !CombatController.CanTargetCombatant(actor, candidate)) continue;
                     if (threat.Has(candidate.Id)) continue;
 
@@ -649,6 +673,31 @@ public sealed class EnemyController
 
         _idleElapsed = 0;
         var distance = BasicAttackRules.AttackDistance(actor.Position, actor.Bounds, target.Position, target.Bounds);
+        var cooldowns = _combat.Snapshot().Cooldowns;
+        var ready = _skills.Where(skill => !cooldowns.ContainsKey(skill.Id) &&
+            _combat.CanSelectSkill(Playback(skill)) &&
+            ReleaseAllowed(skill.ReleaseCondition, skill.Once == true, skill.Id)).ToList();
+        var available = _port.Threat is not null ? ready : ready.Where(skill =>
+            !SkillActionRules.NeedsTarget(skill.Action!) || distance <= skill.Action!.ApproachDistanceUnits).ToList();
+        if (available.Count > 0)
+        {
+            var skill = available[^1];
+            if (SkillActionRules.NeedsTarget(skill.Action!) &&
+                HoldImmobileAction(actor, target, skill.Action!.ApproachDistanceUnits, skill)) return;
+            _path = [];
+            _destination = null;
+            _search = null;
+            if (_port.Threat is not null && !MapWide) _nextPathAt = 0;
+            var result = _combat.Request(Playback(skill), target.Id, _behavior.CanTurn);
+            if (result == "started" && skill.Once == true) _spentOnce.Add(skill.Id);
+            if (_port.Threat is not null && (result != "started" || _combat.State == CombatState.Idle))
+            {
+                ReturnHome();
+                return;
+            }
+            _state = _combat.State == CombatState.Attacking ? EnemyAiState.Attacking : EnemyAiState.Chasing;
+            return;
+        }
 
         // 技能分支（原版按冷却、可否选取与释放条件筛出可用技能后 request）要等战斗技能系统：
         // 目前内容里的敌人技能没有解析，列表恒空，这一段等于不生效，见文件末尾说明。
@@ -675,12 +724,13 @@ public sealed class EnemyController
         _state = EnemyAiState.Chasing;
         var ranges = new List<float>();
         if (_attack is not null) ranges.Add(_attack.ApproachDistanceUnits);
+        ranges.AddRange(ready.Select(skill => (float)skill.Action!.ApproachDistanceUnits));
         if (_behavior.CanMove && _behavior.MoveSpeedPxPerSecond > 0 && ranges.Count > 0)
             Navigate(actor, target.Position, target, ranges.Max());
         else _port.Stop();
     }
 
-    private bool HoldImmobileAction(Combatant actor, Combatant target, float range)
+    private bool HoldImmobileAction(Combatant actor, Combatant target, float range, EnemyPlayableSkill? skill = null)
     {
         if (_port.Threat is null ||
             BasicAttackRules.AttackDistance(actor.Position, actor.Bounds, target.Position, target.Bounds) <= range ||
@@ -688,6 +738,8 @@ public sealed class EnemyController
 
         if (_behavior.CanMove && _behavior.MoveSpeedPxPerSecond > 0 &&
             CombatStateRules.Capabilities(actor.States).CanMove) return false;
+        var manaCost = skill is null ? null : _port.ManaCost(Playback(skill)) ?? skill.ManaCost;
+        if (manaCost is not null and not 0 && !_port.CanSpendMana(manaCost.Value)) return false;
 
         _path = [];
         _destination = null;
@@ -992,5 +1044,89 @@ public sealed class EnemyController
         public bool IsGoal(Vec2 point) => isGoal(point);
 
         public float Heuristic(Vec2 point) => heuristic(point);
+    }
+    private sealed class EnemyCombatPort(IEnemyPort inner, EnemyController owner) : ICombatPort
+    {
+        public IActorCooldownPort Cooldowns => inner.Cooldowns;
+
+        public bool IsPaused() => inner.IsPaused();
+
+        public bool CanSelectSkill(SkillPlayback skill) => inner.CanSelectSkill(skill);
+
+        public Combatant? Actor(string id) => inner.Actor(id);
+
+        public IReadOnlyList<Combatant> Candidates() => inner.Candidates();
+
+        public bool IsAlive(string id) => inner.IsAlive(id);
+
+        public IReadOnlyList<PartyBuffSlot?>? PartySlots() => inner.PartySlots();
+
+        public int RangeBonusUnits(string id) => inner.RangeBonusUnits(id);
+
+        public int? HealScore(string id) => inner.HealScore(id);
+
+        public IReadOnlyList<HealSlot>? HealCandidates() => inner.HealCandidates();
+
+        public string Facing() => inner.Facing();
+
+        public void MoveToward(Vec2 position) => inner.MoveToward(position);
+
+        public bool? ApproachTarget(Combatant target, int range) {
+            var actor = inner.Actor(owner._id);
+            if (actor is not null && owner._behavior.CanMove && owner._behavior.MoveSpeedPxPerSecond > 0) {
+                if (owner.Navigate(actor, target.Position, target, range)) return true;
+                owner._pendingReturn = true;
+            } else inner.Stop();
+            return false;
+        }
+
+        public bool CanFinishApproach(string targetId) => inner.Threat!.Has(targetId) && inner.CanFinishApproach(targetId);
+
+        public ResolvedBasicAttack SelectBasicAttack(ResolvedBasicAttack normal) => inner.SelectBasicAttack(normal);
+
+        public void Stop() => inner.Stop();
+
+        public bool CanStand(Vec2 position, string? clearanceActorId = null) =>
+            inner.CanStand(position, clearanceActorId);
+
+        public bool? CanPlaceBody(Vec2 position, string? clearanceActorId = null) =>
+            inner.CanPlaceBody(position, clearanceActorId);
+
+        public bool? CanReach(Vec2 position) => inner.CanReach(position);
+
+        public Rect? NavigationBounds() => inner.NavigationBounds();
+
+        public void Relocate(Vec2 position, string? clearanceActorId = null) =>
+            inner.Relocate(position, clearanceActorId);
+
+        public void Face(string direction) => inner.Face(direction);
+
+        public Action Play(CombatAction action, Action<int> frame, Action complete) =>
+            inner.Play(action, frame, complete);
+
+        public void Frame(CombatAction action, int index, Action<string, string?> contact,
+            SkillUnitsReady unitsReady, Action? areaContact = null) =>
+            inner.Frame(action, index, contact, unitsReady, areaContact);
+
+        public void Contact(AttackContact contact) => inner.Contact(contact);
+
+        public void AreaContact(BasicAreaContact contact) => inner.AreaContact(contact);
+
+        public SkillUnitOutcome Unit(SkillUnitHit hit) => inner.Unit(hit);
+
+        public PreparedDamage? PrepareUnit(SkillUnitStart start) => inner.PrepareUnit(start);
+
+        public void RunUnitSequence(Action work) => inner.RunUnitSequence(work);
+
+        public void UnitFeedback(SkillUnitHit hit, SkillUnitOutcome outcome, SkillEffectCue cue) =>
+            inner.UnitFeedback(hit, outcome, cue);
+
+        public int? ManaCost(SkillPlayback skill) => inner.ManaCost(skill);
+
+        public bool CanSpendMana(int cost) => inner.CanSpendMana(cost);
+
+        public bool SpendMana(int cost) => inner.SpendMana(cost);
+
+        public void ClearEffects() => inner.ClearEffects();
     }
 }
