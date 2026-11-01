@@ -138,6 +138,157 @@ public partial class WorldScene : Node2D
     /// <summary>队伍名册（原版 <c>session.party</c>）：十八格佣兵、两个上阵位、佣兵团技能。</summary>
     private PartyRoster? _party;
 
+    /// <summary>上阵伙伴的世界实体（原版 <c>MapAlly</c>）。战斗结算下一轮接入；
+    /// 当前伙伴只跟随与收拢，敌人还不会把他们当目标。</summary>
+    private readonly List<PartyAlly> _allies = [];
+
+    /// <summary>上阵名单签名（原版 <c>partySignature</c>）：变了才重建伙伴实体。</summary>
+    private string _partySignature = string.Empty;
+
+    private sealed record PartyAlly(PartyAllyNode Node, string MemberId, PartyController Ai, PartyWorldPort Port);
+
+    /// <summary>
+    /// 同步上阵伙伴的世界实体（原版 <c>syncAllies</c> 的同步化版本）。
+    /// 落点以主角为锚点（原版 partyLanding 的整盒判定，用召唤落点同款环形扩散近似）；
+    /// 剧情招募与队伍页换人后按签名重建。
+    /// </summary>
+    private void SyncAllies()
+    {
+        if (_party is null) return;
+        var signature = string.Join('|', _party.ActiveIds);
+        if (signature == _partySignature) return;
+        _partySignature = signature;
+
+        var active = new HashSet<string>(_party.ActiveIds);
+        foreach (var ally in _allies.ToList())
+        {
+            if (active.Contains(ally.MemberId) && GodotObject.IsInstanceValid(ally.Node)) continue;
+            if (GodotObject.IsInstanceValid(ally.Node)) ally.Node.QueueFree();
+            ally.Ai.Dispose();
+            _allies.Remove(ally);
+        }
+
+        foreach (var memberId in _party.ActiveIds)
+        {
+            if (memberId == PlayerCombatId) continue;
+            if (_allies.Any(ally => ally.MemberId == memberId)) continue;
+            var companion = _party.Get(memberId);
+            if (companion is null) continue;
+            var baseActor = _loader.World.Actors.GetValueOrDefault(companion.Definition.Actor);
+            if (baseActor?.Collision is null) continue;
+
+            // 外观 = 伙伴本体 + 本职业的战斗动作（与主角同一套合并规则）。
+            // 装备换装外观（原版 wardrobe）未迁，先用本体素材。
+            var merged = StoryClassAppearance.Merge(baseActor, _loader.StoryClasses.Class(companion.ClassId));
+            var node = new PartyAllyNode { Name = $"ally-{memberId}", MemberId = memberId };
+            node.Setup(merged, _textures);
+            _entities.AddChild(node);
+
+            // 上阵落点以主角为锚点；整张图都没有空位时退到主角脚点（原版同口径）。
+            var landing = NearestSummonSpot(_position, merged.Collision) ?? _position;
+            node.Position = new Vector2(landing.X, landing.Y);
+
+            var port = new PartyWorldPort(this, node, memberId);
+            var ai = new PartyController(memberId, port, new CombatController(memberId, null, port));
+            port.Ai = ai;
+            _allies.Add(new PartyAlly(node, memberId, ai, port));
+        }
+    }
+
+    /// <summary>收拢：把伙伴放到主角身边最近的合法落点（原版 catchUpFollower）。</summary>
+    private void CatchUpFollower(PartyAllyNode node)
+    {
+        if (_party is not { } party || !party.Alive(node.MemberId)) return;
+        var landing = NearestSummonSpot(_position, node.Definition.Collision);
+        if (landing is null) return;
+        node.Position = new Vector2(landing.Value.X, landing.Value.Y);
+    }
+
+    /// <summary>一名伙伴的战斗视图（位置、碰撞盒、朝向）。</summary>
+    private Combatant AllyCombatant(PartyAllyNode node) =>
+        new(node.MemberId, "party", new Vec2(node.Position.X, node.Position.Y),
+            node.Definition.Collision, node.Facing);
+
+    /// <summary>
+    /// 一名伙伴看到的战斗世界（原版 <c>createPartyController</c> 的 <c>PartyPort</c>）。
+    /// 本轮只接跟随与收拢：技能表恒空（自动施法下一轮）、没有指挥目标；
+    /// 敌人也还不会把伙伴当目标（伙伴不在战斗候选里）。
+    /// </summary>
+    private sealed class PartyWorldPort(WorldScene scene, PartyAllyNode node, string memberId) : IPartyPort
+    {
+        /// <summary>收拢时要整控制器取消（原版 catchUpFollower 里的 ally.ai.cancel()）。</summary>
+        public PartyController? Ai;
+
+        /// <summary>调试计数：跟随请求与停车次数。</summary>
+        public int Followed;
+
+        public int Stops;
+
+        public Combatant? Actor(string id) =>
+            id == memberId ? scene.AllyCombatant(node) : scene.FindCombatant(id);
+
+        public IReadOnlyList<Combatant> Candidates() => scene.AllCombatants();
+
+        public string Facing() => node.Facing;
+
+        public void MoveToward(Vec2 position) => node.MoveToward(position);
+
+        public void Stop()
+        {
+            Stops += 1;
+            node.HaltMotion();
+        }
+
+        public bool CanStand(Vec2 position, string? clearanceActorId = null) =>
+            scene._grid.CanStandOnTerrain(position.X, position.Y);
+
+        public Action Play(CombatAction action, Action<int> frame, Action complete) => () => { };
+
+        public void Frame(CombatAction action, int index, Action<string, string?> contact,
+            SkillUnitsReady unitsReady, Action? areaContact = null)
+        {
+        }
+
+        public void Contact(AttackContact contact)
+        {
+        }
+
+        public void FollowPath(Func<Vec2?> nextWaypoint)
+        {
+            Followed += 1;
+            node.FollowPath(nextWaypoint);
+        }
+
+        public Combatant? Leader() => scene.FindCombatant(PlayerCombatId);
+
+        public string? FocusTarget() => null;
+
+        public bool InCombat() => scene.SummonAwareness.InCombat(scene.SummonNow);
+
+        public CounterattackMode Counterattack() =>
+            (CounterattackMode)Math.Clamp(scene._party?.Counterattack(memberId) ?? 2, 0, 2);
+
+        public int DamageCount() => 0;
+
+        public Rect NavigationBounds() => scene._grid.Bounds;
+
+        public void Regroup()
+        {
+            Ai?.Cancel();
+            scene.CatchUpFollower(node);
+        }
+
+        public IReadOnlyList<EnemyPlayableSkill> Skills() => [];
+
+        public string? SkillKind(string id) => null;
+
+        public (int Health, int MaxHealth)? Vitals(string id) => null;
+
+        public bool Attacking(string id) => false;
+
+        public int AttackRange() => 4;
+    }
+
     /// <summary>任务页：任务簿的只读分组视图。</summary>
     private QuestPanel? _questPanel;
 
@@ -494,6 +645,7 @@ public partial class WorldScene : Node2D
 
         if (Array.IndexOf(arguments, "--exitcheck") >= 0) BeginExitCheck();
         if (Array.IndexOf(arguments, "--interactcheck") >= 0) BeginInteractCheck();
+        if (Array.IndexOf(arguments, "--allycheck") >= 0) BeginAllyCheck();
         // --loadingshot：把加载页摆出来配 --shot 截图核对（正常流程它只在切图的一两帧里出现）。
         if (Array.IndexOf(arguments, "--loadingshot") >= 0)
             _loading?.Show("正在前往新的地方…", 0.35f);
@@ -907,6 +1059,90 @@ public partial class WorldScene : Node2D
         var target = new Vec2(nearest.X + nearest.Width / 2f, nearest.Y + nearest.Height / 2f);
         _route = new WalkRoute(_grid, _position, target, PlayerSpeed);
         GD.Print($"[exitcheck] 自动走向最近的出口 ({target.X:F0}, {target.Y:F0}) -> {nearest.Destination}");
+    }
+
+    /// <summary>
+    /// 无头验证伙伴跟随：把内容里第一个剧情伙伴拉进名册，验证实体上场、
+    /// 落点贴着主角，主角挪远之后若干帧内跟到身边。
+    /// </summary>
+    private async void BeginAllyCheck()
+    {
+        var definitionId = _loader.Companions.Definitions
+            .FirstOrDefault(pair => pair.Value.SourceOrDefault == "story").Key;
+        if (definitionId is null)
+        {
+            GD.Print("[allycheck] 内容里没有伙伴定义");
+            GetTree().Quit(1);
+            return;
+        }
+
+        try
+        {
+            _party?.JoinStory(definitionId);
+        }
+        catch (Exception error)
+        {
+            GD.Print($"[allycheck] 伙伴入队失败：{error.Message}");
+            GetTree().Quit(1);
+            return;
+        }
+
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        SyncAllies();
+        var ally = _allies.FirstOrDefault();
+        if (ally is null)
+        {
+            GD.Print("[allycheck] 伙伴实体没有上场");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var startPos = new Vec2(ally.Node.Position.X, ally.Node.Position.Y);
+        GD.Print($"[allycheck] 伙伴 {ally.MemberId} 上场于 ({startPos.X:F0}, {startPos.Y:F0})，" +
+                 $"主角 ({_position.X:F0}, {_position.Y:F0})，上阵 {_party?.ActiveIds.Count}");
+
+        // 把伙伴挪到 100 像素外的合法落点（先吸附到可站点，别把它瞬移进墙里）：
+        // 跟随应在若干帧内把距离拉近（follow 停在贴身间隔上）。
+        var moved = false;
+        for (var offset = 104f; offset <= 240f; offset += 8f)
+        {
+            var candidate = new Vec2(_position.X + offset, _position.Y);
+            var snapped = NearestSummonSpot(candidate, ally.Node.Definition.Collision);
+            if (snapped is not { } spot ||
+                GoalQuery.Distance(spot, _position) < 100f) continue;
+            ally.Node.Position = new Vector2(spot.X, spot.Y);
+            moved = true;
+            break;
+        }
+
+        if (!moved)
+        {
+            GD.Print("[allycheck] 主角周围找不到 100px 外的合法落点");
+            GetTree().Quit(1);
+            return;
+        }
+
+        for (var frame = 0; frame < 150; frame++)
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        var endPos = new Vec2(ally.Node.Position.X, ally.Node.Position.Y);
+        var after = MathF.Sqrt((endPos.X - _position.X) * (endPos.X - _position.X) +
+                               (endPos.Y - _position.Y) * (endPos.Y - _position.Y));
+        var state = ally.Ai.CaptureState();
+        GD.Print($"[allycheck] 挪远后跟随到 {after:F0}px；AI 状态 {ally.Ai.ActionState()}，" +
+                 $"Followed {ally.Port.Followed}，Stops {ally.Port.Stops}，路径 {state.Path.Count} 段，" +
+                 $"目的地 {state.Destination?.X ?? -1f:F0},{state.Destination?.Y ?? -1f:F0}，" +
+                 $"clock {state.Clock}，nextPathAt {state.NextPathAt}");
+        if (after < 60f)
+        {
+            GD.Print("[allycheck] 通过");
+            if (!_hold) GetTree().Quit();
+        }
+        else
+        {
+            GD.Print("[allycheck] 伙伴没有跟上来");
+            GetTree().Quit(1);
+        }
     }
 
     /// <summary>
@@ -1929,6 +2165,8 @@ public partial class WorldScene : Node2D
             // 位移在物理步上推进（原版 movement-world 每个物理步读一次路径点），
             // 与逻辑帧上的决策分开：追近的敌人不会因为掉帧而少走一段。
             if (_enemies.Count > 0) MoveEnemies(seconds);
+            // 伙伴的位移同在物理步上（原版 movement 以 party 层注册，同一套物理步）。
+            foreach (var ally in _allies) ally.Node.StepMotion(PlayerSpeed);
 
             // 触发器必须先于出口判定：两者的区域常常重叠（营地出口那 16×64 的
             // 剧情区就压在出口瓦片上），晚一帧就被切图抢走了。
@@ -1964,6 +2202,9 @@ public partial class WorldScene : Node2D
     {
         // 自动存档的每帧驱动：去抖/重试到期落盘、任务簿轮询、定时间隔触发（原版用 setTimeout/setInterval）。
         _autoSaver?.Update((long)Time.GetTicksMsec());
+
+        // 上阵名单每帧对签名：剧情招募／队伍页换人后立即重建伙伴实体（原版 syncAllies 的轮询）。
+        SyncAllies();
 
         if (_autoPress && ++_pressFrames % 8 == 0)
         {
@@ -2533,6 +2774,10 @@ public partial class WorldScene : Node2D
 
         if (_player.GetParent() is null) entities.AddChild(_player);
         else _player.Reparent(entities);
+        // 伙伴实体随地图层重建：旧图销毁时它们一起没了，这里按名册重新立起来。
+        _allies.Clear();
+        _partySignature = string.Empty;
+        SyncAllies();
 
         _player.Position = new Vector2(spawn.X, spawn.Y);
         _player.SetFacing(facing);
@@ -3110,6 +3355,9 @@ public partial class WorldScene : Node2D
             // 原版在同一个共有帧里依次调用所有角色的 step()，各自推进自己的决策时钟。
             // 召唤物的决策要用别的动作做完之后的观察，所以拆成两批（原版 updateEnemies）：
             // 先普通敌人，再记录一轮交战观察，最后才轮到召唤物。
+            // 伙伴 AI 更早：原版 advanceCombatFrames 里 party AI 的 step 在 updateEnemies 之前。
+            foreach (var ally in _allies)
+                if (_party?.Alive(ally.MemberId) ?? true) ally.Ai.Step();
             foreach (var enemy in _enemies.ToList())
             {
                 if (enemy.Dead) continue;
