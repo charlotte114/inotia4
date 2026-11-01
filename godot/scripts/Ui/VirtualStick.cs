@@ -33,6 +33,7 @@ public partial class VirtualStick : Control
 
     /// <summary>鼠标指针用的假 id（触摸用引擎给的 index，原版统一用 pointer.id）。</summary>
     private const int MousePointer = -2;
+    private const int NoPointer = -1;
 
     private enum Cardinal
     {
@@ -67,7 +68,7 @@ public partial class VirtualStick : Control
     private readonly List<Cardinal> _keyHistory = [];
 
     private Vector2 _axis = Vector2.Zero;
-    private int _pointerId = -1;
+    private int _pointerId = NoPointer;
     private float _hitRadius = StickBaseRadius;
 
     /// <summary>长度 0..1 的方向；没按住也没按方向键时是零向量（原版 <c>axis</c>）。</summary>
@@ -151,7 +152,7 @@ public partial class VirtualStick : Control
     {
         if (what != (int)NotificationApplicationFocusOut) return;
         _keyHistory.Clear();
-        if (_pointerId < 0) SyncKeyAxis();
+        if (_pointerId == NoPointer) SyncKeyAxis();
     }
 
     /// <summary>一张居中摆放的操作区贴图；给宽高时按给定尺寸铺，否则用原图尺寸。</summary>
@@ -221,7 +222,7 @@ public partial class VirtualStick : Control
 
         switch (@event)
         {
-            case InputEventScreenTouch touch when touch.Pressed && _pointerId < 0:
+            case InputEventScreenTouch touch when touch.Pressed:
                 if (InRange(touch.Position)) StartPointer(touch.Index, touch.Position);
                 break;
 
@@ -260,9 +261,10 @@ public partial class VirtualStick : Control
     private void StartPointer(int id, Vector2 point)
     {
         // 摇杆模式一次只认一根手指；十字键允许换指重按（原版同一处判断）。
-        if (_pointerId >= 0 && _settings?.MoveStyle != MoveControlStyle.Dpad) return;
+        if (_pointerId != NoPointer && _settings?.MoveStyle != MoveControlStyle.Dpad) return;
         _pointerId = id;
         Track(point);
+        GetViewport().SetInputAsHandled();
     }
 
     private void OnKey(InputEventKey key)
@@ -283,7 +285,7 @@ public partial class VirtualStick : Control
             _keyHistory.RemoveAt(index);
         }
 
-        if (_pointerId < 0) SyncKeyAxis();
+        if (_pointerId == NoPointer) SyncKeyAxis();
     }
 
     private static Cardinal? CardinalOf(InputEventKey key)
@@ -401,7 +403,7 @@ public partial class VirtualStick : Control
     /// <summary>松手或流程接管输入时回到中位。</summary>
     public void Reset()
     {
-        _pointerId = -1;
+        _pointerId = NoPointer;
         _keyHistory.Clear();
         _axis = Vector2.Zero;
 
