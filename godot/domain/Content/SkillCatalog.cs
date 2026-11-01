@@ -44,10 +44,20 @@ public sealed class SkillCatalog
             for (var index = 0; index < skill.Ranks.Count && index < values.Count; index += 1)
                 skill.Ranks[index].DisplayValues = values[index];
 
+            if (skill.Companion is { } companion)
+            {
+                var (companionDisplay, companionValues) = SkillDisplay.Compile(id, companion.Ranks);
+                companion.Display = companionDisplay;
+                for (var index = 0; index < companion.Ranks.Count; index += 1)
+                    companion.Ranks[index].DisplayValues = companionValues[index];
+            }
+
             // 动作的派生字段也在建目录时算一次（原版 build 期跑 compileSkillAction）：
             // 是否要站位、特效与音效清单、逐帧事件索引。
             if (skill.Action is { } action) Combat.SkillActionCompiler.Compile(action);
+            if (skill.FollowUpAction is { } followUpAction) Combat.SkillActionCompiler.Compile(followUpAction);
             if (skill.Companion?.Action is { } companionAction) Combat.SkillActionCompiler.Compile(companionAction);
+            if (skill.Companion?.FollowUpAction is { } companionFollowUpAction) Combat.SkillActionCompiler.Compile(companionFollowUpAction);
         }
     }
 
@@ -58,7 +68,7 @@ public sealed class SkillCatalog
     /// 伙伴技能是有成长配置的（<c>skill.companion</c> 覆盖部分字段）。原版
     /// <c>skillForGrowth</c> 对主角原样返回；伙伴那条用 <see cref="SkillDefinition.Companion"/>
     /// 覆盖 <c>ranks</c>／<c>action</c>／<c>requiredInvestedSkillPoints</c>，并清掉只属于主角的
-    /// 后续动作、被动单元与逐级反应表。缺成长块时明确拒绝，免得静默用错数值。
+    /// 后续动作、被动单元与逐级反应表，再采用伙伴档的对应配置。缺成长块时明确拒绝。
     /// </summary>
     public SkillDefinition SkillForGrowth(string id, bool companion)
     {
@@ -111,14 +121,14 @@ public sealed class SkillDefinition
 
     /// <summary>
     /// 逐级反应表：每一级一份「命中之后追加什么」的规则（可能为空档）。
-    /// 原版 <c>reactionsByRank</c>；只属于主角那一档，换伙伴成长档时清掉。
+    /// 原版 <c>reactionsByRank</c>；伙伴成长档有自己的一份配置。
     /// </summary>
     [JsonPropertyName("reactionsByRank")]
     public List<List<Combat.SkillReaction>?>? ReactionsByRank { get; init; }
 
     /// <summary>
     /// 被动单元：按等级给一条常驻属性修正。原版 <c>passiveUnits</c>；
-    /// 只出现在主角那一档，换伙伴成长档时会清掉（见 <see cref="WithGrowth"/>）。
+    /// 伙伴成长档有自己的一份配置（见 <see cref="WithGrowth"/>）。
     /// </summary>
     [JsonPropertyName("passiveUnits")] public List<PassiveUnit>? PassiveUnits { get; init; }
 
@@ -135,7 +145,7 @@ public sealed class SkillDefinition
     /// <summary>
     /// 按成长块换一份技能，对应原版 <c>skillForGrowth</c> 的伙伴分支：
     /// <c>{...skill, followUpAction:undefined, passiveUnits:undefined, reactionsByRank:undefined, ...skill.companion}</c>。
-    /// 后续动作、被动单元与逐级反应表只属于主角那一档，换伙伴时不带过去。
+    /// 后续动作、被动单元与逐级反应表采用伙伴配置，不沿用主角的数值。
     /// </summary>
     public SkillDefinition WithGrowth(SkillGrowthDefinition growth) => new()
     {
@@ -148,13 +158,12 @@ public sealed class SkillDefinition
         NormalMaxLevel = NormalMaxLevel,
         RequiredInvestedSkillPoints = growth.RequiredInvestedSkillPoints ?? RequiredInvestedSkillPoints,
         Ranks = growth.Ranks,
-        // 伙伴块里没有动作时沿用主角那一份（原版是对象展开，缺键不覆盖）。
-        Action = growth.Action ?? Action,
-        // 被动单元与逐级反应表只属于主角那一档，换伙伴时清掉。
-        PassiveUnits = null,
-        ReactionsByRank = null,
+        Action = growth.Action,
+        FollowUpAction = growth.FollowUpAction,
+        PassiveUnits = growth.PassiveUnits,
+        ReactionsByRank = growth.ReactionsByRank,
         Companion = Companion,
-        Display = Display,
+        Display = growth.Display,
     };
 
     /// <summary>说明段按原版 <c>skill.descriptionParts ?? [{text: description}]</c> 取。</summary>
@@ -163,9 +172,7 @@ public sealed class SkillDefinition
 }
 
 /// <summary>
-/// 一档技能成长：主角与伙伴各一份。原版 <c>SkillGrowthDefinition</c>——伙伴那一份只带
-/// <c>requiredInvestedSkillPoints</c>、<c>ranks</c>、<c>action</c> 三项，其余（后续动作、
-/// 被动单元、逐级反应表）只在主角那一档上。
+/// 一档技能成长：主角与伙伴各有等级、动作、后续动作、被动单元和逐级反应配置。
 /// </summary>
 public sealed class SkillGrowthDefinition
 {
@@ -175,6 +182,14 @@ public sealed class SkillGrowthDefinition
 
     /// <summary>技能动作。被动技能为 <c>null</c>（原版用 <c>action: SkillAction | null</c>）。</summary>
     [JsonPropertyName("action")] public Combat.SkillAction? Action { get; init; }
+
+    [JsonPropertyName("followUpAction")] public Combat.SkillAction? FollowUpAction { get; init; }
+
+    [JsonPropertyName("reactionsByRank")] public List<List<Combat.SkillReaction>?>? ReactionsByRank { get; init; }
+
+    [JsonPropertyName("passiveUnits")] public List<PassiveUnit>? PassiveUnits { get; init; }
+
+    [JsonIgnore] public List<SkillDisplayRow> Display { get; set; } = [];
 }
 
 /// <summary>
