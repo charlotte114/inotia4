@@ -8,7 +8,7 @@ namespace InotiaStory.Domain.Story;
 /// <list type="bullet">
 /// <item><c>$A</c>…<c>$Y</c>：切换字色，色表来自原生 <c>X_TEXTCTRL_GetColorFromCode</c>；</item>
 /// <item><c>$B</c>：结束当前色段，回到控件基础色（不是换行）；</item>
-/// <item><c>&amp;N</c> / <c>&amp;P</c>：换行；<c>&amp;C</c>：色段锁定，对单一样式的对话框没有意义，忽略。</item>
+/// <item><c>&amp;N</c> / <c>&amp;P</c>：换行；<c>&amp;C</c>：锁定下一个色段，直到再次出现该标记。</item>
 /// </list>
 /// 这里转成 Godot 的 BBCode。裸 <c>[</c> / <c>]</c> 要转义，否则文本里出现方括号会被当成标签。
 /// </summary>
@@ -31,6 +31,8 @@ public static class StoryText
 
         var builder = new StringBuilder(raw.Length + 16);
         var open = false;
+        var locked = false;
+        var lockNextColor = false;
 
         for (var index = 0; index < raw.Length; index++)
         {
@@ -40,10 +42,17 @@ public static class StoryText
             {
                 var code = raw[index + 1];
 
+                if (locked && (code == 'B' || Colors.ContainsKey(code)))
+                {
+                    index++;
+                    continue;
+                }
+
                 if (code == 'B')
                 {
                     if (open) builder.Append("[/color]");
                     open = false;
+                    if (lockNextColor) { locked = true; lockNextColor = false; }
                     index++;
                     continue;
                 }
@@ -53,6 +62,7 @@ public static class StoryText
                     if (open) builder.Append("[/color]");
                     builder.Append("[color=").Append(color).Append(']');
                     open = true;
+                    if (lockNextColor) { locked = true; lockNextColor = false; }
                     index++;
                     continue;
                 }
@@ -67,6 +77,13 @@ public static class StoryText
 
             if (character == '&' && index + 1 < raw.Length && raw[index + 1] == 'C')
             {
+                if (locked)
+                {
+                    locked = false;
+                    if (open) builder.Append("[/color]");
+                    open = false;
+                }
+                else lockNextColor = true;
                 index++;
                 continue;
             }
