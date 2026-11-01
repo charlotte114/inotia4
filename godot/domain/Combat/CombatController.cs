@@ -402,8 +402,8 @@ public sealed class CombatController
         var replaceBasic = interruptBasic && _active is not null && _active.Skill is null;
         if (_state != CombatState.Idle && !replaceBasic) return "busy";
 
-        var manaCost = skill?.ManaCost;
-        if (manaCost is > 0 && !_port.CanSpendMana(manaCost.Value)) return "no-mana";
+        var manaCost = skill is null ? null : _port.ManaCost(skill) ?? skill.ManaCost;
+        if (manaCost is not null and not 0 && !_port.CanSpendMana(manaCost.Value)) return "no-mana";
         if (skill is not null && !_port.Cooldowns.IsReady(skill.Id)) return "cooldown";
 
         var caster = _port.Actor(_casterId);
@@ -567,8 +567,8 @@ public sealed class CombatController
             return "no-target";
         }
 
-        var manaCost = skill?.ManaCost;
-        if (manaCost is > 0 && !_port.SpendMana(manaCost.Value))
+        var manaCost = skill is null ? null : _port.ManaCost(skill) ?? skill.ManaCost;
+        if (manaCost is not null and not 0 && !_port.SpendMana(manaCost.Value))
         {
             Cancel();
             return "no-mana";
