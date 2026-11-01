@@ -235,6 +235,9 @@ public sealed class CombatActionDispatcher(ICombatActionPort port)
         foreach (var skillEvent in SkillActionRules.SkillPlaybackEvents(skill.Action, index, skill.Level ?? 1,
                      action.RepeatState))
         {
+            if (action.RepeatState is not null &&
+                !SkillActionRules.SkillPlaybackEvents(skill.Action, index, skill.Level ?? 1,
+                    action.RepeatState).Contains(skillEvent)) continue;
             switch (skillEvent)
             {
                 case FeedbackEvent feedbackEvent:
