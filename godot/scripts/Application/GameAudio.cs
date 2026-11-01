@@ -253,7 +253,7 @@ public sealed class GameAudio
         var path = music ? _catalog.Music.GetValueOrDefault(id) : _catalog.Effects.GetValueOrDefault(id);
         if (string.IsNullOrEmpty(path)) return;
 
-        var stream = Decode(path);
+        var stream = Decode(path, loop: true);
         if (stream is null) return;
 
         player.Stream = stream;
@@ -269,9 +269,11 @@ public sealed class GameAudio
     /// 解码一个音频文件。<c>.mp3</c> 走 <see cref="AudioStreamMP3"/>，其余按 WAV 处理。
     /// 解码结果按路径缓存——原版也有同样的缓存（Phaser 的 audio cache）。
     /// </summary>
-    private AudioStream? Decode(string path)
+    private AudioStream? Decode(string path, bool loop = false)
     {
-        if (_decoded.TryGetValue(path, out var cached)) return cached;
+        // 环境音也可能作为一次性音效播放，两种播放方式不能共用可变的循环标记。
+        var cacheKey = loop ? $"loop:{path}" : path;
+        if (_decoded.TryGetValue(cacheKey, out var cached)) return cached;
 
         AudioStream? stream = null;
         try
@@ -288,6 +290,13 @@ public sealed class GameAudio
                     ".mp3" => AudioStreamMP3.LoadFromFile(full),
                     _ => AudioStreamWav.LoadFromFile(full),
                 };
+                if (loop && stream is AudioStreamMP3 mp3) mp3.Loop = true;
+                if (loop && stream is AudioStreamWav wav)
+                {
+                    wav.LoopBegin = 0;
+                    wav.LoopEnd = (int)Math.Round(wav.GetLength() * wav.MixRate);
+                    wav.LoopMode = AudioStreamWav.LoopModeEnum.Forward;
+                }
             }
         }
         catch (Exception error)
@@ -296,7 +305,7 @@ public sealed class GameAudio
             stream = null;
         }
 
-        _decoded[path] = stream;
+        _decoded[cacheKey] = stream;
         return stream;
     }
 
