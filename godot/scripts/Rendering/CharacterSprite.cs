@@ -53,7 +53,7 @@ public static class CharacterSprite
             : FirstAnimation(actor);
         if (animation is not null)
         {
-            sprite.Animation = animation;
+            sprite.Play(animation);
             ApplyFrame(actor, sprite, placementFlip);
         }
 
