@@ -46,6 +46,7 @@ public partial class ActionControls : Control
     private ActionControlsHandlers _handlers = null!;
     private ControlLayoutPreferences? _preferences;
     private IDisposable? _preferencesSubscription;
+    private readonly ActionPressGate _pressGate = new();
 
     private readonly List<HudControl> _controls = [];
     private HudControl _attack = null!;
@@ -87,6 +88,7 @@ public partial class ActionControls : Control
         // 键位变化（玩家在设置里拖过、或换分辨率）立即重摆。
         Resized += Layout;
         _preferencesSubscription = _preferences?.Subscribe(Layout);
+        VisibilityChanged += () => { if (!IsVisibleInTree()) ResetInput(); };
         Layout();
     }
 
@@ -94,6 +96,7 @@ public partial class ActionControls : Control
     {
         _preferencesSubscription?.Dispose();
         _preferencesSubscription = null;
+        ResetInput();
     }
 
     /// <summary>一枚圆钮：底图若干、按下叠层（叠加混合）、透明命中区；快捷位再带一枚数量角标。</summary>
@@ -148,19 +151,59 @@ public partial class ActionControls : Control
 
         var half = Math.Min(size, height) / 2f;
         var button = PanelGfx.Hit(-half, -half, half * 2f, half * 2f, () => { }, root);
-        button.ButtonDown += () =>
-        {
-            highlight.Visible = true;
-            action();
-        };
-        button.ButtonUp += () => highlight.Visible = false;
-
         var control = new HudControl(root, button, highlight, height)
         {
             Badge = badgeRoot,
             QuantityLabel = quantity,
         };
+        button.GuiInput += input =>
+        {
+            var pointer = input switch
+            {
+                InputEventScreenTouch { Pressed: true } touch => touch.Index,
+                InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } => -1,
+                _ => (int?)null,
+            };
+            if (pointer is not { } id || button.Disabled || !_pressGate.Press(id)) return;
+            control.Pointer = id;
+            highlight.Visible = true;
+            button.AcceptEvent();
+            action();
+        };
         return control;
+    }
+
+    public override void _Input(InputEvent input)
+    {
+        var pointer = input switch
+        {
+            InputEventScreenTouch { Pressed: false } touch => touch.Index,
+            InputEventMouseButton { Pressed: false, ButtonIndex: MouseButton.Left } => -1,
+            _ => (int?)null,
+        };
+        if (pointer is not { } id) return;
+        _pressGate.Release(id);
+        foreach (var control in _controls)
+        {
+            if (control.Pointer != id) continue;
+            control.Pointer = null;
+            control.Highlight.Visible = false;
+        }
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationApplicationFocusOut) ResetInput();
+    }
+
+    public void ResetInput()
+    {
+        _pressGate.Reset();
+        foreach (var control in _controls)
+        {
+            control.Pointer = null;
+            control.Highlight.Visible = false;
+        }
     }
 
     /// <summary>点一格快捷位：技能起手、物品使用，分派给世界场景给的两个回调。</summary>
@@ -257,6 +300,7 @@ public partial class ActionControls : Control
         public Control Root { get; } = root;
         public Button Button { get; } = button;
         public TextureRect Highlight { get; } = highlight;
+        public int? Pointer { get; set; }
         public TextureRect? Icon { get; set; }
         public string? IconKey { get; set; }
         public float IconSize { get; set; } = iconSize;
