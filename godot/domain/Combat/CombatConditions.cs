@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace InotiaStory.Domain.Combat;
 
@@ -192,7 +194,7 @@ public sealed class CombatConditions
     public bool IsInvincible(string actorId) =>
         _invincibility is not null ? _invincibility.Has(actorId) : _invincible.Contains(actorId);
 
-    public CombatConditionsState CaptureState() => new()
+    public CombatConditionsState CaptureState() => CopySnapshot(new CombatConditionsState
     {
         Buffs = _buffs.ToDictionary(entry => entry.Key, entry => entry.Value.Values.ToList()),
         States = _states.ToDictionary(entry => entry.Key, entry => entry.Value.Values.ToList()),
@@ -203,10 +205,11 @@ public sealed class CombatConditions
         ResourceCapacityInputs = _resourceCapacityInputs.ToDictionary(entry => entry.Key,
             entry => new Dictionary<string, string>(entry.Value)),
         SimulationFrameRemainderMs = _simulationFrameRemainderMs,
-    };
+    });
 
     public void RestoreState(CombatConditionsState state)
     {
+        state = CopySnapshot(state);
         _buffs = state.Buffs.ToDictionary(entry => entry.Key,
             entry => entry.Value.ToDictionary(buff => buff.Id));
         _states = state.States.ToDictionary(entry => entry.Key,
@@ -661,8 +664,32 @@ public sealed class CombatConditions
     /// <summary>只读取当前生效的来源，副本与内部 Buff 的属性及寿命互不影响。</summary>
     public IReadOnlyList<BuffReaction> BuffReactions(string actorId) =>
         _buffs.TryGetValue(actorId, out var own)
-            ? own.Values.Reverse().SelectMany(buff => buff.Effect.Reactions ?? []).ToList()
+            ? CopySnapshot(own.Values.Reverse().SelectMany(buff => buff.Effect.Reactions ?? []).ToList())
             : [];
+
+    // 快照必须连同增益的嵌套定义独立保存，更新计龄或修改快照不能影响另一份状态。
+    private static readonly JsonSerializerOptions SnapshotOptions = CreateSnapshotOptions();
+
+    private static JsonSerializerOptions CreateSnapshotOptions()
+    {
+        var options = new JsonSerializerOptions();
+        options.Converters.Add(new SnapshotDefinitionConverter<BuffReaction>());
+        options.Converters.Add(new SnapshotDefinitionConverter<BuffPeriodicEffect>());
+        options.Converters.Add(new SnapshotDefinitionConverter<BuffOnApply>());
+        return options;
+    }
+
+    private static T CopySnapshot<T>(T value) =>
+        JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value, SnapshotOptions), SkillActionJson.Options)!;
+
+    private sealed class SnapshotDefinitionConverter<T> : JsonConverter<T> where T : class
+    {
+        public override T? Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
+            JsonSerializer.Deserialize<T>(ref reader, SkillActionJson.Options);
+
+        public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) =>
+            JsonSerializer.Serialize(writer, value, value.GetType(), options);
+    }
 
     /// <summary>当前应当播放的持续特效（按增益的 <c>loopEffects</c> 与帧龄挑）。</summary>
     public IReadOnlyList<BuffLoopFrame> BuffLoopFrames(string actorId)
