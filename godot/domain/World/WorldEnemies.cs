@@ -39,9 +39,7 @@ public interface IQuestEnemyProvider
 /// <summary>
 /// 名册要用到的剧情世界投影（原版直接读 <c>session.storyWorld</c> 的同几个方法）。
 ///
-/// 剧情世界（`story-world.ts`）还没整体迁进来：Godot 版的剧情标记仍在任务簿里、
-/// 摆放由剧本命令直接落到场景。所以这一轮先按「空剧情世界」实现——
-/// 与新开一局没有任何剧情敌人标记时的行为一致：一切都可用、没有剧情指定落点。
+/// 默认读取当前会话的剧情世界；测试也可以显式提供一份独立投影。
 /// </summary>
 public interface IStoryEnemyWorld
 {
@@ -214,7 +212,7 @@ public sealed class WorldEnemyRoster : EnemyRoster
         _questEnemies = questEnemies;
         _breakableSpawn = breakableSpawn;
         _random = random ?? (() => 1.0);
-        _story = story ?? EmptyStoryEnemyWorld.Instance;
+        _story = story ?? new StoryWorldEnemyWorld(session.StoryWorld);
         _rawMapSpawns = mapSpawns.Select(WorldSpawn.From).ToArray();
 
         _breakableSlots = _rawMapSpawns.Concat(questSpawns)
@@ -328,7 +326,7 @@ public sealed class WorldEnemyRoster : EnemyRoster
             if (spawn is null) continue;
 
             // 槽位离场（死亡、隐藏、从本次生成集合消失）才丢弃替换结果，下次出现重掷。
-            var leaving = !active.Contains(spawn.Id) || !_session.CanSpawnEnemy(ToEnemySpawn(spawn));
+            var leaving = !active.Contains(spawn.Id) || !CanSpawn(spawn);
             // 同 key 换身份只是这一槽改了外观，缓存仍是本次访问的结果，下一帧不能再掷一次。
             if (!leaving && placed.EnemyId == spawn.EnemyId) continue;
 
@@ -343,7 +341,7 @@ public sealed class WorldEnemyRoster : EnemyRoster
         foreach (var spawn in spawns)
         {
             _sources[spawn.Id] = spawn;
-            if (!_session.CanSpawnEnemy(ToEnemySpawn(spawn)) || present.Contains(spawn.Id)) continue;
+            if (!CanSpawn(spawn) || present.Contains(spawn.Id)) continue;
 
             var vitals = _session.EnemyVitals(spawn.Id);
             var placed = new PlacedEnemy
@@ -461,4 +459,7 @@ public sealed class WorldEnemyRoster : EnemyRoster
             return false;
         return _story.Visible(spawn.Id) && _story.EnemyAvailable(_mapId, spawn.EnemyId);
     }
+
+    private bool CanSpawn(WorldSpawn spawn) =>
+        StorySpawnable(spawn) && _session.CanSpawnEnemy(ToEnemySpawn(spawn));
 }
