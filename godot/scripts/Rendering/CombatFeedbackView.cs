@@ -149,7 +149,19 @@ public sealed class CombatFeedbackView(
         _shake.TweenCallback(Callable.From(CancelShake));
     }
 
-    /// <summary>停掉震屏并还原镜头偏移；切图、暂停与销毁时都要调。</summary>
+    private bool _paused;
+
+    /// <summary>世界被菜单遮住时保留震屏进度，恢复操作后继续。</summary>
+    public void SetPaused(bool paused)
+    {
+        if (_paused == paused) return;
+        _paused = paused;
+        if (_shake is not { } shake) return;
+        if (paused) shake.Pause();
+        else shake.Play();
+    }
+
+    /// <summary>停掉震屏并还原镜头偏移；切图与销毁时调用。</summary>
     public void CancelShake()
     {
         // 先摘引用再 Kill：收尾回调本身也会走到这里，避免对自己的 tween 重入。

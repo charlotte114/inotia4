@@ -2909,10 +2909,14 @@ public partial class WorldScene : Node2D
     public override void _PhysicsProcess(double delta)
     {
         var seconds = (float)delta;
-        _session.Advance((long)(seconds * 1000f));
+        var enabled = CanControl();
+        CombatRuntime.SetPaused("control", !enabled);
+        _mapRoot.ProcessMode = enabled ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
+        _feedbackView?.SetPaused(!enabled);
+        if (enabled) _session.Advance((long)(seconds * 1000f));
 
         // 剧情演出期间冻结走位；遭遇战是交回操作权的，不属于演出。
-        var axis = _storyPlaying
+        var axis = !enabled
             ? Vec2.Zero
             : MovementSolver.NormalizeAxis(CombineAxes());
 
@@ -2922,7 +2926,22 @@ public partial class WorldScene : Node2D
             else axis = Vec2.Zero;
         }
 
-        if (ControlledId != PlayerCombatId)
+        if (!enabled)
+        {
+            if (_storyPlaying)
+            {
+                _route = null;
+                _combatApproach = null;
+                _heroFollow = null;
+                _player.UpdateMotion(Vec2.Zero, false);
+            }
+            if (_storyPlaying && FindAllyNode(ControlledId) is { } controlledAlly)
+            {
+                controlledAlly.HaltMotion();
+                controlledAlly.UpdateMotion(Vec2.Zero, false);
+            }
+        }
+        else if (ControlledId != PlayerCombatId)
         {
             StepControlledMember(axis, seconds);
         }
@@ -2932,7 +2951,7 @@ public partial class WorldScene : Node2D
         }
 
         // 遭遇战不挡操作：剧本停在 waitEncounter 之后，世界照常跑，玩家自己打。
-        if (!_storyPlaying)
+        if (enabled)
         {
             UpdateExitLock();
             SyncMapEnemies();
@@ -3055,7 +3074,7 @@ public partial class WorldScene : Node2D
         }
 
         // 走到掉落上就捡；掉落库有变化时重建地面视图。
-        CollectGroundLoot();
+        if (CanControl()) CollectGroundLoot();
         SyncGroundLoot();
 
         // 即时提示到点淡出（原版 ui.showInstant 的 toast）。
@@ -3079,6 +3098,7 @@ public partial class WorldScene : Node2D
 
     /// <summary>世界当前是否可操控：面板全关、没有对话框/选项/弹窗在前面挡着，剧情演出也没在播。</summary>
     private bool CanControl() =>
+        !_loadingWorld && !_audioSuspended && _layoutEditor is not { IsOpen: true } &&
         !IsAnyPanelOpen() && !_storyPlaying && !_dialogue.Visible && !_choice.Visible && !_questPopup.Visible;
 
     /// <summary>当前操控成员的瞬时数值（原版 <c>controlledState</c>：大面板读它）。</summary>
@@ -3545,6 +3565,14 @@ public partial class WorldScene : Node2D
                 return;
             }
 
+            if (_systemPanel is { IsOpen: true })
+            {
+                if (key.Keycode == Key.Escape) _systemPanel.Close();
+                return;
+            }
+
+            if (!CanControl()) return;
+
             if (key.Keycode == Key.I)
             {
                 ToggleBag();
@@ -3579,10 +3607,7 @@ public partial class WorldScene : Node2D
             if (key.Keycode == Key.Space || key.Keycode == Key.J) return;   // 攻击键在战斗分支里处理
         }
 
-        if (_bagPanel is { IsOpen: true } || _shopPanel is { IsOpen: true } ||
-            _craftPanel is { IsOpen: true } || _skillPanel is { IsOpen: true } ||
-            _statusPanel is { IsOpen: true } || _questPanel is { IsOpen: true } ||
-            _partyPanel is { IsOpen: true }) return;   // 面板没吃掉的点击也不该变成走路目标
+        if (!CanControl()) return;   // 被界面挡住的点击不应变成世界走位目标。
 
         if (@event is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) return;
 
@@ -4459,7 +4484,7 @@ public partial class WorldScene : Node2D
     /// </summary>
     private void PlayerAttack()
     {
-        if (_storyPlaying) return;
+        if (!CanControl()) return;
         EnsurePlayerCombat();
         // 普攻打给当前操控者（原版 this.combat 就是 controlledId 的控制器）。
         CombatRuntime.Request(ControlledId);
@@ -6684,7 +6709,7 @@ public partial class WorldScene : Node2D
     /// </summary>
     public string? PlayerCastSkill(string skillId)
     {
-        if (_storyPlaying) return "busy";
+        if (!CanControl()) return "busy";
         var catalog = _loader.Skills;
         var definition = catalog.Skills.GetValueOrDefault(skillId);
         if (definition?.Action is null) return "no-skill";
