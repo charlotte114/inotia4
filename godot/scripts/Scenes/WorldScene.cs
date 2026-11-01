@@ -6176,10 +6176,36 @@ public partial class WorldScene : Node2D
 
     private Fighter? FindFighter(string id)
     {
-        if (id == PlayerCombatId) return _playerFighter;
-        // 队伍成员的战斗数值直接从成员面板出（原版 fighter(member) 的同一来源）。
-        if (_party?.Get(id) is { } member) return member.Panel.ToFighter();
-        return FindEnemy(id)?.Fighter;
+        var panel = id == PlayerCombatId ? _panel : _party?.Get(id)?.Panel;
+        if (panel is not null)
+        {
+            if ((VitalsOf(id)?.Health ?? 0) <= 0 && !_hits.IsAwaitingDefeat(id)) return null;
+            return Conditions.FighterView(id, new Fighter
+            {
+                Level = panel.Level,
+                PhysicalAttack = panel.PhysicalAttack,
+                MagicAttack = panel.MagicAttack,
+                Defense = panel.BaseDefense,
+                DefenseRate = panel.DefenseRate,
+                PhysicalResistance = panel.PhysicalResistance,
+                MagicResistance = panel.BaseMagicResistance,
+                MaxHealth = panel.MaxHealth,
+                HitBase = panel.HitBase,
+                HitBonus = panel.HitBonus,
+                EvasionBase = panel.EvasionBase,
+                EvasionBonus = panel.EvasionBonus,
+                CriticalRate = panel.CriticalRate,
+                CriticalResistance = panel.CriticalResistance,
+                CriticalDamage = panel.CriticalDamage,
+                CriticalDamageResistance = panel.CriticalDamageResistance,
+                WeaponBlock = panel.WeaponBlock,
+                ShieldBlock = panel.ShieldBlock,
+            }, PassivesOf(id), new FighterEquipment { OffhandShield = panel.OffHandShield });
+        }
+
+        var enemy = FindEnemy(id);
+        return enemy is null || enemy.Dead && !_hits.IsAwaitingDefeat(id)
+            ? null : Conditions.FighterView(id, enemy.Fighter);
     }
 
     // ── 状态容器要的读写口（原版 world-combat 的同名成员）────────────────
