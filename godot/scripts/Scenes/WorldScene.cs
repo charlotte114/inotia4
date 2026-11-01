@@ -5722,7 +5722,7 @@ public partial class WorldScene : Node2D
 
     /// <summary>玩家的战斗视图（位置、碰撞盒、朝向）。</summary>
     private Combatant PlayerCombatant() =>
-        new(PlayerCombatId, "player", _position, _player.Definition.Collision, _player.Facing);
+        new(PlayerCombatId, "party", _position, _player.Definition.Collision, _player.Facing);
 
     /// <summary>
     /// 一只怪的战斗视图。玩家侧召唤物归到主人阵营（原版战斗世界的 friendly 判定），
@@ -5730,7 +5730,7 @@ public partial class WorldScene : Node2D
     /// </summary>
     private Combatant EnemyCombatant(EnemyNode enemy) =>
         new(enemy.CombatId,
-            enemy.SummonedBy is { } owner && owner == PlayerCombatId ? "player" : "enemy",
+            PartySideOf(enemy.CombatId) ? "party" : "hostile",
             new Vec2(enemy.Position.X, enemy.Position.Y),
             enemy.Definition.Collision, enemy.Facing);
 
@@ -5945,10 +5945,9 @@ public partial class WorldScene : Node2D
 
     // ── 召唤物战术观察与召回（原版 world-combat 的 recordSummonContact／observeSummonCombat／tryRecallSummon）──
 
-    /// <summary>把场景阵营映射成战斗世界的阵营（原版 combatant() 的 friendly 判定：
-    /// 'player'→'party'，其余→'hostile'）。战术观察只在战斗世界口径下记账。</summary>
+    /// <summary>战斗角色与战术观察共用 party/hostile 阵营，不再按主角身份二次改写。</summary>
     private static Combatant CombatWorldActor(Combatant actor) =>
-        actor with { Team = actor.Team == "player" ? "party" : "hostile" };
+        actor;
 
     /// <summary>一次真实交战：命中、技能单元或提交伤害（原版 recordSummonContact）。</summary>
     private void RecordSummonContact(string sourceId, string targetId)
@@ -7038,7 +7037,7 @@ public partial class WorldScene : Node2D
             return new CombatThreatActor
             {
                 Id = PlayerCombatId,
-                Team = "player",
+                Team = "party",
                 Position = _position,
                 Bounds = _player.Definition.Collision,
                 Active = _playerHealth > 0,
@@ -7077,7 +7076,7 @@ public partial class WorldScene : Node2D
         return new CombatThreatActor
         {
             Id = enemy.CombatId,
-            Team = friendly ? "player" : "enemy",
+            Team = friendly ? "party" : "hostile",
             Position = new Vec2(enemy.Position.X, enemy.Position.Y),
             Bounds = enemy.Definition.Collision,
             Active = !enemy.Dead,
