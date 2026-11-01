@@ -1842,11 +1842,30 @@ null——「party／party-ally」的捕获目标因此永远落空。现在主�
 验证：域测试 265 条全绿；`--autoplay --exitcheck`、`--continue auto --exitcheck`、`--storycheck`、
 `--attackcheck`、`--enemycheck` 全过；窗口截图核对加载页版面（`--loadingshot --shot`）。
 
+## 本轮：队伍 AI 域层（对照 `src/domain/party-ai.ts` 371 行整文件）
+
+伙伴进战斗的第一步：行为域层先落位，世界接线（伙伴实体、跟随位移、操控切换）留给下几轮。
+
+| 原项目 | 这里 | 说明 |
+|---|---|---|
+| `CounterattackMode`／`counterattackReady` | 同名 | 0 未启用、1 延迟（挨满 3 下）、2 启用 |
+| `partySkillThreshold` | `PartyAi.SkillThreshold` | 五种自动技能的阈值表（chance／combat-chance／heal／ally-combat／emergency-heal × 频率 × 是否跟随） |
+| `PartyPort` | `IPartyPort : ICombatPort` | 队长、集火目标、队伍战斗中、反击档、受击计数、地图边界（收窄成非空 Rect）、寻路预算、收拢回调、技能表与分类、生命视图 |
+| `PartyController` | 同名 | 跟随队长（4 格间隔、3 格重算、180ms 节流、跨帧寻路 384 预算）、反击记仇、目标优先级（集火 > 记仇 > 主角目标 > 上轮目标）、战斗中按阈值自动施法、追击与跟随两条无进展收拢兜底（1.5s 判卡、2.4s 恢复期）、快照往返 |
+
+**差异**：TS 的 `port.regroup` 是可选成员，没有它的宿主会整个跳过收拢兜底（含取消动作与冷却）；
+C# 的 `Regroup()` 是带缺省实现的接口成员（no-op），收拢兜底恒启用——真实宿主两版都提供 regroup，
+行为一致，只有「故意不实现 regroup」的宿主会有区别。
+
+验证：域测试 **270 条全绿**（+5：反击档位、阈值表、跟随与收拢、反击记仇、自动施法起手）；
+`--autoplay --exitcheck`、`--enemycheck` 回归通过。世界侧尚无调用方。
+
 ## 待迁移（按依赖顺序）
 
 1. ~~技能分支与效果端口~~：**本轮已完成**（见上面「本轮：技能单元结算与技能施放」）。
    召唤物的受命 AI 与队伍槽接收者（`PartySlots`）也已接上（见「本轮：召唤物受命 AI」
-   与「本轮：伙伴槽与加载页」）；还剩队伍 AI（伙伴进战斗，`party-ai.ts` 整块）。
+   与「本轮：伙伴槽与加载页」）；队伍 AI 的域层已落位（见「本轮：队伍 AI 域层」），
+   还剩伙伴进战斗的世界接线（伙伴实体、跟随位移、操控切换、`party-ai` 端口装配）。
 2. ~~音频系统~~：**本轮已完成**，见上面的「本轮：音频系统」。
 3. ~~商店页剩下的两处~~：**本轮已补 `objective`**——`MapEntity`／`StoryEntityState` 都解析了它，
    商人判定按原版三条并列（商店 id + 没有 objective + 任务槽没压过来），交互候选也按它提优先级。

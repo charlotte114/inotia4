@@ -8344,6 +8344,81 @@ run.Case("召唤物存档快照：静止恢复保留主人与冷却，短期记�
     run.Null(restored.CurrentTargetId());
 });
 
+// ── 队伍 AI（对照 src/domain/party-ai.ts，域层先行；伙伴进战斗的世界接线在下几轮） ──
+
+run.Case("反击档位：延迟档要挨满三下才转入战斗", () =>
+{
+    run.False(PartyAi.CounterattackReady(CounterattackMode.Off, 5), "未启用永不反击");
+    run.False(PartyAi.CounterattackReady(CounterattackMode.Delayed, 2), "延迟档两下还不够");
+    run.True(PartyAi.CounterattackReady(CounterattackMode.Delayed, 3), "满三下开始反击");
+    run.True(PartyAi.CounterattackReady(CounterattackMode.On, 0), "启用档挨一下就反击");
+});
+
+run.Case("自动施法阈值表：种类 × 频率 × 是否跟随", () =>
+{
+    run.Equal(100, PartyAi.SkillThreshold(PartySkillKind.Chance, 2, false));
+    run.Equal(30, PartyAi.SkillThreshold(PartySkillKind.Chance, 1, false));
+    run.Equal(100, PartyAi.SkillThreshold(PartySkillKind.CombatChance, 2, true));
+    run.Equal(50, PartyAi.SkillThreshold(PartySkillKind.CombatChance, 1, true));
+    run.Equal(50, PartyAi.SkillThreshold(PartySkillKind.CombatChance, 2, false));
+    run.Equal(70, PartyAi.SkillThreshold(PartySkillKind.Heal, 2, false));
+    run.Equal(40, PartyAi.SkillThreshold(PartySkillKind.EmergencyHeal, 2, false));
+    run.Equal(80, PartyAi.SkillThreshold(PartySkillKind.AllyCombat, 2, false));
+    run.Equal(60, PartyAi.SkillThreshold(PartySkillKind.AllyCombat, 1, false));
+});
+
+run.Case("伙伴跟随：离队长远就走寻路，掉队太久让宿主收拢", () =>
+{
+    var world = new PartyTestWorld();
+    var controller = world.AddMember("ally-1", new Vec2(420, 320));
+    for (var frame = 0; frame < 10; frame++) controller.Step();
+    run.True(world.Followed > 0, "路径交到物理系统手上");
+
+    // 站着不动 1.5 秒（25 逻辑帧）就触发收拢；离队长 100px ≥ 48px 收拢距离。
+    for (var frame = 0; frame < 30 && world.Regroups == 0; frame++) controller.Step();
+    run.True(world.Regroups > 0, "长时间没有位移要让宿主收拢");
+});
+
+run.Case("伙伴反击：挨打记住攻击者并朝他寻路，关闭档不记", () =>
+{
+    var world = new PartyTestWorld();
+    world.Counterattack = CounterattackMode.On;
+    world.AddEnemy("slime", new Vec2(520, 320));
+    var controller = world.AddMember("ally-1", new Vec2(320, 320));
+    controller.OnContact(new AttackContact("slime", "ally-1"));
+    controller.Step();
+    run.True(world.Followed > 0, "射程外先朝打我的人走过去（反击意图在驱动）");
+
+    var closed = new PartyTestWorld();
+    closed.Counterattack = CounterattackMode.Off;
+    closed.AddEnemy("slime", new Vec2(520, 320));
+    var member = closed.AddMember("ally-1", new Vec2(320, 320));
+    member.OnContact(new AttackContact("slime", "ally-1"));
+    member.Step();
+    run.Equal(0, closed.Followed, "未启用反击不记仇，贴着队长原地待机");
+});
+
+run.Case("伙伴自动施法：战斗中按种类阈值抽签出手", () =>
+{
+    var world = new PartyTestWorld();
+    world.InCombatValue = true;
+    world.SkillList.Add(new EnemyPlayableSkill
+    {
+        Id = "party-smite",
+        Frequency = 2,
+        Action = new SkillAction
+        {
+            SearchRadiusPx = 200,
+            ApproachDistanceUnits = 4,
+            CooldownFrames = 30,
+        },
+    });
+    world.SkillKinds["party-smite"] = PartySkillKind.Chance;
+    var controller = world.AddMember("ally-1", new Vec2(320, 320));
+    controller.Step();
+    run.True(controller.ActionState() != CombatState.Idle, "频率 2 的 chance 档必过，直接起手");
+});
+
 return run.Report();
 
 /// <summary>被动修正的比对口径必须和基准脚本一致：只取该运算种类真正用到的操作数。</summary>
@@ -9416,4 +9491,133 @@ sealed class TestSummonPort(SummonTestWorld world, string selfId) : IFriendlySum
     public bool TryRecall() => world.RecallAllowed;
 
     public bool AutonomousTarget(string id) => true;
+}
+
+/// <summary>队伍 AI 用例共用：一个可脚本化的小世界（队长、一名伙伴、可选敌人，开阔地图）。</summary>
+sealed class PartyTestWorld
+{
+    public const string LeaderId = "player";
+
+    public CounterattackMode Counterattack = CounterattackMode.Off;
+
+    public int DamageCountValue;
+
+    public bool InCombatValue;
+
+    public readonly List<EnemyPlayableSkill> SkillList = [];
+
+    public readonly Dictionary<string, string> SkillKinds = new();
+
+    public int Regroups;
+
+    public int Followed;
+
+    public int Stops;
+
+    internal readonly Dictionary<string, Vec2> _actors = new();
+
+    public PartyTestWorld() => _actors[LeaderId] = new Vec2(320, 320);
+
+    public PartyController AddMember(string id, Vec2 position)
+    {
+        _actors[id] = position;
+        var port = new TestPartyPort(this, id);
+        var combat = new CombatController(id, PartyTestAttack(), port);
+        return new PartyController(id, port, combat, new FixedRandom());
+    }
+
+    public void AddEnemy(string id, Vec2 position) => _actors[id] = position;
+
+    /// <summary>队伍 AI 用例的普攻替身：两帧后命中、四格射程。</summary>
+    internal static ResolvedBasicAttack PartyTestAttack() => new()
+    {
+        Definition = new BasicAttackDefinition
+        {
+            CycleFrames = 4,
+            FrameDurationMs = 60,
+            StrikeFrame = 2,
+            ApproachDistanceUnits = 4,
+            SearchRadiusPx = 64,
+        },
+        EffectiveCycleFrames = 4,
+        DurationMs = 240,
+        Clips = new Dictionary<string, string>(),
+        Sequence = new Dictionary<string, int[]>(),
+    };
+
+    /// <summary>骰子恒出大点：阈值 100 必过、30 必不过，用例因此确定。</summary>
+    internal sealed class FixedRandom : Random
+    {
+        protected override double Sample() => 0.999;
+
+        public override double NextDouble() => 0.999;
+    }
+}
+
+/// <summary>伙伴看到的世界：开阔地图、可脚本化的战术状态。</summary>
+sealed class TestPartyPort(PartyTestWorld world, string selfId) : IPartyPort
+{
+    public Combatant? Actor(string id)
+    {
+        if (!world._actors.TryGetValue(id, out var position)) return null;
+        var team = id == "slime" ? "hostile" : "party";
+        return new Combatant(id, team, position, new CollisionBox(), "south");
+    }
+
+    public IReadOnlyList<Combatant> Candidates() =>
+        world._actors.Keys.Select(id => Actor(id)!).ToList();
+
+    public string Facing() => "south";
+
+    public void MoveToward(Vec2 position)
+    {
+    }
+
+    public void Stop() => world.Stops += 1;
+
+    public bool CanStand(Vec2 position, string? clearanceActorId = null) => true;
+
+    public Action Play(CombatAction action, Action<int> frame, Action complete)
+    {
+        return () => { };
+    }
+
+    public void Frame(CombatAction action, int index, Action<string, string?> contact,
+        SkillUnitsReady unitsReady, Action? areaContact = null)
+    {
+    }
+
+    public void Contact(AttackContact contact)
+    {
+    }
+
+    public Combatant? Leader() => Actor(PartyTestWorld.LeaderId);
+
+    public string? FocusTarget() => null;
+
+    public bool InCombat() => world.InCombatValue;
+
+    public CounterattackMode Counterattack() => world.Counterattack;
+
+    public int DamageCount() => world.DamageCountValue;
+
+    public void FollowPath(Func<Vec2?> nextWaypoint)
+    {
+        world.Followed += 1;
+        nextWaypoint();
+    }
+
+    public void Regroup() => world.Regroups += 1;
+
+    public IReadOnlyList<EnemyPlayableSkill> Skills() => world.SkillList;
+
+    public string? SkillKind(string id) => world.SkillKinds.GetValueOrDefault(id);
+
+    public (int Health, int MaxHealth)? Vitals(string id) => null;
+
+    public bool Attacking(string id) => false;
+
+    public int AttackRange() => 4;
+
+    public Rect NavigationBounds() => new(0f, 0f, 1024f, 1024f);
 }
