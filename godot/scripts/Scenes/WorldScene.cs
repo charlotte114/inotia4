@@ -335,7 +335,7 @@ public partial class WorldScene : Node2D
     /// <summary>一名伙伴的战斗视图（位置、碰撞盒、朝向）。</summary>
     private Combatant AllyCombatant(PartyAllyNode node) =>
         new(node.MemberId, "party", new Vec2(node.Position.X, node.Position.Y),
-            node.Definition.Collision, node.Facing);
+            node.Definition.Collision, node.Facing, Conditions.ActiveStates(node.MemberId));
 
     /// <summary>伙伴倒下（原版 <c>memberDefeated</c> 的场景部分）：收动作、隐身，操控切到活人。</summary>
     private void MemberDefeated(PartyAlly ally)
@@ -2969,7 +2969,8 @@ public partial class WorldScene : Node2D
             if (_enemies.Count > 0) MoveEnemies(seconds);
             // 伙伴的位移同在物理步上（原版 movement 以 party 层注册，同一套物理步）。
             foreach (var ally in _allies)
-                if (ally.MemberId != ControlledId) ally.Node.StepMotion(PlayerSpeed * seconds);
+                if (ally.MemberId != ControlledId && Conditions.CanMove(ally.MemberId))
+                    ally.Node.StepMotion(PlayerSpeed * seconds);
 
             // 触发器必须先于出口判定：两者的区域常常重叠（营地出口那 16×64 的
             // 剧情区就压在出口瓦片上），晚一帧就被切图抢走了。
@@ -4331,6 +4332,10 @@ public partial class WorldScene : Node2D
 
         for (var frame = 0; frame < frames; frame += 1)
         {
+            Conditions.Update(CombatClock.LogicFrameMs, ApplyPeriodicTick);
+            // 状态到期可能改变容量；让角色卡恢复到当前仍生效的上限。
+            ResourceCapacityOf(PlayerCombatId, "maxHealth");
+            ResourceCapacityOf(PlayerCombatId, "maxMana");
             // 原版在同一个共有帧里依次调用所有角色的 step()，各自推进自己的决策时钟。
             // 召唤物的决策要用别的动作做完之后的观察，所以拆成两批（原版 updateEnemies）：
             // 先普通敌人，再记录一轮交战观察，最后才轮到召唤物。
@@ -4508,6 +4513,7 @@ public partial class WorldScene : Node2D
     /// <summary>推进一只敌人的位移意图；自检里也用它，单只驱动一条怪的物理步。</summary>
     private void MoveEnemy(EnemyNode enemy, float seconds)
     {
+        if (!Conditions.CanMove(enemy.CombatId)) return;
         var target = enemy.NextMotionTarget();
         if (target is null)
         {
@@ -4640,6 +4646,64 @@ public partial class WorldScene : Node2D
         }
 
         ShowHitFeedback(hit, targetId, casterId == PlayerCombatId, style, periodic);
+    }
+
+    /// <summary>按状态容器发出的脉冲结算持续伤害、恢复与附着特效。</summary>
+    private void ApplyPeriodicTick(PeriodicTick tick)
+    {
+        if (_hits.IsAwaitingDefeat(tick.TargetId)) return;
+        var attributes = ActorAttributesOf(tick.SourceId);
+        if (attributes is null && tick.Effect is not (NormalDamageTick or VisualTick or FixedDamageTick)) return;
+
+        var source = attributes is { } values ? new PeriodicSource
+        {
+            ClassId = tick.SourceId == PlayerCombatId ? _classId : _party?.Get(tick.SourceId)?.ClassId,
+            Attributes = new CombatActorAttributes
+            {
+                PhysicalAttack = values.PhysicalAttack,
+                MagicAttack = values.MagicAttack,
+                PhysicalDamageRate = values.PhysicalDamageRate,
+                MagicDamageRate = values.MagicDamageRate,
+                StealthDamageRate = values.StealthDamageRate,
+                MaxHealth = values.MaxHealth,
+                PrimaryAttributes = values.Primary,
+            },
+            LifeFeastRate = AttributeOf(tick.SourceId, "lifeFeastRate"),
+            AttributeValue = key => AttributeOf(tick.SourceId, key),
+        } : null;
+
+        var commands = CombatPeriodic.Resolve(tick.Effect, new PeriodicContext
+        {
+            BuffId = tick.BuffId,
+            StackCount = tick.StackCount,
+            Source = source,
+            TargetHealingRate = AttributeOf(tick.TargetId, "healingPowerRate"),
+        });
+
+        void Heal(string id, HealCommand command)
+        {
+            RestoreHealth(id, command.Amount);
+            if (command.Effect is { } effect) ShowAttachedEffect(effect, id);
+        }
+
+        foreach (var command in commands)
+        {
+            if (command is PeriodicVisualCommand visual) ShowAttachedEffect(visual.EffectName, tick.TargetId);
+            else if (command.Amount > 0)
+            {
+                switch (command)
+                {
+                    case HealTargetCommand heal: Heal(tick.TargetId, heal); break;
+                    case HealSourceCommand heal: Heal(tick.SourceId, heal); break;
+                    case HealPartyCommand heal:
+                        foreach (var id in ActivePartySlots()) Heal(id, heal);
+                        break;
+                    case DamageTargetCommand damage:
+                        SettleHit(tick.SourceId, tick.TargetId, new HitResult(HitKind.Hit, damage.Amount), periodic: true);
+                        break;
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -5750,7 +5814,8 @@ public partial class WorldScene : Node2D
 
     /// <summary>玩家的战斗视图（位置、碰撞盒、朝向）。</summary>
     private Combatant PlayerCombatant() =>
-        new(PlayerCombatId, "party", _position, _player.Definition.Collision, _player.Facing);
+        new(PlayerCombatId, "party", _position, _player.Definition.Collision, _player.Facing,
+            Conditions.ActiveStates(PlayerCombatId));
 
     /// <summary>
     /// 一只怪的战斗视图。玩家侧召唤物归到主人阵营（原版战斗世界的 friendly 判定），
@@ -5760,7 +5825,7 @@ public partial class WorldScene : Node2D
         new(enemy.CombatId,
             PartySideOf(enemy.CombatId) ? "party" : "hostile",
             new Vec2(enemy.Position.X, enemy.Position.Y),
-            enemy.Definition.Collision, enemy.Facing);
+            enemy.Definition.Collision, enemy.Facing, Conditions.ActiveStates(enemy.CombatId));
 
     /// <summary>
     /// 为一只怪接上行为控制器：解析它的 <c>basicAttack</c>（规则 + 四向攻击片段），
@@ -8115,6 +8180,7 @@ public partial class WorldScene : Node2D
     /// </summary>
     private void StepPlayerMotion(Vec2 axis, float seconds)
     {
+        if (!Conditions.CanMove(PlayerCombatId)) return;
         // 演出期间世界冻结：点地寻路、战斗追近、托管跟随一律停手。
         // 只挡方向键是不够的——鼠标点地会绕过轴输入继续走，演出卡住时看起来像"能动但出不去"。
         if (_storyPlaying)
@@ -8175,7 +8241,7 @@ public partial class WorldScene : Node2D
     private void StepControlledMember(Vec2 axis, float seconds)
     {
         var allyNode = FindAllyNode(ControlledId);
-        if (allyNode is not null)
+        if (allyNode is not null && Conditions.CanMove(ControlledId))
         {
             if (axis.X != 0f || axis.Y != 0f)
             {
