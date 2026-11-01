@@ -88,14 +88,21 @@ public partial class EnemyNode : ActorNode
     /// <summary>
     /// 出手控制器（原版 <c>EnemyController</c> 里的 <c>combat</c>）。
     /// 接近与出手节奏都在域层，场景只提供移动、播放与命中结算。
+    /// 玩家侧召唤物用 <see cref="SummonAi"/>，普通敌人用 <see cref="Ai"/>；两者的战斗控制器共用一个属性出口。
     /// </summary>
-    public CombatController? Combat => Ai?.CombatController;
+    public CombatController? Combat => Ai?.CombatController ?? SummonAi?.CombatController;
 
     /// <summary>
     /// 行为控制器（原版 <c>EnemyController</c>）：选敌、仇恨、巡逻、回家与跨帧寻路都在域层，
     /// 场景只负责「把路径变成位移」和「把命中变成伤害」。
     /// </summary>
     public EnemyController? Ai { get; private set; }
+
+    /// <summary>
+    /// 玩家侧召唤物的受命 AI（原版 <c>controller: FriendlySummonController</c>——
+    /// 原版两种控制器共用一个 <c>controller</c> 字段，C# 侧类型不同，分两个属性存放）。
+    /// </summary>
+    public FriendlySummonController? SummonAi { get; private set; }
 
     /// <summary>出生点（原版 <c>port.home()</c>）：追丢之后要回到这里。</summary>
     public Vec2 Home { get; set; }
@@ -105,6 +112,14 @@ public partial class EnemyNode : ActorNode
     {
         Attack = attack;
         Ai = new EnemyController(CombatId, behavior, attack, port);
+    }
+
+    /// <summary>接上玩家侧召唤物的受命 AI（原版 <c>new FriendlySummonController(...)</c>）。</summary>
+    public void AttachSummonAi(EnemyBehavior behavior, ResolvedBasicAttack? attack, IFriendlySummonPort port,
+        string ownerId, string role)
+    {
+        Attack = attack;
+        SummonAi = new FriendlySummonController(CombatId, ownerId, role, behavior, attack, port);
     }
 
     private Vec2? _moveTarget;

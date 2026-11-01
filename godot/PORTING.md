@@ -1787,10 +1787,37 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 受命记账后明确记警告）；召唤物攻击的「主人反应」入口（`summonOwnerReactions`）；
 伙伴/佣兵槽（`partyBuffSlots` 只有主角一位）。
 
+## 本轮：召唤物受命 AI（对照 `src/domain/friendly-summon-ai.ts` 482 行 + `summon-tactics.ts` + `stable-seed.ts`）
+
+玩家侧召唤物有了自己的行为控制器，受命命令真正下发。
+
+| 原项目 | 这里 | 说明 |
+|---|---|---|
+| `stable-seed.ts` | `domain/Combat/StableSeed.cs` | 乘 31 累加 UTF-16 码元，无符号回绕；黄金值与原版逐字比对过 |
+| `summon-tactics.ts` | `domain/Combat/SummonTactics.cs` | `SummonCombatAwareness`（接触/动作/观察三入口、1800 毫秒过期、战术形势与威胁表）+ `IsHostileAction`（普攻与指向敌人的提示算敌对） |
+| `friendly-summon-ai.ts` | `domain/Combat/FriendlySummonAi.cs` | 五态控制器整文件：跟随/追击/回家/召回/受命、跨帧寻路（64 节点每帧、落点八向抽样、失败目标三张记忆表）、锁链 192、远距召回 5040 毫秒、快照与静止恢复 |
+| `FriendlySummonPort`（字面量） | `WorldScene.FriendlySummonPort` | 继承场景 `EnemyPort`，只补战术四件：`tactics`（队伍只有主角一名）、冻结通行快照、`tryRecall`、`autonomousTarget` |
+| `buildEnemy` 的控制器分流 | `AttachEnemyCombat` | 主人是你自己的召唤接 `FriendlySummonController`，其余照旧 `EnemyController`；beast 角色按 `enemy-beast-companion-1` 判（原版还有 `summonedBySkill`，召唤单元内容里没有这个字段，缺席） |
+| `commandOwnedSummons` | 同名（重写） | 逐个下发 `command`（受命动作 + 等级），沿召唤物当前目标；没有可受命的召唤返回失败（资源不消耗）。原版按 `memberSkillGrowth==='companion'` 换 `companionAction` 的分支不成立——施法者只有主角 |
+| `updateEnemies` 的两批步进 | `UpdateCombat` 逻辑帧 | 先普通敌人 → 记录一轮交战观察 → 再轮到召唤物 |
+| `recordSummonContact` 三处 | `SettleBasicAttackContact`／`SettleHit`／`SkillUnit` | 场景阵营（player/enemy）在边界上映射成战斗世界阵营（party/hostile）；顺带补上了原版 `attackContact`/`settleHit` 里 `controller?.onContact` 的通知（此前 Godot 只在技能接触里做） |
+| `threatActor` 的 friendly 判定 | `FindThreatActor` | 玩家侧召唤物归主人一侧：role=summon、tracksThreat 关；战斗视图（`EnemyCombatant`）同步改为玩家阵营，否则召唤物的控制器会把同类当目标 |
+| `tryRecallSummon` | 同名 | 安静 3000 毫秒 + 无敌人追击队伍 + 主人与召唤物都不在敌人警戒圈内，才按 24/32/40/48 半径八向找落点（避开出口脚点与 16 像素内物件），过 `canTraverse` 后直接挪过去 |
+| `destroyEnemy` 的 targetRemoved 广播 | `KillEnemy` | 全场控制器（含主角与召唤物）把死者从目标与记忆里摘掉 |
+
+战术观察的「现在」用逻辑帧 × 60 毫秒（原版 combatTick × LOGIC_FRAME_MS），每次进图重建（原版 `restore` 里 `new SummonCombatAwareness`）。
+
+验证：域测试 **265 条全绿**（+9：种子黄金值、战术观察过期、敌对动作判定、跟随/追击/回家/被控/受命/存档快照）；
+`--autoplay --exitcheck`、`--enemycheck`、`--attackcheck`、`--reactioncheck`、`--continue auto --exitcheck` 全过。
+
+**这一块还欠的**：召唤物状态随存档往返（世界快照系统缺席，召唤物换图即散）；`friendlySummonStationaryState`
+与 `captureState`/`restoreState` 已就绪待接；`summonedBySkill` 字段缺席；`displayOnlyReason` 未解析（
+`autonomousTarget` 按 aggression != none 判定）。
+
 ## 待迁移（按依赖顺序）
 
 1. ~~技能分支与效果端口~~：**本轮已完成**（见上面「本轮：技能单元结算与技能施放」）。
-   还剩召唤物的受命 AI 与伙伴槽。
+   召唤物的受命 AI 也已接上（见上面「本轮：召唤物受命 AI」）；还剩伙伴槽。
 2. ~~音频系统~~：**本轮已完成**，见上面的「本轮：音频系统」。
 3. ~~商店页剩下的两处~~：**本轮已补 `objective`**——`MapEntity`／`StoryEntityState` 都解析了它，
    商人判定按原版三条并列（商店 id + 没有 objective + 任务槽没压过来），交互候选也按它提优先级。

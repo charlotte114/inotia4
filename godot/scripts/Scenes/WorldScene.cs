@@ -251,6 +251,14 @@ public partial class WorldScene : Node2D
     /// <summary>仇恨账本（原版 world-combat 里的 <c>threat</c>）。敌人选敌与仇恨衰减都走它。</summary>
     private CombatThreatSystem? _threat;
 
+    /// <summary>召唤物的战术观察（原版 <c>summonAwareness</c>）；每次进图重建。</summary>
+    private SummonCombatAwareness? _summonAwareness;
+
+    /// <summary>战术观察的现在时刻：逻辑帧 × 60 毫秒（原版 combatTick × LOGIC_FRAME_MS）。</summary>
+    private long SummonNow => _combatClock.Frame * CombatClock.LogicFrameMs;
+
+    private SummonCombatAwareness SummonAwareness => _summonAwareness ??= new SummonCombatAwareness(SummonNow);
+
     /// <summary>命中结算门（原版 <c>world-combat</c> 的 <c>hitResolution</c>）：死亡动作排到最外层结算之后。</summary>
     private readonly CombatHitResolution _hits = new();
 
@@ -2540,6 +2548,8 @@ public partial class WorldScene : Node2D
         _enemies.Clear();
         // 换图/重建就是换了一批角色，账本里旧身份一律作废（原版 world-combat 清场时 threat.clear()）。
         _threat?.Clear();
+        // 战术观察跟着换图重建（原版 world-combat.restore 里 new SummonCombatAwareness）。
+        _summonAwareness = new SummonCombatAwareness(SummonNow);
         // 同图重建沿用本次访问的名册（血魔与死亡计时记在会话里，按生成点 id 对齐）；
         // 原版 world-enemies 的 WorldEnemyRoster 就是这样重建的。
         RebuildMapEnemies();
@@ -3059,10 +3069,20 @@ public partial class WorldScene : Node2D
         for (var frame = 0; frame < frames; frame += 1)
         {
             // 原版在同一个共有帧里依次调用所有角色的 step()，各自推进自己的决策时钟。
+            // 召唤物的决策要用别的动作做完之后的观察，所以拆成两批（原版 updateEnemies）：
+            // 先普通敌人，再记录一轮交战观察，最后才轮到召唤物。
             foreach (var enemy in _enemies.ToList())
             {
                 if (enemy.Dead) continue;
-                enemy.Ai?.Step();
+                if (enemy.SummonAi is null) enemy.Ai?.Step();
+            }
+
+            ObserveSummonCombat();
+
+            foreach (var enemy in _enemies.ToList())
+            {
+                if (enemy.Dead) continue;
+                enemy.SummonAi?.Step();
             }
 
             // 召唤物寿命（原版 summonRemainingMs 每帧递减，到点就地消失，不走死亡结算）。
@@ -3105,6 +3125,7 @@ public partial class WorldScene : Node2D
     private void CancelEnemyAction(EnemyNode enemy)
     {
         enemy.Ai?.Cancel();
+        enemy.SummonAi?.Cancel();
         CombatRuntime.Cancel(enemy.CombatId);
         if (GodotObject.IsInstanceValid(enemy)) enemy.EndAttack();
     }
@@ -3118,6 +3139,7 @@ public partial class WorldScene : Node2D
         foreach (var enemy in _enemies)
         {
             enemy.Ai?.Cancel();
+            enemy.SummonAi?.Cancel();
             CombatRuntime.Cancel(enemy.CombatId);
         }
 
@@ -3268,6 +3290,14 @@ public partial class WorldScene : Node2D
     private void SettleHit(string casterId, string targetId, HitResult hit,
         string style = "weapon", bool periodic = false, bool sound = true)
     {
+        RecordSummonContact(casterId, targetId);
+        // 被打到的怪立刻知道（原版 settleHit 里 targetEnemy.controller?.onContact）。
+        if (FindEnemy(targetId) is { } hitEnemy && !hitEnemy.Dead)
+        {
+            hitEnemy.Ai?.OnContact(casterId, targetId);
+            hitEnemy.SummonAi?.OnContact(new AttackContact(casterId, targetId));
+        }
+
         if (!Conditions.CanLoseHealth(targetId)) return;
 
         if (hit.Damage != 0)
@@ -4042,8 +4072,11 @@ public partial class WorldScene : Node2D
     private readonly HashSet<string> _dealtDamage = [];
 
     /// <summary>一个技能单元落到一个目标身上的结算（原版 <c>skillUnit</c>）。</summary>
-    public SkillUnitOutcome SkillUnit(SkillUnitHit hit) =>
-        (_effectExecutor ??= new CombatEffectExecutor(_effectPort ??= new SceneEffectPort(this))).Execute(hit);
+    public SkillUnitOutcome SkillUnit(SkillUnitHit hit)
+    {
+        RecordSummonContact(hit.CasterId, hit.TargetId);
+        return (_effectExecutor ??= new CombatEffectExecutor(_effectPort ??= new SceneEffectPort(this))).Execute(hit);
+    }
 
     /// <summary>
     /// 单元数值公式准备（原版 <c>prepareSkillUnit</c>）：五维取主人（召唤物 ownerValues）
@@ -4075,23 +4108,34 @@ public partial class WorldScene : Node2D
         return FindEnemy(casterId)?.SummonedBy ?? casterId;
     }
 
-    /// <summary>受命动作（原版 <c>commandOwnedSummons</c>）。召唤物的 AI 还没迁，命令执行不了，记警告。</summary>
+    /// <summary>受命动作（原版 <c>commandOwnedSummons</c>）：枚举自己拥有的活动召唤，逐个下发。</summary>
     private SkillUnitOutcome CommandOwnedSummons(SkillUnitHit hit)
     {
         if (hit.CasterId != PlayerCombatId) return SkillUnitOutcome.Success;
 
-        // 原版枚举自己拥有的活动召唤，逐个下发受命动作；没有可受命的召唤时返回失败，
-        // 这次施放就不成立（资源不消耗）。
+        var caster = FindCombatant(hit.CasterId);
+        if (caster is null) return SkillUnitOutcome.Failure;
+
+        // 枚举自己拥有的活动召唤：没有距离限制，也没有模板限制，有受命动作的都会执行。
+        // 原版还按 memberSkillGrowth==='companion' 把动作换成 companionAction；这个移植里
+        // 施法者只有主角（不是伙伴），该分支不成立，照原样用定义的动作。
         var commanded = false;
-        foreach (var enemy in _enemies)
+        foreach (var enemy in _enemies.ToList())
         {
             if (enemy.Dead || enemy.SummonedBy != hit.CasterId) continue;
-            if (enemy.EnemyInfo.CommandAction is null) continue;
-            // 召唤物 AI 未迁：动作下不去，这里记一行再继续，语义上等价于「命令被接受了」。
-            GD.PushWarning($"[summon] 召唤物 {enemy.CombatId} 的受命动作尚未接入 AI");
+            if (enemy.EnemyInfo.CommandAction is not { } command) continue;
+
+            // 命令是围绕召唤物自身的范围动作：沿它当前的目标，没有目标就原地施放，不强制追最近的敌人。
+            var current = enemy.SummonAi?.CurrentTargetId();
+            var target = current is not null && FindCombatant(current) is { } candidate &&
+                         CombatController.CanTargetCombatant(caster, candidate)
+                ? current
+                : null;
+            enemy.SummonAi?.Command(command, target, hit.Skill.Level ?? 1);
             commanded = true;
         }
 
+        // 没有可受命的召唤时这一步不成立，也就不会耗掉这次施放的资源。
         return commanded ? SkillUnitOutcome.Success : SkillUnitOutcome.Failure;
     }
 
@@ -4394,9 +4438,14 @@ public partial class WorldScene : Node2D
     private Combatant PlayerCombatant() =>
         new(PlayerCombatId, "player", _position, _player.Definition.Collision, _player.Facing);
 
-    /// <summary>一只敌人的战斗视图。</summary>
-    private static Combatant EnemyCombatant(EnemyNode enemy) =>
-        new(enemy.CombatId, "enemy", new Vec2(enemy.Position.X, enemy.Position.Y),
+    /// <summary>
+    /// 一只怪的战斗视图。玩家侧召唤物归到主人阵营（原版战斗世界的 friendly 判定），
+    /// 否则它的控制器会把同类当目标、敌人的候选过滤也会把它当同类。
+    /// </summary>
+    private Combatant EnemyCombatant(EnemyNode enemy) =>
+        new(enemy.CombatId,
+            enemy.SummonedBy is { } owner && owner == PlayerCombatId ? "player" : "enemy",
+            new Vec2(enemy.Position.X, enemy.Position.Y),
             enemy.Definition.Collision, enemy.Facing);
 
     /// <summary>
@@ -4406,6 +4455,17 @@ public partial class WorldScene : Node2D
     private void AttachEnemyCombat(EnemyNode enemy)
     {
         var attack = TryResolveEnemyAttack(enemy.EnemyInfo);
+        // 玩家侧召唤物走受命 AI（原版 buildEnemy：placed.summonedBy && memberOf(placed.summonedBy)）。
+        // 这个移植里战斗中的队伍只有主角一名，主人是主角即玩家侧召唤。
+        if (enemy.SummonedBy is { } owner && owner == PlayerCombatId)
+        {
+            enemy.AttachSummonAi(enemy.EnemyInfo.Behavior, attack,
+                new FriendlySummonPort(this, enemy, owner), owner,
+                enemy.EnemyInfo.Id == "enemy-beast-companion-1"
+                    ? FriendlySummonRole.Beast
+                    : FriendlySummonRole.HellSoldier);
+            return;
+        }
         enemy.AttachAi(enemy.EnemyInfo.Behavior, attack, new EnemyPort(this, enemy));
     }
 
@@ -4432,7 +4492,7 @@ public partial class WorldScene : Node2D
     /// 候选里有主角与同图的其他敌人：原版 <c>candidates()</c> 给的就是全部战斗角色，
     /// 同阵营的在 AI 里按 team 过滤掉。队伍成员与召唤物在世界里还没有独立实体，等那一轮再接。
     /// </summary>
-    private sealed class EnemyPort(WorldScene scene, EnemyNode enemy) : IEnemyPort
+    private class EnemyPort(WorldScene scene, EnemyNode enemy) : IEnemyPort
     {
         public Combatant? Actor(string id) => scene.FindCombatant(id);
 
@@ -4524,6 +4584,30 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
+    /// 玩家侧召唤物看到的世界（原版 <c>world-combat.buildEnemy</c> 里
+    /// <c>new FriendlySummonController(...)</c> 传入的那份端口）。
+    /// 基类 <see cref="EnemyPort"/> 提供战斗与移动；这里只补战术四件：
+    /// 战术形势、冻结通行快照、召回、自主索敌准入。
+    /// </summary>
+    private sealed class FriendlySummonPort(WorldScene scene, EnemyNode enemy, string ownerId)
+        : EnemyPort(scene, enemy), IFriendlySummonPort
+    {
+        public SummonTactics Tactics() =>
+            scene.SummonAwareness.Tactics(ownerId, [WorldScene.PlayerCombatId]);
+
+        public bool TryRecall() => scene.TryRecallSummon(enemy);
+
+        /// <summary>原版还看 <c>!target.definition.displayOnlyReason</c>；该字段本移植未解析，
+        /// 按「非纯展示＝aggression 不是 none」的可用部分判定。</summary>
+        public bool AutonomousTarget(string id)
+        {
+            var target = scene.FindEnemy(id);
+            return target is not null && !target.Dead &&
+                   target.EnemyInfo.Behavior.Aggression != "none";
+        }
+    }
+
+    /// <summary>
     /// 仇恨系统看到的世界（原版 world-combat 的 <c>CombatThreatPort</c>）。
     ///
     /// 属性类的生成率／减率要战斗属性系统，未迁时按原版默认值：1000 与 0。
@@ -4568,6 +4652,127 @@ public partial class WorldScene : Node2D
         new EnemyThreatPort(ThreatSystem, enemy.CombatId);
 
     private bool ThreatHas(string ownerId, string sourceId) => ThreatSystem.Has(ownerId, sourceId);
+
+    // ── 召唤物战术观察与召回（原版 world-combat 的 recordSummonContact／observeSummonCombat／tryRecallSummon）──
+
+    /// <summary>把场景阵营映射成战斗世界的阵营（原版 combatant() 的 friendly 判定：
+    /// 'player'→'party'，其余→'hostile'）。战术观察只在战斗世界口径下记账。</summary>
+    private static Combatant CombatWorldActor(Combatant actor) =>
+        actor with { Team = actor.Team == "player" ? "party" : "hostile" };
+
+    /// <summary>一次真实交战：命中、技能单元或提交伤害（原版 recordSummonContact）。</summary>
+    private void RecordSummonContact(string sourceId, string targetId)
+    {
+        var source = FindCombatant(sourceId);
+        var target = FindCombatant(targetId);
+        if (source is null || target is null) return;
+        var mappedSource = CombatWorldActor(source);
+        var mappedTarget = CombatWorldActor(target);
+        if (mappedSource.Team != mappedTarget.Team)
+            SummonAwareness.Contact(mappedSource, mappedTarget, SummonNow);
+    }
+
+    /// <summary>每逻辑帧收集一次交战观察（原版 observeSummonCombat）。</summary>
+    private void ObserveSummonCombat()
+    {
+        // 直接按队伍和敌人两份名单收集，避免每逻辑帧先拼一份全员数组再 filter/map。
+        var observations = new List<SummonCombatObservation>();
+        if (_playerHealth > 0)
+            observations.Add(new SummonCombatObservation(CombatWorldActor(PlayerCombatant()),
+                _playerCombat?.ActiveAction()));
+        foreach (var enemy in _enemies)
+        {
+            if (enemy.Dead) continue;
+            string? chasingTargetId = null;
+            if (enemy.Ai is { } ai)
+            {
+                if (ai.ActionState() == "chasing") chasingTargetId = ai.CurrentTargetId();
+            }
+            else if (enemy.SummonAi is { } summon)
+            {
+                if (summon.ActionState() == "chasing") chasingTargetId = summon.CurrentTargetId();
+            }
+            observations.Add(new SummonCombatObservation(CombatWorldActor(EnemyCombatant(enemy)),
+                enemy.Combat?.ActiveAction(), chasingTargetId));
+        }
+        SummonAwareness.Observe(SummonNow, observations);
+    }
+
+    /// <summary>
+    /// 再次核对整队脱战、安全落点并移动实体（原版 tryRecallSummon）。
+    /// 原版的落点复查把主人排除在占位之外（canPlace 的 placements）；这个移植里
+    /// 身体互不占位（CanStand 只看地形），所以直接用整盒地形判定。
+    /// </summary>
+    private bool TryRecallSummon(EnemyNode enemy)
+    {
+        var owner = enemy.SummonedBy is { } ownerId ? FindCombatant(ownerId) : null;
+        var actor = FindCombatant(enemy.CombatId);
+        if (owner is null || actor is null || _playerHealth <= 0 || enemy.Dead ||
+            CombatRuntime.Paused || !CombatRuntime.Idle ||
+            !Conditions.CanAct(enemy.CombatId) || !Conditions.CanMove(enemy.CombatId) || _storyPlaying) return false;
+        var now = SummonNow;
+        if (SummonAwareness.QuietFor(now) < 3000) return false;
+
+        // 警戒覆盖还要检查隐身敌人；旧仇恨记录本身不代表仍在追击。
+        var hostiles = _enemies.Where(value =>
+            !value.Dead && !(value.SummonedBy is { } summonOwner && summonOwner == PlayerCombatId)).ToList();
+        foreach (var value in hostiles)
+        {
+            var snapshot = value.Ai?.Snapshot();
+            var action = value.Combat?.ActiveAction();
+            var target = snapshot is { State: "chasing" } chasing ? chasing.TargetId
+                : action is { State: "attacking" } attacking ? attacking.TargetId
+                : null;
+            if (target is not null && FindCombatant(target) is { } targetActor &&
+                CombatWorldActor(targetActor).Team == "party") return false;
+        }
+
+        bool Safe(Vec2 point)
+        {
+            foreach (var value in hostiles)
+            {
+                var position = new Vec2(value.Position.X, value.Position.Y);
+                if (Math.Floor(Math.Max(Math.Abs(position.X - point.X), Math.Abs(position.Y - point.Y)) / 8) <=
+                    value.EnemyInfo.Behavior.AwarenessRangeUnits) return false;
+            }
+            return true;
+        }
+
+        if (!Safe(owner.Position) || !Safe(actor.Position)) return false;
+        var body = enemy.Definition.Collision;
+        var seed = StableSeed.Of(enemy.CombatId);
+        foreach (var radius in new[] { 24f, 32f, 40f, 48f })
+        for (var index = 0; index < 8; index++)
+        {
+            var angle = (index + (int)(seed % 8)) % 8 * MathF.PI / 4;
+            var point = new Vec2(owner.Position.X + MathF.Cos(angle) * radius,
+                owner.Position.Y + MathF.Sin(angle) * radius);
+            if (!CanSummonAt(point, body) || !Safe(point) || RecallSpotBlocked(point) ||
+                !Pathfinding.CanTraverse(owner.Position, point, probe => CanSummonAt(probe, body))) continue;
+            enemy.Position = new Vector2(point.X, point.Y);
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>召回落点不能压出口（脚点半径 8）也不能贴着可交互物件（16 像素内）。</summary>
+    private bool RecallSpotBlocked(Vec2 point)
+    {
+        foreach (var exit in _map.Exits)
+            if (point.X + 8 > exit.X && point.X - 8 < exit.X + exit.Width &&
+                point.Y + 8 > exit.Y && point.Y - 8 < exit.Y + exit.Height)
+                return true;
+        foreach (var entity in _map.Entities)
+        {
+            var dx = point.X - entity.X;
+            var dy = point.Y - entity.Y;
+            if (MathF.Sqrt(dx * dx + dy * dy) < 16) return true;
+        }
+
+        return false;
+    }
+
 
     private EnemyNode? FindEnemy(string combatId) =>
         _enemies.FirstOrDefault(enemy => enemy.CombatId == combatId);
@@ -5369,6 +5574,14 @@ public partial class WorldScene : Node2D
         // 一次命中与它触发的整条反应链共用同一个「结算完再判死」的门（原版外层那个 run）。
         _hits.Run(() =>
         {
+            RecordSummonContact(casterId, targetId);
+            // 被打到的怪立刻知道（原版 attackContact 里 controller?.onContact）。
+            if (FindEnemy(targetId) is { } hitEnemy && !hitEnemy.Dead)
+            {
+                hitEnemy.Ai?.OnContact(casterId, targetId);
+                hitEnemy.SummonAi?.OnContact(new AttackContact(casterId, targetId, Hand: hand));
+            }
+
             if (!Conditions.CanLoseHealth(targetId))
             {
                 ShowHitFeedback(new HitResult(HitKind.Hit, 0), targetId,
@@ -5496,10 +5709,13 @@ public partial class WorldScene : Node2D
         var enemy = FindEnemy(id);
         if (enemy is null) return null;
 
+        // 玩家侧召唤物归到主人一侧（原版 threatActor：friendly → team 'party'、role 'summon'、
+        // tracksThreat 关——召唤物不记仇恨，只按战术观察选敌）。
+        var friendly = enemy.SummonedBy is { } owner && owner == PlayerCombatId;
         return new CombatThreatActor
         {
             Id = enemy.CombatId,
-            Team = "enemy",
+            Team = friendly ? "player" : "enemy",
             Position = new Vec2(enemy.Position.X, enemy.Position.Y),
             Bounds = enemy.Definition.Collision,
             Active = !enemy.Dead,
@@ -5507,8 +5723,8 @@ public partial class WorldScene : Node2D
             SightRangeUnits = EnemyEngagement.AwarenessRangeUnits(
                 enemy.EnemyInfo.Behavior,
                 enemy.EnemyInfo.Behavior.Engagement == "map-wide" ? _grid.Bounds : null),
-            TracksThreat = true,
-            Role = CombatThreatRole.Enemy,
+            TracksThreat = !friendly,
+            Role = friendly ? CombatThreatRole.Summon : CombatThreatRole.Enemy,
         };
     }
 
@@ -5532,6 +5748,13 @@ public partial class WorldScene : Node2D
         CancelEnemyAction(enemy);
         _enemies.Remove(enemy);
         _threat?.RemoveActor(enemy.CombatId);
+        // 全场控制器把这只怪从目标与记忆里摘掉（原版 destroyEnemy 的 targetRemoved 广播）。
+        foreach (var other in _enemies)
+        {
+            other.Ai?.TargetRemoved(enemy.CombatId);
+            other.SummonAi?.TargetRemoved(enemy.CombatId);
+        }
+        _playerCombat?.TargetRemoved(enemy.CombatId);
         // 死亡音效（原版在 deferDefeat 确认死亡那一处调 monsterDeath）。
         _audio?.MonsterDeath(enemy.EnemyInfo.Id);
         GD.Print($"[arena] 击倒 {enemy.EnemyInfo.Name}");

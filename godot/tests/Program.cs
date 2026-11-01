@@ -8181,6 +8181,169 @@ run.Case("世界物件：objective 从剧本 place 命令进世界状态，并�
     run.Null(world.Entity("story-object-2")?.Objective, "没写 objective 就是 null");
 });
 
+// ── 召唤物受命 AI（对照 src/domain/friendly-summon-ai.ts、summon-tactics.ts、stable-seed.ts） ──
+
+run.Case("稳定种子：与原版 stableSeed 逐字同值", () =>
+{
+    run.Equal(2543096389u, StableSeed.Of("summon-1"));
+    run.Equal(3309214433u, StableSeed.Of("player"));
+    run.Equal(524579133u, StableSeed.Of("enemy-beast-companion-1"));
+});
+
+run.Case("战术观察：命中入册、主人目标与威胁、1800 毫秒过期", () =>
+{
+    var now = 0L;
+    var awareness = new SummonCombatAwareness(now);
+    run.False(awareness.InCombat(now), "没有交战记录不算战斗中");
+    run.Equal(0, awareness.Tactics("player", ["player"]).EngagedTargetIds.Count);
+
+    var player = new Combatant("player", "party", new Vec2(0, 0), new CollisionBox());
+    var slime = new Combatant("slime", "hostile", new Vec2(40, 0), new CollisionBox());
+    awareness.Contact(player, slime, now);
+    run.True(awareness.InCombat(now));
+    var tactics = awareness.Tactics("player", ["player"]);
+    run.Equal(1, tactics.EngagedTargetIds.Count);
+    run.Equal("slime", tactics.EngagedTargetIds[0]);
+
+    var wolf = new Combatant("wolf", "hostile", new Vec2(-40, 0), new CollisionBox());
+    awareness.Contact(wolf, player, now + 100);
+    tactics = awareness.Tactics("player", ["player"]);
+    run.Equal("slime", tactics.OwnerTargetId, "敌人打主人记成主人的目标");
+    run.Equal(1, tactics.Threats.Count);
+    run.Equal(("wolf", "player"), (tactics.Threats[0].EnemyId, tactics.Threats[0].TargetId));
+
+    // 超过 1800 毫秒没有再接触就出册。
+    awareness.Observe(now + 2000, []);
+    run.Equal(0, awareness.Tactics("player", ["player"]).EngagedTargetIds.Count, "过期记录被清掉");
+    run.False(awareness.InCombat(now + 2000));
+});
+
+run.Case("敌对动作判定：无目标与指向敌人的提示都算，只作用自身的提示不算", () =>
+{
+    run.True(SummonTacticsRules.IsHostileAction(new ActiveCombatAction("attacking", "t1", null)), "普攻就是敌对");
+
+    var hostile = new SkillAction
+    {
+        SearchRadiusPx = 64,
+        ApproachDistanceUnits = 4,
+        CooldownFrames = 30,
+        Events = [new UnitsEvent { Frame = 1, Cues = [new SkillEffectCue { Target = "current", TargetRangePx = 32 }] }],
+    };
+    var friendly = new SkillAction
+    {
+        SearchRadiusPx = 64,
+        ApproachDistanceUnits = 4,
+        CooldownFrames = 30,
+        Events = [new UnitsEvent { Frame = 1, Cues = [new SkillEffectCue { Target = "self", TargetRangePx = 32 }] }],
+    };
+    run.True(SummonTacticsRules.IsHostileAction(
+        new ActiveCombatAction("attacking", "t1", new SkillPlayback("a", hostile, 1))));
+    run.False(SummonTacticsRules.IsHostileAction(
+        new ActiveCombatAction("attacking", "t1", new SkillPlayback("b", friendly, 1))), "自我增益不算开战");
+});
+
+run.Case("召唤物跟随：离主人远就走寻路，贴身就停下", () =>
+{
+    var world = new SummonTestWorld();
+    var summon = world.AddSummon("summon-1", new Vec2(320, 320));
+    world.OwnerPosition = new Vec2(384, 320);
+    for (var frame = 0; frame < 40; frame++) summon.Step();
+    run.Equal("following", summon.ActionState(), "间隔超过起跟距离就该跟着走");
+    run.True(world.Followed > 0, "路径要交到物理系统手上");
+
+    world.OwnerPosition = new Vec2(328, 320);
+    for (var frame = 0; frame < 40; frame++) summon.Step();
+    run.Equal("idle", summon.ActionState(), "贴身之后回到待机");
+});
+
+run.Case("召唤物追击：接战的敌人在射程内就出手", () =>
+{
+    var world = new SummonTestWorld();
+    world.OwnerPosition = new Vec2(320, 320);
+    world.Tactics = new SummonTactics(["slime-1"], null, null, [], ["player"]);
+    var summon = world.AddSummon("summon-1", new Vec2(320, 320));
+    world.AddEnemy("slime-1", new Vec2(340, 320));
+    for (var frame = 0; frame < 40; frame++) summon.Step();
+    run.Equal("attacking", summon.ActionState(), "射程内直接起手");
+    run.Equal("slime-1", summon.CurrentTargetId());
+});
+
+run.Case("召唤物脱离锁链：主人走远就回家，回到身边就不再保持回家", () =>
+{
+    var world = new SummonTestWorld();
+    var summon = world.AddSummon("summon-1", new Vec2(320, 320));
+    world.OwnerPosition = new Vec2(530, 320);
+    summon.Step();
+    run.Equal("returning", summon.ActionState(), "超出 192 像素的锁链就回家");
+
+    world.OwnerPosition = new Vec2(330, 320);
+    for (var frame = 0; frame < 40; frame++) summon.Step();
+    run.False(summon.ActionState() == "returning", "回到主人身边之后不再保持回家");
+});
+
+run.Case("召唤物被控打断：睡着就站住待机", () =>
+{
+    var world = new SummonTestWorld();
+    world.SummonStates = ["sleep"];
+    var summon = world.AddSummon("summon-1", new Vec2(320, 320));
+    world.OwnerPosition = new Vec2(384, 320);
+    summon.Step();
+    run.Equal("idle", summon.ActionState(), "不能行动就停在待机");
+    run.True(world.Stops > 0, "禁用时要喊停移动");
+});
+
+run.Case("召唤物受命：接受后进入攻击，动作没做完之前拒收第二道", () =>
+{
+    var world = new SummonTestWorld();
+    world.OwnerPosition = new Vec2(320, 320);
+    var summon = world.AddSummon("summon-1", new Vec2(320, 320));
+    world.AddEnemy("slime-1", new Vec2(340, 320));
+    var skill = new EnemyPlayableSkill
+    {
+        Id = "hell-blast",
+        Action = new SkillAction
+        {
+            CooldownFrames = 30,
+            ApproachDistanceUnits = 4,
+            SearchRadiusPx = 200,
+            Events =
+            [
+                new UnitsEvent { Frame = 2, Cues = [new SkillEffectCue { Target = "current", TargetRangePx = 32 }] },
+            ],
+        },
+        Clips = new Dictionary<string, string>(),
+    };
+    run.True(summon.Command(skill, null, 1), "空闲时命令被接受");
+    run.Equal("attacking", summon.ActionState());
+    run.False(summon.Command(skill, null, 1), "动作没做完之前不接受第二道命令");
+});
+
+run.Case("召唤物存档快照：静止恢复保留主人与冷却，短期记忆清空", () =>
+{
+    var world = new SummonTestWorld();
+    world.OwnerPosition = new Vec2(320, 320);
+    world.Tactics = new SummonTactics(["slime-1"], null, null, [], ["player"]);
+    var summon = world.AddSummon("summon-1", new Vec2(320, 320));
+    world.AddEnemy("slime-1", new Vec2(340, 320));
+    for (var frame = 0; frame < 20; frame++) summon.Step();
+
+    var captured = summon.CaptureState();
+    run.Equal("player", captured.OwnerId, "主人是玩家");
+    run.Equal("slime-1", captured.TargetId, "正在打的敌人记进快照");
+    run.True(captured.FailedTargets.Count == 0, "快照只是普通字段复制，不携带寻路任务");
+
+    var stationary = FriendlySummonAi.StationaryState(captured);
+    run.Equal("idle", stationary.State, "存档恢复以静止状态起手");
+    run.Equal(0, stationary.Clock);
+    run.Equal(0, stationary.Path.Count);
+    run.Null(stationary.TargetId);
+
+    var restored = new SummonTestWorld().AddSummon("summon-1", new Vec2(320, 320));
+    restored.RestoreState(stationary);
+    run.Equal("idle", restored.ActionState());
+    run.Null(restored.CurrentTargetId());
+});
+
 return run.Report();
 
 /// <summary>被动修正的比对口径必须和基准脚本一致：只取该运算种类真正用到的操作数。</summary>
@@ -9096,3 +9259,161 @@ file sealed class ActionDispatchProbe(List<string> log, bool stealthed = true) :
     public void Sound() => log.Add("sound");
 }
 
+
+/// <summary>召唤物用例共用：一个可脚本化的小世界（主人、召唤物、若干敌人与一张开阔地图）。</summary>
+sealed class SummonTestWorld
+{
+    public const string OwnerId = "player";
+
+    public readonly CollisionGrid Grid;
+
+    public Vec2 OwnerPosition;
+
+    public SummonTactics? Tactics;
+
+    public List<string>? SummonStates;
+
+    public bool RecallAllowed;
+
+    public int Stops;
+
+    public int Followed;
+
+    private readonly Dictionary<string, (string Team, Vec2 Position)> _actors = new();
+
+    private FriendlySummonController? _summon;
+
+    private string? _summonId;
+
+    public SummonTestWorld(int tiles = 40)
+    {
+        var blocked = new bool[tiles * tiles];
+        Grid = new CollisionGrid(new MapDefinition
+        {
+            TileSize = 16,
+            Columns = tiles,
+            Rows = tiles,
+            Width = tiles * 16,
+            Height = tiles * 16,
+            Blocked = blocked,
+        });
+    }
+
+    public FriendlySummonController AddSummon(string id, Vec2 position)
+    {
+        _actors[id] = ("player", position);
+        _actors[OwnerId] = ("player", OwnerPosition);
+        _summonId = id;
+        var behavior = new EnemyBehavior
+        {
+            Aggression = "active",
+            AwarenessRangeUnits = 20,
+            MoveSpeedPxPerSecond = 80,
+            CanMove = true,
+        };
+        _summon = new FriendlySummonController(id, OwnerId, FriendlySummonRole.HellSoldier, behavior,
+            SummonFakeAttack(), new TestSummonPort(this, id));
+        return _summon;
+    }
+
+    public void AddEnemy(string id, Vec2 position) => _actors[id] = ("hostile", position);
+
+    public FriendlySummonController Summon => _summon ?? throw new Exception("还没召唤");
+
+    public IReadOnlyList<Combatant> ActorsForPort() => _actors.Keys.Select(id => Actor(id)!).ToList();
+
+    /// <summary>同步主人位置（端口每次读表）。</summary>
+    public void Sync() => _actors[OwnerId] = ("player", OwnerPosition);
+
+    public Combatant? Actor(string id)
+    {
+        if (!_actors.TryGetValue(id, out var entry)) return null;
+        var position = id == OwnerId ? OwnerPosition : entry.Position;
+        var states = id == _summonId ? SummonStates : null;
+        return new Combatant(id, entry.Team, position, new CollisionBox(), "south", states);
+    }
+
+    /// <summary>召唤物用例的普攻替身：两帧后命中、四格射程。</summary>
+    internal static ResolvedBasicAttack SummonFakeAttack() => new()
+    {
+        Definition = new BasicAttackDefinition
+        {
+            CycleFrames = 4,
+            FrameDurationMs = 60,
+            StrikeFrame = 2,
+            ApproachDistanceUnits = 4,
+            SearchRadiusPx = 64,
+        },
+        EffectiveCycleFrames = 4,
+        DurationMs = 240,
+        Clips = new Dictionary<string, string>(),
+        Sequence = new Dictionary<string, int[]>(),
+    };
+}
+
+/// <summary>召唤物看到的世界：开阔地图、可脚本化的战术形势。</summary>
+sealed class TestSummonPort(SummonTestWorld world, string selfId) : IFriendlySummonPort
+{
+    public CombatAction? LastAction;
+
+    public Action? PendingComplete;
+
+    public Combatant? Actor(string id) => world.Actor(id);
+
+    public IReadOnlyList<Combatant> Candidates() =>
+        world.ActorsForPort();
+
+    public string Facing() => "south";
+
+    public void MoveToward(Vec2 position)
+    {
+    }
+
+    public void Stop() => world.Stops += 1;
+
+    public bool CanStand(Vec2 position, string? clearanceActorId = null) =>
+        world.Grid.CanStandOnTerrain(position.X, position.Y);
+
+    public Action Play(CombatAction action, Action<int> frame, Action complete)
+    {
+        PendingComplete = complete;
+        LastAction = action;
+        return () => { };
+    }
+
+    public void Frame(CombatAction action, int index, Action<string, string?> contact,
+        SkillUnitsReady unitsReady, Action? areaContact = null)
+    {
+        _ = unitsReady;
+        _ = areaContact;
+        if (action.Skill is not null || action.BasicAttack is null) return;
+        foreach (var hand in BasicAttackRules.StrikesAtFrame(action.BasicAttack, index))
+            if (action.Target is { } target) contact(target.Id, hand);
+    }
+
+    public void Contact(AttackContact contact)
+    {
+    }
+
+    public void FollowPath(Func<Vec2?> nextWaypoint)
+    {
+        world.Followed += 1;
+        // 物理系统会立刻问一次下一个路径点。
+        nextWaypoint();
+    }
+
+    public Vec2 Home() => world.OwnerPosition;
+
+    public (int Current, int Maximum)? Health(string id) => id == SummonTestWorld.OwnerId ? (100, 100) : null;
+
+    public Rect NavigationBounds() => world.Grid.Bounds;
+
+    public IStandability NavigationSnapshot() => world.Grid;
+
+    public SummonTactics Tactics() =>
+        world.Tactics ?? new SummonTactics([], null, null, [], [SummonTestWorld.OwnerId]);
+
+    public bool TryRecall() => world.RecallAllowed;
+
+    public bool AutonomousTarget(string id) => true;
+}
