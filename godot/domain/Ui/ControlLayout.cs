@@ -97,9 +97,8 @@ public static class ControlLayoutResolver
         var (left, top, safeWidth, safeHeight) = viewport.Safe;
         var actionScale = Math.Min(safeWidth / 960f, safeHeight / 640f);
         var moveScale = Math.Min(viewport.Width / 960f, viewport.Height / 640f);
-        var (attackX, attackY) = ControlLayouts.AttackPoint(viewport.Width, viewport.Height);
-        attackX -= viewport.InsetRight;
-        attackY -= viewport.InsetBottom;
+        var attackX = viewport.Width - viewport.InsetRight - 104f * actionScale;
+        var attackY = viewport.Height - viewport.InsetBottom - 80f * actionScale;
 
         ControlPlacement Place(string id, float x, float y, float scale, float width, float height)
         {
