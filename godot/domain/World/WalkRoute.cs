@@ -133,11 +133,8 @@ public sealed class WalkRoute
         if (result.Status == PathStatus.Unreachable)
         {
             _path.Clear();
-            // 不可达就是不可达：本实现里人物不影响碰撞网格，重算不会让墙消失。
-            // 原注释设想「被挡则 250 毫秒重试」，但照做会变成死循环——
-            // 剧情走位的目的地在别的地图上时，每 250 毫秒重搜一次，永远停不下来，
-            // 故事就冻结在走位演出上（实测 event-1 卡死就是这么来的）。
-            Fail(_searchIsRepath ? "重算后道路不可达" : "道路不可达");
+            // 首次不可达立即失败；路上临时受阻按原有间隔重试，保留已有的行走超时。
+            if (!_searchIsRepath) Fail("道路不可达");
             return;
         }
 
