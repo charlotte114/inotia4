@@ -4316,6 +4316,9 @@ public partial class WorldScene : Node2D
                 if (alive && ally.Fallen) ReviveMember(ally);
                 else if (!alive && !ally.Fallen) MemberDefeated(ally);
             }
+            // 手动操控的成员也要推进等待距离、追击与续接攻击；AI 只接管其余成员。
+            if (ControlledId == PlayerCombatId) _playerCombat?.Update();
+            else _allies.FirstOrDefault(ally => ally.MemberId == ControlledId)?.Ai.CombatController.Update();
             foreach (var ally in _allies)
             {
                 // 被控的伙伴不跑 AI（原版 id===controlledId continue）：他此刻是玩家的手。
