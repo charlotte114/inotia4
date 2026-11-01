@@ -123,7 +123,7 @@ public static class EquipmentAttributes
 
     /// <summary>副手替换主武器的贡献，并把余下的原始攻减半。</summary>
     public static int OffhandPhysicalAttack(int physicalAttack, int mainHandPower, int offhandPower) =>
-        (physicalAttack - mainHandPower) / 2 + offhandPower;
+        (int)Math.Floor((physicalAttack - (double)mainHandPower) / 2) + offhandPower;
 
     /// <summary>
     /// 装备攒出的状态免疫值：睡抗（<c>sleepResistance</c>）与晕抗（<c>stunResistance</c>）两档，
