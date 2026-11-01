@@ -8856,7 +8856,7 @@ public partial class WorldScene : Node2D
                 return;
 
             case "parallel":
-                await _stage.ParallelAsync(item);
+                await _stage.ParallelAsync(item, PlayPresentation);
                 return;
 
             case "leave":

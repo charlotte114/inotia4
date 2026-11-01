@@ -501,34 +501,15 @@ public partial class StoryStage : Node2D
         }
     }
 
-    /// <summary>同时执行多条动作。<c>parallel</c> 里通常是几个士兵一起走位。</summary>
-    public async Task ParallelAsync(JsonElement item)
+    /// <summary>并行动作使用与顺序动作相同的派发入口，等待全部子动作结束。</summary>
+    public async Task ParallelAsync(JsonElement item, Func<JsonElement, Task> execute)
     {
         if (!item.TryGetProperty("actions", out var actions) || actions.ValueKind != JsonValueKind.Array)
             return;
 
         var running = new List<Task>();
         foreach (var action in actions.EnumerateArray())
-        {
-            switch (StoryType.Of(action))
-            {
-                case "walk":
-                    running.Add(WalkAsync(action));
-                    break;
-                case "face":
-                    Face(action);
-                    break;
-                case "appear":
-                    Appear(action);
-                    break;
-                case "leave":
-                    Leave(action);
-                    break;
-                default:
-                    _missing.Add(StoryType.Of(action));
-                    break;
-            }
-        }
+            running.Add(execute(action));
 
         await Task.WhenAll(running);
     }
