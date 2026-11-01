@@ -22,7 +22,8 @@ public interface IStoryConditionContext
 
     bool Flag(string id);
 
-    string? World(string key);
+    /// <summary>保留字符串、数字或布尔值的原始类型；null表示没有这个世界值。</summary>
+    object? World(string key);
 }
 
 /// <summary>
@@ -97,15 +98,15 @@ public static class StoryCondition
                 var actual = context.World(key);
                 if (!condition.TryGetProperty("value", out var wanted)) return actual is not null;
 
-                var text = wanted.ValueKind switch
+                return wanted.ValueKind switch
                 {
-                    JsonValueKind.String => wanted.GetString(),
-                    JsonValueKind.Number => wanted.GetRawText(),
-                    JsonValueKind.True => "true",
-                    JsonValueKind.False => "false",
-                    _ => null,
+                    JsonValueKind.String => actual is string text && text == wanted.GetString(),
+                    JsonValueKind.Number => actual is sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal &&
+                                            Convert.ToDouble(actual) == wanted.GetDouble(),
+                    JsonValueKind.True => actual is true,
+                    JsonValueKind.False => actual is false,
+                    _ => false,
                 };
-                return actual == text;
             }
 
             default:

@@ -1002,7 +1002,7 @@ public sealed class QuestContext : IStoryConditionContext
 
     public Func<string, bool> FlagOf { get; init; } = _ => false;
 
-    public Func<string, string?> WorldOf { get; init; } = _ => null;
+    public Func<string, object?> WorldOf { get; init; } = _ => null;
 
     public Func<string, int> ItemCount { get; init; } = _ => 0;
 
@@ -1023,5 +1023,5 @@ public sealed class QuestContext : IStoryConditionContext
 
     public bool Flag(string id) => FlagOf(id);
 
-    public string? World(string key) => WorldOf(key);
+    public object? World(string key) => WorldOf(key);
 }

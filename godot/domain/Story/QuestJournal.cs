@@ -252,7 +252,7 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
     /// 世界键。<c>map</c> 取当前落点所在的地图（原版 <c>worldValue</c>），
     /// 其余键没有内容在用，返回 <c>null</c>。
     /// </summary>
-    public string? World(string key) => key == "map" ? StoryWorld?.CurrentLocation?.Map : null;
+    public object? World(string key) => key == "map" ? StoryWorld?.CurrentLocation?.Map : null;
 
     private readonly Dictionary<string, QuestDefinition?> _slotCache = new();
     private (int Journal, int Bag) _slotStamp = (-1, -1);
