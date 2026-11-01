@@ -1161,6 +1161,18 @@ public partial class WorldScene : Node2D
         GD.Print($"[attackcheck] 请求后状态 {started}，{swings} 次普攻／{frames} 帧后 {finished}，" +
                  $"派发 {dispatched} 帧、接触 {contacts} 次、画出数字 {digits} 位，" +
                  $"目标生命 {healthBefore} → {target.Health}（-{dealt}）");
+
+        // 属性链（原版 actorAttribute）：攻速按 1000 基础叠被动，射程加成读攻击距离键，
+        // 上限走「面板基础 + 被动」并写回角色卡的战斗期覆盖。
+        var attackSpeed = Conditions.Attribute(PlayerCombatId, "attackSpeedRate", 1000, PassivesOf(PlayerCombatId));
+        var rangeBonus = AttributeOf(PlayerCombatId, "attackRangeBonusUnits");
+        var maxHealth = ResourceCapacityOf(PlayerCombatId, "maxHealth");
+        var procs = EquipmentAttributes.AttackProcs(EquippedInstances(PlayerCombatId));
+        GD.Print($"[attackcheck] 属性链：攻速 {attackSpeed}（基础 1000），射程加成 {rangeBonus} 格，" +
+                 $"生命上限 {maxHealth}，攻击附率 火 {procs.FireSplashChance}／风 {procs.WindStrikeChance}／" +
+                 $"冰 {procs.FrostStrikeChance}／圣 {procs.DivineStrikeChance}／暗 {procs.DarknessStrikeChance}／" +
+                 $"毒 {procs.PoisonStrikeChance}");
+        ok &= attackSpeed >= 1000 && maxHealth > 0;
         GetTree().Quit(ok ? 0 : 1);
     }
 
@@ -3460,8 +3472,195 @@ public partial class WorldScene : Node2D
         var snapshot = enemy.SpawnKey is { Length: > 0 } key
             ? _mapRoster?.EnemySnapshot(key, enemy.EnemyInfo, _hero?.Level ?? 1)
             : null;
-        if (snapshot is null) return null;
-        return (snapshot.Health, snapshot.Mana, snapshot.MaxMana, snapshot.MaxHealth);
+        return snapshot is null ? null : (snapshot.Health, snapshot.Mana, snapshot.MaxMana, snapshot.MaxHealth);
+    }
+
+    // ── 属性求值（原版 world-combat.actorAttribute，整条链）────────────────
+
+    /// <summary>攻击附率六键（原版 <c>attackProcAttribute</c> 的名单）。</summary>
+    private static readonly string[] AttackProcKeys =
+    [
+        "windStrikeChance", "fireSplashChance", "frostStrikeChance",
+        "divineStrikeChance", "darknessStrikeChance", "poisonStrikeChance",
+    ];
+
+    /// <summary>求值结果不许为负的键（原版 <c>actorAttribute</c> 结尾那份名单）。</summary>
+    private static readonly string[] NonNegativeKeys =
+    [
+        .. AttackProcKeys,
+        "maxHealth", "maxMana", "healthRecoveryPerPulse", "manaRecoveryPerPulse",
+        "manaCostRate", "manaCostReductionRate",
+        "physicalAttack", "magicAttack", "defense", "defenseRate", "healingPowerRate",
+        "threatGenerationRate", "threatReductionRate", "sightBonusUnits",
+        "bloodThirstChance", "bloodThirstLifeDrainPerThousand", "bloodThirstManaRecovery",
+        "revengeChance", "cooldownResetChance", "defenseCooldownResetChance",
+        "offhandAttackChance", "frenzyAttackChance",
+    ];
+
+    /// <summary>
+    /// 一条属性的当前值：容器里的临时修正优先，否则算基础值（面板／敌人战斗档／
+    /// 默认表／装备词条），最后叠被动与增益。原版 <c>actorAttribute</c> 的分支次序照搬。
+    /// </summary>
+    public int AttributeOf(string id, string key)
+    {
+        if (key is "maxHealth" or "maxMana") return ResourceCapacityOf(id, key);
+        if (Conditions.CachedAttribute(id, key) is { } temporary) return temporary;
+
+        var isPlayer = id == PlayerCombatId;
+        var enemy = isPlayer ? null : FindEnemy(id);
+        var fighter = isPlayer ? _playerFighter : enemy?.Fighter;
+        var level = isPlayer ? _hero?.Level ?? 1 : fighter?.Level ?? 0;
+        var defaults = CombatResources.DefaultResourceAttributes(isPlayer ? "member" : "monster", level);
+
+        if (key == "bestNormalDamage")
+        {
+            return fighter is null ? 0 : DamageFormula.BestNormalDamage(
+                fighter.PhysicalAttack, fighter.PhysicalDamageRate, fighter.StealthDamageRate,
+                fighter.MagicAttack, fighter.MagicDamageRate);
+        }
+
+        int original;
+        if (Array.IndexOf(AttackProcKeys, key) >= 0)
+        {
+            original = isPlayer ? EquipmentAttributes.AttackProcs(EquippedInstances(id)).Of(key) : 0;
+        }
+        else if (key == "threatReductionRate")
+        {
+            original = isPlayer ? EquipmentAttributes.ThreatReduction(EquippedInstances(id)) : 0;
+        }
+        else if (key == "offhandAttackChance")
+        {
+            var slots = isPlayer ? _hero?.Bag.EquipmentItems() : null;
+            original = EquipmentAttributes.BaseOffhandAttackChance(_classId,
+                slots?.GetValueOrDefault("off-hand") is { Length: > 0 } offhand
+                    ? _loader.Items.Items[offhand].Kind : "empty",
+                slots?.GetValueOrDefault("body") is { Length: > 0 } body
+                    ? _loader.Items.Items[body].Kind : "");
+        }
+        else if (key == "threatGenerationRate")
+        {
+            original = 1000;
+        }
+        else if (key is "healthRecoveryPerPulse" or "manaRecoveryPerPulse" or "manaCostRate" or "manaCostReductionRate")
+        {
+            var recovery = isPlayer ? EquipmentAttributes.Recovery(EquippedInstances(id)) : default;
+            original = key switch
+            {
+                "healthRecoveryPerPulse" => defaults.HealthRecoveryPerPulse,
+                "manaRecoveryPerPulse" => defaults.ManaRecoveryPerPulse + recovery.ManaRecoveryPerPulse,
+                "manaCostRate" => defaults.ManaCostRate,
+                _ => defaults.ManaCostReductionRate + recovery.ManaCostReductionRate,
+            };
+        }
+        else
+        {
+            // 原版 base[key] 取不到就是 0；治疗强度与移速是两个例外，缺省 1000（不缩放）。
+            original = key switch
+            {
+                "defense" => isPlayer ? _panel.BaseDefense : fighter?.Defense ?? 0,
+                "magicResistance" => isPlayer ? _panel.BaseMagicResistance : fighter?.MagicResistance ?? 0,
+                "healingPowerRate" or "moveSpeed" => 1000,
+                _ => FighterValue(fighter, key),
+            };
+        }
+
+        var value = Conditions.Attribute(id, key, original, PassivesOf(id));
+        if (key == "magicResistance") return Conditions.CachedAttribute(id, key) ?? Fighter.MagicResistanceLimit(value);
+        return Array.IndexOf(NonNegativeKeys, key) >= 0 ? Math.Max(0, value) : value;
+    }
+
+    /// <summary>
+    /// 战斗档里与面板同名的那些键。原版直接对对象下标；这里按名单逐个映射，
+    /// 名单之外的键一律 0——与「面板没有这个字段」同一个结果。
+    /// </summary>
+    private static int FighterValue(Fighter? fighter, string key) => fighter is null ? 0 : key switch
+    {
+        "criticalRate" => fighter.CriticalRate,
+        "criticalResistance" => fighter.CriticalResistance,
+        "criticalDamageResistance" => fighter.CriticalDamageResistance,
+        "criticalDamage" => fighter.CriticalDamage,
+        "physicalAttack" => fighter.PhysicalAttack,
+        "physicalDamageRate" => fighter.PhysicalDamageRate,
+        "magicAttack" => fighter.MagicAttack,
+        "magicDamageRate" => fighter.MagicDamageRate,
+        "conditionalMagicDamageRate" => fighter.ConditionalMagicDamageRate,
+        "evasionBonus" => fighter.EvasionBonus,
+        "evasionBase" => fighter.EvasionBase,
+        "hitBonus" => fighter.HitBonus,
+        "hitBase" => fighter.HitBase,
+        "defenseRate" => fighter.DefenseRate,
+        "weaponBlock" => fighter.WeaponBlock,
+        "shieldBlock" => fighter.ShieldBlock,
+        _ => 0,
+    };
+
+    /// <summary>主角身上已生成的装备实例（词条与宝石都在里面）。敌人没有装备。</summary>
+    private List<ItemInstance> EquippedInstances(string id)
+    {
+        var items = new List<ItemInstance>();
+        if (id != PlayerCombatId || _hero is null) return items;
+
+        foreach (var itemId in _hero.Bag.EquipmentFor(id).Values)
+        {
+            var entry = _hero.Bag.Get(itemId);
+            if (entry is not null) items.Add(entry);
+        }
+
+        return items;
+    }
+
+    /// <summary>
+    /// 叠在基础值上的被动修正。原版 <c>partyPassives</c> 还会并入队伍光环；
+    /// 队伍成员在世界里还没有独立实体，这里只有主角自己的被动。
+    /// </summary>
+    private IReadOnlyList<AttributeModifier> PassivesOf(string id)
+    {
+        if (id != PlayerCombatId || _hero is null || _skills is null) return [];
+        return PassiveSkills.PassiveModifiers(_loader.Skills, _classId,
+            _skills.Draft(_loader.Skills, _classId), _panel.WeaponKind,
+            Conditions.HasState(id, "stealthed"));
+    }
+
+    /// <summary>
+    /// 生命／魔力上限：容器会缓存「同一组基础值 + 被动」的结果，到点才重算；
+    /// 重算出的主角上限写回角色卡的战斗期覆盖（原版 <c>setCombatResourceCapacity</c>）。
+    /// </summary>
+    public int ResourceCapacityOf(string id, string key)
+    {
+        var (baseHealth, baseMana) = BaseResourceCapacity(id);
+        var passives = PassivesOf(id);
+
+        return Conditions.ReadResourceCapacity(id, key, () =>
+        {
+            var baseValue = key == "maxHealth" ? baseHealth : baseMana;
+            var capacity = Math.Max(0, Conditions.Attribute(id, key, baseValue, passives));
+
+            if (id == PlayerCombatId && _hero is not null)
+            {
+                var current = _hero.Player;
+                _hero.SetCombatResourceLimits(
+                    key == "maxHealth" ? capacity : current.MaxHealth,
+                    key == "maxMana" ? capacity : current.MaxMana);
+            }
+
+            return capacity;
+        });
+    }
+
+    /// <summary>
+    /// 上限的基础值：主角读面板，敌人读名册实例（原版 <c>resourceCapacityInputs</c> 的取法）。
+    /// </summary>
+    private (int MaxHealth, int MaxMana) BaseResourceCapacity(string id)
+    {
+        if (id == PlayerCombatId) return (_panel.MaxHealth, _panel.MaxMana);
+
+        var enemy = FindEnemy(id);
+        if (enemy is null) return (0, 0);
+
+        var snapshot = enemy.SpawnKey is { Length: > 0 } key
+            ? _mapRoster?.EnemySnapshot(key, enemy.EnemyInfo, _hero?.Level ?? 1)
+            : null;
+        return snapshot is null ? (0, 0) : (snapshot.MaxHealth, snapshot.MaxMana);
     }
 
     /// <summary>回血：主角写角色卡，敌人写名册实例（原版 <c>restoreHealth</c> 的两条分支）。</summary>
@@ -3812,6 +4011,11 @@ public partial class WorldScene : Node2D
             FacePlayer(action.Facing);
             _combatApproach = null;
         }
+
+        // 攻速按当前值取（被动与增益都算在内）；基础 1000 是原版给动作的同一口径，
+        // 与属性表里的 attackSpeedRate 分开——那一键的面板基础值本来就是 0。
+        action.GetAttackSpeedRate = () =>
+            Conditions.Attribute(action.Caster.Id, "attackSpeedRate", 1000, PassivesOf(action.Caster.Id));
 
         if (action.BasicAttack is { } attack) node.BeginAttack(attack, action.Facing);
 

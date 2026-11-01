@@ -25,6 +25,9 @@ public sealed class PlayerCombatPort(WorldScene scene) : ICombatPort
     /// <summary>即时生命仍为正；已经倒下（或正在等死亡收尾）的不算活。</summary>
     public bool IsAlive(string id) => scene.IsCombatantAlive(id);
 
+    /// <summary>狙击这类被动的射程加成（原版 <c>actorAttribute(id,'attackRangeBonusUnits')</c>）。</summary>
+    public int RangeBonusUnits(string id) => scene.AttributeOf(id, "attackRangeBonusUnits");
+
     public string Facing() => scene.PlayerFacing;
 
     /// <summary>追近：原版是 <c>movement.toward</c>——每帧朝目标直线走一步，不寻路。</summary>

@@ -12,14 +12,10 @@ public sealed class SceneBuffResourcePort(WorldScene scene) : IBuffResourcePort
 {
     /// <summary>
     /// 读该角色当前的生命／魔力上限。原版这一步会先经 <c>conditions.attribute</c> 叠被动与增益，
-    /// 再把结果写回角色的战斗上限；被动与增益的求值还没接到世界，所以这里只取角色卡／战斗视图
-    /// 已经算好的上限——数值口径一致，少的是被动那一层（已记进 PORTING.md）。
+    /// 再把结果写回角色的战斗上限——现在走同一条 <see cref="WorldScene.ResourceCapacityOf"/>。
     /// </summary>
-    public ResourceCapacities CaptureResourceCapacities(string actorId)
-    {
-        var vitals = scene.VitalsOf(actorId);
-        return vitals is { } value ? new ResourceCapacities(value.MaxHealth, value.MaxMana) : new ResourceCapacities(0, 0);
-    }
+    public ResourceCapacities CaptureResourceCapacities(string actorId) =>
+        new(scene.ResourceCapacityOf(actorId, "maxHealth"), scene.ResourceCapacityOf(actorId, "maxMana"));
 
     /// <summary>
     /// 增益挂上时的一次性调整。原版两条：按上限比例回血（只加不减），以及立即给一份魔力。

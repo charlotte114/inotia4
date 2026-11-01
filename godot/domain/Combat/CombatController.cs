@@ -72,8 +72,9 @@ public sealed class CombatAction
 
     public ResolvedBasicAttack? BasicAttack { get; init; }
 
-    /// <summary>普通普攻每个逻辑帧读取当前攻速；1000 为基础值，固定动画及主动技能不消费。</summary>
-    public Func<int>? GetAttackSpeedRate { get; init; }
+    /// <summary>普通普攻每个逻辑帧读取当前攻速；1000 为基础值，固定动画及主动技能不消费。
+    /// 原版由表现层的 <c>play</c> 在动作开始时塞进去（<c>action.getAttackSpeedRate = () =&gt; …</c>）。</summary>
+    public Func<int>? GetAttackSpeedRate { get; set; }
 }
 
 /// <summary>一次命中：谁打谁、用哪只手、是不是技能。</summary>
