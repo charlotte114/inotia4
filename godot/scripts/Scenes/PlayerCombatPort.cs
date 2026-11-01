@@ -16,7 +16,7 @@ public sealed class PlayerCombatPort(WorldScene scene) : ICombatPort
     public IReadOnlyList<Combatant> Candidates() => scene.AllCombatants();
 
     /// <summary>剧情演出期间世界冻结，动作也不推进（原版 <c>runtime.paused</c>）。</summary>
-    public bool IsPaused() => scene.StoryPlaying;
+    public bool IsPaused() => scene.CombatRuntime.Paused;
 
     /// <summary>即时生命仍为正；已经倒下（或正在等死亡收尾）的不算活。</summary>
     public bool IsAlive(string id) => scene.IsCombatantAlive(id);

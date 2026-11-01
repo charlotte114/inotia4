@@ -379,6 +379,8 @@ public partial class WorldScene : Node2D
 
         public bool IsAlive(string id) => scene.IsCombatantAlive(id);
 
+        public bool IsPaused() => scene.CombatRuntime.Paused;
+
         public IReadOnlyList<PartyBuffSlot?>? PartySlots() => scene.PartyBuffSlots();
 
         public int RangeBonusUnits(string id) => scene.AttributeOf(id, "attackRangeBonusUnits");
@@ -507,7 +509,7 @@ public partial class WorldScene : Node2D
 
         public bool IsAlive(string id) => scene.IsCombatantAlive(id);
 
-        public bool IsPaused() => scene.StoryPlaying;
+        public bool IsPaused() => scene.CombatRuntime.Paused;
 
         public IActorCooldownPort Cooldowns => scene.CooldownsFor(WorldScene.PlayerCombatId);
 
