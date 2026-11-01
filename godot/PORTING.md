@@ -1659,6 +1659,29 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 - 特效的落点只区分 `above-characters`／`ground`／其余，原版的 `attached`／相对受击者的落点还没做。
 - `CanReach` 返回 `null`（不检查可达性），只影响尚未接入的技能位移。
 
+## 本轮：敌人并入同一条动作运行时（对照 `src/scenes/world-combat.ts` 的 `buildEnemy` 里的 `play`／`frame`）
+
+上一轮只把主角接上了派发器，敌人仍走场景手写的播放循环（`MeleePlayback` + `AdvancePlaybacks`），
+于是场上并存两套「按帧推进动作」的机制。原版没有这个分叉：所有角色都由
+`runtime.play(action, …)` 排帧、由 `CombatActionDispatcher` 逐帧派发。本轮把敌人挪过去。
+
+| 原项目 | 这里 | 说明 |
+|---|---|---|
+| `playAction`（主角与敌人共用） | `WorldScene.PlayCombatAction` | 按施法者身份解析节点；主角额外落朝向、清追近目标 |
+| 敌人的 `frame` 端口 | `EnemyPort.Frame` → `DispatchCombatFrame` | 与主角同一个派发器：挥击特效、命中帧、投射物都同源 |
+| `runtime.cancel(id)` | `CombatRuntime.Cancel(身份)` | 撤动作、死亡、切图都走它，不再维护场景自己的动作表 |
+| — | 删除 `MeleePlayback`／`_playbacks`／`AdvancePlaybacks`／`PlayMeleeAction` | 一套机制就够，留着只会让两边行为漂移 |
+
+顺带修掉上一轮埋下的一个冲突：`UpdateCombat` 原来「时钟按真实耗时跳 N 帧、循环只补 4 帧」，
+而运行时要求帧号逐个加一，敌人一进运行时就抛「战斗运行实例必须逐逻辑帧推进」。
+现在时钟本身也只走补帧的那 4 帧，两边拍子一致。`--enemycheck` 里推脉冲的那段也从
+`UpdateCombat(2f)` 改成逐帧 60 毫秒（同样是因为有补帧上限）。
+
+验证：`--enemycheck`（普攻结算 1672→862、资源脉冲 +198、仇恨接战、击败与重建全部通过）、
+`--attackcheck`（派发 10 帧、接触 1 次、734→708）、`--autoplay --exitcheck`，三条都零 ERROR。
+
+**仍待完成**：命中反馈的表现层（`ICombatEffectPort`）与技能分支——见下一条。
+
 ## 待迁移（按依赖顺序）
 
 1. **命中反馈与技能分支**（派发器的世界接线后半段）。派发器、常驻运行时、状态容器、
