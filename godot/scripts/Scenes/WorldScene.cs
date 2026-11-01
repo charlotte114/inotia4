@@ -239,9 +239,6 @@ public partial class WorldScene : Node2D
     /// <summary>战斗逻辑帧时钟：世界战斗固定 60 毫秒一帧，动作与命中都按它推进。</summary>
     private readonly CombatClock _combatClock = new();
 
-    /// <summary>正在按逻辑帧播放的普攻动作（原版挂在场景上的动作播放器）。</summary>
-    private readonly List<MeleePlayback> _playbacks = [];
-
     /// <summary>
     /// 敌人 AI 共享的寻路预算（原版 <c>PathBudget(PATH_BUDGET_PER_RENDER_FRAME)</c>）。
     /// 每渲染帧复位一次，几十只怪一起算路时不会叠成尖峰。
@@ -1437,11 +1434,9 @@ public partial class WorldScene : Node2D
             striker.Position = new Vector2(_position.X + 12f, _position.Y);
 
             var healthBefore = _playerHealth;
-            for (var frame = 0; frame < 90; frame += 1)
-            {
-                StepEnemyOnce(striker);
-                AdvancePlaybacks();
-            }
+            // 敌人的动作也走常驻运行时，所以这里按真实的逻辑帧推进（一步 60 毫秒），
+            // 而不是单独去推进某个播放器。
+            for (var frame = 0; frame < 90; frame += 1) UpdateCombat(0.06f);
 
             var dealt = healthBefore - _playerHealth;
             ok &= dealt > 0;
@@ -1452,8 +1447,9 @@ public partial class WorldScene : Node2D
 
         // 资源恢复脉冲：把战斗时钟推过两个脉冲，主角生命必须回升（成员档每脉冲
         // trunc((960+36×等级)÷10) 点）。受伤之后在营地里也会慢慢回血就靠这一条。
+        // 一次补帧最多 4 个逻辑帧，所以要按帧推够两个脉冲（31 × 2 帧）再收工。
         var healthBeforePulse = _playerHealth;
-        for (var cycle = 0; cycle < 3; cycle += 1) UpdateCombat(2f);
+        for (var frame = 0; frame < 64; frame += 1) UpdateCombat(0.06f);
         var recovered = _playerHealth - healthBeforePulse;
         ok &= recovered > 0;
         GD.Print($"[enemycheck] 资源脉冲：{healthBeforePulse} → {_playerHealth}（+{recovered}）");
@@ -3001,11 +2997,12 @@ public partial class WorldScene : Node2D
 
         // 战斗逻辑按 60 毫秒一帧推进（原版世界战斗同一个拍子）：
         // 敌人的出手决策、动作帧、命中派发都排在逻辑帧上，和渲染帧率解耦。
-        // 卡顿时最多补 4 帧，避免一次掉帧把伤害结算叠成一串。
+        // 卡顿时最多补 4 帧，避免一次掉帧把伤害结算叠成一串；注意时钟本身也只走
+        // 这 4 帧——运行时要求「帧号逐个加一」，时钟跳远了两边的拍子就对不上。
         var before = _combatClock.Frame;
-        _combatClock.Advance((long)(seconds * 1000f));
+        var deltaMs = Math.Min((long)(seconds * 1000f), 4L * CombatClock.LogicFrameMs);
+        _combatClock.Advance(deltaMs);
         var frames = _combatClock.Frame - before;
-        if (frames > 4) frames = 4;
 
         for (var frame = 0; frame < frames; frame += 1)
         {
@@ -3016,11 +3013,9 @@ public partial class WorldScene : Node2D
                 enemy.Ai?.Step();
             }
 
-            AdvancePlaybacks();
-
-            // 战斗运行时（原版 world-combat.runtime）也按同一个逻辑帧推进：
-            // 动作帧、定时任务、在途攻击共用这一条时钟。
-            _combatRuntime?.Step(_combatClock.Frame);
+            // 战斗运行时（原版 world-combat.runtime）按同一个逻辑帧推进：
+            // 主角与敌人的动作帧、定时任务、在途攻击共用这一条时钟。
+            _combatRuntime?.Step(before + frame + 1);
         }
 
         // 遭遇战的胜负在 UpdateStoryEncounter 里判定：那是「清场」或「倒下」之后
@@ -3040,52 +3035,24 @@ public partial class WorldScene : Node2D
     private void CancelEnemyAction(EnemyNode enemy)
     {
         enemy.Ai?.Cancel();
-        for (var index = _playbacks.Count - 1; index >= 0; index -= 1)
-            if (ReferenceEquals(_playbacks[index].Node, enemy)) _playbacks.RemoveAt(index);
+        CombatRuntime.Cancel(enemy.CombatId);
+        if (GodotObject.IsInstanceValid(enemy)) enemy.EndAttack();
     }
 
-    /// <summary>整场清空动作（切图、竞技场重置）。节点随后会被释放，这里不回头改它们的动画。</summary>
+    /// <summary>
+    /// 整场清空动作（切图、竞技场重置）。所有在跑的动作都从运行时撤掉：
+    /// 它们的目标身份属于上一张图，留着只会在新图上空转。
+    /// </summary>
     private void ClearPlaybacks()
     {
-        foreach (var playback in _playbacks) playback.Finished = true;
-        _playbacks.Clear();
-    }
-
-    /// <summary>推进所有正在播放的普攻动作：每个逻辑帧结算一次、画一帧，
-    /// 走到有效周期帧数就收尾（原版 <c>durationMs</c> 到点后回到 idle）。
-    /// </summary>
-    private void AdvancePlaybacks()
-    {
-        for (var index = _playbacks.Count - 1; index >= 0; index -= 1)
+        foreach (var enemy in _enemies)
         {
-            var playback = _playbacks[index];
-            if (playback.Finished)
-            {
-                _playbacks.RemoveAt(index);
-                continue;
-            }
-
-            if (!GodotObject.IsInstanceValid(playback.Node))
-            {
-                playback.Finished = true;
-                _playbacks.RemoveAt(index);
-                continue;
-            }
-
-            var frame = playback.Index;
-            if (frame < playback.Attack.EffectiveCycleFrames)
-            {
-                playback.Frame(frame);
-                playback.Node.DrawAttackFrame(playback.Attack, playback.Facing, frame);
-                playback.Index += 1;
-                if (playback.Index < playback.Attack.EffectiveCycleFrames) continue;
-            }
-
-            playback.Finished = true;
-            _playbacks.RemoveAt(index);
-            playback.Node.EndAttack();
-            playback.Complete?.Invoke();
+            enemy.Ai?.Cancel();
+            CombatRuntime.Cancel(enemy.CombatId);
         }
+
+        _playerCombat?.Cancel();
+        _player.EndAttack();
     }
 
     /// <summary>
@@ -3369,22 +3336,15 @@ public partial class WorldScene : Node2D
             scene._grid.CanStandOnTerrain(position.X, position.Y);
 
         public Action Play(CombatAction action, Action<int> frame, Action complete) =>
-            scene.PlayMeleeAction(enemy, action, frame, complete);
+            scene.PlayCombatAction(action, frame, complete);
 
         /// <summary>
-        /// 一帧的动作内容派发。原版这一层是 <c>combat-action-dispatcher.ts</c>（挥击、投射物、
-        /// 过渡、召唤、屏幕特效都在里面）；表现层那一整套还没迁，所以这里只做普攻的命中派发——
-        /// 也正是旧版控制器自己干的那件事。敌人不会放技能，技能分支留空。
+        /// 一帧的动作内容派发：与主角同一条路（<c>CombatActionDispatcher</c>）。
+        /// 敌人的挥击特效、投射物飞行、命中帧结算因此都在同一个地方决定。
         /// </summary>
         public void Frame(CombatAction action, int index, Action<string, string?> contact,
-            SkillUnitsReady unitsReady, Action? areaContact = null)
-        {
-            _ = unitsReady;
-            if (action.Skill is not null || action.BasicAttack is null) return;
-
-            foreach (var hand in BasicAttackRules.StrikesAtFrame(action.BasicAttack, index))
-                if (action.Target is { } target) contact(target.Id, hand);
-        }
+            SkillUnitsReady unitsReady, Action? areaContact = null) =>
+            scene.DispatchCombatFrame(action, index, contact, unitsReady, areaContact);
 
         public void Contact(AttackContact contact) =>
             scene.SettleEnemyContact(enemy, contact.TargetId, contact.Hand ?? "main-hand");
@@ -3827,32 +3787,42 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 开始播主角的一个动作。原版 <c>playAction</c>：先落朝向，再把动作交给
+    /// 开始播一个动作（主角与敌人共用）。原版 <c>playAction</c>：先落朝向，再把动作交给
     /// <c>runtime.play</c> 按逻辑帧推进；这里同样由运行时排帧，场景只接收回调。
     /// </summary>
-    public Action PlayPlayerAction(CombatAction action, Action<int> frame, Action complete)
+    public Action PlayCombatAction(CombatAction action, Action<int> frame, Action complete)
     {
-        FacePlayer(action.Facing);
-        _combatApproach = null;
+        var node = ResolveActorNode(action.Caster.Id);
+        if (node is null)
+        {
+            complete();
+            return () => { };
+        }
 
-        if (action.BasicAttack is { } attack) _player.BeginAttack(attack, action.Facing);
+        if (action.Caster.Id == PlayerCombatId)
+        {
+            FacePlayer(action.Facing);
+            _combatApproach = null;
+        }
+
+        if (action.BasicAttack is { } attack) node.BeginAttack(attack, action.Facing);
 
         var sourceFrames = action.BasicAttack is { } basic
-            ? (_player.Definition.Clips.TryGetValue(basic.Clips.GetValueOrDefault(action.Facing) ?? string.Empty,
-                out var clip) ? clip.Frames : 1)
+            ? (basic.Clips.TryGetValue(action.Facing, out var name) &&
+               node.Definition.Clips.TryGetValue(name, out var clip) ? clip.Frames : 1)
             : 1;
         var frameMs = action.BasicAttack?.FrameDurationMs ?? CombatClock.LogicFrameMs;
 
         var cancel = CombatRuntime.Play(action, new ActionTiming(sourceFrames, frameMs), frame, () =>
         {
-            _player.EndAttack();
+            if (GodotObject.IsInstanceValid(node)) node.EndAttack();
             complete();
         });
 
         return () =>
         {
             cancel();
-            _player.EndAttack();
+            if (GodotObject.IsInstanceValid(node)) node.EndAttack();
         };
     }
 
@@ -3860,12 +3830,12 @@ public partial class WorldScene : Node2D
     /// 一帧的动作内容派发。原版包在一层命中结算作用域里（<c>CombatHitResolution.run</c>），
     /// 这里同样——派发过程中的多段命中要等最外层收尾才拆目标。
     /// </summary>
-    public void DispatchPlayerFrame(CombatAction action, int index, Action<string, string?> contact,
+    public void DispatchCombatFrame(CombatAction action, int index, Action<string, string?> contact,
         SkillUnitsReady unitsReady, Action? areaContact)
     {
         _actionPort ??= new SceneActionPort(this);
         _dispatcher ??= new CombatActionDispatcher(_actionPort);
-        _playerDispatchedFrames += 1;
+        if (action.Caster.Id == PlayerCombatId) _playerDispatchedFrames += 1;
 
         _hits.Run(() =>
         {
@@ -4033,41 +4003,6 @@ public partial class WorldScene : Node2D
             if (FindThreatActor(enemy.CombatId) is { } actor) list.Add(actor);
 
         return list;
-    }
-
-    /// <summary>
-    /// 开始播放一个近身动作：先定住第 0 帧（控制器随后也会用 frame(0) 结算这一帧），
-    /// 之后由 <see cref="AdvancePlaybacks"/> 按逻辑帧推进。返回取消回调。
-    /// </summary>
-    private Action PlayMeleeAction(EnemyNode enemy, CombatAction action, Action<int> frame, Action complete)
-    {
-        var attack = action.BasicAttack;
-        if (attack is null)
-        {
-            complete();
-            return () => { };
-        }
-
-        var playback = new MeleePlayback
-        {
-            Node = enemy,
-            Attack = attack,
-            Facing = action.Facing,
-            Frame = frame,
-            Complete = complete,
-        };
-
-        enemy.BeginAttack(attack, action.Facing);
-        enemy.DrawAttackFrame(attack, action.Facing, 0);
-        _playbacks.Add(playback);
-
-        return () =>
-        {
-            if (playback.Finished) return;
-            playback.Finished = true;
-            _playbacks.Remove(playback);
-            if (GodotObject.IsInstanceValid(enemy)) enemy.EndAttack();
-        };
     }
 
     /// <summary>

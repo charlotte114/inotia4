@@ -50,7 +50,7 @@ public sealed class PlayerCombatPort(WorldScene scene) : ICombatPort
     /// 并由 <c>runtime.play</c> 按逻辑帧推进。这里同样交给运行时排期。
     /// </summary>
     public Action Play(CombatAction action, Action<int> frame, Action complete) =>
-        scene.PlayPlayerAction(action, frame, complete);
+        scene.PlayCombatAction(action, frame, complete);
 
     /// <summary>
     /// 一帧的动作内容派发：交给 <c>CombatActionDispatcher</c>（挥击、投射物、命中、
@@ -62,7 +62,7 @@ public sealed class PlayerCombatPort(WorldScene scene) : ICombatPort
         Action<string, string?> contact,
         SkillUnitsReady unitsReady,
         Action? areaContact = null) =>
-        scene.DispatchPlayerFrame(action, index, contact, unitsReady, areaContact);
+        scene.DispatchCombatFrame(action, index, contact, unitsReady, areaContact);
 
     /// <summary>一次命中：谁打谁、用哪只手。结算与表现都在场景里。</summary>
     public void Contact(AttackContact contact) => scene.SettlePlayerContact(contact.TargetId, contact.Hand);
