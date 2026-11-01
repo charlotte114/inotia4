@@ -4334,8 +4334,11 @@ public partial class WorldScene : Node2D
         {
             Conditions.Update(CombatClock.LogicFrameMs, ApplyPeriodicTick);
             // 状态到期可能改变容量；让角色卡恢复到当前仍生效的上限。
-            ResourceCapacityOf(PlayerCombatId, "maxHealth");
-            ResourceCapacityOf(PlayerCombatId, "maxMana");
+            foreach (var id in ActivePartySlots())
+            {
+                ResourceCapacityOf(id, "maxHealth");
+                ResourceCapacityOf(id, "maxMana");
+            }
             // 原版在同一个共有帧里依次调用所有角色的 step()，各自推进自己的决策时钟。
             // 召唤物的决策要用别的动作做完之后的观察，所以拆成两批（原版 updateEnemies）：
             // 先普通敌人，再记录一轮交战观察，最后才轮到召唤物。
@@ -4800,9 +4803,12 @@ public partial class WorldScene : Node2D
             and not PhysicalInstinctEvent and not PhysicalDefenseInstinctEvent)
         {
             // 原版只查队伍成员的已学等级；敌人（与召唤物主人不在队里时）在这里直接返回。
-            if (reaction.OwnerId != PlayerCombatId || _skills is null) return;
-            reactions = SkillReactions.LearnedReactions(_loader.Skills, _classId,
-                _skills.Draft(_loader.Skills, _classId));
+            var member = _party?.Get(reaction.OwnerId);
+            SkillConfiguration? configuration = reaction.OwnerId == PlayerCombatId ? _skills : member?.Skills;
+            var classId = reaction.OwnerId == PlayerCombatId ? _classId : member?.ClassId;
+            if (configuration is null || classId is null) return;
+            reactions = SkillReactions.LearnedReactions(_loader.Skills, classId,
+                configuration.Draft(_loader.Skills, classId), companion: reaction.OwnerId != PlayerCombatId);
         }
 
         var commands = SkillReactions.Resolve(reactions, reaction,
@@ -4910,8 +4916,8 @@ public partial class WorldScene : Node2D
         node.AddChild(sprite);
     }
 
-    /// <summary>活动队伍槽（原版 <c>activePartySlots</c>）。队伍成员还没有世界实体，目前只有主角。</summary>
-    private IReadOnlyList<string> ActivePartySlots() => [PlayerCombatId];
+    /// <summary>活动队伍槽包含主角与上阵伙伴，包括当前已倒下的成员。</summary>
+    private IReadOnlyList<string> ActivePartySlots() => _party?.ActiveIds ?? [PlayerCombatId];
 
     /// <summary>
     /// 给一名角色叠一层增益（原版 <c>applyActorBuff</c>）：主人侧寿命换算、深呼吸的增量帧、
@@ -4956,13 +4962,10 @@ public partial class WorldScene : Node2D
         // 施加提示（applicationEffect）要挂在施法者的表现层上， Buff 施加的漂浮图标还没迁。
 
         // 主角的上限可能被增益改掉（生命上限类），按原版 syncCombatResourceLimits 立即同步。
-        if (targetId == PlayerCombatId && _hero is not null)
+        if (targetId == PlayerCombatId || _party?.Get(targetId) is not null)
         {
-            var (baseHealth, baseMana) = BaseResourceCapacity(PlayerCombatId);
-            var passives = PassivesOf(PlayerCombatId);
-            _hero.SetCombatResourceLimits(
-                Math.Max(0, Conditions.Attribute(PlayerCombatId, "maxHealth", baseHealth, passives)),
-                Math.Max(0, Conditions.Attribute(PlayerCombatId, "maxMana", baseMana, passives)));
+            ResourceCapacityOf(targetId, "maxHealth");
+            ResourceCapacityOf(targetId, "maxMana");
         }
 
         ApplyStateConsequences(targetId,
@@ -5071,14 +5074,16 @@ public partial class WorldScene : Node2D
     /// </summary>
     private SkillReactionBuff? LearnedReactionBuff(string ownerId, string skillId)
     {
-        if (ownerId != PlayerCombatId || _skills is null) return null;
-
         var catalog = _loader.Skills;
-        var loadout = _skills.Draft(catalog, _classId);
+        var member = _party?.Get(ownerId);
+        SkillConfiguration? configuration = ownerId == PlayerCombatId ? _skills : member?.Skills;
+        var classId = ownerId == PlayerCombatId ? _classId : member?.ClassId;
+        if (configuration is null || classId is null || !catalog.Skills.ContainsKey(skillId)) return null;
+        var loadout = configuration.Draft(catalog, classId);
         var level = loadout.LevelOf(skillId);
         if (level < 1) return null;
 
-        var definition = catalog.Skills.GetValueOrDefault(skillId);
+        var definition = catalog.SkillForGrowth(skillId, ownerId != PlayerCombatId);
 
         if (skillId is "armor-penetration" or "revenge-incarnate" or "bard-of-destruction"
             or "deep-breath" or "sniping" or "blood-revenge")
@@ -5721,7 +5726,7 @@ public partial class WorldScene : Node2D
         public void DisturbanceReaction(string casterId, string targetId) =>
             scene.DisturbanceReaction(casterId, targetId);
 
-        public bool PartySide(string id) => id == WorldScene.PlayerCombatId;
+        public bool PartySide(string id) => scene.PartySideOf(id);
 
         public IReadOnlyList<string> ActivePartySlots() => scene.ActivePartySlots();
 
@@ -6233,10 +6238,13 @@ public partial class WorldScene : Node2D
         if (Conditions.CachedAttribute(id, key) is { } temporary) return temporary;
 
         var isPlayer = id == PlayerCombatId;
-        var enemy = isPlayer ? null : FindEnemy(id);
-        var fighter = isPlayer ? _playerFighter : enemy?.Fighter;
-        var level = isPlayer ? _hero?.Level ?? 1 : fighter?.Level ?? 0;
-        var defaults = CombatResources.DefaultResourceAttributes(isPlayer ? "member" : "monster", level);
+        var member = isPlayer ? null : _party?.Get(id);
+        var isMember = isPlayer || member is not null;
+        var panel = isPlayer ? _panel : member?.Panel;
+        var enemy = isMember ? null : FindEnemy(id);
+        var fighter = isPlayer ? _playerFighter : member?.Panel.ToFighter() ?? enemy?.Fighter;
+        var level = isPlayer ? _hero?.Level ?? 1 : member?.Level ?? fighter?.Level ?? 0;
+        var defaults = CombatResources.DefaultResourceAttributes(isMember ? "member" : "monster", level);
 
         if (key == "bestNormalDamage")
         {
@@ -6248,16 +6256,17 @@ public partial class WorldScene : Node2D
         int original;
         if (Array.IndexOf(AttackProcKeys, key) >= 0)
         {
-            original = isPlayer ? EquipmentAttributes.AttackProcs(EquippedInstances(id)).Of(key) : 0;
+            original = isMember ? EquipmentAttributes.AttackProcs(EquippedInstances(id)).Of(key) : 0;
         }
         else if (key == "threatReductionRate")
         {
-            original = isPlayer ? EquipmentAttributes.ThreatReduction(EquippedInstances(id)) : 0;
+            original = isMember ? EquipmentAttributes.ThreatReduction(EquippedInstances(id)) : 0;
         }
         else if (key == "offhandAttackChance")
         {
-            var slots = isPlayer ? _hero?.Bag.EquipmentItems() : null;
-            original = EquipmentAttributes.BaseOffhandAttackChance(_classId,
+            var bag = isPlayer ? _hero?.Bag : member?.Bag;
+            var slots = bag?.EquipmentItems(bag.EquipmentFor(id));
+            original = EquipmentAttributes.BaseOffhandAttackChance(isPlayer ? _classId : member?.ClassId ?? "",
                 slots?.GetValueOrDefault("off-hand") is { Length: > 0 } offhand
                     ? _loader.Items.Items[offhand].Kind : "empty",
                 slots?.GetValueOrDefault("body") is { Length: > 0 } body
@@ -6269,7 +6278,7 @@ public partial class WorldScene : Node2D
         }
         else if (key is "healthRecoveryPerPulse" or "manaRecoveryPerPulse" or "manaCostRate" or "manaCostReductionRate")
         {
-            var recovery = isPlayer ? EquipmentAttributes.Recovery(EquippedInstances(id)) : default;
+            var recovery = isMember ? EquipmentAttributes.Recovery(EquippedInstances(id)) : default;
             original = key switch
             {
                 "healthRecoveryPerPulse" => defaults.HealthRecoveryPerPulse,
@@ -6283,8 +6292,8 @@ public partial class WorldScene : Node2D
             // 原版 base[key] 取不到就是 0；治疗强度与移速是两个例外，缺省 1000（不缩放）。
             original = key switch
             {
-                "defense" => isPlayer ? _panel.BaseDefense : fighter?.Defense ?? 0,
-                "magicResistance" => isPlayer ? _panel.BaseMagicResistance : fighter?.MagicResistance ?? 0,
+                "defense" => panel?.BaseDefense ?? fighter?.Defense ?? 0,
+                "magicResistance" => panel?.BaseMagicResistance ?? fighter?.MagicResistance ?? 0,
                 "healingPowerRate" or "moveSpeed" => 1000,
                 _ => FighterValue(fighter, key),
             };
@@ -6320,15 +6329,16 @@ public partial class WorldScene : Node2D
         _ => 0,
     };
 
-    /// <summary>主角身上已生成的装备实例（词条与宝石都在里面）。敌人没有装备。</summary>
+    /// <summary>队伍成员身上已生成的装备实例（词条与宝石都在里面）。敌人没有装备。</summary>
     private List<ItemInstance> EquippedInstances(string id)
     {
         var items = new List<ItemInstance>();
-        if (id != PlayerCombatId || _hero is null) return items;
+        var bag = id == PlayerCombatId ? _hero?.Bag : _party?.Get(id)?.Bag;
+        if (bag is null) return items;
 
-        foreach (var itemId in _hero.Bag.EquipmentFor(id).Values)
+        foreach (var itemId in bag.EquipmentFor(id).Values)
         {
-            var entry = _hero.Bag.Get(itemId);
+            var entry = bag.Get(itemId);
             if (entry is not null) items.Add(entry);
         }
 
@@ -6336,15 +6346,18 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 叠在基础值上的被动修正。原版 <c>partyPassives</c> 还会并入队伍光环；
-    /// 队伍成员在世界里还没有独立实体，这里只有主角自己的被动。
+    /// 成员按自己的职业、装备和成长分支读取常驻被动修正。
     /// </summary>
     private IReadOnlyList<AttributeModifier> PassivesOf(string id)
     {
-        if (id != PlayerCombatId || _hero is null || _skills is null) return [];
-        return PassiveSkills.PassiveModifiers(_loader.Skills, _classId,
-            _skills.Draft(_loader.Skills, _classId), _panel.WeaponKind,
-            Conditions.HasState(id, "stealthed"));
+        var member = _party?.Get(id);
+        SkillConfiguration? configuration = id == PlayerCombatId ? _skills : member?.Skills;
+        var classId = id == PlayerCombatId ? _classId : member?.ClassId;
+        var panel = id == PlayerCombatId ? _panel : member?.Panel;
+        if (configuration is null || classId is null || panel is null) return [];
+        return PassiveSkills.PassiveModifiers(_loader.Skills, classId,
+            configuration.Draft(_loader.Skills, classId), panel.WeaponKind,
+            Conditions.HasState(id, "stealthed"), companion: id != PlayerCombatId);
     }
 
     /// <summary>
@@ -6355,19 +6368,17 @@ public partial class WorldScene : Node2D
     {
         var (baseHealth, baseMana) = BaseResourceCapacity(id);
         var passives = PassivesOf(id);
+        var baseValue = key == "maxHealth" ? baseHealth : baseMana;
+        var signature = baseValue + "|" + JsonSerializer.Serialize(passives.Where(modifier => modifier.Attribute == key));
+        Conditions.SetResourceCapacityInputs(id, key, signature);
 
         return Conditions.ReadResourceCapacity(id, key, () =>
         {
-            var baseValue = key == "maxHealth" ? baseHealth : baseMana;
             var capacity = Math.Max(0, Conditions.Attribute(id, key, baseValue, passives));
 
             if (id == PlayerCombatId && _hero is not null)
-            {
-                var current = _hero.Player;
-                _hero.SetCombatResourceLimits(
-                    key == "maxHealth" ? capacity : current.MaxHealth,
-                    key == "maxMana" ? capacity : current.MaxMana);
-            }
+                _hero.SetCombatResourceCapacity(key, capacity);
+            else _party?.Get(id)?.SetCombatResourceCapacity(key, capacity);
 
             return capacity;
         });
@@ -6379,6 +6390,7 @@ public partial class WorldScene : Node2D
     private (int MaxHealth, int MaxMana) BaseResourceCapacity(string id)
     {
         if (id == PlayerCombatId) return (_panel.MaxHealth, _panel.MaxMana);
+        if (_party?.Get(id) is { } member) return (member.Panel.MaxHealth, member.Panel.MaxMana);
 
         var enemy = FindEnemy(id);
         if (enemy is null) return (0, 0);
@@ -6402,6 +6414,12 @@ public partial class WorldScene : Node2D
             return;
         }
 
+        if (_party?.Get(id) is { } member)
+        {
+            if (member.Alive) member.SetHealth(member.Player.Health + amount);
+            return;
+        }
+
         var enemy = FindEnemy(id);
         if (enemy is null || enemy.Dead || enemy.SpawnKey is not { Length: > 0 } key) return;
         var snapshot = _mapRoster?.EnemySnapshot(key, enemy.EnemyInfo, _hero?.Level ?? 1);
@@ -6419,6 +6437,12 @@ public partial class WorldScene : Node2D
             var player = _hero?.Player;
             if (player is null) return;
             _hero!.SetMana(Math.Min(player.Value.MaxMana, player.Value.Mana + amount));
+            return;
+        }
+
+        if (_party?.Get(id) is { } member)
+        {
+            member.SetMana(member.Player.Mana + amount);
             return;
         }
 
@@ -6682,6 +6706,12 @@ public partial class WorldScene : Node2D
             return;
         }
 
+        if (_party?.Get(id) is { } member)
+        {
+            member.SetMana(value);
+            return;
+        }
+
         var enemy = FindEnemy(id);
         if (enemy is null || enemy.Dead || enemy.SpawnKey is not { Length: > 0 } key) return;
         _mapRoster?.SetEnemyMana(key, value, enemy.EnemyInfo);
@@ -6776,7 +6806,8 @@ public partial class WorldScene : Node2D
     {
         if (!CanControl()) return "busy";
         var catalog = _loader.Skills;
-        var definition = catalog.Skills.GetValueOrDefault(skillId);
+        var definition = catalog.Skills.ContainsKey(skillId)
+            ? catalog.SkillForGrowth(skillId, ControlledId != PlayerCombatId) : null;
         if (definition?.Action is null) return "no-skill";
 
         // 被控者不是主角：走他的技能配置与控制器（原版 combat.attack(key) 同一份入口）。
