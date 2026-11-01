@@ -41,8 +41,9 @@ public static class CombatFollowUps
         var learned = port.Loadout(casterId);
         if (learned is not { } loadout) return;
 
+        var companion = casterId != "player";
         int chance = 0;
-        foreach (var reaction in SkillReactions.LearnedReactions(port.Catalog, loadout.ClassId, loadout.Skills))
+        foreach (var reaction in SkillReactions.LearnedReactions(port.Catalog, loadout.ClassId, loadout.Skills, companion))
         {
             if (reaction is LightningOfHellReaction lightning && kind == "lightning-of-hell")
                 chance = lightning.ChanceThreshold;
@@ -56,7 +57,7 @@ public static class CombatFollowUps
         var level = kind == "god-of-justice" ? loadout.Skills.LevelOf(skillId) : 1;
         if (level < 1) return;
 
-        var definition = port.Catalog.SkillForGrowth(skillId, loadout.ClassId != "hero");
+        var definition = port.Catalog.SkillForGrowth(skillId, companion);
         var action = kind == "god-of-justice" ? definition?.Action : definition?.FollowUpAction;
         if (action is null || (kind == "god-of-justice" && (action.CombatUnits?.Count ?? 0) == 0)) return;
 
