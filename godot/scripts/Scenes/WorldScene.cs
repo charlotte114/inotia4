@@ -5949,8 +5949,8 @@ public partial class WorldScene : Node2D
         public Vec2 Home() => enemy.Home;
 
         public (int Current, int Maximum)? Health(string id) =>
-            id == enemy.CombatId ? (enemy.Health, enemy.Fighter.MaxHealth) :
-            scene.VitalsOf(id) is { } vitals ? (vitals.Health, vitals.MaxHealth) : null;
+            id == enemy.CombatId ? (enemy.Health, scene.ResourceCapacityOf(id, "maxHealth")) :
+            scene.VitalsOf(id) is { } vitals ? (vitals.Health, scene.ResourceCapacityOf(id, "maxHealth")) : null;
 
         public Rect NavigationBounds() => scene._grid.Bounds;
 
@@ -6429,7 +6429,9 @@ public partial class WorldScene : Node2D
         var snapshot = enemy.SpawnKey is { Length: > 0 } key
             ? _mapRoster?.EnemySnapshot(key, enemy.EnemyInfo, _hero?.Level ?? 1)
             : null;
-        return snapshot is null ? (0, 0) : (snapshot.MaxHealth, snapshot.MaxMana);
+        return snapshot is null
+            ? (enemy.Fighter.MaxHealth, enemy.EnemyInfo.Attributes.MaxMana)
+            : (snapshot.MaxHealth, snapshot.MaxMana);
     }
 
     /// <summary>回血：主角写角色卡，敌人写名册实例（原版 <c>restoreHealth</c> 的两条分支）。</summary>
