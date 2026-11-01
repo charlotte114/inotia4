@@ -93,20 +93,20 @@ public sealed class LootPity
 
     public void RestoreState(LootPityState state)
     {
+        foreach (var (_, value) in state.Members.Concat(state.Chests))
+            if (value is null || value.EquipmentMisses < 0 || value.RarePlusMisses < 0)
+                throw new InvalidOperationException("掉落保底计数无效");
+
         _members.Clear();
         _chests.Clear();
         _bossDefeats.Clear();
         foreach (var (id, value) in state.Members)
         {
-            if (value is null || value.EquipmentMisses < 0 || value.RarePlusMisses < 0)
-                throw new InvalidOperationException("掉落保底计数无效");
             _members[id] = value;
         }
 
         foreach (var (id, value) in state.Chests)
         {
-            if (value is null || value.EquipmentMisses < 0 || value.RarePlusMisses < 0)
-                throw new InvalidOperationException("掉落保底计数无效");
             _chests[id] = value;
         }
 
