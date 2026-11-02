@@ -5833,12 +5833,14 @@ public partial class WorldScene : Node2D
 
         var handled = false;
         string? captured = null;
+        string? scriptId = null;
         if (damage > 0 && enemy.SpawnKey is { Length: > 0 } spawnKey)
         {
             var change = _story.HealthChanged(enemy.EnemyInfo.Id, before, proposed, enemy.Fighter.MaxHealth,
                 new Session.EnemySource(spawnKey, _map.Id, enemy.Position.X, enemy.Position.Y));
             handled = change.Handled;
             captured = change.CapturedEnemy;
+            scriptId = change.ScriptId;
         }
 
         if (captured is { } capturedKey)
@@ -5848,6 +5850,15 @@ public partial class WorldScene : Node2D
                 ApplyStoryCommand(new PlaceCommand(entity, VisitScope: true));
             RemoveMapEnemy(capturedKey);
             return true;
+        }
+
+        // battle 事件：推到本帧结算完之后再开演，别把演出插进这次受击的中间
+        // （原版走 runtime 的异步 notify）。演出期间 CanControl 为假，战斗自动暂停。
+        if (handled && scriptId is { Length: > 0 } script)
+        {
+            // 先记「已开演」：同一串多段伤害再跨阈值时，血量门看到 running 就不会重复排这一段。
+            _journal.MarkEventStarted(script);
+            Callable.From(() => PlayStory(script, script)).CallDeferred();
         }
 
         // 被 battle 事件接管但没换人：这一击至少留 1 点生命，后续伤害仍能打死它。
