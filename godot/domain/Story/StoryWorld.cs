@@ -175,7 +175,12 @@ public sealed record ActorAppearanceCommand(string Actor, string Appearance) : S
 
 public sealed record PartyBuffCommand(string Buff, int Strength) : StoryWorldCommand;
 
-public sealed record PlaceCommand(StoryEntityState Entity, bool VisitScope = false) : StoryWorldCommand;
+/// <summary>
+/// <c>place</c>：把一个物件摆到某图某点。<see cref="MapFromStage"/> 表示地图取舞台当前那张
+/// （原版 <c>place.mapFromStage</c>），收尾投影判定要用它。
+/// </summary>
+public sealed record PlaceCommand(
+    StoryEntityState Entity, bool VisitScope = false, bool MapFromStage = false) : StoryWorldCommand;
 
 public sealed record RemoveCharacterCommand(string CharacterId, string Map, bool All) : StoryWorldCommand;
 

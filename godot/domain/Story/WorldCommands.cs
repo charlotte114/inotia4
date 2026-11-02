@@ -83,7 +83,8 @@ public static class WorldCommands
                         Hint = OptionalText(entity, "hint"),
                         Objective = OptionalText(entity, "objective"),
                     },
-                    VisitScope: StoryType.Text(body, "scope") == "visit"));
+                    VisitScope: StoryType.Text(body, "scope") == "visit",
+                    MapFromStage: StoryType.Bool(body, "mapFromStage")));
                 return;
             }
 
