@@ -7847,14 +7847,21 @@ public partial class WorldScene : Node2D
             return;
         }
 
-        // 先记一次「跟这个人说过话」：talk 类目标就靠这条事实推进（原版 session.interact 同一步）。
-        foreach (var questId in _tracker.ReportTalk(npc.ActorId, npc.CharacterId))
-            GD.Print($"[quest] {questId} 对话目标达成，可以回去了");
+        // 原版 session.interact：进行中任务的 talk／interact 目标按类型各记一次事实。
+        // quest-target: 是捕捉换出来的角色，先过「本次进图 + 仍在世界里 + 可见」三道门；
+        // 没过就不记账，也不会把目标误推进。
+        var readyBefore = _journal.Entries
+            .Where(pair => pair.Value == QuestStatus.Ready).Select(pair => pair.Key).ToHashSet();
+        if (_session.Interact(npc.ActorId, npc.EntityId, npc.CharacterId))
+            foreach (var questId in _journal.Entries
+                         .Where(pair => pair.Value == QuestStatus.Ready && !readyBefore.Contains(pair.Key))
+                         .Select(pair => pair.Key))
+                GD.Print($"[quest] {questId} 目标达成，可以回去了");
 
         var actor = _loader.World.Actors.TryGetValue(npc.ActorId, out var definition) ? definition : null;
         var plan = NpcInteraction.Interact(
             _loader.Campaign, _journal, npc.ActorId, npc.CharacterId,
-            hint: null, description: actor?.Description);
+            hint: npc.Hint, description: actor?.Description);
 
         var speaker = actor?.Name is { Length: > 0 } name ? name : npc.ActorId;
         GD.Print($"[interact] {speaker}：{plan.Kind}{(plan.QuestId.Length > 0 ? $"（{plan.QuestId}）" : string.Empty)}");
