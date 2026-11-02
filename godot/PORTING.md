@@ -361,7 +361,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 | `domain/enemy-roster.ts` | `domain/Combat/EnemyRoster.cs` | 实例键 `enemy-N`、登记／恢复／移除／移动、带血魔的快照、改血改蓝、改队伍人数（先算后写） |
 | `domain/world-enemies.ts` 的 `selectMapSpawns` | `WorldEnemyRules.SelectMapSpawns` | 按主角等级取档、任务关键敌人豁免、整体不可生成时只回退一档 |
 | `domain/world-enemies.ts` 的 `WorldEnemyRoster` | `domain/World/WorldEnemies.cs` | 刷怪点＋宝箱怪＋任务敌人的合并名单、可破坏物替换与重掷、`refresh` 增删、`source` 取真实身份 |
-| `domain/quest-enemies.ts` | `domain/Story/QuestEnemyWatch.cs` | 进行中任务的击杀目标与任务物品掉落来源，按任务簿版本缓存 |
+| `domain/quest-enemies.ts` | `domain/Story/QuestEnemyWatch.cs` | 进行中任务的击杀目标、`targetChanges` 转化目标与任务物品掉落来源，按任务簿版本缓存 |
 | `content.ts` 的 `EnemySpawn`／`map.enemySpawns`／`map.breakableSpawn` | `MapDefinition.EnemySpawns`／`BreakableSpawn` | 2553 个刷怪点与替换类别按原名解析 |
 | `session.ts` 的 `enemyStates`／`canSpawnEnemy`／`enemyDefeated` | `Session.EnemyVitals`／`CanSpawnEnemy`／`MarkEnemyDefeated` + `SessionState.Enemies` | 血魔、复活到期、永久死亡；换图重置普通怪、清宝箱怪与非永久状态；随存档往返 |
 | `main.ts` 的 `MODE_SCENES`／`enterGame`／`startStory`／`resumeSlot` | `Main` + `WorldScene.TitleClassId`／`ResolveClassId` | 标题页 → 职业选择 → 世界；读档直接进世界并从存档取职业 |
@@ -1024,7 +1024,9 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
   原版按八像素网格 A* 追。
 - **击杀不发经验**：原版击败按 `enemy-stats` 的 `experience` 结算并给队伍，这里击杀只掷掉落
   （经验公式已经搬好，等战斗结算那一轮接）。
-- **任务 `targetChanges` 未解析**：`QuestEnemyWatch` 只收击杀与物品两类目标，削弱／转化类目标缺席。
+- **任务 `targetChanges` 已解析并计入任务敌人汇总**：13 个任务 20 条转化目标现在会保护对应敌人；
+  但「把残血怪换成可交互角色、交互后记目标」的结算链（`Session.weakenQuestTarget`／`interact` 与
+  导演的 30% 血量门）仍未迁移，见 `MIGRATION_REVIEW.md` 的增量小节。
 - **强制的 `activeQuest` 生成点**：战役里的 `CampaignEnemyPlacement`（`campaign.json` 的敌人摆放）
   还没解析，世界名册的 `questSpawns` 现在恒为空表。
 - **敌人不挡路**：原版敌人有碰撞体，这里只有外观与血条，玩家可以从怪身上走过去。
