@@ -5,6 +5,12 @@ using System.Text.Json;
 
 namespace InotiaStory.Domain.Story;
 
+/// <summary>
+/// 血量门的结论：<see cref="Handled"/> 为真表示剧情接管了这次伤害；
+/// <see cref="ScriptId"/> 有值时由场景排演这段事件。
+/// </summary>
+public readonly record struct HealthChange(bool Handled, string? ScriptId);
+
 public enum StoryStepKind
 {
     /// <summary>一条待播放的演出项，由视图层按 <c>type</c> 处理。</summary>
@@ -63,6 +69,7 @@ public sealed class StoryDirector
 
     private readonly CampaignContent _campaign;
     private readonly StoryCommandExecutor _executor;
+    private readonly Session? _session;
     private readonly Dictionary<string, Dictionary<string, StoryNode>> _index = new();
     private readonly HashSet<string> _unknownConditions = new();
 
@@ -92,6 +99,7 @@ public sealed class StoryDirector
         IWorldCommandSink? worldSink = null, Func<string, bool>? encounterExists = null)
     {
         _campaign = campaign;
+        _session = session;
         Journal = journal ?? new QuestJournal();
         _executor = new StoryCommandExecutor(Journal, inventory, session, campaign, worldSink);
         _encounterExists = encounterExists;
@@ -298,6 +306,42 @@ public sealed class StoryDirector
     /// </summary>
     public bool Evaluate(JsonElement condition) =>
         StoryCondition.Evaluate(condition, Journal, name => _unknownConditions.Add(name));
+
+    /// <summary>
+    /// 伤害跨过 30% 生命值（或致死一击）时的剧情门（原版 <c>story-director.healthChanged</c>）。
+    ///
+    /// 先尝试把任务怪换成捕捉目标；换不成再看有没有 <c>health-below-30:&lt;敌人&gt;</c> 的战斗事件。
+    /// 被接管时调用方不该再把它当普通击杀处理。
+    /// </summary>
+    public HealthChange HealthChanged(
+        string enemy, float before, float after, float maximum, Session.EnemySource? source = null)
+    {
+        if (_session is null || after >= before || maximum <= 0) return new HealthChange(false, null);
+
+        var threshold = (int)Math.Truncate(maximum * 3 / 10);
+
+        // 致死一击也要走捕捉：目标可能已经在 30% 以下（先前的攻击把它打残），
+        // 只认「跨过 30%」会让这一击直接打死它，任务目标从此没有可交互对象。
+        var capture = after <= 0 || (before > threshold && after <= threshold);
+        if (source is { } origin && capture && _session.WeakenQuestTarget(enemy, origin))
+            return new HealthChange(true, null);
+
+        var key = "health-below-30:" + enemy;
+        var currentMap = _session.StoryWorld.CurrentLocation?.Map;
+        var trigger = _campaign.EventTable.Triggers.FirstOrDefault(candidate =>
+            candidate.Source == "battle" && candidate.Key == key &&
+            (candidate.Map.Length == 0 || string.IsNullOrEmpty(currentMap) || candidate.Map == currentMap) &&
+            (candidate.Condition.ValueKind != JsonValueKind.Object || Evaluate(candidate.Condition)));
+        if (trigger is null) return new HealthChange(false, null);
+
+        if (Journal.EventDone(trigger.Id) && !trigger.Repeat) return new HealthChange(false, null);
+        // 已经开演、还没播完：算接管，避免同一段演出被排第二次。
+        if (Journal.EventStarted(trigger.Id) && !Journal.EventDone(trigger.Id))
+            return new HealthChange(true, null);
+        if (before <= threshold || after > threshold) return new HealthChange(false, null);
+
+        return new HealthChange(true, trigger.Script);
+    }
 
     private static EncounterPlan ParseEncounter(JsonElement encounter)
     {

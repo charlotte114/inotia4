@@ -39,6 +39,8 @@ public sealed class StoryEventTable
         {
             Id = StoryType.Text(element, "id"),
             Source = StoryType.Text(element, "source"),
+            Key = StoryType.Text(element, "key"),
+            Repeat = StoryType.Bool(element, "repeat"),
             Script = StoryType.Text(element, "script"),
             Map = StoryType.Text(element, "map"),
             Condition = element.TryGetProperty("condition", out var condition) ? condition : default,
@@ -92,6 +94,15 @@ public sealed class StoryEventTrigger
 
     /// <summary>region / quest / near / choice / battle / map-entry / event / start。</summary>
     public required string Source { get; init; }
+
+    /// <summary>
+    /// 事件键：quest 是任务 id、near 是人物 id、battle 是 <c>health-below-30:&lt;敌人&gt;</c>。
+    /// 场景按它把「刚发生的事」匹配到候选事件。
+    /// </summary>
+    public string Key { get; init; } = string.Empty;
+
+    /// <summary>可重复触发；默认一次性（播完记 completed 后不再起）。</summary>
+    public bool Repeat { get; init; }
 
     public required string Script { get; init; }
 
