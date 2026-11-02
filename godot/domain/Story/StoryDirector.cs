@@ -6,10 +6,11 @@ using System.Text.Json;
 namespace InotiaStory.Domain.Story;
 
 /// <summary>
-/// 血量门的结论：<see cref="Handled"/> 为真表示剧情接管了这次伤害；
-/// <see cref="ScriptId"/> 有值时由场景排演这段事件。
+/// 血量门的结论：<see cref="Handled"/> 为真表示剧情接管了这次伤害（保留存活判断由调用方做）；
+/// <see cref="ScriptId"/> 有值时由场景排演这段事件；
+/// <see cref="CapturedEnemy"/> 是被换掉的生成点 id，场景据此把源怪撤下并摆出可交互角色。
 /// </summary>
-public readonly record struct HealthChange(bool Handled, string? ScriptId);
+public readonly record struct HealthChange(bool Handled, string? ScriptId, string? CapturedEnemy = null);
 
 public enum StoryStepKind
 {
@@ -324,7 +325,7 @@ public sealed class StoryDirector
         // 只认「跨过 30%」会让这一击直接打死它，任务目标从此没有可交互对象。
         var capture = after <= 0 || (before > threshold && after <= threshold);
         if (source is { } origin && capture && _session.WeakenQuestTarget(enemy, origin))
-            return new HealthChange(true, null);
+            return new HealthChange(true, null, origin.Id);
 
         var key = "health-below-30:" + enemy;
         var currentMap = _session.StoryWorld.CurrentLocation?.Map;

@@ -4628,7 +4628,8 @@ public partial class WorldScene : Node2D
             {
                 var target = FindEnemy(targetId);
                 if (target is null || target.Dead) return;
-                DamageEnemy(target, hit.Damage);
+                // 捕捉接管了这一击：源怪已撤下，不再走击杀结算（原版 settleHit 在此直接返回）。
+                if (DamageEnemy(target, hit.Damage)) return;
                 _hits.DeferDefeat(targetId, () =>
                 {
                     if (target.Dead) KillEnemy(target, casterId);
@@ -5818,13 +5819,43 @@ public partial class WorldScene : Node2D
             _mapRoster?.SetEnemyHealth(key, enemy.Health, enemy.EnemyInfo);
     }
 
-    /// <summary>对一只怪造成伤害并把结果回写名册，供同图重建沿用。</summary>
-    private int DamageEnemy(EnemyNode enemy, int damage)
+    /// <summary>
+    /// 对一只怪造成伤害并把结果回写名册，供同图重建沿用。
+    ///
+    /// 伤害先交给剧情（原版 <c>settleHit</c> 的顺序）：跨过 30% 或致死一击时可能被换成捕捉目标。
+    /// 返回 true 表示这一槽已经变成同格 NPC，源怪也已撤下——调用方不该再走击杀结算，
+    /// 否则多段伤害会接着打死只剩 1 点血的它，播死亡表现并结算击杀奖励。
+    /// </summary>
+    private bool DamageEnemy(EnemyNode enemy, int damage)
     {
-        var applied = enemy.ApplyDamage(damage);
+        var before = enemy.Health;
+        var proposed = Math.Max(0, before - damage);
+
+        var handled = false;
+        string? captured = null;
+        if (damage > 0 && enemy.SpawnKey is { Length: > 0 } spawnKey)
+        {
+            var change = _story.HealthChanged(enemy.EnemyInfo.Id, before, proposed, enemy.Fighter.MaxHealth,
+                new Session.EnemySource(spawnKey, _map.Id, enemy.Position.X, enemy.Position.Y));
+            handled = change.Handled;
+            captured = change.CapturedEnemy;
+        }
+
+        if (captured is { } capturedKey)
+        {
+            // 捕捉时剧情世界已经写好了 quest-target 实体，这里把它摆到场上（原版投影的同一件事）。
+            if (_session.StoryWorld.Entity("quest-target:" + capturedKey) is { } entity)
+                ApplyStoryCommand(new PlaceCommand(entity, VisitScope: true));
+            RemoveMapEnemy(capturedKey);
+            return true;
+        }
+
+        // 被 battle 事件接管但没换人：这一击至少留 1 点生命，后续伤害仍能打死它。
+        var remaining = handled ? Math.Max(1, proposed) : proposed;
+        if (remaining < before) enemy.RestoreHealth(remaining);
         if (enemy.SpawnKey is { Length: > 0 } key)
             _mapRoster?.SetEnemyHealth(key, enemy.Health, enemy.EnemyInfo);
-        return applied;
+        return false;
     }
 
     /// <summary>玩家的战斗视图（位置、碰撞盒、朝向）。</summary>
