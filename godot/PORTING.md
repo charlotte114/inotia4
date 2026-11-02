@@ -282,7 +282,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 | 独立演出舞台 | `Scenes/StoryStage.cs` | 照原版 `StoryStageScene`：舞台有自己的地图与玩家演员，世界被隐藏冻结；登场淡入、转身、A* 走位、退场、跟随镜头 |
 | world 命令 | `domain/Story/WorldCommands.cs` + `SceneWorldCommands` | place/remove-character/actor-visibility/travel，在节点演出**之前**执行（原版 prepare → begin 次序）；unknown kind 记跳过 |
 | NPC 摆放规则 | `CampaignContent.PlacementTable` + `SpawnPlacedActors` | 196 条：旗标满足时把 NPC 摆上指定地图坐标（如卓拉德 → 营地 (264,344)） |
-| 收尾提交 | `WorldScene.CommitStage` | 原版 story-commit 的 travel 语义：剧本结束时把舞台玩家最终位置写回正式世界 |
+| 收尾提交 | `domain/Story/StoryCommit.cs` + `WorldScene.CommitStage` | 原版 `storyCommitCommands` 全量：隐式落位、同图最后一次落位投影、旧身份撤销、队伍成员地图副本移除、travel、事件旗标 |
 | 对白框与全屏叙述 | `Ui/DialogueBox.cs` | 对应内容里的 `presentation: "screen"` 与默认底部框；点击或空格翻页 |
 | 选项面板 | `Ui/ChoiceBox.cs` | 真按钮列表，键盘焦点与鼠标都可用；无头模式取第一项 |
 | 文本控制码（`$A`…`$Y`、`$B`、`&N`、`&P`） | `domain/Story/StoryText.cs` | 转成 BBCode；纯文本版本供日志与无头测试 |
