@@ -172,10 +172,16 @@ public static class CombatFeedback
         var impacts = new List<FeedbackImpact>();
 
         // 原版是 values.length===1 ? values[0] : values[floor(random()*length)]；
-        // 空池在 TS 里取到 undefined，这里对应返回 null（调用方跳过即可）。
+        // 空池在 TS 里照样抽一次随机数（下标恒为 0，取到 undefined），
+        // 这里保留这次抽取，否则空池会让后续战斗的随机序列和原版错位。
         string? Choose(IReadOnlyList<string> values)
         {
-            if (values.Count == 0) return null;
+            if (values.Count == 0)
+            {
+                random();
+                return null;
+            }
+
             if (values.Count == 1) return values[0];
             var index = Math.Min(values.Count - 1, (int)Math.Floor(random() * values.Count));
             return values[index];
