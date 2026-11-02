@@ -274,7 +274,8 @@ public sealed class WorldEnemyRoster : EnemyRoster
             .Where(encounter => encounter.Spawns.All(spawn =>
             {
                 var state = _session.EnemyVitals(EncounterSpawnId(encounter.Id, spawn.Id));
-                return state.DeadPermanently || state.DeadUntilMs is not null;
+                // 原版：死了且不是被剧情接走（capture）。换成可交互目标的生成点不算清场。
+                return (state.DeadPermanently || state.DeadUntilMs is not null) && state.Capture is null;
             }))
             .ToArray();
 

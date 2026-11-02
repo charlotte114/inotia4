@@ -5268,6 +5268,57 @@ run.Case("名册：剧情遭遇按实例 id 上场，全灭才算打完", () =>
     run.Equal(0, roster.CompletedEncounters.Count);
 });
 
+run.Case("名册：被捕捉的生成点不算清场", () =>
+{
+    var campaign = new CampaignContent
+    {
+        Quests =
+        [
+            new QuestDefinition
+            {
+                Id = "quest-capture",
+                Goals = [new QuestGoal { Id = "objective", Kind = "interact", Target = "npc-a", Quantity = 1 }],
+                TargetChanges =
+                [
+                    new QuestTargetChange { Goal = "objective", EnemyId = "enemy-bat-1", Actor = "npc-a" },
+                ],
+            },
+        ],
+    };
+    var journal = new QuestJournal(campaign);
+    journal.Book.InstallTrustedState(new QuestBookState
+    {
+        Quests = [KeyValuePair.Create("quest-capture", new QuestProgress { Status = QuestStatus.Active })],
+        RunningQuestIds = ["quest-capture"],
+    });
+
+    var session = new Session { Journal = journal };
+    session.EnterMap("test-map", new Vec2(0, 0), "south");
+    session.StoryWorld.Apply(new EncounterCommand(new StoryEncounter
+    {
+        Id = "s:prep:battle",
+        DefinitionId = "battle",
+        Map = "test-map",
+        Status = "active",
+        Spawns =
+        [
+            new StoryEncounterSpawn { Id = "enemy-0", EnemyId = "enemy-bat-1", X = 10, Y = 10 },
+            new StoryEncounterSpawn { Id = "enemy-1", EnemyId = "enemy-bat-1", X = 20, Y = 20 },
+        ],
+    }));
+
+    var roster = new WorldEnemyRoster(session, "test-map", [], [], heroLevel: 1, breakableSpawn: null,
+        story: new StoryWorldEnemyWorld(session.StoryWorld));
+
+    // 两只都换成可交互目标：源生成点记成永久死亡，但带有 capture。
+    run.True(session.WeakenQuestTarget("enemy-bat-1",
+        new Session.EnemySource("s:prep:battle:enemy-0", "test-map", 10, 10)), "第一只换成捕捉目标");
+    run.True(session.WeakenQuestTarget("enemy-bat-1",
+        new Session.EnemySource("s:prep:battle:enemy-1", "test-map", 20, 20)), "第二只换成捕捉目标");
+    run.True(session.EnemyVitals("s:prep:battle:enemy-0").Capture is not null, "源生成点带 capture");
+    run.Equal(0, roster.CompletedEncounters.Count, "被剧情接走的生成点不算清场");
+});
+
 run.Case("普攻序列：周期短于素材就截取，长于素材就压末帧", () =>
 {
     run.Equal("0,1,2", string.Join(",", BasicAttackRules.AttackSequence(5, 3)));
