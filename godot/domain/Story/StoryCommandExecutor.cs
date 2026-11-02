@@ -66,7 +66,8 @@ public sealed class StoryCommandExecutor
 
             case "flag":
                 var flag = StoryType.Text(command, "flag");
-                var value = StoryType.Bool(command, "value");
+                // 原版剧本级 flag 是 `value ?? true`；世界级 `{kind:"flag"}` 才按真值判真假。
+                var value = StoryType.Bool(command, "value", true);
                 _journal.SetFlag(flag, value);
                 _applied.Add($"flag:{flag}={value}");
                 return;

@@ -66,9 +66,10 @@ public sealed class SkillCatalog
 
     /// <summary>
     /// 伙伴技能是有成长配置的（<c>skill.companion</c> 覆盖部分字段）。原版
-    /// <c>skillForGrowth</c> 对主角原样返回；伙伴那条用 <see cref="SkillDefinition.Companion"/>
-    /// 覆盖 <c>ranks</c>／<c>action</c>／<c>requiredInvestedSkillPoints</c>，并清掉只属于主角的
-    /// 后续动作、被动单元与逐级反应表，再采用伙伴档的对应配置。缺成长块时明确拒绝。
+    /// <c>skillForGrowth</c> 对主角原样返回；伙伴那条按
+    /// <c>{...skill, followUpAction:undefined, passiveUnits:undefined, reactionsByRank:undefined, ...companion}</c>
+    /// 展开：等级、动作、后续动作、被动单元与逐级反应表都取伙伴档，主角档的对应值不沿用。
+    /// 内容校验要求伙伴块必须写 <c>action</c>（可为 <c>null</c>），所以缺成长块时明确拒绝。
     /// </summary>
     public SkillDefinition SkillForGrowth(string id, bool companion)
     {

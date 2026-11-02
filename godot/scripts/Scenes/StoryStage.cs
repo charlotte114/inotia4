@@ -575,7 +575,9 @@ public partial class StoryStage : Node2D
         var actor = Resolve(target);
         if (actor is null) return;
 
-        if (Instant || _grid is null || !actor.Visible)
+        // 原版只对「没登记进移动世界」的角色直接落点（`movement.actor(visual).enabled()`）；
+        // 隐藏但仍在舞台上的角色照常寻路，只是看不见——不能拿 Visible 当停用。
+        if (Instant || _grid is null)
         {
             actor.Position = new Vector2(destination.X, destination.Y);
             if (target == "player") PlayerExit = (destination, actor.Facing);

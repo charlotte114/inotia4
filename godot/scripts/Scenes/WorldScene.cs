@@ -2912,8 +2912,10 @@ public partial class WorldScene : Node2D
     {
         var seconds = (float)delta;
         var enabled = CanControl();
+        // 菜单/剧情期间的冻结只针对「逻辑推进」：原版暂停的是战斗角色的动画与补间、
+        // 特效和受击反馈（world-combat.setPaused），地图 NPC 与环境特效照常播。
+        // 所以这里不关整棵 _mapRoot 的 ProcessMode，否则整张地图会一起静止。
         CombatRuntime.SetPaused("control", !enabled);
-        _mapRoot.ProcessMode = enabled ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
         _feedbackView?.SetPaused(!enabled);
         if (enabled) _session.Advance((long)(seconds * 1000f));
 

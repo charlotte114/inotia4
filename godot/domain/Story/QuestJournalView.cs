@@ -96,8 +96,7 @@ public static class QuestJournalView
             {
                 var count = Math.Min(state.GoalCount(goal.Id), goal.Quantity);
                 var complete = count >= goal.Quantity;
-                var label = goal.Label.Length > 0 ? goal.Label
-                    : quest.Guidance?.CounterLabel ?? (goal.Kind == "talk" ? actorName(goal.Target) : goal.Target);
+                var label = goal.Label ?? quest.Guidance?.CounterLabel ?? (goal.Kind == "talk" ? actorName(goal.Target) : goal.Target);
                 return $"{(complete ? "$S" : "$R")}&N{label}: {count}/{goal.Quantity}$B";
             }));
             return quest.Description + progress;

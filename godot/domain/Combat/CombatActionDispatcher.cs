@@ -235,6 +235,8 @@ public sealed class CombatActionDispatcher(ICombatActionPort port)
         foreach (var skillEvent in SkillActionRules.SkillPlaybackEvents(skill.Action, index, skill.Level ?? 1,
                      action.RepeatState))
         {
+            // 第二次调用读的是被上一事件改写过的重复状态：停在新的边界之后，
+            // 本帧原本要播的起手事件就不再成立，必须跟着丢掉（原版同一处 .includes 判等）。
             if (action.RepeatState is not null &&
                 !SkillActionRules.SkillPlaybackEvents(skill.Action, index, skill.Level ?? 1,
                     action.RepeatState).Contains(skillEvent)) continue;

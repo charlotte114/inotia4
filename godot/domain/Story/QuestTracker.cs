@@ -76,7 +76,7 @@ public sealed class QuestTracker
         if (quest.Goals.Length == 0) return string.Empty;
 
         var parts = quest.Goals
-            .Select(goal => $"{(goal.Label.Length > 0 ? goal.Label : goal.Target)} " +
+            .Select(goal => $"{goal.Label ?? goal.Target} " +
                             $"{CountOf(quest.Id, goal.Id)}/{goal.Quantity}")
             .ToList();
 
