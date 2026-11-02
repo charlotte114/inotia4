@@ -8305,7 +8305,11 @@ public partial class WorldScene : Node2D
 
     private bool Move(Vec2 step)
     {
-        var applied = MovementSolver.Step(_grid, _position, step);
+        // 原版玩家移动按角色碰撞盒判（`canMove` + `collisionAt`），不是地形半径：
+        // 只用地形半径会让脚点贴到墙里半个身子。
+        var box = _player.Definition.Collision;
+        var applied = MovementSolver.Step(_grid, _position, step,
+            body: new Rect(box.X, box.Y, box.Width, box.Height));
         if (applied.X == 0f && applied.Y == 0f) return false;
 
         _session.Moved(_position + applied, _player.Facing);
@@ -8387,7 +8391,9 @@ public partial class WorldScene : Node2D
                 // 手动推伙伴：按键清掉 AI 的移动意图（他此刻不被 AI 步进，不会抢）。
                 allyNode.HaltMotion();
                 var from = new Vec2(allyNode.Position.X, allyNode.Position.Y);
-                var applied = MovementSolver.Step(_grid, from, axis * (PlayerSpeed * seconds));
+                var box = allyNode.Definition.Collision;
+                var applied = MovementSolver.Step(_grid, from, axis * (PlayerSpeed * seconds),
+                    body: new Rect(box.X, box.Y, box.Width, box.Height));
                 var moved = applied.X != 0f || applied.Y != 0f;
                 if (moved) allyNode.Position = new Vector2(from.X + applied.X, from.Y + applied.Y);
                 allyNode.UpdateMotion(axis, moved);

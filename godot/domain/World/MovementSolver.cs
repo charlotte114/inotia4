@@ -13,16 +13,25 @@ public static class MovementSolver
 
     /// <summary>
     /// 返回真正能走的那部分位移。调用方把结果加到自己身上即可。
+    ///
+    /// 分轴判定：一轴被挡时另一轴照常走，斜着贴墙会滑过去，而不是整体停住。
+    /// <paramref name="body"/> 给了就按角色碰撞盒判定（原版 <c>canMove</c> + <c>collisionAt</c>）；
+    /// 没给才退回 <paramref name="footRadius"/> 的地形判定。
     /// </summary>
-    public static Vec2 Step(CollisionGrid grid, Vec2 position, Vec2 delta, float footRadius = DefaultFootRadius)
+    public static Vec2 Step(CollisionGrid grid, Vec2 position, Vec2 delta,
+        float footRadius = DefaultFootRadius, Rect? body = null)
     {
         var movedX = 0f;
         var movedY = 0f;
 
-        if (delta.X != 0f && grid.CanStandOnTerrain(position.X + delta.X, position.Y, footRadius))
+        bool Free(float x, float y) => body is { } box
+            ? grid.CanStandInRect(new Rect(x + box.X, y + box.Y, box.Width, box.Height))
+            : grid.CanStandOnTerrain(x, y, footRadius);
+
+        if (delta.X != 0f && Free(position.X + delta.X, position.Y))
             movedX = delta.X;
 
-        if (delta.Y != 0f && grid.CanStandOnTerrain(position.X + movedX, position.Y + delta.Y, footRadius))
+        if (delta.Y != 0f && Free(position.X + movedX, position.Y + delta.Y))
             movedY = delta.Y;
 
         return new Vec2(movedX, movedY);

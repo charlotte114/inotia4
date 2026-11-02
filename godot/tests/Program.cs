@@ -91,6 +91,12 @@ run.Case("斜走被挡住一轴时，另一轴仍然滑出去", () =>
     var moved = MovementSolver.Step(grid, new Vec2(24, 8), new Vec2(4, 4), 8f);
     run.Equal(0f, moved.X, "横轴应被墙挡住");
     run.Equal(4f, moved.Y, "纵轴应照常前进");
+
+    // 角色碰撞盒版（原版 canMove + collisionAt）：16 宽的身体在脚点 24 时右缘已贴墙。
+    var boxed = MovementSolver.Step(grid, new Vec2(24, 8), new Vec2(4, 4),
+        body: new Rect(-8, -8, 16, 16));
+    run.Equal(0f, boxed.X, "碰撞盒碰墙时横轴同样被挡");
+    run.Equal(4f, boxed.Y, "碰撞盒版纵轴照常滑出去");
 });
 
 run.Case("两个轴都通时整段位移都生效", () =>
