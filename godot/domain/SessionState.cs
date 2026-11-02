@@ -12,9 +12,9 @@ namespace InotiaStory.Domain;
 ///
 /// 原版的这份状态装着整局游戏：任务簿、剧情世界、剧本运行时、奖励收据、敌人状态、
 /// 恢复道具、战斗时钟……这里只收 Godot 版已经迁移的子系统——没有的子系统
-/// （storyWorld / runtime / receipts / factSequences / enemies / recovery /
-/// resourceRecovery / combatClock / cooldowns / frenzyAnimations / springs /
-/// questItemGeneration / partyItemChance / trackedQuest）缺席，
+/// （runtime / receipts / factSequences / resourceRecovery /
+/// combatClock / cooldowns / frenzyAnimations / questItemGeneration /
+/// partyItemChance / trackedQuest）缺席，
 /// 等那些系统搬进来再补字段。字段名与原版一致，方便将来逐字对齐存档 JSON。
 /// </summary>
 public sealed class SessionState
@@ -54,6 +54,12 @@ public sealed class SessionState
 
     /// <summary>宝箱开启记录与宝箱怪。原版 <c>session.chests.captureState()</c>；旧档没有这个字段就按空记录处理。</summary>
     public ChestVisitsState? Chests { get; set; }
+
+    /// <summary>本次地图访问里喝空的泉水。原版 <c>session.springs.captureState()</c>；旧档按空记录处理。</summary>
+    public SpringVisitsState? Springs { get; set; }
+
+    /// <summary>恢复药冷却与持续回复。原版 <c>session.recovery.captureState()</c>；旧档按初始时钟处理。</summary>
+    public RecoveryItemsState? Recovery { get; set; }
 
     /// <summary>
     /// 剧情世界（原版 <c>session.storyWorld.captureState()</c>）：剧情摆放、撤下、敌人禁用与换位、

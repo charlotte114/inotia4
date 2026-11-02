@@ -790,9 +790,30 @@ public partial class WorldScene : Node2D
     /// 是不是剧情摆放的一次性实体（原版 <c>session.storyWorld.isPlaced(entity.id)</c>）。
     /// 一次性的宝箱开启后跨地图访问都保持已开启。
     /// </param>
+    /// <summary>
+    /// 把一份成员卡包成恢复规则要的读写口（原版直接把 <c>player</c> 与 <c>setHealth</c> 传进去）。
+    /// </summary>
+    private sealed class RecoveryTarget(
+        string id, Func<PlayerVitals> read, Action<int> setHealth, Action<int> setMana) : IRecoveryMember
+    {
+        public string Id => id;
+
+        public int Health => read().Health;
+
+        public int MaxHealth => read().MaxHealth;
+
+        public int Mana => read().Mana;
+
+        public int MaxMana => read().MaxMana;
+
+        public void SetHealth(int value) => setHealth(value);
+
+        public void SetMana(int value) => setMana(value);
+    }
+
     private sealed record MapNpc(
         ActorNode Node, string EntityId, string ActorId, string? CharacterId, ActorDefinition Definition,
-        bool OneTime = false, string? Objective = null, string? Hint = null)
+        bool OneTime = false, string? Objective = null, string? Hint = null, bool Spring = false)
     {
         /// <summary>这个摆放是不是可开的宝箱（原版 <c>actor.chest</c>），值是宝箱档位。</summary>
         public string? ChestKind => Definition.Chest;
@@ -3147,6 +3168,16 @@ public partial class WorldScene : Node2D
         if (!CanControl()) return;
         var entry = _bag.Entries.FirstOrDefault(value => value.ItemId == itemId);
         if (entry is null) return;
+
+        // 恢复药要按全队结算（原版 world-scene 的 useRecoveryItem 分支）。
+        if (_bag.Catalog.Get(entry.ItemId).Use?.Kind is ItemUseRules.RecoverHealth or ItemUseRules.Regenerate)
+        {
+            var recovery = UseRecoveryItem(entry.Id);
+            if (!recovery.Used) ShowHudNotice(RecoveryProblemText(recovery.Reason));
+            RefreshCharacterFromBag();
+            return;
+        }
+
         try
         {
             _bag.Use(entry.Id);
@@ -3157,6 +3188,53 @@ public partial class WorldScene : Node2D
             ShowHudNotice(error.Message);
         }
     }
+
+    /// <summary>
+    /// 用一件恢复类物品（原版 <c>world-combat.useRecoveryItem</c>）：按上阵名单收集成员、
+    /// 带上睡眠与佣兵团加成，交给会话里那份全队时钟结算；成功才播音效。
+    /// </summary>
+    private RecoveryResult UseRecoveryItem(string entryId, string? userId = null)
+    {
+        if (!CanControl()) return RecoveryResult.Reject("unavailable");
+        var controlled = userId ?? ControlledId;
+
+        var members = new List<IRecoveryMember>();
+        foreach (var id in _party?.ActiveIds ?? [PlayerCombatId])
+        {
+            if (id == PlayerCombatId)
+            {
+                if (_hero is not null)
+                    members.Add(new RecoveryTarget(id, () => _hero.Player, _hero.SetHealth, _hero.SetMana));
+            }
+            else if (_party?.Get(id) is { } companion)
+            {
+                members.Add(new RecoveryTarget(id, () => companion.Player,
+                    companion.SetHealth, companion.SetMana));
+            }
+        }
+
+        var modifiers = new RecoveryModifiers(
+            Sleeping: Conditions.HasState(controlled, "sleep"),
+            RecoveryBonus: _session.GroupModifiers().GetValueOrDefault("potion-recovery") != 0,
+            CooldownReductionMs: _session.GroupModifiers().GetValueOrDefault("potion-cooldown-ms"));
+
+        var result = _session.Recovery.Use(_bag, entryId, members, controlled, modifiers, _random.NextDouble);
+        if (!result.Used) return result;
+
+        _audio?.Ui("heal");
+        RefreshCharacterFromBag();
+        _statusHud?.Refresh();   // 数值变了，状态条跟着刷
+        return result;
+    }
+
+    /// <summary>恢复药没生效时给玩家看的话。</summary>
+    private static string RecoveryProblemText(string? reason) => reason switch
+    {
+        "blocked" => "现在不能使用恢复药",
+        "cooldown" => "恢复药还在冷却中",
+        "full-health" => "生命值已满，不需要恢复",
+        _ => "现在无法使用恢复药",
+    };
 
     /// <summary>换组钮：整组切换当前操控成员的快捷页（原版 <c>nextShortcutPage</c>）。</summary>
     private void SwapShortcutPage()
@@ -3268,6 +3346,9 @@ public partial class WorldScene : Node2D
 
         // 宝箱走原版的「按攻击键开箱」那条通路，这里换成 E：正面朝着箱子才开得开。
         if (npc.ChestKind is not null) return $"【E 开箱：{name}】";
+
+        // 泉水同理：E 键喝一口，喝空之后就不再进候选。
+        if (npc.Spring) return $"【E 喝泉水：{name}】";
 
         var slot = _journal.SlotFor(npc.ActorId, npc.CharacterId);
         var marker = slot is null
@@ -3950,6 +4031,7 @@ public partial class WorldScene : Node2D
             ShowMenuPage,
             Party: _party,
             ReviveTarget: () => _party?.ControlledId ?? "player",
+            UseRecovery: entryId => UseRecoveryItem(entryId, _menuMemberId),
             // 招募成功跳队伍页并选中新人（原版 confirmOperation 的 page='party'）。
             Recruited: id =>
             {
@@ -7739,6 +7821,11 @@ public partial class WorldScene : Node2D
             });
         }
 
+        // 泉水按主角等级换成本次能喝到的那一档（原版 generateMapEntities 末尾的 `entity.spring` 分支）。
+        // 掷骰发生在静态与剧情摆放合并之后，与原版同一步。
+        for (var index = 0; index < candidates.Count; index++)
+            candidates[index] = RollSpringActor(candidates[index]);
+
         // 剧情摆放的定义表给「只存在于剧情里」的物件提供外观与翻转（原版传 campaign.placements）。
         var definitions = authored.Select(placement => new MapEntity
         {
@@ -7756,8 +7843,11 @@ public partial class WorldScene : Node2D
                  $"投影 {projected.Count}，其中剧情登记 {projected.Count(entity => _session.StoryWorld.IsPlaced(entity.Id))}");
         foreach (var entity in projected)
         {
-            // 剧情可以给角色换外观（actor-appearance），名字指向的角色才是要画的那个。
-            var appearance = _session.StoryWorld.ActorAppearance(entity.Actor);
+            // 剧情可以给角色换外观（actor-appearance），名字指向的角色才是要画的那个；
+            // 本次访问里喝空的泉水画成水井（原版 scene-visit 的 `springs.empty` 分支）。
+            var appearance = entity.Spring && _session.Springs.IsEmpty(_map.Id, entity.Id)
+                ? _loader.Springs.Empty
+                : _session.StoryWorld.ActorAppearance(entity.Actor);
             if (!_loader.World.Actors.TryGetValue(appearance, out var definition))
             {
                 GD.PushWarning($"地图实体 {entity.Id} 引用了不存在的角色 {appearance}，已跳过。");
@@ -7782,7 +7872,7 @@ public partial class WorldScene : Node2D
             }
 
             _npcs.Add(new MapNpc(actor, entity.Id, entity.Actor, entity.CharacterId, definition, oneTime,
-                entity.Objective, entity.Hint));
+                entity.Objective, entity.Hint, entity.Spring));
         }
     }
 
@@ -7839,6 +7929,8 @@ public partial class WorldScene : Node2D
             if (!npc.Node.Visible) continue;
             if (npc.ChestKind is not null &&
                 _session.Chests.IsOpened(_map.Id, npc.EntityId, npc.OneTime)) continue;
+            // 喝空的泉水变成水井：没有 NPC 功能，原版同样把它从候选里剔掉。
+            if (npc.Spring && _session.Springs.IsEmpty(_map.Id, npc.EntityId)) continue;
 
             var distance = MathF.Abs(target.X - controlled.X) + MathF.Abs(target.Y - controlled.Y);
             // 任务槽优先；没有任务槽但有 objective 的物件仍算可交互（原版
@@ -7869,6 +7961,17 @@ public partial class WorldScene : Node2D
                     new Vec2(npc.Node.Position.X, npc.Node.Position.Y)))
                 return;
             OpenChest(npc, chestKind);
+            return;
+        }
+
+        // 泉水：和宝箱同一条「按攻击键」通路，同样要求正面朝着它（原版 interact() 开头的朝向判定）。
+        if (npc.Spring)
+        {
+            var facing = _player.Facing;
+            if (!ChestReach.FacesTarget(new Vec2(_position.X, _position.Y), facing,
+                    new Vec2(npc.Node.Position.X, npc.Node.Position.Y)))
+                return;
+            DrinkSpring(npc);
             return;
         }
 
@@ -8003,6 +8106,96 @@ public partial class WorldScene : Node2D
 
         GD.Print($"[chest] {chest.EntityId}（{kind}，{level} 级）：{result.Rewards.Count} 份奖励，" +
                  $"{result.Enemies.Count} 只宝箱怪");
+    }
+
+    /// <summary>
+    /// 进图时给泉水掷档位（原版 <c>generateMapEntities</c> 的 <c>entity.spring</c> 分支）：
+    /// 按主角等级在「能喝到的档位」里挑一个，换掉内容里写的那个角色。
+    /// </summary>
+    private MapEntity RollSpringActor(MapEntity entity)
+    {
+        if (!entity.Spring) return entity;
+        var level = _session.Hero?.Level ?? 1;
+        var spring = SpringRoll.Roll(_loader.Springs, level, _random.NextDouble);
+        return entity.WithActor(spring.Id);
+    }
+
+    /// <summary>
+    /// 喝泉水（原版 <c>CHAR_DrinkSpring</c>）：按这一档的效果表随机给一种奖励，显示同一条原版提示，
+    /// 再把这口泉水换成水井外观、记进本次地图访问。
+    /// </summary>
+    private void DrinkSpring(MapNpc spring)
+    {
+        if (!spring.Node.Visible) return;
+        var position = new Vec2(spring.Node.Position.X, spring.Node.Position.Y);
+        if (!ChestReach.CanReach(new Vec2(_position.X, _position.Y), position)) return;
+
+        var effect = SpringRoll.RollEffect(_loader.Springs, spring.ActorId, _random.NextDouble);
+        var hero = _session.Hero;
+
+        switch (effect.Kind)
+        {
+            case "buff":
+                // 原版效果类型 4 直接建 buff，不经过技能或命中，所以作用在当前操控成员身上。
+                if (effect.Buff is { } buff) ApplySpringBuff(buff);
+                break;
+            case "heal":
+                if (hero is not null)
+                {
+                    var player = hero.Player;
+                    // 原版是 JS 的 Math.round（.5 向上取整），C# 的 Math.Round 默认是银行家舍入。
+                    hero.SetHealth(player.Health +
+                                   (int)Math.Floor(player.MaxHealth * (effect.Percent ?? 0) / 100.0 + 0.5));
+                }
+                break;
+            case "heal-mana":
+                if (hero is not null)
+                {
+                    var player = hero.Player;
+                    hero.SetMana(player.Mana +
+                                 (int)Math.Floor(player.MaxMana * (effect.Percent ?? 0) / 100.0 + 0.5));
+                }
+                break;
+            case "skill-point":
+                hero?.GrantSkillPoint();
+                break;
+            case "spawn":
+                if (effect.Enemy is { } enemy)
+                    _session.Chests.SpawnEnemy(_map.Id, spring.EntityId, enemy, position);
+                break;
+        }
+
+        _audio?.Ui("heal");
+        ShowHudNotice(effect.Text);
+
+        // 喝空：换外观并记进本次地图访问，之后靠近不再是可交互物。
+        _session.Springs.Drain(_map.Id, spring.EntityId);
+        DrainSpringActor(spring);
+        if (_nearNpc == spring) _nearNpc = null;
+        SyncMapEnemies("泉水");
+        GD.Print($"[spring] {spring.EntityId}（{spring.ActorId}）：{effect.Kind} {effect.Text}");
+    }
+
+    /// <summary>
+    /// 泉水喝过就空了。原版 <c>CHAR_DrinkSpring</c> 的公共尾把泉水对象改写成水井（npc 38）再重算外观：
+    /// 水井用的是没有液体的那张图，而且它没有 NPC 功能，所以再交互不会有效果也不提示。
+    /// </summary>
+    private void DrainSpringActor(MapNpc spring)
+    {
+        var empty = _loader.Springs.Empty;
+        if (!_loader.World.Actors.TryGetValue(empty, out var definition))
+            throw new InvalidOperationException($"泉水缺少喝空后的外观：{empty}");
+        spring.Node.Setup(definition, _mapLease!, "south", false);
+    }
+
+    /// <summary>
+    /// 喝泉水给的状态（原版 <c>world-combat.applySpringBuff</c>）：直接建 buff、优先级 0、来源是自己。
+    /// </summary>
+    private bool ApplySpringBuff(string key)
+    {
+        var effect = BattleContent.StatusAttackBuffs?.GetValueOrDefault(key);
+        if (effect is null) return false;
+        return ApplyActorBuff(PlayerCombatId, key, 0, effect, PlayerCombatId);
     }
 
     /// <summary>

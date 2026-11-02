@@ -37,7 +37,8 @@ public sealed record BagPanelContext(
     Action<string>? ShowPage = null,
     PartyRoster? Party = null,
     Func<string>? ReviveTarget = null,
-    Action<string>? Recruited = null)
+    Action<string>? Recruited = null,
+    Func<string, RecoveryResult>? UseRecovery = null)
 {
     public string? Asset(string key) => Panels.Asset(key);
 
@@ -654,6 +655,23 @@ public partial class BagPanel : Control
             return result;
         }
 
+        // 恢复药要按全队结算（区间式回复全队同一数值、冷却按逻辑帧），
+        // 所以在战斗侧算完再把结论拿回来（原版 <c>world-combat.useRecoveryItem</c>）。
+        if (use?.Kind is ItemUseRules.RecoverHealth or ItemUseRules.Regenerate)
+        {
+            var recovery = context.UseRecovery
+                           ?? throw new InvalidOperationException("当前无法结算恢复药");
+            var result = recovery(entry.Id);
+            if (!result.Used) throw new InvalidOperationException(RecoveryProblem(result.Reason));
+            var definition = context.Items.Items.GetValueOrDefault(entry.ItemId);
+            return new ItemResult
+            {
+                Kind = use!.Kind,
+                Title = definition?.Name ?? entry.ItemId,
+                Message = result.Amount > 0 ? $"恢复了 {result.Amount} 点" : string.Empty,
+            };
+        }
+
         if (use?.Kind == ItemUseRules.Revive)
         {
             var party = context.Party
@@ -664,6 +682,15 @@ public partial class BagPanel : Control
 
         return context.Bag.Use(entry.Id);
     }
+
+    /// <summary>恢复药没生效时给玩家看的话（原版直接拿 <c>reason</c> 判断，界面上是提示）。</summary>
+    private static string RecoveryProblem(string? reason) => reason switch
+    {
+        "blocked" => "现在不能使用恢复药",
+        "cooldown" => "恢复药还在冷却中",
+        "full-health" => "生命值已满，不需要恢复",
+        _ => "现在无法使用恢复药",
+    };
 
     private void Run(BagPanelContext context, BagMenuAction action, ItemInstance entry)    {
         try
