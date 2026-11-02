@@ -1027,8 +1027,10 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 - **任务 `targetChanges` 已解析并计入任务敌人汇总**：13 个任务 20 条转化目标现在会保护对应敌人。
   捕捉链已迁移：`Session.WeakenQuestTarget` 把残血怪换成 `quest-target:<生成点>` 角色，
   `Session.Interact` 校验本次进图／可见性后记目标并按 `removeAfterInteraction` 撤下，
-  `StoryDirector.HealthChanged` 提供 30% 血量门（含致死一击）。**仍未接的是战斗伤害回调**：
-  伤害结算还没有调用 `HealthChanged`，所以实机里敌人不会自己变成可交互目标。
+  `StoryDirector.HealthChanged` 提供 30% 血量门（含致死一击）。
+  战斗回调已接：`WorldScene.DamageEnemy` 先把「拟扣后的血量」交给剧情，被接管就至少留 1 点生命，
+  换人成功时撤下源怪并摆出可交互角色。**`health-below-30` 事件分支只保留生命、不排演事件**——
+  战斗中的演出派发还没接，见 `MIGRATION_REVIEW.md`。
 - **强制的 `activeQuest` 生成点**：战役里的 `CampaignEnemyPlacement`（`campaign.json` 的敌人摆放）
   还没解析，世界名册的 `questSpawns` 现在恒为空表。
 - **敌人不挡路**：原版敌人有碰撞体，这里只有外观与血条，玩家可以从怪身上走过去。
@@ -1129,9 +1131,9 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 - **不存运行态**：原版把「waiting 的 run + outcomes」写进 `StoryRuntimeSnapshot`，读档能接着等这场战斗。
   这里导演本身不进存档，所以**在遭遇战中存档再读档，剧情不会自己续上**（遭遇的怪还在场上，
   打完也不会接结果分支）。要修得先给导演补一份运行态快照。
-- **判胜只看生成点死亡**：原版 `completedEncounters` 还排除了「被剧情接走（capture）」的生成点。
-  捕捉状态现在记在 `EnemyState.Capture` 上（`WeakenQuestTarget` 写入、`Interact` 校验），
-  但遭遇战判胜没有读它，所以被换掉的生成点仍按「没死」统计。
+- **判胜只看「死了且不是被接走」**：`WorldEnemyRoster.CompletedEncounters` 现在排除
+  `EnemyState.Capture` 的生成点，与原版 `state.deadUntil !== undefined && !state.capture` 一致；
+  被换成可交互目标的怪不算清场，遭遇战会继续等玩家去交互。
 - **战败只有原地满血**：原版战败走 `showDefeat`（复活祈祷／回检查点／读档），这段还没搬；
   现在遭遇战判负后由 `RevivePlayer` 原地站起来，交给剧本的 lost 分支。
 - **`mapFromStage` 用「当前地图」而不是舞台地图**：原版优先 `run.stage.map`。Godot 版导演没有
