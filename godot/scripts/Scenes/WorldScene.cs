@@ -680,6 +680,12 @@ public partial class WorldScene : Node2D
     /// <summary>这一次剧本玩完后要记「已完成」的事件 id；遭遇战挂起期间保留，续播结束才落账。</summary>
     private string? _storyOwnerScript;
 
+    /// <summary>
+    /// 触发这段演出的事件 id（原版 <c>commit.eventId</c>）。只有事件触发器起的剧本有值；
+    /// 收尾时若运行状态是 completed，它会作为一条 flag 写进任务簿。
+    /// </summary>
+    private string? _storyEventId;
+
     /// <summary>给 <c>--encounterplay</c> 用：自动翻页但不要自动判胜，让遭遇战真的挂起等清场。</summary>
     private bool _suppressEncounterAutoWin;
 
@@ -8648,7 +8654,7 @@ public partial class WorldScene : Node2D
     /// 用 <c>async void</c> 是因为它由引擎事件触发（不是被 await 的库函数），
     /// 内部用 <c>_storyPlaying</c> 把走位与出口判定挡在外面。
     /// </summary>
-    private async void PlayStory(string scriptId)
+    private async void PlayStory(string scriptId, string? eventId = null)
     {
         // 两段演出并行会各自从同一个导演取步，先结束的那条会提前收尾提交、
         // 把后一条正在用的舞台释放掉（演员当场消失）。演出中不允许再起一段。
@@ -8659,6 +8665,7 @@ public partial class WorldScene : Node2D
         }
 
         _storyOwnerScript = scriptId;
+        _storyEventId = eventId;
         _story.Start(scriptId);
         await RunStoryLoop();
     }
@@ -8693,6 +8700,8 @@ public partial class WorldScene : Node2D
 
         // 命令日志是整局累计的，这里记下起点，结束时只报这一段剧本自己做了什么。
         var commandMark = _story.CommandLog.Count;
+        // 世界命令同理：收尾提交只投影这一段演出下发过的命令。
+        var worldMark = _story.WorldLog.Count;
         var skippedMark = _story.SkippedCommands.Count;
         var unknownMark = _story.UnknownConditions.Count;
 
@@ -8747,7 +8756,7 @@ public partial class WorldScene : Node2D
         _storyPlaying = false;
         try
         {
-            CommitStage();
+            CommitStage(worldMark, _storyEventId);
         }
         catch (Exception error)
         {
@@ -9050,6 +9059,11 @@ public partial class WorldScene : Node2D
             _stage.ShowStageMap(mapId, new Vec2(x, y), StoryType.Text(item, "facing", "south"));
         }
 
+        // 收尾提交要用这两个字段：`retainPlayerPosition` 决定要不要写 travel，
+        // `cast` 决定哪些归队的 NPC 要撤掉同图地图副本（原版 story-commit）。
+        _stage.RetainPlayerPosition = StoryType.Bool(item, "retainPlayerPosition");
+        _stage.SetCast(item);
+
         // 原版 setWorldCovered(true)：舞台画出来后正式世界被盖住。
         // 玩家由舞台里的演出演员顶替，收尾时才按最终位置提交回来。
         HideWorld();
@@ -9057,10 +9071,13 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 剧本收尾（原版 story-commit 的 travel 语义）：演出移动过玩家，
-    /// 就把舞台玩家的最终位置提交回正式世界；没开舞台就等于世界没动过。
+    /// 剧本收尾（原版 <c>story-commit</c>）：把舞台演出的最终姿态提交回正式世界。
+    ///
+    /// 四件事按原版顺序做：隐式落位、同图最后一次落位投影、撤旧身份与队伍成员的地图副本、
+    /// 补 travel 与事件旗标。只执行收尾阶段才产生的那部分命令——节点命令在演出期间已经执行过，
+    /// 再跑一遍会二次接任务、二次给物品。
     /// </summary>
-    private void CommitStage()
+    private void CommitStage(int worldMark, string? eventId)
     {
         if (!_stage.Active)
         {
@@ -9068,10 +9085,36 @@ public partial class WorldScene : Node2D
             return;
         }
 
+        var (snapshot, changes) = _stage.CommitSnapshot();
         var (mapId, position, facing) = _stage.Release();
         RevealWorld();
 
-        if (mapId.Length > 0) LoadMap(mapId, position, facing);
+        var traveled = false;
+        if (snapshot is not null)
+        {
+            var result = StoryCommit.Commands(
+                _story.WorldLog.Skip(worldMark).ToList(), _session.StoryWorld, changes, snapshot,
+                _waitingEncounter is not null ? "waiting" : "completed", eventId,
+                memberId => _session.Party?.Get(memberId) is not null);
+
+            foreach (var command in result.Incremental)
+            {
+                // travel 只写剧情世界的落点；真正的切图交给下面的 LoadMap，
+                // 否则同一次收尾会切两遍图（第二次还会把刚摆好的人重建成投影）。
+                if (command is TravelCommand)
+                {
+                    _session.StoryWorld.Apply(command);
+                    traveled = true;
+                    continue;
+                }
+
+                WorldSink.Apply(command);
+            }
+
+            if (result.CompletionFlag is not null) _journal.SetFlag(result.CompletionFlag, true);
+        }
+
+        if (mapId.Length > 0 && traveled) LoadMap(mapId, position, facing);
     }
 
     /// <summary>把正式世界藏起来（舞台盖住它）。世界状态、会话、出口全部冻结不动。</summary>
@@ -9115,7 +9158,7 @@ public partial class WorldScene : Node2D
 
             _journal.MarkEventStarted(trigger.Id);
             GD.Print($"[trigger] {trigger.Id}（{trigger.Source}）→ {trigger.Script}");
-            PlayStory(trigger.Script);
+            PlayStory(trigger.Script, trigger.Id);
             return;
         }
     }

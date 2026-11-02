@@ -118,6 +118,12 @@ public sealed class StoryDirector
     /// <summary>本次剧本里真正写进世界的命令。</summary>
     public IReadOnlyList<string> CommandLog => _executor.Applied;
 
+    /// <summary>
+    /// 下发过的剧情世界命令（带类型，整局累计）。收尾提交要按它做落位投影，
+    /// 对应原版 <c>StoryNodeCommit.commands</c>。
+    /// </summary>
+    public IReadOnlyList<StoryWorldCommand> WorldLog => _executor.WorldLog;
+
     /// <summary>因为系统未接而跳过的命令类型。</summary>
     public IReadOnlyCollection<string> SkippedCommands => _executor.Skipped;
 

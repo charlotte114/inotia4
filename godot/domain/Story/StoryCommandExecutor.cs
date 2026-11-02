@@ -19,6 +19,8 @@ public sealed class StoryCommandExecutor
     private readonly Session? _session;
     private readonly CampaignContent? _campaign;
     private readonly IWorldCommandSink? _worldSink;
+    private readonly IWorldCommandSink? _recordingSink;
+    private readonly List<StoryWorldCommand> _worldLog = [];
     private readonly List<string> _applied = new();
     private readonly HashSet<string> _skipped = new();
 
@@ -31,10 +33,19 @@ public sealed class StoryCommandExecutor
         _session = session;
         _campaign = campaign;
         _worldSink = worldSink;
+        // 收尾提交（StoryCommit）要拿回本节点下发过的 world 命令做落位投影；
+        // 这里转发给真正的接收端并留一份类型化副本，不给场景层加第二份规则。
+        _recordingSink = worldSink is null ? null : new RecordingSink(worldSink, _worldLog);
     }
 
     /// <summary>成功写入世界的命令，形如 <c>quest:accept quest-180</c>。</summary>
     public IReadOnlyList<string> Applied => _applied;
+
+    /// <summary>
+    /// 下发过的剧情世界命令（带类型，顺序同内容）。整局累计，调用方按需取尾部一段；
+    /// 它是原版 <c>StoryNodeCommit.commands</c> 在移植实现里的对应物。
+    /// </summary>
+    public IReadOnlyList<StoryWorldCommand> WorldLog => _worldLog;
 
     /// <summary>因为缺少系统而跳过的命令类型。</summary>
     public IReadOnlyCollection<string> Skipped => _skipped;
@@ -45,13 +56,13 @@ public sealed class StoryCommandExecutor
     /// </summary>
     public void ApplyWorld(StoryWorldCommand command)
     {
-        if (_worldSink is null)
+        if (_recordingSink is null)
         {
             _skipped.Add($"world:{command.GetType().Name}");
             return;
         }
 
-        _worldSink.Apply(command);
+        _recordingSink.Apply(command);
     }
 
     public void Apply(JsonElement command)
@@ -95,7 +106,7 @@ public sealed class StoryCommandExecutor
                 return;
 
             case "world":
-                WorldCommands.Apply(command, _worldSink, _skipped);
+                WorldCommands.Apply(command, _recordingSink, _skipped);
                 return;
 
             case "party-join":
@@ -109,7 +120,7 @@ public sealed class StoryCommandExecutor
                 return;
 
             case "item-drop":
-                if (_worldSink is null) { _skipped.Add(type); return; }
+                if (_recordingSink is null) { _skipped.Add(type); return; }
                 ApplyItemDrop(command);
                 return;
             case "skill":
@@ -133,7 +144,7 @@ public sealed class StoryCommandExecutor
         var map = StoryType.Text(command, "map");
         var x = StoryType.Float(command, "x");
         var y = StoryType.Float(command, "y");
-        _worldSink!.DropItem(map, x, y, item, quantity);
+        _recordingSink!.DropItem(map, x, y, item, quantity);
         _applied.Add($"item-drop:{item}x{quantity}@{map}({x:0},{y:0})");
     }
 
@@ -381,4 +392,19 @@ public sealed class StoryCommandExecutor
             _skipped.Add($"quest:{action} {questId}（{error.Message}）");
         }
     }
+
+/// <summary>
+/// 世界命令的记录端：转发给真正的接收端，同时留一份类型化副本给收尾提交用。
+/// </summary>
+internal sealed class RecordingSink(IWorldCommandSink inner, List<StoryWorldCommand> log) : IWorldCommandSink
+{
+    public void Apply(StoryWorldCommand command)
+    {
+        log.Add(command);
+        inner.Apply(command);
+    }
+
+    public void DropItem(string map, float x, float y, string item, int quantity) =>
+        inner.DropItem(map, x, y, item, quantity);
+}
 }

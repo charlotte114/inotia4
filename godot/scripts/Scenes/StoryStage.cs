@@ -62,6 +62,72 @@ public partial class StoryStage : Node2D
     /// <summary>舞台玩家的最终位置——演出结束时由世界提交（travel 语义）。</summary>
     public (Vec2 Position, string Facing) PlayerExit { get; private set; }
 
+    /// <summary>
+    /// 舞台命令的 <c>retainPlayerPosition</c>：这一幕从主角真实站位起步。
+    /// 只影响收尾要不要写 travel（原版 story-commit），不改变舞台内部的走位。
+    /// </summary>
+    public bool RetainPlayerPosition { get; set; }
+
+    /// <summary>舞台点名的演员（原版 <c>stage.cast</c>），收尾撤同图地图副本要用。</summary>
+    private readonly List<StoryCommitCastMember> _cast = [];
+
+    /// <summary>解析 stage 命令里的 <c>cast</c>；没有该字段时清空，避免上一幕的名单残留。</summary>
+    public void SetCast(JsonElement item)
+    {
+        _cast.Clear();
+        if (!item.TryGetProperty("cast", out var cast) || cast.ValueKind != JsonValueKind.Array) return;
+
+        foreach (var member in cast.EnumerateArray())
+        {
+            if (member.ValueKind != JsonValueKind.Object) continue;
+            var memberId = StoryType.Text(member, "memberId");
+            var characterId = StoryType.Text(member, "characterId");
+            _cast.Add(new StoryCommitCastMember(
+                memberId.Length == 0 ? null : memberId,
+                characterId.Length == 0 ? null : characterId));
+        }
+    }
+
+    /// <summary>
+    /// 收尾提交的输入（原版 <c>StoryStageSnapshot</c> 里提交规则用到的部分），
+    /// 外加演出期摆上舞台的世界实体。
+    ///
+    /// 坐标取演员在舞台上的**当前**位置，而不是 place 命令里的初始值——承接演出最终姿态
+    /// 正是收尾投影要做的事。原版由表现层累积 <c>getWorldChanges()</c>；这里用舞台的
+    /// place 登记表，范围同样限定在「本次演出摆过的人」。
+    /// </summary>
+    public (StoryCommitStage? Stage, List<StoryEntityState> Changes) CommitSnapshot()
+    {
+        if (!Active) return (null, []);
+
+        var actors = new List<StoryCommitActor>();
+        var changes = new List<StoryEntityState>();
+        foreach (var (entityId, place) in _placed)
+        {
+            if (place.Map != StageMapId) continue;
+            var actor = Resolve(place.Actor);
+            if (actor is null || !GodotObject.IsInstanceValid(actor)) continue;
+
+            actors.Add(new StoryCommitActor(
+                entityId, entityId, actor.Position.X, actor.Position.Y, actor.Facing, actor.Visible));
+            changes.Add(new StoryEntityState
+            {
+                Id = entityId,
+                Map = place.Map,
+                Actor = place.Actor,
+                CharacterId = place.CharacterId,
+                X = actor.Position.X,
+                Y = actor.Position.Y,
+                Facing = actor.Facing,
+                Visible = actor.Visible,
+            });
+        }
+
+        return (new StoryCommitStage(
+            StageMapId!, PlayerExit.Position.X, PlayerExit.Position.Y, PlayerExit.Facing,
+            RetainPlayerPosition, actors, _cast.ToArray()), changes);
+    }
+
     /// <summary>演员表里找不到的目标（动态生成的世界物件等）。</summary>
     public IReadOnlyCollection<string> MissingTargets => _missing;
 
