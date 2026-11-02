@@ -293,6 +293,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 | `domain/item-application.ts` 加工提示 | `domain/ItemApplication.cs` | 九种类别逐条对应，异常带类别供界面取文案 |
 | `domain/springs.ts` 的目录与两次掷骰 | `domain/Content/SpringCatalog.cs` | 5 档 20 条效果；`parseSprings` 的校验口径照搬；`rollSpring` 按等级过滤后均匀取，`rollSpringEffect` 按权重累减 |
 | `domain/springs.ts` 的 `SpringVisits` | `domain/World/Springs.cs` | 喝空记录按地图访问；同图重建沿用、换图才清 |
+| `domain/quest-item-spawns.ts` | `domain/World/QuestItemGenerators.cs` | 150 帧一档检查、任务进行中才落地、捡走按 `respawnFrames` 重刷、换图清掉上次留下的任务物品；状态进存档 |
 | `domain/recovery-items.ts` | `domain/RecoveryItems.cs` | 全队共用一份时钟；区间式回复全队同一数值、比例式逐人算；弱点减半与佣兵团加成；冷却按 60 毫秒逻辑帧 |
 | `domain/items.ts` 的用途分派表 | `domain/ItemUseRules.cs` | 十六种用途全数列出；未实现与「界面层结算」分开 |
 | `rollEquipmentNumbers` 的实例初始化 | `domain/Character/BagRules.cs` | 身份串 `battle:职业:物品:实例编号` 与原版一致，开局装备数值不变 |
