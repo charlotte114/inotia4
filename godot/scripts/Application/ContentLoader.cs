@@ -44,6 +44,7 @@ public sealed class ContentLoader
     private MenuPanelsCatalog? _menuPanels;
     private ControlSkinCatalog? _controlSkin;
 
+    private SpringCatalog? _springs;
     private StatusHudSkin? _statusHud;
     private StoryInterfaceAssets? _interface;
     private StoryClassCatalog? _storyClasses;
@@ -160,6 +161,29 @@ public sealed class ContentLoader
     }
 
     private Drops.DropCatalog? _drops;
+
+    /// <summary>
+    /// 泉水目录（5 档 20 条效果）。读入即校验，口径照搬原版 <c>parseSprings</c>——
+    /// 进图时按主角等级换外观、喝的时候按权重掷效果都要它。
+    /// </summary>
+    public SpringCatalog Springs
+    {
+        get
+        {
+            if (_springs is not null) return _springs;
+
+            var path = ContentRoot.Resolve("content/springs.json");
+            if (!File.Exists(path)) throw new FileNotFoundException("找不到内容文件：content/springs.json", path);
+
+            using var document = JsonDocument.Parse(File.ReadAllText(path), new JsonDocumentOptions
+            {
+                AllowTrailingCommas = true,
+                CommentHandling = JsonCommentHandling.Skip,
+            });
+
+            return _springs = SpringCatalog.Parse(document.RootElement);
+        }
+    }
 
     /// <summary>操作区皮肤（快捷位圆环、槽阴影、换组按钮）。技能页的快捷键登记屏要用。</summary>
     public ControlSkinCatalog ControlSkin => _controlSkin ??= Read<ControlSkinCatalog>("content/control-skin.json");

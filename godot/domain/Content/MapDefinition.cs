@@ -161,6 +161,12 @@ public sealed class MapEntity
     /// <summary>交互成功后播放的剧情脚本 id。</summary>
     [JsonPropertyName("afterInteractScript")] public string? AfterInteractScript { get; set; }
 
+    /// <summary>
+    /// 泉水：进图时按主角等级把 <see cref="Actor"/> 换成掷出来的那一档
+    /// （原版 <c>generateMapEntities</c> 的 <c>entity.spring</c> 分支）。
+    /// </summary>
+    [JsonPropertyName("spring")] public bool Spring { get; set; }
+
     /// <summary>同一份摆放的浅拷贝，只换角色（降级用）。</summary>
     public MapEntity WithActor(string actor) => new()
     {
@@ -177,6 +183,7 @@ public sealed class MapEntity
         Objective = Objective,
         Collectible = Collectible,
         AfterInteractScript = AfterInteractScript,
+        Spring = Spring,
     };
 }
 

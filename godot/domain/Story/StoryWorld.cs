@@ -666,6 +666,10 @@ public sealed class StoryWorldState
             Authority = over.Authority ?? entity.Authority,
             Hint = over.Hint ?? entity.Hint,
             Objective = over.Objective ?? entity.Objective,
+            // 原版是 `{...entity, ...over}` 的展开：其余字段跟着静态摆放走，不因为被剧情改过就丢。
+            Collectible = entity.Collectible,
+            AfterInteractScript = entity.AfterInteractScript,
+            Spring = entity.Spring,
         };
     }
 
@@ -683,6 +687,9 @@ public sealed class StoryWorldState
         Authority = PlacementAuthority.Of(entity),
         Hint = entity.Hint ?? definition?.Hint,
         Objective = entity.Objective ?? definition?.Objective,
+        Collectible = definition?.Collectible ?? false,
+        AfterInteractScript = definition?.AfterInteractScript,
+        Spring = definition?.Spring ?? false,
     };
 
     public StoryWorldSnapshot CaptureState() => new()
