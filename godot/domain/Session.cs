@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using InotiaStory.Domain.Character;
 using InotiaStory.Domain.World;
 
@@ -182,6 +183,111 @@ public sealed class Session
     }
 
     /// <summary>
+    /// 捕捉来源（原版 <c>weakenQuestTarget</c> 的 <c>source</c>）：生成点 id 与它倒下的位置。
+    /// </summary>
+    public readonly record struct EnemySource(string Id, string Map, float X, float Y);
+
+    /// <summary>
+    /// 类型 3 任务把低血量的怪变成同格可交互角色，交互之后才记目标次数
+    /// （原版 <c>session.weakenQuestTarget</c>）。
+    ///
+    /// 找的是「进行中任务里，转化目标正是这只怪、且该目标还没计满」的第一条。
+    /// 换出来的角色用 <c>scope:"visit"</c> 落位：不带这一条的话，离图后 NPC 还留在世界里，
+    /// 可捕捉状态却已随进图清掉，交互永远不成立。
+    /// </summary>
+    public bool WeakenQuestTarget(string enemyId, EnemySource source)
+    {
+        var journal = Journal;
+        var campaign = journal?.Campaign;
+        if (journal is null || campaign is null) return false;
+
+        Story.QuestDefinition? matchedQuest = null;
+        Story.QuestTargetChange? matchedChange = null;
+        foreach (var quest in campaign.Quests)
+        {
+            if (journal.StatusOf(quest.Id) != Story.QuestStatus.Active) continue;
+            foreach (var change in quest.TargetChanges ?? [])
+            {
+                if (change.EnemyId != enemyId) continue;
+                var goal = quest.Goals.FirstOrDefault(candidate => candidate.Id == change.Goal);
+                if (journal.GoalCount(quest.Id, change.Goal) >= (goal?.Quantity ?? 0)) continue;
+                matchedQuest = quest;
+                matchedChange = change;
+                break;
+            }
+
+            if (matchedQuest is not null) break;
+        }
+
+        if (matchedQuest is null || matchedChange is null) return false;
+
+        // 已经被剧情撤下、或正等着复活的生成点不再换人（原版同样先过 canSpawnEnemy）。
+        if (!CanSpawnEnemy(new Content.EnemySpawn { Id = source.Id, EnemyId = enemyId })) return false;
+
+        var targetGoal = matchedQuest.Goals.FirstOrDefault(candidate => candidate.Id == matchedChange.Goal);
+        StoryWorld.Apply(new Story.PlaceCommand(new Story.StoryEntityState
+        {
+            Id = "quest-target:" + source.Id,
+            Map = source.Map,
+            Actor = matchedChange.Actor,
+            CharacterId = targetGoal?.CharacterId,
+            Authority = Story.PlacementAuthority.Story,
+            X = source.X,
+            Y = source.Y,
+            Visible = true,
+            Hint = !string.IsNullOrEmpty(matchedChange.InteractText)
+                ? matchedChange.InteractText
+                : matchedChange.ChangedText,
+        }, VisitScope: true));
+
+        // 转换不走原版死亡重置：本次进图仍占用源槽，离图后重新登记。
+        _enemyStates[source.Id] = new EnemyState
+        {
+            Health = 1,
+            DeadPermanently = true,
+            Capture = new EnemyCapture(source.Map, StoryWorld.Visit),
+        };
+        return true;
+    }
+
+    /// <summary>
+    /// 玩家跟一个目标交互一次（原版 <c>session.interact</c>）。「去跟某人说话」「去对某个东西
+    /// 用一次」本身就是任务目标：进行中任务里指到这个目标的按类型各记一次事实。
+    ///
+    /// <c>quest-target:</c> 是捕捉换出来的角色，必须先过三道门（本次进图的 capture、
+    /// 剧情世界里的实体还在、仍然可见）；任一不成立就不算交互，也不会误记目标。
+    /// </summary>
+    public bool Interact(string target, string instance, string? characterId = null)
+    {
+        var journal = Journal;
+        if (journal is null) return false;
+
+        var captured = instance.StartsWith("quest-target:", StringComparison.Ordinal);
+        if (captured)
+        {
+            var enemyId = instance["quest-target:".Length..];
+            var capture = EnemyVitals(enemyId).Capture;
+            var entity = StoryWorld.Entity(instance);
+            if (capture is null || capture.Visit != StoryWorld.Visit || entity is null ||
+                !StoryWorld.Visible(instance)) return false;
+        }
+
+        var goals = journal.WaitingGoals(target, characterId);
+        if (goals.Count == 0) return false;
+
+        var remove = captured && (journal.Campaign?.Quests.Any(quest =>
+            journal.StatusOf(quest.Id) == Story.QuestStatus.Active &&
+            (quest.TargetChanges ?? []).Any(change =>
+                change.Actor == target && change.RemoveAfterInteraction)) ?? false);
+
+        foreach (var kind in goals.Select(goal => goal.Kind).Distinct())
+            journal.EmitFact(kind, target, kind == "interact" ? "interaction" : "talk", characterId);
+
+        if (remove) StoryWorld.Apply(new Story.ToggleEntityCommand("remove", instance));
+        return true;
+    }
+
+    /// <summary>
     /// 只把玩家挪到同一张图上的新位置（原版 <c>movePlayer</c>）：不换图、不开新访问，
     /// 只把落点写进剧情世界。
     /// </summary>
@@ -275,6 +381,15 @@ public sealed class Session
         // 原版 session.enterMap：进入另一张地图视为一次新访问，普通地图怪恢复满血；
         // 永久死亡、任务捕捉与宝箱／遭遇怪不在这份名单里，仍按各自规则保留。
         if (entering && mapEnemySpawns is not null) ResetMapEnemies(mapEnemySpawns);
+
+        // 捕捉换出来的角色只在产生它的那次进图有效（原版 enterMap 紧接着的那一遍清理）：
+        // 目标图或进图号对不上，源怪就该重新按生成点登记。
+        foreach (var id in _enemyStates.Keys.ToArray())
+        {
+            var capture = _enemyStates[id].Capture;
+            if (capture is not null && (capture.Map != mapId || capture.Visit != StoryWorld.Visit))
+                _enemyStates.Remove(id);
+        }
 
         // 换图时清掉只属于上一次访问的敌人状态：宝箱怪的随宝箱记录清，
         // 其余非永久死亡的一并清掉（回图即满血重来）。
@@ -429,6 +544,13 @@ public sealed class Session
 /// 一个敌人的状态（原版 <c>session.ts</c> 的 <c>EnemyState</c>）：当前血魔与死亡计时。
 /// 原版把死亡写成 <c>deadUntil: number|'permanent'</c>，这里拆成「到期毫秒」与「永久」两个字段。
 /// </summary>
+/// <summary>
+/// 一次捕捉：把残血的任务怪换成了可交互角色（原版 <c>enemyStates[id].capture</c>）。
+/// <see cref="Visit"/> 是换出来的那次进图号——离图后这份捕捉就作废，
+/// 源怪重新按生成点登记。
+/// </summary>
+public sealed record EnemyCapture(string Map, int Visit);
+
 public sealed record EnemyState
 {
     public int? Health { get; init; }
@@ -440,4 +562,7 @@ public sealed record EnemyState
 
     /// <summary>永久死亡（一次性生成点）：跨图也不复活。</summary>
     public bool DeadPermanently { get; init; }
+
+    /// <summary>这次进图把它换成了 <c>quest-target:</c> 角色；离图即失效。</summary>
+    public EnemyCapture? Capture { get; init; }
 }

@@ -190,6 +190,35 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
 
     public IReadOnlyList<string> RunningQuestIds => Book.RunningQuestIds;
 
+    /// <summary>
+    /// 进行中任务里指到这个目标的可交互目标（原版 <c>session.waitingGoals</c>）。
+    ///
+    /// `talk` 与 `interact` 导出后都落在 NPC 的 `actor` 上，对玩家是同一件事：走过去交互。
+    /// 同一个 target 可能同时挂着两条，调用方要按 kind 各记一次事实。
+    /// </summary>
+    public List<(string Kind, string Target)> WaitingGoals(string target, string? characterId = null)
+    {
+        var goals = new List<(string Kind, string Target)>();
+        var campaign = Campaign;
+        if (campaign is null) return goals;
+
+        foreach (var quest in campaign.Quests)
+        {
+            if (StatusOf(quest.Id) != QuestStatus.Active) continue;
+            foreach (var goal in quest.Goals)
+            {
+                if (goal.Kind is not ("talk" or "interact")) continue;
+                // 目标与事实都写了人物编号时按它比对，否则按 target——与原版同一口径。
+                var matches = characterId is not null && goal.CharacterId is not null
+                    ? goal.CharacterId == characterId
+                    : goal.Target == target;
+                if (matches) goals.Add((goal.Kind, goal.Target));
+            }
+        }
+
+        return goals;
+    }
+
     /// <summary>已接任务的 id → 状态，日志与 HUD 用。</summary>
     public IReadOnlyDictionary<string, QuestStatus> Entries =>
         Book.ProgressEntries()
