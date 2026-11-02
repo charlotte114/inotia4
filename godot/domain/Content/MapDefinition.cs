@@ -60,6 +60,30 @@ public sealed class MapDefinition
     /// <c>bush</c>（树丛换出的怪）／<c>jar</c>（罐子换出的怪），没写就是 <c>box</c>。
     /// </summary>
     [JsonPropertyName("breakableSpawn")] public string? BreakableSpawn { get; set; }
+
+    /// <summary>任务物品的地面生成点（原版 <c>map.questItemSpawns</c>）：任务进行中才落地，捡走后按帧数重刷。</summary>
+    [JsonPropertyName("questItemSpawns")] public QuestItemSpawn[] QuestItemSpawns { get; set; } = Array.Empty<QuestItemSpawn>();
+}
+
+/// <summary>
+/// 一个任务物品生成点（原版 <c>content.ts</c> 的 <c>QuestItemSpawn</c>）。
+/// <see cref="RespawnFrames"/> 为 0 表示一次性：捡走就不再出现。
+/// </summary>
+public sealed class QuestItemSpawn
+{
+    [JsonPropertyName("id")] public string Id { get; set; } = string.Empty;
+
+    /// <summary>哪个任务进行中才会落地。</summary>
+    [JsonPropertyName("quest")] public string Quest { get; set; } = string.Empty;
+
+    [JsonPropertyName("item")] public string Item { get; set; } = string.Empty;
+
+    [JsonPropertyName("x")] public float X { get; set; }
+
+    [JsonPropertyName("y")] public float Y { get; set; }
+
+    /// <summary>捡走后隔多少逻辑帧重刷；0 表示一次性。</summary>
+    [JsonPropertyName("respawnFrames")] public long RespawnFrames { get; set; }
 }
 
 /// <summary>

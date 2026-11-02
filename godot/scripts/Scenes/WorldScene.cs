@@ -3754,7 +3754,7 @@ public partial class WorldScene : Node2D
 
         // 会话进图：宝箱、商店、敌人状态各自按「换没换图」结算，同样要早于投影——
         // 否则投影看到的还是上一张图的宝箱开启记录与访问序号。
-        _session.EnterMap(mapId, spawn, facing, _map.EnemySpawns);
+        _session.EnterMap(mapId, spawn, facing, _map.EnemySpawns, _map.QuestItemSpawns);
 
         // 进图换 BGM／环境音。原版 audio.enterMap 在场景转场时调；地图记录里两项都为 null
         // 表示「保留当前」，所以只在该图有配置时才换。
@@ -4424,6 +4424,9 @@ public partial class WorldScene : Node2D
 
         for (var frame = 0; frame < frames; frame += 1)
         {
+            // 任务物品生成与其它帧内结算共用同一把尺子：只有任务进行中才落地。
+            _session.QuestItems.Advance(before + frame + 1,
+                quest => _journal.StatusOf(quest) == QuestStatus.Active, _session.GroundLoot);
             Conditions.Update(CombatClock.LogicFrameMs, ApplyPeriodicTick);
             // 状态到期可能改变容量；让角色卡恢复到当前仍生效的上限。
             foreach (var id in ActivePartySlots())
@@ -5861,8 +5864,12 @@ public partial class WorldScene : Node2D
         var actors = new List<ResourceRecoveryActor>();
         var heroLevel = _hero?.Level ?? 1;
         var member = CombatResources.DefaultResourceAttributes("member", heroLevel);
+        // 再生药水这类持续回复按「每脉冲额外恢复」生效，加在队伍成员自己的恢复属性上
+        // （原版 recoverResources 的 bonus 只看 member，怪物不加）。
+        var regeneration = _session.Recovery.ActiveRegeneration;
         actors.Add(new ResourceRecoveryActor(PlayerCombatId, _playerHealth > 0, heroLevel,
-            member.HealthRecoveryPerPulse, member.ManaRecoveryPerPulse));
+            member.HealthRecoveryPerPulse + (regeneration?.HealthRecoveryPerPulse ?? 0),
+            member.ManaRecoveryPerPulse + (regeneration?.ManaRecoveryPerPulse ?? 0)));
 
         // 怪物的每脉冲恢复同样走默认表：回血为 0，回魔 8（魔力账未接，见 PORTING.md）。
         foreach (var enemy in _enemies)
@@ -7665,6 +7672,9 @@ public partial class WorldScene : Node2D
         var picked = _session.GroundLoot.CollectNearby(_map.Id, _position.X, _position.Y,
             ReceiveGroundReward);
         if (picked.Count == 0) return;
+
+        // 捡走的若是任务物品，生成器据此决定「一次性作废」还是「过一会儿再刷」。
+        _session.QuestItems.Collected(picked.Select(drop => drop.Id).ToList(), _combatClock.Frame);
         foreach (var drop in picked)
         {
             var text = drop.Reward switch

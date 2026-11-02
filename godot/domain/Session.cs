@@ -119,6 +119,12 @@ public sealed class Session
     public RecoveryItems Recovery { get; } = new();
 
     /// <summary>
+    /// 任务物品的地面生成（原版 <c>session.questItemGenerators</c>）：
+    /// 任务进行中才落地，捡走后按帧数重刷。
+    /// </summary>
+    public World.QuestItemGenerators QuestItems { get; } = new();
+
+    /// <summary>
     /// 剧情世界（原版 <c>session.storyWorld</c>）：剧情把世界改成了什么样——谁在哪、
     /// 谁被撤下、哪些敌人禁用或换位、出口开关、旗标与选择、遭遇战进度、当前落点。
     /// 进图时由它投影出地图人物名单。
@@ -384,7 +390,8 @@ public sealed class Session
     }
 
     public void EnterMap(string mapId, Vec2 spawn, string facing,
-        IReadOnlyList<Content.EnemySpawn>? mapEnemySpawns = null)
+        IReadOnlyList<Content.EnemySpawn>? mapEnemySpawns = null,
+        IReadOnlyList<Content.QuestItemSpawn>? questItemSpawns = null)
     {
         var entering = mapId != MapId;
 
@@ -441,6 +448,9 @@ public sealed class Session
         // 原版 session.enterMap 在这里开新的一次地图访问：宝箱开启记录与宝箱怪随之重建。
         Chests.EnterMap(mapId);
         Springs.EnterMap(mapId);
+        // 任务物品生成器按「地图 + 访问序号」判定；换图时会把上一次留下的任务物品从地面清掉。
+        if (questItemSpawns is not null)
+            QuestItems.Enter(mapId, StoryWorld.Visit, questItemSpawns, GroundLoot);
         Shops.EnterMap(mapId);
     }
 
@@ -498,6 +508,7 @@ public sealed class Session
             Chests = Chests.CaptureState(),
             Springs = Springs.CaptureState(),
             Recovery = Recovery.CaptureState(),
+            QuestItemGeneration = QuestItems.CaptureState(),
             StoryWorld = StoryWorld.CaptureState(),
             Enemies = _enemyStates.ToDictionary(pair => pair.Key, pair => pair.Value),
         };
@@ -548,6 +559,8 @@ public sealed class Session
         if (state.Chests is not null) Chests.RestoreState(state.Chests);
         if (state.Springs is not null) Springs.RestoreState(state.Springs);
         if (state.Recovery is not null) Recovery.RestoreState(state.Recovery);
+        if (state.QuestItemGeneration is not null)
+            QuestItems.RestoreState(state.QuestItemGeneration, GroundLoot);
         if (state.StoryWorld is not null) StoryWorld.RestoreState(state.StoryWorld);
         _enemyStates.Clear();
         foreach (var (id, enemy) in state.Enemies) _enemyStates[id] = enemy;
