@@ -321,6 +321,28 @@ public sealed class QuestDescriptionTarget
     [JsonPropertyName("label")] public string? Label { get; init; }
 }
 
+/// <summary>
+/// 削弱／转化目标（原版 <c>campaign.ts</c> 的 <c>QuestTargetChange</c>）：
+/// 低血量的这只怪会被换成同格可交互的角色，交互后才记目标次数。
+/// </summary>
+public sealed class QuestTargetChange
+{
+    /// <summary>这份转化记到哪个目标上（<see cref="QuestGoal.Id"/>）。</summary>
+    [JsonPropertyName("goal")] public string Goal { get; init; } = string.Empty;
+
+    [JsonPropertyName("enemyId")] public string EnemyId { get; init; } = string.Empty;
+
+    /// <summary>替换出来的可交互角色（actor id）。</summary>
+    [JsonPropertyName("actor")] public string Actor { get; init; } = string.Empty;
+
+    /// <summary>交互之后是否把这只角色从世界里移除。</summary>
+    [JsonPropertyName("removeAfterInteraction")] public bool RemoveAfterInteraction { get; init; }
+
+    [JsonPropertyName("changedText")] public string ChangedText { get; init; } = string.Empty;
+
+    [JsonPropertyName("interactText")] public string InteractText { get; init; } = string.Empty;
+}
+
 /// <summary>任务定义。条件表达式（<c>availableWhen</c>）与目标计数后面再接。</summary>
 public sealed class QuestDefinition
 {
@@ -368,6 +390,12 @@ public sealed class QuestDefinition
 
     [JsonPropertyName("goals")] public QuestGoal[] Goals { get; init; } = [];
 
+    /// <summary>
+    /// 削弱／转化目标：任务进行中把这只怪打到 30% 以下（或致死一击）时换成可交互角色。
+    /// 内容里 13 个任务共 20 条；计入任务敌人汇总，避免任务怪被档位筛掉。
+    /// </summary>
+    [JsonPropertyName("targetChanges")] public QuestTargetChange[]? TargetChanges { get; init; }
+
     [JsonPropertyName("rewards")] public QuestRewards? Rewards { get; init; }
 
     /// <summary>接取时发放的物品（任务道具）。</summary>
@@ -407,7 +435,8 @@ public sealed class QuestGoal
 
     [JsonPropertyName("quantity")] public int Quantity { get; init; } = 1;
 
-    [JsonPropertyName("label")] public string Label { get; init; } = string.Empty;
+    /// <summary>自定义计数标签；缺省（null）时回退到任务级 counterLabel 或目标本身。</summary>
+    [JsonPropertyName("label")] public string? Label { get; init; }
 }
 
 /// <summary>任务物品的给/收条目。交付时按数量收走，<c>all-matching</c> 是「身上有多少收多少」。</summary>

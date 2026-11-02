@@ -9,12 +9,10 @@ namespace InotiaStory.Domain.Story;
 /// 汇总当前进行中任务需要的敌人（原版 <c>src/domain/quest-enemies.ts</c>）：
 /// <list type="bullet">
 /// <item>击杀目标；</item>
+/// <item>削弱／转化目标（<c>targetChanges</c>）；</item>
 /// <item>任务物品在 <c>drops.questItems</c> 里的所有掉落来源。</item>
 /// </list>
 /// 按任务簿版本缓存；版本未变时直接返回同一份集合。
-///
-/// 与原版的差异：原版还会把任务的 <c>targetChanges</c>（削弱／转化目标）算进来，
-/// 那份字段还没解析（见 PORTING.md 待迁移），所以这里只收击杀与物品两类目标。
 /// </summary>
 public sealed class QuestEnemyWatch : IQuestEnemyProvider
 {
@@ -67,6 +65,8 @@ public sealed class QuestEnemyWatch : IQuestEnemyProvider
                     foreach (var enemyId in enemies) ids.Add(enemyId);
                 }
             }
+
+            foreach (var change in quest.TargetChanges ?? []) ids.Add(change.EnemyId);
         }
 
         _revision = book.Version;
