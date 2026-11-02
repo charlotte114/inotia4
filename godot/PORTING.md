@@ -291,6 +291,9 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 | `domain/inventory.ts` 的分类与整理次序 | `domain/Character/InventoryViews.cs` | 左右手拆武器与防具、四列网格、至少 16 格并留一行 |
 | `domain/shortcut-bar.ts` 十二格快捷栏 | `domain/Character/ShortcutBar.cs` | 技能去重「最后一次登记生效」；物品用光清掉物品格 |
 | `domain/item-application.ts` 加工提示 | `domain/ItemApplication.cs` | 九种类别逐条对应，异常带类别供界面取文案 |
+| `domain/springs.ts` 的目录与两次掷骰 | `domain/Content/SpringCatalog.cs` | 5 档 20 条效果；`parseSprings` 的校验口径照搬；`rollSpring` 按等级过滤后均匀取，`rollSpringEffect` 按权重累减 |
+| `domain/springs.ts` 的 `SpringVisits` | `domain/World/Springs.cs` | 喝空记录按地图访问；同图重建沿用、换图才清 |
+| `domain/recovery-items.ts` | `domain/RecoveryItems.cs` | 全队共用一份时钟；区间式回复全队同一数值、比例式逐人算；弱点减半与佣兵团加成；冷却按 60 毫秒逻辑帧 |
 | `domain/items.ts` 的用途分派表 | `domain/ItemUseRules.cs` | 十六种用途全数列出；未实现与「界面层结算」分开 |
 | `rollEquipmentNumbers` 的实例初始化 | `domain/Character/BagRules.cs` | 身份串 `battle:职业:物品:实例编号` 与原版一致，开局装备数值不变 |
 | 面板读取 `bag.equipment` | `CharacterPanel.Calculate(…, IReadOnlyDictionary<string, ItemInstance>)` | 装备账本只剩背包一份；`EquipmentSet` 已删除 |
@@ -470,9 +473,8 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 
 **本轮的已知差异**（都源于 Godot 版会话只迁移了部分子系统）：
 
-- `SessionState` 没有 storyWorld／runtime／receipts／factSequences／trackedQuest／enemies／
-  recovery／resourceRecovery／combatClock／cooldowns／frenzyAnimations／chests／springs／
-  groundLoot／questItemGeneration／lootPity／partyItemChance——那些系统搬进来时逐个补字段。
+- `SessionState` 没有 runtime／receipts／factSequences／resourceRecovery／combatClock／
+  cooldowns／frenzyAnimations／questItemGeneration／partyItemChance——那些系统搬进来时逐个补字段。
   升级链里 33→34（runtime 版本）与 35→36（场景快照重复演员）只推进版本号，没有可迁移的状态；
   `MigrateLegacyItems` 只覆盖背包、快捷栏与货架，收据与地面掉落两处缺席。
 - 原版 `SaveGame.World` 是场景快照（`StoryWorldViewSnapshot`）；Godot 版还没有世界快照系统，
@@ -699,8 +701,8 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 
 - **技能格恒禁用**：战斗施法系统未迁，技能格 `enabled=false`——与原版「无战斗系统时」
   同款行为；施法迁入后按 `combat.skillSlotAvailable`＋蓝量接线。
-- **物品冷却暂无**：恢复药的 `session.recovery.cooldown` 要等恢复域迁完；冷却扇形
-  （`paintFan` 的深色扇形＋亮边）届时一并补。
+- **物品冷却扇形还没画**：`session.recovery.cooldown()` 已经迁完（`RecoveryItems.Cooldown`），
+  但快捷格上的深色扇形＋亮边（原版 `paintFan`）还没接；现在只有「还在冷却」的文字提示。
 - **数量角标字号 15**（原版 18 号带按内容缩放，Godot Label 没有现成的自动缩字号）。
 - **按下态的指针拖出**：原版有全局 `pointerup` 清理，Godot `ButtonUp` 只在按钮上释放时
   弹起；拖出再松开会留高亮到下一次按下。
@@ -860,7 +862,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 - **战斗本体还是竞技场那套**（追击 + 普攻，没有技能、仇恨、刷怪计时），只是现在也会在
   正式地图里跑；倒下按 `RevivePlayer` 原地满血站起。
 - ~~开箱音效缺席~~：**已补**（本轮音频系统，`_audio?.Ui("chestOpen")` 在 `OpenChest` 里）。
-- **泉水、灵魂治疗师、宝箱里的 `collectAll`** 仍缺席：前两者要泉水系统与治疗流程，
+- ~~泉水~~：**已补**，见「本轮：泉水与恢复药」；灵魂治疗师与宝箱里的 `collectAll` 仍缺席，
   `collectAll` 属于剧情接管前的清理（见待迁移）。
 - **`objective`／`hint` 字段仍没解析**：原版交互候选的优先级与商人的 `!objective` 判定
   都读它们，这一轮只补了宝箱需要的那几个字段。
@@ -2127,8 +2129,8 @@ A/B 过：去掉 `CheckExits` 的守卫即复现（舞台被释放、正式世�
 - **剧本命令已实现**：任务状态、旗标、物品给收、金钱给收、世界可见性（`world`）、
   队伍加入／离队、切换操控、改生命魔法、穿脱装备与「卸下并销毁」（本轮补）。
   仍记进跳过清单的是 `item-drop`（要地面掉落）、`skill`（要技能系统）、`map-visible`（要地图可见性系统）。
-- 地图人物是静止的，没有巡逻；交互已接（按 E）：任务与闲话、商人开店、融合器开合成台、开宝箱；
-  泉水、灵魂治疗师还没挂。
+- 地图人物是静止的，没有巡逻；交互已接（按 E）：任务与闲话、商人开店、融合器开合成台、开宝箱、
+  喝泉水（正向朝着才喝得到，喝空变水井）；灵魂治疗师还没挂。
 - 颜色减淡用 CPU 合成，只影响全项目 3 处使用它的景物；如果以后用量变大，应改成着色器。
 
 ### 任务与主线相关的差异
