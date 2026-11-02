@@ -86,7 +86,9 @@ run.Case("斜走被挡住一轴时，另一轴仍然滑出去", () =>
         "..#",
         "..#",
     ]);
-    var moved = MovementSolver.Step(grid, new Vec2(24, 8), new Vec2(4, 4));
+    // 半径按角色半宽（8）算：脚点 24 时右缘贴着第 2 列的墙，再往右就进墙。
+    // 默认的 4 是地形判定的半径（原版 TERRAIN_RADIUS），不用于身体。
+    var moved = MovementSolver.Step(grid, new Vec2(24, 8), new Vec2(4, 4), 8f);
     run.Equal(0f, moved.X, "横轴应被墙挡住");
     run.Equal(4f, moved.Y, "纵轴应照常前进");
 });
@@ -1213,7 +1215,7 @@ run.Case("world 命令解析：place/remove/visibility/travel 全部落到 sink"
     {"type":"world","command":{"kind":"actor-visibility","map":"silent-cave-depths","actor":"earl-grafton","characterId":"npc-109","visible":false}}
     """));
     executor.Apply(Parse("""
-    {"type":"world","command":{"kind":"travel","map":"shadow-camp","x":264,"y":344,"facing":"south"}}
+    {"type":"world","command":{"kind":"travel","destination":{"map":"shadow-camp","x":264,"y":344,"facing":"south"}}}
     """));
     executor.Apply(Parse("""{"type":"world","command":{"kind":"audio-bgm","track":"x"}}"""));
 
@@ -3614,10 +3616,11 @@ run.Case("读槽三态：空、坏内容、版本不符按原版口径", () =>
         """{"format":32,"summary":{"classId":"dark-knight","mapId":"shadow-camp","level":1},"session":{},"world":{}}""";
     run.True(slots.Peek(0) is SlotSummaryReading.Empty, "format 32 不在可读清单里按空槽显示");
 
-    // 比可读范围更新的版本同样按空槽（37 之后是未来版本）。
+    // 比可读范围更新的版本同样按空槽（当前格式之后就是未来版本）。
     storage.Items["inotia4.story.v1.slot0"] =
-        """{"format":38,"summary":{"classId":"dark-knight","mapId":"shadow-camp","level":1},"session":{},"world":{}}""";
-    run.True(slots.Peek(0) is SlotSummaryReading.Empty);
+        "{\"format\":" + (SaveGameStore.SaveFormat + 1) +
+        ",\"summary\":{\"classId\":\"dark-knight\",\"mapId\":\"shadow-camp\",\"level\":1},\"session\":{},\"world\":{}}";
+    run.True(slots.Peek(0) is SlotSummaryReading.Empty, "比当前格式更新的版本按空槽显示");
 
     storage.Items["inotia4.story.v1.slot0"] =
         """{"format":"37","summary":{"classId":"dark-knight","mapId":"shadow-camp","level":1},"session":{},"world":{}}""";
@@ -3662,7 +3665,7 @@ run.Case("写读改擦：覆盖沿用旧名、改名过滤、缓存随写失效"
     run.Throws(() => slots.Rename(0, "x"), "这个存档槽里没有可以改名的存档");
 });
 
-run.Case("升级链 33→37：版本逐级推进，34→35 把同一技能收敛到最后一格", () =>
+run.Case("升级链 33→当前格式：版本逐级推进，34→35 把同一技能收敛到最后一格", () =>
 {
     var game = MakeGame();
     game.Format = 33;
@@ -3678,7 +3681,7 @@ run.Case("升级链 33→37：版本逐级推进，34→35 把同一技能收敛
     ];
 
     var upgraded = SavedGameUpgrades.Upgrade(game);
-    run.Equal(SaveGameStore.SaveFormat, upgraded.Format, "33→34→35→36→37 逐级推进");
+    run.Equal(SaveGameStore.SaveFormat, upgraded.Format, "旧版本逐级推进到当前格式");
 
     var row = upgraded.Session.Bag.Shortcuts[0].Row;
     run.Null(row[0], "第一次登记的 slash 被最后一次覆盖");
@@ -3689,7 +3692,7 @@ run.Case("升级链 33→37：版本逐级推进，34→35 把同一技能收敛
 
     run.Throws(() => SavedGameUpgrades.Upgrade(new SaveGame { Format = 32 }),
         "存档版本不受支持");
-    run.Throws(() => SavedGameUpgrades.Upgrade(new SaveGame { Format = 38 }),
+    run.Throws(() => SavedGameUpgrades.Upgrade(new SaveGame { Format = SaveGameStore.SaveFormat + 1 }),
         "存档版本不受支持", "未来版本同样拒绝");
 });
 
@@ -5410,9 +5413,10 @@ run.Case("魔力宝石掉落与派发收尾：阈值、方向回退、破隐次�
     run.True(landed is not null, "过阈值线就掉落");
     run.Equal(110, landed!.X, "按方向 a 的偏移落在 (110,100)");
 
-    // 第一个方向不可达 → 回退到第二个方向；全部不可达 → 不掉。
+    // 第一个方向不可达 → 回退到第二个方向。
     run.Equal(90, Roll(pickup, [0.0], point => point.X < 100)!.X, "回退到方向 b");
-    run.True(Roll(pickup, [0.0], _ => false) is null, "没有可达方向就不掉");
+    // 全部不可达时原版仍然返回最后一次尝试的落点（`return landing`）：宝石会落地，只是捡不到。
+    run.Equal(90, Roll(pickup, [0.0], _ => false)!.X, "全部不可达也留下落点");
 
     // 骰值越过阈值线（1+999 ≥ 10）不掉；伤害为零不掉；武器没有阈值不掉。
     run.True(Roll(pickup, [0.999], _ => true) is null, "越过阈值线不掉");
