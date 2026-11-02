@@ -1029,8 +1029,8 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
   `Session.Interact` 校验本次进图／可见性后记目标并按 `removeAfterInteraction` 撤下，
   `StoryDirector.HealthChanged` 提供 30% 血量门（含致死一击）。
   战斗回调已接：`WorldScene.DamageEnemy` 先把「拟扣后的血量」交给剧情，被接管就至少留 1 点生命，
-  换人成功时撤下源怪并摆出可交互角色。**`health-below-30` 事件分支只保留生命、不排演事件**——
-  战斗中的演出派发还没接，见 `MIGRATION_REVIEW.md`。
+  换人成功时撤下源怪并摆出可交互角色；`health-below-30` 事件分支会在本帧结算完后排演
+  （领先记「已开演」，同一串多段伤害不会重复排），演出期间 `CanControl` 为假、战斗自动暂停。
 - **强制的 `activeQuest` 生成点**：战役里的 `CampaignEnemyPlacement`（`campaign.json` 的敌人摆放）
   还没解析，世界名册的 `questSpawns` 现在恒为空表。
 - **敌人不挡路**：原版敌人有碰撞体，这里只有外观与血条，玩家可以从怪身上走过去。
