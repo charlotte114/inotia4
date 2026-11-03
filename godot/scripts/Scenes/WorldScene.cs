@@ -2972,6 +2972,25 @@ public partial class WorldScene : Node2D
                  $"毒 {procs.PoisonStrikeChance}");
         ok &= attackSpeed >= 1000 && maxHealth > 0;
 
+        // —— 攻击中推杆不移动（原版 attackState!=='idle' return；出手未落完时摇杆打断无效）。
+        if (_playerCombat is { } swingController)
+        {
+            target.Position = new Vector2(_position.X + 14f, _position.Y);
+            PlayerAttack();
+            for (var guard = 0; guard < 30 && !CombatRuntime.HasPendingBasicStrike(PlayerCombatId); guard += 1)
+                UpdateCombat(0.06f);
+            if (CombatRuntime.HasPendingBasicStrike(PlayerCombatId))
+            {
+                var before = _position;
+                for (var step = 0; step < 12; step += 1) StepPlayerMotion(new Vec2(0.6f, 0.8f), 1f / 60f);
+                var stayed = (before - _position).Length < 0.001f;
+                var stillAttacking = PlayerActionState == CombatState.Attacking;
+                ok &= stayed && stillAttacking;
+                GD.Print($"[attackcheck] 攻击中推杆：位置不动={stayed}，动作保持 {PlayerActionState}（出手未落完时摇杆打断无效）");
+            }
+            for (var guard = 0; guard < 60 && PlayerActionState != CombatState.Idle; guard += 1) UpdateCombat(0.06f);
+        }
+
         // —— 移动清目标：打完一只走开再点普攻，应就近重新选敌，而不是追回上一只
         //（原版摇杆一动 clearTarget；此前移植漏了玩家这一侧，会寻路追回最初的目标）。
         if (_playerCombat is { } attackController)
@@ -10240,10 +10259,26 @@ public partial class WorldScene : Node2D
             _route = null;
             _combatApproach = null;
             _heroFollow = null;
-            // 摇杆一动就清当前目标（原版 world-scene.ts:1726 的 clearTarget）：
-            // 下一次普攻在攻击范围内重新选敌，而不是寻路追回上一个打过的目标。
-            // 普攻出手还没落完时不清（原版 hasPendingBasicStrike 的保护），连招不断。
-            if (!CombatRuntime.HasPendingBasicStrike(ControlledId)) CombatRuntime.ClearSelection(ControlledId);
+
+            // 原版 world-scene.ts:1715-1733 的三道闸：
+            // ① 技能动作进行中（含技能的自动接近）整段跳过——技能不被摇杆打断；
+            // ② 摇杆一动 cancelAttack＋clearTarget＋Conditions.ClearTemporary
+            //    （普攻出手没落完时都是空操作，hasPendingBasicStrike 保护，连招不断）；
+            // ③ 动作没回到 idle 之前方向输入不移动（attackState!=='idle' return）——
+            //    挥砍间隙没有待落出手时，推杆可以直接打断剩余动作。
+            if (CombatRuntime.IsCastingSkill(ControlledId)) return;
+            if (!CombatRuntime.HasPendingBasicStrike(ControlledId))
+            {
+                CombatRuntime.CancelAttack(ControlledId);
+                Conditions.ClearTemporary(ControlledId);
+                CombatRuntime.ClearSelection(ControlledId);
+            }
+            if (CombatRuntime.ActionState(ControlledId) != CombatState.Idle)
+            {
+                _player.UpdateMotion(Vec2.Zero, false);
+                return;
+            }
+
             var moved = Move(axis * (PlayerSpeed * seconds));
             _player.UpdateMotion(axis, moved);
         }
@@ -10291,17 +10326,35 @@ public partial class WorldScene : Node2D
         {
             if (axis.X != 0f || axis.Y != 0f)
             {
-                // 手动推伙伴：按键清掉 AI 的移动意图（他此刻不被 AI 步进，不会抢）。
-                // 移动同样清掉他的当前目标（原版对 controlled 成员走同一条 clearTarget）。
-                if (!CombatRuntime.HasPendingBasicStrike(ControlledId)) CombatRuntime.ClearSelection(ControlledId);
-                allyNode.HaltMotion();
-                var from = new Vec2(allyNode.Position.X, allyNode.Position.Y);
-                var box = allyNode.Definition.Collision;
-                var applied = MovementSolver.Step(_grid, from, axis * (PlayerSpeed * seconds),
-                    body: new Rect(box.X, box.Y, box.Width, box.Height));
-                var moved = applied.X != 0f || applied.Y != 0f;
-                if (moved) allyNode.Position = new Vector2(from.X + applied.X, from.Y + applied.Y);
-                allyNode.UpdateMotion(axis, moved);
+                // 手动推伙伴：与主角同一套闸门（原版 controlled 成员走同一段移动逻辑）——
+                // 技能中整段跳过；摇杆一动 cancelAttack＋清目标；动作没回 idle 不移动。
+                var blocked = CombatRuntime.IsCastingSkill(ControlledId);
+                if (!blocked)
+                {
+                    if (!CombatRuntime.HasPendingBasicStrike(ControlledId))
+                    {
+                        CombatRuntime.CancelAttack(ControlledId);
+                        Conditions.ClearTemporary(ControlledId);
+                        CombatRuntime.ClearSelection(ControlledId);
+                    }
+                    blocked = CombatRuntime.ActionState(ControlledId) != CombatState.Idle;
+                }
+
+                if (blocked)
+                {
+                    allyNode.UpdateMotion(Vec2.Zero, false);
+                }
+                else
+                {
+                    allyNode.HaltMotion();
+                    var from = new Vec2(allyNode.Position.X, allyNode.Position.Y);
+                    var box = allyNode.Definition.Collision;
+                    var applied = MovementSolver.Step(_grid, from, axis * (PlayerSpeed * seconds),
+                        body: new Rect(box.X, box.Y, box.Width, box.Height));
+                    var moved = applied.X != 0f || applied.Y != 0f;
+                    if (moved) allyNode.Position = new Vector2(from.X + applied.X, from.Y + applied.Y);
+                    allyNode.UpdateMotion(axis, moved);
+                }
             }
             else
             {

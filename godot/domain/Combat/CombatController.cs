@@ -335,6 +335,12 @@ public sealed class CombatController
     /// <summary>只读当前选中的目标；语义与 <c>Snapshot().TargetId</c> 相同。</summary>
     public string? SelectedTargetId => _selectedId;
 
+    /// <summary>
+    /// 正在放主动技能（含技能的自动接近）：原版 <c>castingSkill</c>／<c>activeAction()?.skill</c>。
+    /// 摇杆打不断技能，移动输入在这段时间整段跳过。
+    /// </summary>
+    public bool IsCastingSkill => _active?.Skill is not null && _state != CombatState.Idle;
+
     /// <summary>当前动作的目标；没在动作中时为 <c>null</c>。</summary>
     public string? ActiveTargetId => _state == CombatState.Idle ? null : _active?.TargetId;
 

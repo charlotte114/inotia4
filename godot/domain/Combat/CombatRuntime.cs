@@ -227,6 +227,20 @@ public sealed class CombatRuntime
         if (_controllers.TryGetValue(actorId, out var controller)) controller.ClearSelection();
     }
 
+    /// <summary>原版 <c>cancelAttack</c> 的战斗侧：撤掉进行中的动作，不清已打出的效果与目标。</summary>
+    public void CancelAttack(string actorId)
+    {
+        if (_controllers.TryGetValue(actorId, out var controller)) controller.Cancel(false, false);
+    }
+
+    /// <summary>只读动作阶段（原版 <c>actionState()</c>），没有控制器时按 idle。</summary>
+    public CombatState ActionState(string actorId) =>
+        _controllers.TryGetValue(actorId, out var controller) ? controller.ActionState() : CombatState.Idle;
+
+    /// <summary>该角色是否正在放主动技能（原版 <c>castingSkill</c>），技能不被摇杆打断。</summary>
+    public bool IsCastingSkill(string actorId) =>
+        _controllers.TryGetValue(actorId, out var controller) && controller.IsCastingSkill;
+
     public void RemoveActor(string id)
     {
         if (_controllers.TryGetValue(id, out var controller)) controller.Cancel(true);
