@@ -7692,7 +7692,10 @@ public partial class WorldScene : Node2D
     /// </summary>
     private void GrantDefeatExperience(EnemyNode enemy, string? killerId)
     {
-        if (killerId != PlayerCombatId || _party is null) return;
+        // 原版 earnsExperience：队伍成员打的，或队伍成员的召唤物打的，都算这一场战功。
+        var earnsExperience = killerId == PlayerCombatId ||
+                              (killerId is not null && FindEnemy(killerId)?.SummonedBy == PlayerCombatId);
+        if (!earnsExperience || _party is null) return;
         if (Drops.BreakableKindOf(enemy.EnemyInfo.Id) is not null) return;
 
         var heroLevel = _hero?.Level ?? 1;
@@ -7861,6 +7864,73 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
+    /// 拾取一枚魔力宝石（原版 <c>collectMana</c>）：按收集者的魔力上限给全队回蓝。
+    /// 操控者倒下的那一帧仍可能走到宝石上，所以收集者按「操控者 → 上阵顺序」取第一个活人；
+    /// 全灭时返回 <c>false</c>，宝石留在原地。
+    /// </summary>
+    public bool CollectMana(ManaPickupDefinition pickup)
+    {
+        var members = new List<ManaMember>();
+        if (_hero is { } hero) members.Add(new HeroManaMember(hero));
+        foreach (var id in _party?.ActiveIds ?? [])
+        {
+            if (id == PlayerCombatId) continue;
+            if (_party!.Get(id) is { } companion) members.Add(new CompanionManaMember(id, companion));
+        }
+
+        var order = new List<string> { _party?.ControlledId ?? PlayerCombatId };
+        if (_party is not null)
+            foreach (var id in _party.ActiveIds)
+                if (!order.Contains(id)) order.Add(id);
+
+        string? collectorId = null;
+        foreach (var id in order)
+        {
+            var health = id == PlayerCombatId ? _playerHealth : _party?.Get(id)?.Player.Health ?? 0;
+            if (health <= 0) continue;
+            collectorId = id;
+            break;
+        }
+
+        if (collectorId is null) return false;
+        var result = ManaGems.RecoverManaPickup(pickup, members, collectorId);
+        if (result is null) return false;
+
+        // 原版这里还会给每个成员播一次「恢复」表现（outcomes.recover）；
+        // 恢复表现层（飘字/闪光）还没迁，这一轮只出声。
+        _audio?.Ui("heal");
+        return true;
+    }
+
+    /// <summary>主角（角色卡）作为魔力宝石的结算对象。</summary>
+    private sealed class HeroManaMember(BattleCharacter hero) : ManaMember
+    {
+        public string Id => PlayerCombatId;
+
+        public int Health => hero.Player.Health;
+
+        public int Mana => hero.Player.Mana;
+
+        public int MaxMana => hero.Player.MaxMana;
+
+        public void SetMana(int value) => hero.SetMana(value);
+    }
+
+    /// <summary>佣兵作为魔力宝石的结算对象。</summary>
+    private sealed class CompanionManaMember(string id, CompanionMember member) : ManaMember
+    {
+        public string Id => id;
+
+        public int Health => member.Player.Health;
+
+        public int Mana => member.Player.Mana;
+
+        public int MaxMana => member.Player.MaxMana;
+
+        public void SetMana(int value) => member.SetMana(value);
+    }
+
+    /// <summary>
     /// 一份地面奖励入账；无法结算的（例如没有战斗资源接收魔法宝石）返回 false 让掉落留在地上。
     /// </summary>
     private bool ReceiveGroundReward(Drops.DropReward reward)
@@ -7873,8 +7943,10 @@ public partial class WorldScene : Node2D
             case Drops.DropReward.ItemDrop item:
             {
                 var definition = _loader.Items.Items.GetValueOrDefault(item.Item);
-                // 拾取物（魔法宝石之类）要进战斗资源，战斗系统未迁——先留在地上。
-                if (definition is null || definition.IsPickup) return false;
+                if (definition is null) return false;
+                // 拾取物（魔法宝石之类）不进背包，直接结算到战斗资源；收不了就留在地上。
+                if (definition.IsPickup)
+                    return definition.Pickup.AsManaPickup() is { } pickup && CollectMana(pickup);
                 if (item.Instance is not null)
                 {
                     _bag.ReceiveDrop(item.Instance);

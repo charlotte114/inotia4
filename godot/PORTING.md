@@ -1771,6 +1771,21 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 技能单元执行——掷骰按原版消耗，触发后明确记警告。
 （后两项与召唤进世界已在下一轮补上，见「本轮：技能单元结算与技能施放」。）
 
+## 本轮：魔力宝石拾取与召唤物击杀经验（对照 `world-combat.collectMana`／`settleHit` 的 `earnsExperience`）
+
+两处「数据已就位、世界没接线」的欠账：
+
+| 原项目 | 这里 | 说明 |
+|---|---|---|
+| `world-combat.collectMana` | `WorldScene.CollectMana` | 按收集者上限的百分比给全队回蓝；收集者按「操控者 → 上阵顺序」取第一个活人（操控者倒下那一帧仍可能踩到宝石），全灭时返回失败、宝石留在地上 |
+| 地面拾取分流 | `ReceiveGroundReward` 的 `IsPickup` 分支 | 拾取物不进背包，直接结算成战斗资源；收不了就留在原地（原来一律留在地上） |
+| `settleHit` 的 `earnsExperience` | `GrantDefeatExperience` 的判定 | 队伍成员**或队伍成员的召唤物**打死都算战功；原来只认 `killerId == player`，召唤物打死不给经验 |
+
+验证：域测试 **274 条全绿**（+1：宝石拾取的比例、满蓝跳过与全灭收不了）；`--attackcheck` 照常。
+
+**还欠的**：原版拾取后给每个成员播一次「恢复」表现（`outcomes.recover`），恢复表现层未迁，
+这一轮只出了 `heal` 音效。
+
 ## 本轮：佣兵团修正式进被动链（对照 `party-combat.ts`／`world-combat.partyPassives`）
 
 原版角色的常驻修正只有一个组装入口 `memberCombatModifiers`：**职业被动在前、佣兵团技能在后**。

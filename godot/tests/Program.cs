@@ -5431,6 +5431,23 @@ run.Case("魔力宝石掉落与派发收尾：阈值、方向回退、破隐次�
     run.True(ManaGems.RollManaGem(pickup, 13, "weapon", "bow", new Vec2(100, 100), _ => true,
         new Dice([0.0]).Next) is null, "没有阈值不掉");
 
+    // 拾取结算：按收集者上限的比例回蓝，只回没满的成员；全灭时收不了。
+    var members = new List<ManaTestMember>
+    {
+        new("player", 100, 10, 200),
+        new("ally", 50, 50, 100),
+        new("dead", 0, 0, 100),
+    };
+    var recovery = ManaGems.RecoverManaPickup(pickup, [.. members.Cast<ManaMember>()], "player");
+    run.True(recovery is not null, "有活着的收集者就能收");
+    run.Equal(40, recovery!.Amount, "按收集者上限的 20% 算");
+    // 两名活人都没满，所以都算「真正回了蓝」；倒下的人跳过。
+    run.Equal("player,ally", string.Join(",", recovery.Restored), "只回没满的活人");
+    run.Equal("player,ally", string.Join(",", recovery.Effects), "特效给所有被结算到的活人");
+    run.Equal(50, members[0].Mana, "主角回到 10+40");
+    run.Equal(90, members[1].Mana, "盟友按自己上限夹取");
+    run.True(ManaGems.RecoverManaPickup(pickup, [members[2]], "dead") is null, "收集者倒下就收不了");
+
     // 派发收尾：破隐在主体之后摘状态、触发反应；没隐身就只跑主体。
     var log = new List<string>();
     ActionDispatch.Run(true, new ActionDispatchProbe(log));
@@ -9862,4 +9879,18 @@ sealed class TestPartyPort(PartyTestWorld world, string selfId) : IPartyPort
     public int AttackRange() => 4;
 
     public Rect NavigationBounds() => new(0f, 0f, 1024f, 1024f);
+}
+
+/// <summary>魔力宝石用例的可写成员：记录被写回的魔力。</summary>
+file sealed class ManaTestMember(string id, int health, int mana, int maxMana) : ManaMember
+{
+    public string Id => id;
+
+    public int Health => health;
+
+    public int Mana { get; private set; } = mana;
+
+    public int MaxMana => maxMana;
+
+    public void SetMana(int value) => Mana = value;
 }
