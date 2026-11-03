@@ -131,9 +131,8 @@ public sealed partial class StatusHud : Control
         _playerRoot.AddChild(frame);
 
         _level = HudText(17);
-        _level.Position = new Vector2(layout.Level.X + layout.Level.Width / 2f,
-            layout.Level.Y + layout.Level.Height / 2f);
         _playerRoot.AddChild(_level);
+        PlaceLevel(_level, layout.Level);
 
         _health = BuildGauge(_playerRoot, "health", layout.Gauges);
         _mana = BuildGauge(_playerRoot, "mana", layout.Gauges);
@@ -158,9 +157,8 @@ public sealed partial class StatusHud : Control
         root.AddChild(frame);
 
         var level = HudText(14);
-        level.Position = new Vector2(layout.Level.X + layout.Level.Width / 2f,
-            layout.Level.Y + layout.Level.Height / 2f);
         root.AddChild(level);
+        PlaceLevel(level, layout.Level);
 
         var panel = new MemberPanel
         {
@@ -192,7 +190,15 @@ public sealed partial class StatusHud : Control
         _health.Update(controlled.Health, controlled.MaxHealth);
         _mana.Update(controlled.Mana, controlled.MaxMana);
         _experience.Update(controlled.Experience, controlled.NextLevelExperience);
-        if (_level is not null) _level.Text = controlled.Level.ToString();
+        if (_level is not null)
+        {
+            var text = controlled.Level.ToString();
+            if (_level.Text != text)
+            {
+                _level.Text = text;
+                PlaceLevel(_level, _skin.Player.Level);
+            }
+        }
 
         var members = _readMembers();
         for (var index = 0; index < _panels.Count; index++)
@@ -212,7 +218,12 @@ public sealed partial class StatusHud : Control
             var texture = _texture(living ? portrait ?? _skin.Assets.GetValueOrDefault("member-portrait")
                 : _skin.Assets.GetValueOrDefault(id == "player" ? "player-portrait-down" : "member-portrait-down"));
             if (texture is not null) panel.Portrait.Texture = texture;
-            panel.Level.Text = values.Level.ToString();
+            var levelText = values.Level.ToString();
+            if (panel.Level.Text != levelText)
+            {
+                panel.Level.Text = levelText;
+                PlaceLevel(panel.Level, _skin.Member.Level);
+            }
             panel.Health.Update(values.Health, values.MaxHealth);
             panel.Mana.Update(values.Mana, values.MaxMana);
             panel.Experience.Update(values.Experience, values.NextLevelExperience);
@@ -247,6 +258,23 @@ public sealed partial class StatusHud : Control
         root.AddChild(gauge.Start);
         root.AddChild(gauge.End);
         return gauge;
+    }
+
+    /// <summary>
+    /// 等级数字摆到框心：原版是 <c>setOrigin(.5)</c> 居中，再按框内空余（宽高各留 4 像素）
+    /// 等比缩小。Godot 的 Label 没有 setOrigin，就按实测文字尺寸反推左上角。
+    /// </summary>
+    private static void PlaceLevel(Label label, Domain.Content.StatusRectSkin rect)
+    {
+        var text = label.GetMinimumSize();
+        var scale = Math.Min(1f, Math.Min(
+            (rect.Width - 4f) / Math.Max(1f, text.X),
+            (rect.Height - 4f) / Math.Max(1f, text.Y)));
+        scale = Math.Max(0.1f, scale);
+        label.Scale = new Vector2(scale, scale);
+        label.Position = new Vector2(
+            rect.X + (rect.Width - text.X * scale) / 2f,
+            rect.Y + (rect.Height - text.Y * scale) / 2f);
     }
 
     private static Label HudText(int size) => new()
