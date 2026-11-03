@@ -145,16 +145,20 @@ public sealed class GroundLootStore
 
     public IReadOnlyList<GroundDrop> ForMap(string map) => OnMap(map).Select(Clone).ToList();
 
-    /// <summary>附近 12px 内的落地掉落：只有一张共享背包，谁走过来都能拾取。</summary>
+    /// <summary>
+    /// 附近 12px 内的落地掉落：只有一张共享背包，谁走过来都能拾取。
+    /// <paramref name="reject"/> 收到没能收下的掉落（回调返回 false，东西留在地上），
+    /// 界面用它把「捡不起来」的也摆出来。
+    /// </summary>
     public IReadOnlyList<GroundDrop> CollectNearby(string map, float x, float y,
-        Func<Drops.DropReward, bool> collect)
+        Func<Drops.DropReward, bool> collect, Action<GroundDrop>? reject = null)
     {
         var nearby = OnMap(map).Where(drop => drop.Flight is null &&
             Math.Abs(drop.X - x) <= GroundPickupRadiusPx && Math.Abs(drop.Y - y) <= GroundPickupRadiusPx);
         var taken = new List<GroundDrop>();
         foreach (var drop in nearby)
         {
-            if (!collect(CloneReward(drop.Reward))) continue;
+            if (!collect(CloneReward(drop.Reward))) { reject?.Invoke(drop); continue; }
             _drops.Remove(drop.Id);
             Untrack(drop);
             taken.Add(Clone(drop));

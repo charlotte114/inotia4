@@ -86,6 +86,13 @@ public partial class WorldScene : Node2D
     private ulong _lootHudUntilMs;
     private readonly Dictionary<string, int> _lootTally = new();
     private int _lootMoney;
+
+    /// <summary>没能收下的掉落（键是「原因|名称」）：显示在拾取行下面，颜色区分。</summary>
+    private Label _lootMissedHud = null!;
+    private readonly Dictionary<string, int> _lootMissed = new();
+
+    /// <summary>本窗口里已经记过账的掉落 id：掉落捡不起来时每帧都会重试，同一件只记一次。</summary>
+    private readonly HashSet<string> _lootMissedSeen = new();
     private InotiaStory.Rendering.GroundLootView _groundLootView = null!;
     private int _groundLootRevision = -1;
     private ActionControls _actionControls = null!;
@@ -4217,6 +4224,7 @@ public partial class WorldScene : Node2D
         SetHudLine(_questHud, QuestHud());
         SetHudLine(_hintHud, $"{InteractionHud()}{BagHud()}{ShopHud()}");
         SetHudLine(_lootHud, LootHud());
+        SetHudLine(_lootMissedHud, LootMissedHud());
 
         // 操作区只在「世界可操控」时露出：菜单面板、对话框、选项、弹窗与剧情演出都收起。
         if (_actionControls is not null)
@@ -4914,6 +4922,8 @@ public partial class WorldScene : Node2D
         // 拾取记录是「这一张图」的事，换图就清，别把上一张图的收获带过来。
         _lootTally.Clear();
         _lootMoney = 0;
+        _lootMissed.Clear();
+        _lootMissedSeen.Clear();
         _lootHudUntilMs = 0;
 
         // 命中反馈（数字、冲击、震屏）由地图持有：动作结束或被打断都不会提前销毁已出现的数字。
@@ -9229,7 +9239,14 @@ public partial class WorldScene : Node2D
     private void CollectGroundLoot()
     {
         var picked = _session.GroundLoot.CollectNearby(_map.Id, _position.X, _position.Y,
-            ReceiveGroundReward);
+            ReceiveGroundReward,
+            drop =>
+            {
+                // 掉落捡不起来会一直留在地上、每帧重试；同一件在一个窗口里只记一次账。
+                if (!_lootMissedSeen.Add(drop.Id)) return;
+                RecordMissed(drop.Reward);
+                _lootHudUntilMs = Time.GetTicksMsec() + 5000;
+            });
         if (picked.Count == 0) return;
 
         // 捡走的若是任务物品，生成器据此决定「一次性作废」还是「过一会儿再刷」。
@@ -9265,21 +9282,62 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>左上角的拾取行：窗口内还没过期就把汇总摆出来，过期清空并整行收起。</summary>
+    /// <summary>5 秒窗口到期：两条拾取记录（收到／没收到）一起清空收起。</summary>
+    private void ExpireLootWindow()
+    {
+        if ((_lootTally.Count == 0 && _lootMoney == 0 && _lootMissed.Count == 0) ||
+            Time.GetTicksMsec() <= _lootHudUntilMs) return;
+
+        _lootTally.Clear();
+        _lootMoney = 0;
+        _lootMissed.Clear();
+        _lootMissedSeen.Clear();
+    }
+
     private string LootHud()
     {
+        ExpireLootWindow();
         if (_lootTally.Count == 0 && _lootMoney == 0) return string.Empty;
-        if (Time.GetTicksMsec() > _lootHudUntilMs)
-        {
-            _lootTally.Clear();
-            _lootMoney = 0;
-            return string.Empty;
-        }
 
         var parts = new List<string>();
         foreach (var (name, count) in _lootTally)
             parts.Add(count > 1 ? $"{name} ×{count}" : name);
         if (_lootMoney > 0) parts.Add($"+{_lootMoney} 金币");
         return "拾取  " + string.Join("　", parts);
+    }
+
+    /// <summary>拾取行下面的「没能收下」行：按原因分组（魔力已满／背包已满…），与拾取行同窗过期。</summary>
+    private string LootMissedHud()
+    {
+        ExpireLootWindow();
+        if (_lootMissed.Count == 0) return string.Empty;
+
+        var groups = new List<string>();
+        foreach (var group in _lootMissed.GroupBy(pair => pair.Key.Split('|', 2)[0]))
+        {
+            var items = group.Select(pair =>
+            {
+                var name = pair.Key.Split('|', 2)[1];
+                return pair.Value > 1 ? $"{name} ×{pair.Value}" : name;
+            });
+            groups.Add(group.Key + "　" + string.Join("　", items));
+        }
+
+        return string.Join("　／　", groups);
+    }
+
+    /// <summary>一件掉落没能收下：记下原因与名称（原因来自为什么收不下）。</summary>
+    private void RecordMissed(Drops.DropReward reward)
+    {
+        if (reward is not Drops.DropReward.ItemDrop item) return;
+
+        var definition = _loader.Items.Items.GetValueOrDefault(item.Item);
+        var reason = definition is null ? "无法拾取"
+            : definition.IsPickup ? "魔力已满"
+            : "背包已满";
+        var name = definition?.Name ?? item.Item;
+        var key = reason + "|" + name;
+        _lootMissed[key] = _lootMissed.GetValueOrDefault(key) + Math.Max(1, item.Instance?.Quantity ?? 1);
     }
 
     /// <summary>掉落库有变化时重建地面视图（拾取、新增都会推 revision）。</summary>
@@ -10319,6 +10377,9 @@ public partial class WorldScene : Node2D
 
         _lootHud = CreateHudLabel(15, new Color(1f, 0.85f, 0.48f));
         hudColumn.AddChild(_lootHud);
+
+        _lootMissedHud = CreateHudLabel(15, new Color(0.92f, 0.59f, 0.53f));
+        hudColumn.AddChild(_lootMissedHud);
 
         // 键位／画面／操作方式三份偏好都存 user://（原版是 localStorage）。
         // 摇杆要用到键位与移动方式，所以先建偏好再建控件。
