@@ -75,6 +75,8 @@ public partial class StatusPanel : Control
     /// <summary>顶部页签栏（原版画在 surface 上、内容块之外），单独一层便于每次重画清掉。</summary>
     private Control _tabs = null!;
 
+    private ColorRect _backdrop = null!;
+
     private Control? _modal;
 
     /// <summary>是否停在加点视图（原版 <c>this.adjusting</c>）。</summary>
@@ -108,8 +110,14 @@ public partial class StatusPanel : Control
         _canvas = new Control { Name = "Canvas", MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_canvas);
 
-        // 这一页不铺整屏遮罩：原本照原版盖了一层 65% 黑，用户要求去掉，直接露出世界画面。
-        // （原版 `story-ui.ts` 的 backdrop 只在菜单开着时显示，其余页面仍有，见 PORTING.md。）
+        _backdrop = new ColorRect
+        {
+            Name = "Backdrop",
+            Color = new Color(0f, 0f, 0f, .65f),
+            MouseFilter = MouseFilterEnum.Ignore,
+            Size = new Vector2(DesignWidth, DesignHeight),
+        };
+        _canvas.AddChild(_backdrop);
 
         _tabs = new Control
         {
