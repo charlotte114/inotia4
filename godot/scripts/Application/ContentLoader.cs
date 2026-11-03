@@ -17,233 +17,233 @@ namespace InotiaStory.Application;
 /// </summary>
 public sealed class ContentLoader
 {
-    private static readonly JsonSerializerOptions Options = CreateOptions();
+	private static readonly JsonSerializerOptions Options = CreateOptions();
 
-    /// <summary>
-    /// 技能动作里的联合类型要靠判别字段派发，转换器统一在域层登记，
-    /// 免得加载器与测试用两套解析行为（<c>battle.json</c> 的 <c>action</c> 就在同一份文件里）。
-    /// </summary>
-    private static JsonSerializerOptions CreateOptions()
-    {
-        var options = new JsonSerializerOptions
-        {
-            AllowTrailingCommas = true,
-            ReadCommentHandling = JsonCommentHandling.Skip,
-        };
-        InotiaStory.Domain.Combat.SkillActionJson.Configure(options);
-        return options;
-    }
+	/// <summary>
+	/// 技能动作里的联合类型要靠判别字段派发，转换器统一在域层登记，
+	/// 免得加载器与测试用两套解析行为（<c>battle.json</c> 的 <c>action</c> 就在同一份文件里）。
+	/// </summary>
+	private static JsonSerializerOptions CreateOptions()
+	{
+		var options = new JsonSerializerOptions
+		{
+			AllowTrailingCommas = true,
+			ReadCommentHandling = JsonCommentHandling.Skip,
+		};
+		InotiaStory.Domain.Combat.SkillActionJson.Configure(options);
+		return options;
+	}
 
-    private WorldIndex? _world;
-    private BattleContent? _battle;
-    private SkillCatalog? _skills;
-    private CharacterStatsCatalog? _stats;
-    private ItemCatalog? _items;
-    private WardrobeCatalog? _wardrobe;
-    private CampaignContent? _campaign;
-    private CraftingCatalog? _crafting;
-    private ShopCatalog? _shops;
-    private MenuPanelsCatalog? _menuPanels;
-    private ControlSkinCatalog? _controlSkin;
+	private WorldIndex? _world;
+	private BattleContent? _battle;
+	private SkillCatalog? _skills;
+	private CharacterStatsCatalog? _stats;
+	private ItemCatalog? _items;
+	private WardrobeCatalog? _wardrobe;
+	private CampaignContent? _campaign;
+	private CraftingCatalog? _crafting;
+	private ShopCatalog? _shops;
+	private MenuPanelsCatalog? _menuPanels;
+	private ControlSkinCatalog? _controlSkin;
 
-    private SpringCatalog? _springs;
-    private StatusHudSkin? _statusHud;
-    private StoryInterfaceAssets? _interface;
-    private StoryClassCatalog? _storyClasses;
-    private CompanionCatalog? _companions;
-    private AudioCatalog? _audio;
-    private readonly Dictionary<string, MapDefinition> _maps = new();
+	private SpringCatalog? _springs;
+	private StatusHudSkin? _statusHud;
+	private StoryInterfaceAssets? _interface;
+	private StoryClassCatalog? _storyClasses;
+	private CompanionCatalog? _companions;
+	private AudioCatalog? _audio;
+	private readonly Dictionary<string, MapDefinition> _maps = new();
 
-    public WorldIndex World => _world ??= Read<WorldIndex>("content/world.json");
+	public WorldIndex World => _world ??= Read<WorldIndex>("content/world.json");
 
-    /// <summary>角色数值表（1.5MB），同样按需加载。</summary>
-    public CharacterStatsCatalog Stats => _stats ??= Read<CharacterStatsCatalog>("content/character-stats.json");
+	/// <summary>角色数值表（1.5MB），同样按需加载。</summary>
+	public CharacterStatsCatalog Stats => _stats ??= Read<CharacterStatsCatalog>("content/character-stats.json");
 
-    /// <summary>物品表：装备身份、可装备职业、职业初始装备。</summary>
-    public ItemCatalog Items => _items ??= Read<ItemCatalog>("content/items.json");
+	/// <summary>物品表：装备身份、可装备职业、职业初始装备。</summary>
+	public ItemCatalog Items => _items ??= Read<ItemCatalog>("content/items.json");
 
-    /// <summary>
-    /// 换装目录：每对武器的人物动作与普攻配方、装备外观、伙伴外观。
-    /// 战斗侧按它取「当前装备的普攻」（原版 <c>app.wardrobe</c>）。
-    /// </summary>
-    public WardrobeCatalog Wardrobe => _wardrobe ??= Read<WardrobeCatalog>("content/wardrobe.json");
+	/// <summary>
+	/// 换装目录：每对武器的人物动作与普攻配方、装备外观、伙伴外观。
+	/// 战斗侧按它取「当前装备的普攻」（原版 <c>app.wardrobe</c>）。
+	/// </summary>
+	public WardrobeCatalog Wardrobe => _wardrobe ??= Read<WardrobeCatalog>("content/wardrobe.json");
 
-    /// <summary>
-    /// 剧情内容（9.5MB：693 段脚本、505 个任务）。整包解析约一百多毫秒，
-    /// 所以只在要开新游戏或进剧本时加载。
-    /// </summary>
-    public CampaignContent Campaign => _campaign ??= Read<CampaignContent>("content/campaign.json");
+	/// <summary>
+	/// 剧情内容（9.5MB：693 段脚本、505 个任务）。整包解析约一百多毫秒，
+	/// 所以只在要开新游戏或进剧本时加载。
+	/// </summary>
+	public CampaignContent Campaign => _campaign ??= Read<CampaignContent>("content/campaign.json");
 
-    /// <summary>
-    /// 战斗内容（4.6MB）。只在需要时加载——整包解析要一两秒，
-    /// 普通跑图不该为它买单。
-    /// </summary>
-    public BattleContent Battle => _battle ??= Read<BattleContent>("content/battle.json");
+	/// <summary>
+	/// 战斗内容（4.6MB）。只在需要时加载——整包解析要一两秒，
+	/// 普通跑图不该为它买单。
+	/// </summary>
+	public BattleContent Battle => _battle ??= Read<BattleContent>("content/battle.json");
 
-    /// <summary>
-    /// 技能表与职业表（与 <see cref="BattleContent"/> 同一个文件里的 <c>skills</c>／<c>classes</c>）。
-    /// 解析后立刻编译每门技能的展示行——原版也是建目录时跑一次 <c>compileSkillDisplay</c>，
-    /// 内容对不上就在这一步报出来，而不是等界面画到一半。
-    /// </summary>
-    public SkillCatalog Skills
-    {
-        get
-        {
-            if (_skills is not null) return _skills;
-            var catalog = Read<SkillCatalog>("content/battle.json");
-            catalog.Prepare();
-            return _skills = catalog;
-        }
-    }
+	/// <summary>
+	/// 技能表与职业表（与 <see cref="BattleContent"/> 同一个文件里的 <c>skills</c>／<c>classes</c>）。
+	/// 解析后立刻编译每门技能的展示行——原版也是建目录时跑一次 <c>compileSkillDisplay</c>，
+	/// 内容对不上就在这一步报出来，而不是等界面画到一半。
+	/// </summary>
+	public SkillCatalog Skills
+	{
+		get
+		{
+			if (_skills is not null) return _skills;
+			var catalog = Read<SkillCatalog>("content/battle.json");
+			catalog.Prepare();
+			return _skills = catalog;
+		}
+	}
 
-    /// <summary>合成目录（两档混沌）。很小，但只在打开合成台时才解析。</summary>
-    public CraftingCatalog Crafting
-    {
-        get
-        {
-            if (_crafting is not null) return _crafting;
+	/// <summary>合成目录（两档混沌）。很小，但只在打开合成台时才解析。</summary>
+	public CraftingCatalog Crafting
+	{
+		get
+		{
+			if (_crafting is not null) return _crafting;
 
-            var path = ContentRoot.Resolve("content/crafting.json");
-            if (!File.Exists(path)) throw new FileNotFoundException("找不到内容文件：content/crafting.json", path);
+			var path = ContentRoot.Resolve("content/crafting.json");
+			if (!File.Exists(path)) throw new FileNotFoundException("找不到内容文件：content/crafting.json", path);
 
-            using var document = JsonDocument.Parse(File.ReadAllText(path), new JsonDocumentOptions
-            {
-                AllowTrailingCommas = true,
-                CommentHandling = JsonCommentHandling.Skip,
-            });
+			using var document = JsonDocument.Parse(File.ReadAllText(path), new JsonDocumentOptions
+			{
+				AllowTrailingCommas = true,
+				CommentHandling = JsonCommentHandling.Skip,
+			});
 
-            _crafting = CraftingCatalog.Parse(document.RootElement);
-            _crafting.Validate(Items);
-            return _crafting;
-        }
-    }
+			_crafting = CraftingCatalog.Parse(document.RootElement);
+			_crafting.Validate(Items);
+			return _crafting;
+		}
+	}
 
-    /// <summary>
-    /// 商店表（18 家店 + 662 条装备模板，约 1MB）。档位变体的派生要读角色数值表，
-    /// 所以解析时把 <see cref="Stats"/> 一起带过去。只在第一次走进商店时解析。
-    /// </summary>
-    public ShopCatalog Shops
-    {
-        get
-        {
-            if (_shops is not null) return _shops;
+	/// <summary>
+	/// 商店表（18 家店 + 662 条装备模板，约 1MB）。档位变体的派生要读角色数值表，
+	/// 所以解析时把 <see cref="Stats"/> 一起带过去。只在第一次走进商店时解析。
+	/// </summary>
+	public ShopCatalog Shops
+	{
+		get
+		{
+			if (_shops is not null) return _shops;
 
-            var path = ContentRoot.Resolve("content/shops.json");
-            if (!File.Exists(path)) throw new FileNotFoundException("找不到内容文件：content/shops.json", path);
+			var path = ContentRoot.Resolve("content/shops.json");
+			if (!File.Exists(path)) throw new FileNotFoundException("找不到内容文件：content/shops.json", path);
 
-            using var document = JsonDocument.Parse(File.ReadAllText(path), new JsonDocumentOptions
-            {
-                AllowTrailingCommas = true,
-                CommentHandling = JsonCommentHandling.Skip,
-            });
+			using var document = JsonDocument.Parse(File.ReadAllText(path), new JsonDocumentOptions
+			{
+				AllowTrailingCommas = true,
+				CommentHandling = JsonCommentHandling.Skip,
+			});
 
-            return _shops = ShopCatalog.Parse(document.RootElement, Stats);
-        }
-    }
+			return _shops = ShopCatalog.Parse(document.RootElement, Stats);
+		}
+	}
 
-    /// <summary>菜单面板图与十个装备槽的落点。只有 100 多 KB，打开背包时解析一次。</summary>
-    public MenuPanelsCatalog MenuPanels => _menuPanels ??= Read<MenuPanelsCatalog>("content/menu-panels.json");
+	/// <summary>菜单面板图与十个装备槽的落点。只有 100 多 KB，打开背包时解析一次。</summary>
+	public MenuPanelsCatalog MenuPanels => _menuPanels ??= Read<MenuPanelsCatalog>("content/menu-panels.json");
 
-    /// <summary>
-    /// 掉落目录（敌人/宝箱/景物/任务掉落与池子），读入即做全量校验——
-    /// 校验过的目录才能参与结算，与原版 <c>parseDrops</c> 同一口径。
-    /// </summary>
-    public Drops.DropCatalog Drops
-    {
-        get
-        {
-            if (_drops is not null) return _drops;
+	/// <summary>
+	/// 掉落目录（敌人/宝箱/景物/任务掉落与池子），读入即做全量校验——
+	/// 校验过的目录才能参与结算，与原版 <c>parseDrops</c> 同一口径。
+	/// </summary>
+	public Drops.DropCatalog Drops
+	{
+		get
+		{
+			if (_drops is not null) return _drops;
 
-            var path = ContentRoot.Resolve("content/drops.json");
-            if (!File.Exists(path)) throw new FileNotFoundException("找不到内容文件：content/drops.json", path);
+			var path = ContentRoot.Resolve("content/drops.json");
+			if (!File.Exists(path)) throw new FileNotFoundException("找不到内容文件：content/drops.json", path);
 
-            using var document = JsonDocument.Parse(File.ReadAllText(path), new JsonDocumentOptions
-            {
-                AllowTrailingCommas = true,
-                CommentHandling = JsonCommentHandling.Skip,
-            });
+			using var document = JsonDocument.Parse(File.ReadAllText(path), new JsonDocumentOptions
+			{
+				AllowTrailingCommas = true,
+				CommentHandling = JsonCommentHandling.Skip,
+			});
 
-            return _drops = InotiaStory.Domain.Drops.ParseDrops(
-                document.RootElement, Items, Battle.Enemies.Select(enemy => enemy.Id).ToList());
-        }
-    }
+			return _drops = InotiaStory.Domain.Drops.ParseDrops(
+				document.RootElement, Items, Battle.Enemies.Select(enemy => enemy.Id).ToList());
+		}
+	}
 
-    private Drops.DropCatalog? _drops;
+	private Drops.DropCatalog? _drops;
 
-    /// <summary>
-    /// 泉水目录（5 档 20 条效果）。读入即校验，口径照搬原版 <c>parseSprings</c>——
-    /// 进图时按主角等级换外观、喝的时候按权重掷效果都要它。
-    /// </summary>
-    public SpringCatalog Springs
-    {
-        get
-        {
-            if (_springs is not null) return _springs;
+	/// <summary>
+	/// 泉水目录（5 档 20 条效果）。读入即校验，口径照搬原版 <c>parseSprings</c>——
+	/// 进图时按主角等级换外观、喝的时候按权重掷效果都要它。
+	/// </summary>
+	public SpringCatalog Springs
+	{
+		get
+		{
+			if (_springs is not null) return _springs;
 
-            var path = ContentRoot.Resolve("content/springs.json");
-            if (!File.Exists(path)) throw new FileNotFoundException("找不到内容文件：content/springs.json", path);
+			var path = ContentRoot.Resolve("content/springs.json");
+			if (!File.Exists(path)) throw new FileNotFoundException("找不到内容文件：content/springs.json", path);
 
-            using var document = JsonDocument.Parse(File.ReadAllText(path), new JsonDocumentOptions
-            {
-                AllowTrailingCommas = true,
-                CommentHandling = JsonCommentHandling.Skip,
-            });
+			using var document = JsonDocument.Parse(File.ReadAllText(path), new JsonDocumentOptions
+			{
+				AllowTrailingCommas = true,
+				CommentHandling = JsonCommentHandling.Skip,
+			});
 
-            return _springs = SpringCatalog.Parse(document.RootElement);
-        }
-    }
+			return _springs = SpringCatalog.Parse(document.RootElement);
+		}
+	}
 
-    /// <summary>操作区皮肤（快捷位圆环、槽阴影、换组按钮）。技能页的快捷键登记屏要用。</summary>
-    public ControlSkinCatalog ControlSkin => _controlSkin ??= Read<ControlSkinCatalog>("content/control-skin.json");
+	/// <summary>操作区皮肤（快捷位圆环、槽阴影、换组按钮）。技能页的快捷键登记屏要用。</summary>
+	public ControlSkinCatalog ControlSkin => _controlSkin ??= Read<ControlSkinCatalog>("content/control-skin.json");
 
-    /// <summary>状态 HUD 皮肤（原版 <c>app.statusHud</c>）：主角大面板 + 队友面板的框与槽。</summary>
-    public StatusHudSkin StatusHud => _statusHud ??= Read<StatusHudSkin>("content/status-hud.json");
+	/// <summary>状态 HUD 皮肤（原版 <c>app.statusHud</c>）：主角大面板 + 队友面板的框与槽。</summary>
+	public StatusHudSkin StatusHud => _statusHud ??= Read<StatusHudSkin>("content/status-hud.json");
 
-    /// <summary>剧情界面图（金币图标、对话框边、小地图）。</summary>
-    public StoryInterfaceAssets Interface => _interface ??= Read<StoryInterfaceAssets>("content/story-interface.json");
+	/// <summary>剧情界面图（金币图标、对话框边、小地图）。</summary>
+	public StoryInterfaceAssets Interface => _interface ??= Read<StoryInterfaceAssets>("content/story-interface.json");
 
-    /// <summary>职业表（id → 中文名）。背包等级行与「适合职业」要用。</summary>
-    public StoryClassCatalog StoryClasses => _storyClasses ??= Read<StoryClassCatalog>("content/story-classes.json");
+	/// <summary>职业表（id → 中文名）。背包等级行与「适合职业」要用。</summary>
+	public StoryClassCatalog StoryClasses => _storyClasses ??= Read<StoryClassCatalog>("content/story-classes.json");
 
-    /// <summary>
-    /// 伙伴表（47 个定义 + 逐级成长 + 招募规则 + 佣兵团技能，约 150 KB）。
-    /// 队伍名册建起来时才解析一次。
-    /// </summary>
-    public CompanionCatalog Companions =>
-        _companions ??= Read<CompanionCatalog>("content/companions.json");
+	/// <summary>
+	/// 伙伴表（47 个定义 + 逐级成长 + 招募规则 + 佣兵团技能，约 150 KB）。
+	/// 队伍名册建起来时才解析一次。
+	/// </summary>
+	public CompanionCatalog Companions =>
+		_companions ??= Read<CompanionCatalog>("content/companions.json");
 
-    /// <summary>
-    /// 音频目录（13 首 BGM、170 条音效、武器与怪物反馈表，约 140 KB）。
-    /// 建音频层时才解析一次。
-    /// </summary>
-    public AudioCatalog Audio => _audio ??= Read<AudioCatalog>("content/audio.json");
+	/// <summary>
+	/// 音频目录（13 首 BGM、170 条音效、武器与怪物反馈表，约 140 KB）。
+	/// 建音频层时才解析一次。
+	/// </summary>
+	public AudioCatalog Audio => _audio ??= Read<AudioCatalog>("content/audio.json");
 
-    public MapDefinition LoadMap(string mapId)
-    {
-        if (_maps.TryGetValue(mapId, out var cached)) return cached;
+	public MapDefinition LoadMap(string mapId)
+	{
+		if (_maps.TryGetValue(mapId, out var cached)) return cached;
 
-        var entry = World.Maps.FirstOrDefault(map => map.Id == mapId)
-            ?? throw new KeyNotFoundException($"world.json 里没有地图 {mapId}");
+		var entry = World.Maps.FirstOrDefault(map => map.Id == mapId)
+			?? throw new KeyNotFoundException($"world.json 里没有地图 {mapId}");
 
-        var map = Read<MapDefinition>(entry.File);
-        _maps[mapId] = map;
-        return map;
-    }
+		var map = Read<MapDefinition>(entry.File);
+		_maps[mapId] = map;
+		return map;
+	}
 
-    /// <summary>景物键到 PNG 路径的索引，建一次就够。</summary>
-    public IReadOnlyDictionary<string, string> PropFiles()
-    {
-        var files = new Dictionary<string, string>(World.Props.Length);
-        foreach (var prop in World.Props) files[prop.Key] = prop.File;
-        return files;
-    }
+	/// <summary>景物键到 PNG 路径的索引，建一次就够。</summary>
+	public IReadOnlyDictionary<string, string> PropFiles()
+	{
+		var files = new Dictionary<string, string>(World.Props.Length);
+		foreach (var prop in World.Props) files[prop.Key] = prop.File;
+		return files;
+	}
 
-    private static T Read<T>(string relative) where T : class
-    {
-        var path = ContentRoot.Resolve(relative);
-        if (!File.Exists(path)) throw new FileNotFoundException($"找不到内容文件：{relative}", path);
+	private static T Read<T>(string relative) where T : class
+	{
+		var path = ContentRoot.Resolve(relative);
+		if (!File.Exists(path)) throw new FileNotFoundException($"找不到内容文件：{relative}", path);
 
-        return JsonSerializer.Deserialize<T>(File.ReadAllText(path), Options)
-            ?? throw new InvalidDataException($"内容文件解析结果为空：{relative}");
-    }
+		return JsonSerializer.Deserialize<T>(File.ReadAllText(path), Options)
+			?? throw new InvalidDataException($"内容文件解析结果为空：{relative}");
+	}
 }
