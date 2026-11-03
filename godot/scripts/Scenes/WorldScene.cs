@@ -855,10 +855,12 @@ public partial class WorldScene : Node2D
         LoadMap(snapshot.Location.Map, new Vec2((float)snapshot.Location.X, (float)snapshot.Location.Y), facing);
         SyncControlled();
 
-        // 主角节点跨图复用，倒下淡出的收尾把它 Visible=false 了；回退到检查点后人已经活了，
-        // 要重新摆亮。伙伴节点同理（ApplyWorldRestore 随后会把快照里真倒下的再藏回去）。
+        // 主角节点跨图复用，倒下的收尾留下两个「看不见」：Visible=false，以及死亡淡出把
+        // Modulate 的 alpha 补间到 0（补间被 Kill 后就停在那里）。回退到检查点人已经活了，
+        // 两样都要复原；伙伴节点同理（ApplyWorldRestore 随后会把快照里真倒下的再藏回去）。
         RevealWorld();
-        foreach (var ally in _allies) ally.Node.Visible = true;
+        RestoreActorPresence(_player);
+        foreach (var ally in _allies) RestoreActorPresence(ally.Node);
 
         // 建图是同步完成的，等一帧让伙伴实体与状态面板都落位再交还操作。
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -875,6 +877,20 @@ public partial class WorldScene : Node2D
         _heroAi?.Cancel();
         _combatApproach = null;
         _route = null;
+    }
+
+    /// <summary>
+    /// 把一个跨图复用的角色节点从「倒下残留」里拉回可见可动（检查点回退用）：
+    /// 复原透明度、播放速度与可见性，回到待机——与 <see cref="ReviveMember"/> 里的复原一致，
+    /// 只是位置由 LoadMap 决定、不重新找落点。
+    /// </summary>
+    private void RestoreActorPresence(ActorNode node)
+    {
+        node.Modulate = new Color(1f, 1f, 1f, 1f);
+        node.Visual.SpeedScale = 1f;
+        node.Visible = true;
+        node.EndAttack();
+        node.Visual.Play("idle-" + node.Facing);
     }
 
     /// <summary>把已经倒下的人按存档标成倒下（原版 <c>markAlreadyFallen</c>）。</summary>
@@ -2859,10 +2875,13 @@ public partial class WorldScene : Node2D
                  $"恢复特效 {_outcomes?.ActiveEffects ?? 0} 个");
 
         // 三、再死一次，这次退回检查点：会话整份回退，圣文也回到记录时的数量。
+        // 实机里死亡淡出（modulate:a → 0）会在面板弹出前放完；自检里补间被暂停停在中途，
+        // 手动摆到 0 模拟实机残留，让下面的断言真的能抓到「可见但全透明」。
         SetPlayerHealth(0);
         for (var guard = 0; guard < 40 && !_defeated; guard += 1) StepFrames(1);
         ok &= _defeated;
 
+        _player.Modulate = new Color(1f, 1f, 1f, 0f);   // 实机淡出后的残留
         await _defeatPanel.ConfirmForCheck(prayer: false);
         ok &= !_defeated && _defeatPanel.IsOpen == false;
         ok &= PrayerCountInBag() == 0;   // 检查点记在塞圣文之前
@@ -2870,8 +2889,10 @@ public partial class WorldScene : Node2D
         // 倒下淡出的收尾会把跨图复用的主角节点藏起来；回退到检查点后必须重新摆亮，
         // 否则人物模型在复活点直接消失（这一条守住那个回归）。
         ok &= _player.Visible;
+        // 只看 Visible 不够：死亡淡出把 modulate:a 补间到 0 后被 Kill，节点可见但全透明。
+        ok &= _player.Modulate.A > 0.99f;
         GD.Print($"[defeatcheck] 返回检查点：地图 {_map.Id}，生命 {_playerHealth}，圣文 {PrayerCountInBag()} 张，" +
-                 $"模型可见 {_player.Visible}");
+                 $"模型可见 {_player.Visible}，透明度 {_player.Modulate.A:F2}");
 
         GD.Print(ok ? "[defeatcheck] 通过" : "[defeatcheck] 失败");
         GetTree().Quit(ok ? 0 : 1);
