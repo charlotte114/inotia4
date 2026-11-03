@@ -218,6 +218,15 @@ public sealed class CombatRuntime
         _controllers[id] = controller;
     }
 
+    /// <summary>
+    /// 手动移动清掉该角色的当前目标（原版摇杆一动 <c>clearTarget</c>）：
+    /// 下一次普攻在攻击范围内重新选敌，而不是追回上一个打过的目标。
+    /// </summary>
+    public void ClearSelection(string actorId)
+    {
+        if (_controllers.TryGetValue(actorId, out var controller)) controller.ClearSelection();
+    }
+
     public void RemoveActor(string id)
     {
         if (_controllers.TryGetValue(id, out var controller)) controller.Cancel(true);

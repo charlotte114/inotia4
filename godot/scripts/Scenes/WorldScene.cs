@@ -2971,6 +2971,35 @@ public partial class WorldScene : Node2D
                  $"冰 {procs.FrostStrikeChance}／圣 {procs.DivineStrikeChance}／暗 {procs.DarknessStrikeChance}／" +
                  $"毒 {procs.PoisonStrikeChance}");
         ok &= attackSpeed >= 1000 && maxHealth > 0;
+
+        // —— 移动清目标：打完一只走开再点普攻，应就近重新选敌，而不是追回上一只
+        //（原版摇杆一动 clearTarget；此前移植漏了玩家这一侧，会寻路追回最初的目标）。
+        if (_playerCombat is { } attackController)
+        {
+            var selectedBefore = attackController.SelectedTargetId;
+            var second = _enemies.FirstOrDefault(enemy => !enemy.Dead && enemy != target);
+            if (selectedBefore is not null && second is not null)
+            {
+                // 摇杆推一下：手动移动分支里应当清掉当前目标。
+                for (var step = 0; step < 12; step += 1) StepPlayerMotion(new Vec2(0.6f, 0.8f), 1f / 60f);
+                var cleared = attackController.SelectedTargetId is null;
+                ok &= cleared;
+
+                // 挪到第二只怪旁边再点普攻：目标应是眼前的这只（就近选敌），而不是上一只。
+                target.Position = new Vector2(_position.X + 600f, _position.Y);   // 把旧目标拉远
+                PlacePlayer(new Vec2(second.Position.X + 14f, second.Position.Y));
+                PlayerAttack();
+                var reselected = attackController.SelectedTargetId;
+                ok &= reselected == second.CombatId;
+                GD.Print($"[attackcheck] 移动清目标：打 {selectedBefore} 后走开 → 目标清空={cleared}，" +
+                         $"再点普攻选中 {reselected}（应为 {second.CombatId}）");
+            }
+            else
+            {
+                GD.Print("[attackcheck] 移动清目标：没有第二只活怪或没有选中目标，跳过");
+            }
+        }
+
         GetTree().Quit(ok ? 0 : 1);
     }
 
@@ -10211,6 +10240,10 @@ public partial class WorldScene : Node2D
             _route = null;
             _combatApproach = null;
             _heroFollow = null;
+            // 摇杆一动就清当前目标（原版 world-scene.ts:1726 的 clearTarget）：
+            // 下一次普攻在攻击范围内重新选敌，而不是寻路追回上一个打过的目标。
+            // 普攻出手还没落完时不清（原版 hasPendingBasicStrike 的保护），连招不断。
+            if (!CombatRuntime.HasPendingBasicStrike(ControlledId)) CombatRuntime.ClearSelection(ControlledId);
             var moved = Move(axis * (PlayerSpeed * seconds));
             _player.UpdateMotion(axis, moved);
         }
@@ -10259,6 +10292,8 @@ public partial class WorldScene : Node2D
             if (axis.X != 0f || axis.Y != 0f)
             {
                 // 手动推伙伴：按键清掉 AI 的移动意图（他此刻不被 AI 步进，不会抢）。
+                // 移动同样清掉他的当前目标（原版对 controlled 成员走同一条 clearTarget）。
+                if (!CombatRuntime.HasPendingBasicStrike(ControlledId)) CombatRuntime.ClearSelection(ControlledId);
                 allyNode.HaltMotion();
                 var from = new Vec2(allyNode.Position.X, allyNode.Position.Y);
                 var box = allyNode.Definition.Collision;
