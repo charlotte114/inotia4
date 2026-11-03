@@ -121,6 +121,13 @@ public sealed class StoryDirector
     /// </summary>
     public string? CurrentMap { get; set; }
 
+    /// <summary>
+    /// 舞台当前那张图（原版 <c>run.stage?.map</c>）。带 <c>mapFromStage</c> 的遭遇战
+    /// 先问舞台、再问世界：序幕的遭遇战发生在舞台上，正式世界还停在上一张图。
+    /// 由场景在舞台切换时写入，剧本收尾清空。
+    /// </summary>
+    public string? StageMap { get; set; }
+
     /// <summary>挂起中的遭遇实例 id；没在等战斗时为 <c>null</c>。</summary>
     public string? PendingEncounterId => _pendingEncounterId;
 
@@ -380,7 +387,9 @@ public sealed class StoryDirector
         var definitionId = plan.Id;
         var map = plan.Map;
         var fromStage = StoryType.Bool(raw, "mapFromStage");
-        if (fromStage) map = CurrentMap ?? map;
+        // 原版 story-runtime：`encounter.map = nextRun.stage?.map ?? currentMap ?? 原值`——
+        // 舞台优先于世界，序幕的遭遇战都发生在舞台上。
+        if (fromStage) map = StageMap ?? CurrentMap ?? map;
 
         return new EncounterPlan
         {

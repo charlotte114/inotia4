@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Godot;
@@ -14,10 +15,19 @@ public partial class QuestPopup : Control
     /// <summary>无头验证时不等按键。</summary>
     public bool AutoConfirm { get; set; }
 
+    /// <summary>
+    /// 物品 id → 显示名（原版 <c>questPopupContent</c> 的 <c>itemName</c> 参数）。
+    /// 不给就用 id 原样显示——任务奖励里出现「life-potion-xl」就是漏了这一层。
+    /// </summary>
+    public Func<string, string>? ItemName { get; set; }
+
     private PanelContainer _panel = null!;
     private Label _title = null!;
     private RichTextLabel _body = null!;
     private TaskCompletionSource<bool>? _confirm;
+
+    /// <summary>自检用：读弹窗正文（奖励行断言要看渲染出来的文本）。</summary>
+    public string BodyText => _body.Text;
 
     public override void _Ready()
     {
@@ -110,10 +120,15 @@ public partial class QuestPopup : Control
 
         if (receipt is not null)
         {
+            // 原版 quest-popup-layout.ts：物品显示名字，数量只在 >1 时带 ×N。
             var lines = new List<string>();
-            if (receipt.Experience > 0) lines.Add($"经验 {receipt.Experience}");
+            if (receipt.Experience > 0) lines.Add($"经验值 {receipt.Experience}");
             if (receipt.Money > 0) lines.Add($"金币 {receipt.Money}");
-            foreach (var item in receipt.Items) lines.Add($"{item.Item}×{item.Quantity}");
+            foreach (var item in receipt.Items)
+            {
+                var name = ItemName?.Invoke(item.Item) ?? item.Item;
+                lines.Add(item.Quantity > 1 ? $"{name} ×{item.Quantity}" : name);
+            }
 
             if (lines.Count > 0)
                 _body.Text += $"\n[color=#f2c14e]—— 奖励 ——————\n{string.Join("\n", lines)}[/color]";

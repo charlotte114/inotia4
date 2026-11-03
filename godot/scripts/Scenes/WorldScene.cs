@@ -2393,6 +2393,10 @@ public partial class WorldScene : Node2D
     /// </summary>
     private async void BeginPopupCheck()
     {
+        // 无头/自动模式里 AutoConfirm 会让 ShowAsync 直接早退、正文根本不渲染；
+        // 这条自检要看的就是渲染出来的文本，必须真把它摆出来。
+        _questPopup.AutoConfirm = false;
+
         var quest = _loader.Campaign.FindQuest("grafton-mission");
         if (quest is null)
         {
@@ -2409,6 +2413,35 @@ public partial class WorldScene : Node2D
         var viewport = GetViewport().GetVisibleRect();
         GD.Print($"[popupcheck] 视口 {viewport.Size}，弹窗控件 rect={_questPopup.GetRect()}，" +
                  $"面板 global={panel.GlobalPosition} size={panel.Size}");
+
+        // 奖励行要显示物品名而不是 id（序幕战斗任务的奖励就是 life-potion-xl ×3，
+        // 之前弹出来的是一行生料 id）。拿同一任务伪造一份回执核对。
+        var prologue = _loader.Campaign.FindQuest("quest-381");
+        if (prologue is not null)
+        {
+            var receipt = new RewardReceipt();
+            foreach (var item in prologue.Rewards?.Items ?? [])
+                receipt.Items.Add(new RewardItem(item.Item, item.Quantity));
+            try
+            {
+                _ = _questPopup.ShowAsync(prologue, "complete", receipt);
+            }
+            catch (Exception error)
+            {
+                GD.Print($"[popupcheck] 弹奖励窗抛错：{error}");
+                GetTree().Quit(1);
+                return;
+            }
+            for (var frame = 0; frame < 5; frame++)
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            var body = _questPopup.BodyText;
+            var named = body.Contains("再生药水（特大） ×3");
+            var raw = body.Contains("life-potion-xl");
+            GD.Print($"[popupcheck] 奖励行显示名称={named}，残留生料 id={raw}");
+            if (!named || raw) { GetTree().Quit(1); return; }
+        }
+
         if (!_hold) GetTree().Quit();
     }
 
@@ -4190,9 +4223,11 @@ public partial class WorldScene : Node2D
         if (enabled)
         {
             UpdateExitLock();
-            SyncMapEnemies();
             // 剧情按名移除的敌人在这里落地（原版 applyStoryEnemyRemovals）：不算击杀，不发奖励。
+            // 要先于名册对齐：移除按 enemyId 匹配，落后一步就会把这一帧刚立起来的
+            // 遭遇实例当成「地图上的同名怪」撤掉。
             ApplyStoryEnemyRemovals();
+            SyncMapEnemies();
             // 剧本遭遇战的胜负判定要先于战斗：倒下这一帧就报败北，别先被原地复活盖过去。
             UpdateStoryEncounter();
             // 正式地图里一旦有敌人（宝箱怪、景物怪、遭遇怪），战斗循环就要照常跑——
@@ -10571,7 +10606,12 @@ public partial class WorldScene : Node2D
         _choice = new ChoiceBox { Name = "Choice", AutoPick = _autoStory };
         layer.AddChild(_choice);
 
-        _questPopup = new QuestPopup { Name = "QuestPopup", AutoConfirm = _autoStory };
+        _questPopup = new QuestPopup
+        {
+            Name = "QuestPopup",
+            AutoConfirm = _autoStory,
+            ItemName = id => _loader.Items.Items.GetValueOrDefault(id)?.Name ?? id,
+        };
         layer.AddChild(_questPopup);
 
         // 全队阵亡面板：压在所有面板之上，开着的时候世界不再吃操作。
@@ -10768,6 +10808,11 @@ public partial class WorldScene : Node2D
                 }
 
                 // 真正的遭遇战：剧本转「等待」，操作权交回玩家，清场后由 UpdateStoryEncounter 续走。
+                // 剧情按名移除的敌人要在这里消费掉（原版在每次节点提交时由投影消费）：
+                // 遭遇的生成点马上就要通过名册立到场上，而移除按 enemyId 匹配——
+                // 拖到下一帧就会把刚立起来的遭遇实例（比如序幕的派遣骑士）当成
+                // 「地图上的同名怪」撤掉，遭遇战永远凑不齐清场条件。
+                ApplyStoryEnemyRemovals();
                 _waitingEncounter = plan.Id;
                 GD.Print($"[encounter] {plan.Id} 开打：{plan.Spawns.Count} 个生成点，" +
                          $"地图 {plan.Map}，当前 {_map.Id}");
@@ -10854,6 +10899,7 @@ public partial class WorldScene : Node2D
     {
         if (scriptId is { Length: > 0 }) _journal.MarkEventDone(scriptId);
         _storyOwnerScript = null;
+        _story.StageMap = null;   // 原版收尾会删 run.stage：mapFromStage 不能带进下一段剧本
 
         // 全队阵亡时剧本还在跑（遭遇战的败北分支）：剧本收尾后再决定弹不弹战败面板。
         SettlePendingDefeat();
@@ -11104,6 +11150,10 @@ public partial class WorldScene : Node2D
             var y = StoryType.Float(item, "y", _position.Y);
             _stage.ShowStageMap(mapId, new Vec2(x, y), StoryType.Text(item, "facing", "south"));
         }
+
+        // 剧本的 mapFromStage 先问舞台（原版 run.stage?.map）：序幕的遭遇战都发生在
+        // 舞台上，而正式世界还停在上一张图。
+        if (mapId.Length > 0) _story.StageMap = mapId;
 
         // 收尾提交要用这两个字段：`retainPlayerPosition` 决定要不要写 travel，
         // `cast` 决定哪些归队的 NPC 要撤掉同图地图副本（原版 story-commit）。
