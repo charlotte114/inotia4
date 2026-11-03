@@ -15,7 +15,7 @@ namespace InotiaStory.Ui;
 public partial class DialogueBox : Control
 {
     private const int BoxTextSize = 18;
-    private const int ScreenTextSize = 22;
+    private const int ScreenTextSize = 28;
     private const int SpeakerSize = 15;
 
     /// <summary>无头验证时自动翻页：不等输入，也不等动画。</summary>
@@ -141,11 +141,17 @@ public partial class DialogueBox : Control
         _column.Alignment = screen ? BoxContainer.AlignmentMode.Center : BoxContainer.AlignmentMode.Begin;
         _text.AddThemeFontSizeOverride("normal_font_size", screen ? ScreenTextSize : BoxTextSize);
 
+        // 全屏叙述：正文按内容收缩、由 VBox 在整屏里居中（原版把这几行画在 y=320 上下居中）。
+        // 底部对话框则让正文撑满剩余高度，从框顶往下排。
+        _text.FitContent = screen;
+        _text.SizeFlagsVertical = screen ? SizeFlags.ShrinkCenter : SizeFlags.ExpandFill;
+
         if (screen)
         {
+            // 原版 textBox：x = 安全边 + 60、宽 = 可用宽 - 120。
             SetAnchorsPreset(LayoutPreset.FullRect);
-            OffsetLeft = 120f;
-            OffsetRight = -120f;
+            OffsetLeft = 60f;
+            OffsetRight = -60f;
             OffsetTop = 0f;
             OffsetBottom = 0f;
             return;

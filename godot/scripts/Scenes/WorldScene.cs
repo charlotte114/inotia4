@@ -1196,6 +1196,9 @@ public partial class WorldScene : Node2D
 
     private ColorRect _fade = null!;
 
+    /// <summary>正在跑的黑场补间。同一时刻只能有一条：切图的淡出与剧本的 fade 会抢同一个属性。</summary>
+    private Tween? _fadeTween;
+
     /// <summary>加载页（原版 formal-ui 的 loadingState 模态层）；切图与读档时盖在黑场之上。</summary>
     private InotiaStory.Ui.LoadingOverlay? _loading;
 
@@ -3791,6 +3794,17 @@ public partial class WorldScene : Node2D
         ok &= survived;
         GD.Print($"[storycheck] 存档往返：登记物件 {(survived ? "仍在" : "丢失")}，" +
                  $"快照 {json.Length} 字节");
+
+        // ⑦ 黑场：进图那条「黑 → 透明」的淡出补间不该盖掉剧本的 fade(opacity=1)。
+        // 开场旁白走的正是这条链（地图刚加载完的淡出还在跑，剧本紧接着把黑场拉满），
+        // 之前两边的补间同时写 modulate:a，最后停在 0，旁白就压在舞台画面上。
+        PlayFadeIn();
+        using (var fadeItem = JsonDocument.Parse("{\"opacity\":1,\"color\":0,\"durationMs\":0}"))
+            await PlayFadeAsync(fadeItem.RootElement);
+        await ToSignal(GetTree().CreateTimer(0.4), SceneTreeTimer.SignalName.Timeout);
+        var black = _fade.Modulate.A;
+        ok &= black >= 0.99f;
+        GD.Print($"[storycheck] 旁白黑场：进图淡出之后仍为 {black:F2}（应为 1.00）");
 
         GD.Print($"[storycheck] 通过：{ok}");
         GetTree().Quit(ok ? 0 : 1);
@@ -8057,9 +8071,11 @@ public partial class WorldScene : Node2D
     {
         if (transparency <= 0f) return;
         var color = new Color(1f, 1f, 1f, Mathf.Clamp(transparency, 0f, 1f));
+        _fadeTween?.Kill();
         _fade.Color = color;
         _fade.Modulate = new Color(1f, 1f, 1f, 1f);
-        CreateTween().TweenProperty(_fade, "modulate:a", 0f, .18f);
+        _fadeTween = CreateTween();
+        _fadeTween.TweenProperty(_fade, "modulate:a", 0f, .18f);
     }
 
     /// <summary>派发通知（原版 <c>notify</c>）：调试与自检观察派发次序用。</summary>
@@ -10411,8 +10427,13 @@ public partial class WorldScene : Node2D
     private void PlayFadeIn()
     {
         if (_fade is null) return;
+
+        // 换图淡出要顶掉上一条补间：剧本刚把黑场拉满（opacity=1）时，进图的淡出补间
+        // 还在跑，会继续把 alpha 写回 0——开场旁白于是压在舞台画面上，而不是黑底。
+        _fadeTween?.Kill();
         _fade.Modulate = new Color(1f, 1f, 1f, 1f);
-        CreateTween().TweenProperty(_fade, "modulate:a", 0f, 0.28f);
+        _fadeTween = CreateTween();
+        _fadeTween.TweenProperty(_fade, "modulate:a", 0f, 0.28f);
     }
 
     /// <summary>
@@ -10817,6 +10838,9 @@ public partial class WorldScene : Node2D
         var duration = StoryType.Int(item, "durationMs") / 1000.0f;
         var tint = StoryType.Int(item, "color") == 0xFFFFFF ? new Color(1f, 1f, 1f) : new Color(0f, 0f, 0f);
 
+        // 剧本的 fade 是黑场的唯一权威：先停掉上一条（可能是进图淡出），再按这条摆。
+        _fadeTween?.Kill();
+        _fadeTween = null;
         _fade.Color = new Color(tint.R, tint.G, tint.B, 1f);
 
         if (duration <= 0f || _autoStory)
@@ -10825,9 +10849,12 @@ public partial class WorldScene : Node2D
             return;
         }
 
-        var fade = CreateTween();
-        fade.TweenProperty(_fade, "modulate:a", opacity, duration);
-        await ToSignal(fade, Tween.SignalName.Finished);
+        _fadeTween = CreateTween();
+        _fadeTween.TweenProperty(_fade, "modulate:a", opacity, duration);
+
+        // 用计时器等这段时间，不挂补间的 finished：上一条补间被 Kill 掉时不会发信号，
+        // 挂着等会把整段剧本卡死。补间只负责画面，节奏由计时器保证。
+        await ToSignal(GetTree().CreateTimer(duration), SceneTreeTimer.SignalName.Timeout);
     }
 
     /// <summary>
