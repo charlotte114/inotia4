@@ -1140,8 +1140,9 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 - **判胜只看「死了且不是被接走」**：`WorldEnemyRoster.CompletedEncounters` 现在排除
   `EnemyState.Capture` 的生成点，与原版 `state.deadUntil !== undefined && !state.capture` 一致；
   被换成可交互目标的怪不算清场，遭遇战会继续等玩家去交互。
-- **战败只有原地满血**：原版战败走 `showDefeat`（复活祈祷／回检查点／读档），这段还没搬；
-  现在遭遇战判负后由 `RevivePlayer` 原地站起来，交给剧本的 lost 分支。
+- ~~战败只有原地满血~~：**已补**（见「本轮：整队阵亡管线与检查点」）。`memberDefeated` 的死亡淡出、
+  `playerDefeated` 的整队阵亡、`showDefeat` 的复活圣文／返回检查点都已接通，`RevivePlayer` 只剩
+  `--arena` 调试场在用（改名 `ResetArena`）。
 - **`mapFromStage` 用「当前地图」而不是舞台地图**：原版优先 `run.stage.map`。Godot 版导演没有
   舞台快照，取 `CurrentMap`（场景在 `LoadMap` 里写），而在 `waitEncounter` 那一刻舞台刚收尾、
   位置也已提交回正式世界，两者在实际内容里等价。
@@ -1783,8 +1784,8 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 
 验证：域测试 **274 条全绿**（+1：宝石拾取的比例、满蓝跳过与全灭收不了）；`--attackcheck` 照常。
 
-**还欠的**：原版拾取后给每个成员播一次「恢复」表现（`outcomes.recover`），恢复表现层未迁，
-这一轮只出了 `heal` 音效。
+**还欠的**：~~原版拾取后给每个成员播一次「恢复」表现（`outcomes.recover`）~~ —— **已补**，
+见「本轮：战斗表现层 CombatOutcomes」。
 
 ## 本轮：佣兵团修正式进被动链（对照 `party-combat.ts`／`world-combat.partyPassives`）
 
@@ -1803,9 +1804,8 @@ Godot 侧此前只算了职业被动，佣兵团的群体技能（长剑增幅�
 验证：域测试 **274 条全绿**（+1：佣兵团修正的六条装备口径、低血阈值与概率判定）；
 `--attackcheck` 数值不变（没有招募佣兵时群体数值全零），零 ERROR。
 
-**还欠的**：`party-placement.ts` 的 `choosePartyLanding`（需要先有一份 `NavigationWorld` 端口：
-`nearestBody`／`nearestReachableBody`／`terrainFree`／`canPlaceBody`／`nearest`），
-目前用的是「以主角为锚点的环形扩散」近似。
+**还欠的**：~~`party-placement.ts` 的 `choosePartyLanding`~~ —— **已补**（连同它要的 `NavigationWorld` 端口），
+见「本轮：伙伴落点与通行世界」。
 
 ## 本轮：装备普攻、双持与战栗的狂气（对照 `wardrobe.ts`／`frenzy-animation.ts`／`world-combat.selectBasicAttack`）
 
@@ -1947,7 +1947,7 @@ C# 的 `Regroup()` 是带缺省实现的接口成员（no-op），收拢兜底�
 | 原项目 | 这里 | 说明 |
 |---|---|---|
 | `MapAlly` 的视觉与移动 | `scripts/Scenes/PartyAllyNode.cs` | 人物节点 + 跟随移动意图（路径点由队伍 AI 给、物理步消费），速度与主角相同（PLAYER_MOVE_SPEED） |
-| `syncAllies` | `WorldScene.SyncAllies` | 按上阵签名同步：新上阵立实体（落点以主角为锚点，用召唤落点的环形扩散近似原版 `choosePartyLanding`）、下场的撤掉；换图随图层重建；`_Process` 每帧对签名（剧情招募即时生效） |
+| `syncAllies` | `WorldScene.SyncAllies` | 按上阵签名同步：新上阵立实体（落点走 `PartyPlacement.ChoosePartyLanding`，见「本轮：伙伴落点与通行世界」）、下场的撤掉；换图随图层重建；`_Process` 每帧对签名（剧情招募即时生效） |
 | 伙伴外观 | 同上 | 伙伴本体 + 本职业战斗动作合并（与主角同一套规则）；**装备换装外观（wardrobe）未迁**，先用本体素材 |
 | `createPartyController` 的移动一半 | `PartyWorldPort` | 队长/跟随路径/收拢/边界/可站判定；**技能表恒空（自动施法下一轮）、没有指挥目标** |
 | `catchUpFollower` | 同名 | 收拢 = 整控制器取消 + 挪到主角身边最近合法落点 |
@@ -2122,7 +2122,133 @@ A/B 过：去掉 `CheckExits` 的守卫即复现（舞台被释放、正式世�
 - 安全区（`readSafeArea`）与切换按钮限位（`swap` 键位）未接：队友列下限取设计稿高。
 - `--switchcheck` 偶发失败：主角托管 AI 可能在检查期间抢先击杀样本怪（竞态，重跑即可）。
 
+## 本轮：整队阵亡管线与检查点（对照 `world-combat.memberDefeated`／`playerDefeated`／`reviveMember`／`revive`／`reviveAtHealer`，`world-scene.handleCombatDefeat`／`showCombatDefeat`／`captureCheckpoint`，`party-revival.ts`，`session-checkpoint.ts`）
+
+原版「倒下」不是一个布尔量，而是一条有次序的收尾链：记倒 → 收动作 → 清状态 → 从所有目标表里摘掉 →
+撤掉他召唤的东西 → 播死亡淡出 → 淡出结束后才判全灭。这一段此前是本移植最大的一处捷径
+（主角死了就 `RevivePlayer` 原地满血站起来），本轮按原文件逐段补齐。
+
+**域层**
+
+| 原版 | 移植 | 内容 |
+| --- | --- | --- |
+| `party-revival.ts` `healerRevivalQuote`／`reviveAtHealer` | `domain/Party/PartyRevival.cs` `Quote`／`ReviveAtHealer` | 上阵阵亡统一报价（`10 + 2 × Σ等级`，基础费只收一次）、全队阵亡拒收、钱不够拒收、收钱后逐个 `Recover()` 并把操控交回主角 |
+| `session.ts` `transaction`／`atomicPartyChange` | `Session.Transaction(Action)`／`Transaction<T>` | 快照 → 执行 → 抛错整份回滚；`ReviveAtHealer` 靠它保证「扣钱 + 扶人」要么全成要么全不成 |
+| `session-checkpoint.ts` `SessionCheckpoint` | `domain/SessionCheckpoint.cs` | `Available`／`Peek`／`Capture`／`Restore`／`Clear`，深拷贝走存档那套 JSON 口径（原版是 `structuredClone`） |
+
+**场景层**
+
+| 原版 | 移植 |
+| --- | --- |
+| `memberDefeated(id)` | `MemberDefeated(string id)`：主角与伙伴同一条管线；倒下点记进 `_wipeoutPosition`；`PartyController.TargetRemoved`／`EnemyController.TargetRemoved`；`summonedBy` 相同的召唤物递归撤掉 |
+| 死亡淡出 + `runtime.schedule('party-defeat:<id>', 10 + 帧数)` | `StartDeathFade`（有 `die-<朝向>` 就先放完，再 10 个逻辑帧收到 alpha 0）+ `CombatRuntime.Schedule("party-defeat:<id>", …)`；收尾里问 `party.OnDefeat(id)`，全灭且 `deathTweens` 空了才叫 `PlayerDefeated`，否则 `SyncControlled()` |
+| `playerDefeated` | `PlayerDefeated`：置 `_defeated`、冻反馈层、`SetPaused("control", true)`、收所有控制器、`StopEnemies`、`HandleCombatDefeat` |
+| `handleCombatDefeat` **等 `director.encounterResult`** | `HandleCombatDefeat`：剧本还在跑（`_storyPlaying`／`_waitingEncounter`）就先挂 `_defeatPending`，等 `FinishStory` 里 `SettlePendingDefeat` 再决定弹面板还是继续打 |
+| `showCombatDefeat` | `ShowCombatDefeat` → `Ui/DefeatPanel.cs`：两段式（复活圣文／返回检查点 → 确认页），面板不重开、忙时禁用、失败把原话显示在提示行 |
+| `reviveMember` | `ReviveMember(id, origin)`：撤定时任务与补间、清 `_fallen`／`_dealtDamage`、重置控制器、就近落位、恢复可见与待机 |
+| `revive`／`reviveForDebug`／`reviveAtHealer` | `RevivePartyMember`／`ReviveForDebug`／`RevivePartyAtHealer` |
+| `captureCheckpoint`／`checkpointStoryWorld` | `CaptureCheckpoint`（进图还没有检查点就记一份）／`CheckpointStoryWorld`（剧本提交时刷新） |
+| `deathVisualsPaused` | `SyncDeathVisualPause`：用 `SpeedScale = 0` 冻帧（`Pause()/Play()` 会把一次性片段从首帧重放） |
+
+**其它连带修正**
+
+- 逐帧生死账从「只算伙伴」改成「伙伴 + 主角」：主角倒下不再等帧循环外的兜底，和原版同一个循环。
+- `settleHit` 的成员分支补上 `deferDefeat`（原版 `memberOf(...)` 覆盖主角与伙伴两路），
+  一击致死要在这一击结算完就地倒下，不能等下一帧。
+- `LoadMap` 现在把 `_fallen`／死亡补间／`party-defeat` 任务／`_defeated` 一起清掉——
+  换图等于新建一份世界战斗（原版就是这样），否则上一张图的倒下记录会跟着新图。
+- `ApplyWorldRestore` 里「存档说已倒下」改走 `MarkAlreadyFallen(id)`，主角也补上了这一档。
+- `StepPlayerMotion`／`StepControlledMember` 挡住倒下的人（原版 `movement.setEnabled(visual,false)`）。
+
+**新增自检 `--defeatcheck`**：塞一张复活圣文 → 打死主角 → 核对面板弹出与 `_fallen` → 用圣文复活
+（核对回满、扣一张、面板收起）→ 再死一次 → 返回检查点（核对整份会话回退、圣文回到记录时的 0 张、
+地图重建）。输出：
+
+```
+[defeatcheck] 倒下：阵亡标记 True，倒下名单 player，面板 已弹
+[defeatcheck] 复活圣文：生命 1672，剩余 0 张（原 1）
+[checkpoint] 回退到 training-dungeon-two (320,264)
+[defeatcheck] 返回检查点：地图 training-dungeon-two，生命 1672，圣文 0 张
+[defeatcheck] 通过
+```
+
+**验证**：域测试 **277 条全绿**（+3：治疗师报价与收钱、检查点快照隔离、会话事务回滚）；
+`--defeatcheck`／`--attackcheck`（10 帧、接触 1 次、734→720）／`--enemycheck`（击杀经验 0→3561、
+资源脉冲 +198）／`--reactioncheck`／`--autoplay --exitcheck`（切图成功）全过，零 ERROR。
+
+**仍存的差异**：~~复活时的 `outcomes.recover` 粒子表现只有音效~~（**已补**，见「本轮：战斗表现层 CombatOutcomes」）；`prepareCombatRestore` 的逐项校验
+仍按原样跳过（回检查点与读档一样，靠 `ResetCombatRuntimeForRestore` 丢掉在途动作）；
+`setPerformanceActive`（演出连世界一起藏）还没有对应实现，战败面板期间世界只是停帧。
+
+## 本轮：战斗表现层 CombatOutcomes（对照 `src/rendering/combat-outcomes.ts` 71 行 + `domain/combat-outcomes.ts` 的常量）
+
+原版这一层管三件与「攻击取消」无关的表现：敌人倒下怎么消失、升级怎么亮、恢复怎么冒光。
+三段此前都只有音效（或干脆是一条 0.45 秒的匀速淡出），本轮按原文件补齐。
+
+| 原版 | 移植（`scripts/Rendering/CombatOutcomeView.cs`） |
+| --- | --- |
+| `vanish(key,visual,complete)` | `Vanish`：停住死亡帧 → 尸体位置播 `enemy-vanish` → `ENEMY_DEFEAT_HOLD_MS`(60ms) → `ENEMY_DEFEAT_FADE_MS`(600ms) 里按 `floor(v*10)/10` **阶梯**淡到 0 → 收尾回调 |
+| `cancelDeath(key)` | `CancelDeath`（读档、复活、重建时撤掉补间） |
+| `levelUp(visual)` | `LevelUp`：`level-up-aura` + `level-up-light` 挂在 `effectAnchor`，`level-up-burst` 压在所有人物之上 |
+| `recover(visual)` | `Recover`：`energy-column` 挂在 `effectAnchor` 脚下 |
+| `setPaused` / `setVisible` | 同名两个方法：补间暂停用 `Tween.Pause()/Play()`，特效用 `SpeedScale = 0` 冻帧（`Pause()+Play()` 会把一次性片段从首帧重放） |
+| `COMBAT_OUTCOME_EFFECTS` | `EffectNames` 常量（这五个名字都在 `battle.json` 的 `attackEffects` 里，无需新素材） |
+
+**接线**
+
+- `KillEnemy` 按 `EnemyDefinition.DefeatPresentation` 分两路（新增字段，照原版读 `defeatPresentation`）：
+  `vanish` 走 `CombatOutcomeView.Vanish`，缺省的（树丛／罐子／箱子三只）直接 `QueueFree`。
+  原来那条 0.45 秒匀速淡出是迁移期的近似，已删。
+- 升级：`GrantDefeatExperience` 先记下上阵成员等级，`AddExperience` 之后逐个比对、升了的各播一次
+  `LevelUp` + `playerLevelUp()`（原版就是在击败分支里循环播的）。主角另行刷面板与回满。
+- 恢复：复活（`ReviveMember`）、喝恢复药、拾取魔力宝石三处按 `result.Effects` 逐个播 `Recover`。
+- 显隐：`HideWorld`／`RevealWorld` 顺带 `SetVisible`——这是原版 `setPerformanceActive` 里
+  `outcomes.setVisible` 的那一半（另一半是战斗反馈，早就跟着走了）。
+
+**验证**：`--defeatcheck` 多打印「恢复特效 N 个」并断言 > 0；`--enemycheck` 在击败一只之后
+打印「消失特效 N 个，淡出中 N 只」并断言两者都 > 0。
+
+## 本轮：伙伴落点与通行世界（对照 `src/domain/party-placement.ts` + `navigation-world.ts` 的落点查询）
+
+伙伴换图／收拢时的落点此前是「以主角为锚点的环形扩散」近似（`NearestSummonSpot`），
+不认识人物占位、也不查地形连通性。原版这条规则是 22 行的 `choosePartyLanding`，
+依赖一份 `NavigationWorld`：本轮把它和它要的查询一起搬了。
+
+| 原版 | 移植（`domain/World/NavigationWorld.cs`） |
+| --- | --- |
+| `NavigationActor` | `INavigationActor`（键、形状、位置、开关、阵营、ghost、strictTerrain） |
+| `collisionAt` / `overlaps` / `bodyFreeAt` | `BodyAt` / `Overlaps` / `CollisionGrid.CanStandInRect` |
+| `blocksActor`（party 同阵营不互挡） | `CanPlaceBody` 里的 `ignore.Party && actor.Party` 短路 |
+| `terrainFree` / `bodyTerrainFree` | `TerrainFree` / `BodyTerrainFree` |
+| `canPlaceBody` / `canPlace` | `CanPlaceBody` / `CanPlace` |
+| `nearestBody` / `nearestSettledBody` / `nearest` | 同名三个方法（环形扫描，半径 128） |
+| `nearestReachableBody` + `PLACEMENT_SEARCH_BUDGET`(512) | 同名方法：首选点合法且连通就原样返回，否则 `PathSearch` 按路径长度找最近整盒点 |
+| `terrainRoute` + `terrainComponents` | `TerrainRoute`：8 像素格点连通块编号，惰性建表（一张图只建一次） |
+
+`PartyPlacement.ChoosePartyLanding` 逐行照原文：整盒候选 → 复核脚点 → 查连通性（走不到就按路径找）
+→ 退回脚点口径 → 都没有返回 `null`。
+
+**接线**
+
+- `SyncAllies` 新立伙伴、`CatchUpFollower`（跟随掉队收拢）、`ReviveMember`（复活落位）改用真落点；
+  `NearestSummonSpot` 保留给召唤物与自检里那些「就是要一个空白点」的地方。
+- 场上占位实体每次查询现读（主角、伙伴、敌人、NPC）：Godot 这边人物会随地图／剧情增删，
+  用回调读实时状态比到处补登记／注销更不容易漏。原版是 `register/unregister`，属于实现差别，行为同口径。
+- 阵营照原版：只有敌人与**友好召唤物**写 faction（`party`），主角与 NPC 不写。
+  所以伙伴之间互不占位，但主角会挡住伙伴、伙伴也会挡住主角——这一条此前弄反过一次
+  （把主角也算成 party，结果伙伴被放在主角身上）。
+
+**验证**：域测试 +3（`伙伴落点：不叠在主角身上`／`被墙围住的空地不算落点`／`同阵营不挡路`）；
+`--allycheck` 上场落点由「与主角重合」变成对角 16 像素。
+
 ## 待迁移（按依赖顺序）
+
+0. **战斗表现层与伙伴落点已完成**（见「本轮：战斗表现层 CombatOutcomes」与「本轮：伙伴落点与通行世界」）。
+   表现层还剩一处没接：`setPerformanceActive` 里「把敌人与召唤物也一起藏／收」的那半段
+   （现在演出靠 `HideWorld` 整层隐藏，敌人节点跟着一起不可见，效果等价但没有单独的可暂停集合）。
+
+0. **整队阵亡管线已完成**（见上面「本轮：整队阵亡管线与检查点」）。
+   `outcomes.recover` 的粒子与 `setPerformanceActive` 的 `outcomes.setVisible` 已补（见「本轮：战斗表现层 CombatOutcomes」）。
 
 0. **操控切换已完成**（见上面「本轮：操控切换与状态 HUD」）。
    代码迁移到此收尾，剩工程项：**Android 导出**（导出预设 + 只复制被引用素材）。

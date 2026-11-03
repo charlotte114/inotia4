@@ -193,6 +193,12 @@ public sealed class EnemyDefinition
     [JsonPropertyName("acceptsBuffs")] public bool? AcceptsBuffs { get; init; }
 
     /// <summary>
+    /// 倒下怎么演（原版 <c>defeatPresentation</c>）：<c>vanish</c> 是停帧 + 消失特效 + 阶梯淡出，
+    /// 缺省（树丛、罐子、箱子三只）直接撤下，不留尸体动画。
+    /// </summary>
+    [JsonPropertyName("defeatPresentation")] public string? DefeatPresentation { get; init; }
+
+    /// <summary>
     /// 固有状态规则（免疫全部状态／免疫某些状态／时长折算）。原版 <c>stateRules</c>，
     /// 141 只怪带这项；缺省按没有特殊规则处理。
     /// </summary>

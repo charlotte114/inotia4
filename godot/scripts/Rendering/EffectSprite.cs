@@ -132,6 +132,8 @@ public partial class EffectSprite : Node2D
 
     public override void _Process(double delta)
     {
+        // 速度 0 就是冻帧：暂停时特效停在当前画面，不要继续吃掉时长。
+        if (_speed <= 0f) return;
         if (_looping) return;
 
         if (_sequence is not null) StepSequence(delta);
@@ -141,6 +143,23 @@ public partial class EffectSprite : Node2D
 
         if (DestroyOnFinish) QueueFree();
         else foreach (var layer in _layers) layer.Pause();
+    }
+
+    private float _speed = 1f;
+
+    /// <summary>
+    /// 播放速度（1 = 正常，0 = 冻在当前帧）。暂停期间用 0 而不是 <c>Pause()</c>：
+    /// 一次性特效暂停后再 <c>Play()</c> 会从首帧重放。
+    /// </summary>
+    public float SpeedScale
+    {
+        get => _speed;
+        set
+        {
+            if (MathF.Abs(_speed - value) < 0.0001f) return;
+            _speed = value;
+            foreach (var layer in _layers) layer.SpeedScale = value;
+        }
     }
 
     /// <summary>

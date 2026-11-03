@@ -436,6 +436,40 @@ public sealed class Session
         Money -= amount;
     }
 
+    /// <summary>
+    /// 一次原子操作（原版 <c>transaction</c>）：中途抛错就整份回滚到动手之前。
+    /// 治疗师复活、商店批量买卖这类「扣钱 + 改状态」都靠它保证要么全成、要么全不成。
+    /// 快照走 <see cref="CaptureState"/>，与原版 <c>captureState</c> 是同一份粒度。
+    /// </summary>
+    public void Transaction(Action operation)
+    {
+        var before = CaptureState();
+        try
+        {
+            operation();
+        }
+        catch
+        {
+            RestoreState(before);
+            throw;
+        }
+    }
+
+    /// <inheritdoc cref="Transaction(Action)"/>
+    public T Transaction<T>(Func<T> operation)
+    {
+        var before = CaptureState();
+        try
+        {
+            return operation();
+        }
+        catch
+        {
+            RestoreState(before);
+            throw;
+        }
+    }
+
     public void EnterMap(string mapId, Vec2 spawn, string facing,
         IReadOnlyList<Content.EnemySpawn>? mapEnemySpawns = null,
         IReadOnlyList<Content.QuestItemSpawn>? questItemSpawns = null)

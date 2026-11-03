@@ -8678,6 +8678,182 @@ run.Case("伙伴自动施法：战斗中按种类阈值抽签出手", () =>
     run.True(controller.ActionState() != CombatState.Idle, "频率 2 的 chance 档必过，直接起手");
 });
 
+run.Case("治疗师复活：上阵阵亡统一报价，收钱扶起来并交回主角", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (hero, party) = ReadParty(root, "dark-knight");
+    var story = party.Catalog.Definitions.Values.First(definition => definition.SourceOrDefault == "story");
+    var member = party.JoinStory(story.Id);
+
+    var session = new Session { Bag = hero.Bag, Hero = hero, Journal = new QuestJournal(), Party = party };
+
+    hero.SetHealth(0);
+    member.SetHealth(0);
+    var quote = PartyRevival.Quote(session);
+    run.Equal(10 + 2 * (hero.Player.Level + member.Player.Level), quote.Cost, "基础费只收一次");
+    run.Equal(2, quote.MemberIds.Count, "上阵的两个人都要算进去");
+
+    // 全队阵亡时治疗师不接活（原版：请用复活圣文或回检查点）。
+    run.Throws(() => PartyRevival.ReviveAtHealer(session), "全队阵亡");
+
+    // 留一个活人：报价只剩主角那份；钱不够照样拒绝，而且不能把人叫起来。
+    member.SetHealth(member.Player.MaxHealth);
+    var remaining = PartyRevival.Quote(session);
+    run.Equal(1, remaining.MemberIds.Count, "活着的人不进阵亡名单");
+    session.GainMoney(remaining.Cost - 1);
+    run.Throws(() => PartyRevival.ReviveAtHealer(session), "金币不足");
+    run.Equal(0, hero.Player.Health, "报价失败不该动到人");
+
+    session.GainMoney(1);
+    var done = PartyRevival.ReviveAtHealer(session);
+    run.Equal(0, session.Money, "只收这一次报价");
+    run.Equal("player", done.MemberIds[0], "阵亡名单按上阵次序");
+    run.Equal(hero.Player.MaxHealth, hero.Player.Health, "复活即回满");
+    run.Equal("player", party.ControlledId, "操控权交回主角");
+});
+
+run.Case("检查点：快照与现场隔离，回退拿到记录那一刻的进度", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (hero, _) = ReadParty(root, "dark-knight");
+    var session = new Session { Bag = hero.Bag, Hero = hero, Journal = new QuestJournal() };
+    session.GainMoney(100);
+
+    var checkpoint = new SessionCheckpoint<WorldSnapshotState>();
+    checkpoint.Capture(session, new CheckpointLocation("shadow-camp", 120, 312),
+        new WorldSnapshotState
+        {
+            Location = new WorldLocationSaved { Map = "shadow-camp", X = 120, Y = 312, Facing = "west" },
+        });
+
+    session.SpendMoney(40);
+    run.Equal(60, session.Money);
+
+    // peek 给的是深拷贝：外面改它不该污染检查点。
+    var peeked = checkpoint.Peek()!;
+    peeked.Session.Money = 1;
+
+    checkpoint.Capture(session, new CheckpointLocation("shadow-camp", 200, 300), new WorldSnapshotState());
+    var restored = checkpoint.Restore(session)!.Value;
+    run.Equal(60, session.Money, "回退到重新记录的那一刻");
+    run.Equal(200f, (float)restored.Location.X, "落点跟着最近一次记录");
+
+    checkpoint.Clear();
+    run.False(checkpoint.Available);
+    run.True(checkpoint.Peek() is null);
+});
+
+run.Case("会话事务：中途抛错整份回滚", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (hero, _) = ReadParty(root, "dark-knight");
+    var session = new Session { Bag = hero.Bag, Hero = hero, Journal = new QuestJournal() };
+    session.GainMoney(50);
+
+    run.Throws(() => session.Transaction(() =>
+    {
+        session.SpendMoney(30);
+        throw new InvalidOperationException("boom");
+    }), "boom");
+    run.Equal(50, session.Money, "钱要退回去");
+
+    var value = session.Transaction(() =>
+    {
+        session.SpendMoney(30);
+        return 7;
+    });
+    run.Equal(7, value, "成功时原样返回");
+    run.Equal(20, session.Money);
+});
+
+run.Case("伙伴落点：不叠在主角身上，整盒站在能走到的地方", () =>
+{
+    // 16 格宽的空地；主角站在中间，伙伴的碰撞盒与主角一样大。
+    var grid = Grid([
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+    ]);
+
+    var box = new CollisionBox { X = -8, Y = -8, Width = 16, Height = 16 };
+    var player = new FakeNavActor("player", box, new Vec2(128, 64), party: false);
+    var nav = new NavigationWorld("test", grid, () => [player]);
+
+    var landing = PartyPlacement.ChoosePartyLanding(nav, NavigationShape.Of(box), player.Position,
+        new NavigationIgnore("ally", Party: true));
+
+    run.True(landing is not null, "空地上必须找得到落点");
+    var spot = landing!.Value;
+    run.True(MathF.Abs(spot.X - player.Position.X) > 0.01f || MathF.Abs(spot.Y - player.Position.Y) > 0.01f,
+        "落点不能和主角重合（主角会挡住伙伴）");
+    run.True(nav.TerrainFree(spot), "落点脚点要能站");
+    run.True(nav.CanPlaceBody(NavigationShape.Of(box), spot, new NavigationIgnore("ally", Party: true)),
+        "落点整盒要放得下");
+});
+
+run.Case("伙伴落点：被墙围住的空地不算落点，换到走得到的那一侧", () =>
+{
+    // 中间一圈墙围出一块「看着最近、其实走不进去」的空地，外面只剩上下两条道。
+    var grid = Grid([
+        ".........",
+        ".#######.",
+        ".#.....#.",
+        ".#.....#.",
+        ".#######.",
+        ".........",
+    ]);
+
+    var box = new CollisionBox { X = -8, Y = -8, Width = 16, Height = 16 };
+    var player = new FakeNavActor("player", box, new Vec2(40, 8), party: false);
+    var nav = new NavigationWorld("test", grid, () => [player]);
+
+    // 围栏内（32..96 × 32..64）与玩家不连通，围栏外的空地连通。
+    run.False(nav.TerrainRoute(player.Position, new Vec2(64, 48)), "围栏里的空地走不进去");
+    run.True(nav.TerrainRoute(player.Position, new Vec2(40, 88)), "围栏下方是连通的");
+
+    var landing = PartyPlacement.ChoosePartyLanding(nav, NavigationShape.Of(box), player.Position,
+        new NavigationIgnore("ally", Party: true));
+    run.True(landing is not null, "地图上必须还有落点");
+    var spot = landing!.Value;
+    var insidePocket = spot.X > 32f && spot.X < 96f && spot.Y > 32f && spot.Y < 64f;
+    run.False(insidePocket, "落点不能选在走不进去的围栏里");
+    run.True(nav.TerrainFree(spot), "落点脚点要能站");
+});
+
+run.Case("导航：同阵营不挡路，主角与敌人会挡住人", () =>
+{
+    var grid = Grid([
+        "........",
+        "........",
+        "........",
+        "........",
+    ]);
+
+    var box = new CollisionBox { X = -8, Y = -8, Width = 16, Height = 16 };
+    var player = new FakeNavActor("player", box, new Vec2(64, 32), party: false);
+    var ally = new FakeNavActor("ally", box, new Vec2(64, 32 + 24), party: true);
+    var enemy = new FakeNavActor("enemy", box, new Vec2(64 + 24, 32), party: false);
+    var nav = new NavigationWorld("test", grid, () => [player, ally, enemy]);
+    var shape = NavigationShape.Of(box);
+
+    run.False(nav.CanPlaceBody(shape, player.Position), "主角的位置放不下第二个人");
+    run.False(nav.CanPlaceBody(shape, enemy.Position), "敌人的位置也占着");
+    run.True(nav.CanPlaceBody(shape, ally.Position, new NavigationIgnore("ally-2", Party: true)),
+        "伙伴的位置对另一个伙伴是空的（同阵营不占位）");
+    run.True(nav.CanPlaceBody(shape, new Vec2(20, 20)), "空地放得下");
+});
+
 return run.Report();
 
 /// <summary>被动修正的比对口径必须和基准脚本一致：只取该运算种类真正用到的操作数。</summary>
@@ -9893,4 +10069,23 @@ file sealed class ManaTestMember(string id, int health, int mana, int maxMana) :
     public int MaxMana => maxMana;
 
     public void SetMana(int value) => Mana = value;
+}
+
+/// <summary>导航用例用的最小实体：形状、位置、开关与阵营都可控。</summary>
+sealed class FakeNavActor(object key, CollisionBox box, Vec2 position, bool party, bool enabled = true,
+    bool ghost = false) : INavigationActor
+{
+    public object Key => key;
+
+    public NavigationShape Shape => NavigationShape.Of(box);
+
+    public Vec2 Position { get; set; } = position;
+
+    public bool Enabled => enabled;
+
+    public bool Party => party;
+
+    public bool Ghost => ghost;
+
+    public bool StrictTerrain => party;
 }

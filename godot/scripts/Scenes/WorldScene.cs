@@ -152,6 +152,33 @@ public partial class WorldScene : Node2D
         public bool Fallen;
     }
 
+    /// <summary>已经倒下、正在走死亡收尾的成员（原版 <c>fallen</c>）：主角与伙伴共用一张表。</summary>
+    private readonly HashSet<string> _fallen = [];
+
+    /// <summary>死亡淡出的补间（原版 <c>deathTweens</c>）：淡出没放完就不判全灭。</summary>
+    private readonly Dictionary<string, Tween> _deathTweens = [];
+
+    /// <summary>倒下收尾的定时任务（原版 <c>partyDefeatWork</c>）：复活时按 id 取消。</summary>
+    private readonly Dictionary<string, Action> _partyDefeatWork = [];
+
+    /// <summary>全队倒下时最后一个人躺下的位置（原版 <c>wipeoutPosition</c>）：复活从这里摊开。</summary>
+    private Vec2? _wipeoutPosition;
+
+    /// <summary>全队已阵亡（原版 <c>defeated</c>）：战斗停摆、等战败面板的出口。</summary>
+    private bool _defeated;
+
+    /// <summary>等剧本收尾再弹战败面板（原版 <c>handleCombatDefeat</c> 的承诺链）。</summary>
+    private bool _defeatPending;
+
+    /// <summary>死亡淡出当前是不是被冻住了（原版 <c>deathVisualsPaused</c>）。</summary>
+    private bool _deathVisualsPaused;
+
+    /// <summary>最近的检查点（原版 <c>app.checkpoint</c>）：战败面板「返回检查点」用它。</summary>
+    private readonly SessionCheckpoint<WorldSnapshotState> _checkpoint = new();
+
+    /// <summary>全队阵亡面板。</summary>
+    private DefeatPanel? _defeatPanel;
+
     /// <summary>世界内状态 HUD（原版 <c>statusHud</c>）：大面板 + 队友面板，点击切操控。</summary>
     private StatusHud? _statusHud;
 
@@ -228,8 +255,9 @@ public partial class WorldScene : Node2D
             node.Setup(merged, _textures);
             _entities.AddChild(node);
 
-            // 上阵落点以主角为锚点；整张图都没有空位时退到主角脚点（原版同口径）。
-            var landing = NearestSummonSpot(_position, merged.Collision) ?? _position;
+            // 上阵落点以主角为锚点（原版 partyLanding → choosePartyLanding）；
+            // 整张图都没有空位时退到主角脚点。
+            var landing = PartyLanding(merged.Collision, node) ?? _position;
             node.Position = new Vector2(landing.X, landing.Y);
 
             var port = new PartyWorldPort(this, node, memberId);
@@ -327,9 +355,89 @@ public partial class WorldScene : Node2D
     private void CatchUpFollower(PartyAllyNode node)
     {
         if (_party is not { } party || !party.Alive(node.MemberId)) return;
-        var landing = NearestSummonSpot(_position, node.Definition.Collision);
+        var landing = PartyLanding(node.Definition.Collision, node);
         if (landing is null) return;
         node.Position = new Vector2(landing.Value.X, landing.Value.Y);
+    }
+
+    /// <summary>
+    /// 本图的通行查询（原版 <c>movement.navigation</c>）。随地图重建：地形是图的属性，
+    /// 实体列表每次查询现读，所以换图只要换掉这一份。
+    /// </summary>
+    private NavigationWorld? _navigation;
+
+    private NavigationWorld Navigation => _navigation ??= new NavigationWorld(
+        _map?.Id ?? "world", _grid, EnumerateNavigationActors);
+
+    /// <summary>
+    /// 场上所有占位实体（原版 <c>NavigationWorld</c> 的 actors）：主角、伙伴、敌人、NPC。
+    /// 每帧现读状态，位置和开关都是查询那一刻的。
+    /// </summary>
+    private IEnumerable<INavigationActor> EnumerateNavigationActors()
+    {
+        if (_player is not null)
+            // 主角不挂阵营（原版只给敌人与友好召唤物写 faction）：伙伴会被主角占位挡住，
+            // 反过来主角也会被伙伴挡住，同阵营互不占位只发生在伙伴与召唤物之间。
+            yield return new SceneNavigationActor(PlayerCombatId,
+                () => _player.Definition.Collision, () => _position,
+                () => !_fallen.Contains(PlayerCombatId), party: false, ghost: _storyPlaying || _defeated);
+
+        foreach (var ally in _allies)
+        {
+            var captured = ally;
+            yield return new SceneNavigationActor(captured.Node,
+                () => captured.Node.Definition.Collision,
+                () => new Vec2(captured.Node.Position.X, captured.Node.Position.Y),
+                () => !captured.Fallen && captured.Node.Visible, party: true);
+        }
+
+        foreach (var enemy in _enemies)
+        {
+            var captured = enemy;
+            yield return new SceneNavigationActor(captured,
+                () => captured.Definition.Collision,
+                () => new Vec2(captured.Position.X, captured.Position.Y),
+                // 友好召唤物与伙伴同属 party（原版 friendly ? 'party' : 'hostile'）。
+                () => !captured.Dead && captured.Visible, party: captured.SummonedBy is not null);
+        }
+
+        foreach (var npc in _npcs)
+        {
+            var captured = npc;
+            yield return new SceneNavigationActor(captured.Node,
+                () => captured.Definition.Collision,
+                () => new Vec2(captured.Node.Position.X, captured.Node.Position.Y),
+                () => captured.Node.Visible, party: false);
+        }
+    }
+
+    /// <summary>
+    /// 给上阵队员选落点（原版 <c>partyLanding</c>）：以主角脚点为锚点，
+    /// 与当前操控者是谁无关。
+    /// </summary>
+    private Vec2? PartyLanding(CollisionBox box, PartyAllyNode moving) =>
+        PartyPlacement.ChoosePartyLanding(Navigation, NavigationShape.Of(box), _position,
+            new NavigationIgnore(moving, Party: true));
+
+    /// <summary>占位实体的场景包装（原版 <c>NavigationActor</c> 的 Godot 侧实现）。</summary>
+    private sealed class SceneNavigationActor(
+        object key, Func<CollisionBox?> shape, Func<Vec2> position, Func<bool> enabled,
+        bool party, bool ghost = false) : INavigationActor
+    {
+        public object Key => key;
+
+        public NavigationShape Shape => NavigationShape.Of(shape());
+
+        public Vec2 Position => position();
+
+        public bool Enabled => enabled();
+
+        public bool Party => party;
+
+        public bool Ghost => ghost;
+
+        /// <summary>队伍单位由移动层驱动，落位要过整盒 + 脚点两道口径。</summary>
+        public bool StrictTerrain => party;
     }
 
     /// <summary>一名伙伴的战斗视图（位置、碰撞盒、朝向）。</summary>
@@ -337,25 +445,428 @@ public partial class WorldScene : Node2D
         new(node.MemberId, "party", new Vec2(node.Position.X, node.Position.Y),
             node.Definition.Collision, node.Facing, Conditions.ActiveStates(node.MemberId));
 
-    /// <summary>伙伴倒下（原版 <c>memberDefeated</c> 的场景部分）：收动作、隐身，操控切到活人。</summary>
-    private void MemberDefeated(PartyAlly ally)
+    /// <summary>
+    /// 一名成员倒下（原版 <c>world-combat.memberDefeated</c>）：
+    /// 记倒、收动作、清状态、从所有目标表里摘掉、撤掉他召唤的东西，播死亡淡出；
+    /// 淡出结束（<c>party-defeat:&lt;id&gt;</c> 定时任务）时若全队都没了就叫 <see cref="PlayerDefeated"/>，
+    /// 否则把操控权交给还站着的人。主角与伙伴共用这一条管线。
+    /// </summary>
+    private void MemberDefeated(string id)
     {
-        ally.Fallen = true;
-        ally.Ai.Cancel();
-        CombatRuntime.Cancel(ally.MemberId);
-        ally.Node.HaltMotion();
-        ally.Node.Visible = false;
-        // 操控的成员倒下：切到还有生命的成员（原版 party.switchControl(livingIds[0])）。
-        if (_party is { } party && party.ControlledId == ally.MemberId && party.LivingIds.Count > 0)
-            party.SwitchControl(party.LivingIds[0]);
+        // 原版只挡「已经倒下的」：全灭之后又有人被持续伤害拖死，照样走一遍收尾。
+        if (_fallen.Contains(id)) return;
+        if (ActorNodeOf(id) is not { } node) return;
+
+        _fallen.Add(id);
+
+        // 全队第一次全灭的位置就是「阵亡点」：复活时活人从这里摊开。
+        if (!ActivePartySlots().Any(member => (VitalsOf(member)?.Health ?? 0) > 0))
+            _wipeoutPosition = new Vec2(node.Position.X, node.Position.Y);
+
+        ClearMemberLimits(id);
+        Conditions.Remove(id);
+
+        if (id == PlayerCombatId)
+        {
+            _heroAi?.Disable();
+            CombatRuntime.Cancel(PlayerCombatId);
+            _player.EndAttack();
+            _combatApproach = null;
+            _route = null;
+        }
+        else if (_allies.FirstOrDefault(ally => ally.MemberId == id) is { } ally)
+        {
+            ally.Fallen = true;
+            ally.Ai.Disable();
+            CombatRuntime.Cancel(id);
+            ally.Node.EndAttack();
+            ally.Node.HaltMotion();
+        }
+
+        // 所有控制器都不该再盯着这个 id（原版 partyControllers 逐个 targetRemoved）。
+        foreach (var member in ActivePartySlots())
+            ControlOf(member)?.TargetRemoved(id);
+
+        // 敌人这边：换目标，并把他召唤出来的东西一起撤掉。
+        foreach (var enemy in _enemies.ToList())
+        {
+            enemy.Ai?.TargetRemoved(id, "inactive");
+            if (enemy.SummonedBy == id) RemoveSummon(enemy);
+        }
+
+        HaltActor(node);
+        var clip = StartDeathFade(id, node);
+        var frames = clip is null ? 0 : (int)Math.Ceiling(clip.Frames * 1000.0 / clip.FrameRate / CombatClock.LogicFrameMs);
+
+        void Finish()
+        {
+            _partyDefeatWork.Remove(id);
+            CombatRuntime.Cancel($"party-defeat:{id}");
+            if (_deathTweens.Remove(id, out var tween)) tween.Kill();
+            if (_defeated || MemberHealth(id) > 0) return;
+
+            if (GodotObject.IsInstanceValid(node)) node.Visible = false;
+            // 原版：有队伍时问 party.onDefeat（顺带把操控切给活人），没有队伍就看主角自己。
+            var wipe = _party is { } party ? party.OnDefeat(id) : _playerHealth <= 0;
+            // 同一批一起倒下的要等淡出全放完，再决定是不是全灭。
+            if (wipe)
+            {
+                if (_deathTweens.Count == 0) PlayerDefeated();
+            }
+            else
+            {
+                SyncControlled();
+            }
+        }
+
+        _partyDefeatWork[id] = Finish;
+        CombatRuntime.Schedule($"party-defeat:{id}", 10 + frames, Finish);
     }
 
-    /// <summary>倒下的伙伴生命恢复后起身（原版 <c>reviveMember</code> 的场景部分）。</summary>
-    private void ReviveMember(PartyAlly ally)
+    /// <summary>
+    /// 全队倒下（原版 <c>playerDefeated</c>）：定住战斗、停住所有动作，交给战败管线。
+    /// </summary>
+    private void PlayerDefeated()
     {
-        ally.Fallen = false;
-        ally.Node.Visible = true;
+        if (_defeated) return;
+
+        _defeated = true;
+        _feedbackView?.SetPaused(true);
+        _outcomes?.SetPaused(true);
+        CombatRuntime.SetPaused("control", true);
+
+        foreach (var ally in _allies) ally.Ai.Cancel();
+        _heroAi?.Cancel();
+        StopEnemies();
+        HaltActor(ControlledNode());
+
+        HandleCombatDefeat();
     }
+
+    /// <summary>
+    /// 死亡淡出跟着战斗一起冻（原版 <c>deathVisualsPaused</c>）：暂停期间新倒下的人
+    /// 也要立刻停在首帧，不能等下一次暂停状态切换。
+    /// </summary>
+    private void SyncDeathVisualPause(bool paused)
+    {
+        if (paused == _deathVisualsPaused) return;
+        _deathVisualsPaused = paused;
+
+        foreach (var (id, tween) in _deathTweens)
+        {
+            if (paused) tween.Pause();
+            else tween.Play();
+
+            // 用速度 0 冻住，而不是 Pause()+Play()：后者会把一次性片段从首帧重放。
+            if (ActorNodeOf(id) is { } node) node.Sprite.SpeedScale = paused ? 0f : 1f;
+        }
+    }
+
+    /// <summary>停下所有怪的动作（原版 <c>stopEnemies</c>）。</summary>
+    private void StopEnemies()
+    {
+        foreach (var enemy in _enemies)
+        {
+            Conditions.ClearTemporary(enemy.CombatId);
+            enemy.Ai?.Cancel();
+            enemy.SummonAi?.Cancel();
+            enemy.HaltMotion();
+        }
+    }
+
+    /// <summary>
+    /// 死亡淡出（原版 <c>memberDefeated</c> 的补间部分）：有 <c>die-&lt;朝向&gt;</c> 片段就先把它放完，
+    /// 再在 10 个逻辑帧里把 alpha 收到 0。主角按原版不走死亡动作，直接淡出。
+    /// 返回用到的片段（没有片段时 <c>null</c>），定时任务按它的长度排收尾。
+    /// </summary>
+    private ActorClip? StartDeathFade(string id, ActorNode node)
+    {
+        ActorClip? clip = null;
+        if (id != PlayerCombatId)
+        {
+            var death = "die-" + node.Facing;
+            if (node.Definition.Clips.TryGetValue(death, out var found) && node.Definition.HasClip(death))
+            {
+                clip = found;
+                node.Sprite.Play(death);
+            }
+            else
+            {
+                node.Sprite.Pause();
+            }
+        }
+        else
+        {
+            node.Sprite.Pause();
+        }
+
+        var delay = clip is null ? 0f : (float)(clip.Frames * 1000.0 / clip.FrameRate / 1000.0);
+        var tween = CreateTween();
+        if (delay > 0f) tween.TweenInterval(delay);
+        tween.TweenProperty(node, "modulate:a", 0f, 10 * CombatClock.LogicFrameMs / 1000f);
+        _deathTweens[id] = tween;
+        if (_deathVisualsPaused)
+        {
+            tween.Pause();
+            node.Sprite.SpeedScale = 0f;
+        }
+
+        return clip;
+    }
+
+    /// <summary>
+    /// 倒下的人被扶起来（原版 <c>reviveMember</c>）：撤掉死亡收尾、清状态、
+    /// 落到 <paramref name="origin"/> 附近最近的合法位置，恢复可见并回到待机。
+    /// 生命必须已经由会话补上（原版同样是「health 为 0 就直接返回」）。
+    /// </summary>
+    private void ReviveMember(string id, Vec2? origin = null)
+    {
+        if (MemberHealth(id) <= 0) return;
+
+        CombatRuntime.Cancel($"party-defeat:{id}");
+        _partyDefeatWork.Remove(id);
+        if (ActorNodeOf(id) is not { } node) return;
+
+        if (_deathTweens.Remove(id, out var tween)) tween.Kill();
+        _fallen.Remove(id);
+        _dealtDamage.Remove(id);
+        Conditions.Remove(id);
+        ClearMemberLimits(id);
+        ControlOf(id)?.Reset();
+        if (id == PlayerCombatId) _heroAi?.Reset();
+        else if (_allies.FirstOrDefault(ally => ally.MemberId == id) is { } ally) ally.Fallen = false;
+
+        // 复活落点照原版 reviveMember：先找整盒落点，再退到脚点口径。
+        var from = origin ?? _position;
+        var shape = NavigationShape.Of(node.Definition.Collision);
+        var ignore = new NavigationIgnore(node);
+        var landing = Navigation.NearestBody(shape, from, ignore) ?? Navigation.Nearest(shape, from, ignore);
+        node.Position = new Vector2(landing.X, landing.Y);
+        node.Modulate = new Color(1f, 1f, 1f, 1f);
+        node.Sprite.SpeedScale = 1f;
+        node.Visible = true;
+        node.SetFacing("south");
+        node.EndAttack();
+
+        // 复活表现（原版 outcomes.recover）：脚下一道能量柱。
+        _outcomes?.Recover(node);
+    }
+
+    /// <summary>
+    /// 用复活道具把倒下的队员扶起来（原版 <c>combat.revive(id,item)</c>）：
+    /// 会话那边扣道具、补血补魔，场景这边逐个做起身表现。
+    /// </summary>
+    private ItemResult RevivePartyMember(string id, string item)
+    {
+        if (_defeated && _party is null) throw new InvalidOperationException("当前无法复活");
+        var party = _party ?? throw new InvalidOperationException("队伍不可用");
+
+        var dead = party.ActiveIds.Where(member => !party.Alive(member)).ToList();
+        var origin = _wipeoutPosition ?? new Vec2(_player.Position.X, _player.Position.Y);
+        var result = party.Revive(id, item);
+
+        foreach (var member in dead)
+            if (party.Alive(member)) ReviveMember(member, origin);
+
+        _wipeoutPosition = null;
+        _defeated = false;
+        if (!party.Alive(party.ControlledId) && party.LivingIds.Count > 0)
+            party.SwitchControl(party.LivingIds[0]);
+        SyncControlled();
+        _audio?.Ui("heal");
+        return result;
+    }
+
+    /// <summary>GM 复活：跳过复活道具与「全队阵亡」限制，表现收尾与正常复活一致。</summary>
+    public void ReviveForDebug(string id)
+    {
+        if (_party is null) return;
+
+        var origin = _wipeoutPosition ?? new Vec2(_player.Position.X, _player.Position.Y);
+        ReviveMember(id, origin);
+        _wipeoutPosition = null;
+        _defeated = false;
+        if (!_party.Alive(_party.ControlledId) && _party.LivingIds.Count > 0)
+            _party.SwitchControl(_party.LivingIds[0]);
+        SyncControlled();
+        _audio?.Ui("heal");
+    }
+
+    /// <summary>治疗师复活：收钱把人扶起来，再按同样的表现收尾（原版 <c>reviveAtHealer</c>）。</summary>
+    public void RevivePartyAtHealer()
+    {
+        var origin = new Vec2(_player.Position.X, _player.Position.Y);
+        var result = PartyRevival.ReviveAtHealer(_session);
+        foreach (var id in result.MemberIds) ReviveMember(id, origin);
+        SyncControlled();
+        _audio?.Ui("heal");
+    }
+
+    /// <summary>
+    /// 全队阵亡后该走哪条路（原版 <c>handleCombatDefeat</c>）：剧本正等着这场遭遇的结果就先交「败北」，
+    /// 让剧本自己收尾（可能把人救回来、也可能直接演到结束），演完再决定要不要弹战败面板。
+    /// </summary>
+    private void HandleCombatDefeat()
+    {
+        // 剧本还在跑（遭遇战败北分支）：等它收尾，别把面板糊在演出上面。
+        if (_storyPlaying || _waitingEncounter is { Length: > 0 })
+        {
+            _defeatPending = true;
+            return;
+        }
+
+        ShowCombatDefeat();
+    }
+
+    /// <summary>剧本收尾时补判：还全灭就弹战败面板，剧本把人救回来了就继续打。</summary>
+    private void SettlePendingDefeat()
+    {
+        if (!_defeatPending) return;
+        _defeatPending = false;
+
+        if (_party is { } party ? party.LivingIds.Count == 0 : _playerHealth <= 0)
+        {
+            ShowCombatDefeat();
+            return;
+        }
+
+        // 剧本的败北分支把人救回来了：战斗重新开盘。
+        _defeated = false;
+        foreach (var id in _fallen.ToList())
+            if (MemberHealth(id) > 0) ReviveMember(id);
+        SyncControlled();
+    }
+
+    /// <summary>
+    /// 弹出战败面板（原版 <c>showCombatDefeat</c>）：两条出口——用一张复活圣文原地复活全队，
+    /// 或退回最近的检查点。
+    /// </summary>
+    private void ShowCombatDefeat()
+    {
+        if (_defeatPanel is null) return;
+        _defeatPanel.Open();
+    }
+
+    /// <summary>背包里还有几张复活圣文（原版 <c>showCombatDefeat</c> 里的 <c>prayer</c>）。</summary>
+    private int PrayerCountInBag() =>
+        _bag?.Entries.Where(entry => entry.ItemId == "resurrection-prayer").Sum(entry => entry.Quantity) ?? 0;
+
+    /// <summary>战败面板的「使用复活圣文」：拿第一张圣文原地复活全队。</summary>
+    private bool ReviveByPrayer()
+    {
+        var entry = _bag?.Entries.FirstOrDefault(value => value.ItemId == "resurrection-prayer");
+        if (entry is null) return false;
+
+        RevivePartyMember("player", entry.Id);
+        return true;
+    }
+
+    /// <summary>
+    /// 战败面板的「返回检查点」（原版 <c>showCombatDefeat</c> 的 <c>restore</c>）：
+    /// 整份会话退回检查点，再按检查点的落点重建这张图。
+    /// </summary>
+    private async Task RestoreCheckpointAsync()
+    {
+        var snapshot = _checkpoint.Peek() ?? throw new InvalidOperationException("没有可恢复的检查点");
+        GD.Print($"[checkpoint] 回退到 {snapshot.Location.Map} ({snapshot.Location.X:F0},{snapshot.Location.Y:F0})");
+
+        _session.RestoreState(snapshot.Session);
+        ResetCombatRuntimeForRestore();
+
+        // 世界快照当作读档那份用：建图完成后 ApplyWorldRestore 会铺回去。
+        _pendingWorldRestore = snapshot.World is { HasWorld: true } ? snapshot.World : null;
+        _defeated = false;
+        _defeatPending = false;
+        _fallen.Clear();
+        foreach (var tween in _deathTweens.Values) tween.Kill();
+        _deathTweens.Clear();
+        _partyDefeatWork.Clear();
+        _wipeoutPosition = null;
+
+        var facing = snapshot.World.Location.Facing is { Length: > 0 } value ? value : "south";
+        LoadMap(snapshot.Location.Map, new Vec2((float)snapshot.Location.X, (float)snapshot.Location.Y), facing);
+        SyncControlled();
+
+        // 建图是同步完成的，等一帧让伙伴实体与状态面板都落位再交还操作。
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    }
+
+    /// <summary>
+    /// 操控权换人（原版 <c>syncControlled</c>）：收掉所有人的自动动作，
+    /// 让下一帧按新的操控者重新接管。
+    /// </summary>
+    private void SyncControlled()
+    {
+        _feedbackView?.CancelShake();
+        foreach (var ally in _allies) ally.Ai.Cancel();
+        _heroAi?.Cancel();
+        _combatApproach = null;
+        _route = null;
+    }
+
+    /// <summary>把已经倒下的人按存档标成倒下（原版 <c>markAlreadyFallen</c>）。</summary>
+    private void MarkAlreadyFallen(string id)
+    {
+        if (ActorNodeOf(id) is not { } node) return;
+        _fallen.Add(id);
+        HaltActor(node);
+        node.Visible = false;
+    }
+
+    /// <summary>撤掉一只召唤物（原版 <c>removeEnemy</c> 里 summonedBy 相同的那一支）。</summary>
+    private void RemoveSummon(EnemyNode enemy)
+    {
+        foreach (var child in _enemies.Where(entry => entry.SummonedBy == enemy.CombatId).ToList())
+            RemoveSummon(child);
+
+        CancelEnemyAction(enemy);
+        _enemies.Remove(enemy);
+        _threat?.RemoveActor(enemy.CombatId);
+        enemy.QueueFree();
+    }
+
+    /// <summary>
+    /// 成员的当前生命（原版 <c>memberOf(id).player.health</c>）：主角读角色卡，伙伴读成员卡。
+    /// </summary>
+    private int MemberHealth(string id) =>
+        id == PlayerCombatId ? _playerHealth : (_party?.Get(id)?.Player.Health ?? 0);
+
+    /// <summary>成员的当前等级：主角读角色卡，伙伴读成员卡。</summary>
+    private int MemberLevel(string id) =>
+        id == PlayerCombatId ? _hero?.Player.Level ?? 1 : _party?.Get(id)?.Player.Level ?? 1;
+
+    /// <summary>清掉战斗期的临时上限覆盖（原版 <c>clearCombatResourceLimits</c>）。</summary>
+    private void ClearMemberLimits(string id)
+    {
+        if (id == PlayerCombatId) _hero?.ClearCombatResourceLimits();
+        else _party?.Get(id)?.ClearCombatResourceLimits();
+    }
+
+    /// <summary>这个 id 的地图实体：主角或某位上阵伙伴。</summary>
+    private ActorNode? ActorNodeOf(string id) => id == PlayerCombatId ? _player : FindAllyNode(id);
+
+    /// <summary>这个 id 的队伍 AI 控制器（主角走托管 AI）。</summary>
+    private PartyController? ControlOf(string id) =>
+        id == PlayerCombatId ? _heroAi : _allies.FirstOrDefault(ally => ally.MemberId == id)?.Ai;
+
+    /// <summary>停住一个人的走位（原版 <c>movement.stop</c>）：伙伴与怪有移动意图，主角只有待机动作。</summary>
+    private static void HaltActor(ActorNode node)
+    {
+        switch (node)
+        {
+            case PartyAllyNode ally:
+                ally.HaltMotion();
+                ally.UpdateMotion(Vec2.Zero, false);
+                break;
+            case EnemyNode enemy:
+                enemy.HaltMotion();
+                break;
+            default:
+                node.UpdateMotion(Vec2.Zero, false);
+                break;
+        }
+    }
+
 
     /// <summary>
     /// 一名伙伴看到的战斗世界（原版 <c>createPartyController</c> 的 <c>PartyPort</c>）。
@@ -997,6 +1508,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--conditioncheck") >= 0) RunConditionCheck();
         if (Array.IndexOf(arguments, "--reactioncheck") >= 0) RunReactionCheck();
         if (Array.IndexOf(arguments, "--attackcheck") >= 0) BeginPlayerAttackCheck();
+        if (Array.IndexOf(arguments, "--defeatcheck") >= 0) BeginDefeatCheck();
 
         // --bag：开局直接把背包打开，配合 --shot 截一张版面图核对像素落点。
         // --bagselect：顺手选中包里第一件物品，核对说明面板。
@@ -1608,6 +2120,9 @@ public partial class WorldScene : Node2D
             var candidate = new Vec2(_position.X - offset, _position.Y);
             var snapped = NearestSummonSpot(candidate, ally.Node.Definition.Collision);
             if (snapped is not { } spot || GoalQuery.Distance(spot, _position) < 40f) continue;
+            // 瞬移前收掉手上的动作：带着「正在追某个怪」的状态被搬到远处，
+            // AI 会继续追那个够不着的目标，跟随段就测不到跟随本身。
+            ally.Ai.Cancel();
             ally.Node.Position = new Vector2(spot.X, spot.Y);
             moved = true;
             break;
@@ -1888,6 +2403,9 @@ public partial class WorldScene : Node2D
             var candidate = new Vec2(_position.X + offset, _position.Y);
             var snapped = NearestSummonSpot(candidate, ally.Node.Definition.Collision);
             if (snapped is not { } spot || GoalQuery.Distance(spot, _position) < 100f) continue;
+            // 瞬移前收掉手上的动作：带着「正在追某个怪」的状态被搬到远处，
+            // AI 会继续追那个够不着的目标，跟随段就测不到跟随本身。
+            ally.Ai.Cancel();
             ally.Node.Position = new Vector2(spot.X, spot.Y);
             moved = true;
             break;
@@ -2183,6 +2701,72 @@ public partial class WorldScene : Node2D
     /// 这条链路此前是场景里手写的 420 毫秒冷却 + 直接结算，没有动作帧、没有挥击特效；
     /// 现在走的是与原版同样的 <c>CombatController</c> + <c>CombatActionDispatcher</c>。
     /// </summary>
+    /// <summary>
+    /// <c>--defeatcheck</c>：全队阵亡管线自检（原版 <c>memberDefeated → playerDefeated → 战败面板</c>）。
+    /// 依次验：倒下收尾会弹面板、复活圣文能把队伍拉起来、返回检查点能退回记录那一刻。
+    /// </summary>
+    private async void BeginDefeatCheck()
+    {
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        var ok = true;
+        if (!_checkpoint.Available)
+        {
+            GD.Print("[defeatcheck] 没有检查点，无法验证回退");
+            GetTree().Quit(1);
+            return;
+        }
+
+        // 无头模式下面板默认自动确认，自检要自己逐步驱动，先关掉。
+        _defeatPanel!.AutoConfirm = false;
+
+        // 先塞一张复活圣文：原版只有全队阵亡时才允许用它。
+        _bag!.Add("resurrection-prayer");
+        var prayersBefore = PrayerCountInBag();
+
+        void StepFrames(int count)
+        {
+            for (var frame = 0; frame < count; frame += 1) UpdateCombat(0.06f);
+        }
+
+        // 一、主角被打死：走成员倒下管线，淡出收尾之后弹战败面板。
+        SetPlayerHealth(0);
+        for (var guard = 0; guard < 40 && !_defeated; guard += 1) StepFrames(1);
+
+        ok &= _defeated;
+        ok &= _fallen.Contains(PlayerCombatId);
+        ok &= _defeatPanel is { IsOpen: true };
+        GD.Print($"[defeatcheck] 倒下：阵亡标记 {_defeated}，倒下名单 {string.Join(",", _fallen)}，" +
+                 $"面板 {(_defeatPanel?.IsOpen == true ? "已弹" : "没弹")}");
+
+        // 二、复活圣文：扣一张、原地回满、面板收起、队伍恢复可操控。
+        await _defeatPanel!.ConfirmForCheck(prayer: true);
+        // 正式流程里这一句由 _PhysicsProcess 每帧写（enabled 恢复成 true）；自检不走那个循环，手动补上。
+        CombatRuntime.SetPaused("control", false);
+        ok &= _playerHealth > 0;
+        ok &= !_defeated;
+        ok &= _defeatPanel.IsOpen == false;
+        ok &= PrayerCountInBag() == prayersBefore - 1;
+        // 复活表现（原版 outcomes.recover）：能量柱挂在角色身上。
+        ok &= (_outcomes?.ActiveEffects ?? 0) > 0;
+        GD.Print($"[defeatcheck] 复活圣文：生命 {_playerHealth}，剩余 {PrayerCountInBag()} 张（原 {prayersBefore}），" +
+                 $"恢复特效 {_outcomes?.ActiveEffects ?? 0} 个");
+
+        // 三、再死一次，这次退回检查点：会话整份回退，圣文也回到记录时的数量。
+        SetPlayerHealth(0);
+        for (var guard = 0; guard < 40 && !_defeated; guard += 1) StepFrames(1);
+        ok &= _defeated;
+
+        await _defeatPanel.ConfirmForCheck(prayer: false);
+        ok &= !_defeated && _defeatPanel.IsOpen == false;
+        ok &= PrayerCountInBag() == 0;   // 检查点记在塞圣文之前
+        ok &= _playerHealth > 0;
+        GD.Print($"[defeatcheck] 返回检查点：地图 {_map.Id}，生命 {_playerHealth}，圣文 {PrayerCountInBag()} 张");
+
+        GD.Print(ok ? "[defeatcheck] 通过" : "[defeatcheck] 失败");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
     private async void BeginPlayerAttackCheck()
     {
         await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
@@ -2600,6 +3184,12 @@ public partial class WorldScene : Node2D
         ok &= earned;
         GD.Print($"[enemycheck] 击杀经验：{levelBefore} 级 {expBefore} → {levelAfter} 级 {expAfter}");
 
+        // 倒下表现（原版 CombatOutcomes.vanish）：消失特效已经挂到场上，尸体还在淡出里。
+        var vanishEffects = _outcomes?.ActiveEffects ?? 0;
+        var fading = _outcomes?.PendingDeaths ?? 0;
+        ok &= vanishEffects > 0 && fading > 0;
+        GD.Print($"[enemycheck] 倒下表现：消失特效 {vanishEffects} 个，淡出中 {fading} 只");
+
         LoadMap(_map.Id, new Vec2(_position.X, _position.Y), _player.Facing);
         await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
         var rebuilt = _enemies.All(enemy => enemy.SpawnKey != key);
@@ -2948,7 +3538,9 @@ public partial class WorldScene : Node2D
         // 特效和受击反馈（world-combat.setPaused），地图 NPC 与环境特效照常播。
         // 所以这里不关整棵 _mapRoot 的 ProcessMode，否则整张地图会一起静止。
         CombatRuntime.SetPaused("control", !enabled);
-        _feedbackView?.SetPaused(!enabled);
+        _feedbackView?.SetPaused(!enabled || _defeated);
+        _outcomes?.SetPaused(!enabled || _defeated);
+        SyncDeathVisualPause(!enabled || _defeated);
         if (enabled) _session.Advance((long)(seconds * 1000f));
 
         // 剧情演出期间冻结走位；遭遇战是交回操作权的，不属于演出。
@@ -3139,6 +3731,7 @@ public partial class WorldScene : Node2D
     /// <summary>世界当前是否可操控：面板全关、没有对话框/选项/弹窗在前面挡着，剧情演出也没在播。</summary>
     private bool CanControl() =>
         !_loadingWorld && !_audioSuspended && _layoutEditor is not { IsOpen: true } &&
+        !_defeated && _defeatPanel is not { IsOpen: true } &&
         !IsAnyPanelOpen() && !_storyPlaying && !_dialogue.Visible && !_choice.Visible && !_questPopup.Visible;
 
     /// <summary>当前操控成员的瞬时数值（原版 <c>controlledState</c>：大面板读它）。</summary>
@@ -3228,6 +3821,10 @@ public partial class WorldScene : Node2D
 
         var result = _session.Recovery.Use(_bag, entryId, members, controlled, modifiers, _random.NextDouble);
         if (!result.Used) return result;
+
+        // 每个被治到的人各播一次「恢复」表现（原版 useRecoveryItem 的 outcomes.recover 循环）。
+        foreach (var memberId in result.Effects)
+            if (ActorNodeOf(memberId) is { } healed) _outcomes?.Recover(healed);
 
         _audio?.Ui("heal");
         RefreshCharacterFromBag();
@@ -3743,6 +4340,8 @@ public partial class WorldScene : Node2D
 
         _map = _loader.LoadMap(mapId);
         _grid = new CollisionGrid(_map);
+        // 通行查询随地图重建：地形是图的属性，实体列表每次查询现读。
+        _navigation = null;
         _route = null;
         _spawnedActors = 0;
 
@@ -3793,6 +4392,11 @@ public partial class WorldScene : Node2D
         _feedbackView = new InotiaStory.Rendering.CombatFeedbackView(
             entities, () => BattleContent, _mapLease, _camera);
 
+        // 恢复／消失／升级表现（原版 CombatOutcomes）：同样由地图持有，换图时随图层一起重来。
+        _outcomes?.Clear();
+        _outcomes = new InotiaStory.Rendering.CombatOutcomeView(
+            entities, () => BattleContent, _mapLease);
+
         if (_player.GetParent() is null) entities.AddChild(_player);
         else _player.Reparent(entities);
         // 伙伴实体随地图层重建：先取消各自的动作与运行时登记——旧节点马上随图层释放，
@@ -3804,6 +4408,17 @@ public partial class WorldScene : Node2D
         }
         _allies.Clear();
         _partySignature = string.Empty;
+
+        // 换图/重建等于新建一份世界战斗：上一张图的倒下记录、死亡收尾与战败状态全部作废。
+        // 还没死的成员会按会话里的生命重新走一遍生死账（原版 world-combat 整体重建也是这样）。
+        _fallen.Clear();
+        foreach (var tween in _deathTweens.Values) tween.Kill();
+        _deathTweens.Clear();
+        _partyDefeatWork.Clear();
+        _defeated = false;
+        _defeatPending = false;
+        _wipeoutPosition = null;
+
         SyncAllies();
 
         _player.Position = new Vector2(spawn.X, spawn.Y);
@@ -3844,6 +4459,36 @@ public partial class WorldScene : Node2D
         // 主角控制器与托管 AI 随图就绪（原版 world-combat 建好了 heroAi 才开始跑帧）。
         EnsurePlayerCombat();
         ApplyWorldRestore();
+
+        // 进图就是检查点（原版：进图后还没有检查点就先记一份，之后由剧情提交刷新）。
+        // 读档/回检查点进图时检查点已经存在，不会拿半恢复的现场盖掉它。
+        if (!_checkpoint.Available) CaptureCheckpoint();
+    }
+
+    /// <summary>
+    /// 记一份检查点（原版 <c>captureCheckpoint</c>）：会话进度 + 落点 + 世界战斗状态。
+    /// 调试现场不是玩家进度，不覆盖。
+    /// </summary>
+    private void CaptureCheckpoint()
+    {
+        if (_map is null) return;
+        // 状态容器是惰性建的，这里先把它叫出来，快照里才带得上条件与临时状态。
+        _ = Conditions;
+
+        _checkpoint.Capture(_session, new CheckpointLocation(_map.Id, _position.X, _position.Y),
+            CaptureWorldState() is { } world
+                ? JsonSerializer.Deserialize<WorldSnapshotState>(world.ToJsonString(), SaveGameStore.JsonOptions)!
+                : new WorldSnapshotState());
+    }
+
+    /// <summary>
+    /// 剧情提交时刷新检查点（原版 <c>checkpointStoryWorld</c>）：全队已经没人站着就不记，
+    /// 免得把「已经倒下」的现场当成可回退的进度。
+    /// </summary>
+    public void CheckpointStoryWorld()
+    {
+        if (_party is { } party ? party.LivingIds.Count == 0 : _playerHealth <= 0) return;
+        CaptureCheckpoint();
     }
 
     /// <summary>待恢复的世界快照（读档进图时置入，建图完成后消费一次）。</summary>
@@ -3885,8 +4530,7 @@ public partial class WorldScene : Node2D
             if (saved.Fallen || _party is not { } party || !party.Alive(saved.Id))
             {
                 ally.Fallen = true;
-                ally.Node.HaltMotion();
-                ally.Node.Visible = false;
+                MarkAlreadyFallen(saved.Id);
             }
         }
 
@@ -4508,9 +5152,13 @@ public partial class WorldScene : Node2D
             foreach (var ally in _allies.ToList())
             {
                 var alive = _party?.Alive(ally.MemberId) ?? true;
-                if (alive && ally.Fallen) ReviveMember(ally);
-                else if (!alive && !ally.Fallen) MemberDefeated(ally);
+                if (alive && ally.Fallen) ReviveMember(ally.MemberId);
+                else if (!alive && !ally.Fallen) MemberDefeated(ally.MemberId);
             }
+            // 主角也是「上阵成员」之一：原版这一个循环是 activeParty 全体（player 在首位）。
+            if (_playerHealth > 0 && _fallen.Contains(PlayerCombatId)) ReviveMember(PlayerCombatId);
+            else if (_playerHealth <= 0 && !_fallen.Contains(PlayerCombatId) && !_hits.IsAwaitingDefeat(PlayerCombatId))
+                MemberDefeated(PlayerCombatId);
             // 手动操控的成员也要推进等待距离、追击与续接攻击；AI 只接管其余成员。
             if (ControlledId == PlayerCombatId) _playerCombat?.Update();
             else _allies.FirstOrDefault(ally => ally.MemberId == ControlledId)?.Ai.CombatController.Update();
@@ -4570,7 +5218,8 @@ public partial class WorldScene : Node2D
         // 顺便让仇恨账本衰减一次（原版 recoverResources 里 threat.decay() 就挂在这里）。
         RecoverResources();
 
-        if (_playerHealth <= 0) RevivePlayer();
+        // 练习场是调试用的擂台：倒下就地重置，不走正式地图的战败管线。
+        if (_arena && _playerHealth <= 0) ResetArena();
     }
 
     /// <summary>
@@ -4783,14 +5432,17 @@ public partial class WorldScene : Node2D
                 if (player is null) return;
                 var wasAlive = player.Value.Health > 0;
                 SetPlayerHealth(player.Value.Health - hit.Damage);
-                // 主角倒下：原版 memberDefeated 走整队倒下管线；世界这边目前是倒下后原地复活。
+                // 主角倒下：和伙伴走同一条倒下管线（原版 OnHeroChanged 的 deferDefeat）。
                 if (wasAlive && _playerHealth == 0)
-                    _hits.DeferDefeat(targetId, () => { if (_playerHealth == 0) RevivePlayer(); });
+                    _hits.DeferDefeat(targetId, () => { if (_playerHealth == 0) MemberDefeated(PlayerCombatId); });
             }
             else if (_party?.Get(targetId) is { } hitMember)
             {
                 // 队伍成员挨打（原版 settleHit 的 member 分支）：直接改成员卡上的生命。
                 hitMember.SetHealth(hitMember.Player.Health - hit.Damage);
+                // 伙伴也要在这一击结算完就地倒下，不能等下一帧的生死账（原版同样 deferDefeat）。
+                if (hitMember.Player.Health == 0 && !_fallen.Contains(targetId))
+                    _hits.DeferDefeat(targetId, () => { if (MemberHealth(targetId) == 0) MemberDefeated(targetId); });
             }
             else
             {
@@ -7028,6 +7680,9 @@ public partial class WorldScene : Node2D
     /// <summary>命中反馈的画面（数字、冲击、震屏）；每次进图重建。</summary>
     private InotiaStory.Rendering.CombatFeedbackView? _feedbackView;
 
+    /// <summary>恢复／消失／升级表现（原版 <c>CombatOutcomes</c>）；每次进图重建。</summary>
+    private InotiaStory.Rendering.CombatOutcomeView? _outcomes;
+
     /// <summary>派发器的场景落点（画特效、播姿态、找召唤点）。</summary>
     private SceneActionPort? _actionPort;
 
@@ -7681,9 +8336,15 @@ public partial class WorldScene : Node2D
         // calculateEnemy 的 experience 项（等级差修正 + 队伍人数折减）。
         GrantDefeatExperience(enemy, killerId);
 
-        var tween = CreateTween();
-        tween.TweenProperty(enemy, "modulate:a", 0f, 0.45f);
-        tween.TweenCallback(Callable.From(enemy.QueueFree));
+        // 倒下怎么演（原版按 defeatPresentation 分两路）：绝大多数怪停帧 + 消失特效 + 阶梯淡出；
+        // 树丛、罐子、箱子这类可破坏物直接撤下，不留尸体动画。
+        if (enemy.EnemyInfo.DefeatPresentation == "vanish" && _outcomes is { } outcomes)
+        {
+            outcomes.Vanish(enemy.CombatId, enemy, () => enemy.QueueFree());
+            return;
+        }
+
+        enemy.QueueFree();
     }
 
     /// <summary>
@@ -7713,8 +8374,20 @@ public partial class WorldScene : Node2D
         var reward = stats.Experience;
         if (reward <= 0) return;
 
+        // 升级表现要按「谁升了」逐个播，先照下上阵成员的等级（原版记 levels[] 再比对）。
+        var levelsBefore = ActivePartySlots().ToDictionary(id => id, MemberLevel);
+
         var before = _hero?.Level ?? heroLevel;
         _party.AddExperience(reward);
+
+        // 升级表现（原版 defeat 分支里的那一小段）：升了级的上阵成员各播一次，
+        // 主角额外刷面板与回满（经验清零、生命魔力回满、面板按新等级重算）。
+        foreach (var id in ActivePartySlots())
+        {
+            if (!levelsBefore.TryGetValue(id, out var previous) || MemberLevel(id) <= previous) continue;
+            if (ActorNodeOf(id) is { } node && node.Visible) _outcomes?.LevelUp(node);
+            _audio?.PlayerLevelUp();
+        }
 
         var after = _hero?.Level ?? before;
         if (after == before)
@@ -7723,11 +8396,8 @@ public partial class WorldScene : Node2D
             return;
         }
 
-        // 升级：经验清零、生命魔力回满、面板按新等级重算。
-        // 原版 world-combat 在 levelUp 之后调 audio.playerLevelUp()，这里照做。
         RefreshCharacterFromBag();
         SetPlayerHealth(PlayerMaxHealth);
-        _audio?.PlayerLevelUp();
         GD.Print($"[exp] +{reward}（{enemy.EnemyInfo.Name}）→ 升到 {after} 级，" +
                  $"血 {PlayerMaxHealth}，攻 {_panel.PhysicalAttack}");
     }
@@ -7896,8 +8566,10 @@ public partial class WorldScene : Node2D
         var result = ManaGems.RecoverManaPickup(pickup, members, collectorId);
         if (result is null) return false;
 
-        // 原版这里还会给每个成员播一次「恢复」表现（outcomes.recover）；
-        // 恢复表现层（飘字/闪光）还没迁，这一轮只出声。
+        // 每个回了蓝的成员各播一次「恢复」表现（原版 collectMana 的 outcomes.recover 循环）。
+        foreach (var memberId in result.Effects)
+            if (ActorNodeOf(memberId) is { } restored) _outcomes?.Recover(restored);
+
         _audio?.Ui("heal");
         return true;
     }
@@ -7999,15 +8671,14 @@ public partial class WorldScene : Node2D
     public void SpawnStoryDrop(string mapId, float x, float y, string item) =>
         SpawnLootOnMap(mapId, x, y, [new Drops.DropReward.ItemDrop(item)]);
 
-    private void RevivePlayer()
+    /// <summary>
+    /// 练习场（<c>--arena</c>）重置：这是 Godot 版自己的调试场，不属于原版的战斗管线。
+    /// 正式地图里主角倒下走 <see cref="MemberDefeated"/>，不再有「原地满血站起来」这条捷径。
+    /// </summary>
+    private void ResetArena()
     {
         SetPlayerHealth(_playerFighter.MaxHealth);
-        _player.Position = new Vector2(_position.X, _position.Y);
         PlayFadeIn();
-
-        // 剧情遭遇战败北时在原地满血站起来，交给剧本的 lost 分支处理后续；
-        // 只有 --arena 的练习场才回出生点重摆蝙蝠。
-        if (!_arena) return;
 
         _session.Moved(StartPosition, "south");
         _player.Position = new Vector2(StartPosition.X, StartPosition.Y);
@@ -8825,6 +9496,9 @@ public partial class WorldScene : Node2D
     private void StepPlayerMotion(Vec2 axis, float seconds)
     {
         if (!Conditions.CanMove(PlayerCombatId)) return;
+        // 倒下的人没有走位权（原版 movement.setEnabled(visual,false)）：死亡淡出期间节点还在，
+        // 不挡住的话输入仍会把「尸体」推着走。
+        if (_fallen.Contains(PlayerCombatId) || _defeated) return;
         // 演出期间世界冻结：点地寻路、战斗追近、托管跟随一律停手。
         // 只挡方向键是不够的——鼠标点地会绕过轴输入继续走，演出卡住时看起来像"能动但出不去"。
         if (_storyPlaying)
@@ -8885,7 +9559,7 @@ public partial class WorldScene : Node2D
     private void StepControlledMember(Vec2 axis, float seconds)
     {
         var allyNode = FindAllyNode(ControlledId);
-        if (allyNode is not null && Conditions.CanMove(ControlledId))
+        if (allyNode is not null && Conditions.CanMove(ControlledId) && !_fallen.Contains(ControlledId) && !_defeated)
         {
             if (axis.X != 0f || axis.Y != 0f)
             {
@@ -9110,6 +9784,17 @@ public partial class WorldScene : Node2D
 
         _questPopup = new QuestPopup { Name = "QuestPopup", AutoConfirm = _autoStory };
         layer.AddChild(_questPopup);
+
+        // 全队阵亡面板：压在所有面板之上，开着的时候世界不再吃操作。
+        _defeatPanel = new DefeatPanel
+        {
+            Name = "Defeat",
+            AutoConfirm = _autoStory,
+            PrayerCount = PrayerCountInBag,
+            Revive = ReviveByPrayer,
+            Restore = RestoreCheckpointAsync,
+        };
+        layer.AddChild(_defeatPanel);
 
         // 背包页：原版按菜单键打开，这里用 I。数据层早就就位，这一层只负责画与点。
         _bagPanel = new BagPanel { Name = "Bag" };
@@ -9375,6 +10060,9 @@ public partial class WorldScene : Node2D
     {
         if (scriptId is { Length: > 0 }) _journal.MarkEventDone(scriptId);
         _storyOwnerScript = null;
+
+        // 全队阵亡时剧本还在跑（遭遇战的败北分支）：剧本收尾后再决定弹不弹战败面板。
+        SettlePendingDefeat();
 
         // 自动链路：剧情播完如果还挂着切图检查（开场挡住了走路），重新出发。
         if (_exitCheck) BeginExitCheck();
@@ -9678,6 +10366,8 @@ public partial class WorldScene : Node2D
     {
         _mapRoot.Visible = false;
         _player.Visible = false;
+        // 恢复／消失／升级表现也跟着藏（原版 setPerformanceActive 的 outcomes.setVisible）。
+        _outcomes?.SetVisible(false);
     }
 
     /// <summary>世界重新可见（舞台收尾或切图后）。首次建图时世界还没搭出来，直接跳过。</summary>
@@ -9685,6 +10375,7 @@ public partial class WorldScene : Node2D
     {
         if (_mapRoot is not null) _mapRoot.Visible = true;
         if (_player is not null) _player.Visible = true;
+        _outcomes?.SetVisible(true);
     }
 
     // ── 剧情触发器 ────────────────────────────────────────────────────────
