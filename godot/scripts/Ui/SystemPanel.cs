@@ -132,7 +132,14 @@ public partial class SystemPanel : Control
         _canvas.AddChild(_content);
 
         // 弹层另起一层、盖在内容上（原版 beginModal + modal.clear()）。
-        _modal = new Control { Name = "Modal", Size = new Vector2(DesignWidth, DesignHeight) };
+        // 这一层自己必须忽略鼠标：它整块盖住 1024×640，默认的 STOP 会把页签、内容块上的
+        // 所有按钮都挡在下面（点哪都没反应）；要挡点击时由 BeginModal 加的 Shield 负责。
+        _modal = new Control
+        {
+            Name = "Modal",
+            Size = new Vector2(DesignWidth, DesignHeight),
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
         _canvas.AddChild(_modal);
 
         Resized += LayoutCanvas;
@@ -152,6 +159,9 @@ public partial class SystemPanel : Control
     }
 
     public bool IsOpen => Visible;
+
+    /// <summary>自检用：把内容块里的坐标换算成视口坐标（模拟鼠标点在某个按钮上）。</summary>
+    public Vector2 ContentPointToViewport(Vector2 point) => _content.GetGlobalTransformWithCanvas() * point;
 
     /// <summary>
     /// 暂时不画这块面板，但保持「开着」的状态（原版编辑键位时菜单本体不画）。

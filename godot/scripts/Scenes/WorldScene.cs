@@ -3405,6 +3405,24 @@ public partial class WorldScene : Node2D
         public void AttackProc(AttackContact contact, HitResult hit, Vec2? position = null) => Steps.Add("proc");
     }
 
+    /// <summary>
+    /// 自检用：按 Godot 的拾取规则（后画的在上、Ignore 让位）找出这一点上真正会收到点击的控件。
+    /// 无头模式里没有真鼠标，<c>Viewport.PushInput</c> 不会走到 GUI 拾取，只能照规则走一遍。
+    /// </summary>
+    private static Control? TopmostControlAt(Node root, Vector2 point)
+    {
+        for (var index = root.GetChildCount() - 1; index >= 0; index -= 1)
+        {
+            if (root.GetChild(index) is not Control control || !control.Visible) continue;
+
+            if (TopmostControlAt(control, point) is { } inner) return inner;
+            if (control.MouseFilter == Control.MouseFilterEnum.Ignore) continue;
+            if (control.GetGlobalRect().HasPoint(point)) return control;
+        }
+
+        return null;
+    }
+
     private async void BeginSettingsCheck()
     {
         var ok = true;
@@ -3412,6 +3430,15 @@ public partial class WorldScene : Node2D
         ShowMenuPage(SystemPanel.PageSettings);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         GD.Print($"[settingscheck] 设置页 open={_systemPanel.IsOpen}");
+
+        // 设置页的按钮要真的能点到：弹层那一整块若带 STOP，会把 1024×640 全盖住，
+        // 页签和每一行按钮都收不到鼠标（无头模式没有真鼠标，所以按同样的规则走一遍命中链）。
+        var clickPoint = _systemPanel.ContentPointToViewport(new Vector2(485f + 110f, 260f + 33f));
+        var topmost = TopmostControlAt(_systemPanel, clickPoint);
+        var reachable = topmost is Button;
+        ok &= reachable;
+        GD.Print($"[settingscheck] 设置页按钮命中={reachable}（{clickPoint.X:F0},{clickPoint.Y:F0} 命中 " +
+                 $"{topmost?.Name ?? "无"}）");
 
         // 画面设置：关掉帧率显示，另一份实例重读应当读到 false。
         _displaySettings.SetFps(false);
