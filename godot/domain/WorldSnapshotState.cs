@@ -22,7 +22,9 @@ public sealed class WorldLocationSaved
 /// </summary>
 public sealed class WorldSnapshotState
 {
-    [JsonPropertyName("location")] public WorldLocationSaved Location { get; set; } = new();    [JsonPropertyName("conditions")] public Combat.CombatConditionsState? Conditions { get; set; }
+    [JsonPropertyName("location")] public WorldLocationSaved Location { get; set; } = new();
+
+    [JsonPropertyName("conditions")] public Combat.CombatConditionsState? Conditions { get; set; }
 
     [JsonPropertyName("threat")] public Combat.ThreatLedgerState? Threat { get; set; }
 
@@ -53,11 +55,30 @@ public sealed class WorldMemberSaved
     [JsonPropertyName("ai")] public Combat.PartyControllerState? Ai { get; set; }
 }
 
-/// <summary>一只场上敌人的世界侧状态（原版 <c>state.enemies[]</c>）。</summary>
+/// <summary>
+/// 一只场上敌人的世界侧状态（原版 <c>state.enemies[]</c> 加 <c>roster.enemies</c> 的站位）。
+/// </summary>
 public sealed class WorldEnemySaved
 {
     /// <summary>场上键（原版 <c>enemy.key</c>），与名册身份对齐。</summary>
     [JsonPropertyName("id")] public string Id { get; set; } = string.Empty;
+
+    /// <summary>敌人定义 id（原版 <c>enemy.enemyId</c>）：召唤物读档时按它重新立起来。</summary>
+    [JsonPropertyName("enemyId")] public string? EnemyId { get; set; }
+
+    /// <summary>实时站位（原版名册快照里那份坐标，取的是物理体位置）。</summary>
+    [JsonPropertyName("x")] public double? X { get; set; }
+
+    [JsonPropertyName("y")] public double? Y { get; set; }
+
+    /// <summary>当前生命（原版 <c>enemy.health</c>）；召唤物的主人加成也在里面。</summary>
+    [JsonPropertyName("health")] public int? Health { get; set; }
+
+    /// <summary>召唤主人（原版 <c>enemy.summonedBy</c>）；野生怪为 null。</summary>
+    [JsonPropertyName("summonedBy")] public string? SummonedBy { get; set; }
+
+    /// <summary>召唤物按主人等级派生出来的那组属性，重建时原样盖回去。</summary>
+    [JsonPropertyName("summonAttributes")] public Combat.SummonStats? SummonAttributes { get; set; }
 
     [JsonPropertyName("facing")] public string Facing { get; set; } = "south";
 

@@ -6387,7 +6387,71 @@ run.Case("技能冷却：GM 无冷却开关不写快照，快照往返保留截�
     run.True(restoredPort.IsReady("skill-b"), "角色离队后冷却一起清掉");
 });
 
+run.Case("会话：战斗时钟、技能冷却与恢复相位随存档往返", () =>
+{
+    var root = FindContentRoot();
+    if (root is null)
+    {
+        Console.WriteLine("      跳过：没找到 public/content");
+        return;
+    }
+
+    var stats = ReadStats(root);
+    var items = JsonSerializer.Deserialize<ItemCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
+    var hero = new BattleCharacter("dark-knight", stats, items);
+
+    Session NewSession(BattleCharacter card)
+    {
+        var journal = new QuestJournal();
+        var result = new Session { Bag = card.Bag, Hero = card, Journal = journal };
+        return result;
+    }
+
+    var session = NewSession(hero);
+    // 100 毫秒 = 1 帧 + 40 毫秒余数；余数必须跟着存档走，否则读档后每次推进都白送一点。
+    session.AdvanceCombatFrames(100, _ => true);
+    run.Equal(1L, session.CombatTick);
+    run.Equal(40L, session.CombatClock.FractionalMs);
+
+    // 回调返回 false 时当场停住，剩下的毫秒不计入余数（原版 advance 直接 return）。
+    var halting = NewSession(new BattleCharacter("dark-knight", stats, items));
+    halting.AdvanceCombatFrames(100, _ => false);
+    run.Equal(1L, halting.CombatTick, "第一帧之后被叫停");
+    run.Equal(0L, halting.CombatClock.FractionalMs, "停下时不再累积余数");
+
+    session.Cooldowns.ForActor("player").Start("skill-a", 30);
+    session.ResourceRecovery.AdvanceToFrame(session.CombatTick, []);
+
+    var json = JsonSerializer.Serialize(session.CaptureState(), SaveGameStore.JsonOptions);
+    var snapshot = JsonSerializer.Deserialize<SessionState>(json, SaveGameStore.JsonOptions)!;
+
+    var restoredHero = new BattleCharacter("dark-knight", stats, items);
+    var restored = NewSession(restoredHero);
+    restored.RestoreState(snapshot);
+
+    run.Equal(1L, restored.CombatTick, "时钟帧号跟着存档回来");
+    run.Equal(40L, restored.CombatClock.FractionalMs, "不足一帧的余数也要回来");
+    run.Equal(1800L, restored.Cooldowns.ForActor("player").Snapshot()["skill-a"].RemainingMs,
+        "读档后技能该还在冷却里");
+    run.Equal(60L, restored.ResourceRecovery.CaptureState().ElapsedMs, "恢复时钟对齐到整帧");
+    run.Equal(session.ResourceRecovery.CaptureState().DeadlineTick,
+        restored.ResourceRecovery.CaptureState().DeadlineTick, "脉冲相位不变");
+
+    // 旧档没有 combatClock：用恢复时钟的 elapsedMs 折算帧号与余数（原版 restoreState 的兜底）。
+    snapshot.CombatClock = null;
+    snapshot.Cooldowns = null;
+    snapshot.ResourceRecovery = new CombatResourceRecoveryState { ElapsedMs = 3000, DeadlineTick = 10 };
+    var fromLegacy = NewSession(new BattleCharacter("dark-knight", stats, items));
+    fromLegacy.RestoreState(snapshot);
+    run.Equal(50L, fromLegacy.CombatTick, "3000 毫秒折算成 50 帧");
+    run.Equal(0L, fromLegacy.CombatClock.FractionalMs);
+    run.Equal(3000L, fromLegacy.ResourceRecovery.CaptureState().ElapsedMs);
+    run.Equal(0, fromLegacy.Cooldowns.CaptureState().Actors.Count, "旧档没有冷却记录");
+});
+
 run.Case("单元序列：同一目标失败后跳过，设置属性的单元不受限制", () =>
+
 {
     var units = new List<ICombatUnit>
     {

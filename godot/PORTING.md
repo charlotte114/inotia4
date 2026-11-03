@@ -295,6 +295,9 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 | `domain/springs.ts` 的 `SpringVisits` | `domain/World/Springs.cs` | 喝空记录按地图访问；同图重建沿用、换图才清 |
 | `domain/quest-item-spawns.ts` | `domain/World/QuestItemGenerators.cs` | 150 帧一档检查、任务进行中才落地、捡走按 `respawnFrames` 重刷、换图清掉上次留下的任务物品；状态进存档 |
 | `domain/recovery-items.ts` | `domain/RecoveryItems.cs` | 全队共用一份时钟；区间式回复全队同一数值、比例式逐人算；弱点减半与佣兵团加成；冷却按 60 毫秒逻辑帧 |
+| `domain/combat-clock.ts` | `domain/Combat/CombatClock.cs` | 帧号 ＋ 不足一帧的余数；`advance(deltaMs, step)` 逐帧回调，回调返回 false 当场停住且不再累积余数；两项都进存档 |
+| `domain/combat-cooldowns.ts` 的会话归属 | `Session.Cooldowns` | 冷却账本归会话（原版 `session.cooldowns`），读会话时钟；存档形状是原版的嵌套数组 `[[角色,[[技能,{readyFrame,durationFrames}]]]]` |
+| `session.ts` 的 `advanceCombatFrames` | `Session.AdvanceCombatFrames` | 每逻辑帧先推进任务物品生成器，再交给场景结算；`captureState`/`restoreState` 带上 `combatClock`／`cooldowns`／`resourceRecovery`，旧档用恢复时钟的 `elapsedMs` 折算帧号 |
 | `domain/items.ts` 的用途分派表 | `domain/ItemUseRules.cs` | 十六种用途全数列出；未实现与「界面层结算」分开 |
 | `rollEquipmentNumbers` 的实例初始化 | `domain/Character/BagRules.cs` | 身份串 `battle:职业:物品:实例编号` 与原版一致，开局装备数值不变 |
 | 面板读取 `bag.equipment` | `CharacterPanel.Calculate(…, IReadOnlyDictionary<string, ItemInstance>)` | 装备账本只剩背包一份；`EquipmentSet` 已删除 |

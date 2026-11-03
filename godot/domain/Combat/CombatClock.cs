@@ -1,4 +1,18 @@
+using System;
+using System.Text.Json.Serialization;
+
 namespace InotiaStory.Domain.Combat;
+
+/// <summary>
+/// 时钟快照（原版 <c>CombatClockState</c>）：帧号加不足一帧的余数。
+/// 少了余数，读档后的下一次推进就会把这一段白送掉——所以它必须进存档。
+/// </summary>
+public sealed class CombatClockState
+{
+    [JsonPropertyName("frame")] public required long Frame { get; init; }
+
+    [JsonPropertyName("remainderMs")] public required long RemainderMs { get; init; }
+}
 
 /// <summary>
 /// 战斗时钟。原版逻辑帧固定 60 毫秒，技能起手、攻击判定、状态时长全部按帧记，
@@ -13,17 +27,48 @@ public sealed class CombatClock
 
     public long Frame { get; private set; }
 
-    public void Advance(long deltaMs)
+    /// <summary>不足一帧的毫秒数（原版 <c>fractionalMs</c>）。</summary>
+    public long FractionalMs => _remainder;
+
+    public void Advance(long deltaMs) => Advance(deltaMs, null);
+
+    /// <summary>
+    /// 逐逻辑帧推进（原版 <c>CombatClock.advance</c>）。每跨过一帧就回调一次当前帧号，
+    /// 回调返回 <c>false</c> 表示这一帧之后要停下——此时**剩下的毫秒不再计入余数**
+    /// （原版直接 `return`，没有把 `pendingMs` 加回去），照搬这个口径。
+    /// </summary>
+    public void Advance(long deltaMs, Func<long, bool>? step)
     {
         if (deltaMs <= 0) return;
 
-        var total = _remainder + deltaMs;
-        Frame += total / LogicFrameMs;
-        _remainder = total % LogicFrameMs;
+        var pending = deltaMs;
+        while (pending >= LogicFrameMs - _remainder)
+        {
+            pending -= LogicFrameMs - _remainder;
+            _remainder = 0;
+            Frame += 1;
+            if (step is not null && !step(Frame)) return;
+        }
+
+        _remainder += pending;
     }
 
     /// <summary>把时钟直接设到某一帧；读档恢复时用。</summary>
     public void Restore(long frame) => Frame = Math.Max(0, frame);
+
+    public CombatClockState CaptureState() => new() { Frame = Frame, RemainderMs = _remainder };
+
+    /// <summary>
+    /// 恢复快照。校验口径照原版：帧号必须是非负整数，余数必须落在 [0, 60)。
+    /// </summary>
+    public void RestoreState(CombatClockState state)
+    {
+        if (state.Frame < 0 || state.RemainderMs < 0 || state.RemainderMs >= LogicFrameMs)
+            throw new ArgumentOutOfRangeException(nameof(state), "战斗时钟状态无效");
+
+        Frame = state.Frame;
+        _remainder = state.RemainderMs;
+    }
 }
 
 /// <summary>

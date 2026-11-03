@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace InotiaStory.Domain.Combat;
@@ -67,12 +68,120 @@ public sealed class SkillCooldownEntry
 }
 
 /// <summary>
-/// 冷却快照。原版是 <c>Array&lt;[string, Array&lt;[string, CooldownDeadline]&gt;]&gt;</c>；
-/// 存档要序列化，这里写成具名对象。
+/// 冷却快照。原版是 <c>{actors: [[actorId, [[skillId, {readyFrame, durationFrames}]]]]}</c>——
+/// 一层嵌套数组。这里在内存里用具名对象，读写存档时由
+/// <see cref="CombatCooldownStateConverter"/> 还原成同一个形状，跨引擎读档才对得上。
 /// </summary>
+[JsonConverter(typeof(CombatCooldownStateConverter))]
 public sealed class CombatCooldownState
 {
-    [JsonPropertyName("actors")] public List<ActorCooldownEntry> Actors { get; init; } = [];
+    public List<ActorCooldownEntry> Actors { get; init; } = [];
+}
+
+/// <summary>
+/// 冷却快照的 JSON 口径（原版 <c>CombatCooldownState</c>）。
+/// <c>{"actors":[[角色, [[技能, {"readyFrame":n,"durationFrames":n}]]]]}</c>；
+/// 不认识的键跳过、空表省略，与 <c>JSON.stringify</c> 的产物一致。
+/// </summary>
+public sealed class CombatCooldownStateConverter : JsonConverter<CombatCooldownState>
+{
+    public override CombatCooldownState Read(ref Utf8JsonReader reader, Type typeToConvert,
+        JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.StartObject) throw new JsonException("冷却快照结构无效");
+        var state = new CombatCooldownState();
+        while (reader.Read())
+        {
+            if (reader.TokenType == JsonTokenType.EndObject) return state;
+            if (reader.TokenType != JsonTokenType.PropertyName) throw new JsonException("冷却快照结构无效");
+            var property = reader.GetString();
+            reader.Read();
+            if (property != "actors")
+            {
+                reader.Skip();
+                continue;
+            }
+
+            if (reader.TokenType != JsonTokenType.StartArray) throw new JsonException("冷却角色列表无效");
+            while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+                state.Actors.Add(ReadActor(ref reader));
+        }
+
+        throw new JsonException("冷却快照结构无效");
+    }
+
+    private static ActorCooldownEntry ReadActor(ref Utf8JsonReader reader)
+    {
+        if (reader.TokenType != JsonTokenType.StartArray) throw new JsonException("冷却角色记录无效");
+        if (!reader.Read() || reader.TokenType != JsonTokenType.String)
+            throw new JsonException("冷却角色 id 无效");
+        var entry = new ActorCooldownEntry { ActorId = reader.GetString()! };
+        if (!reader.Read() || reader.TokenType != JsonTokenType.StartArray) throw new JsonException("冷却技能列表无效");
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+            entry.Skills.Add(ReadSkill(ref reader));
+        if (!reader.Read() || reader.TokenType != JsonTokenType.EndArray) throw new JsonException("冷却角色记录无效");
+        return entry;
+    }
+
+    private static SkillCooldownEntry ReadSkill(ref Utf8JsonReader reader)
+    {
+        if (reader.TokenType != JsonTokenType.StartArray) throw new JsonException("冷却技能记录无效");
+        if (!reader.Read() || reader.TokenType != JsonTokenType.String)
+            throw new JsonException("冷却技能 id 无效");
+        var skillId = reader.GetString()!;
+        if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject) throw new JsonException("冷却截止帧无效");
+
+        long? readyFrame = null, durationFrames = null;
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            if (reader.TokenType != JsonTokenType.PropertyName) throw new JsonException("冷却截止帧无效");
+            var property = reader.GetString();
+            reader.Read();
+            if (property == "readyFrame" && reader.TokenType == JsonTokenType.Number) readyFrame = reader.GetInt64();
+            else if (property == "durationFrames" && reader.TokenType == JsonTokenType.Number) durationFrames = reader.GetInt64();
+            else reader.Skip();
+        }
+
+        if (readyFrame is null || durationFrames is null) throw new JsonException("冷却截止帧无效");
+        if (!reader.Read() || reader.TokenType != JsonTokenType.EndArray) throw new JsonException("冷却技能记录无效");
+        return new SkillCooldownEntry
+        {
+            SkillId = skillId,
+            Deadline = new CooldownDeadline
+            {
+                ReadyFrame = readyFrame.Value,
+                DurationFrames = durationFrames.Value,
+            },
+        };
+    }
+
+    public override void Write(Utf8JsonWriter writer, CombatCooldownState value, JsonSerializerOptions options)
+    {
+        writer.WriteStartObject();
+        writer.WriteStartArray("actors");
+        foreach (var entry in value.Actors)
+        {
+            writer.WriteStartArray();
+            writer.WriteStringValue(entry.ActorId);
+            writer.WriteStartArray();
+            foreach (var skill in entry.Skills)
+            {
+                writer.WriteStartArray();
+                writer.WriteStringValue(skill.SkillId);
+                writer.WriteStartObject();
+                writer.WriteNumber("readyFrame", skill.Deadline.ReadyFrame);
+                writer.WriteNumber("durationFrames", skill.Deadline.DurationFrames);
+                writer.WriteEndObject();
+                writer.WriteEndArray();
+            }
+
+            writer.WriteEndArray();
+            writer.WriteEndArray();
+        }
+
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+    }
 }
 
 /// <summary>

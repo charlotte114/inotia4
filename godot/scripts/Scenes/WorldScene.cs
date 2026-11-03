@@ -699,8 +699,11 @@ public partial class WorldScene : Node2D
     /// <summary>主角的战斗身份（原版就写作 <c>player</c>）。</summary>
     internal const string PlayerCombatId = "player";
 
-    /// <summary>战斗逻辑帧时钟：世界战斗固定 60 毫秒一帧，动作与命中都按它推进。</summary>
-    private readonly CombatClock _combatClock = new();
+    /// <summary>
+    /// 战斗逻辑帧时钟挂在会话上（原版 <c>session.combatClock</c>）：世界战斗固定 60 毫秒一帧，
+    /// 动作与命中都按它推进，冷却与资源恢复相位也按它的帧号解释。
+    /// </summary>
+    private CombatClock _combatClock => _session.CombatClock;
 
     /// <summary>
     /// 敌人 AI 共享的寻路预算（原版 <c>PathBudget(PATH_BUDGET_PER_RENDER_FRAME)</c>）。
@@ -725,7 +728,7 @@ public partial class WorldScene : Node2D
     private readonly CombatHitResolution _hits = new();
 
     /// <summary>资源恢复脉冲的时钟（原版 <c>session.resourceRecovery</c>）：31 个逻辑帧一次。</summary>
-    private readonly CombatResourceRecovery _recovery = new();
+    private CombatResourceRecovery _recovery => _session.ResourceRecovery;
 
     /// <summary>
     /// 战斗运行时（原版 <c>world-combat.runtime</c>）：动作帧、定时任务、在途攻击共用一个时钟。
@@ -1620,6 +1623,7 @@ public partial class WorldScene : Node2D
         {
             var prepared = SavedGameUpgrades.PrepareSavedGame(captured, _loader.StoryClasses, _loader.World);
             SaveGameStore.RestoreSaveGame(_session, prepared.Game);
+            ResetCombatRuntimeForRestore();
             _pendingWorldRestore = prepared.Game.World is null
                 ? null
                 : JsonSerializer.Deserialize<WorldSnapshotState>(prepared.Game.World, SaveGameStore.JsonOptions);
@@ -2714,6 +2718,7 @@ public partial class WorldScene : Node2D
         var json = JsonSerializer.Serialize(_session.CaptureState(), SaveGameStore.JsonOptions);
         var snapshot = JsonSerializer.Deserialize<SessionState>(json, SaveGameStore.JsonOptions)!;
         _session.RestoreState(snapshot);
+        ResetCombatRuntimeForRestore();
         LoadMap(map, new Vec2(_position.X, _position.Y), _player.Facing);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         var survived = _npcs.Any(npc => npc.EntityId == entityId);
@@ -3429,12 +3434,20 @@ public partial class WorldScene : Node2D
             });
         }
 
-        // 场上敌人：朝向、召唤剩余寿命与各自 AI 的记忆。
+        // 场上敌人：定义 id、实时站位、当前生命、召唤归属与各自的 AI 记忆。
+        // 定义 id 与站位是给召唤物用的——地图名册只会重新铺出地图自带的怪，
+        // 召唤物不在名册里，读档后要靠这几项才立得起来。
         foreach (var enemy in _enemies)
         {
             state.Enemies.Add(new WorldEnemySaved
             {
                 Id = enemy.CombatId,
+                EnemyId = enemy.EnemyInfo.Id,
+                X = enemy.Position.X,
+                Y = enemy.Position.Y,
+                Health = enemy.Health,
+                SummonedBy = enemy.SummonedBy,
+                SummonAttributes = enemy.SummonAttributes,
                 Facing = enemy.Facing,
                 SummonRemainingMs = enemy.SummonRemainingMs,
                 EnemyAi = enemy.SummonAi is null ? enemy.Ai?.CaptureState() : null,
@@ -3470,6 +3483,7 @@ public partial class WorldScene : Node2D
             if (_systemPanel is { IsOpen: true }) _systemPanel.Close();
 
             SaveGameStore.RestoreSaveGame(_session, prepared.Game);
+            ResetCombatRuntimeForRestore();
             _currentSaveSlot = reference.IsAuto ? _currentSaveSlot : reference;
             // 世界快照（原版 install 里的 world-combat.restoreState）：建图完成后铺回去。
             _pendingWorldRestore = prepared.Game.World is null
@@ -3843,6 +3857,10 @@ public partial class WorldScene : Node2D
         _pendingWorldRestore = null;
         if (state is null) return;
 
+        // 召唤物先立起来：名册只会铺地图自带的怪，召唤物不在其中。后面的条件、仇恨与
+        // AI 恢复都按「场上键」找人，晚一步就找不到它们了。
+        RestoreSummons(state.Enemies);
+
         // 条件与仇恨（原版 conditions.restoreState／threat.restoreState 整份替换）。
         if (state.Conditions is { } conditions) Conditions.RestoreState(conditions);
         if (state.Threat is { } threat) ThreatSystem.RestoreState(threat);
@@ -3869,12 +3887,15 @@ public partial class WorldScene : Node2D
             }
         }
 
-        // 场上敌人：按场上键对齐（CombatId 就是生成点键），恢复朝向、召唤寿命与 AI 记忆。
+        // 场上敌人：按场上键对齐（CombatId 就是生成点键），恢复站位、朝向、生命、召唤寿命与 AI 记忆。
         foreach (var saved in state.Enemies)
         {
             var enemy = _enemies.FirstOrDefault(entry => entry.CombatId == saved.Id);
             if (enemy is null) continue;
+            if (saved.X is { } x && saved.Y is { } y) enemy.Position = new Vector2((float)x, (float)y);
             enemy.SetFacing(saved.Facing);
+            // 血在会话里对地图怪记一份（enemyStates），但召唤物没有生成点，只在这份快照里。
+            if (saved.Health is { } health) enemy.RestoreHealth(health);
             enemy.SummonRemainingMs = saved.SummonRemainingMs;
             if (saved.SummonAi is { } summonState)
             {
@@ -3885,6 +3906,55 @@ public partial class WorldScene : Node2D
                 enemy.Ai?.RestoreState(enemyState);
             }
         }
+
+        // 召唤分组（原版 WorldCombatState.summonGroups）：按场上召唤物的主人重建。
+        // 不重建的话主人离场撤不掉这些召唤物，`activeSummonsOf` 也会误报没人有召唤。
+        _summonsByOwner.Clear();
+        foreach (var enemy in _enemies)
+        {
+            if (enemy.SummonedBy is not { Length: > 0 } owner) continue;
+            if (!_summonsByOwner.TryGetValue(owner, out var list)) _summonsByOwner[owner] = list = [];
+            if (!list.Contains(enemy.CombatId)) list.Add(enemy.CombatId);
+        }
+    }
+
+    /// <summary>
+    /// 按快照重建召唤物（原版 <c>WorldCombatState.roster</c> 里逐只带 <c>enemyId</c>／坐标／
+    /// <c>summonedBy</c>）：地图名册只会铺出地图自带的刷怪点，召唤物不在其中，
+    /// 不重建就会在读档后凭空消失，主人身上那份「已有召唤」的记录也跟着错。
+    /// </summary>
+    private void RestoreSummons(IReadOnlyList<WorldEnemySaved> saved)
+    {
+        foreach (var entry in saved)
+        {
+            if (entry.SummonedBy is not { Length: > 0 } owner) continue;
+            if (_enemies.Any(enemy => enemy.CombatId == entry.Id)) continue;
+            if (string.IsNullOrEmpty(entry.EnemyId)) continue;
+
+            var definition = _loader.Battle.Enemies.FirstOrDefault(enemy => enemy.Id == entry.EnemyId);
+            if (definition?.Actor.Collision is null) continue;
+
+            // 名字就是存档里的场上键：AI 记忆、召唤分组、命中结算都按它认人。
+            var node = new EnemyNode { Name = entry.Id };
+            _entities.AddChild(node);
+            node.SetupEnemy(definition!, _textures);
+            if (entry.SummonAttributes is { } attributes) node.ApplySummonStats(attributes);
+            node.SummonedBy = owner;
+            var spot = new Vec2((float)(entry.X ?? 0), (float)(entry.Y ?? 0));
+            node.Position = new Vector2(spot.X, spot.Y);
+            node.Home = spot;
+            _enemies.Add(node);
+            AttachEnemyCombat(node);
+            RememberSummonSerial(entry.Id);
+        }
+    }
+
+    /// <summary>让新召唤物的编号排在已恢复的那些之后，免得撞上同一个名字。</summary>
+    private void RememberSummonSerial(string id)
+    {
+        var dash = id.LastIndexOf('-');
+        if (dash >= 0 && int.TryParse(id[(dash + 1)..], out var serial))
+            _summonSerial = Math.Max(_summonSerial, serial);
     }
 
     /// <summary>
@@ -4417,16 +4487,10 @@ public partial class WorldScene : Node2D
         // 敌人的出手决策、动作帧、命中派发都排在逻辑帧上，和渲染帧率解耦。
         // 卡顿时最多补 4 帧，避免一次掉帧把伤害结算叠成一串；注意时钟本身也只走
         // 这 4 帧——运行时要求「帧号逐个加一」，时钟跳远了两边的拍子就对不上。
-        var before = _combatClock.Frame;
+        // 时钟、任务物品生成与冷却都在会话里（原版 session.advanceCombatFrames）。
         var deltaMs = Math.Min((long)(seconds * 1000f), 4L * CombatClock.LogicFrameMs);
-        _combatClock.Advance(deltaMs);
-        var frames = _combatClock.Frame - before;
-
-        for (var frame = 0; frame < frames; frame += 1)
+        _session.AdvanceCombatFrames(deltaMs, frame =>
         {
-            // 任务物品生成与其它帧内结算共用同一把尺子：只有任务进行中才落地。
-            _session.QuestItems.Advance(before + frame + 1,
-                quest => _journal.StatusOf(quest) == QuestStatus.Active, _session.GroundLoot);
             Conditions.Update(CombatClock.LogicFrameMs, ApplyPeriodicTick);
             // 状态到期可能改变容量；让角色卡恢复到当前仍生效的上限。
             foreach (var id in ActivePartySlots())
@@ -4489,8 +4553,12 @@ public partial class WorldScene : Node2D
 
             // 战斗运行时（原版 world-combat.runtime）按同一个逻辑帧推进：
             // 主角与敌人的动作帧、定时任务、在途攻击共用这一条时钟。
-            _combatRuntime?.Step(before + frame + 1);
-        }
+            _combatRuntime?.Step(frame);
+            // 这一帧跑完还该不该继续补帧：原版在这里读「倒下 / 关闭 / 操控权被拿走」，
+            // 返回 false 就停下，剩下的毫秒也不计入时钟余数。Godot 版的这两个条件
+            // 由外层（只在可操控时调用）保证，这里如实返回「继续」。
+            return true;
+        });
 
         // 遭遇战的胜负在 UpdateStoryEncounter 里判定：那是「清场」或「倒下」之后
         // 交回剧本的一次结算，不属于战斗循环本身。
@@ -4500,6 +4568,18 @@ public partial class WorldScene : Node2D
         RecoverResources();
 
         if (_playerHealth <= 0) RevivePlayer();
+    }
+
+    /// <summary>
+    /// 读档之后重建战斗运行时。原版读档是「新建一份 world-combat」，运行时的帧游标
+    /// 就从会话时钟重新起算；Godot 版场景是常驻的，旧游标还停在读档前那一帧，
+    /// 而运行时要求帧号逐个加一（时钟被恢复成存档帧号后会直接对不上、抛「战斗推进帧无效」）。
+    /// 在途动作也一并丢掉——原版 prepareCombatRestore 会把每个角色清回 idle。
+    /// </summary>
+    private void ResetCombatRuntimeForRestore()
+    {
+        _combatRuntime?.Dispose();
+        _combatRuntime = null;
     }
 
     /// <summary>
@@ -6969,11 +7049,14 @@ public partial class WorldScene : Node2D
     /// <summary>主角花掉一笔法力；不够就原样拒绝（原版 <c>spendMana</c>）。</summary>
     public bool SpendPlayerMana(int cost) => _hero is { } hero && hero.SpendMana(cost);
 
-    /// <summary>全场的技能冷却账本（原版 <c>combat-cooldowns</c> 的 CombatCooldownStore）。</summary>
-    private CombatCooldownStore? _cooldowns;
+    /// <summary>
+    /// 全场的技能冷却账本（原版 <c>session.cooldowns</c> 的 CombatCooldownStore）。
+    /// 它读会话时钟，所以归会话所有：读档回来这一场技能还该在冷却里。
+    /// </summary>
+    private CombatCooldownStore _cooldowns => _session.Cooldowns;
 
     /// <summary>一名角色的技能冷却视图。</summary>
-    public IActorCooldownPort CooldownsFor(string id) => (_cooldowns ??= new CombatCooldownStore(() => _combatClock.Frame)).ForActor(id);
+    public IActorCooldownPort CooldownsFor(string id) => _cooldowns.ForActor(id);
 
     /// <summary>这门技能对主角是否可用（原版 <c>skillSlotAvailable</c>：起手资格 + 冷却）。</summary>
     public bool SkillSlotAvailable(string skillId)

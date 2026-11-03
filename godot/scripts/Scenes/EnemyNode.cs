@@ -68,7 +68,14 @@ public partial class EnemyNode : ActorNode
             ShieldBlock = fighter.ShieldBlock,
         }.Resolved();
         Health = Fighter.MaxHealth;
+        SummonAttributes = stats;
     }
+
+    /// <summary>
+    /// 这只召唤物当初按主人等级派生出的那组属性（原版 <c>summonOwnerStats</c> 的结果）。
+    /// 读档重建时原样盖回去：主人的等级与装备此刻可能已经变了，重算出来的数值就不对了。
+    /// </summary>
+    public SummonStats? SummonAttributes { get; private set; }
 
     /// <summary>召唤的主人战斗身份；<c>null</c> 表示野生怪。</summary>
     public string? SummonedBy { get; set; }

@@ -12,8 +12,7 @@ namespace InotiaStory.Domain;
 ///
 /// 原版的这份状态装着整局游戏：任务簿、剧情世界、剧本运行时、奖励收据、敌人状态、
 /// 恢复道具、战斗时钟……这里只收 Godot 版已经迁移的子系统——没有的子系统
-/// （runtime / receipts / factSequences / resourceRecovery /
-/// combatClock / cooldowns / frenzyAnimations / partyItemChance / trackedQuest）缺席，
+/// （runtime / receipts / factSequences / frenzyAnimations / partyItemChance / trackedQuest）缺席，
 /// 等那些系统搬进来再补字段。字段名与原版一致，方便将来逐字对齐存档 JSON。
 /// </summary>
 public sealed class SessionState
@@ -62,6 +61,21 @@ public sealed class SessionState
 
     /// <summary>任务物品生成器。原版 <c>session.questItemGenerators.captureState()</c>；旧档按未生成处理。</summary>
     public QuestItemGenerationState? QuestItemGeneration { get; set; }
+
+    /// <summary>
+    /// 战斗时钟（原版 <c>session.captureState()</c> 的 <c>combatClock</c>）：帧号加余数。
+    /// 旧档没有这个字段时，用 <see cref="ResourceRecovery"/> 的 <c>elapsedMs</c> 折算出帧号。
+    /// </summary>
+    public Combat.CombatClockState? CombatClock { get; set; }
+
+    /// <summary>技能冷却（原版 <c>cooldowns</c>）：按角色记每条技能的可用帧。</summary>
+    public Combat.CombatCooldownState? Cooldowns { get; set; }
+
+    /// <summary>
+    /// 资源恢复时钟（原版 <c>resourceRecovery</c>）：已过毫秒与下一脉冲的截止帧。
+    /// 读档时它的 <c>elapsedMs</c> 会被时钟帧号覆盖，与原版恢复顺序一致。
+    /// </summary>
+    public Combat.CombatResourceRecoveryState? ResourceRecovery { get; set; }
 
     /// <summary>
     /// 剧情世界（原版 <c>session.storyWorld.captureState()</c>）：剧情摆放、撤下、敌人禁用与换位、

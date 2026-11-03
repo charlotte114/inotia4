@@ -119,6 +119,47 @@ public sealed class Session
     public RecoveryItems Recovery { get; } = new();
 
     /// <summary>
+    /// 战斗逻辑帧时钟（原版 <c>session.combatClock</c>）。所有战斗角色在一帧里读同一个帧号；
+    /// 技能冷却、动作帧、状态时长都挂在它上面，所以它归会话所有、随存档往返，
+    /// 而不是场景自己的计数。
+    /// </summary>
+    public Combat.CombatClock CombatClock { get; } = new();
+
+    /// <summary>当前战斗帧（原版 <c>session.combatTick</c>）。</summary>
+    public long CombatTick => CombatClock.Frame;
+
+    private Combat.CombatCooldownStore? _cooldowns;
+
+    /// <summary>
+    /// 技能冷却账本（原版 <c>session.cooldowns</c>）：按角色记「可用帧」。
+    /// 它读会话时钟，所以两者必须是同一份实例——换一份时钟，冷却就对不上了。
+    /// </summary>
+    public Combat.CombatCooldownStore Cooldowns =>
+        _cooldowns ??= new Combat.CombatCooldownStore(() => CombatClock.Frame);
+
+    /// <summary>
+    /// 资源恢复时钟（原版 <c>session.resourceRecovery</c>）：每 31 个逻辑帧一次脉冲。
+    /// 原版也放在会话里——切图不该让回血相位重来。
+    /// </summary>
+    public Combat.CombatResourceRecovery ResourceRecovery { get; } = new();
+
+    /// <summary>
+    /// 按逻辑帧推进战斗时钟（原版 <c>session.advanceCombatFrames</c>）。
+    /// 每一帧先让任务物品生成器过一遍（它按帧检查），再交给调用方结算这一帧；
+    /// 回调返回 <c>false</c> 表示当场停住（比如操控权被剧情拿走）。
+    /// </summary>
+    public void AdvanceCombatFrames(long deltaMs, Func<long, bool> step)
+    {
+        CombatClock.Advance(deltaMs, frame =>
+        {
+            QuestItems.Advance(frame,
+                quest => Journal is not null && Journal.StatusOf(quest) == Story.QuestStatus.Active,
+                GroundLoot);
+            return step(frame);
+        });
+    }
+
+    /// <summary>
     /// 任务物品的地面生成（原版 <c>session.questItemGenerators</c>）：
     /// 任务进行中才落地，捡走后按帧数重刷。
     /// </summary>
@@ -508,6 +549,9 @@ public sealed class Session
             Chests = Chests.CaptureState(),
             Springs = Springs.CaptureState(),
             Recovery = Recovery.CaptureState(),
+            CombatClock = this.CombatClock.CaptureState(),
+            Cooldowns = Cooldowns.CaptureState(),
+            ResourceRecovery = ResourceRecovery.CaptureState(),
             QuestItemGeneration = QuestItems.CaptureState(),
             StoryWorld = StoryWorld.CaptureState(),
             Enemies = _enemyStates.ToDictionary(pair => pair.Key, pair => pair.Value),
@@ -559,6 +603,27 @@ public sealed class Session
         if (state.Chests is not null) Chests.RestoreState(state.Chests);
         if (state.Springs is not null) Springs.RestoreState(state.Springs);
         if (state.Recovery is not null) Recovery.RestoreState(state.Recovery);
+
+        // 战斗时钟先落地，冷却与恢复都按它的帧号解释（原版 restoreState 的次序）。
+        // 旧档没有 combatClock：用恢复时钟的已过毫秒折算出帧号与余数。
+        var elapsed = state.ResourceRecovery?.ElapsedMs ?? 0;
+        CombatClock.RestoreState(state.CombatClock ?? new Combat.CombatClockState
+        {
+            Frame = elapsed / Combat.CombatClock.LogicFrameMs,
+            RemainderMs = elapsed % Combat.CombatClock.LogicFrameMs,
+        });
+        Cooldowns.RestoreState(state.Cooldowns ?? new Combat.CombatCooldownState());
+        // 恢复时钟总要落到「整帧」上（原版把 elapsedMs 改写成 clock.frame × 60：
+        // 毫秒进度只能来自整帧，余数留在战斗时钟里，两个时钟不会各走各的）。
+        // 没有 resourceRecovery 的旧档：从头开一轮相位，免得 clock 被拨回去以后
+        // 恢复时钟还停在旧帧号上，`advanceToFrame` 会一直拒收。
+        ResourceRecovery.RestoreState(new Combat.CombatResourceRecoveryState
+        {
+            ElapsedMs = CombatClock.Frame * Combat.CombatClock.LogicFrameMs,
+            DeadlineTick = state.ResourceRecovery?.DeadlineTick
+                           ?? CombatClock.Frame + Combat.CombatResources.RecoveryIntervalFrames - 1,
+        });
+
         if (state.QuestItemGeneration is not null)
             QuestItems.RestoreState(state.QuestItemGeneration, GroundLoot);
         if (state.StoryWorld is not null) StoryWorld.RestoreState(state.StoryWorld);
