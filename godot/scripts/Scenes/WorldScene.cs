@@ -248,16 +248,22 @@ public partial class WorldScene : Node2D
             var baseActor = _loader.World.Actors.GetValueOrDefault(companion.Definition.Actor);
             if (baseActor?.Collision is null) continue;
 
-            // 外观 = 伙伴本体 + 本职业的战斗动作（与主角同一套合并规则）。
-            // 装备换装外观（原版 wardrobe）未迁，先用本体素材。
+            // 外观 = 伙伴本体 + 本职业的战斗动作（与主角同一套合并规则），
+            // 再按它自己的装备合成换装外观（原版 wardrobe.prepare，appearanceId 传本体 id）。
             var merged = StoryClassAppearance.Merge(baseActor, _loader.StoryClasses.Class(companion.ClassId));
+            var outfit = _outfits is null || _bag is null
+                ? null
+                : _outfits.Prepare(merged, _bag.EquipmentItems(_bag.EquipmentFor(memberId)),
+                    companion.ClassId, baseActor.Id);
+            var appearance = outfit?.Actor ?? merged;
+
             var node = new PartyAllyNode { Name = $"ally-{memberId}", MemberId = memberId };
-            node.Setup(merged, _textures);
+            node.Setup(appearance, _textures);
             _entities.AddChild(node);
 
             // 上阵落点以主角为锚点（原版 partyLanding → choosePartyLanding）；
             // 整张图都没有空位时退到主角脚点。
-            var landing = PartyLanding(merged.Collision, node) ?? _position;
+            var landing = PartyLanding(appearance.Collision, node) ?? _position;
             node.Position = new Vector2(landing.X, landing.Y);
 
             var port = new PartyWorldPort(this, node, memberId);
@@ -1458,6 +1464,11 @@ public partial class WorldScene : Node2D
         _player = new ActorNode { Name = "Player" };
         _player.Setup(hero, _heroLease);
 
+        // 换装外观：底稿是这份合并后的定义，真正的外观按当前装备合成（原版 wardrobe.prepare）。
+        _heroBase = hero;
+        _outfits = new InotiaStory.Rendering.WardrobeOutfits(_loader.Wardrobe, _loader.Items, _heroLease);
+        ApplyPlayerOutfit();
+
         // 舞台是独立演出层（原版 StoryStageScene）：有自己的地图与玩家演员，
         // 正式世界在演出期间被盖住、状态不动，收尾才把最终位置提交回来。
         _stage = new StoryStage { Name = "Stage" };
@@ -1556,6 +1567,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--reactioncheck") >= 0) RunReactionCheck();
         if (Array.IndexOf(arguments, "--layercheck") >= 0) RunLayerCheck();
         if (Array.IndexOf(arguments, "--colorcheck") >= 0) RunColorCheck();
+        if (Array.IndexOf(arguments, "--wardrobecheck") >= 0) RunWardrobeCheck();
         if (Array.IndexOf(arguments, "--attackcheck") >= 0) BeginPlayerAttackCheck();
         if (Array.IndexOf(arguments, "--defeatcheck") >= 0) BeginDefeatCheck();
 
@@ -1864,6 +1876,9 @@ public partial class WorldScene : Node2D
     {
         _heroLease?.Dispose();
         _mapLease?.Dispose();
+        // 合成外观的贴图是内存贴图，不在租约体系里，这里单独回收。
+        _outfits?.Dispose();
+        _outfits = null;
         // 音频的解码缓存是 Resource，不随节点树回收；这里兜底再收一次
         // （正常路径是退出前先调 QuitGame，见那里）。
         _audio?.Shutdown();
@@ -3099,6 +3114,72 @@ public partial class WorldScene : Node2D
 
         node.QueueFree();
         GD.Print($"[colorcheck] 增益着色可用={ok}");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>
+    /// 换装外观自检（原版 <c>wardrobe.prepare</c>）：
+    /// 按当前装备合成一套外观，确认片段数量、帧数与锚点都对，
+    /// 并把待机那条片带存成图片，用来肉眼核对合成的几何。
+    /// </summary>
+    private void RunWardrobeCheck()
+    {
+        var ok = true;
+        if (_outfits is null || _heroBase is null || _bag is null)
+        {
+            GD.Print("[wardrobecheck] 换装合成器还没准备好");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var equipment = _bag.EquipmentItems(_bag.EquipmentFor(PlayerCombatId));
+        var outfit = _outfits.Prepare(_heroBase, equipment, _classId, _heroBase.Id);
+        var composed = outfit.Actor.Clips.Count(clip =>
+            clip.Value.Layers.Length == 1 && clip.Value.Layers[0].File.Length == 0);
+        GD.Print($"[wardrobecheck] 装备 {string.Join(",", equipment.Select(pair => $"{pair.Key}={pair.Value}"))}，" +
+                 $"合成片段 {composed} 段，合成贴图 {outfit.TextureKeys.Count} 张");
+        ok &= composed > 0;
+
+        if (outfit.Actor.Clips.GetValueOrDefault("idle-south") is { } idle)
+        {
+            if (InotiaStory.Rendering.ComposedTextures.Find(idle.Layers[0].Key) is { } texture)
+            {
+                var directory = ProjectSettings.GlobalizePath("res://.shots");
+                DirAccess.MakeDirRecursiveAbsolute(directory);
+                var path = System.IO.Path.Combine(directory, "wardrobe-idle-south.png");
+                texture.GetImage().SavePng(path);
+
+                GD.Print($"[wardrobecheck] 待机片带：{idle.FrameWidth}×{idle.FrameHeight}，{idle.Frames} 帧，" +
+                         $"锚点 {idle.OriginX:F3},{idle.OriginY:F3}，帧率 {idle.FrameRate:F2} → {path}");
+            }
+            else
+            {
+                GD.Print("[wardrobecheck] 合成贴图不在登记表里");
+                ok = false;
+            }
+        }
+        else
+        {
+            GD.Print("[wardrobecheck] 合成外观里没有 idle-south");
+            ok = false;
+        }
+
+        // 主角身上确实换成了合成外观：待机片段的图层没有文件（贴图在合成登记表里）。
+        if (_player?.Definition.Clips.GetValueOrDefault("idle-south") is { } playerIdle)
+        {
+            var composedClip = playerIdle.Layers.Length == 1 && playerIdle.Layers[0].File.Length == 0;
+            var drawn = _player.Visual.HasArtwork;
+            ok &= composedClip && drawn;
+            GD.Print($"[wardrobecheck] 主角外观：合成片段={composedClip}，画面已画出={drawn}，" +
+                     $"当前动作 {_player.Visual.Animation}");
+        }
+        else
+        {
+            GD.Print("[wardrobecheck] 主角身上没有 idle-south");
+            ok = false;
+        }
+
+        GD.Print($"[wardrobecheck] 换装外观可用={ok}");
         GetTree().Quit(ok ? 0 : 1);
     }
 
@@ -7876,6 +7957,20 @@ public partial class WorldScene : Node2D
     /// <summary>命中反馈的画面（数字、冲击、震屏）；每次进图重建。</summary>
     private InotiaStory.Rendering.CombatFeedbackView? _feedbackView;
 
+    /// <summary>
+    /// 换装外观的合成器（原版 <c>Wardrobe</c>）：按当前装备把人物动作合成成新的外观。
+    /// </summary>
+    private InotiaStory.Rendering.WardrobeOutfits? _outfits;
+
+    /// <summary>
+    /// 主角的底稿外观（职业合并后的那份）。合成外观叠在它上面：
+    /// 姿态片段换掉同名的，其余（剧情姿态）保留。
+    /// </summary>
+    private InotiaStory.Domain.Content.ActorDefinition _heroBase = null!;
+
+    /// <summary>主角当前这套外观（同一套不重复重建画面）。</summary>
+    private InotiaStory.Rendering.WardrobeOutfits.Outfit? _playerOutfit;
+
     /// <summary>恢复／消失／升级表现（原版 <c>CombatOutcomes</c>）；每次进图重建。</summary>
     private InotiaStory.Rendering.CombatOutcomeView? _outcomes;
 
@@ -8193,6 +8288,25 @@ public partial class WorldScene : Node2D
         if (signature == _playerEquipmentSignature) return;
         _playerEquipmentSignature = signature;
         UpdateEquipment();
+        ApplyPlayerOutfit();
+    }
+
+    /// <summary>
+    /// 按当前装备合成主角外观（原版 <c>wardrobe.prepare</c> + <c>activate</c>）：
+    /// 换装后人物的动作来自合成出来的外观，正剧舞台上的玩家也跟着换。
+    /// </summary>
+    private void ApplyPlayerOutfit()
+    {
+        if (_outfits is null || _heroBase is null || _bag is null || _player is null) return;
+
+        var equipment = _bag.EquipmentItems(_bag.EquipmentFor(PlayerCombatId));
+        var outfit = _outfits.Prepare(_heroBase, equipment, _classId);
+        if (ReferenceEquals(_playerOutfit, outfit)) return;
+
+        _playerOutfit = outfit;
+        _outfits.Activate(outfit);
+        _player.SetAppearance(outfit.Actor);
+        _stage?.SetHeroAppearance(outfit.Actor);
     }
 
     /// <summary>

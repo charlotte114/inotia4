@@ -150,6 +150,11 @@ public partial class StoryStage : Node2D
         _hero = hero;
     }
 
+    /// <summary>
+    /// 换主角外观（原版剧情舞台用同一套换装外观）：演出里的玩家与正式世界长得一样。
+    /// </summary>
+    public void SetHeroAppearance(ActorDefinition hero) => _hero = hero;
+
     // ── 舞台地图（原版 showStage） ────────────────────────────────────────
 
     /// <summary>

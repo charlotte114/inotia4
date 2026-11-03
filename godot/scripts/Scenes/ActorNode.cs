@@ -27,6 +27,12 @@ public partial class ActorNode : Node2D
     /// <summary>自己租来的贴图；节点释放时归还。借用外部租约时为 <c>null</c>。</summary>
     private TextureLease? _ownedLease;
 
+    /// <summary>当前用的租约（换外观时继续用它）。</summary>
+    private TextureLease? _lease;
+
+    /// <summary>摆放点的左右翻转（换外观时沿用）。</summary>
+    private bool _placementFlip;
+
     /// <summary>自建租约：适合「建了就会被释放」的地图人物。</summary>
     public void Setup(
         ActorDefinition definition, TextureCache textures, string facing = "south", bool placementFlip = false)
@@ -47,9 +53,27 @@ public partial class ActorNode : Node2D
     {
         Definition = definition;
         Facing = facing;
+        _lease = lease;
+        _placementFlip = placementFlip;
         Visual = new CharacterVisual();
         Visual.Build(definition, lease, "idle-" + facing, placementFlip);
         AddChild(Visual);
+    }
+
+    /// <summary>
+    /// 换外观（原版 <c>updateMemberAppearance</c>）：重建人物画面，位置与朝向不动。
+    /// 换装后主角的动作来自合成外观，这里把旧的画面换掉。
+    /// </summary>
+    public void SetAppearance(ActorDefinition definition)
+    {
+        if (_lease is null) return;
+
+        Definition = definition;
+        var previous = Visual;
+        Visual = new CharacterVisual();
+        Visual.Build(definition, _lease, "idle-" + Facing, _placementFlip);
+        AddChild(Visual);
+        previous?.QueueFree();
     }
 
     public override void _ExitTree()

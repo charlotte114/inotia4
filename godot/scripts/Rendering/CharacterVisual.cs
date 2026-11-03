@@ -361,16 +361,20 @@ public partial class CharacterVisual : Node2D
     /// </summary>
     private SpriteFrames? FramesFor(ActorClip clip, ActorClipLayer layer)
     {
-        if (_lease is null || string.IsNullOrEmpty(layer.File)) return null;
+        if (_lease is null) return null;
 
         var loop = LoopFor(_animation);
-        var key = $"{layer.File}|{clip.Frames}|{clip.FrameRate}|{loop}";
+        // 合成外观的图层只有 key 没有文件：贴图在合成登记表里（原版是 Phaser 的动态纹理）。
+        var source = string.IsNullOrEmpty(layer.File) ? layer.Key : layer.File;
+        var key = $"{source}|{clip.Frames}|{clip.FrameRate}|{loop}";
         if (_frameCache.TryGetValue(key, out var cached)) return cached;
 
         Texture2D sheet;
         try
         {
-            sheet = _lease.Texture(layer.File);
+            sheet = string.IsNullOrEmpty(layer.File)
+                ? ComposedTextures.Find(layer.Key) ?? throw new InvalidOperationException("合成贴图不在登记表里")
+                : _lease.Texture(layer.File);
         }
         catch (Exception error)
         {

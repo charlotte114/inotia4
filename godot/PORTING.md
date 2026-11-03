@@ -2311,12 +2311,42 @@ Godot 这边按叠加画（人物 519 层、景物 192 项），画面会比原�
 **验证**：域测试 +1（颜色矩阵：按帧取色、叠加层保持 0→0、闪白的 gamma、空颜色是恒等矩阵）；
 新增 `--colorcheck`（普通层行系数 0.608／偏移 100，叠加层 1.392／偏移 0，闪白 0.304／177.8）。
 
+## 本轮：换装外观合成（对照 `src/rendering/wardrobe.ts` 200 行 + `src/domain/wardrobe.ts` 的配方）
+
+原版的人物外观不是一张图，而是按当前装备把「衣饰部件 + 武器」逐帧贴出来的一条片带：
+`Wardrobe.prepare` 算配方（哪套姿态、哪套变体），`Wardrobe.compose` 把每个姿态的部件
+盖到一张动态纹理上，拼成新的角色片段。此前 Godot 侧只有域层的配方
+（`WardrobeRules.CostumeRecipe`），外观一直用的是职业 PNG（`story-classes.json` 的
+`playerActor`）——所以换武器、换衣服在画面上没有任何反应。
+
+| 原版 | 移植 |
+| --- | --- |
+| `Wardrobe.prepare`（配方 + 缓存 + 引用计数） | `scripts/Rendering/WardrobeOutfits.cs`：签名＝角色 id + 姿态表 + 变体表，缓存上限三套（原版同数），`Activate` 记引用 |
+| `Wardrobe.compose`（把部件贴成动态纹理） | `scripts/Rendering/CostumeComposer.cs`：CPU 逐像素合成 |
+| Phaser 的 `texture.stamp`（平移 → 旋转 → 缩放，按锚点对齐） | 同样的变换次序；反变换取样 + 双线性（画布 `drawImage` 默认带平滑） |
+| `addDynamicTexture` + `texture.add(index,...)` | 合成贴图按 key 登记在 `ComposedTextures`（对应 Phaser 的纹理管理器），片段的图层只带 key 不带文件 |
+| `outfit.actor = {...base, clips:{...base.clips, ...composed}}` | 合成片段盖在底稿外观上：姿态片段换掉同名的，剧情姿态保留 |
+| `world-scene` 的 `equippedActor` 与 `updateMemberAppearance` | `WorldScene.ApplyPlayerOutfit`（主角）＋ `SyncAllies` 里按成员自己的装备合成（伙伴） |
+
+**合成算法**（照原版）：先按部件四角（考虑缩放与旋转）算整段动画的包围盒，
+每帧把各部件按锚点贴进去，source-over 叠加；片段的锚点是 `-left/width`（人物原点在帧里的位置）。
+原版把帧排成网格（每行 2048 像素以内），Godot 这边排成一条横带——
+帧序与像素完全一样，只是排布不同（Godot 的纹理宽度上限高得多）。
+
+**顺带修好的一处真实差异**：主角的攻击片段此前取自职业 PNG（8 帧），
+现在取自合成外观里的姿态（同样是 8 帧，但带上了武器）。
+两套素材的帧数一致（待机 14、攻击 8），动作节奏没有变化。
+
+**验证**：新增 `--wardrobecheck`（合成 52 段片段、待机片带 50×42／14 帧／锚点 0.640,0.881、
+主角身上确实换成合成外观）；并把合成出的待机片带存成 PNG 肉眼核对过
+（戴盔的角色 + 长剑 + 盾牌，几何与原版一致）。
+
 ## 待迁移（按依赖顺序）
 
-0. **多层人物片段与增益着色已完成**（见「本轮：多层人物片段与共用混合表」与
-   「本轮：增益着色与受击闪白」）。渲染层剩下的最大一块是**换装外观合成**
-   （原版 `src/rendering/wardrobe.ts`：把衣饰部件逐帧贴成一张新的外观贴图，
-   换装后重建整套片段），以及 `world-object`／`refresh-appearance` 的表现刷新。
+0. **多层人物片段、增益着色、换装外观都已完成**（见「本轮：多层人物片段与共用混合表」、
+   「本轮：增益着色与受击闪白」与「本轮：换装外观合成」）。
+   渲染层剩下的是 `world-object`／`refresh-appearance` 的表现刷新，
+   以及剧情舞台里**演员**的换装外观（现在只换了舞台上的主角，演员仍是本体素材）。
 
 0. **战斗表现层与伙伴落点已完成**（见「本轮：战斗表现层 CombatOutcomes」与「本轮：伙伴落点与通行世界」）。
    表现层还剩一处没接：`setPerformanceActive` 里「把敌人与召唤物也一起藏／收」的那半段
