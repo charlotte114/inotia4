@@ -3493,6 +3493,33 @@ public partial class WorldScene : Node2D
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         GD.Print($"[settingscheck] 关掉编辑器后回到设置页 open={_systemPanel.IsOpen}");
 
+        // 存档页：板面按 1024×640 画布摆——668 宽居中（x=178）、滚动区顶 222。
+        // 直接用内容块坐标会整块往下推 172、往右推 32，看上去贴在屏幕下方。
+        ShowMenuPage(SystemPanel.PageSave);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var slots = _systemPanel.FindChild("Slots", true, false) as Control;
+        var expected = _systemPanel.CanvasPointToViewport(
+            new Vector2(SaveBoard.Origin(1024f).X, SaveBoard.ListTop));
+        var placed = slots is not null &&
+                     slots.GetGlobalTransformWithCanvas().Origin.DistanceTo(expected) < 0.5f;
+        ok &= placed;
+        GD.Print($"[settingscheck] 存档板位置={placed}（滚动区 " +
+                 $"{slots?.GetGlobalTransformWithCanvas().Origin}，应为 {expected}）");
+
+        // 页签：在设置页点「任务」应当切到任务页并收起系统面板，而不是又画回存档槽。
+        ShowMenuPage(SystemPanel.PageSettings);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var tabPoint = _systemPanel.CanvasPointToViewport(new Vector2(
+            InotiaStory.Domain.Ui.MenuTabs.FirstX + 4 * InotiaStory.Domain.Ui.MenuTabs.Stride +
+            InotiaStory.Domain.Ui.MenuTabs.Width / 2f,
+            InotiaStory.Domain.Ui.MenuTabs.Y + InotiaStory.Domain.Ui.MenuTabs.Height / 2f));
+        (TopmostControlAt(_systemPanel, tabPoint) as Button)?.EmitSignal(BaseButton.SignalName.Pressed);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var switched = !_systemPanel.IsOpen && _questPanel.IsOpen;
+        ok &= switched;
+        GD.Print($"[settingscheck] 点「任务」切页={switched}（系统面板开 {_systemPanel.IsOpen}，" +
+                 $"任务页开 {_questPanel.IsOpen}）");
+
         // 还原：去掉这次自检写下的键位覆盖项。
         if (original is { } previous) _controlLayout.Set("attack", previous.Item1, previous.Item2);
         else _controlLayout.Reset();

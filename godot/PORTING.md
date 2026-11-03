@@ -529,7 +529,9 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
   行内画立绘、自定义名、地图名、LV·职业、存档时间；空槽画 EMPTY 图；ok 槽有改名/删除、
   坏档只剩删除）。确认弹层三条（读取覆盖进度／覆盖存档／删除不可恢复）与提示弹层
   （保存成功/失败/当前地图无法存档）走 `PanelGfx.NativeMessage`；改名是弹层框 + LineEdit。
-  页签只在系统页画（save/load 两页没有页签，原版同）。
+  页签只在系统页画（save/load 两页没有页签，原版同）。存档板按 1024×640 整块画布定位
+  （`saveBoardOrigin`：668 宽居中 x=178、自动槽 56 起、列表 222 起），不能套内容块的 (32,172)；
+  顶部页签调的是场景层的 `ShowMenuPage`（原版全局 `show(page)`），不是面板自己的子页切换。
 - **WorldScene 接线**：`ShowMenuPage` 增加 system/save/load 三页；捕获口收敛为
   `CaptureSaveGame()`（自动存档与手动保存共用，原版 `captureSaveRecord`）；`_currentSaveSlot`
   记最近一次手动保存的槽（删除时清掉，原版 `app.saveSlot`）；读档 `LoadFromSlot`：

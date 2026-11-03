@@ -163,6 +163,9 @@ public partial class SystemPanel : Control
     /// <summary>自检用：把内容块里的坐标换算成视口坐标（模拟鼠标点在某个按钮上）。</summary>
     public Vector2 ContentPointToViewport(Vector2 point) => _content.GetGlobalTransformWithCanvas() * point;
 
+    /// <summary>自检用：把整块画布的坐标换算成视口坐标（页签、存档板按画布摆）。</summary>
+    public Vector2 CanvasPointToViewport(Vector2 point) => _tabs.GetGlobalTransformWithCanvas() * point;
+
     /// <summary>
     /// 暂时不画这块面板，但保持「开着」的状态（原版编辑键位时菜单本体不画）。
     /// 藏的是内部画布而不是节点本身——节点的 <see cref="IsOpen"/> 还要供流程判断用。
@@ -201,6 +204,25 @@ public partial class SystemPanel : Control
         Render();
     }
 
+    /// <summary>
+    /// 顶部页签：系统页签留在本面板里换子页，其余页签交给场景层切页
+    /// （原版 <c>renderNow</c> 的页签调的是全局 <c>show(page)</c>，不是面板自己的子页切换）。
+    ///
+    /// 之前把本面板的 <see cref="ShowPage"/> 直接传给页签：点「任务」会把 <c>_page</c>
+    /// 设成 <c>quests</c>，<see cref="Render"/> 落到 else 分支又画出存档槽——
+    /// 看起来就是「点别的页签反而回到存档界面」。
+    /// </summary>
+    private void SwitchTab(string page)
+    {
+        if (page is PageSystem or PageSave or PageLoad or PageSettings)
+        {
+            ShowPage(page);
+            return;
+        }
+
+        _context?.ShowPage?.Invoke(page);
+    }
+
     public void Close()
     {
         Visible = false;
@@ -232,7 +254,7 @@ public partial class SystemPanel : Control
         if (_page is PageSystem or PageSettings)
         {
             var highlight = _page == PageSettings ? PageSystem : _page;
-            MenuTabBar.Draw(_tabs, context.StoryAssets, context.Texture, highlight, ShowPage);
+            MenuTabBar.Draw(_tabs, context.StoryAssets, context.Texture, highlight, SwitchTab);
         }
 
         // 关闭菜单（原版 renderNow 里每页都画的右上角叉）。
@@ -389,13 +411,26 @@ public partial class SystemPanel : Control
     private void RenderSaveSlots(SystemPanelContext context)
     {
         var loading = _page == PageLoad;
-        PanelGfx.CenteredAt(loading ? "读取存档" : "存档槽", ContentSize.X / 2f, 16f, 400f, 28,
-            new Color("#e2cb9e"), _content);
+
+        // 存档板按 1024×640 的整块画布摆（原版 renderSaveSlots 画在 surface 上：
+        // 标题居中于 x=512、y=16，板面 668 宽居中、从 y=56 起，往下到 608）。
+        // 内容块在 (32,172)，直接用它的坐标会把整块板往下推 172、往右推 32；
+        // 这里套一个反向偏移的容器，让这一页继续按画布坐标算。
+        var page = new Control
+        {
+            Name = "SavePage",
+            Position = -ContentOrigin,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        _content.AddChild(page);
+
+        PanelGfx.CenteredAt(loading ? "读取存档" : "存档槽", DesignWidth / 2f, 16f, 400f, 28,
+            new Color("#e2cb9e"), page);
 
         var origin = SaveBoard.Origin(DesignWidth);
 
-        // 自动存档一行（相对内容块定位；saveBoardOrigin 的 y 就是它的 top）。
-        DrawRow(context, origin.X, SaveBoard.AutoTop, RowOf(context, SaveSlotRef.Auto, loading));
+        // 自动存档一行（saveBoardOrigin 的 y 就是它的 top）。
+        DrawRow(context, origin.X, SaveBoard.AutoTop, RowOf(context, SaveSlotRef.Auto, loading), page);
 
         // 十个手动槽放进滚动区。
         var scroll = new ScrollContainer
@@ -405,7 +440,7 @@ public partial class SystemPanel : Control
             Size = new Vector2(SaveBoard.PanelWidth, SaveBoard.ListHeight),
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
         };
-        _content.AddChild(scroll);
+        page.AddChild(scroll);
         var rows = new Control
         {
             CustomMinimumSize = new Vector2(SaveBoard.PanelWidth,
