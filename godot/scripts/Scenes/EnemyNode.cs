@@ -187,14 +187,8 @@ public partial class EnemyNode : ActorNode
         var applied = Math.Min(damage, Health);
         Health -= applied;
         QueueRedraw();
-        FlashHurt();
+        // 受击闪白由颜色矩阵那一套负责（原版 <c>statusColors.flash</c>），这里不再另做闪红。
         return applied;
-    }
-
-    private void FlashHurt()
-    {
-        Visual.Modulate = new Color(1f, 0.55f, 0.55f);
-        CreateTween().TweenProperty(Visual, "modulate", new Color(1f, 1f, 1f), 0.18f);
     }
 
     public override void _Draw()

@@ -2283,11 +2283,40 @@ Godot 这边按叠加画（人物 519 层、景物 192 项），画面会比原�
 **验证**：新增 `--layercheck`（18 只多层怪里抽 4 只：层数与内容一致、各层用的是不同片带、
 帧数与片段一致、帧号同步、锚点一致、混合档与内容一致）；域测试 +1（剧情姿态名单）。
 
+## 本轮：增益着色与受击闪白（对照 `src/rendering/status-color.ts` + `src/domain/status-color.ts`）
+
+原版给人物上色走「颜色矩阵滤镜」：每条增益可以带一串颜色（`appearanceColors`），
+按逻辑帧循环取一项，给角色每一层挂一个 4×5 的颜色矩阵；
+受击时再叠一次 `GRP_SetGamma(50)` 的闪白，只亮一帧。
+此前 Godot 侧完全没有这套：`CombatConditions.AppearanceColors` 已在域层，却没人消费；
+受击反馈是迁移期自己加的「闪红 0.18 秒」，原版并没有这一套。
+
+| 原版 | 移植 |
+| --- | --- |
+| `domain/status-color.ts` 的 `statusColorMatrix` | `domain/Combat/StatusColor.cs`（`StatusColorRules.Matrix`，逐项照抄） |
+| `StatusColorRenderer.paint` | `CharacterVisual.PaintStatus` + `WorldScene.SyncStatusColors`（每逻辑帧同步主角／伙伴／敌人） |
+| `StatusColorRenderer.flash` | `CharacterVisual.FlashStatus`（亮一帧，下一帧恢复） |
+| Phaser 的颜色矩阵滤镜 | `scripts/Rendering/StatusColorMaterial.cs`：`canvas_item` 着色器，矩阵三行系数与偏移当 uniform |
+| 「动画换贴图后为新图层重新挂同一颜色规则」 | `ApplyClip` 重建图层后立刻重挂矩阵 |
+| 叠加／滤色层用「保持 0→0」的那套矩阵 | `StatusColorMaterial.IsBlackBackdrop`（`add`／`screen` 层），矩阵偏移必须为 0 |
+
+**实现上的取舍**：Godot 一个节点只能有一份材质，而着色既要颜色矩阵又要混合方式，
+所以两者写在同一份 `ShaderMaterial` 里——`render_mode` 按这一层的混合挑
+`blend_mix`／`blend_add`／`blend_mul`，与 `BlendMaterials` 那张表一一对应。
+
+**顺带删掉的替身**：`EnemyNode.FlashHurt`（闪红 0.18 秒）是迁移期自己加的，原版只有
+颜色矩阵这一种受击反馈，所以由 `FlashStatus` 接管；主角也因此第一次有了受击闪白
+（原版的闪白对主角与敌人一视同仁）。
+
+**验证**：域测试 +1（颜色矩阵：按帧取色、叠加层保持 0→0、闪白的 gamma、空颜色是恒等矩阵）；
+新增 `--colorcheck`（普通层行系数 0.608／偏移 100，叠加层 1.392／偏移 0，闪白 0.304／177.8）。
+
 ## 待迁移（按依赖顺序）
 
-0. **多层人物片段已完成**（见「本轮：多层人物片段与共用混合表」）。
-   渲染层还欠的是**增益着色**（原版 `statusColors.paint`：按 `appearanceColors` 给人物染色）
-   与剧情的 `world-object`／`refresh-appearance` 之外的外观刷新（换装后的多层重建已随图层一起接上）。
+0. **多层人物片段与增益着色已完成**（见「本轮：多层人物片段与共用混合表」与
+   「本轮：增益着色与受击闪白」）。渲染层剩下的最大一块是**换装外观合成**
+   （原版 `src/rendering/wardrobe.ts`：把衣饰部件逐帧贴成一张新的外观贴图，
+   换装后重建整套片段），以及 `world-object`／`refresh-appearance` 的表现刷新。
 
 0. **战斗表现层与伙伴落点已完成**（见「本轮：战斗表现层 CombatOutcomes」与「本轮：伙伴落点与通行世界」）。
    表现层还剩一处没接：`setPerformanceActive` 里「把敌人与召唤物也一起藏／收」的那半段

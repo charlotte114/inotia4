@@ -8831,6 +8831,45 @@ run.Case("伙伴落点：被墙围住的空地不算落点，换到走得到的�
     run.True(nav.TerrainFree(spot), "落点脚点要能站");
 });
 
+run.Case("增益着色：颜色矩阵按帧取色，叠加层保持 0→0", () =>
+{
+    var colors = new[]
+    {
+        new BuffColor { Red = 100, Green = 0, Blue = 0 },
+        new BuffColor { Red = 0, Green = 50, Blue = 0 },
+    };
+
+    // 普通层：颜色矩阵压暗对应通道，再把颜色值加回去（原版的 screen 语义）。
+    var first = StatusColorRules.Matrix(colors, 0);
+    run.Equal(1f - 100f / 255f, first[0], "红通道按颜色压暗");
+    run.Equal(100f, first[4], "红的偏移就是颜色值");
+    run.Equal(1f, first[6], "绿通道这一帧没被动过");
+    run.Equal(0f, first[9], "绿的偏移这一帧是 0");
+
+    // 逻辑帧推进就换下一项颜色。
+    var second = StatusColorRules.Matrix(colors, 1);
+    run.Equal(1f, second[0], "第二帧红通道不压暗");
+    run.Equal(50f, second[9], "第二帧换成绿的偏移");
+    run.Equal(1f - 50f / 255f, second[6], "第二帧绿通道压暗");
+
+    // 叠加／滤色的层以黑色为单位元：矩阵必须保持 0 → 0。
+    var additive = StatusColorRules.Matrix(colors, 0, hitFlash: false, blackBackdrop: true);
+    run.Equal(1f + 100f / 255f, additive[0], "叠加层按增益量提亮");
+    run.Equal(0f, additive[4], "叠加层不能有偏移（否则黑背景被抬起来）");
+    run.Equal(0f, additive[3], "叠加层的 alpha 系数是 0");
+    run.Equal(1f, additive[18], "alpha 本身透传");
+
+    // 受击闪白：GRP_SetGamma(50) 把系数减半、偏移加上 128 倍原系数。
+    var flash = StatusColorRules.Matrix(colors, 0, hitFlash: true);
+    run.Equal((1f - 100f / 255f) * 0.5f, flash[0], "闪白把系数减半");
+    run.Equal(100f + 128f * (1f - 100f / 255f), flash[4], "闪白把偏移抬到一半灰");
+
+    // 没有颜色时是恒等矩阵。
+    var identity = StatusColorRules.Matrix([], 0);
+    run.Equal(1f, identity[0], "空颜色是恒等矩阵");
+    run.Equal(0f, identity[4], "恒等矩阵没有偏移");
+});
+
 run.Case("剧情姿态名单：前缀匹配，行走与待机不算姿态", () =>
 {
     run.Equal(14, StoryPoses.Names.Length, "原版名单是 14 个姿态");

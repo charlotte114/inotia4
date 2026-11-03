@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using InotiaStory.Application;
+using InotiaStory.Domain.Combat;
 using InotiaStory.Domain.Content;
 
 namespace InotiaStory.Rendering;
@@ -29,6 +30,27 @@ public partial class CharacterVisual : Node2D
 
     /// <summary>各层用的片带文件，与 <see cref="_layers"/> 一一对应。</summary>
     private readonly List<string> _layerFiles = [];
+
+    /// <summary>各层的混合方式，与 <see cref="_layers"/> 一一对应。</summary>
+    private readonly List<string> _layerBlends = [];
+
+    /// <summary>各层的着色材质（要着色时才建）。</summary>
+    private readonly List<ShaderMaterial?> _layerStatusMaterials = [];
+
+    /// <summary>各层自己的普通混合材质（不着色时用；建一次，不逐帧重建）。</summary>
+    private readonly List<Material?> _layerPlainMaterials = [];
+
+    /// <summary>当前的增益颜色（原版 <c>StatusColorRenderer</c> 记的那一份）。</summary>
+    private IReadOnlyList<BuffColor>? _statusColors;
+
+    /// <summary>上一次着色用的逻辑帧。</summary>
+    private int _statusFrame;
+
+    /// <summary>是否正在闪白（原版 <c>flashes</c> 那个集合）。</summary>
+    private bool _statusFlash;
+
+    /// <summary>闪白生效的那一帧：下一帧就恢复。</summary>
+    private ulong _flashFrame;
 
     /// <summary>片带切帧缓存：同一张图、同一个片段只切一次。</summary>
     private readonly Dictionary<string, SpriteFrames> _frameCache = new(StringComparer.Ordinal);
@@ -217,6 +239,9 @@ public partial class CharacterVisual : Node2D
             }
             _layers.Clear();
             _layerFiles.Clear();
+            _layerBlends.Clear();
+            _layerStatusMaterials.Clear();
+            _layerPlainMaterials.Clear();
 
             foreach (var layer in clip.Layers)
             {
@@ -225,6 +250,9 @@ public partial class CharacterVisual : Node2D
                 AddChild(sprite);
                 _layers.Add(sprite);
                 _layerFiles.Add(layer.File);
+                _layerBlends.Add(layer.Blend);
+                _layerStatusMaterials.Add(null);
+                _layerPlainMaterials.Add(BlendMaterials.For(layer.Blend));
             }
 
             // 一次播完的信号只看第一层（原版也是 <c>layers[0]</c>）。
@@ -238,7 +266,79 @@ public partial class CharacterVisual : Node2D
             layer.Offset = Offset;
             layer.FlipH = flip;
         }
+
+        // 换了图层就把颜色规则重新挂一遍（原版 <c>StatusColorRenderer.paint</c> 的注释：
+        // 动画换贴图后要为新图层重新挂上同一颜色规则）。
+        ApplyStatusMaterials();
     }
+
+    /// <summary>
+    /// 按当前增益颜色给各层染色（原版 <c>statusColors.paint</c>）。
+    /// 没有颜色也没在闪白时，各层回到自己的普通混合材质。
+    /// </summary>
+    public void PaintStatus(IReadOnlyList<BuffColor>? colors, int logicalFrame)
+    {
+        _statusColors = colors;
+        _statusFrame = logicalFrame;
+        ApplyStatusMaterials();
+    }
+
+    /// <summary>
+    /// 受击闪白（原版 <c>StatusColorRenderer.flash</c>）：亮一帧，下一帧恢复。
+    /// </summary>
+    public void FlashStatus()
+    {
+        _statusFlash = true;
+        _flashFrame = Engine.GetProcessFrames();
+        ApplyStatusMaterials();
+    }
+
+    /// <summary>闪白只亮一帧：这一帧画完之后恢复原样。</summary>
+    public override void _Process(double delta)
+    {
+        if (!_statusFlash) return;
+        if (Engine.GetProcessFrames() <= _flashFrame) return;
+
+        _statusFlash = false;
+        ApplyStatusMaterials();
+    }
+
+    /// <summary>把颜色矩阵写进各层的材质。</summary>
+    private void ApplyStatusMaterials()
+    {
+        var colors = _statusColors;
+        var flash = _statusFlash;
+
+        for (var index = 0; index < _layers.Count; index++)
+        {
+            var layer = _layers[index];
+            var blend = _layerBlends[index];
+
+            if (colors is not { Count: > 0 } && !flash)
+            {
+                // 普通混合材质建一次就够：逐帧重建会不停分配。
+                var plain = _layerPlainMaterials[index];
+                if (!ReferenceEquals(layer.Material, plain)) layer.Material = plain;
+                continue;
+            }
+
+            var material = _layerStatusMaterials[index];
+            if (material is null)
+            {
+                material = StatusColorMaterial.Create(blend);
+                _layerStatusMaterials[index] = material;
+            }
+
+            var matrix = StatusColorRules.Matrix(
+                colors is { Count: > 0 } ? colors : NoColors,
+                _statusFrame, flash, StatusColorMaterial.IsBlackBackdrop(blend));
+            StatusColorMaterial.Apply(material, matrix);
+            layer.Material = material;
+        }
+    }
+
+    /// <summary>没有颜色但要闪白时的占位颜色（原版用黑色）。</summary>
+    private static readonly BuffColor[] NoColors = [new BuffColor { Red = 0, Green = 0, Blue = 0 }];
 
     /// <summary>建一层：片带切帧、按混合方式定材质。</summary>
     private AnimatedSprite2D? BuildLayer(ActorClip clip, ActorClipLayer layer)
@@ -251,7 +351,6 @@ public partial class CharacterVisual : Node2D
             SpriteFrames = frames,
             Animation = LayerAnimation,
             Centered = false,
-            Material = BlendMaterials.For(layer.Blend),
             Modulate = StealthTint(_stealthed),
         };
     }

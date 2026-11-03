@@ -581,6 +581,34 @@ public partial class WorldScene : Node2D
         node.Visual.SetStealth(Conditions.HasState(id, "stealthed"));
     }
 
+    /// <summary>
+    /// 增益着色（原版 <c>statusColors.paint</c>）：按当前增益的颜色给人物染色，
+    /// 每个逻辑帧换一项颜色（原版按帧循环这一串颜色）。
+    /// </summary>
+    private void SyncStatusColors()
+    {
+        if (Conditions is null) return;
+        var frame = (int)_session.CombatTick;
+
+        PaintStatus(PlayerCombatId, frame);
+        foreach (var ally in _allies) PaintStatus(ally.MemberId, frame);
+        foreach (var enemy in _enemies) PaintStatus(enemy.CombatId, frame);
+    }
+
+    private void PaintStatus(string id, int frame)
+    {
+        if (VisualOf(id) is not { } node) return;
+        node.Visual.PaintStatus(Conditions.AppearanceColors(id), frame);
+    }
+
+    /// <summary>这个 id 的画面实体：主角、上阵伙伴或场上的敌人。</summary>
+    private ActorNode? VisualOf(string id)
+    {
+        if (id == PlayerCombatId) return _player;
+        if (FindAllyNode(id) is { } ally) return ally;
+        return FindEnemy(id);
+    }
+
     /// <summary>停下所有怪的动作（原版 <c>stopEnemies</c>）。</summary>
     private void StopEnemies()
     {
@@ -1527,6 +1555,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--conditioncheck") >= 0) RunConditionCheck();
         if (Array.IndexOf(arguments, "--reactioncheck") >= 0) RunReactionCheck();
         if (Array.IndexOf(arguments, "--layercheck") >= 0) RunLayerCheck();
+        if (Array.IndexOf(arguments, "--colorcheck") >= 0) RunColorCheck();
         if (Array.IndexOf(arguments, "--attackcheck") >= 0) BeginPlayerAttackCheck();
         if (Array.IndexOf(arguments, "--defeatcheck") >= 0) BeginDefeatCheck();
 
@@ -2999,6 +3028,80 @@ public partial class WorldScene : Node2D
         GetTree().Quit(ok ? 0 : 1);
     }
 
+    /// <summary>
+    /// 增益着色自检（原版 <c>statusColors.paint</c>）：
+    /// 给一只多层怪上了颜色，确认每层都挂了颜色矩阵、叠加层用的是保 0→0 的那一套，
+    /// 再验闪白与「没有颜色就回到普通材质」。
+    /// </summary>
+    private void RunColorCheck()
+    {
+        var ok = true;
+        var multi = _loader.Battle.Enemies
+            .Select(enemy => (enemy, clip: enemy.Actor.Clips.FirstOrDefault(pair => pair.Value.Layers.Length > 1)))
+            .Where(pair => pair.clip.Value is not null)
+            .ToArray();
+        if (multi.Length == 0)
+        {
+            GD.Print("[colorcheck] 找不到多层片段的怪");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var (enemy, clip) = multi.First();
+        var node = new ActorNode { Name = $"color-{enemy.Id}" };
+        AddChild(node);
+        node.Setup(enemy.Actor, _textures);
+
+        var visual = node.Visual;
+        visual.Play(clip.Key);
+
+        var colors = new[] { new BuffColor { Red = 100, Green = 0, Blue = 0 } };
+        visual.PaintStatus(colors, 0);
+
+        for (var index = 0; index < visual.LayerCount; index++)
+        {
+            var layer = visual.Layers[index];
+            var blend = clip.Value.Layers[index].Blend;
+            var material = layer.Material as ShaderMaterial;
+            if (material is null)
+            {
+                ok = false;
+                continue;
+            }
+
+            var row = (Vector3)material.GetShaderParameter("row_r")!;
+            var offset = (Vector3)material.GetShaderParameter("offset")!;
+            var additive = blend is "add" or "screen";
+            var expectedRow = additive ? 1f + 100f / 255f : 1f - 100f / 255f;
+            var expectedOffset = additive ? 0f : 100f;
+            ok &= Mathf.IsEqualApprox(row.X, expectedRow) && Mathf.IsEqualApprox(offset.X, expectedOffset);
+
+            GD.Print($"[colorcheck] {enemy.Id}／{clip.Key} 第 {index} 层（{blend}）：" +
+                     $"行 {row.X:F3}，偏移 {offset.X:F1}");
+        }
+
+        // 没有颜色时回到各自的普通混合材质。
+        visual.PaintStatus(null, 0);
+        ok &= visual.Layers.All(layer => layer.Material is not ShaderMaterial);
+
+        // 闪白：系数减半、偏移抬高（原版 GRP_SetGamma(50)）。
+        visual.PaintStatus(colors, 0);
+        visual.FlashStatus();
+        if (visual.Layers[0].Material is ShaderMaterial flashed)
+        {
+            var row = (Vector3)flashed.GetShaderParameter("row_r")!;
+            var offset = (Vector3)flashed.GetShaderParameter("offset")!;
+            ok &= Mathf.IsEqualApprox(row.X, (1f - 100f / 255f) * 0.5f);
+            ok &= Mathf.IsEqualApprox(offset.X, 100f + 128f * (1f - 100f / 255f));
+            GD.Print($"[colorcheck] 闪白：行 {row.X:F3}，偏移 {offset.X:F1}");
+        }
+        else ok = false;
+
+        node.QueueFree();
+        GD.Print($"[colorcheck] 增益着色可用={ok}");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
     /// <summary>混合名到 Godot 的混合档（0 普通、1 叠加、2 正片叠底）。</summary>
     private static int BlendTier(string blend) => blend switch
     {
@@ -3628,6 +3731,7 @@ public partial class WorldScene : Node2D
         _outcomes?.SetPaused(!enabled || _defeated);
         SyncDeathVisualPause(!enabled || _defeated);
         SyncStealthVisuals();
+        SyncStatusColors();
         if (enabled) _session.Advance((long)(seconds * 1000f));
 
         // 剧情演出期间冻结走位；遭遇战是交回操作权的，不属于演出。
@@ -8812,8 +8916,11 @@ public partial class WorldScene : Node2D
             TargetParty: isPlayer,
             InvolvesControlled: casterControlled || isPlayer);
 
-        _feedbackView.Show(feedback, target, CombatFeedback.Select(feedback, definition, _random.NextDouble),
-            CombatFeedback.Plan(feedback));
+        var plan = CombatFeedback.Plan(feedback);
+        _feedbackView.Show(feedback, target, CombatFeedback.Select(feedback, definition, _random.NextDouble), plan);
+
+        // 受击闪白（原版 <c>statusColors.flash</c>）：亮一帧。
+        if (plan.Flash) target.Visual.FlashStatus();
     }
 
     /// <summary>伤害数字与拾取提示的占位文字（数字贴图接管前的那套，只剩非战斗用途）。</summary>
