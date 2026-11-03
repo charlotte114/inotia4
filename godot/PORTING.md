@@ -2251,7 +2251,7 @@ A/B 过：去掉 `CheckExits` 的守卫即复现（舞台被释放、正式世�
 | 原版 | 移植（`scripts/Rendering/CharacterVisual.cs`） |
 | --- | --- |
 | `CharacterVisual.container` + `layers[]` | `CharacterVisual`（Node2D）+ 每层一个 `AnimatedSprite2D` |
-| `replaceLayers` | `ApplyClip`：层签名（文件 + 混合方式 + 循环标志）变了就整批重建 |
+| `replaceLayers` | `ApplyClip`：层签名（片段名 + 每层贴图来源［文件，合成外观则是登记表里的 key］+ 混合方式 + 循环标志）变了就整批重建。只看文件会把所有换装合成片段算成同一套图层，换动作时人物停在上一套帧上 |
 | `setCharacterClip` 的 `single`（动作播一次／行走待机循环） | `LoopFor`：`attack-`／`skill-`／`die-` 前缀与剧情姿态播一次，其余循环 |
 | 走→走切换保留帧号与帧内进度 | `CarryFrame` + `_progress`（原版 `startFrame` 与 `accumulator`） |
 | `clipMirrored` | `ActorDefinition.IsMirrored`（沿用原有实现，镜像按共同的脚底锚点） |

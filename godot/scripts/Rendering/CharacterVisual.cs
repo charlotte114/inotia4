@@ -223,8 +223,15 @@ public partial class CharacterVisual : Node2D
         _animation = name;
 
         // 签名里带上循环标志：剧情姿态显式改过循环设置时，层要按新的循环重建。
-        var signature = string.Join("|", clip.Layers.Select(layer => $"{layer.File}:{layer.Blend}")) +
-                       $"|loop={LoopFor(name)}";
+        //
+        // 每层的贴图来源必须算进签名：换装合成出来的图层只有 key（贴图在合成登记表里）、
+        // File 是空串，只看 File 的话 idle-south／walk-south 等所有合成片段签名完全相同，
+        // 换动作时不会重建图层，人物就停在上一套动作的帧上（原版 replaceLayers 是每次
+        // 换片段都整批重建的，这里等价于把「片段本身」也算作图层身份）。
+        var signature = name + "#" +
+                        string.Join("|", clip.Layers.Select(layer =>
+                            $"{(layer.File.Length > 0 ? layer.File : layer.Key)}:{layer.Blend}")) +
+                        $"|loop={LoopFor(name)}";
         if (signature != _signature)
         {
             _signature = signature;

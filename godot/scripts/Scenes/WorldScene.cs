@@ -3042,6 +3042,28 @@ public partial class WorldScene : Node2D
             node.QueueFree();
         }
 
+        // 换装合成出来的片段只有 key、没有文件：换动作时同样要整批重建图层，
+        // 否则人物会一直停在最先建出来的那套帧上（待机 14 帧、行走 8 帧，一眼可辨）。
+        if (_player is { } player &&
+            player.Definition.Clips.GetValueOrDefault("idle-south") is { Layers.Length: > 0 } idleClip &&
+            player.Definition.Clips.GetValueOrDefault("walk-south") is { Layers.Length: > 0 } walkClip)
+        {
+            player.Visual.Play("idle-south");
+            var idleFrames = player.Visual.Layers.Count > 0
+                ? player.Visual.Layers[0].SpriteFrames.GetFrameCount("default")
+                : 0;
+            player.Visual.Play("walk-south");
+            var walkFrames = player.Visual.Layers.Count > 0
+                ? player.Visual.Layers[0].SpriteFrames.GetFrameCount("default")
+                : 0;
+            var composed = idleClip.Layers[0].File.Length == 0 && walkClip.Layers[0].File.Length == 0;
+
+            ok &= idleFrames == idleClip.Frames && walkFrames == walkClip.Frames;
+            GD.Print($"[layercheck] 主角换动作：待机 {idleFrames}/{idleClip.Frames} 帧 → " +
+                     $"行走 {walkFrames}/{walkClip.Frames} 帧，合成片段={composed}");
+            player.Visual.Play("idle-south");
+        }
+
         GD.Print($"[layercheck] 多层人物片段可用={ok}");
         GetTree().Quit(ok ? 0 : 1);
     }
