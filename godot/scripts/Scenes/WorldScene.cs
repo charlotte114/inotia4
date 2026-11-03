@@ -855,6 +855,11 @@ public partial class WorldScene : Node2D
         LoadMap(snapshot.Location.Map, new Vec2((float)snapshot.Location.X, (float)snapshot.Location.Y), facing);
         SyncControlled();
 
+        // 主角节点跨图复用，倒下淡出的收尾把它 Visible=false 了；回退到检查点后人已经活了，
+        // 要重新摆亮。伙伴节点同理（ApplyWorldRestore 随后会把快照里真倒下的再藏回去）。
+        RevealWorld();
+        foreach (var ally in _allies) ally.Node.Visible = true;
+
         // 建图是同步完成的，等一帧让伙伴实体与状态面板都落位再交还操作。
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
     }
@@ -2862,7 +2867,11 @@ public partial class WorldScene : Node2D
         ok &= !_defeated && _defeatPanel.IsOpen == false;
         ok &= PrayerCountInBag() == 0;   // 检查点记在塞圣文之前
         ok &= _playerHealth > 0;
-        GD.Print($"[defeatcheck] 返回检查点：地图 {_map.Id}，生命 {_playerHealth}，圣文 {PrayerCountInBag()} 张");
+        // 倒下淡出的收尾会把跨图复用的主角节点藏起来；回退到检查点后必须重新摆亮，
+        // 否则人物模型在复活点直接消失（这一条守住那个回归）。
+        ok &= _player.Visible;
+        GD.Print($"[defeatcheck] 返回检查点：地图 {_map.Id}，生命 {_playerHealth}，圣文 {PrayerCountInBag()} 张，" +
+                 $"模型可见 {_player.Visible}");
 
         GD.Print(ok ? "[defeatcheck] 通过" : "[defeatcheck] 失败");
         GetTree().Quit(ok ? 0 : 1);
@@ -4208,19 +4217,9 @@ public partial class WorldScene : Node2D
         var route = _route is null ? string.Empty : $"  →  {_route.State}";
         // 生命行读当前操控者（原版大面板就是 controlledState）；不走 MemberViewOrPlayer，
         // 免得菜单的选中成员被每帧的兜底改写。
-        var controlledView = PartyMembers.Of(_party, _hero, _loader.Campaign.Start.Actor,
-            _loader.World, _loader.StoryClasses, _loader.MenuPanels, ControlledId);
-        // 生命读战斗结算同一份账本（VitalsOf）：面板视图的 Player 在部分状态下是空值，
-        // 早先直接取它显示过「凯恩 生命 0/0」，与真实生命 1672 不符。
-        var vitals = VitalsOf(ControlledId);
-        var health = controlledView is not null && vitals is { } value &&
-                     (_arena || _waitingEncounter is not null || _enemies.Count > 0)
-            ? $"  {controlledView.ActorName} 生命 {value.Health}/{value.MaxHealth}" +
-              $"  攻 {controlledView.Panel.PhysicalAttack}  敌人 {_enemies.Count}"
-            : string.Empty;
         SetHudLine(_hud, $"{_map.Name}  v{_session.Visit}  {FacingLabel(_player.Facing)}  " +
                         $"({Mathf.RoundToInt(_position.X)}, {Mathf.RoundToInt(_position.Y)})" +
-                        $"{(_displaySettings.Fps ? $"  {Engine.GetFramesPerSecond()} fps" : string.Empty)}{route}{health}");
+                        $"{(_displaySettings.Fps ? $"  {Engine.GetFramesPerSecond()} fps" : string.Empty)}{route}");
         SetHudLine(_questHud, QuestHud());
         SetHudLine(_hintHud, $"{InteractionHud()}{BagHud()}{ShopHud()}");
         SetHudLine(_lootHud, LootHud());
@@ -9267,15 +9266,6 @@ public partial class WorldScene : Node2D
                 }
             }
 
-            var text = drop.Reward switch
-            {
-                Drops.DropReward.MoneyDrop money => $"+{money.Amount}",
-                Drops.DropReward.ItemDrop item => $"+{_loader.Items.Items.GetValueOrDefault(item.Item)?.Name ?? item.Item}",
-                _ => string.Empty,
-            };
-            if (text.Length > 0)
-                SpawnDamageText(new Vector2(_position.X, _position.Y - 20f), text,
-                    new Color(1f, 0.85f, 0.48f));
         }
 
         _lootHudUntilMs = Time.GetTicksMsec() + 5000;
