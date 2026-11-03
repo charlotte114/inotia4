@@ -447,23 +447,23 @@ public partial class StoryStage : Node2D
 
         var pose = StoryType.Text(item, "pose", "idle");
         var clip = pose + "-" + actor.Facing;
-        if (!actor.Sprite.SpriteFrames.HasAnimation(clip))
+        if (!actor.Visual.HasAnimation(clip))
             throw new InvalidOperationException($"角色动作缺少资源：{actor.Definition.Id}/{clip}");
         var hold = StoryType.Bool(item, "hold") && pose != "idle";
         Action? complete = null;
         if (!Instant)
         {
-            actor.Sprite.SpriteFrames.SetAnimationLoop(clip, pose == "idle");
-            actor.Sprite.Play(clip);
-            actor.Sprite.SetFrameAndProgress(0, 0);
+            actor.Visual.SetAnimationLoop(clip, pose == "idle");
+            actor.Visual.Play(clip);
+            actor.Visual.SetFrameAndProgress(0, 0);
             if (pose != "idle" && !hold)
             {
                 complete = () =>
                 {
-                    if (GodotObject.IsInstanceValid(actor) && actor.Sprite.Animation.ToString() == clip)
+                    if (GodotObject.IsInstanceValid(actor) && actor.Visual.Animation == clip)
                         actor.SetFacing(actor.Facing);
                 };
-                actor.Sprite.AnimationFinished += complete;
+                actor.Visual.AnimationFinished += complete;
             }
             var duration = StoryType.Int(item, "durationMs");
             if (duration > 0)
@@ -471,12 +471,12 @@ public partial class StoryStage : Node2D
         }
 
         if (!GodotObject.IsInstanceValid(actor)) return;
-        if (complete is not null) actor.Sprite.AnimationFinished -= complete;
+        if (complete is not null) actor.Visual.AnimationFinished -= complete;
         if (hold)
         {
-            actor.Sprite.Play(clip);
-            actor.Sprite.Pause();
-            actor.Sprite.Frame = actor.Sprite.SpriteFrames.GetFrameCount(clip) - 1;
+            actor.Visual.Play(clip);
+            actor.Visual.Pause();
+            actor.Visual.Frame = actor.Visual.GetFrameCount(clip) - 1;
         }
         else actor.SetFacing(actor.Facing);
     }

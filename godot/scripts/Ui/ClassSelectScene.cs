@@ -212,11 +212,12 @@ public partial class ClassSelectScene : Control
         // 预览人物：站在说明面板上方的正中，放大三倍（原版 setScale(3)）。
         if (entry.PreviewActor.Clips.Count > 0)
         {
-            var sprite = CharacterSprite.Create(entry.PreviewActor, _lease, "idle-south");
+            var visual = new CharacterVisual();
+            visual.Build(entry.PreviewActor, _lease, "idle-south", false);
             var preview = new Node2D { Name = "Preview", Position = new Vector2(480f, 290f) };
             preview.Scale = new Vector2(3f, 3f);
-            preview.AddChild(sprite);
-            sprite.Play();
+            preview.AddChild(visual);
+            visual.Play();
             _surface.AddChild(preview);
             _preview = preview;
         }

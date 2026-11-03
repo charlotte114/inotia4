@@ -114,21 +114,10 @@ public partial class EffectSprite : Node2D
     }
 
     /// <summary>
-    /// 混合方式到 Godot 材质的映射。<c>add</c> 与 <c>screen</c> 用叠加混合，
-    /// <c>multiply</c> 用正片叠底；普通方式不给材质（走默认）。
+    /// 混合方式到 Godot 材质的映射，与人物图层共用一张表
+    /// （原版 <c>blend-modes.ts</c> 也是人物、景物与特效共用）。
     /// </summary>
-    private static CanvasItemMaterial? MaterialFor(string blend) => blend switch
-    {
-        EffectBlends.Add or EffectBlends.Screen => new CanvasItemMaterial
-        {
-            BlendMode = CanvasItemMaterial.BlendModeEnum.Add,
-        },
-        EffectBlends.Multiply => new CanvasItemMaterial
-        {
-            BlendMode = CanvasItemMaterial.BlendModeEnum.Mul,
-        },
-        _ => null,
-    };
+    private static Material? MaterialFor(string blend) => BlendMaterials.For(blend);
 
     public override void _Process(double delta)
     {

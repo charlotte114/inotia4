@@ -16,7 +16,10 @@ public partial class ActorNode : Node2D
 {
     public ActorDefinition Definition { get; private set; } = new();
 
-    public AnimatedSprite2D Sprite { get; private set; } = null!;
+    /// <summary>
+    /// 人物画面：一个动作片段有多层贴图时逐层画（原版 <c>CharacterVisual</c> 的容器与图层）。
+    /// </summary>
+    public CharacterVisual Visual { get; private set; } = null!;
 
     /// <summary>四向之一：south / west / north / east。</summary>
     public string Facing { get; private set; } = "south";
@@ -44,8 +47,9 @@ public partial class ActorNode : Node2D
     {
         Definition = definition;
         Facing = facing;
-        Sprite = CharacterSprite.Create(definition, lease, "idle-" + facing, placementFlip);
-        AddChild(Sprite);
+        Visual = new CharacterVisual();
+        Visual.Build(definition, lease, "idle-" + facing, placementFlip);
+        AddChild(Visual);
     }
 
     public override void _ExitTree()
@@ -59,7 +63,7 @@ public partial class ActorNode : Node2D
     {
         Facing = facing;
         var wanted = "idle-" + facing;
-        if (Definition.HasClip(wanted) && Sprite.Animation.ToString() != wanted) Sprite.Play(wanted);
+        if (Definition.HasClip(wanted) && Visual.Animation != wanted) Visual.Play(wanted);
     }
 
     /// <summary>挥击动作播放期间不接受移动动画覆盖，否则出招会被走路瞬间打断。</summary>
@@ -77,9 +81,9 @@ public partial class ActorNode : Node2D
         if (!attack.Clips.TryGetValue(facing, out var clip) || !Definition.HasClip(clip)) return false;
 
         Facing = facing;
-        Sprite.Play(clip);
-        Sprite.Pause();
-        Sprite.Frame = 0;
+        Visual.Play(clip);
+        Visual.Pause();
+        Visual.Frame = 0;
         _busyUntilMs = Time.GetTicksMsec() + (ulong)Math.Max(120, attack.DurationMs);
         return true;
     }
@@ -99,8 +103,8 @@ public partial class ActorNode : Node2D
         var pose = BasicAttackRules.IdlePoseFrame(index, source.Frames, idleFrames);
 
         var wanted = pose is null ? clip : idleClip;
-        if (Sprite.Animation.ToString() != wanted) Sprite.Animation = wanted;
-        Sprite.Frame = pose ?? sequence[Math.Min(index, sequence.Length - 1)];
+        if (Visual.Animation != wanted) Visual.SetAnimation(wanted);
+        Visual.Frame = pose ?? sequence[Math.Min(index, sequence.Length - 1)];
     }
 
     /// <summary>动作结束：交还取帧权，回到待机。</summary>
@@ -111,8 +115,8 @@ public partial class ActorNode : Node2D
         var wanted = "idle-" + Facing;
         if (!Definition.HasClip(wanted)) return;
 
-        Sprite.Play(wanted);
-        Sprite.Frame = 0;
+        Visual.Play(wanted);
+        Visual.Frame = 0;
     }
 
     /// <summary>
@@ -128,7 +132,7 @@ public partial class ActorNode : Node2D
         if (!Definition.HasClip(wanted)) wanted = "idle-" + Facing;   // 没有行走片段就退回待机
         if (!Definition.HasClip(wanted)) return;
 
-        if (Sprite.Animation.ToString() != wanted) Sprite.Play(wanted);
+        if (Visual.Animation != wanted) Visual.Play(wanted);
     }
 
     /// <summary>纵向优先，避免斜着走时脚步在两个方向之间来回跳。</summary>

@@ -186,7 +186,7 @@ public sealed class CombatOutcomeView(
     /// <summary>停住死亡这一帧（原版对每层 <c>anims.stop()</c>）。</summary>
     private static void StopCharacterAnimation(ActorNode character)
     {
-        if (GodotObject.IsInstanceValid(character) && character.Sprite is not null)
-            character.Sprite.Pause();
+        if (GodotObject.IsInstanceValid(character) && character.Visual is not null)
+            character.Visual.Pause();
     }
 }

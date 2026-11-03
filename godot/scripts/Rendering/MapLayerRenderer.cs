@@ -101,22 +101,12 @@ public static class MapLayerRenderer
         return sprite;
     }
 
+    /// <summary>
+    /// 混合方式按共用表来（原版 <c>map-layers.ts</c> 也是走 <c>blendModeOf</c> 那一张）：
+    /// <c>color-dodge</c> 走上面的 CPU 合成，其余交给 <see cref="BlendMaterials"/>。
+    /// </summary>
     private static void ApplyBlend(Sprite2D sprite, string blend)
     {
-        switch (blend)
-        {
-            case "normal":
-                return;
-            case "add":
-                sprite.Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
-                return;
-            case "multiply":
-                sprite.Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Mul };
-                return;
-            default:
-                // 不静默画成普通叠加：说清楚哪一项还没接，免得以为效果已经对了。
-                GD.PushWarning($"混合模式 {blend} 还没有 Godot 对应实现，暂按普通叠加绘制。");
-                return;
-        }
+        sprite.Material = BlendMaterials.For(blend);
     }
 }

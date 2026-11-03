@@ -2241,7 +2241,53 @@ A/B 过：去掉 `CheckExits` 的守卫即复现（舞台被释放、正式世�
 **验证**：域测试 +3（`伙伴落点：不叠在主角身上`／`被墙围住的空地不算落点`／`同阵营不挡路`）；
 `--allycheck` 上场落点由「与主角重合」变成对角 16 像素。
 
+## 本轮：多层人物片段与共用混合表（对照 `src/rendering/characters.ts` 174 行 + `character-visibility.ts` + `blend-modes.ts`）
+
+原版一个人物是一个容器，容器里每层一个 Sprite：片段的 `layers` 有几层就画几层，
+换动作时整批重建图层（`replaceLayers`），攻击收尾改画待机时逐层改帧、把多出来的层藏起来
+（`showIdlePose`）。此前 Godot 侧只有一张 `AnimatedSprite2D`，只取 `layers[0]`：
+161 个多层片段（18 只怪、32 个角色）里的第二层从来没画过——发光、幽灵的半透明身体都没有。
+
+| 原版 | 移植（`scripts/Rendering/CharacterVisual.cs`） |
+| --- | --- |
+| `CharacterVisual.container` + `layers[]` | `CharacterVisual`（Node2D）+ 每层一个 `AnimatedSprite2D` |
+| `replaceLayers` | `ApplyClip`：层签名（文件 + 混合方式 + 循环标志）变了就整批重建 |
+| `setCharacterClip` 的 `single`（动作播一次／行走待机循环） | `LoopFor`：`attack-`／`skill-`／`die-` 前缀与剧情姿态播一次，其余循环 |
+| 走→走切换保留帧号与帧内进度 | `CarryFrame` + `_progress`（原版 `startFrame` 与 `accumulator`） |
+| `clipMirrored` | `ActorDefinition.IsMirrored`（沿用原有实现，镜像按共同的脚底锚点） |
+| `blendModeOf` | `scripts/Rendering/BlendMaterials.cs`（人物／景物／特效共用一张表） |
+| `setCharacterStealth`（隐身半透明） | `CharacterVisual.SetStealth` + `WorldScene.SyncStealthVisuals`（每帧按状态同步） |
+| `isCurrentLayers` | 不需要：Godot 侧图层是节点，销毁即失效 |
+
+**结构上的差别**：原版一层是一个 Phaser Sprite，动画名就是片带 key，
+全局动画表按 key 复用；Godot 这边每层是一条只有 `default` 的 `AnimatedSprite2D`，
+动作名由 `CharacterVisual.Animation` 承担（对应原版的 `clipName`）。
+切帧结果按「文件 + 帧数 + 帧率 + 循环」缓存，换动作不重复切帧。
+
+**连带改动**
+
+- `ActorNode.Sprite`（`AnimatedSprite2D`）换成 `ActorNode.Visual`（`CharacterVisual`）；
+  `EnemyNode`、`StoryStage`、`WorldScene`、`CombatOutcomeView`、`ClassSelectScene` 的调用点一并改掉。
+  `scripts/Rendering/CharacterSprite.cs` 随之删除（单层版），脚点偏移挪进 `CharacterVisual.FootOffset`。
+- `BlendMaterials` 成为唯一的混合表：人物图层、场景景物（`MapLayerRenderer`）、
+  战斗特效（`EffectSprite`）都走它。原来景物遇到 `screen` 会打警告并按普通画，
+  现在与人物、特效一致按叠加近似。
+- 剧情姿态名单落到域层 `domain/Content/StoryPoses.cs`（原版 `STORY_POSE_NAMES`，14 个），
+  它同时决定「这个动作播一次还是循环」。
+
+**已知差异**：Godot 没有内置的 SCREEN 混合，原版走 Phaser 的 SCREEN（`1-(1-s)(1-d)`）。
+Godot 这边按叠加画（人物 519 层、景物 192 项），画面会比原版偏亮；
+没有用读屏着色器补，因为 2D 下 `hint_screen_texture` 每帧只拷贝一次，
+两个重叠的读屏件会取到同一份背景。
+
+**验证**：新增 `--layercheck`（18 只多层怪里抽 4 只：层数与内容一致、各层用的是不同片带、
+帧数与片段一致、帧号同步、锚点一致、混合档与内容一致）；域测试 +1（剧情姿态名单）。
+
 ## 待迁移（按依赖顺序）
+
+0. **多层人物片段已完成**（见「本轮：多层人物片段与共用混合表」）。
+   渲染层还欠的是**增益着色**（原版 `statusColors.paint`：按 `appearanceColors` 给人物染色）
+   与剧情的 `world-object`／`refresh-appearance` 之外的外观刷新（换装后的多层重建已随图层一起接上）。
 
 0. **战斗表现层与伙伴落点已完成**（见「本轮：战斗表现层 CombatOutcomes」与「本轮：伙伴落点与通行世界」）。
    表现层还剩一处没接：`setPerformanceActive` 里「把敌人与召唤物也一起藏／收」的那半段
@@ -2313,8 +2359,10 @@ A/B 过：去掉 `CheckExits` 的守卫即复现（舞台被释放、正式世�
   仍缺的是**地面掉落**：`PrepareDrop` 与档位掷骰都在，但没有 `drops.ts` 那张表与地面物件。
 - 手动行走仍是轴分离的贴墙滑动，没有走 A*；只有「点地寻路」用完整搜索。
 - 主角换图时代码只换朝向，不重建动画；其他人物每次切图重建。
-- 角色片段只取第一层（多层用于叠加衣物／武器）。
-- `screen` 混合模式未实现，会打印警告后按普通叠加绘制。
+- ~~角色片段只取第一层~~：**已补**（见「本轮：多层人物片段与共用混合表」）。
+- ~~`screen` 混合模式未实现，会打印警告后按普通叠加绘制~~：**已补**——
+  人物、景物、特效现在共用一张混合表；`screen` 按叠加近似（Godot 没有内置 SCREEN 混合，
+  原版走 Phaser 的 SCREEN，这一处仍是已知差异）。
 - **剧本演出项已全部接通**（`effect`／`location-effect`／`world-object`／`refresh-appearance`／
   `sound`／`stop-audio`／`music`／`map-effect`）。舞台走位与玩家共用 A*，撞墙会绕路。
 - `near` 触发用事件表里的落点近似（半径 96 像素），原版按「靠近某个世界物件」判定——

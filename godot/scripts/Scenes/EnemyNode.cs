@@ -36,7 +36,7 @@ public partial class EnemyNode : ActorNode
         Health = Fighter.MaxHealth;
         Setup(definition.Actor, textures);
         // 换片段会改帧尺寸与脚点偏移，血条要跟着重画。
-        Sprite.AnimationChanged += QueueRedraw;
+        Visual.AnimationChanged += QueueRedraw;
     }
 
     /// <summary>
@@ -169,7 +169,7 @@ public partial class EnemyNode : ActorNode
         // 朝向还原成走之前那一面，动画也跟着回到那一面的退待机／行走。
         SetFacing(facing);
         var wanted = (moving ? "walk-" : "idle-") + facing;
-        if (moving && Definition.HasClip(wanted) && Sprite.Animation.ToString() != wanted) Sprite.Play(wanted);
+        if (moving && Definition.HasClip(wanted) && Visual.Animation != wanted) Visual.Play(wanted);
     }
 
     /// <summary>按会话里记的当前血量恢复（原版名册 <c>restoreEnemy</c> 带血量回来）。</summary>
@@ -193,8 +193,8 @@ public partial class EnemyNode : ActorNode
 
     private void FlashHurt()
     {
-        Sprite.Modulate = new Color(1f, 0.55f, 0.55f);
-        CreateTween().TweenProperty(Sprite, "modulate", new Color(1f, 1f, 1f), 0.18f);
+        Visual.Modulate = new Color(1f, 0.55f, 0.55f);
+        CreateTween().TweenProperty(Visual, "modulate", new Color(1f, 1f, 1f), 0.18f);
     }
 
     public override void _Draw()
@@ -203,7 +203,7 @@ public partial class EnemyNode : ActorNode
 
         // 血条挂在贴图顶上：贴图偏移按锚点算（脚点在节点原点），所以不能写死 -52，
         // 否则大个子的血条会压在身子里、小个子又会飘在半空。
-        var top = Sprite is null ? BarOffsetY : Sprite.Offset.Y - BarGap;
+        var top = Visual is null ? BarOffsetY : Visual.Offset.Y - BarGap;
 
         DrawRect(new Rect2(-BarWidth / 2f, top, BarWidth, BarHeight), new Color(0f, 0f, 0f, 0.65f));
 

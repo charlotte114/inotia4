@@ -558,8 +558,27 @@ public partial class WorldScene : Node2D
             else tween.Play();
 
             // 用速度 0 冻住，而不是 Pause()+Play()：后者会把一次性片段从首帧重放。
-            if (ActorNodeOf(id) is { } node) node.Sprite.SpeedScale = paused ? 0f : 1f;
+            if (ActorNodeOf(id) is { } node) node.Visual.SpeedScale = paused ? 0f : 1f;
         }
+    }
+
+    /// <summary>
+    /// 隐身表现（原版 <c>character-visibility.ts</c> 的 <c>setCharacterStealth</c>）：
+    /// 带「stealthed」状态的人物半透明。原版每个逻辑帧按当前状态同步一次，这里照做。
+    /// </summary>
+    private void SyncStealthVisuals()
+    {
+        if (Conditions is null) return;
+
+        SetStealth(PlayerCombatId);
+        foreach (var ally in _allies) SetStealth(ally.MemberId);
+        foreach (var enemy in _enemies) SetStealth(enemy.CombatId);
+    }
+
+    private void SetStealth(string id)
+    {
+        if (ActorNodeOf(id) is not { } node) return;
+        node.Visual.SetStealth(Conditions.HasState(id, "stealthed"));
     }
 
     /// <summary>停下所有怪的动作（原版 <c>stopEnemies</c>）。</summary>
@@ -588,16 +607,16 @@ public partial class WorldScene : Node2D
             if (node.Definition.Clips.TryGetValue(death, out var found) && node.Definition.HasClip(death))
             {
                 clip = found;
-                node.Sprite.Play(death);
+                node.Visual.Play(death);
             }
             else
             {
-                node.Sprite.Pause();
+                node.Visual.Pause();
             }
         }
         else
         {
-            node.Sprite.Pause();
+            node.Visual.Pause();
         }
 
         var delay = clip is null ? 0f : (float)(clip.Frames * 1000.0 / clip.FrameRate / 1000.0);
@@ -608,7 +627,7 @@ public partial class WorldScene : Node2D
         if (_deathVisualsPaused)
         {
             tween.Pause();
-            node.Sprite.SpeedScale = 0f;
+            node.Visual.SpeedScale = 0f;
         }
 
         return clip;
@@ -643,7 +662,7 @@ public partial class WorldScene : Node2D
         var landing = Navigation.NearestBody(shape, from, ignore) ?? Navigation.Nearest(shape, from, ignore);
         node.Position = new Vector2(landing.X, landing.Y);
         node.Modulate = new Color(1f, 1f, 1f, 1f);
-        node.Sprite.SpeedScale = 1f;
+        node.Visual.SpeedScale = 1f;
         node.Visible = true;
         node.SetFacing("south");
         node.EndAttack();
@@ -1507,6 +1526,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--skillcheck") >= 0) RunSkillCheck();
         if (Array.IndexOf(arguments, "--conditioncheck") >= 0) RunConditionCheck();
         if (Array.IndexOf(arguments, "--reactioncheck") >= 0) RunReactionCheck();
+        if (Array.IndexOf(arguments, "--layercheck") >= 0) RunLayerCheck();
         if (Array.IndexOf(arguments, "--attackcheck") >= 0) BeginPlayerAttackCheck();
         if (Array.IndexOf(arguments, "--defeatcheck") >= 0) BeginDefeatCheck();
 
@@ -2929,6 +2949,72 @@ public partial class WorldScene : Node2D
         GetTree().Quit(ok ? 0 : 1);
     }
 
+    /// <summary>
+    /// 多层人物片段自检（原版 <c>characters.ts</c> 的图层容器）：
+    /// 挑几只层数大于一的怪，确认每层都建出来、帧号同步、混合方式按内容来。
+    /// </summary>
+    private void RunLayerCheck()
+    {
+        var ok = true;
+        var multi = _loader.Battle.Enemies
+            .Select(enemy => (enemy, clip: enemy.Actor.Clips.FirstOrDefault(pair => pair.Value.Layers.Length > 1)))
+            .Where(pair => pair.clip.Value is not null)
+            .ToArray();
+
+        GD.Print($"[layercheck] 层数大于一的怪：{multi.Length} 只");
+        ok &= multi.Length > 0;
+
+        foreach (var (enemy, clip) in multi.Take(4))
+        {
+            var node = new ActorNode { Name = $"layer-{enemy.Id}" };
+            AddChild(node);
+            node.Setup(enemy.Actor, _textures);
+
+            var visual = node.Visual;
+            visual.Play(clip.Key);
+
+            var expected = clip.Value.Layers;
+            ok &= visual.LayerCount == expected.Length;
+            ok &= visual.HasArtwork;
+
+            visual.Frame = 2;
+            ok &= visual.Layers.All(layer => layer.Frame == 2);
+            ok &= visual.Layers.All(layer => layer.Offset == visual.Offset);
+            ok &= visual.Layers.Select(MaterialTier).SequenceEqual(expected.Select(layer => BlendTier(layer.Blend)));
+
+            // 每层的帧数要跟片段一致，且各层用的是不同的贴图（不然叠出来的还是第一层）。
+            ok &= visual.Layers.All(layer => layer.SpriteFrames.GetFrameCount("default") == clip.Value.Frames);
+            ok &= visual.LayerFiles.Distinct().Count() == visual.LayerCount;
+            ok &= visual.LayerFiles.SequenceEqual(expected.Select(layer => layer.File));
+
+            GD.Print($"[layercheck] {enemy.Id}／{clip.Key}：层数 {visual.LayerCount}/{expected.Length}，" +
+                     $"混合 {string.Join(",", expected.Select(layer => layer.Blend))}，" +
+                     $"帧号同步 {visual.Layers.All(layer => layer.Frame == 2)}，" +
+                     $"锚点 {visual.Offset.X:F0},{visual.Offset.Y:F0}");
+
+            node.QueueFree();
+        }
+
+        GD.Print($"[layercheck] 多层人物片段可用={ok}");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>混合名到 Godot 的混合档（0 普通、1 叠加、2 正片叠底）。</summary>
+    private static int BlendTier(string blend) => blend switch
+    {
+        "add" or "screen" => 1,
+        "multiply" => 2,
+        _ => 0,
+    };
+
+    /// <summary>层精灵当前的混合档。</summary>
+    private static int MaterialTier(AnimatedSprite2D layer) => layer.Material switch
+    {
+        CanvasItemMaterial material when material.BlendMode == CanvasItemMaterial.BlendModeEnum.Add => 1,
+        CanvasItemMaterial material when material.BlendMode == CanvasItemMaterial.BlendModeEnum.Mul => 2,
+        _ => 0,
+    };
+
     /// <summary>自检用的反应端口：骰子恒为 0（必中），已学增益给一份占位。</summary>
     private sealed class FixedReactionPorts : ISkillReactionPorts
     {
@@ -3069,7 +3155,7 @@ public partial class WorldScene : Node2D
                  $"档位选中 {_mapRoster.Spawns.Count}，上场 {_enemies.Count}");
 
         // 每只都要有贴图，否则场上只剩一条血条（原版遇到缺外观会直接抛错）。
-        var blank = _enemies.Where(enemy => enemy.Sprite?.SpriteFrames is null)
+        var blank = _enemies.Where(enemy => !enemy.Visual.HasArtwork)
             .Select(enemy => enemy.EnemyInfo.Id).ToArray();
         ok &= blank.Length == 0;
         GD.Print($"[enemycheck] 缺贴图的敌人 {blank.Length} 只{(blank.Length > 0 ? "：" + string.Join(",", blank) : string.Empty)}");
@@ -3541,6 +3627,7 @@ public partial class WorldScene : Node2D
         _feedbackView?.SetPaused(!enabled || _defeated);
         _outcomes?.SetPaused(!enabled || _defeated);
         SyncDeathVisualPause(!enabled || _defeated);
+        SyncStealthVisuals();
         if (enabled) _session.Advance((long)(seconds * 1000f));
 
         // 剧情演出期间冻结走位；遭遇战是交回操作权的，不属于演出。
@@ -5962,7 +6049,12 @@ public partial class WorldScene : Node2D
             if (definition.Shake == true) scene._feedbackView?.StartShake();
         }
 
-        public void RemoveStealth() => scene.Conditions.RemoveState(casterId, "stealthed");
+        public void RemoveStealth()
+        {
+            scene.Conditions.RemoveState(casterId, "stealthed");
+            // 原版在这里就把画面恢复成不透明，不等下一帧的同步。
+            if (scene.ActorNodeOf(casterId) is { } node) node.Visual.SetStealth(false);
+        }
 
         public void AfterStealthBreak() =>
             scene.React(new ActionStealthBreakEvent { OwnerId = casterId });
@@ -7448,7 +7540,7 @@ public partial class WorldScene : Node2D
             var name = skill.Clips?.GetValueOrDefault(action.Facing)
                        ?? SkillActionRules.SkillClipName(skill.Id, action.Facing);
             if (!node.Definition.HasClip(name)) return;
-            if (node.Sprite.Animation.ToString() != name) node.Sprite.Play(name);
+            if (node.Visual.Animation != name) node.Visual.Play(name);
             return;
         }
 

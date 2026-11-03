@@ -8831,6 +8831,18 @@ run.Case("伙伴落点：被墙围住的空地不算落点，换到走得到的�
     run.True(nav.TerrainFree(spot), "落点脚点要能站");
 });
 
+run.Case("剧情姿态名单：前缀匹配，行走与待机不算姿态", () =>
+{
+    run.Equal(14, StoryPoses.Names.Length, "原版名单是 14 个姿态");
+    run.True(StoryPoses.IsPose("cry-west"), "姿态的定向片段算姿态");
+    run.True(StoryPoses.IsPose("fall-down-south"), "带连字符的姿态名也要认");
+    run.True(StoryPoses.IsPose("skill-2-north"), "skill-2 也在名单里");
+    run.False(StoryPoses.IsPose("idle-south"), "待机不是姿态");
+    run.False(StoryPoses.IsPose("walk-east"), "行走不是姿态");
+    run.False(StoryPoses.IsPose("attack-north"), "普攻不是姿态");
+    run.False(StoryPoses.IsPose("cry"), "光有姿态名没有朝向不算片段");
+});
+
 run.Case("导航：同阵营不挡路，主角与敌人会挡住人", () =>
 {
     var grid = Grid([
