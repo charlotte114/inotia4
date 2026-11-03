@@ -2325,7 +2325,8 @@ Godot 这边按叠加画（人物 519 层、景物 192 项），画面会比原�
 | --- | --- |
 | `Wardrobe.prepare`（配方 + 缓存 + 引用计数） | `scripts/Rendering/WardrobeOutfits.cs`：签名＝角色 id + 姿态表 + 变体表，缓存上限三套（原版同数），`Activate` 记引用 |
 | `Wardrobe.compose`（把部件贴成动态纹理） | `scripts/Rendering/CostumeComposer.cs`：CPU 逐像素合成 |
-| Phaser 的 `texture.stamp`（平移 → 旋转 → 缩放，按锚点对齐） | 同样的变换次序；反变换取样 + 双线性（画布 `drawImage` 默认带平滑）。取样在预乘 alpha 空间做：部件图集的全透明像素留着抠图的色键绿 `(33,146,33,0)`，按直通 alpha 平均会把绿边渗到人物轮廓上 |
+| Phaser 的 `texture.stamp`（平移 → 旋转 → 缩放，按锚点对齐） | 同样的变换次序；反变换取样 + **最近邻**（原版开着 `pixelArt: true`，纹理过滤是 NEAREST、`imageSmoothing` 关掉；换装数据只有整数平移、±1 翻转和 90° 旋转，最近邻就是逐像素精确复制）。按双线性取会正好落在两格中间，把整个人物糊成 50/50 混色，且会把图集透明区的色键绿 `(33,146,33,0)` 平均到轮廓上 |
+| 合成包围盒 | `left/top = floor(min) - 1`、`width/height = ceil(max) - left/top + 1`（原版公式，少这一格片带就比原始素材窄一号） |
 | `addDynamicTexture` + `texture.add(index,...)` | 合成贴图按 key 登记在 `ComposedTextures`（对应 Phaser 的纹理管理器），片段的图层只带 key 不带文件 |
 | `outfit.actor = {...base, clips:{...base.clips, ...composed}}` | 合成片段盖在底稿外观上：姿态片段换掉同名的，剧情姿态保留 |
 | `world-scene` 的 `equippedActor` 与 `updateMemberAppearance` | `WorldScene.ApplyPlayerOutfit`（主角）＋ `SyncAllies` 里按成员自己的装备合成（伙伴） |

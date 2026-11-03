@@ -3182,17 +3182,24 @@ public partial class WorldScene : Node2D
                 // 人物边缘会被染出一圈绿边（这一条就是为此留的回归）。
                 var pixels = image.GetData();
                 var greenEdge = 0;
+                var softEdge = 0;
                 for (var index = 0; index < pixels.Length; index += 4)
                 {
                     var alpha = pixels[index + 3];
                     if (alpha is 0 or 255) continue;
+                    softEdge += 1;
                     if (pixels[index + 1] >= 110 && pixels[index] <= 70 && pixels[index + 2] <= 70) greenEdge += 1;
                 }
 
+                // 像素画不能有一层平滑：原版开着 pixelArt（纹理过滤 NEAREST），合成也按最近邻取样。
+                // 之前按双线性取样时，整数坐标正好落在两格中间，整张人物被糊成 50/50 混色
+                // （待机片带约 3400 个半透明像素，原始素材是 0 个）。这一条守住那个回归。
+                var softBudget = pixels.Length / 4 / 200;   // 0.5% 以内算素材自带的软边
+                ok &= softEdge <= softBudget;
                 ok &= greenEdge == 0;
                 GD.Print($"[wardrobecheck] 待机片带：{idle.FrameWidth}×{idle.FrameHeight}，{idle.Frames} 帧，" +
                          $"锚点 {idle.OriginX:F3},{idle.OriginY:F3}，帧率 {idle.FrameRate:F2}，" +
-                         $"边缘渗绿 {greenEdge} 像素 → {path}");
+                         $"软边 {softEdge} 像素（上限 {softBudget}），边缘渗绿 {greenEdge} 像素 → {path}");
             }
             else
             {

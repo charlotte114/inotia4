@@ -15,7 +15,7 @@ public sealed record ComposedClip(Texture2D Texture, string TextureKey, ActorCli
 /// 原版用 Phaser 的动态纹理（<c>addDynamicTexture</c> + <c>stamp</c>）把每个部件
 /// 盖到一张大画布上，再把这一串画布当成人物片段的贴图。
 /// Godot 这边没有动态纹理，就在 CPU 上合成：先按部件角点算包围盒，
-/// 再逐像素反变换取样（双线性，与画布 <c>drawImage</c> 的平滑一致）。
+/// 再逐像素反变换取样（最近邻，与原版 <c>pixelArt: true</c> 的纹理过滤一致）。
 ///
 /// 变换次序与原版的 <c>stamp</c> 一致：先平移到部件位置、再旋转、最后缩放；
 /// 部件按自己的锚点（<c>anchorX</c>／<c>anchorY</c>）对齐，而不是按贴图中心。
@@ -63,8 +63,10 @@ public static class CostumeComposer
 
         var left = MathF.Floor(Min(points, p => p.X)) - 1f;
         var top = MathF.Floor(Min(points, p => p.Y)) - 1f;
-        var width = MathF.Ceiling(Max(points, p => p.X)) - left;
-        var height = MathF.Ceiling(Max(points, p => p.Y)) - top;
+        // 原版是 `ceil(max) - left + 1`：包围盒右／下边也算进一列一行（多出的那一列通常是空的，
+        // 但公式少算这一格会让片带比原始素材窄一号，锚点比例跟着偏）。
+        var width = MathF.Ceiling(Max(points, p => p.X)) - left + 1f;
+        var height = MathF.Ceiling(Max(points, p => p.Y)) - top + 1f;
         if (width <= 0f || height <= 0f) return null;
 
         var frameWidth = (int)width;
@@ -148,7 +150,7 @@ public static class CostumeComposer
 
     /// <summary>
     /// 把一个部件盖到帧上。逐像素反变换取样：
-    /// 画面坐标 → 部件像素坐标，再用双线性取原图。
+    /// 画面坐标 → 部件像素坐标，再用最近邻取原图（像素画，不做平滑）。
     /// </summary>
     private static void Stamp(byte[] frame, int frameWidth, int frameHeight, AtlasPixels atlas,
         CostumePiece piece, CostumePart part, float left, float top)
@@ -224,54 +226,35 @@ public static class CostumeComposer
     private sealed record AtlasPixels(byte[] Data, int Width, int Height)
     {
         /// <summary>
-        /// 双线性取样（画布 <c>drawImage</c> 默认带平滑，所以这里也做平滑）。
+        /// 最近邻取样。
         ///
-        /// 必须在<b>预乘</b>空间插值：图集里的全透明像素并不是 (0,0,0,0)，而是抠图留下的
-        /// 色键绿 (33,146,33,0)。按直通 alpha 平均 RGB 的话，边缘像素会把透明区的绿一起平均进来，
-        /// 人物外圈就多出一圈绿边；浏览器画布的 <c>drawImage</c> 内部也是预乘后再插值的，
-        /// 所以这里先乘 alpha、插值完再按累计 alpha 还原。
+        /// 原版游戏开着 <c>pixelArt: true</c>（Phaser 会据此把画布纹理过滤设成 NEAREST，
+        /// 并且关掉 <c>imageSmoothing</c>），动态纹理的 <c>stamp</c> 落笔同样是最近邻；
+        /// 再加上换装数据里的变换只有整数平移、±1 翻转与 90° 步进的旋转，每个目标像素都
+        /// 恰好对得上一个源像素——这里若做双线性插值，正好落在两格中间，等于给整张人物
+        /// 糊了一层 50/50 混色（实测待机首帧 244 个半透明像素，原始素材是 0 个）。
+        ///
+        /// 另外按最近邻取单个像素，也天然不会把图集透明区的色键绿 (33,146,33,0) 平均进边缘。
         /// </summary>
         public float Sample(float x, float y, out float r, out float g, out float b)
         {
-            x -= 0.5f;
-            y -= 0.5f;
-            var x0 = (int)MathF.Floor(x);
-            var y0 = (int)MathF.Floor(y);
-            var fx = x - x0;
-            var fy = y - y0;
+            // 传进来的是像素索引坐标（整数即格子中心），最近邻就是四舍五入。
+            var sx = (int)MathF.Floor(x + 0.5f);
+            var sy = (int)MathF.Floor(y + 0.5f);
 
             r = 0f;
             g = 0f;
             b = 0f;
-            var a = 0f;
+            if (sx < 0 || sy < 0 || sx >= Width || sy >= Height) return 0f;
 
-            for (var dy = 0; dy <= 1; dy++)
-            for (var dx = 0; dx <= 1; dx++)
-            {
-                var sx = x0 + dx;
-                var sy = y0 + dy;
-                if (sx < 0 || sy < 0 || sx >= Width || sy >= Height) continue;
+            var index = (sy * Width + sx) * 4;
+            var alpha = Data[index + 3] / 255f;
+            if (alpha <= 0f) return 0f;
 
-                var weight = (dx == 0 ? 1f - fx : fx) * (dy == 0 ? 1f - fy : fy);
-                if (weight <= 0f) continue;
-
-                var index = (sy * Width + sx) * 4;
-                var sourceAlpha = Data[index + 3] / 255f;
-                r += Data[index] / 255f * sourceAlpha * weight;
-                g += Data[index + 1] / 255f * sourceAlpha * weight;
-                b += Data[index + 2] / 255f * sourceAlpha * weight;
-                a += sourceAlpha * weight;
-            }
-
-            // 解预乘：颜色按累计 alpha 归一化，透明像素的底色就不会渗到边上。
-            if (a > 0f)
-            {
-                r /= a;
-                g /= a;
-                b /= a;
-            }
-
-            return a;
+            r = Data[index] / 255f;
+            g = Data[index + 1] / 255f;
+            b = Data[index + 2] / 255f;
+            return alpha;
         }
     }
 }
