@@ -77,6 +77,15 @@ public partial class WorldScene : Node2D
     private Label _hud = null!;
     private Label _questHud = null!;
     private Label _hintHud = null!;
+
+    /// <summary>
+    /// 左上角的拾取记录（名称 ×数量，金币按总额）：5 秒窗口内连续拾取合并成一行，
+    /// 到点整行收起；换图清空。样式与上面几行 HUD 一致（原版没有这行，按需求加的）。
+    /// </summary>
+    private Label _lootHud = null!;
+    private ulong _lootHudUntilMs;
+    private readonly Dictionary<string, int> _lootTally = new();
+    private int _lootMoney;
     private InotiaStory.Rendering.GroundLootView _groundLootView = null!;
     private int _groundLootRevision = -1;
     private ActionControls _actionControls = null!;
@@ -1656,6 +1665,21 @@ public partial class WorldScene : Node2D
         // --menupage <页名>：走与点顶部页签同一条路（ShowMenuPage），核对切换。
         var menuIndex = Array.IndexOf(arguments, "--menupage");
         if (menuIndex >= 0 && menuIndex + 1 < arguments.Length) ShowMenuPage(arguments[menuIndex + 1]);
+
+        // --drop <itemId|money>:<数量>：在主角脚下掉东西（数量默认 1），
+        // 下一帧就会被捡走——配 --shot 核对左上角的拾取记录。
+        for (var dropIndex = Array.IndexOf(arguments, "--drop");
+             dropIndex >= 0 && dropIndex + 1 < arguments.Length;
+             dropIndex = Array.IndexOf(arguments, "--drop", dropIndex + 1))
+        {
+            var spec = arguments[dropIndex + 1].Split(':');
+            var count = spec.Length > 1 && int.TryParse(spec[1], out var amount) ? Math.Max(1, amount) : 1;
+            if (spec[0] == "money")
+                SpawnLootOnMap(_map.Id, _position.X, _position.Y, [new Drops.DropReward.MoneyDrop(count)]);
+            else
+                SpawnLootOnMap(_map.Id, _position.X, _position.Y,
+                    Enumerable.Repeat<Drops.DropReward>(new Drops.DropReward.ItemDrop(spec[0]), count).ToList());
+        }
 
         // --movestyle <stick|dpad>：把移动方式摆到某一档（配 --shot 核对摇杆／十字键的皮）。
         var styleIndex = Array.IndexOf(arguments, "--movestyle");
@@ -4192,6 +4216,7 @@ public partial class WorldScene : Node2D
                         $"{(_displaySettings.Fps ? $"  {Engine.GetFramesPerSecond()} fps" : string.Empty)}{route}{health}");
         SetHudLine(_questHud, QuestHud());
         SetHudLine(_hintHud, $"{InteractionHud()}{BagHud()}{ShopHud()}");
+        SetHudLine(_lootHud, LootHud());
 
         // 操作区只在「世界可操控」时露出：菜单面板、对话框、选项、弹窗与剧情演出都收起。
         if (_actionControls is not null)
@@ -4885,6 +4910,11 @@ public partial class WorldScene : Node2D
             .Items(_loader.Items);
         _mapRoot.AddChild(_groundLootView);
         _groundLootRevision = -1;
+
+        // 拾取记录是「这一张图」的事，换图就清，别把上一张图的收获带过来。
+        _lootTally.Clear();
+        _lootMoney = 0;
+        _lootHudUntilMs = 0;
 
         // 命中反馈（数字、冲击、震屏）由地图持有：动作结束或被打断都不会提前销毁已出现的数字。
         _feedbackView?.Clear();
@@ -9206,6 +9236,20 @@ public partial class WorldScene : Node2D
         _session.QuestItems.Collected(picked.Select(drop => drop.Id).ToList(), _combatClock.Frame);
         foreach (var drop in picked)
         {
+            switch (drop.Reward)
+            {
+                case Drops.DropReward.MoneyDrop money:
+                    _lootMoney += money.Amount;
+                    break;
+                case Drops.DropReward.ItemDrop item:
+                {
+                    var name = _loader.Items.Items.GetValueOrDefault(item.Item)?.Name ?? item.Item;
+                    _lootTally[name] = _lootTally.GetValueOrDefault(name) +
+                                       Math.Max(1, item.Instance?.Quantity ?? 1);
+                    break;
+                }
+            }
+
             var text = drop.Reward switch
             {
                 Drops.DropReward.MoneyDrop money => $"+{money.Amount}",
@@ -9216,6 +9260,26 @@ public partial class WorldScene : Node2D
                 SpawnDamageText(new Vector2(_position.X, _position.Y - 20f), text,
                     new Color(1f, 0.85f, 0.48f));
         }
+
+        _lootHudUntilMs = Time.GetTicksMsec() + 5000;
+    }
+
+    /// <summary>左上角的拾取行：窗口内还没过期就把汇总摆出来，过期清空并整行收起。</summary>
+    private string LootHud()
+    {
+        if (_lootTally.Count == 0 && _lootMoney == 0) return string.Empty;
+        if (Time.GetTicksMsec() > _lootHudUntilMs)
+        {
+            _lootTally.Clear();
+            _lootMoney = 0;
+            return string.Empty;
+        }
+
+        var parts = new List<string>();
+        foreach (var (name, count) in _lootTally)
+            parts.Add(count > 1 ? $"{name} ×{count}" : name);
+        if (_lootMoney > 0) parts.Add($"+{_lootMoney} 金币");
+        return "拾取  " + string.Join("　", parts);
     }
 
     /// <summary>掉落库有变化时重建地面视图（拾取、新增都会推 revision）。</summary>
@@ -10252,6 +10316,9 @@ public partial class WorldScene : Node2D
 
         _hintHud = CreateHudLabel(15, new Color(0.92f, 0.95f, 1f, 0.9f));
         hudColumn.AddChild(_hintHud);
+
+        _lootHud = CreateHudLabel(15, new Color(1f, 0.85f, 0.48f));
+        hudColumn.AddChild(_lootHud);
 
         // 键位／画面／操作方式三份偏好都存 user://（原版是 localStorage）。
         // 摇杆要用到键位与移动方式，所以先建偏好再建控件。
