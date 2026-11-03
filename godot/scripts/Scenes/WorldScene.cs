@@ -6601,16 +6601,46 @@ public partial class WorldScene : Node2D
     /// <summary>
     /// 成员按自己的职业、装备和成长分支读取常驻被动修正。
     /// </summary>
-    private IReadOnlyList<AttributeModifier> PassivesOf(string id)
+    private IReadOnlyList<AttributeModifier> PassivesOf(string id) => PartyPassives(id);
+
+    /// <summary>
+    /// 队伍成员的常驻修正（原版 <c>partyPassives</c>）：职业被动在前、佣兵团技能在后。
+    /// 不在队伍里的角色（敌人）没有任何常驻修正，直接给空表。
+    /// </summary>
+    private IReadOnlyList<AttributeModifier> PartyPassives(string id)
     {
-        var member = _party?.Get(id);
-        SkillConfiguration? configuration = id == PlayerCombatId ? _skills : member?.Skills;
-        var classId = id == PlayerCombatId ? _classId : member?.ClassId;
-        var panel = id == PlayerCombatId ? _panel : member?.Panel;
+        var isPlayer = id == PlayerCombatId;
+        var member = isPlayer ? null : _party?.Get(id);
+        if (!isPlayer && member is null) return [];
+
+        SkillConfiguration? configuration = isPlayer ? _skills : member!.Skills;
+        var classId = isPlayer ? _classId : member!.ClassId;
+        var panel = isPlayer ? _panel : member!.Panel;
+        var health = isPlayer ? _playerHealth : member!.Player.Health;
         if (configuration is null || classId is null || panel is null) return [];
-        return PassiveSkills.PassiveModifiers(_loader.Skills, classId,
-            configuration.Draft(_loader.Skills, classId), panel.WeaponKind,
-            Conditions.HasState(id, "stealthed"), companion: id != PlayerCombatId);
+
+        // 武器看主手物品的类别，护甲看身体那件的类别（原版同样直接从装备读，不看面板）。
+        var equipped = _bag.EquipmentItems(_bag.EquipmentFor(id));
+        var weapon = equipped.TryGetValue("main-hand", out var main)
+            ? _loader.Items.Items.GetValueOrDefault(main)?.Kind ?? "unarmed"
+            : "unarmed";
+        var armor = equipped.TryGetValue("body", out var body)
+            ? _loader.Items.Items.GetValueOrDefault(body)?.Kind ?? string.Empty
+            : string.Empty;
+
+        return PartyCombat.MemberCombatModifiers(new MemberCombatModifierInput
+        {
+            Catalog = _loader.Skills,
+            ClassId = classId,
+            Loadout = configuration.Draft(_loader.Skills, classId),
+            WeaponKind = weapon,
+            ArmorKind = armor,
+            Health = health,
+            MaxHealth = panel.MaxHealth,
+            GroupEffects = _session.GroupModifiers(),
+            Stealthed = Conditions.HasState(id, "stealthed"),
+            Growth = isPlayer ? "hero" : "companion",
+        });
     }
 
     /// <summary>

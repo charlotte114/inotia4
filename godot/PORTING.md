@@ -1771,6 +1771,27 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 技能单元执行——掷骰按原版消耗，触发后明确记警告。
 （后两项与召唤进世界已在下一轮补上，见「本轮：技能单元结算与技能施放」。）
 
+## 本轮：佣兵团修正式进被动链（对照 `party-combat.ts`／`world-combat.partyPassives`）
+
+原版角色的常驻修正只有一个组装入口 `memberCombatModifiers`：**职业被动在前、佣兵团技能在后**。
+Godot 侧此前只算了职业被动，佣兵团的群体技能（长剑增幅、板甲防御、低血抗性……）完全没有进链，
+所以招募到带群体技能的佣兵之后，主角的数值不会跟着变。
+
+| 原项目 | 这里 | 说明 |
+|---|---|---|
+| `domain/party-combat.ts`（整文件） | `domain/Party/PartyCombat.cs` | `memberCombatModifiers`＋`partyCombatModifiers`＋`partyProcSucceeds`；低血阈值 `≤ floor(maxHealth×30/100)`、六条装备口径、通用三键，次序逐条照搬 |
+| `world-combat.partyPassives` | `WorldScene.PartyPassives`（`PassivesOf` 转发到它） | 武器取主手物品类别、护甲取身体那件；`health` 用角色卡当前生命、`maxHealth` 用角色卡上限（原版读的也是 `member.player.maxHealth`，不走容量求值，所以没有递归）；不在队伍里的角色直接空表 |
+| 群体技能数值 | `Session.GroupModifiers()` | 原版 `session.party?.groupModifiers() ?? {}`，这里同一来源 |
+
+`party-buff-targets.ts` 与 `party-slots.ts` 此前已迁（`PartyBuffTargets.cs`），这一轮没有改动。
+
+验证：域测试 **274 条全绿**（+1：佣兵团修正的六条装备口径、低血阈值与概率判定）；
+`--attackcheck` 数值不变（没有招募佣兵时群体数值全零），零 ERROR。
+
+**还欠的**：`party-placement.ts` 的 `choosePartyLanding`（需要先有一份 `NavigationWorld` 端口：
+`nearestBody`／`nearestReachableBody`／`terrainFree`／`canPlaceBody`／`nearest`），
+目前用的是「以主角为锚点的环形扩散」近似。
+
 ## 本轮：装备普攻、双持与战栗的狂气（对照 `wardrobe.ts`／`frenzy-animation.ts`／`world-combat.selectBasicAttack`）
 
 主角的普攻原本直接取 battle.json 里职业绑定的规则；原版是**按当前装备**从换装配方取，

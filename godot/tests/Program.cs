@@ -5538,6 +5538,50 @@ run.Case("扰乱候选：格距门槛、召唤物优先、有效防御严格更�
     run.Equal("first", Disturbance.Candidate(self, [first, second]));
 });
 
+run.Case("佣兵团修正：低血抗性、武器/护甲增幅与概率判定", () =>
+{
+    var effects = new Dictionary<string, int>
+    {
+        ["low-health-resistance"] = 40,
+        ["sword-damage"] = 30,
+        ["plate-defense"] = 20,
+        ["leather-physical-damage"] = 25,
+        ["cloth-magic-damage"] = 15,
+        ["bow-damage"] = 35,
+        ["two-hand-damage"] = 45,
+        ["magic-damage"] = 10,
+        ["magic-resistance"] = 50,
+        ["critical-damage"] = 60,
+    };
+
+    static string Describe(IReadOnlyList<AttributeModifier> list) =>
+        string.Join(" ", list.Select(item => $"{item.Attribute}+{item.Operation.Amount}"));
+
+    // 满血长剑 + 皮甲：只吃武器与护甲两条，低血与其它装备口径都不进。
+    var worn = PartyCombat.PartyCombatModifiers(effects, "longsword", "leather", 100, 100);
+    run.Equal("physicalDamageRate+30 magicDamageRate+30 physicalDamageRate+25 magicDamageRate+10 magicResistance+50 criticalDamage+60",
+        Describe(worn), "长剑与皮甲各自的增幅");
+
+    // 血量落到三成以下时，物理与魔法抗性同时加一份低血抗性。
+    var low = PartyCombat.PartyCombatModifiers(effects, "bow", "plate", 30, 100);
+    // 产出次序与代码一致：低血 → 护甲（板甲）/武器（弓）→ 通用三键。
+    run.Equal("physicalResistanceBonus+40 magicResistance+40 defenseRate+20 physicalDamageRate+35 magicDamageRate+10 magicResistance+50 criticalDamage+60",
+        Describe(low), "低血、弓与板甲");
+
+    // 双手武器与布甲各有一条；值为 0 的效果不产出条目（原版 if(value) 的写法）。
+    var twoHand = PartyCombat.PartyCombatModifiers(new Dictionary<string, int>(), "two-handed", "cloth", 100, 100);
+    run.Equal(0, twoHand.Count, "没有佣兵团技能时不产出任何修正");
+
+    // 概率判定：阈值内的骰子算成功，0 阈值恒失败，且只在 chance>0 时才取骰。
+    var draws = 0;
+    double Draw(double value) { draws += 1; return value; }
+    run.True(PartyCombat.PartyProcSucceeds(900, () => Draw(0.0)), "骰 1 < 900");
+    run.False(PartyCombat.PartyProcSucceeds(900, () => Draw(0.999)), "骰 999 不低于 900");
+    draws = 0;
+    run.False(PartyCombat.PartyProcSucceeds(0, () => Draw(0.0)), "阈值 0 恒失败");
+    run.Equal(0, draws, "阈值 0 不取骰");
+});
+
 run.Case("换装配方：装备普攻、双持外观与盾判定；狂气动画记忆可往返", () =>
 {
     var root = FindContentRoot();
