@@ -3172,10 +3172,24 @@ public partial class WorldScene : Node2D
                 var directory = ProjectSettings.GlobalizePath("res://.shots");
                 DirAccess.MakeDirRecursiveAbsolute(directory);
                 var path = System.IO.Path.Combine(directory, "wardrobe-idle-south.png");
-                texture.GetImage().SavePng(path);
+                var image = texture.GetImage();
+                image.SavePng(path);
 
+                // 色键绿渗色：部件图集的全透明像素是 (33,146,33,0)，取样若没按预乘插值，
+                // 人物边缘会被染出一圈绿边（这一条就是为此留的回归）。
+                var pixels = image.GetData();
+                var greenEdge = 0;
+                for (var index = 0; index < pixels.Length; index += 4)
+                {
+                    var alpha = pixels[index + 3];
+                    if (alpha is 0 or 255) continue;
+                    if (pixels[index + 1] >= 110 && pixels[index] <= 70 && pixels[index + 2] <= 70) greenEdge += 1;
+                }
+
+                ok &= greenEdge == 0;
                 GD.Print($"[wardrobecheck] 待机片带：{idle.FrameWidth}×{idle.FrameHeight}，{idle.Frames} 帧，" +
-                         $"锚点 {idle.OriginX:F3},{idle.OriginY:F3}，帧率 {idle.FrameRate:F2} → {path}");
+                         $"锚点 {idle.OriginX:F3},{idle.OriginY:F3}，帧率 {idle.FrameRate:F2}，" +
+                         $"边缘渗绿 {greenEdge} 像素 → {path}");
             }
             else
             {

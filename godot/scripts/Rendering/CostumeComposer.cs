@@ -223,7 +223,14 @@ public static class CostumeComposer
     /// <summary>图集的原始像素（只读）。</summary>
     private sealed record AtlasPixels(byte[] Data, int Width, int Height)
     {
-        /// <summary>双线性取样（画布 <c>drawImage</c> 默认带平滑，所以这里也做平滑）。</summary>
+        /// <summary>
+        /// 双线性取样（画布 <c>drawImage</c> 默认带平滑，所以这里也做平滑）。
+        ///
+        /// 必须在<b>预乘</b>空间插值：图集里的全透明像素并不是 (0,0,0,0)，而是抠图留下的
+        /// 色键绿 (33,146,33,0)。按直通 alpha 平均 RGB 的话，边缘像素会把透明区的绿一起平均进来，
+        /// 人物外圈就多出一圈绿边；浏览器画布的 <c>drawImage</c> 内部也是预乘后再插值的，
+        /// 所以这里先乘 alpha、插值完再按累计 alpha 还原。
+        /// </summary>
         public float Sample(float x, float y, out float r, out float g, out float b)
         {
             x -= 0.5f;
@@ -249,10 +256,19 @@ public static class CostumeComposer
                 if (weight <= 0f) continue;
 
                 var index = (sy * Width + sx) * 4;
-                r += Data[index] / 255f * weight;
-                g += Data[index + 1] / 255f * weight;
-                b += Data[index + 2] / 255f * weight;
-                a += Data[index + 3] / 255f * weight;
+                var sourceAlpha = Data[index + 3] / 255f;
+                r += Data[index] / 255f * sourceAlpha * weight;
+                g += Data[index + 1] / 255f * sourceAlpha * weight;
+                b += Data[index + 2] / 255f * sourceAlpha * weight;
+                a += sourceAlpha * weight;
+            }
+
+            // 解预乘：颜色按累计 alpha 归一化，透明像素的底色就不会渗到边上。
+            if (a > 0f)
+            {
+                r /= a;
+                g /= a;
+                b /= a;
             }
 
             return a;
