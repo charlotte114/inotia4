@@ -100,7 +100,11 @@ public partial class SkillPanel : Control
     /// <summary>顶部页签栏（原版画在 surface 上、内容块之外），单独一层便于每次重画清掉。</summary>
     private Control _tabs = null!;
 
-    private ColorRect _backdrop = null!;
+    /// <summary>
+    /// 快捷键登记屏底下那层 65% 黑（原版菜单整块隐藏、只留「压暗的游戏画面 + 圆槽」）。
+    /// 技能页本身不铺遮罩（用户要求去掉），只有登记屏这一屏用得到，所以平时藏着。
+    /// </summary>
+    private ColorRect _shortcutBackdrop = null!;
 
     private string _section = "directory";
 
@@ -129,14 +133,18 @@ public partial class SkillPanel : Control
         _canvas = new Control { Name = "Canvas", MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_canvas);
 
-        _backdrop = new ColorRect
+        _shortcutBackdrop = new ColorRect
         {
-            Name = "Backdrop",
+            Name = "ShortcutBackdrop",
             Color = new Color(0f, 0f, 0f, .65f),
             MouseFilter = MouseFilterEnum.Ignore,
             Size = new Vector2(DesignWidth, DesignHeight),
+            Visible = false,
         };
-        _canvas.AddChild(_backdrop);
+        _canvas.AddChild(_shortcutBackdrop);
+
+        // 技能页本身不铺整屏遮罩：原本照原版盖了一层 65% 黑，用户要求去掉，直接露出世界画面。
+        // 只有快捷键登记屏那一屏还保留（原版那屏就是「压暗的画面 + 圆槽」）。
 
         _tabs = new Control
         {
@@ -222,6 +230,7 @@ public partial class SkillPanel : Control
         PanelGfx.Clear(_tabs);
 
         // 登记屏是独立的一屏：原版这时把菜单整块隐藏，只留游戏画面、黑遮罩与那一排圆槽。
+        _shortcutBackdrop.Visible = _shortcutEdit is not null;
         if (_shortcutEdit is not null)
         {
             DrawShortcutScreen(context);
