@@ -21,6 +21,12 @@ public sealed class PlayerCombatPort(WorldScene scene) : ICombatPort
     /// <summary>即时生命仍为正；已经倒下（或正在等死亡收尾）的不算活。</summary>
     public bool IsAlive(string id) => scene.IsCombatantAlive(id);
 
+    /// <summary>
+    /// 出手前换普攻（原版 <c>selectBasicAttack</c>）：双持与战栗的狂气在这里决定这一次打哪套动作。
+    /// </summary>
+    public BasicAttackSelection SelectBasicAttack(ResolvedBasicAttack normal) =>
+        scene.SelectPlayerBasicAttack(normal);
+
     /// <summary>主角自己的冷却视图（原版 <c>port.cooldowns</c>）。</summary>
     public IActorCooldownPort Cooldowns => scene.CooldownsFor(WorldScene.PlayerCombatId);
 

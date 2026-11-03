@@ -1771,6 +1771,35 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 技能单元执行——掷骰按原版消耗，触发后明确记警告。
 （后两项与召唤进世界已在下一轮补上，见「本轮：技能单元结算与技能施放」。）
 
+## 本轮：装备普攻、双持与战栗的狂气（对照 `wardrobe.ts`／`frenzy-animation.ts`／`world-combat.selectBasicAttack`）
+
+主角的普攻原本直接取 battle.json 里职业绑定的规则；原版是**按当前装备**从换装配方取，
+并在每次出手前掷一次双持、一次狂气。这一轮把这三样补齐。
+
+| 原项目 | 这里 | 说明 |
+|---|---|---|
+| `domain/wardrobe.ts`（整文件） | `domain/Character/Wardrobe.cs` | 目录类型（外观／姿态／装备外观／伙伴外观）＋`hasOffhandShield`＋`costumeRecipe`；姿态合并次序「这组武器 → 职业片段 → 职业在这组武器下」逐条照搬，缺外观或姿态按原版抛错 |
+| `frenzy-animation.ts`（整文件） | `domain/Combat/FrenzyAnimation.cs` | 狂气动画记忆：首次用初值、之后记住、换装只更新已记过的角色；存档形状是原版的二元组数组 `[[角色,帧数]]` |
+| `session.ts` 的 `frenzyAnimations` | `Session.FrenzyAnimations` | 归会话并随存档往返；旧档没有这一项按「没触发过狂气」处理 |
+| `combat-assets.ts` 的 `equipmentAttackFor` | `WorldScene.EquipmentAttack` | 取这组武器的普攻规则，片段名是写死的四向攻击 |
+| `world-combat.selectBasicAttack` | `WorldScene.SelectPlayerBasicAttack` | 先判双持（掷中就换副手动作，没配方退回普通普攻），再判狂气（掷中换狂气动作；动画缺失退成「只等这么多帧」） |
+| `BasicAttackWait` | `BasicAttackSelection`／`Active.BasicAttackWait` | 控制器接受「动画缺失」这一支：普攻留空、只记等待帧数，因此不出手也不结算 |
+| `world-combat.updateEquipment` | `WorldScene.UpdateEquipment` | 换装后更新狂气记忆、重算普攻、撤掉当前动作再换；由装备签名比对触发（原版 `projectEquipment` 的同一手法） |
+| `dual-wield.ts` 的 `chooseDualWield` | `EquipmentAttributes.ChooseDualWield` | 改成惰性回调：没资格时**连骰子都不取**（原来的写法在调用点就把随机取走了，序列会偏） |
+
+同时修正一处口径：`canSelectSkill` 的副手盾判定改用 `hasOffhandShield`（只看物品类别，退回目录的
+`defaultShield`），不再借用面板上算好的 `offHandShield`。
+
+过程中自查出两个真实问题：换装配方误用背包**条目 id**（`owned-2` 之类）当物品 id，
+导致主角普攻解析失败、完全不能出手；`frenzyWaitFrames` 用 `GetValueOrDefault` 读缺键会得到 0，
+把「没有等待帧数」误判成有值。两处都已修好并用自检验证。
+
+验证：域测试 **273 条全绿**（+1：换装配方与狂气记忆）；`--attackcheck` 通过（2 次普攻、派发 20 帧、
+734→720），零 ERROR、零「换装配方无法计算」。
+
+**这一块还欠的**：外观侧（变体、姿态、多图层绘制）没有接——`costumeRecipe` 只被战斗取用普攻；
+伙伴的外观与姿态同理，等伙伴战斗实体那一轮。
+
 ## 本轮：技能单元结算与技能施放（对照 `world-combat.skillUnit`／`attack(key)` 与 `combat-unit-execution.ts`）
 
 效果端口（`ICombatEffectPort` 全部二十五名）与技能请求两条链都接上了。

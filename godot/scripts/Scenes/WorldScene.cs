@@ -3110,6 +3110,9 @@ public partial class WorldScene : Node2D
             RefreshShortcutPage();
         }
 
+        // 装备变了就重算普攻与狂气记忆（原版按装备签名投影，不依赖界面是否露出来）。
+        ProjectPlayerEquipment();
+
         // 走到掉落上就捡；掉落库有变化时重建地面视图。
         if (CanControl()) CollectGroundLoot();
         SyncGroundLoot();
@@ -7043,8 +7046,13 @@ public partial class WorldScene : Node2D
         _summonsByOwner.TryGetValue(ownerId, out var list) &&
         list.Any(id => FindEnemy(id) is { Dead: false });
 
-    /// <summary>主角副手是不是真装了盾（原版 <c>hasOffhandShield</c>；面板里已经算好）。</summary>
-    public bool PlayerHasOffhandShield => _panel.OffHandShield;
+    /// <summary>
+    /// 主角副手是不是真装了盾（原版 <c>hasOffhandShield</c>）：只看副手物品的类别，
+    /// 没装时退回换装目录的 <c>defaultShield</c>（主角的原始外观本身带盾）。
+    /// </summary>
+    public bool PlayerHasOffhandShield =>
+        WardrobeRules.HasOffhandShield(_loader.Items,
+            _bag.EquipmentItems(_bag.EquipmentFor(PlayerCombatId)), _loader.Wardrobe.DefaultShield);
 
     /// <summary>主角花掉一笔法力；不够就原样拒绝（原版 <c>spendMana</c>）。</summary>
     public bool SpendPlayerMana(int cost) => _hero is { } hero && hero.SpendMana(cost);
@@ -7186,19 +7194,124 @@ public partial class WorldScene : Node2D
     /// </summary>
     private ResolvedBasicAttack? ResolvePlayerAttack()
     {
-        _battle ??= _loader.Battle;
-        var definition = _battle.Classes.FirstOrDefault(@class => @class.Id == _classId);
-        if (definition?.BasicAttack is null) return null;
-
         try
         {
-            return BasicAttackRules.Resolve(_battle.BasicAttacks, definition.Actor, definition.BasicAttack);
+            return EquipmentAttack(_player.Definition);
         }
         catch (Exception error)
         {
             GD.PushWarning($"[combat] {_classId} 的普攻无法解析，主角按不能普攻处理：{error.Message}");
             return null;
         }
+    }
+
+    // ── 装备普攻与双持／狂气选择（原版 equipmentAttack／selectBasicAttack）────────
+
+    /// <summary>当前装备的普攻：按换装配方取这组武器的规则，片段名是写死的四向攻击。</summary>
+    private ResolvedBasicAttack EquipmentAttack(ActorDefinition actor)
+    {
+        var recipe = CostumeRecipeFor(PlayerCombatId)
+                     ?? throw new InvalidOperationException("主角没有换装配方");
+        if (recipe.Attack is not { } attack) throw new InvalidOperationException("这组武器缺少普攻规则");
+        return BasicAttackRules.Resolve(new Dictionary<string, BasicAttackDefinition> { ["equipped"] = attack },
+            actor, new BasicAttackBinding
+            {
+                ProfileId = "equipped",
+                Clips = new Dictionary<string, string>
+                {
+                    ["north"] = "attack-north",
+                    ["south"] = "attack-south",
+                    ["east"] = "attack-east",
+                    ["west"] = "attack-west",
+                },
+            });
+    }
+
+    /// <summary>某个角色当前装备的换装配方；装备外观缺失这类内容错误按原版抛出。</summary>
+    private CostumeRecipe? CostumeRecipeFor(string id)
+    {
+        try
+        {
+            // 换装配方要的是**物品 id**；背包槽位里存的是条目 id，必须经 EquipmentItems 换算。
+            return WardrobeRules.CostumeRecipe(_loader.Wardrobe, _loader.Items,
+                _bag.EquipmentItems(_bag.EquipmentFor(id)), _classId);
+        }
+        catch (Exception error)
+        {
+            GD.PushWarning($"[combat] {id} 的换装配方无法计算：{error.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>把一份「带四向片段的普攻规则」装成可播的普攻（原版 resolveBasicAttack 的调用口径）。</summary>
+    private ResolvedBasicAttack ResolveWardrobeAttack(WardrobeAttack attack, string profileId) =>
+        BasicAttackRules.Resolve(new Dictionary<string, BasicAttackDefinition> { [profileId] = attack },
+            _player.Definition, new BasicAttackBinding { ProfileId = profileId, Clips = attack.Clips });
+
+    /// <summary>
+    /// 出手前选普攻（原版 <c>selectBasicAttack</c>）：先判双持——掷中就换成副手动作；
+    /// 再看狂气——掷中就换成狂气动作，动画缺失时退成「只等这么多帧」。
+    /// 两条概率都不中就用传进来的普通普攻。
+    /// </summary>
+    public BasicAttackSelection SelectPlayerBasicAttack(ResolvedBasicAttack normal)
+    {
+        var equipment = _bag.EquipmentItems(_bag.EquipmentFor(PlayerCombatId));
+        var offhand = equipment.GetValueOrDefault("off-hand");
+        var offhandIsMainHandWeapon = offhand is not null &&
+            _loader.Items.Items.GetValueOrDefault(offhand)?.Equipment?.Slot == "main-hand";
+
+        if (EquipmentAttributes.ChooseDualWield(_classId, offhandIsMainHandWeapon,
+                _random.NextDouble, () => AttributeOf(PlayerCombatId, "offhandAttackChance")))
+        {
+            var profile = CostumeRecipeFor(PlayerCombatId)?.DualWieldAttack;
+            if (profile is null) return BasicAttackSelection.Of(normal);
+            return BasicAttackSelection.Of(ResolveWardrobeAttack(profile, "dual-wield"));
+        }
+
+        if (AttributeOf(PlayerCombatId, "frenzyAttackChance") <= 0) return BasicAttackSelection.Of(normal);
+        var roll = (int)Math.Floor(_random.NextDouble() * 999) + 1;
+        if (roll >= AttributeOf(PlayerCombatId, "frenzyAttackChance")) return BasicAttackSelection.Of(normal);
+
+        var frenzyRecipe = CostumeRecipeFor(PlayerCombatId);
+        if (frenzyRecipe?.FrenzyAttack is null && frenzyRecipe?.FrenzyWaitFrames is null)
+            throw new InvalidOperationException("当前装备缺少战栗的狂气动作定义");
+        var durationFrames = _session.FrenzyAnimations.Select(PlayerCombatId,
+            frenzyRecipe?.FrenzyAttack?.CycleFrames,
+            frenzyRecipe?.FrenzyWaitFrames ?? frenzyRecipe!.FrenzyAttack!.CycleFrames);
+        return frenzyRecipe?.FrenzyAttack is { } frenzy
+            ? BasicAttackSelection.Of(ResolveWardrobeAttack(frenzy, "frenzy"))
+            : BasicAttackSelection.Wait(durationFrames);
+    }
+
+    /// <summary>
+    /// 换装之后刷新战斗侧（原版 <c>updateEquipment</c>）：狂气动画记忆跟着换、普攻按新装备重算、
+    /// 控制器撤掉当前动作再换上新普攻。装备没变时不做任何事。
+    /// </summary>
+    public void UpdateEquipment()
+    {
+        var recipe = CostumeRecipeFor(PlayerCombatId);
+        if (recipe is not null)
+            _session.FrenzyAnimations.UpdateEquipment(PlayerCombatId, recipe.FrenzyAttack?.CycleFrames);
+
+        _playerAttack = ResolvePlayerAttack();
+        if (_playerCombat is null) return;
+        _playerCombat.Cancel(true);
+        if (_playerAttack is { } attack) _playerCombat.SetBasicAttack(attack);
+    }
+
+    /// <summary>当前装备的签名；变了才重算普攻与狂气记忆（原版投影按签名比对）。</summary>
+    private string _playerEquipmentSignature = string.Empty;
+
+    private void ProjectPlayerEquipment()
+    {
+        if (_bag is null || _hero is null) return;
+        var equipment = _bag.EquipmentItems(_bag.EquipmentFor(PlayerCombatId));
+        var signature = string.Join(",",
+            equipment.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                .Select(pair => $"{pair.Key}={pair.Value}"));
+        if (signature == _playerEquipmentSignature) return;
+        _playerEquipmentSignature = signature;
+        UpdateEquipment();
     }
 
     /// <summary>

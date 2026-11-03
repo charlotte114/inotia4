@@ -114,12 +114,16 @@ public static class EquipmentAttributes
 
     /// <summary>
     /// 有资格的攻击在读取当前副手率**之前**就掷骰，哪怕率是零也要消耗这次随机
-    /// （原版注释强调这是为了随机序列稳定）。
+    /// （原版注释强调这是为了随机序列稳定）。没资格时**连骰子都不取**——
+    /// 所以随机与率都按回调传进来，取骰时机与原版一致。
     /// </summary>
     public static bool ChooseDualWield(string classId, bool hasOffhandWeapon,
-        double random, int chance) =>
-        (classId == "assassin" || classId == "warrior") && hasOffhandWeapon &&
-        (int)(random * 999) + 1 < int.Max(0, chance);
+        Func<double> random, Func<int> chance)
+    {
+        if ((classId != "assassin" && classId != "warrior") || !hasOffhandWeapon) return false;
+        var roll = (int)Math.Floor(random() * 999) + 1;
+        return roll < Math.Max(0, chance());
+    }
 
     /// <summary>副手替换主武器的贡献，并把余下的原始攻减半。</summary>
     public static int OffhandPhysicalAttack(int physicalAttack, int mainHandPower, int offhandPower) =>

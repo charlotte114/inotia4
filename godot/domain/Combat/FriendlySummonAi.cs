@@ -1082,7 +1082,7 @@ public sealed class FriendlySummonController
 
         public bool CanFinishApproach(string targetId) => inner.CanFinishApproach(targetId);
 
-        public ResolvedBasicAttack SelectBasicAttack(ResolvedBasicAttack normal) => inner.SelectBasicAttack(normal);
+        public BasicAttackSelection SelectBasicAttack(ResolvedBasicAttack normal) => inner.SelectBasicAttack(normal);
 
         public void Stop() => inner.Stop();
 

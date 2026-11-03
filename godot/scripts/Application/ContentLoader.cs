@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using InotiaStory.Domain;
 using InotiaStory.Domain.Audio;
+using InotiaStory.Domain.Character;
 using InotiaStory.Domain.Content;
 using InotiaStory.Domain.Party;
 using InotiaStory.Domain.Story;
@@ -38,6 +39,7 @@ public sealed class ContentLoader
     private SkillCatalog? _skills;
     private CharacterStatsCatalog? _stats;
     private ItemCatalog? _items;
+    private WardrobeCatalog? _wardrobe;
     private CampaignContent? _campaign;
     private CraftingCatalog? _crafting;
     private ShopCatalog? _shops;
@@ -59,6 +61,12 @@ public sealed class ContentLoader
 
     /// <summary>物品表：装备身份、可装备职业、职业初始装备。</summary>
     public ItemCatalog Items => _items ??= Read<ItemCatalog>("content/items.json");
+
+    /// <summary>
+    /// 换装目录：每对武器的人物动作与普攻配方、装备外观、伙伴外观。
+    /// 战斗侧按它取「当前装备的普攻」（原版 <c>app.wardrobe</c>）。
+    /// </summary>
+    public WardrobeCatalog Wardrobe => _wardrobe ??= Read<WardrobeCatalog>("content/wardrobe.json");
 
     /// <summary>
     /// 剧情内容（9.5MB：693 段脚本、505 个任务）。整包解析约一百多毫秒，

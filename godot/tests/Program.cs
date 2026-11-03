@@ -5538,6 +5538,75 @@ run.Case("扰乱候选：格距门槛、召唤物优先、有效防御严格更�
     run.Equal("first", Disturbance.Candidate(self, [first, second]));
 });
 
+run.Case("换装配方：装备普攻、双持外观与盾判定；狂气动画记忆可往返", () =>
+{
+    var root = FindContentRoot();
+    var items = JsonSerializer.Deserialize<ItemCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
+    var wardrobe = JsonSerializer.Deserialize<WardrobeCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "wardrobe.json")), SkillActionJson.Options)!;
+    var battle = ReadBattle(root);
+
+    // 主角开局那组装备：换装配方给的普攻必须与 battle.json 里同名规则逐项一致。
+    var equipment = new Dictionary<string, string>
+    {
+        ["main-hand"] = "basic-longsword",
+        ["off-hand"] = "basic-shield",
+    };
+    var recipe = WardrobeRules.CostumeRecipe(wardrobe, items, equipment, "dark-knight");
+    run.True(recipe.Attack is not null, "这组武器有普攻规则");
+    var fromWardrobe = recipe.Attack!;
+    // 职业绑定指向 battle.json 的同名规则（长剑的普攻），与换装目录里「长剑:盾」那条对应。
+    var fromBattle = battle.BasicAttacks["longsword-slash"];
+    run.Equal(fromBattle.CycleFrames, fromWardrobe.CycleFrames, "周期帧一致");
+    run.Equal(fromBattle.StrikeFrame, fromWardrobe.StrikeFrame, "出手帧一致");
+    run.Equal(fromBattle.Damage.Source, fromWardrobe.Damage.Source, "伤害来源一致");
+    run.True(recipe.FrenzyAttack is not null, "长剑加盾有狂气动作");
+    run.Equal(4, recipe.FrenzyAttack!.Clips.Count, "狂气动作四向齐全");
+    run.True(recipe.FrenzyWaitFrames is null, "有狂气动作时不配等待帧数");
+
+    // 双持职业：副手是主手武器时用副手外观，副手是盾时用主手外观。
+    var assassin = new Dictionary<string, string> { ["main-hand"] = "basic-dagger", ["off-hand"] = "basic-dagger" };
+    var dual = WardrobeRules.CostumeRecipe(wardrobe, items, assassin, "assassin");
+    run.True(dual.DualWieldAttack is not null, "短剑双持有一套双持动作");
+    run.Equal(4, dual.DualWieldAttack!.Clips.Count, "双持动作四向齐全");
+
+    // 盾判定只看副手物品类别；没装副手时退回目录的 defaultShield。
+    run.True(WardrobeRules.HasOffhandShield(items, equipment), "装了盾");
+    run.False(WardrobeRules.HasOffhandShield(items, assassin), "副手是武器不算盾");
+    run.False(WardrobeRules.HasOffhandShield(items, new Dictionary<string, string>()), "没装副手且目录默认不带盾");
+    run.True(WardrobeRules.HasOffhandShield(items, new Dictionary<string, string>(), defaultShield: true), "默认带盾的角色算有盾");
+
+    // 装备外观缺失按原版抛错，而不是悄悄退回默认值。
+    var threw = false;
+    try
+    {
+        WardrobeRules.CostumeRecipe(wardrobe, items, new Dictionary<string, string> { ["main-hand"] = "no-such-item" });
+    }
+    catch (ArgumentException)
+    {
+        threw = true;
+    }
+
+    run.True(threw, "缺装备外观要报错");
+
+    // 狂气动画记忆：首次用调用方给的初值、之后记住、换装只更新已记过的角色。
+    var memory = new FrenzyAnimationMemory();
+    run.Equal(9, memory.Select("player", null, 9), "没有动画时用初值");
+    run.Equal(7, memory.Select("player", 7, 9), "有动画就用动画帧数");
+    run.Equal(7, memory.Select("player", null, 9), "再缺动画时退回上次记住的");
+    memory.UpdateEquipment("player", 5);
+    run.Equal(5, memory.Select("player", null, 9), "换装更新已记过的角色");
+    memory.UpdateEquipment("ally", 5);
+    run.Equal(4, memory.Select("ally", null, 4), "没记过的角色不被换装写入");
+    var captured = memory.CaptureState();
+    var restored = new FrenzyAnimationMemory();
+    restored.RestoreState(captured);
+    run.Equal(5, restored.Select("player", null, 0), "快照往返保留帧数");
+    restored.RemoveActor("player");
+    run.Equal(3, restored.Select("player", null, 3), "移出队伍就忘掉");
+});
+
 run.Case("装备词条：攻击附率、减仇恨、副手率与恢复三件", () =>
 {
     static ItemInstance With(params (string Stat, int Value)[] modifiers)
@@ -5574,10 +5643,14 @@ run.Case("装备词条：攻击附率、减仇恨、副手率与恢复三件", (
     run.Equal(190, EquipmentAttributes.BaseOffhandAttackChance("assassin", "dagger", "leather"));
 
     // 副手掷骰：有资格才掷、率是零也掷（保随机序列），骰值 1..999。
-    run.False(EquipmentAttributes.ChooseDualWield("warlock", true, 0.0, 900), "非双持职业不掷");
-    run.False(EquipmentAttributes.ChooseDualWield("assassin", false, 0.0, 900), "没有副手不掷");
-    run.True(EquipmentAttributes.ChooseDualWield("assassin", true, 0.0, 900), "骰 1 < 900");
-    run.False(EquipmentAttributes.ChooseDualWield("assassin", true, 0.999, 0), "率为零也掷，但不中");
+    var draws = 0;
+    double Draw(double value) { draws += 1; return value; }
+    run.False(EquipmentAttributes.ChooseDualWield("warlock", true, () => Draw(0.0), () => 900), "非双持职业不掷");
+    run.False(EquipmentAttributes.ChooseDualWield("assassin", false, () => Draw(0.0), () => 900), "没有副手不掷");
+    run.Equal(0, draws, "没资格时连骰子都不取");
+    run.True(EquipmentAttributes.ChooseDualWield("assassin", true, () => Draw(0.0), () => 900), "骰 1 < 900");
+    run.False(EquipmentAttributes.ChooseDualWield("assassin", true, () => Draw(0.999), () => 0), "率为零也掷，但不中");
+    run.Equal(2, draws, "有资格时每次取一次骰");
 
     // 副手替换主武器的贡献并把余下的原始攻减半：(200-80)/2 + 60。
     run.Equal(120, EquipmentAttributes.OffhandPhysicalAttack(200, 80, 60));

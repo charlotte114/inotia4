@@ -63,7 +63,7 @@ public sealed class EffectDirections
 /// 伤害公式属于战斗结算那一轮，现在仍由 <see cref="HitResolver"/> 按面板属性算。
 /// 这一轮真正生效的是节奏与射程：周期帧数、出手帧、接近距离、选敌半径。
 /// </summary>
-public sealed class BasicAttackDefinition
+public class BasicAttackDefinition
 {
     /// <summary>
     /// 伤害定义（原版 <c>damage: NumericCombatUnit &amp; {effect}</c>）：基数来源、五维权重与

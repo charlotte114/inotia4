@@ -77,6 +77,28 @@ public sealed class CombatAction
     public Func<int>? GetAttackSpeedRate { get; set; }
 }
 
+/// <summary>
+/// 出手前选定的普攻：要么是一份可播的普攻，要么是「动画缺失」——后者只占一段时间，
+/// 不出手也不结算（原版 <c>BasicAttackSelection = ResolvedBasicAttack | BasicAttackWait</c>）。
+/// </summary>
+public sealed class BasicAttackSelection
+{
+    private BasicAttackSelection(ResolvedBasicAttack? attack, int? waitFrames)
+    {
+        Attack = attack;
+        WaitFrames = waitFrames;
+    }
+
+    public ResolvedBasicAttack? Attack { get; }
+
+    /// <summary>动画缺失时的等待帧数；非 <c>null</c> 就是这个分支。</summary>
+    public int? WaitFrames { get; }
+
+    public static BasicAttackSelection Of(ResolvedBasicAttack attack) => new(attack, null);
+
+    public static BasicAttackSelection Wait(int durationFrames) => new(null, durationFrames);
+}
+
 /// <summary>一次命中：谁打谁、用哪只手、是不是技能。</summary>
 public sealed record AttackContact(
     string CasterId,
@@ -161,7 +183,7 @@ public interface ICombatPort
     bool CanFinishApproach(string targetId) => true;
 
     /// <summary>出手前替换普攻（双持、战栗的狂气）；缺省用原来的那份。</summary>
-    ResolvedBasicAttack SelectBasicAttack(ResolvedBasicAttack normal) => normal;
+    BasicAttackSelection SelectBasicAttack(ResolvedBasicAttack normal) => BasicAttackSelection.Of(normal);
 
     void Stop();
 
@@ -273,6 +295,9 @@ public sealed class CombatController
         public bool TurnToTarget;
         public bool Approached;
         public ResolvedBasicAttack? BasicAttack;
+
+        /// <summary>动画缺失时的等待帧数（原版 <c>active.basicAttackWait</c>）。</summary>
+        public int? BasicAttackWait;
     }
 
     public CombatController(string casterId, ResolvedBasicAttack? basic, ICombatPort port)
@@ -461,7 +486,8 @@ public sealed class CombatController
         if (!selected && !active) return;
 
         if (active && _state == CombatState.Attacking &&
-            (_active?.Skill is not null || _active?.BasicAttack?.Definition.Targeting is not null))
+            (_active?.Skill is not null || _active?.BasicAttack?.Definition.Targeting is not null ||
+             _active?.BasicAttackWait is not null))
         {
             _active!.TargetId = null;
             if (selected) _selectedId = null;
@@ -580,8 +606,13 @@ public sealed class CombatController
         Publish();
 
         // 出手前允许场景替换普攻（双持、战栗的狂气）；技能动作里也带上施法者的普攻。
-        var basicAttack = skill is null && _basic is not null ? _port.SelectBasicAttack(_basic) : _basic;
+        // 选成「动画缺失」时这一定不算命中：普攻留空、只记等待帧数。
+        var selection = skill is null && _basic is not null
+            ? _port.SelectBasicAttack(_basic)
+            : _basic is null ? null : BasicAttackSelection.Of(_basic);
+        var basicAttack = selection?.Attack;
         _active.BasicAttack = basicAttack;
+        _active.BasicAttackWait = selection?.WaitFrames;
 
         var action = new CombatAction
         {

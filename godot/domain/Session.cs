@@ -144,6 +144,12 @@ public sealed class Session
     public Combat.CombatResourceRecovery ResourceRecovery { get; } = new();
 
     /// <summary>
+    /// 狂气动画记忆（原版 <c>session.frenzyAnimations</c>）：每个角色上次用到的动画帧数。
+    /// 换装只更新已记过的角色，所以它必须跨战斗留存。
+    /// </summary>
+    public Combat.FrenzyAnimationMemory FrenzyAnimations { get; } = new();
+
+    /// <summary>
     /// 按逻辑帧推进战斗时钟（原版 <c>session.advanceCombatFrames</c>）。
     /// 每一帧先让任务物品生成器过一遍（它按帧检查），再交给调用方结算这一帧；
     /// 回调返回 <c>false</c> 表示当场停住（比如操控权被剧情拿走）。
@@ -551,6 +557,11 @@ public sealed class Session
             Recovery = Recovery.CaptureState(),
             CombatClock = this.CombatClock.CaptureState(),
             Cooldowns = Cooldowns.CaptureState(),
+            FrenzyAnimations = new Combat.FrenzyAnimationState
+            {
+                Actors = [.. FrenzyAnimations.CaptureState()
+                    .Select(pair => new Combat.FrenzyAnimationEntry { Id = pair.Key, Frames = pair.Value })],
+            },
             ResourceRecovery = ResourceRecovery.CaptureState(),
             QuestItemGeneration = QuestItems.CaptureState(),
             StoryWorld = StoryWorld.CaptureState(),
@@ -613,6 +624,9 @@ public sealed class Session
             RemainderMs = elapsed % Combat.CombatClock.LogicFrameMs,
         });
         Cooldowns.RestoreState(state.Cooldowns ?? new Combat.CombatCooldownState());
+        FrenzyAnimations.RestoreState(state.FrenzyAnimations is { } frenzy
+            ? [.. frenzy.Actors.Select(entry => new KeyValuePair<string, int>(entry.Id, entry.Frames))]
+            : []);
         // 恢复时钟总要落到「整帧」上（原版把 elapsedMs 改写成 clock.frame × 60：
         // 毫秒进度只能来自整帧，余数留在战斗时钟里，两个时钟不会各走各的）。
         // 没有 resourceRecovery 的旧档：从头开一轮相位，免得 clock 被拨回去以后

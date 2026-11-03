@@ -1078,7 +1078,7 @@ public sealed class EnemyController
 
         public bool CanFinishApproach(string targetId) => inner.Threat!.Has(targetId) && inner.CanFinishApproach(targetId);
 
-        public ResolvedBasicAttack SelectBasicAttack(ResolvedBasicAttack normal) => inner.SelectBasicAttack(normal);
+        public BasicAttackSelection SelectBasicAttack(ResolvedBasicAttack normal) => inner.SelectBasicAttack(normal);
 
         public void Stop() => inner.Stop();
 

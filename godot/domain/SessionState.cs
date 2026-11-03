@@ -72,6 +72,12 @@ public sealed class SessionState
     public Combat.CombatCooldownState? Cooldowns { get; set; }
 
     /// <summary>
+    /// 狂气动画记忆（原版 <c>frenzyAnimations</c>）：每个角色上次用到的动画帧数。
+    /// 旧档没有这一项就按「没触发过狂气」处理。
+    /// </summary>
+    public Combat.FrenzyAnimationState? FrenzyAnimations { get; set; }
+
+    /// <summary>
     /// 资源恢复时钟（原版 <c>resourceRecovery</c>）：已过毫秒与下一脉冲的截止帧。
     /// 读档时它的 <c>elapsedMs</c> 会被时钟帧号覆盖，与原版恢复顺序一致。
     /// </summary>
