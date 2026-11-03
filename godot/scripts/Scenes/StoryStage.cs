@@ -75,6 +75,7 @@ public partial class StoryStage : Node2D
     public void SetCast(JsonElement item)
     {
         _cast.Clear();
+        _castMembers.Clear();
         if (!item.TryGetProperty("cast", out var cast) || cast.ValueKind != JsonValueKind.Array) return;
 
         foreach (var member in cast.EnumerateArray())
@@ -85,8 +86,25 @@ public partial class StoryStage : Node2D
             _cast.Add(new StoryCommitCastMember(
                 memberId.Length == 0 ? null : memberId,
                 characterId.Length == 0 ? null : characterId));
+
+            // 点名了队员的演员：上台时画这名队员自己的换装外观（原版 showStage 的换装段）。
+            var alias = StoryType.Text(member, "id");
+            if (alias.Length > 0 && memberId.Length > 0) _castMembers[alias] = memberId;
         }
     }
+
+    /// <summary>cast 里点名了队员的演员：别名 → 队员 id。</summary>
+    private readonly Dictionary<string, string> _castMembers = [];
+
+    /// <summary>
+    /// 剧情别名 → 舞台演员实例键（原版 <c>bindings</c>）。
+    /// <c>world-object</c> 每次 place 都是一个新实例（键是 <c>entity:&lt;id&gt;</c>），
+    /// 剧本里的 <c>face</c>／<c>pose</c> 按别名找它。
+    /// </summary>
+    private readonly Dictionary<string, string> _aliases = [];
+
+    /// <summary>世界物件在舞台上的实例键（原版 <c>entity:&lt;实体 id&gt;</c>）。</summary>
+    public static string EntityKey(string entityId) => $"entity:{entityId}";
 
     /// <summary>
     /// 收尾提交的输入（原版 <c>StoryStageSnapshot</c> 里提交规则用到的部分），
@@ -105,8 +123,9 @@ public partial class StoryStage : Node2D
         foreach (var (entityId, place) in _placed)
         {
             if (place.Map != StageMapId) continue;
-            var actor = Resolve(place.Actor);
-            if (actor is null || !GodotObject.IsInstanceValid(actor)) continue;
+            // 按实体实例找（原版：舞台上的演员 id 就是 entity:<实体 id>）。
+            if (!_actors.TryGetValue(EntityKey(entityId), out var actor) ||
+                !GodotObject.IsInstanceValid(actor)) continue;
 
             actors.Add(new StoryCommitActor(
                 entityId, entityId, actor.Position.X, actor.Position.Y, actor.Facing, actor.Visible));
@@ -152,8 +171,31 @@ public partial class StoryStage : Node2D
 
     /// <summary>
     /// 换主角外观（原版剧情舞台用同一套换装外观）：演出里的玩家与正式世界长得一样。
+    /// 已经上台的玩家要跟着换——原版 <c>refresh-appearance</c> 之后整幕重画，
+    /// 玩家用的是世界侧算好的那套外观。
     /// </summary>
-    public void SetHeroAppearance(ActorDefinition hero) => _hero = hero;
+    public void SetHeroAppearance(ActorDefinition hero)
+    {
+        if (ReferenceEquals(_hero, hero)) return;
+        _hero = hero;
+
+        if (_playerActor is not { } actor || !GodotObject.IsInstanceValid(actor)) return;
+        var position = actor.Position;
+        var facing = actor.Facing;
+        var visible = actor.Visible;
+        var modulate = actor.Modulate;
+
+        _actorRoot?.RemoveChild(actor);
+        actor.Free();
+        _actors.Remove("player");
+        _playerActor = null;
+
+        var rebuilt = EnsurePlayerActor();
+        rebuilt.Position = position;
+        rebuilt.SetFacing(facing);
+        rebuilt.Visible = visible;
+        rebuilt.Modulate = modulate;
+    }
 
     // ── 舞台地图（原版 showStage） ────────────────────────────────────────
 
@@ -277,16 +319,28 @@ public partial class StoryStage : Node2D
     {
         if (target.Length == 0 || _mapRoot is null) return null;
         if (target == "player") return EnsurePlayerActor();
+
+        // 别名优先：world-object 的 target 指向它刚 place 的那个实例。
+        if (_aliases.TryGetValue(target, out var bound))
+        {
+            // 别名绑的实例不在台上（原版：物件所在的图不是这张舞台图时就不画）：
+            // 按别名找不到对象就跳过，不要凭空造一个。
+            if (_actors.TryGetValue(bound, out var boundActor) && GodotObject.IsInstanceValid(boundActor))
+                return boundActor;
+
+            GD.Print($"[stage] 别名「{target}」指向的物件不在本幕舞台上");
+            _missing.Add(target);
+            return null;
+        }
+
         if (_actors.TryGetValue(target, out var existing) && GodotObject.IsInstanceValid(existing))
             return existing;
 
-        // 外观替换（原版 `actor-appearance` 命令）在这里生效：角色 id 仍是原来的，
-        // 素材换成它当前的外观。没换过就是它自己。
-        var appearance = AppearanceOf(target);
-        if (!_loader.World.Actors.TryGetValue(appearance, out var definition))
+        var definition = DefinitionFor(target);
+        if (definition is null)
         {
             // 动态世界物件（story-* 那些）由 world-object 命令生成，本实现还没有。
-            GD.Print($"[stage] 找不到演员「{target}」（外观 {appearance}），登场/走位会跳过它");
+            GD.Print($"[stage] 找不到演员「{target}」，登场/走位会跳过它");
             _missing.Add(target);
             return null;
         }
@@ -303,6 +357,96 @@ public partial class StoryStage : Node2D
         return actor;
     }
 
+    /// <summary>按实例键取台上的演员（自检与查询用）。</summary>
+    public ActorNode? ActorFor(string instanceKey) =>
+        _actors.TryGetValue(instanceKey, out var actor) && GodotObject.IsInstanceValid(actor) ? actor : null;
+
+    /// <summary>按剧情别名取台上的演员（自检与查询用）。</summary>
+    public ActorNode? ActorForAlias(string alias) =>
+        _aliases.TryGetValue(alias, out var key) ? ActorFor(key) : null;
+
+    /// <summary>
+    /// 把一个剧情别名绑到某个舞台演员实例（原版 <c>bind</c>）：
+    /// 之后按这个别名的 <c>face</c>／<c>pose</c> 操作的都是这个实例。
+    /// </summary>
+    public void BindAlias(string alias, string instanceKey)
+    {
+        if (alias.Length == 0 || instanceKey.Length == 0) return;
+        _aliases[alias] = instanceKey;
+    }
+
+    /// <summary>
+    /// world-object：只改舞台快照，不写世界状态（原版 <c>story-scene.ts</c> 的同名分支）。
+    ///
+    /// 正式世界的物件由节点命令里的 <c>world:place</c> 登记；这里的 <c>world-object</c>
+    /// 是演出期间在舞台上摆／撤的物件，收尾时按舞台快照提交回去。
+    /// </summary>
+    public void ApplyWorldObject(JsonElement command, string? target)
+    {
+        var body = command.TryGetProperty("command", out var nested) ? nested : command;
+        var kind = StoryType.Text(body, "kind");
+
+        switch (kind)
+        {
+            case "place":
+            {
+                if (!body.TryGetProperty("entity", out var entity) || entity.ValueKind != JsonValueKind.Object)
+                {
+                    GD.Print("[stage] world-object place 缺 entity");
+                    return;
+                }
+
+                var entityId = StoryType.Text(entity, "id");
+                var actor = StoryType.Text(entity, "actor");
+                var map = StoryType.Text(entity, "map");
+                var characterId = StoryType.Text(entity, "characterId");
+
+                // mapFromStage：落点取当前舞台那张图（原版 mapFromStage 的语义）。
+                if (StoryType.Bool(body, "mapFromStage")) map = StageMapId ?? map;
+
+                var place = new WorldPlace(
+                    entityId, map, actor, characterId.Length == 0 ? null : characterId,
+                    StoryType.Float(entity, "x"), StoryType.Float(entity, "y"),
+                    entity.TryGetProperty("facing", out _) ? StoryType.Text(entity, "facing") : null,
+                    !entity.TryGetProperty("visible", out _) || StoryType.Bool(entity, "visible"),
+                    StoryType.Text(body, "scope") == "visit" ? "visit" : null);
+
+                // 先按旧实体 id 找：同一个物件再 place 一次是覆盖，不是新建。
+                PlaceFromWorld(place);
+
+                if (target is { Length: > 0 }) BindAlias(target, EntityKey(entityId));
+                return;
+            }
+
+            case "remove-character":
+            {
+                var characterId = StoryType.Text(body, "characterId");
+                var map = StoryType.Text(body, "map");
+                if (StoryType.Bool(body, "mapFromStage")) map = StageMapId ?? map;
+                var all = StoryType.Bool(body, "all");
+
+                // 按 characterId 找台上的物件并撤掉（原版：匹配后隐藏并标记移除）。
+                var matched = 0;
+                foreach (var actor in _actors.Values.ToList())
+                {
+                    if (!GodotObject.IsInstanceValid(actor)) continue;
+                    if (_characterIds.GetValueOrDefault(actor) != characterId) continue;
+                    if (map.Length > 0 && StageMapId != map) continue;
+                    if (!all && matched > 0) break;
+
+                    actor.Visible = false;
+                    actor.Modulate = new Color(1f, 1f, 1f, 0f);
+                    matched++;
+                }
+                return;
+            }
+
+            default:
+                GD.Print($"[stage] world-object 的 {kind} 还没接");
+                return;
+        }
+    }
+
     /// <summary>
     /// 某个角色当前该用哪套外观。对应原版 <c>storyWorld.actorAppearance(actor)</c>：
     /// <c>actor-appearance</c> 命令改过就用新的，否则就是它自己。
@@ -310,6 +454,30 @@ public partial class StoryStage : Node2D
     public Func<string, string>? AppearanceSource { get; set; }
 
     private string AppearanceOf(string actor) => AppearanceSource?.Invoke(actor) ?? actor;
+
+    /// <summary>
+    /// 舞台上这名演员该用哪份角色定义。三种来源（原版 <c>showStage</c> 的同一顺序）：
+    /// ① 主角用换装合成后的外观；
+    /// ② cast 点名了队员的演员用那名队员自己的换装外观（原版 <c>wardrobe.prepare</c>）；
+    /// ③ 其余演员用世界角色表里的本体素材。
+    /// </summary>
+    private ActorDefinition? DefinitionFor(string target)
+    {
+        if (target == "player") return _hero;
+
+        if (_castMembers.TryGetValue(target, out var memberId) &&
+            MemberAppearanceSource?.Invoke(memberId) is { } memberAppearance)
+            return memberAppearance;
+
+        var appearance = AppearanceOf(target);
+        return _loader.World.Actors.GetValueOrDefault(appearance);
+    }
+
+    /// <summary>
+    /// 队员在舞台上的换装外观（原版 <c>showStage</c> 里对每个队员各 prepare 一套）。
+    /// 由世界侧提供：那边才有背包装备与队伍名册。
+    /// </summary>
+    public Func<string, ActorDefinition?>? MemberAppearanceSource { get; set; }
 
     /// <summary>
     /// 外观刷新（原版 <c>refresh-appearance</c>）：把舞台上的演员按当前外观重建，
@@ -321,8 +489,8 @@ public partial class StoryStage : Node2D
         {
             if (!GodotObject.IsInstanceValid(actor)) continue;
 
-            var appearance = AppearanceOf(id);
-            if (appearance == actor.Definition.Id) continue;
+            var definition = DefinitionFor(id);
+            if (ReferenceEquals(definition, actor.Definition)) continue;
 
             var position = actor.Position;
             var facing = actor.Facing;
@@ -357,8 +525,21 @@ public partial class StoryStage : Node2D
         _placed[place.EntityId] = place;
         if (StageMapId != place.Map) return;
 
-        var actor = Resolve(place.Actor);
-        if (actor is null) return;
+        // 每个实体一个实例（原版：场景里的演员 id 是 entity:<实体 id>）：
+        // 同一个 actor 被 place 多次时是多个物件，不是同一个节点换位置。
+        var key = EntityKey(place.EntityId);
+        if (!_actors.TryGetValue(key, out var actor) || !GodotObject.IsInstanceValid(actor))
+        {
+            var definition = DefinitionFor(place.Actor);
+            if (definition is null) return;
+
+            actor = new ActorNode { Name = key };
+            _actorRoot!.AddChild(actor);
+            actor.Setup(definition, _mapLease!);
+            actor.Visible = false;
+            actor.Modulate = new Color(1f, 1f, 1f, 0f);
+            _actors[key] = actor;
+        }
 
         if (place.CharacterId is not null) _characterIds[actor] = place.CharacterId;
 
@@ -435,6 +616,21 @@ public partial class StoryStage : Node2D
         Reveal(actor);
         actor.Position = new Vector2(position.X, position.Y);
         actor.SetFacing(facing);
+    }
+
+    /// <summary>
+    /// 让一名演员登场并摆到指定位置（自检与外部调用用；
+    /// 剧情里的 <c>appear</c> 走 <see cref="Appear"/>）。
+    /// </summary>
+    public ActorNode? AppearActor(string target, Vec2 position, string facing)
+    {
+        var actor = Resolve(target);
+        if (actor is null) return null;
+
+        Reveal(actor);
+        actor.Position = new Vector2(position.X, position.Y);
+        actor.SetFacing(facing);
+        return actor;
     }
 
     public void Face(JsonElement item)

@@ -11,19 +11,31 @@ namespace InotiaStory.Rendering;
 /// <summary>
 /// 换装外观的合成与缓存（对应原版 <c>src/rendering/wardrobe.ts</c> 的 <c>Wardrobe</c> 类）。
 ///
-/// 原版只合成「当前穿在身上」的那几套：按配方算出姿态与变体，把每个姿态贴成一条片带，
-/// 拼成一份新的角色定义；用签名缓存，缓存最多留三套，没人用的旧套回收掉。
+/// 原版每个用得到换装的角色各有一份 <c>Wardrobe</c>（主角一份、每个伙伴一份、
+/// 舞台上每个队员一份），每份各有自己的缓存与「当前显示的那套」，缓存上限三套。
+/// 这里用「渠道」复刻这一点：同一个签名合成的外观全局共用一份纹理，
+/// 但每条渠道各自记着自己的当前外观与 LRU 次序，回收时不会把别处正在显示的收回。
 /// </summary>
 public sealed class WardrobeOutfits
 {
     /// <summary>合成好的一套外观：角色定义与它用到的合成贴图。</summary>
     public sealed record Outfit(ActorDefinition Actor, IReadOnlyList<string> TextureKeys)
     {
-        /// <summary>正在显示这套外观的角色数；只有 0 才能回收。</summary>
-        public int Users;
+        /// <summary>正在显示这套外观的渠道数；只有 0 才能回收。</summary>
+        public int Holders;
     }
 
-    /// <summary>原版的缓存上限。</summary>
+    /// <summary>一条使用渠道（原版的一份 <c>Wardrobe</c>）。</summary>
+    public sealed class Channel
+    {
+        /// <summary>本渠道当前显示的外观。</summary>
+        public Outfit? Current { get; internal set; }
+
+        /// <summary>LRU 次序，最旧的在最前。</summary>
+        internal readonly List<string> Order = [];
+    }
+
+    /// <summary>原版的缓存上限（每份 <c>Wardrobe</c> 各三套）。</summary>
     private const int CacheLimit = 3;
 
     private readonly WardrobeCatalog _catalog;
@@ -31,8 +43,11 @@ public sealed class WardrobeOutfits
     private readonly TextureLease _lease;
     private readonly Dictionary<string, string> _files = new();
     private readonly Dictionary<string, Outfit> _cache = new();
+    private readonly Dictionary<string, Channel> _channels = new();
     private int _serial;
-    private Outfit? _current;
+
+    /// <summary>上一步回收的外观：纹理先退休，等节点换完再释放。</summary>
+    private readonly List<Outfit> _retired = [];
 
     public WardrobeOutfits(WardrobeCatalog catalog, ItemCatalog items, TextureLease lease)
     {
@@ -43,15 +58,35 @@ public sealed class WardrobeOutfits
     }
 
     /// <summary>
+    /// 取（或新建）一条渠道。键按用途分：<c>player</c>、<c>member:&lt;id&gt;</c>、<c>stage:&lt;id&gt;</c>。
+    /// </summary>
+    public Channel ChannelFor(string key)
+    {
+        if (!_channels.TryGetValue(key, out var channel))
+        {
+            channel = new Channel();
+            _channels[key] = channel;
+        }
+        return channel;
+    }
+
+    /// <summary>
     /// 按当前装备算一套外观并合成。原版的签名是「角色 id + 姿态表 + 变体表」，
-    /// 命中缓存就直接返回。
+    /// 命中缓存就直接返回；合成好之后这条渠道就切到这套外观（原版 <c>activate</c>）。
     /// </summary>
     public Outfit Prepare(ActorDefinition baseActor, IReadOnlyDictionary<string, string> equipment,
-        string? classId = null, string? appearanceId = null)
+        string? classId = null, string? appearanceId = null, Channel? channel = null)
     {
+        // 上一步退休的纹理现在可以释放了：节点那会儿已经换成新外观。
+        ReleaseRetired();
+
         var recipe = WardrobeRules.CostumeRecipe(_catalog, _items, equipment, classId, appearanceId);
         var signature = Signature(baseActor.Id, recipe);
-        if (_cache.TryGetValue(signature, out var cached)) return cached;
+        if (_cache.TryGetValue(signature, out var cached))
+        {
+            Touch(channel, signature);
+            return cached;
+        }
 
         var clips = new Dictionary<string, ActorClip>();
         var keys = new List<string>();
@@ -88,33 +123,64 @@ public sealed class WardrobeOutfits
 
         var outfit = new Outfit(actor, keys);
         _cache[signature] = outfit;
-        Evict();
+
+        if (channel is not null)
+        {
+            channel.Order.Add(signature);
+            Activate(channel, outfit);
+            Evict(channel);
+        }
+
         return outfit;
     }
 
     /// <summary>
-    /// 切换当前外观：旧外观的引用减一，新外观加一；同一套重复激活不重复计数。
+    /// 切换当前外观：旧的那套引用减一，新的一套加一；同一套重复激活不重复计数。
+    /// 对应原版 <c>Wardrobe.activate</c>。
     /// </summary>
-    public void Activate(Outfit outfit)
+    public void Activate(Channel channel, Outfit outfit)
     {
-        if (ReferenceEquals(_current, outfit)) return;
-        if (_current is not null) _current.Users = Math.Max(0, _current.Users - 1);
-        outfit.Users += 1;
-        _current = outfit;
+        if (ReferenceEquals(channel.Current, outfit)) return;
+        if (channel.Current is not null) channel.Current.Holders = Math.Max(0, channel.Current.Holders - 1);
+        outfit.Holders++;
+        channel.Current = outfit;
     }
 
-    /// <summary>丢掉没人用的旧外观（缓存超过上限时）。</summary>
-    private void Evict()
+    /// <summary>丢掉没人用的旧外观（这条渠道的缓存超过上限时）。</summary>
+    private void Evict(Channel channel)
     {
-        while (_cache.Count > CacheLimit)
+        while (channel.Order.Count > CacheLimit)
         {
-            var oldest = _cache.FirstOrDefault(pair =>
-                !ReferenceEquals(pair.Value, _current) && pair.Value.Users <= 0);
-            if (oldest.Value is null) break;
+            var oldest = channel.Order.FirstOrDefault(signature =>
+                _cache.TryGetValue(signature, out var outfit) && outfit.Holders <= 0);
+            if (oldest is null) break;
 
-            foreach (var key in oldest.Value.TextureKeys) ComposedTextures.Remove(key);
-            _cache.Remove(oldest.Key);
+            if (_cache.TryGetValue(oldest, out var retired))
+            {
+                // 纹理先退休，等节点换完再释放（这一帧里节点还指着它）。
+                foreach (var key in retired.TextureKeys) ComposedTextures.Retire(key);
+                _retired.Add(retired);
+            }
+
+            foreach (var other in _channels.Values) other.Order.Remove(oldest);
+            _cache.Remove(oldest);
         }
+    }
+
+    /// <summary>把某套外观挂到这条渠道的 LRU 次序上。</summary>
+    private static void Touch(Channel? channel, string signature)
+    {
+        if (channel is null) return;
+        channel.Order.Remove(signature);
+        channel.Order.Add(signature);
+    }
+
+    /// <summary>释放退休外观的纹理。</summary>
+    private void ReleaseRetired()
+    {
+        foreach (var outfit in _retired)
+            foreach (var key in outfit.TextureKeys) ComposedTextures.Destroy(key);
+        _retired.Clear();
     }
 
     /// <summary>
@@ -125,8 +191,11 @@ public sealed class WardrobeOutfits
     {
         foreach (var outfit in _cache.Values)
             foreach (var key in outfit.TextureKeys) ComposedTextures.Remove(key);
+        foreach (var outfit in _retired)
+            foreach (var key in outfit.TextureKeys) ComposedTextures.Destroy(key);
         _cache.Clear();
-        _current = null;
+        _retired.Clear();
+        _channels.Clear();
     }
 
     /// <summary>按图集键取原始像素。</summary>

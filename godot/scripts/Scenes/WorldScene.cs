@@ -248,14 +248,13 @@ public partial class WorldScene : Node2D
             var baseActor = _loader.World.Actors.GetValueOrDefault(companion.Definition.Actor);
             if (baseActor?.Collision is null) continue;
 
-            // 外观 = 伙伴本体 + 本职业的战斗动作（与主角同一套合并规则），
-            // 再按它自己的装备合成换装外观（原版 wardrobe.prepare，appearanceId 传本体 id）。
-            var merged = StoryClassAppearance.Merge(baseActor, _loader.StoryClasses.Class(companion.ClassId));
+            // 换装外观（原版 wardrobe.prepare）：底稿是伙伴的本体素材，
+            // 职业只通过配方里的技能姿态覆盖同名片段——所以不合并职业的人物片段。
             var outfit = _outfits is null || _bag is null
                 ? null
-                : _outfits.Prepare(merged, _bag.EquipmentItems(_bag.EquipmentFor(memberId)),
-                    companion.ClassId, baseActor.Id);
-            var appearance = outfit?.Actor ?? merged;
+                : _outfits.Prepare(baseActor, _bag.EquipmentItems(_bag.EquipmentFor(memberId)),
+                    companion.ClassId, baseActor.Id, _outfits.ChannelFor($"member:{memberId}"));
+            var appearance = outfit?.Actor ?? baseActor;
 
             var node = new PartyAllyNode { Name = $"ally-{memberId}", MemberId = memberId };
             node.Setup(appearance, _textures);
@@ -1476,6 +1475,8 @@ public partial class WorldScene : Node2D
         _stage.Setup(_loader, _textures, hero);
         // 外观替换：角色 id → 当前该用的素材（原版 storyWorld.actorAppearance）。
         _stage.AppearanceSource = actor => _session.StoryWorld.ActorAppearance(actor);
+        // 舞台上点名的队员画他自己的换装外观（原版 showStage 里每个队员各 prepare 一套）。
+        _stage.MemberAppearanceSource = StageMemberAppearance;
 
         _camera = new Camera2D
         {
@@ -1568,6 +1569,8 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--layercheck") >= 0) RunLayerCheck();
         if (Array.IndexOf(arguments, "--colorcheck") >= 0) RunColorCheck();
         if (Array.IndexOf(arguments, "--wardrobecheck") >= 0) RunWardrobeCheck();
+        if (Array.IndexOf(arguments, "--stageoutfit") >= 0) RunStageOutfitCheck();
+        if (Array.IndexOf(arguments, "--objectcheck") >= 0) RunWorldObjectCheck();
         if (Array.IndexOf(arguments, "--attackcheck") >= 0) BeginPlayerAttackCheck();
         if (Array.IndexOf(arguments, "--defeatcheck") >= 0) BeginDefeatCheck();
 
@@ -3180,6 +3183,119 @@ public partial class WorldScene : Node2D
         }
 
         GD.Print($"[wardrobecheck] 换装外观可用={ok}");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>
+    /// 剧情舞台队员的换装外观自检（原版 <c>showStage</c> 的换装段）：
+    /// 让一名剧情佣兵入队、在 cast 里点名他，确认舞台上的他画的是换装合成后的外观
+    /// （片段图层没有文件、贴图在合成登记表里），而不是本体素材。
+    /// </summary>
+    private void RunStageOutfitCheck()
+    {
+        var ok = true;
+        if (_party is null || _stage is null)
+        {
+            GD.Print("[stageoutfit] 队伍还没准备好");
+            GetTree().Quit(1);
+            return;
+        }
+
+        // 剧情佣兵入队（原版 joinStory：id 是 story- 前缀 + 定义 id）。
+        var member = _party.JoinStory("mercenary-olaf");
+        var memberId = member.Id;
+
+        // 开一张舞台地图并点名这名队员。
+        _stage.ShowStageMap("shadow-camp", _position, "south");
+        using var cast = JsonDocument.Parse($$"""
+        {"cast":[{"id":"story-olaf-d48a31ff","actor":"story-olaf-d48a31ff","memberId":"{{memberId}}"}]}
+        """);
+        _stage.SetCast(cast.RootElement);
+
+        var actor = _stage.AppearActor("story-olaf-d48a31ff", new Vec2(_position.X + 64f, _position.Y), "south");
+        if (actor is null)
+        {
+            GD.Print("[stageoutfit] 舞台演员没建出来");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var definition = actor.Definition;
+        var composed = definition.Clips.Values.Count(clip =>
+            clip.Layers.Length == 1 && clip.Layers[0].File.Length == 0);
+        var registered = definition.Clips.Values
+            .Where(clip => clip.Layers.Length == 1 && clip.Layers[0].File.Length == 0)
+            .All(clip => InotiaStory.Rendering.ComposedTextures.Find(clip.Layers[0].Key) is not null);
+
+        ok &= composed > 0;
+        ok &= registered;
+
+        GD.Print($"[stageoutfit] 队员 {memberId}（职业 {member.ClassId}）：" +
+                 $"舞台片段 {definition.Clips.Count} 段，其中合成 {composed} 段，贴图已登记={registered}");
+
+        // 本体素材（未换装）应当与合成后的不同：合成会覆盖待机／行走／攻击这些动作。
+        var baseActor = _loader.World.Actors.GetValueOrDefault(member.Definition.Actor);
+        ok &= baseActor is not null && baseActor.Clips["idle-south"].Layers[0].File.Length > 0;
+
+        GD.Print($"[stageoutfit] 剧情舞台队员换装可用={ok}");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>
+    /// world-object 自检（原版 <c>story-scene.ts</c> 的同名分支）：
+    /// 同一个 actor 连摆多个物件，确认台上是多个独立实例（不是同一个节点换位置），
+    /// 别名指向最后一个摆上去的那个，并且物件没有写进正式世界。
+    /// </summary>
+    private void RunWorldObjectCheck()
+    {
+        var ok = true;
+        if (_stage is null)
+        {
+            GD.Print("[objectcheck] 舞台还没准备好");
+            GetTree().Quit(1);
+            return;
+        }
+
+        _stage.ShowStageMap("shadow-camp", _position, "south");
+
+        var actor = "transparent-boulder-ba4cb42f";
+        var places = new List<string>();
+        for (var index = 0; index < 3; index++)
+        {
+            var payload = "{\"kind\":\"place\",\"scope\":\"visit\",\"entity\":{" +
+                          $"\"id\":\"story-object-test-{index}\",\"actor\":\"{actor}\"," +
+                          $"\"map\":\"shadow-camp\",\"x\":{16 + index * 24},\"y\":64,\"visible\":true}}}}";
+            using var command = JsonDocument.Parse(payload);
+            _stage.ApplyWorldObject(command.RootElement, "story-boulder-test");
+            places.Add($"story-object-test-{index}");
+        }
+
+        var instances = places
+            .Select(id => _stage.ActorFor(StoryStage.EntityKey(id)))
+            .Where(actorNode => actorNode is not null)
+            .ToArray();
+        ok &= instances.Length == 3;
+        ok &= instances.Distinct().Count() == 3;
+
+        // 三个实例的位置各不相同（共用一个节点的话位置会叠在一起）。
+        var positions = instances.Select(node => node!.Position).ToArray();
+        ok &= positions.Distinct().Count() == 3;
+
+        // 别名指向最后摆上去的那个（按实例比，不比名字：
+        // Godot 会把节点名里的冒号换成下划线）。
+        var bound = _stage.ActorForAlias("story-boulder-test");
+        ok &= bound is not null && ReferenceEquals(bound, instances[2]);
+
+        // 物件没有写进正式世界（原版 world-object 只改舞台快照）。
+        var inWorld = _session.StoryWorld.Entity("story-object-test-0") is not null;
+        ok &= !inWorld;
+
+        GD.Print($"[objectcheck] 三个物件实例 {instances.Length} 个（互不相同 {instances.Distinct().Count()}），" +
+                 $"位置 {string.Join(" / ", positions.Select(p => $"({p.X:F0},{p.Y:F0})"))}，" +
+                 $"别名指向第 {(bound is null ? "无" : (instances.ToList().IndexOf(bound!) + 1).ToString())} 个实例，" +
+                 $"写进正式世界={inWorld}");
+
+        GD.Print($"[objectcheck] world-object 可用={ok}");
         GetTree().Quit(ok ? 0 : 1);
     }
 
@@ -8292,6 +8408,26 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
+    /// 队员在剧情舞台上的换装外观（原版 <c>showStage</c> 里对每个队员各 prepare 一套）：
+    /// 底稿是这名队员的本体素材，装备与职业取他自己那份。
+    /// </summary>
+    private InotiaStory.Domain.Content.ActorDefinition? StageMemberAppearance(string memberId)
+    {
+        if (_outfits is null || _bag is null || _party is null) return null;
+        var member = _party.Get(memberId);
+        if (member is null) return null;
+
+        var baseActor = _loader.World.Actors.GetValueOrDefault(member.Definition.Actor);
+        if (baseActor is null) return null;
+
+        // 底稿是本体素材（原版 showStage 传的就是 member.definition.actor）：
+        // 职业只通过配方里的技能姿态覆盖同名片段，人物片段仍归本体。
+        var outfit = _outfits.Prepare(baseActor, _bag.EquipmentItems(_bag.EquipmentFor(memberId)),
+            member.ClassId, baseActor.Id, _outfits.ChannelFor($"stage:{memberId}"));
+        return outfit.Actor;
+    }
+
+    /// <summary>
     /// 按当前装备合成主角外观（原版 <c>wardrobe.prepare</c> + <c>activate</c>）：
     /// 换装后人物的动作来自合成出来的外观，正剧舞台上的玩家也跟着换。
     /// </summary>
@@ -8300,11 +8436,11 @@ public partial class WorldScene : Node2D
         if (_outfits is null || _heroBase is null || _bag is null || _player is null) return;
 
         var equipment = _bag.EquipmentItems(_bag.EquipmentFor(PlayerCombatId));
-        var outfit = _outfits.Prepare(_heroBase, equipment, _classId);
+        var outfit = _outfits.Prepare(_heroBase, equipment, _classId, _heroBase.Id,
+            _outfits.ChannelFor("player"));
         if (ReferenceEquals(_playerOutfit, outfit)) return;
 
         _playerOutfit = outfit;
-        _outfits.Activate(outfit);
         _player.SetAppearance(outfit.Actor);
         _stage?.SetHeroAppearance(outfit.Actor);
     }
@@ -10561,9 +10697,11 @@ public partial class WorldScene : Node2D
                     return;
                 }
 
-                var skipped = new List<string>();
-                WorldCommands.Apply(command, WorldSink, skipped);
-                foreach (var note in skipped) _unsupportedStoryTypes.Add(note);
+                // 原版的 world-object 只改舞台快照，不写世界状态
+                // （正式世界的物件由节点命令里的 world:place 负责登记）。
+                // 这里照原版：只把物件摆到舞台上。
+                var target = StoryType.Text(item, "target");
+                _stage.ApplyWorldObject(command, target);
                 return;
             }
 

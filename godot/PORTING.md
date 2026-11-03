@@ -2341,12 +2341,69 @@ Godot 这边按叠加画（人物 519 层、景物 192 项），画面会比原�
 主角身上确实换成合成外观）；并把合成出的待机片带存成 PNG 肉眼核对过
 （戴盔的角色 + 长剑 + 盾牌，几何与原版一致）。
 
+## 本轮：剧情舞台演员的换装外观（对照 `src/scenes/story-stage-scene.ts` 的 `showStage` 换装段）
+
+原版的演出舞台会给每个登场的队员各合成一套换装外观：
+`showStage` 遍历舞台演员，认到 `memberId` 的就按那名队员的本体素材 + 他自己的装备 + 职业
+`wardrobe.prepare` 一套，替换掉原本的外观。此前 Godot 侧的舞台只换了主角，
+点名的队员画的还是世界角色表里的本体素材（没有武器）。
+
+| 原版 | 移植 |
+| --- | --- |
+| `showStage` 里按 `memberId` 给每个队员 prepare 一套 | `StoryStage.MemberAppearanceSource` + `WorldScene.StageMemberAppearance`（按成员 id 合成，底稿是本体素材） |
+| 舞台上的 `Wardrobe` 按成员各建一份 | `WardrobeOutfits.ChannelFor("stage:<id>")`：每条渠道各有自己的当前外观与 LRU 次序 |
+| `wardrobe.prepare(base, equipment, classId)` | 底稿＝本体素材，装备＝该成员自己的，职业＝该成员的 |
+| 主角在舞台上也用换装外观 | `StoryStage.SetHeroAppearance`：换装后重建舞台上的玩家（位置／朝向／显隐保留） |
+| `refresh-appearance` 整幕重画 | `StoryStage.RefreshAppearance` 按「当前该用哪份定义」逐个重建（新增 `DefinitionFor`） |
+
+**顺带修好的两处偏差**
+
+1. **伙伴的换装底稿**：原版 `preparePartyMember` 传的是 `world.actors[member.definition.actor]`
+   （本体素材），职业只通过配方里的技能姿态覆盖同名片段。此前 Godot 侧把职业的人物片段
+   也合并了进来，现在改回本体素材，与原版同口径。
+2. **换装缓存按渠道隔离**：原版每个 `Wardrobe` 实例各有自己的三套缓存与「当前那套」，
+   回收时只回收自己这份里没人用的。Godot 侧此前是全局一份缓存、一套「当前」，
+   队员换装可能被主角换装顶掉、或正在显示的一套被提前回收。现在改成渠道制
+   （`player`／`member:<id>`／`stage:<id>`），引用计数按渠道计。
+   回收的纹理先「退休」（从登记表摘下但暂不释放），等节点换完外观再真正释放——
+   否则这一帧里还在显示的节点会突然没图。
+
+**验证**：新增 `--stageoutfit`（剧情佣兵入队 → cast 点名 → 台上画的是合成外观：
+76 段片段里 52 段是合成的，贴图都在登记表里；本体素材那一段仍带文件路径，两者确实不同）。
+
+## 本轮：world-object 的舞台实例与别名（原版 `src/domain/story-scene.ts` 的 world-object 分支）
+
+剧情内容里 `world-object` 有 786 条，其中 563 条是 place、223 条是 remove-character。
+原版这一支**只改舞台快照**，不写世界状态：物件在舞台上是独立的演员实例
+（id 是 `entity:<实体 id>`），剧本里的 `face`／`pose` 通过 target 别名找到它；
+正式世界的物件登记由节点命令里的 `world:place` 负责。
+
+此前 Godot 侧把 `world-object` 当成普通 world 命令执行，结果有三处偏差：
+① 物件被写进了正式世界（184 块巨石进了剧情世界状态）；
+② 同一个 actor 多次 place 时共用一个节点——184 个巨石只剩最后一个；
+③ target 别名没有绑定到实例，`face` 找不到对应物件。
+
+| 原版 | 移植 |
+| --- | --- |
+| 演员 id 是 `entity:<实体 id>`，每次 place 都是新实例 | `StoryStage.EntityKey` + `PlaceFromWorld` 按实体建独立实例 |
+| `bind(state, target, actor)` | `StoryStage.BindAlias`（别名 → 实例键），`Resolve` 先查别名 |
+| world-object 只改舞台快照 | `StoryStage.ApplyWorldObject`：place 摆到台上、remove-character 撤掉，不写世界状态 |
+| `mapFromStage`：落点取当前舞台那张图 | 同名字段 |
+| 收尾按舞台快照提交回世界 | `CommitSnapshot` 按实体实例键取位置（原来按 actor 名找，会拿到错的实例） |
+
+**顺带核对的**：`remove-character` 在原版是「匹配后隐藏并标记移除」，
+`all` 决定是全部还是第一个——照此实现。
+
+**验证**：新增 `--objectcheck`（同一 actor 连摆 3 个物件：3 个独立实例、位置各异、
+别名指向最后摆的那个、正式世界没有这条记录）。
+
 ## 待迁移（按依赖顺序）
 
-0. **多层人物片段、增益着色、换装外观都已完成**（见「本轮：多层人物片段与共用混合表」、
-   「本轮：增益着色与受击闪白」与「本轮：换装外观合成」）。
-   渲染层剩下的是 `world-object`／`refresh-appearance` 的表现刷新，
-   以及剧情舞台里**演员**的换装外观（现在只换了舞台上的主角，演员仍是本体素材）。
+0. **多层人物片段、增益着色、换装外观、舞台演员换装、world-object 都已完成**
+   （见「本轮：多层人物片段与共用混合表」、「本轮：增益着色与受击闪白」、
+   「本轮：换装外观合成」、「本轮：剧情舞台演员的换装外观」与
+   「本轮：world-object 的舞台实例与别名」）。
+   渲染层至此收尾；剩下的是工程项（Android 导出）与跨引擎读档 JSON 同形。
 
 0. **战斗表现层与伙伴落点已完成**（见「本轮：战斗表现层 CombatOutcomes」与「本轮：伙伴落点与通行世界」）。
    表现层还剩一处没接：`setPerformanceActive` 里「把敌人与召唤物也一起藏／收」的那半段
