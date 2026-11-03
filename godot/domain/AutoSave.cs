@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Text.Json.Nodes;
 using InotiaStory.Domain.Story;
 
 namespace InotiaStory.Domain;
@@ -222,22 +221,4 @@ public sealed class AutoSaver
         _waiting = true;
         _pendingAt = nowMs + _retryMs;
     }
-}
-
-/// <summary>
-/// 世界还没接上世界快照系统时的占位：存档的 <c>World</c> 字段先记一份最小落点
-/// （原版这里存整个场景快照，见 PORTING.md「本轮：存档域层」的差异说明）。
-/// </summary>
-public static class SaveWorldPlaceholder
-{
-    public static JsonNode? Location(string mapId, double x, double y, string facing) => new JsonObject
-    {
-        ["location"] = new JsonObject
-        {
-            ["map"] = mapId,
-            ["x"] = x,
-            ["y"] = y,
-            ["facing"] = facing,
-        },
-    };
 }

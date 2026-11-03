@@ -341,7 +341,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 | `domain/character-stats.ts` 的属性加点 | `domain/Character/AttributeAllocation.cs` + `PlayerAttributes.cs` | 能力点＝(等级−1)×每级−已分配；加减只认 ±1、超额报「没有可分配的能力点」；确认时把增量交给角色写回，被拒就原样还原 |
 | `ui/story-ui.ts` 的 `renderStatus` 版面 | `domain/Ui/StatusLayout.cs` | 内容块 (32,172) 960×431；左立绘卡、三条槽（生命/魔法/经验）、中列五行属性（行高 58 间距 66）、右列战斗数值、能力点带与对勾确认钮 |
 | 人物页画面 | `Ui/StatusPanel.cs` | 立绘、三条槽、五行属性的「当前值 +N（暂存）」、战斗数值列、加点视图（左右步进钮 + 长按连点）、退出确认框、能力初始化 |
-| 技能页与人物页的左栏队伍列 | `domain/Ui/PartyColumnLayout.cs` + `Ui/PartyColumn.cs` | 三格图框 8/49 步进 113、头像相对按钮 (9,9)；两页共用同一列（原版两页画的就是同一套坐标） |
+| 技能页与人物页的左栏队伍列 | `domain/Ui/PartyColumnLayout.cs` + `Ui/MenuMember.cs`（`MenuMemberColumn`）／`Ui/SkillPanel.cs`（`DrawPartyColumn`） | 三格图框 8/49 步进 113、头像相对按钮 (9,9)；原版两页画的是同一套坐标，因此数值统一放在 `PartyColumnLayout` |
 | `domain/quest-journal.ts` | `domain/Story/QuestJournalView.cs` | 任务日志的分组与排序：只显示已接取的任务、整组同进退、主线组在前、组内倒序；详情正文（`Text`）含完成段灰锁与对话目标兜底 |
 | `domain/quest-text.ts` + `ui/quest-popup-layout.ts` 的排版 | `domain/Story/QuestTextLayout.cs` | 控制符拆段（`$A/$R/$S/$G/$B/&N/&C` 灰锁）与逐字断行（合法断点规则）；任务窗口的五色在 draw 侧 |
 | `ui/phaser/quest-panel.ts` | `Ui/QuestPanel.cs` + `domain/Ui/QuestLayout.cs` | 两栏只画图框不铺底；左列表（行 514×56 步进 64、MAIN／可交付角标、标题让位规则）、右详情滚动（20 号字、行高 +5）；分组按任务簿版本缓存 |
