@@ -1879,8 +1879,10 @@ public partial class WorldScene : Node2D
 
         // 没带任何调试参数就是新的一局：先演开场，之后靠触发器推进剧情。
         // --autoplay 也是新的一局，但全程自动翻页/自动走路，用来免手测完整链路。
-        var autoplayNewGame = !Array.Exists(arguments, argument => argument.StartsWith("--")) ||
-                              Array.IndexOf(arguments, "--autoplay") >= 0 && Array.IndexOf(arguments, "--story") < 0;
+        // 读档进来时不算新局：会话与世界已经是存档里的状态，再播开场会先把人送回起点。
+        var autoplayNewGame = !_loadedFromSave &&
+                              (!Array.Exists(arguments, argument => argument.StartsWith("--")) ||
+                               Array.IndexOf(arguments, "--autoplay") >= 0 && Array.IndexOf(arguments, "--story") < 0);
         if (autoplayNewGame)
         {
             var startScript = _loader.Campaign.Start.Script;
@@ -4799,11 +4801,13 @@ public partial class WorldScene : Node2D
             if (_pendingWorldRestore is { HasWorld: false }) _pendingWorldRestore = null;
             // 开局读档（--continue／标题页）在 _Ready 里同步进图，回归链路依赖它立刻就绪；
             // 游戏内系统页读档走加载页，下一帧再建图（原版两路都在 ui.loading 的遮盖下）。
+            _skipMapEntryAutoSave = true;
             if (showLoading)
                 LoadMapWithLoading(prepared.MapId, new Vec2((float)prepared.X, (float)prepared.Y),
                     prepared.Facing, "正在读取存档…", 0f);
             else
                 LoadMap(prepared.MapId, new Vec2((float)prepared.X, (float)prepared.Y), prepared.Facing);
+            _loadedFromSave = true;
             return null;
         }
         catch (Exception error)
@@ -5138,7 +5142,8 @@ public partial class WorldScene : Node2D
         _player.Position = new Vector2(spawn.X, spawn.Y);
         _player.SetFacing(facing);
         _awaitingInputRelease = true;
-        _autoSaver.Request(AutoSaveReason.MapEntry, (long)Time.GetTicksMsec());
+        if (_skipMapEntryAutoSave) _skipMapEntryAutoSave = false;
+        else _autoSaver.Request(AutoSaveReason.MapEntry, (long)Time.GetTicksMsec());
         PlayFadeIn();
 
         UpdateCameraLimits();
