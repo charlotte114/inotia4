@@ -1654,6 +1654,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--switchcheck") >= 0) BeginSwitchCheck();
         if (Array.IndexOf(arguments, "--storyblockcheck") >= 0) BeginStoryBlockCheck();
         if (Array.IndexOf(arguments, "--popupcheck") >= 0) BeginPopupCheck();
+        if (Array.IndexOf(arguments, "--popupshot") >= 0) BeginPopupShot();
         if (Array.IndexOf(arguments, "--triggercheck") >= 0) BeginTriggerCheck();
         if (Array.IndexOf(arguments, "--storyflowcheck") >= 0) BeginStoryFlowCheck();
         if (Array.IndexOf(arguments, "--exitdiagnose") >= 0) BeginExitDiagnose();
@@ -2510,6 +2511,31 @@ public partial class WorldScene : Node2D
         GetTree().Quit(ok ? 0 : 1);
     }
 
+    /// <summary>
+    /// 窗口模式截图用：摆出指定任务的接取弹窗并停住（配 <c>--hold --shot [帧]</c>）。
+    /// <c>--popupshot [任务id]</c>，默认黑暗教团教主的差事——玩家实际报过尺寸的那条。
+    /// </summary>
+    private async void BeginPopupShot()
+    {
+        _questPopup.AutoConfirm = false;
+        var arguments = OS.GetCmdlineUserArgs();
+        var index = Array.IndexOf(arguments, "--popupshot");
+        var questId = index + 1 < arguments.Length && !arguments[index + 1].StartsWith("--")
+            ? arguments[index + 1]
+            : "cardinal-summons";
+        var quest = _loader.Campaign.FindQuest(questId);
+        if (quest is null)
+        {
+            GD.Print($"[popupshot] 任务表里没有 {questId}");
+            GetTree().Quit(1);
+            return;
+        }
+
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        _ = _questPopup.ShowAsync(quest, "start");
+        GD.Print($"[popupshot] {questId} 已摆出，配 --hold --shot 截图");
+    }
+
     private async void BeginStoryFlowCheck()
     {
         // 自动模式下剧本收尾会自己退出进程（见 FinishStory），这里要自己判，先按住。
@@ -2562,8 +2588,8 @@ public partial class WorldScene : Node2D
 
         // 先用最长的任务描述（露娜那条 156 字）把窗撑到上限，再用最少的奖励行收窄。
         // 两个窗的高度必须由各自的文字算出来——沿用上一个窗的高度就会「有时候特别大、
-        // 底下空一大片」，这是实际报过的问题。
-        var longQuest = _loader.Campaign.FindQuest("quest-489") ?? quest;
+        // 底下空一大片」，这是实际报过的问题。cardinal-summons 是玩家实际报过尺寸的窗。
+        var longQuest = _loader.Campaign.FindQuest("cardinal-summons") ?? quest;
         _ = _questPopup.ShowAsync(longQuest, "start");
         for (var frame = 0; frame < 5; frame++)
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);

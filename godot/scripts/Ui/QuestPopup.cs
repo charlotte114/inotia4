@@ -49,6 +49,7 @@ public partial class QuestPopup : Control
     public Func<string, string>? ItemName { get; set; }
 
     private PanelContainer _panel = null!;
+    private Control _titleBox = null!;
     private RichTextLabel _title = null!;
     private RichTextLabel _body = null!;
     private ScrollContainer _bodyScroll = null!;
@@ -82,17 +83,29 @@ public partial class QuestPopup : Control
 
         // 标题里有 $A/$B 颜色码，必须是会解析 BBCode 的控件；普通 Label 会把
         // 「[color=#bf0000]」原样显示出来。
+        // FitContent 的 RichTextLabel 不能直接进 VBox：文本刚设置、控件还没拿到
+        // 宽度时，它按「每字一行」算最小高度，会把整个面板撑到 500+，之后
+        // 宽度正常了 Size 也不会自己缩回来。放进一个固定高度的盒子里隔离掉，
+        // 盒子的高度由 Layout() 按测量值给。
+        _titleBox = new Control
+        {
+            Name = "TitleBox",
+            ClipContents = true,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+        };
+        column.AddChild(_titleBox);
+
         _title = new RichTextLabel
         {
             Name = "Title",
             BbcodeEnabled = true,
             FitContent = true,
             ScrollActive = false,
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
         };
+        _title.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _title.AddThemeFontSizeOverride("normal_font_size", TitleSize);
         _title.AddThemeColorOverride("default_color", new Color(1f, 0.84f, 0.45f));
-        column.AddChild(_title);
+        _titleBox.AddChild(_title);
 
         // 正文超出面板（原版的高度上限）时自己滚，不把整个窗撑出屏幕。
         _bodyScroll = new ScrollContainer
@@ -216,7 +229,7 @@ public partial class QuestPopup : Control
         var height = Math.Clamp(chrome + titleHeight + bodyHeight, MinPanelHeight, MaxPanelHeight);
         var bodyBox = MathF.Max(1f, height - chrome - titleHeight);
 
-        _title.CustomMinimumSize = new Vector2(0f, titleHeight);
+        _titleBox.CustomMinimumSize = new Vector2(0f, titleHeight);
         _bodyScroll.CustomMinimumSize = new Vector2(0f, bodyBox);
         _panel.CustomMinimumSize = new Vector2(PanelWidth, height);
         _panel.Size = new Vector2(PanelWidth, height);
