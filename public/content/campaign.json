@@ -4749,7 +4749,7 @@
               "actor": "busybody-luna",
               "portrait": null,
               "speaker": "八婆 露娜",
-              "text": "嘿嘿~评价收到啦~谢谢你喜欢这个同人作品~=3=~"
+              "text": "啥？你已经评论过了呀~~嘻嘻~谢咯~亲~=3=~"
             }
           ],
           "commands": [
@@ -348148,7 +348148,7 @@
     {
       "id": "quest-489",
       "title": "亲~我需要你的评论~",
-      "description": "嗨~我叫$S露娜$B~这是基于艾诺迪亚4的$R同人作品$B，不是官方游戏。我的B站网名是$S夏日的晚风踩着云朵$B，欢迎来聊聊你的评价~",
+      "description": "嗨~我叫$S露娜$B~我的目标是转遍艾诺迪亚大陆，收集所有的八卦新闻，最终成为大陆最牛的八婆哦~！嘿嘿嘿~&N不要用那种眼神看我啦~我这次还要八卦一下哦~&N你正在玩艾诺迪亚4吗？好不好玩啊？要是好玩就快点去留下你的评论和5星评价吧~汇集大家的综合意见，我就可以受到所有艾诺迪亚大陆居民的瞩目了~ 吼~嘻嘻~！ ",
       "guidance": {
         "available": "亲~我需要你的评论~",
         "active": "亲~我需要你的评论~"
@@ -348176,8 +348176,8 @@
       },
       "offerScript": "offer:quest-489",
       "completeScript": "complete:quest-489",
-      "progressText": "$S八婆 露娜$B想听听你对这个$R同人作品$B的评价。我的B站网名是$S夏日的晚风踩着云朵$B。",
-      "completeText": "嘿嘿~评价收到啦~谢谢你喜欢这个同人作品~=3=~",
+      "progressText": "$S八婆 露娜$B拜托你对艾诺迪亚4留下$R评论$B。",
+      "completeText": "啥？你已经评论过了呀~~嘻嘻~谢咯~亲~=3=~",
       "giver": "busybody-luna",
       "giverCharacterId": "npc-651",
       "delivery": "busybody-luna",
