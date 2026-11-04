@@ -1683,6 +1683,24 @@ public partial class WorldScene : Node2D
                 if (target is not null) _bagPanel?.BeginDiscard(target.Id);
             }
 
+            // --baguse [物品]：直接使用一件物品（默认卓越灵药）。原版这处的结果明细为空，
+            // 不能因此把左侧角色与装备槽整块省掉——东西用完之后左栏必须照常画出来。
+            if (Array.IndexOf(arguments, "--baguse") >= 0)
+            {
+                var useIndex = Array.IndexOf(arguments, "--baguse");
+                var useId = useIndex + 1 < arguments.Length && !arguments[useIndex + 1].StartsWith("--")
+                    ? arguments[useIndex + 1]
+                    : "supreme-elixir";
+                var result = _bagPanel?.DebugUse(useId, addIfMissing: true);
+                var drawn = _bagPanel?.LeftColumnDrawn == true;
+                var usedUp = _bagPanel?.DebugUsedUp == true;
+                // 用光了左栏必须照常画；还剩几件时说明面板盖住左栏是原版行为。
+                var ok = result is not null && (!usedUp || drawn);
+                GD.Print($"[baguse] {useId}：使用{(result is null ? "未执行" : "成功")}，" +
+                         $"{(usedUp ? "已用光" : "还有剩余")}，左栏{(drawn ? "在" : "被说明面板盖住")}，" +
+                         $"{(ok ? "符合原版" : "异常：左栏不该消失")}");
+            }
+
             // --bagdrag：把第一件物品拖到第 12 格，验证落点判定与「搬过去／交换」。
             if (Array.IndexOf(arguments, "--bagdrag") >= 0 && _bag.Entries.Count > 0)
             {

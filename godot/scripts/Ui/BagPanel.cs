@@ -228,6 +228,16 @@ public partial class BagPanel : Control
 
     public bool IsOpen => Visible;
 
+    /// <summary>
+    /// 上一次重画有没有画出左侧角色栏。原版只有在说明／结果面板确实盖住左栏时才省掉它；
+    /// 用消耗品（结果明细为空、东西也用完了）时左栏必须照常画，否则角色和装备槽整块消失。
+    /// 调试入口 <c>--baguse</c> 用它做断言。
+    /// </summary>
+    public bool LeftColumnDrawn { get; private set; }
+
+    /// <summary>调试用：上一次 <see cref="DebugUse"/> 是不是把那一件用光了（同一实例已从背包消失）。</summary>
+    public bool DebugUsedUp { get; private set; }
+
     /// <summary>本页在菜单里的页名（原版 <c>this.page==='bag'</c>），页签栏据此点亮自己。</summary>
     public const string Page = "bag";
 
@@ -243,6 +253,34 @@ public partial class BagPanel : Control
         Visible = true;
         LayoutCanvas();
         Render();
+    }
+
+    /// <summary>
+    /// 调试入口：直接对某件物品执行「使用」（原版 <c>debugUse(entry, 'use')</c>）。
+    /// 朝向按点背包格的口径摆到左栏，这样结果面板／说明面板的去留与真实操作一致。
+    /// <paramref name="addIfMissing"/> 只在自检时用：背包里没有就先补一件。
+    /// </summary>
+    public ItemResult? DebugUse(string itemId, bool addIfMissing = false)
+    {
+        if (_context is not { } context) return null;
+
+        // 参数是物品 id，背包里按实例 id 记账，这里先取第一件同物品的实例。
+        var entry = context.Bag.Entries.FirstOrDefault(candidate => candidate.ItemId == itemId);
+        if (entry is null && addIfMissing)
+        {
+            context.Bag.Add(itemId, 1);
+            entry = context.Bag.Entries.FirstOrDefault(candidate => candidate.ItemId == itemId);
+        }
+
+        if (entry is null) return null;
+
+        _selectedItem = entry.Id;
+        _descSide = "left";
+        _itemResult = UseItem(context, entry);
+        // 同一实例用完（数量归零、条目被删）时，这一屏必须回到普通背包界面。
+        DebugUsedUp = context.Bag.Get(entry.Id) is null;
+        Render();
+        return _itemResult;
     }
 
     public void Close()
@@ -337,15 +375,23 @@ public partial class BagPanel : Control
 
     private void DrawLeftColumn(BagPanelContext context)
     {
+        LeftColumnDrawn = false;
         var layout = BagLayouts.Create();
         var slots = context.Panels.EquipmentSlots;
         var equipment = context.Bag.EquipmentFor(context.Owner);
 
-        var describing = _itemResult is null && _selectedItem is not null && context.Bag.Get(_selectedItem) is not null
-                         || _itemResult is not null;
+        // 原版 renderBag 的两个判据：
+        //   showingResult = 结果明细非空（消耗品的结果没有明细，不能算结果面板）
+        //   describing    = 没有结果面板、且选中的那件东西还在背包里
+        // 只用「有没有 itemResult」当判据会把用完即消失的消耗品算成结果面板：
+        // 面板既画不出内容（明细为空）、又因为「被面板盖住」把角色与装备槽整块省掉。
+        var showingResult = HasResultDetails(context);
+        var describing = !showingResult && _selectedItem is not null && context.Bag.Get(_selectedItem) is not null;
         // 说明面板盖住点选来源的对面栏：停在左栏时右栏照常画，停在右栏时左栏照常画。
-        var covered = describing && _descSide == "left";
+        var covered = (describing || showingResult) && _descSide == "left";
         if (covered) return;
+        // 原版同一支里的收尾：没有可描述的东西就把残留的选中清掉，免得下次进来还挂着。
+        if (!describing) _selectedItem = null;
 
         var frame = layout.LeftFrame;
         Border(frame.X, frame.Y, frame.Width, frame.Height, context, _content);
@@ -398,6 +444,7 @@ public partial class BagPanel : Control
         TextPlate(layout.Level.X, layout.Level.Y, layout.Level.Width, context, _content);
         Centered($"Lv. {context.Level}　{context.ClassName}", layout.Level.X, layout.Level.Y + 7f,
             layout.Level.Width, 22, LevelText, _content);
+        LeftColumnDrawn = true;
     }
 
     // ── 右栏：网格、分类列、金额 ───────────────────────────────────────────
@@ -408,10 +455,10 @@ public partial class BagPanel : Control
         var frame = layout.BagFrame;
         Border(frame.X, frame.Y, frame.Width, frame.Height, context, _content);
 
-        var describing = _itemResult is null && _selectedItem is not null && context.Bag.Get(_selectedItem) is not null
-                         || _itemResult is not null;
+        var showingResult = HasResultDetails(context);
+        var describing = !showingResult && _selectedItem is not null && context.Bag.Get(_selectedItem) is not null;
         // 说明面板盖背包栏时，底下那些格子看不见。
-        var panelCoversBag = describing && _descSide == "right";
+        var panelCoversBag = (describing || showingResult) && _descSide == "right";
 
         DrawGrid(context, layout, panelCoversBag);
         DrawMoney(context, layout);
@@ -547,13 +594,23 @@ public partial class BagPanel : Control
 
     // ── 说明面板 ─────────────────────────────────────────────────────────
 
+    /// <summary>
+    /// 结果面板有没有内容可显示。原版 <c>renderBag</c> 的 <c>showingResult</c> 只看明细条数，
+    /// 不是「有没有 itemResult」：消耗品的操作结果没有奖励、技能、职业或配方，明细是空的。
+    /// </summary>
+    private bool HasResultDetails(BagPanelContext context) => ResultLines(context).Count > 0;
+
+    /// <summary>结果明细：奖励、技能、职业、配方。对应原版 <c>itemResultDetails</c>。</summary>
+    private List<string> ResultLines(BagPanelContext context) =>
+        _itemResult is { } result
+            ? ItemDetailLines.ResultDetails(result, context.Items,
+                id => context.Skills.Skills.GetValueOrDefault(id)?.Name ?? id,
+                id => context.ClassNames.GetValueOrDefault(id) ?? id)
+            : new List<string>();
+
     private void DrawDescription(BagPanelContext context)
     {
-        var ids = new List<string>();
-        if (_itemResult is { } result)
-            ids.AddRange(ItemDetailLines.ResultDetails(result, context.Items,
-                id => context.Skills.Skills.GetValueOrDefault(id)?.Name ?? id,
-                id => context.ClassNames.GetValueOrDefault(id) ?? id));
+        var ids = ResultLines(context);
 
         string? selectedId = null;
         if (ids.Count == 0 && _selectedItem is { } candidate && context.Bag.Get(candidate) is { } existing)
