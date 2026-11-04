@@ -227,6 +227,10 @@ public sealed class CombatRuntime
         if (_controllers.TryGetValue(actorId, out var controller)) controller.ClearSelection();
     }
 
+    /// <summary>该角色当前选中的目标（原版 <c>controller.selectedTargetId()</c>）；没有控制器时为空。</summary>
+    public string? SelectedTargetId(string actorId) =>
+        _controllers.TryGetValue(actorId, out var controller) ? controller.SelectedTargetId : null;
+
     /// <summary>原版 <c>cancelAttack</c> 的战斗侧：撤掉进行中的动作，不清已打出的效果与目标。</summary>
     public void CancelAttack(string actorId)
     {

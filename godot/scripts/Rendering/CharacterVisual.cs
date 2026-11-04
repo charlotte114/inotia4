@@ -80,9 +80,6 @@ public partial class CharacterVisual : Node2D
 
     private bool _stealthed;
 
-    /// <summary>换动作时触发（血条位置跟着重算）。</summary>
-    public event Action? AnimationChanged;
-
     /// <summary>一次播完的动作结束（原版 <c>animationcomplete</c>）。</summary>
     public event Action? AnimationFinished;
 
@@ -120,7 +117,6 @@ public partial class CharacterVisual : Node2D
         ApplyClip(name, clip);
         _frame = carried;
         ApplyPlayback();
-        AnimationChanged?.Invoke();
     }
 
     /// <summary>继续播当前动作。</summary>

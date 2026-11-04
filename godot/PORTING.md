@@ -8,7 +8,7 @@
 
 启动即进入黑暗骑士团营地（`shadow-camp`）：三层地图（地面 / 景物 / 顶盖）、83 个景物、12 个地图人物、按 Y 排序的前后遮挡、镜头跟随、三种移动方式（键盘、虚拟摇杆／符文十字键两套皮、点地面自动寻路）、地形阻挡、**走到出口会切换地图**（带 24 像素回程锁与 0.28 秒黑场淡入）。位置、朝向、游戏时间与地图访问次数记在 `Session` 里，切图不丢。实测 164–165 fps。
 
-**战斗（`--arena`）**：一只 1 级蝙蝠主动追击，空格或 `J` 出招。命中走完整的闪避 → 盾挡 → 武器格挡 → 暴击判定链，伤害按防御/抗性换算，头顶血条、飘伤害数字、受击闪红、倒下淡出、主角倒下原地重置都已接好。
+**战斗（`--arena`）**：一只 1 级蝙蝠主动追击，空格或 `J` 出招。命中走完整的闪避 → 盾挡 → 武器格挡 → 暴击判定链，伤害按防御/抗性换算，屏幕正中的目标窗（名字 + 血槽）、飘伤害数字、受击闪红、倒下淡出、主角倒下原地重置都已接好。
 
 **地图上的怪**：248 张图共 2553 个刷怪点按主角等级选档（例如训练场二层 35 个点，1 级只放 5 级档的 11 只），可破坏物槽会按 5%／2% 换成罐子怪或箱子怪；怪物按 `battle.json` 的 `behavior` 决定动不动手（树丛／罐子不还手，被动怪挨打才还手），击败后 60 秒复活、一次性生成点永久消失，血魔随存档往返。
 
@@ -1013,7 +1013,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
   （原版战斗循环每帧调 `roster.refresh()`）；开箱与砸开景物之后也走同一条同步；
   击败时 `MarkEnemyDefeated` + 名册撤下，一次性生成点记永久死亡、其余按 60 秒复活。
   敌人 AI 只按内容里的 `behavior` 取舍：`none` 不动手（树丛／罐子／箱子）、`passive` 挨打才还手、
-  `canMove` 为假的原地不挪。血条改成挂在贴图顶端（原先写死 −52，大个子的血条会压在身子里）。
+  `canMove` 为假的原地不挪。敌人不画头顶血条（原版也没有）：血量看屏幕正中的目标窗。
 - **调试旗标**：`--enemycheck`（档位选中数与上场数一致、静止怪不动、主动怪靠近、击败后同图重建不再出现）。
 - **验证**：163 条域测试全绿（新增 8 条：数值公式、队伍与精英、越界报错、名册快照、档位选择与回退、
   可破坏物替换与宝箱怪入册、死亡与复活、会话存读档）；`--map training-dungeon-two --enemycheck`
@@ -1041,7 +1041,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
   （领先记「已开演」，同一串多段伤害不会重复排），演出期间 `CanControl` 为假、战斗自动暂停。
 - **强制的 `activeQuest` 生成点**：战役里的 `CampaignEnemyPlacement`（`campaign.json` 的敌人摆放）
   还没解析，世界名册的 `questSpawns` 现在恒为空表。
-- **敌人不挡路**：原版敌人有碰撞体，这里只有外观与血条，玩家可以从怪身上走过去。
+- **敌人不挡路**：原版敌人有碰撞体，这里只有外观，玩家可以从怪身上走过去。
 
 ## 本轮：剧情世界投影（对照 `src/domain/story-world.ts`）
 
@@ -2112,13 +2112,18 @@ A/B 过：去掉 `CheckExits` 的守卫即复现（舞台被释放、正式世�
 | 手动普攻/技能路由 | `PlayerAttack`/`PlayerCastSkill` | `CombatRuntime.Request(ControlledId)`；伙伴控制器登记进常驻运行时（换图/离队注销） |
 | `heroAi` | `HeroPartyPort` + `_heroAi` | 主角托管 AI 与手动操控共用同一份 `CombatController`（原版同构）；跟随路径经 `_heroFollow` 走 `Move` 的碰撞与落账管线；反击档读 `HeroCounterattack`；技能表走 `PartySkillsFor('player')`（会话技能配置 + heroAiFrequency 频率） |
 | 步进次序 | `UpdateCombat` | 被控伙伴不跑 AI（原版 `id===controlledId` continue）；操控不在主角时 `heroAi.Step()` |
+| 目标窗 `targetContainer` | `StatusHud.SetTarget` + `domain/Ui/StatusTarget.cs` | 屏幕正中偏上的「怪物名 (Lv.N) + 一条血槽」：名字按「目标等级 − 主角等级」取色（`levelColors` 从大到小第一条命中，按关卡带出等级的一律白色），血槽三段贴图 `target-start/fill/end`；目标来源照原版 `targetStatus()`：操控者选中的 → 队友控制器盯着的 → 最近交战的（`SummonTactics.EngagedTargetIds`）；签名没变不重画，没有目标整块收起，只在能操作时显示 |
+| 敌人头顶血条 | ——（已删） | 原版不给敌人画头顶血条，早期移植自加的红色小条已移掉，血量只看目标窗 |
 
 验证：新增 `--switchcheck`（切给伙伴 → 主角被托管 AI 拉着跟到 25px → 普攻键落在被控伙伴
 身上（怪掉血）→ 切回主角）；`--allycheck` 截图核对状态 HUD 版面（大面板右上角、
 队友面板竖排、无重影）；270 域测试全绿；autoplay/enemy/story/attack/continue 回归全过。
+目标窗后来补齐：`--map training-dungeon-two --targetcheck` 断言普攻后窗口显示
+「怪物名 (Lv.N)」、血槽按当前血量比例收起（734→720 时 212→208，掉一半后 104），
+非无头模式存 `.shots/target.png` 供核对。
 
 **已知差异**：
-- 目标窗口（`target` 面板）与状态图标（`buffIcons`）未迁；大面板「找回焦点」点击是空操作（焦点指挥未迁）。
+- 状态图标（`buffIcons`）未迁；大面板「找回焦点」点击是空操作（焦点指挥未迁）。
 - 伙伴没有快捷栏装配表（`IsEquipped` 只在主角配置上）：学过的技能即可施放。
 - 快捷位冷却仍读主角控制器；`UseShortcutItem` 的使用对象恒为主角（原版按 controlledId）。
 - 安全区（`readSafeArea`）与切换按钮限位（`swap` 键位）未接：队友列下限取设计稿高。

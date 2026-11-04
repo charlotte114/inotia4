@@ -1602,6 +1602,7 @@ public partial class WorldScene : Node2D
         if (encounterPlay >= 0 && encounterPlay + 1 < arguments.Length)
             BeginEncounterPlay(arguments[encounterPlay + 1]);
         if (Array.IndexOf(arguments, "--enemycheck") >= 0) BeginEnemyCheck();
+        if (Array.IndexOf(arguments, "--targetcheck") >= 0) BeginTargetCheck();
         if (Array.IndexOf(arguments, "--settingscheck") >= 0) BeginSettingsCheck();
         if (Array.IndexOf(arguments, "--skillcheck") >= 0) RunSkillCheck();
         if (Array.IndexOf(arguments, "--conditioncheck") >= 0) RunConditionCheck();
@@ -3683,6 +3684,68 @@ public partial class WorldScene : Node2D
     /// 世界敌人自检（无头也能跑）：档位选中的刷怪点与场上敌人对齐、静止怪不动、
     /// 主动怪会靠近、击败后名册撤下且同图重建不再出现。
     /// </summary>
+    /// <summary>
+    /// <c>--targetcheck</c>：普攻一只怪后，屏幕正中的目标窗要显示它的名字、等级与血槽
+    /// （原版不画敌人头顶血条，血量只在目标窗里看）。配 <c>--map training-dungeon-two</c> 跑。
+    /// 非无头模式顺带存一张 <c>.shots/target.png</c> 供肉眼核对。
+    /// </summary>
+    private async void BeginTargetCheck()
+    {
+        // 挑一只真敌人：可破坏物（箱子）也进名册，但它们没有可看的血条比例。
+        var enemy = _enemies.FirstOrDefault(node => !node.Dead && node.Fighter.MaxHealth > 1);
+        if (enemy is null)
+        {
+            GD.Print($"[targetcheck] {_map.Id} 场上没有敌人，换一张有怪的地图（例如 training-dungeon-two）");
+            GetTree().Quit(1);
+            return;
+        }
+
+        PlacePlayer(new Vec2(enemy.Position.X + 14f, enemy.Position.Y));
+        PlayerAttack();
+        for (var guard = 0; guard < 40 && !_statusHud!.TargetVisible; guard += 1)
+        {
+            UpdateCombat(0.06f);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+
+        // 目标窗显示的是控制器真正选中的那只（近处可能还有别的怪），断言要跟着它走。
+        var target = FindEnemy(CombatRuntime.SelectedTargetId(ControlledId) ?? string.Empty) ?? enemy;
+        var expected = $"{target.EnemyInfo.Name} (Lv.{target.Fighter.Level})";
+        var text = _statusHud!.TargetText;
+        var fill = _statusHud.TargetFillWidth;
+        var slot = _loader.StatusHud.Target.Gauge.FillWidth;
+        float ExpectedFill() => slot * Math.Clamp((float)target.Health / Math.Max(1, target.Fighter.MaxHealth), 0f, 1f);
+
+        var ok = _statusHud.TargetVisible && text == expected && fill > 0f;
+        ok &= Mathf.Abs(fill - ExpectedFill()) < 1.5f;
+        GD.Print($"[targetcheck] 目标窗显示={_statusHud.TargetVisible}，名字='{text}'（应为 '{expected}'），" +
+                 $"血槽填充 {fill:F0}/{slot:F0}（血量 {target.Health}/{target.Fighter.MaxHealth}）");
+
+        // 打掉一半剩余血，槽宽应跟着缩；名字不变。
+        if (ok)
+        {
+            target.ApplyDamage(Math.Max(1, target.Health / 2));
+            for (var frame = 0; frame < 3; frame += 1)
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            var after = _statusHud.TargetFillWidth;
+            var shrank = after < fill - 1f && Mathf.Abs(after - ExpectedFill()) < 1.5f;
+            ok &= shrank;
+            GD.Print($"[targetcheck] 掉血后填充 {after:F0}（血量 {target.Health}/{target.Fighter.MaxHealth}，应约 {ExpectedFill():F0}）");
+        }
+
+        if (DisplayServer.GetName() != "headless")
+        {
+            var directory = ProjectSettings.GlobalizePath("res://.shots");
+            DirAccess.MakeDirRecursiveAbsolute(directory);
+            var path = System.IO.Path.Combine(directory, "target.png");
+            GetViewport().GetTexture().GetImage().SavePng(path);
+            GD.Print($"[targetcheck] 截图 → {path}");
+        }
+
+        GD.Print($"[targetcheck] 通过：{ok}");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
     private async void BeginEnemyCheck()
     {
         if (_map.EnemySpawns.Length == 0 || _mapRoster is null)
@@ -3696,7 +3759,7 @@ public partial class WorldScene : Node2D
         GD.Print($"[enemycheck] {_map.Id}：刷怪点 {_map.EnemySpawns.Length}，" +
                  $"档位选中 {_mapRoster.Spawns.Count}，上场 {_enemies.Count}");
 
-        // 每只都要有贴图，否则场上只剩一条血条（原版遇到缺外观会直接抛错）。
+        // 每只都要有贴图，否则场上只剩个看不见的碰撞体（原版遇到缺外观会直接抛错）。
         var blank = _enemies.Where(enemy => !enemy.Visual.HasArtwork)
             .Select(enemy => enemy.EnemyInfo.Id).ToArray();
         ok &= blank.Length == 0;
@@ -4282,6 +4345,8 @@ public partial class WorldScene : Node2D
         SyncAllies();
         // 状态 HUD 每帧调和（原版 statusHud 的 refresh 挂会话订阅；这里直接按帧，数值没变不重画）。
         _statusHud?.Refresh();
+        // 顶部目标窗：只在能操作时显示，数值没变不重画（原版 setTarget 的签名缓存）。
+        _statusHud?.SetTarget(CanControl() ? CurrentTargetStatus() : null);
 
         if (_autoPress && ++_pressFrames % 8 == 0)
         {
@@ -7696,6 +7761,58 @@ public partial class WorldScene : Node2D
 
     private EnemyNode? FindEnemy(string combatId) =>
         _enemies.FirstOrDefault(enemy => enemy.CombatId == combatId);
+
+    // ── 顶部目标窗（原版 status-hud 的 targetContainer）────────────────────
+
+    /// <summary>
+    /// 顶部目标窗该显示谁（原版 <c>world-combat.targetStatus</c>）：
+    /// 操控者选中的敌人 → 队友控制器正盯着的 → 最近交战的。
+    /// 都找不到就返回空，目标窗整块收起。
+    /// </summary>
+    private TargetStatus? CurrentTargetStatus()
+    {
+        var enemy = TargetOnMap(CombatRuntime.SelectedTargetId(ControlledId))
+                    ?? TargetOnMap(PartySelectedTarget())
+                    ?? TargetOnMap(SummonAwareness.Tactics(ControlledId, ActivePartySlots())
+                        .EngagedTargetIds.FirstOrDefault());
+        return enemy is null ? null : TargetStatusOf(enemy, _mapRoster, _hero?.Level ?? 1);
+    }
+
+    /// <summary>按战斗身份找场上还活着的敌人（原版 <c>targetOnMap</c>：待结算死亡的不算）。</summary>
+    private EnemyNode? TargetOnMap(string? combatId) =>
+        combatId is { Length: > 0 } id ? _enemies.FirstOrDefault(enemy =>
+            enemy.CombatId == id && !enemy.Dead) : null;
+
+    /// <summary>队友控制器当前盯着的敌人；操控者自己的不在这里重复算。</summary>
+    private string? PartySelectedTarget()
+    {
+        foreach (var member in ActivePartySlots())
+        {
+            if (member == ControlledId) continue;
+            if (CombatRuntime.SelectedTargetId(member) is { Length: > 0 } target) return target;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 一只敌人的目标窗数值：名字与等级取内容定义，血量取场上实例，
+    /// 等级按关卡带出的标记从名册快照里读（决定名字颜色）。
+    /// </summary>
+    private static TargetStatus TargetStatusOf(EnemyNode enemy, WorldEnemyRoster? roster, int playerLevel)
+    {
+        var snapshot = enemy.SpawnKey is { Length: > 0 } key
+            ? roster?.EnemySnapshot(key, enemy.EnemyInfo, playerLevel)
+            : null;
+
+        return new TargetStatus(
+            enemy.SpawnKey ?? enemy.CombatId,
+            enemy.EnemyInfo.Name,
+            snapshot?.Level ?? enemy.Fighter.Level,
+            enemy.Health,
+            snapshot?.MaxHealth ?? enemy.Fighter.MaxHealth,
+            snapshot?.SceneLevel ?? false);
+    }
 
     private Fighter? FindFighter(string id)
     {

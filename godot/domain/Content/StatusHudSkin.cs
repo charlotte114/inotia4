@@ -10,6 +10,35 @@ public sealed class StatusHudSkin
     [JsonPropertyName("player")] public StatusPanelSkin Player { get; init; } = new();
 
     [JsonPropertyName("member")] public StatusMemberSkin Member { get; init; } = new();
+
+    /// <summary>顶部正中那块目标窗：怪物名 + 一条血槽。</summary>
+    [JsonPropertyName("target")] public StatusTargetSkin Target { get; init; } = new();
+
+    /// <summary>目标名按「等级差」取色，从大到小第一条命中的生效。</summary>
+    [JsonPropertyName("levelColors")] public StatusLevelColorSkin[] LevelColors { get; init; } = [];
+
+    /// <summary>低等级名色（原版字段；实际取色回退到白色，见 <c>StatusTargetRules.NameColor</c>）。</summary>
+    [JsonPropertyName("lowestLevelColor")] public string LowestLevelColor { get; init; } = "#ffffff";
+}
+
+/// <summary>目标窗：整块宽高、名字矩形与血槽。</summary>
+public sealed class StatusTargetSkin
+{
+    [JsonPropertyName("width")] public float Width { get; init; }
+
+    [JsonPropertyName("height")] public float Height { get; init; }
+
+    [JsonPropertyName("name")] public StatusRectSkin Name { get; init; } = new();
+
+    [JsonPropertyName("gauge")] public StatusGaugeSkin Gauge { get; init; } = new();
+}
+
+/// <summary>目标名配色：等级差达到 <see cref="MinDifference"/> 就用这条颜色。</summary>
+public sealed class StatusLevelColorSkin
+{
+    [JsonPropertyName("minDifference")] public int MinDifference { get; init; }
+
+    [JsonPropertyName("color")] public string Color { get; init; } = "#ffffff";
 }
 
 /// <summary>一块面板（大面板与队友面板同构）：框、头像位、等级位与三条槽。</summary>

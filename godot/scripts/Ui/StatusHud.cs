@@ -4,6 +4,7 @@ using System.Linq;
 using Godot;
 using InotiaStory.Domain.Combat;
 using InotiaStory.Domain.Content;
+using InotiaStory.Domain.Ui;
 
 namespace InotiaStory.Ui;
 
@@ -12,9 +13,10 @@ public sealed record StatusMemberValues(int Level, int Health, int MaxHealth, in
     int Experience, int NextLevelExperience);
 
 /// <summary>
-/// 世界内状态 HUD（原版 <c>ui/phaser/status-hud.ts</c>）：左上主角大面板 + 其余成员的
-/// 队友面板。点队友面板切换操控者（原版 onSelect → world-combat.switchControl）；
-/// 大面板点击只找回焦点。目标窗口与状态图标（buffIcons）未迁，见 PORTING.md。
+/// 世界内状态 HUD（原版 <c>ui/phaser/status-hud.ts</c>）：右上主角大面板 + 其余成员的
+/// 队友面板，以及顶部正中的目标窗（怪物名 + 血槽）。点队友面板切换操控者
+/// （原版 onSelect → world-combat.switchControl）；大面板点击只找回焦点。
+/// 状态图标（buffIcons）未迁，见 PORTING.md。
 /// </summary>
 public sealed partial class StatusHud : Control
 {
@@ -63,6 +65,7 @@ public sealed partial class StatusHud : Control
     public override void _Ready()
     {
         MouseFilter = MouseFilterEnum.Ignore;
+        BuildTargetPanel();
         BuildPlayerPanel();
         // 队友面板：槽位数就是上限（原版 member.slots），先建好、按需显隐。
         foreach (var _ in _skin.Member.Slots)
@@ -87,6 +90,10 @@ public sealed partial class StatusHud : Control
         _playerRoot.Position = new Vector2(960f - playerEdge * size, 0f);
         _playerRoot.Scale = new Vector2(size, size);
 
+        // 目标窗横向居中、贴屏幕顶边（原版 (width - target.width * size) / 2, top）。
+        _targetRoot.Position = new Vector2((960f - _skin.Target.Width * size) / 2f, 0f);
+        _targetRoot.Scale = new Vector2(size, size);
+
         // 队友列从大面板下缘往下排（原版 memberColumnLayout：行距先压缩、最后压缩面板）。
         var count = _panels.Count(panel => panel.Root.Visible);        var columnGap = 10f * size;
         var rowGap = 8f * size;
@@ -107,6 +114,75 @@ public sealed partial class StatusHud : Control
             panel.Root.Position = new Vector2(960f - memberEdge * columnScale, top);
             top += row + gap;
         }
+    }
+
+    // ── 顶部目标窗 ────────────────────────────────────────────────────────
+
+    private Control _targetRoot = null!;
+    private Label _targetName = null!;
+    private Gauge _targetGauge = null!;
+    private string _targetSignature = string.Empty;
+
+    /// <summary>
+    /// 顶部正中的目标窗（原版 <c>targetContainer</c>）：怪物名 + 一条血槽，
+    /// 名字按「目标等级 - 主角等级」取色。没有目标时整块隐藏。
+    /// </summary>
+    private void BuildTargetPanel()
+    {
+        var layout = _skin.Target;
+        _targetRoot = new Control
+        {
+            Name = "Target",
+            Size = new Vector2(layout.Width, layout.Height),
+            MouseFilter = MouseFilterEnum.Ignore,
+            Visible = false,
+        };
+        AddChild(_targetRoot);
+
+        // 原版：setOrigin(.5, 0) 摆在名字矩形中心点上；Godot 用居中对齐的等宽文本框代。
+        var (anchorX, anchorY) = StatusTargetRules.NameAnchor(_skin);
+        _targetName = HudText(18);
+        _targetName.Position = new Vector2(anchorX - layout.Name.Width / 2f, anchorY);
+        _targetName.Size = new Vector2(layout.Name.Width, layout.Name.Height);
+        _targetName.VerticalAlignment = VerticalAlignment.Top;
+        _targetName.AddThemeColorOverride("font_color", Colors.White);
+        _targetRoot.AddChild(_targetName);
+
+        _targetGauge = new Gauge(layout.Gauge, part => _skin.Assets.GetValueOrDefault($"target-{part}"), _texture);
+        _targetRoot.AddChild(_targetGauge.Fill);
+        _targetRoot.AddChild(_targetGauge.Start);
+        _targetRoot.AddChild(_targetGauge.End);
+    }
+
+    /// <summary>自检用：目标窗现在有没有显示。</summary>
+    public bool TargetVisible => _targetRoot.Visible;
+
+    /// <summary>自检用：目标窗上的名字文本（应为「名字 (Lv.等级)」）。</summary>
+    public string TargetText => _targetName.Text;
+
+    /// <summary>自检用：目标血槽当前的填充宽度。</summary>
+    public float TargetFillWidth => _targetGauge.Width;
+
+    /// <summary>
+    /// 写顶部目标窗（原版 <c>setTarget</c>）：签名没变就不重画——血条每帧都在调和。
+    /// <c>null</c> 表示当前没有要显示的目标。
+    /// </summary>
+    public void SetTarget(TargetStatus? target)
+    {
+        var playerLevel = _readControlled?.Invoke().Level ?? 1;
+        var signature = target is null
+            ? string.Empty
+            : $"{target.Id}|{target.Name}|{target.Level}|{target.Health}/{target.MaxHealth}|{target.SceneLevel}|{playerLevel}";
+        if (signature == _targetSignature) return;
+        _targetSignature = signature;
+
+        _targetRoot.Visible = target is not null;
+        if (target is null) return;
+
+        _targetName.Text = $"{target.Name} (Lv.{target.Level})";
+        var color = StatusTargetRules.NameColor(_skin, playerLevel, target);
+        _targetName.AddThemeColorOverride("font_color", color is null ? Colors.White : new Color(color));
+        _targetGauge.Update(target.Health, target.MaxHealth);
     }
 
     // ── 大面板 ────────────────────────────────────────────────────────────
@@ -296,6 +372,9 @@ public sealed partial class StatusHud : Control
             layout.X + layout.FillOffset + layout.FillWidth, layout.EndWidth);
 
         private float _width = -1f;
+
+        /// <summary>当前填充宽度；自检用它核对血槽比例。</summary>
+        public float Width => _width;
 
         private static TextureRect Part(StatusGaugeSkin layout, Func<string, string?> assetPath,
             Func<string, Texture2D?> texture, string part, float x, float width)

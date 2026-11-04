@@ -8,17 +8,13 @@ using InotiaStory.Domain.World;
 namespace InotiaStory.Scenes;
 
 /// <summary>
-/// 一个可战斗的敌人：在普通人物之上加了生命值、受击闪红和头顶血条。
-/// 数值来自 battle.json，命中结算交给领域层的 <see cref="HitResolver"/>。
+/// 一个可战斗的敌人：在普通人物之上加了生命值。数值来自 battle.json，
+/// 命中结算交给领域层的 <see cref="HitResolver"/>。
+///
+/// 原版不给敌人画头顶血条：要看的血在屏幕正中的目标窗里（见 <c>StatusHud</c> 的 target）。
 /// </summary>
 public partial class EnemyNode : ActorNode
 {
-    private const float BarWidth = 26f;
-    private const float BarHeight = 4f;
-    private const float BarOffsetY = -52f;
-
-    /// <summary>血条与贴图顶端之间的空隙（局部像素，会随镜头缩放）。</summary>
-    private const float BarGap = 6f;
 
     /// <summary>战斗数值来源。不叫 Definition 是因为基类已经用它表示外观定义。</summary>
     public EnemyDefinition EnemyInfo { get; private set; } = new();
@@ -35,8 +31,6 @@ public partial class EnemyNode : ActorNode
         Fighter = fighter ?? definition.ToFighter();
         Health = Fighter.MaxHealth;
         Setup(definition.Actor, textures);
-        // 换片段会改帧尺寸与脚点偏移，血条要跟着重画。
-        Visual.AnimationChanged += QueueRedraw;
     }
 
     /// <summary>
@@ -186,26 +180,7 @@ public partial class EnemyNode : ActorNode
 
         var applied = Math.Min(damage, Health);
         Health -= applied;
-        QueueRedraw();
         // 受击闪白由颜色矩阵那一套负责（原版 <c>statusColors.flash</c>），这里不再另做闪红。
         return applied;
-    }
-
-    public override void _Draw()
-    {
-        if (Fighter.MaxHealth <= 0) return;
-
-        // 血条挂在贴图顶上：贴图偏移按锚点算（脚点在节点原点），所以不能写死 -52，
-        // 否则大个子的血条会压在身子里、小个子又会飘在半空。
-        var top = Visual is null ? BarOffsetY : Visual.Offset.Y - BarGap;
-
-        DrawRect(new Rect2(-BarWidth / 2f, top, BarWidth, BarHeight), new Color(0f, 0f, 0f, 0.65f));
-
-        var ratio = Mathf.Clamp((float)Health / Fighter.MaxHealth, 0f, 1f);
-        if (ratio <= 0f) return;
-
-        DrawRect(
-            new Rect2(-BarWidth / 2f + 1f, top + 1f, (BarWidth - 2f) * ratio, BarHeight - 2f),
-            new Color(0.86f, 0.22f, 0.22f));
     }
 }
