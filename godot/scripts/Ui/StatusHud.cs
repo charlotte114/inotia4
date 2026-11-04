@@ -395,8 +395,9 @@ public sealed partial class StatusHud : Control
 
         public void Update(int value, int max)
         {
-            // 原版 gaugeFillWidth：比例取整、空槽整条隐藏。
-            var width = max <= 0 ? 0f : layout.FillWidth * Math.Clamp((float)value / max, 0f, 1f);
+            // 原版 gaugeFillWidth：floor 取整、空槽整条隐藏。不取整的话 fill 与
+            // end 段的交界落在小数位置，光栅化后会出现 1px 的缝。
+            var width = max <= 0 ? 0f : MathF.Floor(layout.FillWidth * Math.Clamp((float)value / max, 0f, 1f));
             if (MathF.Abs(width - _width) < 0.5f) return;
             _width = width;
             Fill.Size = new Vector2(width, layout.Height);

@@ -251,14 +251,16 @@ internal static class PanelGfx
     {
         Skin(texture, CommonButton.Image, width, height, button);
 
+        // 原版按下层走 glBlendFunc(SRC_ALPHA, ONE)（叠加混合）。Godot 的材质不会
+        // 从父节点继承，所以必须把材质直接放到画皮节点上，挂在空壳上不生效。
+        var addBlend = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
         var pressed = new Control
         {
             MouseFilter = Control.MouseFilterEnum.Ignore,
             Visible = selected,
-            Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
         };
         button.AddChild(pressed);
-        Skin(texture, CommonButton.Pressed, width, height, pressed);
+        Skin(texture, CommonButton.Pressed, width, height, pressed, addBlend);
         button.ButtonDown += () => pressed.Visible = true;
         button.ButtonUp += () => pressed.Visible = selected;
         button.MouseExited += () => pressed.Visible = selected;
@@ -266,43 +268,41 @@ internal static class PanelGfx
     }
 
     private static void Skin(Func<string, Texture2D?> texture, string path, float width, float height,
-        Control parent)
+        Control parent, Material? material = null)
     {
         if (texture(path) is not { } source) return;
 
-        var sourceWidth = source.GetWidth();
         var sourceHeight = source.GetHeight();
         const float cap = CommonButton.Cap;
         var scale = Math.Min(height / sourceHeight, width / (cap * 2f));
         var span = width / scale;
         var top = (height - sourceHeight * scale) / 2f;
 
-        Piece(0f, cap, 0f, cap * scale);
-        Piece(cap, sourceWidth - cap * 2f, cap * scale, (span - cap * 2f) * scale);
-        Piece(sourceWidth - cap, cap, (span - cap) * scale, cap * scale);
-        return;
-
-        void Piece(float sourceX, float pieceWidth, float left, float displayWidth)
+        // 原版 WebGL 用 Phaser 的 nineslice 一次画完，没有拼接缝；拆成三张
+        // TextureRect 的话相邻边界各自光栅化，浮点缩放下会露出 1px 的暗缝
+        // （选中态的亮图上特别明显）。NinePatchRect 同样一次绘制， margins
+        // 以纹理像素给出，整个节点按 scale 缩放，几何与原版一致。
+        var root = new Control
         {
-            var atlas = new AtlasTexture
-            {
-                Atlas = source,
-                Region = new Rect2(sourceX, 0f, pieceWidth, sourceHeight),
-            };
-            var rect = new TextureRect
-            {
-                Texture = atlas,
-                Position = new Vector2(left, top),
-                Size = new Vector2(displayWidth, sourceHeight * scale),
-                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                StretchMode = TextureRect.StretchModeEnum.Scale,
-                MouseFilter = Control.MouseFilterEnum.Ignore,
-            };
-            parent.AddChild(rect);
-            // 同 Image()：入树会把 Size 按最小尺寸重算，挂上去之后再定一次。
-            rect.Position = new Vector2(left, top);
-            rect.Size = new Vector2(displayWidth, sourceHeight * scale);
-        }
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Position = new Vector2(0f, top),
+            Scale = new Vector2(scale, scale),
+            Size = new Vector2(span, sourceHeight),
+        };
+        parent.AddChild(root);
+
+        var patch = new NinePatchRect
+        {
+            Texture = source,
+            Position = Vector2.Zero,
+            Size = new Vector2(span, sourceHeight),
+            PatchMarginLeft = (int)cap,
+            PatchMarginRight = (int)cap,
+            AxisStretchHorizontal = NinePatchRect.AxisStretchMode.Stretch,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Material = material,
+        };
+        root.AddChild(patch);
     }
 
     /// <summary>
