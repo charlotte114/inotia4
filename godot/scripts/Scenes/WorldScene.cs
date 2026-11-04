@@ -1267,6 +1267,13 @@ public partial class WorldScene : Node2D
     /// <summary>剧本演出期间冻结走位与开战，只让镜头和对话框动。</summary>
     private bool _storyPlaying;
 
+    /// <summary>
+    /// 刚被击败、还没匹配到剧本的敌人 id。原版 <c>session.subscribeDefeats</c> 在这里
+    /// 上报 <c>battle</c> / <c>defeat:&lt;敌人&gt;</c>；演出中先记下，等收尾后照常触发，
+    /// 与原版把这次 occurrence 排队的语义一致。
+    /// </summary>
+    private readonly List<string> _pendingDefeats = [];
+
     /// <summary>无头验证用：剧本自动翻页，不等按键也不等动画。</summary>
     private bool _autoStory;
 
@@ -9135,6 +9142,13 @@ public partial class WorldScene : Node2D
         _audio?.MonsterDeath(enemy.EnemyInfo.Id);
         GD.Print($"[arena] 击倒 {enemy.EnemyInfo.Name}");
 
+        // 原版 session.subscribeDefeats → director.notify('battle', 'defeat:<敌人>')。
+        // 只有确实存在未播过的对应剧本才记，避免普通怪击杀把这张表越堆越大。
+        var defeatKey = $"defeat:{enemy.EnemyInfo.Id}";
+        if (_loader.Campaign.EventTable.Triggers.Any(trigger =>
+                trigger.Source == "battle" && trigger.Key == defeatKey && !_journal.EventStarted(trigger.Id)))
+            _pendingDefeats.Add(enemy.EnemyInfo.Id);
+
         // 名册里的怪要记死亡：一次性生成点记永久死亡，其余按 60 秒复活计时
         // （原版 session.enemyDefeated 的记状态部分；任务事实与奖励仍走下面既有的通路）。
         var spawn = enemy.SpawnKey is { Length: > 0 } key ? _mapRoster?.Source(key) : null;
@@ -9613,7 +9627,10 @@ public partial class WorldScene : Node2D
             InvolvesControlled: casterControlled || isPlayer);
 
         var plan = CombatFeedback.Plan(feedback);
-        _feedbackView.Show(feedback, target, CombatFeedback.Select(feedback, definition, _random.NextDouble), plan);
+        _feedbackView.Show(feedback, target,
+            CombatFeedback.Select(feedback, definition, _random.NextDouble,
+                _displaySettings?.CriticalDecorations ?? true),
+            plan);
 
         // 受击闪白（原版 <c>statusColors.flash</c>）：亮一帧。
         if (plan.Flash) target.Visual.FlashStatus();
@@ -11373,6 +11390,8 @@ public partial class WorldScene : Node2D
             if (trigger.Condition.ValueKind == JsonValueKind.Object && !_story.Evaluate(trigger.Condition)) continue;
 
             _journal.MarkEventStarted(trigger.Id);
+            if (trigger.Source == "battle" && trigger.Key.StartsWith("defeat:", StringComparison.Ordinal))
+                _pendingDefeats.Remove(trigger.Key["defeat:".Length..]);
             GD.Print($"[trigger] {trigger.Id}（{trigger.Source}）→ {trigger.Script}");
             PlayStory(trigger.Script, trigger.Id);
             return;
@@ -11417,8 +11436,13 @@ public partial class WorldScene : Node2D
             }
 
             case "battle":
-                // 战斗中触发（敌人血量、召唤物等）要等仇恨与技能系统。
-                return false;
+            {
+                // 原版在击败时上报 `defeat:<敌人>`；演出中先排队，收尾后由这里匹配。
+                const string defeatPrefix = "defeat:";
+                if (!trigger.Key.StartsWith(defeatPrefix, StringComparison.Ordinal)) return false;
+                if (trigger.Map.Length > 0 && trigger.Map != _map.Id) return false;
+                return _pendingDefeats.Contains(trigger.Key[defeatPrefix.Length..]);
+            }
 
             default:
             {
