@@ -55,7 +55,8 @@ public static class PartyCombat
 
         void Add(string attribute, int? value)
         {
-            if (value is not > 0) return;
+            // 原版是 `if(value)`：0 与缺省不加，负值照样加入。
+            if (value is null or 0) return;
             result.Add(new AttributeModifier
             {
                 Attribute = attribute,

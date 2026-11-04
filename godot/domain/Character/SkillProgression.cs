@@ -100,6 +100,14 @@ public class SkillConfiguration
             if (current.GetValueOrDefault(id) != level) throw new ArgumentException("技能等级只能通过学习改变");
         }
 
+        // 原版以职业技能表为准逐项比对：缺键是 undefined，连 0 级也不相等，因此同样拒绝。
+        foreach (var id in character.SkillIds)
+        {
+            if (!draft.Levels.TryGetValue(id, out var level) ||
+                level != current.GetValueOrDefault(id))
+                throw new ArgumentException("技能等级只能通过学习改变");
+        }
+
         Loadouts[classId] = draft.Clone();
         MarkChanged();
     }
