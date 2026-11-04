@@ -115,15 +115,19 @@ public partial class QuestPopup : Control
     {
         if (AutoConfirm) return;
 
-        _title.Text = kind == "complete" ? $"任务完成：{quest.Title}" : $"新任务：{quest.Title}";
-        _body.Text = StoryText.Bbcode(quest.Description);
+        // 原版 questPopupContent：标题是 `$A<任务名>$B 获得/完成`，正文接任务时是描述。
+        _title.Text = StoryText.Bbcode(kind == "complete"
+            ? $"$A<{quest.Title}>$B 完成"
+            : $"$A<{quest.Title}>$B 获得");
+        _body.Text = StoryText.Bbcode(kind == "start" ? quest.Description : string.Empty);
 
         if (receipt is not null)
         {
-            // 原版 quest-popup-layout.ts：物品显示名字，数量只在 >1 时带 ×N。
+            // 原版 quest-popup-layout.ts：经验值带冒号，物品显示名字，数量只在 >1 时带 ×N。
+            // 金币在原版是弹窗里单独一栏（带货币图标）；这里没有图标宿主，仍按文本行给出数值。
             var lines = new List<string>();
-            if (receipt.Experience > 0) lines.Add($"经验值 {receipt.Experience}");
-            if (receipt.Money > 0) lines.Add($"金币 {receipt.Money}");
+            if (receipt.Experience > 0) lines.Add($"经验值: {receipt.Experience}");
+            if (receipt.Money > 0) lines.Add($"金币: {receipt.Money}");
             foreach (var item in receipt.Items)
             {
                 var name = ItemName?.Invoke(item.Item) ?? item.Item;
@@ -131,7 +135,7 @@ public partial class QuestPopup : Control
             }
 
             if (lines.Count > 0)
-                _body.Text += $"\n[color=#f2c14e]—— 奖励 ——————\n{string.Join("\n", lines)}[/color]";
+                _body.Text = StoryText.Bbcode(string.Join("\n", lines));
         }
 
         Recenter();

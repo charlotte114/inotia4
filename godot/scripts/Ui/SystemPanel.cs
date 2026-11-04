@@ -671,10 +671,20 @@ public partial class SystemPanel : Control
             Position = new Vector2(60f, 82f),
             Size = new Vector2(width - 120f, 40f),
             Text = initial,
-            MaxLength = 24,
+            MaxLength = SaveGameStore.SaveNameMaxLength,
             Alignment = HorizontalAlignment.Center,
         };
         edit.AddThemeFontSizeOverride("font_size", 20);
+        // 原版输入时就过滤：玩家不会先看到会被悄悄丢掉的字符。
+        edit.TextChanged += value =>
+        {
+            var filtered = SaveGameStore.SanitizeSaveName(value);
+            if (filtered != value)
+            {
+                edit.Text = filtered;
+                edit.CaretColumn = filtered.Length;
+            }
+        };
         box.AddChild(edit);
 
         PanelGfx.NativeImageButton(context.Texture, context.Asset, "message-yes",

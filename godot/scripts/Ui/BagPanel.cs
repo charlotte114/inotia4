@@ -323,7 +323,12 @@ public partial class BagPanel : Control
     {
         if (_context is not { } context || _shortcutEdit is not { } edit) return;
 
-        context.Bar.Assign(edit.Page, slot, new ShortcutEntry(edit.Kind, edit.Id));
+        // 技能槽再点一次就是取消；物品沿用原版行为，点击只重新落格。
+        var current = context.Bar.Page(edit.Page)[slot];
+        var same = edit.Kind == ShortcutEntry.SkillKind &&
+                   current is { Kind: ShortcutEntry.SkillKind } &&
+                   current.Id == edit.Id;
+        context.Bar.Assign(edit.Page, slot, same ? null : new ShortcutEntry(edit.Kind, edit.Id));
         context.Changed?.Invoke();
         Render();
     }
@@ -546,7 +551,9 @@ public partial class BagPanel : Control
     {
         var ids = new List<string>();
         if (_itemResult is { } result)
-            ids.AddRange(ItemDetailLines.ResultDetails(result, context.Items, id => id, id => id));
+            ids.AddRange(ItemDetailLines.ResultDetails(result, context.Items,
+                id => context.Skills.Skills.GetValueOrDefault(id)?.Name ?? id,
+                id => context.ClassNames.GetValueOrDefault(id) ?? id));
 
         string? selectedId = null;
         if (ids.Count == 0 && _selectedItem is { } candidate && context.Bag.Get(candidate) is { } existing)
@@ -960,7 +967,8 @@ public partial class BagPanel : Control
         if (context.Bag.Get(entryId) is not { } entry) return;
 
         // 丢在另一件物品上：能用就用掉（药水抹在装备上、卷轴点在装备上）。
-        if (target.EntryId is not null && target.Cell is not null && context.Bag.CanApply(entryId, target.EntryId))
+        // 装备槽的落点没有格子编号，同样算「另一件物品」。
+        if (target.EntryId is not null && context.Bag.CanApply(entryId, target.EntryId))
         {
             ApplyItem(context, entryId, target.EntryId);
             return;
