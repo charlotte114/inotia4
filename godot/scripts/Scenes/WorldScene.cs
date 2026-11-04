@@ -10459,8 +10459,8 @@ public partial class WorldScene : Node2D
 
     private bool Move(Vec2 step)
     {
-        // 原版玩家移动按角色碰撞盒判（`canMove` + `collisionAt`），不是地形半径：
-        // 只用地形半径会让脚点贴到墙里半个身子。
+        // 原版玩家移动由 arcade-movement 决定判定口径：单步超过半个碰撞盒才查整盒，
+        // 平时走 4 像素的窄足底。把碰撞盒一起传进去，由求解器按位移大小选口径。
         var box = _player.Definition.Collision;
         var applied = MovementSolver.Step(_grid, _position, step,
             body: new Rect(box.X, box.Y, box.Width, box.Height));

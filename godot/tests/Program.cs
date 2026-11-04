@@ -92,11 +92,38 @@ run.Case("斜走被挡住一轴时，另一轴仍然滑出去", () =>
     run.Equal(0f, moved.X, "横轴应被墙挡住");
     run.Equal(4f, moved.Y, "纵轴应照常前进");
 
-    // 角色碰撞盒版（原版 canMove + collisionAt）：16 宽的身体在脚点 24 时右缘已贴墙。
-    var boxed = MovementSolver.Step(grid, new Vec2(24, 8), new Vec2(4, 4),
+    // 原版 arcade-movement：单步不超过半个碰撞盒时走窄足底（TERRAIN_RADIUS=4），
+    // 只有跨过半格才升级成整盒。所以 4 像素的一步按足底判，脚点能贴到墙边。
+    var small = MovementSolver.Step(grid, new Vec2(24, 8), new Vec2(4, 4),
         body: new Rect(-8, -8, 16, 16));
-    run.Equal(0f, boxed.X, "碰撞盒碰墙时横轴同样被挡");
+    run.Equal(4f, small.X, "小步走窄足底，脚点能贴到墙边");
+    run.Equal(4f, small.Y, "纵轴照常");
+
+    // 一步跨过半格才按整盒判：16 宽的身体在脚点 24 时右缘已贴墙。
+    var boxed = MovementSolver.Step(grid, new Vec2(24, 8), new Vec2(10, 4),
+        body: new Rect(-8, -8, 16, 16));
+    run.Equal(0f, boxed.X, "大步按整盒判，横轴被挡");
     run.Equal(4f, boxed.Y, "碰撞盒版纵轴照常滑出去");
+});
+
+run.Case("一格高的走廊：小步按窄足底能过去，整盒会卡在半像素上", () =>
+{
+    // 上下两行是墙、中间一行可走——序幕森林里路障旁边那条通道就是这种。
+    var grid = Grid([
+        "#####",
+        ".....",
+        "#####",
+    ]);
+    var body = new Rect(-8, -8, 16, 16);
+
+    // 脚点差 0.3 像素没对齐格心：16×16 的整盒 16.3..32.3 已经压到下面那行墙，
+    // 而窄足底 20.3..28.3 还在中间这一行。原版小步走路走的就是后者。
+    var through = MovementSolver.Step(grid, new Vec2(40, 24.3f), new Vec2(-8, 0), body: body);
+    run.Equal(-8f, through.X, "小步走窄足底，能沿走廊过去");
+
+    // 一步跨过半格就升级成整盒：同样的位置会被那 0.3 像素挡住。
+    var blocked = MovementSolver.Step(grid, new Vec2(40, 24.3f), new Vec2(-12, 0), body: body);
+    run.Equal(0f, blocked.X, "大步按整盒判，半像素偏移也过不去");
 });
 
 run.Case("两个轴都通时整段位移都生效", () =>
