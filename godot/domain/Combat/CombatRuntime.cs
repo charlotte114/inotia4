@@ -309,9 +309,11 @@ public sealed class CombatRuntime
         if (timing.SourceFrames < 1 || !float.IsFinite(timing.FrameDurationMs) || timing.FrameDurationMs <= 0)
             throw new ArgumentException("战斗动作周期无效", nameof(timing));
 
-        var frames = action.Skill is { } skill
+        // 帧数取「普攻等待动作的帧数 → 技能序列长度 → 普攻有效周期」，
+        // 与原版 <c>action.basicAttackWait?.durationFrames ?? …</c> 同序。
+        var frames = action.BasicAttackWait ?? (action.Skill is { } skill
             ? SkillActionRules.SkillSequence(skill.Action, skill.Level ?? 1, timing.SourceFrames).Length
-            : action.BasicAttack!.EffectiveCycleFrames;
+            : action.BasicAttack!.EffectiveCycleFrames);
 
         var id = ++_serial;
         _actions[id] = new RunningAction
@@ -347,7 +349,7 @@ public sealed class CombatRuntime
                 var next = track.Frame + 1;
                 var attack = track.Action.BasicAttack;
                 var duration = attack is not null && !attack.FixedAnimation &&
-                               track.Action.Skill is null
+                               track.Action.Skill is null && track.Action.BasicAttackWait is null
                     ? CombatTempo.AttackCycleFrames(attack.Definition.CycleFrames,
                         track.Action.GetAttackSpeedRate?.Invoke() ?? 1000, attack.StrikeFrame)
                     : track.Frames -
@@ -364,7 +366,8 @@ public sealed class CombatRuntime
                 }
 
                 track.Frame = next;
-                track.FrameWork(next);
+                // 等待动作只占时间，不派发帧内容（原版 <c>if(!track.action.basicAttackWait) track.frameWork(next)</c>）。
+                if (track.Action.BasicAttackWait is null) track.FrameWork(next);
                 if (Paused || _closed) break;
             }
 

@@ -72,6 +72,12 @@ public sealed class CombatAction
 
     public ResolvedBasicAttack? BasicAttack { get; init; }
 
+    /// <summary>
+    /// 动画缺失时的等待帧数（原版 <c>action.basicAttackWait.durationFrames</c>）。
+    /// 非 <c>null</c> 时这一动作只占时间，不派发帧内容也不结算命中。
+    /// </summary>
+    public int? BasicAttackWait { get; init; }
+
     /// <summary>普通普攻每个逻辑帧读取当前攻速；1000 为基础值，固定动画及主动技能不消费。
     /// 原版由表现层的 <c>play</c> 在动作开始时塞进去（<c>action.getAttackSpeedRate = () =&gt; …</c>）。</summary>
     public Func<int>? GetAttackSpeedRate { get; set; }
@@ -627,6 +633,7 @@ public sealed class CombatController
             Skill = skill,
             Charge = charge,
             BasicAttack = basicAttack,
+            BasicAttackWait = selection?.WaitFrames,
             Facing = target is not null && _active.TurnToTarget
                 ? BasicAttackRules.FaceTarget(charge?.Destination ?? caster.Position, target.Position)
                 : _port.Facing(),
@@ -757,7 +764,8 @@ public sealed class CombatController
                     var contactKey = $"{targetId}|{hand ?? "main-hand"}";
                     // 原版这一串条件的优先级是「多击 && 换代」先成立才短路，其余各自独立成立。
                     if ((action.BasicAttack?.Strikes is { Count: > 0 } && generation != _generation) ||
-                        skill is not null || action.BasicAttack?.Definition.Targeting is not null ||
+                        skill is not null || action.BasicAttackWait is not null ||
+                        action.BasicAttack?.Definition.Targeting is not null ||
                         contacted.Contains(contactKey))
                         return;
 

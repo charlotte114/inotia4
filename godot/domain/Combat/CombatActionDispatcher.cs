@@ -255,18 +255,26 @@ public sealed class CombatActionDispatcher(ICombatActionPort port)
                     void Work()
                     {
                         // 抵达回调：过渡给的是落点（非空），原地出手给 null。
-                        void ExecuteAt(string? selectedTargetId, Vec2? center)
+                        // 同一个抵达对象只结算一次——原版在 executeAt 里用 executed 标志挡住重复回调。
+                        Action<Vec2?> ExecuteAt(string? selectedTargetId)
                         {
-                            var request = new SkillUnitsArrival
+                            var executed = false;
+                            return center =>
                             {
-                                Event = units,
-                                SelectedTargetId = selectedTargetId,
-                                ImpactCenter = center,
+                                if (executed) return;
+                                executed = true;
+
+                                var request = new SkillUnitsArrival
+                                {
+                                    Event = units,
+                                    SelectedTargetId = selectedTargetId,
+                                    ImpactCenter = center,
+                                };
+                                var results = ready(request);
+                                if (center is { } spot && results.Count == 0)
+                                    foreach (var effect in skill.Action.Transition?.MissEffects ?? [])
+                                        port.Effect(effect.Effect, "default", spot, effect.Placement, caster.Id);
                             };
-                            var results = ready(request);
-                            if (center is { } spot && results.Count == 0)
-                                foreach (var effect in skill.Action.Transition?.MissEffects ?? [])
-                                    port.Effect(effect.Effect, "default", spot, effect.Placement, caster.Id);
                         }
 
                         if (skill.Action.Transition?.CasterStrikes is { } strikes)
@@ -281,18 +289,20 @@ public sealed class CombatActionDispatcher(ICombatActionPort port)
                                 {
                                     var capturedId = entry.Id;
                                     var capturedPosition = entry.Position;
+                                    var arrive = ExecuteAt(capturedId);
                                     Transition(action, CapturedCombatant(capturedId, capturedPosition),
-                                        spot => ExecuteAt(capturedId, spot));
+                                        spot => arrive(spot));
                                 }
                             }
                             else
                             {
-                                Transition(action, anchor, spot => ExecuteAt(anchor?.Id, spot));
+                                var arrive = ExecuteAt(anchor?.Id);
+                                Transition(action, anchor, spot => arrive(spot));
                             }
                         }
                         else
                         {
-                            ExecuteAt(target?.Id, null);
+                            ExecuteAt(target?.Id)(null);
                         }
 
                         foreach (var effect in units.Dispatch?.CasterEffects ?? []) Visual(effect, "default", caster);

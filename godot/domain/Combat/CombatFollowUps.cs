@@ -43,12 +43,20 @@ public static class CombatFollowUps
 
         var companion = casterId != "player";
         int chance = 0;
+        // 原版用 find 取第一条同类反应；重复登记时仍以先出现的那条为准。
         foreach (var reaction in SkillReactions.LearnedReactions(port.Catalog, loadout.ClassId, loadout.Skills, companion))
         {
             if (reaction is LightningOfHellReaction lightning && kind == "lightning-of-hell")
+            {
                 chance = lightning.ChanceThreshold;
-            else if (reaction is GodOfJusticeReaction justice && kind == "god-of-justice")
+                break;
+            }
+
+            if (reaction is GodOfJusticeReaction justice && kind == "god-of-justice")
+            {
                 chance = justice.ChanceThreshold;
+                break;
+            }
         }
 
         if (!(chance > 0) || (int)Math.Floor(port.Random() * 999) + 1 >= chance) return;
