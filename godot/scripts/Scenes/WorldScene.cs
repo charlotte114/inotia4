@@ -1227,6 +1227,24 @@ public partial class WorldScene : Node2D
     /// <summary>人物脚点的唯一来源；位置变了就写回会话，切图时自然不会丢。</summary>
     private Vec2 _position => _session.Position;
 
+    /// <summary>
+    /// 判定与交互用的位置（原版 <c>controlledPosition</c>）：操控者切给伙伴时，
+    /// 交互、拾取、开箱、出口、触发的判定都跟着伙伴走。
+    /// 会话位置始终是主角的——存档与检查点口径不变（原版 checkpoint.capture 读主角），
+    /// 所以伙伴移动不写 <see cref="_session"/>。
+    /// </summary>
+    private Vec2 ControlPosition
+    {
+        get
+        {
+            var node = ControlledNode();
+            return new Vec2(node.Position.X, node.Position.Y);
+        }
+    }
+
+    /// <summary>操控是否在伙伴身上（原版 controlledId !== 'player'）。</summary>
+    private bool ControllingAlly => ControlledId != PlayerCombatId;
+
     private WalkRoute? _route;
 
     /// <summary>切图后要求方向输入先松开一次，避免按住方向直接走回门口。</summary>
@@ -1655,6 +1673,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--storyblockcheck") >= 0) BeginStoryBlockCheck();
         if (Array.IndexOf(arguments, "--popupcheck") >= 0) BeginPopupCheck();
         if (Array.IndexOf(arguments, "--popupshot") >= 0) BeginPopupShot();
+        if (Array.IndexOf(arguments, "--controlcheck") >= 0) BeginControlCheck();
         if (Array.IndexOf(arguments, "--triggercheck") >= 0) BeginTriggerCheck();
         if (Array.IndexOf(arguments, "--storyflowcheck") >= 0) BeginStoryFlowCheck();
         if (Array.IndexOf(arguments, "--exitdiagnose") >= 0) BeginExitDiagnose();
@@ -2707,9 +2726,113 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 无头验证操控切换（原版 switchControl + heroAi）：把操控切给伙伴 → 主角应被托管 AI
-    /// 拉着跟上来 → 普攻键打给被控的伙伴 → 切回主角。
+    /// 操控伙伴后的判定来源自检（原版 <c>controlledPosition</c>）：交互/拾取/触发跟着被控者走，
+    /// 会话位置保持主角。用例：主角挪出事件区、伙伴瞬移进 event-74 的 repeat 区域
+    /// （条件 quest-57 进行中）→ 剧情要能起演；再把金币掉在伙伴脚边 → 共享钱包收到。
+    /// 判定若还读主角坐标，两条都会失败。
     /// </summary>
+    private async void BeginControlCheck()
+    {
+        _hold = true;
+        var definitionId = _loader.Companions.Definitions
+            .FirstOrDefault(pair => pair.Value.SourceOrDefault == "story").Key;
+        if (definitionId is null)
+        {
+            GD.Print("[controlcheck] 内容里没有伙伴定义");
+            GetTree().Quit(1);
+            return;
+        }
+
+        try
+        {
+            _party?.JoinStory(definitionId);
+        }
+        catch (Exception error)
+        {
+            GD.Print($"[controlcheck] 伙伴入队失败：{error.Message}");
+            GetTree().Quit(1);
+            return;
+        }
+
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        SyncAllies();
+        var ally = _allies.FirstOrDefault();
+        if (ally is null)
+        {
+            GD.Print("[controlcheck] 伙伴实体没有上场");
+            GetTree().Quit(1);
+            return;
+        }
+
+        if (!SwitchControl(ally.MemberId) || ControlledId != ally.MemberId)
+        {
+            GD.Print("[controlcheck] 切换操控失败");
+            GetTree().Quit(1);
+            return;
+        }
+
+        // 主角托管 AI 关掉、挪到地图角落：他不该替伙伴触发/捡起任何东西。
+        _heroAi?.Disable();
+        _session.Moved(new Vec2(40f, 40f), "south");
+        _player.Position = new Vector2(40f, 40f);
+
+        _journal.Apply(QuestCommand.Accept("quest-57", source: "debug"));
+
+        // 注意：剧情收尾会触发 SyncAllies 的每帧签名轮询重建伙伴实体
+        // （原版 syncAllies 轮询同义），所以每个用例前都重新解析节点，
+        // 并且把不经过剧情的拾取用例放在触发用例之前。
+        // ① 金币掉在伙伴脚边：拾取判定必须读伙伴的位置（主角在角落捡不到）。
+        var allyNode = FindAllyNode(ControlledId);
+        if (allyNode is null)
+        {
+            GD.Print("[controlcheck] 伙伴节点丢失");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var moneyBefore = _session.Money;
+        var allyPosition = new Vec2(allyNode.Position.X, allyNode.Position.Y);
+        SpawnLootOnMap(_map.Id, allyPosition.X, allyPosition.Y, [new Drops.DropReward.MoneyDrop(10)]);
+        var picked = false;
+        for (var frame = 0; frame < 300 && !picked; frame++)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+            picked = _session.Money > moneyBefore;
+        }
+
+        // 拾取窗口里会话位置（主角）必须一直钉在角落：伙伴移动不落账。
+        var heroPinned = _position.X == 40f && _position.Y == 40f;
+        GD.Print($"[controlcheck] 伙伴脚边拾取={picked}（金币 {moneyBefore} → {_session.Money}），" +
+                 $"主角位置未被动过={heroPinned}");
+
+        // ② 伙伴瞬移进 event-74 的区域：region 判定同样必须读伙伴的位置。
+        allyNode = FindAllyNode(ControlledId);
+        if (allyNode is null)
+        {
+            GD.Print("[controlcheck] 伙伴节点丢失（触发用例）");
+            GetTree().Quit(1);
+            return;
+        }
+
+        allyNode.Position = new Vector2(240f, 376f);
+        var fired = false;
+        for (var frame = 0; frame < 600 && !fired; frame++)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+            fired = _debugTriggerFires >= 1;
+        }
+
+        // 等这段短戏播完收尾（自动模式几十毫秒）。
+        for (var frame = 0; frame < 600 && _storyPlaying; frame++)
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        var done = _journal.EventDone("event-74");
+        GD.Print($"[controlcheck] 伙伴进区触发={fired}，播完={done}");
+
+        var ok = picked && heroPinned && fired && done;
+        GD.Print($"[controlcheck] 通过={ok}");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
     private async void BeginSwitchCheck()
     {
         var definitionId = _loader.Companions.Definitions
@@ -5246,7 +5369,8 @@ public partial class WorldScene : Node2D
         var target = GetGlobalMousePosition();
         if (!_grid.CanStandOnTerrain(target.X, target.Y)) return;   // 点到墙里就当作没点
 
-        _route = new WalkRoute(_grid, _position, new Vec2(target.X, target.Y), PlayerSpeed);
+        // 谁被操控谁走过去（原版 movement.drive(controlled) 的点击寻路同源）。
+        _route = new WalkRoute(_grid, ControlPosition, new Vec2(target.X, target.Y), PlayerSpeed);
     }
 
     // ── 地图 ──────────────────────────────────────────────────────────────
@@ -9690,7 +9814,7 @@ public partial class WorldScene : Node2D
     /// </summary>
     private void CollectGroundLoot()
     {
-        var picked = _session.GroundLoot.CollectNearby(_map.Id, _position.X, _position.Y,
+        var picked = _session.GroundLoot.CollectNearby(_map.Id, ControlPosition.X, ControlPosition.Y,
             ReceiveGroundReward,
             drop =>
             {
@@ -10023,7 +10147,7 @@ public partial class WorldScene : Node2D
         // 演出期间不响应交互（原版演出时世界冻结；也免得对话框与演出对话抢焦点）。
         if (_storyPlaying) return;
 
-        var controlled = new Vec2(_position.X, _position.Y);
+        var controlled = ControlPosition;
         MapNpc? best = null;
         var bestDistance = float.MaxValue;
         var bestRank = 2;
@@ -10065,8 +10189,8 @@ public partial class WorldScene : Node2D
         // 没朝着就是一下普攻（这里没有普攻，所以直接不开）。
         if (npc.ChestKind is { } chestKind)
         {
-            var facing = _player.Facing;
-            if (!ChestReach.FacesTarget(new Vec2(_position.X, _position.Y), facing,
+            var facing = ControlledNode().Facing;
+            if (!ChestReach.FacesTarget(ControlPosition, facing,
                     new Vec2(npc.Node.Position.X, npc.Node.Position.Y)))
                 return;
             OpenChest(npc, chestKind);
@@ -10076,8 +10200,8 @@ public partial class WorldScene : Node2D
         // 泉水：和宝箱同一条「按攻击键」通路，同样要求正面朝着它（原版 interact() 开头的朝向判定）。
         if (npc.Spring)
         {
-            var facing = _player.Facing;
-            if (!ChestReach.FacesTarget(new Vec2(_position.X, _position.Y), facing,
+            var facing = ControlledNode().Facing;
+            if (!ChestReach.FacesTarget(ControlPosition, facing,
                     new Vec2(npc.Node.Position.X, npc.Node.Position.Y)))
                 return;
             DrinkSpring(npc);
@@ -10180,7 +10304,7 @@ public partial class WorldScene : Node2D
         if (!CanControl() || !chest.Node.Visible) return;
 
         var position = new Vec2(chest.Node.Position.X, chest.Node.Position.Y);
-        if (!ChestReach.CanReach(new Vec2(_position.X, _position.Y), position)) return;
+        if (!ChestReach.CanReach(ControlPosition, position)) return;
 
         var map = _map;
         var level = map.ChestLevel ?? (map.LootLevel > 0 ? map.LootLevel : 1);
@@ -10237,7 +10361,7 @@ public partial class WorldScene : Node2D
     {
         if (!spring.Node.Visible) return;
         var position = new Vec2(spring.Node.Position.X, spring.Node.Position.Y);
-        if (!ChestReach.CanReach(new Vec2(_position.X, _position.Y), position)) return;
+        if (!ChestReach.CanReach(ControlPosition, position)) return;
 
         var effect = SpringRoll.RollEffect(_loader.Springs, spring.ActorId, _random.NextDouble);
         var hero = _session.Hero;
@@ -10609,13 +10733,24 @@ public partial class WorldScene : Node2D
     {
         // 原版玩家移动由 arcade-movement 决定判定口径：单步超过半个碰撞盒才查整盒，
         // 平时走 4 像素的窄足底。把碰撞盒一起传进去，由求解器按位移大小选口径。
-        var box = _player.Definition.Collision;
-        var applied = MovementSolver.Step(_grid, _position, step,
+        // 谁被操控谁挪：伙伴移动不写会话（存档口径始终是主角的，原版
+        // checkpoint.capture 读主角的视觉位置）。
+        var node = ControlledNode();
+        var from = ControlPosition;
+        var box = node.Definition.Collision;
+        var applied = MovementSolver.Step(_grid, from, step,
             body: new Rect(box.X, box.Y, box.Width, box.Height));
         if (applied.X == 0f && applied.Y == 0f) return false;
 
-        _session.Moved(_position + applied, _player.Facing);
-        _player.Position = new Vector2(_position.X, _position.Y);
+        if (ControllingAlly)
+        {
+            node.Position += new Vector2(applied.X, applied.Y);
+        }
+        else
+        {
+            _session.Moved(_position + applied, _player.Facing);
+            _player.Position = new Vector2(_position.X, _position.Y);
+        }
         return true;
     }
 
@@ -10734,14 +10869,15 @@ public partial class WorldScene : Node2D
                 else
                 {
                     allyNode.HaltMotion();
-                    var from = new Vec2(allyNode.Position.X, allyNode.Position.Y);
-                    var box = allyNode.Definition.Collision;
-                    var applied = MovementSolver.Step(_grid, from, axis * (PlayerSpeed * seconds),
-                        body: new Rect(box.X, box.Y, box.Width, box.Height));
-                    var moved = applied.X != 0f || applied.Y != 0f;
-                    if (moved) allyNode.Position = new Vector2(from.X + applied.X, from.Y + applied.Y);
+                    // 移动原语与主角同一条管线（Move 内部按操控者决定挪谁、谁落账）。
+                    var moved = Move(axis * (PlayerSpeed * seconds));
                     allyNode.UpdateMotion(axis, moved);
                 }
+            }
+            else if (_route is not null)
+            {
+                // 点地的寻路目标同样跟着操控者走（原版 movement.route 作用在 controlled 上）。
+                FollowRoute(seconds * 1000f, seconds);
             }
             else
             {
@@ -10754,24 +10890,25 @@ public partial class WorldScene : Node2D
 
     private void FollowRoute(float deltaMs, float seconds)
     {
-        var waypoint = _route!.Next(_position, deltaMs);
+        // 点击寻路推的是当前操控者（原版 movement.drive(controlled)）。
+        var waypoint = _route!.Next(ControlPosition, deltaMs);
 
         if (_route.State != WalkState.Walking)
         {
             if (_route.State == WalkState.Failed) GD.PushWarning($"走位失败：{_route.Error}");
             _route = null;
-            _player.UpdateMotion(Vec2.Zero, false);
+            ControlledNode().UpdateMotion(Vec2.Zero, false);
             return;
         }
 
         if (waypoint is null)
         {
             // 还在分帧搜路，这一帧原地不动。
-            _player.UpdateMotion(Vec2.Zero, false);
+            ControlledNode().UpdateMotion(Vec2.Zero, false);
             return;
         }
 
-        var toTarget = waypoint.Value - _position;
+        var toTarget = waypoint.Value - ControlPosition;
         var distance = toTarget.Length;
         if (distance < 1e-4f) return;
 
@@ -10781,7 +10918,7 @@ public partial class WorldScene : Node2D
         var moved = Move(direction * stepLength);
 
         // 撞到东西时把朝向留给下一次重算，播放待机而不是原地踏步。
-        _player.UpdateMotion(direction, moved);
+        ControlledNode().UpdateMotion(direction, moved);
     }
 
     // ── 出口 ──────────────────────────────────────────────────────────────
@@ -10793,7 +10930,7 @@ public partial class WorldScene : Node2D
     private void UpdateExitLock()
     {
         if (!_exitLocked) return;
-        if (GoalQuery.Distance(_position, _exitLockAnchor) <= ExitLockRadius) return;
+        if (GoalQuery.Distance(ControlPosition, _exitLockAnchor) <= ExitLockRadius) return;
         _exitLocked = false;
     }
 
@@ -10809,7 +10946,7 @@ public partial class WorldScene : Node2D
         {
             // 剧情可以把出口关掉（原版 exitEnabled）：关着的那格踩上去也不走。
             if (_loadingWorld || !_session.StoryWorld.ExitEnabled(_map.Id, exit)) continue;
-            if (!OverlapsFoot(_position, exit)) continue;
+            if (!OverlapsFoot(ControlPosition, exit)) continue;
 
             var spawn = new Vec2(exit.Spawn.X, exit.Spawn.Y);
             LoadMapWithLoading(exit.Destination, spawn, exit.Facing, "正在前往新的地方…", 0f);
@@ -11787,8 +11924,9 @@ public partial class WorldScene : Node2D
 
                 // 与出口同口径：16×16 脚底方框与区域相交就算踩进去，
                 // 否则贴着区域边缘走会漏触发。
-                return _position.X + FootRadius > region.X && _position.X - FootRadius < region.X + region.Width &&
-                       _position.Y + FootRadius > region.Y && _position.Y - FootRadius < region.Y + region.Height;
+                var foot = ControlPosition;
+                return foot.X + FootRadius > region.X && foot.X - FootRadius < region.X + region.Width &&
+                       foot.Y + FootRadius > region.Y && foot.Y - FootRadius < region.Y + region.Height;
             }
 
             case "map-entry":
@@ -11802,7 +11940,7 @@ public partial class WorldScene : Node2D
 
                 foreach (var spot in trigger.Spots)
                     if ((spot.Map.Length == 0 || spot.Map == _map.Id) &&
-                        GoalQuery.Distance(_position, spot.Point) <= nearRadius)
+                        GoalQuery.Distance(ControlPosition, spot.Point) <= nearRadius)
                         return true;
 
                 return false;
