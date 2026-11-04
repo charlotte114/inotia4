@@ -22,7 +22,7 @@ public partial class QuestPopup : Control
     public Func<string, string>? ItemName { get; set; }
 
     private PanelContainer _panel = null!;
-    private Label _title = null!;
+    private RichTextLabel _title = null!;
     private RichTextLabel _body = null!;
     private TaskCompletionSource<bool>? _confirm;
 
@@ -50,9 +50,18 @@ public partial class QuestPopup : Control
         column.AddThemeConstantOverride("separation", 10);
         margin.AddChild(column);
 
-        _title = new Label { Name = "Title", HorizontalAlignment = HorizontalAlignment.Center };
-        _title.AddThemeFontSizeOverride("font_size", 19);
-        _title.AddThemeColorOverride("font_color", new Color(1f, 0.84f, 0.45f));
+        // 标题里有 $A/$B 颜色码，必须是会解析 BBCode 的控件；普通 Label 会把
+        // 「[color=#bf0000]」原样显示出来。
+        _title = new RichTextLabel
+        {
+            Name = "Title",
+            BbcodeEnabled = true,
+            FitContent = true,
+            ScrollActive = false,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+        };
+        _title.AddThemeFontSizeOverride("normal_font_size", 19);
+        _title.AddThemeColorOverride("default_color", new Color(1f, 0.84f, 0.45f));
         column.AddChild(_title);
 
         _body = new RichTextLabel
@@ -116,9 +125,9 @@ public partial class QuestPopup : Control
         if (AutoConfirm) return;
 
         // 原版 questPopupContent：标题是 `$A<任务名>$B 获得/完成`，正文接任务时是描述。
-        _title.Text = StoryText.Bbcode(kind == "complete"
-            ? $"$A<{quest.Title}>$B 完成"
-            : $"$A<{quest.Title}>$B 获得");
+        // RichTextLabel 的对齐走 BBCode，标题居中。
+        var heading = kind == "complete" ? $"$A<{quest.Title}>$B 完成" : $"$A<{quest.Title}>$B 获得";
+        _title.Text = $"[center]{StoryText.Bbcode(heading)}[/center]";
         _body.Text = StoryText.Bbcode(kind == "start" ? quest.Description : string.Empty);
 
         if (receipt is not null)

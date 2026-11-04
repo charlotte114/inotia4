@@ -19,7 +19,7 @@ public partial class ChoiceBox : Control
 
     private PanelContainer _panel = null!;
     private VBoxContainer _options = null!;
-    private Label _prompt = null!;
+    private RichTextLabel _prompt = null!;
     private TaskCompletionSource<string>? _picked;
 
     public override void _Ready()
@@ -41,13 +41,17 @@ public partial class ChoiceBox : Control
         column.AddThemeConstantOverride("separation", 12);
         margin.AddChild(column);
 
-        _prompt = new Label
+        // 提示文字带 $A/$B 颜色码，用 RichTextLabel 才能解析；Label 会显示原始标记。
+        _prompt = new RichTextLabel
         {
             Name = "Prompt",
+            BbcodeEnabled = true,
+            FitContent = true,
+            ScrollActive = false,
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             CustomMinimumSize = new Vector2(420f, 0f),
         };
-        _prompt.AddThemeFontSizeOverride("font_size", 17);
+        _prompt.AddThemeFontSizeOverride("normal_font_size", 17);
         column.AddChild(_prompt);
 
         _options = new VBoxContainer { Name = "Options" };
