@@ -1296,6 +1296,22 @@ public partial class WorldScene : Node2D
     /// </summary>
     private readonly List<string> _pendingDefeats = [];
 
+    /// <summary>
+    /// region／near 触发的在场占用（原版 <c>occupiedRegions</c>）：触发时就占住，
+    /// 人不在区域／身边的那一帧放下占用——repeat 事件「走开再回来还能重开」靠它。
+    /// </summary>
+    private readonly HashSet<string> _triggerOccupancy = [];
+
+    /// <summary>
+    /// quest／choice／event 触发的条件边沿：原版在任务簿／选择值「发生变化」的瞬间
+    /// 派发一次；轮询模型用「条件由不成立变成立」等价——条件一直成立着就不重复起，
+    /// 变回不成立（任务交了、选择改了）再成立时才再触发。
+    /// </summary>
+    private readonly HashSet<string> _triggerConditionHeld = [];
+
+    /// <summary>触发器起演次数（无条件维护）；triggercheck 用它数第二次触发。</summary>
+    internal int _debugTriggerFires;
+
     /// <summary>无头验证用：剧本自动翻页，不等按键也不等动画。</summary>
     private bool _autoStory;
 
@@ -1638,6 +1654,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--switchcheck") >= 0) BeginSwitchCheck();
         if (Array.IndexOf(arguments, "--storyblockcheck") >= 0) BeginStoryBlockCheck();
         if (Array.IndexOf(arguments, "--popupcheck") >= 0) BeginPopupCheck();
+        if (Array.IndexOf(arguments, "--triggercheck") >= 0) BeginTriggerCheck();
         if (Array.IndexOf(arguments, "--storyflowcheck") >= 0) BeginStoryFlowCheck();
         if (Array.IndexOf(arguments, "--exitdiagnose") >= 0) BeginExitDiagnose();
         // --loadingshot：把加载页摆出来配 --shot 截图核对（正常流程它只在切图的一两帧里出现）。
@@ -2425,6 +2442,74 @@ public partial class WorldScene : Node2D
     /// 端到端走一遍「营地 → 影子丛林」：踩进剧情区触发 event-1，让演出自动跑完，
     /// 断言收尾提交后正式世界真的换成 shadow-forest-west（否则玩家会卡在营地出不去）。
     /// </summary>
+    /// <summary>
+    /// 触发器 repeat 自检（event-74：leap-gate-district 的 repeat 区域事件，条件是
+    /// quest-57 进行中）。第一次踩进区域触发、自动播完收尾；原地不动不能重播；
+    /// 走出区域（占用放下）再走回来，同一段戏要能第二次起演——对应原版
+    /// occupiedRegions 加 handled(!repeat && completed) 的组合。
+    /// </summary>
+    private async void BeginTriggerCheck()
+    {
+        // 自动模式播完一段戏就整局退出（--hold 的语义）；这条自检要等第二段，先挂住。
+        _hold = true;
+        _journal.Apply(QuestCommand.Accept("quest-57", source: "debug"));
+
+        // 这段戏自动模式 25ms 就播完，逐帧等 _storyPlaying 会整段错过；
+        // 直接数触发器起演次数。
+        async Task<bool> WaitFire(int count, int frames)
+        {
+            for (var frame = 0; frame < frames; frame++)
+            {
+                await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+                if (_debugTriggerFires >= count) return true;
+            }
+
+            return false;
+        }
+
+        async Task WaitIdle(int frames)
+        {
+            for (var frame = 0; frame < frames; frame++)
+                await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        }
+
+        void Teleport(float x, float y)
+        {
+            _session.Moved(new Vec2(x, y), "south");
+            _player.Position = new Vector2(x, y);
+            _route = null;
+            _combatApproach = null;
+        }
+
+        // 1. 第一次踩进区域。
+        Teleport(240f, 376f);
+        var first = await WaitFire(1, 600);
+        GD.Print($"[triggercheck] 第一次触发={first}");
+
+        // 2. 等这段戏播完收尾（FinishStory 记完成）。
+        for (var frame = 0; frame < 600 && _storyPlaying; frame++)
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        await WaitIdle(30);
+        var doneOnce = _journal.EventDone("event-74");
+        GD.Print($"[triggercheck] 收尾完成={doneOnce}，起演次数={_debugTriggerFires}");
+
+        // 3. 原地再等 60 帧：人还在区域里，占用没放，不应重播。
+        await WaitIdle(60);
+        var replayed = _debugTriggerFires > 1;
+        GD.Print($"[triggercheck] 原地重播={replayed}（应为 False）");
+
+        // 4. 走出区域（释放占用），再走回来。
+        Teleport(240f, 200f);
+        await WaitIdle(30);
+        Teleport(240f, 376f);
+        var second = await WaitFire(2, 600);
+        GD.Print($"[triggercheck] 走开再回来第二次触发={second}，起演次数={_debugTriggerFires}");
+
+        var ok = first && doneOnce && !replayed && second && _debugTriggerFires == 2;
+        GD.Print($"[triggercheck] 通过={ok}");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
     private async void BeginStoryFlowCheck()
     {
         // 自动模式下剧本收尾会自己退出进程（见 FinishStory），这里要自己判，先按住。
@@ -11592,8 +11677,7 @@ public partial class WorldScene : Node2D
     /// 每物理帧检查一次剧情触发器。不能降频：region 触发区可能只有 16 像素宽，
     /// 玩家 133 像素／秒走过去只要 0.12 秒，轮询会整段漏掉。
     /// 593 条事件多数被「已触发」直接跳过，每帧全量检查的开销可以忽略。
-    /// 顺序即内容顺序，先看地点再看条件，谁先满足谁先演；
-    /// 演过的（哪怕只演了一半就中断）不再重复触发。
+    /// 顺序即内容顺序，先看地点再看条件，谁先满足谁先演。
     /// </summary>
     private void UpdateTriggers()
     {
@@ -11603,14 +11687,56 @@ public partial class WorldScene : Node2D
 
         foreach (var trigger in _loader.Campaign.EventTable.Triggers)
         {
-            if (_journal.EventStarted(trigger.Id)) continue;
-            if (!TriggerPlaceMatches(trigger)) continue;
+            // 一次性事件：触发过（哪怕半途中断）或已完成就不再起。
+            // repeat 事件（186 条）由下面的占用表／条件边沿防止反复触发，
+            // 收尾记完成（FinishStory）不影响它们再次出场——原版
+            // handled() 只挡「!repeat && completed」。
+            if (!trigger.Repeat &&
+                (_journal.EventStarted(trigger.Id) || _journal.EventDone(trigger.Id))) continue;
 
-            // 没有 condition 字段的事件是无条件触发（region 类大多如此），
-            // 不能交给 Evaluate——空条件在那边按「不认识」处理。
-            if (trigger.Condition.ValueKind == JsonValueKind.Object && !_story.Evaluate(trigger.Condition)) continue;
+            var place = TriggerPlaceMatches(trigger);
+
+            if (trigger.Source is "region" or "near")
+            {
+                // 原版 occupiedRegions：人不在区域／身边的那一帧放下占用；
+                // repeat 事件「走开再回来还能重开」正是靠这个释放时机。
+                if (!place)
+                {
+                    _triggerOccupancy.Remove(trigger.Id);
+                    continue;
+                }
+
+                if (!_triggerOccupancy.Add(trigger.Id)) continue;
+                // 占用只防「每帧重复上报」，资格（任务进行中之类）还是要过的：
+                // 占着但条件不成立的事件不能起演。
+                if (trigger.Condition.ValueKind == JsonValueKind.Object && !_story.Evaluate(trigger.Condition)) continue;
+            }
+            else if (trigger.Source is "quest" or "choice" or "event")
+            {
+                // 原版由任务簿／选择值的变化派发；轮询模型用条件边沿等价。
+                // 这批事件全部带 condition（内容统计过），无条件的不存在。
+                if (trigger.Condition.ValueKind != JsonValueKind.Object)
+                {
+                    if (!place) continue;
+                }
+                else if (!_story.Evaluate(trigger.Condition))
+                {
+                    _triggerConditionHeld.Remove(trigger.Id);
+                    continue;
+                }
+                else if (!_triggerConditionHeld.Add(trigger.Id))
+                {
+                    // 条件上一帧就成立着：不是「变化」，不派发。
+                    continue;
+                }
+            }
+            else if (!place)
+            {
+                continue;
+            }
 
             _journal.MarkEventStarted(trigger.Id);
+            _debugTriggerFires += 1;
             if (trigger.Source == "battle" && trigger.Key.StartsWith("defeat:", StringComparison.Ordinal))
                 _pendingDefeats.Remove(trigger.Key["defeat:".Length..]);
             GD.Print($"[trigger] {trigger.Id}（{trigger.Source}）→ {trigger.Script}");
