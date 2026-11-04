@@ -396,9 +396,11 @@ public sealed class SaveSlots
     private static int? ReadFormat(JsonObject record)
     {
         if (record["format"] is not JsonValue value) return null;
-        return value.TryGetValue<double>(out var number) && double.IsFinite(number)
-            ? (int)number
-            : null;
+        // 原版只认整数版本号：37.9 这类值不截断成 37，按无效版本处理。
+        if (!value.TryGetValue<double>(out var number) || !double.IsFinite(number) ||
+            number != Math.Truncate(number) || number < int.MinValue || number > int.MaxValue)
+            return null;
+        return (int)number;
     }
 
     /// <summary>摘要校验照原版：classId / mapId 必须是字符串，level 必须是有限数字。</summary>

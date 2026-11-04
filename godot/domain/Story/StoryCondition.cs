@@ -43,8 +43,9 @@ public static class StoryCondition
         switch (StoryType.Of(condition))
         {
             case "always":
-                return !condition.TryGetProperty("value", out var always) ||
-                       always.ValueKind != JsonValueKind.False;
+                // 原版直接返回 condition.value：缺省是 undefined，按假处理。
+                return condition.TryGetProperty("value", out var always) &&
+                       always.ValueKind == JsonValueKind.True;
 
             case "all":
                 foreach (var child in Children(condition))
@@ -96,7 +97,8 @@ public static class StoryCondition
             {
                 var key = StoryType.Text(condition, "key");
                 var actual = context.World(key);
-                if (!condition.TryGetProperty("value", out var wanted)) return actual is not null;
+                // 原版与 condition.value 比较：没有 value 时只有「世界值也不存在」才相等。
+                if (!condition.TryGetProperty("value", out var wanted)) return actual is null;
 
                 return wanted.ValueKind switch
                 {
