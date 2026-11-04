@@ -2475,14 +2475,23 @@ public partial class WorldScene : Node2D
             return;
         }
 
-        _ = _questPopup.ShowAsync(quest, "start");
+        // 先用最长的任务描述（露娜那条 156 字）把窗撑到上限，再用最少的奖励行收窄。
+        // 两个窗的高度必须由各自的文字算出来——沿用上一个窗的高度就会「有时候特别大、
+        // 底下空一大片」，这是实际报过的问题。
+        var longQuest = _loader.Campaign.FindQuest("quest-489") ?? quest;
+        _ = _questPopup.ShowAsync(longQuest, "start");
         for (var frame = 0; frame < 5; frame++)
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
         var panel = _questPopup.GetNode<PanelContainer>("Panel");
         var viewport = GetViewport().GetVisibleRect();
+        var longSize = panel.Size;
         GD.Print($"[popupcheck] 视口 {viewport.Size}，弹窗控件 rect={_questPopup.GetRect()}，" +
-                 $"面板 global={panel.GlobalPosition} size={panel.Size}");
+                 $"长描述窗 global={panel.GlobalPosition} size={longSize}");
+
+        // 玩家点「确定」后弹窗是关着的；下一次弹出要从隐藏状态重新量尺寸。
+        // 这里刻意先关掉，复现真实流程（上一个窗关掉、下一个窗紧接着弹）。
+        _questPopup.Visible = false;
 
         // 奖励行要显示物品名而不是 id（序幕战斗任务的奖励就是 life-potion-xl ×3，
         // 之前弹出来的是一行生料 id）。拿同一任务伪造一份回执核对。
@@ -2507,9 +2516,19 @@ public partial class WorldScene : Node2D
 
             var body = _questPopup.BodyText;
             var named = body.Contains("再生药水（特大） ×3");
+            var shortSize = panel.Size;
+            GD.Print($"[popupcheck] 完成窗 size={shortSize}（长描述窗 {longSize}）");
+
+            // 同宽、各自按内容高、长窗封顶到 437（原版 364×1.2）。
+            var sized = MathF.Abs(shortSize.X - longSize.X) < 1f &&
+                        MathF.Abs(longSize.X - 540f) < 1f &&
+                        longSize.Y <= 437f && longSize.Y >= 180f &&
+                        shortSize.Y < longSize.Y && shortSize.Y >= 180f;
+            GD.Print($"[popupcheck] 尺寸按内容计算={sized}");
+
             var raw = body.Contains("life-potion-xl");
             GD.Print($"[popupcheck] 奖励行显示名称={named}，残留生料 id={raw}");
-            if (!named || raw) { GetTree().Quit(1); return; }
+            if (!named || raw || !sized) { GetTree().Quit(1); return; }
         }
 
         if (!_hold) GetTree().Quit();
