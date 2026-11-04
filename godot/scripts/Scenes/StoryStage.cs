@@ -270,8 +270,12 @@ public partial class StoryStage : Node2D
 
     private void ReleaseMap()
     {
-        foreach (var actor in _actors.Values)
+        // 表里可能残留已经 QueueFree 掉的节点（换位／按 characterId 撤人时被别名或
+        // 重名键漏掉）。访问已释放对象会抛 ObjectDisposedException，把后面的
+        // RevealWorld 一起带走，表现为演出结束后人物看不见、镜头也不跟了。
+        foreach (var actor in _actors.Values.ToList())
         {
+            if (!GodotObject.IsInstanceValid(actor)) continue;
             actor.GetParent()?.RemoveChild(actor);
             actor.Free();
         }
@@ -563,7 +567,11 @@ public partial class StoryStage : Node2D
 
             if (ReferenceEquals(CameraFocus, actor)) CameraFocus = null;
 
-            _actors.Remove(actor.Name);
+            // 不能只按 actor.Name 删：AddChild 会给重名节点自动改名，键和 Name 可能已经不同，
+            // 漏删的条目在 ReleaseMap 里就会变成已释放对象。
+            foreach (var key in _actors.Where(pair => ReferenceEquals(pair.Value, actor))
+                         .Select(pair => pair.Key).ToList())
+                _actors.Remove(key);
             _characterIds.Remove(actor);
             if (actor == _playerActor) _playerActor = null;
 
@@ -819,7 +827,10 @@ public partial class StoryStage : Node2D
         if (target == "player") return;
 
         if (!_actors.TryGetValue(target, out var actor)) return;
-        _actors.Remove(target);
+        // 同一实例可能被登记在多个键下；只删 target 会在收尾时留下已释放对象。
+        foreach (var key in _actors.Where(pair => ReferenceEquals(pair.Value, actor))
+                     .Select(pair => pair.Key).ToList())
+            _actors.Remove(key);
         _characterIds.Remove(actor);
 
         // 镜头正跟着他走的话先松开，否则淡出释放后 _PhysicsProcess 会摸到已释放的对象。

@@ -777,7 +777,7 @@ public partial class WorldScene : Node2D
     private void HandleCombatDefeat()
     {
         // 剧本还在跑（遭遇战败北分支）：等它收尾，别把面板糊在演出上面。
-        if (_storyPlaying || _waitingEncounter is { Length: > 0 })
+        if (_storyPlaying || _storyResumeQueued || _waitingEncounter is { Length: > 0 })
         {
             _defeatPending = true;
             return;
@@ -1268,6 +1268,18 @@ public partial class WorldScene : Node2D
     private bool _storyPlaying;
 
     /// <summary>
+    /// 本局是从存档恢复的。开场剧本只在真正的新局播一次；读档后重播会把
+    /// 玩家先拽回剧情起点、演完再跳回存档位置。
+    /// </summary>
+    private bool _loadedFromSave;
+
+    /// <summary>
+    /// 读档建图这一趟不要写自动档：原版 <c>resumeStory</c> 进场只装载、不再写一遍，
+    /// 否则刚读出来的状态会立刻覆盖自动槽。
+    /// </summary>
+    private bool _skipMapEntryAutoSave;
+
+    /// <summary>
     /// 刚被击败、还没匹配到剧本的敌人 id。原版 <c>session.subscribeDefeats</c> 在这里
     /// 上报 <c>battle</c> / <c>defeat:&lt;敌人&gt;</c>；演出中先记下，等收尾后照常触发，
     /// 与原版把这次 occurrence 排队的语义一致。
@@ -1286,6 +1298,12 @@ public partial class WorldScene : Node2D
     /// 剧本停在 waitEncounter 就交回操作权，清场（或主角倒下）后从这里回填结果续走。
     /// </summary>
     private string? _waitingEncounter;
+
+    /// <summary>
+    /// 遭遇结果已写回、续播已排队但还没开演。这一帧里 <c>_storyPlaying</c> 还是 false，
+    /// 触发器若插进来会起第二段剧情，所以两个入口都要把它当成「演出未收尾」。
+    /// </summary>
+    private bool _storyResumeQueued;
 
     /// <summary>这一次剧本玩完后要记「已完成」的事件 id；遭遇战挂起期间保留，续播结束才落账。</summary>
     private string? _storyOwnerScript;
@@ -4176,6 +4194,14 @@ public partial class WorldScene : Node2D
         GD.Print($"[encounterplay] 续播结束：遭遇状态 {status}，剧本运行中={_story.Active}");
         ok &= status == "won";
 
+        // 收尾后必须回到正式世界：舞台释放、主角与地图可见、能继续操作。
+        // 之前舞台表里残留已释放演员会让收尾抛异常，RevealWorld 被跳过，
+        // 表现就是演出结束后人物看不见、镜头像卡住。
+        var worldVisible = _player.Visible && _mapRoot.Visible;
+        GD.Print($"[encounterplay] 收尾可见性：主角 {_player.Visible}，地图 {_mapRoot.Visible}，" +
+                 $"舞台 {(_stage.Active ? "仍开着" : "已释放")}，可操作 {CanControl()}");
+        ok &= worldVisible && !_stage.Active && CanControl();
+
         GD.Print($"[encounterplay] 通过：{ok}");
         GetTree().Quit(ok ? 0 : 1);
     }
@@ -6027,6 +6053,8 @@ public partial class WorldScene : Node2D
         }
 
         // 从当前帧里直接开演会让演出插进这一帧剩下的逻辑；推到下一帧再续。
+        // 置位后触发器会跳过这一帧的空窗，避免在续播前又起一段新剧情。
+        _storyResumeQueued = true;
         Callable.From(ContinueStory).CallDeferred();
     }
 
@@ -10888,7 +10916,20 @@ public partial class WorldScene : Node2D
     /// 遭遇战打完，接着演结果分支（原版 <c>storyRuntime.encounterResult</c> 恢复 waitEncounter 的运行）。
     /// 导演已经进了结果节点，这里只把「从当前节点往下演」再跑一遍。
     /// </summary>
-    private async void ContinueStory() => await RunStoryLoop();
+    private async void ContinueStory()
+    {
+        // 演出还在跑时不再开第二个循环：两段同时从导演取步，
+        // 后结束的那段会把前一段正在用的舞台释放掉。
+        if (_storyPlaying)
+        {
+            _storyResumeQueued = false;
+            GD.PushWarning("[story] 上一段演出还没收尾，忽略续播");
+            return;
+        }
+
+        _storyResumeQueued = false;
+        await RunStoryLoop();
+    }
 
     /// <summary>
     /// 从导演当前所在的节点往下演到「剧本结束」或「停在遭遇战」。
@@ -10924,7 +10965,19 @@ public partial class WorldScene : Node2D
 
         while (true)
         {
-            var step = _story.Next();
+            StoryStep step;
+            try
+            {
+                step = _story.Next();
+            }
+            catch (Exception error)
+            {
+                // 取步失败也要走下面的收尾：异常逃出 async void 会把 _storyPlaying
+                // 永远留在 true，出口、触发器、交互全部锁死。
+                GD.PushWarning($"[story] 取下一步失败：{error}");
+                break;
+            }
+
             if (step.Kind == StoryStepKind.End)
             {
                 if (step.Note is not null) GD.Print($"[story] 停在：{step.Note}");
@@ -10980,7 +11033,19 @@ public partial class WorldScene : Node2D
         catch (Exception error)
         {
             GD.PushWarning($"[story] 收尾提交失败：{error}");
-            _stage.Release();
+            // 收尾失败也必须把正式世界放回来：舞台释放本身再抛一次的话，
+            // RevealWorld 会跟着被跳过，画面只剩 HUD，人物看不见、镜头也像卡住。
+            try
+            {
+                _stage.Release();
+            }
+            catch (Exception releaseError)
+            {
+                GD.PushWarning($"[story] 舞台释放失败：{releaseError}");
+            }
+
+            RevealWorld();
+            UpdateCameraLimits();
         }
         // 剧本收尾：把正式世界的音轨恢复回去（原版 story-presenter 的 baseline.audio）。
         RestoreStoryAudioBaseline();
@@ -11317,6 +11382,8 @@ public partial class WorldScene : Node2D
         if (!_stage.Active)
         {
             _stage.ReleaseCamera();
+            // stage 演出项会先 HideWorld 再画舞台；舞台没建起来时这里必须把世界放回来。
+            RevealWorld();
             return;
         }
 
@@ -11383,7 +11450,7 @@ public partial class WorldScene : Node2D
     {
         // 演出进行中不再起新剧本：两段演出并行会各自从同一个导演里取步，
         // 先结束的那条会提前收尾提交，后一条就演在已释放的舞台上。
-        if (_storyPlaying || _waitingEncounter is not null) return;
+        if (_storyPlaying || _storyResumeQueued || _waitingEncounter is not null) return;
 
         foreach (var trigger in _loader.Campaign.EventTable.Triggers)
         {
