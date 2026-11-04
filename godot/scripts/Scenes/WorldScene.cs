@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading;
 using System.Threading.Tasks;
 using Godot;
 using InotiaStory.Application;
@@ -1268,6 +1269,15 @@ public partial class WorldScene : Node2D
     private bool _storyPlaying;
 
     /// <summary>
+    /// 本段演出的跳过信号。按下跳过时取消：正在等的计时与走位立刻结束，
+    /// 但这一段剧本照常往下演（原版 <c>playback.skipSignal</c>，与取消整段播放分开）。
+    /// </summary>
+    private CancellationTokenSource? _storySkip;
+
+    /// <summary>右上角的「跳过」按钮（原版 <c>formal-ui-scene</c> 的 skip 钮）。</summary>
+    private SkipButton _skipButton = null!;
+
+    /// <summary>
     /// 本局是从存档恢复的。开场剧本只在真正的新局播一次；读档后重播会把
     /// 玩家先拽回剧情起点、演完再跳回存档位置。
     /// </summary>
@@ -1288,6 +1298,15 @@ public partial class WorldScene : Node2D
 
     /// <summary>无头验证用：剧本自动翻页，不等按键也不等动画。</summary>
     private bool _autoStory;
+
+    /// <summary>
+    /// 自检 <c>--skipstory</c>：剧本开始若干帧后模拟按一次跳过，
+    /// 验证「本该等按键」的演出也能被跳过推完。配合 <c>--story &lt;id&gt;</c> 使用。
+    /// </summary>
+    private bool _skipCheck;
+
+    private bool _skipCheckFired;
+    private int _skipCheckFrames;
 
     /// <summary>剧本里遇到但还没实现的演出类型，演完统一打印，不静默吞掉。</summary>
     private readonly HashSet<string> _unsupportedStoryTypes = [];
@@ -1458,6 +1477,11 @@ public partial class WorldScene : Node2D
         // --autoplay：窗口模式也自动翻页，专门用来在真实走位下验证剧情（卡死只在这种模式出现）。
         _autoStory = DisplayServer.GetName() == "headless" ||
                      Array.IndexOf(OS.GetCmdlineUserArgs(), "--autoplay") >= 0;
+
+        // --skipstory：跳过自检要的正是「本该等按键」的状态，所以不自动翻页；
+        // 演出推进全靠那一次跳过，跳过没接上就会一直等（超时即失败）。
+        _skipCheck = Array.IndexOf(OS.GetCmdlineUserArgs(), "--skipstory") >= 0;
+        if (_skipCheck) _autoStory = false;
 
         var shotIndex = Array.IndexOf(OS.GetCmdlineUserArgs(), "--shot");
         if (shotIndex >= 0)
@@ -4383,10 +4407,23 @@ public partial class WorldScene : Node2D
         // 顶部目标窗：只在能操作时显示，数值没变不重画（原版 setTarget 的签名缓存）。
         _statusHud?.SetTarget(CanControl() ? CurrentTargetStatus() : null);
 
+        // 跳过钮：原版每帧按 ui 状态重算 showSkip，这里同样每帧对一次。
+        if (_skipButton is not null) _skipButton.Visible = CanSkipStory();
+
         if (_autoPress && ++_pressFrames % 8 == 0)
         {
             Input.ParseInputEvent(new InputEventKey { Pressed = true, Keycode = Key.Space });
             Input.ParseInputEvent(new InputEventKey { Pressed = false, Keycode = Key.Space });
+        }
+
+        // 跳过自检：等剧本真开始几帧再按，免得按下时导演还没进入演出。
+        if (_skipCheck && _storyPlaying && !_skipCheckFired && ++_skipCheckFrames >= 30)
+        {
+            _skipCheckFired = true;
+            var visible = CanSkipStory();
+            _story.Skip();
+            GD.Print($"[skipcheck] 第 {_skipCheckFrames} 帧按下跳过：按钮可见={visible}，" +
+                     $"跳过中={_story.Skipping}，节点={_story.NodeId ?? "无"}");
         }
 
         if (_probeFps && ++_frameCounter % 60 == 0)
@@ -10773,6 +10810,12 @@ public partial class WorldScene : Node2D
         _choice = new ChoiceBox { Name = "Choice", AutoPick = _autoStory };
         layer.AddChild(_choice);
 
+        // 跳过钮：原版右上角那枚，只在能跳过时露面（条件见 CanSkipStory）。
+        _skipButton = new SkipButton { Name = "Skip" };
+        _skipButton.Setup(_loader.ControlSkin, path => _textures.Texture(path));
+        _skipButton.Pressed += () => _story.Skip();
+        layer.AddChild(_skipButton);
+
         _questPopup = new QuestPopup
         {
             Name = "QuestPopup",
@@ -10937,12 +10980,38 @@ public partial class WorldScene : Node2D
     /// 停在 <c>waitEncounter</c> 时**不**记事件完成：原版那一段的运行状态是 waiting，
     /// 结果回来后续播，最后才在 <c>end</c> 上落账。
     /// </summary>
+    /// <summary>
+    /// 跳过钮能不能露面。逐项对应原版 <c>showSkip</c> 的条件：演出中、就绪、未挂起、
+    /// 没有立绘／遮罩、不在加载、没战败、没有选项面板、没有任务弹窗、导演允许跳过。
+    /// Godot 版没有立绘与遮罩层，其余照搬；自动演出本来就不等按键，也不出这个钮。
+    /// </summary>
+    private bool CanSkipStory() =>
+        _storyPlaying && !_autoStory && _story.CanSkip &&
+        !_loading.Visible && !_defeatPanel.Visible && !_choice.Visible && !_questPopup.Visible;
+
+    /// <summary>
+    /// 按下跳过：当前这句立刻翻过去，正在等的计时／走位松开。后续台词由
+    /// <see cref="StoryDirector.Skipping"/> 直接略过（原版 <c>skip()</c> 的
+    /// <c>ui.skipDialogue()</c> 与 <c>skipRequest.abort()</c>）。
+    /// </summary>
+    private void OnStorySkipped()
+    {
+        _dialogue.Skip();
+        _storySkip?.Cancel();
+    }
+
     private async Task RunStoryLoop()
     {
         var scriptId = _storyOwnerScript ?? _story.ScriptId ?? string.Empty;
 
         _storyPlaying = true;
         _dialogue.AutoAdvance = _autoStory;
+
+        // 本段演出的跳过通道。跳过只松开当前这一句与正在进行的等待，
+        // 剧本照常往下演；取消整段播放是另一条路径（原版 signal/skipSignal 之分）。
+        _story.Skipped += OnStorySkipped;
+        _storySkip?.Dispose();
+        _storySkip = new CancellationTokenSource();
 
         // 进剧情：先记下正式世界的音轨，再把两条循环轨停掉（原版 audio.enterStory）。
         // 剧情自己按剧本点音乐与音效；收尾时把这一份恢复回去
@@ -11025,6 +11094,9 @@ public partial class WorldScene : Node2D
         }
 
         _dialogue.Close();
+        _story.Skipped -= OnStorySkipped;
+        _storySkip?.Dispose();
+        _storySkip = null;
         _storyPlaying = false;
         try
         {
@@ -11055,6 +11127,13 @@ public partial class WorldScene : Node2D
         if (_waitingEncounter is not null)
         {
             GD.Print($"[story] {scriptId} 停在遭遇战 {_waitingEncounter}，打完再续");
+            // 跳过自检要求剧本一路演到底，停在遭遇战就没验到「跳过能推完演出」。
+            if (_skipCheck)
+            {
+                GD.Print("[skipcheck] 剧本停在遭遇战，自检未跑完");
+                GetTree().Quit(1);
+            }
+
             return;
         }
 
@@ -11092,6 +11171,14 @@ public partial class WorldScene : Node2D
         // 否则永远到不了下一个触发点，自动链路验证就断在半路。
         // --hold：演完留在世界里，配合 --shot 截「剧情之后」的画面（任务指引等）。
         if (_autoStory && !_placementCheck && !_exitCheck && !_hold) GetTree().Quit();
+
+        // 跳过自检：剧本能一路走到这里（含收尾提交）就说明跳过没把演出卡在等待上。
+        if (_skipCheck)
+        {
+            GD.Print($"[skipcheck] 剧本收尾：按下过跳过={_skipCheckFired}，跳过状态={_story.Skipping}，" +
+                     $"舞台={(_stage.Active ? "仍开着" : "已释放")}");
+            GetTree().Quit(_skipCheckFired ? 0 : 1);
+        }
         if (_placementCheck) CompletePlacementCheck();
     }
 
@@ -11145,6 +11232,8 @@ public partial class WorldScene : Node2D
         switch (StoryType.Of(item))
         {
             case "dialogue":
+                // 原版 dialogue()：跳过期间这一句整句不显示、也不等按键。
+                if (_story.Skipping) return;
                 await _dialogue.ShowAsync(
                     StoryType.Text(item, "speaker"),
                     StoryType.Text(item, "text"),
@@ -11152,14 +11241,15 @@ public partial class WorldScene : Node2D
                 return;
 
             case "instant-message":
+                // 跳过期间与对白一样整句略过，否则「跳过」会卡在这条提示上等按键。
+                if (_story.Skipping) return;
                 await _dialogue.ShowAsync(string.Empty, StoryType.Text(item, "text"), true);
                 return;
 
             case "wait":
                 if (!_autoStory)
-                    await ToSignal(
-                        GetTree().CreateTimer(StoryType.Int(item, "durationMs") / 1000.0),
-                        SceneTreeTimer.SignalName.Timeout);
+                    await StoryClock.WaitAsync(this, StoryType.Int(item, "durationMs") / 1000.0,
+                        _storySkip?.Token ?? default);
                 return;
 
             case "fade":
@@ -11173,7 +11263,19 @@ public partial class WorldScene : Node2D
                     foreach (var option in list.EnumerateArray())
                         options.Add((StoryType.Text(option, "label"), StoryType.Text(option, "value")));
 
-                var picked = await _choice.AskAsync(StoryType.Text(item, "prompt"), options);
+                // 选项一露面，跳过就解除（原版 choice() 里 skipping=false）：跳过停在选项处，
+                // 选完之后的台词照常逐句显示。面板开着期间按钮不出现。
+                _story.BeginChoice();
+                string picked;
+                try
+                {
+                    picked = await _choice.AskAsync(StoryType.Text(item, "prompt"), options);
+                }
+                finally
+                {
+                    _story.EndChoice();
+                }
+
                 _story.Choose(picked);
                 return;
             }
@@ -11191,7 +11293,7 @@ public partial class WorldScene : Node2D
                 return;
 
             case "pose":
-                await _stage.PoseAsync(item);
+                await _stage.PoseAsync(item, _storySkip?.Token ?? default);
                 return;
 
             case "show":
@@ -11199,7 +11301,7 @@ public partial class WorldScene : Node2D
                 return;
 
             case "walk":
-                await _stage.WalkAsync(item);
+                await _stage.WalkAsync(item, _storySkip?.Token ?? default);
                 return;
 
             case "parallel":
@@ -11232,7 +11334,17 @@ public partial class WorldScene : Node2D
                     return;
                 }
 
-                await _questPopup.ShowAsync(quest, StoryType.Text(item, "kind", "start"));
+                // 任务弹窗等玩家确认（原版 confirming）：这期间跳过按钮不出现。
+                _story.BeginConfirm();
+                try
+                {
+                    await _questPopup.ShowAsync(quest, StoryType.Text(item, "kind", "start"));
+                }
+                finally
+                {
+                    _story.EndConfirm();
+                }
+
                 return;
             }
 
@@ -11336,9 +11448,9 @@ public partial class WorldScene : Node2D
         _fadeTween = CreateTween();
         _fadeTween.TweenProperty(_fade, "modulate:a", opacity, duration);
 
-        // 用计时器等这段时间，不挂补间的 finished：上一条补间被 Kill 掉时不会发信号，
-        // 挂着等会把整段剧本卡死。补间只负责画面，节奏由计时器保证。
-        await ToSignal(GetTree().CreateTimer(duration), SceneTreeTimer.SignalName.Timeout);
+        // 用可跳过计时等这段时间，不挂补间的 finished：上一条补间被 Kill 掉时不会发信号，
+        // 挂着等会把整段剧本卡死。补间只负责画面，节奏由计时保证（原版 fade 也是可跳过的等待）。
+        await StoryClock.WaitAsync(this, duration, _storySkip?.Token ?? default);
     }
 
     /// <summary>

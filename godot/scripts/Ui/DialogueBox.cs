@@ -114,6 +114,18 @@ public partial class DialogueBox : Control
         StopBlink();
     }
 
+    /// <summary>
+    /// 跳过：当前这一句立刻翻过去。原版 <c>GameUI.skipDialogue()</c> 把 pending 一次
+    /// resolve，对白的分页循环因此直接跳出；后续对白显不显示由导演的跳过状态决定。
+    /// </summary>
+    public void Skip()
+    {
+        if (_advance is null) return;
+        var pending = _advance;
+        _advance = null;
+        pending.TrySetResult(true);
+    }
+
     public override void _UnhandledInput(InputEvent @event)
     {
         if (_advance is null || !Visible) return;

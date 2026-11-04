@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Godot;
 using InotiaStory.Application;
@@ -649,7 +650,7 @@ public partial class StoryStage : Node2D
         if (target == "player") PlayerExit = (PlayerExit.Position, facing);
     }
 
-    public async Task PoseAsync(JsonElement item)
+    public async Task PoseAsync(JsonElement item, CancellationToken token = default)
     {
         var actor = Resolve(StoryType.Text(item, "target"));
         if (actor is null) return;
@@ -676,7 +677,7 @@ public partial class StoryStage : Node2D
             }
             var duration = StoryType.Int(item, "durationMs");
             if (duration > 0)
-                await ToSignal(GetTree().CreateTimer(duration / 1000.0), SceneTreeTimer.SignalName.Timeout);
+                await StoryClock.WaitAsync(this, duration / 1000.0, token);
         }
 
         if (!GodotObject.IsInstanceValid(actor)) return;
@@ -787,7 +788,7 @@ public partial class StoryStage : Node2D
         CameraPoint = null;
     }
 
-    public async Task WalkAsync(JsonElement item)
+    public async Task WalkAsync(JsonElement item, CancellationToken token = default)
     {
         var target = StoryType.Text(item, "target");
         var destination = new Vec2(StoryType.Float(item, "x"), StoryType.Float(item, "y"));
@@ -797,7 +798,7 @@ public partial class StoryStage : Node2D
         var facing = BasicAttackRules.FaceTarget(PositionOf(actor), destination);
         var followCamera = StoryType.Bool(item, "followCamera");
         if (followCamera) Focus(item);
-        await MoveToAsync(target, destination, speed);
+        await MoveToAsync(target, destination, speed, token);
         if (!GodotObject.IsInstanceValid(actor)) return;
         actor.SetFacing(facing);
         if (target == "player") PlayerExit = (PositionOf(actor), facing);
@@ -848,7 +849,7 @@ public partial class StoryStage : Node2D
         tween.TweenCallback(Callable.From(actor.QueueFree));
     }
 
-    private async Task MoveToAsync(string target, Vec2 destination, float speed)
+    private async Task MoveToAsync(string target, Vec2 destination, float speed, CancellationToken token = default)
     {
         var actor = Resolve(target);
         if (actor is null) return;
@@ -870,6 +871,16 @@ public partial class StoryStage : Node2D
             // 剧本可能边走边换幕：ReleaseMap 会立刻释放上一幕的演员，
             // 走位协程必须安静退出，否则下一步访问就是 ObjectDisposedException。
             if (!GodotObject.IsInstanceValid(actor)) return;
+
+            // 跳过：不再等走到，直接落到终点（原版 settle 里的 movement.place(visual, destination)）。
+            // 落点照写、过程省略——看不见的角色走位也只影响位置。
+            if (token.IsCancellationRequested)
+            {
+                actor.Position = new Vector2(destination.X, destination.Y);
+                actor.UpdateMotion(Vec2.Zero, false);
+                if (target == "player") PlayerExit = (destination, actor.Facing);
+                return;
+            }
 
             var current = PositionOf(actor);
             var deltaSeconds = (float)GetPhysicsProcessDeltaTime();

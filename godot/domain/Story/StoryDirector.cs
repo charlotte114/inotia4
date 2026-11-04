@@ -94,6 +94,18 @@ public sealed class StoryDirector
     /// <summary>挂起中的遭遇实例 id；世界提交结果时按它回填。</summary>
     private string? _pendingEncounterId;
 
+    /// <summary>
+    /// 玩家按过跳过：后续对白整句略过、表现等待只结束当前这一次
+    /// （原版 <c>StoryDirector.skipping</c> 与 <c>skipRequest</c>）。
+    /// </summary>
+    private bool _skipping;
+
+    /// <summary>
+    /// 选项或确认面板正开着。原版 <c>choosing</c>／<c>confirming</c> 期间
+    /// <c>canSkip</c> 为假，跳过按钮不出现。
+    /// </summary>
+    private bool _modal;
+
     public StoryDirector(
         CampaignContent campaign, QuestJournal? journal = null,
         Character.Bag? inventory = null, Session? session = null,
@@ -151,8 +163,53 @@ public sealed class StoryDirector
         _chosen = null;
         _pendingEncounter = null;
         _pendingEncounterId = null;
+        // 每段剧本都是新的一次播放：上一段按过的跳过不能带过来
+        // （原版 resetPlayback 在每次 run/trigger 开头复位）。
+        _skipping = false;
+        _modal = false;
         Enter(scriptId, null);
     }
+
+    /// <summary>正在跳过：对白的调用方据此不再逐句显示（原版 <c>skipping</c>）。</summary>
+    public bool Skipping => _skipping;
+
+    /// <summary>
+    /// 现在允许不允许跳过。原版 <c>canSkip</c> 还要求 <c>busy</c>——那一条由场景的
+    /// 「剧本演出中」把关（遭遇等待时 <c>_storyPlaying</c> 已为假）。
+    /// </summary>
+    public bool CanSkip => Active && !_modal;
+
+    /// <summary>真的按下跳过时触发一次；场景据此放开当前对白与正在进行的等待。</summary>
+    public event Action? Skipped;
+
+    /// <summary>
+    /// 跳过。置位后调用方的后续对白直接略过，正在等的那一句与走位由 <see cref="Skipped"/>
+    /// 立刻松开（原版 <c>skip()</c> 同时 abort 表现层的 skipSignal）。
+    /// 重复按不重复触发。
+    /// </summary>
+    public void Skip()
+    {
+        if (!CanSkip || _skipping) return;
+        _skipping = true;
+        Skipped?.Invoke();
+    }
+
+    /// <summary>
+    /// 选项面板登场。原版 <c>choice()</c> 在这里把 <c>skipping</c> 复位、竖起 <c>choosing</c>：
+    /// 跳过停在选项处，选完之后的台词照常逐句显示。
+    /// </summary>
+    public void BeginChoice()
+    {
+        _skipping = false;
+        _modal = true;
+    }
+
+    public void EndChoice() => _modal = false;
+
+    /// <summary>任务／确认弹窗登场（原版 <c>confirming</c>）。这期间不给跳过。</summary>
+    public void BeginConfirm() => _modal = true;
+
+    public void EndConfirm() => _modal = false;
 
     /// <summary>
     /// 记录玩家的选择。演出项里的 <c>choice</c> 展示选项，出口里的 <c>choice</c> 用它查 <c>cases</c>；

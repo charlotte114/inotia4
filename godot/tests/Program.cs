@@ -751,6 +751,82 @@ run.Case("条件不成立时走 otherwise", () =>
     run.Equal("是", StoryType.Text(director.Next().Item, "text"), "已完成就该走 then");
 });
 
+run.Case("剧情跳过：置位后后续对白整句略过，选项处解除", () =>
+{
+    const string json = """
+    {
+      "scripts": {
+        "s": {
+          "entry": "a",
+          "nodes": [
+            { "id": "a", "presentation": [{ "type": "dialogue", "text": "第一句" }], "commands": [], "exit": { "type": "next", "target": { "script": "s", "node": "b" } } },
+            { "id": "b", "presentation": [{ "type": "dialogue", "text": "第二句" }], "commands": [], "exit": { "type": "end" } }
+          ]
+        }
+      },
+      "quests": []
+    }
+    """;
+
+    var campaign = JsonSerializer.Deserialize<CampaignContent>(json)!;
+    var director = new StoryDirector(campaign, new QuestJournal(campaign));
+    var notifications = 0;
+    director.Skipped += () => notifications++;
+
+    director.Start("s");
+    run.Equal("第一句", StoryType.Text(director.Next().Item, "text"));
+    run.True(director.CanSkip, "演出中应当允许跳过");
+
+    director.Skip();
+    run.True(director.Skipping, "按过之后进入跳过状态");
+    run.Equal(1, notifications, "跳过只通知一次");
+    director.Skip();
+    run.Equal(1, notifications, "重复按不重复通知");
+
+    // 跳过不拦剧本推进：后续对白照旧由调用方取到，只是不再显示（原版 dialogue() 的 if(!skipping)）。
+    run.Equal("第二句", StoryType.Text(director.Next().Item, "text"));
+
+    // 选项一露面：跳过解除、面板开着时不给跳；选完恢复（原版 choice() 的 skipping=false）。
+    director.BeginChoice();
+    run.True(!director.Skipping, "选项处解除跳过");
+    run.True(!director.CanSkip, "选项面板开着时不允许跳过");
+    director.EndChoice();
+    run.True(director.CanSkip, "选完恢复可跳过");
+});
+
+run.Case("剧情跳过：不带到下一段剧本，确认弹窗期间不允许跳过", () =>
+{
+    const string json = """
+    {
+      "scripts": {
+        "s": {
+          "entry": "a",
+          "nodes": [{ "id": "a", "presentation": [{ "type": "dialogue", "text": "一句" }], "commands": [], "exit": { "type": "end" } }]
+        }
+      },
+      "quests": []
+    }
+    """;
+
+    var campaign = JsonSerializer.Deserialize<CampaignContent>(json)!;
+    var director = new StoryDirector(campaign, new QuestJournal(campaign));
+
+    director.Start("s");
+    director.Next();
+    director.Skip();
+    run.True(director.Skipping, "先跳过这一句");
+
+    // 原版 resetPlayback：下一段剧本从干净的跳过状态开始，否则整段演出会被吞掉。
+    director.Start("s");
+    director.Next();
+    run.True(!director.Skipping, "新的一段不带上一段的跳过");
+
+    director.BeginConfirm();
+    run.True(!director.CanSkip, "任务弹窗等确认时不允许跳过");
+    director.EndConfirm();
+    run.True(director.CanSkip, "确认完恢复可跳过");
+});
+
 run.Case("没有背包系统时命令记进跳过清单", () =>
 {
     var executor = new StoryCommandExecutor(new QuestJournal());
