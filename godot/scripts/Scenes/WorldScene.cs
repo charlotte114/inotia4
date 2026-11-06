@@ -1275,6 +1275,12 @@ public partial class WorldScene : Node2D
     private DialogueBox _dialogue = null!;
     private ChoiceBox _choice = null!;
     private QuestPopup _questPopup = null!;
+
+    /// <summary>
+    /// 菜单页右上角的关闭钮（原版 <c>renderNow</c> 里每页都画的那一个）。
+    /// 系统页自己画（它还带三个子页），这个只补背包、技能、状态、任务、队伍五页。
+    /// </summary>
+    private Control? _menuClose;
     private CanvasLayer _hudLayer = null!;
 
     /// <summary>本图摆出来的 NPC。交互目标与剧情演员借用都从这里找。</summary>
@@ -1680,6 +1686,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--recoverycheck") >= 0) BeginRecoveryCheck();
         if (Array.IndexOf(arguments, "--nearcheck") >= 0) BeginNearCheck();
         if (Array.IndexOf(arguments, "--speedcheck") >= 0) BeginSpeedCheck();
+        if (Array.IndexOf(arguments, "--closecheck") >= 0) BeginCloseCheck();
         if (Array.IndexOf(arguments, "--resumecheck") >= 0) BeginResumeCheck();
         if (Array.IndexOf(arguments, "--triggercheck") >= 0) BeginTriggerCheck();
         if (Array.IndexOf(arguments, "--storyflowcheck") >= 0) BeginStoryFlowCheck();
@@ -4986,6 +4993,9 @@ public partial class WorldScene : Node2D
         // 跳过钮：原版每帧按 ui 状态重算 showSkip，这里同样每帧对一次。
         if (_skipButton is not null) _skipButton.Visible = CanSkipStory();
 
+        // 菜单关闭钮：只在「某个非系统页开着」时出现（系统页自己画）。
+        if (_menuClose is not null) _menuClose.Visible = AnyMenuPageOpen();
+
         if (_autoPress && ++_pressFrames % 8 == 0)
         {
             Input.ParseInputEvent(new InputEventKey { Pressed = true, Keycode = Key.Space });
@@ -6191,6 +6201,58 @@ public partial class WorldScene : Node2D
                 _partyPanel?.Select(id);
             },
             UiSound: name => _audio?.Ui(name)));
+    }
+
+    /// <summary>
+    /// 菜单关闭钮自检：非系统页打开时出现、点一下能关掉、系统页时让位（系统页自己画叉）。
+    /// </summary>
+    private async void BeginCloseCheck()
+    {
+        _hold = true;
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        ToggleBag();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var shown = _menuClose?.Visible == true;
+        var bagOpen = _bagPanel.IsOpen;
+        GD.Print($"[closecheck] 背包打开：关闭钮可见={shown}（应为 True），背包开着={bagOpen}");
+
+        // 点它（自检直接调落点，等价于点击命中区）。
+        CloseOpenMenuPage();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var hidden = _menuClose?.Visible == false;
+        var bagClosed = !_bagPanel.IsOpen;
+        GD.Print($"[closecheck] 关闭后：关闭钮隐藏={hidden}（应为 True），背包关掉={bagClosed}");
+
+        // 系统页自己带叉，共用钮不该叠上去。
+        ToggleSystem(SystemPanel.PageSystem);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var systemHidden = _menuClose?.Visible == false;
+        GD.Print($"[closecheck] 系统页：共用钮隐藏={systemHidden}（应为 True）");
+        _systemPanel.Close();
+
+        var ok = shown && bagOpen && hidden && bagClosed && systemHidden;
+        GD.Print($"[closecheck] 通过={ok}");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>有没有非系统页的菜单面板开着（决定共用关闭钮显不显示）。</summary>
+    private bool AnyMenuPageOpen() =>
+        _bagPanel is { IsOpen: true } || _skillPanel is { IsOpen: true } ||
+        _statusPanel is { IsOpen: true } || _questPanel is { IsOpen: true } ||
+        _partyPanel is { IsOpen: true };
+
+    /// <summary>
+    /// 关闭当前开着的菜单页（原版右上角那个叉）。
+    /// 只关一层：队伍页里可能叠着详情、背包里可能叠着结果面板，各自的 Close 会一并收掉。
+    /// </summary>
+    private void CloseOpenMenuPage()
+    {
+        if (_bagPanel is { IsOpen: true }) { _bagPanel.Close(); return; }
+        if (_skillPanel is { IsOpen: true }) { _skillPanel.Close(); return; }
+        if (_statusPanel is { IsOpen: true }) { _statusPanel.Close(); return; }
+        if (_questPanel is { IsOpen: true }) { _questPanel.Close(); return; }
+        if (_partyPanel is { IsOpen: true }) { _partyPanel.Close(); }
     }
 
     /// <summary>
@@ -11581,6 +11643,20 @@ public partial class WorldScene : Node2D
         // 队伍页：名册两页九宫格与详情栏，页签打开。
         _partyPanel = new PartyPanel { Name = "Party" };
         layer.AddChild(_partyPanel);
+
+        // 右上角关闭钮：原版每页都画，系统页自带一份（它还有子页），这里补其余五页。
+        // 位置与素材和系统页那个一致（947,24 51×51，素材表只有 close，没有 close-pressed）。
+        _menuClose = new Control
+        {
+            Name = "MenuClose", Visible = false,
+            // 项目逻辑分辨率（project.godot 的 viewport 960×640），与各面板的坐标系一致。
+            Size = new Vector2(960f, 640f),
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        layer.AddChild(_menuClose);
+        var menuCloseHit = PanelGfx.Hit(947f, 24f, 51f, 51f, CloseOpenMenuPage, _menuClose);
+        PanelGfx.Image(path => _heroLease.Texture(path), _loader.MenuPanels.Asset("close"),
+            0f, 0f, 51f, 51f, menuCloseHit);
 
         // 系统页与存读档：原版 story-ui 的 system／save／load 三页共用这一组弹层。
         _systemPanel = new SystemPanel { Name = "System" };
