@@ -1698,6 +1698,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--nearcheck") >= 0) BeginNearCheck();
         if (Array.IndexOf(arguments, "--speedcheck") >= 0) BeginSpeedCheck();
         if (Array.IndexOf(arguments, "--closecheck") >= 0) BeginCloseCheck();
+        if (Array.IndexOf(arguments, "--pagecheck") >= 0) BeginPageCheck();
         if (Array.IndexOf(arguments, "--resumecheck") >= 0) BeginResumeCheck();
         if (Array.IndexOf(arguments, "--triggercheck") >= 0) BeginTriggerCheck();
         if (Array.IndexOf(arguments, "--storyflowcheck") >= 0) BeginStoryFlowCheck();
@@ -6215,6 +6216,52 @@ public partial class WorldScene : Node2D
                 _partyPanel?.Select(id);
             },
             UiSound: name => _audio?.Ui(name)));
+    }
+
+    /// <summary>
+    /// 对白分页自检：长句按正文区宽高切页、每页不超行、拼起来不丢字；短句仍是一页。
+    /// 量的是运行时同一套字体度量，不是假数据。
+    /// </summary>
+    private async void BeginPageCheck()
+    {
+        _hold = true;
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        string sample = string.Concat(Enumerable.Repeat(
+            "这是一句用来确认对话框会按宽高切页、而不是把后半段裁掉的测试台词，", 6));
+
+        var (pages, width, lines) = await _dialogue.PaginateForCheck(sample);
+        var pageLines = _dialogue.LastPageLines.ToList();
+
+        var joined = string.Concat(pages.Select(page => DialoguePager.TypedIndex(page.Text).Text));
+        var whole = DialoguePager.TypedIndex(sample).Text;
+        var lossless = joined == whole;
+        var withinLines = pageLines.All(count => count <= lines);
+
+        GD.Print($"[pagecheck] 正文区宽 {width:0}、每页 {lines} 行；长句 {whole.Length} 字 → {pages.Count} 页，" +
+                 $"各页行数 [{string.Join(",", pageLines)}]");
+        GD.Print($"[pagecheck] 不丢字={lossless}，每页不超行={withinLines}");
+
+        var (shortPages, _, _) = await _dialogue.PaginateForCheck("好。");
+        GD.Print($"[pagecheck] 短句页数={shortPages.Count}（应为 1）");
+
+        var (screenPages, screenWidth, screenLines) = await _dialogue.PaginateForCheck(sample, true);
+        GD.Print($"[pagecheck] 全屏叙述：宽 {screenWidth:0}、每页 {screenLines} 行 → {screenPages.Count} 页");
+
+        var ok = pages.Count >= 2 && lossless && withinLines && shortPages.Count == 1 && screenPages.Count >= 1;
+        GD.Print($"[pagecheck] 通过={ok}");
+
+        // 配 --shot 时把这条长句真的显示出来（走 ShowAsync 的同一条路），
+        // 用截图核对第一页有没有被裁、提示箭头在不在。
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--shot") >= 0)
+        {
+            GD.Print("[pagecheck] 显示测试长句，等截图");
+            _ = _dialogue.ShowAsync("测试", sample);
+            return;
+        }
+
+        _dialogue.Close();
+        GetTree().Quit(ok ? 0 : 1);
     }
 
     /// <summary>

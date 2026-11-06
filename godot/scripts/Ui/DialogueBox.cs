@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Godot;
 using InotiaStory.Domain.Story;
@@ -35,6 +38,22 @@ public partial class DialogueBox : Control
 
     /// <summary>还在逐字显示：这时按键是「补全这一页」，不是翻页。</summary>
     private bool _typing;
+
+    /// <summary>当前这句的原文与呈现方式——切页要用到（控制码与全屏标记都在原文里）。</summary>
+    private string _currentText = string.Empty;
+
+    private bool _currentScreen;
+
+    /// <summary>当前这句切出来的页（原版 <c>dialoguePages</c>）。</summary>
+    private List<DialoguePage> _pages = [];
+
+    private int _pageIndex;
+
+    /// <summary>本页可打字的字符数；换行不算（原版 typedLength）。</summary>
+    private int _pageTypedLength;
+
+    /// <summary>「已打出多少字」→「控件该显示多少个字符」的对照，换行占控件一格。</summary>
+    private int[] _typedToVisible = [0];
 
     public override void _Ready()
     {
@@ -95,7 +114,10 @@ public partial class DialogueBox : Control
         Visible = false;
     }
 
-    /// <summary>显示一句台词并等玩家翻页。</summary>
+    /// <summary>
+    /// 显示一句台词并等玩家翻页。长句按对话框的实际宽高切页（原版 <c>dialoguePages</c>）：
+    /// 按键先把当前页打完，再按翻到下一页，翻完最后一页这一句才结束。
+    /// </summary>
     public async Task ShowAsync(string speaker, string text, bool screen = false)
     {
         ApplyLayout(screen);
@@ -103,22 +125,100 @@ public partial class DialogueBox : Control
         Visible = true;
         _speaker.Visible = !screen && speaker.Length > 0;
         _speaker.Text = speaker;
+        _currentText = text;
+        _currentScreen = screen;
 
-        var body = StoryText.Bbcode(text);
-        _text.Text = screen ? $"[center]{body}[/center]" : body;
+        // 无头流程不分页：整句一次画完，免得每句都要按好几次。
+        if (AutoAdvance)
+        {
+            var full = StoryText.Bbcode(text);
+            _text.Text = screen ? $"[center]{full}[/center]" : full;
+            _text.VisibleCharacters = -1;
+            _pages = [];
+            _typing = false;
+            StartBlink();
+            return;
+        }
 
-        // 逐字从头开始。可见字数由 RichTextLabel 自己数（控制码零宽，正好对上原版
-        // typedLength 的口径），这里只负责按节奏推进。
-        _typed.Reset();
-        _typing = !AutoAdvance && _text.Text.Length > 0;
-        _text.VisibleCharacters = _typing ? 0 : -1;
+        // 版面要先排出来才知道正文有多大：等一帧让 VBox 分配完，再量宽度与行数。
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        Paginate(screen);
+        ShowPage(0);
 
         StartBlink();
 
-        if (AutoAdvance) return;
-
         _advance = new TaskCompletionSource<bool>();
         await _advance.Task;
+    }
+
+    /// <summary>
+    /// 自检用：按当前版面把一句话切页，并把手里的宽度与行数一并交出来。
+    /// 与真实流程走同一个 <see cref="Paginate"/>，不另写一套。
+    /// </summary>
+    public async Task<(List<DialoguePage> Pages, float Width, int Lines)> PaginateForCheck(
+        string text, bool screen = false)
+    {
+        ApplyLayout(screen);
+        Visible = true;
+        _currentText = text;
+        _currentScreen = screen;
+        // 与真实流程一样先让 VBox 排完，否则量到的是 0×0 的旧尺寸。
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        Paginate(screen);
+        return (_pages, _checkWidth, _checkLines);
+    }
+
+    /// <summary>上一次切页用的宽度与行数（自检读）。</summary>
+    private float _checkWidth;
+
+    private int _checkLines;
+
+    /// <summary>自检读：每一页在控件里实际排出来的行数。</summary>
+    public IReadOnlyList<int> LastPageLines => _lastPageLines;
+
+    private List<int> _lastPageLines = [];
+
+    /// <summary>把这一句按当前正文区的宽高切页。</summary>
+    private void Paginate(bool screen)
+    {
+        var size = screen ? ScreenTextSize : BoxTextSize;
+        var font = _text.GetThemeFont("normal_font") ?? ThemeDB.FallbackFont;
+        var lineHeight = Mathf.Max(1f, font.GetHeight(size));
+
+        // 正文区可能还没分配好（首帧极少数情况）：退回按版面常量估的值。
+        var width = _text.Size.X > 8f ? _text.Size.X - 4f : (screen ? 836f : 808f);
+        // 全屏叙述用的是 FitContent，高度随文字变化，不能拿来算行数——原版固定 4 行。
+        var lines = screen
+            ? 4
+            : Mathf.Max(1, Mathf.FloorToInt(_text.Size.Y / lineHeight));
+
+        _checkWidth = Mathf.Max(1f, width);
+        _checkLines = lines;
+        float Measure(string value) => font.GetStringSize(value, HorizontalAlignment.Left, -1, size).X;
+        _pages = DialoguePager.Pages(_currentText, _checkWidth, lines, Measure);
+        if (_pages.Count == 0) _pages = [new DialoguePage(_currentText, _currentText.Length)];
+
+        // 每页按同一个字宽量一遍行数：超过可用行数就会被裁掉，自检据此判定。
+        _lastPageLines = _pages
+            .Select(page => DialoguePager.WrapText(DialoguePager.VisibleIndex(page.Text).Text, _checkWidth, Measure).Count)
+            .ToList();
+    }
+
+    /// <summary>显示第 <paramref name="index"/> 页，逐字重新开始。</summary>
+    private void ShowPage(int index)
+    {
+        _pageIndex = index;
+        var page = _pages[index];
+
+        var body = StoryText.Bbcode(page.Text);
+        _text.Text = _currentScreen ? $"[center]{body}[/center]" : body;
+
+        _typedToVisible = DialoguePager.TypedToVisibleMap(page.Text);
+        _pageTypedLength = _typedToVisible.Length - 1;
+
+        _typed.Reset();
+        _typing = _pageTypedLength > 0;
+        _text.VisibleCharacters = _typing ? 0 : -1;
     }
 
     /// <summary>
@@ -129,10 +229,8 @@ public partial class DialogueBox : Control
     {
         if (!_typing || !Visible) return;
 
-        var total = _text.GetTotalCharacterCount();
-        // 刚设完文本的那一帧可能还没解析出字数：先不退化成「整句直接出现」。
-        if (total <= 0) return;
-        if (_typed.Revealed >= total)
+        var total = _pageTypedLength;
+        if (total <= 0)
         {
             _typing = false;
             _text.VisibleCharacters = -1;
@@ -141,7 +239,7 @@ public partial class DialogueBox : Control
 
         if (_typed.Advance(delta * 1000.0, total) <= 0) return;
 
-        _text.VisibleCharacters = _typed.Revealed;
+        _text.VisibleCharacters = _typedToVisible[Math.Min(_typed.Revealed, total)];
         if (_typed.Revealed >= total) _typing = false;
     }
 
@@ -150,7 +248,7 @@ public partial class DialogueBox : Control
     {
         if (!_typing) return false;
         _typing = false;
-        _typed.Complete(_text.GetTotalCharacterCount());
+        _typed.Complete(_pageTypedLength);
         _text.VisibleCharacters = -1;
         return true;
     }
@@ -189,8 +287,16 @@ public partial class DialogueBox : Control
         if (!advance) return;
 
         GetViewport().SetInputAsHandled();
-        // 还在逐字显示：这一下只把整句补全（原版 advance 的第一次按键）。
+        // 还在逐字显示：这一下只把本页补全（原版 advance 的第一次按键）。
         if (CompleteTyping()) return;
+
+        // 还有下一页：翻过去重新逐字，不结束这一句。
+        if (_pageIndex + 1 < _pages.Count)
+        {
+            ShowPage(_pageIndex + 1);
+            return;
+        }
+
         var pending = _advance;
         _advance = null;
         pending.TrySetResult(true);

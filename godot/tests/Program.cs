@@ -9446,6 +9446,52 @@ run.Case("技能音效取舍：自带音效的事件不再叠一次", () =>
     })), "dispatch 没写 sound 也算自带出声");
 });
 
+run.Case("对白分页：控制码零宽、按可见字切页、换行由分页承担", () =>
+{
+    // 每个字符 10 像素——只用来验分页规则，不涉及字体。
+    float Measure(string text) => text.Length * 10f;
+
+    // ① 控制码零宽：不进可见文本，也不占原文下标。
+    var (visible, offsets) = DialoguePager.VisibleIndex("$A红字$B普通");
+    run.Equal("红字普通", visible, "控制码不进可见文本");
+    run.Equal(2, offsets[0], "首字在原文里的下标跳过 $A");
+    run.Equal(8, offsets[^1], "末尾多一项指向原文长度");
+
+    // ② 显式换行不算一个可打字字符（打字机不在换行处停一拍）。
+    run.Equal("一二", DialoguePager.TypedIndex("一&N二").Text, "换行不计入逐字进度");
+    run.Equal(2, DialoguePager.TypedLength("一&N二"), "逐字长度只数可见字符");
+
+    // ③ 折行按给定宽度。
+    var lines = DialoguePager.WrapText("一二三", 25f, Measure);
+    run.Equal("一二|三", string.Join("|", lines), "2.5 个字宽只放得下两个字");
+
+    // ④ 按行数切页。
+    var pages = DialoguePager.Pages("一二三四五六七", 30f, 1, Measure);
+    run.Equal("一二三|四五六|七", string.Join("|", pages.Select(page => page.Text)),
+        "三字一行、一行一页");
+
+    // ⑤ 页尾落在换行上时，那个换行由分页承担，不进本页文本。
+    var broken = DialoguePager.Pages("一二&N三四", 30f, 1, Measure);
+    run.Equal("一二|三四", string.Join("|", broken.Select(page => page.Text)),
+        "显式换行断页，符号本身不留在页面里");
+
+    // ⑥ 页首控制码跟着这一页走（否则首段字色退回基础色）。
+    // 页尾的控制码按原文下标切，会留在前一页末尾：`$B` 只是「结束本段颜色」，
+    // 没有可见字符，跟着上一页走不影响显示。
+    var coded = DialoguePager.Pages("$A一二三$B四", 30f, 1, Measure);
+    run.Equal("$A一二三$B|四", string.Join("|", coded.Select(page => page.Text)),
+        "页首控制码跟着这一页，页尾色段结束码留在前页");
+
+    // ⑦ 空句也给一页，免得界面层要单独处理。
+    run.Equal(1, DialoguePager.Pages("", 30f, 3, Measure).Count, "空句仍给一页");
+
+    // ⑧ 逐字进度换算成控件的可见字数：换行会算一格，要提前放出来。
+    var map = DialoguePager.TypedToVisibleMap("一二&N三四");
+    run.Equal(5, map.Length, "映射长度 = 可打字字符数 + 1");
+    run.Equal(3, map[2], "打完两个字时，那个换行已经显示出来了");
+    run.Equal(5, map[^1], "打完末字时整页字符都在");
+});
+
 return run.Report();
 
 /// <summary>被动修正的比对口径必须和基准脚本一致：只取该运算种类真正用到的操作数。</summary>
