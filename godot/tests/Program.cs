@@ -9103,6 +9103,66 @@ run.Case("对白逐字：24 毫秒出 2 个字，余数留到下一次", () =>
     run.Equal(0, typed.Revealed, "重开一句从 0 开始");
 });
 
+run.Case("剧情运行表：身份、序号、游标、状态与快照", () =>
+{
+    var table = new StoryRunTable();
+
+    var firstRun = table.Begin("event-41", "start", "event-41", "event-41");
+    run.Equal("run-1", firstRun.Id, "第一条运行按序号起名");
+    run.Equal("event-41@1", firstRun.Occurrence, "实例键是事件 id 加序号");
+    run.Equal("running", table.StatusOf("event-41"));
+    run.Equal("idle", table.StatusOf("event-99"), "没跑过的事件是 idle");
+
+    table.MoveTo("event-41", "second");
+    run.Equal("second", table.Current?.Node, "游标跟着节点走");
+
+    // 等遭遇战：状态变成 waiting，事件既不是 running 也不算 completed。
+    table.Waiting(true);
+    run.Equal("waiting", table.StatusOf("event-41"));
+    // 等战斗期间被打断（Active 落下）：不算演完，事件不进已完成名单。
+    table.Complete();
+    run.Equal("waiting", table.StatusOf("event-41"), "等待中不结账");
+
+    table.Waiting(false);
+    run.Equal("running", table.StatusOf("event-41"), "战斗接上后回到 running");
+    table.Complete();
+    run.Equal("completed", table.StatusOf("event-41"));
+    run.Equal("event-41", string.Join(',', table.CompletedEvents));
+
+    // 同一条事件第二次起演：新的一条运行，序号加一，状态回到 running。
+    table.Begin("event-41", "start", "event-41", "event-41");
+    run.Equal("run-2", table.Current?.Id, "第二次是新的一条运行");
+    run.Equal("event-41@2", table.Current?.Occurrence);
+    run.Equal("running", table.StatusOf("event-41"), "还在演就是 running，不看已完成名单");
+
+    // 快照往返：序号、游标、状态、已完成名单都要一模一样。
+    var snapshot = table.Capture();
+    var restored = new StoryRunTable();
+    restored.Restore(snapshot);
+    run.Equal(table.Sequence, restored.Sequence, "序号跟着快照走");
+    run.Equal("running", restored.StatusOf("event-41"));
+    run.Equal("start", restored.Current?.Node, "游标跟着快照走");
+    run.Equal("event-41", string.Join(',', restored.CompletedEvents));
+
+    // 坏快照要拒绝：重复标识、非法状态。
+    run.Throws(() => restored.Restore(new StoryRunSnapshot
+    {
+        Runs = [new StoryRunEntry { Id = "run-1", Status = "running" },
+                new StoryRunEntry { Id = "run-1", Status = "running" }],
+        Sequence = 1,
+    }), "剧情运行标识无效");
+    run.Throws(() => restored.Restore(new StoryRunSnapshot
+    {
+        Runs = [new StoryRunEntry { Id = "run-1", Status = "flying" }],
+        Sequence = 1,
+    }), "剧情运行状态无效");
+
+    // 空快照回到「还没跑过任何剧情」。
+    restored.Restore(null);
+    run.Equal(0, restored.Sequence);
+    run.Equal("idle", restored.StatusOf("event-41"));
+});
+
 return run.Report();
 
 /// <summary>被动修正的比对口径必须和基准脚本一致：只取该运算种类真正用到的操作数。</summary>

@@ -85,6 +85,15 @@ public sealed class StoryDirector
     private StoryNode? _node;
     private int _indexInNode;
 
+    /// <summary>
+    /// 运行表（原版 <c>story-runtime.ts</c> 的 <c>runs</c>）：每次播放登记身份、序号与游标。
+    /// 只登记不调度——本步先把「这次运行是谁、演到哪、什么状态」立住，
+    /// 检查点、回滚与续播都建在它上面。
+    /// </summary>
+    private readonly StoryRunTable _runs = new();
+
+    private bool _active;
+
     /// <summary>玩家在最近一个选项里选了什么；选项演出项播完才轮到出口结算。</summary>
     private string? _chosen;
 
@@ -121,7 +130,23 @@ public sealed class StoryDirector
     /// <summary>脚本推进出来的任务与旗标状态。</summary>
     public QuestJournal Journal { get; }
 
-    public bool Active { get; private set; }
+    public bool Active
+    {
+        get => _active;
+        private set
+        {
+            // 收尾时把运行表一起结掉：演完的那条记 completed（带事件 id 的进已完成名单）。
+            // 等遭遇战期间（waiting）不算演完，留给 ResolveEncounter 后面的收尾。
+            if (_active && !value) _runs.Complete();
+            _active = value;
+        }
+    }
+
+    /// <summary>运行表：身份、序号、游标与状态（原版 <c>runtime.snapshot().runs</c> 的等价物）。</summary>
+    public StoryRunTable Runs => _runs;
+
+    /// <summary>事件状态（原版 <c>eventStatus</c>）：running / waiting / completed / idle。</summary>
+    public string EventStatusOf(string eventId) => _runs.StatusOf(eventId);
 
     public string? ScriptId { get; private set; }
 
@@ -158,16 +183,19 @@ public sealed class StoryDirector
     /// <summary>遇到但还没实现的条件类型。</summary>
     public IReadOnlyCollection<string> UnknownConditions => _unknownConditions;
 
-    public void Start(string scriptId)
+    public void Start(string scriptId, string? eventId = null)
     {
         _chosen = null;
         _pendingEncounter = null;
         _pendingEncounterId = null;
+        _runs.Waiting(false);
         // 每段剧本都是新的一次播放：上一段按过的跳过不能带过来
         // （原版 resetPlayback 在每次 run/trigger 开头复位）。
         _skipping = false;
         _modal = false;
         Enter(scriptId, null);
+        // 运行身份在进入入口节点之后登记：游标从入口节点起步。
+        _runs.Begin(scriptId, NodeId ?? string.Empty, eventId, eventId ?? scriptId);
     }
 
     /// <summary>正在跳过：对白的调用方据此不再逐句显示（原版 <c>skipping</c>）。</summary>
@@ -351,6 +379,7 @@ public sealed class StoryDirector
 
                     _pendingEncounter = exit;
                     _pendingEncounterId = plan.Id;
+                    _runs.Waiting(true);
                     return StoryStep.EncounterStep(plan);
                 }
 
@@ -493,6 +522,7 @@ public sealed class StoryDirector
         _node = node;
         _indexInNode = 0;
         Active = true;
+        _runs.MoveTo(scriptId, node.Id);
     }
 
     private StoryNode? FindNode(StoryScript script, string nodeId)

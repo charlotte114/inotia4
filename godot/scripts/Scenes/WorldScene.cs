@@ -11395,7 +11395,7 @@ public partial class WorldScene : Node2D
 
         _storyOwnerScript = scriptId;
         _storyEventId = eventId;
-        _story.Start(scriptId);
+        _story.Start(scriptId, _storyEventId);
         await RunStoryLoop();
     }
 
