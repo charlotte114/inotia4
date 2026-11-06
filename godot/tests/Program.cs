@@ -9219,6 +9219,104 @@ run.Case("移动速度折算：水面减半、属性缩放、只在末尾取整"
     run.Equal(0f, MovementSpeedRule.Apply(0, 1, 1000, true), "零基准仍是零");
 });
 
+run.Case("读档战斗校验：脏档拒绝，正常档静止化", () =>
+{
+    WorldSnapshotState Build()
+    {
+        var state = new WorldSnapshotState();
+        state.Party.Add(new WorldMemberSaved
+        {
+            Id = "player", X = 10, Y = 20, Facing = "south",
+            Ai = new PartyControllerState
+            {
+                Path = [new Vec2(1, 1), new Vec2(2, 2)],
+                Destination = new Vec2(50, 50),
+                DestinationTarget = "enemy-1",
+                Accumulator = 3.5,
+            },
+        });
+        state.Enemies.Add(new WorldEnemySaved
+        {
+            Id = "enemy-1", EnemyId = "enemy-sewer-rat-1", X = 30, Y = 40, Health = 7,
+            Facing = "north",
+            EnemyAi = new EnemyControllerState
+            {
+                State = "chasing", TargetId = "player", PendingReturn = true,
+                ThreatCombatActive = true, Accumulator = 9, Clock = 100, NextPathAt = 7,
+                LastProgressAt = 3, IdleElapsed = 2,
+                Path = [new Vec2(11, 12)], Destination = new Vec2(10, 20),
+                WanderDestination = new Vec2(5, 5), ProgressPosition = new Vec2(9, 9),
+                Combat = new CombatSnapshot { State = "attacking", TargetId = "player" },
+                SpentOnce = ["enemy-1:special"],
+            },
+        });
+        return state;
+    }
+
+    var catalog = new HashSet<string> { "enemy-sewer-rat-1" };
+
+    // ① 正常档：校验通过，静止化把「在追、在打」压回待机。
+    var state = Build();
+    CombatSnapshotValidation.Validate(state, catalog, []);
+    CombatSnapshotValidation.Stationaryize(state);
+
+    var ai = state.Enemies[0].EnemyAi!;
+    run.Equal("idle", ai.State, "敌人状态回 idle");
+    run.Null(ai.TargetId, "目标清空");
+    run.Equal(0, ai.Path.Count, "路径清空");
+    run.Null(ai.Destination, "目的地清空");
+    run.Null(ai.WanderDestination, "漫游点清空");
+    run.False(ai.PendingReturn, "回家标记清空");
+    run.Equal(0.0, ai.Accumulator, "累加器清零");
+    run.Equal("idle", ai.Combat?.State, "战斗子状态回 idle");
+    run.Null(ai.Combat?.TargetId, "战斗子状态目标清空");
+    // 跨读档有意义的记忆要留住：时钟、闲置计时、每场一次的账。
+    run.Equal(100L, ai.Clock, "时钟保留");
+    run.Equal(2L, ai.IdleElapsed, "闲置计时保留");
+    run.Equal(1, ai.SpentOnce?.Count ?? 0, "每场一次的记录保留");
+
+    var partyAi = state.Party[0].Ai!;
+    run.Equal(0, partyAi.Path.Count, "伙伴路径清空");
+    run.Null(partyAi.Destination, "伙伴目的地清空");
+    run.Null(partyAi.DestinationTarget, "伙伴目标清空");
+    run.Equal(0.0, partyAi.Accumulator, "伙伴累加器清零");
+
+    // ② 脏档逐条拒绝。
+    void Rejects(Action<WorldSnapshotState> corrupt, string label)
+    {
+        var broken = Build();
+        corrupt(broken);
+        var threw = false;
+        try { CombatSnapshotValidation.Validate(broken, catalog, []); }
+        catch (InvalidOperationException) { threw = true; }
+        run.True(threw, label);
+    }
+
+    Rejects(broken => broken.Enemies[0].EnemyId = "enemy-does-not-exist", "未知的敌人种类被拒");
+    Rejects(broken => broken.Enemies.Add(broken.Enemies[0]), "重复的场上键被拒");
+    Rejects(broken => broken.Enemies[0].Health = -1, "负生命被拒");
+    Rejects(broken => broken.Enemies[0].X = double.NaN, "非有限坐标被拒");
+    Rejects(broken => broken.Party[0].Facing = "up", "非法朝向被拒");
+    Rejects(broken => broken.Enemies[0].SummonedBy = "enemy-1", "主人指向自己被拒");
+    Rejects(broken => broken.Enemies[0].SummonedBy = "ghost-9", "主人不在场上被拒");
+
+    // 召唤链成环：A 的主人 B，B 的主人 A。
+    Rejects(broken =>
+    {
+        broken.Enemies[0].SummonedBy = "enemy-2";
+        broken.Enemies.Add(new WorldEnemySaved
+        {
+            Id = "enemy-2", EnemyId = "enemy-sewer-rat-1", SummonedBy = "enemy-1",
+        });
+    }, "召唤主人关系成环被拒");
+
+    // 召唤物指向一名上阵成员是合法的：主人不必是场上的怪。
+    var withSummon = Build();
+    withSummon.Enemies[0].SummonedBy = "ally-1";
+    CombatSnapshotValidation.Validate(withSummon, catalog, ["ally-1"]);
+    run.True(true, "召唤主人是上阵成员时放行");
+});
+
 return run.Report();
 
 /// <summary>被动修正的比对口径必须和基准脚本一致：只取该运算种类真正用到的操作数。</summary>

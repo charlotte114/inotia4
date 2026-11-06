@@ -118,6 +118,33 @@ public sealed class EnemyControllerState
 
     /// <summary>已用掉「每场一次」的技能标识。</summary>
     public List<string>? SpentOnce { get; init; }
+
+    /// <summary>
+    /// 静止化（原版 <c>prepareCombatRestore</c> 里对敌人那段逐字段清零）：
+    /// 状态回 idle、清掉路径与目标、清掉回家与漫游标记、战斗子状态同样回 idle。
+    ///
+    /// 保留的是「跨读档有意义」的记忆：时钟、下次寻路时刻、上次推进时刻、闲置计时，
+    /// 以及 <see cref="SpentOnce"/>——那是「这场已经放过一次」的账，重来会白送一次必杀。
+    /// </summary>
+    public EnemyControllerState Stationary() => new()
+    {
+        State = "idle",
+        TargetId = null,
+        PendingReturn = false,
+        ThreatCombatActive = false,
+        Accumulator = 0,
+        Clock = Clock,
+        NextPathAt = NextPathAt,
+        Path = [],
+        Destination = null,
+        DestinationRange = null,
+        ProgressPosition = null,
+        LastProgressAt = LastProgressAt,
+        IdleElapsed = IdleElapsed,
+        WanderDestination = null,
+        Combat = Combat is null ? null : Combat with { State = "idle", TargetId = null },
+        SpentOnce = SpentOnce,
+    };
 }
 
 /// <summary>

@@ -2373,10 +2373,7 @@ public partial class WorldScene : Node2D
             _story.Reset();
             SaveGameStore.RestoreSaveGame(_session, prepared.Game);
             ResetCombatRuntimeForRestore();
-            _pendingWorldRestore = prepared.Game.World is null
-                ? null
-                : JsonSerializer.Deserialize<WorldSnapshotState>(prepared.Game.World, SaveGameStore.JsonOptions);
-            if (_pendingWorldRestore is { HasWorld: false }) _pendingWorldRestore = null;
+            _pendingWorldRestore = ReadWorldSnapshot(prepared.Game);
             LoadMap(prepared.MapId, new Vec2((float)prepared.X, (float)prepared.Y), prepared.Facing);
         }
         catch (Exception error)
@@ -2404,7 +2401,19 @@ public partial class WorldScene : Node2D
         }
 
         if (enemyAfter is null) problems.Add("样本怪没有重建");
-        else if (enemyAfter.Facing != "west") problems.Add($"怪的朝向没有恢复（现为 {enemyAfter.Facing}）");
+        else
+        {
+            if (enemyAfter.Facing != "west") problems.Add($"怪的朝向没有恢复（现为 {enemyAfter.Facing}）");
+
+            // 读档后静止（原版 prepareCombatRestore 的改写段）：重建的怪不该带着存档那一刻的
+            // 追击路径或攻击阶段起身，否则玩家还没看清画面它就已经在跑了。
+            // 严判在领域层（CombatSnapshotValidation 的用例）；这里只查接线有没有漏。
+            if (enemyAfter.Ai?.CaptureState() is { } ai)
+            {
+                if (ai.Path.Count > 0) problems.Add($"读档后怪还带着 {ai.Path.Count} 个路径点");
+                if (ai.State == "attacking") problems.Add("读档后怪仍停在 attacking");
+            }
+        }
 
         if (problems.Count == 0)
         {
@@ -2880,10 +2889,7 @@ public partial class WorldScene : Node2D
             _story.Reset();
             SaveGameStore.RestoreSaveGame(_session, prepared.Game);
             ResetCombatRuntimeForRestore();
-            _pendingWorldRestore = prepared.Game.World is null
-                ? null
-                : JsonSerializer.Deserialize<WorldSnapshotState>(prepared.Game.World, SaveGameStore.JsonOptions);
-            if (_pendingWorldRestore is { HasWorld: false }) _pendingWorldRestore = null;
+            _pendingWorldRestore = ReadWorldSnapshot(prepared.Game);
             LoadMap(prepared.MapId, new Vec2((float)prepared.X, (float)prepared.Y), prepared.Facing);
         }
         catch (Exception error)
@@ -5430,10 +5436,7 @@ public partial class WorldScene : Node2D
             ResetCombatRuntimeForRestore();
             _currentSaveSlot = reference.IsAuto ? _currentSaveSlot : reference;
             // 世界快照（原版 install 里的 world-combat.restoreState）：建图完成后铺回去。
-            _pendingWorldRestore = prepared.Game.World is null
-                ? null
-                : JsonSerializer.Deserialize<WorldSnapshotState>(prepared.Game.World, SaveGameStore.JsonOptions);
-            if (_pendingWorldRestore is { HasWorld: false }) _pendingWorldRestore = null;
+            _pendingWorldRestore = ReadWorldSnapshot(prepared.Game);
             // 开局读档（--continue／标题页）在 _Ready 里同步进图，回归链路依赖它立刻就绪；
             // 游戏内系统页读档走加载页，下一帧再建图（原版两路都在 ui.loading 的遮盖下）。
             _skipMapEntryAutoSave = true;
@@ -5450,6 +5453,23 @@ public partial class WorldScene : Node2D
             GD.PushWarning("读档失败：", error.Message);
             return error.Message;
         }
+    }
+
+    /// <summary>
+    /// 读世界快照（原版 <c>world-combat.restoreState</c> 入口处的 <c>prepareCombatRestore</c>）：
+    /// 反序列化之后先校验，脏档、内容改版后的旧档、手改过的存档在这里就被拒，
+    /// 而不是等铺到一半下标越界、或者 AI 去追一个不存在的目标。
+    /// 返回 <c>null</c> 表示这份存档没有可恢复的世界内容。
+    /// </summary>
+    private WorldSnapshotState? ReadWorldSnapshot(SaveGame game)
+    {
+        if (game.World is null) return null;
+        var state = JsonSerializer.Deserialize<WorldSnapshotState>(game.World, SaveGameStore.JsonOptions);
+        if (state is null || !state.HasWorld) return null;
+
+        CombatSnapshotValidation.Validate(state,
+            _loader.Battle.Enemies.Select(enemy => enemy.Id).ToHashSet(), ActivePartySlots());
+        return state;
     }
 
     /// <summary>
@@ -5911,6 +5931,10 @@ public partial class WorldScene : Node2D
         var state = _pendingWorldRestore;
         _pendingWorldRestore = null;
         if (state is null) return;
+
+        // 读档/回检查点时所有战斗单位先在原地待机（原版 prepareCombatRestore 的改写段）：
+        // 快照里的路径与目标属于存档那一刻，照着铺回去，玩家还没看清画面怪就已经在跑。
+        CombatSnapshotValidation.Stationaryize(state);
 
         // 召唤物先立起来：名册只会铺地图自带的怪，召唤物不在其中。后面的条件、仇恨与
         // AI 恢复都按「场上键」找人，晚一步就找不到它们了。
