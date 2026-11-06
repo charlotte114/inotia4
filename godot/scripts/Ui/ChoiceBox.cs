@@ -6,19 +6,29 @@ using InotiaStory.Domain.Story;
 namespace InotiaStory.Ui;
 
 /// <summary>
-/// 选项面板。剧情里的 <c>choice</c> 演出项把提示语与候选一起给出，
+/// 选项面板。剧情里的 <c>choice</c> 演出项把提示语、一段描述与候选一起给出，
 /// 玩家点一项或按方向键选中后回车，选中的值交给剧本去查落点。
 ///
 /// 用真按钮而不是自绘列表：这样键盘焦点、鼠标悬停、按下反馈都由 Godot 处理，
-/// 手柄与触屏也能直接用。
+/// 手柄与触屏也能直接用。选项多、描述长的时候不撑出屏幕——描述与列表各自带视口，
+/// 超出的部分滚动（原版 <c>choice-layout.ts</c> 用同一套上限）。
 /// </summary>
 public partial class ChoiceBox : Control
 {
+    /// <summary>描述视口的最大高度（原版 <c>descriptionView=44</c>，按界面 1.2 倍取整）。</summary>
+    private const float DescriptionMaxHeight = 53f;
+
+    /// <summary>选项列表视口最多占屏高的一半：再多就滚动，不把面板顶出画面。</summary>
+    private const float ListViewRatio = 0.5f;
+
     /// <summary>无头验证时直接取第一项。</summary>
     public bool AutoPick { get; set; }
 
     private PanelContainer _panel = null!;
     private VBoxContainer _options = null!;
+    private ScrollContainer _optionsScroll = null!;
+    private ScrollContainer _descriptionScroll = null!;
+    private RichTextLabel _description = null!;
     private RichTextLabel _prompt = null!;
     private TaskCompletionSource<string>? _picked;
 
@@ -54,15 +64,48 @@ public partial class ChoiceBox : Control
         _prompt.AddThemeFontSizeOverride("normal_font_size", 17);
         column.AddChild(_prompt);
 
-        _options = new VBoxContainer { Name = "Options" };
+        // 描述：原版在提示语下面单独一块，视口只有 44 高，超出滚动。
+        _descriptionScroll = new ScrollContainer
+        {
+            Name = "DescriptionScroll",
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            CustomMinimumSize = new Vector2(420f, 0f),
+        };
+        _description = new RichTextLabel
+        {
+            Name = "Description",
+            BbcodeEnabled = true,
+            FitContent = true,
+            ScrollActive = false,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+        };
+        _description.AddThemeFontSizeOverride("normal_font_size", 15);
+        _description.AddThemeColorOverride("default_color", new Color(0.78f, 0.78f, 0.76f));
+        _descriptionScroll.AddChild(_description);
+        column.AddChild(_descriptionScroll);
+
+        _optionsScroll = new ScrollContainer
+        {
+            Name = "OptionScroll",
+            FollowFocus = true,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            CustomMinimumSize = new Vector2(420f, 0f),
+        };
+        _options = new VBoxContainer { Name = "Options", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _options.AddThemeConstantOverride("separation", 8);
-        column.AddChild(_options);
+        _optionsScroll.AddChild(_options);
+        column.AddChild(_optionsScroll);
 
         Visible = false;
     }
 
-    /// <summary>显示一组选项并等玩家选一个，返回选项的值。</summary>
-    public async Task<string> AskAsync(string prompt, IReadOnlyList<(string Label, string Value)> options)
+    /// <summary>
+    /// 显示一组选项并等玩家选一个，返回选项的值。
+    /// <paramref name="description"/> 是选项上方那段说明（原版 <c>choice(action.prompt, options, action.description)</c>）。
+    /// </summary>
+    public async Task<string> AskAsync(string prompt, IReadOnlyList<(string Label, string Value)> options,
+        string description = "")
     {
         if (options.Count == 0) return string.Empty;
 
@@ -74,6 +117,10 @@ public partial class ChoiceBox : Control
 
         Reset();
         _prompt.Text = StoryText.Bbcode(prompt);
+
+        var hasDescription = !string.IsNullOrEmpty(description);
+        _descriptionScroll.Visible = hasDescription;
+        _description.Text = hasDescription ? StoryText.Bbcode(description) : string.Empty;
 
         foreach (var (label, value) in options)
         {
@@ -90,7 +137,7 @@ public partial class ChoiceBox : Control
         }
 
         // 面板跟着内容长，居中显示。
-        Callable.From(Recenter).CallDeferred();
+        Callable.From(FitViewport).CallDeferred();
 
         Visible = true;
         _picked = new TaskCompletionSource<string>();
@@ -98,6 +145,49 @@ public partial class ChoiceBox : Control
         if (_options.GetChildCount() > 0 && _options.GetChild(0) is Button first) first.GrabFocus();
 
         return await _picked.Task;
+    }
+
+    /// <summary>
+    /// 量完内容再把两个视口收紧：描述最多 53 高、选项列表最多半屏，其余滚动。
+    /// 必须在按钮与文字都进树之后再量，否则拿到的是 0。
+    /// </summary>
+    private void FitViewport()
+    {
+        var screen = GetViewportRect().Size;
+
+        if (_descriptionScroll.Visible)
+        {
+            // RichTextLabel 刚设完文本时可能还没排过版，get_content_height 会给出 0：
+            // 这时按「每行约 28 字、行高 22」估一个高度，别把描述压成 0 高看不见。
+            var textHeight = (float)_description.GetContentHeight();
+            if (textHeight <= 0) textHeight = EstimateHeight(_description.Text);
+            _descriptionScroll.CustomMinimumSize = new Vector2(420f, Mathf.Min(textHeight, DescriptionMaxHeight));
+        }
+
+        var listHeight = _options.GetCombinedMinimumSize().Y;
+        var cap = Mathf.Max(OptionHeight(), screen.Y * ListViewRatio);
+        _optionsScroll.CustomMinimumSize = new Vector2(420f, Mathf.Min(listHeight, cap));
+
+        Recenter();
+    }
+
+    /// <summary>一行选项的高度：按第一颗按钮量，量不到就用构造时的最小值。</summary>
+    private float OptionHeight() =>
+        _options.GetChildCount() > 0 && _options.GetChild(0) is Control first
+            ? first.GetCombinedMinimumSize().Y
+            : 34f;
+
+    /// <summary>
+    /// 描述还量不出高度时的估值：420 宽、15 号字一行约 28 个汉字，行高按 22 算。
+    /// 只是给视口一个不至于看不见的初始高度，下一帧量准了会自己改回来。
+    /// </summary>
+    private static float EstimateHeight(string text)
+    {
+        if (text.Length == 0) return 0f;
+        var lines = 0;
+        foreach (var paragraph in text.Split('\n'))
+            lines += System.Math.Max(1, (paragraph.Length + 27) / 28);
+        return lines * 22f;
     }
 
     private void Settle(string value)

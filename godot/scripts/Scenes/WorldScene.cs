@@ -11713,7 +11713,10 @@ public partial class WorldScene : Node2D
                 string picked;
                 try
                 {
-                    picked = await _choice.AskAsync(StoryType.Text(item, "prompt"), options);
+                    // 原版 choice(action.prompt, action.options, action.description)：
+                    // 第三项是选项上方那段说明，内容里没写就为空、面板不占这一块。
+                    picked = await _choice.AskAsync(StoryType.Text(item, "prompt"), options,
+                        StoryType.Text(item, "description"));
                 }
                 finally
                 {
