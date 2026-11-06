@@ -271,6 +271,9 @@ public sealed class ContentLoader
 		ContentValidation.ValidateStoryPortraits(world, face);
 		ContentValidation.ValidateMenuClasses(menu, skills);
 		ContentValidation.ValidateAudio(audio, items, world, battle, skills, wardrobe);
+		// 地图逐张现读、不进缓存：全量校验要看 416 张图的出口、摆放与刷怪点，
+		// 但把它们的格表一起留住要多占上百 MB（每张 640×528 的 blocked 就有 300 多 KB）。
+		ContentValidation.ValidateMaps(world, ReadMapUncached, battle, campaign);
 
 		return new ContentValidationReport(
 			Items: items.Items.Count,
@@ -284,6 +287,14 @@ public sealed class ContentLoader
 			Outfits: wardrobe.Equipment.Count,
 			Sounds: audio.Effects.Count,
 			Elapsed: watch.Elapsed);
+	}
+
+	/// <summary>只读一张图、不写缓存：给全量校验用（它要逐张走完 416 张，缓存会把地形表全留住）。</summary>
+	private MapDefinition ReadMapUncached(string mapId)
+	{
+		var entry = World.Maps.FirstOrDefault(map => map.Id == mapId)
+			?? throw new KeyNotFoundException($"world.json 里没有地图 {mapId}");
+		return Read<MapDefinition>(entry.File);
 	}
 
 	/// <summary>景物键到 PNG 路径的索引，建一次就够。</summary>

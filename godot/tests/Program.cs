@@ -9529,6 +9529,43 @@ run.Case("内容关系校验：真实内容全部通过，改坏一处能报出�
     run.True(Break(() => ContentValidation.ValidateAudio(noWeaponCue, items, world, battle, skills, wardrobe))
             .Contains("武器反馈音效缺失"),
         $"删掉武器音效 {lostSound} 会被拒");
+
+    // ①d 地图与剧情引用：真实内容全过（416 张图，逐张现读）。
+    MapDefinition LoadMapFile(string id)
+    {
+        var entry = world.Maps.First(map => map.Id == id);
+        return JsonSerializer.Deserialize<MapDefinition>(
+            File.ReadAllText(Path.Combine(root, entry.File)), options)!;
+    }
+
+    failed = string.Empty;
+    try { ContentValidation.ValidateMaps(world, LoadMapFile, battle, campaign); }
+    catch (InvalidDataException error) { failed = error.Message; }
+    run.Equal(string.Empty, failed, "真实内容通过地图与剧情引用校验");
+
+    // ② 逐条改坏：出口指向不存在的地图、摆放引用了不存在的人物、刷怪点标识撞车。
+    string BreakMap(string targetId, Action<MapDefinition> mutate) => Break(() => ContentValidation.ValidateMaps(
+        world,
+        id =>
+        {
+            var map = LoadMapFile(id);
+            if (id == targetId) mutate(map);
+            return map;
+        },
+        battle, campaign));
+
+    var exitMap = world.Maps[0].Id;
+    run.True(BreakMap(exitMap, map => map.Exits = [.. map.Exits, new MapExit { Destination = "ghost-map" }])
+            .Contains("出口目标缺失"),
+        "出口指向不存在的地图会被拒");
+
+    var entityMap = world.Maps.First(entry => LoadMapFile(entry.Id).Entities.Length > 0).Id;
+    var withActor = BreakMap(entityMap, map => map.Entities[0].Actor = "ghost-actor");
+    run.True(withActor.Contains("人物缺失"), $"摆放引用不存在的人物会被拒（{withActor}）");
+
+    var spawnMap = world.Maps.First(entry => LoadMapFile(entry.Id).EnemySpawns.Length >= 2).Id;
+    var duplicated = BreakMap(spawnMap, map => map.EnemySpawns[1].Id = map.EnemySpawns[0].Id);
+    run.True(duplicated.Contains("敌人出生点标识重复"), $"刷怪点标识重复会被拒（{duplicated}）");
 });
 
 run.Case("技能音效取舍：自带音效的事件不再叠一次", () =>

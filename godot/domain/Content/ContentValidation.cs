@@ -430,6 +430,68 @@ public static class ContentValidation
         }
     }
 
+    /// <summary>
+    /// 地图与剧情之间的引用（原版 <c>validateContentRelations</c> 的地图／剧情那半）：
+    ///
+    /// ① 每张图的出口目标、摆放的人物、景物贴图、刷怪点都要能对上真实目录，刷怪点标识全局唯一；
+    /// ② 有宝箱的地图要写掉落等级（0..255），否则开出来的东西没有档位；
+    /// ③ 剧情起点、剧情摆放、交互后剧本与触发事件引用的地图／人物／剧本都要存在。
+    ///
+    /// 这些错通常表现为「走到出口没反应」「这个人不在」「宝箱里没有东西」，
+    /// 而且只有玩到那张图才发现。原版同样只在构建期跑（要读全部 416 张图）。
+    /// </summary>
+    public static void ValidateMaps(WorldIndex world, Func<string, MapDefinition> loadMap,
+        BattleContent battle, CampaignContent campaign)
+    {
+        var mapIds = world.Maps.Select(entry => entry.Id).ToHashSet();
+        var enemyIds = battle.Enemies.Select(enemy => enemy.Id).ToHashSet();
+        var propKeys = world.Props.Select(prop => prop.Key).ToHashSet();
+        var spawnIds = new HashSet<string>();
+
+        foreach (var entry in world.Maps)
+        {
+            // 逐张读、读完就丢：416 张图的格表全留着要上百 MB，校验不需要它们同时在场。
+            var map = loadMap(entry.Id);
+
+            foreach (var exit in map.Exits)
+                Require(mapIds.Contains(exit.Destination), entry.Id, $"出口目标缺失 {exit.Destination}");
+
+            foreach (var entity in map.Entities)
+            {
+                Require(world.Actors.TryGetValue(entity.Actor, out var actor), entry.Id, $"人物缺失 {entity.Actor}");
+                if (actor!.Chest is not null)
+                    Require(map.LootLevel is >= 0 and <= 255, entry.Id, "宝箱地图掉落等级缺失");
+            }
+
+            foreach (var feature in map.Features)
+                Require(propKeys.Contains(feature.Texture), entry.Id, $"场景物件缺失 {feature.Texture}");
+
+            foreach (var spawn in map.EnemySpawns)
+            {
+                Require(enemyIds.Contains(spawn.EnemyId), entry.Id, $"敌人定义缺失 {spawn.EnemyId}");
+                Require(spawnIds.Add(spawn.Id), entry.Id, $"敌人出生点标识重复 {spawn.Id}");
+            }
+        }
+
+        Require(mapIds.Contains(campaign.Start.Map) && world.Actors.ContainsKey(campaign.Start.Actor) &&
+                campaign.Scripts.ContainsKey(campaign.Start.Script), "campaign.start", "剧情起点不完整");
+
+        foreach (var placement in campaign.PlacementTable.Concat(campaign.EntryPlacements))
+        {
+            Require(mapIds.Contains(placement.Map) && world.Actors.ContainsKey(placement.Actor),
+                placement.Id, "剧情人物缺失");
+            if (placement.AfterInteractScript is { } script)
+                Require(campaign.Scripts.ContainsKey(script), placement.Id, $"交互剧情缺失 {script}");
+        }
+
+        foreach (var trigger in campaign.EventTable.Triggers)
+        {
+            Require(campaign.Scripts.ContainsKey(trigger.Script), trigger.Id, "剧情事件缺剧本");
+            if (trigger.Map.Length > 0)
+                Require(mapIds.Contains(trigger.Map), trigger.Id, $"剧情事件地图缺失 {trigger.Map}");
+        }
+    }
+
     /// <summary>界面音效的键（原版 <c>AudioCatalog['ui']</c> 的联合类型）。</summary>
     private static readonly string[] UiSoundNames =
         ["open", "move", "select", "questStart", "questComplete", "heal", "loot", "itemMove", "chestOpen",

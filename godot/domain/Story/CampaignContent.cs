@@ -200,6 +200,10 @@ public sealed class CampaignContent
                          facing.ValueKind == JsonValueKind.String
                     ? facing.GetString()
                     : null,
+                AfterInteractScript = element.TryGetProperty("afterInteractScript", out var afterInteract) &&
+                                      afterInteract.ValueKind == JsonValueKind.String
+                    ? afterInteract.GetString()
+                    : null,
                 Condition = element.TryGetProperty("condition", out var condition) ? condition : default,
             };
 
