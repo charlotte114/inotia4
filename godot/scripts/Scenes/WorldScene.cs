@@ -1675,6 +1675,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--popupshot") >= 0) BeginPopupShot();
         if (Array.IndexOf(arguments, "--controlcheck") >= 0) BeginControlCheck();
         if (Array.IndexOf(arguments, "--recoverycheck") >= 0) BeginRecoveryCheck();
+        if (Array.IndexOf(arguments, "--nearcheck") >= 0) BeginNearCheck();
         if (Array.IndexOf(arguments, "--triggercheck") >= 0) BeginTriggerCheck();
         if (Array.IndexOf(arguments, "--storyflowcheck") >= 0) BeginStoryFlowCheck();
         if (Array.IndexOf(arguments, "--exitdiagnose") >= 0) BeginExitDiagnose();
@@ -2906,6 +2907,74 @@ public partial class WorldScene : Node2D
         var ok = heroAfter > heroBefore && allyAfter > allyBefore &&
                  allyManaAfter > allyManaBefore && stayedDown;
         GD.Print($"[recoverycheck] 通过={ok}");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>
+    /// 近身触发自检：判定的是「走到那个角色身边」（脚底曼哈顿 24 像素），不是「离它当年
+    /// 被摆放的坐标 96 像素」。先站到 90 像素外——旧口径在这里就会误触发；再挪到 20 像素，
+    /// 这时才该起演。
+    /// </summary>
+    private async void BeginNearCheck()
+    {
+        _hold = true;
+
+        // 在本图上找一条「靠近某个角色」的事件，且那个角色确实摆在这张图里（剧情可能搬走它）。
+        StoryEventTrigger? target = null;
+        MapNpc? beside = null;
+        foreach (var trigger in _loader.Campaign.EventTable.Triggers)
+        {
+            if (trigger.Source != "near" || trigger.Near.Length == 0) continue;
+            if (trigger.Condition.ValueKind == JsonValueKind.Object && !_story.Evaluate(trigger.Condition)) continue;
+
+            var npc = _npcs.FirstOrDefault(candidate =>
+                candidate.ActorId == trigger.Near &&
+                (trigger.NearCharacterId is not { Length: > 0 } wanted || candidate.CharacterId == wanted) &&
+                candidate.Node is not null && IsInstanceValid(candidate.Node) && candidate.Node.Visible);
+            if (npc is null) continue;
+
+            target = trigger;
+            beside = npc;
+            break;
+        }
+
+        if (target is null || beside is null)
+        {
+            // 本图没有样本不算失败——换图跑才有意义，别把「没东西可测」报成回归。
+            GD.Print("[nearcheck] 本图没有可测的近身事件，跳过");
+            GetTree().Quit(0);
+            return;
+        }
+
+        var spot = new Vec2(beside.Node.Position.X, beside.Node.Position.Y);
+        GD.Print($"[nearcheck] 样本 {target.Id}：靠近 {target.Near}（{beside.CharacterId}）@({spot.X:F0},{spot.Y:F0})");
+
+        void StandAt(float x, float y)
+        {
+            _session.Moved(new Vec2(x, y), "south");
+            _player.Position = new Vector2(x, y);
+            _route = null;
+            _combatApproach = null;
+        }
+
+        // ① 90 像素外：旧实现（半径 96）会误判成「在身边」。
+        StandAt(spot.X + 90f, spot.Y);
+        var matchedFar = TriggerPlaceMatches(target);
+        GD.Print($"[nearcheck] 90 像素外命中={matchedFar}（应为 False）");
+
+        // ② 身边 20 像素：该起演。
+        StandAt(spot.X + 20f, spot.Y);
+        var matchedNear = TriggerPlaceMatches(target);
+        var fired = false;
+        for (var frame = 0; frame < 300 && !fired; frame++)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+            fired = _debugTriggerFires >= 1;
+        }
+
+        GD.Print($"[nearcheck] 身边 20 像素命中={matchedNear}，起演={fired}");
+        var ok = !matchedFar && matchedNear && fired;
+        GD.Print($"[nearcheck] 通过={ok}");
         GetTree().Quit(ok ? 0 : 1);
     }
 
@@ -12024,14 +12093,18 @@ public partial class WorldScene : Node2D
 
             case "near":
             {
-                // 原版按「靠近某个世界物件」判定；这里用事件表里给的落点近似，
-                // 半径 96 像素约等于半屏内。
-                const float nearRadius = 96f;
+                // 原版 PLAYER_DoCheckNearNPC：走到那个角色身边就起演。判定对象是**角色本身**
+                // （跟着它现在站哪儿），不是事件表里记的摆放坐标——剧情会把同一个角色搬到别处。
+                // 相邻口径与交互候选同一套：脚底曼哈顿 24 像素，撞不开的大件再用矩形间隙兜底。
+                foreach (var npc in _npcs)
+                {
+                    if (trigger.Near.Length == 0 || npc.ActorId != trigger.Near) continue;
+                    if (trigger.NearCharacterId is { Length: > 0 } wanted && npc.CharacterId != wanted) continue;
+                    if (npc.Node is null || !IsInstanceValid(npc.Node) || !npc.Node.Visible) continue;
 
-                foreach (var spot in trigger.Spots)
-                    if ((spot.Map.Length == 0 || spot.Map == _map.Id) &&
-                        GoalQuery.Distance(ControlPosition, spot.Point) <= nearRadius)
-                        return true;
+                    var target = new Vec2(npc.Node.Position.X, npc.Node.Position.Y);
+                    if (ChestReach.NearInteractive(ControlPosition, target, blocking: true)) return true;
+                }
 
                 return false;
             }

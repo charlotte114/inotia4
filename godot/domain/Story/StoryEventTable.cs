@@ -43,6 +43,11 @@ public sealed class StoryEventTable
             Repeat = StoryType.Bool(element, "repeat"),
             Script = StoryType.Text(element, "script"),
             Map = StoryType.Text(element, "map"),
+            Near = StoryType.Text(element, "near"),
+            NearCharacterId = element.TryGetProperty("nearCharacterId", out var nearCharacter) &&
+                              nearCharacter.ValueKind == JsonValueKind.String
+                ? nearCharacter.GetString()
+                : null,
             Condition = element.TryGetProperty("condition", out var condition) ? condition : default,
         };
 
@@ -111,6 +116,18 @@ public sealed class StoryEventTrigger
 
     /// <summary>region 事件的矩形；其它来源为 <c>null</c>。</summary>
     public Rect? Region { get; set; }
+
+    /// <summary>
+    /// near 事件要「靠近谁」：角色（世界物件）的 actor id，原版 <c>event.near</c>。
+    /// 判定是走到这个角色的身边，不是走到它当年被摆放的坐标附近——角色可能被剧情搬走。
+    /// </summary>
+    public string Near { get; init; } = string.Empty;
+
+    /// <summary>
+    /// near 事件要求的角色身份（原版 <c>event.nearCharacterId</c>）：同一个 actor 在不同剧情里
+    /// 换成不同的人，靠它区分。缺席表示只认 actor。
+    /// </summary>
+    public string? NearCharacterId { get; init; }
 
     /// <summary>触发地点。<c>current</c> 类事件这里是空表。</summary>
     public List<EventSpot> Spots { get; set; } = [];
