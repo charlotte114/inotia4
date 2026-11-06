@@ -17,6 +17,12 @@ public sealed class WorldIndex
     [JsonPropertyName("props")] public PropEntry[] Props { get; set; } = Array.Empty<PropEntry>();
 
     /// <summary>
+    /// 对白立绘（原版 <c>WorldIndex.portraits</c>）：12 张，按名字索引。
+    /// 剧本的 <c>dialogue.portrait</c> 引它；界面资源表里另有同名的一份，供对话框取图。
+    /// </summary>
+    [JsonPropertyName("portraits")] public Dictionary<string, WorldPortrait> Portraits { get; set; } = new();
+
+    /// <summary>
     /// 剧情特效：特效 id → 若干片段与层位。对应原版 <c>WorldIndex.storyEffects</c>
     /// （层位来自 EFFECTINFOBASE +3：<c>ground</c> 画在底图之上、<c>above-characters</c> 画在所有角色之上）。
     /// </summary>
@@ -26,6 +32,16 @@ public sealed class WorldIndex
     /// <summary>按 id 取一个剧情特效；没有就返回 <c>null</c>。</summary>
     public StoryEffectEntry? StoryEffect(string id) =>
         StoryEffects.TryGetValue(id, out var entry) ? entry : null;
+}
+
+/// <summary>对白立绘：图文件与原始尺寸（原版 <c>WorldIndex.portraits</c> 的条目）。</summary>
+public sealed class WorldPortrait
+{
+    [JsonPropertyName("file")] public string File { get; set; } = string.Empty;
+
+    [JsonPropertyName("width")] public int Width { get; set; }
+
+    [JsonPropertyName("height")] public int Height { get; set; }
 }
 
 /// <summary>一个剧情特效：按名字索引的片段，以及它画在哪一层。</summary>

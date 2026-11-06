@@ -44,6 +44,7 @@ public sealed class StoryEventTable
             Script = StoryType.Text(element, "script"),
             Map = StoryType.Text(element, "map"),
             Near = StoryType.Text(element, "near"),
+            Entity = StoryType.Text(element, "entity"),
             NearCharacterId = element.TryGetProperty("nearCharacterId", out var nearCharacter) &&
                               nearCharacter.ValueKind == JsonValueKind.String
                 ? nearCharacter.GetString()
@@ -128,6 +129,12 @@ public sealed class StoryEventTrigger
     /// 换成不同的人，靠它区分。缺席表示只认 actor。
     /// </summary>
     public string? NearCharacterId { get; init; }
+
+    /// <summary>
+    /// 事件绑定的世界实体（原版 <c>event.entity</c>）。内容里目前一条也没写，
+    /// 但引用校验要对它做存在性检查，所以照样解析，不丢字段。
+    /// </summary>
+    public string Entity { get; init; } = string.Empty;
 
     /// <summary>触发地点。<c>current</c> 类事件这里是空表。</summary>
     public List<EventSpot> Spots { get; set; } = [];

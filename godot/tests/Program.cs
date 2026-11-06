@@ -9568,6 +9568,131 @@ run.Case("内容关系校验：真实内容全部通过，改坏一处能报出�
     run.True(duplicated.Contains("敌人出生点标识重复"), $"刷怪点标识重复会被拒（{duplicated}）");
 });
 
+run.Case("剧情引用与演出校验：真实内容全过，改坏一处能报出来", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var options = new JsonSerializerOptions { AllowTrailingCommas = true };
+    SkillActionJson.Configure(options);
+    T Read<T>(string name) =>
+        JsonSerializer.Deserialize<T>(File.ReadAllText(Path.Combine(root, "content", name)), options)!;
+
+    var world = Read<WorldIndex>("world.json");
+    var battle = Read<BattleContent>("battle.json");
+    var items = Read<ItemCatalog>("items.json");
+    var campaign = Read<CampaignContent>("campaign.json");
+    var audio = Read<AudioCatalog>("audio.json");
+
+    MapDefinition LoadMap(string id) =>
+        JsonSerializer.Deserialize<MapDefinition>(
+            File.ReadAllText(Path.Combine(root, world.Maps.First(map => map.Id == id).File)), options)!;
+
+    string Fail(Action action)
+    {
+        try { action(); return string.Empty; }
+        catch (InvalidDataException error) { return error.Message; }
+    }
+
+    // ① 真实内容：剧情提到的每张图都要读进来，再走一遍 693 段剧本。
+    var storyMaps = new Dictionary<string, MapDefinition>();
+    foreach (var id in StoryValidation.ReferenceMaps(campaign)) storyMaps[id] = LoadMap(id);
+
+    run.True(storyMaps.Count >= 260, $"剧情引用覆盖 {storyMaps.Count} 张图");
+    run.Equal(string.Empty, Fail(() => StoryValidation.ValidateReferences(campaign, world, battle, storyMaps, items)),
+        "真实内容通过剧情引用校验");
+    StoryPerformanceValidation.StoryPerformanceReport? walked = null;
+    run.Equal(string.Empty, Fail(() => walked = StoryPerformanceValidation.Validate(campaign, world, audio, storyMaps)),
+        "真实内容通过演出校验（含落位与走位）");
+    // 规模兜底：走查退化成「什么都没走」时，上面的「通过」就没有意义。
+    run.True(walked is { Nodes: >= 3000, Stages: >= 700, Walks: >= 900 },
+        $"走查规模：节点 {walked?.Nodes}、舞台 {walked?.Stages}、走位 {walked?.Walks}");
+
+    // ② 小剧本：只保留一条演出项，逐条改坏。
+    var map = storyMaps["shadow-camp"];
+    JsonElement Item(string json) => JsonDocument.Parse(json).RootElement.Clone();
+
+    var stage = Item("""
+        {"type":"stage","map":"shadow-camp","x":100,"y":100,"facing":"south","playerVisible":true,
+         "cast":[{"id":"a","actor":"shadow-soldier","memberId":"ally-1","x":120,"y":120,"visible":true}]}
+        """);
+
+    CampaignContent Mini(JsonElement[] presentation, string startActor = "shadow-soldier",
+        string startMap = "shadow-camp", float startX = 40f) => new()
+    {
+        Start = new CampaignStart { Map = startMap, X = startX, Y = 40, Actor = startActor },
+        Scripts = new Dictionary<string, StoryScript>
+        {
+            ["mini"] = new StoryScript
+            {
+                Entry = "n1",
+                Nodes =
+                [
+                    new StoryNode
+                    {
+                        Id = "n1",
+                        Presentation = presentation,
+                        Exit = new StoryExit { Type = "end" },
+                    },
+                ],
+            },
+        },
+    };
+
+    // 小剧本只引用这一张图：拿全量清单会把别的图上的任务物品算进来。
+    var miniMaps = new Dictionary<string, MapDefinition> { ["shadow-camp"] = map };
+
+    // 演出：对白人物、音效、登场顺序、走位可达。
+    run.True(Fail(() => StoryPerformanceValidation.Validate(
+                Mini([Item("""{"type":"dialogue","actor":"ghost-actor","text":"喂"}""")]), world, audio, miniMaps))
+            .Contains("对白人物缺失 ghost-actor"),
+        "对白人物不存在会被拒");
+
+    run.True(Fail(() => StoryPerformanceValidation.Validate(
+                Mini([Item("""{"type":"sound","sound":"ghost-sound"}""")]), world, audio, miniMaps))
+            .Contains("音效缺失 ghost-sound"),
+        "演出的音效不存在会被拒");
+
+    run.True(Fail(() => StoryPerformanceValidation.Validate(
+                Mini([Item("""{"type":"walk","target":"ghost","x":100,"y":100}""")]), world, audio, miniMaps))
+            .Contains("人物未出场 ghost"),
+        "还没登台就走位会被拒");
+
+    // 走到阻挡格里：地形本身站不住，寻路直接没有解。
+    var blockedIndex = Array.IndexOf(map.Blocked, true);
+    var blockedX = blockedIndex % map.Columns * map.TileSize + 8f;
+    var blockedY = blockedIndex / map.Columns * map.TileSize + 8f;
+    var unreachable = Fail(() => StoryPerformanceValidation.Validate(
+        Mini([stage, Item($$"""{"type":"walk","target":"a","x":{{blockedX}},"y":{{blockedY}}}""")]),
+        world, audio, miniMaps));
+    run.True(unreachable.Contains("道路不可达 a"), $"走进阻挡格会被拒（{unreachable}）");
+
+    // 舞台所在的地图必须真的在目录里。
+    run.True(Fail(() => StoryPerformanceValidation.Validate(
+                Mini([Item("""{"type":"stage","map":"ghost-map","x":1,"y":1,"facing":"south","playerVisible":true}""")]),
+                world, audio, miniMaps))
+            .Contains("地图缺失 ghost-map"),
+        "舞台指向不存在的地图会被拒");
+
+    // 引用：主角、坐标、以及「剧情提到但没加载」的图。
+    var ghostHero = Fail(() => StoryValidation.ValidateReferences(
+        Mini([stage], startActor: "ghost-actor"), world, battle, miniMaps, items));
+    run.True(ghostHero.Contains("主角不存在 ghost-actor"), $"主角不存在会被拒（{ghostHero}）");
+
+    run.True(Fail(() => StoryValidation.ValidateReferences(Mini([stage], startX: 99999f), world, battle, miniMaps, items))
+            .Contains("位置超出地图 start"),
+        "起点越界会被拒");
+
+    run.True(Fail(() => StoryValidation.ValidateReferences(campaign, world, battle,
+                new Dictionary<string, MapDefinition>(), items))
+            .Contains("地图不存在"),
+        "剧情图没加载会被拒");
+
+    // 舞台图会进「剧情引用地图」：少加载一张就该报出来，而不是静默跳过。
+    var staged = Mini([stage]);
+    run.True(StoryValidation.ReferenceMaps(staged).Contains("shadow-camp"), "舞台地图进剧情引用清单");
+});
+
 run.Case("技能音效取舍：自带音效的事件不再叠一次", () =>
 {
     SkillAction Action(params SkillEvent[] events) => new()

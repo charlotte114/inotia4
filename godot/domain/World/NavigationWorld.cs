@@ -152,6 +152,60 @@ public sealed class NavigationWorld
     public bool BodyTerrainFree(NavigationShape shape, Vec2 point) =>
         shape.Collision is not { } box || _grid.CanStandInRect(BodyAt(box, point));
 
+    /// <summary>移动与寻路用的可站判定（原版 <c>canStand</c>）：地形对任何角色都成立，
+    /// 人物重叠只对有碰撞盒的角色生效。</summary>
+    public bool CanStandAt(NavigationShape shape, Vec2 point, INavigationActor? ignore = null) =>
+        TerrainFree(point) && (shape.Collision is not { } box || !BlockedByActors(BodyAt(box, point), ignore));
+
+    /// <summary>
+    /// 从当前位置走到目标点的路径（原版 <c>path</c>）：目标点本身站不住就没有路；
+    /// 格点搜索算到目标附近，最后一段补上精确终点。走不通返回 <c>null</c>。
+    /// </summary>
+    public IReadOnlyList<Vec2>? Path(NavigationShape shape, Vec2 from, Vec2 to,
+        INavigationActor? ignore = null, int maxExpanded = int.MaxValue)
+    {
+        bool Free(Vec2 point) => CanStandAt(shape, point, ignore);
+
+        if (!Free(to)) return null;
+
+        var path = Pathfinding.Find(from, new ActorPathQuery(Bounds, Free, to), maxExpanded);
+        if (path is null) return null;
+        if (path.Count == 0 || (path[^1] - to).Length > 0.01f)
+            return [.. path, to];
+        return path;
+    }
+
+    /// <summary>这块矩形是否压到别人：演出落位与寻路共用（原版 <c>blockedByActors</c>）。</summary>
+    private bool BlockedByActors(Rect rect, INavigationActor? ignore)
+    {
+        var ignoreGhost = ignore?.Ghost == true;
+        foreach (var actor in _actors())
+        {
+            if (ignore is not null && ReferenceEquals(actor.Key, ignore.Key)) continue;
+            if (!actor.Enabled) continue;
+            if (ignoreGhost || actor.Ghost) continue;
+            if (ignore is not null && ignore.Party && actor.Party) continue;
+
+            if (actor.Shape.Collision is not { } other) continue;
+            if (Overlaps(BodyAt(other, actor.Position), rect)) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>寻路用的查询：终点附近 8 像素内、且能直走过去就算到达。</summary>
+    private sealed class ActorPathQuery(Rect bounds, Func<Vec2, bool> canStand, Vec2 goal) : IPathQuery
+    {
+        public Rect Bounds => bounds;
+
+        public bool CanStand(Vec2 point) => canStand(point);
+
+        public bool IsGoal(Vec2 point) =>
+            (point - goal).Length <= PathGrid.Size && Pathfinding.CanTraverse(point, goal, canStand);
+
+        public float Heuristic(Vec2 point) => MathF.Max(0f, (point - goal).Length - PathGrid.Size);
+    }
+
     /// <summary>
     /// 就近整盒落点（原版 <c>nearestBody</c>）：整个碰撞盒站得住、不与人重叠。
     /// 地图上没有这样的位置时返回 <c>null</c>。
@@ -222,9 +276,17 @@ public sealed class NavigationWorld
 
     // ── 内部 ───────────────────────────────────────────────────────────────
 
-    private bool CanPlace(NavigationShape shape, Vec2 point, INavigationActor? ignore)
+    /// <summary>
+    /// 摆放用的可站判定（原版 <c>canPlace</c>）：地形按**脚点**窄足底算，
+    /// 再排除与别人的碰撞盒重叠；没有碰撞盒的角色不参与通行判定。
+    ///
+    /// 与 <see cref="CanPlaceBody"/> 只差地形那一步：凭空召唤看整盒，
+    /// 摆放、行走与寻路看窄足底——贴墙站是允许的，把身体伸进墙里不是。
+    /// </summary>
+    public bool CanPlace(NavigationShape shape, Vec2 point, INavigationActor? ignore = null)
     {
         if (shape.Collision is not { } box) return true;
+        if (!TerrainFree(point)) return false;
 
         var rect = BodyAt(box, point);
         var ignoreGhost = ignore?.Ghost == true;

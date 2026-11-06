@@ -233,7 +233,8 @@ public sealed class ContentLoader
 	}
 
 	/// <summary>
-	/// 全量内容校验：把每个目录都建出来，再跑 <see cref="ContentValidation"/> 的关系校验。
+	/// 全量内容校验：把每个目录都建出来，先跑 <see cref="ContentValidation"/> 的跨目录关系校验，
+	/// 再跑剧情自己的两层（<see cref="StoryValidation"/> 的引用、<see cref="StoryPerformanceValidation"/> 的演出）。
 	///
 	/// 为什么不在加载时自动跑：这些校验都是「跨文件对不上」的检查，必须同时持有
 	/// 物品、技能、商店、数值表、伙伴、剧情与菜单几份目录；战斗包 4.6MB、剧情包 9.5MB，
@@ -272,8 +273,19 @@ public sealed class ContentLoader
 		ContentValidation.ValidateMenuClasses(menu, skills);
 		ContentValidation.ValidateAudio(audio, items, world, battle, skills, wardrobe);
 		// 地图逐张现读、不进缓存：全量校验要看 416 张图的出口、摆放与刷怪点，
-		// 但把它们的格表一起留住要多占上百 MB（每张 640×528 的 blocked 就有 300 多 KB）。
+		// 而这些数据此后再也不会用到（每张图 13 KB 上下，逐张读把峰值内存压在这一张上）。
 		ContentValidation.ValidateMaps(world, ReadMapUncached, battle, campaign);
+
+		// 剧情引用：只加载剧情真正提到的图（269 张）。与上面逐张现读的 ValidateMaps 分开，
+		// 因为这些图要留着反复查（舞台落位、摆放归属、遭遇坐标），而全量 416 张不必同时在场。
+		var storyMaps = new Dictionary<string, MapDefinition>(StringComparer.Ordinal);
+		foreach (var id in StoryValidation.ReferenceMaps(campaign))
+			storyMaps[id] = ReadMapUncached(id);
+		StoryValidation.ValidateReferences(campaign, world, battle, storyMaps, items);
+
+		// 演出：把 693 段剧本按出口走一遍，核对登场顺序、动作片段、特效与音效，
+		// 并用同一份地图做落位与走位检查（原版把地图设为可选，这里总是给）。
+		var performance = StoryPerformanceValidation.Validate(campaign, world, audio, storyMaps);
 
 		return new ContentValidationReport(
 			Items: items.Items.Count,
@@ -286,10 +298,14 @@ public sealed class ContentLoader
 			Companions: companions.Definitions.Count,
 			Outfits: wardrobe.Equipment.Count,
 			Sounds: audio.Effects.Count,
+			StoryMaps: storyMaps.Count,
+			StoryNodes: performance.Nodes,
+			Stages: performance.Stages,
+			Walks: performance.Walks,
 			Elapsed: watch.Elapsed);
 	}
 
-	/// <summary>只读一张图、不写缓存：给全量校验用（它要逐张走完 416 张，缓存会把地形表全留住）。</summary>
+	/// <summary>只读一张图、不写缓存：给全量校验用（逐张走完 416 张，缓存会把全部地形表留住）。</summary>
 	private MapDefinition ReadMapUncached(string mapId)
 	{
 		var entry = World.Maps.FirstOrDefault(map => map.Id == mapId)
@@ -320,4 +336,4 @@ public sealed class ContentLoader
 /// </summary>
 public sealed record ContentValidationReport(
 	int Items, int Skills, int Classes, int Shops, int Maps, int Quests, int Scripts, int Companions,
-	int Outfits, int Sounds, TimeSpan Elapsed);
+	int Outfits, int Sounds, int StoryMaps, int StoryNodes, int Stages, int Walks, TimeSpan Elapsed);
