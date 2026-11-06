@@ -5004,9 +5004,11 @@ public partial class WorldScene : Node2D
         // 跳过钮：原版每帧按 ui 状态重算 showSkip，这里同样每帧对一次。
         if (_skipButton is not null) _skipButton.Visible = CanSkipStory();
 
-        // 菜单遮罩与关闭钮：只在有菜单页开着时出现（系统页自己画叉，共用钮让位）。
-        if (_menuBackdrop is not null) _menuBackdrop.Visible = MenuOpen();
-        if (_menuClose is not null) _menuClose.Visible = AnyMenuPageOpen();
+        // 菜单遮罩与关闭钮：只要有菜单页开着就一起露面（含系统页——它的画布是另一套
+        // 缩放坐标，自己画的那个叉会和这里对不上，所以统一由这一个负责）。
+        var menuOpen = MenuOpen();
+        if (_menuBackdrop is not null) _menuBackdrop.Visible = menuOpen;
+        if (_menuClose is not null) _menuClose.Visible = menuOpen;
 
         if (_autoPress && ++_pressFrames % 8 == 0)
         {
@@ -6236,14 +6238,17 @@ public partial class WorldScene : Node2D
         var bagClosed = !_bagPanel.IsOpen;
         GD.Print($"[closecheck] 关闭后：关闭钮隐藏={hidden}（应为 True），背包关掉={bagClosed}");
 
-        // 系统页自己带叉，共用钮不该叠上去。
+        // 系统页：共用钮照样在，而且落点与其它页完全一致（系统页不再自己画一份，
+        // 它的画布是 1024 基准再缩放，叉会跳半格——这正是玩家看到的问题）。
         ToggleSystem(SystemPanel.PageSystem);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        var systemHidden = _menuClose?.Visible == false;
-        GD.Print($"[closecheck] 系统页：共用钮隐藏={systemHidden}（应为 True）");
+        var systemShown = _menuClose?.Visible == true;
+        var systemRect = _menuClose is null ? default : CloseButtonRect();
+        GD.Print($"[closecheck] 系统页：共用钮可见={systemShown}（应为 True），落点={systemRect}");
+        var sameSpot = systemRect.Position == new Vector2(MenuCloseX, MenuCloseY);
         _systemPanel.Close();
 
-        var ok = shown && bagOpen && hidden && bagClosed && systemHidden;
+        var ok = shown && bagOpen && hidden && bagClosed && systemShown && sameSpot;
         GD.Print($"[closecheck] 通过={ok}");
         GetTree().Quit(ok ? 0 : 1);
     }
@@ -6255,11 +6260,11 @@ public partial class WorldScene : Node2D
         _partyPanel is { IsOpen: true } || _systemPanel is { IsOpen: true } ||
         _shopPanel is { IsOpen: true } || _craftPanel is { IsOpen: true };
 
-    /// <summary>
-    /// 共用关闭钮要不要露面：原版 <c>renderNow</c> 每页都画叉，只有系统页自带一份，
-    /// 所以系统页开着时让位，其余页（含商店与合成）都由这一个负责。
-    /// </summary>
-    private bool AnyMenuPageOpen() => MenuOpen() && _systemPanel is not { IsOpen: true };
+    /// <summary>自检用：关闭钮在视口里的落点（系统页缩放后也要落在同一处）。</summary>
+    private Rect2 CloseButtonRect() =>
+        _menuClose is { } root && root.GetChildCount() > 0 && root.GetChild(0) is Control hit
+            ? new Rect2(hit.GetGlobalTransformWithCanvas().Origin, hit.Size)
+            : default;
 
     /// <summary>
     /// 关闭当前开着的菜单页（原版右上角那个叉）。
@@ -11687,6 +11692,9 @@ public partial class WorldScene : Node2D
             // 项目逻辑分辨率（project.godot 的 viewport 960×640），与各面板的坐标系一致。
             Size = new Vector2(960f, 640f),
             MouseFilter = Control.MouseFilterEnum.Ignore,
+            // 系统页的画布是 1024 基准、整体缩放 0.9375 并居中，挂在它后面会被压在下面；
+            // 这是「每页都画」的全局元素，直接提到最上层，位置与哪一页无关。
+            ZIndex = 100,
         };
         layer.AddChild(_menuClose);
         var menuCloseHit = PanelGfx.Hit(MenuCloseX, MenuCloseY, 51f, 51f, CloseOpenMenuPage, _menuClose);

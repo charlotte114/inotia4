@@ -77,8 +77,6 @@ public partial class SystemPanel : Control
 
     private Control _modal = null!;
 
-    private ColorRect _backdrop = null!;
-
     /// <summary>当前页：system／save／load（原版 <c>this.page</c>）。</summary>
     private string _page = "system";
 
@@ -109,15 +107,6 @@ public partial class SystemPanel : Control
 
         _canvas = new Control { Name = "Canvas", MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_canvas);
-
-        _backdrop = new ColorRect
-        {
-            Name = "Backdrop",
-            Color = new Color(0f, 0f, 0f, .65f),
-            MouseFilter = MouseFilterEnum.Ignore,
-            Size = new Vector2(DesignWidth, DesignHeight),
-        };
-        _canvas.AddChild(_backdrop);
 
         _tabs = new Control { Name = "Tabs", Size = new Vector2(DesignWidth, DesignHeight), MouseFilter = MouseFilterEnum.Ignore };
         _canvas.AddChild(_tabs);
@@ -256,17 +245,6 @@ public partial class SystemPanel : Control
             var highlight = _page == PageSettings ? PageSystem : _page;
             MenuTabBar.Draw(_tabs, context.StoryAssets, context.Texture, highlight, SwitchTab);
         }
-
-        // 关闭菜单（原版 renderNow 里每页都画的右上角叉）。
-        // story-interface 的 assets 表里只有 close，没有 close-pressed（原版取到 undefined
-        // 就不画按下态），所以这里也要容忍缺图。
-        // 947 是按「画布宽 ≈ 1010」排的；本项目逻辑视口 960 宽，照搬会出界 38 像素。
-        // 按 960 右对齐：960 - 51 - 13 = 896。
-        var closeButton = PanelGfx.Hit(896f, 24f, 51f, 51f, () => context.CloseRequested?.Invoke(), _tabs);
-        PanelGfx.Image(context.Texture, context.StoryAsset("close"), 0f, 0f, 51f, 51f, closeButton);
-        if (PanelGfx.Image(context.Texture, context.StoryAsset("close-pressed"), 0f, 0f, 51f, 51f,
-                closeButton) is { } closePressed)
-            closePressed.Visible = false;
 
         if (_page == PageSystem) RenderSystem(context);
         else if (_page == PageSettings) RenderSettings(context);
