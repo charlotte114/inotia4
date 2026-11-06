@@ -28,6 +28,15 @@ public partial class Main : Node
     public override void _Ready()
     {
         var args = OS.GetCmdlineUserArgs();
+
+        // --validatecontent：把内容全量读一遍再跑关系校验，跑完就退。原版对应的是构建期的
+        // `npm run validate:content`，运行时按需加载几个大包，不该为校验买单。
+        if (Array.IndexOf(args, "--validatecontent") >= 0)
+        {
+            RunContentValidation();
+            return;
+        }
+
         var titlePage = ArgValue(args, "--titlepage");
         var titlePlay = ArgValue(args, "--titleplay");
 
@@ -191,6 +200,28 @@ public partial class Main : Node
     {
         var index = Array.IndexOf(args, name);
         return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
+    }
+
+    /// <summary>
+    /// 全量内容校验的入口（<c>--validatecontent</c>）：把物品、技能、商店、数值表、伙伴、
+    /// 剧情与菜单几份目录都读出来，跑关系校验，打印一条摘要后按结果退出。
+    /// 校验器只报第一条原因，够定位到具体哪个目录、哪一项对不上。
+    /// </summary>
+    private void RunContentValidation()
+    {
+        try
+        {
+            var report = new ContentLoader().ValidateAll();
+            GD.Print($"[content] 校验通过：物品 {report.Items}、技能 {report.Skills}（{report.Classes} 个职业）、" +
+                     $"商店 {report.Shops}、地图 {report.Maps}、任务 {report.Quests}、剧本 {report.Scripts}、" +
+                     $"伙伴 {report.Companions}，耗时 {report.Elapsed.TotalMilliseconds:F0} ms");
+            GetTree().Quit(0);
+        }
+        catch (Exception error)
+        {
+            GD.PrintErr($"[content] 校验失败：{error.Message}");
+            GetTree().Quit(1);
+        }
     }
 
     public override void _Process(double delta)

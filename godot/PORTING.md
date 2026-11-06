@@ -104,6 +104,7 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj
 | `--placementcheck` | 配合 `--story`：演完回营地验证剧情摆放的 NPC（如卓拉德）真的上场 |
 | `--autoplay` | 窗口模式也自动翻页/自动走位，用来在真实走位下回归剧情链路（窗口模式舞台不瞬移） |
 | `--mainline` | 主线走查（跑在测试项目里：`dotnet run --project tests/… -- --mainline`）：按 `places` 接任务、打目标、交付，报第一个断点与卡住原因 |
+| `--validatecontent` | 全量内容校验（原版构建期 `npm run validate:content` 的对等入口）：把物品/技能/商店/数值表/伙伴/剧情/菜单都读出来跑七条关系校验，打印条目数与耗时，失败按退出码 1 退出（约 0.5 秒） |
 | `--bag` | 开局直接打开背包页；配 `--shot` 截版面图核对像素落点 |
 | `--bagstep discard` | 配 `--bag`：直接摆到丢弃操作面板（挑一件数量大于一的，才会画出 −／＋／全部） |
 | `--bagdrag` | 配 `--bag`：把第一件物品「拖」到第 12 格，打印是否到位（验证落点判定） |

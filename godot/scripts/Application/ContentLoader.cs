@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -13,7 +14,8 @@ namespace InotiaStory.Application;
 
 /// <summary>
 /// 读取并缓存共用的内容 JSON。反序列化只建立模型，不能替代字段和跨目录关系校验；
-/// 已有显式校验在各加载入口执行，尚未对应的校验边界见迁移自检清单。
+/// 关系校验有一个显式入口 <see cref="ValidateAll"/>（<c>--validatecontent</c>），
+/// 不在加载路径上自动跑——原因见那一段注释；尚未对应的校验边界见迁移自检清单。
 /// </summary>
 public sealed class ContentLoader
 {
@@ -230,6 +232,53 @@ public sealed class ContentLoader
 		return map;
 	}
 
+	/// <summary>
+	/// 全量内容校验：把每个目录都建出来，再跑 <see cref="ContentValidation"/> 的关系校验。
+	///
+	/// 为什么不在加载时自动跑：这些校验都是「跨文件对不上」的检查，必须同时持有
+	/// 物品、技能、商店、数值表、伙伴、剧情与菜单几份目录；战斗包 4.6MB、剧情包 9.5MB，
+	/// 按需加载正是为了不让跑图买单（见各属性上的注释）。原版同样只在构建工具里跑
+	/// （<c>tools/validate-content.mjs</c>，<c>npm run validate:content</c>），不是运行时。
+	///
+	/// 所以这里做成一个显式入口：<c>--validatecontent</c> 启动一次、跑完就退，
+	/// 内容和校验器改动后用它兜底。失败会抛出校验器给出的第一条原因。
+	/// </summary>
+	public ContentValidationReport ValidateAll()
+	{
+		var watch = System.Diagnostics.Stopwatch.StartNew();
+
+		var items = Items;
+		var skills = Skills;
+		var shops = Shops;
+		var world = World;
+		var stats = Stats;
+		var campaign = Campaign;
+		var companions = Companions;
+		var menu = MenuPanels;
+		var face = Interface;
+
+		// 顺序照原版 validate-content.mjs：先单目录内部（技能候选、商店、数值表镜像），
+		// 再跨目录（剧情物品、伙伴、菜单职业、立绘覆盖）。
+		ContentValidation.ValidateItemSkills(items, skills);
+		ContentValidation.ValidateShops(shops, items, world);
+		ContentValidation.ValidateCharacterStats(stats, items, skills);
+		ContentValidation.ValidateStoryItems(campaign, items);
+		ContentValidation.ValidateCompanions(companions, world, skills, stats, campaign);
+		ContentValidation.ValidateStoryPortraits(world, face);
+		ContentValidation.ValidateMenuClasses(menu, skills);
+
+		return new ContentValidationReport(
+			Items: items.Items.Count,
+			Skills: skills.Skills.Count,
+			Classes: skills.Classes.Length,
+			Shops: shops.Shops.Count,
+			Maps: world.Maps.Length,
+			Quests: campaign.Quests.Length,
+			Scripts: campaign.Scripts.Count,
+			Companions: companions.Definitions.Count,
+			Elapsed: watch.Elapsed);
+	}
+
 	/// <summary>景物键到 PNG 路径的索引，建一次就够。</summary>
 	public IReadOnlyDictionary<string, string> PropFiles()
 	{
@@ -247,3 +296,10 @@ public sealed class ContentLoader
 			?? throw new InvalidDataException($"内容文件解析结果为空：{relative}");
 	}
 }
+
+/// <summary>
+/// 一次全量内容校验的结果：各目录条目数与耗时，够打印一行摘要、也够在自检里断言。
+/// </summary>
+public sealed record ContentValidationReport(
+	int Items, int Skills, int Classes, int Shops, int Maps, int Quests, int Scripts, int Companions,
+	TimeSpan Elapsed);
