@@ -256,16 +256,21 @@ public sealed class ContentLoader
 		var companions = Companions;
 		var menu = MenuPanels;
 		var face = Interface;
+		var wardrobe = Wardrobe;
+		var audio = Audio;
+		var battle = Battle;
 
-		// 顺序照原版 validate-content.mjs：先单目录内部（技能候选、商店、数值表镜像），
-		// 再跨目录（剧情物品、伙伴、菜单职业、立绘覆盖）。
+		// 顺序照原版 validate-content.mjs：先单目录内部（技能候选、商店、数值表镜像、换装），
+		// 再跨目录（剧情物品、伙伴、菜单职业、立绘覆盖、音频覆盖）。
 		ContentValidation.ValidateItemSkills(items, skills);
 		ContentValidation.ValidateShops(shops, items, world);
 		ContentValidation.ValidateCharacterStats(stats, items, skills);
+		ContentValidation.ValidateWardrobe(wardrobe, items, skills, battle);
 		ContentValidation.ValidateStoryItems(campaign, items);
 		ContentValidation.ValidateCompanions(companions, world, skills, stats, campaign);
 		ContentValidation.ValidateStoryPortraits(world, face);
 		ContentValidation.ValidateMenuClasses(menu, skills);
+		ContentValidation.ValidateAudio(audio, items, world, battle, skills, wardrobe);
 
 		return new ContentValidationReport(
 			Items: items.Items.Count,
@@ -276,6 +281,8 @@ public sealed class ContentLoader
 			Quests: campaign.Quests.Length,
 			Scripts: campaign.Scripts.Count,
 			Companions: companions.Definitions.Count,
+			Outfits: wardrobe.Equipment.Count,
+			Sounds: audio.Effects.Count,
 			Elapsed: watch.Elapsed);
 	}
 
@@ -302,4 +309,4 @@ public sealed class ContentLoader
 /// </summary>
 public sealed record ContentValidationReport(
 	int Items, int Skills, int Classes, int Shops, int Maps, int Quests, int Scripts, int Companions,
-	TimeSpan Elapsed);
+	int Outfits, int Sounds, TimeSpan Elapsed);

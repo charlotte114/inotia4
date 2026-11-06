@@ -9459,6 +9459,76 @@ run.Case("内容关系校验：真实内容全部通过，改坏一处能报出�
     run.True(Break(() => ContentValidation.ValidateMenuClasses(noMenuClasses, skills))
             .Contains("职业数量不匹配"),
         "菜单缺职业资料会被拒");
+
+    // ①c 换装与音频：真实内容同样必须全过。
+    var wardrobe = Read<WardrobeCatalog>("wardrobe.json");
+    var audio = Read<AudioCatalog>("audio.json");
+    var battle = Read<BattleContent>("battle.json");
+    failed = string.Empty;
+    try
+    {
+        ContentValidation.ValidateWardrobe(wardrobe, items, skills, battle);
+        ContentValidation.ValidateAudio(audio, items, world, battle, skills, wardrobe);
+    }
+    catch (InvalidDataException error) { failed = error.Message; }
+    run.Equal(string.Empty, failed, "真实内容通过换装与音频覆盖校验");
+
+    // ② 换装：拿掉一件装备的外观必须报出来。
+    var equipped = items.Items.First(entry => entry.Value.Equipment is not null &&
+                                              wardrobe.Equipment.ContainsKey(entry.Key));
+    var noOutfit = new WardrobeCatalog
+    {
+        Poses = wardrobe.Poses,
+        Variants = wardrobe.Variants,
+        Equipment = new Dictionary<string, WardrobeEquipmentAppearance>(wardrobe.Equipment),
+        Skills = wardrobe.Skills,
+        SkillStances = wardrobe.SkillStances,
+        Attacks = wardrobe.Attacks,
+    };
+    noOutfit.Equipment.Remove(equipped.Key);
+    run.True(Break(() => ContentValidation.ValidateWardrobe(noOutfit, items, skills, battle))
+            .Contains("缺少装备外观"),
+        $"拿掉 {equipped.Key} 的外观会被拒");
+
+    // ③ 音频：地图少了音频条目（映射数量对得上，但那张图没有）。
+    var lostMap = world.Maps[0].Id;
+    var noMapAudio = new AudioCatalog
+    {
+        Version = audio.Version,
+        Music = audio.Music,
+        Effects = audio.Effects,
+        MenuMusic = audio.MenuMusic,
+        Maps = new Dictionary<string, AudioMapEntry>(audio.Maps),
+        Enemies = audio.Enemies,
+        Combat = audio.Combat,
+        Skills = audio.Skills,
+        Ui = audio.Ui,
+    };
+    noMapAudio.Maps.Remove(lostMap);
+    noMapAudio.Maps["ghost-map"] = new AudioMapEntry();
+    run.True(Break(() => ContentValidation.ValidateAudio(noMapAudio, items, world, battle, skills, wardrobe))
+            .Contains("地图音频缺失"),
+        $"拿掉 {lostMap} 的音频会被拒");
+
+    // ④ 音频：武器反馈用到的音效被删掉。
+    var weaponKind = audio.Combat.Weapons.Keys.First(kind => kind != "unarmed");
+    var lostSound = audio.Combat.Weapons[weaponKind].Normal[0].Sound;
+    var noWeaponCue = new AudioCatalog
+    {
+        Version = audio.Version,
+        Music = audio.Music,
+        Effects = new Dictionary<string, string>(audio.Effects),
+        MenuMusic = audio.MenuMusic,
+        Maps = audio.Maps,
+        Enemies = audio.Enemies,
+        Combat = audio.Combat,
+        Skills = audio.Skills,
+        Ui = audio.Ui,
+    };
+    noWeaponCue.Effects.Remove(lostSound);
+    run.True(Break(() => ContentValidation.ValidateAudio(noWeaponCue, items, world, battle, skills, wardrobe))
+            .Contains("武器反馈音效缺失"),
+        $"删掉武器音效 {lostSound} 会被拒");
 });
 
 run.Case("技能音效取舍：自带音效的事件不再叠一次", () =>

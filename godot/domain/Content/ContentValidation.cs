@@ -1,3 +1,6 @@
+using InotiaStory.Domain.Audio;
+using InotiaStory.Domain.Character;
+using InotiaStory.Domain.Combat;
 using InotiaStory.Domain.Party;
 using InotiaStory.Domain.Story;
 
@@ -266,5 +269,184 @@ public static class ContentValidation
             Require(menu.Classes.ContainsKey(character.Id) &&
                     character.SkillIds.Length == menu.SkillPositions.Length,
                 character.Id, "缺少职业菜单资料或技能排列不匹配");
+    }
+
+    /// <summary>四向动作名（原版的 <c>['north','south','east','west']</c>）。</summary>
+    private static readonly string[] Facings = ["north", "south", "east", "west"];
+
+    /// <summary>
+    /// 换装目录（原版 <c>validateWardrobe</c>）：
+    ///
+    /// ① 每件能穿的装备都要有外观配方，否则穿上身还是原来那身；
+    /// ② 动作里最深的那一格决定每个部件需要几种样式，外观点到的样式不能少于它，否则出手时缺件；
+    /// ③ 技能姿态的键必须是真的职业，且四向姿态的帧数要等于人物片段——对不上就是「动作放一半僵住」；
+    /// ④ 普攻（含双持与狂气）用到的特效都要在特效表里，否则挥出去没有刀光。
+    /// </summary>
+    public static void ValidateWardrobe(WardrobeCatalog wardrobe, ItemCatalog items, SkillCatalog skills,
+        BattleContent? battle = null)
+    {
+        foreach (var (id, item) in items.Items)
+            if (item.Equipment is not null)
+                Require(wardrobe.Equipment.ContainsKey(id), id, "缺少装备外观");
+
+        // 动作里用得最靠后的那件（piece 是样式下标，0 起算）。
+        var required = new Dictionary<string, int>();
+        foreach (var pose in wardrobe.Poses.Values)
+        foreach (var frame in pose.Frames)
+        foreach (var part in frame)
+            required[part.Part] = Math.Max(required.GetValueOrDefault(part.Part), part.Piece + 1);
+
+        foreach (var (id, appearance) in wardrobe.Equipment)
+        {
+            Require(items.Items.TryGetValue(id, out var item) && item.Equipment is not null,
+                id, "外观引用的装备不存在");
+            foreach (var (part, variant) in appearance.Main.Concat(appearance.OffHand))
+            {
+                Require(wardrobe.Variants.TryGetValue(variant, out var pieces), id, $"服装样式不存在 {variant}");
+                Require(pieces!.Count >= required.GetValueOrDefault(part), id, $"动作部件超出服装样式 {part}");
+            }
+        }
+
+        foreach (var classId in wardrobe.SkillStances.Keys)
+            Require(skills.Classes.Any(character => character.Id == classId),
+                "wardrobe.skillStances", $"职业不存在 {classId}");
+
+        foreach (var character in skills.Classes)
+        foreach (var skillId in character.SkillIds)
+        {
+            if (!skills.Skills.TryGetValue(skillId, out var skill) || skill.Action is null) continue;
+
+            foreach (var facing in Facings)
+            {
+                var key = $"skill-{skillId}-{facing}";
+                var frames = 0;
+                if (wardrobe.Skills.TryGetValue(character.Id, out var poses) &&
+                    poses.TryGetValue(key, out var poseName) &&
+                    wardrobe.Poses.TryGetValue(poseName, out var pose))
+                    frames = pose.Frames.Count;
+                var clipFrames = character.Actor.Clips.TryGetValue(key, out var clip) ? clip.Frames : 0;
+                Require(frames > 0 && frames == clipFrames, "wardrobe.skills", $"技能动画缺失或时长不匹配 {key}");
+            }
+        }
+
+        if (battle is null) return;
+
+        foreach (var attack in WardrobeAttacks(wardrobe))
+        {
+            foreach (var effect in attack.Swings.Concat(attack.Impacts)
+                         .Append(attack.Projectile?.Effect ?? string.Empty))
+                if (effect.Length > 0)
+                    Require(battle.AttackEffects.ContainsKey(effect), "wardrobe.attacks", $"普攻特效缺失 {effect}");
+        }
+    }
+
+    /// <summary>
+    /// 音频目录覆盖（原版 <c>validateContentRelations</c> 里音频那半）：
+    /// 每张图、每只怪、每种武器都要能落到实际音效，技能与界面音效同理。
+    ///
+    /// 少一条不会崩——播的时候静默跳过，玩家只会觉得「这里怎么没声音」。
+    /// </summary>
+    public static void ValidateAudio(AudioCatalog audio, ItemCatalog items, WorldIndex world,
+        BattleContent battle, SkillCatalog skills, WardrobeCatalog wardrobe)
+    {
+        Require(audio.Version == 3 && audio.Music.Count > 0 && audio.Effects.Count > 0, "audio", "音频目录不完整");
+        Require(audio.Music.ContainsKey(audio.MenuMusic), "audio.menuMusic", "主菜单背景音乐缺失");
+        Require(audio.Maps.Count == world.Maps.Length, "audio.maps", "音频对象映射不完整");
+        Require(audio.Enemies.Count == battle.Enemies.Length, "audio.enemies", "音频对象映射不完整");
+
+        foreach (var entry in world.Maps)
+        {
+            Require(audio.Maps.TryGetValue(entry.Id, out var mapAudio), entry.Id, "地图音频缺失");
+            if (mapAudio!.Music is { } music)
+                Require(audio.Music.ContainsKey(music), entry.Id, $"地图背景音乐缺失 {music}");
+            if (mapAudio.Ambience is { } ambience)
+                Require(audio.Effects.ContainsKey(ambience), entry.Id, $"地图环境音缺失 {ambience}");
+        }
+
+        foreach (var enemy in battle.Enemies)
+        {
+            Require(audio.Enemies.TryGetValue(enemy.Id, out var enemyAudio), enemy.Id, "怪物音效缺失");
+            foreach (var cue in new[] { enemyAudio!.Attack, enemyAudio.Death, enemyAudio.Struck })
+                if (cue is { Length: > 0 })
+                    Require(audio.Effects.ContainsKey(cue), enemy.Id, $"怪物音效文件缺失 {cue}");
+        }
+
+        // 武器反馈：徒手加上「主手能装备的每种武器」，每种都要有普通命中素材。
+        var weaponKinds = new HashSet<string> { "unarmed" };
+        foreach (var item in items.Items.Values)
+            if (item.Equipment?.Slot == "main-hand")
+                weaponKinds.Add(item.Kind);
+
+        foreach (var kind in weaponKinds)
+        {
+            Require(audio.Combat.Weapons.TryGetValue(kind, out var weapon) && weapon!.Normal.Length > 0,
+                kind, "武器反馈缺失");
+            foreach (var cue in weapon!.Normal)
+            {
+                Require(audio.Effects.ContainsKey(cue.Sound), kind, $"武器反馈音效缺失 {cue.Sound}");
+                Require(cue.Weight > 0, kind, "音效权重无效");
+            }
+
+            foreach (var cue in new[] { weapon.Critical, weapon.Blocked, weapon.Miss })
+                if (cue is { Length: > 0 })
+                    Require(audio.Effects.ContainsKey(cue), kind, $"武器反馈音效缺失 {cue}");
+        }
+
+        foreach (var cue in new[] { audio.Combat.ShieldBlock, audio.Combat.PeriodicDamage })
+            Require(cue.Length > 0 && audio.Effects.ContainsKey(cue), "audio.combat", $"战斗音效缺失 {cue}");
+
+        foreach (var skill in skills.Skills.Values)
+        {
+            if (skill.Kind != "active") continue;
+            var cue = audio.Skills.GetValueOrDefault(skill.Id);
+            Require(cue is not null && audio.Effects.ContainsKey(cue), skill.Id, "人物技能音效缺失");
+        }
+
+        // 动作内音效（单元触发、派发收尾、时间轴反馈）。收集口径与运行时共用同一份实现。
+        foreach (var skill in skills.Skills.Values)
+        {
+            CheckActionSounds(skill.Action, audio);
+            CheckActionSounds(skill.FollowUpAction, audio);
+            CheckActionSounds(skill.Companion?.Action, audio);
+            CheckActionSounds(skill.Companion?.FollowUpAction, audio);
+        }
+
+        foreach (var stances in wardrobe.SkillStances.Values)
+        foreach (var stance in stances.Values)
+        foreach (var action in stance.Actions.Values)
+            CheckActionSounds(action, audio);
+
+        foreach (var attack in WardrobeAttacks(wardrobe))
+            if (attack.Dispatch?.Sound is { Length: > 0 } dispatchSound)
+                Require(audio.Effects.ContainsKey(dispatchSound), "wardrobe.attacks", $"动作派发音效缺失 {dispatchSound}");
+
+        // 界面音效：键名是运行时播放时用的名字，缺一条就是那一下没声。
+        Require(audio.Ui.Enchant == "UI_Enchant" && audio.Ui.Craft == "UI_Craft", "audio.ui", "装备加工音效缺失");
+        Require(audio.Effects.ContainsKey(audio.Ui.ChestOpen), "audio.ui", "宝箱开启音效缺失");
+        foreach (var name in UiSoundNames)
+        {
+            var cue = audio.Ui.Of(name);
+            Require(cue.Length > 0 && audio.Effects.ContainsKey(cue), "audio.ui", $"界面音效缺失 {name}");
+        }
+    }
+
+    /// <summary>界面音效的键（原版 <c>AudioCatalog['ui']</c> 的联合类型）。</summary>
+    private static readonly string[] UiSoundNames =
+        ["open", "move", "select", "questStart", "questComplete", "heal", "loot", "itemMove", "chestOpen",
+         "enchant", "craft"];
+
+    /// <summary>换装表里三种普攻：普通、双持、狂气。</summary>
+    private static IEnumerable<BasicAttackDefinition> WardrobeAttacks(WardrobeCatalog wardrobe)
+    {
+        foreach (var attack in wardrobe.Attacks.Values) yield return attack;
+        foreach (var attack in wardrobe.DualWieldAttacks?.Values ?? Enumerable.Empty<WardrobeAttack>()) yield return attack;
+        foreach (var attack in wardrobe.FrenzyAttacks?.Values ?? Enumerable.Empty<WardrobeAttack>()) yield return attack;
+    }
+
+    private static void CheckActionSounds(SkillAction? action, AudioCatalog audio)
+    {
+        if (action is null) return;
+        foreach (var sound in SkillActionRules.SkillSoundNames(action))
+            Require(audio.Effects.ContainsKey(sound), "audio.effects", $"动作派发音效缺失 {sound}");
     }
 }

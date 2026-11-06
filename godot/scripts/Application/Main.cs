@@ -214,7 +214,8 @@ public partial class Main : Node
             var report = new ContentLoader().ValidateAll();
             GD.Print($"[content] 校验通过：物品 {report.Items}、技能 {report.Skills}（{report.Classes} 个职业）、" +
                      $"商店 {report.Shops}、地图 {report.Maps}、任务 {report.Quests}、剧本 {report.Scripts}、" +
-                     $"伙伴 {report.Companions}，耗时 {report.Elapsed.TotalMilliseconds:F0} ms");
+                     $"伙伴 {report.Companions}、换装外观 {report.Outfits}、音效 {report.Sounds}，" +
+                     $"耗时 {report.Elapsed.TotalMilliseconds:F0} ms");
             GetTree().Quit(0);
         }
         catch (Exception error)
