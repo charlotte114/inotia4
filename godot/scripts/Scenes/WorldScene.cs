@@ -1674,6 +1674,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--popupcheck") >= 0) BeginPopupCheck();
         if (Array.IndexOf(arguments, "--popupshot") >= 0) BeginPopupShot();
         if (Array.IndexOf(arguments, "--controlcheck") >= 0) BeginControlCheck();
+        if (Array.IndexOf(arguments, "--recoverycheck") >= 0) BeginRecoveryCheck();
         if (Array.IndexOf(arguments, "--triggercheck") >= 0) BeginTriggerCheck();
         if (Array.IndexOf(arguments, "--storyflowcheck") >= 0) BeginStoryFlowCheck();
         if (Array.IndexOf(arguments, "--exitdiagnose") >= 0) BeginExitDiagnose();
@@ -2830,6 +2831,81 @@ public partial class WorldScene : Node2D
 
         var ok = picked && heroPinned && fired && done;
         GD.Print($"[controlcheck] 通过={ok}");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>
+    /// 恢复脉冲自检：参与者是整支上阵队伍（原版 recoverResources 里
+    /// <c>[...activeParty, ...arena]</c>）。以前只把主角与怪塞进去，队友脱战后不回血回蓝。
+    /// 这里把主角与伙伴各自压到低血低蓝，推进时钟跨过一个脉冲，看两边是否都往上走；
+    /// 再把伙伴打成 0 血，确认脉冲不会替他把血加回来。
+    /// </summary>
+    private async void BeginRecoveryCheck()
+    {
+        _hold = true;
+        var definitionId = _loader.Companions.Definitions
+            .FirstOrDefault(pair => pair.Value.SourceOrDefault == "story").Key;
+        if (definitionId is null)
+        {
+            GD.Print("[recoverycheck] 内容里没有伙伴定义");
+            GetTree().Quit(1);
+            return;
+        }
+
+        try
+        {
+            _party?.JoinStory(definitionId);
+        }
+        catch (Exception error)
+        {
+            GD.Print($"[recoverycheck] 伙伴入队失败：{error.Message}");
+            GetTree().Quit(1);
+            return;
+        }
+
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        SyncAllies();
+        var memberId = _allies.FirstOrDefault()?.MemberId;
+        var member = memberId is null ? null : _party?.Get(memberId);
+        if (member is null)
+        {
+            GD.Print("[recoverycheck] 伙伴没有上阵");
+            GetTree().Quit(1);
+            return;
+        }
+
+        // 两边都压到低血、空蓝：脉冲之后必须都能看到数字往上走。
+        SetPlayerHealth(Math.Min(50, _hero?.Player.MaxHealth ?? 50));
+        _hero?.SetMana(0);
+        member.SetHealth(Math.Min(50, member.Player.MaxHealth));
+        member.SetMana(0);
+
+        var heroBefore = MemberHealth(PlayerCombatId);
+        var allyBefore = member.Player.Health;
+        var allyManaBefore = member.Player.Mana;
+
+        // 31 个逻辑帧一个脉冲；推 3000ms 保证至少跨过一次（可能跨两次）。
+        _session.AdvanceCombatFrames(3000, _ => true);
+        GD.Print($"[recoverycheck] 上阵 {string.Join(',', ActivePartySlots())}，帧 {_combatClock.Frame}，" +
+                 $"脉冲到期={_recovery.PulseDueAtFrame(_combatClock.Frame)}");
+        RecoverResources();
+
+        var heroAfter = MemberHealth(PlayerCombatId);
+        var allyAfter = member.Player.Health;
+        var allyManaAfter = member.Player.Mana;
+        GD.Print($"[recoverycheck] 主角 {heroBefore} → {heroAfter}，伙伴 {allyBefore} → {allyAfter}" +
+                 $"（魔力 {allyManaBefore} → {allyManaAfter}）");
+
+        // 倒下的成员不该被脉冲救活（原版 alive 的判据含 health>0）。
+        member.SetHealth(0);
+        _session.Advance(3000);
+        RecoverResources();
+        var stayedDown = member.Player.Health == 0;
+        GD.Print($"[recoverycheck] 倒下的伙伴保持 0 血={stayedDown}");
+
+        var ok = heroAfter > heroBefore && allyAfter > allyBefore &&
+                 allyManaAfter > allyManaBefore && stayedDown;
+        GD.Print($"[recoverycheck] 通过={ok}");
         GetTree().Quit(ok ? 0 : 1);
     }
 
@@ -7650,46 +7726,60 @@ public partial class WorldScene : Node2D
     /// <summary>
     /// 一次资源恢复脉冲（原版 <c>world-combat.recoverResources</c>）。
     ///
-    /// 主角按「成员档」回生命与魔力，怪物按「怪物档」回（怪物档的生命基数是 0，只有增益类
-    /// 才会往上加）。每个脉冲之后让仇恨账本衰减一次——原版 <c>threat.decay()</c> 就挂在这里。
+    /// 参与者是「上阵队员（含主角）＋ 在场敌人」，每人各算一份恢复属性：队员读各自的装备与
+    /// 增益（原版 <c>actorAttribute</c>），敌人读战斗档。以前只把主角和怪塞进来、且一律用
+    /// 默认表，队友脱战后不回血回蓝。每个脉冲之后让仇恨账本衰减一次——原版
+    /// <c>threat.decay()</c> 就挂在这里。
     /// </summary>
     private void RecoverResources()
     {
         if (!_recovery.PulseDueAtFrame(_combatClock.Frame)) return;
 
         var actors = new List<ResourceRecoveryActor>();
-        var heroLevel = _hero?.Level ?? 1;
-        var member = CombatResources.DefaultResourceAttributes("member", heroLevel);
-        // 再生药水这类持续回复按「每脉冲额外恢复」生效，加在队伍成员自己的恢复属性上
+        // 再生药水这类持续回复按「每脉冲额外恢复」生效，只加在队伍成员身上
         // （原版 recoverResources 的 bonus 只看 member，怪物不加）。
         var regeneration = _session.Recovery.ActiveRegeneration;
-        actors.Add(new ResourceRecoveryActor(PlayerCombatId, _playerHealth > 0, heroLevel,
-            member.HealthRecoveryPerPulse + (regeneration?.HealthRecoveryPerPulse ?? 0),
-            member.ManaRecoveryPerPulse + (regeneration?.ManaRecoveryPerPulse ?? 0)));
+        var bonusHealth = regeneration?.HealthRecoveryPerPulse ?? 0;
+        var bonusMana = regeneration?.ManaRecoveryPerPulse ?? 0;
 
-        // 怪物的每脉冲恢复同样走默认表：回血为 0，回魔 8（魔力账未接，见 PORTING.md）。
+        foreach (var id in ActivePartySlots())
+        {
+            actors.Add(new ResourceRecoveryActor(
+                id,
+                MemberHealth(id) > 0 && !_pendingDefeats.Contains(id),
+                MemberLevel(id),
+                AttributeOf(id, "healthRecoveryPerPulse") + bonusHealth,
+                AttributeOf(id, "manaRecoveryPerPulse") + bonusMana));
+        }
+
         foreach (var enemy in _enemies)
         {
             if (enemy.Dead) continue;
-            var monster = CombatResources.DefaultResourceAttributes("monster", enemy.Fighter.Level);
-            actors.Add(new ResourceRecoveryActor(enemy.CombatId, true, enemy.Fighter.Level,
-                monster.HealthRecoveryPerPulse, monster.ManaRecoveryPerPulse));
+            var id = enemy.CombatId;
+            actors.Add(new ResourceRecoveryActor(id, true, enemy.Fighter.Level,
+                AttributeOf(id, "healthRecoveryPerPulse"),
+                AttributeOf(id, "manaRecoveryPerPulse"),
+                Conditions.HasBuff(id, "monster-emergency-recovery")));
         }
 
         foreach (var pulse in _recovery.AdvanceToFrame(_combatClock.Frame, actors))
         {
             foreach (var amount in pulse.Amounts)
             {
-                if (amount.ActorId == PlayerCombatId)
+                var isMember = amount.ActorId == PlayerCombatId || _party?.Get(amount.ActorId) is not null;
+                if (isMember)
                 {
-                    SetPlayerHealth(_playerHealth + amount.HealthAmount);
-                    _hero?.SetMana(_hero.Player.Mana + amount.ManaAmount);
+                    RestoreHealth(amount.ActorId, amount.HealthAmount);
+                    RestoreMana(amount.ActorId, amount.ManaAmount);
                     continue;
                 }
 
                 var enemy = FindEnemy(amount.ActorId);
                 if (enemy is null || enemy.Dead) continue;
+                // 敌人这条走节点＋名册一起写：名册认生成键，没有键的（剧情换出来的）
+                // 只回节点，否则整段恢复会被键判空丢掉。
                 RestoreEnemyHealth(enemy, enemy.Health + amount.HealthAmount);
+                RestoreMana(amount.ActorId, amount.ManaAmount);
             }
 
             _threat?.Decay();
