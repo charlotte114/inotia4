@@ -9521,6 +9521,147 @@ run.Case("读档战斗校验：脏档拒绝，正常档静止化", () =>
     run.True(true, "召唤主人是上阵成员时放行");
 });
 
+run.Case("内容形状校验：世界与地图的字段名、尺幅与标识", () =>
+{
+    JsonObject Hero() => new()
+    {
+        ["id"] = "hero",
+        ["name"] = "主角",
+        ["description"] = "",
+        ["clips"] = new JsonObject(),
+        ["portrait"] = null,
+    };
+    JsonObject World() => new()
+    {
+        ["version"] = 1,
+        ["maps"] = new JsonArray(new JsonObject
+        {
+            ["id"] = "m1", ["name"] = "测试图", ["file"] = "content/maps/m1.json",
+        }),
+        ["actors"] = new JsonObject { ["hero"] = Hero() },
+        ["portraits"] = new JsonObject(),
+        ["props"] = new JsonArray(),
+    };
+    JsonObject Map() => new()
+    {
+        ["id"] = "m1",
+        ["name"] = "测试图",
+        ["width"] = 32,
+        ["height"] = 32,
+        ["tileSize"] = 16,
+        ["columns"] = 2,
+        ["rows"] = 2,
+        ["blocked"] = new JsonArray(false, false, false, false),
+        ["ground"] = "assets/ground.png",
+        ["canopy"] = "assets/canopy.png",
+        ["features"] = new JsonArray(),
+        ["entities"] = new JsonArray(),
+        ["exits"] = new JsonArray(),
+    };
+
+    WorldShape.ValidateWorld(World());
+    WorldShape.ValidateMap(Map(), "m1");
+
+    // 缺字段、字段名敲错、类型不对：三种最常见的坏法都要报在具体路径上。
+    run.Throws(() =>
+    {
+        var world = World();
+        world.Remove("version");
+        WorldShape.ValidateWorld(world);
+    }, "world.version", "缺必填字段");
+    run.Throws(() =>
+    {
+        var world = World();
+        world["versoin"] = 1;
+        WorldShape.ValidateWorld(world);
+    }, "world.versoin: 未定义字段", "字段名敲错");
+    run.Throws(() =>
+    {
+        var map = Map();
+        map["width"] = "32";
+        WorldShape.ValidateMap(map, "m1");
+    }, "map.m1.width", "尺寸写成字符串");
+
+    // 可选字段：缺省可以，乱写不行——「缺键」与「显式 null」必须分开判。
+    run.Throws(() =>
+    {
+        var world = World();
+        ((JsonObject)world["actors"]!["hero"]!)["chest"] = "wood";
+        WorldShape.ValidateWorld(world);
+    }, "需要 ordinary/improved", "宝箱档位非法");
+
+    // parseMap 的数值口径：格数、尺寸、水格、标识与站位。
+    run.Throws(() =>
+    {
+        var map = Map();
+        map["blocked"] = new JsonArray(false);
+        WorldShape.ValidateMap(map, "m1");
+    }, "格数不匹配", "格数与行列对不上");
+    run.Throws(() =>
+    {
+        var map = Map();
+        map["tileSize"] = 8;
+        WorldShape.ValidateMap(map, "m1");
+    }, "尺寸不匹配", "宽高不等于列数×格宽");
+    run.Throws(() =>
+    {
+        var map = Map();
+        map["water"] = new JsonArray(3, 1);
+        WorldShape.ValidateMap(map, "m1");
+    }, "水格索引需要严格递增", "水格逆序");
+    run.Throws(() =>
+    {
+        var map = Map();
+        map["lootLevel"] = 300;
+        WorldShape.ValidateMap(map, "m1");
+    }, "掉落等级需要在 0–255 之间", "掉落等级越界");
+    run.Throws(() =>
+    {
+        var map = Map();
+        var entities = (JsonArray)map["entities"]!;
+        entities.Add(new JsonObject { ["id"] = "e1", ["actor"] = "hero", ["x"] = 1, ["y"] = 2 });
+        entities.Add(new JsonObject { ["id"] = "e1", ["actor"] = "hero", ["x"] = 3, ["y"] = 4 });
+        WorldShape.ValidateMap(map, "m1");
+    }, "标识重复", "摆放 id 重复");
+    run.Throws(() =>
+    {
+        var map = Map();
+        map["enemySpawns"] = new JsonArray(new JsonObject
+        {
+            ["id"] = "s1", ["enemyId"] = "goblin", ["x"] = 99, ["y"] = 1,
+        });
+        WorldShape.ValidateMap(map, "m1");
+    }, "敌人站位超出地图", "刷怪点在图外");
+    run.Throws(() =>
+    {
+        var map = Map();
+        ((JsonArray)map["exits"]!).Add(new JsonObject
+        {
+            ["x"] = 0, ["y"] = 0, ["width"] = 16, ["height"] = 16,
+            ["destination"] = "m1", ["facing"] = "south", ["exitFacing"] = "south",
+        });
+        WorldShape.ValidateMap(map, "m1");
+    }, "spawn: 需要对象", "出口缺落点");
+});
+
+run.Case("内容形状校验：真实内容的世界与地图全部通过", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var world = JsonNode.Parse(File.ReadAllText(Path.Combine(root, "content", "world.json")))!;
+    WorldShape.ValidateWorld(world);
+
+    // 416 张全量由 --validatecontent 覆盖（耗时都在那里）；这里抽前 20 张守导出格式没漂。
+    var maps = world["maps"]!.AsArray();
+    foreach (var entry in maps.Take(20))
+    {
+        var file = entry!["file"]!.GetValue<string>();
+        var node = JsonNode.Parse(File.ReadAllText(Path.Combine(root, file)))!;
+        WorldShape.ValidateMap(node, entry["id"]!.GetValue<string>());
+    }
+});
+
 run.Case("内容关系校验：真实内容全部通过，改坏一处能报出来", () =>
 {
     var root = FindContentRoot();

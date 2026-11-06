@@ -2049,6 +2049,47 @@ C# 的 `Regroup()` 是带缺省实现的接口成员（no-op），收拢兜底�
 shadow-forest-west (216,168)；用玩家存档跑 `--exitdiagnose` 也在第一帧完成切图。
 回归：storyblockcheck／autoplay／storycheck／enemy／attack／ally／save／switch／continue 全过，270 域测试全绿。
 
+## 本轮：内容形状校验（对照 `content-validation.ts` 的 `shape()`／`object()`，先做世界与地图）
+
+**问题**：内容文件是直接反序列化成模型的。字段名敲错（`widht`）、必填项缺失、类型写反，
+全都变成默认值：地图宽高成 0、人物的 `clips` 拼错就剩空动作、水格表乱序只是走上去怪怪的。
+这类错原版在构建期就被 schema 拒掉，Godot 之前只有跨目录的**关系**校验，没有**形状**校验。
+
+**修复**：
+
+- 新增 `domain/Content/ContentShape.cs`：把原版的 schema 原语搬过来——`text`／`number`／
+  `positive`／`integer`／`count`／`diceFace`／`offsetInteger`／`boolean`／`file`／`optional`／
+  `nullable`／`oneOf`／`variant`／`array`／`record`／`object`／`unique`。
+  两个关键语义：`object` **拒绝未定义字段**（这才是「敲错字段名」能被发现的原因），
+  以及「缺键」与「显式 null」必须分开——`optional` 只跳过缺键、`nullable` 只跳过 null，
+  而 `JsonObject[key]` 两种都返回 null，所以走 `TryGetPropertyValue` 判存在。
+- 新增 `domain/Content/WorldShape.cs`：`world.json`（版本、地图索引、693 个人物的
+  clips／layers、立绘、景物、`storyEffects` 特效片段）与 416 张地图（字段白名单、尺幅、
+  水格索引严格递增、摆放／刷怪点／任务生成点标识唯一且落在图内、出口矩形与两侧朝向）的
+  schema，外加 `parseWorld`／`parseMap` 里那几项数值检查（格数=列×行、宽高=列×格宽、
+  掉落等级 0–255、宝箱等级 1–255）。
+- 接线：`ContentLoader.ValidateAll` 先校验 `world.json`，再逐张读地图——同一份文本先过
+  `WorldShape.ValidateMap` 再反序列化（`ReadMapForValidation`），不额外读一遍文件。
+  形状校验只在 `--validatecontent` 里跑，**不进运行时加载路径**（原版也只在
+  `npm run validate:content` 里跑）。
+- 校验对象是**原始 JSON**：模型里已经没有「这个键存不存在」这个信息了。
+
+**验证**：
+
+```bash
+dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj   # 303 通过 / 0 失败
+Godot --headless --path godot -- --validatecontent                 # 通过，1930 ms
+```
+
+领域测试新增 12 条反证：缺必填字段、字段名敲错、类型写错、可选字段乱写（`chest: "wood"`）、
+格数与行列对不上、宽高不等于列×格宽、水格逆序、掉落等级越界、摆放 id 重复、刷怪点在图外、
+出口缺落点；另有一条抽查真实内容（`world.json` + 前 20 张图全部通过）。
+`--validatecontent` 从 1458 ms 涨到 1930 ms，涨的是世界 JSON 与 416 张地图的第二次解析。
+
+**还没做**：物品／战斗／剧情／商店／换装／伙伴／数值表／界面皮肤这些目录的 schema
+（`items`、`battle`、`campaign`、`shops`、`wardrobe`、`companions`、`character-stats`、
+`menu-panels`、`status-hud`、`control-skin`、`story-interface`），下一轮按目录补。
+
 ## 本轮：存档世界载荷（对照 `scene-snapshot.ts`、`world.scene`／`world.generatedEntities`／`world.audio`）
 
 **症状**：读档后世界跟存档那一刻不是同一份。进图掷骰重来一次——宝箱可能换一批、优质宝箱

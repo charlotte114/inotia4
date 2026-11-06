@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using InotiaStory.Domain;
 using InotiaStory.Domain.Audio;
 using InotiaStory.Domain.Character;
@@ -263,6 +264,9 @@ public sealed class ContentLoader
 
 		// 顺序照原版 validate-content.mjs：先单目录内部（技能候选、商店、数值表镜像、换装），
 		// 再跨目录（剧情物品、伙伴、菜单职业、立绘覆盖、音频覆盖）。
+		// 形状校验排在最前：字段名写错、必填项缺失会让后面的关系校验读到一堆默认值，
+		// 报出来的错会指错地方（原版同样是先 parse 再 validate）。
+		WorldShape.ValidateWorld(ReadRaw("content/world.json"));
 		ContentValidation.ValidateItemSkills(items, skills);
 		ContentValidation.ValidateShops(shops, items, world);
 		ContentValidation.ValidateCharacterStats(stats, items, skills);
@@ -274,7 +278,8 @@ public sealed class ContentLoader
 		ContentValidation.ValidateAudio(audio, items, world, battle, skills, wardrobe);
 		// 地图逐张现读、不进缓存：全量校验要看 416 张图的出口、摆放与刷怪点，
 		// 而这些数据此后再也不会用到（每张图 13 KB 上下，逐张读把峰值内存压在这一张上）。
-		ContentValidation.ValidateMaps(world, ReadMapUncached, battle, campaign);
+		// 这里读的同时过一遍形状校验（原版 parseMap），错字段名与缺字段当场报出来。
+		ContentValidation.ValidateMaps(world, ReadMapForValidation, battle, campaign);
 
 		// 剧情引用：只加载剧情真正提到的图（269 张）。与上面逐张现读的 ValidateMaps 分开，
 		// 因为这些图要留着反复查（舞台落位、摆放归属、遭遇坐标），而全量 416 张不必同时在场。
@@ -311,6 +316,33 @@ public sealed class ContentLoader
 		var entry = World.Maps.FirstOrDefault(map => map.Id == mapId)
 			?? throw new KeyNotFoundException($"world.json 里没有地图 {mapId}");
 		return Read<MapDefinition>(entry.File);
+	}
+
+	/// <summary>
+	/// 全量校验用的地图读取：同一份文本先做形状校验、再反序列化成模型。
+	/// 与运行时的 <see cref="ReadMapUncached"/> 分开——形状校验是构建期工具的事，
+	/// 玩家换图不该为它买单（原版也只在 <c>npm run validate:content</c> 里跑）。
+	/// </summary>
+	private MapDefinition ReadMapForValidation(string mapId)
+	{
+		var entry = World.Maps.FirstOrDefault(map => map.Id == mapId)
+			?? throw new KeyNotFoundException($"world.json 里没有地图 {mapId}");
+		var node = ReadRaw(entry.File);
+		WorldShape.ValidateMap(node, mapId);
+		return node.Deserialize<MapDefinition>(Options)
+			?? throw new InvalidDataException($"内容文件解析结果为空：{entry.File}");
+	}
+
+	/// <summary>读原始 JSON：形状校验要看「键在不在」，模型里没有这个信息。</summary>
+	private static JsonNode ReadRaw(string relative)
+	{
+		var path = ContentRoot.Resolve(relative);
+		if (!File.Exists(path)) throw new FileNotFoundException($"找不到内容文件：{relative}", path);
+		return JsonNode.Parse(File.ReadAllText(path), null, new JsonDocumentOptions
+		{
+			AllowTrailingCommas = true,
+			CommentHandling = JsonCommentHandling.Skip,
+		}) ?? throw new InvalidDataException($"内容文件解析结果为空：{relative}");
 	}
 
 	/// <summary>景物键到 PNG 路径的索引，建一次就够。</summary>
