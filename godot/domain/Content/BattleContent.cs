@@ -193,6 +193,12 @@ public sealed class EnemyDefinition
     [JsonPropertyName("acceptsBuffs")] public bool? AcceptsBuffs { get; init; }
 
     /// <summary>
+    /// 涉水豁免（原版 <c>waterImmune</c>）：飞行、浮空这类单位站到水格上不减速。
+    /// 内容里 59 只带这项，全是蝙蝠、蚊子、飞书一类的飞行怪。
+    /// </summary>
+    [JsonPropertyName("waterImmune")] public bool? WaterImmune { get; init; }
+
+    /// <summary>
     /// 倒下怎么演（原版 <c>defeatPresentation</c>）：<c>vanish</c> 是停帧 + 消失特效 + 阶梯淡出，
     /// 缺省（树丛、罐子、箱子三只）直接撤下，不留尸体动画。
     /// </summary>

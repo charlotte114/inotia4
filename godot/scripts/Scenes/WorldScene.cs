@@ -1676,6 +1676,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--controlcheck") >= 0) BeginControlCheck();
         if (Array.IndexOf(arguments, "--recoverycheck") >= 0) BeginRecoveryCheck();
         if (Array.IndexOf(arguments, "--nearcheck") >= 0) BeginNearCheck();
+        if (Array.IndexOf(arguments, "--speedcheck") >= 0) BeginSpeedCheck();
         if (Array.IndexOf(arguments, "--resumecheck") >= 0) BeginResumeCheck();
         if (Array.IndexOf(arguments, "--triggercheck") >= 0) BeginTriggerCheck();
         if (Array.IndexOf(arguments, "--storyflowcheck") >= 0) BeginStoryFlowCheck();
@@ -2136,7 +2137,7 @@ public partial class WorldScene : Node2D
             .First();
 
         var target = new Vec2(nearest.X + nearest.Width / 2f, nearest.Y + nearest.Height / 2f);
-        _route = new WalkRoute(_grid, _position, target, PlayerSpeed);
+        _route = new WalkRoute(_grid, _position, target, MovementSpeed(PlayerCombatId, PlayerSpeed));
         GD.Print($"[exitcheck] 自动走向最近的出口 ({target.X:F0}, {target.Y:F0}) -> {nearest.Destination}");
     }
 
@@ -3043,6 +3044,89 @@ public partial class WorldScene : Node2D
         var ok = !matchedFar && matchedNear && fired;
         GD.Print($"[nearcheck] 通过={ok}");
         GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>
+    /// 移动速度自检：水格上是否真的减半、岸上是否全速、属性缺省是不是 1000。
+    /// 需要带水的地图（108 张里有水）；本图没有水格就跳过，不报成回归。
+    /// </summary>
+    private void BeginSpeedCheck()
+    {
+        _hold = true;
+
+        if (_map is null)
+        {
+            GD.Print("[speedcheck] 地图还没建好");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var cells = _map.Water;
+        if (cells is not { Length: > 0 })
+        {
+            GD.Print("[speedcheck] 本图没有水格，跳过");
+            GetTree().Quit(0);
+            return;
+        }
+
+        // ① 水格：取第一格的中心（水格在内容里都是可站的，能不能站由 blocked 决定）。
+        var water = CellCentre(cells[0]);
+        if (water is null)
+        {
+            GD.Print("[speedcheck] 水格索引越界");
+            GetTree().Quit(1);
+            return;
+        }
+
+        // ② 岸上：找一格既不是水、也不挡人的格子。
+        Vec2? land = null;
+        for (var index = 0; index < _map.Columns * _map.Rows && land is null; index++)
+        {
+            if (_grid.IsBlocked(index % _map.Columns, index / _map.Columns)) continue;
+            var point = CellCentre(index);
+            if (point is { } candidate && !_grid.IsWater(candidate)) land = candidate;
+        }
+
+        if (land is null)
+        {
+            GD.Print("[speedcheck] 找不到可站的干燥格");
+            GetTree().Quit(1);
+            return;
+        }
+
+        void StandAt(Vec2 point)
+        {
+            _session.Moved(point, "south");
+            _player.Position = new Vector2(point.X, point.Y);
+        }
+
+        StandAt(land.Value);
+        var landSpeed = MovementSpeed(PlayerCombatId, PlayerSpeed);
+
+        StandAt(water.Value);
+        var waterSpeed = MovementSpeed(PlayerCombatId, PlayerSpeed);
+
+        var attribute = AttributeOf(PlayerCombatId, "moveSpeed");
+        var immune = _loader.Battle.Enemies.Count(enemy => enemy.WaterImmune == true);
+
+        GD.Print($"[speedcheck] 岸上 {landSpeed}（期望 {MathF.Truncate(PlayerSpeed)}）、" +
+                 $"水里 {waterSpeed}（期望 {MathF.Truncate(MovementSpeedRule.Apply(PlayerSpeed, 1, 1000, true))}）");
+        GD.Print($"[speedcheck] moveSpeed 属性 {attribute}（期望 1000）、涉水豁免敌人 {immune} 只");
+
+        var ok = landSpeed == MathF.Truncate(PlayerSpeed) &&
+                 waterSpeed == MathF.Truncate(MovementSpeedRule.Apply(PlayerSpeed, 1, 1000, true)) &&
+                 attribute == MovementSpeedRule.NeutralMoveSpeed &&
+                 immune > 0;
+        GD.Print($"[speedcheck] 通过={ok}");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>格索引换回该格中心的世界坐标；越界返回 <c>null</c>。</summary>
+    private Vec2? CellCentre(int index)
+    {
+        if (_map is null || index < 0 || index >= _map.Columns * _map.Rows) return null;
+        var size = _map.TileSize;
+        return new Vec2(index % _map.Columns * size + size / 2f, index / _map.Columns * size + size / 2f);
     }
 
     private async void BeginSwitchCheck()
@@ -4846,7 +4930,7 @@ public partial class WorldScene : Node2D
             // 伙伴的位移同在物理步上（原版 movement 以 party 层注册，同一套物理步）。
             foreach (var ally in _allies)
                 if (ally.MemberId != ControlledId && Conditions.CanMove(ally.MemberId))
-                    ally.Node.StepMotion(PlayerSpeed * seconds);
+                    ally.Node.StepMotion(MovementSpeed(ally.MemberId, PlayerSpeed) * seconds);
 
             // 触发器必须先于出口判定：两者的区域常常重叠（营地出口那 16×64 的
             // 剧情区就压在出口瓦片上），晚一帧就被切图抢走了。
@@ -5587,7 +5671,8 @@ public partial class WorldScene : Node2D
         if (!_grid.CanStandOnTerrain(target.X, target.Y)) return;   // 点到墙里就当作没点
 
         // 谁被操控谁走过去（原版 movement.drive(controlled) 的点击寻路同源）。
-        _route = new WalkRoute(_grid, ControlPosition, new Vec2(target.X, target.Y), PlayerSpeed);
+        _route = new WalkRoute(_grid, ControlPosition, new Vec2(target.X, target.Y),
+            MovementSpeed(ControlledId, PlayerSpeed));
     }
 
     // ── 地图 ──────────────────────────────────────────────────────────────
@@ -6685,7 +6770,9 @@ public partial class WorldScene : Node2D
         }
 
         var direction = new Vec2(delta.X / distance, delta.Y / distance);
-        var speed = MathF.Max(10f, enemy.EnemyInfo.Behavior.MoveSpeedPxPerSecond);
+        // 怪物同样过一遍速度公式（原版 movementSpeed(enemy.key, behavior.moveSpeedPxPerSecond)）：
+        // 飞行怪（waterImmune）在水上不减速，走地怪会减速；减速到 0 就原地不动。
+        var speed = MovementSpeed(enemy.CombatId, enemy.EnemyInfo.Behavior.MoveSpeedPxPerSecond);
         // 最后一步不越过目标点：原版按「剩余距离与速度取小」算这一步的位移。
         var stepDistance = MathF.Min(distance, speed * seconds);
         var step = MovementSolver.Step(_grid, from, direction * stepDistance, 4f);
@@ -8605,6 +8692,29 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
+    /// 移动速度（原版 <c>world-combat.movementSpeed</c>）：基准速度 × GM 倍率 × <c>moveSpeed</c>
+    /// 属性 × 水格减半，全部乘完只向零截断一次。
+    ///
+    /// 三处都容易漏：GM 倍率只给被操控者与上阵队员；<c>moveSpeed</c> 属性含装备词条与增益，
+    /// 缺省 1000（不缩放）；水格判定看的是脚点所在格，涉水豁免的飞行单位不减。
+    /// </summary>
+    private float MovementSpeed(string actorId, float baseSpeed)
+    {
+        // GM 倍率整个模块还没迁（报告 P2 第 15 条）；原版这里取 `gmSpeedMultiplier ?? 1`。
+        const float gmMultiplier = 1f;
+
+        var party = actorId == ControlledId || ActivePartySlots().Contains(actorId);
+
+        // 原版 `!!visual && ...`：没有实体的身份（不在场、已倒下）不参与水格判定。
+        var enemy = FindEnemy(actorId);
+        var inWater = enemy?.EnemyInfo.WaterImmune != true &&
+                      FindCombatant(actorId) is { } actor && _grid.IsWater(actor.Position);
+
+        return MovementSpeedRule.Apply(baseSpeed, party ? gmMultiplier : 1f,
+            AttributeOf(actorId, "moveSpeed"), inWater);
+    }
+
+    /// <summary>
     /// 战斗档里与面板同名的那些键。原版直接对对象下标；这里按名单逐个映射，
     /// 名单之外的键一律 0——与「面板没有这个字段」同一个结果。
     /// </summary>
@@ -9669,7 +9779,7 @@ public partial class WorldScene : Node2D
         }
 
         var direction = new Vec2(delta.X / distance, delta.Y / distance);
-        var stepLength = MathF.Min(PlayerSpeed * seconds, distance);
+        var stepLength = MathF.Min(MovementSpeed(PlayerCombatId, PlayerSpeed) * seconds, distance);
         var moved = Move(direction * stepLength);
         _player.UpdateMotion(direction, moved);
     }
@@ -11083,7 +11193,7 @@ public partial class WorldScene : Node2D
                 return;
             }
 
-            var moved = Move(axis * (PlayerSpeed * seconds));
+            var moved = Move(axis * (MovementSpeed(PlayerCombatId, PlayerSpeed) * seconds));
             _player.UpdateMotion(axis, moved);
         }
         else if (_combatApproach is { } chase)
@@ -11108,7 +11218,7 @@ public partial class WorldScene : Node2D
             }
 
             var direction = new Vec2(toTarget.X / distance, toTarget.Y / distance);
-            var step = MathF.Min(distance, PlayerSpeed * seconds);
+            var step = MathF.Min(distance, MovementSpeed(PlayerCombatId, PlayerSpeed) * seconds);
             var moved = Move(direction * step);
             _player.UpdateMotion(direction, moved);
         }
@@ -11152,7 +11262,7 @@ public partial class WorldScene : Node2D
                 {
                     allyNode.HaltMotion();
                     // 移动原语与主角同一条管线（Move 内部按操控者决定挪谁、谁落账）。
-                    var moved = Move(axis * (PlayerSpeed * seconds));
+                    var moved = Move(axis * (MovementSpeed(ControlledId, PlayerSpeed) * seconds));
                     allyNode.UpdateMotion(axis, moved);
                 }
             }
@@ -11163,7 +11273,7 @@ public partial class WorldScene : Node2D
             }
             else
             {
-                allyNode.StepMotion(PlayerSpeed * seconds);
+                allyNode.StepMotion(MovementSpeed(ControlledId, PlayerSpeed) * seconds);
             }
         }
 
@@ -11195,7 +11305,7 @@ public partial class WorldScene : Node2D
         if (distance < 1e-4f) return;
 
         var direction = new Vec2(toTarget.X / distance, toTarget.Y / distance);
-        var stepLength = MathF.Min(PlayerSpeed * seconds, distance);
+        var stepLength = MathF.Min(MovementSpeed(ControlledId, PlayerSpeed) * seconds, distance);
 
         var moved = Move(direction * stepLength);
 

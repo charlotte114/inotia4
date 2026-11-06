@@ -15,12 +15,24 @@ public sealed class CollisionGrid : IStandability
 
     private readonly bool[] _blocked;
 
+    /// <summary>水格掩码；没有水格的图为 <c>null</c>（原版 <c>NavigationWorld.water</c>）。</summary>
+    private readonly bool[]? _water;
+
     public CollisionGrid(MapDefinition map)
     {
         TileSize = map.TileSize;
         Columns = map.Columns;
         Rows = map.Rows;
         _blocked = map.Blocked;
+
+        // 原版把稀疏的水格索引摊成一张与地形同尺寸的掩码，越界的索引直接丢掉。
+        if (map.Water is { Length: > 0 } cells)
+        {
+            _water = new bool[Columns * Rows];
+            foreach (var cell in cells)
+                if (cell >= 0 && cell < _water.Length)
+                    _water[cell] = true;
+        }
     }
 
     public int TileSize { get; }
@@ -71,5 +83,18 @@ public sealed class CollisionGrid : IStandability
         if (col < 0 || row < 0 || col >= Columns || row >= Rows) return true;
         var index = row * Columns + col;
         return index >= _blocked.Length || _blocked[index];
+    }
+
+    /// <summary>
+    /// 脚点所在格是不是水（原版 <c>NavigationWorld.isWater</c>）：越界与没有水格的图都算岸上。
+    /// 只影响移速，不影响通行——水格能不能站由 <c>blocked</c> 决定。
+    /// </summary>
+    public bool IsWater(Vec2 point)
+    {
+        if (_water is null || TileSize <= 0) return false;
+        var column = (int)Math.Floor(point.X / TileSize);
+        var row = (int)Math.Floor(point.Y / TileSize);
+        if (column < 0 || row < 0 || column >= Columns || row >= Rows) return false;
+        return _water[row * Columns + column];
     }
 }

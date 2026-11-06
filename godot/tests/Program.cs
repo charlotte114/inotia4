@@ -11,7 +11,6 @@ using InotiaStory.Domain.Effects;
 using InotiaStory.Domain.Party;
 using InotiaStory.Domain.Story;
 using InotiaStory.Domain.Ui;
-using InotiaStory.Domain.Ui;
 using InotiaStory.Domain.World;
 using InotiaStory.Domain.Tests;
 
@@ -9202,6 +9201,22 @@ run.Case("剧情游标随存档往返：读档从那个节点接着演", () =>
         JsonSerializer.Deserialize<SaveGame>(legacy.ToJsonString(), SaveGameStore.JsonOptions)!);
     run.Equal(SaveGameStore.SaveFormat, upgraded.Format, "39 版旧档能读");
     run.Null(upgraded.Session.StoryCursor, "旧档按没有演到一半处理");
+});
+
+run.Case("移动速度折算：水面减半、属性缩放、只在末尾取整", () =>
+{
+    // 原版 PLAYER_MOVE_SPEED = 8 * 1000 / 60 = 133.33
+    const double playerSpeed = 8.0 * 1000.0 / 60.0;
+
+    run.Equal(133f, MovementSpeedRule.Apply(playerSpeed, 1, 1000, false), "岸上按基准速度");
+    run.Equal(66f, MovementSpeedRule.Apply(playerSpeed, 1, 1000, true), "水格减半");
+    run.Equal(33f, MovementSpeedRule.Apply(playerSpeed, 1, 500, true), "属性减半再踩水");
+    run.Equal(266f, MovementSpeedRule.Apply(playerSpeed, 2, 1000, false), "GM 倍率直接相乘");
+
+    // 中途取整会丢掉半个像素：7.5 × 2 只能得 15，先截断成 7 再乘就只有 14。
+    run.Equal(15f, MovementSpeedRule.Apply(7.5, 1, 2000, false), "只在末尾向零截断一次");
+    run.Equal(0f, MovementSpeedRule.Apply(playerSpeed, 1, -100, false), "负倍率夹到 0");
+    run.Equal(0f, MovementSpeedRule.Apply(0, 1, 1000, true), "零基准仍是零");
 });
 
 return run.Report();

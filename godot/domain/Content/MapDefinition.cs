@@ -37,6 +37,12 @@ public sealed class MapDefinition
     /// <summary>按行优先排列的通行格：<c>true</c> 表示挡住。</summary>
     [JsonPropertyName("blocked")] public bool[] Blocked { get; set; } = Array.Empty<bool>();
 
+    /// <summary>
+    /// 水格的行优先索引（原版 <c>WorldMap.water</c>，这里是稀疏表）。
+    /// 站在水格上移速减半，涉水豁免的飞行单位不受影响（见 <see cref="World.CollisionGrid.IsWater"/>）。
+    /// </summary>
+    [JsonPropertyName("water")] public int[]? Water { get; set; }
+
     /// <summary>整张地面图，相对内容根目录的路径。</summary>
     [JsonPropertyName("ground")] public string Ground { get; set; } = string.Empty;
 
