@@ -1676,6 +1676,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--controlcheck") >= 0) BeginControlCheck();
         if (Array.IndexOf(arguments, "--recoverycheck") >= 0) BeginRecoveryCheck();
         if (Array.IndexOf(arguments, "--nearcheck") >= 0) BeginNearCheck();
+        if (Array.IndexOf(arguments, "--resumecheck") >= 0) BeginResumeCheck();
         if (Array.IndexOf(arguments, "--triggercheck") >= 0) BeginTriggerCheck();
         if (Array.IndexOf(arguments, "--storyflowcheck") >= 0) BeginStoryFlowCheck();
         if (Array.IndexOf(arguments, "--exitdiagnose") >= 0) BeginExitDiagnose();
@@ -2368,6 +2369,7 @@ public partial class WorldScene : Node2D
         try
         {
             var prepared = SavedGameUpgrades.PrepareSavedGame(captured, _loader.StoryClasses, _loader.World);
+            _story.Reset();
             SaveGameStore.RestoreSaveGame(_session, prepared.Game);
             ResetCombatRuntimeForRestore();
             _pendingWorldRestore = prepared.Game.World is null
@@ -2832,6 +2834,71 @@ public partial class WorldScene : Node2D
 
         var ok = picked && heroPinned && fired && done;
         GD.Print($"[controlcheck] 通过={ok}");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>
+    /// 读档续播自检：剧情停在遭遇战时存档，读回来必须还停在那场遭遇上。
+    /// 存档里带的是「脚本 + 节点 + 遭遇实例」三样，读档时靠它们把等待现场接回来。
+    /// </summary>
+    private async void BeginResumeCheck()
+    {
+        _autoStory = true;
+        _hold = true;
+        _suppressEncounterAutoWin = true;
+
+        PlayStory("event-13");
+
+        var guard = 0;
+        while (_waitingEncounter is null && _storyPlaying && guard++ < 3600)
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        var live = _waitingEncounter;
+        if (live is null)
+        {
+            GD.Print("[resumecheck] 没停在遭遇战，无法验证续播");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var captured = CaptureSaveGame();
+        var cursor = captured?.Session.StoryCursor;
+        GD.Print($"[resumecheck] 存档游标：{cursor?.Script}:{cursor?.Node}，遭遇 {cursor?.EncounterId}");
+        if (captured is null || cursor?.EncounterId is not { Length: > 0 } savedEncounter)
+        {
+            GD.Print("[resumecheck] 存档没带上遭遇游标");
+            GetTree().Quit(1);
+            return;
+        }
+
+        // 读档：先把内存里的现场清掉，再走同一条恢复管线。
+        _waitingEncounter = null;
+        try
+        {
+            var prepared = SavedGameUpgrades.PrepareSavedGame(captured, _loader.StoryClasses, _loader.World);
+            _story.Reset();
+            SaveGameStore.RestoreSaveGame(_session, prepared.Game);
+            ResetCombatRuntimeForRestore();
+            _pendingWorldRestore = prepared.Game.World is null
+                ? null
+                : JsonSerializer.Deserialize<WorldSnapshotState>(prepared.Game.World, SaveGameStore.JsonOptions);
+            if (_pendingWorldRestore is { HasWorld: false }) _pendingWorldRestore = null;
+            LoadMap(prepared.MapId, new Vec2((float)prepared.X, (float)prepared.Y), prepared.Facing);
+        }
+        catch (Exception error)
+        {
+            GD.Print($"[resumecheck] 读档失败：{error.Message}");
+            GetTree().Quit(1);
+            return;
+        }
+
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var waiting = _waitingEncounter;
+        var status = _story.Runs.Current is { } run ? StoryRunTable.StatusName(run.Status) : "none";
+        GD.Print($"[resumecheck] 读档后停在 {waiting}，运行状态 {status}（存档里是 {savedEncounter}）");
+
+        var ok = waiting == savedEncounter && status == "waiting";
+        GD.Print($"[resumecheck] 通过={ok}");
         GetTree().Quit(ok ? 0 : 1);
     }
 
@@ -5175,6 +5242,9 @@ public partial class WorldScene : Node2D
     private SaveGame? CaptureSaveGame()
     {
         if (_map is null) return null;
+        // 演到一半也要能存：把游标一起写进档，读档从那个节点接着演，
+        // 而不是回到事件入口重来（事件已记「开演」的话就再也触发不了）。
+        _session.StoryCursor = _story.CaptureCursor();
         return SaveGameStore.CaptureSaveGame(_session, CaptureWorldState(), SaveSummaryOf());
     }
 
@@ -5259,6 +5329,8 @@ public partial class WorldScene : Node2D
         try
         {
             var prepared = SavedGameUpgrades.PrepareSavedGame(ok.Game, _loader.StoryClasses, _loader.World);
+            // 上一份现场演到一半的运行不能带进来：续播靠存档里的游标，不靠内存里的旧状态。
+            _story.Reset();
 
             // 菜单都关掉再动会话：恢复途中的面板还攥着旧状态（原版 install 前先 stopCurrent）。
             if (_bagPanel is { IsOpen: true }) _bagPanel.Close();
@@ -5662,6 +5734,57 @@ public partial class WorldScene : Node2D
         // 进图就是检查点（原版：进图后还没有检查点就先记一份，之后由剧情提交刷新）。
         // 读档/回检查点进图时检查点已经存在，不会拿半恢复的现场盖掉它。
         if (!_checkpoint.Available) CaptureCheckpoint();
+
+        // 建图都铺完了再续播：遭遇战的怪要先由名册布上场，续上的等待才有意义。
+        ResumeStoryFromSave();
+    }
+
+    /// <summary>
+    /// 读档续播（原版运行时快照恢复 run 游标）：从存档里那个节点接着演。
+    ///
+    /// 只消费一次；换图、正常进图时没有游标，什么也不做。续不上（内容改过、节点没了）
+    /// 就把这个事件的「已开演」清掉，让它按触发条件重新来一遍——总比卡在演了一半、
+    /// 再也触发不了强。
+    /// </summary>
+    private void ResumeStoryFromSave()
+    {
+        var cursor = _session.ConsumePendingStoryCursor();
+        if (cursor is null || _story.Active || _storyPlaying) return;
+        if (cursor.Script.Length == 0 || cursor.Node.Length == 0) return;
+
+        string? encounterId = null;
+        var resumed = false;
+        try
+        {
+            resumed = _story.Resume(cursor, out encounterId);
+        }
+        catch (Exception error)
+        {
+            GD.PushWarning($"[story] 续播失败：{error.Message}");
+        }
+
+        if (!resumed)
+        {
+            if (cursor.EventId is { Length: > 0 } id)
+            {
+                _journal.RestartEvent(id);
+                GD.Print($"[story] {id} 续不上，放回未触发，等条件重新起演");
+            }
+
+            return;
+        }
+
+        _storyEventId = cursor.EventId;
+        _storyOwnerScript = cursor.Script;
+        if (encounterId is { Length: > 0 })
+        {
+            _waitingEncounter = encounterId;
+            GD.Print($"[story] 读档续上遭遇战 {encounterId}，打完再演");
+            return;
+        }
+
+        GD.Print($"[story] 读档续播 {cursor.Script}:{cursor.Node}");
+        ContinueStory();
     }
 
     /// <summary>

@@ -280,6 +280,16 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
             if (!string.IsNullOrEmpty(id)) _eventsDone.Add(id);
     }
 
+    /// <summary>
+    /// 把某个事件放回「没演过」。只在读档续播接不上时用：宁可让它按触发条件重演一遍，
+    /// 也别留下「已开演」却永远不会继续的死档。
+    /// </summary>
+    public void RestartEvent(string eventId)
+    {
+        _eventsStarted.Remove(eventId);
+        _eventsDone.Remove(eventId);
+    }
+
     /// <summary>玩家的选择。<c>choice</c> 类条件读这个。</summary>
     public void RecordChoice(string choiceId, string value)
     {

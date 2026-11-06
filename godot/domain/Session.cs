@@ -179,6 +179,23 @@ public sealed class Session
     public Story.StoryWorldState StoryWorld { get; } = new();
 
     /// <summary>
+    /// 写档前由场景写入：这一刻正在演的剧情（脚本/节点/事件/挂着的遭遇战）。
+    /// 只用于存档，不进检查点——检查点回退不希望把「演到一半」也一起回滚。
+    /// </summary>
+    public Story.StoryCursorState? StoryCursor { get; set; }
+
+    /// <summary>读档恢复出来的剧情游标；场景用 <see cref="ConsumePendingStoryCursor"/> 取走一次。</summary>
+    public Story.StoryCursorState? PendingStoryCursor { get; private set; }
+
+    /// <summary>取走读档游标（取一次就清空）：续播只该发生一次，换图不该重演。</summary>
+    public Story.StoryCursorState? ConsumePendingStoryCursor()
+    {
+        var cursor = PendingStoryCursor;
+        PendingStoryCursor = null;
+        return cursor;
+    }
+
+    /// <summary>
     /// 换图时要按条件摆出来的人物（原版 <c>campaign.mapEntryPlacements</c>）。
     /// 场景在开局时把内容里的那一份挂上来；没挂就等于这张内容没有进图摆放。
     /// </summary>
@@ -600,6 +617,7 @@ public sealed class Session
             QuestItemGeneration = QuestItems.CaptureState(),
             StoryWorld = StoryWorld.CaptureState(),
             StoryEvents = journal.CaptureEvents(),
+            StoryCursor = StoryCursor,
             Enemies = _enemyStates.ToDictionary(pair => pair.Key, pair => pair.Value),
         };
     }
@@ -675,6 +693,7 @@ public sealed class Session
 
         if (state.QuestItemGeneration is not null)
             QuestItems.RestoreState(state.QuestItemGeneration, GroundLoot);
+        PendingStoryCursor = state.StoryCursor;
         if (state.StoryWorld is not null) StoryWorld.RestoreState(state.StoryWorld);
         // 事件进度必须显式覆盖：读档前这份进程内标记可能是别的存档留下的。
         journal.RestoreEvents(state.StoryEvents);

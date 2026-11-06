@@ -9163,6 +9163,47 @@ run.Case("剧情运行表：身份、序号、游标、状态与快照", () =>
     run.Equal("idle", restored.StatusOf("event-41"));
 });
 
+run.Case("剧情游标随存档往返：读档从那个节点接着演", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (hero, party) = ReadParty(root, "dark-knight");
+    var session = new Session { Bag = hero.Bag, Hero = hero, Party = party, Journal = new QuestJournal() };
+    session.StoryCursor = new StoryCursorState
+    {
+        Script = "event-41", Node = "second", EventId = "event-41", EncounterId = "event-41:second:battle",
+    };
+
+    var summary = SaveGameStore.SaveSummary(session, "shadow-camp", "黑暗骑士团营地", "黑暗骑士", "p.png");
+    var json = JsonSerializer.Serialize(
+        SaveGameStore.CaptureSaveGame(session, null, summary), SaveGameStore.JsonOptions);
+    run.True(json.Contains("\"storyCursor\""), "存档里带上剧情游标");
+
+    var game = JsonSerializer.Deserialize<SaveGame>(json, SaveGameStore.JsonOptions)!;
+    run.Equal("second", game.Session.StoryCursor?.Node, "节点进了存档");
+    run.Equal("event-41:second:battle", game.Session.StoryCursor?.EncounterId, "挂着的遭遇也进了存档");
+
+    // 灌回另一个会话：游标能被场景取走，而且只取一次。
+    var (freshHero, freshParty) = ReadParty(root, "dark-knight");
+    var fresh = new Session
+    {
+        Bag = freshHero.Bag, Hero = freshHero, Party = freshParty, Journal = new QuestJournal(),
+    };
+    SaveGameStore.RestoreSaveGame(fresh, game);
+    run.Equal("event-41", fresh.ConsumePendingStoryCursor()?.EventId, "读档后取得到游标");
+    run.Null(fresh.ConsumePendingStoryCursor(), "续播只发生一次");
+
+    // 39 版旧档没有这一项：升级到当前格式后按「没有演到一半」处理。
+    var legacy = JsonNode.Parse(json)!.AsObject();
+    legacy["format"] = 39;
+    legacy["session"]!.AsObject().Remove("storyCursor");
+    var upgraded = SavedGameUpgrades.Upgrade(
+        JsonSerializer.Deserialize<SaveGame>(legacy.ToJsonString(), SaveGameStore.JsonOptions)!);
+    run.Equal(SaveGameStore.SaveFormat, upgraded.Format, "39 版旧档能读");
+    run.Null(upgraded.Session.StoryCursor, "旧档按没有演到一半处理");
+});
+
 return run.Report();
 
 /// <summary>被动修正的比对口径必须和基准脚本一致：只取该运算种类真正用到的操作数。</summary>

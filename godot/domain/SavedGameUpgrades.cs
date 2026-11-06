@@ -16,6 +16,7 @@ namespace InotiaStory.Domain;
 /// 35 → 36 收紧演员校验：世界场景里重复的同一实例只保留第一份。——同理只推进版本号。
 /// 37 只改变写档方式：舞台外观不再写入，读档时重新解析。旧档里的完整外观仍然可读。
 /// 38 → 39 剧情事件进度进存档（<see cref="SessionState.StoryEvents"/>）；旧档按空名单读回。
+/// 39 → 40 剧情游标进存档（<see cref="SessionState.StoryCursor"/>），读档可从节点续播。
 /// </summary>
 public static class SavedGameUpgrades
 {
@@ -60,6 +61,15 @@ public static class SavedGameUpgrades
     /// </summary>
     private static void Upgrade38(SaveGame game)
     {
+        game.Format = 39;
+    }
+
+    /// <summary>
+    /// 39 → 40：剧情游标进存档（<see cref="SessionState.StoryCursor"/>）。旧档没有这一项，
+    /// 按「没有演到一半」处理：那会儿本来也不支持续播，读档后世界停在原地等待触发。
+    /// </summary>
+    private static void Upgrade39(SaveGame game)
+    {
         game.Format = SaveGameStore.SaveFormat;
     }
 
@@ -79,6 +89,7 @@ public static class SavedGameUpgrades
                 case 36: Upgrade36(upgraded); break;
                 case 37: Upgrade37(upgraded); break;
                 case 38: Upgrade38(upgraded); break;
+                case 39: Upgrade39(upgraded); break;
                 default: throw new InvalidOperationException("存档版本不受支持");
             }
         }

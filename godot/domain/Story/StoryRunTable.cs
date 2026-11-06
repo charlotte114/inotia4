@@ -244,3 +244,22 @@ public sealed class StoryRunTable
         _ => throw new InvalidOperationException($"剧情运行状态无效：{text}"),
     };
 }
+
+/// <summary>
+/// 存档里的剧情游标：读档时从哪个脚本的哪个节点接着演，以及是否还挂着一场遭遇战。
+/// 原版对应运行时快照里的 <c>runs[].cursor</c> 与 <c>runs[].waiting</c>。
+/// </summary>
+public sealed class StoryCursorState
+{
+    /// <summary>游标所在脚本。</summary>
+    public string Script { get; set; } = string.Empty;
+
+    /// <summary>游标所在节点（这一节点会从头重演）。</summary>
+    public string Node { get; set; } = string.Empty;
+
+    /// <summary>这条运行对应的事件；开场之类没有事件时为 <c>null</c>。</summary>
+    public string? EventId { get; set; }
+
+    /// <summary>挂着的遭遇战实例 id；没有在打就是 <c>null</c>。</summary>
+    public string? EncounterId { get; set; }
+}

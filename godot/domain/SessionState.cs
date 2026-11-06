@@ -96,6 +96,12 @@ public sealed class SessionState
     public StoryEventState? StoryEvents { get; set; }
 
     /// <summary>
+    /// 存档那一刻正在演的剧情（脚本、节点、事件、挂着的遭遇战）。旧档没有这一项就按「没有演到一半」处理。
+    /// 原版把它放在运行时快照里随档往返；读档据此从那个节点接着演，而不是从事件入口重来。
+    /// </summary>
+    public StoryCursorState? StoryCursor { get; set; }
+
+    /// <summary>
     /// 敌人的血魔与死亡计时。原版 <c>session.captureState()</c> 的 <c>enemies</c> 项
     /// （<c>[...enemyStates]</c>，键是生成点的稳定 id）；旧档没有这个字段就按空表处理。
     /// </summary>

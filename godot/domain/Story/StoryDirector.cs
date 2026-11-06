@@ -148,6 +148,76 @@ public sealed class StoryDirector
     /// <summary>事件状态（原版 <c>eventStatus</c>）：running / waiting / completed / idle。</summary>
     public string EventStatusOf(string eventId) => _runs.StatusOf(eventId);
 
+    /// <summary>
+    /// 读档前把导演清空：上一份存档里演到一半的运行不能带进新现场，
+    /// 否则续播会被 <see cref="Active"/> 挡住，玩家会卡在一段永远不会推进的演出里。
+    /// </summary>
+    public void Reset()
+    {
+        _active = false;
+        _script = null;
+        _node = null;
+        _indexInNode = 0;
+        _pendingEncounter = null;
+        _pendingEncounterId = null;
+        _chosen = null;
+        _skipping = false;
+        _modal = false;
+        ScriptId = null;
+        StageMap = null;
+        _runs.Restore(null);
+    }
+
+    /// <summary>
+    /// 写档用：这一刻演到哪个脚本的哪个节点、挂着哪场遭遇战。没在演就是 <c>null</c>。
+    /// 原版把它放在运行时快照里，读档据此从那个节点接着演。
+    /// </summary>
+    public StoryCursorState? CaptureCursor()
+    {
+        if (!Active) return null;
+        var script = ScriptId ?? string.Empty;
+        var node = NodeId ?? string.Empty;
+        if (script.Length == 0 || node.Length == 0) return null;
+
+        return new StoryCursorState
+        {
+            Script = script,
+            Node = node,
+            EventId = _runs.Current?.EventId,
+            EncounterId = _pendingEncounterId,
+        };
+    }
+
+    /// <summary>
+    /// 读档续播：从存档里的节点接着演。挂着遭遇战时把那条出口重新接上，
+    /// 让打完之后的 <see cref="ResolveEncounter"/> 还能找到结果分支。
+    /// 返回 <c>false</c> 表示续不上（节点或出口已经从内容里消失）。
+    /// </summary>
+    public bool Resume(StoryCursorState cursor, out string? encounterId)
+    {
+        encounterId = null;
+        _chosen = null;
+        _pendingEncounter = null;
+        _pendingEncounterId = null;
+        // 读档是新的一次播放：跳过、选项锁定都不带过来（原版 restore 后 skipping=false）。
+        _skipping = false;
+        _modal = false;
+
+        Enter(cursor.Script, cursor.Node);
+        _runs.Begin(cursor.Script, NodeId ?? string.Empty, cursor.EventId,
+            cursor.EventId ?? cursor.Script);
+
+        if (cursor.EncounterId is not { Length: > 0 } saved) return true;
+        if (_node?.Exit is not { Type: "waitEncounter" } exit) return false;
+
+        var plan = BuildEncounter(exit.Encounter, saved);
+        _pendingEncounter = exit;
+        _pendingEncounterId = plan.Id;
+        _runs.Waiting(true);
+        encounterId = plan.Id;
+        return true;
+    }
+
     public string? ScriptId { get; private set; }
 
     public string? NodeId => _node?.Id;
@@ -467,7 +537,7 @@ public sealed class StoryDirector
     /// 原版写成 <c>`${run.id}:${node.id}:${encounter.id}`</c>；Godot 版没有运行实例表，
     /// 用剧本 id 代替 run id——同一段剧本重播时实例 id 依旧唯一，且同一个 id 不会跨剧本撞车。
     /// </summary>
-    private EncounterPlan BuildEncounter(JsonElement raw)
+    private EncounterPlan BuildEncounter(JsonElement raw, string? reuseId = null)
     {
         var plan = ParseEncounter(raw);
         var definitionId = plan.Id;
@@ -480,7 +550,8 @@ public sealed class StoryDirector
         return new EncounterPlan
         {
             // 原版先 `definitionId ??= id` 再改名：内容没写 id 时两者相同。
-            Id = UniqueEncounterId($"{ScriptId}:{_node?.Id}:{definitionId}"),
+            // 续播时复用存档里的实例 id：世界那边记着的就是它，重新发号会对不上。
+            Id = reuseId ?? UniqueEncounterId($"{ScriptId}:{_node?.Id}:{definitionId}"),
             DefinitionId = definitionId,
             Map = map,
             Spawns = plan.Spawns,
