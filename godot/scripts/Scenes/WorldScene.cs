@@ -289,7 +289,7 @@ public partial class WorldScene : Node2D
             // 上阵落点以主角为锚点（原版 partyLanding → choosePartyLanding）；
             // 整张图都没有空位时退到主角脚点。
             var landing = PartyLanding(appearance.Collision, node) ?? _position;
-            node.Position = new Vector2(landing.X, landing.Y);
+            node.TeleportTo(new Vector2(landing.X, landing.Y));
 
             var port = new PartyWorldPort(this, node, memberId);
             // 普攻按职业绑定解析（原版 equipmentAttack；装备差异那层未迁，见 PORTING.md）。
@@ -388,7 +388,7 @@ public partial class WorldScene : Node2D
         if (_party is not { } party || !party.Alive(node.MemberId)) return;
         var landing = PartyLanding(node.Definition.Collision, node);
         if (landing is null) return;
-        node.Position = new Vector2(landing.Value.X, landing.Value.Y);
+        node.TeleportTo(new Vector2(landing.Value.X, landing.Value.Y));
     }
 
     /// <summary>
@@ -719,7 +719,7 @@ public partial class WorldScene : Node2D
         var shape = NavigationShape.Of(node.Definition.Collision);
         var ignore = new NavigationIgnore(node);
         var landing = Navigation.NearestBody(shape, from, ignore) ?? Navigation.Nearest(shape, from, ignore);
-        node.Position = new Vector2(landing.X, landing.Y);
+        node.TeleportTo(new Vector2(landing.X, landing.Y));
         node.Modulate = new Color(1f, 1f, 1f, 1f);
         node.Visual.SpeedScale = 1f;
         node.Visible = true;
@@ -1655,8 +1655,11 @@ public partial class WorldScene : Node2D
         {
             Name = "Camera",
             Zoom = new Vector2(CameraZoom, CameraZoom),
-            PositionSmoothingEnabled = true,
-            PositionSmoothingSpeed = 10f,
+            // 原版是 startFollow(..., 1, 1)：镜头每一帧直接就位，没有平滑。
+            // 画面上的顺滑交给物理插帧（插帧只补绘制位置，不改逻辑）。
+            PositionSmoothingEnabled = false,
+            // 开插帧后镜头必须按物理步更新；显式写出来，免得引擎自己改并打一条警告。
+            ProcessCallback = Camera2D.Camera2DProcessCallback.Physics,
         };
         AddChild(_camera);
         _camera.MakeCurrent();
@@ -1761,6 +1764,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--attackcheck") >= 0) BeginPlayerAttackCheck();
         if (Array.IndexOf(arguments, "--attackrepeatcheck") >= 0) BeginAttackRepeatCheck();
         if (Array.IndexOf(arguments, "--bannercheck") >= 0) BeginNameBannerCheck();
+        if (Array.IndexOf(arguments, "--interpcheck") >= 0) BeginInterpCheck();
         if (Array.IndexOf(arguments, "--defeatcheck") >= 0) BeginDefeatCheck();
 
         // --bag：开局直接把背包打开，配合 --shot 截一张版面图核对像素落点。
@@ -4087,6 +4091,53 @@ public partial class WorldScene : Node2D
         GetTree().Quit(problems.Count == 0 ? 0 : 1);
     }
 
+    /// <summary>
+    /// 插帧自检（<c>--interpcheck</c>）：确认工程开了物理插帧、镜头不参与、主角没被关掉，
+    /// 并且落位与逐帧移动的逻辑位置照旧准确——插帧只借给画面，不参与任何判定。
+    ///
+    /// 为什么不断言「画面落后了多少」：2D 这边 C# 与 GDScript 都没有读取插帧后坐标的接口
+    /// （<c>get_global_transform_interpolated</c> 只有 3D 有），插值发生在渲染服务器内部。
+    /// 所以这里只守「配置别被改回去」和「逻辑位置没被影响」，平滑本身靠人眼看一次。
+    /// </summary>
+    private async void BeginInterpCheck()
+    {
+        var problems = new List<string>();
+        var enabled = ProjectSettings.GetSetting("physics/common/physics_interpolation", false).AsBool();
+        if (!enabled) problems.Add("工程没有打开 physics/common/physics_interpolation");
+        if (_camera.PhysicsInterpolationMode == Node.PhysicsInterpolationModeEnum.Off)
+            problems.Add("镜头被关掉了插帧：世界会跟着镜头一起按时钟跳");
+        if (_player.PhysicsInterpolationMode == Node.PhysicsInterpolationModeEnum.Off)
+            problems.Add("主角节点被单独关掉了插帧");
+
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        // ① 落位：瞬移之后逻辑位置就在目标点（画面从那里开始，不滑行）。
+        var home = new Vec2(_position.X, _position.Y);
+        var target = FindStandable(_grid, new Vec2(home.X + 240f, home.Y));
+        TeleportPlayer(target, "south");
+        var landed = _player.Position;
+        var landingError = new Vec2(landed.X - target.X, landed.Y - target.Y).Length;
+        if (landingError > 1f) problems.Add($"瞬移落点偏了 {landingError:F1} 像素");
+        if (_player.PhysicsInterpolationMode == Node.PhysicsInterpolationModeEnum.Off)
+            problems.Add("瞬移之后主角节点丢了插帧模式");
+
+        // ② 逐帧移动：走 10 步，节点位置与会话位置必须一致——插帧只在画面上补中间帧，
+        //    不能让逻辑读到「画到一半」的坐标。
+        for (var step = 0; step < 10; step += 1) StepPlayerMotion(new Vec2(1f, 0f), 1f / 60f);
+        var nodePosition = _player.Position;
+        var drift = new Vec2(nodePosition.X - _position.X, nodePosition.Y - _position.Y).Length;
+        if (drift > 0.5f) problems.Add($"走位后节点与会话位置差了 {drift:F2} 像素");
+
+        TeleportPlayer(home, "south");
+        foreach (var problem in problems) GD.Print($"[interpcheck] 问题：{problem}");
+        GD.Print($"[interpcheck] 物理插帧={(enabled ? "开" : "关")}、镜头={_camera.PhysicsInterpolationMode}、" +
+                 $"主角={_player.PhysicsInterpolationMode}；瞬移落点误差 {landingError:F2} 像素，" +
+                 $"走 10 步后位置漂移 {drift:F2} 像素");
+        GD.Print(problems.Count == 0 ? "[interpcheck] 通过" : "[interpcheck] 失败");
+        GetTree().Quit(problems.Count == 0 ? 0 : 1);
+    }
+
     private async void BeginPlayerAttackCheck()
     {
         await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
@@ -6391,7 +6442,7 @@ public partial class WorldScene : Node2D
 
         SyncAllies();
 
-        _player.Position = new Vector2(spawn.X, spawn.Y);
+        _player.TeleportTo(new Vector2(spawn.X, spawn.Y));
         _player.SetFacing(facing);
         _awaitingInputRelease = true;
         if (_skipMapEntryAutoSave) _skipMapEntryAutoSave = false;
@@ -6549,7 +6600,7 @@ public partial class WorldScene : Node2D
             if (ally is null) continue;
             var landing = NearestSummonSpot(new Vec2((float)saved.X, (float)saved.Y),
                 ally.Node.Definition.Collision) ?? new Vec2((float)saved.X, (float)saved.Y);
-            ally.Node.Position = new Vector2(landing.X, landing.Y);
+            ally.Node.TeleportTo(new Vector2(landing.X, landing.Y));
             ally.Node.SetFacing(saved.Facing);
             ally.Ai.RestoreState(saved.Ai);
             // 存档里已经倒下的成员直接收起（原版 markAlreadyFallen）；活着的不用动。
@@ -6565,7 +6616,7 @@ public partial class WorldScene : Node2D
         {
             var enemy = _enemies.FirstOrDefault(entry => entry.CombatId == saved.Id);
             if (enemy is null) continue;
-            if (saved.X is { } x && saved.Y is { } y) enemy.Position = new Vector2((float)x, (float)y);
+            if (saved.X is { } x && saved.Y is { } y) enemy.TeleportTo(new Vector2((float)x, (float)y));
             enemy.SetFacing(saved.Facing);
             // 血在会话里对地图怪记一份（enemyStates），但召唤物没有生成点，只在这份快照里。
             if (saved.Health is { } health) enemy.RestoreHealth(health);
@@ -6614,7 +6665,7 @@ public partial class WorldScene : Node2D
             if (entry.SummonAttributes is { } attributes) node.ApplySummonStats(attributes);
             node.SummonedBy = owner;
             var spot = new Vec2((float)(entry.X ?? 0), (float)(entry.Y ?? 0));
-            node.Position = new Vector2(spot.X, spot.Y);
+            node.TeleportTo(new Vector2(spot.X, spot.Y));
             node.Home = spot;
             _enemies.Add(node);
             AttachEnemyCombat(node);
@@ -7249,7 +7300,7 @@ public partial class WorldScene : Node2D
         var enemy = new EnemyNode { Name = $"Enemy-{definition.Id}" };
         _entities.AddChild(enemy);
         enemy.SetupEnemy(definition, _textures);
-        enemy.Position = new Vector2(position.X, position.Y);
+        enemy.TeleportTo(new Vector2(position.X, position.Y));
         enemy.Home = position;
         AttachEnemyCombat(enemy);
         _enemies.Add(enemy);
@@ -9203,7 +9254,7 @@ public partial class WorldScene : Node2D
                 owner.Position.Y + MathF.Sin(angle) * radius);
             if (!CanSummonAt(point, body) || !Safe(point) || RecallSpotBlocked(point) ||
                 !Pathfinding.CanTraverse(owner.Position, point, probe => CanSummonAt(probe, body))) continue;
-            enemy.Position = new Vector2(point.X, point.Y);
+            enemy.TeleportTo(new Vector2(point.X, point.Y));
             return true;
         }
 
@@ -9897,7 +9948,7 @@ public partial class WorldScene : Node2D
         node.SetupEnemy(definition, _textures);
         if (stats is not null) node.ApplySummonStats(stats);
         node.SummonedBy = ownerId;
-        node.Position = new Vector2(position.X, position.Y);
+        node.TeleportTo(new Vector2(position.X, position.Y));
         node.Home = position;
         _enemies.Add(node);
 
@@ -10506,7 +10557,7 @@ public partial class WorldScene : Node2D
     public void PlacePlayer(Vec2 position)
     {
         _session.Moved(position, _player.Facing);
-        _player.Position = new Vector2(position.X, position.Y);
+        _player.TeleportTo(new Vector2(position.X, position.Y));
     }
 
     /// <summary>主角的碰撞盒在这个位置能不能整盒站住。</summary>
@@ -11087,7 +11138,7 @@ public partial class WorldScene : Node2D
         PlayFadeIn();
 
         _session.Moved(StartPosition, "south");
-        _player.Position = new Vector2(StartPosition.X, StartPosition.Y);
+        _player.TeleportTo(new Vector2(StartPosition.X, StartPosition.Y));
         ClearPlaybacks();
         _enemies.Clear();
         _threat?.Clear();
@@ -11251,7 +11302,7 @@ public partial class WorldScene : Node2D
             var facing = _session.StoryWorld.Entity(entity.Id)?.Facing
                          ?? (entity.Flip && definition.HasClip("idle-east") ? "east" : "south");
             actor.Setup(definition, _mapLease!, facing, entity.Flip);
-            actor.Position = new Vector2(entity.X, entity.Y);
+            actor.TeleportTo(new Vector2(entity.X, entity.Y));
             _spawnedActors++;
 
             // 开过的一次性宝箱照原版留着节点但不画、不参与交互（原版 visible=false）。
@@ -11676,7 +11727,7 @@ public partial class WorldScene : Node2D
         enemy.SetupEnemy(definition, _textures,
             definition.ToFighter(_hero?.Level ?? 1, _mapRoster?.PartySize ?? 1,
                 placed.Elite ?? false, placed.Level));
-        enemy.Position = new Vector2(placed.X, placed.Y);
+        enemy.TeleportTo(new Vector2(placed.X, placed.Y));
         // 出生点：原版 <c>home()</c> 读名册里的登记坐标，追丢之后回到这里。
         enemy.Home = new Vec2(placed.X, placed.Y);
         AttachEnemyCombat(enemy);
@@ -11766,7 +11817,7 @@ public partial class WorldScene : Node2D
             if (existing is not null)
             {
                 // 同一物件再次登记是覆盖：就地挪过去，不再多摆一个（原版 place 的语义）。
-                existing.Node.Position = new Vector2(entity.X ?? 0f, entity.Y ?? 0f);
+                existing.Node.TeleportTo(new Vector2(entity.X ?? 0f, entity.Y ?? 0f));
                 if (entity.Facing is { Length: > 0 } facing) existing.Node.SetFacing(facing);
                 existing.Node.Visible = entity.Visible != false;
             }
@@ -11790,7 +11841,7 @@ public partial class WorldScene : Node2D
                 var actor = new ActorNode { Name = entity.Id };
                 _entities.AddChild(actor);
                 actor.Setup(definition, _mapLease!, entity.Facing ?? "south");
-                actor.Position = new Vector2(entity.X ?? 0f, entity.Y ?? 0f);
+                actor.TeleportTo(new Vector2(entity.X ?? 0f, entity.Y ?? 0f));
                 _npcs.Add(new MapNpc(actor, entity.Id, entity.Actor!, entity.CharacterId, definition,
                     _session.StoryWorld.IsPlaced(entity.Id)));
             }
@@ -11881,7 +11932,7 @@ public partial class WorldScene : Node2D
             Y = position.Y,
             Facing = facing,
         });
-        _player.Position = new Vector2(position.X, position.Y);
+        _player.TeleportTo(new Vector2(position.X, position.Y));
         _player.SetFacing(facing);
     }
 

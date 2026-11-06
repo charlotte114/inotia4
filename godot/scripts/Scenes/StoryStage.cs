@@ -192,7 +192,7 @@ public partial class StoryStage : Node2D
         _playerActor = null;
 
         var rebuilt = EnsurePlayerActor();
-        rebuilt.Position = position;
+        rebuilt.TeleportTo(position);
         rebuilt.SetFacing(facing);
         rebuilt.Visible = visible;
         rebuilt.Modulate = modulate;
@@ -314,7 +314,7 @@ public partial class StoryStage : Node2D
         var actor = new ActorNode { Name = "player" };
         _actorRoot!.AddChild(actor);
         actor.Setup(_hero, _mapLease!, PlayerExit.Facing);
-        actor.Position = new Vector2(PlayerExit.Position.X, PlayerExit.Position.Y);
+        actor.TeleportTo(new Vector2(PlayerExit.Position.X, PlayerExit.Position.Y));
         _actors["player"] = actor;
         _playerActor = actor;
         return actor;
@@ -509,7 +509,7 @@ public partial class StoryStage : Node2D
 
             var rebuilt = Resolve(id);
             if (rebuilt is null) continue;
-            rebuilt.Position = position;
+            rebuilt.TeleportTo(position);
             rebuilt.SetFacing(facing);
             if (characterId is not null) _characterIds[rebuilt] = characterId;
 
@@ -548,7 +548,7 @@ public partial class StoryStage : Node2D
 
         if (place.CharacterId is not null) _characterIds[actor] = place.CharacterId;
 
-        actor.Position = new Vector2(place.X, place.Y);
+        actor.TeleportTo(new Vector2(place.X, place.Y));
         if (place.Facing is not null) actor.SetFacing(place.Facing);
         actor.Visible = place.Visible;
         actor.Modulate = new Color(1f, 1f, 1f, place.Visible ? 1f : 0f);
@@ -610,7 +610,7 @@ public partial class StoryStage : Node2D
             var player = EnsurePlayerActor();
             PlayerExit = (position, facing);
             Reveal(player);
-            player.Position = new Vector2(position.X, position.Y);
+            player.TeleportTo(new Vector2(position.X, position.Y));
             player.SetFacing(facing);
             return;
         }
@@ -623,7 +623,7 @@ public partial class StoryStage : Node2D
         }
 
         Reveal(actor);
-        actor.Position = new Vector2(position.X, position.Y);
+        actor.TeleportTo(new Vector2(position.X, position.Y));
         actor.SetFacing(facing);
     }
 
@@ -637,7 +637,7 @@ public partial class StoryStage : Node2D
         if (actor is null) return null;
 
         Reveal(actor);
-        actor.Position = new Vector2(position.X, position.Y);
+        actor.TeleportTo(new Vector2(position.X, position.Y));
         actor.SetFacing(facing);
         return actor;
     }
