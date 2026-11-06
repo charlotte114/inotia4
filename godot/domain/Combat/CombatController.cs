@@ -150,6 +150,12 @@ public interface ICombatPort
     /// <summary>这名角色自己的冷却视图（原版 <c>port.cooldowns</c>）。</summary>
     IActorCooldownPort Cooldowns => AlwaysReadyCooldownPort.Instance;
 
+    /// <summary>
+    /// 一次技能动作第一次真的有单元落地（原版在 <c>frame()</c> 里调 <c>audio.playerSkill</c>）。
+    /// 已经按「动作自带音效就不出声」筛过一遍，实现方只管播。
+    /// </summary>
+    void SkillSounded(SkillPlayback skill) { }
+
     /// <summary>世界被冻结时（演出、菜单暂停等）不推进动作。</summary>
     bool IsPaused() => false;
 
@@ -759,6 +765,11 @@ public sealed class CombatController
                                 .ToList();
 
                 var contacted = new HashSet<string>();
+
+                // 这次动作有没有为技能音效出过声（原版 `soundedSkills` 这个 WeakSet 的一次性效果）。
+                // 标记挂在动作帧回调上，所以每一次施放都是干净的一次；同一次动作里的多段单元只出一次声。
+                var skillSounded = false;
+
                 void Contact(string targetId, string? hand)
                 {
                     var contactKey = $"{targetId}|{hand ?? "main-hand"}";
@@ -801,6 +812,14 @@ public sealed class CombatController
                 {
                     if (skill is null) return [];
                     if (arrival.Results is not null) return arrival.Results;
+
+                    // 技能音效在「第一次真的有单元落地」这一刻出（原版同样挂在 units 事件上，
+                    // 前摇不出声）。动作自带音效的事件会自己出声，这时不再叠一次。
+                    if (!skillSounded && !SkillSoundRules.PlaysOwnSound(skill.Action))
+                    {
+                        skillSounded = true;
+                        _port.SkillSounded(skill);
+                    }
 
                     // 先登记空结果再执行：执行过程中被重入问到同一个对象时拿到的还是这一份。
                     arrival.Results = [];

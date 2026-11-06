@@ -9409,6 +9409,43 @@ run.Case("内容关系校验：真实内容全部通过，改坏一处能报出�
         "数值表缺职业会被拒");
 });
 
+run.Case("技能音效取舍：自带音效的事件不再叠一次", () =>
+{
+    SkillAction Action(params SkillEvent[] events) => new()
+    {
+        CooldownFrames = 0,
+        ApproachDistanceUnits = 0,
+        SearchRadiusPx = 0,
+        Events = [.. events],
+    };
+
+    ActionDispatchDefinition Dispatch() => new() { BreaksStealth = false };
+
+    // false = 由技能音效出声（SkillSounded 会播）；true = 事件自己出声，别再叠一次。
+    run.False(SkillSoundRules.PlaysOwnSound(Action()), "没有事件时由技能音效出声");
+    run.False(SkillSoundRules.PlaysOwnSound(Action(new FeedbackEvent { Frame = 5 })),
+        "feedback 不带 sound 不挡技能音效");
+    run.True(SkillSoundRules.PlaysOwnSound(Action(new FeedbackEvent { Frame = 5, Sound = "hit" })),
+        "feedback 带 sound 自带出声");
+    run.True(SkillSoundRules.PlaysOwnSound(Action(new UnitsEvent { Frame = 3, Dispatch = Dispatch() })),
+        "units 带 dispatch 自带出声");
+    run.True(SkillSoundRules.PlaysOwnSound(Action(new SummonEvent
+    {
+        Frame = 3, Dispatch = Dispatch(), Effect = string.Empty,
+        Placement = new SummonPlacement
+        {
+            SearchGapPx = 8, SearchExtentPx = 8, JitterPx = 0,
+        },
+    })), "summon 带 dispatch 自带出声");
+    run.False(SkillSoundRules.PlaysOwnSound(Action(new UnitsEvent { Frame = 3 })),
+        "units 没有 dispatch 不挡技能音效");
+    // 原版这一条不看 dispatch 里有没有写 sound：有 dispatch 就认为它会出声。
+    run.True(SkillSoundRules.PlaysOwnSound(Action(new UnitsEvent
+    {
+        Frame = 3, Dispatch = new ActionDispatchDefinition { BreaksStealth = false, Sound = null },
+    })), "dispatch 没写 sound 也算自带出声");
+});
+
 return run.Report();
 
 /// <summary>被动修正的比对口径必须和基准脚本一致：只取该运算种类真正用到的操作数。</summary>

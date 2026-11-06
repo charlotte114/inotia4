@@ -28,7 +28,8 @@ public sealed record CraftingPanelContext(
     IReadOnlyDictionary<string, string> ClassNames,
     Func<string, Texture2D?> Texture,
     Func<double>? Random = null,
-    Action? Changed = null)
+    Action? Changed = null,
+    Action<string>? UiSound = null)
 {
     /// <summary>菜单面板的图片键 → 路径。</summary>
     public string? Asset(string key) => Panels.Asset(key);
@@ -282,6 +283,8 @@ public partial class CraftingPanel : Control
         {
             context.Crafting.Commit(quote, context.Random ?? Random.Shared.NextDouble);
             committed = true;
+            // 原版合成面板把 `audio.ui('craft')` 挂在提交成功的回调上。
+            context.UiSound?.Invoke("craft");
         }
         catch (CraftingError error)
         {

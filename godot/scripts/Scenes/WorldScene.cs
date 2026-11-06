@@ -1095,6 +1095,9 @@ public partial class WorldScene : Node2D
         }
 
         public int AttackRange() => 4;
+
+        /// <summary>伙伴施法同样出声（原版 <c>memberOf(caster)</c> 覆盖全部队伍成员）。</summary>
+        public void SkillSounded(SkillPlayback skill) => scene.NoticeSkillSound(skill);
     }
 
     /// <summary>
@@ -6186,7 +6189,8 @@ public partial class WorldScene : Node2D
                 _bagPanel?.Close();
                 ShowMenuPage(PartyPanel.Page);
                 _partyPanel?.Select(id);
-            }));
+            },
+            UiSound: name => _audio?.Ui(name)));
     }
 
     /// <summary>
@@ -6488,7 +6492,8 @@ public partial class WorldScene : Node2D
         _craftPanel.Open(new CraftingPanelContext(crafting, _loader.Items, _loader.Stats, _loader.Shops,
             _loader.MenuPanels, _session, name, _classId, _loader.StoryClasses.NameOf(_classId),
             _session.PlayerLevel, _loader.StoryClasses.Names(), path => _heroLease.Texture(path),
-            Random.Shared.NextDouble, RefreshCharacterFromBag));
+            Random.Shared.NextDouble, RefreshCharacterFromBag,
+            UiSound: name => _audio?.Ui(name)));
         GD.Print($"[craft] {name}：{crafting.Catalog.Operations.Count} 档合成（金币 {_session.Money}）");
     }
 
@@ -9262,6 +9267,13 @@ public partial class WorldScene : Node2D
 
     // ── 技能施放（原版 world-combat.attack(key) 与冷却账本）──────────────────
 
+    /// <summary>
+    /// 一次技能动作第一次有单元落地（原版在动作帧回调里调 <c>audio.playerSkill</c>）。
+    /// 只给主角与伙伴的控制器接线：敌人的技能音效走 <c>MonsterAttack</c>，
+    /// 召唤物的控制器不转发这一条（原版 <c>memberOf(caster)</c> 对召唤物为空）。
+    /// </summary>
+    public void NoticeSkillSound(SkillPlayback skill) => _audio?.PlayerSkill(skill.Id);
+
     /// <summary>技能目录（端口与输入层都要按技能查等级、法力与图标）。</summary>
     public InotiaStory.Domain.Content.SkillCatalog SkillCatalog => _loader.Skills;
 
@@ -10240,6 +10252,11 @@ public partial class WorldScene : Node2D
                 _lootHudUntilMs = Time.GetTicksMsec() + 5000;
             });
         if (picked.Count == 0) return;
+
+        // 原版只在捡到「拾取物」（物品表里带 pickup 的那些）时出声；纯金币不出。
+        if (picked.Any(drop => drop.Reward is Drops.DropReward.ItemDrop item &&
+                               _loader.Items.Items.GetValueOrDefault(item.Item)?.Pickup is not null))
+            _audio?.Ui("loot");
 
         // 捡走的若是任务物品，生成器据此决定「一次性作废」还是「过一会儿再刷」。
         _session.QuestItems.Collected(picked.Select(drop => drop.Id).ToList(), _combatClock.Frame);
@@ -11522,6 +11539,7 @@ public partial class WorldScene : Node2D
             Name = "QuestPopup",
             AutoConfirm = _autoStory,
             ItemName = id => _loader.Items.Items.GetValueOrDefault(id)?.Name ?? id,
+            UiSound = name => _audio?.Ui(name),
         };
         layer.AddChild(_questPopup);
 

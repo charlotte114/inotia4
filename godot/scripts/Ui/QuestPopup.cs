@@ -48,6 +48,9 @@ public partial class QuestPopup : Control
     /// </summary>
     public Func<string, string>? ItemName { get; set; }
 
+    /// <summary>界面音效（原版 <c>ui.onQuestPopup</c>：接取与完成各一声）。</summary>
+    public Action<string>? UiSound { get; set; }
+
     private PanelContainer _panel = null!;
     private Control _titleBox = null!;
     private RichTextLabel _title = null!;
@@ -180,6 +183,9 @@ public partial class QuestPopup : Control
     public async Task ShowAsync(QuestDefinition quest, string kind, RewardReceipt? receipt)
     {
         if (AutoConfirm) return;
+
+        // 原版 `ui.onQuestPopup`：接取与完成用两个不同的提示音。
+        UiSound?.Invoke(kind == "complete" ? "questComplete" : "questStart");
 
         // 原版 questPopupContent：标题是 `$A<任务名>$B 获得/完成`，正文接任务时是描述。
         // RichTextLabel 的对齐走 BBCode，标题居中。

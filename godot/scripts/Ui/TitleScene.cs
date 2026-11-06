@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Godot;
 using InotiaStory.Application;
 using InotiaStory.Domain;
+using InotiaStory.Domain.Audio;
 using InotiaStory.Domain.Content;
 using InotiaStory.Domain.Ui;
 
@@ -39,6 +40,12 @@ public partial class TitleScene : Control
     private MenuPanelsCatalog _panels = null!;
     private TextureLease _lease = null!;
 
+    /// <summary>
+    /// 标题页自己的音频。原版音频场景是跨场景常驻的；这里跟着标题页建、跟着它释放，
+    /// 进世界后由世界场景自己建一份（进场音乐换成地图 BGM）。
+    /// </summary>
+    private GameAudio? _audio;
+
     /// <summary>画面开关（原版 <c>displaySettings</c>）：标题页与游戏内共用同一份文件。</summary>
     private readonly DisplaySettings _display = new(UserStorage.Read, UserStorage.Write);
 
@@ -68,7 +75,16 @@ public partial class TitleScene : Control
 
         _lease = new TextureCache().Lease();
         _saves = new SaveSlots(new FileSaveStorage());
-        _panels = new ContentLoader().MenuPanels;
+
+        var loader = new ContentLoader();
+        _panels = loader.MenuPanels;
+
+        // 主菜单背景音乐（原版 `audio.enterMenu()`：audio.menuMusic）。
+        _audio = new GameAudio(this, loader.Audio, new AudioSettings(UserStorage.Read, UserStorage.Write),
+            () => false);
+        _audio.PrepareUi();
+        _audio.EnterMenu();
+        PanelGfx.UiSound = name => _audio?.Ui(name);
 
         // 背景：盖满窗口的 cover 缩放（原版 backdrop 的 factor = max 两轴比）。
         var backdrop = new TextureRect
@@ -119,7 +135,13 @@ public partial class TitleScene : Control
         else if (SaveSlotRef.TryParse(play, out var slot)) StartRequested?.Invoke(slot, null);
     }
 
-    public override void _ExitTree() => _lease?.Dispose();
+    public override void _ExitTree()
+    {
+        // 音频节点挂在标题页上，页面释放时一起收（原版是常驻音频场景，这里按场景各带一份）。
+        _audio?.Shutdown();
+        _audio = null;
+        _lease?.Dispose();
+    }
 
     // ------------------------------------------------------------------ pages
 

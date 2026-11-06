@@ -30,6 +30,9 @@ public sealed class PlayerCombatPort(WorldScene scene) : ICombatPort
     /// <summary>主角自己的冷却视图（原版 <c>port.cooldowns</c>）。</summary>
     public IActorCooldownPort Cooldowns => scene.CooldownsFor(WorldScene.PlayerCombatId);
 
+    /// <summary>技能音效（原版动作帧回调里的 <c>audio.playerSkill</c>）。</summary>
+    public void SkillSounded(SkillPlayback skill) => scene.NoticeSkillSound(skill);
+
     /// <summary>治疗选人：主角一方的候选池（原版 <c>healCandidates</c>）。</summary>
     public IReadOnlyList<HealSlot> HealCandidates() => scene.HealCandidatesFor();
 

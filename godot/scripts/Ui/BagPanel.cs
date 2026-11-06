@@ -35,6 +35,7 @@ public sealed record BagPanelContext(
     Action<string>? SelectMember = null,
     Action? Changed = null,
     Action<string>? ShowPage = null,
+    Action<string>? UiSound = null,
     PartyRoster? Party = null,
     Func<string>? ReviveTarget = null,
     Action<string>? Recruited = null,
@@ -1080,6 +1081,8 @@ public partial class BagPanel : Control
         try
         {
             _itemResult = context.Bag.Use(source, target);
+            // 原版 applyItem：没抛异常就出声。键名是 enchant，但它覆盖所有物品使用，不只是附魔。
+            context.UiSound?.Invoke("enchant");
         }
         catch (Exception error)
         {
