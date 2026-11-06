@@ -1303,6 +1303,9 @@ public partial class WorldScene : Node2D
     private string? CloseAsset => _loader.Interface.Assets.GetValueOrDefault("close");
     private CanvasLayer _hudLayer = null!;
 
+    /// <summary>屏幕顶部中间的地名／对象名条（原版 <c>name-banner.ts</c>）。</summary>
+    private InotiaStory.Ui.NameBanner? _nameBanner;
+
     /// <summary>本图摆出来的 NPC。交互目标与剧情演员借用都从这里找。</summary>
     private readonly List<MapNpc> _npcs = [];
 
@@ -1757,6 +1760,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--objectcheck") >= 0) RunWorldObjectCheck();
         if (Array.IndexOf(arguments, "--attackcheck") >= 0) BeginPlayerAttackCheck();
         if (Array.IndexOf(arguments, "--attackrepeatcheck") >= 0) BeginAttackRepeatCheck();
+        if (Array.IndexOf(arguments, "--bannercheck") >= 0) BeginNameBannerCheck();
         if (Array.IndexOf(arguments, "--defeatcheck") >= 0) BeginDefeatCheck();
 
         // --bag：开局直接把背包打开，配合 --shot 截一张版面图核对像素落点。
@@ -3949,6 +3953,140 @@ public partial class WorldScene : Node2D
         GetTree().Quit(ok ? 0 : 1);
     }
 
+    /// <summary>
+    /// 自检：顶部名条。进图报一次地名（淡入 150ms → 停 2s → 淡出 400ms），
+    /// 贴到可交互对象换成对象名，走开立刻收起，输入被接管时冻结计时。
+    /// 要一张有 NPC 的地图：<c>--bannercheck --map shadow-camp</c>。
+    /// </summary>
+    private async void BeginNameBannerCheck()
+    {
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        if (_nameBanner is not { } banner || _map is null)
+        {
+            GD.Print("[bannercheck] 名条没建出来，或地图还没载入");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var mapName = _map.Name;
+        var problems = new List<string>();
+
+        // ① 位置与尺寸（原版 960×640 稿：居中 480 宽、高 34、顶边 24）。
+        if (banner.Position != new Vector2(240f, 24f) || banner.Size != new Vector2(480f, 34f))
+            problems.Add($"落点 {banner.Position}/{banner.Size}，应为 (240,24)/(480,34)");
+
+        // ② 进图报地名：0 起步 → 150ms 到满 → 停 2 秒 → 400ms 淡出 → 收起。
+        banner.Setup(mapName).Sync(true, null);
+        var started = (banner.Text, banner.Alpha);
+        banner.Advance(NameBanner.FadeInSeconds * 0.5f);
+        var midIn = banner.Alpha;
+        banner.Advance(NameBanner.FadeInSeconds);
+        var full = banner.Alpha;
+        banner.Advance(NameBanner.HoldSeconds * 0.5f);
+        var halfHold = banner.Alpha;
+        banner.Advance(NameBanner.HoldSeconds);
+        banner.Advance(NameBanner.FadeOutSeconds * 0.5f);
+        var midOut = banner.Alpha;
+        banner.Advance(NameBanner.FadeOutSeconds);
+        var stillShown = banner.Showing;
+
+        if (started.Text != mapName) problems.Add($"首帧文字「{started.Text}」，应为地图名「{mapName}」");
+        if (started.Alpha > 0.25f) problems.Add($"起步透明度 {started.Alpha:F2}，应从 0 淡入");
+        if (midIn is < 0.3f or > 0.85f) problems.Add($"半程透明度 {midIn:F2}，应在淡入中段");
+        if (full < 0.99f) problems.Add($"淡入结束透明度 {full:F2}，应为 1");
+        if (halfHold < 0.99f) problems.Add($"停留期间透明度 {halfHold:F2}，应保持 1");
+        if (midOut is < 0.3f or > 0.85f) problems.Add($"淡出半程透明度 {midOut:F2}，应在淡出中段");
+        if (stillShown) problems.Add("淡出结束还在显示");
+
+        // ③ 名字太长按条宽缩小，不换行不裁字。
+        banner.Sync(true, "一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十");
+        var longScale = banner.TextScale;
+        if (longScale >= 1f) problems.Add($"30 字的名字没有缩小（scale {longScale:F2}）");
+
+        // ④ 贴到可交互对象：走真实的「选目标 → 名条同步」两条路。
+        // 优先挑「能谈的人」（商人或有任务槽的角色），没有才退回火把、路牌这类可交互景物。
+        var npc = _npcs.Where(n => n.Definition.Name.Length > 0 && n.ChestKind is null && !n.Spring)
+            .OrderByDescending(n => _loader.Shops.Shops.ContainsKey(n.ActorId) ||
+                                    _journal.SlotFor(n.ActorId, n.CharacterId) is not null)
+            .FirstOrDefault();
+        string? npcName = npc?.Definition.Name;
+        var targetShown = false;
+        var targetAlpha = 0f;
+        var leftHidden = false;
+        if (npc is not null)
+        {
+            var beside = new Vec2(npc.Node.Position.X + 16f, npc.Node.Position.Y);
+            _session.Moved(beside, "west");
+            _player.Position = new Vector2(beside.X, beside.Y);
+            UpdateInteraction();
+            SyncNameBanner();
+            targetShown = banner.Showing && banner.Text == npcName;
+            targetAlpha = banner.Alpha;
+
+            // 走开：找一个身边确实没人的位置（营地里火把、路牌都算可交互，
+            // 随便挪 240 像素可能正好站到另一个对象旁边），再确认名条收起。
+            Vec2? empty = null;
+            foreach (var offset in new[]
+                     {
+                         new Vec2(320f, 0f), new Vec2(-320f, 0f),
+                         new Vec2(0f, 320f), new Vec2(0f, -320f),
+                     })
+            {
+                var candidate = beside + offset;
+                _session.Moved(candidate, "west");
+                _player.Position = new Vector2(candidate.X, candidate.Y);
+                UpdateInteraction();
+                if (_nearNpc is not null) continue;
+                empty = candidate;
+                break;
+            }
+
+            SyncNameBanner();
+            leftHidden = empty is not null && !banner.Showing;
+            if (empty is null) problems.Add("四个方向 320 像素内都有可交互对象，找不到「身边没人」的位置");
+        }
+        else
+        {
+            problems.Add("这张图上没有可交互的 NPC，换一张有人的图");
+        }
+
+        if (!targetShown) problems.Add($"贴到 {npcName ?? "对象"} 旁边没显示它的名字（现为「{banner.Text}」）");
+        if (targetAlpha < 0.99f) problems.Add($"对象名透明度 {targetAlpha:F2}，应为 1");
+        if (!leftHidden) problems.Add("走开之后名条还挂着");
+
+        // ⑤ 输入被接管时冻结计时：暂停一秒也不该往下淡。
+        banner.Setup(mapName).Sync(true, null);
+        banner.Advance(0.05f);
+        banner.Sync(false, null);
+        var pausedAt = banner.Alpha;
+        banner.Advance(1f);
+        var stillPaused = banner.Alpha;
+        banner.Sync(true, null);
+        if (MathF.Abs(pausedAt - stillPaused) > 0.001f)
+            problems.Add($"暂停期间透明度从 {pausedAt:F2} 变成了 {stillPaused:F2}");
+
+        foreach (var problem in problems) GD.Print($"[bannercheck] 问题：{problem}");
+        GD.Print($"[bannercheck] 地名「{mapName}」：半程 {midIn:F2} → 满 {full:F2} → 停留 {halfHold:F2} → " +
+                 $"淡出 {midOut:F2} → 收起={!stillShown}；长名缩放 {longScale:F2}；" +
+                 $"对象名「{npcName}」显示={targetShown}，走开收起={leftHidden}");
+        GD.Print(problems.Count == 0 ? "[bannercheck] 通过" : "[bannercheck] 失败");
+
+        // 配 --shot 时留在世界里交给倒计时截图：回到商人旁边，截图里应该是那条对象名。
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--shot") >= 0 && npc is not null)
+        {
+            var beside = new Vec2(npc.Node.Position.X + 16f, npc.Node.Position.Y);
+            _session.Moved(beside, "west");
+            _player.Position = new Vector2(beside.X, beside.Y);
+            UpdateInteraction();
+            SyncNameBanner();
+            return;
+        }
+
+        GetTree().Quit(problems.Count == 0 ? 0 : 1);
+    }
+
     private async void BeginPlayerAttackCheck()
     {
         await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
@@ -5379,6 +5517,8 @@ public partial class WorldScene : Node2D
         if (_storyPlaying) CollectDeferredTriggers();
         // 顶部目标窗：只在能操作时显示，数值没变不重画（原版 setTarget 的签名缓存）。
         _statusHud?.SetTarget(CanControl() ? CurrentTargetStatus() : null);
+        // 名条：贴到可交互对象就报对象名，没有对象才在进图时报一次地名（原版每帧 sync）。
+        SyncNameBanner();
 
         // 跳过钮：原版每帧按 ui 状态重算 showSkip，这里同样每帧对一次。
         if (_skipButton is not null) _skipButton.Visible = CanSkipStory();
@@ -5515,6 +5655,21 @@ public partial class WorldScene : Node2D
             ally.Overhead.Refresh();
             ally.Overhead.Sync(!_storyPlaying, ally.Node.Definition.HeadAnchor);
         }
+    }
+
+    /// <summary>
+    /// 名条每帧同步（原版 <c>updateHud</c> 里 <c>nameBanner.sync(backgroundVisible, name)</c>）。
+    ///
+    /// 名字取「摆放名优先、否则人物名」：内容里 2619 个摆放没有一个写 `name` 覆盖，
+    /// 所以实际永远是人物定义里的中文名；Godot 的 <c>MapEntity</c> 因此也没建模这个字段。
+    /// 显隐跟主角头顶条同一个口径：能操作、或正在编辑操控布局。
+    /// </summary>
+    private void SyncNameBanner()
+    {
+        if (_nameBanner is null) return;
+        _nameBanner.Sync(
+            CanControl() || _layoutEditor is { IsOpen: true },
+            _nearNpc is { } near && near.Definition.Name.Length > 0 ? near.Definition.Name : null);
     }
 
     /// <summary>当前操控成员的瞬时数值（原版 <c>controlledState</c>：大面板读它）。</summary>
@@ -6146,6 +6301,8 @@ public partial class WorldScene : Node2D
 
         _map = _loader.LoadMap(mapId);
         _grid = new CollisionGrid(_map);
+        // 进图先报一次地名（原版每张图新建一份 nameBanner）：换图即复位，等下帧由 Sync 起播。
+        _nameBanner?.Setup(_map.Name);
         // 通行查询随地图重建：地形是图的属性，实体列表每次查询现读。
         _navigation = null;
         _route = null;
@@ -12081,6 +12238,11 @@ public partial class WorldScene : Node2D
         _hudNotice.AddThemeColorOverride("font_outline_color", new Color(0f, 0f, 0f, 0.9f));
         _hudNotice.AddThemeConstantOverride("outline_size", 4);
         layer.AddChild(_hudNotice);
+
+        // 顶部中间的地名／对象名条（原版 name-banner）：压在 HUD 文字之上、菜单遮罩之下，
+        // 所以排在 _fade 与 _menuBackdrop 之前。地图名在 LoadMap 里灌进去。
+        _nameBanner = new InotiaStory.Ui.NameBanner();
+        layer.AddChild(_nameBanner);
 
         // 切图时铺一层黑再淡出；放在最上层，但不要吃输入。
         _fade = new ColorRect
