@@ -1281,6 +1281,17 @@ public partial class WorldScene : Node2D
     /// 系统页自己画（它还带三个子页），这个只补背包、技能、状态、任务、队伍五页。
     /// </summary>
     private Control? _menuClose;
+
+    /// <summary>菜单遮罩：原版 <c>story-ui</c> 的 <c>backdrop</c>（全屏黑 0.65，depth 99）。</summary>
+    private ColorRect? _menuBackdrop;
+
+    /// <summary>菜单关闭钮的落点：右对齐 960 逻辑宽，右边距 13、上边距 24。</summary>
+    private const float MenuCloseX = 960f - 51f - 13f;
+
+    private const float MenuCloseY = 24f;
+
+    /// <summary>关闭钮贴图（原版 <c>content.assets.close</c>，与系统页同一张）。</summary>
+    private string? CloseAsset => _loader.Interface.Assets.GetValueOrDefault("close");
     private CanvasLayer _hudLayer = null!;
 
     /// <summary>本图摆出来的 NPC。交互目标与剧情演员借用都从这里找。</summary>
@@ -4993,7 +5004,8 @@ public partial class WorldScene : Node2D
         // 跳过钮：原版每帧按 ui 状态重算 showSkip，这里同样每帧对一次。
         if (_skipButton is not null) _skipButton.Visible = CanSkipStory();
 
-        // 菜单关闭钮：只在「某个非系统页开着」时出现（系统页自己画）。
+        // 菜单遮罩与关闭钮：只在有菜单页开着时出现（系统页自己画叉，共用钮让位）。
+        if (_menuBackdrop is not null) _menuBackdrop.Visible = MenuOpen();
         if (_menuClose is not null) _menuClose.Visible = AnyMenuPageOpen();
 
         if (_autoPress && ++_pressFrames % 8 == 0)
@@ -6236,11 +6248,18 @@ public partial class WorldScene : Node2D
         GetTree().Quit(ok ? 0 : 1);
     }
 
-    /// <summary>有没有非系统页的菜单面板开着（决定共用关闭钮显不显示）。</summary>
-    private bool AnyMenuPageOpen() =>
+    /// <summary>有没有菜单页开着（原版 <c>story-ui.open</c>：决定菜单遮罩显不显示）。</summary>
+    private bool MenuOpen() =>
         _bagPanel is { IsOpen: true } || _skillPanel is { IsOpen: true } ||
         _statusPanel is { IsOpen: true } || _questPanel is { IsOpen: true } ||
-        _partyPanel is { IsOpen: true };
+        _partyPanel is { IsOpen: true } || _systemPanel is { IsOpen: true } ||
+        _shopPanel is { IsOpen: true } || _craftPanel is { IsOpen: true };
+
+    /// <summary>
+    /// 共用关闭钮要不要露面：原版 <c>renderNow</c> 每页都画叉，只有系统页自带一份，
+    /// 所以系统页开着时让位，其余页（含商店与合成）都由这一个负责。
+    /// </summary>
+    private bool AnyMenuPageOpen() => MenuOpen() && _systemPanel is not { IsOpen: true };
 
     /// <summary>
     /// 关闭当前开着的菜单页（原版右上角那个叉）。
@@ -11579,6 +11598,19 @@ public partial class WorldScene : Node2D
         _fade.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         layer.AddChild(_fade);
 
+        // 菜单遮罩：原版 story-ui 打开时压一层全屏黑 0.65（backdrop，depth 99），
+        // 世界与状态栏随之变暗。少了这层，右上角的关闭钮会叠在亮着的角色头像上。
+        // 放在加载页之前：对话框、弹窗、跳过钮都在它上面，菜单打开时不受影响。
+        _menuBackdrop = new ColorRect
+        {
+            Name = "MenuBackdrop", Visible = false,
+            Position = Vector2.Zero,
+            Size = new Vector2(960f, 640f),
+            Color = new Color(0f, 0f, 0f, 0.65f),
+            MouseFilter = Control.MouseFilterEnum.Stop,
+        };
+        layer.AddChild(_menuBackdrop);
+
         // 加载页盖在黑场之上：文字与进度条按原版 960×640 稿摆位（stretch 模式自动缩放）。
         _loading = new InotiaStory.Ui.LoadingOverlay { Name = "Loading" };
         layer.AddChild(_loading);
@@ -11645,7 +11677,10 @@ public partial class WorldScene : Node2D
         layer.AddChild(_partyPanel);
 
         // 右上角关闭钮：原版每页都画，系统页自带一份（它还有子页），这里补其余五页。
-        // 位置与素材和系统页那个一致（947,24 51×51，素材表只有 close，没有 close-pressed）。
+        // 原版写的是 947,24 51×51——那是按「画布宽 ≈ 1010」排的（947+51=998）。
+        // 本项目的逻辑视口是 960 宽，照搬会出界 38 像素、只剩一条边，所以按 960
+        // 重新右对齐：960 - 51 - 13 = 896，右边距 13。
+        // 素材用 story-interface 的 close（与系统页同一张图）。
         _menuClose = new Control
         {
             Name = "MenuClose", Visible = false,
@@ -11654,9 +11689,8 @@ public partial class WorldScene : Node2D
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
         layer.AddChild(_menuClose);
-        var menuCloseHit = PanelGfx.Hit(947f, 24f, 51f, 51f, CloseOpenMenuPage, _menuClose);
-        PanelGfx.Image(path => _heroLease.Texture(path), _loader.MenuPanels.Asset("close"),
-            0f, 0f, 51f, 51f, menuCloseHit);
+        var menuCloseHit = PanelGfx.Hit(MenuCloseX, MenuCloseY, 51f, 51f, CloseOpenMenuPage, _menuClose);
+        PanelGfx.Image(path => _heroLease.Texture(path), CloseAsset, 0f, 0f, 51f, 51f, menuCloseHit);
 
         // 系统页与存读档：原版 story-ui 的 system／save／load 三页共用这一组弹层。
         _systemPanel = new SystemPanel { Name = "System" };
