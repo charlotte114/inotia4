@@ -11,6 +11,7 @@ using InotiaStory.Domain.Effects;
 using InotiaStory.Domain.Party;
 using InotiaStory.Domain.Story;
 using InotiaStory.Domain.Ui;
+using InotiaStory.Domain.Ui;
 using InotiaStory.Domain.World;
 using InotiaStory.Domain.Tests;
 
@@ -9063,6 +9064,43 @@ run.Case("导航：同阵营不挡路，主角与敌人会挡住人", () =>
     run.True(nav.CanPlaceBody(shape, ally.Position, new NavigationIgnore("ally-2", Party: true)),
         "伙伴的位置对另一个伙伴是空的（同阵营不占位）");
     run.True(nav.CanPlaceBody(shape, new Vec2(20, 20)), "空地放得下");
+});
+
+run.Case("对白逐字：24 毫秒出 2 个字，余数留到下一次", () =>
+{
+    var typed = new TypeProgress();
+    typed.Reset();
+
+    // 不足一档不出字：23 毫秒还是 0。
+    run.Equal(0, typed.Advance(23, 100), "23 毫秒还没到一档");
+    run.Equal(0, typed.Revealed);
+
+    // 补 1 毫秒刚好满一档 → 2 个字，余数清干净。
+    run.Equal(2, typed.Advance(1, 100), "满 24 毫秒出 2 个字");
+    run.Equal(2, typed.Revealed);
+
+    // 一次跨三档 → 6 个字；多出来的半档留到下一次，不能攒进这个字里。
+    run.Equal(6, typed.Advance(24 * 3 + 12, 100), "三档 6 个字");
+    run.Equal(8, typed.Revealed);
+    run.Equal(0, typed.Advance(11, 100), "余下 11 毫秒不够一档");
+
+    // 到顶就停，不越界。
+    typed.Reset();
+    run.Equal(4, typed.Advance(1000, 4), "总数封顶");
+    run.Equal(4, typed.Revealed);
+    run.Equal(0, typed.Advance(1000, 4), "到顶之后不再推进");
+
+    // 空句子不推进（避免除零式的死循环）。
+    typed.Reset();
+    run.Equal(0, typed.Advance(1000, 0), "空句子不出字");
+
+    // 补全：直接到结尾并清掉余数。
+    typed.Reset();
+    typed.Advance(23, 100);
+    typed.Complete(100);
+    run.Equal(100, typed.Revealed, "补全到结尾");
+    typed.Reset();
+    run.Equal(0, typed.Revealed, "重开一句从 0 开始");
 });
 
 return run.Report();

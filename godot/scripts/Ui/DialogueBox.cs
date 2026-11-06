@@ -1,6 +1,7 @@
 using System.Threading.Tasks;
 using Godot;
 using InotiaStory.Domain.Story;
+using InotiaStory.Domain.Ui;
 
 namespace InotiaStory.Ui;
 
@@ -28,6 +29,12 @@ public partial class DialogueBox : Control
     private Label _hint = null!;
     private TaskCompletionSource<bool>? _advance;
     private Tween? _blink;
+
+    /// <summary>这一句已经打出来的可见字数；控制码零宽，不计入。</summary>
+    private readonly TypeProgress _typed = new();
+
+    /// <summary>还在逐字显示：这时按键是「补全这一页」，不是翻页。</summary>
+    private bool _typing;
 
     public override void _Ready()
     {
@@ -100,6 +107,12 @@ public partial class DialogueBox : Control
         var body = StoryText.Bbcode(text);
         _text.Text = screen ? $"[center]{body}[/center]" : body;
 
+        // 逐字从头开始。可见字数由 RichTextLabel 自己数（控制码零宽，正好对上原版
+        // typedLength 的口径），这里只负责按节奏推进。
+        _typed.Reset();
+        _typing = !AutoAdvance && _text.Text.Length > 0;
+        _text.VisibleCharacters = _typing ? 0 : -1;
+
         StartBlink();
 
         if (AutoAdvance) return;
@@ -108,9 +121,44 @@ public partial class DialogueBox : Control
         await _advance.Task;
     }
 
+    /// <summary>
+    /// 逐字显示（原版 <c>GameUI.tick</c>）：每 24 毫秒出 2 个字，余数留到下一次。
+    /// 控制码和显式换行不占进度，所以数的是 RichTextLabel 的可见字数。
+    /// </summary>
+    public override void _Process(double delta)
+    {
+        if (!_typing || !Visible) return;
+
+        var total = _text.GetTotalCharacterCount();
+        // 刚设完文本的那一帧可能还没解析出字数：先不退化成「整句直接出现」。
+        if (total <= 0) return;
+        if (_typed.Revealed >= total)
+        {
+            _typing = false;
+            _text.VisibleCharacters = -1;
+            return;
+        }
+
+        if (_typed.Advance(delta * 1000.0, total) <= 0) return;
+
+        _text.VisibleCharacters = _typed.Revealed;
+        if (_typed.Revealed >= total) _typing = false;
+    }
+
+    /// <summary>把这一句一次性补全；返回 true 表示刚才还在打字（这次输入被吃掉了）。</summary>
+    private bool CompleteTyping()
+    {
+        if (!_typing) return false;
+        _typing = false;
+        _typed.Complete(_text.GetTotalCharacterCount());
+        _text.VisibleCharacters = -1;
+        return true;
+    }
+
     public void Close()
     {
         Visible = false;
+        _typing = false;
         StopBlink();
     }
 
@@ -120,6 +168,7 @@ public partial class DialogueBox : Control
     /// </summary>
     public void Skip()
     {
+        CompleteTyping();
         if (_advance is null) return;
         var pending = _advance;
         _advance = null;
@@ -140,6 +189,8 @@ public partial class DialogueBox : Control
         if (!advance) return;
 
         GetViewport().SetInputAsHandled();
+        // 还在逐字显示：这一下只把整句补全（原版 advance 的第一次按键）。
+        if (CompleteTyping()) return;
         var pending = _advance;
         _advance = null;
         pending.TrySetResult(true);
