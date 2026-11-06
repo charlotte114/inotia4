@@ -76,5 +76,11 @@ public sealed partial class LoadingOverlay : Control
         _fill.Size = new Vector2(560f * clamped, 5f);
     }
 
+    /// <summary>当前说明文字；自检用它核对「写进去的那句」确实落到了界面上。</summary>
+    public string Label => _label.Text;
+
+    /// <summary>当前进度（由填充宽度反推）；自检用它核对进度只向前。</summary>
+    public float Progress => _fill.Size.X / 560f;
+
     public void HideOverlay() => Visible = false;
 }

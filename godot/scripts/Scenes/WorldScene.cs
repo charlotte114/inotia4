@@ -1270,6 +1270,24 @@ public partial class WorldScene : Node2D
     /// <summary>加载页（原版 formal-ui 的 loadingState 模态层）；切图与读档时盖在黑场之上。</summary>
     private InotiaStory.Ui.LoadingOverlay? _loading;
 
+    /// <summary>
+    /// 加载页单独一层：它要在内容都还没读的时候就能画出来，所以不能等 <see cref="SetUpHud"/>
+    /// 建 HUD 层。层级压在所有界面之上（HUD 是 1）。
+    /// </summary>
+    private CanvasLayer? _loadingLayer;
+
+    /// <summary>就绪是否跑完。<c>_Process</c>／<c>_PhysicsProcess</c> 在它之前一律空转——世界还没建完。</summary>
+    private bool _worldReady;
+
+    /// <summary>每个加载阶段的（标题、进度、加载页是否可见、时间戳），给 <c>--loadcheck</c> 核对。</summary>
+    private readonly List<LoadStage> _loadStages = [];
+
+    /// <summary>开始加载那一帧的引擎帧号；收尾时相减＝加载期间真的画了几帧。</summary>
+    private long _loadFirstFrame;
+
+    /// <summary>加载期间引擎画过的帧数。大于零表示加载页确实被画出来了，不是一直卡着。</summary>
+    private long _loadFrames;
+
     /// <summary>正在换图（原版 <c>loadingWorld</c>）：加载排进下一帧之后、落地之前，出口与再切图一律挡住。</summary>
     private bool _loadingWorld;
 
@@ -1552,6 +1570,29 @@ public partial class WorldScene : Node2D
     {
         GameTheme.Apply(this);
 
+        // 加载页要在第一帧就能画出来。整段就绪实测 1.3 秒（内容 365ms、角色与舞台 580ms、
+        // 界面 150ms、进图 220ms），一口气跑完的话加载页连一次都画不出来，
+        // 玩家看到的就是「点开始游戏之后画面不动」。所以先建这一层、立刻显示，再分帧干活。
+        _loadingLayer = new CanvasLayer { Name = "LoadingLayer", Layer = 100 };
+        AddChild(_loadingLayer);
+        _loading = new InotiaStory.Ui.LoadingOverlay { Name = "Loading" };
+        _loadingLayer.AddChild(_loading);
+        _loading.Show("正在载入…", WorldLoadStartProgress);
+
+        SetUpWorld();
+    }
+
+    /// <summary>
+    /// 世界就绪：原来整段写在 <c>_Ready</c> 里，现在分帧跑。
+    ///
+    /// 分段边界按实测耗时切（内容／角色／界面／进图），每段之间让出一帧，
+    /// 让加载页把新的说明文字与进度条画出来。逐段的语义与顺序与原版一致，
+    /// 只是原版等的是异步素材加载，这里等的是自己的同步构建。
+    /// </summary>
+    private async void SetUpWorld()
+    {
+        await LoadStageAsync("正在读取内容…", WorldLoadStartProgress);
+
         // 无头模式没有按键可点：剧本自动翻页、舞台直接落位。
         // --autoplay：窗口模式也自动翻页，专门用来在真实走位下验证剧情（卡死只在这种模式出现）。
         _autoStory = DisplayServer.GetName() == "headless" ||
@@ -1594,6 +1635,7 @@ public partial class WorldScene : Node2D
             int.TryParse(debugArgs[levelIndex + 1], out var debugLevel) && debugLevel >= 1)
             _session.PlayerLevel = debugLevel;
 
+        await LoadStageAsync("正在准备角色…", 0.66f);
         SetUpCharacter();
 
         // 任务簿读背包（物品类目标、装备判定捷径）与会话（经验、金币）。
@@ -1664,7 +1706,11 @@ public partial class WorldScene : Node2D
         AddChild(_camera);
         _camera.MakeCurrent();
 
+        await LoadStageAsync("正在准备界面…", 0.78f);
         SetUpHud();
+
+        // 原版这一段的标签与进度（0.94）就是「正在布置地图…」。
+        await LoadStageAsync("正在布置地图…", 0.9f);
 
         // 调试用：--map <id> 直接进指定地图，落点取地图中心最近的可站位置。
         var arguments = OS.GetCmdlineUserArgs();
@@ -1717,6 +1763,10 @@ public partial class WorldScene : Node2D
         {
             LoadMap(StartMapId, StartPosition, facing);
         }
+
+        // 场景与地图都就位：收起加载页，然后才开始接调试自检——它们都默认世界已经能跑。
+        await LoadStageAsync("正在布置场景…", 0.97f);
+        FinishWorldLoad();
 
         if (Array.IndexOf(arguments, "--exitcheck") >= 0) BeginExitCheck();
         if (Array.IndexOf(arguments, "--interactcheck") >= 0) BeginInteractCheck();
@@ -2059,6 +2109,90 @@ public partial class WorldScene : Node2D
                 PlayStory(startScript);
             }
         }
+
+        ReportWorldLoad(arguments);
+    }
+
+    // ── 加载页 ────────────────────────────────────────────────────────────
+
+    /// <summary>开局加载从 0.5 起：原版初次进世界也是 0.5 起（前半段留给应用侧初始化）。</summary>
+    private const float WorldLoadStartProgress = 0.5f;
+
+    /// <summary>一段加载的现场：写进去的标题、加载页实际显示的标题、进度、是否可见、时间戳。</summary>
+    private sealed record LoadStage(string Label, string Shown, float Progress, bool Visible, ulong Ticks);
+
+    /// <summary>
+    /// 走一段加载：更新加载页，然后让出一帧让引擎把它画出来。
+    ///
+    /// 让出这一帧不是礼貌——就绪整段在主线程上跑，中间不交还控制权的话加载页一次都画不出来，
+    /// 玩家看到的就是「点了开始游戏之后画面不动」。原版这里等的是异步素材加载，同样逐段报进度。
+    /// </summary>
+    private async Task LoadStageAsync(string label, float progress)
+    {
+        if (_loadStages.Count == 0) _loadFirstFrame = Engine.GetFramesDrawn();
+        _loading?.Show(label, progress);
+        _loadStages.Add(new LoadStage(label, _loading?.Label ?? string.Empty, progress,
+            _loading?.Visible == true, Time.GetTicksMsec()));
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    }
+
+    /// <summary>就绪收尾：进度填满、收起加载页、放行主循环。</summary>
+    private void FinishWorldLoad()
+    {
+        var visible = _loading?.Visible == true;
+        _loading?.SetProgress(1f);
+        _loadStages.Add(new LoadStage("就绪", _loading?.Label ?? string.Empty, 1f, visible, Time.GetTicksMsec()));
+        _loading?.HideOverlay();
+        _loadFrames = Engine.GetFramesDrawn() - _loadFirstFrame;
+        // 主循环从这一刻起才认这个世界：之前 _Process／_PhysicsProcess 一律空转。
+        _worldReady = true;
+    }
+
+    /// <summary>
+    /// 打印开局就绪的分段耗时，并对 `--loadcheck` 做核对。
+    ///
+    /// 核的是「加载页每一段都显示着、标题写对了、进度只向前、结束后收起」。
+    /// 「它真的被画到屏幕上」在无头模式量不到（没有可见帧），那一条靠窗口模式截图与实机确认。
+    /// </summary>
+    private void ReportWorldLoad(string[] arguments)
+    {
+        if (_loadStages.Count < 2) return;
+
+        var total = _loadStages[^1].Ticks - _loadStages[0].Ticks;
+        var parts = new List<string>();
+        for (var index = 0; index + 1 < _loadStages.Count; index += 1)
+            parts.Add($"{_loadStages[index].Label.TrimEnd('…')} {_loadStages[index + 1].Ticks - _loadStages[index].Ticks}ms");
+        GD.Print($"[load] 开局就绪 {total} ms，期间画了 {_loadFrames} 帧（{string.Join("，", parts)}）");
+
+        if (Array.IndexOf(arguments, "--loadcheck") < 0) return;
+
+        var problems = new List<string>();
+        for (var index = 0; index + 1 < _loadStages.Count; index += 1)
+        {
+            var stage = _loadStages[index];
+            if (!stage.Visible) problems.Add($"「{stage.Label}」这一段加载页没显示");
+            if (stage.Shown != stage.Label) problems.Add($"「{stage.Label}」写进加载页的是「{stage.Shown}」");
+            if (index > 0 && stage.Progress < _loadStages[index - 1].Progress)
+                problems.Add($"进度回头了：{_loadStages[index - 1].Progress} → {stage.Progress}");
+        }
+
+        if (_loading is { Visible: true }) problems.Add("加载结束后没有收起");
+        // 少于 5 段说明分帧没生效：整段又挤回了一帧。
+        if (_loadStages.Count < 5) problems.Add($"只走了 {_loadStages.Count} 段，分帧没生效");
+        if (total < 100) problems.Add($"总耗时只有 {total} ms，看起来没真的加载");
+        // 加载期间必须真出帧：一帧都没有就说明加载页根本没被画出来（整段又挤回一帧了）。
+        // 每段结尾让出一帧，收尾那次采样会差一帧，所以按「段数 - 2」兜底。
+        // 无头模式没有渲染帧（恒为 0），这一条只在有渲染时生效。
+        var expectedFrames = Math.Max(1, _loadStages.Count - 2);
+        if (_loadFrames > 0 && _loadFrames < expectedFrames)
+            problems.Add($"加载期间只画了 {_loadFrames} 帧，至少该有 {expectedFrames} 帧");
+
+        foreach (var problem in problems) GD.Print($"[loadcheck] 问题：{problem}");
+        GD.Print($"[loadcheck] {_loadStages.Count - 1} 段，共 {total} ms，期间 {_loadFrames} 帧，" +
+                 $"每段可见={_loadStages.Take(_loadStages.Count - 1).All(stage => stage.Visible)}，" +
+                 $"结束后收起={_loading is not { Visible: true }}");
+        GD.Print(problems.Count == 0 ? "[loadcheck] 通过" : "[loadcheck] 失败");
+        GetTree().Quit(problems.Count == 0 ? 0 : 1);
     }
 
     /// <summary>
@@ -5448,6 +5582,9 @@ public partial class WorldScene : Node2D
 
     public override void _PhysicsProcess(double delta)
     {
+        // 就绪是分帧跑的：加载页还在的时候世界还没建完，这一步什么都不该推进。
+        if (!_worldReady) return;
+
         var seconds = (float)delta;
         var enabled = CanControl();
         // 菜单/剧情期间的冻结只针对「逻辑推进」：原版暂停的是战斗角色的动画与补间、
@@ -5552,6 +5689,9 @@ public partial class WorldScene : Node2D
 
     public override void _Process(double delta)
     {
+        // 同 _PhysicsProcess：世界没建完之前不碰任何界面与存档。
+        if (!_worldReady) return;
+
         // 自动存档的每帧驱动：去抖/重试到期落盘、任务簿轮询、定时间隔触发（原版用 setTimeout/setInterval）。
         _autoSaver?.Update((long)Time.GetTicksMsec());
 
@@ -6207,6 +6347,9 @@ public partial class WorldScene : Node2D
 
     public override void _UnhandledInput(InputEvent @event)
     {
+        // 加载页期间不收键：那时菜单、面板、世界都还没建齐。
+        if (!_worldReady) return;
+
         if (@event is InputEventKey { Pressed: true, Echo: false } key)
         {
             // 键位编辑器开着时只认取消键：Esc 丢掉没提交的拖动并重摆（原版 cancelInput）。
@@ -12318,9 +12461,7 @@ public partial class WorldScene : Node2D
         };
         layer.AddChild(_menuBackdrop);
 
-        // 加载页盖在黑场之上：文字与进度条按原版 960×640 稿摆位（stretch 模式自动缩放）。
-        _loading = new InotiaStory.Ui.LoadingOverlay { Name = "Loading" };
-        layer.AddChild(_loading);
+        // 加载页在 _Ready 里就建好了（它得能在内容读完之前画出来），这里不再建一份。
 
         // 对话框放在黑场之上：淡入淡出只盖画面，不该把台词一起盖掉。
         _dialogue = new DialogueBox { Name = "Dialogue", AutoAdvance = _autoStory }
