@@ -2297,6 +2297,30 @@ public partial class WorldScene : Node2D
 
         host.QueueFree();
 
+        // ③ 背包落格（原版 dropOnCell）：真的搬成了才响 itemMove，落回原格不算。
+        ToggleBag();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var drinks = _bag.PouchCells[InventoryPouch.Consumable];
+        var source = drinks.FirstOrDefault(entry => entry is not null);
+        if (source is null)
+        {
+            problems.Add("背包里没有可移动的物品");
+        }
+        else
+        {
+            // 末尾再加一格一定空着（placeInCell 会把袋长到那一格）。
+            var target = drinks.Count;
+            var before = _audio.UiCount;
+            var moved = _bagPanel?.DebugMoveToCell(InventoryViewKind.Consumable, target, source.Id) == true;
+            var sound = _audio.LastUi;
+            GD.Print($"[soundcheck] 背包落格：移动={moved}，音效 '{sound}'，累计 {_audio.UiCount}（按下前 {before}）");
+            if (!moved) problems.Add("落格没有成功");
+            if (sound != "itemMove" || _audio.UiCount != before + 1)
+                problems.Add($"落格该发一次 itemMove，实为 '{sound}'（{before}→{_audio.UiCount}）");
+        }
+
+        ToggleBag();
+
         if (problems.Count > 0)
         {
             foreach (var problem in problems) GD.Print($"[soundcheck] 问题：{problem}");
@@ -2304,7 +2328,7 @@ public partial class WorldScene : Node2D
             return;
         }
 
-        GD.Print("[soundcheck] 通过：存档行主钮与删除钮都先发 select 再跑动作");
+        GD.Print("[soundcheck] 通过：存档行主钮与删除钮都先发 select，背包落格发 itemMove");
         GetTree().Quit(0);
     }
 

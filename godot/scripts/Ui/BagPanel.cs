@@ -963,6 +963,36 @@ public partial class BagPanel : Control
     }
 
     /// <summary>长按到位：收掉选中与说明面板（原版同样先重画），再挂上跟手的图标。</summary>
+    /// <summary>
+    /// 把一件物品搬到某一格（原版 <c>dropOnCell</c>）：空格就是搬过去、有物品就是交换，
+    /// 只改这一页的排列。**真的动成了**才发那一声 <c>itemMove</c>——原版同样看
+    /// <c>placeInCell</c> 的返回值，落回自己那一格不算移动，也就不出声。
+    /// </summary>
+    private bool MoveToCell(InventoryViewKind view, int cell, string entryId)
+    {
+        if (_context is not { } context) return false;
+        bool moved;
+        try
+        {
+            moved = context.Bag.PlaceInCell(entryId, view, cell);
+        }
+        catch (Exception error)
+        {
+            GD.PushWarning($"背包落格失败：{error.Message}");
+            return false;
+        }
+
+        if (!moved) return false;
+        context.UiSound?.Invoke("itemMove");
+        context.Changed?.Invoke();
+        Render();
+        return true;
+    }
+
+    /// <summary>自检用：走与拖放同一条落格路径（含那一声 itemMove）。</summary>
+    internal bool DebugMoveToCell(InventoryViewKind view, int cell, string entryId) =>
+        MoveToCell(view, cell, entryId);
+
     private void ActivateDrag(DragState drag, Vector2 pointer)
     {
         if (_context is not { } context) return;
@@ -1022,17 +1052,7 @@ public partial class BagPanel : Control
         // 丢在格子上：搬过去或交换，只改这一页的排列。
         if (target.View is { } view && target.Cell is { } cell)
         {
-            try
-            {
-                context.Bag.PlaceInCell(entryId, view, cell);
-            }
-            catch (Exception error)
-            {
-                GD.PushWarning($"背包落格失败：{error.Message}");
-            }
-
-            context.Changed?.Invoke();
-            Render();
+            MoveToCell(view, cell, entryId);
             return;
         }
 
