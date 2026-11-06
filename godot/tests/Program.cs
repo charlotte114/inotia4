@@ -9574,6 +9574,42 @@ run.Case("头顶双条：槽宽按原版公式取整，皮肤里的 overhead 段
     }
 });
 
+run.Case("普攻连打：站定才接下一击，摇杆一动或目标没了就停", () =>
+{
+    var repeat = new BasicAttackRepeat();
+    var idle = CombatState.Idle;
+    var attacking = CombatState.Attacking;
+    var approaching = CombatState.Approaching;
+
+    // ① 没按过攻击键就不连打——交互键不会开这个门。
+    run.False(repeat.Next("enemy-1", idle), "没 engage 时不该自动出手");
+    run.False(repeat.Active, "没 engage 时门是关的");
+
+    // ② 按过一次之后，站着（idle）且还选着目标就接下一击。
+    repeat.Engage();
+    run.True(repeat.Next("enemy-1", idle), "站定且目标还在，接下一击");
+    run.False(repeat.Next("enemy-1", attacking), "动作没回到 idle 就不接");
+
+    // ③ 追近途中同样不接：等它走到位自己出手。
+    run.False(repeat.Next("enemy-1", approaching), "追近途中不接");
+
+    // ④ 目标消失（打死或清掉）就自己解除，之后要重新按攻击键。
+    repeat.Release();
+    repeat.Engage();
+    run.False(repeat.Next(null, idle), "目标没了就不再接");
+    run.False(repeat.Next("enemy-1", idle), "目标没了会自己解除，不会自己恢复");
+    run.False(repeat.Active, "解除之后门是关的");
+
+    // ⑤ 摇杆一动是显式解除，即便目标还选着。
+    repeat.Engage();
+    repeat.Release();
+    run.False(repeat.Next("enemy-1", idle), "摇杆一动之后不再连打");
+
+    // ⑥ 空字符串与空值同义（世界实体 id 可能从快照里读回空串）。
+    repeat.Engage();
+    run.False(repeat.Next("", idle), "空串目标按没有目标处理");
+});
+
 return run.Report();
 
 /// <summary>被动修正的比对口径必须和基准脚本一致：只取该运算种类真正用到的操作数。</summary>

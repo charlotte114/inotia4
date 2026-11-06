@@ -1487,6 +1487,8 @@ public partial class WorldScene : Node2D
     /// <summary>当前生命上限：取角色卡（战斗期覆盖值优先），没有角色卡时退回面板。</summary>
     private int PlayerMaxHealth => _hero?.Player.MaxHealth ?? _playerFighter.MaxHealth;
     private bool _attackHeld;
+    /// <summary>普攻连打门控：按过一次攻击键之后，站定就自动接下一击，摇杆一动即停。</summary>
+    private readonly BasicAttackRepeat _autoAttack = new();
     private bool _exitLocked;
     private Vec2 _exitLockAnchor;
     private int _spawnedActors;
@@ -1754,6 +1756,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--stageoutfit") >= 0) RunStageOutfitCheck();
         if (Array.IndexOf(arguments, "--objectcheck") >= 0) RunWorldObjectCheck();
         if (Array.IndexOf(arguments, "--attackcheck") >= 0) BeginPlayerAttackCheck();
+        if (Array.IndexOf(arguments, "--attackrepeatcheck") >= 0) BeginAttackRepeatCheck();
         if (Array.IndexOf(arguments, "--defeatcheck") >= 0) BeginDefeatCheck();
 
         // --bag：开局直接把背包打开，配合 --shot 截一张版面图核对像素落点。
@@ -3866,6 +3869,83 @@ public partial class WorldScene : Node2D
                  $"模型可见 {_player.Visible}，透明度 {_player.Modulate.A:F2}");
 
         GD.Print(ok ? "[defeatcheck] 通过" : "[defeatcheck] 失败");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>
+    /// 自检：普攻连打。按一次攻击键之后站着不动，会自己接下一击；摇杆一动就停，
+    /// 再站着也不出手（要重新按攻击键）。要一张有敌人的地图：
+    /// <c>--attackrepeatcheck --map training-dungeon-two</c>。
+    /// </summary>
+    private async void BeginAttackRepeatCheck()
+    {
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        // 与 --attackcheck 取同一只（名字册上第一只活怪）：它 734 血，一击只掉十几点，
+        // 打死要几十下——足够验证「接着打」，又不会在计时里把靶子打没。
+        var target = _enemies.FirstOrDefault(enemy => !enemy.Dead);
+        if (target is null)
+        {
+            GD.Print($"[attackrepeatcheck] {_map?.Id} 场上没有敌人，换一张有怪的地图（例如 training-dungeon-two）");
+            GetTree().Quit(1);
+            return;
+        }
+
+        EnsurePlayerCombat();
+        // 自检期间免疫：这张图有 11 只怪，站着挨打会在几百帧里把主角打死、
+        // 触发「回退检查点」重开地图，连打的计时就断了。
+        SetInvincible(PlayerCombatId, true);
+        var home = target.Position;
+        target.Position = new Vector2(_position.X + 14f, _position.Y);
+        target.RestoreHealth(target.Fighter.MaxHealth);
+
+        // 按下攻击键那一下：开门并打出第一击。
+        _autoAttack.Engage();
+        PlayerAttack();
+        var engaged = _autoAttack.Active;
+        var firstStarted = PlayerActionState != CombatState.Idle;
+
+        // 之后只喂「站着不动」的帧，看会不会自己接下一击。
+        // 用命中次数记账：一记普攻落一次接触，比看动作状态稳——
+        // 站定连打意味着「上一击刚结束、这一帧就接上下一击」，状态几乎不会在采样点回到 idle。
+        _playerContacts = 0;
+        _playerDispatchedFrames = 0;
+        var frames = 0;
+        for (; frames < 120 && !target.Dead; frames += 1)
+        {
+            StepPlayerMotion(Vec2.Zero, 1f / 60f);
+            UpdateCombat(0.06f);
+        }
+
+        var swings = _playerContacts;
+
+        // 摇杆一动：连打立即解除；等手上那一击落完再取基线，之后站着也不该再出手。
+        StepPlayerMotion(new Vec2(0.6f, 0.8f), 1f / 60f);
+        var released = !_autoAttack.Active;
+        for (var frame = 0; frame < 20 && !target.Dead; frame += 1)
+        {
+            StepPlayerMotion(Vec2.Zero, 1f / 60f);
+            UpdateCombat(0.06f);
+        }
+
+        var afterMoveBaseline = _playerContacts;
+        for (var frame = 0; frame < 60 && !target.Dead; frame += 1)
+        {
+            StepPlayerMotion(Vec2.Zero, 1f / 60f);
+            UpdateCombat(0.06f);
+        }
+
+        var afterMoveSwings = _playerContacts - afterMoveBaseline;
+
+        var killed = target.Dead;
+        target.Position = home;
+        SetInvincible(PlayerCombatId, false);
+        var ok = engaged && firstStarted && swings >= 2 && released && afterMoveSwings == 0;
+        GD.Print($"[attackrepeatcheck] 按下后开门={engaged}、首击={firstStarted}，" +
+                 $"站 {frames} 帧自动接上 {swings} 击（目标{(killed ? "被打死" : "还活着")}）；" +
+                 $"推杆后解除={released}，再站 60 帧自动出手 {afterMoveSwings} 次");
+        GD.Print(ok ? "[attackrepeatcheck] 通过" : "[attackrepeatcheck] 失败");
         GetTree().Quit(ok ? 0 : 1);
     }
 
@@ -7026,7 +7106,13 @@ public partial class WorldScene : Node2D
         _pathBudget.Reset();
 
         var held = Input.IsKeyPressed(Key.Space) || Input.IsKeyPressed(Key.J);
-        if (held && !_attackHeld) PlayerAttack();
+        // 按下这一下既发起攻击，也开启连打（原版 startBasicAttack：engage + attack）；
+        // 之后站着不动就会自动接下一击，摇杆一动再解除。
+        if (held && !_attackHeld)
+        {
+            _autoAttack.Engage();
+            PlayerAttack();
+        }
         _attackHeld = held;
 
         // 战斗逻辑按 60 毫秒一帧推进（原版世界战斗同一个拍子）：
@@ -7218,6 +7304,22 @@ public partial class WorldScene : Node2D
     /// 交给控制器判断能不能出手、打谁、要不要先追近，再由运行时按逻辑帧推进动作。
     /// 冷却不再是场景里的固定毫秒数——节奏由普攻规则的有效周期帧数与攻速决定。
     /// </summary>
+    /// <summary>
+    /// 站定就接下一击（原版 <c>world-scene.ts</c> 的 <c>autoAttack.next(...)</c> 一段）。
+    ///
+    /// 原版是「摇杆为空 且 动作回到 idle 且 还选着目标」就再发起一次默认攻击；
+    /// 这版多了三条自动走位通道（点地寻路、战斗追近、托管跟随），正在走的时候
+    /// 不该被一次普攻打断，所以先确认它们都空着，才是真的「站着」。
+    /// </summary>
+    private bool StandingAutoAttack()
+    {
+        if (_route is not null || _combatApproach is not null || _heroFollow is not null) return false;
+        if (!_autoAttack.Next(CombatRuntime.SelectedTargetId(ControlledId), CombatRuntime.ActionState(ControlledId)))
+            return false;
+        PlayerAttack();
+        return true;
+    }
+
     private void PlayerAttack()
     {
         if (!CanControl()) return;
@@ -11680,6 +11782,9 @@ public partial class WorldScene : Node2D
             _route = null;
             _combatApproach = null;
             _heroFollow = null;
+            // 摇杆一动就停连打（原版 world-scene.ts:1727 的 autoAttack.release）：
+            // 这一步与下面三道闸无关，出手没落完也照样解除。
+            _autoAttack.Release();
 
             // 原版 world-scene.ts:1715-1733 的三道闸：
             // ① 技能动作进行中（含技能的自动接近）整段跳过——技能不被摇杆打断；
@@ -11702,6 +11807,10 @@ public partial class WorldScene : Node2D
 
             var moved = Move(axis * (MovementSpeed(PlayerCombatId, PlayerSpeed) * seconds));
             _player.UpdateMotion(axis, moved);
+        }
+        else if (StandingAutoAttack())
+        {
+            // 这一帧刚接上下一击，不再叠走位（站着出手时本来也没有位移）。
         }
         else if (_combatApproach is { } chase)
         {
