@@ -287,6 +287,9 @@ public partial class DefeatPanel : Control
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
         };
         button.AddThemeFontSizeOverride("font_size", 20);
+        // 原版阵亡面板的四个按钮同样是 v.button：按下先发 select，再跑自己的动作。
+        // 信号按连接顺序触发，挂在这里就覆盖了全部按钮，不用每处重写。
+        button.Pressed += PanelGfx.Select;
         return button;
     }
 

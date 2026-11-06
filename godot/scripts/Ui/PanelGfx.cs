@@ -73,6 +73,15 @@ internal static class PanelGfx
         if (beforeContent) parent.MoveChild(rect, 0);
     }
 
+    /// <summary>
+    /// 按一下按钮的那一声（原版 <c>UI_EVENTS.select</c>）。原版挂在全局事件总线上：
+    /// 所有经 <c>v.button</c> 造的按钮——菜单页、存档行、选项、阵亡面板、任务确认、跳过钮——
+    /// 点击或键盘确认时都先 emit 一次，再由 <c>main.ts</c> 统一播 <c>select</c>。
+    /// Godot 没有事件总线，这里留一个静态入口当那条总线：<see cref="Hit"/> 内部走它，
+    /// 自己 new Button 的地方也调它，保证「点了就有声」只有一个来源。
+    /// </summary>
+    public static void Select() => UiSound?.Invoke("select");
+
     /// <summary>透明的命中区。原版的按钮都是「一张图 + 一个矩形命中区」，这里同构。</summary>
     public static Button Hit(float x, float y, float width, float height, Action action,
         Control parent, bool disabled = false)
@@ -91,7 +100,7 @@ internal static class PanelGfx
         // 原版 widget 在按下时先发 UI_EVENTS.select 再执行动作；顺序保持一致。
         button.Pressed += () =>
         {
-            UiSound?.Invoke("select");
+            Select();
             action();
         };
         parent.AddChild(button);

@@ -165,7 +165,19 @@ public sealed class GameAudio
     }
 
     /// <summary>界面音效，按原版的键名。对应 <c>ui(name)</c>。</summary>
-    public void Ui(string name) => Effect(_catalog.Ui.Of(name));
+    public void Ui(string name)
+    {
+        // 自检用：记下最近一次界面音效的名字与累计次数（正常玩法不读它们）。
+        LastUi = name;
+        UiCount += 1;
+        Effect(_catalog.Ui.Of(name));
+    }
+
+    /// <summary>最近一次界面音效名，空串表示还没播过。<c>--soundcheck</c> 靠它核对「点了有没有声」。</summary>
+    public string LastUi { get; private set; } = string.Empty;
+
+    /// <summary>界面音效累计触发次数（自检用）。</summary>
+    public int UiCount { get; private set; }
 
     /// <summary>玩家命中反馈。选音规则在 <see cref="AudioCueRules.PlayerHit"/>。</summary>
     public void PlayerHit(string weaponKind, string hitKind, string? targetEnemy) =>

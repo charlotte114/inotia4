@@ -59,7 +59,12 @@ public partial class SkipButton : Control
         _hit.ButtonDown += () => { if (_highlight is not null) _highlight.Visible = true; };
         _hit.ButtonUp += () => { if (_highlight is not null) _highlight.Visible = false; };
         _hit.MouseExited += () => { if (_highlight is not null) _highlight.Visible = false; };
-        _hit.Pressed += () => Pressed?.Invoke();
+        _hit.Pressed += () =>
+        {
+            // 原版跳过钮也是 v.button：按下先发 select，再交给导演跳过。
+            PanelGfx.Select();
+            Pressed?.Invoke();
+        };
         AddChild(_hit);
 
         Visible = false;

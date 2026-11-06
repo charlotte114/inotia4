@@ -1359,6 +1359,17 @@ public partial class WorldScene : Node2D
     /// <summary>触发器起演次数（无条件维护）；triggercheck 用它数第二次触发。</summary>
     internal int _debugTriggerFires;
 
+    /// <summary>
+    /// 演出期间命中、但还没轮到的触发（原版 <c>story-runtime</c> 的 <c>pendingOccurrences</c> 与队列）。
+    /// 演出中玩家动不了，轮询模型一旦整段跳过，这期间的触发就永久丢掉：要么等到「走开再回来」，
+    /// 要么条件边沿已经错过。这里改成先记下 id，收尾后按当时的世界状态重判一次
+    /// （人走了就作废，等价原版 <c>validOccurrence</c> 返回 false 时 break）。
+    /// </summary>
+    private readonly HashSet<string> _deferredTriggers = [];
+
+    /// <summary>演出期间扫候选的帧计数：每 8 帧扫一次，见 <see cref="CollectDeferredTriggers"/>。</summary>
+    private int _deferScanFrames;
+
     /// <summary>无头验证用：剧本自动翻页，不等按键也不等动画。</summary>
     private bool _autoStory;
 
@@ -1703,6 +1714,8 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--interactcheck") >= 0) BeginInteractCheck();
         if (Array.IndexOf(arguments, "--allycheck") >= 0) BeginAllyCheck();
         if (Array.IndexOf(arguments, "--overheadcheck") >= 0) BeginOverheadCheck();
+        if (Array.IndexOf(arguments, "--soundcheck") >= 0) BeginSoundCheck();
+        if (Array.IndexOf(arguments, "--defercheck") >= 0) BeginDeferCheck();
         if (Array.IndexOf(arguments, "--savecheck") >= 0) BeginSaveCheck();
         if (Array.IndexOf(arguments, "--switchcheck") >= 0) BeginSwitchCheck();
         if (Array.IndexOf(arguments, "--storyblockcheck") >= 0) BeginStoryBlockCheck();
@@ -2176,6 +2189,123 @@ public partial class WorldScene : Node2D
         var target = new Vec2(nearest.X + nearest.Width / 2f, nearest.Y + nearest.Height / 2f);
         _route = new WalkRoute(_grid, _position, target, MovementSpeed(PlayerCombatId, PlayerSpeed));
         GD.Print($"[exitcheck] 自动走向最近的出口 ({target.X:F0}, {target.Y:F0}) -> {nearest.Destination}");
+    }
+
+    /// <summary>
+    /// 无头验证演出期间的触发排队（原版 <c>story-runtime</c> 的 defer）：演出中踩进区域、
+    /// 或演出中条件才成立的触发不会丢——先记进待办，收尾后按当时的世界状态补演一次，
+    /// 且只补一次（占用／边沿照常记账，不会自循环）。
+    ///
+    /// 跑法：<c>--map leap-gate-district-a474941a --defercheck</c>。这张图上
+    /// <c>event-74</c> 是 repeat 的区域事件，条件是 quest-57 进行中。
+    /// </summary>
+    private async void BeginDeferCheck()
+    {
+        // 自动模式播完一段戏就整局退出（--hold 的语义）；这条自检要接着数后面的帧。
+        _hold = true;
+        _journal.Apply(QuestCommand.Accept("quest-57", source: "debug"));
+
+        async Task Wait(int frames)
+        {
+            for (var index = 0; index < frames; index += 1)
+                await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        }
+
+        // ① 摆成「正在演另一段」：轮询整段跳过，触发只剩排队这条路。
+        _storyPlaying = true;
+        _session.Moved(new Vec2(240f, 376f), "south");
+        _player.Position = new Vector2(240f, 376f);
+        _route = null;
+        _combatApproach = null;
+
+        await Wait(16);
+        var queued = _deferredTriggers.Contains("event-74");
+        var notStarted = !_journal.EventStarted("event-74");
+        GD.Print($"[defercheck] 演出中排队={queued}（待办 {_deferredTriggers.Count} 项），" +
+                 $"尚未开演={notStarted}，起演次数={_debugTriggerFires}");
+
+        // ② 收尾：下一帧该把它补演出来。
+        _storyPlaying = false;
+        var fired = false;
+        for (var frame = 0; frame < 120; frame += 1)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+            if (_debugTriggerFires < 1) continue;
+            fired = true;
+            break;
+        }
+
+        GD.Print($"[defercheck] 收尾后补演={fired}，起演次数={_debugTriggerFires}");
+
+        // ③ 不能自循环：人还站在区域里，但占用已记，不该再演第二次。
+        await Wait(120);
+        var total = _debugTriggerFires;
+        GD.Print($"[defercheck] 再等 120 帧，起演次数={total}（应为 1）");
+
+        var ok = queued && notStarted && fired && total == 1;
+        GD.Print($"[defercheck] 通过={ok}");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>
+    /// 无头验证界面音效的派发：原版所有按钮都经 <c>v.button</c> 先 emit <c>UI_EVENTS.select</c>，
+    /// 由 <c>main.ts</c> 的总线统一出声；这里按存档行（主行＝存档、行内「删除」）核对
+    /// 那一声真的发出去了，顺带确认内容里确实有这个音效。
+    /// </summary>
+    private async void BeginSoundCheck()
+    {
+        var problems = new List<string>();
+        if (_audio is null)
+        {
+            GD.Print("[soundcheck] 音频层没建出来");
+            GetTree().Quit(1);
+            return;
+        }
+
+        // ① 目录里得有 select，否则下面即使调到了也是静默。
+        var select = _loader.Audio.Ui.Of("select");
+        GD.Print($"[soundcheck] ui.select = '{(select.Length > 0 ? select : "<缺失>")}'");
+        if (select.Length == 0) problems.Add("audio.json 的 ui.select 没解析出来");
+
+        // ② 画一行存档：主行是「存档／读取」，行内第一枚控件是「删除」。
+        //    这两处正是玩家最常用的存档操作，按钮路径与系统页、标题页完全同一份（SaveRowView）。
+        var host = new Control { Name = "SoundCheckHost" };
+        AddChild(host);
+        var fired = new List<string>();
+        SaveRowView.Draw(
+            path => _heroLease.Texture(path), null, null, 0f, 0f,
+            new SaveRowView.Row(new SlotSummaryReading.Empty(), () => fired.Add("save"), "存档槽 1", false,
+                [("删除", "删除存档槽 1", () => fired.Add("delete"))]), host);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        var buttons = host.FindChildren("*", "Button", true, false).OfType<Button>().ToList();
+        GD.Print($"[soundcheck] 存档行按钮 {buttons.Count} 个（主行 + 行内控件）");
+        if (buttons.Count < 2) problems.Add($"存档行只画出 {buttons.Count} 个按钮，至少该有主行与删除");
+
+        for (var index = 0; index < buttons.Count; index += 1)
+        {
+            var before = _audio.UiCount;
+            var actionsBefore = fired.Count;
+            buttons[index].EmitSignal(BaseButton.SignalName.Pressed);
+            var sound = _audio.LastUi;
+            GD.Print($"[soundcheck] 按下按钮 {index}：音效 '{sound}'，累计 {_audio.UiCount}（按下前 {before}）");
+            if (_audio.UiCount != before + 1 || sound != "select")
+                problems.Add($"按钮 {index} 该发一次 select，实为 '{sound}'（{before}→{_audio.UiCount}）");
+            if (fired.Count != actionsBefore + 1)
+                problems.Add($"按钮 {index} 的动作没执行");
+        }
+
+        host.QueueFree();
+
+        if (problems.Count > 0)
+        {
+            foreach (var problem in problems) GD.Print($"[soundcheck] 问题：{problem}");
+            GetTree().Quit(1);
+            return;
+        }
+
+        GD.Print("[soundcheck] 通过：存档行主钮与删除钮都先发 select 再跑动作");
+        GetTree().Quit(0);
     }
 
     /// <summary>
@@ -5137,6 +5267,11 @@ public partial class WorldScene : Node2D
         _statusHud?.Refresh();
         // 头顶血蓝条：同样的每帧调和，外加显隐与头顶锚点。
         RefreshOverheadStatus();
+
+        // 演出期间 CanControl 为假，物理步里的触发器轮询整段让位——但触发不能就这么丢。
+        // 先把此刻本该派发的候选记进待办，等这段演完再按当时的世界状态重判补演
+        // （原版 story-runtime 的 defer：演出中 dispatch 进队列，drain 时才逐个处理）。
+        if (_storyPlaying) CollectDeferredTriggers();
         // 顶部目标窗：只在能操作时显示，数值没变不重画（原版 setTarget 的签名缓存）。
         _statusHud?.SetTarget(CanControl() ? CurrentTargetStatus() : null);
 
@@ -12648,7 +12783,11 @@ public partial class WorldScene : Node2D
     {
         // 演出进行中不再起新剧本：两段演出并行会各自从同一个导演里取步，
         // 先结束的那条会提前收尾提交，后一条就演在已释放的舞台上。
+        // 演出期间的触发由 _Process 里的 CollectDeferredTriggers 收进待办，收尾后补演。
         if (_storyPlaying || _storyResumeQueued || _waitingEncounter is not null) return;
+
+        // 上一段演完：把演出期间攒下的候选过一遍，命中就起演（一次只起一段）。
+        if (_deferredTriggers.Count > 0 && DrainDeferredTriggers()) return;
 
         foreach (var trigger in _loader.Campaign.EventTable.Triggers)
         {
@@ -12708,6 +12847,64 @@ public partial class WorldScene : Node2D
             PlayStory(trigger.Script, trigger.Id);
             return;
         }
+    }
+
+    /// <summary>
+    /// 演出期间把「此刻本该派发」的触发记下来（原版的 defer）。判据与正常路径一致，
+    /// 只是不动占用表、不标记已开演——真正起演留到收尾后的 <see cref="DrainDeferredTriggers"/>。
+    ///
+    /// 三种排除：正在演的这一条自己、已经在占用／边沿表里的（不是这期间新发生的，
+    /// 也就不会自循环）、以及一次性事件已经演过的。
+    /// </summary>
+    private void CollectDeferredTriggers()
+    {
+        // 每 8 帧扫一次：演出期间世界是静止的，条件变化只来自脚本写旗标／任务，
+        // 160 ms 的延迟看不出来，换来的是不必每帧把 500 条触发连条件一起求值。
+        if ((_deferScanFrames++ & 7) != 0) return;
+
+        foreach (var trigger in _loader.Campaign.EventTable.Triggers)
+        {
+            // map-entry / battle / start 不进队列：battle 另有 _pendingDefeats 那本账，
+            // 另两类也不是「站在这儿」这种发生。
+            if (trigger.Source is not ("region" or "near" or "quest" or "choice" or "event")) continue;
+            if (trigger.Id == _storyEventId) continue;
+            if (_triggerOccupancy.Contains(trigger.Id) || _triggerConditionHeld.Contains(trigger.Id)) continue;
+            if (!trigger.Repeat && (_journal.EventStarted(trigger.Id) || _journal.EventDone(trigger.Id))) continue;
+            if (trigger.Condition.ValueKind == JsonValueKind.Object && !_story.Evaluate(trigger.Condition)) continue;
+            if (!TriggerPlaceMatches(trigger)) continue;
+            _deferredTriggers.Add(trigger.Id);
+        }
+    }
+
+    /// <summary>
+    /// 收尾后处理演出期间攒下的候选：按**现在**的世界状态重判一遍再起演。
+    /// 玩家已经走开、条件已经变回去的，直接作废（原版 <c>validOccurrence</c> 为假时 break 的等价）。
+    /// 返回是否起了新的一段——一次只起一段，剩下的留给下一帧。
+    /// </summary>
+    private bool DrainDeferredTriggers()
+    {
+        foreach (var id in _deferredTriggers.ToList())
+        {
+            _deferredTriggers.Remove(id);
+            var trigger = _loader.Campaign.EventTable.Triggers.FirstOrDefault(value => value.Id == id);
+            if (trigger is null || trigger.Id == _storyEventId) continue;
+            if (_triggerOccupancy.Contains(id) || _triggerConditionHeld.Contains(id)) continue;
+            if (!trigger.Repeat && (_journal.EventStarted(id) || _journal.EventDone(id))) continue;
+            if (trigger.Condition.ValueKind == JsonValueKind.Object && !_story.Evaluate(trigger.Condition)) continue;
+            if (!TriggerPlaceMatches(trigger)) continue;
+
+            // 与正常路径一样记账：region/near 占住、条件类记边沿，否则下一帧还会再派一次。
+            if (trigger.Source is "region" or "near") _triggerOccupancy.Add(id);
+            else _triggerConditionHeld.Add(id);
+
+            _journal.MarkEventStarted(id);
+            _debugTriggerFires += 1;
+            GD.Print($"[trigger] {id}（{trigger.Source}，演出期间排队）→ {trigger.Script}");
+            PlayStory(trigger.Script, id);
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>地点判定。条件本身交给 <see cref="StoryDirector.Evaluate"/>。</summary>

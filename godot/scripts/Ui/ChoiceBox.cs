@@ -132,7 +132,12 @@ public partial class ChoiceBox : Control
             button.AddThemeFontSizeOverride("font_size", 16);
 
             var picked = value;
-            button.Pressed += () => Settle(picked);
+            // 原版选项按钮也是 v.button：按下先发 select，再交回选项（formal-ui-scene 的 choice 行）。
+            button.Pressed += () =>
+            {
+                PanelGfx.Select();
+                Settle(picked);
+            };
             _options.AddChild(button);
         }
 

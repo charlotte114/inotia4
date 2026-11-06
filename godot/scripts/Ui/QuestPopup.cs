@@ -170,6 +170,9 @@ public partial class QuestPopup : Control
     {
         if (_confirm is null) return;
 
+        // 原版确认按钮（v.button）与键盘确认两处都先 emit UI_EVENTS.select；这一个是唯一收口。
+        PanelGfx.Select();
+
         Visible = false;
         var pending = _confirm;
         _confirm = null;
