@@ -11953,26 +11953,53 @@ public partial class WorldScene : Node2D
         var traveled = false;
         if (snapshot is not null)
         {
+            var logged = _story.WorldLog.Skip(worldMark).ToList();
             var result = StoryCommit.Commands(
-                _story.WorldLog.Skip(worldMark).ToList(), _session.StoryWorld, changes, snapshot,
+                logged, _session.StoryWorld, changes, snapshot,
                 _waitingEncounter is not null ? "waiting" : "completed", eventId,
                 memberId => _session.Party?.Get(memberId) is not null);
 
-            foreach (var command in result.Incremental)
+            void ApplyCommands()
             {
-                // travel 只写剧情世界的落点；真正的切图交给下面的 LoadMap，
-                // 否则同一次收尾会切两遍图（第二次还会把刚摆好的人重建成投影）。
-                if (command is TravelCommand)
+                foreach (var command in result.Incremental)
                 {
-                    _session.StoryWorld.Apply(command);
-                    traveled = true;
-                    continue;
+                    // travel 只写剧情世界的落点；真正的切图交给下面的 LoadMap，
+                    // 否则同一次收尾会切两遍图（第二次还会把刚摆好的人重建成投影）。
+                    if (command is TravelCommand)
+                    {
+                        _session.StoryWorld.Apply(command);
+                        traveled = true;
+                        continue;
+                    }
+
+                    WorldSink.Apply(command);
                 }
 
-                WorldSink.Apply(command);
+                if (result.CompletionFlag is not null) _journal.SetFlag(result.CompletionFlag, true);
             }
 
-            if (result.CompletionFlag is not null) _journal.SetFlag(result.CompletionFlag, true);
+            // 原版节点提交前取基线、失败整批撤回（story-runtime 的 rollback）。
+            // 只在真有命令要落地时才取：多数舞台收尾没有命令，不该为此每帧深拷会话。
+            if (logged.Count == 0)
+            {
+                ApplyCommands();
+            }
+            else
+            {
+                var baseline = _session.CaptureState();
+                try
+                {
+                    ApplyCommands();
+                }
+                catch (Exception error)
+                {
+                    _session.RestoreState(baseline);
+                    GD.PushWarning($"[story] 节点提交失败，已整批撤回：{error.Message}");
+                    // 演员与景物也要回到撤回后的世界，别留下半套改动。
+                    LoadMap(_map.Id, ControlPosition, facing);
+                    return;
+                }
+            }
         }
 
         if (mapId.Length > 0 && traveled) LoadMap(mapId, position, facing);
