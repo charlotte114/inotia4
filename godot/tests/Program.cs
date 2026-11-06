@@ -9566,6 +9566,33 @@ run.Case("内容关系校验：真实内容全部通过，改坏一处能报出�
     var spawnMap = world.Maps.First(entry => LoadMapFile(entry.Id).EnemySpawns.Length >= 2).Id;
     var duplicated = BreakMap(spawnMap, map => map.EnemySpawns[1].Id = map.EnemySpawns[0].Id);
     run.True(duplicated.Contains("敌人出生点标识重复"), $"刷怪点标识重复会被拒（{duplicated}）");
+
+    // ①e 任务／事件地点：只校验落在真实地图内。
+    CampaignContent WithPlace(string json) => new()
+    {
+        Quests =
+        [
+            new QuestDefinition
+            {
+                Id = "quest-x",
+                Places = JsonDocument.Parse(json).RootElement.Clone(),
+            },
+        ],
+    };
+
+    string BreakPlace(string json) => Break(() => ContentValidation.ValidateStoryPlaces(
+        WithPlace(json),
+        id => id == exitMap,
+        id => id == exitMap ? (100, 100) : null));
+
+    run.True(BreakPlace("""{"available":{"type":"fixed","map":"ghost-map","x":10,"y":10}}""")
+            .Contains("地点地图缺失"),
+        "地点指向不存在的地图会被拒");
+    var farSpot = "{\"active\":{\"type\":\"alternatives\",\"spots\":[{\"map\":\"" + exitMap + "\",\"x\":500,\"y\":10}]}}";
+    run.True(BreakPlace(farSpot).Contains("地点坐标超出地图"), "地点坐标超出地图会被拒");
+
+    var goodSpot = "{\"ready\":{\"type\":\"fixed\",\"map\":\"" + exitMap + "\",\"x\":10,\"y\":10}}";
+    run.Equal(string.Empty, BreakPlace(goodSpot), "合法地点通过");
 });
 
 run.Case("剧情引用与演出校验：真实内容全过，改坏一处能报出来", () =>

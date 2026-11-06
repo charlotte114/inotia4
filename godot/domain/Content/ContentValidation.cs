@@ -1,3 +1,4 @@
+using System.Text.Json;
 using InotiaStory.Domain.Audio;
 using InotiaStory.Domain.Character;
 using InotiaStory.Domain.Combat;
@@ -447,11 +448,14 @@ public static class ContentValidation
         var enemyIds = battle.Enemies.Select(enemy => enemy.Id).ToHashSet();
         var propKeys = world.Props.Select(prop => prop.Key).ToHashSet();
         var spawnIds = new HashSet<string>();
+        // 只记尺幅（两个整数），给「地点坐标是否在地图内」用；星表读完就丢。
+        var extents = new Dictionary<string, (int Width, int Height)>(StringComparer.Ordinal);
 
         foreach (var entry in world.Maps)
         {
-            // 逐张读、读完就丢：416 张图的格表全留着要上百 MB，校验不需要它们同时在场。
+            // 逐张读、读完就丢：416 张图的格表不必同时在场，峰值内存压在一张图上。
             var map = loadMap(entry.Id);
+            extents[entry.Id] = (map.Width, map.Height);
 
             foreach (var exit in map.Exits)
                 Require(mapIds.Contains(exit.Destination), entry.Id, $"出口目标缺失 {exit.Destination}");
@@ -490,7 +494,75 @@ public static class ContentValidation
             if (trigger.Map.Length > 0)
                 Require(mapIds.Contains(trigger.Map), trigger.Id, $"剧情事件地图缺失 {trigger.Map}");
         }
+
+        ValidateStoryPlaces(campaign, mapIds.Contains, id => extents.GetValueOrDefault(id));
     }
+
+    /// <summary>
+    /// 任务与事件的地点（原版 <c>content-relations.ts</c> 的 <c>checkPlace</c>／<c>checkSpot</c>）。
+    ///
+    /// 这些坐标是导出层按原版证据算出来的，运行时用来指路与放触发区域：指到不存在的图、
+    /// 或者指到图外，结果就是「任务指引指向一片空白」或「走到那儿什么都不发生」。
+    /// 只校验它落在真实地图内，不重新推导坐标。
+    /// </summary>
+    public static void ValidateStoryPlaces(CampaignContent campaign, Func<string, bool> mapExists,
+        Func<string, (int Width, int Height)?> extentOf)
+    {
+        void Point(string map, float x, float y, string owner)
+        {
+            Require(mapExists(map), owner, $"地点地图缺失 {map}");
+            Require(extentOf(map) is { } extent && x >= 0 && x < extent.Width && y >= 0 && y < extent.Height,
+                owner, $"地点坐标超出地图 {map}");
+        }
+
+        void Spot(JsonElement spot, string owner)
+        {
+            var map = StoryType.Text(spot, "map");
+            if (Number(spot, "x") is not { } x || Number(spot, "y") is not { } y)
+            {
+                Require(false, owner, "地点坐标无效");
+                return;
+            }
+
+            Point(map, x, y, owner);
+        }
+
+        void Place(JsonElement place, string owner)
+        {
+            if (place.ValueKind != JsonValueKind.Object) return;
+
+            switch (StoryType.Text(place, "type"))
+            {
+                case "fixed":
+                    Spot(place, owner);
+                    return;
+                case "alternatives":
+                    if (!place.TryGetProperty("spots", out var spots) || spots.ValueKind != JsonValueKind.Array)
+                        return;
+                    var index = 0;
+                    foreach (var spot in spots.EnumerateArray()) Spot(spot, $"{owner}[{index++}]");
+                    return;
+            }
+        }
+
+        foreach (var trigger in campaign.EventTable.Triggers)
+        foreach (var spot in trigger.Spots)
+            Point(spot.Map, spot.Point.X, spot.Point.Y, trigger.Id);
+
+        foreach (var quest in campaign.Quests)
+        {
+            if (quest.Places.ValueKind != JsonValueKind.Object) continue;
+            foreach (var phase in quest.Places.EnumerateObject())
+                Place(phase.Value, $"{quest.Id}:{phase.Name}");
+        }
+    }
+
+    /// <summary>地点坐标必须是真数（原版 <c>Number.isFinite</c>）：缺字段、写字符串都不算。</summary>
+    private static float? Number(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number &&
+        value.TryGetSingle(out var number) && float.IsFinite(number)
+            ? number
+            : null;
 
     /// <summary>界面音效的键（原版 <c>AudioCatalog['ui']</c> 的联合类型）。</summary>
     private static readonly string[] UiSoundNames =
