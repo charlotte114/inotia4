@@ -95,8 +95,6 @@ public partial class BagPanel : Control
     private Control _tabs = null!;
 
     /// <summary>整屏遮罩。只建一次：先前每次重画都往画布上再叠一层全屏黑。</summary>
-    private ColorRect _backdrop = null!;
-
     /// <summary>弹层（丢弃框）。挂在画布上按设计坐标居中，重画时单独释放。</summary>
     private Control? _modal;
 
@@ -161,17 +159,6 @@ public partial class BagPanel : Control
 
         _canvas = new Control { Name = "Canvas", MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_canvas);
-
-        // 遮罩：原版是整屏 65% 黑，压在游戏画面上。只建一次，重画不再叠层。
-        _backdrop = new ColorRect
-        {
-            Name = "Backdrop",
-            Position = Vector2.Zero,
-            Size = new Vector2(DesignWidth, DesignHeight),
-            Color = new Color(0f, 0f, 0f, .65f),
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
-        _canvas.AddChild(_backdrop);
 
         // 页签栏（原版 surface 层）：内容块之上、弹层之下，每次重画清掉重建。
         _tabs = new Control

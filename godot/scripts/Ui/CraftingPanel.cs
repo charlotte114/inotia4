@@ -76,8 +76,6 @@ public partial class CraftingPanel : Control
     private Control _canvas = null!;
     private Control _content = null!;
     private Control _top = null!;
-    private ColorRect _backdrop = null!;
-
     /// <summary>弹层（原生提示横带）挂在画布上，铺满整屏；重画时单独释放。</summary>
     private Control? _modal;
 
@@ -134,17 +132,6 @@ public partial class CraftingPanel : Control
 
         _canvas = new Control { Name = "Canvas", MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_canvas);
-
-        // 遮罩只建一次，重画不再往画布上叠层。
-        _backdrop = new ColorRect
-        {
-            Name = "Backdrop",
-            Position = Vector2.Zero,
-            Size = new Vector2(DesignWidth, DesignHeight),
-            Color = new Color(0f, 0f, 0f, .65f),
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
-        _canvas.AddChild(_backdrop);
 
         _content = new Control
         {
