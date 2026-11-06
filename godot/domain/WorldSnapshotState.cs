@@ -32,9 +32,24 @@ public sealed class WorldSnapshotState
 
     [JsonPropertyName("enemies")] public List<WorldEnemySaved> Enemies { get; set; } = [];
 
+    /// <summary>
+    /// 本次进图掷出来的地图摆放（原版 <c>world.generatedEntities</c>）：出现判定的结果、
+    /// 降级后的外观、泉水档位都在里面。带着它读档，宝箱不会换一批、泉水不会换一档。
+    /// 旧档没有这一项，读档时按当前内容重掷（原版 33 版之前也是这个行为）。
+    /// </summary>
+    [JsonPropertyName("generatedEntities")] public List<Content.MapEntity>? GeneratedEntities { get; set; }
+
+    /// <summary>场景快照（原版 <c>world.scene</c>）：剧情摆过的人物位置、朝向与显隐。</summary>
+    [JsonPropertyName("scene")] public SceneSnapshotSaved? Scene { get; set; }
+
+    /// <summary>剧情音轨（原版 <c>world.audio</c>）：读档后接着放存档那一刻的音乐与环境音。</summary>
+    [JsonPropertyName("audio")] public StoryAudioSaved? Audio { get; set; }
+
     /// <summary>快照里有没有可恢复的世界内容（旧格式占位只有 location，直接当没有）。</summary>
     [JsonIgnore] public bool HasWorld => Conditions is not null || Threat is not null ||
-                                         Party.Count > 0 || Enemies.Count > 0;
+                                         Party.Count > 0 || Enemies.Count > 0 ||
+                                         Scene is not null || GeneratedEntities is { Count: > 0 } ||
+                                         Audio is not null;
 }
 
 /// <summary>一名上阵成员的世界侧状态（原版 <c>state.party[]</c> 的成员项）。</summary>

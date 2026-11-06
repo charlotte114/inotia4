@@ -1514,6 +1514,18 @@ public partial class WorldScene : Node2D
     private Vec2 _exitLockAnchor;
     private int _spawnedActors;
 
+    /// <summary>
+    /// 本次进图掷出来的摆放（原版 <c>baseEntities</c>）：出现判定的结果、降级后的外观、
+    /// 泉水档位。进存档时整份带走，读档时原样接收，宝箱与泉水不会每次读档都换一批。
+    /// </summary>
+    private readonly List<MapEntity> _baseEntities = [];
+
+    /// <summary>
+    /// 本图摆出来的每个角色，含没通过可见性判定、因此不进 <see cref="_npcs"/> 的那些。
+    /// 存档场景快照按它对位置、朝向、显隐与透明度；读档时按摆放 id 找回节点。
+    /// </summary>
+    private readonly List<MapActorRecord> _mapActors = [];
+
     /// <summary>带 <c>--shot</c> 启动时，等画面稳定若干帧后截一张图再退出，用来核对渲染结果。</summary>
     private int _shotCountdown = -1;
 
@@ -1565,6 +1577,14 @@ public partial class WorldScene : Node2D
         /// <summary>这个摆放是不是可开的宝箱（原版 <c>actor.chest</c>），值是宝箱档位。</summary>
         public string? ChestKind => Definition.Chest;
     }
+
+    /// <summary>
+    /// 本图摆出来的一个角色（原版 <c>characters</c> 里的一项）：节点、摆放身份与可交互包装。
+    /// 不可见的角色也在表里——存档快照要记「它现在不画」，读档才知道该不该露出来。
+    /// </summary>
+    private sealed record MapActorRecord(
+        string EntityId, string ActorId, string? CharacterId, string? Authority, bool Flip,
+        ActorNode Node, MapNpc Npc);
 
     public override void _Ready()
     {
@@ -2797,6 +2817,25 @@ public partial class WorldScene : Node2D
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
         var allyPosBefore = new Vec2(ally.Node.Position.X, ally.Node.Position.Y);
+
+        // —— 场景快照的样本：挑一个可见 NPC，挪开 24 像素并换朝向。
+        // 存档记的是挪过之后的样子；读档要把它铺回去，而不是回到地图内容里的原位。
+        var npcSample = _npcs.FirstOrDefault(npc => npc.ChestKind is null && npc.Node.Visible);
+        var npcId = string.Empty;
+        var npcSavedFacing = "north";
+        var npcSavedPos = new Vec2();
+        if (npcSample is not null)
+        {
+            npcId = npcSample.EntityId;
+            npcSavedFacing = npcSample.Node.Facing == "south" ? "north" : "south";
+            if (NearestSummonSpot(new Vec2(npcSample.Node.Position.X + 24f, npcSample.Node.Position.Y),
+                    npcSample.Definition.Collision) is { } npcSpot)
+                npcSample.Node.TeleportTo(new Vector2(npcSpot.X, npcSpot.Y));
+            npcSample.Node.SetFacing(npcSavedFacing);
+            // 记的是挪完之后实际站住的位置：落脚点是吸附出来的，不是「原位置 +24」。
+            npcSavedPos = new Vec2(npcSample.Node.Position.X, npcSample.Node.Position.Y);
+        }
+
         var captured = CaptureSaveGame();
         if (captured is null)
         {
@@ -2804,8 +2843,10 @@ public partial class WorldScene : Node2D
             GetTree().Quit(1);
             return;
         }
+        var sceneCount = captured.World?["scene"]?["actors"]?.AsArray().Count ?? 0;
+        var entityCount = captured.World?["generatedEntities"]?.AsArray().Count ?? 0;
         GD.Print($"[savecheck] 捕获完成：{captured.Summary.MapId}，" +
-                 $"世界 {captured.World?.ToJsonString().Length ?? 0} 字节");
+                 $"世界 {captured.World?.ToJsonString().Length ?? 0} 字节，场景 {sceneCount} 人，摆放 {entityCount} 条");
 
         // —— 扰动：把世界改得面目全非 ——
         var moved = false;
@@ -2821,11 +2862,19 @@ public partial class WorldScene : Node2D
             moved = true;
             break;
         }
+        // NPC 也再挪一次：不挪的话「读档铺回去」和「根本没动」看不出区别。
+        if (npcSample is not null &&
+            NearestSummonSpot(new Vec2(npcSavedPos.X - 32f, npcSavedPos.Y), npcSample.Definition.Collision)
+            is { } npcAway) npcSample.Node.TeleportTo(new Vector2(npcAway.X, npcAway.Y));
         Conditions.RemoveState(ally.MemberId, "taunted");
         target.SetFacing("north");
         for (var frame = 0; frame < 30; frame++)
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         GD.Print($"[savecheck] 扰动完成：伙伴挪动 {moved}，条件已清，怪朝向 {target.Facing}");
+
+        // 让存档里的摆放坐标偏离内容原值：读档若还照内容重掷，坐标对不上会立刻露馅。
+        foreach (var entity in captured.World!["generatedEntities"]!.AsArray())
+            entity!["x"] = entity["x"]!.GetValue<double>() + 7d;
 
         // —— 恢复：走读档同一条管线（升级→会话恢复→建图→铺快照）——
         try
@@ -2875,6 +2924,42 @@ public partial class WorldScene : Node2D
                 if (ai.State == "attacking") problems.Add("读档后怪仍停在 attacking");
             }
         }
+
+        // —— 世界载荷：摆放不重掷、NPC 回到存档位置、音轨照着接着放 ——
+        var savedEntities = captured.World?["generatedEntities"]?.AsArray() ?? [];
+        if (savedEntities.Count == 0) problems.Add("存档没有带上进图掷骰结果");
+        else if (savedEntities.Count != _baseEntities.Count)
+            problems.Add($"读档重掷了摆放（{savedEntities.Count} 条 → {_baseEntities.Count} 条）");
+        else
+            for (var index = 0; index < _baseEntities.Count; index++)
+            {
+                var saved = savedEntities[index]!;
+                var savedX = saved["x"]!.GetValue<double>();
+                if (saved["id"]?.GetValue<string>() == _baseEntities[index].Id &&
+                    Math.Abs(savedX - _baseEntities[index].X) <= 0.01d) continue;
+                var id = saved["id"]?.GetValue<string>() ?? "?";
+                problems.Add($"第 {index} 条摆放没有照存档铺（{id} @ {savedX:F1}）");
+                break;
+            }
+
+        if (captured.World?["scene"] is null) problems.Add("存档没有带上场景快照");
+        if (npcId.Length > 0)
+        {
+            var npcAfter = _npcs.FirstOrDefault(npc => npc.EntityId == npcId);
+            if (npcAfter is null) problems.Add("场景里的 NPC 没有重新摆出来");
+            else
+            {
+                var npcDrift = GoalQuery.Distance(
+                    new Vec2(npcAfter.Node.Position.X, npcAfter.Node.Position.Y), npcSavedPos);
+                if (npcDrift > 1f) problems.Add($"NPC 位置漂移 {npcDrift:F1}px");
+                if (npcAfter.Node.Facing != npcSavedFacing)
+                    problems.Add($"NPC 朝向没有恢复（现为 {npcAfter.Node.Facing}）");
+            }
+        }
+
+        if (captured.World?["audio"]?["music"]?.GetValue<string>() is { Length: > 0 } savedMusic &&
+            _audio is not null && _audio.CaptureStoryAudio().Music != savedMusic)
+            problems.Add($"音乐没有恢复（{savedMusic} → {_audio.CaptureStoryAudio().Music ?? "无"}）");
 
         if (problems.Count == 0)
         {
@@ -6323,14 +6408,61 @@ public partial class WorldScene : Node2D
             });
         }
 
+        // 这次进图掷出来的摆放：不带的话读档会重掷，宝箱可能换一批、泉水换一档。
+        state.GeneratedEntities = [.. _baseEntities.Select(entity => entity.WithActor(entity.Actor))];
+        // 场景快照与剧情音轨：剧情摆过的位置与显隐、正在放的音乐都按存档那一刻接着来。
+        state.Scene = CaptureSceneSnapshot();
+        if (_audio?.CaptureStoryAudio() is var (music, ambience) && (music is not null || ambience is not null))
+            state.Audio = new StoryAudioSaved { Music = music, Ambience = ambience };
+
         return JsonSerializer.SerializeToNode(state, SaveGameStore.JsonOptions);
+    }
+
+    /// <summary>
+    /// 场景快照（原版 <c>captureStoryScene</c>）：主角一行加上地图上的每个角色，
+    /// 记位置、朝向、显隐与透明度。外观不写——读档按角色 id 从内容加剧情外观覆盖重建。
+    /// </summary>
+    private SceneSnapshotSaved CaptureSceneSnapshot()
+    {
+        var scene = new SceneSnapshotSaved { Map = _map!.Id };
+        scene.Actors.Add(new SceneActorSaved
+        {
+            Id = "player",
+            Actor = _player.Definition.Id,
+            CharacterId = null,
+            X = _position.X,
+            Y = _position.Y,
+            Facing = _player.Facing,
+            Visible = _player.Visible,
+        });
+
+        foreach (var record in _mapActors)
+        {
+            scene.Actors.Add(new SceneActorSaved
+            {
+                Id = $"entity:{record.EntityId}",
+                Actor = record.ActorId,
+                CharacterId = record.CharacterId,
+                WorldEntityId = record.EntityId,
+                Authority = record.Authority,
+                X = record.Node.Position.X,
+                Y = record.Node.Position.Y,
+                Facing = record.Node.Facing,
+                Visible = record.Node.Visible,
+                Flip = record.Flip,
+                Alpha = record.Node.Modulate.A,
+            });
+        }
+
+        return scene;
     }
 
     /// <summary>
     /// 读一个槽：读档→升级→校验→恢复会话→按存档落点进图。原版把这套拆在
     /// <c>resumeSlot</c>（SavedGameLoader 的 prepare/install 两段式，含中断）里；
-    /// Godot 版没有场景替换管线，先做原地恢复——世界快照（敌人、宝箱、剧情现场）
-    /// 不在存档里，进图后是初始状态，这是已知差异。成功返回 null，失败返回提示。
+    /// Godot 版没有场景替换管线，先做原地恢复——世界载荷（敌人、进图掷骰结果、
+    /// 场景快照、剧情音轨）在 <see cref="ApplyWorldRestore"/> 里铺回去。
+    /// 成功返回 null，失败返回提示。
     /// </summary>
     private string? LoadFromSlot(SaveSlotRef reference, bool showLoading = false)
     {
@@ -6918,6 +7050,51 @@ public partial class WorldScene : Node2D
             if (enemy.SummonedBy is not { Length: > 0 } owner) continue;
             if (!_summonsByOwner.TryGetValue(owner, out var list)) _summonsByOwner[owner] = list = [];
             if (!list.Contains(enemy.CombatId)) list.Add(enemy.CombatId);
+        }
+
+        // 场景快照（原版 restoreScenePositions）：剧情摆过的人物的位置、朝向与显隐按存档铺回去。
+        RestoreSceneActors(state.Scene);
+
+        // 剧情音轨（原版 restoreStoryAudio(world.audio)）：读档后接着放存档那一刻的曲子。
+        // 目录里已经没有那条音乐时只警告、不中断——和剧情基线恢复同一口径。
+        if (state.Audio is { } audio)
+        {
+            try
+            {
+                _audio?.RestoreStoryAudio(audio.Music, audio.Ambience);
+            }
+            catch (InvalidOperationException error)
+            {
+                GD.PushWarning($"读档音轨不可用：{error.Message}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// 把场景快照里的人物摆回存档那一刻（原版 <c>restoreScenePositions</c>）：
+    /// 位置、朝向、显隐、透明度逐项铺，撤下的（<c>removed</c>）与没有落点的跳过。
+    /// 主角不在这里——它的落点由 <c>LoadMap</c> 按存档位置摆好。
+    ///
+    /// 原版走 <c>movement.placeAll</c> 会顺带挤开重叠的人；Godot 版直接落位
+    /// （<see cref="NodePlacement.TeleportTo"/>），重叠由存档那一刻的实际站位决定，
+    /// 不会因为读档再挤一次。这是已知差异，记在 MIGRATION_SELF_CHECK。
+    /// </summary>
+    private void RestoreSceneActors(SceneSnapshotSaved? scene)
+    {
+        if (scene is null || _map is null || scene.Map != _map.Id) return;
+        var byEntity = _mapActors.ToDictionary(record => record.EntityId);
+        foreach (var actor in scene.Actors)
+        {
+            if (actor.Removed == true || actor.Unpositioned == true) continue;
+            if (actor.WorldEntityId is not { Length: > 0 } id || !byEntity.TryGetValue(id, out var record)) continue;
+
+            record.Node.TeleportTo(new Vector2((float)actor.X, (float)actor.Y));
+            record.Node.SetFacing(actor.Facing);
+            if (actor.Alpha is { } alpha) record.Node.Modulate = new Color(1f, 1f, 1f, (float)alpha);
+            record.Node.Visible = actor.Visible;
+            // 建图时因为不可见而没进交互表的（原版 characters 里一直在），这里补回去；
+            // 可见性由 UpdateInteraction 每帧再查一次，补进去不会让不画的人可交互。
+            if (actor.Visible && !_npcs.Contains(record.Npc)) _npcs.Add(record.Npc);
         }
     }
 
@@ -11508,44 +11685,60 @@ public partial class WorldScene : Node2D
     /// ② 加上当前条件成立的剧情摆放（<c>campaign.placements</c>）；
     /// ③ 交给剧情世界投影（<c>storyWorld.projectEntities</c>）——谁在哪、谁被撤下、
     ///    只活一次访问的过场副本是否过期，全由那份状态说了算。
+    ///
+    /// 读档/回检查点时第 ① ② 步不重掷：存档里的 <c>generatedEntities</c> 就是那一刻的结果
+    /// （原版 <c>scene.restart</c> 传的 <c>generatedEntities</c>），整份原样接收。
     /// </summary>
     private void SpawnMapActors(Node2D entities)
     {
         _npcs.Clear();
+        _mapActors.Clear();
+        _baseEntities.Clear();
 
         var authored = _loader.Campaign.PlacementTable
             .Where(placement => placement.Map == _map.Id).ToArray();
         var activeAuthored = authored.Where(IsAuthoredActive).ToArray();
 
         var candidates = new List<MapEntity>(_map.Entities.Length + activeAuthored.Length);
-        foreach (var raw in _map.Entities)
+        if (PendingGeneratedEntities() is { } prepared)
         {
-            // 本图有同一个人物的有效剧情摆放时，静态副本让位（原版 replacesMapEntity）。
-            if (activeAuthored.Any(placement => ReplacesMapEntity(placement, raw))) continue;
-
-            // 出现判定（原版 generateMapEntities → rollPlacement）：每次进图重掷一次 1..99，
-            // 没出现就不摆；优质宝箱没过第二道关就降级成普通宝箱。
-            var rolled = ChestPlacement.RollPlacement(raw, _random.NextDouble);
-            if (rolled is not null) candidates.Add(rolled);
+            // 存档里的摆放已经掷过出现判定、降级与泉水档位，这里一个骰子都不再掷。
+            candidates.AddRange(prepared);
         }
-
-        foreach (var placement in activeAuthored)
+        else
         {
-            candidates.Add(new MapEntity
+            foreach (var raw in _map.Entities)
             {
-                Id = placement.Id,
-                Actor = placement.Actor,
-                CharacterId = placement.CharacterId,
-                X = placement.X,
-                Y = placement.Y,
-                Authority = PlacementAuthority.Of(placement.Id, null),
-            });
+                // 本图有同一个人物的有效剧情摆放时，静态副本让位（原版 replacesMapEntity）。
+                if (activeAuthored.Any(placement => ReplacesMapEntity(placement, raw))) continue;
+
+                // 出现判定（原版 generateMapEntities → rollPlacement）：每次进图重掷一次 1..99，
+                // 没出现就不摆；优质宝箱没过第二道关就降级成普通宝箱。
+                var rolled = ChestPlacement.RollPlacement(raw, _random.NextDouble);
+                if (rolled is not null) candidates.Add(rolled);
+            }
+
+            foreach (var placement in activeAuthored)
+            {
+                candidates.Add(new MapEntity
+                {
+                    Id = placement.Id,
+                    Actor = placement.Actor,
+                    CharacterId = placement.CharacterId,
+                    X = placement.X,
+                    Y = placement.Y,
+                    Authority = PlacementAuthority.Of(placement.Id, null),
+                });
+            }
+
+            // 泉水按主角等级换成本次能喝到的那一档（原版 generateMapEntities 末尾的 `entity.spring` 分支）。
+            // 掷骰发生在静态与剧情摆放合并之后，与原版同一步。
+            for (var index = 0; index < candidates.Count; index++)
+                candidates[index] = RollSpringActor(candidates[index]);
         }
 
-        // 泉水按主角等级换成本次能喝到的那一档（原版 generateMapEntities 末尾的 `entity.spring` 分支）。
-        // 掷骰发生在静态与剧情摆放合并之后，与原版同一步。
-        for (var index = 0; index < candidates.Count; index++)
-            candidates[index] = RollSpringActor(candidates[index]);
+        // 这次落地的整份摆放就是存档要带走的那份（原版 baseEntities）。
+        _baseEntities.AddRange(candidates);
 
         // 剧情摆放的定义表给「只存在于剧情里」的物件提供外观与翻转（原版传 campaign.placements）。
         var definitions = authored.Select(placement => new MapEntity
@@ -11586,15 +11779,29 @@ public partial class WorldScene : Node2D
 
             // 开过的一次性宝箱照原版留着节点但不画、不参与交互（原版 visible=false）。
             var oneTime = _session.StoryWorld.IsPlaced(entity.Id);
+            var npc = new MapNpc(actor, entity.Id, entity.Actor, entity.CharacterId, definition, oneTime,
+                entity.Objective, entity.Hint, entity.Spring);
+            _mapActors.Add(new MapActorRecord(entity.Id, entity.Actor, entity.CharacterId,
+                PlacementAuthority.Of(entity.Id, entity.Authority), entity.Flip, actor, npc));
             if (!IsEntityVisible(entity, definition, oneTime))
             {
                 actor.Visible = false;
                 continue;
             }
 
-            _npcs.Add(new MapNpc(actor, entity.Id, entity.Actor, entity.CharacterId, definition, oneTime,
-                entity.Objective, entity.Hint, entity.Spring));
+            _npcs.Add(npc);
         }
+    }
+
+    /// <summary>
+    /// 读档/回检查点时该用的摆放（原版 <c>options.generatedEntities</c>）。
+    /// 只有「待恢复的快照就是当前这张图」才算数，否则照常重掷。
+    /// </summary>
+    private IReadOnlyList<MapEntity>? PendingGeneratedEntities()
+    {
+        var state = _pendingWorldRestore;
+        if (state?.GeneratedEntities is not { Count: > 0 } entities) return null;
+        return _map is not null && state.Location.Map == _map.Id ? entities : null;
     }
 
     /// <summary>剧情摆放当前是否成立：世界没把它撤下，且条件成立（原版 <c>session.visible</c>）。</summary>

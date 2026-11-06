@@ -16,10 +16,10 @@ public static class SaveGameStore
     /// 存档格式版本。记录结构或校验口径变了就加一，并在读档侧的升级链里补上从上一版
     /// 读回的迁移；比 <see cref="LegacySaveFormats"/> 更旧的档才按空槽处理。
     /// </summary>
-    public const int SaveFormat = 40;
+    public const int SaveFormat = 41;
 
     /// <summary>仍然能读回并升级到当前格式的旧版本；新增升级步骤时同步加入这里。</summary>
-    public static readonly int[] LegacySaveFormats = [39, 38, 37, 36, 35, 34, 33];
+    public static readonly int[] LegacySaveFormats = [40, 39, 38, 37, 36, 35, 34, 33];
 
     public static bool IsReadableSaveFormat(int format) =>
         format == SaveFormat || LegacySaveFormats.Contains(format);
@@ -170,8 +170,9 @@ public sealed class SaveSummary
 
 /// <summary>
 /// 一份存档：会话状态加世界视图。原版的 <c>World</c> 是场景快照
-/// （<c>StoryWorldViewSnapshot</c>），Godot 版还没有世界快照系统，先用原始 JSON
-/// 原样透传——写档存进什么、读档原样返回什么，等快照系统迁移后再收紧类型。
+/// （<c>StoryWorldViewSnapshot</c>）；Godot 版对应 <see cref="WorldSnapshotState"/>，
+/// 这里保留原始 JSON 是为了让升级链在类型之外原样搬运（升级只看版本与道具，不改世界载荷），
+/// 读档时由场景层反序列化并按 <see cref="SceneSnapshotRules"/> 校验。
 /// </summary>
 public sealed class SaveGame
 {

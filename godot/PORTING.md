@@ -2049,6 +2049,52 @@ C# 的 `Regroup()` 是带缺省实现的接口成员（no-op），收拢兜底�
 shadow-forest-west (216,168)；用玩家存档跑 `--exitdiagnose` 也在第一帧完成切图。
 回归：storyblockcheck／autoplay／storycheck／enemy／attack／ally／save／switch／continue 全过，270 域测试全绿。
 
+## 本轮：存档世界载荷（对照 `scene-snapshot.ts`、`world.scene`／`world.generatedEntities`／`world.audio`）
+
+**症状**：读档后世界跟存档那一刻不是同一份。进图掷骰重来一次——宝箱可能换一批、优质宝箱
+降级成普通或干脆没出现、泉水换一档；剧情摆过的 NPC 回到内容里的原位，显隐也丢；剧情音乐没了。
+
+**根因**：世界载荷只存了落点、条件／仇恨与敌人。原版 `captureStoryWorld` 一次带走四样：
+`location`、`world`（战斗快照）、`generatedEntities`（本次进图的整份掷骰结果）、`scene`
+（场景快照）与 `audio`（剧情音轨）。Godot 版把后三样丢了，进图就按内容重新生成。
+
+**修复**：
+
+- 新增 `domain/SceneSnapshot.cs`：`SceneSnapshotSaved`／`SceneActorSaved`／`StoryAudioSaved`，
+  以及 `SceneSnapshotRules.Validate`——逐条照 `validateSceneSnapshot`（id 唯一、x/y 有限、
+  facing 四向、alpha 与 animationProgress 0..1、clip 必须以朝向结尾、authority 白名单、
+  字符串字段非空），错误消息沿用原版「剧情场景快照格式无效：actors[i].字段」。
+  原版写进存档的 `appearance` 这里不写（读档按角色 id 加会话里的外观覆盖重建），
+  `visit` 也不写（名册在 `world.enemies`、掷骰在 `generatedEntities`）。
+- `WorldSnapshotState` 补 `generatedEntities`／`scene`／`audio` 三项，`HasWorld` 一并认它们
+  ——检查点也因此带上了场景（原版 checkpoint 存的就是同一份 `StoryWorldViewSnapshot`）。
+- 捕获：`CaptureWorldState` 取 `_baseEntities`（本次进图掷出的整份摆放）与 `_mapActors`
+  （含没通过可见性判定、不进交互表的角色），音轨取 `CaptureStoryAudio()`。
+- 恢复：`SpawnMapActors` 看到待恢复快照就整份接收摆放，一个骰子都不再掷（原版
+  `scene.restart({generatedEntities})`）；建完由 `RestoreSceneActors` 按场景铺位置／朝向／
+  显隐／透明度，该露出来的 NPC 补进交互表；音轨在 `ApplyWorldRestore` 末尾恢复，
+  名字失效只警告不中断（与剧情基线恢复同口径）。
+- 读档校验补齐三层：摆放查重查存在（角色必须在 `world.actors` 里）、场景结构与主角落点
+  一致、音轨名非空；坏档在换场景之前就被拒。
+- 存档格式 **40 → 41**：旧档只推版本号，缺三项时按当前内容重新投影（和此前表现一致）。
+
+**验证**：
+
+```bash
+dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj              # 301 通过 / 0 失败
+Godot --headless --path godot -- --map shadow-forest-east --savecheck        # 通过
+Godot --headless --path godot -- --defeatcheck                               # 回检查点通过
+Godot --headless --path godot -- --continue auto --exitcheck                 # 旧档升级读档后切图通过
+```
+
+`--savecheck` 现在会：把存档里的摆放坐标故意 +7px、把一个可见 NPC 挪开并换朝向，再走
+读档同一条管线，比对「摆放 id 与坐标逐条一致」「NPC 位置漂移 ≤1px、朝向复原」「音轨回到存档值」。
+实测日志会打印场景人数与摆放条数（shadow-forest-east：场景 8～9 人、摆放 7～8 条，
+条数随出现判定浮动）。
+
+**已知差异**：`appearance` 不随场景写；落位不做 `placeAll` 式挤开（重叠按存档那一刻的
+实际站位原样落）；`visit` 不写。
+
 ## 本轮：任务弹窗／选项框居中（修「确定」跑到屏幕左上角、卡住不能推进）
 
 **症状**：接任务/交任务的弹窗只在屏幕左上角露出一小块（一个细边框小框，里面半个「确定」），
@@ -2452,8 +2498,9 @@ Godot 这边按叠加画（人物 519 层、景物 192 项），画面会比原�
    都已搬完；**读档开局已通**，入口就是标题页（原版 menu scene 的存档列表）；
    `--continue <槽>` 与 `--titleplay <槽|new>` 保留为调试旗标。
    还欠：`saved-game-loader.ts` 的 prepare/install 两段式与中断保护属于场景替换管线
-   （Godot 是单树切换、同步装配，没有可取消的间隙）；`prepareSavedGame` 的场景快照校验
-   （`validateSceneSnapshot`／`prepareCombatRestore`）等世界快照系统。
+   （Godot 是单树切换、同步装配，没有可取消的间隙）；`prepareCombatRestore` 的逐项改写
+   仍按「恢复时按场上实际实体对齐」处理。世界载荷（`generatedEntities`／`scene`／`audio`）
+   与 `validateSceneSnapshot` 已在「本轮：存档世界载荷」补齐。
 6. **Android 导出**。导出时只复制被引用的素材，否则 192MB 会整包进 APK。中文字体已用 `SystemFont` 解决，
    导出时确认系统字体可用。
 7. **剧本演出项已全部接通**（`effect`／`location-effect`／`world-object`／`refresh-appearance`／

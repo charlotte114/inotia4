@@ -17,6 +17,8 @@ namespace InotiaStory.Domain;
 /// 37 只改变写档方式：舞台外观不再写入，读档时重新解析。旧档里的完整外观仍然可读。
 /// 38 → 39 剧情事件进度进存档（<see cref="SessionState.StoryEvents"/>）；旧档按空名单读回。
 /// 39 → 40 剧情游标进存档（<see cref="SessionState.StoryCursor"/>），读档可从节点续播。
+/// 40 → 41 世界载荷补齐场景快照、进图掷骰结果与剧情音轨（<see cref="WorldSnapshotState"/>）；
+/// 旧档没有这三项，读档按当前内容重新投影（和此前一样）。
 /// </summary>
 public static class SavedGameUpgrades
 {
@@ -70,6 +72,15 @@ public static class SavedGameUpgrades
     /// </summary>
     private static void Upgrade39(SaveGame game)
     {
+        game.Format = 40;
+    }
+
+    /// <summary>
+    /// 40 → 41：世界载荷开始带场景快照、进图掷骰结果与剧情音轨。这三项都是「有就照它铺，
+    /// 没有就按当前内容重新投影」，所以旧档不需要搬数据，只推进版本号。
+    /// </summary>
+    private static void Upgrade40(SaveGame game)
+    {
         game.Format = SaveGameStore.SaveFormat;
     }
 
@@ -90,6 +101,7 @@ public static class SavedGameUpgrades
                 case 37: Upgrade37(upgraded); break;
                 case 38: Upgrade38(upgraded); break;
                 case 39: Upgrade39(upgraded); break;
+                case 40: Upgrade40(upgraded); break;
                 default: throw new InvalidOperationException("存档版本不受支持");
             }
         }
@@ -183,10 +195,9 @@ public static class SavedGameUpgrades
     }
 
     /// <summary>
-    /// 读档准备：升级到当前版本、迁移旧道具，然后校验职业与落点。逐条对照原版
-    /// <c>prepareSavedGame</c>；其中场景快照两段（<c>generatedEntities</c> 查重、
-    /// <c>validateSceneSnapshot</c> 与主角位置一致性）依赖世界快照系统，Godot 版的
-    /// 世界字段是原始 JSON 透传，等快照系统迁移后补上。原版在这里新建会话并把档灌回去
+    /// 读档准备：升级到当前版本、迁移旧道具，然后校验职业、落点与世界载荷。逐条对照原版
+    /// <c>prepareSavedGame</c>：进图掷骰结果查重查存在、场景快照结构校验加主角位置一致性、
+    /// 音轨名字校验都在这里，坏档在切换场景之前就被拒绝。原版在这里新建会话并把档灌回去
     /// 返回 <c>{session, world, map}</c>；Godot 版会话由场景层装配，所以只返回校验产物，
     /// 会话恢复走 <see cref="SaveGameStore.RestoreSaveGame"/>。
     /// </summary>
@@ -209,6 +220,8 @@ public static class SavedGameUpgrades
             facing is not ("north" or "south" or "east" or "west"))
             throw new InvalidOperationException("存档记录的地图或位置无效");
 
+        ValidateWorldPayload(upgraded.World, mapId!, x, y, facing!, world);
+
         return new PreparedSavedGame
         {
             Game = upgraded,
@@ -227,6 +240,84 @@ public static class SavedGameUpgrades
         if (node is null || node.GetValueKind() != System.Text.Json.JsonValueKind.Number) return double.NaN;
         return double.TryParse(node.ToJsonString(), System.Globalization.NumberStyles.Float,
             System.Globalization.CultureInfo.InvariantCulture, out var value) ? value : double.NaN;
+    }
+
+    private static string? ReadText(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    /// <summary>
+    /// 世界载荷校验，逐条对照原版 <c>prepareSavedGame</c> 中段：
+    /// 进图掷骰结果必须指向存在的角色、坐标有限、id 不重复；场景快照结构必须完整，
+    /// 且主角在场景里的位置与落点一致；音轨名字必须是字符串。
+    /// 这几项是 40 → 41 才写进存档的，旧档缺项时跳过（读档按当前内容重新投影）。
+    /// </summary>
+    private static void ValidateWorldPayload(JsonNode? world, string mapId, double x, double y,
+        string facing, Content.WorldIndex index)
+    {
+        if (world is not JsonObject payload) throw new InvalidOperationException("存档记录的世界状态无效");
+
+        ValidateGeneratedEntities(payload["generatedEntities"], index);
+        ValidateScene(payload["scene"], mapId, x, y, facing);
+        ValidateAudio(payload["audio"]);
+    }
+
+    /// <summary>
+    /// 进图掷骰结果（原版 <c>world.generatedEntities</c>）：每条都要能重新摆出来——
+    /// 角色在内容里存在、坐标有限、id 不重复，否则读档会摆出一堆没有贴图的对象。
+    /// </summary>
+    private static void ValidateGeneratedEntities(JsonNode? node, Content.WorldIndex index)
+    {
+        if (node is null) return;
+        if (node is not JsonArray entities) throw new InvalidOperationException("存档记录的地图人物无效");
+
+        var ids = new HashSet<string>();
+        foreach (var entry in entities)
+        {
+            if (entry is not JsonObject entity) throw new InvalidOperationException("存档记录的地图人物无效");
+            var id = ReadText(entity["id"]);
+            var actor = ReadText(entity["actor"]);
+            if (id is not { Length: > 0 } || !ids.Add(id)) throw new InvalidOperationException("存档记录的地图人物无效");
+            if (actor is not { Length: > 0 } || !index.Actors.ContainsKey(actor) ||
+                !double.IsFinite(ReadNumber(entity["x"])) || !double.IsFinite(ReadNumber(entity["y"])))
+                throw new InvalidOperationException("存档记录的地图人物无效");
+        }
+    }
+
+    /// <summary>
+    /// 场景快照（原版 <c>validateSceneSnapshot</c> 加主角一致性）：结构交给
+    /// <see cref="SceneSnapshotRules"/>，这里只查「场景说的主角位置是不是存档落点」——
+    /// 两者不一致时铺回去会把人瞬移一下，说明存档已经坏了。
+    /// </summary>
+    private static void ValidateScene(JsonNode? node, string mapId, double x, double y, string facing)
+    {
+        SceneSnapshotRules.Validate(node);
+        if (node is not JsonObject scene) return;
+
+        if (ReadText(scene["map"]) != mapId) throw new InvalidOperationException("存档场景与主角位置不一致");
+        if (scene["actors"] is not JsonArray actors) return;
+        JsonObject? player = null;
+        foreach (var entry in actors)
+            if (entry is JsonObject actor && ReadText(actor["id"]) == "player")
+            {
+                player = actor;
+                break;
+            }
+
+        if (player is null || ReadNumber(player["x"]) != x || ReadNumber(player["y"]) != y ||
+            ReadText(player["facing"]) != facing)
+            throw new InvalidOperationException("存档场景与主角位置不一致");
+    }
+
+    /// <summary>剧情音轨（原版 <c>world.audio</c>）：两项要么缺省，要么是非空名字。</summary>
+    private static void ValidateAudio(JsonNode? node)
+    {
+        if (node is null) return;
+        if (node is not JsonObject audio) throw new InvalidOperationException("存档记录的音轨无效");
+        foreach (var key in new[] { "music", "ambience" })
+        {
+            if (audio[key] is null) continue;
+            if (ReadText(audio[key]) is not { Length: > 0 }) throw new InvalidOperationException("存档记录的音轨无效");
+        }
     }
 }
 

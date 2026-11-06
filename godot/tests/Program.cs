@@ -3966,6 +3966,210 @@ run.Case("存档写出与读回：SaveSlots 全链路", () =>
     run.Equal(77, fresh.Money, "读档后金币跟着存档走");
 });
 
+run.Case("场景快照校验：结构完整才收，坏档逐条拒绝", () =>
+{
+    JsonObject Actor(string id = "entity:a", string facing = "south") => new()
+    {
+        ["id"] = id,
+        ["actor"] = "kiyan",
+        ["x"] = 10,
+        ["y"] = 20,
+        ["facing"] = facing,
+        ["visible"] = true,
+    };
+    JsonObject Snapshot(params JsonNode?[] actors) => new()
+    {
+        ["map"] = "shadow-camp",
+        ["actors"] = new JsonArray(actors),
+    };
+
+    // 正常档与「旧档没有场景」都直接放行。
+    SceneSnapshotRules.Validate(Snapshot(Actor()));
+    SceneSnapshotRules.Validate(null);
+
+    run.Throws(() => SceneSnapshotRules.Validate(new JsonObject { ["actors"] = new JsonArray() }),
+        "缺少地图或对象列表");
+    run.Throws(() => SceneSnapshotRules.Validate(Snapshot(Actor(), Actor())), "id 重复");
+    run.Throws(() => SceneSnapshotRules.Validate(Snapshot(Actor(facing: "up"))), "facing 无效");
+    run.Throws(() => SceneSnapshotRules.Validate(Snapshot(new JsonObject { ["id"] = "x" })), "actor 必须是非空字符串");
+
+    var noVisible = Actor();
+    noVisible.Remove("visible");
+    run.Throws(() => SceneSnapshotRules.Validate(Snapshot(noVisible)), "visible 必须是布尔值");
+
+    var badAlpha = Actor();
+    badAlpha["alpha"] = 1.5;
+    run.Throws(() => SceneSnapshotRules.Validate(Snapshot(badAlpha)), "alpha 必须在 0..1");
+
+    var badClip = Actor();
+    badClip["clip"] = "idle";
+    run.Throws(() => SceneSnapshotRules.Validate(Snapshot(badClip)), "clip 必须以朝向结尾");
+
+    var okClip = Actor();
+    okClip["clip"] = "attack-east";
+    okClip["alpha"] = 0.4;
+    SceneSnapshotRules.Validate(Snapshot(okClip));
+
+    var badAuthority = Actor();
+    badAuthority["authority"] = "mystery";
+    run.Throws(() => SceneSnapshotRules.Validate(Snapshot(badAuthority)), "authority 无效");
+
+    var textX = Actor();
+    textX["x"] = "10";
+    run.Throws(() => SceneSnapshotRules.Validate(Snapshot(textX)), "x/y 必须是有限数字");
+});
+
+run.Case("世界快照：掷骰结果、场景与音轨随存档往返", () =>
+{
+    var state = new WorldSnapshotState
+    {
+        Location = new WorldLocationSaved { Map = "shadow-camp", X = 1, Y = 2, Facing = "east" },
+        GeneratedEntities =
+        [
+            new MapEntity { Id = "spawn-1", Actor = "chest-wood", X = 3, Y = 4, Flip = true },
+        ],
+        Scene = new SceneSnapshotSaved
+        {
+            Map = "shadow-camp",
+            Actors =
+            [
+                new SceneActorSaved
+                {
+                    Id = "entity:spawn-1", Actor = "chest-wood", WorldEntityId = "spawn-1",
+                    Authority = "static", X = 3, Y = 4, Facing = "east", Visible = false, Alpha = 0.5,
+                },
+            ],
+        },
+        Audio = new StoryAudioSaved { Music = "bgm-camp" },
+    };
+
+    var json = JsonSerializer.SerializeToNode(state, SaveGameStore.JsonOptions)!.ToJsonString();
+    run.True(json.Contains("\"generatedEntities\""), "掷骰结果进档");
+    run.True(json.Contains("\"scene\""), "场景快照进档");
+    run.True(json.Contains("\"audio\""), "音轨进档");
+
+    var read = JsonSerializer.Deserialize<WorldSnapshotState>(json, SaveGameStore.JsonOptions)!;
+    run.Equal(1, read.GeneratedEntities?.Count ?? -1);
+    run.Equal("spawn-1", read.GeneratedEntities![0].Id);
+    run.True(read.GeneratedEntities[0].Flip, "翻转标记跟着摆放走");
+    run.Equal("static", read.Scene!.Actors[0].Authority);
+    run.Equal(0.5, read.Scene.Actors[0].Alpha ?? -1);
+    run.Equal("bgm-camp", read.Audio?.Music);
+    run.True(read.HasWorld, "带场景的世界快照算「有世界内容」");
+
+    // 只有落点的旧格式占位不算内容，读档时不该触发恢复。
+    run.False(new WorldSnapshotState().HasWorld);
+
+    // 自己写出来的场景必须过得了自己的校验（JSON 口径一致）。
+    SceneSnapshotRules.Validate(JsonNode.Parse(json)!["scene"]);
+});
+
+run.Case("读档校验世界载荷：掷骰结果、场景落点与音轨逐项把关", () =>
+{
+    var root = FindContentRoot();
+    if (root is null)
+    {
+        Console.WriteLine("      跳过：没找到 public/content");
+        return;
+    }
+
+    var world = JsonSerializer.Deserialize<WorldIndex>(
+        File.ReadAllText(Path.Combine(root, "content", "world.json")))!;
+    var classes = JsonSerializer.Deserialize<StoryClassCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "story-classes.json")))!;
+    var map = world.Maps[0];
+    var actor = world.Actors.Keys.First();
+
+    SaveGame Game(JsonObject payload) => new()
+    {
+        Format = SaveGameStore.SaveFormat,
+        Summary = new SaveSummary { ClassId = classes.Classes[0].Id, MapId = map.Id, Level = 1 },
+        Session = new SessionState(),
+        World = payload,
+    };
+
+    JsonObject Payload(string? mapId = null, string? entityActor = null, int playerX = 100,
+        int? sceneX = null, string facing = "south", bool scene = true, bool audio = true)
+    {
+        mapId ??= map.Id;
+        var payload = new JsonObject
+        {
+            ["location"] = new JsonObject
+            {
+                ["map"] = mapId, ["x"] = playerX, ["y"] = 200, ["facing"] = facing,
+            },
+            ["generatedEntities"] = new JsonArray(new JsonObject
+            {
+                ["id"] = "spawn-1", ["actor"] = entityActor ?? actor, ["x"] = 40, ["y"] = 60,
+            }),
+        };
+        if (scene)
+            payload["scene"] = new JsonObject
+            {
+                ["map"] = mapId,
+                ["actors"] = new JsonArray(new JsonObject
+                {
+                    ["id"] = "player", ["actor"] = actor, ["x"] = sceneX ?? playerX, ["y"] = 200,
+                    ["facing"] = facing, ["visible"] = true,
+                }),
+            };
+        if (audio) payload["audio"] = new JsonObject { ["music"] = "bgm-camp" };
+        return payload;
+    }
+
+    run.Equal(map.Id, SavedGameUpgrades.PrepareSavedGame(Game(Payload()), classes, world).MapId,
+        "完整载荷能读回");
+
+    // 40 版及更早的档没有这三项：照样读回，进图时按当前内容重新投影。
+    var legacy = Payload(scene: false, audio: false);
+    legacy.Remove("generatedEntities");
+    run.Equal(map.Id, SavedGameUpgrades.PrepareSavedGame(Game(legacy), classes, world).MapId,
+        "旧档缺世界载荷也能读回");
+
+    run.Throws(() => SavedGameUpgrades.PrepareSavedGame(Game(Payload(entityActor: "no-such-actor")), classes, world),
+        "存档记录的地图人物无效", "摆放引用了不存在的角色");
+    run.Throws(() =>
+    {
+        var payload = Payload();
+        var duplicate = (JsonObject)payload["generatedEntities"]![0]!.DeepClone();
+        duplicate["id"] = "spawn-1";
+        ((JsonArray)payload["generatedEntities"]!).Add(duplicate);
+        SavedGameUpgrades.PrepareSavedGame(Game(payload), classes, world);
+    }, "存档记录的地图人物无效", "摆放 id 重复");
+    run.Throws(() => SavedGameUpgrades.PrepareSavedGame(Game(Payload(mapId: "no-such-map")), classes, world),
+        "存档记录的地图或位置无效", "落点地图不存在");
+    run.Throws(() => SavedGameUpgrades.PrepareSavedGame(Game(Payload(sceneX: 140)), classes, world),
+        "存档场景与主角位置不一致", "场景里的主角不在落点上");
+    run.Throws(() =>
+    {
+        var payload = Payload();
+        payload["scene"]!["actors"] = new JsonArray(new JsonObject
+        {
+            ["id"] = "player", ["actor"] = actor, ["x"] = 100, ["y"] = 200,
+            ["facing"] = "up", ["visible"] = true,
+        });
+        SavedGameUpgrades.PrepareSavedGame(Game(payload), classes, world);
+    }, "剧情场景快照格式无效：actors[0].facing 无效", "场景结构坏掉");
+    run.Throws(() =>
+    {
+        var payload = Payload();
+        payload["audio"] = new JsonObject { ["music"] = "" };
+        SavedGameUpgrades.PrepareSavedGame(Game(payload), classes, world);
+    }, "存档记录的音轨无效", "空音轨名");
+});
+
+run.Case("40 版旧档升到 41：世界载荷原样保留，只推进版本号", () =>
+{
+    var game = MakeGame();
+    game.Format = 40;
+    game.World = new JsonObject { ["location"] = new JsonObject { ["map"] = "shadow-camp" } };
+
+    var upgraded = SavedGameUpgrades.Upgrade(game);
+    run.Equal(SaveGameStore.SaveFormat, upgraded.Format);
+    run.Equal("shadow-camp", upgraded.World?["location"]?["map"]?.GetValue<string>(),
+        "没有新载荷的旧档照样原样搬");
+});
+
 run.Case("剧情事件进度随存档往返：读档后一次性事件不再重演", () =>
 {
     var root = FindContentRoot();
