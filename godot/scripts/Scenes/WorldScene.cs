@@ -73,6 +73,9 @@ public partial class WorldScene : Node2D
     private CollisionGrid _grid = null!;
     private Node2D _mapRoot = null!;
     private ActorNode _player = null!;
+
+    /// <summary>主角头顶的血蓝条（原版 world-scene 的 <c>overheadStatus</c>）：只建一次，随主角节点走。</summary>
+    private OverheadStatus? _overhead;
     private Camera2D _camera = null!;
     private VirtualStick _stick = null!;
     private Label _hud = null!;
@@ -163,7 +166,8 @@ public partial class WorldScene : Node2D
     /// <summary>上阵名单签名（原版 <c>partySignature</c>）：变了才重建伙伴实体。</summary>
     private string _partySignature = string.Empty;
 
-    private sealed record PartyAlly(PartyAllyNode Node, string MemberId, PartyController Ai, PartyWorldPort Port)
+    private sealed record PartyAlly(PartyAllyNode Node, string MemberId, PartyController Ai, PartyWorldPort Port,
+        OverheadStatus Overhead)
     {
         /// <summary>倒下标记（原版 <c>fallen</c> 集合）：隐藏视觉、不参与步进。</summary>
         public bool Fallen;
@@ -275,6 +279,11 @@ public partial class WorldScene : Node2D
 
             var node = new PartyAllyNode { Name = $"ally-{memberId}", MemberId = memberId };
             node.Setup(appearance, _textures);
+            // 头顶血蓝条（原版 MapAlly.overhead）：挂成角色节点的子节点，跟着人物走。
+            var overhead = new OverheadStatus { Name = $"overhead-{memberId}" }
+                .Build(_loader.StatusHud, path => _heroLease.Texture(path))
+                .Data(() => OverheadVitals(memberId));
+            node.AddChild(overhead);
             _entities.AddChild(node);
 
             // 上阵落点以主角为锚点（原版 partyLanding → choosePartyLanding）；
@@ -289,7 +298,7 @@ public partial class WorldScene : Node2D
             port.Ai = ai;
             // 登记进常驻运行时：被控时手动普攻/技能走同一份 Request 入口（原版 partyControllers）。
             CombatRuntime.RegisterActor(memberId, ai.CombatController);
-            _allies.Add(new PartyAlly(node, memberId, ai, port));
+            _allies.Add(new PartyAlly(node, memberId, ai, port, overhead));
             // 上场时就已经是零生命（读档/整队倒下后的成员）：按原版 markAlreadyFallen 收起来。
             if (!companion.Alive) MarkAllyFallen(node);
         }
@@ -1605,6 +1614,11 @@ public partial class WorldScene : Node2D
         // 主角只建一次，切图时把它挪到新地图的排序节点下面，动画状态不用重建。
         _player = new ActorNode { Name = "Player" };
         _player.Setup(hero, _heroLease);
+        // 主角头顶血蓝条（原版 new OverheadStatus(...)，挂在主角容器上、初始不显示）。
+        _overhead = new OverheadStatus { Name = "Overhead" }
+            .Build(_loader.StatusHud, path => _heroLease.Texture(path))
+            .Data(() => OverheadVitals(PlayerCombatId));
+        _player.AddChild(_overhead);
 
         // 换装外观：底稿是这份合并后的定义，真正的外观按当前装备合成（原版 wardrobe.prepare）。
         _heroBase = hero;
@@ -1688,6 +1702,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--exitcheck") >= 0) BeginExitCheck();
         if (Array.IndexOf(arguments, "--interactcheck") >= 0) BeginInteractCheck();
         if (Array.IndexOf(arguments, "--allycheck") >= 0) BeginAllyCheck();
+        if (Array.IndexOf(arguments, "--overheadcheck") >= 0) BeginOverheadCheck();
         if (Array.IndexOf(arguments, "--savecheck") >= 0) BeginSaveCheck();
         if (Array.IndexOf(arguments, "--switchcheck") >= 0) BeginSwitchCheck();
         if (Array.IndexOf(arguments, "--storyblockcheck") >= 0) BeginStoryBlockCheck();
@@ -2161,6 +2176,127 @@ public partial class WorldScene : Node2D
         var target = new Vec2(nearest.X + nearest.Width / 2f, nearest.Y + nearest.Height / 2f);
         _route = new WalkRoute(_grid, _position, target, MovementSpeed(PlayerCombatId, PlayerSpeed));
         GD.Print($"[exitcheck] 自动走向最近的出口 ({target.X:F0}, {target.Y:F0}) -> {nearest.Destination}");
+    }
+
+    /// <summary>
+    /// 无头验证头顶血蓝条（原版 <c>OverheadStatus</c>）：主角与上场伙伴各有一条、
+    /// 落在人物头顶锚点，宽度随血量走（向下取整、空槽不画），
+    /// 菜单打开时主角那条跟世界 HUD 一起收起（原版 backgroundVisible 取 canControl）。
+    /// </summary>
+    private async void BeginOverheadCheck()
+    {
+        var problems = new List<string>();
+        var skin = _loader.StatusHud.Overhead;
+
+        async Task Settle(int frames = 3)
+        {
+            for (var index = 0; index < frames; index++)
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+
+        if (_overhead is null || _hero is null)
+        {
+            GD.Print("[overheadcheck] 主角头顶条或角色卡没建出来");
+            GetTree().Quit(1);
+            return;
+        }
+
+        // ① 位置与满血宽度：锚点取内容里的 headAnchor，满格宽度就是皮肤里的矩形宽。
+        var heroMax = _hero.Player.MaxHealth;
+        _hero.SetHealth(heroMax);
+        await Settle();
+        var anchor = _player.Definition.HeadAnchor;
+        GD.Print($"[overheadcheck] 主角条锚点 {anchor?.X ?? float.NaN:F0},{anchor?.Y ?? float.NaN:F0}，" +
+                 $"落点 ({_overhead.Position.X:F0},{_overhead.Position.Y:F0})，可见 {_overhead.Shown}，" +
+                 $"满血宽 {_overhead.HealthFillWidth:F0}/{skin.Health.Width:F0}");
+        if (anchor is null) problems.Add("主角没有 headAnchor");
+        else if (MathF.Abs(_overhead.Position.X - anchor.X) > 0.01f ||
+                 MathF.Abs(_overhead.Position.Y - anchor.Y) > 0.01f)
+            problems.Add($"条没落在锚点上（{_overhead.Position.X:F0},{_overhead.Position.Y:F0}）");
+        if (!_overhead.Shown) problems.Add("世界可操控时主角条没显示");
+        if (MathF.Abs(_overhead.HealthFillWidth - skin.Health.Width) > 0.01f)
+            problems.Add($"满血宽应为 {skin.Health.Width}，实为 {_overhead.HealthFillWidth}");
+
+        // ② 半血取整、零血不画，之后恢复。
+        _hero.SetHealth(heroMax / 2);
+        await Settle();
+        var halfExpected = MathF.Floor(skin.Health.Width / 2f);
+        GD.Print($"[overheadcheck] 半血宽 {_overhead.HealthFillWidth:F0}（应为 {halfExpected:F0}）");
+        if (MathF.Abs(_overhead.HealthFillWidth - halfExpected) > 0.01f)
+            problems.Add($"半血宽应为 {halfExpected:F0}，实为 {_overhead.HealthFillWidth:F0}");
+
+        _hero.SetHealth(0);
+        await Settle();
+        GD.Print($"[overheadcheck] 零血宽 {_overhead.HealthFillWidth:F0}");
+        if (_overhead.HealthFillWidth > 0.01f) problems.Add("零血时血条该是空的");
+        _hero.SetHealth(heroMax);
+        await Settle();
+
+        // ③ 菜单一开，主角条跟世界 HUD 一起收起；关掉要回来。
+        ToggleBag();
+        await Settle();
+        if (_overhead.Shown) problems.Add("菜单打开时主角条没收起");
+        ToggleBag();
+        await Settle();
+        if (!_overhead.Shown) problems.Add("关掉菜单后主角条没回来");
+
+        // ④ 队友：拉一个剧情伙伴上场，条要建在伙伴节点下、落在他的头顶锚点。
+        var definitionId = _loader.Companions.Definitions
+            .FirstOrDefault(pair => pair.Value.SourceOrDefault == "story").Key;
+        if (definitionId is null)
+        {
+            problems.Add("内容里没有剧情伙伴，队友条没法验");
+        }
+        else
+        {
+            try
+            {
+                _party?.JoinStory(definitionId);
+            }
+            catch (Exception error)
+            {
+                problems.Add($"伙伴入队失败：{error.Message}");
+            }
+
+            await Settle();
+            SyncAllies();
+            await Settle();
+            if (_allies.FirstOrDefault() is not { } ally)
+            {
+                problems.Add("伙伴实体没上场");
+            }
+            else
+            {
+                var member = _party?.Get(ally.MemberId);
+                var expected = member is null
+                    ? 0f
+                    : GaugeRules.Width(member.Player.Health, member.Player.MaxHealth, skin.Health.Width);
+                GD.Print($"[overheadcheck] 队友条 {ally.MemberId} 锚点 " +
+                         $"{ally.Node.Definition.HeadAnchor?.X ?? float.NaN:F0}," +
+                         $"{ally.Node.Definition.HeadAnchor?.Y ?? float.NaN:F0}，" +
+                         $"落点 ({ally.Overhead.Position.X:F0},{ally.Overhead.Position.Y:F0})，" +
+                         $"可见 {ally.Overhead.Shown}，宽 {ally.Overhead.HealthFillWidth:F0}（应为 {expected:F0}）");
+                if (ally.Node.Definition.HeadAnchor is null) problems.Add("队友没有 headAnchor");
+                else if (MathF.Abs(ally.Overhead.Position.X - ally.Node.Definition.HeadAnchor.X) > 0.01f ||
+                         MathF.Abs(ally.Overhead.Position.Y - ally.Node.Definition.HeadAnchor.Y) > 0.01f)
+                    problems.Add("队友条没落在锚点上");
+                if (MathF.Abs(ally.Overhead.HealthFillWidth - expected) > 0.01f)
+                    problems.Add($"队友血条宽应为 {expected:F0}，实为 {ally.Overhead.HealthFillWidth:F0}");
+                if (!ally.Overhead.Shown) problems.Add("非演出状态下队友条没显示");
+            }
+        }
+
+        if (problems.Count > 0)
+        {
+            foreach (var problem in problems) GD.Print($"[overheadcheck] 问题：{problem}");
+            GetTree().Quit(1);
+            return;
+        }
+
+        GD.Print("[overheadcheck] 通过：主角与队友都画在头顶锚点上，宽度随血量，菜单时主角收起");
+        // 配 --shot 时留在世界里，交给倒计时截图（截图里应该看得到两人的头顶条）。
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--shot") >= 0) return;
+        GetTree().Quit(0);
     }
 
     /// <summary>
@@ -4999,6 +5135,8 @@ public partial class WorldScene : Node2D
         SyncAllies();
         // 状态 HUD 每帧调和（原版 statusHud 的 refresh 挂会话订阅；这里直接按帧，数值没变不重画）。
         _statusHud?.Refresh();
+        // 头顶血蓝条：同样的每帧调和，外加显隐与头顶锚点。
+        RefreshOverheadStatus();
         // 顶部目标窗：只在能操作时显示，数值没变不重画（原版 setTarget 的签名缓存）。
         _statusHud?.SetTarget(CanControl() ? CurrentTargetStatus() : null);
 
@@ -5106,6 +5244,38 @@ public partial class WorldScene : Node2D
         !_loadingWorld && !_audioSuspended && _layoutEditor is not { IsOpen: true } &&
         !_defeated && _defeatPanel is not { IsOpen: true } &&
         !IsAnyPanelOpen() && !_storyPlaying && !_dialogue.Visible && !_choice.Visible && !_questPopup.Visible;
+
+    /// <summary>
+    /// 头顶双条要的那四个数（原版 <c>OverheadStatus</c> 的 <c>read()</c>：主角读会话角色卡、
+    /// 队友读名册里那位成员）。<c>null</c> 表示这一位现在没有可显示的数值。
+    /// </summary>
+    private (int Health, int MaxHealth, int Mana, int MaxMana)? OverheadVitals(string id)
+    {
+        var vitals = id == PlayerCombatId ? _hero?.Player : _party?.Get(id)?.Player;
+        return vitals is { } value ? (value.Health, value.MaxHealth, value.Mana, value.MaxMana) : null;
+    }
+
+    /// <summary>
+    /// 每帧给所有头顶双条对一次数值、显隐与锚点。显隐照原版的两种口径：
+    /// 主角跟世界 HUD 走（能操作、或在编辑操控布局），队友跟「不在演出中」走
+    /// —— 原版队友条只由 <c>setPerformanceActive</c> 收放，菜单和对话时照样露着。
+    /// </summary>
+    private void RefreshOverheadStatus()
+    {
+        var heroShown = CanControl() || _layoutEditor is { IsOpen: true };
+        if (_overhead is not null && GodotObject.IsInstanceValid(_overhead))
+        {
+            _overhead.Refresh();
+            _overhead.Sync(heroShown, _player.Definition.HeadAnchor);
+        }
+
+        foreach (var ally in _allies)
+        {
+            if (!GodotObject.IsInstanceValid(ally.Overhead)) continue;
+            ally.Overhead.Refresh();
+            ally.Overhead.Sync(!_storyPlaying, ally.Node.Definition.HeadAnchor);
+        }
+    }
 
     /// <summary>当前操控成员的瞬时数值（原版 <c>controlledState</c>：大面板读它）。</summary>
     private StatusMemberValues ReadControlledValues()
@@ -9725,6 +9895,9 @@ public partial class WorldScene : Node2D
 
         _playerOutfit = outfit;
         _player.SetAppearance(outfit.Actor);
+        // 换外观会再挂一个画面节点、排在头顶条后面；把条提回最上层（原版条也是后加进容器的）。
+        if (_overhead is not null && GodotObject.IsInstanceValid(_overhead))
+            _player.MoveChild(_overhead, _player.GetChildCount() - 1);
         _stage?.SetHeroAppearance(outfit.Actor);
     }
 

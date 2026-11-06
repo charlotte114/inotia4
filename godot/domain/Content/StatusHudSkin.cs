@@ -14,6 +14,9 @@ public sealed class StatusHudSkin
     /// <summary>顶部正中那块目标窗：怪物名 + 一条血槽。</summary>
     [JsonPropertyName("target")] public StatusTargetSkin Target { get; init; } = new();
 
+    /// <summary>人物头顶的双条（原版 <c>OverheadStatus</c> 用的那一小段皮肤）。</summary>
+    [JsonPropertyName("overhead")] public StatusOverheadSkin Overhead { get; init; } = new();
+
     /// <summary>目标名按「等级差」取色，从大到小第一条命中的生效。</summary>
     [JsonPropertyName("levelColors")] public StatusLevelColorSkin[] LevelColors { get; init; } = [];
 
@@ -77,7 +80,7 @@ public sealed class StatusMemberSkin : StatusPanelSkin
 }
 
 /// <summary>皮肤里的一块矩形定位。</summary>
-public sealed class StatusRectSkin
+public class StatusRectSkin
 {
     [JsonPropertyName("x")] public float X { get; init; }
 
@@ -86,6 +89,28 @@ public sealed class StatusRectSkin
     [JsonPropertyName("width")] public float Width { get; init; }
 
     [JsonPropertyName("height")] public float Height { get; init; }
+}
+
+/// <summary>
+/// 头顶双条（原版 <c>OverheadStatus</c>）：<c>frame</c> 是底框、<c>leader</c> 是队长标记，
+/// <c>health</c>/<c>mana</c> 是两条纯色进度条。坐标都相对人物头顶锚点，
+/// 所以整块可以直接挂成角色节点的子节点，跟着人物走、跟着镜头缩放。
+/// </summary>
+public sealed class StatusOverheadSkin
+{
+    [JsonPropertyName("frame")] public StatusRectSkin Frame { get; init; } = new();
+
+    [JsonPropertyName("leader")] public StatusRectSkin Leader { get; init; } = new();
+
+    [JsonPropertyName("health")] public StatusBarSkin Health { get; init; } = new();
+
+    [JsonPropertyName("mana")] public StatusBarSkin Mana { get; init; } = new();
+}
+
+/// <summary>头顶条里的一条纯色进度条：矩形 + 颜色。</summary>
+public sealed class StatusBarSkin : StatusRectSkin
+{
+    [JsonPropertyName("color")] public string Color { get; init; } = "#ffffff";
 }
 
 /// <summary>一条槽（血/蓝/经验）：三段贴图拼出来的进度条。</summary>

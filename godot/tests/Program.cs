@@ -9492,6 +9492,36 @@ run.Case("对白分页：控制码零宽、按可见字切页、换行由分页�
     run.Equal(5, map[^1], "打完末字时整页字符都在");
 });
 
+run.Case("头顶双条：槽宽按原版公式取整，皮肤里的 overhead 段能解析", () =>
+{
+    // ① gaugeFillWidth：夹到 [0,max]、向下取整、上限非正为空。
+    run.Equal(8f, GaugeRules.Width(5, 10, 16f), "半血填一半");
+    run.Equal(16f, GaugeRules.Width(12, 10, 16f), "超过上限按满格算");
+    run.Equal(0f, GaugeRules.Width(-3, 10, 16f), "负血量按空槽");
+    run.Equal(0f, GaugeRules.Width(5, 0, 16f), "上限为零时整条为空");
+    run.Equal(5f, GaugeRules.Width(1, 3, 16f), "5.33 向下取整成 5，贴图交界不落在小数上");
+
+    // ② 真实内容：overhead 四块矩形、两种颜色、两张图都要在。
+    var root = FindContentRoot();
+    if (root is null) return;
+
+    var skin = JsonSerializer.Deserialize<StatusHudSkin>(
+        File.ReadAllText(Path.Combine(root, "content", "status-hud.json")), SaveGameStore.JsonOptions)!;
+    run.Equal(18f, skin.Overhead.Frame.Width, "底框宽 18");
+    run.Equal(-9f, skin.Overhead.Frame.X, "底框以锚点为中（x = -9）");
+    run.Equal(-16f, skin.Overhead.Leader.X, "队长标记露在底框左侧外面");
+    run.Equal(2f, skin.Overhead.Health.Height, "血条高 2");
+    run.Equal("#28c000", skin.Overhead.Health.Color, "血条绿");
+    run.Equal("#0f7cf9", skin.Overhead.Mana.Color, "蓝条蓝");
+
+    foreach (var key in new[] { "overhead-frame", "overhead-leader" })
+    {
+        var path = skin.Assets.GetValueOrDefault(key);
+        run.True(path is not null && File.Exists(Path.Combine(root, path)),
+            $"{key} 的图要在 assets 里真的有");
+    }
+});
+
 return run.Report();
 
 /// <summary>被动修正的比对口径必须和基准脚本一致：只取该运算种类真正用到的操作数。</summary>
