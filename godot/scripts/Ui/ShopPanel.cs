@@ -71,8 +71,6 @@ public partial class ShopPanel : Control
     private Control _canvas = null!;
     private Control _content = null!;
     private Control _overlay = null!;
-    private ColorRect _backdrop = null!;
-
     private InventoryViewKind _filter = InventoryViewKind.All;
     private int _bagOffset;
     private int _categoryOffset;
@@ -85,17 +83,6 @@ public partial class ShopPanel : Control
 
         _canvas = new Control { Name = "Canvas", MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_canvas);
-
-        // 遮罩只建一次：先前每次重画都往画布上再叠一层全屏黑。
-        _backdrop = new ColorRect
-        {
-            Name = "Backdrop",
-            Position = Vector2.Zero,
-            Size = new Vector2(DesignWidth, DesignHeight),
-            Color = new Color(0f, 0f, 0f, .65f),
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
-        _canvas.AddChild(_backdrop);
 
         _content = new Control
         {

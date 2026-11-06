@@ -90,8 +90,6 @@ public partial class PartyPanel : Control
     private Control _content = null!;
 
     /// <summary>整屏 65% 黑遮罩（原版 <c>story-ui.ts</c> 的 backdrop，菜单开着时一律显示）。</summary>
-    private ColorRect _backdrop = null!;
-
     /// <summary>顶部页签栏，单独一层便于每次重画清掉。</summary>
     private Control _tabs = null!;
 
@@ -120,15 +118,6 @@ public partial class PartyPanel : Control
 
         _canvas = new Control { Name = "Canvas", MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_canvas);
-
-        _backdrop = new ColorRect
-        {
-            Name = "Backdrop",
-            Color = new Color(0f, 0f, 0f, .65f),
-            MouseFilter = MouseFilterEnum.Ignore,
-            Size = new Vector2(DesignWidth, DesignHeight),
-        };
-        _canvas.AddChild(_backdrop);
 
         _tabs = new Control
         {
