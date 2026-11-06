@@ -10,9 +10,19 @@ namespace InotiaStory.Ui;
 
 /// <summary>一格快捷位上要画什么、能不能点。对应原版 <c>ShortcutSlot</c>：
 /// 技能与物品共用同一套格子，由世界场景按类型算好。</summary>
-public sealed record HudShortcutSlot(ShortcutEntry? Entry, string? Icon, int Quantity, bool Enabled)
+/// <param name="Cooldown">这一格的冷却；技能取战斗控制器的冷却表，物品取恢复时钟。
+/// 冷却在走的时候格子上画扇形，图标不再额外压暗（原版 <c>paintFan</c> 与 <c>paint</c> 的分工）。</param>
+public sealed record HudShortcutSlot(
+    ShortcutEntry? Entry, string? Icon, int Quantity, bool Enabled,
+    InotiaStory.Domain.Combat.Cooldown? Cooldown = null)
 {
     public static readonly HudShortcutSlot Empty = new(null, null, 0, false);
+
+    /// <summary>还剩多少比例的冷却在走（0＝刚好就绪，1＝刚按下）；不在冷却时为 null。</summary>
+    public float? CooldownProgress =>
+        Cooldown is { RemainingMs: > 0, DurationMs: > 0 } cooldown
+            ? Mathf.Clamp(1f - cooldown.RemainingMs / (float)cooldown.DurationMs, 0f, 1f)
+            : null;
 }
 
 /// <summary>操作区三个动作的回调。对应原版 <c>ActionControlsHandlers</c>：
@@ -30,9 +40,9 @@ public sealed record ActionControlsHandlers(Action Attack, Action<string> Item, 
 /// 键位（默认位置与玩家拖过的覆盖项）走域层 <see cref="ControlLayoutResolver"/>，
 /// 偏好存档在 <see cref="ControlLayoutPreferences"/>。
 ///
-/// 与原版的差异：战斗施法系统还没迁，技能格照原版「无战斗系统时」的样子恒禁用；
-/// 物品冷却（恢复药的 <c>session.recovery.cooldown</c>）要等恢复域迁完才有数据，
-/// 冷却扇形届时一并补。
+/// 冷却：技能取战斗控制器的冷却表，回血类物品取会话的恢复时钟，两者都画同一块扇形
+/// （<see cref="CooldownFan"/>，几何照原版 <c>paintFan</c>）。冷却期间图标不再叠加压暗，
+/// 只有「蓝不够／没数量」这类不可用原因才压到 0.4——与原版 <c>paint</c> 的分工一致。
 /// </summary>
 public partial class ActionControls : Control
 {
@@ -99,7 +109,7 @@ public partial class ActionControls : Control
         ResetInput();
     }
 
-    /// <summary>一枚圆钮：底图若干、按下叠层（叠加混合）、透明命中区；快捷位再带一枚数量角标。</summary>
+    /// <summary>一枚圆钮：底图若干、按下叠层（叠加混合）、透明命中区；快捷位再带一枚数量角标与冷却扇形。</summary>
     private HudControl BuildControl(float size, float height, string[] images, string pressed, Action action,
         bool badge)
     {
@@ -126,11 +136,18 @@ public partial class ActionControls : Control
         // 数量角标：38×40 的徽章底图，中心在 (32,23)；数量数字白色居中（原版 18 号字）。
         Control? badgeRoot = null;
         Label? quantity = null;
+        CooldownFan? fan = null;
         if (badge)
         {
+            // 冷却扇形挂在槽位中心（原版 mask 跟着图标半径），层级压在图标之上、角标之下。
+            fan = new CooldownFan { Name = "Cooldown" };
+            root.AddChild(fan);
+
             badgeRoot = new Control
             {
                 Position = new Vector2(32f - 19f, 23f - 20f),
+                // 角标在原版里排在扇形与按下态之后，冷却时数量也要看得清。
+                ZIndex = 4,
                 MouseFilter = MouseFilterEnum.Ignore,
                 Visible = false,
             };
@@ -150,11 +167,16 @@ public partial class ActionControls : Control
         }
 
         var half = Math.Min(size, height) / 2f;
-        var button = PanelGfx.Hit(-half, -half, half * 2f, half * 2f, () => { }, root);
+        // 原版的命中区是圆：普攻 79.5、换组 37.5（都等于外框一半），六格是 40（比外框一半 47 小）。
+        var hitRadius = badge ? 40f : half;
+        var button = PanelGfx.Hit(-half, -half, half * 2f, half * 2f, () => { }, root, hitRadius: hitRadius);
+        // 按下态是叠加高光，原版里盖在扇形之上。
+        highlight.ZIndex = 3;
         var control = new HudControl(root, button, highlight, height)
         {
             Badge = badgeRoot,
             QuantityLabel = quantity,
+            Fan = fan,
         };
         button.GuiInput += input =>
         {
@@ -223,6 +245,19 @@ public partial class ActionControls : Control
     /// <summary>当前这一组的六格（键位编辑器预览与点击判定都读它）。</summary>
     public IReadOnlyList<HudShortcutSlot> Slots => _slots;
 
+    /// <summary>自检用：某一格的当前可见状态（扇形在走、进度、图标透明度、是否可点）。</summary>
+    public (bool FanActive, float FanProgress, float IconAlpha, bool Disabled) DebugSlot(int index)
+    {
+        var control = _controls[index + 1];
+        // 技能格可能没图标（没配图），这时退到角标／数量的透明度上量——三者是同一个 alpha。
+        var alpha = control.Icon?.Modulate.A ?? control.Badge?.Modulate.A
+                    ?? control.QuantityLabel?.Modulate.A ?? 1f;
+        return (control.Fan?.Active == true, control.Fan?.Progress ?? 0f, alpha, control.Button.Disabled);
+    }
+
+    /// <summary>自检用：某一格在屏幕上的中心（截图核对几何时按它裁剪）。</summary>
+    public Vector2 DebugSlotCenter(int index) => _controls[index + 1].Root.GlobalPosition;
+
     /// <summary>画当前这一组的六格。每帧都会被调，所以内部按内容差量重画。</summary>
     public void SetShortcutPage(IReadOnlyList<HudShortcutSlot> slots)
     {
@@ -265,11 +300,18 @@ public partial class ActionControls : Control
         if (control.QuantityLabel is not null && control.QuantityLabel.Text != quantity)
             control.QuantityLabel.Text = quantity;
 
-        // 未就绪的格子压暗图标并停掉点击：技能看起手条件（施法未迁，恒不就绪），
-        // 物品看数量。冷却期间不叠加压暗（恢复冷却域未迁，暂无冷却数据）。
-        var usable = entry is not null && (isItem ? slot.Quantity > 0 : slot.Enabled);
-        if (control.Icon is not null) control.Icon.Modulate = new Color(1f, 1f, 1f, usable ? 1f : 0.4f);
-        if (control.Badge is not null) control.Badge.Modulate = new Color(1f, 1f, 1f, usable ? 1f : 0.4f);
+        // 冷却扇形：进度按「已过去多少」走，半径跟这一格的内图走（技能 75／物品 64 的一半）。
+        var cooling = slot.Cooldown is { RemainingMs: > 0 };
+        control.Fan?.Set(slot.CooldownProgress, iconSize / 2f);
+
+        // 没就绪的格子压暗图标并停掉点击：技能看起手条件，物品看数量。
+        // 冷却期间不叠加压暗——原版让扇形自己表示剩余时间，再乘一层 alpha 会看不清。
+        var usable = entry is not null && !cooling && (isItem ? slot.Quantity > 0 : slot.Enabled);
+        var dim = entry is not null && !usable && !cooling;
+        var alpha = dim ? 0.4f : 1f;
+        if (control.Icon is not null) control.Icon.Modulate = new Color(1f, 1f, 1f, alpha);
+        if (control.Badge is not null) control.Badge.Modulate = new Color(1f, 1f, 1f, alpha);
+        if (control.QuantityLabel is not null) control.QuantityLabel.Modulate = new Color(1f, 1f, 1f, alpha);
         control.Button.Disabled = !usable;
     }
 
@@ -306,5 +348,6 @@ public partial class ActionControls : Control
         public float IconSize { get; set; } = iconSize;
         public Control? Badge { get; set; }
         public Label? QuantityLabel { get; set; }
+        public CooldownFan? Fan { get; set; }
     }
 }

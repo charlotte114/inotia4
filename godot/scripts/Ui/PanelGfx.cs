@@ -83,18 +83,18 @@ internal static class PanelGfx
     public static void Select() => UiSound?.Invoke("select");
 
     /// <summary>透明的命中区。原版的按钮都是「一张图 + 一个矩形命中区」，这里同构。</summary>
+    /// <param name="hitRadius">给了就改成圆形命中区（原版 <c>Phaser.Geom.Circle.Contains</c>）：
+    /// 圆形按钮四角不该能点，操作区那六格原版半径 40 也不等于外框一半 47。</param>
     public static Button Hit(float x, float y, float width, float height, Action action,
-        Control parent, bool disabled = false)
+        Control parent, bool disabled = false, float? hitRadius = null)
     {
-        var button = new Button
-        {
-            Position = new Vector2(x, y),
-            Size = new Vector2(width, height),
-            Flat = true,
-            Disabled = disabled,
-            FocusMode = Control.FocusModeEnum.None,
-            MouseDefaultCursorShape = Control.CursorShape.PointingHand,
-        };
+        var button = hitRadius is { } radius ? new CircleHitButton(radius) : new Button();
+        button.Position = new Vector2(x, y);
+        button.Size = new Vector2(width, height);
+        button.Flat = true;
+        button.Disabled = disabled;
+        button.FocusMode = Control.FocusModeEnum.None;
+        button.MouseDefaultCursorShape = Control.CursorShape.PointingHand;
         foreach (var state in new[] { "normal", "hover", "pressed", "disabled", "focus" })
             button.AddThemeStyleboxOverride(state, EmptyStyle());
         // 原版 widget 在按下时先发 UI_EVENTS.select 再执行动作；顺序保持一致。

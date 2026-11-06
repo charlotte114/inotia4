@@ -1815,6 +1815,9 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--attackrepeatcheck") >= 0) BeginAttackRepeatCheck();
         if (Array.IndexOf(arguments, "--bannercheck") >= 0) BeginNameBannerCheck();
         if (Array.IndexOf(arguments, "--interpcheck") >= 0) BeginInterpCheck();
+        if (Array.IndexOf(arguments, "--cooldowncheck") >= 0) BeginCooldownCheck();
+        // --cooldownshot：把快捷位的冷却扇形摆到一半，配 --shot 截图核对几何（自检只能量状态，量不到形状）。
+        if (Array.IndexOf(arguments, "--cooldownshot") >= 0) BeginCooldownShot();
         if (Array.IndexOf(arguments, "--defeatcheck") >= 0) BeginDefeatCheck();
 
         // --bag：开局直接把背包打开，配合 --shot 截一张版面图核对像素落点。
@@ -4272,6 +4275,125 @@ public partial class WorldScene : Node2D
         GetTree().Quit(problems.Count == 0 ? 0 : 1);
     }
 
+    /// <summary>
+    /// 冷却扇形自检（<c>--cooldowncheck</c>）：
+    /// ① 真实链路——给被控者挂一条技能冷却，看界面是否画出扇形、起点是不是满的、
+    ///    冷却期间图标是否**没有**被压暗（原版口径）、格子是否点不动，冷却走完是否收起；
+    /// ② 合成一组格子，核对「不可用且不在冷却」才压到 0.4。
+    /// </summary>
+    /// <summary>把快捷栏第一格技能的冷却摆到一半，留给 <c>--shot</c> 截图核对扇形形状。</summary>
+    private async void BeginCooldownShot()
+    {
+        // 快捷页是每帧由 _Process 刷出来的；这里刚就绪，得先让一帧才有内容。
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var slots = _actionControls.Slots;
+        var index = -1;
+        for (var i = 0; i < slots.Count; i += 1)
+            if (slots[i].Entry is { Kind: ShortcutEntry.SkillKind }) { index = i; break; }
+        if (index < 0)
+        {
+            GD.Print("[cooldownshot] 快捷栏上没有技能，跳过");
+            return;
+        }
+
+        // 36 秒上限、先走 18 秒：截图落在半程，扇形看得最清楚。
+        var port = _session.Cooldowns.ForActor(ControlledId);
+        port.Start(slots[index].Entry!.Id, 600);
+        _combatClock.Advance(300 * CombatClock.LogicFrameMs);
+        RefreshShortcutPage();
+        GD.Print($"[cooldownshot] 第 {index} 格摆到半程：{_actionControls.DebugSlot(index)}，" +
+                 $"屏幕中心 {_actionControls.DebugSlotCenter(index)}");
+    }
+
+    private async void BeginCooldownCheck()
+    {
+        var problems = new List<string>();
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        var notes = new List<string>();
+        var slots = _actionControls.Slots.ToArray();
+
+        // ① 真技能：找快捷栏上第一个技能格，按控制器那条路挂 120 帧（2 秒）冷却。
+        var index = Array.FindIndex(slots, slot => slot.Entry is { Kind: ShortcutEntry.SkillKind });
+        var skillId = index >= 0 ? slots[index].Entry!.Id : null;
+        if (index < 0)
+        {
+            notes.Add("快捷栏上没有技能，跳过真实链路");
+        }
+        else
+        {
+            var port = _session.Cooldowns.ForActor(ControlledId);
+            port.Start(skillId!, 120);
+            // 真实时长从冷却快照读，不按帧数自己估：逻辑帧是 60ms，120 帧是 7.2 秒。
+            var duration = port.Snapshot().GetValueOrDefault(skillId!)?.DurationMs ?? 0;
+            RefreshShortcutPage();
+            var start = _actionControls.DebugSlot(index);
+            if (!start.FanActive) problems.Add("技能进冷却后快捷位没有画扇形");
+            if (start.FanProgress > 0.05f) problems.Add($"扇形起点不是满的：{start.FanProgress:F2}");
+            if (start.IconAlpha < 0.99f) problems.Add($"冷却期间图标被压暗了：alpha={start.IconAlpha:F2}");
+            if (!start.Disabled) problems.Add("冷却期间格子还能点");
+
+            // 走掉一半：扇形推进、仍然不压暗、仍然点不动。
+            _combatClock.Advance(duration / 2);
+            RefreshShortcutPage();
+            var middle = _actionControls.DebugSlot(index);
+            if (middle.FanProgress is < 0.35f or > 0.65f)
+                problems.Add($"冷却走到一半，扇形进度是 {middle.FanProgress:F2}");
+            if (middle.IconAlpha < 0.99f) problems.Add($"冷却途中图标被压暗了：alpha={middle.IconAlpha:F2}");
+            if (!middle.Disabled) problems.Add("冷却途中格子还能点");
+
+            // 走完：扇形收起。
+            _combatClock.Advance(duration);
+            RefreshShortcutPage();
+            var done = _actionControls.DebugSlot(index);
+            notes.Add($"技能 {skillId}：起点 {start.FanProgress:F2} → 一半 {middle.FanProgress:F2} → 结束 " +
+                      $"{(done.FanActive ? "还在" : "收起")}");
+            if (done.FanActive) problems.Add("冷却结束后扇形还在");
+        }
+
+        // ② 合成两种状态，直接核对绘制口径：冷却中不压暗、不可用才压暗。
+        // 图标沿用真实页面上的那一张——没有图标节点就量不到透明度。
+        var iconPath = Array.Find(slots, slot => slot.Icon is not null)?.Icon;
+        var probe = new HudShortcutSlot(new ShortcutEntry(ShortcutEntry.SkillKind, "cooldown-probe"), iconPath, 0, true)
+        {
+            Cooldown = new Cooldown(3000, 4000),
+        };
+        _actionControls.SetShortcutPage([probe, .. slots.Skip(1)]);
+        var cooling = _actionControls.DebugSlot(0);
+        if (!cooling.FanActive) problems.Add("合成冷却格没有画扇形");
+        if (Math.Abs(cooling.FanProgress - 0.25f) > 0.06f)
+            problems.Add($"合成冷却格进度应为 0.25，实际 {cooling.FanProgress:F2}");
+        if (cooling.IconAlpha < 0.99f) problems.Add($"合成冷却格被压暗了：alpha={cooling.IconAlpha:F2}");
+        if (!cooling.Disabled) problems.Add("合成冷却格还能点");
+
+        var blocked = new HudShortcutSlot(new ShortcutEntry(ShortcutEntry.SkillKind, "blocked-probe"), iconPath, 0, false);
+        _actionControls.SetShortcutPage([blocked, .. slots.Skip(1)]);
+        var dimmed = _actionControls.DebugSlot(0);
+        if (dimmed.FanActive) problems.Add("没有冷却的格子却画了扇形");
+        if (Math.Abs(dimmed.IconAlpha - 0.4f) > 0.02f)
+            problems.Add($"不可用又不在冷却的格子该压到 0.4，实际 {dimmed.IconAlpha:F2}");
+        if (!dimmed.Disabled) problems.Add("不可用的格子还能点");
+
+        // ③ 物品格：回血类共享恢复冷却。合成一格带冷却的物品，确认走的是同一套扇形。
+        var potion = new HudShortcutSlot(new ShortcutEntry(ShortcutEntry.ItemKind, "potion-probe"), iconPath, 3, true)
+        {
+            Cooldown = new Cooldown(1000, 1000),
+        };
+        _actionControls.SetShortcutPage([potion, .. slots.Skip(1)]);
+        var item = _actionControls.DebugSlot(0);
+        notes.Add($"物品格（1 秒冷却）：扇形={item.FanActive}、进度 {item.FanProgress:F2}");
+        if (!item.FanActive) problems.Add("物品格没有画扇形");
+
+        // 还原真实页面，别把探针留在界面上。
+        RefreshShortcutPage();
+
+        foreach (var problem in problems) GD.Print($"[cooldowncheck] 问题：{problem}");
+        foreach (var note in notes) GD.Print($"[cooldowncheck] {note}");
+        GD.Print(problems.Count == 0 ? "[cooldowncheck] 通过" : "[cooldowncheck] 失败");
+        GetTree().Quit(problems.Count == 0 ? 0 : 1);
+    }
+
     private async void BeginPlayerAttackCheck()
     {
         await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
@@ -6001,6 +6123,9 @@ public partial class WorldScene : Node2D
             ? _skills!.Bar()
             : ShortcutBar.For(_bag, member.Owner, configuration.ActiveSkills(_loader.Skills, classId));
         var entries = bar.Page(page);
+        // 技能冷却挂在被控者身上（原版 combat.cooldowns）；恢复类物品共用会话的恢复时钟。
+        var cooldowns = _session.Cooldowns.ForActor(ControlledId).Snapshot();
+        var (recoveryRemaining, recoveryDuration, _) = _session.Recovery.Cooldown();
         for (var index = 0; index < slots.Length; index += 1)
         {
             var entry = index < entries.Length ? entries[index] : null;
@@ -6013,13 +6138,24 @@ public partial class WorldScene : Node2D
                 // 可用性与原版同一口径：起手资格过关、够蓝，才允许点。
                 var cost = SkillManaCostFor(entry.Id);
                 slots[index] = new(entry, _loader.Skills.Skills.GetValueOrDefault(entry.Id)?.Icon, 0,
-                    SkillSlotAvailable(entry.Id) && PlayerMana >= cost);
+                    SkillSlotAvailable(entry.Id) && PlayerMana >= cost)
+                {
+                    Cooldown = cooldowns.GetValueOrDefault(entry.Id),
+                };
             }
             else
             {
                 var quantity = _bag.Count(entry.Id);
-                slots[index] = new(entry, _loader.Items.Items.GetValueOrDefault(entry.Id)?.Icon, quantity,
-                    quantity > 0);
+                var definition = _loader.Items.Items.GetValueOrDefault(entry.Id);
+                // 只有回血类共享恢复冷却（原版 `item.use.kind === 'recover-health'`），蓝药不算。
+                var cooldown = definition?.Use?.Kind == ItemUseRules.RecoverHealth &&
+                               recoveryRemaining > 0 && recoveryDuration > 0
+                    ? new Cooldown(recoveryRemaining, recoveryDuration)
+                    : null;
+                slots[index] = new(entry, definition?.Icon, quantity, quantity > 0)
+                {
+                    Cooldown = cooldown,
+                };
             }
         }
 
