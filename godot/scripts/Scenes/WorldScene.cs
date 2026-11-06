@@ -1716,6 +1716,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--overheadcheck") >= 0) BeginOverheadCheck();
         if (Array.IndexOf(arguments, "--soundcheck") >= 0) BeginSoundCheck();
         if (Array.IndexOf(arguments, "--defercheck") >= 0) BeginDeferCheck();
+        if (Array.IndexOf(arguments, "--portraitcheck") >= 0) BeginPortraitCheck();
         if (Array.IndexOf(arguments, "--savecheck") >= 0) BeginSaveCheck();
         if (Array.IndexOf(arguments, "--switchcheck") >= 0) BeginSwitchCheck();
         if (Array.IndexOf(arguments, "--storyblockcheck") >= 0) BeginStoryBlockCheck();
@@ -12000,7 +12001,8 @@ public partial class WorldScene : Node2D
         layer.AddChild(_loading);
 
         // 对话框放在黑场之上：淡入淡出只盖画面，不该把台词一起盖掉。
-        _dialogue = new DialogueBox { Name = "Dialogue", AutoAdvance = _autoStory };
+        _dialogue = new DialogueBox { Name = "Dialogue", AutoAdvance = _autoStory }
+            .Texture(path => _heroLease.Texture(path));   // 立绘与界面图都从这条租约取
         layer.AddChild(_dialogue);
 
         _choice = new ChoiceBox { Name = "Choice", AutoPick = _autoStory };
@@ -12428,6 +12430,91 @@ public partial class WorldScene : Node2D
         GetTree().Quit(placed.Count > 0 ? 0 : 1);
     }
 
+    /// <summary>
+    /// 无头验证对白立绘：取图路径的三种情况（行内 portrait／行内 null／回退人物定义），
+    /// 以及摆位的左右两侧与底边（原版 606、高 516、主人左对齐、其他人右对齐）。
+    /// </summary>
+    private async void BeginPortraitCheck()
+    {
+        var problems = new List<string>();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        JsonElement Line(string json) => JsonDocument.Parse(json).RootElement;
+
+        // ① 行里写了 portrait：用它。
+        var explicitKey = DialoguePortraitPath(Line("""{"type":"dialogue","actor":"kiyan","portrait":"saint"}"""), "kiyan");
+        var saintPath = _loader.Interface.Portraits.GetValueOrDefault("saint");
+        if (explicitKey != saintPath) problems.Add($"行内 portrait 没生效（{explicitKey}）");
+
+        // ② 行里写成 null：这一句就是不要立绘，不能回退到人物定义。
+        var nullKey = DialoguePortraitPath(Line("""{"type":"dialogue","actor":"kiyan","portrait":null}"""), "kiyan");
+        if (nullKey is not null) problems.Add($"portrait 为 null 时不该回退（{nullKey}）");
+
+        // ③ 没写这个字段：回退到人物定义里的 portrait 键。
+        var fallback = DialoguePortraitPath(Line("""{"type":"dialogue","actor":"kiyan"}"""), "kiyan");
+        var kiyanKey = _loader.World.Actors.TryGetValue("kiyan", out var kiyan) ? kiyan.Portrait : null;
+        var kiyanPath = kiyanKey is null ? null : _loader.Interface.Portraits.GetValueOrDefault(kiyanKey);
+        if (fallback != kiyanPath) problems.Add($"没写 portrait 时该用人物定义（{fallback}）");
+
+        // ④ 摆位：主人左对齐、其他人右对齐，底边都压 606、高 516。
+        var viewportWidth = GetViewportRect().Size.X;
+        if (kiyanPath is null) problems.Add("主角没有立绘路径");
+        else
+        {
+            _dialogue.DebugPortrait(kiyanPath, true);
+            var rect = _dialogue.PortraitBounds;
+            GD.Print($"[portraitcheck] 主角立绘 {rect.Position.X:F0},{rect.Position.Y:F0} {rect.Size.X:F0}×{rect.Size.Y:F0}");
+            if (!_dialogue.PortraitVisible) problems.Add("主角立绘没画出来");
+            if (MathF.Abs(rect.Position.X - 56f) > 0.5f) problems.Add($"主角立绘该左对齐到 56，实为 {rect.Position.X:F0}");
+            if (MathF.Abs(rect.End.Y - 606f) > 0.5f) problems.Add($"立绘底边该是 606，实为 {rect.End.Y:F0}");
+            if (MathF.Abs(rect.Size.Y - 516f) > 0.5f) problems.Add($"立绘高该是 516，实为 {rect.Size.Y:F0}");
+        }
+
+        var otherPath = _loader.Interface.Portraits.GetValueOrDefault("darius");
+        if (otherPath is null) problems.Add("内容里没有 darius 立绘");
+        else
+        {
+            _dialogue.DebugPortrait(otherPath, false);
+            var rect = _dialogue.PortraitBounds;
+            GD.Print($"[portraitcheck] 他人立绘 {rect.Position.X:F0},{rect.Position.Y:F0} {rect.Size.X:F0}×{rect.Size.Y:F0}");
+            if (!_dialogue.PortraitVisible) problems.Add("他人立绘没画出来");
+            if (MathF.Abs(rect.End.X - (viewportWidth - 56f)) > 0.5f)
+                problems.Add($"他人立绘该右对齐到 {viewportWidth - 56f:F0}，实为 {rect.End.X:F0}");
+            if (MathF.Abs(rect.End.Y - 606f) > 0.5f) problems.Add($"他人立绘底边该是 606，实为 {rect.End.Y:F0}");
+        }
+
+        // ⑤ 取不到图：整块收起来，不当成有立绘（正文要回到整宽）。
+        _dialogue.DebugPortrait("assets/ui/story/portrait-does-not-exist.png", true);
+        if (_dialogue.PortraitVisible) problems.Add("缺图时立绘该收起");
+
+        if (problems.Count > 0)
+        {
+            foreach (var problem in problems) GD.Print($"[portraitcheck] 问题：{problem}");
+            GetTree().Quit(1);
+            return;
+        }
+
+        GD.Print("[portraitcheck] 通过：取图三种情况正确，主人左侧／他人右侧、底边 606、高 516，缺图收起");
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--shot") >= 0) return;
+        GetTree().Quit(0);
+    }
+
+    /// <summary>
+    /// 这一句该画哪张立绘（原版 <c>ui.drawPortrait</c>）：行里**写了** <c>portrait</c> 就用它
+    /// （写成 <c>null</c> 表示这一句故意不要立绘），没写这个字段才回退到人物定义里的
+    /// <c>portrait</c> 键，最后到界面资源表里查路径。查不到就是没有立绘。
+    /// </summary>
+    private string? DialoguePortraitPath(JsonElement item, string actor)
+    {
+        string? key;
+        if (item.TryGetProperty("portrait", out var portrait))
+            key = portrait.ValueKind == JsonValueKind.Null ? null : StoryType.Text(item, "portrait");
+        else
+            key = _loader.World.Actors.TryGetValue(actor, out var definition) ? definition.Portrait : null;
+
+        return key is not null && _loader.Interface.Portraits.TryGetValue(key, out var path) ? path : null;
+    }
+
     private async Task PlayPresentation(JsonElement item)
     {
         // 原版 `perform()` 每执行一项动作前先 `ui.closeDialogue()`：台词翻过去就收框，
@@ -12450,10 +12537,13 @@ public partial class WorldScene : Node2D
             case "dialogue":
                 // 原版 dialogue()：跳过期间这一句整句不显示、也不等按键。
                 if (_story.Skipping) return;
+                var speakerActor = StoryType.Text(item, "actor");
                 await _dialogue.ShowAsync(
                     StoryType.Text(item, "speaker"),
                     StoryType.Text(item, "text"),
-                    StoryType.Text(item, "presentation") == "screen");
+                    StoryType.Text(item, "presentation") == "screen",
+                    DialoguePortraitPath(item, speakerActor),
+                    speakerActor.Length > 0 && speakerActor == _loader.Campaign.Start.Actor);
                 return;
 
             case "instant-message":

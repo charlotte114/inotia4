@@ -241,6 +241,21 @@ public static class ContentValidation
     }
 
     /// <summary>
+    /// 对白立绘覆盖（原版 <c>validateStoryPortraits</c>）：人物定义里挂了 <c>portrait</c> 键的，
+    /// 那个键必须在界面资源表里有图。
+    ///
+    /// 原版是拿 <c>world.portraits</c> 的键去查 <c>storyInterface.portraits</c>（触屏版要覆盖全部立绘）；
+    /// Godot 的对白直接按人物定义上的键查界面资源表，所以这里逐个人物查——口径更贴近实际取图那一行。
+    /// 缺图不会崩：那一句只是没立绘，玩家看到的是「这个人怎么没有脸」。
+    /// </summary>
+    public static void ValidateStoryPortraits(WorldIndex world, StoryInterfaceAssets face)
+    {
+        foreach (var (id, actor) in world.Actors)
+            if (actor.Portrait is { Length: > 0 } key)
+                Require(face.Portraits.ContainsKey(key), id, $"缺少立绘 {key}");
+    }
+
+    /// <summary>
     /// 菜单里的职业资料（原版 <c>validateMenuClasses</c>）：职业数一致，每个职业都有预览立绘那一条，
     /// 且技能数与技能格数（15）对得上——缺了它，技能页会把 15 个格子画满空框。
     /// </summary>

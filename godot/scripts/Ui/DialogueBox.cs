@@ -22,10 +22,33 @@ public partial class DialogueBox : Control
     private const int ScreenTextSize = 28;
     private const int SpeakerSize = 15;
 
+    /// <summary>立绘高度（原版 <c>v.image(file, x, 606, undefined, 516)</c>：只给高，宽按原图比例）。</summary>
+    private const float PortraitHeight = 516f;
+
+    /// <summary>立绘底边（原版 606）：压在对话框下缘之上一点。</summary>
+    private const float PortraitBottom = 606f;
+
+    /// <summary>左右安全边（原版 <c>dialogueSafeEdges()</c> 的那条边）。</summary>
+    private const float SideEdge = 56f;
+
+    /// <summary>有立绘时正文让出的宽度：原版 <c>usable - 482</c> 与 <c>usable - 60</c> 之差。</summary>
+    private const float PortraitGutter = 422f;
+
     /// <summary>无头验证时自动翻页：不等输入，也不等动画。</summary>
     public bool AutoAdvance { get; set; }
 
     private Panel _panel = null!;
+
+    /// <summary>对白立绘。主人的画在左边、其他人的画在右边（原版 <c>actor === playerActor</c>）。</summary>
+    private TextureRect _portrait = null!;
+
+    private Func<string, Texture2D?>? _texture;
+
+    /// <summary>这一句有没有立绘；有的话正文要让出 482 宽的一侧。</summary>
+    private bool _hasPortrait;
+
+    /// <summary>立绘在左（主角自己说话）还是在右。</summary>
+    private bool _portraitLeft;
     private VBoxContainer _column = null!;
     private Label _speaker = null!;
     private RichTextLabel _text = null!;
@@ -66,6 +89,20 @@ public partial class DialogueBox : Control
         _panel.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _panel.AddThemeStyleboxOverride("panel", CreateStyle());
         AddChild(_panel);
+
+        // 立绘压在背景板之上、正文之下（原版先画黑条与边框，再画立绘，最后画正文）。
+        _portrait = new TextureRect
+        {
+            Name = "Portrait",
+            Visible = false,
+            // 对话框本体只有屏幕底部那一条（BottomWide + 176 高），立绘却是按整屏排的
+            // （底边 606、高 516）。TopLevel 让它不吃父节点的变换，坐标直接按视口算。
+            TopLevel = true,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        AddChild(_portrait);
 
         var margin = new MarginContainer { Name = "Margin", MouseFilter = MouseFilterEnum.Ignore };
         margin.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -114,12 +151,31 @@ public partial class DialogueBox : Control
         Visible = false;
     }
 
+    /// <summary>自检用：按给定路径摆一次立绘（走真实那条路，含取图失败的回退）。</summary>
+    internal void DebugPortrait(string? path, bool left) => SetPortrait(path, left);
+
+    /// <summary>自检用：立绘画出来没有。</summary>
+    internal bool PortraitVisible => _portrait is { Visible: true };
+
+    /// <summary>自检用：立绘落在屏幕上的矩形（TopLevel，所以是视口坐标）。</summary>
+    internal Rect2 PortraitBounds => _portrait.GetGlobalRect();
+
+    /// <summary>注入贴图取值函数（立绘按路径取图；取不到就不画，原版也是 <c>portraits[key] ?? undefined</c>）。</summary>
+    public DialogueBox Texture(Func<string, Texture2D?> texture)
+    {
+        _texture = texture;
+        return this;
+    }
+
     /// <summary>
     /// 显示一句台词并等玩家翻页。长句按对话框的实际宽高切页（原版 <c>dialoguePages</c>）：
     /// 按键先把当前页打完，再按翻到下一页，翻完最后一页这一句才结束。
     /// </summary>
-    public async Task ShowAsync(string speaker, string text, bool screen = false)
+    public async Task ShowAsync(string speaker, string text, bool screen = false,
+        string? portraitPath = null, bool portraitLeft = false)
     {
+        // 全屏叙述不画立绘（原版只在 <c>presentation !== 'screen'</c> 的那条分支里画）。
+        SetPortrait(screen ? null : portraitPath, portraitLeft);
         ApplyLayout(screen);
 
         Visible = true;
@@ -158,6 +214,10 @@ public partial class DialogueBox : Control
     public async Task<(List<DialoguePage> Pages, float Width, int Lines)> PaginateForCheck(
         string text, bool screen = false)
     {
+        // 自检只看分页，不带立绘：上一句留下的让位不能影响这里量到的宽度。
+        _hasPortrait = false;
+        _portraitLeft = false;
+        if (_portrait is not null) _portrait.Visible = false;
         ApplyLayout(screen);
         Visible = true;
         _currentText = text;
@@ -258,6 +318,8 @@ public partial class DialogueBox : Control
         Visible = false;
         _typing = false;
         StopBlink();
+        if (_portrait is not null) _portrait.Visible = false;
+        _hasPortrait = false;
     }
 
     /// <summary>
@@ -303,6 +365,41 @@ public partial class DialogueBox : Control
     }
 
     /// <summary>全屏叙述与底部对话框只差锚点和一点字号，切换时统一在这里改。</summary>
+    /// <summary>
+    /// 摆立绘：高度固定 516、宽度按原图比例，底边压在 606，主人放左边左对齐、其他人放右边右对齐。
+    /// 取不到图就当没有立绘（正文回到整宽），不抛错——旧档引用的立绘没了不该让整句对白演不下去。
+    /// </summary>
+    private void SetPortrait(string? path, bool left)
+    {
+        _portraitLeft = left;
+        _hasPortrait = false;
+        if (_portrait is null) return;
+
+        Texture2D? image = null;
+        if (path is not null && _texture is not null)
+        {
+            // 贴图缺失时 TextureCache 可能直接抛；立绘没有就没有，不该让整句对白演不下去。
+            try { image = _texture(path); }
+            catch { image = null; }
+        }
+
+        if (image is null || image.GetHeight() <= 0)
+        {
+            _portrait.Visible = false;
+            return;
+        }
+
+        var width = PortraitHeight * image.GetWidth() / image.GetHeight();
+        var screenWidth = GetViewportRect().Size.X;
+        _portrait.Texture = image;
+        _portrait.Size = new Vector2(width, PortraitHeight);
+        _portrait.Position = new Vector2(
+            left ? SideEdge : screenWidth - SideEdge - width,
+            PortraitBottom - PortraitHeight);
+        _portrait.Visible = true;
+        _hasPortrait = true;
+    }
+
     private void ApplyLayout(bool screen)
     {
         _panel.Visible = !screen;
@@ -326,9 +423,11 @@ public partial class DialogueBox : Control
             return;
         }
 
+        // 有立绘时正文让开它占的那一侧（原版 textBox：有立绘时宽度少 482、主角在左时再右移 452）。
+        var gutter = _hasPortrait ? PortraitGutter : 0f;
         SetAnchorsPreset(LayoutPreset.BottomWide);
-        OffsetLeft = 56f;
-        OffsetRight = -56f;
+        OffsetLeft = SideEdge + (_portraitLeft ? gutter : 0f);
+        OffsetRight = -(SideEdge + (_portraitLeft ? 0f : gutter));
         OffsetTop = -176f;
         OffsetBottom = -32f;
     }

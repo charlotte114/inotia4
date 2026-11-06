@@ -9349,12 +9349,14 @@ run.Case("内容关系校验：真实内容全部通过，改坏一处能报出�
     var companions = Read<CompanionCatalog>("companions.json");
     var menu = Read<MenuPanelsCatalog>("menu-panels.json");
     var campaign = Read<CampaignContent>("campaign.json");
+    var face = Read<StoryInterfaceAssets>("story-interface.json");
     failed = string.Empty;
     try
     {
         ContentValidation.ValidateStoryItems(campaign, items);
         ContentValidation.ValidateCompanions(companions, world, skills, stats, campaign);
         ContentValidation.ValidateMenuClasses(menu, skills);
+        ContentValidation.ValidateStoryPortraits(world, face);
     }
     catch (InvalidDataException error) { failed = error.Message; }
     run.Equal(string.Empty, failed, "真实内容通过剧情物品/伙伴/菜单三项校验");
