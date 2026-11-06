@@ -1,3 +1,6 @@
+using InotiaStory.Domain.Party;
+using InotiaStory.Domain.Story;
+
 namespace InotiaStory.Domain.Content;
 
 /// <summary>
@@ -110,5 +113,143 @@ public static class ContentValidation
                 Require(found, "characterStats", $"装备类型无效 {kind}");
             }
         }
+    }
+
+    /// <summary>
+    /// 剧情物品引用（原版 <c>validateStoryItems</c>）：任务目标、接取／交付物品、奖励物品与职业，
+    /// 以及剧本命令里给／收／丢／穿的物品，都得落在物品表里。
+    ///
+    /// 这类错不会崩：写错一个 id，玩家交任务时就是悄悄少给一件东西，或者「给物品」那条命令
+    /// 变成空操作。505 个任务、几千条命令，靠眼睛对不出来。
+    ///
+    /// 原版还校验 <c>campaign.enemyPlacements[].rewardItem</c>；Godot 的战役模型没解析这张表
+    /// （敌人由世界索引的刷怪点驱动），这一条暂时没有对象。
+    /// </summary>
+    public static void ValidateStoryItems(CampaignContent campaign, ItemCatalog items)
+    {
+        foreach (var quest in campaign.Quests)
+        {
+            foreach (var goal in quest.Goals)
+                if (goal.Kind is "item" or "recruit")
+                    Require(items.Items.ContainsKey(goal.Target), quest.Id, "任务目标物品不存在");
+
+            foreach (var handover in quest.OnAcceptItems.Concat(quest.HandoverItems))
+                Require(items.Items.ContainsKey(handover.Item), quest.Id, "任务收付物品不存在");
+
+            if (quest.Rewards is not { } rewards) continue;
+            foreach (var reward in rewards.Items)
+            {
+                Require(items.Items.ContainsKey(reward.Item), quest.Id, $"奖励物品不存在 {reward.Item}");
+                foreach (var classId in reward.ClassIds)
+                    Require(items.ClassSkills.ContainsKey(classId), quest.Id, $"奖励职业不存在 {classId}");
+            }
+        }
+
+        foreach (var script in campaign.Scripts.Values)
+        foreach (var node in script.Nodes)
+        foreach (var command in node.Commands)
+        {
+            var type = StoryType.Text(command, "type");
+            if (type is not ("item-give" or "item-take" or "item-drop" or "equip" or "unequip-destroy"))
+                continue;
+
+            var item = StoryType.Text(command, "item");
+            var found = items.Items.TryGetValue(item, out var entry);
+            Require(found, node.Id, "剧情命令物品不存在");
+            if (type == "equip")
+                Require(entry!.Equipment is not null, node.Id, "剧情穿戴物品需要是装备");
+        }
+    }
+
+    /// <summary>
+    /// 伙伴表（原版 <c>validateCompanions</c>）：外观能在世界里走（有碰撞盒）、职业与四向动作齐、
+    /// 技能动作齐、成长表满级、品质合法、固定技能与职业一致；训练表与职业绑定、等级递增；
+    /// 徽章品质概率合计 100；佣兵团技能池四项齐全、属性骰两档各五项；
+    /// 最后是剧情脚本里 <c>party-join</c>／<c>party-leave</c> 引用的伙伴必须登记成剧情伙伴。
+    /// </summary>
+    public static void ValidateCompanions(CompanionCatalog catalog, WorldIndex world, SkillCatalog skills,
+        CharacterStatsCatalog stats, CampaignContent? campaign = null)
+    {
+        string[] directions = ["north", "south", "east", "west"];
+
+        foreach (var (id, definition) in catalog.Definitions)
+        {
+            Require(id == definition.Id, id, "伙伴标识不一致");
+
+            var hasActor = world.Actors.TryGetValue(definition.Actor, out var actor);
+            Require(hasActor && actor!.Collision is not null, id, "伙伴缺少可移动外观");
+
+            var character = skills.Classes.FirstOrDefault(entry => entry.Id == definition.ClassId);
+            Require(character is not null, id, "伙伴职业不存在");
+
+            foreach (var clip in new[] { "idle", "walk", "attack" })
+            foreach (var direction in directions)
+                Require(actor!.Clips.ContainsKey($"{clip}-{direction}"), id, $"伙伴动作缺失：{clip}-{direction}");
+
+            // 只有真正带动作的技能才需要四向施法片段；被动技能没有 action。
+            foreach (var skillId in character!.SkillIds)
+                if (skills.Skills.TryGetValue(skillId, out var skill) && skill.Action is not null)
+                    foreach (var direction in directions)
+                        Require(actor.Clips.ContainsKey($"skill-{skillId}-{direction}"), id,
+                            $"伙伴技能动作缺失：{skillId}-{direction}");
+
+            Require(catalog.Growth.TryGetValue(definition.ClassId, out var growth) &&
+                    growth.Length == stats.MaxLevel, id, "伙伴成长等级不完整");
+            Require(definition.Quality is null or <= 3, id, "佣兵品质无效");
+
+            foreach (var skillId in definition.FixedSkills)
+                Require(catalog.Generation.Training.TryGetValue(skillId, out var training) &&
+                        training.ClassId == definition.ClassId, id, "固定技能职业不一致");
+        }
+
+        foreach (var (id, training) in catalog.Generation.Training)
+        {
+            var character = skills.Classes.FirstOrDefault(entry => entry.Id == training.ClassId);
+            Require(character is not null && character.SkillIds.Contains(id), id, "佣兵成长技能不存在");
+            Require(skills.Skills.TryGetValue(id, out var skill) &&
+                    training.RequiredLevels.Length == training.MaxLevel &&
+                    training.MaxLevel <= skill.NormalMaxLevel, id, "佣兵技能成长不完整");
+            Require(training.RequiredLevels
+                    .Select((level, index) => index == 0 || level > training.RequiredLevels[index - 1])
+                    .All(ok => ok), id, "佣兵技能成长等级需要递增");
+        }
+
+        foreach (var (id, emblem) in catalog.Generation.Emblems)
+            Require(emblem.QualityWeights.Length == 4 && emblem.QualityWeights.Sum() == 100, id,
+                "徽章品质概率需要合计100");
+
+        foreach (var (classId, pool) in catalog.Generation.GroupPools)
+        {
+            Require(pool.Length == 4 && pool.All(id => catalog.GroupSkills.ContainsKey(id)), classId,
+                "佣兵团技能池不完整");
+            Require(catalog.Generation.StatDice.TryGetValue(classId, out var dice) &&
+                    dice.Ordinary.Length == 5 && dice.Rare.Length == 5, classId, "佣兵属性骰子不完整");
+        }
+
+        if (campaign is null) return;
+        foreach (var script in campaign.Scripts.Values)
+        foreach (var node in script.Nodes)
+        foreach (var command in node.Commands)
+        {
+            var type = StoryType.Text(command, "type");
+            if (type is not ("party-join" or "party-leave")) continue;
+
+            var companion = StoryType.Text(command, "companion");
+            Require(catalog.Definitions.TryGetValue(companion, out var definition) &&
+                    definition.SourceOrDefault == "story", companion, "剧情伙伴未定义");
+        }
+    }
+
+    /// <summary>
+    /// 菜单里的职业资料（原版 <c>validateMenuClasses</c>）：职业数一致，每个职业都有预览立绘那一条，
+    /// 且技能数与技能格数（15）对得上——缺了它，技能页会把 15 个格子画满空框。
+    /// </summary>
+    public static void ValidateMenuClasses(MenuPanelsCatalog menu, SkillCatalog skills)
+    {
+        Require(menu.Classes.Count == skills.Classes.Length, "menuPanels.classes", "职业数量不匹配");
+        foreach (var character in skills.Classes)
+            Require(menu.Classes.ContainsKey(character.Id) &&
+                    character.SkillIds.Length == menu.SkillPositions.Length,
+                character.Id, "缺少职业菜单资料或技能排列不匹配");
     }
 }

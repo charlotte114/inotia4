@@ -9345,6 +9345,20 @@ run.Case("内容关系校验：真实内容全部通过，改坏一处能报出�
     catch (InvalidDataException error) { failed = error.Message; }
     run.Equal(string.Empty, failed, "真实内容通过三项关系校验");
 
+    // ①b 后三条：剧情物品、伙伴、菜单职业。真实内容同样必须全过。
+    var companions = Read<CompanionCatalog>("companions.json");
+    var menu = Read<MenuPanelsCatalog>("menu-panels.json");
+    var campaign = Read<CampaignContent>("campaign.json");
+    failed = string.Empty;
+    try
+    {
+        ContentValidation.ValidateStoryItems(campaign, items);
+        ContentValidation.ValidateCompanions(companions, world, skills, stats, campaign);
+        ContentValidation.ValidateMenuClasses(menu, skills);
+    }
+    catch (InvalidDataException error) { failed = error.Message; }
+    run.Equal(string.Empty, failed, "真实内容通过剧情物品/伙伴/菜单三项校验");
+
     // ② 改坏一处必须报出来，否则上面的「通过」没有意义。
     string Break(Action action)
     {
@@ -9407,6 +9421,42 @@ run.Case("内容关系校验：真实内容全部通过，改坏一处能报出�
     missingStats.Classes.Remove(skills.Classes[0].Id);
     run.True(Break(() => ContentValidation.ValidateCharacterStats(missingStats, items, skills)).Contains("职业缺失"),
         "数值表缺职业会被拒");
+
+    // ②b 后三条各自的改坏一处。
+    var goalItem = campaign.Quests.SelectMany(quest => quest.Goals)
+        .FirstOrDefault(goal => goal.Kind is "item" or "recruit");
+    if (goalItem is not null)
+    {
+        var strippedItems = new ItemCatalog
+        {
+            Items = new Dictionary<string, ItemDefinition>(items.Items),
+            ClassSkills = items.ClassSkills,
+        };
+        strippedItems.Items.Remove(goalItem.Target);
+        run.True(Break(() => ContentValidation.ValidateStoryItems(campaign, strippedItems))
+                .Contains("任务目标物品不存在"),
+            "任务目标指向不存在的物品会被拒");
+    }
+
+    var trimmedCompanions = new CompanionCatalog
+    {
+        Definitions = companions.Definitions,
+        Growth = new Dictionary<string, PrimaryAttributes[]>(companions.Growth),
+        Generation = companions.Generation,
+        GroupSkills = companions.GroupSkills,
+    };
+    trimmedCompanions.Growth.Remove(companions.Definitions.Values.First().ClassId);
+    run.True(Break(() => ContentValidation.ValidateCompanions(trimmedCompanions, world, skills, stats))
+            .Contains("伙伴成长等级不完整"),
+        "伙伴成长表缺职业会被拒");
+
+    var noMenuClasses = new MenuPanelsCatalog
+    {
+        Classes = new Dictionary<string, ClassPanelInfo>(),
+    };
+    run.True(Break(() => ContentValidation.ValidateMenuClasses(noMenuClasses, skills))
+            .Contains("职业数量不匹配"),
+        "菜单缺职业资料会被拒");
 });
 
 run.Case("技能音效取舍：自带音效的事件不再叠一次", () =>
