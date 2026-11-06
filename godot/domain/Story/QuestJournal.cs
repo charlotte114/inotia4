@@ -255,6 +255,31 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
 
     public bool EventDone(string eventId) => _eventsDone.Contains(eventId);
 
+    /// <summary>
+    /// 存档用：把事件进度收成两份可序列化的名单（按 id 排序，写档稳定、便于对拍）。
+    /// 原版这份状态跟着剧情运行时一起进快照（<c>story-runtime.ts</c> 的 <c>eventStatus</c>）。
+    /// </summary>
+    public StoryEventState CaptureEvents() => new()
+    {
+        Started = [.. _eventsStarted.OrderBy(id => id, StringComparer.Ordinal)],
+        Done = [.. _eventsDone.OrderBy(id => id, StringComparer.Ordinal)],
+    };
+
+    /// <summary>
+    /// 读档用：先清空再填。旧档没有这段就是空名单——不能沿用读档前那份进程内标记，
+    /// 否则重开的存档会带着上一次运行的「已演过」记录，一次性事件反而演不出来。
+    /// </summary>
+    public void RestoreEvents(StoryEventState? state)
+    {
+        _eventsStarted.Clear();
+        _eventsDone.Clear();
+        if (state is null) return;
+        foreach (var id in state.Started)
+            if (!string.IsNullOrEmpty(id)) _eventsStarted.Add(id);
+        foreach (var id in state.Done)
+            if (!string.IsNullOrEmpty(id)) _eventsDone.Add(id);
+    }
+
     /// <summary>玩家的选择。<c>choice</c> 类条件读这个。</summary>
     public void RecordChoice(string choiceId, string value)
     {
@@ -347,4 +372,20 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
         "completed" => QuestStatus.Completed,
         _ => null,
     };
+}
+
+/// <summary>
+/// 剧情事件进度：哪些事件开演过、哪些播完了（原版 <c>story-runtime.ts</c> 的 <c>eventStatus</c>）。
+///
+/// 原版这份表跟着运行时快照一起进存档与检查点；Godot 版会话没有运行时对象，单独存一份。
+/// 少了它，读档后一次性事件（<c>repeat: false</c>）能重演，「某事件完成后」这类条件也会
+/// 退化成「这次运行里还没演过」。
+/// </summary>
+public sealed class StoryEventState
+{
+    /// <summary>开演过的事件 id（原版 <c>running</c> 一档）。</summary>
+    public List<string> Started { get; set; } = [];
+
+    /// <summary>已经播完的事件 id（原版 <c>completed</c> 一档）。</summary>
+    public List<string> Done { get; set; } = [];
 }

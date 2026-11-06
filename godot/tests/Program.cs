@@ -3966,6 +3966,63 @@ run.Case("存档写出与读回：SaveSlots 全链路", () =>
     run.Equal(77, fresh.Money, "读档后金币跟着存档走");
 });
 
+run.Case("剧情事件进度随存档往返：读档后一次性事件不再重演", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    // ① 名单本身：覆盖而不是累加——读档前那份进程内标记必须清掉。
+    var journal = new QuestJournal();
+    journal.MarkEventStarted("event-a");
+    journal.MarkEventDone("event-b");
+    var state = journal.CaptureEvents();
+    run.Equal("event-a", string.Join(',', state.Started), "开演名单");
+    run.Equal("event-b", string.Join(',', state.Done), "播完名单");
+
+    var restoredJournal = new QuestJournal();
+    restoredJournal.MarkEventDone("event-stale");
+    restoredJournal.RestoreEvents(state);
+    run.True(restoredJournal.EventStarted("event-a"), "开演过的照旧算开演");
+    run.True(restoredJournal.EventDone("event-b"), "播完的照旧算播完");
+    run.False(restoredJournal.EventDone("event-stale"), "读档前的旧标记被清掉");
+    run.Equal("completed", restoredJournal.EventStatus("event-b"));
+
+    // ② 真正走一遍存档：写完读回来，事件状态还在。
+    var (hero, party) = ReadParty(root, "dark-knight");
+    var session = new Session { Bag = hero.Bag, Hero = hero, Party = party, Journal = journal };
+    var summary = SaveGameStore.SaveSummary(session, "shadow-camp", "黑暗骑士团营地", "黑暗骑士", "p.png");
+    var json = JsonSerializer.Serialize(
+        SaveGameStore.CaptureSaveGame(session, null, summary), SaveGameStore.JsonOptions);
+    run.True(json.Contains("\"storyEvents\""), "存档里带上事件进度");
+
+    var read = JsonSerializer.Deserialize<SaveGame>(json, SaveGameStore.JsonOptions)!;
+    var (freshHero, freshParty) = ReadParty(root, "dark-knight");
+    var fresh = new Session
+    {
+        Bag = freshHero.Bag, Hero = freshHero, Party = freshParty, Journal = new QuestJournal(),
+    };
+    SaveGameStore.RestoreSaveGame(fresh, read);
+    run.True(fresh.Journal!.EventDone("event-b"), "读档后事件仍是播完");
+    run.True(fresh.Journal!.EventStarted("event-a"), "读档后事件仍是开演过");
+
+    // ③ 旧档（38 版）没有这一栏：升级到当前格式后按空名单处理，不抛错、也不补造。
+    var legacy = JsonNode.Parse(json)!.AsObject();
+    legacy["format"] = 38;
+    legacy["session"]!.AsObject().Remove("storyEvents");
+    var legacyGame = SavedGameUpgrades.Upgrade(
+        JsonSerializer.Deserialize<SaveGame>(legacy.ToJsonString(), SaveGameStore.JsonOptions)!);
+    run.Equal(SaveGameStore.SaveFormat, legacyGame.Format, "38 版旧档能读");
+    run.Null(legacyGame.Session.StoryEvents, "旧档没有事件进度");
+
+    var (legacyHero, legacyParty) = ReadParty(root, "dark-knight");
+    var legacySession = new Session
+    {
+        Bag = legacyHero.Bag, Hero = legacyHero, Party = legacyParty, Journal = new QuestJournal(),
+    };
+    SaveGameStore.RestoreSaveGame(legacySession, legacyGame);
+    run.False(legacySession.Journal!.EventDone("event-b"), "旧档读回后事件表为空");
+});
+
 // ---------- 存档板与读档校验（对照 save-board.ts + prepareSavedGame） ----------
 
 run.Case("手动槽按写入时间倒序，空槽与坏档排后面、按槽号稳定排列", () =>

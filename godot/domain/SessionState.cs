@@ -90,6 +90,12 @@ public sealed class SessionState
     public StoryWorldSnapshot? StoryWorld { get; set; }
 
     /// <summary>
+    /// 剧情事件进度（开演过 / 播完过的 id）。原版在运行时快照里（<c>story-runtime.ts</c> 的
+    /// <c>eventStatus</c>），Godot 版没有运行时对象，单独存一档；旧档没有这个字段就按空表处理。
+    /// </summary>
+    public StoryEventState? StoryEvents { get; set; }
+
+    /// <summary>
     /// 敌人的血魔与死亡计时。原版 <c>session.captureState()</c> 的 <c>enemies</c> 项
     /// （<c>[...enemyStates]</c>，键是生成点的稳定 id）；旧档没有这个字段就按空表处理。
     /// </summary>

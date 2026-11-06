@@ -599,6 +599,7 @@ public sealed class Session
             ResourceRecovery = ResourceRecovery.CaptureState(),
             QuestItemGeneration = QuestItems.CaptureState(),
             StoryWorld = StoryWorld.CaptureState(),
+            StoryEvents = journal.CaptureEvents(),
             Enemies = _enemyStates.ToDictionary(pair => pair.Key, pair => pair.Value),
         };
     }
@@ -675,6 +676,8 @@ public sealed class Session
         if (state.QuestItemGeneration is not null)
             QuestItems.RestoreState(state.QuestItemGeneration, GroundLoot);
         if (state.StoryWorld is not null) StoryWorld.RestoreState(state.StoryWorld);
+        // 事件进度必须显式覆盖：读档前这份进程内标记可能是别的存档留下的。
+        journal.RestoreEvents(state.StoryEvents);
         _enemyStates.Clear();
         foreach (var (id, enemy) in state.Enemies) _enemyStates[id] = enemy;
 

@@ -15,6 +15,7 @@ namespace InotiaStory.Domain;
 /// 34 → 35 把同一技能占多格的旧快捷栏收敛成最后一格。
 /// 35 → 36 收紧演员校验：世界场景里重复的同一实例只保留第一份。——同理只推进版本号。
 /// 37 只改变写档方式：舞台外观不再写入，读档时重新解析。旧档里的完整外观仍然可读。
+/// 38 → 39 剧情事件进度进存档（<see cref="SessionState.StoryEvents"/>）；旧档按空名单读回。
 /// </summary>
 public static class SavedGameUpgrades
 {
@@ -50,6 +51,15 @@ public static class SavedGameUpgrades
     private static void Upgrade37(SaveGame game)
     {
         // ResourceLimitsConverter 在读取边界把旧 {} 转为 null，原有具名上限保持不变。
+        game.Format = 38;
+    }
+
+    /// <summary>
+    /// 38 → 39：剧情事件进度开始随存档往返（<see cref="SessionState.StoryEvents"/>）。
+    /// 旧档没有这份名单，读回来就是空表——和当时「这次运行里没演过」的实际表现一致，不补造。
+    /// </summary>
+    private static void Upgrade38(SaveGame game)
+    {
         game.Format = SaveGameStore.SaveFormat;
     }
 
@@ -68,6 +78,7 @@ public static class SavedGameUpgrades
                 case 35: Upgrade35(upgraded); break;
                 case 36: Upgrade36(upgraded); break;
                 case 37: Upgrade37(upgraded); break;
+                case 38: Upgrade38(upgraded); break;
                 default: throw new InvalidOperationException("存档版本不受支持");
             }
         }
