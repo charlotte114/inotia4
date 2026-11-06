@@ -9317,6 +9317,98 @@ run.Case("读档战斗校验：脏档拒绝，正常档静止化", () =>
     run.True(true, "召唤主人是上阵成员时放行");
 });
 
+run.Case("内容关系校验：真实内容全部通过，改坏一处能报出来", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    // battle.json 的动作是联合类型，要挂与加载器同一套转换器（不然技能事件解析不了）。
+    var options = new JsonSerializerOptions { AllowTrailingCommas = true };
+    SkillActionJson.Configure(options);
+    T Read<T>(string name) =>
+        JsonSerializer.Deserialize<T>(File.ReadAllText(Path.Combine(root, "content", name)), options)!;
+
+    var items = Read<ItemCatalog>("items.json");
+    var skills = Read<SkillCatalog>("battle.json");
+    var shops = Read<ShopCatalog>("shops.json");
+    var world = Read<WorldIndex>("world.json");
+    var stats = Read<CharacterStatsCatalog>("character-stats.json");
+
+    // ① 真实内容必须全过——三条校验覆盖 2000+ 件物品、全部商店与数值表。
+    var failed = string.Empty;
+    try
+    {
+        ContentValidation.ValidateItemSkills(items, skills);
+        ContentValidation.ValidateShops(shops, items, world);
+        ContentValidation.ValidateCharacterStats(stats, items, skills);
+    }
+    catch (InvalidDataException error) { failed = error.Message; }
+    run.Equal(string.Empty, failed, "真实内容通过三项关系校验");
+
+    // ② 改坏一处必须报出来，否则上面的「通过」没有意义。
+    string Break(Action action)
+    {
+        try { action(); return string.Empty; }
+        catch (InvalidDataException error) { return error.Message; }
+    }
+
+    var missingSkillClass = new ItemCatalog
+    {
+        Items = items.Items,
+        ClassSkills = new Dictionary<string, string[]>(items.ClassSkills),
+    };
+    missingSkillClass.ClassSkills.Remove(skills.Classes[0].Id);
+    run.True(Break(() => ContentValidation.ValidateItemSkills(missingSkillClass, skills)).Contains("职业数量不匹配"),
+        "少一个职业的技能候选会被拒");
+
+    var wrongOrder = new ItemCatalog
+    {
+        Items = items.Items,
+        ClassSkills = new Dictionary<string, string[]>(items.ClassSkills),
+    };
+    var firstClass = skills.Classes[0];
+    if (firstClass.SkillIds.Length >= 2)
+    {
+        var swapped = firstClass.SkillIds.ToArray();
+        (swapped[0], swapped[1]) = (swapped[1], swapped[0]);
+        wrongOrder.ClassSkills[firstClass.Id] = swapped;
+        run.True(Break(() => ContentValidation.ValidateItemSkills(wrongOrder, skills)).Contains("不匹配"),
+            "候选顺序与职业表不一致会被拒");
+    }
+
+    var missingItem = new ShopCatalog
+    {
+        Shops = new Dictionary<string, ShopDefinition>(shops.Shops),
+        LampShop = shops.LampShop,
+        MapShopLevels = shops.MapShopLevels,
+        Profiles = shops.Profiles,
+        Equipment = shops.Equipment,
+    };
+    var shopId = shops.Shops.Keys.First();
+    missingItem.Shops[shopId] = new ShopDefinition
+    {
+        Name = shops.Shops[shopId].Name,
+        FixedStock = ["item-that-does-not-exist"],
+    };
+    run.True(Break(() => ContentValidation.ValidateShops(missingItem, items, world)).Contains("固定商品不存在"),
+        "商店卖不存在的物品会被拒");
+
+    var missingStats = new CharacterStatsCatalog
+    {
+        MaxLevel = stats.MaxLevel,
+        Equipment = new Dictionary<string, EquipmentNumbers>(stats.Equipment),
+        Gems = new Dictionary<string, ModifierRange[][]>(stats.Gems),
+        Enchantments = stats.Enchantments,
+        Classes = new Dictionary<string, ClassAttributes>(stats.Classes),
+        Experience = stats.Experience,
+        Grades = stats.Grades,
+        Modifiers = stats.Modifiers,
+    };
+    missingStats.Classes.Remove(skills.Classes[0].Id);
+    run.True(Break(() => ContentValidation.ValidateCharacterStats(missingStats, items, skills)).Contains("职业缺失"),
+        "数值表缺职业会被拒");
+});
+
 return run.Report();
 
 /// <summary>被动修正的比对口径必须和基准脚本一致：只取该运算种类真正用到的操作数。</summary>
