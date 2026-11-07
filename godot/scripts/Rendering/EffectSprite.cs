@@ -45,8 +45,7 @@ public partial class EffectSprite : Node2D
         foreach (var layer in clip.Layers)
         {
             var draw = EffectColors.LayerDrawOf(layer);
-            var blend = draw.IsBackdrop ? EffectColors.BackdropApproximation(draw.Operations) : draw.Blend!;
-            var animated = BuildLayer(clip, layer, textures, blend, loop);
+            var animated = BuildLayer(clip, layer, textures, draw, loop);
             if (animated is null) continue;
             sprite.AddChild(animated);
             sprite._layers.Add(animated);
@@ -66,9 +65,11 @@ public partial class EffectSprite : Node2D
 
     /// <summary>
     /// 把一层建成 <see cref="AnimatedSprite2D"/>：横向片带切帧、按片段锚点定偏移、
-    /// 按混合方式定材质。混合方式只认得出三种，其余按普通画。
+    /// 按绘制方式定材质。<c>backdrop</c> 层走读屏着色器把滤镜链接准（见 <see cref="BackdropBlend"/>），
+    /// 普通混合只认得出四种，其余按普通画。
     /// </summary>
-    private static AnimatedSprite2D? BuildLayer(EffectClip clip, EffectLayer layer, TextureLease textures, string blend, bool loop)
+    private static AnimatedSprite2D? BuildLayer(EffectClip clip, EffectLayer layer, TextureLease textures,
+        LayerDraw draw, bool loop)
     {
         if (string.IsNullOrEmpty(layer.File)) return null;
 
@@ -106,7 +107,7 @@ public partial class EffectSprite : Node2D
             // 锚点是比例：乘帧尺寸得到「节点原点在帧里的位置」，与角色片带同一套口径。
             Offset = new Vector2(-clip.OriginX * clip.FrameWidth, -clip.OriginY * clip.FrameHeight),
             FlipH = clip.MirrorX,
-            Material = MaterialFor(blend),
+            Material = draw.IsBackdrop ? BackdropBlend.For(draw.Operations) : MaterialFor(draw.Blend!),
         };
 
         sprite.Play("default");
