@@ -1989,6 +1989,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--layercheck") >= 0) RunLayerCheck();
         if (Array.IndexOf(arguments, "--turncheck") >= 0) RunTurnCheck();
         if (Array.IndexOf(arguments, "--pickupcheck") >= 0) RunPickupCheck();
+        if (Array.IndexOf(arguments, "--flightcheck") >= 0) RunFlightCheck();
         if (Array.IndexOf(arguments, "--noticecheck") >= 0) RunNoticeCheck();
         if (Array.IndexOf(arguments, "--colorcheck") >= 0) RunColorCheck();
         if (Array.IndexOf(arguments, "--wardrobecheck") >= 0) RunWardrobeCheck();
@@ -5162,6 +5163,59 @@ public partial class WorldScene : Node2D
         GetTree().Quit(problems.Count == 0 ? 0 : 1);
     }
 
+    /// <summary>
+    /// 飞行掉落自检（<c>--flightcheck</c>）：魔力宝石被打出来后，飞行段要播
+    /// <c>pickup.hitDrop</c> 的方向片段（按已飞时长对帧），落地后换成地面小图。
+    /// </summary>
+    private async void RunFlightCheck()
+    {
+        var problems = new List<string>();
+        var pickup = _loader.Items.Items.GetValueOrDefault("mana-gem")?.Pickup.AsManaPickup();
+        if (pickup is null || _map is null)
+        {
+            GD.Print("[flightcheck] 内容里没有 mana-gem");
+            GetTree().Quit(1);
+            return;
+        }
+
+        // 落点放在主角东侧 60px（拾取半径 12px，够不着），方向取第 0 条。
+        _session.GroundLoot.AddFlying(_map.Id, (_position.X, _position.Y),
+            (_position.X + 60f, _position.Y, 0), "mana-gem", 600);
+        SyncGroundLoot();
+
+        // ① 飞行段：视图里是一份特效，且没播完就被冻结开关放过（速度 1）。
+        EffectSprite? effect = null;
+        foreach (var child in _groundLootView.GetChildren())
+            if (child is EffectSprite found) effect = found;
+        if (effect is null) problems.Add("飞行段没有特效节点");
+        else if (effect.SpeedScale != 1f) problems.Add($"特效速度 {effect.SpeedScale}，应为 1");
+
+        // 冻结开关走一遍：接管期间速度要归零，恢复后回来。
+        _groundLootView.SetPaused(true);
+        if (effect is not null && effect.SpeedScale != 0f) problems.Add("冻结后特效还在播");
+        _groundLootView.SetPaused(false);
+
+        // ② 等飞完（600ms，宝石片段 3 帧 ×200ms）：revision 推动下一次 sync 换成地面小图。
+        for (var frame = 0; frame < 120 && _session.GroundLoot.ForMap(_map.Id).Count > 0 &&
+                 _session.GroundLoot.ForMap(_map.Id)[0].Flight is not null; frame++)
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        var after = _session.GroundLoot.ForMap(_map.Id);
+        SyncGroundLoot();
+
+        var hasGround = false;
+        foreach (var child in _groundLootView.GetChildren())
+            if (child is Sprite2D) hasGround = true;
+        if (!hasGround) problems.Add($"落地后没有地面小图（剩余掉落 {after.Count}，" +
+                                     $"飞行 {(after.Count > 0 ? after[0].Flight is null ? "已结束" : "仍在飞" : "—")}，" +
+                                     $"可操控={CanControl()}）");
+
+        GD.Print($"[flightcheck] 飞行特效={(effect is not null ? "有" : "无")}（起始帧对齐、冻结生效），" +
+                 $"落地换小图={hasGround} → {(problems.Count == 0 ? "通过" : "失败")}");
+        foreach (var problem in problems) GD.Print($"[flightcheck] {problem}");
+
+        GetTree().Quit(problems.Count == 0 ? 0 : 1);
+    }
+
     /// <summary>挑一件「非拾取型」的物品给飘字用（拾取型如魔力宝石不飘字）。</summary>
     private string PlainItemId() =>
         _loader.Items.Items.First(pair => pair.Value.Pickup is null && pair.Value.Name is not null).Key;
@@ -6637,12 +6691,15 @@ public partial class WorldScene : Node2D
         ProjectPlayerEquipment();
 
         // 走到掉落上就捡；掉落库有变化时重建地面视图。
+        // 飞行掉的宝石按帧推进倒计时（原版 store.advance），落地推 revision 让下面重画。
+        if (CanControl()) _session.GroundLoot.Advance(_map.Id, (int)(delta * 1000.0));
         if (CanControl()) CollectGroundLoot();
         SyncGroundLoot();
 
-        // 拾取飘字：接管期间冻结，能操控时跟着收集者走。
+        // 拾取飘字：接管期间冻结，能操控时跟着收集者走。飞行掉的宝石动画同样冻结。
         _pickupMessages.SetPaused(!CanControl());
         _pickupMessages.Tick((long)Time.GetTicksMsec(), (int)(delta * 1000.0));
+        _groundLootView.SetPaused(!CanControl());
 
         // 即时提示到点淡出（原版 INSTANTMSG_Draw 的台阶透明度）。
         TickHudNotice((float)(delta * 1000.0));
@@ -7508,7 +7565,9 @@ public partial class WorldScene : Node2D
         // 地面掉落画在人物层下面（原版 layer depth 0.3）；随掉落库 revision 差量重建。
         _groundLootView = new InotiaStory.Rendering.GroundLootView { Name = "GroundLoot", ZIndex = -1 }
             .TextureOf(path => _mapLease.Texture(path))
-            .Items(_loader.Items);
+            .Items(_loader.Items)
+            .FlightEffectOf((clip, x, y, startFrame) => EffectSprite.Create(clip, _mapLease!, x, y,
+                destroyOnFinish: false)?.StartAt(startFrame));
         _mapRoot.AddChild(_groundLootView);
         _groundLootRevision = -1;
 

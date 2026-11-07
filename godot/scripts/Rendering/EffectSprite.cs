@@ -160,6 +160,19 @@ public partial class EffectSprite : Node2D
     /// <summary>层数，自检与测试用。</summary>
     public int LayerCount => _layers.Count;
 
+    /// <summary>
+    /// 从某一帧起播（飞行掉落中途入画时按已飞时长对帧，原版 <c>play({startFrame})</c>）。
+    /// </summary>
+    public EffectSprite StartAt(int frame)
+    {
+        foreach (var layer in _layers)
+        {
+            var count = layer.SpriteFrames.GetFrameCount("default");
+            if (count > 0) layer.Frame = Math.Clamp(frame, 0, count - 1);
+        }
+        return this;
+    }
+
     // ── 按给定帧序列手动播放（伤害数字）──────────────────────────────────
 
     private IReadOnlyList<int>? _sequence;
