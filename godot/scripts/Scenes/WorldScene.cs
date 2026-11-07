@@ -1902,6 +1902,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--attackcheck") >= 0) BeginPlayerAttackCheck();
         if (Array.IndexOf(arguments, "--attackrepeatcheck") >= 0) BeginAttackRepeatCheck();
         if (Array.IndexOf(arguments, "--bannercheck") >= 0) BeginNameBannerCheck();
+        if (Array.IndexOf(arguments, "--receiptcheck") >= 0) BeginReceiptCheck();
         if (Array.IndexOf(arguments, "--interpcheck") >= 0) BeginInterpCheck();
         if (Array.IndexOf(arguments, "--cooldowncheck") >= 0) BeginCooldownCheck();
         // --cooldownshot：把快捷位的冷却扇形摆到一半，配 --shot 截图核对几何（自检只能量状态，量不到形状）。
@@ -4399,6 +4400,99 @@ public partial class WorldScene : Node2D
             return;
         }
 
+        GetTree().Quit(problems.Count == 0 ? 0 : 1);
+    }
+
+    /// <summary>
+    /// 奖励回执自检（<c>--receiptcheck</c>，对应原版 <c>session.receipts</c>）：
+    /// 结算一笔 → 存档往返 → 回执仍在且数一致 → 同轮不会重复记账 →
+    /// 「任务完成」弹窗拿这份回执能列出奖励行。
+    ///
+    /// 修之前剧本里的 <c>quest-popup</c> 根本不带回执，完成弹窗只有标题、
+    /// 下面一片空白——玩家看不到这一单给了什么。
+    /// </summary>
+    private async void BeginReceiptCheck()
+    {
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        var problems = new List<string>();
+
+        // 挑一个带奖励、这局还没结算过的任务：接取 → 可交付 → 结算，走真实三连。
+        // 只挑非「目标计数」类的（`completion: all` 拒绝剧本直判，逼不出可交付状态）。
+        var quest = _loader.Campaign.Quests.FirstOrDefault(candidate =>
+            candidate.Completion != "all" && candidate.Completion != "internal" &&
+            candidate.Rewards is { } reward &&
+            (reward.Experience > 0 || reward.Money > 0 || reward.Items.Length > 0) &&
+            _journal.StatusOf(candidate.Id) is QuestStatus.Locked or QuestStatus.Available);
+        if (quest is null)
+        {
+            GD.Print("[receiptcheck] 找不到可以结算的任务，换一张图或换个存档");
+            GetTree().Quit(1);
+            return;
+        }
+
+        _journal.Accept(quest.Id, "script");
+        _journal.Ready(quest.Id);
+        var receipt = NpcInteraction.Settle(_loader.Campaign, _journal, quest.Id);
+        if (receipt is null)
+        {
+            GD.Print($"[receiptcheck] 任务「{quest.Id}」结算失败：{_journal.LastRejection ?? "交付物不足"}");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var cycle = _journal.Book.CompletedCycles(quest.Id) - 1;
+        if (!_journal.HasReceipt(quest.Id, cycle))
+            problems.Add($"结算完没记账（{quest.Id} 第 {cycle} 轮）");
+
+        // ① 存档往返：整份会话走一遍 JSON，回执要跟着回来。
+        var json = JsonSerializer.Serialize(_session.CaptureState(), SaveGameStore.JsonOptions);
+        var snapshot = JsonSerializer.Deserialize<SessionState>(json, SaveGameStore.JsonOptions)!;
+        if (snapshot.Receipts.Count == 0) problems.Add("存档 JSON 里没有回执");
+        _session.RestoreState(snapshot);
+
+        var restored = _journal.RewardReceiptFor(quest.Id);
+        if (restored is null) problems.Add("读档后取不到这个任务的回执");
+        else
+        {
+            if (restored.Experience != receipt.Experience)
+                problems.Add($"读档后经验 {restored.Experience}，应为 {receipt.Experience}");
+            if (restored.Money != receipt.Money)
+                problems.Add($"读档后金币 {restored.Money}，应为 {receipt.Money}");
+            if (restored.Items.Count != receipt.Items.Count)
+                problems.Add($"读档后奖励物品 {restored.Items.Count} 项，应为 {receipt.Items.Count}");
+        }
+
+        // ② 同一轮再结算一次：任务簿会拒，回执账不能多出一条。
+        var before = _journal.Receipts.Count;
+        var duplicateRejected = false;
+        try
+        {
+            _journal.Apply(QuestCommand.Complete(quest.Id));
+        }
+        catch (InvalidOperationException error)
+        {
+            duplicateRejected = error.Message.Contains("已结算");
+        }
+
+        if (!duplicateRejected && _journal.Receipts.Count != before)
+            problems.Add("同一轮结算了两次，回执账多记账");
+
+        // ③ 完成弹窗真的拿得到奖励行（原版 story-director 的 `rewardReceiptFor(quest.id)`）。
+        _questPopup.AutoConfirm = false;
+        _ = _questPopup.ShowAsync(quest, "complete", _journal.RewardReceiptFor(quest.Id));
+        for (var frame = 0; frame < 4; frame++)
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var body = _questPopup.BodyText;
+        var experience = _journal.RewardReceiptFor(quest.Id)?.Experience ?? 0;
+        if (experience > 0 && !body.Contains("经验值")) problems.Add($"完成弹窗没有奖励行（正文「{body}」）");
+
+        foreach (var problem in problems) GD.Print($"[receiptcheck] 问题：{problem}");
+        GD.Print($"[receiptcheck] 任务「{quest.Id}」第 {cycle} 轮：经验 {receipt.Experience}、金币 {receipt.Money}、" +
+                 $"物品 {receipt.Items.Count} 项；读档后取回={(restored is not null)}；" +
+                 $"重复结算被拒={duplicateRejected}；弹窗正文 {body.Length} 字");
+        GD.Print(problems.Count == 0 ? "[receiptcheck] 通过" : "[receiptcheck] 失败");
         GetTree().Quit(problems.Count == 0 ? 0 : 1);
     }
 
@@ -14056,7 +14150,11 @@ public partial class WorldScene : Node2D
                 _story.BeginConfirm();
                 try
                 {
-                    await _questPopup.ShowAsync(quest, StoryType.Text(item, "kind", "start"));
+                    // 原版 story-director 只给完成弹窗带回执（`kind==='complete'` 时查会话的
+                    // 奖励账，取该任务最近一轮）；接取弹窗没有回执，正文就是任务描述。
+                    var kind = StoryType.Text(item, "kind", "start");
+                    var receipt = kind == "complete" ? _journal.RewardReceiptFor(questId) : null;
+                    await _questPopup.ShowAsync(quest, kind, receipt);
                 }
                 finally
                 {

@@ -19,6 +19,8 @@ namespace InotiaStory.Domain;
 /// 39 → 40 剧情游标进存档（<see cref="SessionState.StoryCursor"/>），读档可从节点续播。
 /// 40 → 41 世界载荷补齐场景快照、进图掷骰结果与剧情音轨（<see cref="WorldSnapshotState"/>）；
 /// 旧档没有这三项，读档按当前内容重新投影（和此前一样）。
+/// 41 → 42 任务奖励回执进会话（<see cref="SessionState.Receipts"/>）；旧档没有这一项，
+/// 读回来是空账——那会儿的「任务完成」弹窗本来就不列奖励，不算丢信息。
 /// </summary>
 public static class SavedGameUpgrades
 {
@@ -81,6 +83,15 @@ public static class SavedGameUpgrades
     /// </summary>
     private static void Upgrade40(SaveGame game)
     {
+        game.Format = 41;
+    }
+
+    /// <summary>
+    /// 41 → 42：任务奖励回执开始随存档往返（<see cref="SessionState.Receipts"/>）。
+    /// 旧档没有这份账，读回来是空的；此后新结算的奖励照常入账。
+    /// </summary>
+    private static void Upgrade41(SaveGame game)
+    {
         game.Format = SaveGameStore.SaveFormat;
     }
 
@@ -102,6 +113,7 @@ public static class SavedGameUpgrades
                 case 38: Upgrade38(upgraded); break;
                 case 39: Upgrade39(upgraded); break;
                 case 40: Upgrade40(upgraded); break;
+                case 41: Upgrade41(upgraded); break;
                 default: throw new InvalidOperationException("存档版本不受支持");
             }
         }

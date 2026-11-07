@@ -619,6 +619,7 @@ public sealed class Session
             StoryEvents = journal.CaptureEvents(),
             StoryCursor = StoryCursor,
             Enemies = _enemyStates.ToDictionary(pair => pair.Key, pair => pair.Value),
+            Receipts = journal.CaptureReceipts(),
         };
     }
 
@@ -697,6 +698,8 @@ public sealed class Session
         if (state.StoryWorld is not null) StoryWorld.RestoreState(state.StoryWorld);
         // 事件进度必须显式覆盖：读档前这份进程内标记可能是别的存档留下的。
         journal.RestoreEvents(state.StoryEvents);
+        // 奖励回执：任务簿已经落到存档那一版，这里按它验「轮次不超前」再填。
+        journal.RestoreReceipts(state.Receipts);
         _enemyStates.Clear();
         foreach (var (id, enemy) in state.Enemies) _enemyStates[id] = enemy;
 

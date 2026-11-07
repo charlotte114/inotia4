@@ -778,6 +778,80 @@ run.Case("条件不成立时走 otherwise", () =>
     run.Equal("是", StoryType.Text(director.Next().Item, "text"), "已完成就该走 then");
 });
 
+run.Case("任务奖励回执：结算入账、同轮不可重复、取最近一条、往返与校验", () =>
+{
+    const string json = """
+    {
+      "scripts": { "s": { "entry": "a", "nodes": [ { "id": "a", "presentation": [], "commands": [], "exit": { "type": "end" } } ] } },
+      "quests": [
+        { "id": "q1", "title": "测试任务", "completion": "story",
+          "rewards": { "experience": 30, "money": 50, "items": [ { "item": "potion", "quantity": 2 } ] } }
+      ]
+    }
+    """;
+
+    var campaign = JsonSerializer.Deserialize<CampaignContent>(json)!;
+    var journal = new QuestJournal(campaign);
+
+    // ① 结算一次就入账：回执里的数与奖励一致，按任务能取到最近一条。
+    journal.Accept("q1", "script");
+    journal.Ready("q1");
+    var settlement = journal.Settle("q1");
+    run.Equal(1, journal.Receipts.Count, "结算一次只有一条回执");
+    run.Equal("q1", settlement!.Quest, "回执记的是这个任务");
+    run.Equal(0, settlement.Cycle, "第一轮结算");
+    var receipt = journal.RewardReceiptFor("q1");
+    run.Equal(30, receipt!.Experience, "经验入回执");
+    run.Equal(50 * Economy.MoneyGainMultiplier, receipt.Money, "金币入回执（作者态 ×10 换算）");
+    run.Equal("potion:2", string.Join(":", receipt.Items.Select(item => $"{item.Item}:{item.Quantity}")), "物品入回执");
+
+    // ② 同一轮再结算一次要被拒（原版「任务奖励已结算」）。
+    run.True(!journal.HasReceipt("q1", 1), "第二轮还没结算过");
+    var threw = false;
+    try
+    {
+        journal.Apply(QuestCommand.Complete("q1"));
+    }
+    catch (InvalidOperationException)
+    {
+        threw = true;
+    }
+
+    run.True(threw, "同一轮重复结算要抛错");
+    run.Equal(1, journal.Receipts.Count, "被拒的那次不能留下回执");
+
+    // ③ 存档往返：抓出来的形状与填回去的读数一致。
+    var captured = journal.CaptureReceipts();
+    var revived = new QuestJournal(campaign);
+    revived.Book.RestoreState(journal.Book.CaptureState());
+    revived.RestoreReceipts(captured);
+    var again = revived.RewardReceiptFor("q1", 0);
+    run.Equal(30, again!.Experience, "往返后经验还在");
+    run.Equal("potion:2", string.Join(":", again.Items.Select(item => $"{item.Item}:{item.Quantity}")), "往返后物品还在");
+    run.True(revived.HasReceipt("q1", 0), "往返后认得这一轮已结算");
+
+    // ④ 校验：轮次超前、重复键、未知任务都要拒。
+    var ahead = new List<QuestReceiptState> { new() { Quest = "q1", Cycle = 3, Experience = 1 } };
+    var rejected = 0;
+    foreach (var bad in new List<QuestReceiptState>[]
+             {
+                 ahead,
+                 [new QuestReceiptState { Quest = "q1", Cycle = 0 },
+                     new QuestReceiptState { Quest = "q1", Cycle = 0 }],
+                 [new QuestReceiptState { Quest = "nope", Cycle = 0 }],
+                 [new QuestReceiptState { Quest = "q1", Cycle = 0, Experience = -1 }],
+             })
+    {
+        try { revived.RestoreReceipts(bad); }
+        catch (InvalidOperationException) { rejected++; }
+    }
+
+    run.Equal(4, rejected, "四条坏回执照都不能灌进去");
+    // 失败那几次会把账清空，这里重新灌一份好的确认还能用。
+    revived.RestoreReceipts(captured);
+    run.Equal(1, revived.Receipts.Count, "校验失败后重灌好数据仍可用");
+});
+
 run.Case("剧情跳过：置位后后续对白整句略过，选项处解除", () =>
 {
     const string json = """

@@ -91,6 +91,12 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
     {
         var plan = Book.Plan(commands);
 
+        // 同一轮结算不能发两次（原版在事务里判 `任务奖励已结算`）：先整批判完，
+        // 再动背包与回执账，免得中途抛错留下半批。
+        foreach (var settlement in plan.Rewards)
+            if (HasReceipt(settlement.Quest, settlement.Cycle))
+                throw new InvalidOperationException("任务奖励已结算");
+
         foreach (var item in plan.ItemRemovals)
         {
             var held = Bag?.Count(item.Item) ?? 0;
@@ -105,7 +111,10 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
         }
 
         foreach (var settlement in plan.Rewards)
+        {
             Session?.GrantReward(settlement.Reward.Experience, settlement.Reward.Money);
+            RecordReceipt(settlement);
+        }
 
         Book.Commit(plan);
         return plan;
@@ -144,6 +153,94 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
 
     /// <summary>把任务退回「锁定」并清空计数（下一轮由条件决定是否重新可接）。</summary>
     public bool Reset(string questId) => TryApply([QuestCommand.Reset(questId)]);
+
+    // ── 奖励回执（原版 session.receipts） ─────────────────────────────────
+
+    /// <summary>结算回执账：按「任务 + 轮次」唯一，保留结算先后。</summary>
+    private readonly List<QuestSettlement> _receipts = [];
+    private readonly Dictionary<string, int> _receiptIndex = new(StringComparer.Ordinal);
+
+    private static string ReceiptKey(string quest, int cycle) => quest + "\0" + cycle;
+
+    /// <summary>已结算的回执（按结算顺序）。</summary>
+    public IReadOnlyList<QuestSettlement> Receipts => _receipts;
+
+    /// <summary>这一轮是不是已经结算过（原版 <c>任务奖励已结算</c> 的判据）。</summary>
+    public bool HasReceipt(string questId, int cycle) => _receiptIndex.ContainsKey(ReceiptKey(questId, cycle));
+
+    private void RecordReceipt(QuestSettlement settlement)
+    {
+        var key = ReceiptKey(settlement.Quest, settlement.Cycle);
+        if (_receiptIndex.ContainsKey(key)) throw new InvalidOperationException("任务奖励已结算");
+        _receiptIndex[key] = _receipts.Count;
+        _receipts.Add(settlement);
+    }
+
+    /// <summary>
+    /// 取回执（原版 <c>rewardReceiptFor</c>）：给了轮次就取那一轮，没给就取该任务最近的一条。
+    /// 「任务完成」弹窗按它列奖励——剧本里的 <c>quest-popup</c> 与结算不在同一条调用链上，
+    /// 只能从这份账里取。
+    /// </summary>
+    public RewardReceipt? RewardReceiptFor(string questId, int? cycle = null)
+    {
+        if (cycle is { } exact)
+            return _receiptIndex.TryGetValue(ReceiptKey(questId, exact), out var at) ? _receipts[at].Reward : null;
+
+        for (var index = _receipts.Count - 1; index >= 0; index--)
+            if (_receipts[index].Quest == questId) return _receipts[index].Reward;
+        return null;
+    }
+
+    /// <summary>存档用：回执账转成可序列化的一串（顺序即结算顺序）。</summary>
+    public List<QuestReceiptState> CaptureReceipts() => [.. _receipts.Select(settlement => new QuestReceiptState
+    {
+        Quest = settlement.Quest,
+        Cycle = settlement.Cycle,
+        Experience = settlement.Reward.Experience,
+        Money = settlement.Reward.Money,
+        Items = [.. settlement.Reward.Items.Select(item => new QuestReceiptItemState
+        {
+            Item = item.Item,
+            Quantity = item.Quantity,
+        })],
+    })];
+
+    /// <summary>
+    /// 读档用：先验再填。校验口径照原版 <c>restoreState</c>：任务必须在内容里、
+    /// 「任务 + 轮次」不重复、轮次不超过该任务已完成的轮数、奖励数值都是非负整数、
+    /// 物品在目录里（目录为空时跳过，与原版 <c>Object.keys(...).length &amp;&amp;</c> 那道守卫一致）。
+    /// </summary>
+    public void RestoreReceipts(IReadOnlyList<QuestReceiptState>? states)
+    {
+        _receipts.Clear();
+        _receiptIndex.Clear();
+        if (states is null) return;
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var state in states)
+        {
+            var key = ReceiptKey(state.Quest, state.Cycle);
+            var known = Campaign?.FindQuest(state.Quest) ?? null;
+            if (known is null || !seen.Add(key) || state.Cycle < 0)
+                throw new InvalidOperationException("检查点奖励记录无效");
+            if (state.Cycle > Book.CompletedCycles(state.Quest))
+                throw new InvalidOperationException("检查点奖励与任务周期不一致");
+            if (state.Experience < 0 || state.Money < 0)
+                throw new InvalidOperationException("检查点奖励内容无效");
+
+            var receipt = new RewardReceipt { Experience = state.Experience, Money = state.Money };
+            foreach (var item in state.Items)
+            {
+                if (item.Item.Length == 0 || item.Quantity <= 0 ||
+                    (Bag?.Catalog.HasDefinitions == true && !Bag.Catalog.Has(item.Item)))
+                    throw new InvalidOperationException("检查点奖励内容无效");
+                receipt.Items.Add(new RewardItem(item.Item, item.Quantity));
+            }
+
+            _receiptIndex[key] = _receipts.Count;
+            _receipts.Add(new QuestSettlement(state.Quest, state.Cycle, receipt));
+        }
+    }
 
     /// <summary>记一次事实（说过话／动过手／打倒过／招到过）。</summary>
     public QuestPlan EmitFact(string kind, string target, string source, string? characterId = null,

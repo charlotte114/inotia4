@@ -106,4 +106,35 @@ public sealed class SessionState
     /// （<c>[...enemyStates]</c>，键是生成点的稳定 id）；旧档没有这个字段就按空表处理。
     /// </summary>
     public Dictionary<string, EnemyState> Enemies { get; set; } = new();
+
+    /// <summary>
+    /// 任务奖励回执（原版 <c>session.captureState()</c> 的 <c>receipts</c>）：哪一轮结算发了什么。
+    /// 「任务完成」弹窗按它列奖励，读档后再弹同一轮也得是同一份数；旧档没有这一项按空表处理。
+    /// </summary>
+    public List<QuestReceiptState> Receipts { get; set; } = [];
+}
+
+/// <summary>
+/// 一条奖励回执的可序列化形态（原版 <c>QuestSettlement</c>）。
+/// 键是「任务 + 轮次」：同一任务重做多轮各有各的回执。
+/// </summary>
+public sealed class QuestReceiptState
+{
+    public string Quest { get; set; } = string.Empty;
+
+    public int Cycle { get; set; }
+
+    public int Experience { get; set; }
+
+    public int Money { get; set; }
+
+    public List<QuestReceiptItemState> Items { get; set; } = [];
+}
+
+/// <summary>回执里的一行奖励物品。</summary>
+public sealed class QuestReceiptItemState
+{
+    public string Item { get; set; } = string.Empty;
+
+    public int Quantity { get; set; }
 }
