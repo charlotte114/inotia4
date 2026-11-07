@@ -16,9 +16,11 @@ namespace InotiaStory.Ui;
 /// 存档槽页与游戏内系统页同一套行画法（<see cref="SaveRowView"/>）与同一份
 /// <see cref="SaveBoard"/> 几何；行框用的是 title-menu 的图。
 ///
-/// 与原版的差异：「挑战模式」原版就是禁用占位；版本号的点击切 GM 调试未搬；
-/// 设置页只有「全屏」有真实支撑（音频／暴击光效／移动方式的系统还没迁），其余条目缺席。
-/// 点「开始游戏」进职业选择场景（原版 class-select），选完职业才装配会话。
+/// 与原版的差异：主页只留「开始游戏」——「环境设置」「挑战模式」两个入口与右下角的
+/// 版本号、同人作品标识按需求去掉（设置页保留，调试用 <c>--titlepage settings</c> 仍可进）；
+/// 版本号的点击切 GM 调试未搬；设置页只有「全屏」有真实支撑（音频／暴击光效／移动方式的
+/// 系统还没迁），其余条目缺席。点「开始游戏」进职业选择场景（原版 class-select），
+/// 选完职业才装配会话。
 /// </summary>
 public partial class TitleScene : Control
 {
@@ -27,12 +29,6 @@ public partial class TitleScene : Control
     private const float SurfacePadding = 12f;
     private const float ModalWidth = 1024f;
     private const float ModalHeight = 640f;
-
-    /// <summary>标题页右下角展示的版本号；等用户要求时再改（原版 <c>GAME_VERSION</c>）。</summary>
-    private const string GameVersion = "v0.0.1";
-
-    /// <summary>版本号下方一行；说明作品性质，并提醒支持官方版本。</summary>
-    private const string FanWorkNotice = "同人作品 · 仅供个人学习研究 · 请支持官方正版";
 
     private static string Art(string name) => $"assets/ui/title-menu/{name}.png";
 
@@ -182,35 +178,8 @@ public partial class TitleScene : Control
         Image(Art("subtitle-left"), 305f, 385f, null, 122f);
         Image(Art("subtitle-right"), 601f, 385f, null, 122f);
 
+        // 主页只留「开始游戏」：环境设置、挑战模式与右下角的版本号、同人标识已按要求去掉。
         Button("开始游戏", 416f, 457f, 369f, 124f, 36, OpenSlots);
-        Button("环境设置", 65f, 472f, 300f, 92f, 36, () => { _page = "settings"; Render(); });
-        Button("挑战模式", 835f, 472f, 300f, 92f, 36, () => { }, disabled: true);
-
-        // 右下角版本号（原版 addVersion；点击切 GM 调试未搬）。
-        var version = new Label
-        {
-            Text = GameVersion,
-            Position = new Vector2(1180f - 200f, 612f - 44f),
-            Size = new Vector2(200f, 44f),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Bottom,
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
-        version.AddThemeFontSizeOverride("font_size", 36);
-        version.AddThemeColorOverride("font_color", Gold);
-        _pageContent.AddChild(version);
-
-        var notice = new Label
-        {
-            Text = FanWorkNotice,
-            Position = new Vector2(1180f - 400f, 632f - 20f),
-            Size = new Vector2(400f, 20f),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
-        notice.AddThemeFontSizeOverride("font_size", 14);
-        notice.AddThemeColorOverride("font_color", new Color("#b8ab92"));
-        _pageContent.AddChild(notice);
     }
 
     private void RenderSlots()
