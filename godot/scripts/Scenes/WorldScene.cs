@@ -4291,6 +4291,39 @@ public partial class WorldScene : Node2D
             for (var frame = 0; frame < count; frame += 1) UpdateCombat(0.06f);
         }
 
+        // 起一次普攻看请求结果，然后立刻收掉：只验「能不能出招」，不推进动作。
+        // 面前没有活靶子时请求会以「找不到目标」拒绝，和「控制器没登记」分不出来，
+        // 所以先摆一只（竞技场那只蝙蝠）在脚边。
+        string AttackProbe()
+        {
+            EnsurePlayerCombat();
+            if (!_enemies.Any(enemy => !enemy.Dead)) SpawnArena();
+            foreach (var enemy in _enemies.Where(enemy => !enemy.Dead))
+            {
+                enemy.TeleportTo(_player.Position + new Vector2(14f, 0f));
+                enemy.RestoreHealth(enemy.Fighter.MaxHealth);
+                enemy.HaltMotion();
+            }
+
+            var result = CombatRuntime.Request(ControlledId);
+            CombatRuntime.CancelAttack(ControlledId);
+            // 打完把临时靶子撤干净：建图会释放地图层，留着旧节点会让后面的循环摸到已释放对象。
+            foreach (var enemy in _enemies.ToList())
+            {
+                CancelEnemyAction(enemy);
+                _enemies.Remove(enemy);
+                if (GodotObject.IsInstanceValid(enemy)) enemy.QueueFree();
+            }
+            GD.Print($"[defeatcheck]   探针：被控者 {ControlledId}，靶子 {_enemies.Count(enemy => !enemy.Dead)}，" +
+                     $"暂停 {CombatRuntime.Paused}");
+            return result switch
+            {
+                CombatRequestStarted => "started",
+                CombatRequestRejected rejected => rejected.Reason,
+                _ => result.GetType().Name,
+            };
+        }
+
         // 一、主角被打死：走成员倒下管线，淡出收尾之后弹战败面板。
         SetPlayerHealth(0);
         for (var guard = 0; guard < 40 && !_defeated; guard += 1) StepFrames(1);
@@ -4314,6 +4347,11 @@ public partial class WorldScene : Node2D
         GD.Print($"[defeatcheck] 复活圣文：生命 {_playerHealth}，剩余 {PrayerCountInBag()} 张（原 {prayersBefore}），" +
                  $"恢复特效 {_outcomes?.ActiveEffects ?? 0} 个");
 
+        // 复活之后必须还能出招：控制器在运行时里，请求要能真的开起来。
+        var prayerAttack = AttackProbe();
+        ok &= prayerAttack == "started";
+        GD.Print($"[defeatcheck] 复活后普攻：{prayerAttack}");
+
         // 三、再死一次，这次退回检查点：会话整份回退，圣文也回到记录时的数量。
         // 实机里死亡淡出（modulate:a → 0）会在面板弹出前放完；自检里补间被暂停停在中途，
         // 手动摆到 0 模拟实机残留，让下面的断言真的能抓到「可见但全透明」。
@@ -4333,6 +4371,14 @@ public partial class WorldScene : Node2D
         ok &= _player.Modulate.A > 0.99f;
         GD.Print($"[defeatcheck] 返回检查点：地图 {_map.Id}，生命 {_playerHealth}，圣文 {PrayerCountInBag()} 张，" +
                  $"模型可见 {_player.Visible}，透明度 {_player.Modulate.A:F2}");
+
+        // 回检查点等于整份战斗世界重建：主角的控制器要重新登记进新的运行时，
+        // 否则按攻击键只会拿到 "no-target"（表现就是「重生之后不能普攻」）。
+        // 正式流程里这一句由 _PhysicsProcess 每帧写（面板收起后 enabled 恢复 true）。
+        CombatRuntime.SetPaused("control", false);
+        var restoreAttack = AttackProbe();
+        ok &= restoreAttack == "started";
+        GD.Print($"[defeatcheck] 回检查点后普攻：{restoreAttack}");
 
         GD.Print(ok ? "[defeatcheck] 通过" : "[defeatcheck] 失败");
         GetTree().Quit(ok ? 0 : 1);
@@ -8696,6 +8742,15 @@ public partial class WorldScene : Node2D
     {
         _combatRuntime?.Dispose();
         _combatRuntime = null;
+
+        // 主角控制器与托管 AI 都登记在**旧的那份**运行时上（原版整体重建 world-combat 时
+        // 连 heroAi 一起重建）。运行时 Dispose 会清空控制器表，而 EnsurePlayerCombat 见到
+        // _playerCombat 非空就早退——不在这里一并作废的话，新运行时里根本没有主角，
+        // 按攻击键只会拿到 "no-target"，表现就是读档/回检查点复活后不能普攻。
+        // 攻击规则也一并丢掉：回退到检查点后手里的武器可能不是死前那一把。
+        _playerCombat = null;
+        _playerAttack = null;
+        _heroAi = null;
     }
 
     /// <summary>
