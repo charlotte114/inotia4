@@ -5391,6 +5391,28 @@ public partial class WorldScene : Node2D
             player.Visual.Play("idle-south");
         }
 
+        // 一次性特效的 screen 层不挂读屏着色器（#61）：读屏要的屏幕拷贝在频繁增删的精灵上
+        // 不稳，错乱的那份会把精灵整块矩形盖到画面上——被攻击时身边的人物与阻挡物「缺一块」。
+        // 常驻图层（人物、火把光晕）仍走读屏：那里的公式差异才是肉眼能看出来的。
+        var swingClip = BattleContent.EffectClip("sword-swing", "south");
+        var swing = swingClip is null ? null : EffectSprite.Create(swingClip, _mapLease!, 0f, 0f);
+        if (swing is null)
+        {
+            ok = false;
+            GD.Print("[layercheck] 找不到 sword-swing／south，特效混合没法验");
+        }
+        else
+        {
+            var effectLayers = swing.GetChildren().OfType<AnimatedSprite2D>().ToArray();
+            var anyScreenShader = effectLayers.Any(layer => ScreenBlend.IsScreen(layer.Material));
+            var anyAdd = effectLayers.Any(layer =>
+                layer.Material is CanvasItemMaterial { BlendMode: CanvasItemMaterial.BlendModeEnum.Add });
+            ok &= effectLayers.Length > 0 && !anyScreenShader && anyAdd;
+            GD.Print($"[layercheck] 特效 screen 层：{effectLayers.Length} 层，" +
+                     $"读屏着色器 {(anyScreenShader ? "有（错）" : "无")}，加法近似 {(anyAdd ? "有" : "无（错）")}");
+            swing.QueueFree();
+        }
+
         GD.Print($"[layercheck] 多层人物片段可用={ok}");
         GetTree().Quit(ok ? 0 : 1);
     }

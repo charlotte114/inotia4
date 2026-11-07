@@ -30,6 +30,9 @@ public static class ScreenBlend
     void fragment() {
         // 片元里的 COLOR 已经是「贴图 × 顶点色（含 modulate）」，别再乘一次 TEXTURE。
         vec4 source = COLOR;
+        // 全透明的地方直接扔掉：不写就什么都不改，写上去反而要依赖屏幕拷贝正确。
+        // 精灵的矩形边框常常整片透明，留着写会把拷贝出错的范围一起盖到画面上。
+        if (source.a <= 0.001) discard;
         vec3 backdrop = texture(screen_texture, SCREEN_UV).rgb;
         vec3 lit = 1.0 - (1.0 - backdrop) * (1.0 - source.rgb);
         COLOR = vec4(mix(backdrop, lit, source.a), 1.0);

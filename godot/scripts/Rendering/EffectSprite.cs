@@ -118,8 +118,12 @@ public partial class EffectSprite : Node2D
     /// <summary>
     /// 混合方式到 Godot 材质的映射，与人物图层共用一张表
     /// （原版 <c>blend-modes.ts</c> 也是人物、景物与特效共用）。
+    ///
+    /// 特效精灵一律按「一次性」取材质：<c>screen</c> 层退回加法近似而不读屏。
+    /// 读屏着色器的屏幕拷贝在频繁增删的精灵上不稳（#61／#77 两次实测），
+    /// 错乱的那一份会把精灵整块矩形盖在画面上，表现为身边的人物与物体缺一块。
     /// </summary>
-    private static Material? MaterialFor(string blend) => BlendMaterials.For(blend);
+    private static Material? MaterialFor(string blend) => BlendMaterials.For(blend, transient: true);
 
     public override void _Process(double delta)
     {
