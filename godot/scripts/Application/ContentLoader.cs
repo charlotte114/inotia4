@@ -278,6 +278,7 @@ public sealed class ContentLoader
 		UiShape.ValidateStoryInterface(ReadRaw("content/story-interface.json"));
 		BattleShape.ValidateBattle(ReadRaw("content/battle.json"));
 		WardrobeShape.ValidateWardrobe(ReadRaw("content/wardrobe.json"));
+		CampaignShape.ValidateCampaign(ReadRaw("content/campaign.json"));
 		ContentValidation.ValidateItemSkills(items, skills);
 		ContentValidation.ValidateShops(shops, items, world);
 		ContentValidation.ValidateCharacterStats(stats, items, skills);

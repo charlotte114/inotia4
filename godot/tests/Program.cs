@@ -9848,6 +9848,111 @@ run.Case("内容形状校验：战斗与换装的坏档能报在具体路径上"
     run.Throws(() => WardrobeShape.ValidateWardrobe(wardrobe), "部件变换无效", "部件透明度越界");
 });
 
+run.Case("内容形状校验：剧情目录的坏档与坏图能报在具体路径上", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    JsonNode Load() => JsonNode.Parse(
+        File.ReadAllText(Path.Combine(root, "content", "campaign.json")))!;
+
+    // 真实内容先过一遍：形状 + 结构断言 + 节点图校验。
+    CampaignShape.ValidateCampaign(Load());
+
+    // 任务缺必填字段、提示指向不存在的任务。
+    var campaign = Load();
+    var quest = (JsonObject)((JsonArray)campaign["quests"]!)[0]!;
+    quest.Remove("progressText");
+    run.Throws(() => CampaignShape.ValidateCampaign(campaign),
+        $"campaign.quests[0].progressText", "任务缺必填字段");
+
+    campaign = Load();
+    var popupScript = (JsonObject)campaign["scripts"]!.AsObject().First().Value!;
+    run.Throws(() =>
+    {
+        var node = (JsonObject)popupScript["nodes"]![0]!;
+        ((JsonArray)node["presentation"]!).Add(new JsonObject
+        {
+            ["type"] = "quest-popup", ["kind"] = "start", ["quest"] = "no-such-quest",
+        });
+        CampaignShape.ValidateCampaign(campaign);
+    }, "提示任务不存在", "提示任务不存在");
+
+    // 演出动作类型写错、并行动作重复控制同一个人。
+    campaign = Load();
+    run.Throws(() =>
+    {
+        var script = (JsonObject)campaign["scripts"]!["event-1"]!;
+        var node = script["nodes"]!.AsArray().OfType<JsonObject>()
+            .First(n => n["id"]!.GetValue<string>() == "scene-2");
+        ((JsonObject)((JsonArray)node["presentation"]!)[0]!)["type"] = "dance";
+        CampaignShape.ValidateCampaign(campaign);
+    }, "未定义演出动作 dance", "演出动作类型写错");
+
+    campaign = Load();
+    run.Throws(() =>
+    {
+        var script = (JsonObject)campaign["scripts"]!["event-1"]!;
+        var node = script["nodes"]!.AsArray().OfType<JsonObject>()
+            .First(n => n["id"]!.GetValue<string>() == "scene-2");
+        var parallel = (JsonObject)((JsonArray)node["presentation"]!).AsArray()
+            .OfType<JsonObject>().First(action => action["type"]!.GetValue<string>() == "parallel");
+        ((JsonArray)parallel["actions"]!).Add(((JsonArray)parallel["actions"]!)[0]!.DeepClone());
+        CampaignShape.ValidateCampaign(campaign);
+    }, "并行动作重复控制同一个人物或镜头", "并行动作重复控制");
+
+    // 命令引用不存在的任务。
+    campaign = Load();
+    run.Throws(() =>
+    {
+        var script = (JsonObject)campaign["scripts"]!.AsObject().First().Value!;
+        var node = (JsonObject)script["nodes"]![0]!;
+        ((JsonArray)node["commands"]!).Add(new JsonObject
+        {
+            ["type"] = "quest", ["command"] = new JsonObject { ["type"] = "accept", ["quest"] = "no-such-quest" },
+        });
+        CampaignShape.ValidateCampaign(campaign);
+    }, "命令任务不存在 no-such-quest", "命令任务不存在");
+
+    // 节点图：节点重复、入口缺失、分支出口指向不存在的选项值。
+    campaign = Load();
+    run.Throws(() =>
+    {
+        var script = (JsonObject)campaign["scripts"]!.AsObject().First().Value!;
+        var nodes = (JsonArray)script["nodes"]!;
+        nodes.Add(nodes[0]!.DeepClone());
+        CampaignShape.ValidateCampaign(campaign);
+    }, "节点重复或为空", "节点重复");
+
+    campaign = Load();
+    run.Throws(() =>
+    {
+        var script = (JsonObject)campaign["scripts"]!.AsObject().First().Value!;
+        script["entry"] = "no-such-node";
+        CampaignShape.ValidateCampaign(campaign);
+    }, "入口不存在", "入口缺失");
+
+    campaign = Load();
+    run.Throws(() =>
+    {
+        foreach (var (_, script) in (JsonObject)campaign["scripts"]!)
+        foreach (var node in (JsonArray)script!["nodes"]!)
+        {
+            var exit = node!["exit"] as JsonObject;
+            if (exit?["type"]?.GetValue<string>() != "choice") continue;
+            var cases = (JsonObject)exit["cases"]!;
+            var key = cases.First().Key;
+            var target = cases[key];
+            cases.Remove(key);
+            cases["no-such-option"] = target;
+            CampaignShape.ValidateCampaign(campaign);
+            return;
+        }
+
+        throw new InvalidOperationException("内容里没有带分支出口的节点");
+    }, "选项与分支出口不匹配", "分支出口指向不存在的选项");
+});
+
 run.Case("内容关系校验：真实内容全部通过，改坏一处能报出来", () =>
 {
     var root = FindContentRoot();

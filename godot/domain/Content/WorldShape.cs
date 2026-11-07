@@ -21,7 +21,7 @@ namespace InotiaStory.Domain.Content;
 /// </summary>
 public static class WorldShape
 {
-    private static readonly string[] Facings = ["north", "south", "east", "west"];
+    internal static readonly string[] Facings = ["north", "south", "east", "west"];
 
     private static readonly string[] ExitFacings = ["north", "south", "east", "west", "any"];
 
@@ -37,7 +37,7 @@ public static class WorldShape
     private static readonly ShapeCheck ExitFacing = OneOf(ExitFacings);
 
     /// <summary>矩形：位置可以是任意有限数，尺寸必须为正。</summary>
-    private static readonly Dictionary<string, ShapeCheck> BoxFields = Fields(
+    internal static readonly Dictionary<string, ShapeCheck> BoxFields = Fields(
         ("x", Number), ("y", Number), ("width", Positive), ("height", Positive));
 
     private static readonly ShapeCheck Box = Object(BoxFields);
@@ -75,10 +75,13 @@ public static class WorldShape
         ("headAnchor", Optional(Object(Fields(("x", Number), ("y", Number)))))));
 
     /// <summary>剧情条件；<c>all</c>／<c>any</c>／<c>not</c> 递归回自己。</summary>
-    private static readonly ShapeCheck Condition = BuildCondition();
+    internal static readonly ShapeCheck Condition = BuildCondition();
 
-    /// <summary>地图上的一处摆放。出现判定与降级都在这里，掷骰在运行时。</summary>
-    private static readonly ShapeCheck MapEntity = Object(Merge(
+    /// <summary>
+    /// 一处摆放的字段表：身份（id＋条件）加身体（外观、站位、出现判定）。地图文件与
+    /// 剧情目录共用同一份——剧情摆放只是在它前面再拼 <c>map</c>／<c>facing</c>。
+    /// </summary>
+    internal static readonly Dictionary<string, ShapeCheck> EntityFields = Merge(
         Fields(("id", Text), ("condition", Optional(Condition))),
         Fields(
             ("actor", Text),
@@ -93,14 +96,20 @@ public static class WorldShape
             ("afterInteractScript", Optional(Text)),
             ("appear", Optional(Object(Fields(("atMost", DiceFace))))),
             ("downgrade", Optional(Object(Fields(("atLeast", DiceFace), ("actor", Text))))),
-            ("spring", Optional(Flag)))));
+            ("spring", Optional(Flag))));
 
-    /// <summary>敌人的一处刷怪点；这张表在剧情遭遇里也被复用（那边多 <c>map</c> 等字段）。</summary>
-    private static readonly ShapeCheck EnemySpawn = Object(Fields(
+    /// <summary>地图上的一处摆放。出现判定与降级都在这里，掷骰在运行时。</summary>
+    private static readonly ShapeCheck MapEntity = Object(EntityFields);
+
+    /// <summary>敌人刷怪点的字段表；剧情遭遇与任务敌人也在它前面拼字段。</summary>
+    internal static readonly Dictionary<string, ShapeCheck> EnemySpawnFields = Fields(
         ("respawn", Optional(NeverRespawn)),
         ("id", Text), ("enemyId", Text), ("x", Number), ("y", Number),
         ("tierLevel", Optional(Count)),
-        ("breakableEligible", Optional(Flag))));
+        ("breakableEligible", Optional(Flag)));
+
+    /// <summary>敌人的一处刷怪点；这张表在剧情遭遇里也被复用（那边多 <c>map</c> 等字段）。</summary>
+    private static readonly ShapeCheck EnemySpawn = Object(EnemySpawnFields);
 
     /// <summary>出口：矩形、目标图、落点与两侧朝向。</summary>
     private static readonly ShapeCheck Exit = Object(Merge(Fields(

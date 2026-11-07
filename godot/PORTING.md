@@ -2049,7 +2049,7 @@ C# 的 `Regroup()` 是带缺省实现的接口成员（no-op），收拢兜底�
 shadow-forest-west (216,168)；用玩家存档跑 `--exitdiagnose` 也在第一帧完成切图。
 回归：storyblockcheck／autoplay／storycheck／enemy／attack／ally／save／switch／continue 全过，270 域测试全绿。
 
-## 本轮：内容形状校验收官（对照 `content-validation.ts` 的 `battle`／`wardrobe` 两张表）
+## 本轮：内容形状校验·战斗与换装（对照 `content-validation.ts` 的 `battle`／`wardrobe` 两张表）
 
 **为什么是它们**：战斗与换装写错字段的表现都在「数值怪怪的」这一层——普攻缺 `cycleFrames`
 就永不挥刀、增益的 `tickMs` 与 `simulationFrames` 对不上就早一拍结束、换装部件纹理写错一笔
@@ -2084,6 +2084,40 @@ Godot --headless --path godot -- --validatecontent                 # 通过，26
 双持出手顺序颠倒、部件透明度越界。回归 `--autoplay --exitcheck` 切图正常。
 
 **剩余**：`shape()` 只剩 `campaign`（剧情目录）一份，以及不在迁移范围的调试现场目录。
+
+## 本轮：内容形状校验整体收官（对照 `content-validation.ts` 的 `campaign` 表）
+
+**为什么值得做**：剧情内容是三棵递归树（条件、命令、演出）加一张节点图，写错的表现是
+「走到那一步没反应」「条件永远不成立」「剧本演到一半没有下一节点」——运行时多半静默
+跳过，反查不到字段。原版在构建期全部拒掉。
+
+**修复**（`domain/Content/CampaignShape.cs`）：
+
+- 三棵递归树逐表搬：条件（复用 `WorldShape.Condition`）；世界命令 17 种、游戏命令 20 种、
+  任务命令 5 种；演出 22 种动作——`parallel` 递归查重（并行动作不能重复控制同一个人或
+  镜头）并拒绝内嵌切图（切图必须串行）。
+- 摆放与刷怪点复用 `WorldShape` 的字段表：剧情摆放是地图摆放的身体前面拼 `map`／`facing`，
+  任务敌人是刷怪点前面拼归属任务与奖励——地图与剧情共用一份定义，不重复维护。
+- `parseCampaign` 断言：任务分组不重不空、目标唯一、`itemCompletion` 穿戴例外只用于物品
+  目标、条件引用有来源（任务／事件／选择／标记／世界键 `region:<事件id>`）、区域事件带
+  地图与矩形、交互对象存在、交互剧情存在、任务前置强依赖闭包无循环。
+- `validateStoryGraph`：节点唯一、入口存在、出口目标可达、选择表现与分支出口一一对应
+  （分支不能空、waitEncounter 的结果不能空）、事件脚本存在，最后是终止性闭包——
+  每个节点都要能到达结束／延期／战斗等待，封死的循环剧情推不进。
+
+**验证**：
+
+```bash
+dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj   # 307 通过 / 0 失败
+Godot --headless --path godot -- --validatecontent                 # 通过，3046 ms
+```
+
+领域测试新增 8 条反证（改真实剧情包再跑）：任务缺字段、提示任务不存在、演出动作类型
+写错、并行动作重复控制、命令任务不存在、节点重复、入口缺失、分支出口错位。
+回归：`--autoplay --exitcheck`、`--defeatcheck` 通过。
+
+**至此内容形状校验全部完成**：`--validatecontent` 现在等于原版 `validate-content.mjs` 的
+形状＋关系两道闸（唯 debugStory 调试现场表不校验，调试工具链不在迁移范围）。
 
 ## 本轮：内容形状校验（对照 `content-validation.ts` 的 `shape()`／`object()`：世界、地图、八份目录）
 
