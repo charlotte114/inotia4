@@ -373,10 +373,22 @@ public partial class StoryStage : Node2D
     /// <summary>
     /// 把一个剧情别名绑到某个舞台演员实例（原版 <c>bind</c>）：
     /// 之后按这个别名的 <c>face</c>／<c>pose</c> 操作的都是这个实例。
+    ///
+    /// 一名演员只能被一个别名占用。两个别名指向同一实例时，后者的走位／显隐会作用到
+    /// 前者的演员身上（原版在这里直接抛「剧情演员重复绑定」）。这里不让绑定生效并留一条
+    /// 日志——内容是死的，让整幕停在一个错字上不值得，但错必须能被看见。
     /// </summary>
     public void BindAlias(string alias, string instanceKey)
     {
         if (alias.Length == 0 || instanceKey.Length == 0) return;
+
+        foreach (var (other, key) in _aliases)
+        {
+            if (other == alias || key != instanceKey) continue;
+            GD.PushWarning($"[stage] 剧情演员重复绑定：{alias} 与 {other} 指向 {instanceKey}");
+            return;
+        }
+
         _aliases[alias] = instanceKey;
     }
 

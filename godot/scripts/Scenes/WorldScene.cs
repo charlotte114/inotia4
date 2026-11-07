@@ -129,7 +129,9 @@ public partial class WorldScene : Node2D
     /// <summary>键位编辑器（原版 <c>ControlLayoutEditor</c>）。</summary>
     private ControlLayoutEditor? _layoutEditor;
     private Label _hudNotice = null!;
-    private ulong _hudNoticeUntilMs;
+
+    /// <summary>提示还剩多少毫秒；归零收起（原版 <c>InstantMessage.remainingMs</c>）。</summary>
+    private long _hudNoticeRemainingMs;
     private BagPanel? _bagPanel;
     private ShopPanel? _shopPanel;
     private CraftingPanel? _craftPanel;
@@ -462,6 +464,70 @@ public partial class WorldScene : Node2D
     private Vec2? PartyLanding(CollisionBox box, PartyAllyNode moving) =>
         PartyPlacement.ChoosePartyLanding(Navigation, NavigationShape.Of(box), _position,
             new NavigationIgnore(moving, Party: true));
+
+    /// <summary>
+    /// 剧情正常交还操作权后，把被剧情障碍或战斗留在远处的佣兵、友方召唤物收拢到主角身边
+    /// （原版 <c>world-combat.ts</c> 的 <c>settleFriendlyUnitsAroundHero</c>）。
+    ///
+    /// 只动「离得远」或「当前站位站不住」的单位：正在出手、正在追敌、待结算阵亡的一概不碰。
+    /// 取消演出、换图、回滚和开菜单本来就走各自的快照／落位路径，这里不重复移动。
+    /// </summary>
+    private void SettleFriendlyUnitsAroundHero()
+    {
+        if (_map is null || _player is null) return;
+        if (_loadingWorld || _storyPlaying || _defeated || _defeatPanel is { IsOpen: true }) return;
+        if (!CanControl() || _pendingDefeats.Count > 0) return;
+
+        foreach (var ally in _allies.ToList())
+        {
+            if (!GodotObject.IsInstanceValid(ally.Node) || ally.Fallen) continue;
+            if (_party is { } party && !party.Alive(ally.MemberId)) continue;
+            if (ally.Ai.ActionState() != CombatState.Idle || ally.Ai.SelectedTargetId() is not null) continue;
+            var allyPosition = new Vec2(ally.Node.Position.X, ally.Node.Position.Y);
+            if (!ShouldSettleFriendly(allyPosition, ally.Node.Definition.Collision, ally.Node)) continue;
+            if (PartyLanding(ally.Node.Definition.Collision, ally.Node) is not { } landing) continue;
+
+            ally.Ai.Cancel();
+            ally.Node.TeleportTo(new Vector2(landing.X, landing.Y));
+            var idle = "idle-" + ally.Node.Facing;
+            if (ally.Node.Definition.HasClip(idle)) ally.Node.Visual.Play(idle);
+        }
+
+        foreach (var enemy in _enemies.ToList())
+        {
+            if (!GodotObject.IsInstanceValid(enemy) || enemy.Dead || !enemy.Visible) continue;
+            // 只收主人一方的召唤物（原版 memberOf(summonedBy)：主角与队伍成员都算）。
+            if (enemy.SummonedBy is not { } owner || !PartySideOf(owner)) continue;
+            if (_pendingDefeats.Contains(enemy.CombatId)) continue;
+            // 寿命到点的召唤物正在走消失流程，不要把它拽回来。
+            if (enemy.SummonRemainingMs is <= 0) continue;
+            if (enemy.SummonAi is { } summonAi && summonAi.ActionState() != FriendlySummonAiState.Idle) continue;
+            var enemyPosition = new Vec2(enemy.Position.X, enemy.Position.Y);
+            if (!ShouldSettleFriendly(enemyPosition, enemy.Definition.Collision, enemy)) continue;
+
+            var shape = NavigationShape.Of(enemy.Definition.Collision);
+            var landing = PartyPlacement.ChoosePartyLanding(Navigation, shape, _position,
+                new NavigationIgnore(enemy, Party: true));
+            if (landing is not { } spot) continue;
+
+            enemy.SummonAi?.Cancel();
+            enemy.HaltMotion();
+            enemy.TeleportTo(new Vector2(spot.X, spot.Y));
+            var idle = "idle-" + enemy.Facing;
+            if (enemy.Definition.HasClip(idle)) enemy.Visual.Play(idle);
+        }
+    }
+
+    /// <summary>
+    /// 这个单位要不要收拢（原版 <c>shouldSettleFriendly</c>）：离主角超过 64 像素，
+    /// 或者脚下的地形／占位已经不成立（被剧情障碍堵住、被新立起来的实体压住）。
+    /// </summary>
+    private bool ShouldSettleFriendly(Vec2 position, CollisionBox box, object key)
+    {
+        if ((position - _position).Length > 64f) return true;
+        if (!Navigation.TerrainFree(position)) return true;
+        return !Navigation.CanPlaceBody(NavigationShape.Of(box), position, new NavigationIgnore(key, Party: true));
+    }
 
     /// <summary>
     /// 落点修正（原版 <c>placeAll</c> 的 correction 段）：目标点站不住时就近换一个。
@@ -1878,6 +1944,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--exitcheck") >= 0) BeginExitCheck();
         if (Array.IndexOf(arguments, "--interactcheck") >= 0) BeginInteractCheck();
         if (Array.IndexOf(arguments, "--allycheck") >= 0) BeginAllyCheck();
+        if (Array.IndexOf(arguments, "--settlecheck") >= 0) BeginSettleCheck();
         if (Array.IndexOf(arguments, "--overheadcheck") >= 0) BeginOverheadCheck();
         if (Array.IndexOf(arguments, "--soundcheck") >= 0) BeginSoundCheck();
         if (Array.IndexOf(arguments, "--defercheck") >= 0) BeginDeferCheck();
@@ -1917,6 +1984,8 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--conditioncheck") >= 0) RunConditionCheck();
         if (Array.IndexOf(arguments, "--reactioncheck") >= 0) RunReactionCheck();
         if (Array.IndexOf(arguments, "--layercheck") >= 0) RunLayerCheck();
+        if (Array.IndexOf(arguments, "--turncheck") >= 0) RunTurnCheck();
+        if (Array.IndexOf(arguments, "--noticecheck") >= 0) RunNoticeCheck();
         if (Array.IndexOf(arguments, "--colorcheck") >= 0) RunColorCheck();
         if (Array.IndexOf(arguments, "--wardrobecheck") >= 0) RunWardrobeCheck();
         if (Array.IndexOf(arguments, "--stageoutfit") >= 0) RunStageOutfitCheck();
@@ -2711,6 +2780,77 @@ public partial class WorldScene : Node2D
         // 配 --shot 时留在世界里，交给倒计时截图（截图里应该看得到两人的头顶条）。
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--shot") >= 0) return;
         GetTree().Quit(0);
+    }
+
+    /// <summary>
+    /// 剧情收尾收拢自检（<c>--settlecheck</c>）：把伙伴扔到远处，验证
+    /// <see cref="SettleFriendlyUnitsAroundHero"/> 会把它拉回主角身边；已经站好的不动。
+    /// </summary>
+    private async void BeginSettleCheck()
+    {
+        var definitionId = _loader.Companions.Definitions
+            .FirstOrDefault(pair => pair.Value.SourceOrDefault == "story").Key;
+        if (definitionId is null)
+        {
+            GD.Print("[settlecheck] 内容里没有伙伴定义");
+            GetTree().Quit(1);
+            return;
+        }
+
+        _party?.JoinStory(definitionId);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        SyncAllies();
+
+        var ally = _allies.FirstOrDefault();
+        if (ally is null)
+        {
+            GD.Print("[settlecheck] 伙伴实体没有上场");
+            GetTree().Quit(1);
+            return;
+        }
+
+        // 挑一个离主角足够远（>64 的收拢门槛）、脚下站得住的点：收拢该把它拉回来。
+        Vec2? far = null;
+        var directions = new[] { (1f, 0f), (-1f, 0f), (0f, 1f), (0f, -1f) };
+        foreach (var (dx, dy) in directions)
+        {
+            for (var offset = 160f; offset <= 520f && far is null; offset += 8f)
+            {
+                var candidate = new Vec2(_position.X + dx * offset, _position.Y + dy * offset);
+                var snapped = NearestSummonSpot(candidate, ally.Node.Definition.Collision);
+                if (snapped is null || GoalQuery.Distance(snapped.Value, _position) < 160f) continue;
+                far = snapped;
+            }
+            if (far is not null) break;
+        }
+
+        if (far is not { } spot)
+        {
+            GD.Print("[settlecheck] 主角周围找不到 160px 外的合法落点");
+            GetTree().Quit(1);
+            return;
+        }
+
+        // AI 不能处在追击／出手里，否则收拢按原版规则会让开。
+        ally.Ai.Cancel();
+        ally.Node.Position = new Vector2(spot.X, spot.Y);
+        var before = DistanceToPlayer(ally);
+
+        SettleFriendlyUnitsAroundHero();
+        var after = DistanceToPlayer(ally);
+
+        // 第二遍：已经站好的不该再被挪动（原版 shouldSettleFriendly 的负例）。
+        var settledPosition = ally.Node.Position;
+        SettleFriendlyUnitsAroundHero();
+        var stillThere = ally.Node.Position.DistanceTo(settledPosition) < 0.5f;
+
+        var ok = before > 64f && after <= 64f && stillThere;
+        GD.Print($"[settlecheck] 伙伴在 {before:F0}px 外 → 收拢后 {after:F0}px（应 ≤64）；" +
+                 $"第二遍不再挪动={stillThere} → {(ok ? "通过" : "失败")}");
+        GetTree().Quit(ok ? 0 : 1);
+
+        float DistanceToPlayer(PartyAlly target) =>
+            GoalQuery.Distance(new Vec2(target.Node.Position.X, target.Node.Position.Y), _position);
     }
 
     /// <summary>
@@ -4544,8 +4684,12 @@ public partial class WorldScene : Node2D
         var target = FindStandable(_grid, new Vec2(home.X + 240f, home.Y));
         TeleportPlayer(target, "south");
         var landed = _player.Position;
-        var landingError = new Vec2(landed.X - target.X, landed.Y - target.Y).Length;
-        if (landingError > 1f) problems.Add($"瞬移落点偏了 {landingError:F1} 像素");
+        // 比的是「画面位置 = 会话逻辑位置」，不是「画面位置 = 请求的那个点」：
+        // 落点上站着人时 TeleportPlayer 会按 placeAll 的口径就地让开（原版主角是 displaceable），
+        // 让开是有意的。插帧要保证的只是瞬时到位、不滑行。
+        var landingError = new Vec2(landed.X - _position.X, landed.Y - _position.Y).Length;
+        var requestedOffset = new Vec2(landed.X - target.X, landed.Y - target.Y).Length;
+        if (landingError > 1f) problems.Add($"瞬移后画面与会话位置差了 {landingError:F1} 像素");
         if (_player.PhysicsInterpolationMode == Node.PhysicsInterpolationModeEnum.Off)
             problems.Add("瞬移之后主角节点丢了插帧模式");
 
@@ -4559,7 +4703,8 @@ public partial class WorldScene : Node2D
         TeleportPlayer(home, "south");
         foreach (var problem in problems) GD.Print($"[interpcheck] 问题：{problem}");
         GD.Print($"[interpcheck] 物理插帧={(enabled ? "开" : "关")}、镜头={_camera.PhysicsInterpolationMode}、" +
-                 $"主角={_player.PhysicsInterpolationMode}；瞬移落点误差 {landingError:F2} 像素，" +
+                 $"主角={_player.PhysicsInterpolationMode}；瞬移后画面与会话差 {landingError:F2} 像素" +
+                 $"（落点被就地让开 {requestedOffset:F2} 像素），" +
                  $"走 10 步后位置漂移 {drift:F2} 像素");
         GD.Print(problems.Count == 0 ? "[interpcheck] 通过" : "[interpcheck] 失败");
         GetTree().Quit(problems.Count == 0 ? 0 : 1);
@@ -4898,6 +5043,116 @@ public partial class WorldScene : Node2D
     /// 多层人物片段自检（原版 <c>characters.ts</c> 的图层容器）：
     /// 挑几只层数大于一的怪，确认每层都建出来、帧号同步、混合方式按内容来。
     /// </summary>
+    /// <summary>
+    /// 屏幕即时提示自检（<c>--noticecheck</c>）：位置、寿命、末段台阶淡出、被界面挡住时不出画。
+    /// 逐帧推进用固定步长直接喂 <see cref="TickHudNotice"/>，不依赖引擎时钟，结果可复现。
+    /// </summary>
+    private void RunNoticeCheck()
+    {
+        var problems = new List<string>();
+        var size = GetViewportRect().Size;
+        var (x, y) = InstantMessages.Point(size.X, size.Y);
+
+        ShowHudNotice("法力不足");
+        var position = _hudNotice.Position;
+        if (MathF.Abs(position.Y - y) > 1f) problems.Add($"纵向 {position.Y:F0}，应为 {y:F0}（三成屏高）");
+        if (MathF.Abs(position.X + 280f - x) > 1f) problems.Add($"横向中心 {position.X + 280f:F0}，应为 {x:F0}");
+
+        // 对白／选项／任务弹窗遮住的那些帧不画，但计时照走。
+        _choice.Visible = true;
+        TickHudNotice(60f);
+        var hiddenByChoice = !_hudNotice.Visible;
+        _choice.Visible = false;
+        if (!hiddenByChoice) problems.Add("选项面板在前面时仍然在画");
+
+        ShowHudNotice("法力不足");
+
+        // 30 个逻辑帧的寿命：前 26 帧全不透明，最后四帧 0.75／0.5／0.25，然后收起。
+        var alphas = new List<float>();
+        for (var step = 0; step < 32 && _hudNotice.Visible; step += 1)
+        {
+            TickHudNotice(60f);
+            alphas.Add(_hudNotice.Visible ? _hudNotice.Modulate.A : 0f);
+        }
+
+        // 最后一项 0 就是「这一帧收起了」。前 26 帧全不透明，末四帧按台阶降。
+        var expected = new[] { 1f, 0.75f, 0.5f, 0.25f, 0f };
+        var tail = alphas.Skip(Math.Max(0, alphas.Count - expected.Length)).ToArray();
+        if (tail.Length != expected.Length || !tail.SequenceEqual(expected))
+            problems.Add($"末段透明度 {string.Join("／", tail.Select(value => value.ToString("F2")))}，" +
+                         $"应为 {string.Join("／", expected.Select(value => value.ToString("F2")))}");
+        if (_hudNotice.Visible) problems.Add("时间到了还在画");
+
+        GD.Print($"[noticecheck] 落点 ({position.X + 280f:F0},{position.Y:F0}) 应 ({x:F0},{y:F0})；" +
+                 $"选项在前面时收起={hiddenByChoice}；末段透明度 " +
+                 $"{string.Join("／", tail.Select(value => value.ToString("F2")))}；共 {alphas.Count} 帧 → " +
+                 $"{(problems.Count == 0 ? "通过" : "失败")}");
+        foreach (var problem in problems) GD.Print($"[noticecheck] {problem}");
+
+        GetTree().Quit(problems.Count == 0 ? 0 : 1);
+    }
+
+    /// <summary>
+    /// 转向自检（<c>--turncheck</c>）：走→走之间换动作要接上「当前停在哪一帧、这一帧走了多少」。
+    /// 原版 <c>setCharacterClip</c> 把 <c>startFrame</c> 与 <c>anims.accumulator</c> 一起带过去；
+    /// 不接就会看到走路循环在转身那一瞬间跳回第 0 帧重播。待机→行走仍然从第 0 帧起。
+    /// </summary>
+    private void RunTurnCheck()
+    {
+        if (_player is not { } player)
+        {
+            GD.Print("[turncheck] 主角还没建出来");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var ok = true;
+        var visual = player.Visual;
+
+        if (!visual.HasAnimation("walk-south") || !visual.HasAnimation("walk-east"))
+        {
+            GD.Print("[turncheck] 主角缺少行走片段（walk-south／walk-east）");
+            GetTree().Quit(1);
+            return;
+        }
+
+        const int startFrame = 3;
+        const float startProgress = 0.6f;
+        var eastFrames = visual.GetFrameCount("walk-east");
+
+        // 只推画面、不动 CharacterVisual.Frame：这正是真实情形——循环帧是引擎自己在推的，
+        // 显式那根帧号只在战斗逐帧取画面时才更新。转向要接的是画面此刻停在哪一帧。
+        visual.Play("walk-south");
+        foreach (var layer in visual.Layers) layer.SetFrameAndProgress(startFrame, startProgress);
+        visual.Play("walk-east");
+
+        var carriedFrame = visual.Frame;
+        var layerFrame = visual.Layers.Count > 0 ? visual.Layers[0].Frame : -1;
+        var carriedProgress = visual.Layers.Count > 0 ? visual.Layers[0].FrameProgress : -1f;
+        var expectedFrame = startFrame % Math.Max(1, eastFrames);
+
+        var frameOk = carriedFrame == expectedFrame && layerFrame == expectedFrame;
+        var progressOk = MathF.Abs(carriedProgress - startProgress) < 0.05f;
+        ok &= frameOk && progressOk;
+
+        GD.Print($"[turncheck] 走南第 {startFrame} 帧（帧内 {startProgress:F2}）→ 走东：" +
+                 $"帧号 {carriedFrame}（层 {layerFrame}，应为 {expectedFrame}），" +
+                 $"帧内 {carriedProgress:F2} → {(frameOk && progressOk ? "接上了" : "丢了进度")}");
+
+        // 待机→行走不保留帧号：那一步本来就是「重新起步」。
+        visual.Play("walk-south");
+        foreach (var layer in visual.Layers) layer.SetFrameAndProgress(startFrame, startProgress);
+        visual.Play("idle-south");
+        var idleFrame = visual.Frame;
+        var idleOk = idleFrame == 0;
+        ok &= idleOk;
+        GD.Print($"[turncheck] 走南第 {startFrame} 帧 → 待机：帧号 {idleFrame}（应为 0）");
+
+        visual.Play("idle-south");
+        GD.Print($"[turncheck] 通过={(ok ? "是" : "否")}");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
     private void RunLayerCheck()
     {
         var ok = true;
@@ -6311,8 +6566,8 @@ public partial class WorldScene : Node2D
         if (CanControl()) CollectGroundLoot();
         SyncGroundLoot();
 
-        // 即时提示到点淡出（原版 ui.showInstant 的 toast）。
-        if (_hudNotice.Visible && Time.GetTicksMsec() > _hudNoticeUntilMs) _hudNotice.Visible = false;
+        // 即时提示到点淡出（原版 INSTANTMSG_Draw 的台阶透明度）。
+        TickHudNotice((float)(delta * 1000.0));
 
         string BagHud() => _bagPanel is { IsOpen: true } || _shopPanel is { IsOpen: true } ||
                            _craftPanel is { IsOpen: true } || _skillPanel is { IsOpen: true } ||
@@ -6589,12 +6844,64 @@ public partial class WorldScene : Node2D
         });
     }
 
-    /// <summary>屏幕下方的即时提示（原版 <c>app.ui.showInstant</c>），2.5 秒后由帧循环收掉。</summary>
+    /// <summary>
+    /// 屏幕即时提示（原版 <c>app.ui.showInstant</c>）：活 30 个逻辑帧，末段台阶淡出，
+    /// 位置与透明度规则见 <see cref="InstantMessages"/>。
+    /// </summary>
     private void ShowHudNotice(string message)
     {
         _hudNotice.Text = message;
+        _hudNoticeRemainingMs = InstantMessages.DurationMs;
+        PlaceHudNotice();
+        _hudNotice.Modulate = Colors.White;
         _hudNotice.Visible = true;
-        _hudNoticeUntilMs = Time.GetTicksMsec() + 2500;
+    }
+
+    /// <summary>把提示条摆到「水平居中、纵向三成屏高」的落点上（原版 <c>instantMessagePoint</c>）。</summary>
+    private void PlaceHudNotice()
+    {
+        var size = GetViewportRect().Size;
+        var (x, y) = InstantMessages.Point(size.X, size.Y);
+        const float halfWidth = 280f;
+        _hudNotice.OffsetLeft = x - halfWidth;
+        _hudNotice.OffsetRight = x + halfWidth;
+        _hudNotice.OffsetTop = y;
+        _hudNotice.OffsetBottom = y + 40f;
+    }
+
+    /// <summary>
+    /// 即时提示的逐帧推进：扣时间 → 按剩余帧数取透明度 → 到点收起。
+    /// 对白、选项、任务弹窗、阵亡与重建黑幕期间不画（原版那些帧画的是事件层界面），
+    /// 但计时照走——提示不是「等你看完再说」，它本来就是一闪而过的一句话。
+    /// </summary>
+    private void TickHudNotice(float deltaMs)
+    {
+        if (_hudNoticeRemainingMs <= 0)
+        {
+            if (_hudNotice.Visible) _hudNotice.Visible = false;
+            return;
+        }
+
+        _hudNoticeRemainingMs -= (long)Math.Round(deltaMs);
+        var alpha = InstantMessages.Alpha(_hudNoticeRemainingMs);
+        if (alpha <= 0f)
+        {
+            _hudNoticeRemainingMs = 0;
+            _hudNotice.Visible = false;
+            return;
+        }
+
+        var blocked = _loadingWorld || _defeated || _defeatPanel is { IsOpen: true } ||
+                      _dialogue.Visible || _choice.Visible || _questPopup.Visible;
+        if (blocked)
+        {
+            _hudNotice.Visible = false;
+            return;
+        }
+
+        PlaceHudNotice();
+        _hudNotice.Modulate = new Color(1f, 1f, 1f, alpha);
+        _hudNotice.Visible = true;
     }
 
     /// <summary>user:// 下的文本读取；文件不存在返回 null（键位/画面/操作偏好的存储端口）。</summary>
@@ -13140,23 +13447,24 @@ public partial class WorldScene : Node2D
                 () => _session.CombatTick);
         layer.AddChild(_statusHud);
 
-        // 快捷物品用不了的即时提示（原版 app.ui.showInstant 的 toast）。
+        // 即时提示（原版 INSTANTMSG_Draw）：水平居中、纵向三成屏高，24 号字，
+        // 最后四帧按 75／50／25 台阶淡出。锚点放在左上角，落点每帧按视口算。
         _hudNotice = new Label
         {
             Name = "HudNotice",
             Visible = false,
             MouseFilter = Control.MouseFilterEnum.Ignore,
             HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Top,
         };
-        _hudNotice.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterBottom);
-        _hudNotice.OffsetTop = -190f;
-        _hudNotice.OffsetBottom = -160f;
-        _hudNotice.OffsetLeft = -260f;
-        _hudNotice.OffsetRight = 260f;
-        _hudNotice.AddThemeFontSizeOverride("font_size", 17);
+        _hudNotice.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopLeft);
+        _hudNotice.OffsetLeft = -280f;
+        _hudNotice.OffsetRight = 280f;
+        _hudNotice.AddThemeFontSizeOverride("font_size", InstantMessages.FontSize);
         _hudNotice.AddThemeColorOverride("font_color", new Color(1f, 0.86f, 0.6f));
-        _hudNotice.AddThemeColorOverride("font_outline_color", new Color(0f, 0f, 0f, 0.9f));
-        _hudNotice.AddThemeConstantOverride("outline_size", 4);
+        _hudNotice.AddThemeColorOverride("font_shadow_color", new Color(0f, 0f, 0f, 0.9f));
+        _hudNotice.AddThemeConstantOverride("shadow_offset_x", 1);
+        _hudNotice.AddThemeConstantOverride("shadow_offset_y", 1);
         layer.AddChild(_hudNotice);
 
         // 顶部中间的地名／对象名条（原版 name-banner）：压在 HUD 文字之上、菜单遮罩之下，
@@ -13470,12 +13778,34 @@ public partial class WorldScene : Node2D
         _storySkip?.Cancel();
     }
 
+    /// <summary>
+    /// 演出接管时挂起队伍动作（原版 <c>world-combat.suspendPartyActions</c>）：
+    /// 取消伙伴的战斗控制器、清掉临时状态、停住移动。剧情会自己摆这些人，
+    /// 留着上一条追敌路径或半截出手，收尾时他们会从剧本摆好的位置上被拽走。
+    ///
+    /// 主角不在这里动：演出期间他的走位全归导演（原版那条 <c>id==='player' &amp;&amp; performing</c>
+    /// 的 continue）。敌人也一样——他们是冻住不是取消，演出照旧站在原处。
+    /// </summary>
+    private void SuspendPartyActions()
+    {
+        foreach (var ally in _allies)
+        {
+            if (!GodotObject.IsInstanceValid(ally.Node)) continue;
+            ally.Ai.Cancel();
+            Conditions.ClearTemporary(ally.MemberId);
+            ally.Node.HaltMotion();
+        }
+    }
+
     private async Task RunStoryLoop()
     {
         var scriptId = _storyOwnerScript ?? _story.ScriptId ?? string.Empty;
 
         _storyPlaying = true;
         _dialogue.AutoAdvance = _autoStory;
+
+        // 队伍动作挂起：演出期间这些人由剧本摆，不能带着旧路径进来（原版 suspendPartyActions）。
+        SuspendPartyActions();
 
         // 本段演出的跳过通道。跳过只松开当前这一句与正在进行的等待，
         // 剧本照常往下演；取消整段播放是另一条路径（原版 signal/skipSignal 之分）。
@@ -13599,6 +13929,9 @@ public partial class WorldScene : Node2D
         // 收尾提交（舞台落位、可能的切图）算一个新的回退点：原版 `project()` 走完就记一次，
         // 玩家在剧情之后挂掉不该退回演出开始前。
         CheckpointStoryWorld();
+        // 剧情把操作权交回来时，把被剧情障碍或战斗留在原地的佣兵、召唤物收拢到主角身边
+        // （原版 main.ts 的 settle → settleStoryPlayback）。
+        SettleFriendlyUnitsAroundHero();
         // 剧本收尾：把正式世界的音轨恢复回去（原版 story-presenter 的 baseline.audio）。
         RestoreStoryAudioBaseline();
         _autoSaver.Request(AutoSaveReason.StoryEvent, (long)Time.GetTicksMsec());
@@ -14160,10 +14493,18 @@ public partial class WorldScene : Node2D
                 return;
 
             case "instant-message":
-                // 跳过期间与对白一样整句略过，否则「跳过」会卡在这条提示上等按键。
+            {
+                // 原版是一条覆盖式的屏幕提示（`showInstant`），不是对话框：不拦按键、不等确认。
                 if (_story.Skipping) return;
-                await _dialogue.ShowAsync(string.Empty, StoryType.Text(item, "text"), true);
+                var notice = StoryType.Text(item, "text");
+                // 连着几条时原版会被同一帧互相盖掉（只看得见最后一条）。这里让上一条放完再上新的：
+                // 时长与样式都照原版，只是不丢句子。
+                if (!_autoStory && _hudNoticeRemainingMs > 0)
+                    await StoryClock.WaitAsync(this, _hudNoticeRemainingMs / 1000.0,
+                        _storySkip?.Token ?? default);
+                ShowHudNotice(notice);
                 return;
+            }
 
             case "wait":
                 if (!_autoStory)

@@ -415,12 +415,30 @@ public partial class CharacterVisual : Node2D
         return !StoryPoses.IsPose(name);
     }
 
-    /// <summary>走→走之间切换时保留当前帧（原版保留帧号与帧内进度）。</summary>
+    /// <summary>
+    /// 走→走之间切换时保留当前帧与帧内进度（原版 <c>setCharacterClip</c>：转向时把
+    /// <c>startFrame</c> 与 <c>anims.accumulator</c> 一起接到新动作上）。
+    ///
+    /// 循环是引擎自己在推的，<see cref="_frame"/>／<see cref="_progress"/> 只在被显式赋值时
+    /// 更新，所以这里必须先读画面此刻停在哪一帧——否则转身会跳回字段里那个旧帧号，
+    /// 走路循环从中间倒回去重播一次。
+    /// </summary>
     private int CarryFrame(string name, ActorClip clip)
     {
         if (!_animation.StartsWith("walk-", StringComparison.Ordinal)) return 0;
         if (!name.StartsWith("walk-", StringComparison.Ordinal)) return 0;
         if (clip.Frames <= 0) return 0;
+
+        if (_layers.Count > 0)
+        {
+            var live = _layers[0];
+            if (live.SpriteFrames.GetFrameCount(LayerAnimation) > 0)
+            {
+                _frame = live.Frame;
+                _progress = live.FrameProgress;
+            }
+        }
+
         return _frame % clip.Frames;
     }
 
