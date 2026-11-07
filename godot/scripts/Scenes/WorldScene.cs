@@ -11281,7 +11281,10 @@ public partial class WorldScene : Node2D
 
     /// <summary>按成员 id 找伙伴节点（原版 <c>combatActor(this.allies,id,actor=>actor.id)</c>）。</summary>
     private PartyAllyNode? FindAllyNode(string memberId) =>
-        _allies.FirstOrDefault(ally => ally.MemberId == memberId) is { } ally ? ally.Node : null;
+        _allies.FirstOrDefault(ally => ally.MemberId == memberId) is { } ally &&
+        GodotObject.IsInstanceValid(ally.Node)
+            ? ally.Node
+            : null;
 
     /// <summary>原版 <c>candidates()</c>：队伍成员（主角在前）加场上全部敌人。</summary>
     public IReadOnlyList<Combatant> AllCombatants()
@@ -11401,7 +11404,11 @@ public partial class WorldScene : Node2D
             }
 
             case FlightStepEvent step:
-                if (_flights.TryGetValue(step.Id, out var moving)) moving.Position = new Vector2(step.Position.X, step.Position.Y);
+                // 节点可能已经自己播完销毁（EffectSprite 有「播完释放」的一档），
+                // 表里还留着旧引用时别去摸它的 Position。
+                if (_flights.TryGetValue(step.Id, out var moving) &&
+                    GodotObject.IsInstanceValid(moving))
+                    moving.Position = new Vector2(step.Position.X, step.Position.Y);
                 break;
 
             case FlightEndEvent end:
@@ -13512,6 +13519,7 @@ public partial class WorldScene : Node2D
                     if (duplicate is not null)
                     {
                         _npcs.Remove(duplicate);
+                        ForgetMapActor(duplicate);
                         duplicate.Node.QueueFree();
                     }
                 }
@@ -13595,8 +13603,12 @@ public partial class WorldScene : Node2D
     /// 发生在剧情节点提交点上，异常顺着 <c>StoryDirector.Next()</c> 冒出去就把整段演出掐断
     /// （影子丛林2 的 <c>event-13</c> 因此跳过了遭遇战，玩家看到的是「一场空」）。
     /// </summary>
-    private void ForgetMapActor(MapNpc npc) =>
+    private void ForgetMapActor(MapNpc npc)
+    {
+        // 交互目标正好是这个人时一并松开，别让下一次交互去摸已释放的节点。
+        if (ReferenceEquals(_nearNpc, npc)) _nearNpc = null;
         _mapActors.RemoveAll(record => ReferenceEquals(record.Node, npc.Node));
+    }
 
     /// <summary>剧本 travel：舞台开着就切舞台幕布；否则切正式世界。</summary>
     public void ShowStageForTravel(string mapId, float x, float y, string facing)
