@@ -2774,9 +2774,24 @@ x=504／536／536／568、y=136～200，而黑暗骑士团营地只有 **400×48
 [attackanimcheck] 每击画面一致：True（20 击取样）
 ```
 
-想让连打的每一下看起来不同，只有两条路：换武器（29 组武器组各有各的动作与帧数）、
+想让连打的每一下看起来不同，只有两条路：换武器（31 组武器组各有各的动作与帧数）、
 或者等双持／狂气掷中那一下（`dual-*` 两击、`frenzy-*` 另一套）。素材里没有第二套
 普攻动作，凭空造一套就等于改内容了。
+
+**再往上一层（原包）也核过了**（`inotia4/`：原版 APK 的解包与逆向资料）：
+
+- 原始素材里每个角色每个朝向只有一套 `attack`：主角的文案素材 44 个 clip 的动作名只有
+  attack／cry／fall-down／give／idle／lie-down／lie-side／look-around／pick-up／sway／walk；
+  职业战斗素材是 `attack` + 各技能；人物换装体系（`i_player.dat`）只有
+  attack／dual-attack／dual-quick-attack／frenzy-blade／frenzy-two-handed／frenzy-dagger／frenzy-staff。
+- 引擎侧 `CHAR_GetDefaultAttack`（`0x957fa`）就是 `ldr r0,[r0,#0x264]` + `bx lr`——
+  「默认攻击」是角色结构体里的**一个** action id，不是会轮换的一对；
+  `CHAR_MakeDefaultAttack`（`0x9a000`）按当前武器姿态（`ldrh r1,[r4,#0xa]`）查一条 action 写回
+  `+0x264`，也就是「一组武器一条普攻」，与 `wardrobe.attacks` 的 31 组一一对应；
+  双击/副手是另一条路（`CHAR_IsDoubleAttackOn`／`CHAR_ProcessDoubleAttack`），与连打无关。
+
+所以「连续平A 每一下动作不同」在原版三层（素材／参考实现／引擎）里都不存在，
+`--attackanimcheck` 量到的「20 击画面一致」就是原版口径。
 
 ## 待迁移（按依赖顺序）
 
