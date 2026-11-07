@@ -17,11 +17,24 @@ public sealed class StatusHudSkin
     /// <summary>人物头顶的双条（原版 <c>OverheadStatus</c> 用的那一小段皮肤）。</summary>
     [JsonPropertyName("overhead")] public StatusOverheadSkin Overhead { get; init; } = new();
 
+    /// <summary>面板左下角那一排状态图标（原版 <c>buffIcons</c>）：边长、间距与 id→贴图表。</summary>
+    [JsonPropertyName("buffIcons")] public StatusBuffIconSkin BuffIcons { get; init; } = new();
+
     /// <summary>目标名按「等级差」取色，从大到小第一条命中的生效。</summary>
     [JsonPropertyName("levelColors")] public StatusLevelColorSkin[] LevelColors { get; init; } = [];
 
     /// <summary>低等级名色（原版字段；实际取色回退到白色，见 <c>StatusTargetRules.NameColor</c>）。</summary>
     [JsonPropertyName("lowestLevelColor")] public string LowestLevelColor { get; init; } = "#ffffff";
+}
+
+/// <summary>状态图标：边长、横向间距与 id→贴图表（只有表里有图的增益才画）。</summary>
+public sealed class StatusBuffIconSkin
+{
+    [JsonPropertyName("size")] public float Size { get; init; }
+
+    [JsonPropertyName("step")] public float Step { get; init; }
+
+    [JsonPropertyName("catalog")] public Dictionary<string, string> Catalog { get; init; } = new();
 }
 
 /// <summary>目标窗：整块宽高、名字矩形与血槽。</summary>

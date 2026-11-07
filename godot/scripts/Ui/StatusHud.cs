@@ -24,7 +24,16 @@ public sealed partial class StatusHud : Control
     private Func<string, Texture2D?> _texture = null!;
     private Func<StatusMemberValues> _readControlled = null!;
     private Func<IReadOnlyList<(string Id, StatusMemberValues Values, bool Living, string? Portrait)>> _readMembers = null!;
+    private Func<string, IReadOnlyList<ActiveCondition>>? _readConditions;
+    private Func<string>? _readControlledId;
+    private Func<long>? _tick;
     private Action<string> _onSelect = _ => { };
+
+    /// <summary>大面板左下角那排状态图标（原版 <c>playerIcons</c>）：按需增删，槽位顺序即条件顺序。</summary>
+    private readonly List<TextureRect> _playerIcons = [];
+
+    /// <summary>大面板图标的当前组合（原版 <c>playerIconSignature</c>）：没变就只更新剩余时长。</summary>
+    private string _playerIconSignature = string.Empty;
 
     private Gauge? _health;
     private Gauge? _mana;
@@ -40,6 +49,12 @@ public sealed partial class StatusHud : Control
         public required Gauge Mana;
         public required Gauge Experience;
         public string? Id;
+
+        /// <summary>这块队友面板左下角的状态图标（原版 <c>paintIcons</c>）。</summary>
+        public readonly List<TextureRect> Icons = [];
+
+        /// <summary>这块队友面板图标的当前组合；没变就只更新剩余时长。</summary>
+        public string IconSignature = string.Empty;
     }
 
     private readonly List<MemberPanel> _panels = [];
@@ -54,11 +69,17 @@ public sealed partial class StatusHud : Control
 
     public StatusHud Data(Func<StatusMemberValues> readControlled,
         Func<IReadOnlyList<(string Id, StatusMemberValues Values, bool Living, string? Portrait)>> readMembers,
-        Action<string> onSelect)
+        Action<string> onSelect,
+        Func<string, IReadOnlyList<ActiveCondition>>? readConditions = null,
+        Func<string>? controlledId = null,
+        Func<long>? tick = null)
     {
         _readControlled = readControlled;
         _readMembers = readMembers;
         _onSelect = onSelect;
+        _readConditions = readConditions;
+        _readControlledId = controlledId;
+        _tick = tick;
         return this;
     }
 
@@ -305,8 +326,118 @@ public sealed partial class StatusHud : Control
             panel.Experience.Update(values.Experience, values.NextLevelExperience);
             panel.Root.Modulate = living ? Colors.White : new Color(1f, 1f, 1f, 0.55f);
         }
+
+        RefreshIcons();
         Layout();
     }
+
+    // ── 状态图标（原版 buffIcons）──────────────────────────────────────────
+
+    /// <summary>
+    /// 面板左下角那排状态图标：左下第一枚，之后往左排（原版 <c>buffIconPosition</c>）。
+    /// 只有皮肤表里有图的才画；大面板只收增益，队友面板不过滤——原版两块的口径本来就不一样。
+    /// 图标挂在面板节点下，面板缩放时跟着缩，坐标用面板局部值。
+    /// </summary>
+    private void PaintIcons(List<TextureRect> icons, ref string signature, Control root,
+        IReadOnlyList<ActiveCondition> conditions, float panelHeight, bool buffsOnly)
+    {
+        var skin = _skin.BuffIcons;
+        if (skin.Size <= 0f || skin.Step <= 0f) return;
+
+        var entries = conditions
+            .Where(condition => (!buffsOnly || condition.Kind == "buff") && skin.Catalog.ContainsKey(condition.Id))
+            .ToList();
+
+        while (icons.Count < entries.Count)
+        {
+            var icon = new TextureRect
+            {
+                Size = new Vector2(skin.Size, skin.Size),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.Scale,
+                MouseFilter = MouseFilterEnum.Ignore,
+                Visible = false,
+            };
+            root.AddChild(icon);
+            icons.Add(icon);
+        }
+
+        // 贴图与位置只在组合变化时重设；剩余时长每帧都在变，所以那一段照旧每帧写。
+        var current = string.Join("|", entries.Select(entry => entry.Id));
+        var rebuild = current != signature;
+        if (rebuild) signature = current;
+
+        for (var index = 0; index < icons.Count; index++)
+        {
+            var icon = icons[index];
+            if (index >= entries.Count)
+            {
+                icon.Visible = false;
+                icon.RemoveMeta("remainingMs");
+                continue;
+            }
+
+            var entry = entries[index];
+            if (rebuild)
+            {
+                var (x, y) = BuffIconRules.Position(skin.Size, skin.Step, panelHeight, index);
+                var texture = _texture(skin.Catalog[entry.Id]);
+                if (texture is not null) icon.Texture = texture;
+                icon.Position = new Vector2(x, y);
+            }
+
+            icon.Visible = true;
+            // 闪烁要按每帧的剩余时长算，所以把这一帧的读数挂在节点上，交给 BlinkIcons 统一处理。
+            icon.SetMeta("remainingMs", entry.RemainingMs);
+        }
+    }
+
+    /// <summary>
+    /// 按逻辑帧切换闪烁（原版 <c>tick</c>）：只剩最后 30 帧时每 4 帧暗一次，暗的时候只是不画、槽位保留。
+    /// </summary>
+    private void BlinkIcons(List<TextureRect> icons, long tick)
+    {
+        foreach (var icon in icons)
+        {
+            if (!icon.HasMeta("remainingMs")) continue;
+
+            var frames = BuffIconRules.RemainingFrames((double)icon.GetMeta("remainingMs"), CombatClock.LogicFrameMs);
+            icon.Visible = !BuffIconRules.Blinking(frames, tick);
+        }
+    }
+
+    /// <summary>把大面板与各队友面板的图标都刷一遍，再统一按当前逻辑帧定明暗。</summary>
+    private void RefreshIcons()
+    {
+        if (_readConditions is null) return;
+
+        var tick = _tick?.Invoke() ?? 0L;
+
+        if (_readControlledId?.Invoke() is { Length: > 0 } controlled)
+            PaintIcons(_playerIcons, ref _playerIconSignature, _playerRoot, _readConditions(controlled),
+                _skin.Player.Height, buffsOnly: true);
+        BlinkIcons(_playerIcons, tick);
+
+        foreach (var panel in _panels)
+        {
+            if (!panel.Root.Visible || panel.Id is not { } id)
+            {
+                foreach (var icon in panel.Icons) icon.Visible = false;
+                continue;
+            }
+
+            PaintIcons(panel.Icons, ref panel.IconSignature, panel.Root, _readConditions(id),
+                _skin.Member.Height, buffsOnly: false);
+            BlinkIcons(panel.Icons, tick);
+        }
+    }
+
+    /// <summary>自检用：大面板上的状态图标（原位节点，位置是面板局部坐标）。</summary>
+    internal IReadOnlyList<TextureRect> PlayerIconsDebug => _playerIcons;
+
+    /// <summary>自检用：第 <paramref name="panel"/> 块队友面板上的状态图标。</summary>
+    internal IReadOnlyList<TextureRect> MemberIconsDebug(int panel) =>
+        panel >= 0 && panel < _panels.Count ? _panels[panel].Icons : [];
 
     // ── 小部件 ────────────────────────────────────────────────────────────
 

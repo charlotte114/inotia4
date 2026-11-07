@@ -10664,6 +10664,40 @@ run.Case("对白分页：控制码零宽、按可见字切页、换行由分页�
     run.Equal(5, map[^1], "打完末字时整页字符都在");
 });
 
+run.Case("状态图标：左下起往左排、最后 30 帧每 4 帧闪一次，皮肤段能解析", () =>
+{
+    // ① 位置：第一枚左边缘在面板左缘左侧半个图标宽，之后每枚往左一个间距。
+    var (x0, y0) = BuffIconRules.Position(24f, 27f, 48f, 0);
+    run.Equal(-12f, x0, "第一枚骑在面板左缘上");
+    run.Equal(24f, y0, "下边缘齐面板底边");
+    run.Equal(-39f, BuffIconRules.Position(24f, 27f, 48f, 1).X, "第二枚再往左 27");
+    run.Equal(-66f, BuffIconRules.Position(24f, 27f, 48f, 2).X, "第三枚继续往左");
+
+    // ② 剩余帧数：按逻辑帧向上取整、不为负。
+    run.Equal(0.0, BuffIconRules.RemainingFrames(0, 60), "到点算 0 帧");
+    run.Equal(1.0, BuffIconRules.RemainingFrames(60, 60), "一整帧");
+    run.Equal(2.0, BuffIconRules.RemainingFrames(61, 60), "多一点也要算一帧");
+    run.Equal(0.0, BuffIconRules.RemainingFrames(-100, 60), "负数按 0");
+
+    // ③ 闪烁：超过 30 帧不闪；进入窗口后每 4 帧一个周期，奇数周期隐藏。
+    run.True(!BuffIconRules.Blinking(31, 4), "还剩 31 帧不闪");
+    run.True(!BuffIconRules.Blinking(30, 0), "窗口内第一个周期不隐藏");
+    run.True(BuffIconRules.Blinking(30, 4), "第二个周期隐藏");
+    run.True(!BuffIconRules.Blinking(30, 8), "第三个周期又不隐藏");
+    run.True(BuffIconRules.Blinking(10, 12), "第四周期隐藏");
+
+    // ④ 真实内容：24 边长、27 间距、35 个图标。
+    var root = FindContentRoot();
+    if (root is null) return;
+
+    var skin = JsonSerializer.Deserialize<StatusHudSkin>(
+        File.ReadAllText(Path.Combine(root, "content", "status-hud.json")), SaveGameStore.JsonOptions)!;
+    run.Equal(24f, skin.BuffIcons.Size, "图标边长 24");
+    run.Equal(27f, skin.BuffIcons.Step, "图标间距 27");
+    run.Equal(35, skin.BuffIcons.Catalog.Count, "35 个状态图标");
+    run.True(skin.BuffIcons.Catalog.ContainsKey("aimed-shot"), "认得出 aimed-shot 的图标");
+});
+
 run.Case("演出镜头：按距离算滚动时长，短距 12 像素／帧、长距按十分之一", () =>
 {
     // 原版 cameraDuration：每帧 60 毫秒，步长 12；超过 120 像素改用 floor(距离/10)。

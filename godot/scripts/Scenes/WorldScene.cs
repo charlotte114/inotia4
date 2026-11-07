@@ -1809,6 +1809,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--defercheck") >= 0) BeginDeferCheck();
         if (Array.IndexOf(arguments, "--portraitcheck") >= 0) BeginPortraitCheck();
         if (Array.IndexOf(arguments, "--cinematiccheck") >= 0) BeginCinematicCheck();
+        if (Array.IndexOf(arguments, "--buffcheck") >= 0) BeginBuffCheck();
         if (Array.IndexOf(arguments, "--savecheck") >= 0) BeginSaveCheck();
         if (Array.IndexOf(arguments, "--switchcheck") >= 0) BeginSwitchCheck();
         if (Array.IndexOf(arguments, "--storyblockcheck") >= 0) BeginStoryBlockCheck();
@@ -12877,7 +12878,11 @@ public partial class WorldScene : Node2D
                 id =>
                 {
                     if (CanControl()) SwitchControl(id);
-                });
+                },
+                // 状态图标（原版 buffIcons）：大面板只收增益，队友面板收全部有图的条目。
+                id => Conditions.Snapshot(id),
+                () => ControlledId,
+                () => _session.CombatTick);
         layer.AddChild(_statusHud);
 
         // 快捷物品用不了的即时提示（原版 app.ui.showInstant 的 toast）。
@@ -13411,6 +13416,136 @@ public partial class WorldScene : Node2D
             ? $"[placementcheck] 卓拉德在营地 ({placed[0].Node.Position.X:F0}, {placed[0].Node.Position.Y:F0})，通过"
             : "[placementcheck] 卓拉德没出现，失败");
         GetTree().Quit(placed.Count > 0 ? 0 : 1);
+    }
+
+    /// <summary>
+    /// 无头验证状态图标（原版 <c>buffIcons</c>）：只画皮肤表里有图的条目、大面板只收增益、
+    /// 第一枚骑在面板左缘、之后每枚往左一个间距，条件清掉后全部收起。
+    /// 跑法：<c>--map shadow-camp --buffcheck</c>。
+    /// </summary>
+    private async void BeginBuffCheck()
+    {
+        var problems = new List<string>();
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        var skin = _loader.StatusHud.BuffIcons;
+        if (skin.Size <= 0f || skin.Step <= 0f || skin.Catalog.Count == 0)
+        {
+            GD.Print("[buffcheck] 皮肤里没有可用的 buffIcons 段");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var battle = _battle ??= _loader.Battle;
+        var effects = battle.StatusAttackBuffs ?? new Dictionary<string, BattleBuffEffect>();
+        var buffs = effects.Keys.Where(key => skin.Catalog.ContainsKey(key)).Take(2).ToList();
+        var stateId = skin.Catalog.Keys.FirstOrDefault(key => !effects.ContainsKey(key));
+        if (buffs.Count < 2 || stateId is null)
+        {
+            GD.Print($"[buffcheck] 内容里凑不出两个带图的增益（{buffs.Count}）");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var actor = ControlledId;
+        Conditions.Remove(actor);
+        _statusHud!.Refresh();
+        if (_statusHud.PlayerIconsDebug.Any(icon => icon.Visible)) problems.Add("没有条件时不该有图标");
+
+        // ① 一个增益 → 一枚图标，左下角骑在面板左缘上。
+        Conditions.ApplyBuff(actor, buffs[0], 1, effects[buffs[0]], "check");
+        _statusHud.Refresh();
+        var icons = _statusHud.PlayerIconsDebug;
+        if (icons.Count < 1 || !icons[0].Visible) problems.Add("增益没有画出图标");
+        else
+        {
+            var (x, y) = BuffIconRules.Position(skin.Size, skin.Step, _loader.StatusHud.Player.Height, 0);
+            if (!icons[0].Position.IsEqualApprox(new Vector2(x, y)))
+                problems.Add($"第一枚图标应在 ({x:F0},{y:F0})，实为 ({icons[0].Position.X:F0},{icons[0].Position.Y:F0})");
+            if (icons[0].Texture is null) problems.Add("图标没有贴图");
+        }
+
+        // ② 第二个增益再往左一个间距。
+        Conditions.ApplyBuff(actor, buffs[1], 1, effects[buffs[1]], "check");
+        _statusHud.Refresh();
+        icons = _statusHud.PlayerIconsDebug;
+        if (icons.Count < 2 || !icons[1].Visible) problems.Add("第二个增益没有画出图标");
+        else
+        {
+            var (x, y) = BuffIconRules.Position(skin.Size, skin.Step, _loader.StatusHud.Player.Height, 1);
+            if (!icons[1].Position.IsEqualApprox(new Vector2(x, y)))
+                problems.Add($"第二枚图标应在 ({x:F0},{y:F0})，实为 ({icons[1].Position.X:F0},{icons[1].Position.Y:F0})");
+        }
+
+        // ③ 大面板只收增益：加一个带图的状态，可见图标数不该变。
+        Conditions.ApplyState(actor, stateId, 5000);
+        _statusHud.Refresh();
+        var visible = _statusHud.PlayerIconsDebug.Count(icon => icon.Visible);
+        GD.Print($"[buffcheck] 两个增益 + 一个状态：大面板 {visible} 枚（应为 2）");
+        if (visible != 2) problems.Add($"状态不该画到大面板上（可见 {visible} 枚）");
+
+        // ④ 队友面板口径不同：状态也画（原版 paintIcons 不过滤 kind）。
+        var memberProblem = string.Empty;
+        var definitionId = _loader.Companions.Definitions
+            .FirstOrDefault(pair => pair.Value.SourceOrDefault == "story").Key;
+        if (definitionId is not null)
+        {
+            try { _party?.JoinStory(definitionId); }
+            catch (Exception error) { memberProblem = $"伙伴入队失败：{error.Message}"; }
+
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+            SyncAllies();
+            _statusHud.Refresh();
+
+            var memberId = _party?.ActiveIds.FirstOrDefault(id => id != actor);
+            if (memberId is null) memberProblem = "队友没有进队伍";
+            else if (_statusHud.MemberIconsDebug(0).All(icon => !icon.Visible))
+            {
+                Conditions.ApplyState(memberId, stateId, 5000);
+                _statusHud.Refresh();
+                var memberIcons = _statusHud.MemberIconsDebug(0);
+                if (memberIcons.All(icon => !icon.Visible)) memberProblem = "队友面板没有画出状态图标";
+                else
+                {
+                    var (mx, my) = BuffIconRules.Position(skin.Size, skin.Step, _loader.StatusHud.Member.Height, 0);
+                    GD.Print($"[buffcheck] 队友面板图标 {memberIcons[0].Position.X:F0},{memberIcons[0].Position.Y:F0}" +
+                             $"（应为 {mx:F0},{my:F0}）");
+                    if (!memberIcons[0].Position.IsEqualApprox(new Vector2(mx, my)))
+                        memberProblem = $"队友面板图标位置不对（{memberIcons[0].Position.X:F0},{memberIcons[0].Position.Y:F0}）";
+                }
+
+                Conditions.Remove(memberId);
+            }
+            else memberProblem = "队友面板在加状态前就有图标";
+        }
+        else memberProblem = "内容里没有剧情伙伴";
+
+        if (memberProblem.Length > 0) problems.Add(memberProblem);
+
+        // ⑤ 清干净 → 全部收起。
+        Conditions.Remove(actor);
+        _statusHud.Refresh();
+        if (_statusHud.PlayerIconsDebug.Any(icon => icon.Visible)) problems.Add("清掉条件后图标没有收起");
+
+        if (problems.Count > 0)
+        {
+            foreach (var problem in problems) GD.Print($"[buffcheck] 问题：{problem}");
+            GetTree().Quit(1);
+            return;
+        }
+
+        GD.Print("[buffcheck] 通过：增益按序往左排、状态不上大面板、清条件后收起");
+
+        // 带 --shot 时留两个增益在面板上（队友也留一个状态），好让窗口截图能看到图标本体。
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--shot") >= 0)
+        {
+            Conditions.ApplyBuff(actor, buffs[0], 1, effects[buffs[0]], "check");
+            Conditions.ApplyBuff(actor, buffs[1], 1, effects[buffs[1]], "check");
+            return;
+        }
+
+        GetTree().Quit(0);
     }
 
     /// <summary>
