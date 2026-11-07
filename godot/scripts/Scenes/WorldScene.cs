@@ -2044,6 +2044,8 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--attackrepeatcheck") >= 0) BeginAttackRepeatCheck();
         if (Array.IndexOf(arguments, "--attackanimcheck") >= 0) BeginAttackAnimCheck();
         if (Array.IndexOf(arguments, "--frenzycheck") >= 0) BeginFrenzyCheck();
+        if (Array.IndexOf(arguments, "--attackshot") >= 0) BeginAttackShot();
+        if (Array.IndexOf(arguments, "--dualcheck") >= 0) BeginDualCheck();
         if (Array.IndexOf(arguments, "--bannercheck") >= 0) BeginNameBannerCheck();
         if (Array.IndexOf(arguments, "--receiptcheck") >= 0) BeginReceiptCheck();
         if (Array.IndexOf(arguments, "--interpcheck") >= 0) BeginInterpCheck();
@@ -4709,6 +4711,176 @@ public partial class WorldScene : Node2D
         GD.Print($"[frenzycheck] 通过：{ok}" +
                  (ok ? $"（狂气动作 {expectedFrenzy}）" : $"（{string.Join("，", problems)}）"));
         GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>
+    /// 自检：双持。狂战士／刺客副手带武器时，按副手出手率把这一击换成「左手一击」——
+    /// 动作换成 <c>dual-attack-*</c>、刀光换成 <c>dual-blade-swing</c>，也就是常说的
+    /// 「低等级就能看到的另一套平A」。要 <c>--classselect warrior --classstart --dualcheck</c>。
+    /// </summary>
+    private async void BeginDualCheck()
+    {
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        if (_bag is null)
+        {
+            GD.Print("[dualcheck] 背包还没建出来");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var target = _enemies.FirstOrDefault(enemy => !enemy.Dead);
+        if (target is null)
+        {
+            GD.Print($"[dualcheck] {_map?.Id} 场上没有敌人，换一张有怪的地图");
+            GetTree().Quit(1);
+            return;
+        }
+
+        // 换成「单手剑 + 副手短剑」：副手拿武器才有左手一击（盾牌不算）。
+        // 走 Add → Equip 的正式路径，直接塞 _worn 会留下「背包里没有这件装备」的脏状态。
+        string mainEntry;
+        string offEntry;
+        try
+        {
+            _bag.Add("basic-longsword");
+            mainEntry = _bag.Entries.First(entry => entry.ItemId == "basic-longsword").Id;
+            _bag.Equip(mainEntry, "main-hand", "player", _classId, _hero?.Level ?? 1);
+            _bag.Add("basic-dagger");
+            offEntry = _bag.Entries.First(entry => entry.ItemId == "basic-dagger").Id;
+            _bag.Equip(offEntry, "off-hand", "player", _classId, _hero?.Level ?? 1);
+        }
+        catch (Exception error)
+        {
+            GD.Print($"[dualcheck] 换装备失败：{error.Message}；职业 {_classId}，" +
+                     $"双持职业表 [{string.Join(",", _loader.Items.DualWieldClasses)}]，" +
+                     $"槽位 主={string.Join("/", _bag.SlotsFor(_bag.Entries[^1].Id, _classId))}");
+            GetTree().Quit(1);
+            return;
+        }
+
+        ApplyPlayerOutfit();
+        UpdateEquipment();
+
+        var chance = AttributeOf(PlayerCombatId, "offhandAttackChance");
+        GD.Print($"[dualcheck] 姿态 {CurrentStanceKey()}，副手出手率 {chance}‰");
+
+        EnsurePlayerCombat();
+        SetInvincible(PlayerCombatId, true);
+        var home = target.Position;
+        target.Position = new Vector2(_position.X + 14f, _position.Y);
+        target.RestoreHealth(target.Fighter.MaxHealth);
+
+        _autoAttack.Engage();
+        PlayerAttack();
+
+        var swings = new List<HashSet<string>>();
+        HashSet<string>? current = null;
+        var lastFrame = -1;
+        for (var frame = 0; frame < 1500; frame += 1)
+        {
+            StepPlayerMotion(Vec2.Zero, 1f / 60f);
+            UpdateCombat(0.06f);
+            if (target.Dead)
+            {
+                target.RestoreHealth(target.Fighter.MaxHealth);
+                target.Position = new Vector2(_position.X + 14f, _position.Y);
+            }
+
+            var anim = _player.Visual.Animation ?? string.Empty;
+            var index = _player.Visual.Frame;
+            if (current is null || index == 0 && lastFrame > 0)
+            {
+                current = [];
+                swings.Add(current);
+            }
+            current.Add(anim);
+            lastFrame = index;
+        }
+
+        target.Position = home;
+        SetInvincible(PlayerCombatId, false);
+
+        var complete = swings.Where(set => set.Count > 0).ToList();
+        var dualHits = complete.Count(set => set.Any(name =>
+            name.StartsWith("dual-attack-", StringComparison.Ordinal) ||
+            name.StartsWith("dual-quick-attack-", StringComparison.Ordinal)));
+        var normalHits = complete.Count(set => set.Any(name => name.StartsWith("attack-", StringComparison.Ordinal)));
+        var ratio = complete.Count == 0 ? 0 : dualHits * 100 / complete.Count;
+        GD.Print($"[dualcheck] {complete.Count} 击里 {dualHits} 击是左手一击、{normalHits} 击是普通攻击，" +
+                 $"占比 {ratio}%（配置 {chance}‰）");
+
+        var expected = CostumeRecipeFor(PlayerCombatId, _classId)?.DualWieldAttack?.Clips
+            .GetValueOrDefault(_player.Facing);
+        var problems = new List<string>();
+        if (dualHits == 0) problems.Add("一次左手一击都没出，双持这条路没接上");
+        if (expected is not null && complete.Any(set =>
+                set.Any(name => (name.StartsWith("dual-attack-", StringComparison.Ordinal) ||
+                                 name.StartsWith("dual-quick-attack-", StringComparison.Ordinal)) && name != expected)))
+            problems.Add($"换了别的双持片段，应为 {expected}");
+
+        var ok = chance > 0 && problems.Count == 0;
+        GD.Print($"[dualcheck] 通过：{ok}" +
+                 (ok ? $"（双持动作 {expected}）" : $"（{string.Join("，", problems)}）"));
+
+        // 自检塞进来的这两件装备不算正式背包内容：卸下（卸主手会连带副手）再删除，
+        // 免得自动存档校验报「背包存在无归属的物品」这种假错误。
+        _bag.Unequip("main-hand", "player");
+        _bag.Remove(mainEntry, 1);
+        _bag.Remove(offEntry, 1);
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>
+    /// 自检：在普攻的某一动作帧截一张图（默认第 3 帧，双手武器的挥击帧），
+    /// 用来核对挥击刀光到底有没有画出来、落在哪一层。要窗口模式：
+    /// <c>--classselect warrior --classstart --map training-dungeon-two --attackshot [帧]</c>。
+    /// </summary>
+    private async void BeginAttackShot()
+    {
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        var arguments = OS.GetCmdlineUserArgs();
+        var index = Array.IndexOf(arguments, "--attackshot");
+        var targetFrame = index + 1 < arguments.Length && int.TryParse(arguments[index + 1], out var parsed)
+            ? parsed
+            : 3;
+
+        var target = _enemies.FirstOrDefault(enemy => !enemy.Dead);
+        if (target is null)
+        {
+            GD.Print($"[attackshot] {_map?.Id} 场上没有敌人，换一张有怪的地图");
+            GetTree().Quit(1);
+            return;
+        }
+
+        EnsurePlayerCombat();
+        SetInvincible(PlayerCombatId, true);
+        target.Position = new Vector2(_position.X + 14f, _position.Y);
+        target.RestoreHealth(target.Fighter.MaxHealth);
+
+        _autoAttack.Engage();
+        PlayerAttack();
+
+        for (var frame = 0; frame < 240; frame += 1)
+        {
+            StepPlayerMotion(Vec2.Zero, 1f / 60f);
+            UpdateCombat(0.06f);
+            if (_player.Visual.Frame >= targetFrame) break;
+        }
+
+        // 挥击特效是在动作帧派发的那一刻才建节点的：同帧截图拿到的是上一帧的画面，
+        // 会正好错过它。等两帧渲染（特效自己会播到第 2 帧，月牙最大的那一帧）。
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        var swings = _playerAttack?.Definition.Swings ?? [];
+        GD.Print($"[attackshot] 动作 {_player.Visual.Animation} 第 {_player.Visual.Frame} 帧，" +
+                 $"这套普攻的挥击 {string.Join("+", swings)}（{_playerAttack?.Definition.SwingPlacement ?? "world"}），" +
+                 $"已命中 {_playerContacts} 次");
+        SaveShot();
     }
 
     /// <summary>
@@ -12396,8 +12568,10 @@ public partial class WorldScene : Node2D
         var actor = ActorDefinitionOf(memberId) ?? _player.Definition;
         var equipment = _bag.EquipmentItems(_bag.EquipmentFor(memberId));
         var offhand = equipment.GetValueOrDefault("off-hand");
+        // 副手拿的算不算「一件武器」看物品自己的 dualWield 标记（原版 bag.ts 的
+        // `rule.dualWield`）：双手剑、弓、法杖同样占 main-hand 槽，却不能拿来双持。
         var offhandIsMainHandWeapon = offhand is not null &&
-            _loader.Items.Items.GetValueOrDefault(offhand)?.Equipment?.Slot == "main-hand";
+            _loader.Items.Items.GetValueOrDefault(offhand)?.Equipment is { DualWield: true };
 
         if (EquipmentAttributes.ChooseDualWield(classId, offhandIsMainHandWeapon,
                 _random.NextDouble, () => AttributeOf(memberId, "offhandAttackChance")))

@@ -2827,6 +2827,40 @@ $ --classselect warrior --classstart --map training-dungeon-two --frenzycheck
 [frenzycheck] 通过：True（狂气动作 frenzy-two-handed-east）
 ```
 
+### 2 级就能看到的那一套：左手一击（双持）
+
+用户紧接着给了一段原版录屏：2 级狂战士的普攻里混着两种表现。2 级没有狂气（那要 50 级），
+所以只可能是**双持**——副手带武器时，按副手出手率把这一击换成「左手一击」：
+
+| 项 | 内容 |
+| --- | --- |
+| 资格 | `items.dualWieldClasses` 只有 `assassin`／`warrior`，且副手物品自身的 `dualWield` 必须为真 |
+| 概率 | `BaseOffhandAttackChance`：短剑 140‰／长剑 100‰／斧锤 90‰，皮甲 +50‰；再叠被动（狂战士「武器专精」1 级 +61‰、「战栗的狂气」不给这一项） |
+| 表现 | 动作换成 `dual-attack-*`（一周期两击，7 帧）或 `dual-quick-attack-*`（5 帧），刀光换成 `dual-blade-swing`／`dual-dagger-swing` |
+
+**顺手修的一处口径偏差**：`SelectBasicAttack` 原来用 `Equipment.Slot == "main-hand"` 判断
+「副手是不是一件武器」。可双手剑、弓、法杖同样占 `main-hand` 槽，却并不能双持——原版
+（`bag.ts` 的 `slots.push('off-hand')`）看的是物品自己的 `dualWield` 标记。现在改成读
+`Equipment.DualWield`，与装备槽位判定同一个口径。
+
+**两个新工具**：
+
+- `--dualcheck`：把主角换成「长剑 + 副手短剑」再站定连打，统计左手一击占比：
+
+```
+[dualcheck] 姿态 longsword:dagger，副手出手率 140‰
+[dualcheck] 52 击里 7 击是左手一击、44 击是普通攻击，占比 13%（配置 140‰）
+[dualcheck] 通过：True（双持动作 dual-attack-east）
+```
+
+- `--attackshot [帧]`：在普攻的指定动作帧截图，用来核对挥击刀光有没有画出来、
+  落在哪一层。双手剑第 3 帧（挥击帧）能截到 `heavy-swing` 的蓝色月牙，
+  与原版录屏里那一下是同一张图：
+
+```
+[attackshot] 动作 attack-east 第 5 帧，这套普攻的挥击 heavy-swing（above-characters），已命中 1 次
+```
+
 ## 待迁移（按依赖顺序）
 
 0. **多层人物片段、增益着色、换装外观、舞台演员换装、world-object 都已完成**
