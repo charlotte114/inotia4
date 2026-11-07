@@ -4294,10 +4294,29 @@ public partial class WorldScene : Node2D
         if (midOut is < 0.3f or > 0.85f) problems.Add($"淡出半程透明度 {midOut:F2}，应在淡出中段");
         if (stillShown) problems.Add("淡出结束还在显示");
 
-        // ③ 名字太长按条宽缩小，不换行不裁字。
+        // ②′ 底衬跟着文字收窄：地名一般就四五个字，不该铺满 480 压到左上角的 HUD 上。
+        var (shortBackdropPos, shortBackdropSize) = banner.Backdrop;
+        if (shortBackdropSize.X >= 480f)
+            problems.Add($"地名「{mapName}」的底衬还是满宽 480，没有收窄");
+        if (shortBackdropPos.X <= 0f)
+            problems.Add($"底衬左边缘在 {shortBackdropPos.X:F0}，应收窄后右移");
+        if (MathF.Abs(shortBackdropSize.Y - NameBannerRules.Height) > 0.01f)
+            problems.Add($"底衬高 {shortBackdropSize.Y:F0}，应为 {NameBannerRules.Height:F0}");
+        if (MathF.Abs(shortBackdropPos.Y - NameBannerRules.BackdropTop(banner.Size.Y)) > 0.01f)
+            problems.Add($"底衬顶边 {shortBackdropPos.Y:F0}，应在名条里居中");
+        // 底衬仍然居中：左右留白相等（文字居中落在它的中轴上）。
+        if (MathF.Abs(shortBackdropPos.X * 2f + shortBackdropSize.X - banner.Size.X) > 0.01f)
+            problems.Add("底衬没有水平居中");
+
+        // ③ 名字太长按条宽缩小，不换行不裁字；底衬这时顶到上限 480。
         banner.Sync(true, "一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十");
         var longScale = banner.TextScale;
+        var (longBackdropPos, longBackdropSize) = banner.Backdrop;
         if (longScale >= 1f) problems.Add($"30 字的名字没有缩小（scale {longScale:F2}）");
+        if (MathF.Abs(longBackdropSize.X - NameBannerRules.MaxWidth) > 0.01f)
+            problems.Add($"长名字的底衬宽 {longBackdropSize.X:F0}，应顶到上限 {NameBannerRules.MaxWidth:F0}");
+        if (MathF.Abs(longBackdropPos.X) > 0.01f)
+            problems.Add($"长名字的底衬左边缘在 {longBackdropPos.X:F0}，应贴齐名条左缘");
 
         // ④ 贴到可交互对象：走真实的「选目标 → 名条同步」两条路。
         // 优先挑「能谈的人」（商人或有任务槽的角色），没有才退回火把、路牌这类可交互景物。
@@ -4364,6 +4383,8 @@ public partial class WorldScene : Node2D
         foreach (var problem in problems) GD.Print($"[bannercheck] 问题：{problem}");
         GD.Print($"[bannercheck] 地名「{mapName}」：半程 {midIn:F2} → 满 {full:F2} → 停留 {halfHold:F2} → " +
                  $"淡出 {midOut:F2} → 收起={!stillShown}；长名缩放 {longScale:F2}；" +
+                 $"底衬 {shortBackdropSize.X:F0}×{shortBackdropSize.Y:F0} @({shortBackdropPos.X:F0},{shortBackdropPos.Y:F0})" +
+                 $"（长名时 {longBackdropSize.X:F0}）；" +
                  $"对象名「{npcName}」显示={targetShown}，走开收起={leftHidden}");
         GD.Print(problems.Count == 0 ? "[bannercheck] 通过" : "[bannercheck] 失败");
 
@@ -4881,9 +4902,10 @@ public partial class WorldScene : Node2D
                      $"行 {row.X:F3}，偏移 {offset.X:F1}");
         }
 
-        // 没有颜色时回到各自的普通混合材质。
+        // 没有颜色时回到各自的普通混合材质（screen 层回的就是它自己那份读屏着色器，不算残留）。
         visual.PaintStatus(null, 0);
-        ok &= visual.Layers.All(layer => layer.Material is not ShaderMaterial);
+        ok &= visual.Layers.All(layer => layer.Material is not ShaderMaterial ||
+                                         ScreenBlend.IsScreen(layer.Material));
 
         // 闪白：系数减半、偏移抬高（原版 GRP_SetGamma(50)）。
         visual.PaintStatus(colors, 0);
@@ -5103,11 +5125,13 @@ public partial class WorldScene : Node2D
         GetTree().Quit(ok ? 0 : 1);
     }
 
-    /// <summary>混合名到 Godot 的混合档（0 普通、1 叠加、2 正片叠底）。</summary>
+    /// <summary>混合名到 Godot 的混合档（0 普通、1 叠加、2 正片叠底、3 屏幕）。</summary>
     private static int BlendTier(string blend) => blend switch
     {
-        "add" or "screen" => 1,
+        "add" => 1,
         "multiply" => 2,
+        // Godot 没有内置屏幕混合，走读屏着色器（见 ScreenBlend），自带一档。
+        "screen" => 3,
         _ => 0,
     };
 
@@ -5116,6 +5140,7 @@ public partial class WorldScene : Node2D
     {
         CanvasItemMaterial material when material.BlendMode == CanvasItemMaterial.BlendModeEnum.Add => 1,
         CanvasItemMaterial material when material.BlendMode == CanvasItemMaterial.BlendModeEnum.Mul => 2,
+        _ when ScreenBlend.IsScreen(layer.Material) => 3,
         _ => 0,
     };
 

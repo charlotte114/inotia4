@@ -39,15 +39,36 @@ public static class StatusColorMaterial
     /// <summary>这一层是不是「以黑色为单位元」的混合（叠加／滤色）。</summary>
     public static bool IsBlackBackdrop(string blend) => blend is "add" or "screen";
 
-    /// <summary>混合方式对应的渲染模式。</summary>
+    /// <summary>混合方式对应的渲染模式。<c>screen</c> 走读屏着色器，不用 render_mode。</summary>
     private static string RenderModeFor(string blend) => blend switch
     {
-        "add" or "screen" => "blend_add",
+        "add" => "blend_add",
         "multiply" => "blend_mul",
         _ => "blend_mix",
     };
 
-    private static string ShaderFor(string blend) => $$"""
+    private static string ShaderFor(string blend) => blend == "screen"
+        ? $$"""
+shader_type canvas_item;
+
+{{ScreenBlend.Sampler}}
+
+uniform vec3 row_r;
+uniform vec3 row_g;
+uniform vec3 row_b;
+uniform vec3 offset;
+
+void fragment() {
+    vec4 source = COLOR;
+    vec3 tinted = vec3(dot(source.rgb, row_r) + offset.x,
+                       dot(source.rgb, row_g) + offset.y,
+                       dot(source.rgb, row_b) + offset.z);
+    vec3 backdrop = texture(screen_texture, SCREEN_UV).rgb;
+    vec3 lit = 1.0 - (1.0 - backdrop) * (1.0 - tinted);
+    COLOR = vec4(mix(backdrop, lit, source.a), 1.0);
+}
+"""
+        : $$"""
 shader_type canvas_item;
 render_mode {{RenderModeFor(blend)}};
 

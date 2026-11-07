@@ -10785,6 +10785,24 @@ run.Case("状态图标：左下起往左排、最后 30 帧每 4 帧闪一次，
     run.True(skin.BuffIcons.Catalog.ContainsKey("aimed-shot"), "认得出 aimed-shot 的图标");
 });
 
+run.Case("地名条底衬：贴着文字收窄、下限 120 上限 480、名条里居中", () =>
+{
+    // ① 宽度 = 文字宽 + 两侧留白，夹在 [120, 480]。
+    run.Equal(158f, NameBannerRules.BackdropWidth(126f), "七字地名 126 宽 → 158");
+    run.Equal(120f, NameBannerRules.BackdropWidth(0f), "没字也留一条最短的");
+    run.Equal(120f, NameBannerRules.BackdropWidth(40f), "两三个字也顶到下限");
+    run.Equal(480f, NameBannerRules.BackdropWidth(448f), "刚好到上限");
+    run.Equal(480f, NameBannerRules.BackdropWidth(2000f), "超长名字不再加宽");
+
+    // ② 居中：名条 480 宽，左边缘 = (480 − 底衬宽) / 2。
+    run.Equal(161f, NameBannerRules.BackdropLeft(126f), "158 宽的底衬居中在 161");
+    run.Equal(0f, NameBannerRules.BackdropLeft(2000f), "顶到上限时贴齐左缘");
+    run.Equal(180f, NameBannerRules.BackdropLeft(0f), "最短的底衬也居中");
+
+    // ③ 高度比原版 34 略收，在名条里垂直居中。
+    run.Equal(3f, NameBannerRules.BackdropTop(34f), "28 高在 34 高的名条里上边距 3");
+});
+
 run.Case("演出镜头：按距离算滚动时长，短距 12 像素／帧、长距按十分之一", () =>
 {
     // 原版 cameraDuration：每帧 60 毫秒，步长 12；超过 120 像素改用 floor(距离/10)。

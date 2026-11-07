@@ -10,10 +10,9 @@ namespace InotiaStory.Rendering;
 /// <c>normal</c>／<c>multiply</c>／<c>screen</c>／<c>add</c> 各对应一个 Phaser 混合模式，
 /// <c>color-dodge</c> 没有对应，原版直接报错（它走各自的合成路径）。
 ///
-/// Godot 的 <see cref="CanvasItemMaterial"/> 有 <c>Add</c> 与 <c>Mul</c>，
-/// 但没有 <c>Screen</c>。这里把 <c>screen</c> 按叠加画——与特效层一直以来的口径一致
-/// （见 <see cref="EffectSprite"/>）：画面会偏亮一点，但没有 <c>color-dodge</c> 那种
-/// 「必须读背景才能算」的路径，所以不引入读屏着色器。
+/// Godot 的 <see cref="CanvasItemMaterial"/> 有 <c>Add</c> 与 <c>Mul</c>，但没有 <c>Screen</c>。
+/// <c>screen</c> 走 <see cref="ScreenBlend"/> 那支读屏着色器（公式与原版硬件混合一致）；
+/// 之前按叠加近似，亮区会糊成一片白——内容里 759 处用它，火把光晕与技能特效最明显。
 ///
 /// <c>color-dodge</c> 仍然按原版报错：不能悄悄画成普通混合。
 /// </summary>
@@ -28,8 +27,8 @@ public static class BlendMaterials
         "normal" => null,
         "add" => new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
         "multiply" => new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Mul },
-        // Godot 没有内置的 screen 混合，按叠加画（见类注释）。
-        "screen" => new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
+        // Godot 没有内置的 screen 混合，用读屏着色器按 1-(1-d)(1-s) 算（见 ScreenBlend）。
+        "screen" => ScreenBlend.Material(),
         "color-dodge" => throw new InvalidOperationException($"颜色混合模式没有 Godot 对应：{blend}"),
         _ => null,
     };

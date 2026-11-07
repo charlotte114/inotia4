@@ -1,5 +1,6 @@
 using System;
 using Godot;
+using InotiaStory.Domain.Ui;
 
 namespace InotiaStory.Ui;
 
@@ -12,6 +13,10 @@ namespace InotiaStory.Ui;
 ///
 /// 位置与尺寸照原版：宽 <c>min(480, 视口宽 × 0.6)</c>、高 34、水平居中、顶边 24。
 /// 视口固定 960×640 并由 stretch 缩放，所以不需要原版那个按画布尺寸重排的 <c>layout()</c>。
+///
+/// 唯一的偏差是底衬（那层黑色影子）：原版恒为 480×34 铺满名条，短名字也压掉半屏，
+/// 会和左上角的 HUD 文字叠在一起；这里按文字宽度收窄（见 <see cref="NameBannerRules"/>），
+/// 名条自己的位置与宽度不动，文字仍然居中。
 /// </summary>
 public sealed partial class NameBanner : Control
 {
@@ -71,6 +76,9 @@ public sealed partial class NameBanner : Control
 
     /// <summary>文字现在的横向缩放；名字过长时按条宽等比缩小（自检用）。</summary>
     public float TextScale => _built ? _label.Scale.X : 1f;
+
+    /// <summary>底衬的左上角与大小（名条局部坐标）。自检用来核对它确实贴着文字收窄。</summary>
+    public (Vector2 Position, Vector2 Size) Backdrop => (_background.Position, _background.Size);
 
     public override void _Ready() => EnsureBuilt();
 
@@ -203,7 +211,7 @@ public sealed partial class NameBanner : Control
             Color = new Color(0f, 0f, 0f, 0.55f),
             MouseFilter = MouseFilterEnum.Ignore,
             Position = Vector2.Zero,
-            Size = BannerSize,
+            Size = new Vector2(NameBannerRules.MinWidth, NameBannerRules.Height),
         };
         AddChild(_background);
 
@@ -233,24 +241,37 @@ public sealed partial class NameBanner : Control
     private void SetText(string text)
     {
         _label.Text = text;
-        FitText();
+        LayoutBackdrop(FitText());
     }
 
-    /// <summary>名字太长按宽度等比缩小（原版 <c>fitText</c>）：不换行、不裁字。</summary>
-    private void FitText()
+    /// <summary>名字太长按宽度等比缩小（原版 <c>fitText</c>）：不换行、不裁字。返回缩放后的文字宽度。</summary>
+    private float FitText()
     {
         _label.Scale = Vector2.One;
-        if (_label.Text.Length == 0) return;
+        if (_label.Text.Length == 0) return 0f;
 
         var font = _label.GetThemeFont("font");
-        if (font is null) return;
+        if (font is null) return 0f;
 
         var width = font.GetStringSize(_label.Text, HorizontalAlignment.Left, -1, 18).X;
         var limit = MathF.Max(1f, BannerSize.X - TextPadding);
-        if (width <= limit) return;
+        if (width <= limit) return width;
 
         var scale = limit / width;
         _label.Scale = new Vector2(scale, scale);
+        return width * scale;
+    }
+
+    /// <summary>
+    /// 底衬贴着文字收窄（原版恒为 480 宽，会压住左上角的 HUD）：只动这一层，
+    /// 名条自己的位置与宽度不动，文字还是居中落在同一根竖轴上。
+    /// </summary>
+    private void LayoutBackdrop(float textWidth)
+    {
+        var width = NameBannerRules.BackdropWidth(textWidth);
+        _background.Size = new Vector2(width, NameBannerRules.Height);
+        _background.Position = new Vector2(NameBannerRules.BackdropLeft(textWidth, BannerSize.X),
+            NameBannerRules.BackdropTop(BannerSize.Y));
     }
 
     private void SetAlpha(float alpha) =>
