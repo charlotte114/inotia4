@@ -55,13 +55,16 @@ public static class WorldShape
         ("blend", OneOf([.. DirectBlends, EffectBlends.Backdrop]))));
 
     /// <summary>特效的一段动作；与人物动作的差别是多了契约版本、且图层带运算链。</summary>
-    private static readonly ShapeCheck EffectClip = Object(Fields(
+    internal static readonly ShapeCheck EffectClipShape = Object(Fields(
         ("version", Integer), ("frameWidth", Positive), ("frameHeight", Positive), ("frames", Positive),
         ("originX", Number), ("originY", Number), ("frameRate", Positive), ("mirrorX", Flag),
         ("layers", ArrayOf(EffectLayer))));
 
-    /// <summary>人物定义：一个角色资源（商人、宝箱、灯柱、主角都在这张表里）。</summary>
-    private static readonly ShapeCheck Actor = Object(Fields(
+    /// <summary>
+    /// 人物定义：一个角色资源（商人、宝箱、灯柱、主角都在这张表里）。
+    /// 世界与职业表（`story-classes.json` 的 previewActor／playerActor）共用同一份形状。
+    /// </summary>
+    internal static readonly ShapeCheck ActorShape = Object(Fields(
         ("chest", Optional(OneOf("ordinary", "improved"))),
         ("service", Optional(OneOf("soul-healer", "fusion-machine"))),
         ("id", Text), ("name", Text), ("description", Text),
@@ -134,11 +137,11 @@ public static class WorldShape
 
     private static readonly ShapeCheck World = Object(Fields(
         ("storyEffects", Optional(Record(Object(Fields(
-            ("clips", Record(EffectClip)),
+            ("clips", Record(EffectClipShape)),
             ("placement", Optional(OneOf("ground", "above-characters")))))))),
         ("version", Integer),
         ("maps", ArrayOf(Object(Fields(("id", Text), ("name", Text), ("file", AssetPath))))),
-        ("actors", Record(Actor)),
+        ("actors", Record(ActorShape)),
         ("portraits", Record(Object(Fields(("file", AssetPath), ("width", Positive), ("height", Positive))))),
         ("props", ArrayOf(Object(Fields(("key", Text), ("file", AssetPath)))))));
 

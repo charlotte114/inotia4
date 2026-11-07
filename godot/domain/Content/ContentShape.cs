@@ -208,6 +208,14 @@ public static class ContentShape
     {
         number = double.NaN;
         if (node is not JsonValue value || value.GetValueKind() != JsonValueKind.Number) return false;
+        // 快路径：JsonElement 支撑的数值可以直接读；读不出来再退回文本解析（整数节点曾在这里抛过）。
+        if (value.TryGetValue<double>(out var direct))
+        {
+            if (!double.IsFinite(direct)) return false;
+            number = direct;
+            return true;
+        }
+
         if (!double.TryParse(node.ToJsonString(), System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out var parsed)) return false;
         if (!double.IsFinite(parsed)) return false;

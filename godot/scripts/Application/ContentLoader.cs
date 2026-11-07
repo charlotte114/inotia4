@@ -267,6 +267,10 @@ public sealed class ContentLoader
 		// 形状校验排在最前：字段名写错、必填项缺失会让后面的关系校验读到一堆默认值，
 		// 报出来的错会指错地方（原版同样是先 parse 再 validate）。
 		WorldShape.ValidateWorld(ReadRaw("content/world.json"));
+		CatalogShape.ValidateItems(ReadRaw("content/items.json"));
+		CatalogShape.ValidateShopCatalog(ReadRaw("content/shops.json"));
+		CatalogShape.ValidateCompanionCatalog(ReadRaw("content/companions.json"));
+		CatalogShape.ValidateStoryClassCatalog(ReadRaw("content/story-classes.json"));
 		ContentValidation.ValidateItemSkills(items, skills);
 		ContentValidation.ValidateShops(shops, items, world);
 		ContentValidation.ValidateCharacterStats(stats, items, skills);

@@ -9662,6 +9662,57 @@ run.Case("内容形状校验：真实内容的世界与地图全部通过", () =
     }
 });
 
+run.Case("内容形状校验：物品、商店、伙伴与职业表的坏档能报在具体路径上", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    JsonNode Load(string name) => JsonNode.Parse(
+        File.ReadAllText(Path.Combine(root, "content", name)))!;
+
+    // 真实内容先过一遍形状：这四份文件由导出器生成，形状漂了这里先炸。
+    CatalogShape.ValidateItems(Load("items.json"));
+    CatalogShape.ValidateShopCatalog(Load("shops.json"));
+    CatalogShape.ValidateCompanionCatalog(Load("companions.json"));
+    CatalogShape.ValidateStoryClassCatalog(Load("story-classes.json"));
+
+    // 物品：缺必填字段、枚举写错、字段名敲错——三种都报在「物品 id + 字段」上。
+    var items = Load("items.json");
+    var entry = ((JsonObject)items["items"]!).First();
+    var itemId = entry.Key;
+    ((JsonObject)entry.Value!).Remove("stackable");
+    run.Throws(() => CatalogShape.ValidateItems(items), $"items.items.{itemId}.stackable", "物品缺必填字段");
+
+    items = Load("items.json");
+    ((JsonObject)((JsonObject)items["items"]!).First().Value!)["category"] = "gear";
+    run.Throws(() => CatalogShape.ValidateItems(items), "需要 equipment/consumable/material/quest", "物品分类非法");
+
+    items = Load("items.json");
+    ((JsonObject)((JsonObject)items["items"]!).First().Value!)["stackabel"] = true;
+    run.Throws(() => CatalogShape.ValidateItems(items), "未定义字段", "物品字段名敲错");
+
+    // 商店：少了店、价格倍率写成 0。
+    var shops = Load("shops.json");
+    var shopEntries = (JsonObject)shops["shops"]!;
+    shopEntries.Remove(shopEntries.First().Key);
+    run.Throws(() => CatalogShape.ValidateShopCatalog(shops), "需要 18 个商店 NPC", "商店数量不足");
+
+    shops = Load("shops.json");
+    ((JsonObject)((JsonObject)shops["shops"]!).First().Value!)["priceRatePercent"] = 0;
+    run.Throws(() => CatalogShape.ValidateShopCatalog(shops), "必须是正整数", "价格倍率写成 0");
+
+    // 伙伴：定义键与 id 不一致（剧情入队按 id 找人，错了就找不到）。
+    var companions = Load("companions.json");
+    var firstCompanion = ((JsonObject)companions["definitions"]!).First();
+    ((JsonObject)firstCompanion.Value!)["id"] = "someone-else";
+    run.Throws(() => CatalogShape.ValidateCompanionCatalog(companions), "伙伴标识不一致", "伙伴 id 不一致");
+
+    // 职业表：主角缺头部锚点（头顶血蓝条要挂它）。
+    var classes = Load("story-classes.json");
+    ((JsonObject)((JsonArray)classes["classes"]!)[0]!["playerActor"]!).Remove("headAnchor");
+    run.Throws(() => CatalogShape.ValidateStoryClassCatalog(classes), "头顶状态条需要人物头部锚点", "缺头部锚点");
+});
+
 run.Case("内容关系校验：真实内容全部通过，改坏一处能报出来", () =>
 {
     var root = FindContentRoot();

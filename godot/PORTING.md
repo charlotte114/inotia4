@@ -2049,7 +2049,7 @@ C# 的 `Regroup()` 是带缺省实现的接口成员（no-op），收拢兜底�
 shadow-forest-west (216,168)；用玩家存档跑 `--exitdiagnose` 也在第一帧完成切图。
 回归：storyblockcheck／autoplay／storycheck／enemy／attack／ally／save／switch／continue 全过，270 域测试全绿。
 
-## 本轮：内容形状校验（对照 `content-validation.ts` 的 `shape()`／`object()`，先做世界与地图）
+## 本轮：内容形状校验（对照 `content-validation.ts` 的 `shape()`／`object()`：世界、地图、物品、商店、伙伴、职业表）
 
 **问题**：内容文件是直接反序列化成模型的。字段名敲错（`widht`）、必填项缺失、类型写反，
 全都变成默认值：地图宽高成 0、人物的 `clips` 拼错就剩空动作、水格表乱序只是走上去怪怪的。
@@ -2074,21 +2074,31 @@ shadow-forest-west (216,168)；用玩家存档跑 `--exitdiagnose` 也在第一�
   `npm run validate:content` 里跑）。
 - 校验对象是**原始 JSON**：模型里已经没有「这个键存不存在」这个信息了。
 
+- 第二批（`domain/Content/CatalogShape.cs`）：物品（998 件，装备槽／用途／药水两种回复模式／
+  掉落动画四个方向）、商店（三类货架规则、随机池、装备品质与报价）、伙伴（定义、成长、
+  招募生成、团技能）、职业表（九张界面图、六职业、预览与实战两套人物定义）。
+  常量表（分类／装备槽／用途／定价方式）在 Godot 侧留一份并注明原版出处——枚举写错时
+  报错里会列出允许值。
+- 每份目录还补了 `parse*` 里的纯结构断言：初始装备六个职业、初始背包非空且快捷物品在包内、
+  18 个商店与神灯商人、品质档位 15/5/5、伙伴 id 与定义键一致、六职业各不相同且默认职业存在、
+  每人五项基础属性与头部锚点。
+
 **验证**：
 
 ```bash
-dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj   # 303 通过 / 0 失败
-Godot --headless --path godot -- --validatecontent                 # 通过，1930 ms
+dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj   # 304 通过 / 0 失败
+Godot --headless --path godot -- --validatecontent                 # 通过，1880 ms
 ```
 
-领域测试新增 12 条反证：缺必填字段、字段名敲错、类型写错、可选字段乱写（`chest: "wood"`）、
+领域测试新增 18 条反证：世界与地图 12 条（缺必填字段、字段名敲错、类型写错、可选字段乱写、
 格数与行列对不上、宽高不等于列×格宽、水格逆序、掉落等级越界、摆放 id 重复、刷怪点在图外、
-出口缺落点；另有一条抽查真实内容（`world.json` + 前 20 张图全部通过）。
-`--validatecontent` 从 1458 ms 涨到 1930 ms，涨的是世界 JSON 与 416 张地图的第二次解析。
+出口缺落点），目录 6 条（物品缺 `stackable`、物品分类非法、物品字段名敲错、商店数量不足、
+价格倍率写成 0、伙伴 id 不一致、职业缺头部锚点）；另有两块真实内容抽查。
+`--validatecontent` 从 1458 ms 涨到 1880 ms，涨的是世界 JSON、416 张地图与四份目录的第二次解析。
 
-**还没做**：物品／战斗／剧情／商店／换装／伙伴／数值表／界面皮肤这些目录的 schema
-（`items`、`battle`、`campaign`、`shops`、`wardrobe`、`companions`、`character-stats`、
-`menu-panels`、`status-hud`、`control-skin`、`story-interface`），下一轮按目录补。
+**还没做**：战斗、剧情、换装、数值表与四份界面皮肤（`battle`、`campaign`、`wardrobe`、
+`character-stats`、`menu-panels`、`status-hud`、`control-skin`、`story-interface`）的 schema。
+换装表要引用战斗的动作 schema（`basicAttack`／`skillAction`），所以它跟战斗那一批一起做。
 
 ## 本轮：存档世界载荷（对照 `scene-snapshot.ts`、`world.scene`／`world.generatedEntities`／`world.audio`）
 
