@@ -6359,6 +6359,20 @@ public partial class WorldScene : Node2D
         GD.Print($"[encounterplay] 上场 {spawned}/{expected}");
         var ok = expected > 0 && spawned == expected;
 
+        // 配 --encountershot：先停几帧让怪真的画出来，再截一张现场图，
+        // 用来核对「遭遇战开了但一只怪都看不见」到底是没立起来还是没画出来。
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--encountershot") >= 0)
+        {
+            for (var frame = 0; frame < 20; frame += 1)
+                await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+            GD.Print($"[encounterplay] 现场 {_enemies.Count} 只：" + string.Join("，",
+                _enemies.Select(enemy =>
+                    $"{enemy.EnemyInfo.Id}@({enemy.Position.X:F0},{enemy.Position.Y:F0})" +
+                    $"{(enemy.Visible ? "" : "（不可见）")}")));
+            SaveShot();
+            return;
+        }
+
         foreach (var enemy in _enemies
                      .Where(node => node.SpawnKey is not null &&
                                     node.SpawnKey.StartsWith(prefix, StringComparison.Ordinal))
@@ -13115,13 +13129,53 @@ public partial class WorldScene : Node2D
         enemy.SetupEnemy(definition, _textures,
             definition.ToFighter(_hero?.Level ?? 1, _mapRoster?.PartySize ?? 1,
                 placed.Elite ?? false, placed.Level));
-        enemy.TeleportTo(new Vector2(placed.X, placed.Y));
+        var home = PlaceOnMap(placed.Key, placed.X, placed.Y);
+        enemy.TeleportTo(new Vector2(home.X, home.Y));
         // 出生点：原版 <c>home()</c> 读名册里的登记坐标，追丢之后回到这里。
-        enemy.Home = new Vec2(placed.X, placed.Y);
+        enemy.Home = home;
         AttachEnemyCombat(enemy);
         if (placed.Health is { } health) enemy.RestoreHealth(health);
         _enemies.Add(enemy);
     }
+
+    /// <summary>
+    /// 刷怪点落位：内容里有整组写在图外的坐标——营地那场哥布林遭遇战
+    /// （<c>event-37</c>）四个生成点是 x=504～568，而营地图只有 400 宽，原样立上去
+    /// 玩家既看不见也走不到，剧本会永远等这场「清场」。越界时先折回图内，
+    /// 再就近找一个能站的格子；界内的坐标照原版口径原样使用，不做二道加工。
+    /// </summary>
+    private Vec2 PlaceOnMap(string key, float x, float y)
+    {
+        var inside = ClampToMap(x, y);
+        if (inside.X == x && inside.Y == y) return inside;
+
+        // 地形网格还没建好时别去探可站格，就地折回先立起来。
+        if (_grid is null) return inside;
+
+        var spot = LootLanding(inside);
+        // 同一侧折回来的点会叠在一起（两个生成点 y 相同），往图心退一格避开。
+        for (var step = 0; step < 8 && TakenSpot(spot); step += 1)
+            spot = LootLanding(StepInside(spot));
+
+        GD.Print($"[enemies] {key} 的刷怪点在图外 ({x:F0}, {y:F0})，折回 ({spot.X:F0}, {spot.Y:F0})");
+        return spot;
+    }
+
+    private Vec2 ClampToMap(float x, float y) => new(
+        Math.Clamp(x, 16f, Math.Max(16f, _map.Width - 16f)),
+        Math.Clamp(y, 16f, Math.Max(16f, _map.Height - 16f)));
+
+    /// <summary>朝地图中心挪一格：贴边折回来的点顺着这条线往里走。</summary>
+    private Vec2 StepInside(Vec2 point)
+    {
+        var toward = new Vec2(_map.Width / 2f, _map.Height / 2f);
+        var direction = toward - point;
+        var length = MathF.Max(1f, MathF.Sqrt(direction.X * direction.X + direction.Y * direction.Y));
+        return ClampToMap(point.X + direction.X / length * 16f, point.Y + direction.Y / length * 16f);
+    }
+
+    private bool TakenSpot(Vec2 point) => _enemies.Any(enemy =>
+        MathF.Abs(enemy.Position.X - point.X) < 12f && MathF.Abs(enemy.Position.Y - point.Y) < 12f);
 
     /// <summary>撤掉一个名册成员（离场或已击败）；外观淡出销毁。</summary>
     private void RemoveMapEnemy(string key)
