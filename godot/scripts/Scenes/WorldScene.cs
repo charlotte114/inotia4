@@ -2042,6 +2042,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--objectcheck") >= 0) RunWorldObjectCheck();
         if (Array.IndexOf(arguments, "--attackcheck") >= 0) BeginPlayerAttackCheck();
         if (Array.IndexOf(arguments, "--attackrepeatcheck") >= 0) BeginAttackRepeatCheck();
+        if (Array.IndexOf(arguments, "--attackanimcheck") >= 0) BeginAttackAnimCheck();
         if (Array.IndexOf(arguments, "--bannercheck") >= 0) BeginNameBannerCheck();
         if (Array.IndexOf(arguments, "--receiptcheck") >= 0) BeginReceiptCheck();
         if (Array.IndexOf(arguments, "--interpcheck") >= 0) BeginInterpCheck();
@@ -4503,6 +4504,107 @@ public partial class WorldScene : Node2D
                  $"站 {frames} 帧自动接上 {swings} 击（目标{(killed ? "被打死" : "还活着")}）；" +
                  $"推杆后解除={released}，再站 60 帧自动出手 {afterMoveSwings} 次");
         GD.Print(ok ? "[attackrepeatcheck] 通过" : "[attackrepeatcheck] 失败");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>
+    /// <c>--attackanimcheck</c>：连续普攻（站定连打）时人物到底在播什么。
+    ///
+    /// 每一下普攻都会从第 0 帧重播同一套片段——内容里每组武器只有一套攻击动作，
+    /// 所以连打的画面是「同一段动作重复」。这一项把每一击实际播到的动画名与帧序列打出来，
+    /// 顺便守住三件事：动作名是这套普攻的片段、帧号逐帧推进、每一击都从 0 重新开始。
+    /// </summary>
+    private async void BeginAttackAnimCheck()
+    {
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        var target = _enemies.FirstOrDefault(enemy => !enemy.Dead);
+        if (target is null)
+        {
+            GD.Print($"[attackanimcheck] {_map?.Id} 场上没有敌人，换一张有怪的地图");
+            GetTree().Quit(1);
+            return;
+        }
+
+        EnsurePlayerCombat();
+        SetInvincible(PlayerCombatId, true);
+        var home = target.Position;
+        target.Position = new Vector2(_position.X + 14f, _position.Y);
+        target.RestoreHealth(target.Fighter.MaxHealth);
+
+        _autoAttack.Engage();
+        PlayerAttack();
+
+        var swingCount = _playerContacts;
+        var hits = new List<List<(string Anim, int Frame)>>();
+        List<(string Anim, int Frame)>? current = null;
+        var lastFrame = -1;
+        for (var frame = 0; frame < 200 && !target.Dead; frame += 1)
+        {
+            StepPlayerMotion(Vec2.Zero, 1f / 60f);
+            UpdateCombat(0.06f);
+
+            var anim = _player.Visual.Animation ?? string.Empty;
+            var index = _player.Visual.Frame;
+            // 帧号回到 0（且上一帧不是 0）就是新的一击开始。
+            if (current is null || (index == 0 && lastFrame > 0))
+            {
+                current = [];
+                hits.Add(current);
+            }
+            current.Add((anim, index));
+            lastFrame = index;
+            swingCount = _playerContacts;
+        }
+
+        // 取样是逐逻辑帧的：一击的画面由两段组成——动作片段本身，以及素材播完之后按原版口径
+        // 改画的待机取模帧（idlePoseFrame），所以尾帧可能来自 idle-<朝向>。
+        // 采样点在手上一帧派发之后，所以每击看到的第一个动作帧可能是 1（第 0 帧在两次采样之间）。
+        var lines = new List<string>();
+        var problems = new List<string>();
+        var expected = _playerAttack?.Clips.GetValueOrDefault(_player.Facing);
+        var idle = "idle-" + _player.Facing;
+        var repeats = new List<string>();
+        foreach (var (index, samples) in hits.Select((value, index) => (index, value)))
+        {
+            if (samples.Count < 3) continue; // 连打收尾那一小段不是完整一击
+            var names = samples.Select(sample => sample.Anim).Distinct().ToArray();
+            var attackFrames = samples.Where(sample => sample.Anim == expected).Select(sample => sample.Frame)
+                .ToArray();
+            lines.Add($"第 {index + 1} 击：{string.Join("/", names)}，帧 {string.Join(",", attackFrames)}");
+            repeats.Add(string.Join(",", attackFrames));
+
+            if (expected is not null && names.Any(name => name != expected && name != idle))
+                problems.Add($"第 {index + 1} 击播了 {string.Join("/", names)}，应为 {expected}（尾帧可为 {idle}）");
+            if (attackFrames.Distinct().Count() < 3)
+                problems.Add($"第 {index + 1} 击只画了 {attackFrames.Distinct().Count()} 个动作帧，人物没动");
+            for (var i = 1; i < attackFrames.Length; i += 1)
+            {
+                if (attackFrames[i] < attackFrames[i - 1])
+                {
+                    problems.Add($"第 {index + 1} 击的帧号回退（{attackFrames[i - 1]}→{attackFrames[i]}）");
+                    break;
+                }
+            }
+        }
+
+        target.Position = home;
+        SetInvincible(PlayerCombatId, false);
+
+        foreach (var line in lines) GD.Print($"[attackanimcheck] {line}");
+        var clipName = _playerAttack?.Clips.GetValueOrDefault(_player.Facing);
+        var clipFrames = clipName is not null && _player.Definition.Clips.TryGetValue(clipName, out var clip)
+            ? clip.Frames : 0;
+        GD.Print($"[attackanimcheck] 人物素材 {_player.Definition.Id}，{clipName} {clipFrames} 帧，" +
+                 $"有效周期 {_playerAttack?.EffectiveCycleFrames ?? 0}，当前姿态 {CurrentStanceKey()}");
+        var identical = repeats.Count > 0 && repeats.All(frames => frames == repeats[0]);
+        GD.Print($"[attackanimcheck] 每击画面一致：{identical}（{repeats.Count} 击取样）");
+        var ok = lines.Count >= 2 && problems.Count == 0;
+        GD.Print($"[attackanimcheck] 连打 {swingCount} 击，完整取样 {lines.Count} 击；" +
+                 $"每击重播同一套片段（内容里每组武器只有一套攻击动作）");
+        GD.Print($"[attackanimcheck] 通过：{ok}" +
+                 (ok ? string.Empty : $"（{string.Join("，", problems)}）"));
         GetTree().Quit(ok ? 0 : 1);
     }
 

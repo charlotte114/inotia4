@@ -2760,6 +2760,24 @@ x=504／536／536／568、y=136～200，而黑暗骑士团营地只有 **400×48
 说明伙伴那份装备普攻真的在结算）、`--attackcheck`、`--encountercheck`、
 `--autoplay --exitcheck` 与域测试 324 项不回归。
 
+**顺带核实：连打的每一下是不是「不一样的动作」**。内容里每组武器只有**一套**攻击动作
+（`attack-<朝向>`，人物姿态 8～12 帧）：`wardrobe.attacks` 只换节奏与挥击／弹道特效，
+`dual-*` 与 `frenzy-*` 是「双持」与「战栗的狂气」两套独立变体（各有触发条件），
+都不是连击的第二段。原版表现层 `playCharacterSequence` 也是每击按 `attackSequence`
+从第 0 帧重播。`--attackanimcheck` 把这件事量化了：站定连打、逐逻辑帧采样人物当前的
+动画名与帧号，连打 20 击的结果是每击都播 `attack-<朝向>` 的 0..7 帧、再按原版口径
+改画待机尾帧，**20 击画面完全一致**：
+
+```
+[attackanimcheck] 第 1 击：idle-east/attack-east，帧 1,2,3,4,5,6,7
+[attackanimcheck] 人物素材 kiyan，attack-east 8 帧，有效周期 10，当前姿态 longsword:shield
+[attackanimcheck] 每击画面一致：True（20 击取样）
+```
+
+想让连打的每一下看起来不同，只有两条路：换武器（29 组武器组各有各的动作与帧数）、
+或者等双持／狂气掷中那一下（`dual-*` 两击、`frenzy-*` 另一套）。素材里没有第二套
+普攻动作，凭空造一套就等于改内容了。
+
 ## 待迁移（按依赖顺序）
 
 0. **多层人物片段、增益着色、换装外观、舞台演员换装、world-object 都已完成**
