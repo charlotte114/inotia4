@@ -1977,6 +1977,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--chestcheck") >= 0) BeginChestCheck();
         if (Array.IndexOf(arguments, "--storycheck") >= 0) BeginStoryCheck();
         if (Array.IndexOf(arguments, "--encountercheck") >= 0) BeginEncounterCheck();
+        if (Array.IndexOf(arguments, "--encounterrecover") >= 0) BeginEncounterRecover();
         var encounterPlay = Array.IndexOf(arguments, "--encounterplay");
         if (encounterPlay >= 0 && encounterPlay + 1 < arguments.Length)
             BeginEncounterPlay(arguments[encounterPlay + 1]);
@@ -6315,6 +6316,80 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
+    /// <c>--encounterrecover</c>：造一份「怪全死了、结果却没写回」的遭遇，重建地图时
+    /// 必须把结果补成 <c>won</c>。影子丛林2（shadow-forest-east）的 <c>event-13</c> 在存档里
+    /// 就是这个状态：遭遇停在 active，三只怪全是永久死亡，进图后名册把它们算成「在场」
+    /// 却又生成不出来——玩家看到的是一场空，剧情也再推不动。
+    /// 配 <c>--map shadow-forest-east --encounterrecover</c> 跑。
+    /// </summary>
+    private async void BeginEncounterRecover()
+    {
+        if (_mapRoster is null)
+        {
+            GD.Print("[encounterrecover] 这张图没有名册，无法验证");
+            GetTree().Quit(1);
+            return;
+        }
+
+        _battle ??= _loader.Battle;
+        var enemyId = _mapRoster.Spawns.Select(spawn => spawn.EnemyId).FirstOrDefault()
+                      ?? _battle.Enemies.FirstOrDefault()?.Id ?? string.Empty;
+        if (enemyId.Length == 0)
+        {
+            GD.Print("[encounterrecover] 找不到可用的敌人定义");
+            GetTree().Quit(1);
+            return;
+        }
+
+        const string id = "check:recover";
+        _session.StoryWorld.Apply(new EncounterCommand(new StoryEncounter
+        {
+            Id = id,
+            DefinitionId = "check-recover",
+            Map = _map.Id,
+            Status = "active",
+            Spawns =
+            [
+                new StoryEncounterSpawn { Id = "e0", EnemyId = enemyId, X = _position.X + 160f, Y = _position.Y },
+                new StoryEncounterSpawn { Id = "e1", EnemyId = enemyId, X = _position.X + 192f, Y = _position.Y + 32f },
+                new StoryEncounterSpawn { Id = "e2", EnemyId = enemyId, X = _position.X + 224f, Y = _position.Y },
+            ],
+        }));
+
+        for (var frame = 0; frame < 4; frame += 1)
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        var spawned = _enemies.Count(enemy => enemy.SpawnKey is not null &&
+                                              enemy.SpawnKey.StartsWith(id + ":", StringComparison.Ordinal));
+        GD.Print($"[encounterrecover] 登场 {spawned}/3");
+
+        // 全打死，但不等 UpdateStoryEncounter 结算就重建地图——这就是存档里那种
+        // 「怪躺下了、结果没写回」的现场。
+        foreach (var enemy in _enemies
+                     .Where(node => node.SpawnKey is not null &&
+                                    node.SpawnKey.StartsWith(id + ":", StringComparison.Ordinal))
+                     .ToArray())
+            KillEnemy(enemy);
+
+        var beforeStatus = _session.StoryWorld.Encounter(id)?.Status;
+        LoadMap(_map.Id, _position, _player.Facing);
+        for (var frame = 0; frame < 4; frame += 1)
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        var status = _session.StoryWorld.Encounter(id)?.Status;
+        var listed = _mapRoster?.Spawns.Count(spawn =>
+            spawn.Id.StartsWith(id + ":", StringComparison.Ordinal)) ?? -1;
+        var left = _enemies.Count(enemy => enemy.SpawnKey is not null &&
+                                           enemy.SpawnKey.StartsWith(id + ":", StringComparison.Ordinal));
+        GD.Print($"[encounterrecover] 重建前 {beforeStatus}，重建后 {status}；" +
+                 $"名册仍列 {listed} 个刷怪点，场上 {left} 只");
+
+        var ok = spawned == 3 && beforeStatus == "active" && status == "won" && listed == 0 && left == 0;
+        GD.Print($"[encounterrecover] 通过：{ok}");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>
     /// <c>--encounterplay &lt;剧本&gt;</c>：把一段带 <c>waitEncounter</c> 的真实剧本跑成
     /// 「剧情停 → 玩家打 → 清场 → 剧情续」。
     ///
@@ -6327,6 +6402,11 @@ public partial class WorldScene : Node2D
         _autoStory = true;               // 对白自动翻页、走位直接落位
         _hold = true;                    // 续播结束也别自己退出，这里要自己判
         _suppressEncounterAutoWin = true; // 遭遇战要真的挂起等清场
+
+        // 进图事件（map-entry）可能先把演出抢走——影子丛林2 一进图就演 event-14，
+        // 这时候 PlayStory 会被拒，探针就永远等不到遭遇。等它演完再起目标剧本。
+        for (var wait = 0; wait < 3600 && _storyPlaying; wait += 1)
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
 
         PlayStory(scriptId);
 
@@ -8856,6 +8936,16 @@ public partial class WorldScene : Node2D
 
         if (!_story.ResolveEncounter(won))
         {
+            // 导演那边已经不在这场遭遇上了：等待期间被别的剧本 Start 顶掉（Start 会清掉
+            // pending），或者读档没把等待游标续上。结果照样要落进剧情世界——否则这场
+            // 遭遇永远停在 active，名册每次进图都把它算成「在场」，而它那几只怪早已
+            // 永久死亡，玩家只会看到一场空，剧情也再没有机会往下走。
+            if (_session.StoryWorld.Encounter(id) is { Status: "active" })
+            {
+                _session.StoryWorld.Apply(new EncounterResultCommand(id, won ? "won" : "lost"));
+                GD.Print($"[encounter] {id} 的结果没有剧本可接，直接落进剧情世界");
+            }
+
             GD.Print($"[story] 遭遇 {id} 没有 {(won ? "won" : "lost")} 分支，剧本结束");
             FinishStory(_storyOwnerScript);
             _storyOwnerScript = null;
@@ -13055,6 +13145,37 @@ public partial class WorldScene : Node2D
 
         foreach (var placed in _mapRoster.Enemies) SpawnMapEnemy(placed, "进场");
         GD.Print($"[enemies] {_map.Id}：{_map.EnemySpawns.Length} 个刷怪点，上场 {_enemies.Count} 只");
+        SettleFinishedEncounters();
+    }
+
+    /// <summary>
+    /// 进图时收拾「怪都打完了、结果却没写回去」的遭遇。
+    ///
+    /// 存档往返、读档丢了游标、等待期间被别的剧本打断，都会让一场遭遇停在 <c>active</c>
+    /// 而它那几只怪早已永久死亡。名册据 <c>active</c> 每次进图都把它们算成「在场」，
+    /// 可 <see cref="Session.CanSpawnEnemy"/> 又因永久死亡拒绝生成——玩家看到的就是
+    /// 一场空（影子丛林2 的 <c>event-13</c> 实测就是这个状态）。
+    /// 补记胜利比让剧情永远卡住好：这批怪确实已经躺下了。
+    /// </summary>
+    private void SettleFinishedEncounters()
+    {
+        foreach (var encounter in _session.StoryWorld.ActiveEncounters)
+        {
+            if (encounter.Map != _map.Id || encounter.Spawns.Count == 0) continue;
+            // 正在等的这一场交给 UpdateStoryEncounter：它要接结果分支续播，不能在这里静默收尾。
+            if (encounter.Id == _waitingEncounter) continue;
+
+            var finished = encounter.Spawns.All(spawn =>
+            {
+                var state = _session.EnemyVitals(
+                    WorldEnemyRoster.EncounterSpawnId(encounter.Id, spawn.Id));
+                return (state.DeadPermanently || state.DeadUntilMs is not null) && state.Capture is null;
+            });
+            if (!finished) continue;
+
+            _session.StoryWorld.Apply(new EncounterResultCommand(encounter.Id, "won"));
+            GD.Print($"[encounter] {encounter.Id} 的怪已经全部倒下，补记胜利（结果原本没写回）");
+        }
     }
 
     /// <summary>

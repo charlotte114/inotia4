@@ -2682,6 +2682,23 @@ x=504／536／536／568、y=136～200，而黑暗骑士团营地只有 **400×48
 上场、清场后续播通过；`event-86`（屋内三只 y=296 落在 256 高的图外）同样折回；
 `--encountercheck` 与域测试 324 项不回归。
 
+## 本轮：打完没结算的遭遇战（影子丛林2 `event-13`）
+
+影子丛林2 的遭遇战同样「一只怪都没有」，但原因不同：存档里这场遭遇停在 `active`，
+三只怪却全是 `deadPermanently`——怪打完了、结果没写回。名册每次进图仍按 `active`
+把它们算成「在场」，`CanSpawnEnemy` 又因永久死亡拒绝生成，于是场上永远是空的，
+`UpdateStoryEncounter` 也再没有机会把结果交回剧本。
+
+| 原来 | 现在 |
+| --- | --- |
+| 只有 `_waitingEncounter` 在的时候才判胜负，结果丢了就永远 `active` | `SettleFinishedEncounters`：进图时本图 `active` 遭遇的生成点全部倒下 → 补记 `won` |
+| 导演已经不在这场遭遇上（等待期间被别的剧本 `Start` 顶掉、读档丢游标）→ 结果直接丢掉 | `ResolveStoryEncounter` 把结果直接写进剧情世界，状态不再悬空 |
+| 探针一进图就被 map-entry 事件抢走演出 | `--encounterplay` 先等进图事件演完再起目标剧本 |
+
+**验证**：新增 `--encounterrecover`（造「三只全灭、结果没写回」再重建地图，
+断言 `active → won`、名册不再列点、场上 0 只）；`--map shadow-forest-east --encounterplay event-13`
+三只上场、胜利、续播通过；域测试 324 项与 `--encountercheck` 不回归。
+
 ## 待迁移（按依赖顺序）
 
 0. **多层人物片段、增益着色、换装外观、舞台演员换装、world-object 都已完成**
