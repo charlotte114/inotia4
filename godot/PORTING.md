@@ -2699,6 +2699,12 @@ x=504／536／536／568、y=136～200，而黑暗骑士团营地只有 **400×48
 断言 `active → won`、名册不再列点、场上 0 只）；`--map shadow-forest-east --encounterplay event-13`
 三只上场、胜利、续播通过；域测试 324 项与 `--encountercheck` 不回归。
 
+**病根**：遭遇战挂起期间，任何触发器都能起一段新剧本，而 `StoryDirector.Start` 一开头
+就把 `_pendingEncounter` 清空——这场遭遇之后就算打赢也交不回结果分支。原版用 run 表让
+等待中的 run 与别的 run 并存，单导演做不到，于是改成「暂缓」：`PlayStory` 见到
+`_waitingEncounter` 就把剧本记进 `_encounterDeferredStory`，`FinishStory` 收尾后再接上。
+`--encounterplay … --encounterdefer` 在等待期硬起 `event-14` 验证这条闸门。
+
 ## 待迁移（按依赖顺序）
 
 0. **多层人物片段、增益着色、换装外观、舞台演员换装、world-object 都已完成**

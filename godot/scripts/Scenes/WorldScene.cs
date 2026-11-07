@@ -1584,6 +1584,13 @@ public partial class WorldScene : Node2D
     /// <summary>给 <c>--encounterplay</c> 用：自动翻页但不要自动判胜，让遭遇战真的挂起等清场。</summary>
     private bool _suppressEncounterAutoWin;
 
+    /// <summary>
+    /// 遭遇战挂起期间被挡下来的剧本：等这场遭遇结算、结果分支演完再起。
+    /// 原版用 run 表让等待中的 run 与别的 run 并存，Godot 只有一份 pending——
+    /// 不暂缓就会把遭遇的结果分支一起丢掉（影子丛林2 的 event-13 实测）。
+    /// </summary>
+    private (string Script, string? EventId)? _encounterDeferredStory;
+
     // ── 战斗（--arena 模式） ─────────────────────────────────────────────
     private bool _arena;
     private BattleContent? _battle;
@@ -6439,6 +6446,20 @@ public partial class WorldScene : Node2D
         GD.Print($"[encounterplay] 上场 {spawned}/{expected}");
         var ok = expected > 0 && spawned == expected;
 
+        // 配 --encounterdefer：在等清场的时候硬起另一段剧本，验证它被暂缓而不是
+        // 把导演那份 pending 顶掉（顶掉就等于把这场遭遇的结果分支一起丢了）。
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--encounterdefer") >= 0)
+        {
+            PlayStory("event-14");
+            for (var frame = 0; frame < 4; frame += 1)
+                await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+            var deferred = _encounterDeferredStory;
+            var stillActive = _session.StoryWorld.Encounter(id)?.Status == "active";
+            GD.Print($"[encounterplay] 等待期间起剧本：暂缓={(deferred is null ? "无（错）" : deferred.Value.Script)}，" +
+                     $"遭遇状态仍 {(stillActive ? "active" : "变了（错）")}");
+            ok &= deferred is not null && stillActive;
+        }
+
         // 配 --encountershot：先停几帧让怪真的画出来，再截一张现场图，
         // 用来核对「遭遇战开了但一只怪都看不见」到底是没立起来还是没画出来。
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--encountershot") >= 0)
@@ -6467,6 +6488,14 @@ public partial class WorldScene : Node2D
         var status = _session.StoryWorld.Encounter(id)?.Status;
         GD.Print($"[encounterplay] 续播结束：遭遇状态 {status}，剧本运行中={_story.Active}");
         ok &= status == "won";
+
+        // 暂缓的那段剧本要在结算后被接上，不能就此丢掉。
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--encounterdefer") >= 0)
+        {
+            GD.Print($"[encounterplay] 结算后暂缓剧本" +
+                     $"{(_encounterDeferredStory is null ? "已续上" : "还挂着（错）")}");
+            ok &= _encounterDeferredStory is null;
+        }
 
         // 收尾后必须回到正式世界：舞台释放、主角与地图可见、能继续操作。
         // 之前舞台表里残留已释放演员会让收尾抛异常，RevealWorld 被跳过，
@@ -14089,6 +14118,16 @@ public partial class WorldScene : Node2D
             return;
         }
 
+        // 遭遇战挂起期间也不许起新剧本：导演只有一份 pending，Start 会把它清掉，
+        // 这场遭遇就算打赢了也交不回结果分支——影子丛林2 的 event-13 就是这么卡住的
+        // （遭遇停在 active、怪全躺下，场上却一只都刷不出来）。先记下来，结算后续上。
+        if (_waitingEncounter is { Length: > 0 })
+        {
+            _encounterDeferredStory ??= (scriptId, eventId);
+            GD.Print($"[story] 遭遇战 {_waitingEncounter} 还没结算，暂缓 {scriptId}");
+            return;
+        }
+
         _storyOwnerScript = scriptId;
         _storyEventId = eventId;
         // 开场黑幕要先于舞台建起来：跨图演出时正式世界会被拆掉重建，那一瞬不能给玩家看见。
@@ -14457,6 +14496,14 @@ public partial class WorldScene : Node2D
 
         // 全队阵亡时剧本还在跑（遭遇战的败北分支）：剧本收尾后再决定弹不弹战败面板。
         SettlePendingDefeat();
+
+        // 遭遇战期间被挡下来的剧本在这里接上：结果分支已经演完，可以起下一段了。
+        if (_encounterDeferredStory is { } deferred && !_storyPlaying)
+        {
+            _encounterDeferredStory = null;
+            GD.Print($"[story] 遭遇战结算完，续上被挡下的 {deferred.Script}");
+            Callable.From(() => PlayStory(deferred.Script, deferred.EventId)).CallDeferred();
+        }
 
         // 自动链路：剧情播完如果还挂着切图检查（开场挡住了走路），重新出发。
         if (_exitCheck) BeginExitCheck();
