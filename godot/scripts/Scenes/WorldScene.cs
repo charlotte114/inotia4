@@ -1985,6 +1985,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--storycheck") >= 0) BeginStoryCheck();
         if (Array.IndexOf(arguments, "--encountercheck") >= 0) BeginEncounterCheck();
         if (Array.IndexOf(arguments, "--encounterrecover") >= 0) BeginEncounterRecover();
+        if (Array.IndexOf(arguments, "--actorremovecheck") >= 0) BeginActorRemoveCheck();
         var encounterPlay = Array.IndexOf(arguments, "--encounterplay");
         if (encounterPlay >= 0 && encounterPlay + 1 < arguments.Length)
             BeginEncounterPlay(arguments[encounterPlay + 1]);
@@ -6397,6 +6398,56 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
+    /// <c>--actorremovecheck</c>：撤掉一名地图人物之后立刻记剧情检查点。
+    ///
+    /// 撤人时只在 <c>_npcs</c> 里删、把节点 <c>QueueFree</c>，<c>_mapActors</c> 里的记录若还留着，
+    /// 快照读它的 <c>Position</c> 就抛 <see cref="ObjectDisposedException"/>；而那一步正好在
+    /// 剧情节点提交点上，异常顺着 <c>StoryDirector.Next()</c> 冒出去会把整段演出掐断——
+    /// 影子丛林2 的 <c>event-13</c> 就是这么在巨石那一批 world-object 之后直接收场的，
+    /// 连 <c>waitEncounter</c> 都没走到，玩家看到的就是「遭遇战一只怪都没有」。
+    /// </summary>
+    private async void BeginActorRemoveCheck()
+    {
+        var npc = _npcs.FirstOrDefault();
+        if (npc is null)
+        {
+            GD.Print("[actorremovecheck] 这张图没有地图人物，换一张有人的图跑");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var entityId = npc.EntityId;
+        var node = npc.Node;
+        ToggleStoryEntity(new ToggleEntityCommand("remove", entityId));
+        for (var frame = 0; frame < 3; frame += 1)
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        var listed = _mapActors.Count(record => ReferenceEquals(record.Node, node));
+        var disposed = !GodotObject.IsInstanceValid(node);
+        GD.Print($"[actorremovecheck] 撤下 {entityId}：快照表残留 {listed} 条，节点已释放={disposed}");
+        var ok = listed == 0 && disposed;
+
+        try
+        {
+            CheckpointStoryWorld();
+            GD.Print("[actorremovecheck] 撤人后记检查点：没抛异常");
+        }
+        catch (Exception error)
+        {
+            ok = false;
+            GD.Print($"[actorremovecheck] 撤人后记检查点抛了 {error.GetType().Name}");
+        }
+
+        var snapshot = CaptureSceneSnapshot();
+        var leaked = snapshot.Actors.Any(actor => actor.WorldEntityId == entityId);
+        GD.Print($"[actorremovecheck] 快照里{(leaked ? "仍有" : "已无")} {entityId}，共 {snapshot.Actors.Count} 人");
+        ok &= !leaked;
+
+        GD.Print($"[actorremovecheck] 通过：{ok}");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>
     /// <c>--encounterplay &lt;剧本&gt;</c>：把一段带 <c>waitEncounter</c> 的真实剧本跑成
     /// 「剧情停 → 玩家打 → 清场 → 剧情续」。
     ///
@@ -6415,6 +6466,17 @@ public partial class WorldScene : Node2D
         for (var wait = 0; wait < 3600 && _storyPlaying; wait += 1)
             await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
 
+        // 支持 `a,b`：先把前面的剧本各演一遍，再拿最后一段验遭遇战。
+        // 用来复现「前面剧情留下的人／旗标让后一段演出崩掉」这类现场。
+        var chain = scriptId.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        for (var index = 0; index + 1 < chain.Length; index += 1)
+        {
+            PlayStory(chain[index]);
+            for (var wait = 0; wait < 3600 && _storyPlaying; wait += 1)
+                await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        }
+
+        scriptId = chain.Length > 0 ? chain[^1] : scriptId;
         PlayStory(scriptId);
 
         var guard = 0;
@@ -7382,8 +7444,17 @@ public partial class WorldScene : Node2D
             Visible = _player.Visible,
         });
 
-        foreach (var record in _mapActors)
+        foreach (var record in _mapActors.ToArray())
         {
+            // 演员被剧情撤下后节点已经 QueueFree，表里却可能还留着记录（撤人的几条路径
+            // 现在都会调 ForgetMapActor，这里再兜一层）：读到它的 Position 会抛
+            // ObjectDisposedException，把正在演的剧本从节点提交点上掐断。
+            if (!GodotObject.IsInstanceValid(record.Node))
+            {
+                _mapActors.Remove(record);
+                continue;
+            }
+
             scene.Actors.Add(new SceneActorSaved
             {
                 Id = $"entity:{record.EntityId}",
@@ -7945,7 +8016,16 @@ public partial class WorldScene : Node2D
     public void CheckpointStoryWorld()
     {
         if (_party is { } party ? party.LivingIds.Count == 0 : _playerHealth <= 0) return;
-        CaptureCheckpoint();
+        try
+        {
+            CaptureCheckpoint();
+        }
+        catch (Exception error)
+        {
+            // 回退点没记下来不该毁掉正在演的剧情：这条是从剧情节点提交点（Next()）进来的，
+            // 异常逃出去会让整段剧本提前收场——玩家看到的是一段没头没尾的演出。
+            GD.PushWarning($"[story] 剧情检查点没记下来：{error}");
+        }
     }
 
     /// <summary>
@@ -13471,6 +13551,7 @@ public partial class WorldScene : Node2D
         foreach (var npc in _npcs.Where(candidate => candidate.CharacterId == characterId).ToArray())
         {
             _npcs.Remove(npc);
+            ForgetMapActor(npc);
             npc.Node.QueueFree();
             if (!all) break;
         }
@@ -13499,12 +13580,23 @@ public partial class WorldScene : Node2D
         if (toggle.Kind == "remove")
         {
             _npcs.Remove(npc);
+            ForgetMapActor(npc);
             npc.Node.QueueFree();
             return;
         }
 
         npc.Node.Visible = toggle.Kind == "show";
     }
+
+    /// <summary>
+    /// 把一个已经撤下的地图人物从快照表里摘掉。表是建图时整份重建的，撤人时只删
+    /// <c>_npcs</c> 会留下悬空的 <see cref="MapActorRecord"/>——节点 <c>QueueFree</c>
+    /// 之后读它的 <c>Position</c> 会抛 <see cref="ObjectDisposedException"/>，而快照正好
+    /// 发生在剧情节点提交点上，异常顺着 <c>StoryDirector.Next()</c> 冒出去就把整段演出掐断
+    /// （影子丛林2 的 <c>event-13</c> 因此跳过了遭遇战，玩家看到的是「一场空」）。
+    /// </summary>
+    private void ForgetMapActor(MapNpc npc) =>
+        _mapActors.RemoveAll(record => ReferenceEquals(record.Node, npc.Node));
 
     /// <summary>剧本 travel：舞台开着就切舞台幕布；否则切正式世界。</summary>
     public void ShowStageForTravel(string mapId, float x, float y, string facing)

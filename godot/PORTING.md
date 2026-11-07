@@ -2705,6 +2705,15 @@ x=504／536／536／568、y=136～200，而黑暗骑士团营地只有 **400×48
 `_waitingEncounter` 就把剧本记进 `_encounterDeferredStory`，`FinishStory` 收尾后再接上。
 `--encounterplay … --encounterdefer` 在等待期硬起 `event-14` 验证这条闸门。
 
+**真凶（实机日志才看得见）**：上面那条 `active` 是「打过一次之后」的状态；
+新档第一次走 `event-13`，剧本在巨石那批 `world-object` 之后抛
+`ObjectDisposedException: ActorNode`——撤人时只在 `_npcs` 里删、把节点 `QueueFree` 了，
+`_mapActors` 里还留着记录，剧情节点提交点上的世界快照读它的 `Position` 就炸，
+异常顺着 `StoryDirector.Next()` 冒出去，整段演出在 69 项处收场，`waitEncounter` 一步没走到。
+修法：撤人时 `ForgetMapActor` 同步摘记录、快照兜一层 `IsInstanceValid`，
+并且 `CheckpointStoryWorld` 失败只记警告——回退点记不下来不该毁掉正在演的剧本。
+`--actorremovecheck` 锁这条，`--encounterplay event-2,event-13` 复现真实前序。
+
 ## 待迁移（按依赖顺序）
 
 0. **多层人物片段、增益着色、换装外观、舞台演员换装、world-object 都已完成**
