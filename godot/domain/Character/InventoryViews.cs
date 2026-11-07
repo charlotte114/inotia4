@@ -63,12 +63,55 @@ public static class InventoryViews
         [InventoryViewKind.Quest] = "任务",
     };
 
-    /// <summary>
-    /// 中文按「数字也当数」的次序排，与原版 <c>Intl.Collator('zh-CN', {numeric:true})</c> 同口径。
-    /// <c>CompareOptions.IgnoreCase</c> 对应原版的默认大小写不敏感。
-    /// </summary>
     private static readonly CompareInfo NameComparer =
         CultureInfo.GetCultureInfo("zh-CN").CompareInfo;
+
+    /// <summary>
+    /// 数字感知的中文比较，对应原版 <c>Intl.Collator(&apos;zh-CN&apos;, {'{'}numeric:true{'}'})</c>：
+    /// 文字段按 zh-CN 大小写不敏感比，数字段按数值比（「封印石2」在「封印石10」前面）。
+    /// .NET 的 <c>CompareOptions</c> 没有数值排序开关，这里手工把名字拆成文字段与数字段交替比较。
+    /// </summary>
+    private static int CompareNames(string left, string right)
+    {
+        var leftIndex = 0;
+        var rightIndex = 0;
+        while (leftIndex < left.Length && rightIndex < right.Length)
+        {
+            var leftDigit = char.IsDigit(left[leftIndex]);
+            var rightDigit = char.IsDigit(right[rightIndex]);
+            if (leftDigit != rightDigit)
+            {
+                var byChar = NameComparer.Compare(left[leftIndex].ToString(), right[rightIndex].ToString(),
+                    CompareOptions.IgnoreCase);
+                return byChar != 0 ? byChar : leftDigit ? -1 : 1;
+            }
+
+            if (!leftDigit)
+            {
+                var leftEnd = leftIndex;
+                while (leftEnd < left.Length && !char.IsDigit(left[leftEnd])) leftEnd++;
+                var rightEnd = rightIndex;
+                while (rightEnd < right.Length && !char.IsDigit(right[rightEnd])) rightEnd++;
+                var byText = NameComparer.Compare(left[leftIndex..leftEnd], right[rightIndex..rightEnd],
+                    CompareOptions.IgnoreCase);
+                if (byText != 0) return byText;
+                leftIndex = leftEnd;
+                rightIndex = rightEnd;
+            }
+            else
+            {
+                long leftNumber = 0;
+                while (leftIndex < left.Length && char.IsDigit(left[leftIndex]))
+                    leftNumber = leftNumber * 10 + (left[leftIndex++] - '0');
+                long rightNumber = 0;
+                while (rightIndex < right.Length && char.IsDigit(right[rightIndex]))
+                    rightNumber = rightNumber * 10 + (right[rightIndex++] - '0');
+                if (leftNumber != rightNumber) return leftNumber < rightNumber ? -1 : 1;
+            }
+        }
+
+        return leftIndex < left.Length ? 1 : rightIndex < right.Length ? -1 : 0;
+    }
 
     public static string LabelOf(InventoryViewKind view) => Labels[view];
 
@@ -169,7 +212,7 @@ public static class InventoryViews
             var b = items[right];
             var category = Array.IndexOf(Categories, a.Category) - Array.IndexOf(Categories, b.Category);
             if (category != 0) return category;
-            var byName = NameComparer.Compare(a.Name, b.Name, CompareOptions.IgnoreCase);
+            var byName = CompareNames(a.Name, b.Name);
             if (byName != 0) return byName;
             return string.CompareOrdinal(left, right);
         });

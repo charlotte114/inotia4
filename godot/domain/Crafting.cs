@@ -190,8 +190,13 @@ public sealed class EquipmentCrafting(CraftingCatalog catalog, ItemCatalog items
         if (bag.Revision != current.Revision) throw new CraftingError(CraftingCatalog.Notice.Target);
         Quote(current.Tier, current.Target);
 
-        bag.ApplyChaos(current.Target, chaos, current.Revision);
-        foreach (var material in operation.Materials) bag.Remove(material.Item, material.Quantity);
-        session.SpendMoney(current.Cost);
+        // 三步写操作包进事务：中途抛错就整体回滚，不留「扣了材料没换到装备」的半写状态
+        //（原版 commit 的最后一行是 session.transaction）。
+        session.Transaction(() =>
+        {
+            bag.ApplyChaos(current.Target, chaos, current.Revision);
+            foreach (var material in operation.Materials) bag.Remove(material.Item, material.Quantity);
+            session.SpendMoney(current.Cost);
+        });
     }
 }

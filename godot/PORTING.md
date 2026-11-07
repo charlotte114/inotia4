@@ -2085,6 +2085,37 @@ Godot --headless --path godot -- --validatecontent                 # 通过，26
 
 **剩余**：`shape()` 只剩 `campaign`（剧情目录）一份，以及不在迁移范围的调试现场目录。
 
+## 本轮：数值小项集中清理（`inventory`／`bag`／`items`／`loot-pity`／`crafting`／`party`／人物页被动）
+
+七处「一行式语义差异」一次清掉，每条都有领域测试锁住：
+
+- **数字感知排序**（`InventoryViews`）：原版 `Intl.Collator('zh-CN', {numeric:true})` 让
+  「封印石2」排在「封印石10」前面。.NET 的 `CompareOptions` 没有数值排序开关，
+  手工把名字拆成文字段／数字段交替比较：文字段走 zh-CN 大小写不敏感的 CompareInfo，
+  数字段按数值比。
+- **稳定整理**（`Bag.Organize`）：原版 `Array.prototype.sort` 是稳定排序，同 rank 的物品
+  保持原格位次序；`List.Sort` 不保证，带上原下标做最后一层平局判定。
+- **空职业表不可穿**（`ItemEquipment.Allows`）：原版 `classes.includes(classId)` 没有
+  「空表全员」的例外。正式内容不存在这种装备，属脏内容兜底；测试夹具 `Def` 因此
+  要显式写职业。
+- **保底档读档校验**（`LootPity.RestoreState`）：版本必须是 1、三张表都在、计数非负。
+  版本捕获时写 1；缺字段（旧 Godot 存档反序列化成 0）按 1 接受，不把现有档全拒掉——
+  原版从第一版就写 version，无此兼容问题。
+- **合成事务**（`Crafting.Commit`）：掷骰与两次复核之后的三步写（换装备、扣料、扣钱）
+  包进 `Session.Transaction`，中途失败整体回滚。原版 transaction 只延迟通知、不回滚，
+  这里沿用 Godot 会话事务已确立的更强语义。
+- **伙伴升级停升**（`PartyRoster.CompanionMember.AddExperience`）：经验表缺项时原版
+  是 `?? Infinity`（升不动），Godot 之前 `?? 0` 会一口气连升到满级。
+- **人物页常驻被动**（`StatusPanel`＋`WorldScene.PartyPassives`）：战斗数值栏经
+  `WithPassives` 叠上职业被动与佣兵团技能——只改显示用的派生字段，战斗仍从基础值
+  重新叠加，不会算两次（原版 `effectiveCharacterPanel` 的口径）。
+
+另核实 `combat-operation.multiply` 为等价：schema 限定因子是整数，整数×整数不产生
+小数，C# 侧的截断不生效。
+
+**验证**：域测试 309 通过 / 0 失败（新增 6 条断言）；`--savecheck`、`--continue auto
+--exitcheck`、`--defeatcheck`、`--autoplay --exitcheck` 全部通过。
+
 ## 本轮：内容形状校验整体收官（对照 `content-validation.ts` 的 `campaign` 表）
 
 **为什么值得做**：剧情内容是三棵递归树（条件、命令、演出）加一张节点图，写错的表现是

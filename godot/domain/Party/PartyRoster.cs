@@ -392,9 +392,11 @@ public sealed class CompanionMember
         var levels = 0;
         while (_currentLevel < _stats.MaxLevel)
         {
-            var needed = _stats.ExperienceToNext(_currentLevel) ?? 0;
+            // 原版是 ?? Infinity：经验表缺项就升不动（表完整时不会发生，脏内容兜底）。
+            var needed = _stats.ExperienceToNext(_currentLevel);
+            if (needed is null) break;
             if (_currentExperience < needed) break;
-            _currentExperience -= needed;
+            _currentExperience -= needed.Value;
             _currentLevel++;
             levels++;
         }

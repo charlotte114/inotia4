@@ -145,7 +145,11 @@ public sealed class EquipmentSlotDefinition
     /// <summary>说明面板里额外那几行：强化耐久、攻速、职业加成。</summary>
     [JsonPropertyName("description")] public EquipmentDescription? Description { get; init; }
 
-    public bool Allows(string classId) => Classes.Length == 0 || System.Array.IndexOf(Classes, classId) >= 0;
+    /// <summary>
+    /// 这件装备能否给该职业穿。原版 <c>rule.classes.includes(classId)</c> 没有「空表全员」的
+    /// 例外——<c>classes</c> 为空就是谁都不能穿（原版内容也不存在这种装备）。
+    /// </summary>
+    public bool Allows(string classId) => Classes.Length > 0 && System.Array.IndexOf(Classes, classId) >= 0;
 }
 
 /// <summary>

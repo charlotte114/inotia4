@@ -1349,7 +1349,8 @@ run.Case("world 命令解析：place/remove/visibility/travel 全部落到 sink"
 
 static ItemDefinition Def(string name, string category, string? slot = null, bool stackable = true,
     ItemUse? use = null, int level = 1, int sockets = 0, bool enchantable = false, bool locked = false,
-    bool twoHanded = false, bool dualWield = false, string? priceKind = null, bool discardable = true)
+    bool twoHanded = false, bool dualWield = false, string? priceKind = null, bool discardable = true,
+    string[]? classes = null)
 {
     return new ItemDefinition
     {
@@ -1364,7 +1365,8 @@ static ItemDefinition Def(string name, string category, string? slot = null, boo
             ? null
             : new EquipmentSlotDefinition
             {
-                Slot = slot, Classes = [], TwoHanded = twoHanded, DualWield = dualWield,
+                // 空表按原版口径是「谁都不能穿」；夹具默认给暗黑骑士，供各测试按需覆盖。
+                Slot = slot, Classes = classes ?? ["dark-knight"], TwoHanded = twoHanded, DualWield = dualWield,
                 Locked = locked, SocketCapacity = sockets, Enchantable = enchantable,
             },
     };
@@ -1474,9 +1476,9 @@ run.Case("穿脱原子完成：双手武器挤掉副手，副手先要有主手"
         DualWieldClasses = ["warrior"],
         Items = new Dictionary<string, ItemDefinition>
         {
-            ["sword"] = Def("剑", "equipment", "main-hand", stackable: false, priceKind: "weapon"),
-            ["greatsword"] = Def("巨剑", "equipment", "main-hand", stackable: false, twoHanded: true),
-            ["shield"] = Def("盾", "equipment", "off-hand", stackable: false),
+            ["sword"] = Def("剑", "equipment", "main-hand", stackable: false, priceKind: "weapon", classes: ["warrior"]),
+            ["greatsword"] = Def("巨剑", "equipment", "main-hand", stackable: false, twoHanded: true, classes: ["warrior"]),
+            ["shield"] = Def("盾", "equipment", "off-hand", stackable: false, classes: ["warrior"]),
         },
     };
     var bag = new Bag(() => { }, catalog, "warrior");
@@ -1873,7 +1875,8 @@ run.Case("合成：装备不可合成、材料不足、金币不足各自拒绝�
 
     var bag = new Bag(() => { }, items, "dark-knight",
         rules: new EquipmentBagRules(stats, items, "dark-knight"));
-    var session = new Session();
+    // 合成提交现在包在会话事务里（快照要任务簿），给一个空任务簿。
+    var session = new Session { Bag = bag, Journal = new QuestJournal(new CampaignContent()) { Bag = bag } };
     var crafting = new EquipmentCrafting(catalog, items, session, bag);
 
     bag.Add("sword");
@@ -2380,8 +2383,8 @@ run.Case("背包：版面数值与原版 bag-layout / item-layout 一致", () =>
 run.Case("背包：动作菜单按穿着、可穿槽与用途给出", () =>
 {
     var catalog = CatalogOf(
-        ("blade", Def("剑", "equipment", "main-hand", stackable: false, priceKind: "weapon")),
-        ("helm", Def("盔", "equipment", "head", stackable: false, priceKind: "armor")),
+        ("blade", Def("剑", "equipment", "main-hand", stackable: false, priceKind: "weapon", classes: ["knight"])),
+        ("helm", Def("盔", "equipment", "head", stackable: false, priceKind: "armor", classes: ["knight"])),
         ("potion", Def("药水", "consumable", use: new ItemUse { Kind = "recover-health" })),
         ("rune", Def("符文", "consumable", use: new ItemUse { Kind = "dungeon" })),
         ("trash", Def("杂物", "material")));
@@ -9846,6 +9849,90 @@ run.Case("内容形状校验：战斗与换装的坏档能报在具体路径上"
     var pose = (JsonObject)((JsonObject)wardrobe["poses"]!).First().Value!;
     ((JsonArray)((JsonArray)pose["frames"]!)[0]!)[0]!["alpha"] = 2;
     run.Throws(() => WardrobeShape.ValidateWardrobe(wardrobe), "部件变换无效", "部件透明度越界");
+});
+
+run.Case("数值收尾：空职业表不可穿、名字按数字排、整理保持同序、保底档校验", () =>
+{
+    // ① 空 classes 的装备谁都穿不了（原版 classes.includes 没有「空表全员」例外）。
+    var catalog = CatalogOf(
+        ("plain", Def("素剑", "equipment", "main-hand", stackable: false, classes: [])),
+        ("knight", Def("骑士剑", "equipment", "main-hand", stackable: false)));
+    var bag = new Bag(() => { }, catalog, "dark-knight");
+    bag.Add("plain");
+    bag.Add("knight");
+    var plain = bag.Entries.First(entry => entry.ItemId == "plain").Id;
+    var knight = bag.Entries.First(entry => entry.ItemId == "knight").Id;
+    run.True(bag.EquipProblem(plain, "main-hand") is not null, "空职业表不可穿");
+    run.Null(bag.EquipProblem(knight, "main-hand"), "写了职业就能穿");
+
+    // ② 名字里的数字按数值比：「封印石2」在「封印石10」前面。
+    var items = new ItemCatalog
+    {
+        Items = new Dictionary<string, ItemDefinition>
+        {
+            ["stone-10"] = new() { Name = "封印石10", Category = "material" },
+            ["stone-2"] = new() { Name = "封印石2", Category = "material" },
+            ["amulet"] = new() { Name = "护符", Category = "material" },
+        },
+    };
+    var ordered = InventoryViews.Organized(
+        new Dictionary<string, int> { ["stone-10"] = 1, ["stone-2"] = 1, ["amulet"] = 1 }, items.Items);
+    run.Equal("stone-2,stone-10,amulet", string.Join(",", ordered), "数字感知排序");
+
+    // ③ 整理是稳定排序：二十件同名装备（rank 全相等）保持原格位次序。
+    var stack = CatalogOf(("gem", Def("同石", "material")));
+    var gemBag = new Bag(() => { }, stack, "dark-knight");
+    gemBag.Add("gem", 1);
+    for (var index = 0; index < 20; index += 1) gemBag.Add("gem");
+    var before = gemBag.AllCells.Select(cell => cell?.Id ?? string.Empty).ToList();
+    gemBag.Organize();
+    run.Equal(string.Join(",", before),
+        string.Join(",", gemBag.AllCells.Select(cell => cell?.Id ?? string.Empty)), "同 rank 保持原序");
+
+    // ④ 保底档：版本错与负计数都要拒；旧档缺版本（反序列化成 0）按 1 接受。
+    var pity = new LootPity();
+    pity.RestoreState(pity.CaptureState());
+    run.Throws(() => pity.RestoreState(new LootPity.LootPityState(2, [], [], [])),
+        "掉落保底状态无效", "版本不对");
+    run.Throws(() => pity.RestoreState(new LootPity.LootPityState(1,
+        [new KeyValuePair<string, LootPity.PityCounters>("m", new LootPity.PityCounters(-1, 0))], [], [])),
+        "掉落保底计数无效", "负计数");
+    pity.RestoreState(new LootPity.LootPityState(0, [], [], []));
+});
+
+run.Case("数值收尾：伙伴经验表缺项时停在原地（原版 ?? Infinity）", () =>
+{
+    var stats = new CharacterStatsCatalog
+    {
+        MaxLevel = 3,
+        Experience = [10, null, null],
+        Classes = new Dictionary<string, ClassAttributes>
+        {
+            ["dark-knight"] = new() { Strength = 13, Dexterity = 9, Vitality = 12, Intelligence = 9, Mentality = 5 },
+        },
+    };
+    var items = new ItemCatalog();
+    var companions = new CompanionCatalog
+    {
+        Definitions = new Dictionary<string, CompanionDefinition>
+        {
+            ["c1"] = new() { Id = "c1", Name = "伙伴", Actor = "hero", ClassId = "dark-knight", Source = "story" },
+        },
+        Growth = new Dictionary<string, PrimaryAttributes[]>
+        {
+            ["dark-knight"] = Enumerable.Range(0, 3).Select(_ => new PrimaryAttributes
+            {
+                Strength = 13, Dexterity = 9, Vitality = 12, Intelligence = 9, Mentality = 5,
+            }).ToArray(),
+        },
+    };
+    var hero = new BattleCharacter("dark-knight", stats, items);
+    var party = new PartyRoster(hero, stats, items, companions, () => { });
+
+    var member = party.JoinStory("c1");
+    member.AddExperience(100);
+    run.Equal(2, member.Level, "升到 2 级后表缺项停升");
+    run.Equal(90, member.Player.Experience, "多余经验留在当前级");
 });
 
 run.Case("内容形状校验：剧情目录的坏档与坏图能报在具体路径上", () =>

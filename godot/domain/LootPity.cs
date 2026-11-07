@@ -15,6 +15,7 @@ public sealed class LootPity
 
     /// <summary>存档快照：members/chests 是 id→计数的键值对列表，bossDefeats 排序保存。</summary>
     public sealed record LootPityState(
+        int Version,
         IReadOnlyList<KeyValuePair<string, PityCounters>> Members,
         IReadOnlyList<KeyValuePair<string, PityCounters>> Chests,
         IReadOnlyList<string> BossDefeats);
@@ -87,12 +88,22 @@ public sealed class LootPity
     public void RemoveMember(string ownerId) => _members.Remove(ownerId);
 
     public LootPityState CaptureState() => new(
+        1,
         _members.Select(pair => new KeyValuePair<string, PityCounters>(pair.Key, pair.Value)).ToList(),
         _chests.Select(pair => new KeyValuePair<string, PityCounters>(pair.Key, pair.Value)).ToList(),
         _bossDefeats.OrderBy(id => id, StringComparer.Ordinal).ToList());
 
-    public void RestoreState(LootPityState state)
+    /// <summary>
+    /// 读回保底状态并逐项复核（原版 <c>restoreState</c>）：版本必须是 1、三张表都要在、
+    /// 计数必须是非负整数。旧档里没有 version 字段（反序列化成 0），按 1 接受——
+    /// 原版从第一版起就写 version，Godot 早期存档没有这个字段，不认会把现有档全部拒掉。
+    /// </summary>
+    public void RestoreState(LootPityState? state)
     {
+        if (state is null || state.Version is not (0 or 1) ||
+            state.Members is null || state.Chests is null || state.BossDefeats is null)
+            throw new InvalidOperationException("掉落保底状态无效");
+
         foreach (var (_, value) in state.Members.Concat(state.Chests))
             if (value is null || value.EquipmentMisses < 0 || value.RarePlusMisses < 0)
                 throw new InvalidOperationException("掉落保底计数无效");

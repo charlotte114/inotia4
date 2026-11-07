@@ -595,17 +595,22 @@ public sealed class Bag
             var cells = target == InventoryViewKind.All ? _all : _pouches[PouchOf(target)];
             var current = cells.Where(id => id is not null).Select(id => id!).ToList();
 
-            var sorted = current.ToList();
-            sorted.Sort((left, right) =>
+            // 原版是 Array.prototype.sort 的稳定排序：比较器打平时保持原格位次序。
+            // List.Sort 不保证稳定，带上原下标做最后一层平局判定补回同一语义。
+            var indexed = current.Select((id, index) => (Id: id, Index: index)).ToList();
+            indexed.Sort((left, right) =>
             {
-                var leftItem = _instances[left].ItemId;
-                var rightItem = _instances[right].ItemId;
+                var leftItem = _instances[left.Id].ItemId;
+                var rightItem = _instances[right.Id].ItemId;
                 var byPouch = Array.IndexOf(InventoryViews.Pouches,
                                   InventoryViews.PouchFor(Catalog.Items.GetValueOrDefault(leftItem))) -
                               Array.IndexOf(InventoryViews.Pouches,
                                   InventoryViews.PouchFor(Catalog.Items.GetValueOrDefault(rightItem)));
-                return byPouch != 0 ? byPouch : ranks[leftItem] - ranks[rightItem];
+                return byPouch != 0 ? byPouch
+                    : ranks[leftItem] != ranks[rightItem] ? ranks[leftItem] - ranks[rightItem]
+                    : left.Index - right.Index;
             });
+            var sorted = indexed.Select(entry => entry.Id).ToList();
 
             // 有空格时即使序已排好也要压缩，否则「整理」对空位不起作用。
             if (current.Count == cells.Count && sorted.SequenceEqual(current)) continue;

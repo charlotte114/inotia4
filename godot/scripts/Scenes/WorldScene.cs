@@ -7542,7 +7542,8 @@ public partial class WorldScene : Node2D
                 _loader.MenuPanels, id),
             SelectMember: SelectMenuMember,
             Changed: RefreshCharacterFromBag,
-            ShowPage: ShowMenuPage));
+            ShowPage: ShowMenuPage,
+            CombatModifiers: PartyPassives));
     }
 
     /// <summary>按 id 取菜单成员视图；成员刚失效（被放逐）就回主角（原版 renderNow 的回退）。</summary>

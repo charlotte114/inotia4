@@ -27,7 +27,9 @@ public sealed record StatusPanelContext(
     Func<string, string?> MemberIconOf,
     Action<string>? SelectMember = null,
     Action? Changed = null,
-    Action<string>? ShowPage = null)
+    Action<string>? ShowPage = null,
+    /// <summary>按成员 id 取常驻修正（职业被动＋佣兵团技能）；null 就不叠加。</summary>
+    Func<string, IReadOnlyList<AttributeModifier>?>? CombatModifiers = null)
 {
     public string? Asset(string key) => Panels.Asset(key);
 
@@ -413,10 +415,13 @@ public partial class StatusPanel : Control
         PanelGfx.Border(context.Texture, context.Asset, frame.X, frame.Y, frame.Width, frame.Height, _content);
 
         // 主角总览按「已分配五维」现算；伙伴直接读它自己的面板（缓存含装备与成长）。
-        // 原版这里还叠 memberCombatModifiers（技能被动与佣兵团加成），那层还没迁（见 PORTING.md）。
+        // 再叠 memberCombatModifiers（技能被动与佣兵团加成）——只改显示派生字段，
+        // 战斗仍从基础值重新叠加（原版 effectiveCharacterPanel 的口径）。
         var panel = context.IsPlayer
             ? context.PanelFor(context.HeroAttributes!.Allocated)
             : context.Member.Panel;
+        var modifiers = context.CombatModifiers?.Invoke(context.Member.Id);
+        if (modifiers is { Count: > 0 }) panel = panel.WithPassives(context.Member.Level, modifiers);
         var values = CharacterValues.CombatValues(panel);
         var labels = context.Panels.Character.CombatLabels;
 
