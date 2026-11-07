@@ -210,11 +210,18 @@ public sealed class ControlLayoutPreferences
             if (string.IsNullOrEmpty(raw)) return;
             var saved = JsonSerializer.Deserialize<SavedLayout>(raw, SaveGameStore.JsonOptions);
             if (saved is null || saved.Version != Format || saved.Positions is null) return;
+
+            // 原版是「任一条不合法就整份弃用」，不是逐条挑合法的留下：
+            // 半套键位（比如摇杆留在默认、普攻跑到别处）比全默认更难用，也更容易让人以为存坏了。
             foreach (var (id, point) in saved.Positions)
-                if (Array.IndexOf(ControlIds.All, id) >= 0 &&
-                    float.IsFinite(point.X) && point.X is >= 0f and <= 1f &&
-                    float.IsFinite(point.Y) && point.Y is >= 0f and <= 1f)
-                    _positions[id] = (point.X, point.Y);
+            {
+                if (Array.IndexOf(ControlIds.All, id) < 0) return;
+                if (!float.IsFinite(point.X) || point.X is < 0f or > 1f) return;
+                if (!float.IsFinite(point.Y) || point.Y is < 0f or > 1f) return;
+            }
+
+            _positions.Clear();
+            foreach (var (id, point) in saved.Positions) _positions[id] = (point.X, point.Y);
         }
         catch
         {

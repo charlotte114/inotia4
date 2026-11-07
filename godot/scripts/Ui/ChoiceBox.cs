@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using Godot;
 using InotiaStory.Domain.Story;
+using InotiaStory.Domain.Ui;
 
 namespace InotiaStory.Ui;
 
@@ -17,9 +18,6 @@ public partial class ChoiceBox : Control
 {
     /// <summary>描述视口的最大高度（原版 <c>descriptionView=44</c>，按界面 1.2 倍取整）。</summary>
     private const float DescriptionMaxHeight = 53f;
-
-    /// <summary>选项列表视口最多占屏高的一半：再多就滚动，不把面板顶出画面。</summary>
-    private const float ListViewRatio = 0.5f;
 
     /// <summary>无头验证时直接取第一项。</summary>
     public bool AutoPick { get; set; }
@@ -153,13 +151,13 @@ public partial class ChoiceBox : Control
     }
 
     /// <summary>
-    /// 量完内容再把两个视口收紧：描述最多 53 高、选项列表最多半屏，其余滚动。
+    /// 量完内容再把两个视口收紧，并把面板夹进画面的上下边界：
+    /// 描述最多 53 高、选项列表按「面板最高 600（顶边 20、底边 620）」扣掉其余部分，
+    /// 其余滚动（原版 <c>choice-layout.ts</c> 的 <c>topLimit</c>／<c>bottom</c>）。
     /// 必须在按钮与文字都进树之后再量，否则拿到的是 0。
     /// </summary>
     private void FitViewport()
     {
-        var screen = GetViewportRect().Size;
-
         if (_descriptionScroll.Visible)
         {
             // RichTextLabel 刚设完文本时可能还没排过版，get_content_height 会给出 0：
@@ -169,9 +167,16 @@ public partial class ChoiceBox : Control
             _descriptionScroll.CustomMinimumSize = new Vector2(420f, Mathf.Min(textHeight, DescriptionMaxHeight));
         }
 
+        // 先按内容全放，量出面板的自然高度。
         var listHeight = _options.GetCombinedMinimumSize().Y;
-        var cap = Mathf.Max(OptionHeight(), screen.Y * ListViewRatio);
-        _optionsScroll.CustomMinimumSize = new Vector2(420f, Mathf.Min(listHeight, cap));
+        _optionsScroll.CustomMinimumSize = new Vector2(420f, listHeight);
+
+        // 超界就把多出来的部分从选项列表里扣掉——面板整体不许越过底边与顶边，
+        // 最少留一行，其余靠滚动看。原版是让面板顶到上限后在列表里扣同一笔。
+        var overflow = _panel.GetCombinedMinimumSize().Y - ChoiceGeometry.MaxPanelHeight;
+        if (overflow > 0f)
+            _optionsScroll.CustomMinimumSize = new Vector2(420f,
+                ChoiceGeometry.ListViewport(listHeight - overflow, listHeight, OptionHeight()));
 
         Recenter();
     }
@@ -209,12 +214,18 @@ public partial class ChoiceBox : Control
         PanelGfx.Clear(_options);
     }
 
-    /// <summary>按内容尺寸重新居中：选项数量不一，固定尺寸会留一大片空白。</summary>
+    /// <summary>
+    /// 按内容尺寸重新居中：选项数量不一，固定尺寸会留一大片空白。
+    /// 顶边夹在 [20, 620-高] 之间，面板再长也不会跑出画面（原版 <c>topLimit</c>／<c>bottom</c>）。
+    /// </summary>
     private void Recenter()
     {
+        var screen = GetViewportRect().Size;
         var size = _panel.GetCombinedMinimumSize();
         _panel.Size = size;
-        _panel.Position = (GetViewportRect().Size - size) / 2f;
+        _panel.Position = new Vector2(
+            (screen.X - size.X) / 2f,
+            ChoiceGeometry.CenteredTop(size.Y, screen.Y));
     }
 
     private static StyleBoxFlat CreateStyle()

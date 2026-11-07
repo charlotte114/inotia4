@@ -11036,6 +11036,80 @@ run.Case("地名条底衬：贴着文字收窄、下限 120 上限 480、名条�
     run.Equal(3f, NameBannerRules.BackdropTop(34f), "28 高在 34 高的名条里上边距 3");
 });
 
+run.Case("选项面板：底边 620、顶边 20，装不下时从列表里扣，居中也不越界", () =>
+{
+    // ① 高度装得下就按内容，装不下就顶到 600（620 − 20）。
+    run.Equal(300f, ChoiceGeometry.PanelHeight(300f), "短面板按内容");
+    run.Equal(600f, ChoiceGeometry.PanelHeight(600f), "刚好到上限");
+    run.Equal(600f, ChoiceGeometry.PanelHeight(900f), "超长也压到上限");
+
+    // ② 底边固定，顶边往上长。
+    run.Equal(320f, ChoiceGeometry.Top(300f), "300 高的面板顶边在 320");
+    run.Equal(20f, ChoiceGeometry.Top(900f), "顶到上限时顶边就是 20");
+
+    // ③ 列表视口：放得下全放，放不下吃剩余空间，最少一行。
+    run.Equal(272f, ChoiceGeometry.ListViewport(400f, 272f, 34f), "八行放得下就全放");
+    run.Equal(120f, ChoiceGeometry.ListViewport(120f, 272f, 34f), "剩余空间不够就吃剩余");
+    run.Equal(34f, ChoiceGeometry.ListViewport(5f, 272f, 34f), "至少留一行");
+
+    // ④ 居中摆放也夹在 [20, 620 − 高] 之间：面板从不跑出画面。
+    run.Equal(170f, ChoiceGeometry.CenteredTop(300f, 640f), "300 高居中在 170");
+    run.Equal(20f, ChoiceGeometry.CenteredTop(900f, 640f), "超高时顶边被夹到 20");
+    run.Equal(20f, ChoiceGeometry.CenteredTop(640f, 640f), "正好满高时也从 20 起");
+});
+
+run.Case("屏幕即时提示：1.8 秒、三成屏高居中、末四帧按台阶淡出", () =>
+{
+    // ① 寿命 30 个逻辑帧（每帧 60 毫秒）。
+    run.Equal(1800, InstantMessages.DurationMs, "30 帧 × 60 毫秒");
+
+    // ② 落点：水平取屏幕中点，纵向取三成（整数除法）。
+    var (x, y) = InstantMessages.Point(960f, 640f);
+    run.Equal(480f, x, "960 宽的中点");
+    run.Equal(192f, y, "640 高的三成");
+    run.Equal(240f, InstantMessages.Point(480f, 480f).X, "窄屏也居中");
+
+    // ③ 透明度：整帧数 × 25%，封顶 1；末段 0.75／0.5／0.25。
+    run.Equal(1f, InstantMessages.Alpha(1800), "刚出现时全不透明");
+    run.Equal(1f, InstantMessages.Alpha(240), "还剩 4 帧仍全不透明");
+    run.Equal(0.75f, InstantMessages.Alpha(180), "3 帧 → 0.75");
+    run.Equal(0.5f, InstantMessages.Alpha(120), "2 帧 → 0.5");
+    run.Equal(0.25f, InstantMessages.Alpha(60), "1 帧 → 0.25");
+    run.Equal(0f, InstantMessages.Alpha(0), "到点不画");
+    run.Equal(0.25f, InstantMessages.Alpha(1), "多一点点也算 1 帧");
+});
+
+run.Case("键位偏好：任一条不合法就整份弃用（原版 ControlLayoutPreferences 的口径）", () =>
+{
+    var store = new Dictionary<string, string>(StringComparer.Ordinal);
+    string Read(string key) => store.TryGetValue(key, out var text) ? text : string.Empty;
+    void Write(string key, string text) => store[key] = text;
+
+    // ① 全部合法：读回来就是存的那些。
+    store["control-layout.json"] =
+        "{\"version\":1,\"positions\":{\"attack\":{\"x\":0.5,\"y\":0.25},\"swap\":{\"x\":0.7,\"y\":0.1}}}";
+    var good = new ControlLayoutPreferences(Read, Write);
+    run.Equal(2, good.Snapshot.Count, "两条都读回来");
+    run.Near(0.5f, good.Snapshot["attack"].X, 1e-6f, "普攻的横坐标");
+
+    // ② 一条越界：整份弃用，不是「挑好的留下」——半套键位比全默认更难用。
+    store["control-layout.json"] =
+        "{\"version\":1,\"positions\":{\"attack\":{\"x\":0.5,\"y\":0.25},\"swap\":{\"x\":1.4,\"y\":0.1}}}";
+    var outOfRange = new ControlLayoutPreferences(Read, Write);
+    run.Equal(0, outOfRange.Snapshot.Count, "越界一条就整份丢");
+
+    // ③ 一条 id 不认识：同样整份弃用。
+    store["control-layout.json"] =
+        "{\"version\":1,\"positions\":{\"attack\":{\"x\":0.5,\"y\":0.25},\"jump\":{\"x\":0.2,\"y\":0.2}}}";
+    var unknownId = new ControlLayoutPreferences(Read, Write);
+    run.Equal(0, unknownId.Snapshot.Count, "陌生 id 也整份丢");
+
+    // ④ 版本不符：整份丢。
+    store["control-layout.json"] = "{\"version\":2,\"positions\":{\"attack\":{\"x\":0.5,\"y\":0.25}}}";
+    var wrongVersion = new ControlLayoutPreferences(Read, Write);
+    run.Equal(0, wrongVersion.Snapshot.Count, "版本不符整份丢");
+});
+
 run.Case("演出镜头：按距离算滚动时长，短距 12 像素／帧、长距按十分之一", () =>
 {
     // 原版 cameraDuration：每帧 60 毫秒，步长 12；超过 120 像素改用 floor(距离/10)。
