@@ -130,6 +130,13 @@ public sealed class StoryDirector
     /// <summary>脚本推进出来的任务与旗标状态。</summary>
     public QuestJournal Journal { get; }
 
+    /// <summary>
+    /// 节点提交点：每到「这一节点的演出播完、命令也跑完」时触发一次。
+    /// 世界场景挂它来刷新死亡回退的检查点（原版 <c>story-director.commit()</c> 之后那次
+    /// <c>world.checkpoint()</c>）。域测试里没人接，等于空操作。
+    /// </summary>
+    public Action? NodeCommitted { get; set; }
+
     public bool Active
     {
         get => _active;
@@ -364,6 +371,11 @@ public sealed class StoryDirector
             foreach (var command in _node.Commands)
                 if (StoryType.Of(command) != "world")
                     _executor.Apply(command);
+
+            // 节点提交点（原版 <c>story-director.commit()</c> 末尾那次 <c>world.checkpoint()</c>）：
+            // 这一节点的演出已经播完、命令也都落地了，世界场景据此刷新「死亡回退」的检查点——
+            // 不然玩家在剧情里挂掉只能退回进图那一刻，整段进度白走。
+            NodeCommitted?.Invoke();
 
             if (++hops > MaxNodeHops)
             {

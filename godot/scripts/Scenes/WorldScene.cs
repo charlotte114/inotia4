@@ -204,6 +204,12 @@ public partial class WorldScene : Node2D
     /// <summary>最近的检查点（原版 <c>app.checkpoint</c>）：战败面板「返回检查点」用它。</summary>
     private readonly SessionCheckpoint<WorldSnapshotState> _checkpoint = new();
 
+    /// <summary>进图时记的那份只是占位，等战斗就绪再补记（原版 <c>checkpointPending</c>）。</summary>
+    private bool _checkpointPending;
+
+    /// <summary>这一局记过几次检查点；自检用来确认剧情节点真的把回退点往前推了。</summary>
+    private int _checkpointCaptures;
+
     /// <summary>全队阵亡面板。</summary>
     private DefeatPanel? _defeatPanel;
 
@@ -1468,6 +1474,19 @@ public partial class WorldScene : Node2D
     private bool _skipCheckFired;
     private int _skipCheckFrames;
 
+    /// <summary>
+    /// 自检 <c>--nodecheck</c>：这段剧本演完后，死亡回退点应该被推到剧情节点上
+    /// （而不是停在进图那一刻）。配合 <c>--story &lt;id&gt;</c> 使用。
+    /// </summary>
+    private bool _nodeCheck;
+
+    /// <summary>起演时的检查点次数与游戏时间，用来判断回退点有没有往前推。</summary>
+    private int _nodeCheckStartCaptures;
+    private long _nodeCheckStartTime;
+
+    /// <summary>起演时那份检查点的会话快照，用来判断回退点里有没有包住剧情做的改动。</summary>
+    private string _nodeCheckStartSession = string.Empty;
+
     /// <summary>剧本里遇到但还没实现的演出类型，演完统一打印，不静默吞掉。</summary>
     private readonly HashSet<string> _unsupportedStoryTypes = [];
 
@@ -1687,6 +1706,9 @@ public partial class WorldScene : Node2D
         // 演出推进全靠那一次跳过，跳过没接上就会一直等（超时即失败）。
         _skipCheck = Array.IndexOf(OS.GetCmdlineUserArgs(), "--skipstory") >= 0;
         if (_skipCheck) _autoStory = false;
+
+        // --nodecheck：演完核对死亡回退点有没有被推到剧情节点上（配 --story）。
+        _nodeCheck = Array.IndexOf(OS.GetCmdlineUserArgs(), "--nodecheck") >= 0;
 
         var shotIndex = Array.IndexOf(OS.GetCmdlineUserArgs(), "--shot");
         if (shotIndex >= 0)
@@ -6192,6 +6214,9 @@ public partial class WorldScene : Node2D
 
         // 上阵名单每帧对签名：剧情招募／队伍页换人后立即重建伙伴实体（原版 syncAllies 的轮询）。
         SyncAllies();
+
+        // 进图那份占位检查点：等战斗就绪、能操控时补记（原版每帧的那道 checkpointPending）。
+        MaybeCapturePendingCheckpoint();
         // 状态 HUD 每帧调和（原版 statusHud 的 refresh 挂会话订阅；这里直接按帧，数值没变不重画）。
         _statusHud?.Refresh();
         // 头顶血蓝条：同样的每帧调和，外加显隐与头顶锚点。
@@ -7185,7 +7210,12 @@ public partial class WorldScene : Node2D
 
         // 进图就是检查点（原版：进图后还没有检查点就先记一份，之后由剧情提交刷新）。
         // 读档/回检查点进图时检查点已经存在，不会拿半恢复的现场盖掉它。
-        if (!_checkpoint.Available) CaptureCheckpoint();
+        if (!_checkpoint.Available)
+        {
+            CaptureCheckpoint();
+            // 这一刻战斗系统可能还没完全就绪（原版同样只当占位），等可操控了再补记一次。
+            _checkpointPending = true;
+        }
 
         // 建图都铺完了再续播：遭遇战的怪要先由名册布上场，续上的等待才有意义。
         ResumeStoryFromSave();
@@ -7253,6 +7283,8 @@ public partial class WorldScene : Node2D
             CaptureWorldState() is { } world
                 ? JsonSerializer.Deserialize<WorldSnapshotState>(world.ToJsonString(), SaveGameStore.JsonOptions)!
                 : new WorldSnapshotState());
+        _checkpointPending = false;
+        _checkpointCaptures++;
     }
 
     /// <summary>
@@ -7262,6 +7294,33 @@ public partial class WorldScene : Node2D
     public void CheckpointStoryWorld()
     {
         if (_party is { } party ? party.LivingIds.Count == 0 : _playerHealth <= 0) return;
+        CaptureCheckpoint();
+    }
+
+    /// <summary>
+    /// 世界这会儿适合记检查点吗（原版 <c>world-combat.canCheckpoint</c> 的简化版）：
+    /// 没倒下、没有待结算的阵亡、在场的人都不在出招中、队伍里至少有一位活着。
+    /// 原版还要求场上敌人全部 idle／wandering——那一条在 Godot 侧会随 AI 帧抖动，
+    /// 严格照搬会让检查点迟迟记不下来，这里只在「玩家这一侧」判。
+    /// </summary>
+    private bool CanCheckpoint()
+    {
+        if (_defeated || _defeatPanel is { Visible: true } || _pendingDefeats.Count > 0) return false;
+        if (_deathTweens.Count > 0) return false;
+        if (CombatRuntime.ActionState(PlayerCombatId) != CombatState.Idle) return false;
+        foreach (var ally in _allies)
+            if (CombatRuntime.ActionState(ally.MemberId) != CombatState.Idle) return false;
+        return _party is { } party ? party.LivingIds.Count > 0 : _playerHealth > 0;
+    }
+
+    /// <summary>
+    /// 进图时记的那份检查点只是占位：那一刻战斗可能还没就绪（原版 <c>checkpointPending</c>）。
+    /// 等世界真的可操控、也没在演出时补记一次，之后才让死亡回退停在这里。
+    /// </summary>
+    private void MaybeCapturePendingCheckpoint()
+    {
+        if (!_checkpointPending) return;
+        if (_storyPlaying || !CanControl() || !CanCheckpoint()) return;
         CaptureCheckpoint();
     }
 
@@ -13228,7 +13287,12 @@ public partial class WorldScene : Node2D
 
         // 同一段剧本被重跑时用序号避让实例 id（原版靠运行实例 id）；读档后也知道哪些 id 已用过。
         _story = new StoryDirector(_loader.Campaign, _journal, _bag, _session, new SceneWorldCommands(this),
-            id => _session.StoryWorld.Encounter(id) is not null);
+            id => _session.StoryWorld.Encounter(id) is not null)
+        {
+            // 节点级检查点（原版 story-director 的 commit → world.checkpoint）：
+            // 每演完一个节点就把「死亡回退点」推到那里，剧情里挂掉不用退回进图那一刻。
+            NodeCommitted = CheckpointStoryWorld,
+        };
         _tracker = new QuestTracker(_loader.Campaign, _journal);
     }
 
@@ -13423,9 +13487,15 @@ public partial class WorldScene : Node2D
         // 无头模式没有画面，走位直接落位；--autoplay 要验证真实走位，所以不瞬移。
         _stage.Instant = DisplayServer.GetName() == "headless";
 
+        // --nodecheck 的基线：这一段演出从第几次检查点、哪一份现场开始算。
+        _nodeCheckStartCaptures = _checkpointCaptures;
+        _nodeCheckStartTime = _session.GameTimeMs;
+        _nodeCheckStartSession = _checkpoint.Peek() is { } before
+            ? JsonSerializer.Serialize(before.Session, SaveGameStore.JsonOptions)
+            : string.Empty;
+
         // 命令日志是整局累计的，这里记下起点，结束时只报这一段剧本自己做了什么。
-        var commandMark = _story.CommandLog.Count;
-        // 世界命令同理：收尾提交只投影这一段演出下发过的命令。
+        var commandMark = _story.CommandLog.Count;        // 世界命令同理：收尾提交只投影这一段演出下发过的命令。
         var worldMark = _story.WorldLog.Count;
         var skippedMark = _story.SkippedCommands.Count;
         var unknownMark = _story.UnknownConditions.Count;
@@ -13521,6 +13591,9 @@ public partial class WorldScene : Node2D
             RevealWorld();
             UpdateCameraLimits();
         }
+        // 收尾提交（舞台落位、可能的切图）算一个新的回退点：原版 `project()` 走完就记一次，
+        // 玩家在剧情之后挂掉不该退回演出开始前。
+        CheckpointStoryWorld();
         // 剧本收尾：把正式世界的音轨恢复回去（原版 story-presenter 的 baseline.audio）。
         RestoreStoryAudioBaseline();
         _autoSaver.Request(AutoSaveReason.StoryEvent, (long)Time.GetTicksMsec());
@@ -13582,6 +13655,29 @@ public partial class WorldScene : Node2D
             GetTree().Quit(_skipCheckFired ? 0 : 1);
         }
         if (_placementCheck) CompletePlacementCheck();
+        if (_nodeCheck) CompleteNodeCheck(scriptId);
+    }
+
+    /// <summary>
+    /// <c>--nodecheck</c>：核对这段剧本把死亡回退点往前推了。
+    /// 判据三条：① 演出期间至少记了两次检查点（节点提交 + 收尾提交），
+    /// ② 回退点里存的会话与开演前那份不一样——说明剧情做的改动（拿到的物品、接的任务、
+    /// 设的旗标）已经在回退点里，而不是停在进图那一刻，③ 回退点比开演那刻新。
+    /// 用法配一段会改状态的剧本，例如 <c>--story event-18</c>（给一瓶药）。
+    /// </summary>
+    private void CompleteNodeCheck(string scriptId)
+    {
+        var captures = _checkpointCaptures - _nodeCheckStartCaptures;
+        var peek = _checkpoint.Peek();
+        var session = peek is null ? string.Empty : JsonSerializer.Serialize(peek.Session, SaveGameStore.JsonOptions);
+        var moved = peek is not null && session != _nodeCheckStartSession;
+        var newer = peek is not null && peek.Session.GameTimeMs >= _nodeCheckStartTime;
+        var ok = captures >= 2 && moved && newer;
+        GD.Print($"[nodecheck] {scriptId}：演出期间记了 {captures} 次检查点，" +
+                 $"回退点会话已更新={moved}、时间 {peek?.Session.GameTimeMs ?? -1}（开演 {_nodeCheckStartTime}），" +
+                 $"落点 {(peek is null ? "无" : $"{peek.Location.Map} ({peek.Location.X:F0},{peek.Location.Y:F0})")} → " +
+                 $"{(ok ? "通过" : "失败")}");
+        GetTree().Quit(ok ? 0 : 1);
     }
 
     /// <summary>

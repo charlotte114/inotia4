@@ -852,6 +852,55 @@ run.Case("任务奖励回执：结算入账、同轮不可重复、取最近一�
     run.Equal(1, revived.Receipts.Count, "校验失败后重灌好数据仍可用");
 });
 
+run.Case("剧情节点提交点：每节点触发一次，触发时该节点的命令已经落地", () =>
+{
+    const string json = """
+    {
+      "scripts": {
+        "s": {
+          "entry": "a",
+          "nodes": [
+            { "id": "a", "presentation": [{ "type": "dialogue", "text": "一" }],
+              "commands": [{ "type": "flag", "flag": "fa" }],
+              "exit": { "type": "next", "target": { "script": "s", "node": "b" } } },
+            { "id": "b", "presentation": [{ "type": "dialogue", "text": "二" }],
+              "commands": [{ "type": "flag", "flag": "fb" }],
+              "exit": { "type": "next", "target": { "script": "s", "node": "c" } } },
+            { "id": "c", "presentation": [{ "type": "dialogue", "text": "三" }],
+              "commands": [{ "type": "flag", "flag": "fc" }],
+              "exit": { "type": "end" } }
+          ]
+        }
+      },
+      "quests": []
+    }
+    """;
+
+    var campaign = JsonSerializer.Deserialize<CampaignContent>(json)!;
+    var director = new StoryDirector(campaign, new QuestJournal(campaign));
+
+    // 每次提交点记下「此刻哪些旗标已经立起来」：a 之后应有 fa，b 之后 fa+fb，c 之后三个都在。
+    var seen = new List<string>();
+    director.NodeCommitted = () => seen.Add(
+        string.Join("", new[] { "fa", "fb", "fc" }
+            .Select(flag => director.Journal.Flag(flag) ? "1" : "0")));
+
+    director.Start("s");
+    while (director.Next().Kind != StoryStepKind.End) { }
+
+    run.Equal(3, seen.Count, "三个节点各触发一次提交点");
+    run.Equal("100", seen[0], "第一个节点触发时它的命令已经落地（fa 在、fb／fc 还不在）");
+    run.Equal("110", seen[1], "第二个节点同理");
+    run.Equal("111", seen[2], "第三个节点同理");
+
+    // 没有接这个回调时（域里其它用法）照常跑，不该报错。
+    var plain = new StoryDirector(campaign, new QuestJournal(campaign));
+    plain.Start("s");
+    var steps = 0;
+    while (plain.Next().Kind != StoryStepKind.End) steps++;
+    run.Equal(3, steps, "没人接提交点也照常演完");
+});
+
 run.Case("剧情跳过：置位后后续对白整句略过，选项处解除", () =>
 {
     const string json = """
