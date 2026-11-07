@@ -106,6 +106,9 @@ public partial class WorldScene : Node2D
     private readonly HashSet<string> _lootMissedSeen = new();
     private InotiaStory.Rendering.GroundLootView _groundLootView = null!;
     private int _groundLootRevision = -1;
+
+    /// <summary>收集者头顶的拾取飘字（原版 <c>rendering/pickup-messages.ts</c>）；随地图销毁，换图即清。</summary>
+    private InotiaStory.Rendering.PickupMessages _pickupMessages = null!;
     private ActionControls _actionControls = null!;
     private ControlLayoutPreferences? _controlLayout;
 
@@ -1985,6 +1988,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--reactioncheck") >= 0) RunReactionCheck();
         if (Array.IndexOf(arguments, "--layercheck") >= 0) RunLayerCheck();
         if (Array.IndexOf(arguments, "--turncheck") >= 0) RunTurnCheck();
+        if (Array.IndexOf(arguments, "--pickupcheck") >= 0) RunPickupCheck();
         if (Array.IndexOf(arguments, "--noticecheck") >= 0) RunNoticeCheck();
         if (Array.IndexOf(arguments, "--colorcheck") >= 0) RunColorCheck();
         if (Array.IndexOf(arguments, "--wardrobecheck") >= 0) RunWardrobeCheck();
@@ -5093,6 +5097,76 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
+    /// 拾取飘字自检（<c>--pickupcheck</c>）：立刻出第一条、120ms 后第二条排到下一行、
+    /// 跟着收集者的头顶走、总量上限 32、到寿（2.4s）收摊。节奏与几何的细账在领域测试里。
+    /// </summary>
+    private void RunPickupCheck()
+    {
+        var problems = new List<string>();
+        var head = _player.Definition.HeadAnchor;
+        var expectedY = _player.Position.Y + (head?.Y ?? 0f) + PickupMessageRules.BaseOffsetY;
+
+        // ① 金币（15000 铜 = 1 金 50 银）+ 一件普通物品，间隔 120ms 逐条出。
+        _pickupMessages.Enqueue(new Drops.DropReward[] { new Drops.DropReward.MoneyDrop(15_000) }, PlayerCombatId);
+        _pickupMessages.Enqueue(new Drops.DropReward[] { new Drops.DropReward.ItemDrop(PlainItemId()) }, PlayerCombatId);
+
+        var now = 1_000L;
+        _pickupMessages.Tick(now, 60);
+        if (_pickupMessages.ActiveCount != 1) problems.Add($"首条没出现（在演 {_pickupMessages.ActiveCount}）");
+        var roots = _pickupMessages.GetChildren().OfType<Node2D>().ToList();
+        if (roots.Count > 0 && MathF.Abs(roots[^1].Position.Y - expectedY) > 1f)
+            problems.Add($"首条纵距 {roots[^1].Position.Y:F1}，应 {expectedY:F1}（头顶锚点 −37）");
+
+        now += 60;
+        _pickupMessages.Tick(now, 60);
+        now += 60;
+        _pickupMessages.Tick(now, 60);
+        if (_pickupMessages.ActiveCount != 2) problems.Add($"120ms 后第二条没出现（在演 {_pickupMessages.ActiveCount}）");
+        roots = _pickupMessages.GetChildren().OfType<Node2D>().ToList();
+        if (roots.Count > 1 && MathF.Abs(roots[^1].Position.Y - (expectedY + PickupMessageRules.RowSpacing)) > 1f)
+            problems.Add($"第二行纵距 {roots[^1].Position.Y:F1}，应 {expectedY + PickupMessageRules.RowSpacing:F1}（行距 12）");
+
+        // ② 上飘：停留期（1440ms 内）不动，之后往上升。
+        for (var step = 0; step < 24; step += 1)
+        {
+            now += 60;
+            _pickupMessages.Tick(now, 60);
+        }
+
+        roots = _pickupMessages.GetChildren().OfType<Node2D>().ToList();
+        if (roots.Count > 1 && roots[^1].Position.Y >= expectedY + PickupMessageRules.RowSpacing)
+            problems.Add("停留期结束后没有上飘");
+
+        // ③ 总量上限 32（等待 + 在演合计），多余的直接丢弃。
+        var more = new List<Drops.DropReward>();
+        for (var i = 0; i < 40; i += 1) more.Add(new Drops.DropReward.MoneyDrop(100));
+        _pickupMessages.Enqueue(more, PlayerCombatId);
+        if (_pickupMessages.PendingCount + _pickupMessages.ActiveCount > PickupMessageRules.Limit)
+            problems.Add($"总量 {_pickupMessages.PendingCount + _pickupMessages.ActiveCount}，超上限 32");
+        if (_pickupMessages.PendingCount != PickupMessageRules.Limit - 2)
+            problems.Add($"入队 {_pickupMessages.PendingCount}，应为 {PickupMessageRules.Limit - 2}（2 条在演）");
+
+        // ④ 到寿收摊：最后一条要等 31×120ms 的间隔才出场，再活 2.4s；给足 10s。
+        for (var step = 0; step < 170; step += 1)
+        {
+            now += 60;
+            _pickupMessages.Tick(now, 60);
+        }
+
+        if (_pickupMessages.ActiveCount != 0) problems.Add($"到寿没收摊（剩 {_pickupMessages.ActiveCount}）");
+
+        GD.Print($"[pickupcheck] 首条/次条落点与行距、上飘、上限 {PickupMessageRules.Limit}、2.4s 收摊 → " +
+                 $"{(problems.Count == 0 ? "通过" : "失败")}");
+        foreach (var problem in problems) GD.Print($"[pickupcheck] {problem}");
+
+        GetTree().Quit(problems.Count == 0 ? 0 : 1);
+    }
+
+    /// <summary>挑一件「非拾取型」的物品给飘字用（拾取型如魔力宝石不飘字）。</summary>
+    private string PlainItemId() =>
+        _loader.Items.Items.First(pair => pair.Value.Pickup is null && pair.Value.Name is not null).Key;
+
+    /// <summary>
     /// 转向自检（<c>--turncheck</c>）：走→走之间换动作要接上「当前停在哪一帧、这一帧走了多少」。
     /// 原版 <c>setCharacterClip</c> 把 <c>startFrame</c> 与 <c>anims.accumulator</c> 一起带过去；
     /// 不接就会看到走路循环在转身那一瞬间跳回第 0 帧重播。待机→行走仍然从第 0 帧起。
@@ -6566,6 +6640,10 @@ public partial class WorldScene : Node2D
         if (CanControl()) CollectGroundLoot();
         SyncGroundLoot();
 
+        // 拾取飘字：接管期间冻结，能操控时跟着收集者走。
+        _pickupMessages.SetPaused(!CanControl());
+        _pickupMessages.Tick((long)Time.GetTicksMsec(), (int)(delta * 1000.0));
+
         // 即时提示到点淡出（原版 INSTANTMSG_Draw 的台阶透明度）。
         TickHudNotice((float)(delta * 1000.0));
 
@@ -7433,6 +7511,22 @@ public partial class WorldScene : Node2D
             .Items(_loader.Items);
         _mapRoot.AddChild(_groundLootView);
         _groundLootRevision = -1;
+
+        // 拾取飘字跟收集者走（原版挂在场景上、随图销毁）；这里同样挂地图根下。
+        _pickupMessages = new InotiaStory.Rendering.PickupMessages { Name = "PickupMessages" }
+            .AnchorOf(id => ActorNodeOf(id) is not { } node
+                ? null
+                : (new Vec2(node.Position.X, node.Position.Y),
+                    node.Definition.HeadAnchor?.X ?? 0f, node.Definition.HeadAnchor?.Y ?? 0f))
+            .TextureOf(path => _mapLease.Texture(path))
+            .Items(_loader.Items)
+            .Presentation(1f / CameraZoom, () =>
+            {
+                var half = GetViewportRect().Size.X / 2f / CameraZoom;
+                var center = GetViewport().GetCamera2D()?.GetScreenCenterPosition() ?? Vector2.Zero;
+                return (center.X - half, half * 2f);
+            });
+        _mapRoot.AddChild(_pickupMessages);
 
         // 拾取记录是「这一张图」的事，换图就清，别把上一张图的收获带过来。
         _lootTally.Clear();
@@ -12173,6 +12267,16 @@ public partial class WorldScene : Node2D
         }
 
         _lootHudUntilMs = Time.GetTicksMsec() + 5000;
+
+        // 头顶飘字（原版 pickupMessages.enqueue）：金币总飘；物品只飘「非拾取型」的——
+        // 魔力宝石那类拾取型物品走各自的结算，原版同样不给它们飘字。
+        var rewards = new List<Drops.DropReward>();
+        foreach (var drop in picked)
+            if (drop.Reward is Drops.DropReward.MoneyDrop ||
+                (drop.Reward is Drops.DropReward.ItemDrop pickedItem &&
+                 _loader.Items.Items.GetValueOrDefault(pickedItem.Item)?.Pickup is null))
+                rewards.Add(drop.Reward);
+        if (rewards.Count > 0) _pickupMessages.Enqueue(rewards, ControlledId);
     }
 
     /// <summary>左上角的拾取行：窗口内还没过期就把汇总摆出来，过期清空并整行收起。</summary>

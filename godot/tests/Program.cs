@@ -11079,6 +11079,44 @@ run.Case("屏幕即时提示：1.8 秒、三成屏高居中、末四帧按台阶
     run.Equal(0.25f, InstantMessages.Alpha(1), "多一点点也算 1 帧");
 });
 
+run.Case("拾取飘字：节奏、行距、右缘翻面与稀有度颜色（原版 pickup-messages 的几何）", () =>
+{
+    // ① 节奏与几何常量。
+    run.Equal(32, PickupMessageRules.Limit, "等待 + 在演最多 32 条");
+    run.Equal(120, PickupMessageRules.SpacingMs, "相邻两条错开 120ms");
+    run.Equal(2400, PickupMessageRules.TotalMs, "停 1440 + 飘 960");
+
+    // ② 上飘：停留期不动，之后线性走满 16px。
+    run.Equal(0f, PickupMessageRules.LiftAt(0), "刚出现不上飘");
+    run.Equal(0f, PickupMessageRules.LiftAt(1440), "停留期结束才开始飘");
+    run.Near(8f, PickupMessageRules.LiftAt(1440 + 480), 1e-4f, "上飘半程 8px");
+    run.Equal(16f, PickupMessageRules.LiftAt(2400), "到寿飘满 16px");
+    run.Equal(16f, PickupMessageRules.LiftAt(9999), "超时不无限飘");
+
+    // ③ 行位：领最低的空行，谁走了谁补位。
+    run.Equal(0, PickupMessageRules.RowFor([]), "没人占用用第 0 行");
+    run.Equal(2, PickupMessageRules.RowFor([0, 1, 3]), "跳过被占的行");
+
+    // ④ 横坐标：距视野右缘不足 100px 就翻到锚点左侧。
+    run.Equal(120f, PickupMessageRules.AnchorX(100f, 0f, 320f, 0f), "常规在锚点右侧 +20");
+    run.Equal(161f, PickupMessageRules.AnchorX(260f, 0f, 320f, 0f), "260 距右缘 60 < 100 → 翻到左侧 −99");
+    run.Equal(130f, PickupMessageRules.AnchorX(100f, 0f, 320f, 10f), "头顶锚点也计入偏移");
+    run.Equal(201f, PickupMessageRules.AnchorX(300f, 0f, 320f, 0f), "300 距右缘 20 → 翻面 201");
+
+    // ⑤ 纵坐标：头顶锚点 + 行距 − 基线 − 上飘。
+    run.Equal(-37f, PickupMessageRules.AnchorY(0f, 0f, 0, 0f), "基线 −37");
+    run.Equal(-13f, PickupMessageRules.AnchorY(0f, 0f, 2, 0f), "第 2 行往下 24");
+
+    // ⑥ 稀有度颜色：0 号用控件基础色（null），1~4 绿／蓝／黄／紫。
+    run.True(PickupMessageRules.ItemNameColor(null) is null, "无稀有度用基础色");
+    run.True(PickupMessageRules.ItemNameColor(0) is null, "0 号也用基础色");
+    run.Equal("#4eff00", PickupMessageRules.ItemNameColor(1), "1 号绿");
+    run.Equal("#00b4ff", PickupMessageRules.ItemNameColor(2), "2 号蓝");
+    run.Equal("#ffe600", PickupMessageRules.ItemNameColor(3), "3 号黄");
+    run.Equal("#9c00ff", PickupMessageRules.ItemNameColor(4), "4 号紫");
+    run.True(PickupMessageRules.ItemNameColor(9) is null, "超出表也回基础色");
+});
+
 run.Case("键位偏好：任一条不合法就整份弃用（原版 ControlLayoutPreferences 的口径）", () =>
 {
     var store = new Dictionary<string, string>(StringComparer.Ordinal);
