@@ -2116,6 +2116,28 @@ Godot --headless --path godot -- --validatecontent                 # 通过，26
 **验证**：域测试 309 通过 / 0 失败（新增 6 条断言）；`--savecheck`、`--continue auto
 --exitcheck`、`--defeatcheck`、`--autoplay --exitcheck` 全部通过。
 
+## 本轮：两个实机 bug（复活后不能普攻、受击时身边缺一块）
+
+**① 读档／回检查点复活后不能普攻。** 战斗运行时在建图时整份重建（`Dispose` 后置空），
+控制器表被清空，但主角的控制器与托管 AI 还挂在旧那份上，而 `EnsurePlayerCombat`
+见字段非空就早退——新运行时里根本没有 player，按攻击键只会拿到 `no-target`。
+重建时把 `_playerCombat`／`_playerAttack`／`_heroAi` 一起作废，由建图末尾重新装配登记，
+顺带按回退后的装备重算普攻规则。`--defeatcheck` 补两条探针（复活圣文后、返回检查点后
+各起一次普攻），并且先摆一只靶子——没有靶子时「找不到目标」与「控制器没登记」都是
+`no-target`，分不出来；探针用完撤掉临时靶子，否则下一次建图释放地图层会让旧引用撞
+`ObjectDisposedException`。
+
+**② 被怪打的时候，主角和身边的阻挡物「缺一块」。** 挥击弧光／命中冲击这类特效的
+`screen` 层挂着读屏着色器，而读屏要的屏幕拷贝在「出现几帧就销毁」的精灵上不稳，
+拿到残缺的一份就把精灵整块矩形盖到画面上。`BlendMaterials.For` 增加 `transient`
+参数：一次性特效的 `screen` 退回加法近似，常驻图层（人物、火把光晕、景物）继续读屏；
+`EffectSprite` 一律按 `transient` 取材质；`ScreenBlend` 对全透明片元 `discard`。
+`--layercheck` 断言 sword-swing 的 `screen` 层是加法近似。
+
+**验证**：`--defeatcheck`（两条探针均 started、回检查点后透明度 1.00）、`--layercheck`、
+`--autoplay --exitcheck`、`--continue auto --exitcheck`、`--map shadow-forest-east --savecheck`
+全部通过；领域测试 324 通过 / 0 失败。
+
 ## 本轮：剧情现场一致性层（对照 `actor-census.ts`／`actor-ref.ts`／`scene-plan.ts`／`scene-delta.ts`）
 
 **问题**：同一份舞台状态里出现两个「同一个人」时——世界状态 bug 或坏档——原来会静默
