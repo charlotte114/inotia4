@@ -42,6 +42,9 @@ public partial class TitleScene : Control
     /// </summary>
     private GameAudio? _audio;
 
+    /// <summary>音频开关（原版 <c>audio.settings</c>）：设置页那两行改的就是它，改完立刻重算循环轨。</summary>
+    private AudioSettings _audioSettings = null!;
+
     /// <summary>画面开关（原版 <c>displaySettings</c>）：标题页与游戏内共用同一份文件。</summary>
     private readonly DisplaySettings _display = new(UserStorage.Read, UserStorage.Write);
 
@@ -76,8 +79,8 @@ public partial class TitleScene : Control
         _panels = loader.MenuPanels;
 
         // 主菜单背景音乐（原版 `audio.enterMenu()`：audio.menuMusic）。
-        _audio = new GameAudio(this, loader.Audio, new AudioSettings(UserStorage.Read, UserStorage.Write),
-            () => false);
+        _audioSettings = new AudioSettings(UserStorage.Read, UserStorage.Write);
+        _audio = new GameAudio(this, loader.Audio, _audioSettings, () => false);
         _audio.PrepareUi();
         _audio.EnterMenu();
         PanelGfx.UiSound = name => _audio?.Ui(name);
@@ -274,10 +277,20 @@ public partial class TitleScene : Control
         var content = new Control { MouseFilter = MouseFilterEnum.Ignore };
         scroll.AddChild(content);
 
-        // 音频（背景音乐／音效）随音频系统一起搬，暂缺；其余四项在这里都是真的：
-        // 暴击光效、全屏、移动方式。原版标题页没有「帧率显示」与「操作设置」两行
-        // （那是游戏内系统页设置才有的），这里照原版保持一致。
+        // 条目次序照原版：背景音乐、音效、暴击光效、全屏、移动方式。
+        // 原版标题页没有「帧率显示」与「操作设置」两行（那是游戏内系统页才有的）。
         var rows = new List<(string Label, string Value, Action Action)>();
+        foreach (var (channel, label) in new[] { ("music", "背景音乐"), ("effects", "音效") })
+        {
+            var enabled = _audioSettings.Enabled(channel);
+            rows.Add((label, enabled ? "开" : "关", () =>
+            {
+                // 走 GameAudio 而不是直接改设置：它会把对应的循环轨一起重算。
+                _audio?.SetEnabled(channel, !enabled);
+                Render();
+            }));
+        }
+
         var decorations = _display.CriticalDecorations;
         rows.Add(("暴击光效", decorations ? "开" : "关", () =>
         {
