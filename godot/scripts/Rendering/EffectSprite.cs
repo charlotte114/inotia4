@@ -14,7 +14,9 @@ namespace InotiaStory.Rendering;
 /// 与原版（Phaser 图集 + 动画管理器）的差别只在画法：这里的素材是横向片带，
 /// 每帧切一张 <see cref="AtlasTexture"/>，按 <c>frameRate</c> 推进；
 /// 层与层的混合方式照 <see cref="EffectColors.LayerDrawOf"/> 的判断，
-/// <c>backdrop</c> 层按最接近的相加／正片叠底画（原版读背景的合成路径还没接）。
+/// <c>backdrop</c> 层按最接近的相加／正片叠底画（与 TS 同口径，findings/56）。
+/// 试过用读屏着色器把滤镜链算准，但画在频繁增删的特效精灵上会拖出错乱的
+/// 背景拷贝（暴击冲击实测复现），已撤回——见 MIGRATION_SELF_CHECK.md #77。
 /// </summary>
 public partial class EffectSprite : Node2D
 {
@@ -45,7 +47,8 @@ public partial class EffectSprite : Node2D
         foreach (var layer in clip.Layers)
         {
             var draw = EffectColors.LayerDrawOf(layer);
-            var animated = BuildLayer(clip, layer, textures, draw, loop);
+            var blend = draw.IsBackdrop ? EffectColors.BackdropApproximation(draw.Operations) : draw.Blend!;
+            var animated = BuildLayer(clip, layer, textures, blend, loop);
             if (animated is null) continue;
             sprite.AddChild(animated);
             sprite._layers.Add(animated);
@@ -65,11 +68,9 @@ public partial class EffectSprite : Node2D
 
     /// <summary>
     /// 把一层建成 <see cref="AnimatedSprite2D"/>：横向片带切帧、按片段锚点定偏移、
-    /// 按绘制方式定材质。<c>backdrop</c> 层走读屏着色器把滤镜链接准（见 <see cref="BackdropBlend"/>），
-    /// 普通混合只认得出四种，其余按普通画。
+    /// 按混合方式定材质。混合方式只认得出三种，其余按普通画。
     /// </summary>
-    private static AnimatedSprite2D? BuildLayer(EffectClip clip, EffectLayer layer, TextureLease textures,
-        LayerDraw draw, bool loop)
+    private static AnimatedSprite2D? BuildLayer(EffectClip clip, EffectLayer layer, TextureLease textures, string blend, bool loop)
     {
         if (string.IsNullOrEmpty(layer.File)) return null;
 
@@ -107,7 +108,7 @@ public partial class EffectSprite : Node2D
             // 锚点是比例：乘帧尺寸得到「节点原点在帧里的位置」，与角色片带同一套口径。
             Offset = new Vector2(-clip.OriginX * clip.FrameWidth, -clip.OriginY * clip.FrameHeight),
             FlipH = clip.MirrorX,
-            Material = draw.IsBackdrop ? BackdropBlend.For(draw.Operations) : MaterialFor(draw.Blend!),
+            Material = MaterialFor(blend),
         };
 
         sprite.Play("default");
