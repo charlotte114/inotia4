@@ -14152,8 +14152,12 @@ public partial class WorldScene : Node2D
                 {
                     // 原版 story-director 只给完成弹窗带回执（`kind==='complete'` 时查会话的
                     // 奖励账，取该任务最近一轮）；接取弹窗没有回执，正文就是任务描述。
+                    // 原版在完成弹窗取不到回执时直接抛错「任务尚未结算」——这里只记一条警告：
+                    // 内容写错不该把整段演出打断，弹窗照常出，只是没有奖励行。
                     var kind = StoryType.Text(item, "kind", "start");
                     var receipt = kind == "complete" ? _journal.RewardReceiptFor(questId) : null;
+                    if (kind == "complete" && receipt is null)
+                        GD.PushWarning($"[story] 完成弹窗取不到结算回执：{questId}（任务尚未结算）");
                     await _questPopup.ShowAsync(quest, kind, receipt);
                 }
                 finally
