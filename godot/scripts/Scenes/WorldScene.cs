@@ -457,6 +457,58 @@ public partial class WorldScene : Node2D
         PartyPlacement.ChoosePartyLanding(Navigation, NavigationShape.Of(box), _position,
             new NavigationIgnore(moving, Party: true));
 
+    /// <summary>
+    /// 落点修正（原版 <c>placeAll</c> 的 correction 段）：目标点站不住时就近换一个。
+    /// 内容实体按窄足底口径找点；队伍单位还要整盒成立，口径与它们的移动一致。
+    /// 附近找不到可站点时保留原点——落位是软约束，不该因为一个角色挡路中断剧情。
+    /// </summary>
+    private Vec2 SettleLanding(NavigationShape shape, Vec2 target, INavigationActor? ignore = null,
+        bool strict = false)
+    {
+        var valid = strict
+            ? Navigation.TerrainFree(target) && Navigation.CanPlaceBody(shape, target, ignore)
+            : Navigation.CanPlace(shape, target, ignore);
+        if (valid) return target;
+
+        try
+        {
+            if (strict) return Navigation.NearestSettledBody(shape, target, ignore) ?? target;
+            return Navigation.Nearest(shape, target, ignore);
+        }
+        catch (InvalidOperationException)
+        {
+            return target;
+        }
+    }
+
+    /// <summary>
+    /// 有人被摆到主角脚下时，主角就近让开（原版 <c>placeAll</c> 的 evictionsFor）。
+    ///
+    /// 原版把主角列在 <c>displaceable</c> 里：内容给出的位置是权威的，玩家的走动或转场落点
+    /// 不该把它顶掉，也不该让整组落位失败。伙伴与友方召唤物不参与——它们本就贴着主角站，
+    /// 站位由队伍 AI 收拢（<see cref="NavigationIgnore"/> 的 <c>Party</c> 用来跳过它们）。
+    /// </summary>
+    private bool EvictPlayerFrom(Vec2 point, CollisionBox box, string actorId)
+    {
+        if (_player is null || actorId == _loader.Campaign.Start.Actor) return false;
+
+        var playerBox = _player.Definition.Collision;
+        if (!OverlapsBoxes(point, box, _position, playerBox)) return false;
+
+        var landing = SettleLanding(NavigationShape.Of(playerBox), _position, new NavigationIgnore(PlayerCombatId));
+        if (landing.X == _position.X && landing.Y == _position.Y) return false;
+
+        TeleportPlayer(landing, _player.Facing);
+        return true;
+    }
+
+    /// <summary>两个碰撞盒在世界坐标上是否重叠（与原版 <c>overlapsAt</c> 同一口径）。</summary>
+    private static bool OverlapsBoxes(Vec2 a, CollisionBox boxA, Vec2 b, CollisionBox boxB) =>
+        a.X + boxA.X < b.X + boxB.X + boxB.Width - 1e-4f &&
+        a.X + boxA.X + boxA.Width > b.X + boxB.X + 1e-4f &&
+        a.Y + boxA.Y < b.Y + boxB.Y + boxB.Height - 1e-4f &&
+        a.Y + boxA.Y + boxA.Height > b.Y + boxB.Y + 1e-4f;
+
     /// <summary>占位实体的场景包装（原版 <c>NavigationActor</c> 的 Godot 侧实现）。</summary>
     private sealed class SceneNavigationActor(
         object key, Func<CollisionBox?> shape, Func<Vec2> position, Func<bool> enabled,
@@ -1810,6 +1862,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--portraitcheck") >= 0) BeginPortraitCheck();
         if (Array.IndexOf(arguments, "--cinematiccheck") >= 0) BeginCinematicCheck();
         if (Array.IndexOf(arguments, "--buffcheck") >= 0) BeginBuffCheck();
+        if (Array.IndexOf(arguments, "--placementcheck") >= 0) BeginPlacementCheck();
         if (Array.IndexOf(arguments, "--savecheck") >= 0) BeginSaveCheck();
         if (Array.IndexOf(arguments, "--switchcheck") >= 0) BeginSwitchCheck();
         if (Array.IndexOf(arguments, "--storyblockcheck") >= 0) BeginStoryBlockCheck();
@@ -12423,13 +12476,19 @@ public partial class WorldScene : Node2D
 
         if (!_stage.Active && entity.Map == _map.Id)
         {
+            // 次序照原版 placeAll：先按内容坐标把人摆上去，被它压住的现有角色（主角）就近让开，
+            // 最后才修正它自己——主角让位之后，这个位置往往已经成立了。
+            var target = new Vec2(entity.X ?? 0f, entity.Y ?? 0f);
+            ActorNode node;
+
             var existing = _npcs.FirstOrDefault(npc => npc.EntityId == entity.Id);
             if (existing is not null)
             {
                 // 同一物件再次登记是覆盖：就地挪过去，不再多摆一个（原版 place 的语义）。
-                existing.Node.TeleportTo(new Vector2(entity.X ?? 0f, entity.Y ?? 0f));
-                if (entity.Facing is { Length: > 0 } facing) existing.Node.SetFacing(facing);
-                existing.Node.Visible = entity.Visible != false;
+                node = existing.Node;
+                node.TeleportTo(new Vector2(target.X, target.Y));
+                if (entity.Facing is { Length: > 0 } facing) node.SetFacing(facing);
+                node.Visible = entity.Visible != false;
             }
             else
             {
@@ -12451,9 +12510,22 @@ public partial class WorldScene : Node2D
                 var actor = new ActorNode { Name = entity.Id };
                 _entities.AddChild(actor);
                 actor.Setup(definition, _mapLease!, entity.Facing ?? "south");
-                actor.TeleportTo(new Vector2(entity.X ?? 0f, entity.Y ?? 0f));
+                actor.TeleportTo(new Vector2(target.X, target.Y));
                 _npcs.Add(new MapNpc(actor, entity.Id, entity.Actor!, entity.CharacterId, definition,
                     _session.StoryWorld.IsPlaced(entity.Id)));
+                node = actor;
+            }
+
+            // ① 被压住的若是主角，他就近让开（原版 evictionsFor：内容给的位置是权威的）。
+            EvictPlayerFrom(target, definition.Collision, definition.Id);
+
+            // ② 自己站不住（压在别的 NPC 或地形上）时就近修正；挪过之后再挤一次主角。
+            var settled = SettleLanding(NavigationShape.Of(definition.Collision), target,
+                new NavigationIgnore(node, Party: false));
+            if (settled.X != target.X || settled.Y != target.Y)
+            {
+                node.TeleportTo(new Vector2(settled.X, settled.Y));
+                EvictPlayerFrom(settled, definition.Collision, definition.Id);
             }
         }
 
@@ -12532,6 +12604,11 @@ public partial class WorldScene : Node2D
     {
         if (!_grid.CanStandOnTerrain(position.X, position.Y))
             position = FindStandable(_grid, position);
+        else
+            // 落点上站着人（地图人物、剧情摆过来的道具）时就近让开——原版 placeAll 把主角列在
+            // displaceable 里，被权威落位压住的是他。伙伴不参与（它们本就贴着主角站）。
+            position = SettleLanding(NavigationShape.Of(_player.Definition.Collision), position,
+                new NavigationIgnore(PlayerCombatId));
 
         _session.Moved(position, facing);
         // 传送也要写进剧情落点（原版 world-scene 里 `session.movePlayer` 就在这一步）。
@@ -13417,6 +13494,125 @@ public partial class WorldScene : Node2D
             : "[placementcheck] 卓拉德没出现，失败");
         GetTree().Quit(placed.Count > 0 ? 0 : 1);
     }
+
+    /// <summary>
+    /// 无头验证整组落位（原版 <c>evictionsFor</c>／<c>canSettleAll</c>）：
+    /// ① 剧情把人摆到主角脚下时，那个位置成立、主角被挤到旁边；
+    /// ② 内容给的坐标本身站不住（地图外）时就近修正，人不会嵌在墙里；
+    /// ③ 舞台上的两名演员被摆到同一点时，后摆的那位让开。
+    /// 跑法：<c>--map shadow-camp --placementcheck</c>。
+    /// </summary>
+    private void BeginPlacementCheck()
+    {
+        var problems = new List<string>();
+
+        var person = _loader.World.Actors.Values.FirstOrDefault(actor =>
+            actor.Id != _loader.Campaign.Start.Actor &&
+            actor.Collision.Width > 0f && actor.Collision.Height > 0f);
+        if (person is null)
+        {
+            GD.Print("[placementcheck] 内容里找不到可摆的人物");
+            GetTree().Quit(1);
+            return;
+        }
+
+        StoryEntityState Entity(string id, float x, float y) => new()
+        {
+            Id = id,
+            Map = _map.Id,
+            Actor = person.Id,
+            X = x,
+            Y = y,
+            Facing = "south",
+            Visible = true,
+        };
+
+        // ① 摆在主角脚下：主角让位，两人不再重叠。
+        var playerBefore = _position;
+        PlaceStoryActor(new PlaceCommand(Entity("check-placement-a", playerBefore.X, playerBefore.Y)));
+        var placedA = _npcs.FirstOrDefault(npc => npc.EntityId == "check-placement-a");
+        if (placedA is null) problems.Add("没有摆出第一个人");
+        else
+        {
+            var spot = new Vec2(placedA.Node.Position.X, placedA.Node.Position.Y);
+            GD.Print($"[placementcheck] 摆位 {spot.X:F0},{spot.Y:F0}；主角 " +
+                     $"{playerBefore.X:F0},{playerBefore.Y:F0} → {_position.X:F0},{_position.Y:F0}");
+            if (OverlapsBoxes(spot, person.Collision, _position, _player.Definition.Collision))
+                problems.Add("主角仍压在摆上来的人身上");
+            if (_position.X == playerBefore.X && _position.Y == playerBefore.Y)
+                problems.Add("主角没有让位");
+            if (spot.X != playerBefore.X || spot.Y != playerBefore.Y)
+                problems.Add($"权威落位被挪走了（{spot.X:F0},{spot.Y:F0}）");
+        }
+
+        // ② 摆到地形上的阻挡格：就近修正到站得住的点。
+        Vec2? blocked = null;
+        for (var y = 16f; y < _grid.Bounds.Height - 16f && blocked is null; y += 16f)
+        {
+            for (var x = 16f; x < _grid.Bounds.Width - 16f; x += 16f)
+            {
+                if (!_grid.CanStandOnTerrain(x, y)) { blocked = new Vec2(x, y); break; }
+            }
+        }
+
+        if (blocked is not { } wall)
+        {
+            GD.Print("[placementcheck] 这张图上找不到阻挡格，跳过第二条");
+        }
+        else
+        {
+            PlaceStoryActor(new PlaceCommand(Entity("check-placement-b", wall.X, wall.Y)));
+            var placedB = _npcs.FirstOrDefault(npc => npc.EntityId == "check-placement-b");
+            if (placedB is null) problems.Add("没有摆出第二个人");
+            else
+            {
+                var spot = new Vec2(placedB.Node.Position.X, placedB.Node.Position.Y);
+                GD.Print($"[placementcheck] 阻挡格 {wall.X:F0},{wall.Y:F0} 的落点修正到 {spot.X:F0},{spot.Y:F0}");
+                if (!_grid.CanStandOnTerrain(spot.X, spot.Y)) problems.Add("修正后的落点仍然站不住");
+                if (spot.X == wall.X && spot.Y == wall.Y) problems.Add("压在地形上的落点没有被修正");
+            }
+        }
+
+        // ③ 舞台：两名演员摆到同一点，先摆的留在原地，后摆的让开。
+        _stage.ShowStageMap(_map.Id, _position, "south");
+        var same = new Vec2(_position.X + 96f, _position.Y + 48f);
+        _stage.PlaceFromWorld(new WorldPlace("check-stage-a", _map.Id, person.Id, null,
+            same.X, same.Y, "south", true, null));
+        _stage.PlaceFromWorld(new WorldPlace("check-stage-b", _map.Id, person.Id, null,
+            same.X, same.Y, "south", true, null));
+
+        var stageA = _stage.ActorFor(StoryStage.EntityKey("check-stage-a"));
+        var stageB = _stage.ActorFor(StoryStage.EntityKey("check-stage-b"));
+        if (stageA is null || stageB is null) problems.Add("舞台演员没有建出来");
+        else
+        {
+            var a = new Vec2(stageA.Position.X, stageA.Position.Y);
+            var b = new Vec2(stageB.Position.X, stageB.Position.Y);
+            GD.Print($"[placementcheck] 舞台 {a.X:F0},{a.Y:F0} 与 {b.X:F0},{b.Y:F0}");
+            if (Overlaps(a, b, person.Collision)) problems.Add("舞台上两名演员重叠");
+            if (a.X != same.X || a.Y != same.Y) problems.Add("先摆的演员不该动");
+            if (b.X == same.X && b.Y == same.Y) problems.Add("后摆的演员没有让开");
+        }
+
+        _stage.RemoveByCharacterId(null);
+        _stage.Release();
+
+        if (problems.Count > 0)
+        {
+            foreach (var problem in problems) GD.Print($"[placementcheck] 问题：{problem}");
+            GetTree().Quit(1);
+            return;
+        }
+
+        GD.Print("[placementcheck] 通过：主角让位、非法落点修正、舞台后摆者让开");
+
+        // 带 --shot 时把摆上来的人留在场上，好让截图看到「主角站在旁边、不是重叠」。
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--shot") >= 0) return;
+        GetTree().Quit(0);
+    }
+
+    /// <summary>两名演员的碰撞盒是否重叠（自检用）。</summary>
+    private static bool Overlaps(Vec2 a, Vec2 b, CollisionBox box) => OverlapsBoxes(a, box, b, box);
 
     /// <summary>
     /// 无头验证状态图标（原版 <c>buffIcons</c>）：只画皮肤表里有图的条目、大面板只收增益、

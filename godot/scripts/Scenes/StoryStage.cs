@@ -548,7 +548,8 @@ public partial class StoryStage : Node2D
 
         if (place.CharacterId is not null) _characterIds[actor] = place.CharacterId;
 
-        actor.TeleportTo(new Vector2(place.X, place.Y));
+        var spot = Settle(new Vec2(place.X, place.Y), actor);
+        actor.TeleportTo(new Vector2(spot.X, spot.Y));
         if (place.Facing is not null) actor.SetFacing(place.Facing);
         actor.Visible = place.Visible;
         actor.Modulate = new Color(1f, 1f, 1f, place.Visible ? 1f : 0f);
@@ -623,7 +624,8 @@ public partial class StoryStage : Node2D
         }
 
         Reveal(actor);
-        actor.TeleportTo(new Vector2(position.X, position.Y));
+        var spot = Settle(position, actor);
+        actor.TeleportTo(new Vector2(spot.X, spot.Y));
         actor.SetFacing(facing);
     }
 
@@ -637,9 +639,72 @@ public partial class StoryStage : Node2D
         if (actor is null) return null;
 
         Reveal(actor);
-        actor.TeleportTo(new Vector2(position.X, position.Y));
+        var spot = Settle(position, actor);
+        actor.TeleportTo(new Vector2(spot.X, spot.Y));
         actor.SetFacing(facing);
         return actor;
+    }
+
+    /// <summary>
+    /// 台上落位（原版舞台那层 <c>placeAll</c> 的 correction 段）：目标点压在另一位演员身上时
+    /// 就近让开一位。只看演员之间——内容给出的坐标通常贴墙或紧邻景物，地形那关不在这里补，
+    /// 免得好端端的站位被「贴墙也算非法」挪走。
+    /// </summary>
+    private Vec2 Settle(Vec2 target, ActorNode actor)
+    {
+        if (_grid is null || actor.Definition.Collision is not { } box) return target;
+
+        foreach (var other in _actors.Values.Distinct())
+        {
+            if (ReferenceEquals(other, actor) || !other.Visible) continue;
+            if (!Overlaps(target, box, new Vec2(other.Position.X, other.Position.Y), other.Definition.Collision))
+                continue;
+
+            // 舞台是按帧现建的查询：演员随演出增删，缓存一张表反而要到处失效。
+            var navigation = new NavigationWorld(StageMapId ?? "stage", _grid, DistinctActors);
+            try
+            {
+                return navigation.Nearest(NavigationShape.Of(box), target, new StageNavigationActor(actor));
+            }
+            catch (InvalidOperationException)
+            {
+                return target;
+            }
+        }
+
+        return target;
+    }
+
+    /// <summary>台上所有演员（同一节点可能登记在多个键下，按节点去重）。</summary>
+    private IEnumerable<INavigationActor> DistinctActors() =>
+        _actors.Values.Distinct().Where(GodotObject.IsInstanceValid).Select(node => new StageNavigationActor(node));
+
+    /// <summary>舞台演员的占位包装（原版舞台自己那套 NavigationWorld 里的实体）。</summary>
+    private sealed class StageNavigationActor(ActorNode node) : INavigationActor
+    {
+        public object Key => node;
+
+        public NavigationShape Shape => NavigationShape.Of(node.Definition.Collision);
+
+        public Vec2 Position => new(node.Position.X, node.Position.Y);
+
+        public bool Enabled => node.Visible;
+
+        public bool Party => false;
+
+        public bool Ghost => false;
+
+        public bool StrictTerrain => false;
+    }
+
+    /// <summary>两个碰撞盒在同一脚点口径下是否重叠（与原版 <c>overlapsAt</c> 同口径）。</summary>
+    private static bool Overlaps(Vec2 a, CollisionBox boxA, Vec2 b, CollisionBox? boxB)
+    {
+        if (boxB is not { } other) return false;
+        return a.X + boxA.X < b.X + other.X + other.Width - 1e-4f &&
+               a.X + boxA.X + boxA.Width > b.X + other.X + 1e-4f &&
+               a.Y + boxA.Y < b.Y + other.Y + other.Height - 1e-4f &&
+               a.Y + boxA.Y + boxA.Height > b.Y + other.Y + 1e-4f;
     }
 
     public void Face(JsonElement item)

@@ -52,6 +52,21 @@ public sealed record NavigationIgnore(object Key, bool Party = true, bool Ghost 
 }
 
 /// <summary>
+/// 一条落位请求（原版 <c>Placement</c>）：把某个实体摆到某点，可顺带指定显隐。
+///
+/// 查询时它盖过实体自己的当前位置——整组落位要按「摆完之后」的站位互相校验，
+/// 而不是按查询那一刻的旧位置。
+/// </summary>
+public readonly record struct NavigationPlacement(INavigationActor Actor, Vec2 Position, bool? Enabled = null)
+{
+    /// <summary>摆完之后这个实体是否在场：没写就沿用实体自己的开关。</summary>
+    public bool EffectiveEnabled => Enabled ?? Actor.Enabled;
+}
+
+/// <summary>挤开结果（原版 <c>evictionsFor</c> 的返回项）：这个实体被压住了，应该挪到哪。</summary>
+public readonly record struct NavigationEviction(INavigationActor Actor, Vec2 Position, bool Enabled);
+
+/// <summary>
 /// 地图的通行查询（原版 <c>navigation-world.ts</c> 的 Godot 版）。
 ///
 /// 只搬了这一层真正被用到的几种查询：整盒落点 <see cref="CanPlaceBody"/>、
@@ -122,27 +137,13 @@ public sealed class NavigationWorld
     /// 整个身体能不能放在这里（原版 <c>canPlaceBody</c>）：地形整盒不压阻挡格，
     /// 且不与别人的碰撞盒重叠。同阵营（队伍）彼此不占位。
     /// </summary>
-    public bool CanPlaceBody(NavigationShape shape, Vec2 point, INavigationActor? ignore = null)
+    public bool CanPlaceBody(NavigationShape shape, Vec2 point, INavigationActor? ignore = null,
+        IReadOnlyList<NavigationPlacement>? placements = null)
     {
         if (shape.Collision is not { } box) return true;
 
         var rect = BodyAt(box, point);
-        if (!_grid.CanStandInRect(rect)) return false;
-
-        var ignoreGhost = ignore?.Ghost == true;
-        foreach (var actor in _actors())
-        {
-            if (ignore is not null && ReferenceEquals(actor.Key, ignore.Key)) continue;
-            if (!actor.Enabled) continue;
-            if (ignoreGhost || actor.Ghost) continue;
-            // 同属队伍的单位互不阻挡。
-            if (ignore is not null && ignore.Party && actor.Party) continue;
-
-            if (actor.Shape.Collision is not { } other) continue;
-            if (Overlaps(BodyAt(other, actor.Position), rect)) return false;
-        }
-
-        return true;
+        return _grid.CanStandInRect(rect) && !BlockedByActors(rect, ignore, placements);
     }
 
     /// <summary>
@@ -154,8 +155,10 @@ public sealed class NavigationWorld
 
     /// <summary>移动与寻路用的可站判定（原版 <c>canStand</c>）：地形对任何角色都成立，
     /// 人物重叠只对有碰撞盒的角色生效。</summary>
-    public bool CanStandAt(NavigationShape shape, Vec2 point, INavigationActor? ignore = null) =>
-        TerrainFree(point) && (shape.Collision is not { } box || !BlockedByActors(BodyAt(box, point), ignore));
+    public bool CanStandAt(NavigationShape shape, Vec2 point, INavigationActor? ignore = null,
+        IReadOnlyList<NavigationPlacement>? placements = null) =>
+        TerrainFree(point) &&
+        (shape.Collision is not { } box || !BlockedByActors(BodyAt(box, point), ignore, placements));
 
     /// <summary>
     /// 从当前位置走到目标点的路径（原版 <c>path</c>）：目标点本身站不住就没有路；
@@ -175,23 +178,51 @@ public sealed class NavigationWorld
         return path;
     }
 
-    /// <summary>这块矩形是否压到别人：演出落位与寻路共用（原版 <c>blockedByActors</c>）。</summary>
-    private bool BlockedByActors(Rect rect, INavigationActor? ignore)
+    /// <summary>这块矩形是否压到别人：演出落位与寻路共用（原版 <c>blockedByActors</c>）。
+    /// <paramref name="placements"/> 里的实体按「摆完之后」的位置与显隐参与判定。</summary>
+    private bool BlockedByActors(Rect rect, INavigationActor? ignore,
+        IReadOnlyList<NavigationPlacement>? placements = null)
     {
         var ignoreGhost = ignore?.Ghost == true;
         foreach (var actor in _actors())
         {
-            if (ignore is not null && ReferenceEquals(actor.Key, ignore.Key)) continue;
-            if (!actor.Enabled) continue;
+            if (ignore is not null && SameActor(actor.Key, ignore.Key)) continue;
+            // 被摆放的实体按替身算：位置／显隐都取落位请求里的那一份。
+            var placed = Replacement(actor, placements);
+            if (placed is { } entry)
+            {
+                if (!entry.EffectiveEnabled) continue;
+            }
+            else if (!actor.Enabled) continue;
+
             if (ignoreGhost || actor.Ghost) continue;
             if (ignore is not null && ignore.Party && actor.Party) continue;
 
             if (actor.Shape.Collision is not { } other) continue;
-            if (Overlaps(BodyAt(other, actor.Position), rect)) return true;
+            var point = placed is { } spot ? spot.Position : actor.Position;
+            if (Overlaps(BodyAt(other, point), rect)) return true;
         }
 
         return false;
     }
+
+    /// <summary>某个实体在这批落位请求里的替身；不在其中返回 <c>null</c>。</summary>
+    private static NavigationPlacement? Replacement(INavigationActor actor,
+        IReadOnlyList<NavigationPlacement>? placements)
+    {
+        if (placements is null) return null;
+        foreach (var placement in placements)
+            if (SameActor(placement.Actor.Key, actor.Key)) return placement;
+        return null;
+    }
+
+    /// <summary>
+    /// 两处包装是不是同一个实体。场景每次查询都重新包一层，所以身份只能比
+    /// <see cref="INavigationActor.Key"/>：节点按引用，字符串（主角的战斗 id）按值。
+    /// </summary>
+    private static bool SameActor(object left, object right) =>
+        ReferenceEquals(left, right) ||
+        (left is string a && right is string b && string.Equals(a, b, StringComparison.Ordinal));
 
     /// <summary>寻路用的查询：终点附近 8 像素内、且能直走过去就算到达。</summary>
     private sealed class ActorPathQuery(Rect bounds, Func<Vec2, bool> canStand, Vec2 goal) : IPathQuery
@@ -210,24 +241,27 @@ public sealed class NavigationWorld
     /// 就近整盒落点（原版 <c>nearestBody</c>）：整个碰撞盒站得住、不与人重叠。
     /// 地图上没有这样的位置时返回 <c>null</c>。
     /// </summary>
-    public Vec2? NearestBody(NavigationShape shape, Vec2 origin, INavigationActor? ignore = null) =>
-        shape.Collision is null ? null : Scan(origin, point => CanPlaceBody(shape, point, ignore));
+    public Vec2? NearestBody(NavigationShape shape, Vec2 origin, INavigationActor? ignore = null,
+        IReadOnlyList<NavigationPlacement>? placements = null) =>
+        shape.Collision is null ? null : Scan(origin, point => CanPlaceBody(shape, point, ignore, placements));
 
     /// <summary>
     /// 整盒可站、且脚点地形可站的落点（原版 <c>nearestSettledBody</c>）：
     /// 队伍单位的 <c>placeAll</c> 两道校验都要过，选点时就得同时满足。
     /// </summary>
-    public Vec2? NearestSettledBody(NavigationShape shape, Vec2 origin, INavigationActor? ignore = null) =>
+    public Vec2? NearestSettledBody(NavigationShape shape, Vec2 origin, INavigationActor? ignore = null,
+        IReadOnlyList<NavigationPlacement>? placements = null) =>
         shape.Collision is null
             ? null
-            : Scan(origin, point => TerrainFree(point) && CanPlaceBody(shape, point, ignore));
+            : Scan(origin, point => TerrainFree(point) && CanPlaceBody(shape, point, ignore, placements));
 
     /// <summary>
     /// 就近脚点落点（原版 <c>nearest</c>）：地形可站且不与实体重叠。找不到就抛错——
     /// 调用方要么给这张图安排一条路，要么本来就不该在这里放人。
     /// </summary>
-    public Vec2 Nearest(NavigationShape shape, Vec2 origin, INavigationActor? ignore = null) =>
-        Scan(origin, point => TerrainFree(point) && CanPlace(shape, point, ignore))
+    public Vec2 Nearest(NavigationShape shape, Vec2 origin, INavigationActor? ignore = null,
+        IReadOnlyList<NavigationPlacement>? placements = null) =>
+        Scan(origin, point => TerrainFree(point) && CanPlace(shape, point, ignore, placements))
         ?? throw new InvalidOperationException($"地图没有可通行区域：{Name}");
 
     /// <summary>
@@ -283,25 +317,118 @@ public sealed class NavigationWorld
     /// 与 <see cref="CanPlaceBody"/> 只差地形那一步：凭空召唤看整盒，
     /// 摆放、行走与寻路看窄足底——贴墙站是允许的，把身体伸进墙里不是。
     /// </summary>
-    public bool CanPlace(NavigationShape shape, Vec2 point, INavigationActor? ignore = null)
+    public bool CanPlace(NavigationShape shape, Vec2 point, INavigationActor? ignore = null,
+        IReadOnlyList<NavigationPlacement>? placements = null)
     {
         if (shape.Collision is not { } box) return true;
         if (!TerrainFree(point)) return false;
 
-        var rect = BodyAt(box, point);
-        var ignoreGhost = ignore?.Ghost == true;
-        foreach (var actor in _actors())
-        {
-            if (ignore is not null && ReferenceEquals(actor.Key, ignore.Key)) continue;
-            if (!actor.Enabled) continue;
-            if (ignoreGhost || actor.Ghost) continue;
-            if (ignore is not null && ignore.Party && actor.Party) continue;
+        return !BlockedByActors(BodyAt(box, point), ignore, placements);
+    }
 
-            if (actor.Shape.Collision is not { } other) continue;
-            if (Overlaps(BodyAt(other, actor.Position), rect)) return false;
+    // ── 整组落位（原版 canPlaceAll／canSettleAll／evictionsFor）────────────────
+
+    /// <summary>
+    /// 整组落位是否都站得住，**包括没动的那些**（原版 <c>canPlaceAll</c>）。
+    /// 判定「一次挪动之后这一组是否成立」用它；与 <see cref="CanSettleAll"/> 的区别是
+    /// 这里不豁免「位置没变的内容实体」。
+    /// </summary>
+    public bool CanPlaceAll(IReadOnlyList<NavigationPlacement> placements)
+    {
+        foreach (var placement in placements)
+        {
+            if (!placement.EffectiveEnabled) continue;
+            if (!CanPlace(placement.Actor.Shape, placement.Position, placement.Actor, placements)) return false;
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// 只校验位置真正变了的落位（原版 <c>canSettleAll</c>）。地图自带实体（火把、泉水、
+    /// 宝箱、按阶段显隐的人物）保持原位时，位置来自地图数据本身，本来就允许贴在墙上、
+    /// 摆在阻挡格或与相邻实体重叠；重放它们不该失败。队伍单位（<see cref="INavigationActor.StrictTerrain"/>）
+    /// 例外：位置没变或当前隐藏也要求整盒落点成立，堵住「隐藏时写入非法坐标，再显示出来就永久卡墙」。
+    /// </summary>
+    public bool CanSettleAll(IReadOnlyList<NavigationPlacement> placements)
+    {
+        foreach (var placement in placements)
+        {
+            var strict = placement.Actor.StrictTerrain;
+            if (!placement.EffectiveEnabled && !strict) continue;
+            if (!strict && At(placement.Actor.Position, placement.Position)) continue;
+
+            if (strict)
+            {
+                if (!TerrainFree(placement.Position)) return false;
+                if (!CanPlaceBody(placement.Actor.Shape, placement.Position, placement.Actor, placements)) return false;
+                continue;
+            }
+
+            if (!CanPlace(placement.Actor.Shape, placement.Position, placement.Actor, placements)) return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// 权威落位（原版 <c>evictionsFor</c>）：<paramref name="placements"/> 的位置必须成立，
+    /// 被它们压住的现有角色就近让开。
+    ///
+    /// 不在 <paramref name="placements"/> 里的现有角色一律让位；目标角色本身只有在
+    /// <paramref name="displaceable"/>（主角这类权威性低于剧情角色的）里时才让位。
+    /// 剧情把人物登记到正式地图时用它——位置来自内容，玩家的走动或转场落点不该把它顶掉，
+    /// 也不该让整组落位失败。
+    /// </summary>
+    public IReadOnlyList<NavigationEviction> EvictionsFor(IReadOnlyList<NavigationPlacement> placements,
+        IReadOnlySet<object>? displaceable = null)
+    {
+        // 现读一份实体表：挪开一个之后，后面的判定要按它的新位置算，所以用本地副本推进。
+        var settled = new List<NavigationPlacement>(placements);
+        var evicted = new List<NavigationEviction>();
+
+        foreach (var actor in _actors().ToList())
+        {
+            if (!actor.Enabled) continue;
+
+            var index = IndexOf(settled, actor.Key);
+            // 权威落位本身不让位：只有列进 displaceable 的才跟着挤开。
+            if (index >= 0 && displaceable?.Contains(actor.Key) != true) continue;
+
+            var point = index >= 0 ? settled[index].Position : actor.Position;
+            var strict = actor.StrictTerrain;
+
+            if (strict
+                    ? TerrainFree(point) && CanPlaceBody(actor.Shape, point, actor, settled)
+                    : CanPlace(actor.Shape, point, actor, settled)) continue;
+
+            // 队伍单位要让位的点也必须过整盒 + 脚点两关，否则收尾校验仍会判它非法。
+            var landing = strict ? NearestSettledBody(actor.Shape, point, actor, settled) : SafeNearest(actor.Shape, point, actor, settled);
+            if (landing is not { } spot) spot = point;
+
+            if (index >= 0) settled[index] = new NavigationPlacement(actor, spot, true);
+            else settled.Add(new NavigationPlacement(actor, spot, true));
+            evicted.Add(new NavigationEviction(actor, spot, true));
+        }
+
+        return evicted;
+    }
+
+    /// <summary>就近落点；地图上完全没有可站区域时返回 <c>null</c>（挤开不该因此中断）。</summary>
+    private Vec2? SafeNearest(NavigationShape shape, Vec2 origin, INavigationActor? ignore,
+        IReadOnlyList<NavigationPlacement>? placements)
+    {
+        try { return Nearest(shape, origin, ignore, placements); }
+        catch (InvalidOperationException) { return null; }
+    }
+
+    private static bool At(Vec2 a, Vec2 b) => MathF.Abs(a.X - b.X) < 1e-4f && MathF.Abs(a.Y - b.Y) < 1e-4f;
+
+    private static int IndexOf(List<NavigationPlacement> placements, object key)
+    {
+        for (var index = 0; index < placements.Count; index++)
+            if (SameActor(placements[index].Actor.Key, key)) return index;
+        return -1;
     }
 
     /// <summary>按 8 像素一圈圈往外找，返回第一个满足谓词的点。</summary>

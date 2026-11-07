@@ -9336,6 +9336,93 @@ run.Case("伙伴落点：被墙围住的空地不算落点，换到走得到的�
     run.True(nav.TerrainFree(spot), "落点脚点要能站");
 });
 
+run.Case("整组落位：剧情把人摆在主角身上时，主角挤到旁边（evictionsFor）", () =>
+{
+    var grid = Grid([
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+    ]);
+
+    var box = new CollisionBox { X = -8, Y = -8, Width = 16, Height = 16 };
+    var player = new FakeNavActor("player", box, new Vec2(128, 64), party: false);
+    var npc = new FakeNavActor("npc", box, new Vec2(32, 64), party: false);
+    var nav = new NavigationWorld("test", grid, () => [player, npc]);
+
+    // 剧情把 npc 摆到主角脚下，主角作为 displaceable 让位。
+    var placements = new List<NavigationPlacement>
+    {
+        new(npc, new Vec2(128, 64)),
+        new(player, new Vec2(128, 64)),
+    };
+    var evicted = nav.EvictionsFor(placements, new HashSet<object> { "player" });
+
+    run.Equal(1, evicted.Count, "只有主角要让位");
+    run.Equal("player", evicted[0].Actor.Key, "让位的是主角");
+    run.True(evicted[0].Position.X != 128f || evicted[0].Position.Y != 64f, "主角不能留在原地");
+
+    // 让位后的点必须站得住，且整组落位成立。
+    var settled = placements
+        .Select(p => p.Actor.Key is "player" ? new NavigationPlacement(p.Actor, evicted[0].Position) : p)
+        .ToList();
+    run.True(nav.CanPlace(NavigationShape.Of(box), evicted[0].Position, player), "主角的新落点要站得住");
+    run.True(nav.CanSettleAll(settled), "挤开之后整组落位成立");
+});
+
+run.Case("整组落位：不在落位表里的现有角色一律让开，权威落位不动", () =>
+{
+    var grid = Grid([
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+    ]);
+
+    var box = new CollisionBox { X = -8, Y = -8, Width = 16, Height = 16 };
+    var placed = new FakeNavActor("placed", box, new Vec2(32, 64), party: false);
+    var bystander = new FakeNavActor("bystander", box, new Vec2(128, 64), party: false);
+    var nav = new NavigationWorld("test", grid, () => [placed, bystander]);
+
+    var placements = new List<NavigationPlacement> { new(placed, new Vec2(128, 64)) };
+    var evicted = nav.EvictionsFor(placements);
+
+    run.Equal(1, evicted.Count, "被压住的旁观者要让开");
+    run.Equal("bystander", evicted[0].Actor.Key, "让位的是没被登记的那个人");
+    run.True(nav.CanPlace(NavigationShape.Of(box), evicted[0].Position, bystander), "让位后的点要站得住");
+
+    // 把让位应用到场上之后，权威落位才真正站得住（查询读的是实时位置）。
+    bystander.Position = evicted[0].Position;
+    run.True(nav.CanPlace(NavigationShape.Of(box), new Vec2(128, 64), placed), "权威落位保持在原地");
+});
+
+run.Case("整组落位：位置没变的内容实体豁免，队伍单位不豁免（canSettleAll）", () =>
+{
+    var grid = Grid([
+        "................",
+        "................",
+        "................",
+        "................",
+    ]);
+
+    var box = new CollisionBox { X = -8, Y = -8, Width = 16, Height = 16 };
+    // 地图上 256×64；(-20, 64) 在边界外，地形不成立。
+    var crate = new FakeNavActor("crate", box, new Vec2(-20, 64), party: false);
+    var ally = new FakeNavActor("ally", box, new Vec2(-20, 64), party: true);
+    var nav = new NavigationWorld("test", grid, () => [crate, ally]);
+
+    run.True(nav.CanSettleAll([new NavigationPlacement(crate, new Vec2(-20, 64))]),
+        "内容实体位置没变：就算压在地图外也放行");
+    run.False(nav.CanSettleAll([new NavigationPlacement(ally, new Vec2(-20, 64))]),
+        "队伍单位位置没变也要整盒成立");
+    run.False(nav.CanPlaceAll([new NavigationPlacement(crate, new Vec2(-20, 64))]),
+        "canPlaceAll 不豁免：整组重放会判它非法");
+});
+
 run.Case("增益着色：颜色矩阵按帧取色，叠加层保持 0→0", () =>
 {
     var colors = new[]
