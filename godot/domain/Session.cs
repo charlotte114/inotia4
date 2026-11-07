@@ -90,6 +90,29 @@ public sealed class Session
 
     private Story.QuestJournal? _journal;
 
+    /// <summary>
+    /// 剧情运行表的捕获口（原版运行表直接住在会话里，Godot 版住在导演里）：
+    /// 快照时叫它取一份，没接线就写 <c>null</c>。
+    /// </summary>
+    public Func<Story.StoryRunSnapshot?>? CaptureStoryRuns { get; set; }
+
+    /// <summary>
+    /// 剧情运行表的恢复口：恢复时把存档里那一份交回去。导演还没建出来时（读档发生在界面装配前）
+    /// 先记在 <see cref="PendingStoryRuns"/> 里，等导演建好再消费一次。
+    /// </summary>
+    public Action<Story.StoryRunSnapshot?>? ApplyStoryRuns { get; set; }
+
+    /// <summary>还没交给导演的那份运行表快照（见 <see cref="ApplyStoryRuns"/>）。</summary>
+    public Story.StoryRunSnapshot? PendingStoryRuns { get; private set; }
+
+    /// <summary>取走待交的运行表快照（只消费一次）。</summary>
+    public Story.StoryRunSnapshot? TakePendingStoryRuns()
+    {
+        var pending = PendingStoryRuns;
+        PendingStoryRuns = null;
+        return pending;
+    }
+
     /// <summary>技能进度（原版 <c>session.skills</c>）。按职业记的技能等级与快捷组页码。</summary>
     public Character.StorySkillProgression? Skills { get; set; }
 
@@ -620,6 +643,7 @@ public sealed class Session
             StoryCursor = StoryCursor,
             Enemies = _enemyStates.ToDictionary(pair => pair.Key, pair => pair.Value),
             Receipts = journal.CaptureReceipts(),
+            Runtime = CaptureStoryRuns?.Invoke(),
         };
     }
 
@@ -700,6 +724,17 @@ public sealed class Session
         journal.RestoreEvents(state.StoryEvents);
         // 奖励回执：任务簿已经落到存档那一版，这里按它验「轮次不超前」再填。
         journal.RestoreReceipts(state.Receipts);
+        // 剧情运行表：导演还没接上时先存着，等它建好再交（读档可能早于界面装配）。
+        if (ApplyStoryRuns is { } applyRuns)
+        {
+            applyRuns(state.Runtime);
+            PendingStoryRuns = null;
+        }
+        else
+        {
+            PendingStoryRuns = state.Runtime;
+        }
+
         _enemyStates.Clear();
         foreach (var (id, enemy) in state.Enemies) _enemyStates[id] = enemy;
 

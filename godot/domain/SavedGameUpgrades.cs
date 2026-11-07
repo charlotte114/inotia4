@@ -21,6 +21,8 @@ namespace InotiaStory.Domain;
 /// 旧档没有这三项，读档按当前内容重新投影（和此前一样）。
 /// 41 → 42 任务奖励回执进会话（<see cref="SessionState.Receipts"/>）；旧档没有这一项，
 /// 读回来是空账——那会儿的「任务完成」弹窗本来就不列奖励，不算丢信息。
+/// 42 → 43 剧情运行表进会话（<see cref="SessionState.Runtime"/>）；旧档没有这一项，
+/// 读回来从序号 0 重新发——遭遇实例 id 有 `encounterExists` 兜底，不会撞号。
 /// </summary>
 public static class SavedGameUpgrades
 {
@@ -92,6 +94,15 @@ public static class SavedGameUpgrades
     /// </summary>
     private static void Upgrade41(SaveGame game)
     {
+        game.Format = 42;
+    }
+
+    /// <summary>
+    /// 42 → 43：剧情运行表开始随存档往返（<see cref="SessionState.Runtime"/>）。
+    /// 旧档没有这一项，读回来是空表，运行序号从 0 重新发。
+    /// </summary>
+    private static void Upgrade42(SaveGame game)
+    {
         game.Format = SaveGameStore.SaveFormat;
     }
 
@@ -114,6 +125,7 @@ public static class SavedGameUpgrades
                 case 39: Upgrade39(upgraded); break;
                 case 40: Upgrade40(upgraded); break;
                 case 41: Upgrade41(upgraded); break;
+                case 42: Upgrade42(upgraded); break;
                 default: throw new InvalidOperationException("存档版本不受支持");
             }
         }

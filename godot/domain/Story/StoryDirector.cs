@@ -137,6 +137,15 @@ public sealed class StoryDirector
     /// </summary>
     public Action? NodeCommitted { get; set; }
 
+    /// <summary>运行表现状（原版 <c>runtime.runs</c> 那几项），交给会话写进存档与检查点。</summary>
+    public StoryRunSnapshot CaptureRuns() => _runs.Capture();
+
+    /// <summary>
+    /// 读档用：按快照重建运行表（序号、已完成名单、每行的身份与游标）。
+    /// 校验在 <see cref="StoryRunTable.Restore"/> 里：序号非负、每行标识不重复。
+    /// </summary>
+    public void RestoreRuns(StoryRunSnapshot? snapshot) => _runs.Restore(snapshot);
+
     public bool Active
     {
         get => _active;

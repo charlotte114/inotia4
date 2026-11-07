@@ -112,6 +112,13 @@ public sealed class SessionState
     /// 「任务完成」弹窗按它列奖励，读档后再弹同一轮也得是同一份数；旧档没有这一项按空表处理。
     /// </summary>
     public List<QuestReceiptState> Receipts { get; set; } = [];
+
+    /// <summary>
+    /// 剧情运行表（原版 <c>runtime</c> 里与 run 有关的那几项）：实例身份、序号、游标与状态。
+    /// 会话本身不持有导演，捕获与恢复都经 <see cref="Session.CaptureStoryRuns"/>／
+    /// <see cref="Session.ApplyStoryRuns"/> 这两根线走；旧档没有这一项按空表处理。
+    /// </summary>
+    public Story.StoryRunSnapshot? Runtime { get; set; }
 }
 
 /// <summary>

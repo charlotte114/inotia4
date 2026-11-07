@@ -901,6 +901,48 @@ run.Case("剧情节点提交点：每节点触发一次，触发时该节点的�
     run.Equal(3, steps, "没人接提交点也照常演完");
 });
 
+run.Case("剧情运行表随档：捕获带上、恢复交回、没接线时先存着", () =>
+{
+    var campaign = JsonSerializer.Deserialize<CampaignContent>("""{"scripts":{},"quests":[]}""")!;
+    Session Make() => new() { Journal = new QuestJournal(campaign), Bag = new Bag() };
+
+    var runs = new StoryRunSnapshot
+    {
+        Sequence = 7,
+        CompletedEvents = ["event-1"],
+        Runs = [new StoryRunEntry { Id = "run-7", Script = "event-1", Node = "a", Status = "completed" }],
+    };
+
+    // ① 捕获：会话叫一声导演那侧的口，快照就带上了。
+    var session = Make();
+    session.CaptureStoryRuns = () => runs;
+    var state = session.CaptureState();
+    run.Equal(7, state.Runtime!.Sequence, "捕获时带上运行序号");
+    run.Equal(1, state.Runtime.CompletedEvents.Count, "已完成名单也带上");
+
+    // ② JSON 往返：旧档没有这一项就是空表。
+    var json = JsonSerializer.Serialize(state, SaveGameStore.JsonOptions);
+    var back = JsonSerializer.Deserialize<SessionState>(json, SaveGameStore.JsonOptions)!;
+    run.Equal(7, back.Runtime!.Sequence, "运行序号能原样往返");
+    run.Equal("run-7", back.Runtime.Runs[0].Id, "运行行也在");
+    var legacy = JsonSerializer.Deserialize<SessionState>("""{"Money":0}""", SaveGameStore.JsonOptions)!;
+    run.Null(legacy.Runtime, "旧档没有 runtime 字段");
+
+    // ③ 恢复：接线在就直接交回导演那侧。
+    StoryRunSnapshot? handed = null;
+    var wired = Make();
+    wired.ApplyStoryRuns = snapshot => handed = snapshot;
+    wired.RestoreState(back);
+    run.Equal(7, handed?.Sequence, "接线在：恢复时交回去");
+    run.Null(wired.TakePendingStoryRuns(), "交出去了就不该再留着");
+
+    // ④ 恢复：导演还没建出来时先存着，建好后消费一次。
+    var unwired = Make();
+    unwired.RestoreState(back);
+    run.Equal(7, unwired.TakePendingStoryRuns()?.Sequence, "没接线时先存着等导演");
+    run.Null(unwired.TakePendingStoryRuns(), "只消费一次");
+});
+
 run.Case("剧情跳过：置位后后续对白整句略过，选项处解除", () =>
 {
     const string json = """

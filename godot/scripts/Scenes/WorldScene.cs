@@ -13293,6 +13293,11 @@ public partial class WorldScene : Node2D
             // 每演完一个节点就把「死亡回退点」推到那里，剧情里挂掉不用退回进图那一刻。
             NodeCommitted = CheckpointStoryWorld,
         };
+        // 运行表随档：会话不持有导演，捕获／恢复都经这两根线（原版运行表直接住在会话里）。
+        _session.CaptureStoryRuns = () => _story?.CaptureRuns();
+        _session.ApplyStoryRuns = runs => _story?.RestoreRuns(runs);
+        // 读档早于界面装配时，恢复出来的那份先存在会话里，这里补交给刚建好的导演。
+        if (_session.TakePendingStoryRuns() is { } pendingRuns) _story.RestoreRuns(pendingRuns);
         _tracker = new QuestTracker(_loader.Campaign, _journal);
     }
 
@@ -13672,10 +13677,22 @@ public partial class WorldScene : Node2D
         var session = peek is null ? string.Empty : JsonSerializer.Serialize(peek.Session, SaveGameStore.JsonOptions);
         var moved = peek is not null && session != _nodeCheckStartSession;
         var newer = peek is not null && peek.Session.GameTimeMs >= _nodeCheckStartTime;
-        var ok = captures >= 2 && moved && newer;
+
+        // 运行表随档：整份会话走一遍 JSON 再灌回来，序号与已完成名单都要跟着回来
+        // （原版 runtime.runs 就是这样往返的；不接这条线，读档后实例序号会从 1 重发）。
+        var runsBefore = _story.CaptureRuns();
+        var json = JsonSerializer.Serialize(_session.CaptureState(), SaveGameStore.JsonOptions);
+        var reloaded = JsonSerializer.Deserialize<SessionState>(json, SaveGameStore.JsonOptions)!;
+        _session.RestoreState(reloaded);
+        var runsAfter = _story.CaptureRuns();
+        var runsOk = runsAfter.Sequence == runsBefore.Sequence &&
+                     runsAfter.CompletedEvents.Count == runsBefore.CompletedEvents.Count;
+
+        var ok = captures >= 2 && moved && newer && runsBefore.Sequence > 0 && runsOk;
         GD.Print($"[nodecheck] {scriptId}：演出期间记了 {captures} 次检查点，" +
                  $"回退点会话已更新={moved}、时间 {peek?.Session.GameTimeMs ?? -1}（开演 {_nodeCheckStartTime}），" +
-                 $"落点 {(peek is null ? "无" : $"{peek.Location.Map} ({peek.Location.X:F0},{peek.Location.Y:F0})")} → " +
+                 $"落点 {(peek is null ? "无" : $"{peek.Location.Map} ({peek.Location.X:F0},{peek.Location.Y:F0})")}；" +
+                 $"运行表序号 {runsBefore.Sequence} → 往返后 {runsAfter.Sequence}（已完成 {runsAfter.CompletedEvents.Count} 条）→ " +
                  $"{(ok ? "通过" : "失败")}");
         GetTree().Quit(ok ? 0 : 1);
     }
