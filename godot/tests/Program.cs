@@ -9907,11 +9907,79 @@ run.Case("读档战斗校验：脏档拒绝，正常档静止化", () =>
         });
     }, "召唤主人关系成环被拒");
 
-    // 召唤物指向一名上阵成员是合法的：主人不必是场上的怪。
+    // 上阵成员名下的召唤物必须挂友方召唤那一套行为：挂着敌方行为就是脏档
+    // （原版 `saved.ai.kind === 'enemy'` 分支里 `if(friendly) throw`）。
     var withSummon = Build();
     withSummon.Enemies[0].SummonedBy = "ally-1";
-    CombatSnapshotValidation.Validate(withSummon, catalog, ["ally-1"]);
-    run.True(true, "召唤主人是上阵成员时放行");
+    var friendlyKindRejected = false;
+    try { CombatSnapshotValidation.Validate(withSummon, catalog, ["ally-1"]); }
+    catch (InvalidOperationException) { friendlyKindRejected = true; }
+    run.True(friendlyKindRejected, "上阵成员名下的召唤物挂敌方行为被拒");
+
+    // ③ 行为状态：状态名、计时数值、友方召唤的身份三类都要校（原版 prepareCombatRestore 那段）。
+    // 行为状态是 init-only 的类，改一项要整份重建（域里没有 with）。
+    EnemyControllerState Variant(EnemyControllerState source, string? state = null,
+        double? accumulator = null, long? clock = null) => new()
+    {
+        State = state ?? source.State, TargetId = source.TargetId, PendingReturn = source.PendingReturn,
+        ThreatCombatActive = source.ThreatCombatActive, Accumulator = accumulator ?? source.Accumulator,
+        Clock = clock ?? source.Clock, NextPathAt = source.NextPathAt, Path = source.Path,
+        Destination = source.Destination, DestinationRange = source.DestinationRange,
+        ProgressPosition = source.ProgressPosition, LastProgressAt = source.LastProgressAt,
+        IdleElapsed = source.IdleElapsed, WanderDestination = source.WanderDestination,
+        Combat = source.Combat, SpentOnce = source.SpentOnce,
+    };
+
+    Rejects(broken => broken.Enemies[0].EnemyAi = Variant(broken.Enemies[0].EnemyAi!, state: "sleeping"),
+        "未知的敌人行为状态被拒");
+    Rejects(broken => broken.Enemies[0].EnemyAi = Variant(broken.Enemies[0].EnemyAi!, accumulator: double.NaN),
+        "累加器是 NaN 被拒");
+    Rejects(broken => broken.Enemies[0].EnemyAi = Variant(broken.Enemies[0].EnemyAi!, clock: -5),
+        "负时钟被拒");
+    Rejects(broken => broken.Enemies[0].SummonAi = new FriendlySummonState
+        {
+            OwnerId = "player", Role = "hell-soldier", State = "following",
+        }, "野生怪带召唤行为被拒");
+
+    // 友方召唤：主人必须在活动队伍里，分工要跟种类对上。
+    var summonCatalog = new HashSet<string> { "enemy-hell-s-pawn-1" };
+    WorldEnemySaved Friendly(string ownerId = "ally-1", string role = "hell-soldier",
+        string? aiOwner = null) => new()
+    {
+        Id = "summon-1", EnemyId = "enemy-hell-s-pawn-1", SummonedBy = ownerId, Facing = "south",
+        SummonAi = new FriendlySummonState
+        {
+            OwnerId = aiOwner ?? ownerId, Role = role, State = "following",
+        },
+    };
+
+    var good = new WorldSnapshotState();
+    good.Enemies.Add(Friendly());
+    CombatSnapshotValidation.Validate(good, summonCatalog, ["ally-1"]);
+    run.True(true, "主人是上阵成员、分工对得上的召唤物放行");
+
+    void RejectsSummon(WorldEnemySaved enemy, string label)
+    {
+        var broken = new WorldSnapshotState();
+        broken.Enemies.Add(enemy);
+        var threw = false;
+        try { CombatSnapshotValidation.Validate(broken, summonCatalog, ["ally-1"]); }
+        catch (InvalidOperationException) { threw = true; }
+        run.True(threw, label);
+    }
+
+    RejectsSummon(Friendly(role: "beast"), "分工与种类对不上被拒");
+    RejectsSummon(Friendly(ownerId: "ally-9"), "主人不在队伍里被拒");
+
+    RejectsSummon(Friendly(aiOwner: "ally-2"), "行为状态里的主人与召主字段不一致被拒");
+
+    var noState = Friendly();
+    noState.SummonAi = null;
+    RejectsSummon(noState, "友方召唤缺行为状态被拒");
+
+    var wrongKind = Friendly();
+    wrongKind.EnemyAi = new EnemyControllerState { State = "idle" };
+    RejectsSummon(wrongKind, "友方召唤用了敌方行为状态被拒");
 });
 
 run.Case("内容形状校验：世界与地图的字段名、尺幅与标识", () =>

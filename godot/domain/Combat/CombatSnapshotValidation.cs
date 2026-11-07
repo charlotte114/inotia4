@@ -69,6 +69,69 @@ public static class CombatSnapshotValidation
         }
 
         ValidateSummonOwners(state.Enemies, members);
+        ValidateEnemyAi(state.Enemies, members);
+    }
+
+    /// <summary>
+    /// 敌人／召唤物的行为状态（原版 <c>prepareCombatRestore</c> 里 <c>saved.ai</c> 那一段）：
+    /// 敌方 AI 的状态名、路径数组与五个计时数值都必须在域内；友方召唤还必须「主人对得上、
+    /// 分工与种类对得上」。这两条不校的话，手改过的档会带着 <c>NaN</c> 计时或错位的主人
+    /// 一路跑下去——症状是敌人不追人、召唤物原地不动，很难倒查。
+    /// </summary>
+    private static void ValidateEnemyAi(IReadOnlyList<WorldEnemySaved> enemies, HashSet<string> members)
+    {
+        foreach (var saved in enemies)
+        {
+            // 召主是「主角或某个上阵成员」才算友方（原版 members 含 player，party 也含 player，
+            // 两边是同一个集合；Godot 的 partyIds 不含主角，所以这里直接用 members）。
+            var friendly = saved.SummonedBy is { Length: > 0 } owner && members.Contains(owner);
+
+            if (saved.EnemyAi is null && saved.SummonAi is null)
+            {
+                if (friendly)
+                    throw new InvalidOperationException($"友方召唤缺少行为状态：{saved.Id}");
+                continue;
+            }
+
+            if (saved.EnemyAi is not null && saved.SummonAi is not null)
+                throw new InvalidOperationException($"战斗行为类型无效：{saved.Id} 同时带了两种行为状态");
+
+            if (saved.SummonAi is { } summon)
+            {
+                if (!friendly)
+                    throw new InvalidOperationException($"友方召唤行为类型无效：{saved.Id} 不是友方召唤却带了召唤行为");
+
+                // 原版按种类推分工：地狱兵 → hell-soldier，兽伴 → beast，其余种类不接受召唤行为。
+                var role = saved.EnemyId switch
+                {
+                    "enemy-hell-s-pawn-1" => FriendlySummonRole.HellSoldier,
+                    "enemy-beast-companion-1" => FriendlySummonRole.Beast,
+                    _ => null,
+                };
+                if (role is null || summon.OwnerId != saved.SummonedBy || summon.Role != role)
+                    throw new InvalidOperationException(
+                        $"友方召唤行为身份不一致：{saved.Id}（主人 {summon.OwnerId}／分工 {summon.Role}）");
+
+                if (summon.State.Length == 0 || !double.IsFinite(summon.Accumulator) || summon.Accumulator < 0 ||
+                    summon.Clock < 0 || summon.NextDecisionAt < 0 || summon.NextSearchAt < 0 ||
+                    summon.NextRecallAt < 0 || summon.NextFollowSearchAt < 0 || summon.TargetSince < 0)
+                    throw new InvalidOperationException($"友方召唤行为状态无效：{saved.Id}");
+                continue;
+            }
+
+            if (friendly)
+                throw new InvalidOperationException($"友方召唤行为类型无效：{saved.Id} 用了敌方行为状态");
+
+            var ai = saved.EnemyAi!;
+            if (ai.State is not (EnemyAiState.Idle or EnemyAiState.Wandering or EnemyAiState.Chasing
+                or EnemyAiState.Attacking or EnemyAiState.Returning))
+                throw new InvalidOperationException($"敌方行为状态无效：{saved.Id} 的状态是 {ai.State}");
+            if (ai.Path is null)
+                throw new InvalidOperationException($"敌方行为状态无效：{saved.Id} 的路径不是数组");
+            if (!double.IsFinite(ai.Accumulator) || ai.Accumulator < 0 ||
+                ai.Clock < 0 || ai.NextPathAt < 0 || ai.LastProgressAt < 0 || ai.IdleElapsed < 0)
+                throw new InvalidOperationException($"敌方行为状态无效：{saved.Id} 的计时器越界");
+        }
     }
 
     /// <summary>
