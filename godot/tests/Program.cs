@@ -10664,6 +10664,19 @@ run.Case("对白分页：控制码零宽、按可见字切页、换行由分页�
     run.Equal(5, map[^1], "打完末字时整页字符都在");
 });
 
+run.Case("演出镜头：按距离算滚动时长，短距 12 像素／帧、长距按十分之一", () =>
+{
+    // 原版 cameraDuration：每帧 60 毫秒，步长 12；超过 120 像素改用 floor(距离/10)。
+    run.Equal(0, StoryCamera.DurationMs(0), "原地不动不用滚");
+    run.Equal(0, StoryCamera.DurationMs(0.009), "不足 0.01 也算不用滚");
+    run.Equal(60, StoryCamera.DurationMs(6), "半帧的活也按一帧算");
+    run.Equal(60, StoryCamera.DurationMs(12), "一帧 12 像素");
+    run.Equal(600, StoryCamera.DurationMs(120), "刚好 120：10 帧");
+    run.Equal(600, StoryCamera.DurationMs(240), "240：步长 24，仍是 10 帧");
+    run.Equal(660, StoryCamera.DurationMs(121), "刚过 120：步长 12，向上取整成 11 帧");
+    run.Equal(600, StoryCamera.DurationMs(600), "600：步长 60，10 帧");
+});
+
 run.Case("头顶双条：槽宽按原版公式取整，皮肤里的 overhead 段能解析", () =>
 {
     // ① gaugeFillWidth：夹到 [0,max]、向下取整、上限非正为空。

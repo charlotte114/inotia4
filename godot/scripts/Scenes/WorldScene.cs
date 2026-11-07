@@ -77,6 +77,13 @@ public partial class WorldScene : Node2D
     /// <summary>主角头顶的血蓝条（原版 world-scene 的 <c>overheadStatus</c>）：只建一次，随主角节点走。</summary>
     private OverheadStatus? _overhead;
     private Camera2D _camera = null!;
+
+    /// <summary>
+    /// 正在滚动的镜头（原版 <c>camera.pan</c>）。非空时按直线匀速插值，不再直接跟焦；
+    /// 滚完或被打断（跳过、恢复操控、换图）就清空，画面立刻回到跟焦。
+    /// </summary>
+    private CameraPan? _cameraPan;
+
     private VirtualStick _stick = null!;
     private Label _hud = null!;
     private Label _questHud = null!;
@@ -1267,6 +1274,12 @@ public partial class WorldScene : Node2D
     /// <summary>正在跑的黑场补间。同一时刻只能有一条：切图的淡出与剧本的 fade 会抢同一个属性。</summary>
     private Tween? _fadeTween;
 
+    /// <summary>
+    /// 开场黑幕还盖着（原版 <c>initialCurtain</c>）。剧本一旦自己发 fade 就交给它，
+    /// 收尾时如果没人接手，这里负责把黑幕撤掉，免得演完还是一片黑。
+    /// </summary>
+    private bool _initialCurtain;
+
     /// <summary>加载页（原版 formal-ui 的 loadingState 模态层）；切图与读档时盖在黑场之上。</summary>
     private InotiaStory.Ui.LoadingOverlay? _loading;
 
@@ -1795,6 +1808,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--soundcheck") >= 0) BeginSoundCheck();
         if (Array.IndexOf(arguments, "--defercheck") >= 0) BeginDeferCheck();
         if (Array.IndexOf(arguments, "--portraitcheck") >= 0) BeginPortraitCheck();
+        if (Array.IndexOf(arguments, "--cinematiccheck") >= 0) BeginCinematicCheck();
         if (Array.IndexOf(arguments, "--savecheck") >= 0) BeginSaveCheck();
         if (Array.IndexOf(arguments, "--switchcheck") >= 0) BeginSwitchCheck();
         if (Array.IndexOf(arguments, "--storyblockcheck") >= 0) BeginStoryBlockCheck();
@@ -5881,14 +5895,115 @@ public partial class WorldScene : Node2D
         }
 
         // 镜头有三档优先级：剧本指定的固定点 > 剧本指定的跟随目标 > 当前操控者。
-        // 焦点演员可能刚被剧情退场释放（淡出结束时 QueueFree），碰之前必须验活。
-        var focus = _stage.CameraFocus;
-        _camera.GlobalPosition = _stage.CameraPoint is { } point
-            ? new Vector2(point.X, point.Y)
-            : focus is not null && GodotObject.IsInstanceValid(focus)
-                ? focus.GlobalPosition
-                : ControlledNode().GlobalPosition;
+        UpdateCamera(seconds);
     }
+
+    /// <summary>
+    /// 镜头滚动的一段：从 <paramref name="From"/> 匀速走到 <paramref name="To"/>，
+    /// <paramref name="Duration"/> 秒走完（原版按距离算，见 <see cref="StoryCamera"/>）。
+    /// </summary>
+    private readonly record struct CameraPan(Vector2 From, Vector2 To, float Elapsed, float Duration);
+
+    /// <summary>
+    /// 剧本镜头要看的点：固定点优先，其次是指定的跟随目标，最后才是当前操控者。
+    /// 焦点演员可能刚被剧情退场释放（淡出结束时 QueueFree），碰之前必须验活。
+    /// </summary>
+    private Vector2 ResolveCameraTarget()
+    {
+        if (_stage.CameraPoint is { } point) return new Vector2(point.X, point.Y);
+
+        var focus = _stage.CameraFocus;
+        if (focus is not null && GodotObject.IsInstanceValid(focus)) return focus.GlobalPosition;
+
+        return ControlledNode().GlobalPosition;
+    }
+
+    /// <summary>
+    /// 每物理步摆镜头：有滚动就沿直线推进，没有就直接贴到目标（跟随移动中的角色也走这条）。
+    /// 滚动只在剧本换镜头时起，跟随本身不该每帧重启一段——所以目标变了不自动起滚动，
+    /// 由 <see cref="PanCamera"/> 显式发起。
+    /// </summary>
+    private void UpdateCamera(float seconds)
+    {
+        var target = ResolveCameraTarget();
+
+        if (_cameraPan is { } pan)
+        {
+            var elapsed = pan.Elapsed + seconds;
+            var t = Math.Clamp(elapsed / pan.Duration, 0f, 1f);
+            _camera.GlobalPosition = pan.From.Lerp(pan.To, t);
+            if (t >= 1f)
+            {
+                _cameraPan = null;
+                _camera.GlobalPosition = target;
+            }
+            else
+            {
+                _cameraPan = pan with { Elapsed = elapsed };
+            }
+
+            return;
+        }
+
+        // 目标每帧都可能动（跟着角色走），所以这里不做「变了才写」的短路。
+        _camera.GlobalPosition = target;
+    }
+
+    /// <summary>
+    /// 把镜头滚到当前目标（原版 <c>camera.pan</c>），返回需要等的毫秒数；0 表示已经就位。
+    /// 跳过、自动演示与「本来就在那儿」都直接落位，不浪费时间。原版的 pan 是线性匀速，
+    /// 时长由距离决定，所以近距离一眨眼、远距离慢慢推过去。
+    /// </summary>
+    private int PanCamera()
+    {
+        var target = ResolveCameraTarget();
+        var distance = _camera.GlobalPosition.DistanceTo(target);
+
+        // 跳过时原版走 wait 的收尾回调，直接 centerOn。自动演示不特殊处理：
+        // 镜头滚动是画面的一部分，自动模式照样该滚，只是等待会立刻返回。
+        var ms = _storySkip is not null ? 0 : StoryCamera.DurationMs(distance);
+
+        if (ms <= 0)
+        {
+            _cameraPan = null;
+            _camera.GlobalPosition = target;
+            return 0;
+        }
+
+        _cameraPan = new CameraPan(_camera.GlobalPosition, target, 0f, ms / 1000f);
+        return ms;
+    }
+
+    /// <summary>
+    /// 等一段镜头滚动。中途被跳过（或剧本取消）就把镜头直接放到终点，
+    /// 免得玩家跳过之后画面还在慢慢挪。
+    /// </summary>
+    private async Task WaitCameraAsync(int ms)
+    {
+        if (ms <= 0) return;
+
+        // 自动模式（无头自检、--autoplay）不等：镜头照样滚，剧本不陪着耗时间
+        // ——原版没有自动模式，这里对齐的是「wait 在自动模式下直接跳过」的既有口径。
+        if (_autoStory) return;
+
+        try
+        {
+            await StoryClock.WaitAsync(this, ms / 1000f, _storySkip?.Token ?? default);
+        }
+        finally
+        {
+            if (_cameraPan is { } pan) _camera.GlobalPosition = pan.To;
+            _cameraPan = null;
+        }
+    }
+
+    /// <summary>镜头立刻到位（原版 <c>centerOn</c>，对应 <c>motion: "cut"</c>）：掐掉正在滚的那一段。</summary>
+    private void SnapCamera()
+    {
+        _cameraPan = null;
+        _camera.GlobalPosition = ResolveCameraTarget();
+    }
+
 
     /// <summary>临时：每 24 帧推一次空格，走真实输入管线验证「按键能不能翻页」。</summary>
     private bool _autoPress;
@@ -6769,6 +6884,8 @@ public partial class WorldScene : Node2D
         _navigation = null;
         _route = null;
         _spawnedActors = 0;
+        // 换图不该继承上一张图的镜头滚动（否则落地后镜头还从旧位置滑过来）。
+        _cameraPan = null;
 
         // 剧本的 mapFromStage 要问「现在在哪张图」；换图与切图都从这里过，一并更新。
         _story.CurrentMap = mapId;
@@ -12981,8 +13098,61 @@ public partial class WorldScene : Node2D
 
         _storyOwnerScript = scriptId;
         _storyEventId = eventId;
+        // 开场黑幕要先于舞台建起来：跨图演出时正式世界会被拆掉重建，那一瞬不能给玩家看见。
+        ShowInitialCurtain(scriptId);
         _story.Start(scriptId, _storyEventId);
         await RunStoryLoop();
+    }
+
+    /// <summary>
+    /// 开场黑幕（原版 <c>story-presenter.begin</c> 的 <c>initialCurtain</c>）：
+    /// 剧本入口节点的第一个 <c>stage</c> 落在别的图上时，先把整屏压黑，
+    /// 让地图重建、演员铺位都发生在黑幕后面；之后剧本自己的 <c>fade</c> 接管（黑幕会被它覆盖）。
+    /// 同图演出不压——那本来就是「就地开始演」，压黑反而多一次闪。
+    /// </summary>
+    private void ShowInitialCurtain(string scriptId)
+    {
+        if (_fade is null) return;
+
+        var map = EntryStageMap(scriptId);
+        if (map is null || map.Length == 0 || map == _map?.Id) return;
+
+        _fadeTween?.Kill();
+        _fadeTween = null;
+        _fade.Color = new Color(0f, 0f, 0f, 1f);
+        _fade.Modulate = new Color(1f, 1f, 1f, 1f);
+        _initialCurtain = true;
+    }
+
+    /// <summary>剧本入口节点里第一个 <c>stage</c> 表演项指定的地图；没写地图就为空。</summary>
+    private string? EntryStageMap(string scriptId)
+    {
+        if (!_loader.Campaign.Scripts.TryGetValue(scriptId, out var script)) return null;
+
+        foreach (var node in script.Nodes)
+        {
+            if (node.Id != script.Entry) continue;
+
+            foreach (var item in node.Presentation)
+            {
+                if (StoryType.Of(item) != "stage") continue;
+                var map = StoryType.Text(item, "map");
+                if (map.Length > 0) return map;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>收尾撤掉开场黑幕（剧本全程没发过 fade 时才会走到）。</summary>
+    private void ClearInitialCurtain()
+    {
+        if (!_initialCurtain) return;
+
+        _initialCurtain = false;
+        _fadeTween?.Kill();
+        _fadeTween = null;
+        _fade.Modulate = new Color(1f, 1f, 1f, 0f);
     }
 
     /// <summary>
@@ -13128,6 +13298,7 @@ public partial class WorldScene : Node2D
         _storySkip?.Dispose();
         _storySkip = null;
         _storyPlaying = false;
+        ClearInitialCurtain();
         try
         {
             CommitStage(worldMark, _storyEventId);
@@ -13240,6 +13411,73 @@ public partial class WorldScene : Node2D
             ? $"[placementcheck] 卓拉德在营地 ({placed[0].Node.Position.X:F0}, {placed[0].Node.Position.Y:F0})，通过"
             : "[placementcheck] 卓拉德没出现，失败");
         GetTree().Quit(placed.Count > 0 ? 0 : 1);
+    }
+
+    /// <summary>
+    /// 无头验证演出镜头与开场黑幕（原版 <c>cameraDuration</c> 与 <c>initialCurtain</c>）：
+    /// ① 远处的镜头点是匀速滚过去的——时长按距离算，途中位置落在两端之间；
+    /// ② <c>motion: "cut"</c> 立刻到位，不留滚动；
+    /// ③ 跨图剧本开场压黑幕（盖住地图重建），同图剧本不压，收尾能把黑幕撤掉。
+    /// 跑法：<c>--map shadow-camp --cinematiccheck</c>。
+    /// </summary>
+    private async void BeginCinematicCheck()
+    {
+        var problems = new List<string>();
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        JsonElement Point(float x, float y) =>
+            JsonDocument.Parse($"{{\"type\":\"camera-point\",\"x\":{x},\"y\":{y}}}").RootElement;
+
+        // ① 240 像素：步长取距离的十分之一（24），滚 10 帧 = 600 毫秒。
+        SnapCamera();
+        var from = _camera.GlobalPosition;
+        _stage.Point(Point(from.X + 240f, from.Y));
+        var ms = PanCamera();
+        var expected = StoryCamera.DurationMs(240);
+        GD.Print($"[cinematiccheck] 240 像素滚动 {ms} 毫秒（公式 {expected}）");
+        if (ms != expected) problems.Add($"滚 240 像素应为 {expected} 毫秒，实为 {ms}");
+
+        // 走两帧：第一帧起滚，第二帧能看到中间位置。
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        var moved = _camera.GlobalPosition.X - from.X;
+        GD.Print($"[cinematiccheck] 两帧后镜头走了 {moved:F1} 像素");
+        if (moved <= 0.5f) problems.Add("镜头没有开始滚动");
+        if (moved >= 239.5f) problems.Add($"镜头是跳过去的（{moved:F1} 像素），不是滚过去");
+        if (_cameraPan is null) problems.Add("滚动状态没有建起来");
+
+        // ② cut：同样的距离立刻到位。
+        _stage.Point(Point(from.X + 400f, from.Y));
+        SnapCamera();
+        if (MathF.Abs(_camera.GlobalPosition.X - (from.X + 400f)) > 0.5f)
+            problems.Add($"cut 没有立刻到位（{_camera.GlobalPosition.X - from.X:F1}）");
+        if (_cameraPan is not null) problems.Add("cut 之后还留着滚动");
+
+        // ③ 黑幕：event-104 开场舞台在骨之兽人区（跨图），event-0 就在 shadow-camp（同图）。
+        var crossMap = EntryStageMap("event-104");
+        if (crossMap is null || crossMap == _map.Id) problems.Add($"event-104 的入口舞台不该是当前图（{crossMap}）");
+        if (EntryStageMap("event-0") != _map.Id) problems.Add($"event-0 的入口舞台应当是当前图（{EntryStageMap("event-0")}）");
+
+        _fade.Modulate = new Color(1f, 1f, 1f, 0f);
+        _initialCurtain = false;
+        ShowInitialCurtain("event-104");
+        if (!_initialCurtain || _fade.Modulate.A < 0.99f) problems.Add("跨图剧本开场没有压黑幕");
+
+        ClearInitialCurtain();
+        if (_fade.Modulate.A > 0.01f) problems.Add("收尾没有把黑幕撤掉");
+
+        ShowInitialCurtain("event-0");
+        if (_initialCurtain) problems.Add("同图剧本不该压黑幕");
+
+        if (problems.Count > 0)
+        {
+            foreach (var problem in problems) GD.Print($"[cinematiccheck] 问题：{problem}");
+            GetTree().Quit(1);
+            return;
+        }
+
+        GD.Print("[cinematiccheck] 通过：镜头按距离匀速滚、cut 直落、跨图压黑幕且收尾可撤");
+        GetTree().Quit(0);
     }
 
     /// <summary>
@@ -13435,12 +13673,15 @@ public partial class WorldScene : Node2D
 
             case "camera":
                 _stage.Focus(item);
-                if (StoryType.Text(item, "motion") == "cut") _camera.ResetSmoothing();
+                // 原版 cut 是 centerOn（立刻到位），pan 才按距离滚过去；滚动期间剧本等它走完。
+                if (StoryType.Text(item, "motion") == "cut") SnapCamera();
+                else await WaitCameraAsync(PanCamera());
                 return;
 
             case "camera-point":
                 _stage.Point(item);
-                if (StoryType.Text(item, "motion") == "cut") _camera.ResetSmoothing();
+                if (StoryType.Text(item, "motion") == "cut") SnapCamera();
+                else await WaitCameraAsync(PanCamera());
                 return;
 
             case "quest-popup":
@@ -13556,6 +13797,8 @@ public partial class WorldScene : Node2D
         var tint = StoryType.Int(item, "color") == 0xFFFFFF ? new Color(1f, 1f, 1f) : new Color(0f, 0f, 0f);
 
         // 剧本的 fade 是黑场的唯一权威：先停掉上一条（可能是进图淡出），再按这条摆。
+        // 开场黑幕从这里起也归剧本管了——再在收尾时撤它就会把剧本要的黑场弄没。
+        _initialCurtain = false;
         _fadeTween?.Kill();
         _fadeTween = null;
         _fade.Color = new Color(tint.R, tint.G, tint.B, 1f);
