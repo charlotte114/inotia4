@@ -1588,13 +1588,7 @@ public partial class WorldScene : Node2D
     private bool _arena;
     private BattleContent? _battle;
     private readonly List<EnemyNode> _enemies = [];
-    private Random _random = new();
-
-    /// <summary>压力自检专用：所有掷骰都返回 0，每一击必暴击（复现暴击特效路径）。</summary>
-    private sealed class RiggedRandom : Random
-    {
-        public override double NextDouble() => 0;
-    }
+    private readonly Random _random = new();
 
     /// <summary>玩家的战斗身份。原版世界战斗里主角固定叫 <c>player</c>。</summary>
     /// <summary>主角的战斗身份（原版就写作 <c>player</c>）。</summary>
@@ -1797,7 +1791,6 @@ public partial class WorldScene : Node2D
         _probeFps = Array.IndexOf(OS.GetCmdlineUserArgs(), "--fpsprobe") >= 0;
         _hold = Array.IndexOf(OS.GetCmdlineUserArgs(), "--hold") >= 0;
         _autoPress = Array.IndexOf(OS.GetCmdlineUserArgs(), "--autopress") >= 0;
-        _stressCheck = Array.IndexOf(OS.GetCmdlineUserArgs(), "--stresscheck") >= 0;
 
         _loader = new ContentLoader();
         // 任务簿要在内容加载后才建：它按 505 条任务定义校验并初始化状态。
@@ -6630,7 +6623,6 @@ public partial class WorldScene : Node2D
         if (_menuBackdrop is not null) _menuBackdrop.Visible = menuOpen;
         if (_menuClose is not null) _menuClose.Visible = menuOpen;
 
-        if (_stressCheck) StepStress();
         if (_autoPress && ++_pressFrames % 8 == 0)
         {
             Input.ParseInputEvent(new InputEventKey { Pressed = true, Keycode = Key.Space });
@@ -15261,56 +15253,6 @@ public partial class WorldScene : Node2D
         else image.SavePng(path);
         GD.Print($"[shot] {path} fps={Engine.GetFramesPerSecond()}");
         GetTree().Quit();
-    }
-
-    // ── 移动+连打压力截图（--stresscheck，窗口模式专用）────────────────────
-    // 诊断用：自动换方向走位 + 每 12 帧按一次攻击，每 120 帧存一张
-    // .shots/stress-N.png，不退出。复现「移动中攻击，主角周围贴图错乱」。
-
-    private bool _stressCheck;
-    private int _stressFrame;
-    private int _stressShot;
-
-    private void StepStress()
-    {
-        _stressFrame += 1;
-        if (_stressFrame == 1)
-        {
-            SetInvincible(PlayerCombatId, true);
-            _random = new RiggedRandom();
-        }
-
-        // 每 40 帧换一个方向：按住 30 帧、松 10 帧。
-        var slot = (_stressFrame / 40) % 4;
-        var key = slot switch
-        {
-            0 => Key.A, 1 => Key.D, 2 => Key.W, _ => Key.S,
-        };
-        var phase = _stressFrame % 40;
-        if (phase == 0)
-            Input.ParseInputEvent(new InputEventKey { Pressed = true, Keycode = key, PhysicalKeycode = key });
-        if (phase == 30)
-            Input.ParseInputEvent(new InputEventKey { Pressed = false, Keycode = key, PhysicalKeycode = key });
-
-        if (_stressFrame % 12 == 0)
-        {
-            Input.ParseInputEvent(new InputEventKey { Pressed = true, Keycode = Key.Space });
-            Input.ParseInputEvent(new InputEventKey { Pressed = false, Keycode = Key.Space });
-        }
-
-        // 每 150 帧来一次暴击震屏（暴击反馈本身也会触发，这里保证必现节奏）。
-        if (_stressFrame % 150 == 0) _feedbackView?.StartShake();
-
-        if (_stressFrame % 120 == 0)
-        {
-            _stressShot += 1;
-            var directory = ProjectSettings.GlobalizePath("res://.shots");
-            DirAccess.MakeDirRecursiveAbsolute(directory);
-            var image = GetViewport().GetTexture().GetImage();
-            var path = System.IO.Path.Combine(directory, $"stress-{_stressShot}.png");
-            image.SavePng(path);
-            GD.Print($"[stress] {path} 主角=({_position.X:F0},{_position.Y:F0})");
-        }
     }
 }
 
