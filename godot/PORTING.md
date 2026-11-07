@@ -2793,6 +2793,40 @@ x=504／536／536／568、y=136～200，而黑暗骑士团营地只有 **400×48
 所以「连续平A 每一下动作不同」在原版三层（素材／参考实现／引擎）里都不存在，
 `--attackanimcheck` 量到的「20 击画面一致」就是原版口径。
 
+### 但「动作确实会变」——是另外两条路
+
+用户接着说「原版普攻动作就是会变换，比如狂战士」。顺着狂战士查下去，答案不在连击上，
+而在**两个掷骰驱动的变体**，两者都已经接线，只是在低等级看不到：
+
+| 变体 | 内容 | 触发 | 表现 |
+| --- | --- | --- | --- |
+| 战栗的狂气 | `insanity-thrills`（狂战士被动，50 级起学，`passiveUnits` 给 `frenzyAttackChance` 170→370‰） | 每次出手掷骰 | 这一击整套换成 `frenzy-two-handed-*`（双手）等狂气动作，并按 `targeting: {target: area, targetRangePx: 32, octagonal-grid}` **同时打周围的敌人** |
+| 双持 | `twin-blade`（二刀流）／`storm-of-frenzy` 给 `offhandAttackChance` | 副手有武器 + 职业允许 + 掷骰 | 一周期两击，动作换成 `dual-attack-*`／`dual-quick-attack-*` |
+
+狂战士 50 级之后「打着打着动作变了」就是第一条：他每次出手都有约 1/3 的机会把这一击
+换成狂气动作，观感上就是「连续平A 里混着另一套动作」。等级不到（`insanity-thrills` 0 级）
+时 `frenzyAttackChance` 为 0，掷骰分支根本不会进——这就是新号看不到的原因。
+
+**两个自检**：
+
+1. `--attackanimcheck` 现在先打一行诊断，把三条入口的值摆出来：
+
+```
+[attackanimcheck] 换动作入口：狂气 0‰、副手 0‰、姿态 two-handed:empty、
+                  狂气动作 有、双持动作 无、战栗的狂气 0 级
+```
+
+2. 新增 `--frenzycheck`：把狂气被动铺到 5 级（`SkillConfiguration.DebugInstallLevels`，
+   正式流程只能靠 `Learn`／`Book` 改等级），站定连打，按「帧号回 0」切分每一击、
+   统计这一击出现过哪些动画名，断言确实换过 `frenzy-*` 且片段与当前朝向一致：
+
+```
+$ --classselect warrior --classstart --map training-dungeon-two --frenzycheck
+[frenzycheck] 战栗的狂气 5 级，狂气概率 310‰，姿态 two-handed:empty
+[frenzycheck] 67 击里 14 击换成狂气动作、52 击是普通动作，狂气占比 20%（配置 310‰）
+[frenzycheck] 通过：True（狂气动作 frenzy-two-handed-east）
+```
+
 ## 待迁移（按依赖顺序）
 
 0. **多层人物片段、增益着色、换装外观、舞台演员换装、world-object 都已完成**

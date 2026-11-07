@@ -114,6 +114,16 @@ public class SkillConfiguration
 
     public int ShortcutPage(string classId) => _pages.GetValueOrDefault(classId);
 
+    /// <summary>
+    /// 自检专用：把某职业的技能等级整表换成给定值（不校验点数、前置与上限）。
+    /// 正式流程只能经 <see cref="Learn"/>／<see cref="Book"/> 改等级。
+    /// </summary>
+    public void DebugInstallLevels(string classId, IReadOnlyDictionary<string, int> levels)
+    {
+        Loadouts[classId] = new SkillLoadout { Levels = new Dictionary<string, int>(levels) };
+        MarkChanged();
+    }
+
     public void SetShortcutPage(string classId, int page)
     {
         if (page < 0 || page >= ShortcutLayout.PageCount) throw new ArgumentException("技能组无效");

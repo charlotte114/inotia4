@@ -2043,6 +2043,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--attackcheck") >= 0) BeginPlayerAttackCheck();
         if (Array.IndexOf(arguments, "--attackrepeatcheck") >= 0) BeginAttackRepeatCheck();
         if (Array.IndexOf(arguments, "--attackanimcheck") >= 0) BeginAttackAnimCheck();
+        if (Array.IndexOf(arguments, "--frenzycheck") >= 0) BeginFrenzyCheck();
         if (Array.IndexOf(arguments, "--bannercheck") >= 0) BeginNameBannerCheck();
         if (Array.IndexOf(arguments, "--receiptcheck") >= 0) BeginReceiptCheck();
         if (Array.IndexOf(arguments, "--interpcheck") >= 0) BeginInterpCheck();
@@ -4533,6 +4534,15 @@ public partial class WorldScene : Node2D
         target.Position = new Vector2(_position.X + 14f, _position.Y);
         target.RestoreHealth(target.Fighter.MaxHealth);
 
+        // 为什么连打的每一下都长一个样：先把三条「换动作」的入口值摆出来——
+        // 狂气概率、副手概率、当前装备有没有狂气/双持动作。
+        var recipeProbe = CostumeRecipeFor(PlayerCombatId, _classId);
+        GD.Print($"[attackanimcheck] 换动作入口：狂气 {AttributeOf(PlayerCombatId, "frenzyAttackChance")}‰、" +
+                 $"副手 {AttributeOf(PlayerCombatId, "offhandAttackChance")}‰、姿态 {CurrentStanceKey()}、" +
+                 $"狂气动作 {(recipeProbe?.FrenzyAttack is null ? "无" : "有")}、" +
+                 $"双持动作 {(recipeProbe?.DualWieldAttack is null ? "无" : "有")}、" +
+                 $"战栗的狂气 {SkillRankOrZero("insanity-thrills")} 级");
+
         _autoAttack.Engage();
         PlayerAttack();
 
@@ -4605,6 +4615,99 @@ public partial class WorldScene : Node2D
                  $"每击重播同一套片段（内容里每组武器只有一套攻击动作）");
         GD.Print($"[attackanimcheck] 通过：{ok}" +
                  (ok ? string.Empty : $"（{string.Join("，", problems)}）"));
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>
+    /// 自检：连打时「换动作」的那条路——学了「战栗的狂气」之后，掷中的那几击要换成
+    /// <c>frenzy-*</c> 动作（原版 <c>selectBasicAttack</c> 的狂气分支）。
+    /// 要狂战士＋双手武器：<c>--classselect warrior --classstart --frenzycheck</c>。
+    /// </summary>
+    private async void BeginFrenzyCheck()
+    {
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        if (_skills is null || _classId is null || SkillCatalog.Class(_classId) is not { } character)
+        {
+            GD.Print("[frenzycheck] 没有主角技能配置，先 --classselect warrior --classstart");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var target = _enemies.FirstOrDefault(enemy => !enemy.Dead);
+        if (target is null)
+        {
+            GD.Print($"[frenzycheck] {_map?.Id} 场上没有敌人，换一张有怪的地图");
+            GetTree().Quit(1);
+            return;
+        }
+
+        // 把「战栗的狂气」点到 5 级（正式流程要 50 级与前置点数，自检直接铺等级）。
+        var levels = new Dictionary<string, int>();
+        foreach (var id in character.SkillIds) levels[id] = SkillRankOrZero(id);
+        levels["insanity-thrills"] = 5;
+        _skills.DebugInstallLevels(_classId, levels);
+
+        var chance = AttributeOf(PlayerCombatId, "frenzyAttackChance");
+        GD.Print($"[frenzycheck] 战栗的狂气 5 级，狂气概率 {chance}‰，姿态 {CurrentStanceKey()}");
+
+        EnsurePlayerCombat();
+        SetInvincible(PlayerCombatId, true);
+        var home = target.Position;
+        target.Position = new Vector2(_position.X + 14f, _position.Y);
+        target.RestoreHealth(target.Fighter.MaxHealth);
+
+        _autoAttack.Engage();
+        PlayerAttack();
+
+        var swings = new List<HashSet<string>>();
+        HashSet<string>? current = null;
+        var lastFrame = -1;
+        for (var frame = 0; frame < 1500; frame += 1)
+        {
+            StepPlayerMotion(Vec2.Zero, 1f / 60f);
+            UpdateCombat(0.06f);
+            if (target.Dead)
+            {
+                target.RestoreHealth(target.Fighter.MaxHealth);
+                target.Position = new Vector2(_position.X + 14f, _position.Y);
+            }
+
+            var anim = _player.Visual.Animation ?? string.Empty;
+            var index = _player.Visual.Frame;
+            // 帧号回到 0 就是新的一击；同一击里可能先后出现动作片段与待机尾帧，都记下来。
+            if (current is null || index == 0 && lastFrame > 0)
+            {
+                current = [];
+                swings.Add(current);
+            }
+            current.Add(anim);
+            lastFrame = index;
+        }
+
+        target.Position = home;
+        SetInvincible(PlayerCombatId, false);
+
+        var complete = swings.Where(set => set.Count > 0).ToList();
+        var frenzyHits = complete.Count(set => set.Any(name => name.StartsWith("frenzy-", StringComparison.Ordinal)));
+        var normalHits = complete.Count(set => set.Any(name => name.StartsWith("attack-", StringComparison.Ordinal)));
+        var ratio = complete.Count == 0 ? 0 : frenzyHits * 100 / complete.Count;
+        GD.Print($"[frenzycheck] {complete.Count} 击里 {frenzyHits} 击换成狂气动作、{normalHits} 击是普通动作，" +
+                 $"狂气占比 {ratio}%（配置 {chance}‰）");
+
+        // 概率分支是随机的：只要求「确实换过」，且换出来的动作是这套装备的狂气片段。
+        var expectedFrenzy = CostumeRecipeFor(PlayerCombatId, _classId)?.FrenzyAttack?.Clips
+            .GetValueOrDefault(_player.Facing);
+        var problems = new List<string>();
+        if (frenzyHits == 0) problems.Add("一次狂气都没出，换动作这条路没接上");
+        if (expectedFrenzy is not null && complete.Any(set =>
+                set.Any(name => name.StartsWith("frenzy-", StringComparison.Ordinal) && name != expectedFrenzy)))
+            problems.Add($"换了别的狂气片段，应为 {expectedFrenzy}");
+
+        var ok = chance > 0 && problems.Count == 0;
+        GD.Print($"[frenzycheck] 通过：{ok}" +
+                 (ok ? $"（狂气动作 {expectedFrenzy}）" : $"（{string.Join("，", problems)}）"));
         GetTree().Quit(ok ? 0 : 1);
     }
 
@@ -6799,6 +6902,20 @@ public partial class WorldScene : Node2D
         var off = equipment.GetValueOrDefault("off-hand") is { Length: > 0 } offId &&
                   _loader.Items.Items.TryGetValue(offId, out var offItem) ? offItem.Kind : "empty";
         return $"{main}:{off}";
+    }
+
+    /// <summary>自检用：主角在某门技能上的等级；不是本职业技能时按 0 算。</summary>
+    private int SkillRankOrZero(string skillId)
+    {
+        if (_skills is null || _classId is null) return 0;
+        try
+        {
+            return _skills.SkillLevel(skillId);
+        }
+        catch (ArgumentException)
+        {
+            return 0;
+        }
     }
 
     /// <summary>
