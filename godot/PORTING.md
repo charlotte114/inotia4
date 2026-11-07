@@ -2714,6 +2714,52 @@ x=504／536／536／568、y=136～200，而黑暗骑士团营地只有 **400×48
 并且 `CheckpointStoryWorld` 失败只记警告——回退点记不下来不该毁掉正在演的剧本。
 `--actorremovecheck` 锁这条，`--encounterplay event-2,event-13` 复现真实前序。
 
+## 本轮：普攻的三套动作（按武器／双持／战栗的狂气）
+
+先回答「原版平A是不是不止一个动作」：是，一共有三层，全部由内容驱动。
+
+| 层 | 内容 | 决定什么 |
+| --- | --- | --- |
+| 按武器 | `wardrobe.attacks` 31 组（`main:off`） | 周期 8～13 帧、出手帧、挥击特效（`sword-swing`／`dagger-swing`／`heavy-swing`），法系与远程是弹道（`magic-bolt`／`arrow`）；人物动作来自 `wardrobe.stances` 里那组武器的姿态（匕首 5 帧、长剑 8 帧、双手 12 帧、弓 10 帧） |
+| 双持 | `wardrobe.dualWieldAttacks` 16 组 | 一周期里**两击**（主手在第 1～2 帧、副手在第 3～5 帧），动作换成 `dual-attack-*`／`dual-quick-attack-*`，刀光 `dual-blade-swing`／`dual-dagger-swing` |
+| 狂气 | `wardrobe.frenzyAttacks` 27 组 | 掷中「战栗的狂气」时整套换成 `frenzy-*` 动作，`swingOrder: after-strike`（先结算再补刀光）；动画缺失时按 `frenzyWaitFrames` 只等帧数 |
+
+这三层在移植版里的接线本来就分成两半：主角走 `EquipmentAttack` + `SelectPlayerBasicAttack`，
+**伙伴却停在「按职业绑定」**——换武器不换动作、不换特效，双持与狂气也只对主角生效。
+原版是反过来的：`equipmentAttackFor(wardrobe, items, hero, actor, memberId)` 与
+`selectBasicAttack(id, actor, normal)` 对每名成员都装。
+
+改动：
+
+1. `EquipmentAttack`／`CostumeRecipeFor` 加成员参数：伙伴按**自己的装备 + 自己的职业**
+   取普攻（`WardrobeRules.CostumeRecipe` 的职业只影响技能姿态覆盖，不能拿主角的职业顶替）；
+   装备组合解析不出来时退回职业绑定并记警告，不让一个内容缺口让整支队伍停止出手。
+2. `SelectBasicAttack(memberId, classId, normal)` 抽成主角与伙伴共用，`PartyWorldPort`
+   实现 `ICombatPort.SelectBasicAttack`——双持与狂气对伙伴同样生效。
+3. `ProjectMemberEquipment`：伙伴的装备签名变了就重算普攻、更新狂气记忆、撤掉当前动作换新规则
+   （原版逐成员调 `updateEquipment(id)`）；`PartyWorldPort.Contact` 的 `BasicAttack` 缺省
+   改读 `_memberAttacks`，不再每次命中都重算。
+4. 顺手修一处次序错误：`ProjectPlayerEquipment` 原来是「先重算普攻、再合成外观」。
+   帧序列是按**这组武器的动作片段**展开的（匕首 5 帧、长剑 8 帧），顺序反了会拿旧动作的帧数
+   去切新动作，换武器之后攻击动画的尾巴卡在最后一帧。改成先 `ApplyPlayerOutfit` 再 `UpdateEquipment`。
+
+**验证**：新增 `--basicvariantcheck`——按当前职业把 31 组武器逐组装上，核对配方能算、
+四向动作片段在姿态表里、挥击／弹道特效取得到、双持恰好两击且主手/副手齐全、
+狂气是 `after-strike` 且挥击帧不越周期；六个职业（dark-knight／assassin／warlock／priest／ranger／warrior）
+全过，覆盖 31 组姿态（双持 16、狂气 27）：
+
+```
+[basicvariantcheck] 职业 dark-knight：31 组武器姿态、16 组双持动作、27 组狂气动作
+[basicvariantcheck] longsword:dagger：动作 8 帧／周期 10，招式 sword-swing，双持 dual-attack-south×2击，狂气 frenzy-blade-south
+[basicvariantcheck] dagger:empty：动作 5 帧／周期 8，招式 dagger-swing，双持 -，狂气 frenzy-dagger-south
+[basicvariantcheck] bow:empty：动作 10 帧／周期 12，招式 arrow（弹道），双持 -，狂气 -
+[basicvariantcheck] 通过：True（每组武器都有动作与特效）
+```
+
+战斗路径回归：`--map training-dungeon-two --allycheck` 通过（伙伴反击打到了怪，
+说明伙伴那份装备普攻真的在结算）、`--attackcheck`、`--encountercheck`、
+`--autoplay --exitcheck` 与域测试 324 项不回归。
+
 ## 待迁移（按依赖顺序）
 
 0. **多层人物片段、增益着色、换装外观、舞台演员换装、world-object 都已完成**

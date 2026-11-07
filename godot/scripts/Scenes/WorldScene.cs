@@ -310,8 +310,10 @@ public partial class WorldScene : Node2D
             node.TeleportTo(new Vector2(landing.X, landing.Y));
 
             var port = new PartyWorldPort(this, node, memberId);
-            // 普攻按职业绑定解析（原版 equipmentAttack；装备差异那层未迁，见 PORTING.md）。
-            var attack = ResolveMemberAttack(companion.ClassId);
+            // 普攻按他自己的装备取（原版 equipmentAttack(actor, id)）：换武器就换动作与特效，
+            // 双持、狂气也照这条走；装备组合解析不出来才退回职业绑定，绝不让伙伴不能普攻。
+            var attack = ResolveMemberAttack(memberId, companion.ClassId, appearance);
+            if (attack is not null) _memberAttacks[memberId] = attack;
             var ai = new PartyController(memberId, port, new CombatController(memberId, attack, port));
             port.Ai = ai;
             // 登记进常驻运行时：被控时手动普攻/技能走同一份 Request 入口（原版 partyControllers）。
@@ -329,9 +331,34 @@ public partial class WorldScene : Node2D
         node.Visible = false;
     }
 
-    /// <summary>伙伴普攻解析（原版 <c>equipmentAttack</c> 的类绑定部分）。</summary>
-    private ResolvedBasicAttack? ResolveMemberAttack(string classId)
+    /// <summary>伙伴已装配的普攻规则：按成员 id 记一份，结算与重算都用它（原版控制器自带的那份）。</summary>
+    private readonly Dictionary<string, ResolvedBasicAttack> _memberAttacks = [];
+
+    /// <summary>成员 id → 职业 id；主角回落到全局职业。</summary>
+    public string MemberClassId(string memberId) =>
+        memberId == PlayerCombatId ? _classId : _party?.Get(memberId)?.ClassId ?? _classId;
+
+    /// <summary>伙伴当前的普攻规则（端口结算时补 <c>contact.BasicAttack</c> 缺省用）。</summary>
+    public ResolvedBasicAttack? MemberAttackOf(string memberId) =>
+        _memberAttacks.GetValueOrDefault(memberId);
+
+    /// <summary>
+    /// 伙伴普攻解析（原版 <c>equipmentAttack(actor, id)</c>）：按**他自己的装备**取这组武器的规则，
+    /// 所以匕首、双手剑、法杖、弓各有各的动作与特效，双持与狂气也能落到伙伴身上。
+    /// 装备组合没有普攻规则（或外观缺失）时退回职业绑定——原版直接抛，这里留一条退路，
+    /// 免得一个内容缺口让整支队伍停止出手。
+    /// </summary>
+    private ResolvedBasicAttack? ResolveMemberAttack(string memberId, string classId, ActorDefinition actor)
     {
+        try
+        {
+            return EquipmentAttack(actor, memberId, classId);
+        }
+        catch (Exception error)
+        {
+            GD.PushWarning($"[combat] {memberId} 的装备普攻无法解析，退回职业绑定：{error.Message}");
+        }
+
         _battle ??= _loader.Battle;
         var definition = _battle.Classes.FirstOrDefault(@class => @class.Id == classId);
         if (definition?.BasicAttack is null) return null;
@@ -1125,6 +1152,13 @@ public partial class WorldScene : Node2D
 
         public bool IsPaused() => scene.CombatRuntime.Paused;
 
+        /// <summary>
+        /// 出手前换普攻（原版 <c>selectBasicAttack(id, actor, normal)</c>）：伙伴与主角同一条，
+        /// 双持与战栗的狂气在这里决定这一次打哪个动作——不是只有主角才有第二套动作。
+        /// </summary>
+        public BasicAttackSelection SelectBasicAttack(ResolvedBasicAttack normal) =>
+            scene.SelectBasicAttack(memberId, scene.MemberClassId(memberId), normal);
+
         public IReadOnlyList<PartyBuffSlot?>? PartySlots() => scene.PartyBuffSlots();
 
         public int RangeBonusUnits(string id) => scene.AttributeOf(id, "attackRangeBonusUnits");
@@ -1170,7 +1204,7 @@ public partial class WorldScene : Node2D
             }
 
             scene.SettleBasicAttackContact(memberId, contact.TargetId, contact.Hand ?? "main-hand",
-                contact.BasicAttack ?? scene.ResolveMemberAttack(scene._party?.Get(memberId)?.ClassId));
+                contact.BasicAttack ?? scene.MemberAttackOf(memberId));
         }
 
         /// <summary>一个技能单元落到一个目标身上的结算（原版成员与主角共用 <c>skillUnit</c>）。</summary>
@@ -1987,6 +2021,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--encounterrecover") >= 0) BeginEncounterRecover();
         if (Array.IndexOf(arguments, "--actorremovecheck") >= 0) BeginActorRemoveCheck();
         if (Array.IndexOf(arguments, "--flighteffectcheck") >= 0) RunFlightEffectCheck();
+        if (Array.IndexOf(arguments, "--basicvariantcheck") >= 0) RunBasicVariantCheck();
         var encounterPlay = Array.IndexOf(arguments, "--encounterplay");
         if (encounterPlay >= 0 && encounterPlay + 1 < arguments.Length)
             BeginEncounterPlay(arguments[encounterPlay + 1]);
@@ -6443,6 +6478,228 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
+    /// <c>--basicvariantcheck</c>：把「普攻不止一套动作」逐组验一遍。
+    ///
+    /// 原版人物普攻按**手里的武器**取动作与节奏（`wardrobe.attacks` 31 组），另外两套变体：
+    /// 双持时左右手各一击（`dualWieldAttacks` 16 组，`strikes` 两帧）、战栗的狂气时换成狂气动作
+    /// （`frenzyAttacks` 27 组，走 `swingOrder: after-strike`）。这一项按当前职业把每组武器都装上，
+    /// 核对：配方能算、动作片段在姿态表里、挥击／弹道特效取得到、周期帧与人物片段对得上。
+    /// 自检只验数据与解析，不跑战斗（战斗路径由 `--attackcheck` 守）。
+    /// </summary>
+    private void RunBasicVariantCheck()
+    {
+        var problems = new List<string>();
+        var wardrobe = _loader.Wardrobe;
+        var items = _loader.Items;
+        var classId = _classId;
+
+        string? ItemOf(string kind, string slot)
+        {
+            foreach (var (id, item) in items.Items)
+            {
+                if (item.Kind != kind || item.Equipment is not { } equipment) continue;
+                if (equipment.Slot == slot) return id;
+            }
+            return null;
+        }
+
+        ActorDefinition SyntheticActor(CostumeRecipe recipe)
+        {
+            var clips = new Dictionary<string, ActorClip>();
+            foreach (var (name, poseId) in recipe.Poses)
+            {
+                if (poseId is null || !wardrobe.Poses.TryGetValue(poseId, out var pose)) continue;
+                clips[name] = new ActorClip
+                {
+                    Frames = Math.Max(1, pose.Frames.Count), FrameWidth = 1, FrameHeight = 1,
+                };
+            }
+            return new ActorDefinition { Id = "variant-check", Name = "variant-check", Clips = clips };
+        }
+
+        ResolvedBasicAttack Resolve(BasicAttackDefinition rule, ActorDefinition actor, string profileId,
+            Dictionary<string, string>? clips = null)
+        {
+            var binding = new BasicAttackBinding
+            {
+                ProfileId = profileId,
+                Clips = clips ?? new Dictionary<string, string>
+                {
+                    ["north"] = "attack-north",
+                    ["south"] = "attack-south",
+                    ["east"] = "attack-east",
+                    ["west"] = "attack-west",
+                },
+            };
+            return BasicAttackRules.Resolve(
+                new Dictionary<string, BasicAttackDefinition> { [profileId] = rule }, actor, binding);
+        }
+
+        bool HasEffect(string name) =>
+            BattleContent.AttackEffects.TryGetValue(name, out var directions) && directions.Clips.Count > 0;
+
+        var stances = wardrobe.Stances.Keys.OrderBy(key => key, StringComparer.Ordinal).ToList();
+        GD.Print($"[basicvariantcheck] 职业 {classId}：{stances.Count} 组武器姿态、" +
+                 $"{wardrobe.DualWieldAttacks?.Count ?? 0} 组双持动作、{wardrobe.FrenzyAttacks?.Count ?? 0} 组狂气动作");
+
+        var checkedStances = 0;
+        var dualStances = 0;
+        var frenzyStances = 0;
+        var skipped = new List<string>();
+        foreach (var stanceKey in stances)
+        {
+            var split = stanceKey.Split(':');
+            var mainKind = split[0];
+            var offKind = split.Length > 1 ? split[1] : "empty";
+
+            var equipment = new Dictionary<string, string>();
+            if (mainKind != "unarmed")
+            {
+                if (ItemOf(mainKind, "main-hand") is not { } mainId)
+                {
+                    skipped.Add(stanceKey);
+                    continue;
+                }
+                equipment["main-hand"] = mainId;
+            }
+            if (offKind != "empty")
+            {
+                var offSlot = offKind == "shield" ? "off-hand" : "main-hand";
+                if (ItemOf(offKind, offSlot) is not { } offId)
+                {
+                    skipped.Add(stanceKey);
+                    continue;
+                }
+                equipment["off-hand"] = offId;
+            }
+
+            CostumeRecipe recipe;
+            try
+            {
+                recipe = WardrobeRules.CostumeRecipe(wardrobe, items, equipment, classId);
+            }
+            catch (Exception error)
+            {
+                problems.Add($"{stanceKey} 配方失败（{error.Message}）");
+                continue;
+            }
+
+            if (recipe.Attack is not { } attack)
+            {
+                problems.Add($"{stanceKey} 没有普攻规则");
+                continue;
+            }
+
+            var actor = SyntheticActor(recipe);
+            ResolvedBasicAttack resolved;
+            try
+            {
+                resolved = Resolve(attack, actor, "equipped");
+            }
+            catch (Exception error)
+            {
+                problems.Add($"{stanceKey} 普攻解析失败（{error.Message}）");
+                continue;
+            }
+
+            checkedStances += 1;
+            var frames = actor.Clips.TryGetValue("attack-south", out var south) ? south.Frames : 0;
+            var moves = attack.Swings.Length > 0 ? string.Join("+", attack.Swings)
+                : attack.Projectile is { } projectile ? $"{projectile.Effect}（弹道）" : "无挥击（空手）";
+            var effectBroken = attack.Swings.Any(name => !HasEffect(name)) ||
+                               (attack.Projectile is { } flight && !HasEffect(flight.Effect));
+            if (effectBroken) problems.Add($"{stanceKey} 特效缺失（{moves}）");
+
+            var dualNote = "-";
+            if (recipe.DualWieldAttack is { } dualAttack)
+            {
+                dualStances += 1;
+                var strikes = dualAttack.Strikes ?? [];
+                var hands = strikes.Select(strike => strike.Hand).Distinct().OrderBy(hand => hand, StringComparer.Ordinal);
+                if (strikes.Length != 2) problems.Add($"{stanceKey} 双持应两击，实际 {strikes.Length} 击");
+                if (string.Join("/", hands) != "main-hand/offhand")
+                    problems.Add($"{stanceKey} 双持两手不全（{string.Join("/", hands)}）");
+                var missing = dualAttack.Clips.Values.Where(name => !actor.HasClip(name)).ToList();
+                if (missing.Count > 0) problems.Add($"{stanceKey} 双持动作缺失（{string.Join("/", missing)}）");
+                if (dualAttack.Swings.Any(name => !HasEffect(name)))
+                    problems.Add($"{stanceKey} 双持挥击缺失（{string.Join("+", dualAttack.Swings)}）");
+
+                try
+                {
+                    var dualResolved = Resolve(dualAttack, actor, "dual-wield", dualAttack.Clips);
+                    var framesWithStrike = strikes.Select(strike => strike.Frame).Distinct()
+                        .Count(frame => BasicAttackRules.StrikesAtFrame(dualResolved, frame).Count > 0);
+                    if (framesWithStrike != strikes.Select(strike => strike.Frame).Distinct().Count())
+                        problems.Add($"{stanceKey} 双持出手帧取不到击打");
+                }
+                catch (Exception error)
+                {
+                    problems.Add($"{stanceKey} 双持解析失败（{error.Message}）");
+                }
+
+                dualNote = $"{dualAttack.Clips.GetValueOrDefault("south")}×{strikes.Length}击";
+            }
+
+            var frenzyNote = "-";
+            if (recipe.FrenzyAttack is { } frenzyAttack)
+            {
+                frenzyStances += 1;
+                var missing = frenzyAttack.Clips.Values.Where(name => !actor.HasClip(name)).ToList();
+                if (missing.Count > 0) problems.Add($"{stanceKey} 狂气动作缺失（{string.Join("/", missing)}）");
+                if (!frenzyAttack.SwingAfterStrike)
+                    problems.Add($"{stanceKey} 狂气应 swingOrder=after-strike");
+                if (frenzyAttack.Swings.Any(name => !HasEffect(name)))
+                    problems.Add($"{stanceKey} 狂气挥击缺失（{string.Join("+", frenzyAttack.Swings)}）");
+
+                try
+                {
+                    var resolvedFrenzy = Resolve(frenzyAttack, actor, "frenzy", frenzyAttack.Clips);
+                    var (_, strike) = BasicAttackRules.Events(resolvedFrenzy, frenzyAttack.StrikeFrame);
+                    if (!strike) problems.Add($"{stanceKey} 狂气出手帧取不到击打");
+                    // 挥击与出手可以同帧（短剑狂气就是第 2 帧两件事一起），次序由 swingOrder 决定，
+                    // 所以只校「有挥击帧」这一条。
+                    if (frenzyAttack.SwingFrame is { } swingFrame && swingFrame >= resolvedFrenzy.EffectiveCycleFrames)
+                        problems.Add($"{stanceKey} 狂气挥击帧越出周期（{swingFrame}）");
+                }
+                catch (Exception error)
+                {
+                    problems.Add($"{stanceKey} 狂气解析失败（{error.Message}）");
+                }
+
+                frenzyNote = $"{frenzyAttack.Clips.GetValueOrDefault("south")}";
+            }
+
+            GD.Print($"[basicvariantcheck] {stanceKey}：动作 {frames} 帧／周期 {resolved.EffectiveCycleFrames}，" +
+                     $"招式 {moves}，双持 {dualNote}，狂气 {frenzyNote}");
+        }
+
+        // 主角自己那份也要按装备解析，不能还停在职业绑定上。
+        if (_playerAttack is null && _player is not null) _playerAttack = ResolvePlayerAttack();
+        if (_playerAttack is not { } current) problems.Add("主角没有普攻规则");
+        else if (current.Definition != (_loader.Wardrobe.Attacks.GetValueOrDefault(
+                     CurrentStanceKey()) ?? current.Definition))
+            problems.Add("主角普攻不是按当前装备取的");
+
+        var ok = problems.Count == 0;
+        GD.Print($"[basicvariantcheck] 覆盖 {checkedStances} 组姿态（双持 {dualStances}、狂气 {frenzyStances}），" +
+                 $"跳过 {skipped.Count} 组（内容里没有这种武器：{string.Join("/", skipped)}）");
+        GD.Print($"[basicvariantcheck] 通过：{ok}" +
+                 (ok ? "（每组武器都有动作与特效）" : $"（{string.Join("，", problems)}）"));
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>主角当前这组武器的姿态键（与换装配方同一个口径）。</summary>
+    private string CurrentStanceKey()
+    {
+        var equipment = _bag is null ? [] : _bag.EquipmentItems(_bag.EquipmentFor(PlayerCombatId));
+        var main = equipment.GetValueOrDefault("main-hand") is { Length: > 0 } mainId &&
+                   _loader.Items.Items.TryGetValue(mainId, out var mainItem) ? mainItem.Kind : "unarmed";
+        var off = equipment.GetValueOrDefault("off-hand") is { Length: > 0 } offId &&
+                  _loader.Items.Items.TryGetValue(offId, out var offItem) ? offItem.Kind : "empty";
+        return $"{main}:{off}";
+    }
+
+    /// <summary>
     /// <c>--actorremovecheck</c>：撤掉一名地图人物之后立刻记剧情检查点。
     ///
     /// 撤人时只在 <c>_npcs</c> 里删、把节点 <c>QueueFree</c>，<c>_mapActors</c> 里的记录若还留着，
@@ -6987,6 +7244,7 @@ public partial class WorldScene : Node2D
 
         // 装备变了就重算普攻与狂气记忆（原版按装备签名投影，不依赖界面是否露出来）。
         ProjectPlayerEquipment();
+        ProjectMemberEquipment();
 
         // 走到掉落上就捡；掉落库有变化时重建地面视图。
         // 飞行掉的宝石按帧推进倒计时（原版 store.advance），落地推 revision 让下面重画。
@@ -11857,11 +12115,15 @@ public partial class WorldScene : Node2D
 
     // ── 装备普攻与双持／狂气选择（原版 equipmentAttack／selectBasicAttack）────────
 
-    /// <summary>当前装备的普攻：按换装配方取这组武器的规则，片段名是写死的四向攻击。</summary>
-    private ResolvedBasicAttack EquipmentAttack(ActorDefinition actor)
+    /// <summary>
+    /// 某个角色当前装备的普攻：按换装配方取这组武器的规则，片段名是写死的四向攻击
+    /// （人物动作本身由那一组武器的姿态给，所以匕首、双手剑、法杖、弓各有各的挥法）。
+    /// </summary>
+    private ResolvedBasicAttack EquipmentAttack(ActorDefinition actor, string memberId = PlayerCombatId,
+        string? classId = null)
     {
-        var recipe = CostumeRecipeFor(PlayerCombatId)
-                     ?? throw new InvalidOperationException("主角没有换装配方");
+        var recipe = CostumeRecipeFor(memberId, classId)
+                     ?? throw new InvalidOperationException($"{memberId} 没有换装配方");
         if (recipe.Attack is not { } attack) throw new InvalidOperationException("这组武器缺少普攻规则");
         return BasicAttackRules.Resolve(new Dictionary<string, BasicAttackDefinition> { ["equipped"] = attack },
             actor, new BasicAttackBinding
@@ -11878,13 +12140,14 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>某个角色当前装备的换装配方；装备外观缺失这类内容错误按原版抛出。</summary>
-    private CostumeRecipe? CostumeRecipeFor(string id)
+    private CostumeRecipe? CostumeRecipeFor(string id, string? classId = null)
     {
         try
         {
             // 换装配方要的是**物品 id**；背包槽位里存的是条目 id，必须经 EquipmentItems 换算。
+            // 职业只影响技能姿态的覆盖，所以要按这名成员自己的职业取（伙伴不是主角那个职业）。
             return WardrobeRules.CostumeRecipe(_loader.Wardrobe, _loader.Items,
-                _bag.EquipmentItems(_bag.EquipmentFor(id)), _classId);
+                _bag.EquipmentItems(_bag.EquipmentFor(id)), classId ?? _classId);
         }
         catch (Exception error)
         {
@@ -11894,42 +12157,49 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>把一份「带四向片段的普攻规则」装成可播的普攻（原版 resolveBasicAttack 的调用口径）。</summary>
-    private ResolvedBasicAttack ResolveWardrobeAttack(WardrobeAttack attack, string profileId) =>
+    private ResolvedBasicAttack ResolveWardrobeAttack(WardrobeAttack attack, string profileId,
+        ActorDefinition actor) =>
         BasicAttackRules.Resolve(new Dictionary<string, BasicAttackDefinition> { [profileId] = attack },
-            _player.Definition, new BasicAttackBinding { ProfileId = profileId, Clips = attack.Clips });
+            actor, new BasicAttackBinding { ProfileId = profileId, Clips = attack.Clips });
+
+    /// <summary>主角的普攻选择（原版端口里 <c>selectBasicAttack</c> 的 player 分支）。</summary>
+    public BasicAttackSelection SelectPlayerBasicAttack(ResolvedBasicAttack normal) =>
+        SelectBasicAttack(PlayerCombatId, _classId, normal);
 
     /// <summary>
-    /// 出手前选普攻（原版 <c>selectBasicAttack</c>）：先判双持——掷中就换成副手动作；
-    /// 再看狂气——掷中就换成狂气动作，动画缺失时退成「只等这么多帧」。
-    /// 两条概率都不中就用传进来的普通普攻。
+    /// 出手前选普攻（原版 <c>selectBasicAttack(id, actor, normal)</c>）：先判双持——掷中就换副手动作；
+    /// 再看狂气——掷中就换狂气动作，动画缺失时退成「只等这么多帧」。
+    /// 两条概率都不中就用传进来的普通普攻。主角与伙伴共用这一份。
     /// </summary>
-    public BasicAttackSelection SelectPlayerBasicAttack(ResolvedBasicAttack normal)
+    public BasicAttackSelection SelectBasicAttack(string memberId, string classId, ResolvedBasicAttack normal)
     {
-        var equipment = _bag.EquipmentItems(_bag.EquipmentFor(PlayerCombatId));
+        if (_bag is null) return BasicAttackSelection.Of(normal);
+        var actor = ActorDefinitionOf(memberId) ?? _player.Definition;
+        var equipment = _bag.EquipmentItems(_bag.EquipmentFor(memberId));
         var offhand = equipment.GetValueOrDefault("off-hand");
         var offhandIsMainHandWeapon = offhand is not null &&
             _loader.Items.Items.GetValueOrDefault(offhand)?.Equipment?.Slot == "main-hand";
 
-        if (EquipmentAttributes.ChooseDualWield(_classId, offhandIsMainHandWeapon,
-                _random.NextDouble, () => AttributeOf(PlayerCombatId, "offhandAttackChance")))
+        if (EquipmentAttributes.ChooseDualWield(classId, offhandIsMainHandWeapon,
+                _random.NextDouble, () => AttributeOf(memberId, "offhandAttackChance")))
         {
-            var profile = CostumeRecipeFor(PlayerCombatId)?.DualWieldAttack;
+            var profile = CostumeRecipeFor(memberId, classId)?.DualWieldAttack;
             if (profile is null) return BasicAttackSelection.Of(normal);
-            return BasicAttackSelection.Of(ResolveWardrobeAttack(profile, "dual-wield"));
+            return BasicAttackSelection.Of(ResolveWardrobeAttack(profile, "dual-wield", actor));
         }
 
-        if (AttributeOf(PlayerCombatId, "frenzyAttackChance") <= 0) return BasicAttackSelection.Of(normal);
+        if (AttributeOf(memberId, "frenzyAttackChance") <= 0) return BasicAttackSelection.Of(normal);
         var roll = (int)Math.Floor(_random.NextDouble() * 999) + 1;
-        if (roll >= AttributeOf(PlayerCombatId, "frenzyAttackChance")) return BasicAttackSelection.Of(normal);
+        if (roll >= AttributeOf(memberId, "frenzyAttackChance")) return BasicAttackSelection.Of(normal);
 
-        var frenzyRecipe = CostumeRecipeFor(PlayerCombatId);
+        var frenzyRecipe = CostumeRecipeFor(memberId, classId);
         if (frenzyRecipe?.FrenzyAttack is null && frenzyRecipe?.FrenzyWaitFrames is null)
             throw new InvalidOperationException("当前装备缺少战栗的狂气动作定义");
-        var durationFrames = _session.FrenzyAnimations.Select(PlayerCombatId,
+        var durationFrames = _session.FrenzyAnimations.Select(memberId,
             frenzyRecipe?.FrenzyAttack?.CycleFrames,
             frenzyRecipe?.FrenzyWaitFrames ?? frenzyRecipe!.FrenzyAttack!.CycleFrames);
         return frenzyRecipe?.FrenzyAttack is { } frenzy
-            ? BasicAttackSelection.Of(ResolveWardrobeAttack(frenzy, "frenzy"))
+            ? BasicAttackSelection.Of(ResolveWardrobeAttack(frenzy, "frenzy", actor))
             : BasicAttackSelection.Wait(durationFrames);
     }
 
@@ -11949,6 +12219,41 @@ public partial class WorldScene : Node2D
         if (_playerAttack is { } attack) _playerCombat.SetBasicAttack(attack);
     }
 
+    /// <summary>某个成员当前显示的那套人物定义（主角是换装合成后的外观，伙伴各自一份）。</summary>
+    private ActorDefinition? ActorDefinitionOf(string memberId)
+    {
+        if (memberId == PlayerCombatId) return _player?.Definition;
+        var ally = _allies.FirstOrDefault(entry => entry.MemberId == memberId);
+        return ally is not null && GodotObject.IsInstanceValid(ally.Node) ? ally.Node.Definition : null;
+    }
+
+    /// <summary>伙伴的装备签名：改了才重算普攻（原版对每名队员各调一次 <c>updateEquipment(id)</c>）。</summary>
+    private readonly Dictionary<string, string> _memberEquipmentSignatures = [];
+
+    private void ProjectMemberEquipment()
+    {
+        if (_bag is null) return;
+        foreach (var ally in _allies.ToList())
+        {
+            var equipment = _bag.EquipmentItems(_bag.EquipmentFor(ally.MemberId));
+            var signature = string.Join(",",
+                equipment.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                    .Select(pair => $"{pair.Key}={pair.Value}"));
+            if (_memberEquipmentSignatures.TryGetValue(ally.MemberId, out var last) && last == signature) continue;
+            _memberEquipmentSignatures[ally.MemberId] = signature;
+
+            var classId = MemberClassId(ally.MemberId);
+            if (CostumeRecipeFor(ally.MemberId, classId) is { } recipe)
+                _session.FrenzyAnimations.UpdateEquipment(ally.MemberId, recipe.FrenzyAttack?.CycleFrames);
+
+            var attack = ResolveMemberAttack(ally.MemberId, classId, ally.Node.Definition);
+            if (attack is null) continue;
+            _memberAttacks[ally.MemberId] = attack;
+            ally.Ai.CombatController.Cancel(true);
+            ally.Ai.CombatController.SetBasicAttack(attack);
+        }
+    }
+
     /// <summary>当前装备的签名；变了才重算普攻与狂气记忆（原版投影按签名比对）。</summary>
     private string _playerEquipmentSignature = string.Empty;
 
@@ -11961,8 +12266,11 @@ public partial class WorldScene : Node2D
                 .Select(pair => $"{pair.Key}={pair.Value}"));
         if (signature == _playerEquipmentSignature) return;
         _playerEquipmentSignature = signature;
-        UpdateEquipment();
+        // 先把新外观合成上去，再按新外观重算普攻：普攻的帧序列是按**这组武器的动作片段**
+        // 展开的（匕首 5 帧、长剑 8 帧、双手 12 帧），顺序反了就会拿旧动作的帧数去切新动作，
+        // 换武器之后攻击动画的尾巴会卡在最后一帧。
         ApplyPlayerOutfit();
+        UpdateEquipment();
     }
 
     /// <summary>
