@@ -2116,6 +2116,32 @@ Godot --headless --path godot -- --validatecontent                 # 通过，26
 **验证**：域测试 309 通过 / 0 失败（新增 6 条断言）；`--savecheck`、`--continue auto
 --exitcheck`、`--defeatcheck`、`--autoplay --exitcheck` 全部通过。
 
+## 本轮：剧情现场一致性层（对照 `actor-census.ts`／`actor-ref.ts`／`scene-plan.ts`／`scene-delta.ts`）
+
+**问题**：同一份舞台状态里出现两个「同一个人」时——世界状态 bug 或坏档——原来会静默
+画出两份：宝箱开完又躺着一个、剧情替身和本体同时在场。没有任何报错，只在肉眼对不上时
+才怀疑。原版在快照解析与舞台解析两个边界都有实例查重，Godot 缺这道闸。
+
+**修复**：
+
+- `Story/ActorCensus.cs`：实例键 `world:`→`member:`→`enemy:`→`story:` 按来源优先级取
+  （`characterId` 只是外观编号——一张图可以有多盏同样的火把）；可见查重只数
+  `visible && !removed && !stageHidden` 的演员。接线两个边界：`SceneSnapshotRules.Validate`
+  末尾与 `RestoreSceneActors` 开头，报错带边界前缀。
+- `Story/ActorRef.cs`：四种带作用域引用（world 带地图、combat 带遭遇、story 带运行）
+  与来源适配（队员＞敌人＞摆放＞替身）。
+- `Story/ScenePlan.cs`：只读演出计划（别名归组、可见分组、绑定断言）与
+  appear/update/remove 差量——只比身份、站位、朝向与显隐，片段与透明度由表现层平滑；
+  基线保插入序（原版 Map 的次序语义）。这两个纯函数暂无运行时消费
+  （Godot 舞台仍按名字索引、直接铺快照），是后续「同一事件多实例＋节点级检查点」
+  提交层的地基。
+- 顺带核实两处已有等价物并更新状态：`actor-authority.ts` 的 `PlacementAuthority`
+  早已逐条一致；`playback-checkpoint.ts` 的「存档前剥外观」在 Godot 是天然成立的
+  （场景快照从不写 appearance）。
+
+**验证**：域测试 311 通过 / 0 失败（新增 2 条共 25 项断言）；`--savecheck`、
+`--continue auto --exitcheck`、`--defeatcheck`、`--autoplay --exitcheck` 全部通过。
+
 ## 本轮：内容形状校验整体收官（对照 `content-validation.ts` 的 `campaign` 表）
 
 **为什么值得做**：剧情内容是三棵递归树（条件、命令、演出）加一张节点图，写错的表现是

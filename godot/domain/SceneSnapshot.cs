@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using InotiaStory.Domain.Story;
 
 namespace InotiaStory.Domain;
 
@@ -168,6 +170,12 @@ public static class SceneSnapshotRules
             // appearance：原版会把它整份写进存档；Godot 版一律不写（37 版之后舞台也不写外观），
             // 读档按 actor id 从内容加剧情外观覆盖重建，所以这里不校验它。
         }
+
+        // 实例查重（原版 validateSceneSnapshot 末尾的 assertUniqueActorInstances）：
+        // 同一个摆放／队员／敌人出现两个可见演员，读档会画出两份——坏档在这里拒，
+        // 而不是铺完才发现画面上多一个人。
+        var parsed = node.Deserialize<SceneSnapshotSaved>(SaveGameStore.JsonOptions);
+        ActorCensus.AssertUnique(parsed.Actors, "剧情场景快照");
     }
 
     /// <summary>取字符串；不是字符串返回 <c>null</c>。空串照样返回，交给调用方判长度。</summary>

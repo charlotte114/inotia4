@@ -4022,6 +4022,144 @@ run.Case("场景快照校验：结构完整才收，坏档逐条拒绝", () =>
     run.Throws(() => SceneSnapshotRules.Validate(Snapshot(textX)), "x/y 必须是有限数字");
 });
 
+run.Case("演员实例查重与引用：来源键有优先级，重复可见演员在边界被拒", () =>
+{
+    SceneActorSaved Actor(string id, string? worldEntityId = null, string? memberId = null,
+        string? enemyKey = null, bool visible = true, bool? stageHidden = null, bool? removed = null) => new()
+    {
+        Id = id, Actor = "kiyan", X = 1, Y = 2, Facing = "south",
+        Visible = visible, WorldEntityId = worldEntityId, MemberId = memberId,
+        EnemyKey = enemyKey, StageHidden = stageHidden, Removed = removed,
+    };
+
+    // ① 实例键按 world → member → enemy → story 取来源。
+    run.Equal("world:chest-1", ActorCensus.InstanceKey(Actor("a", worldEntityId: "chest-1", memberId: "m")), "world 优先");
+    run.Equal("member:m1", ActorCensus.InstanceKey(Actor("a", memberId: "m1", enemyKey: "e1")), "member 次之");
+    run.Equal("enemy:e1", ActorCensus.InstanceKey(Actor("a", enemyKey: "e1")), "enemy 再次");
+    run.Equal("story:a", ActorCensus.InstanceKey(Actor("a")), "剧情替身兜底");
+
+    // ② 同一摆放两个可见演员是重复；隐藏的那份不算。
+    var duplicates = ActorCensus.DuplicateVisibleActors(
+        [Actor("a", worldEntityId: "t1"), Actor("b", worldEntityId: "t1"),
+         Actor("ghost", worldEntityId: "t1", visible: false),
+         Actor("c", worldEntityId: "t1", stageHidden: true),
+         Actor("gone", worldEntityId: "t1", removed: true)]);
+    run.True(duplicates.ContainsKey("world:t1") && duplicates["world:t1"].Count == 2, "只数可见的那两个");
+
+    // 两盏火把（不同摆放）不是重复。
+    run.Equal(0, ActorCensus.DuplicateVisibleActors(
+        [Actor("a", worldEntityId: "t1"), Actor("b", worldEntityId: "t2")]).Count, "不同实例不算重复");
+
+    run.Throws(() => ActorCensus.AssertUnique(
+            [Actor("a", worldEntityId: "t1"), Actor("b", worldEntityId: "t1")], "剧情舞台"),
+        "剧情舞台演员实例重复：world:t1 → a, b", "查重报在边界前缀上");
+
+    // ③ 带作用域的引用：键格式与来源解析的优先级。
+    run.Equal("world|m1|e1", ActorRef.Key(new ActorRef.World("m1", "e1")), "world 键带地图");
+    run.Equal("combat|m1||e1", ActorRef.Key(new ActorRef.Combat("m1", null, "e1")), "无遭遇的 combat 键留空段");
+    run.Equal("story|run-7|s1", ActorRef.Key(new ActorRef.Story("run-7", "s1")), "story 键带运行");
+
+    var context = new ActorRefContext("m1", RunId: "run-7", EncounterId: "enc-1");
+    run.Equal(ActorRef.Key(new ActorRef.Party("p1")),
+        ActorRef.Key(ActorRefs.FromState(Actor("a", memberId: "p1", enemyKey: "e1"), context)), "队员优先于敌人");
+    run.Equal(ActorRef.Key(new ActorRef.Combat("m1", "enc-1", "e1")),
+        ActorRef.Key(ActorRefs.FromState(Actor("a", enemyKey: "e1", worldEntityId: "w1"), context)), "敌人优先于摆放");
+    run.Equal(ActorRef.Key(new ActorRef.World("m1", "w1")),
+        ActorRef.Key(ActorRefs.FromState(Actor("a", worldEntityId: "w1"), context)), "摆放再次");
+    run.Equal(ActorRef.Key(new ActorRef.Story("run-7", "a")),
+        ActorRef.Key(ActorRefs.FromState(Actor("a"), context)), "替身带运行");
+    run.Equal("scene", ((ActorRef.Story)ActorRefs.FromState(Actor("a"),
+        new ActorRefContext("m1"))).RunId, "无运行时替身用 scene");
+
+    // ④ 快照校验的末尾也查重：坏档在解析边界被拒。
+    var scene = new SceneSnapshotSaved
+    {
+        Map = "m1",
+        Actors = [Actor("a", worldEntityId: "t1"), Actor("b", worldEntityId: "t1")],
+    };
+    run.Throws(() => ActorCensus.AssertUnique(scene.Actors, "剧情场景快照"),
+        "剧情场景快照演员实例重复", "快照边界同样拒");
+});
+
+run.Case("场景计划与差量：别名绑定、可见分组与 appear/update/remove", () =>
+{
+    SceneActorSaved Actor(string id, string? worldEntityId = null, double x = 0,
+        bool visible = true, bool? unpositioned = null) => new()
+    {
+        Id = id, Actor = "kiyan", X = x, Y = 0, Facing = "south",
+        Visible = visible, WorldEntityId = worldEntityId, Unpositioned = unpositioned,
+    };
+
+    var scene = new SceneSnapshotSaved
+    {
+        Map = "m1",
+        Actors = [Actor("a", worldEntityId: "w1", x: 1), Actor("b", worldEntityId: "w2", visible: false)],
+    };
+
+    // ① 计划：别名按演员 id 归组；不可见的演员不进可见分组。
+    var plan = ScenePlans.Plan(scene, [("hero", "a"), ("lead", "a")], runId: "run-1");
+    run.Equal(2, plan.Actors.Count, "计划收录全部演员");
+    run.Equal("world|m1|w1", plan.Actors[0].RefKey, "计划里带引用键");
+    run.Equal("hero,lead", string.Join(",", plan.Actors[0].Aliases), "别名归到同一演员");
+    run.Equal(1, plan.Visible.Count, "可见演员进分组（单例也算）");
+    run.Equal(1, plan.Visible["world|m1|w1"].Count, "单例分组只有它自己");
+
+    run.Throws(() => ScenePlans.Assert(ScenePlans.Plan(new SceneSnapshotSaved
+    {
+        Map = "m1",
+        Actors = [Actor("a", worldEntityId: "w1"), Actor("b", worldEntityId: "w1")],
+    })), "场景计划演员实例重复：world|m1|w1 → a, b", "计划拒重复可见");
+
+    run.Throws(() => ScenePlans.Assert(ScenePlans.Plan(scene, [("hero", "nobody")])),
+        "场景计划绑定缺失：hero → nobody", "绑定指到存在的演员");
+    run.Throws(() => ScenePlans.Assert(ScenePlans.Plan(scene, [("hero", "a"), ("lead", "a")])),
+        "场景计划演员重复绑定：hero 与 lead → a", "一个演员至多一个别名");
+
+    // ② 差量：出现／更新／移除；片段与透明度不进差量。
+    var before = new SceneSnapshotSaved
+    {
+        Map = "m1",
+        Actors = [Actor("a", worldEntityId: "w1", x: 1), Actor("gone", worldEntityId: "w9")],
+    };
+    var after = new SceneSnapshotSaved
+    {
+        Map = "m1",
+        Actors = [Actor("a", worldEntityId: "w1", x: 5), Actor("new", worldEntityId: "w3")],
+    };
+    var delta = SceneDiffs.Diff(before, after, runId: "run-1");
+    run.Equal("m1", delta.Map, "差量带地图");
+    run.Equal("update,appear,remove", string.Join(",", delta.Changes.Select(change => change.Kind)),
+        "三种变化都在");
+    run.Equal("world|m1|w1", ActorRef.Key(delta.Changes[0].Ref), "更新项带引用");
+    run.Equal(1, delta.Changes[0].Before!.X, "更新项带基线");
+    run.Equal(5, delta.Changes[0].After!.X, "更新项带现值");
+    run.Equal("w9", delta.Changes[2].Before!.WorldEntityId, "移除项按基线顺序产出");
+
+    // 只改动作片段与透明度不算变化（表现层自己平滑）。
+    var still = new SceneSnapshotSaved
+    {
+        Map = "m1",
+        Actors =
+        [
+            new SceneActorSaved
+            {
+                Id = "a", Actor = "kiyan", X = 1, Y = 0, Facing = "south", Visible = true,
+                WorldEntityId = "w1", Clip = "walk-east", Alpha = 0.5,
+            },
+            Actor("gone", worldEntityId: "w9"),
+        ],
+    };
+    run.Equal(0, SceneDiffs.Diff(before, still).Changes.Count, "片段与透明度不进差量");
+
+    // 同一份快照里出现两个同键演员才拒（自比是零差量，不是错误）。
+    run.Equal(0, SceneDiffs.Diff(before, before).Changes.Count, "基线自比零差量");
+    run.Throws(() => SceneDiffs.Diff(before, new SceneSnapshotSaved
+    {
+        Map = "m1",
+        Actors = [Actor("a", worldEntityId: "w1"), Actor("twin", worldEntityId: "w1")],
+    }), "场景差量演员实例重复：world|m1|w1", "现值重复即拒绝");
+});
+
 run.Case("世界快照：掷骰结果、场景与音轨随存档往返", () =>
 {
     var state = new WorldSnapshotState

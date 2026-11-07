@@ -7082,6 +7082,11 @@ public partial class WorldScene : Node2D
     private void RestoreSceneActors(SceneSnapshotSaved? scene)
     {
         if (scene is null || _map is null || scene.Map != _map.Id) return;
+
+        // 实例查重（原版 story-scene 在舞台解析边界的 assertUniqueActorInstances）：
+        // 同一个摆放出现两个可见演员，说明世界状态已经错了；铺回去只会把重复画进画面。
+        ActorCensus.AssertUnique(scene.Actors, "剧情舞台");
+
         var byEntity = _mapActors.ToDictionary(record => record.EntityId);
         foreach (var actor in scene.Actors)
         {
