@@ -1986,6 +1986,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--encountercheck") >= 0) BeginEncounterCheck();
         if (Array.IndexOf(arguments, "--encounterrecover") >= 0) BeginEncounterRecover();
         if (Array.IndexOf(arguments, "--actorremovecheck") >= 0) BeginActorRemoveCheck();
+        if (Array.IndexOf(arguments, "--flighteffectcheck") >= 0) RunFlightEffectCheck();
         var encounterPlay = Array.IndexOf(arguments, "--encounterplay");
         if (encounterPlay >= 0 && encounterPlay + 1 < arguments.Length)
             BeginEncounterPlay(arguments[encounterPlay + 1]);
@@ -6394,6 +6395,50 @@ public partial class WorldScene : Node2D
 
         var ok = spawned == 3 && beforeStatus == "active" && status == "won" && listed == 0 && left == 0;
         GD.Print($"[encounterrecover] 通过：{ok}");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>
+    /// <c>--flighteffectcheck</c>：六个职业的普攻都要有特效。
+    ///
+    /// 近战看挥击（按朝向取片段），远程看弹道（按 <c>heading-&lt;角度&gt;</c> 取片段）。
+    /// 之前弹道把角度折成四向再取，可弓箭与魔法弹的素材只有
+    /// <c>heading-0/23/45/…</c> 这一套角度键、四向一个都没有，于是游侠与巫术师
+    /// 平 A 完全没特效（其余四个职业是挥击弧光，看不出问题）。
+    /// </summary>
+    private void RunFlightEffectCheck()
+    {
+        var problems = new List<string>();
+        foreach (var combatClass in _loader.Battle.Classes)
+        {
+            var profile = combatClass.BasicAttack?.ProfileId;
+            if (profile is null || !_loader.Battle.BasicAttacks.TryGetValue(profile, out var rule))
+            {
+                problems.Add($"{combatClass.Id}：普攻规则缺失（{profile}）");
+                continue;
+            }
+
+            if (rule.Projectile is not { } projectile)
+            {
+                var swing = rule.Swings.FirstOrDefault();
+                var clip = swing is null ? null : BattleContent.EffectClip(swing, "south");
+                GD.Print($"[flighteffectcheck] {combatClass.Id}（{profile}）：近战挥击 {swing ?? "无"} → " +
+                         $"{(clip is null ? "取不到（错）" : "有片段")}");
+                if (clip is null) problems.Add($"{combatClass.Id} 挥击 {swing}");
+                continue;
+            }
+
+            var node = SpawnFlightVisual(projectile.Effect, _position, 45, directional: true,
+                aboveCharacters: true);
+            GD.Print($"[flighteffectcheck] {combatClass.Id}（{profile}）：弹道 {projectile.Effect} " +
+                     $"heading-45 → {(node is null ? "取不到（错）" : "已生成")}");
+            if (node is null) problems.Add($"{combatClass.Id} 弹道 {projectile.Effect}");
+            else node.QueueFree();
+        }
+
+        var ok = problems.Count == 0;
+        GD.Print($"[flighteffectcheck] 通过：{ok}" +
+                 (ok ? "（六个职业都有特效）" : $"（{string.Join("，", problems)}）"));
         GetTree().Quit(ok ? 0 : 1);
     }
 
@@ -11398,48 +11443,70 @@ public partial class WorldScene : Node2D
         {
             case FlightStartEvent start:
             {
-                var sprite = SpawnFlightVisual(start.Effect, start.Position, start.Heading);
-                if (sprite is not null) _flights[start.Id] = sprite;
+                var sprite = SpawnFlightVisual(start.Effect, start.Position, start.Heading,
+                    start.Directional, start.AboveCharacters);
+                if (sprite is not null)
+                    _flights[start.Id] = new FlightVisual(sprite, start.Effect, start.Directional,
+                        start.Heading, start.AboveCharacters);
                 break;
             }
 
             case FlightStepEvent step:
-                // 节点可能已经自己播完销毁（EffectSprite 有「播完释放」的一档），
-                // 表里还留着旧引用时别去摸它的 Position。
-                if (_flights.TryGetValue(step.Id, out var moving) &&
-                    GodotObject.IsInstanceValid(moving))
-                    moving.Position = new Vector2(step.Position.X, step.Position.Y);
+            {
+                if (!_flights.TryGetValue(step.Id, out var moving)) break;
+
+                // 定向弹道每步按新角度换片段（原版 renderFlight 的 setEffectClip）：箭矢转向、
+                // 追踪目标时朝向要跟着变。节点自己播完销毁了就直接跳过。
+                if (moving.Directional && moving.Heading != step.Heading)
+                {
+                    if (GodotObject.IsInstanceValid(moving.Node)) moving.Node.QueueFree();
+                    var rebuilt = SpawnFlightVisual(moving.Effect, step.Position, step.Heading,
+                        moving.Directional, moving.AboveCharacters);
+                    if (rebuilt is not null)
+                        _flights[step.Id] = moving with { Node = rebuilt, Heading = step.Heading };
+                    break;
+                }
+
+                if (GodotObject.IsInstanceValid(moving.Node))
+                    moving.Node.Position = new Vector2(step.Position.X, step.Position.Y);
                 break;
+            }
 
             case FlightEndEvent end:
                 if (!_flights.Remove(end.Id, out var done)) break;
-                if (GodotObject.IsInstanceValid(done)) done.QueueFree();
+                if (GodotObject.IsInstanceValid(done.Node)) done.Node.QueueFree();
                 break;
         }
     }
 
-    /// <summary>在途攻击的节点表：飞行 id → 场景节点。结束时按 id 销毁。</summary>
-    private readonly Dictionary<int, Node2D> _flights = [];
+    /// <summary>在途攻击的节点与取片依据：飞行 id → 视觉。结束时按 id 销毁。</summary>
+    private readonly record struct FlightVisual(Node2D Node, string Effect, bool Directional, int Heading,
+        bool AboveCharacters);
 
-    private Node2D? SpawnFlightVisual(string effect, Vec2 position, int heading)
+    private readonly Dictionary<int, FlightVisual> _flights = [];
+
+    /// <summary>
+    /// 在途特效：照原版 <c>renderFlight</c> 取片段——定向弹道用 <c>heading-&lt;角度&gt;</c>，
+    /// 其余用 <c>default</c>。
+    ///
+    /// 之前把角度折成四向（south/east/…）再取，可弓箭与魔法弹的素材只有
+    /// <c>heading-0/45/…</c> 这一套角度键、四向一个都没有，于是整支箭／法术弹取不到片段，
+    /// 表现就是「游侠和巫术师平 A 没特效」。四向只该用在人物动作上，弹道不能这么折。
+    /// </summary>
+    private Node2D? SpawnFlightVisual(string effect, Vec2 position, int heading, bool directional,
+        bool aboveCharacters)
     {
-        var facing = heading switch
-        {
-            >= 45 and < 135 => "south",
-            >= 135 and < 225 => "west",
-            >= 225 and < 315 => "north",
-            _ => "east",
-        };
-        var clip = BattleContent.EffectClip(effect, facing);
+        var variant = directional ? $"heading-{heading}" : "default";
+        var clip = BattleContent.EffectClip(effect, variant);
         if (clip is null)
         {
-            GD.PushWarning($"[effect] 在途特效缺失：{effect}");
+            GD.PushWarning($"[effect] 在途特效缺失：{effect}（{variant}）");
             return null;
         }
 
         var sprite = EffectSprite.Create(clip, _mapLease!, position.X, position.Y, loop: true);
         if (sprite is null) return null;
-        sprite.ZIndex = AboveCharactersZIndex;
+        sprite.ZIndex = aboveCharacters ? AboveCharactersZIndex : (int)position.Y + 1;
         _mapRoot?.AddChild(sprite);
         return sprite;
     }
