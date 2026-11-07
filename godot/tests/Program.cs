@@ -9713,6 +9713,65 @@ run.Case("内容形状校验：物品、商店、伙伴与职业表的坏档能�
     run.Throws(() => CatalogShape.ValidateStoryClassCatalog(classes), "头顶状态条需要人物头部锚点", "缺头部锚点");
 });
 
+run.Case("内容形状校验：数值表与界面目录的坏档也能报出来", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    JsonNode Load(string name) => JsonNode.Parse(
+        File.ReadAllText(Path.Combine(root, "content", name)))!;
+
+    // 真实内容先过形状与布局断言。
+    UiShape.ValidateCharacterStats(Load("character-stats.json"));
+    UiShape.ValidateStatusHud(Load("status-hud.json"));
+    UiShape.ValidateControlSkin(Load("control-skin.json"));
+    UiShape.ValidateStoryInterface(Load("story-interface.json"));
+    UiShape.ValidateMenuPanels(Load("menu-panels.json"));
+
+    // 数值表：经验表长度与「只有满级可以为空」。
+    var stats = Load("character-stats.json");
+    ((JsonArray)stats["experience"]!).RemoveAt(0);
+    run.Throws(() => UiShape.ValidateCharacterStats(stats), "经验表必须覆盖全部等级", "经验表少一级");
+
+    stats = Load("character-stats.json");
+    var levels = (JsonArray)stats["experience"]!;
+    levels[0] = null;
+    run.Throws(() => UiShape.ValidateCharacterStats(stats), "仅满级可以没有下一级经验", "非满级缺经验值");
+
+    // 状态皮肤：素材分段、等级色降序、血条不出面板。
+    var hud = Load("status-hud.json");
+    ((JsonObject)hud["assets"]!).Remove("player-shadow");
+    run.Throws(() => UiShape.ValidateStatusHud(hud), "状态素材缺失 player-shadow", "状态素材缺项");
+
+    hud = Load("status-hud.json");
+    var colors = (JsonArray)hud["levelColors"]!;
+    colors[0] = new JsonObject { ["minDifference"] = 1, ["color"] = "#ffffff" };
+    run.Throws(() => UiShape.ValidateStatusHud(hud), "等级阈值必须按降序排列", "等级色没降序");
+
+    hud = Load("status-hud.json");
+    ((JsonObject)hud["target"]!["gauge"]!)["x"] = 400;
+    run.Throws(() => UiShape.ValidateStatusHud(hud), "血条超出面板", "血条越界");
+
+    // 菜单：装备槽少一个、技能位超出 3×6。
+    var menu = Load("menu-panels.json");
+    ((JsonArray)menu["equipmentSlots"]!).RemoveAt(0);
+    run.Throws(() => UiShape.ValidateMenuPanels(menu), "需要十个独立装备槽", "装备槽少一个");
+
+    menu = Load("menu-panels.json");
+    ((JsonObject)((JsonArray)menu["skillPositions"]!)[0]!)["column"] = 3;
+    run.Throws(() => UiShape.ValidateMenuPanels(menu), "技能位置超出排列范围", "技能位越界");
+
+    // 操作皮肤：少一个部件。
+    var skin = Load("control-skin.json");
+    ((JsonObject)skin).Remove("stick-base");
+    run.Throws(() => UiShape.ValidateControlSkin(skin), "操作素材缺失 stick-base", "操作素材缺项");
+
+    // 初始面板：当前值超过上限。
+    var face = Load("story-interface.json");
+    ((JsonObject)face["player"]!)["health"] = 99999;
+    run.Throws(() => UiShape.ValidateStoryInterface(face), "当前状态超过上限", "初始血量超过上限");
+});
+
 run.Case("内容关系校验：真实内容全部通过，改坏一处能报出来", () =>
 {
     var root = FindContentRoot();

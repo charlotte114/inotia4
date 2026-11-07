@@ -271,6 +271,11 @@ public sealed class ContentLoader
 		CatalogShape.ValidateShopCatalog(ReadRaw("content/shops.json"));
 		CatalogShape.ValidateCompanionCatalog(ReadRaw("content/companions.json"));
 		CatalogShape.ValidateStoryClassCatalog(ReadRaw("content/story-classes.json"));
+		UiShape.ValidateCharacterStats(ReadRaw("content/character-stats.json"));
+		UiShape.ValidateMenuPanels(ReadRaw("content/menu-panels.json"));
+		UiShape.ValidateStatusHud(ReadRaw("content/status-hud.json"));
+		UiShape.ValidateControlSkin(ReadRaw("content/control-skin.json"));
+		UiShape.ValidateStoryInterface(ReadRaw("content/story-interface.json"));
 		ContentValidation.ValidateItemSkills(items, skills);
 		ContentValidation.ValidateShops(shops, items, world);
 		ContentValidation.ValidateCharacterStats(stats, items, skills);

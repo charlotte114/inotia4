@@ -2049,7 +2049,7 @@ C# 的 `Regroup()` 是带缺省实现的接口成员（no-op），收拢兜底�
 shadow-forest-west (216,168)；用玩家存档跑 `--exitdiagnose` 也在第一帧完成切图。
 回归：storyblockcheck／autoplay／storycheck／enemy／attack／ally／save／switch／continue 全过，270 域测试全绿。
 
-## 本轮：内容形状校验（对照 `content-validation.ts` 的 `shape()`／`object()`：世界、地图、物品、商店、伙伴、职业表）
+## 本轮：内容形状校验（对照 `content-validation.ts` 的 `shape()`／`object()`：世界、地图、八份目录）
 
 **问题**：内容文件是直接反序列化成模型的。字段名敲错（`widht`）、必填项缺失、类型写反，
 全都变成默认值：地图宽高成 0、人物的 `clips` 拼错就剩空动作、水格表乱序只是走上去怪怪的。
@@ -2083,22 +2083,30 @@ shadow-forest-west (216,168)；用玩家存档跑 `--exitdiagnose` 也在第一�
   18 个商店与神灯商人、品质档位 15/5/5、伙伴 id 与定义键一致、六职业各不相同且默认职业存在、
   每人五项基础属性与头部锚点。
 
+- 第三批（`domain/Content/UiShape.cs`）：数值表（装备生成范围、宝石词条、附魔规则、经验表）、
+  菜单面板（十个装备槽、十五个技能位、十一项战斗属性标签）、状态条皮肤（面板矩形与留白、
+  血条、等级色）、操作皮肤（十九个部件）、初始界面面板。这几份的错法是「格子空着」
+  「血条画歪」，再加了布局断言：等级阈值严格降序、矩形与血条不出面板、队友槽位递增、
+  初始生命／魔法／经验不超上限。
+  素材长名单（菜单图、小地图图）没有逐项抄：它们与导出器一一对应，抄一份反而会脱节，
+  缺键的表现是界面空白，验收时看得见；状态条与操作控件两份短清单是布局契约，照抄。
+
 **验证**：
 
 ```bash
-dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj   # 304 通过 / 0 失败
-Godot --headless --path godot -- --validatecontent                 # 通过，1880 ms
+dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj   # 305 通过 / 0 失败
+Godot --headless --path godot -- --validatecontent                 # 通过，2016 ms
 ```
 
-领域测试新增 18 条反证：世界与地图 12 条（缺必填字段、字段名敲错、类型写错、可选字段乱写、
+领域测试新增 27 条反证：世界与地图 12 条（缺必填字段、字段名敲错、类型写错、可选字段乱写、
 格数与行列对不上、宽高不等于列×格宽、水格逆序、掉落等级越界、摆放 id 重复、刷怪点在图外、
-出口缺落点），目录 6 条（物品缺 `stackable`、物品分类非法、物品字段名敲错、商店数量不足、
-价格倍率写成 0、伙伴 id 不一致、职业缺头部锚点）；另有两块真实内容抽查。
-`--validatecontent` 从 1458 ms 涨到 1880 ms，涨的是世界 JSON、416 张地图与四份目录的第二次解析。
+出口缺落点），目录 15 条（物品缺 `stackable`／分类非法／字段名敲错、商店数量不足、
+价格倍率写成 0、伙伴 id 不一致、职业缺头部锚点、经验表少一级／非满级缺经验、状态素材缺项、
+等级色没降序、血条越界、装备槽少一个、技能位越界、操作素材缺项、初始血量超上限）；
+另有两块真实内容抽查。`--validatecontent` 从 1458 ms 涨到 2016 ms。
 
-**还没做**：战斗、剧情、换装、数值表与四份界面皮肤（`battle`、`campaign`、`wardrobe`、
-`character-stats`、`menu-panels`、`status-hud`、`control-skin`、`story-interface`）的 schema。
-换装表要引用战斗的动作 schema（`basicAttack`／`skillAction`），所以它跟战斗那一批一起做。
+**还没做**：战斗、剧情、换装三份（`battle`、`campaign`、`wardrobe`）。换装表要引用战斗的
+动作 schema（`basicAttack`／`skillAction`），所以它跟战斗那一批一起做。
 
 ## 本轮：存档世界载荷（对照 `scene-snapshot.ts`、`world.scene`／`world.generatedEntities`／`world.audio`）
 
