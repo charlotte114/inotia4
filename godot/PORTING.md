@@ -2049,6 +2049,42 @@ C# 的 `Regroup()` 是带缺省实现的接口成员（no-op），收拢兜底�
 shadow-forest-west (216,168)；用玩家存档跑 `--exitdiagnose` 也在第一帧完成切图。
 回归：storyblockcheck／autoplay／storycheck／enemy／attack／ally／save／switch／continue 全过，270 域测试全绿。
 
+## 本轮：内容形状校验收官（对照 `content-validation.ts` 的 `battle`／`wardrobe` 两张表）
+
+**为什么是它们**：战斗与换装写错字段的表现都在「数值怪怪的」这一层——普攻缺 `cycleFrames`
+就永不挥刀、增益的 `tickMs` 与 `simulationFrames` 对不上就早一拍结束、换装部件纹理写错一笔
+满屏缺零件、范围普攻帧数与人物片段不匹配就动作僵一半。全都反查不到具体字段。
+
+**修复**：
+
+- `domain/Content/BattleActionShape.cs`（动作层）：技能事件表十一种、结算单元二十二个变体、
+  增益效果（含帧计时一致性：斜坡／按主人比例的寿命／独立状态帧龄都要有 `simulationFrames`，
+  且 `durationMs`/`tickMs` 与逻辑帧数对得上）、六种增益反应与二十种技能反应、状态规则。
+  增益与反应互相引用，靠延迟绑定的委托断开环。
+- `domain/Content/BattleShape.cs`（目录层）：职业、技能（成长字段＋随行技能）、普攻
+  （固定动画必须包含出手与挥击帧、范围普攻只能一次直接出手）、敌人（免疫规则、行为、
+  四向动画绑定）、特效目录、命中反馈；外加 `parseBattle` 的结构断言：技能展示模板含
+  `{v}` 且每级数值行数覆盖、怪物等级上限 107、标识唯一、反馈素材逐档存在
+  （数字档普通十档、未命中只有 `10`）、震屏固定六步、五种战斗结果特效必有 `default`。
+- `domain/Content/WardrobeShape.cs`：复用普攻与动作的形状；`parseWardrobe` 的断言照搬——
+  部件纹理存在、服装样式与动作引用逐条对得上、每个武器组合都要有普攻规则、
+  双持出手顺序（主手→副手、第二击更晚）、范围普攻四向人物动作帧数等于 `cycleFrames`、
+  同一组合只能声明范围普攻或无动画等待、部件缩放非零且透明度 0..1。
+- 接线：`ValidateAll` 在八份目录之后跑这两份（战斗 4.6MB、换装 4.8MB，第二次解析约 0.6 秒）。
+
+**验证**：
+
+```bash
+dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj   # 306 通过 / 0 失败
+Godot --headless --path godot -- --validatecontent                 # 通过，2609 ms
+```
+
+领域测试新增 10 条反证（改真实内容再跑）：普攻缺 `cycleFrames`、技能分类非法、动作字段敲错、
+增益帧计时对不上、怪物等级越界、反馈素材缺失、部件纹理写错、普攻规则缺失、
+双持出手顺序颠倒、部件透明度越界。回归 `--autoplay --exitcheck` 切图正常。
+
+**剩余**：`shape()` 只剩 `campaign`（剧情目录）一份，以及不在迁移范围的调试现场目录。
+
 ## 本轮：内容形状校验（对照 `content-validation.ts` 的 `shape()`／`object()`：世界、地图、八份目录）
 
 **问题**：内容文件是直接反序列化成模型的。字段名敲错（`widht`）、必填项缺失、类型写反，

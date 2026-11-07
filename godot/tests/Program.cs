@@ -9772,6 +9772,82 @@ run.Case("内容形状校验：数值表与界面目录的坏档也能报出来"
     run.Throws(() => UiShape.ValidateStoryInterface(face), "当前状态超过上限", "初始血量超过上限");
 });
 
+run.Case("内容形状校验：战斗与换装的坏档能报在具体路径上", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    JsonNode Load(string name) => JsonNode.Parse(
+        File.ReadAllText(Path.Combine(root, "content", name)))!;
+
+    // 真实内容先过一遍形状：这两份是剩余目录里最大的，导出器形状漂了这里先炸。
+    BattleShape.ValidateBattle(Load("battle.json"));
+    WardrobeShape.ValidateWardrobe(Load("wardrobe.json"));
+
+    // 战斗：普攻缺字段、技能分类非法、动作字段敲错、增益帧计时对不上。
+    var battle = Load("battle.json");
+    var attackId = ((JsonObject)battle["basicAttacks"]!).First().Key;
+    ((JsonObject)((JsonObject)battle["basicAttacks"]!)[attackId]!).Remove("cycleFrames");
+    run.Throws(() => BattleShape.ValidateBattle(battle),
+        $"battle.basicAttacks.{attackId}.cycleFrames", "普攻缺必填字段");
+
+    battle = Load("battle.json");
+    var skillId = ((JsonObject)battle["skills"]!).First().Key;
+    ((JsonObject)((JsonObject)battle["skills"]!)[skillId]!)["kind"] = "toggle";
+    run.Throws(() => BattleShape.ValidateBattle(battle), "需要 active/passive", "技能分类非法");
+
+    battle = Load("battle.json");
+    skillId = ((JsonObject)battle["skills"]!).First().Key;
+    ((JsonObject)((JsonObject)((JsonObject)battle["skills"]!)[skillId]!)["action"]!)["cooldonFrames"] = 3;
+    run.Throws(() => BattleShape.ValidateBattle(battle), "未定义字段", "动作字段敲错");
+
+    battle = Load("battle.json");
+    foreach (var (_, skill) in (JsonObject)battle["skills"]!)
+    {
+        var units = ((skill?["action"] as JsonObject)?["combatUnits"] as JsonArray)?
+            .Select(node => node as JsonObject)
+            .FirstOrDefault(unit => unit?["effect"]?.GetValue<string>() == "buff");
+        var effect = (JsonObject)((JsonArray)units!["ranks"]!)[0]!["effect"]!;
+        if (effect["simulationFrames"] is not JsonObject frames) continue;
+        effect["durationMs"] = 4561;
+        run.Throws(() => BattleShape.ValidateBattle(battle),
+            "需要首个逻辑处理到到期之间的时长", "增益帧计时对不上");
+        break;
+    }
+
+    // 战斗：怪物等级越界、反馈数字动画缺一档。
+    battle = Load("battle.json");
+    ((JsonObject)((JsonArray)battle["enemies"]!)[0]!)["level"] = 200;
+    run.Throws(() => BattleShape.ValidateBattle(battle), "怪物等级上限为 107", "怪物等级越界");
+
+    battle = Load("battle.json");
+    var digitName = ((JsonArray)((JsonObject)((JsonObject)battle["feedback"]!)["digits"]!)["enemy"]!)[0]!.GetValue<string>();
+    ((JsonObject)battle["attackEffects"]!).Remove(digitName);
+    run.Throws(() => BattleShape.ValidateBattle(battle), $"feedback.{digitName}", "反馈素材缺失");
+
+    // 换装：部件纹理写错、普攻规则缺失、双持出手顺序颠倒、部件透明度越界。
+    var wardrobe = Load("wardrobe.json");
+    ((JsonObject)((JsonObject)wardrobe["sprites"]!).First().Value!)["texture"] = "wardrobe-parts-9";
+    run.Throws(() => WardrobeShape.ValidateWardrobe(wardrobe), "部件纹理不存在", "部件纹理写错");
+
+    wardrobe = Load("wardrobe.json");
+    var stanceId = ((JsonObject)wardrobe["stances"]!).First().Key;
+    ((JsonObject)wardrobe["attacks"]!).Remove(stanceId);
+    run.Throws(() => WardrobeShape.ValidateWardrobe(wardrobe), "wardrobe.attacks", "普攻规则缺失");
+
+    wardrobe = Load("wardrobe.json");
+    var dual = (JsonObject)((JsonObject)wardrobe["dualWieldAttacks"]!).First().Value!;
+    dual["strikes"] = new JsonArray(
+        new JsonObject { ["frame"] = 1, ["hand"] = "offhand" },
+        new JsonObject { ["frame"] = 3, ["hand"] = "main-hand" });
+    run.Throws(() => WardrobeShape.ValidateWardrobe(wardrobe), "双持出手顺序无效", "双持出手顺序颠倒");
+
+    wardrobe = Load("wardrobe.json");
+    var pose = (JsonObject)((JsonObject)wardrobe["poses"]!).First().Value!;
+    ((JsonArray)((JsonArray)pose["frames"]!)[0]!)[0]!["alpha"] = 2;
+    run.Throws(() => WardrobeShape.ValidateWardrobe(wardrobe), "部件变换无效", "部件透明度越界");
+});
+
 run.Case("内容关系校验：真实内容全部通过，改坏一处能报出来", () =>
 {
     var root = FindContentRoot();
