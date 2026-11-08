@@ -82,6 +82,81 @@ public static class UiShape
             Require(last ? experience[index] is null : experience[index] is not null,
                 "characterStats.experience", "仅满级可以没有下一级经验");
         }
+
+        // 装备数值的结构断言（原版 parseCharacterStats 90-104）：词条范围、品级档位与
+        // 生成区间在这里收口——坏数值不拦住，掷装备词条时才会炸。
+        if (stats["equipment"] is JsonObject equipment)
+            foreach (var (_, numbers) in equipment)
+            {
+                foreach (var key in new[] { "fixedOptions", "randomOptions" })
+                    if (numbers[key] is JsonArray ranges)
+                        foreach (var range in ranges.OfType<JsonObject>())
+                        {
+                            var stat = Str(range["stat"]) ?? string.Empty;
+                            TryDouble(range["min"], out var min);
+                            TryDouble(range["max"], out var max);
+                            Require(stats["modifiers"]?[stat] is not null && min <= max,
+                                "characterStats", "词条类型或数值范围无效");
+                        }
+
+                if (TryDouble(numbers["defaultGrade"], out var defaultGrade))
+                    Require(defaultGrade >= 0 && defaultGrade < 15, "characterStats.equipment", "装备品级超出范围");
+
+                if (numbers["gradeVariants"] is JsonArray variants)
+                {
+                    Require(variants.Count == 15, "characterStats.equipment", "装备品级档位不完整");
+                    foreach (var variant in variants.OfType<JsonObject>())
+                    {
+                        TryDouble(variant["rarity"], out var rarity);
+                        Require(rarity >= 0 && rarity <= 4, "characterStats.equipment", "装备品级档位数值无效");
+                        TryDouble(variant["optionCount"], out var optionCount);
+                        Require(optionCount >= 0, "characterStats.equipment", "装备品级档位数值无效");
+                        TryDouble(variant["socketLimit"], out var socketLimit);
+                        Require(socketLimit <= 4, "characterStats.equipment", "装备品级档位数值无效");
+                    }
+                }
+
+                if (TryDouble(numbers["defaultRarity"], out var defaultRarity))
+                    Require(defaultRarity >= 0 && defaultRarity <= 4, "characterStats.equipment", "装备稀有度超出范围");
+
+                if (numbers["magicPercent"] is JsonArray magicPercent)
+                {
+                    Require(magicPercent.Count == 2, "characterStats.equipment", "装备生成范围无效");
+                    if (magicPercent.Count == 2 &&
+                        TryDouble(magicPercent[0], out var low) && TryDouble(magicPercent[1], out var high))
+                        Require(low <= high, "characterStats.equipment", "装备生成范围无效");
+                }
+
+                if (numbers["enhancementUses"] is JsonArray uses)
+                {
+                    Require(uses.Count == 2, "characterStats.equipment", "装备生成范围无效");
+                    if (uses.Count == 2 &&
+                        TryDouble(uses[0], out var first) && TryDouble(uses[1], out var last))
+                        Require(first <= last, "characterStats.equipment", "装备生成范围无效");
+                }
+
+                if (TryDouble(numbers["socketLimit"], out var socketLimitValue))
+                    Require(socketLimitValue <= 4, "characterStats.equipment", "装备生成范围无效");
+            }
+
+        if (stats["gems"] is JsonObject gems)
+            foreach (var (_, levels) in gems)
+            {
+                Require(levels is JsonArray { Count: > 0 }, "characterStats.gems", "宝石需要能力等级");
+                if (levels is not JsonArray levelArray) continue;
+                foreach (var options in levelArray.OfType<JsonArray>())
+                {
+                    Require(options.Count > 0, "characterStats.gems", "宝石需要候选词条");
+                    foreach (var range in options.OfType<JsonObject>())
+                    {
+                        var stat = Str(range["stat"]) ?? string.Empty;
+                        TryDouble(range["min"], out var min);
+                        TryDouble(range["max"], out var max);
+                        Require(stats["modifiers"]?[stat] is not null && min <= max,
+                            "characterStats.gems", "词条类型或数值范围无效");
+                    }
+                }
+            }
     }
 
     /// <summary>校验 <c>status-hud.json</c>：形状、素材分段、等级色降序与布局边界。</summary>
