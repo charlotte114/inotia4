@@ -640,10 +640,16 @@ public sealed class CombatController
             Charge = charge,
             BasicAttack = basicAttack,
             BasicAttackWait = selection?.WaitFrames,
-            Facing = target is not null && _active.TurnToTarget
+            // 原版 CHAR_BeginAction（libgame.so 0x9d458）在动作起步、目标已在射程内时，
+            // 一律按「自身坐标 → 目标坐标」算方向并 SetDirection——普攻也不例外。
+            // 所以站定连打时每一次都会转向当前目标，刀光跟着朝向换方向；
+            // 技能仍按各自的 TurnToTarget 决定转不转。
+            Facing = target is not null && (skill is null || _active.TurnToTarget)
                 ? BasicAttackRules.FaceTarget(charge?.Destination ?? caster.Position, target.Position)
                 : _port.Facing(),
         };
+        // 普攻转身要落在人物画面上：不转向的话，刀光换了方向、人还朝着老方向挥。
+        if (action.Facing != _port.Facing()) _port.Face(action.Facing);
         if (skill?.Action.Repeat?.RequiresLivingTarget == true)
             action.RepeatState = new SkillActionRules.SkillRepeatState();
 

@@ -2861,6 +2861,24 @@ $ --classselect warrior --classstart --map training-dungeon-two --frenzycheck
 [attackshot] 动作 attack-east 第 5 帧，这套普攻的挥击 heavy-swing（above-characters），已命中 1 次
 ```
 
+**真凶：出手时没转向目标（#91）**。录屏里「连打挥砍方向来回变」的机制不在素材，
+也不在规则表，而在引擎的动作起手：`CHAR_BeginAction`（libgame.so 0x9d458）在动作
+起步、目标已在射程内时，一律按「自身坐标 → 目标坐标」算方向并 `CHAR_SetDirection`，
+普攻也不例外。所以敌人围在两侧时，角色一下朝左劈、一下朝右劈——刀光与动作本来就
+按朝向取片段，方向一换，画面自然不同。移植版（和参考实现）只在移动时转向、技能按
+`TurnToTarget` 转向，站定普攻从不转向，于是永远朝一个方向挥。
+
+修法：`CombatController` 起手时普攻一律 `FaceTarget(自身, 目标)`，并把朝向落到人物
+画面上（技能仍按各自的 `TurnToTarget`）。`--attackshot` 扩成 `[帧] [面向] [靶位]`，
+可以摆「面东打西」验证转向：
+
+```
+[attackshot] 面向 east、靶子在 west，动作 attack-west 第 5 帧，… 已命中 1 次
+```
+
+截图里人物已转向目标侧挥砍；反向 `west east` 同理。`--attackanimcheck`、
+`--dualcheck`、`--encountercheck` 与域测试 324 项不回归。
+
 ## 待迁移（按依赖顺序）
 
 0. **多层人物片段、增益着色、换装外观、舞台演员换装、world-object 都已完成**
