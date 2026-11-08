@@ -1378,7 +1378,10 @@ run.Case("剧本命令：物品与金钱给收都真入账", () =>
     executor.Apply(Parse("""{"type":"item-take","item":"potion","quantity":1}"""));
     run.Equal(1, inventory.Count("potion"));
 
-    executor.Apply(Parse("""{"type":"item-take","item":"potion","quantity":5}"""));
+    Exception? takeError = null;
+    try { executor.Apply(Parse("""{"type":"item-take","item":"potion","quantity":5}""")); }
+    catch (InvalidOperationException error) { takeError = error; }
+    run.True(takeError is not null, $"非 allowPartial 的不足要抛错（原版整批失败口径）：{takeError?.Message}");
     run.Equal(1, inventory.Count("potion"), "不够就一个都不拿");
 
     executor.Apply(Parse("""{"type":"item-take","item":"potion","quantity":5,"allowPartial":true}"""));
@@ -1388,7 +1391,10 @@ run.Case("剧本命令：物品与金钱给收都真入账", () =>
     executor.Apply(Parse("""{"type":"money-take","amount":30}"""));
     run.Equal(70, session.Money);
 
-    executor.Apply(Parse("""{"type":"money-take","amount":500}"""));
+    Exception? moneyError = null;
+    try { executor.Apply(Parse("""{"type":"money-take","amount":500}""")); }
+    catch (InvalidOperationException error) { moneyError = error; }
+    run.True(moneyError is not null, $"非 allowPartial 的金币不足要抛错：{moneyError?.Message}");
     run.Equal(70, session.Money, "钱不够不扣");
     executor.Apply(Parse("""{"type":"money-take","amount":500,"allowPartial":true}"""));
     run.Equal(0, session.Money, "allowPartial 清空");
