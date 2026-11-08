@@ -100,13 +100,19 @@ public partial class EffectSprite : Node2D
             });
         }
 
+        // 锚点是比例：乘帧尺寸得到「节点原点在帧里的位置」，与角色片带同一套口径。
+        // FlipH 只在帧矩形里翻图：镜像时脚点/锚点会从 OriginX 跳到 1-OriginX，特效整体
+        // 横移 (1-2*OriginX)*帧宽（dagger-swing east 的锚点在 0.86，能偏出 30px）。
+        // 翻转时按「镜像后的锚点」重算偏移，与原版绕锚点镜像等价（见 CharacterVisual.ApplyClip）。
+        var offset = new Vector2(-clip.OriginX * clip.FrameWidth, -clip.OriginY * clip.FrameHeight);
+        if (clip.MirrorX) offset = new Vector2(-(1f - clip.OriginX) * clip.FrameWidth, offset.Y);
+
         var sprite = new AnimatedSprite2D
         {
             SpriteFrames = frames,
             Animation = "default",
             Centered = false,
-            // 锚点是比例：乘帧尺寸得到「节点原点在帧里的位置」，与角色片带同一套口径。
-            Offset = new Vector2(-clip.OriginX * clip.FrameWidth, -clip.OriginY * clip.FrameHeight),
+            Offset = offset,
             FlipH = clip.MirrorX,
             Material = MaterialFor(blend),
         };

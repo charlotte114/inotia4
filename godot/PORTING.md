@@ -2521,7 +2521,7 @@ A/B 过：去掉 `CheckExits` 的守卫即复现（舞台被释放、正式世�
 | `replaceLayers` | `ApplyClip`：层签名（片段名 + 每层贴图来源［文件，合成外观则是登记表里的 key］+ 混合方式 + 循环标志）变了就整批重建。只看文件会把所有换装合成片段算成同一套图层，换动作时人物停在上一套帧上 |
 | `setCharacterClip` 的 `single`（动作播一次／行走待机循环） | `LoopFor`：`attack-`／`skill-`／`die-` 前缀与剧情姿态播一次，其余循环 |
 | 走→走切换保留帧号与帧内进度 | `CarryFrame` + `_progress`（原版 `startFrame` 与 `accumulator`） |
-| `clipMirrored` | `ActorDefinition.IsMirrored`（沿用原有实现，镜像按共同的脚底锚点） |
+| `clipMirrored` | `ActorDefinition.IsMirrored`（四向素材听片段的 `mirrorX`，单向素材听摆放点 `flip`）。**镜像绕脚点**：原版 `setScale(-1,1)+setOrigin(o)` 翻转后脚点不动；Godot 的 `FlipH` 只在帧矩形里翻图，镜像后脚点会从 `OriginX` 跳到 `1-OriginX`、整个人横移 `(1-2·OriginX)×帧宽`（双手姿态的大剑把包围盒撑向一侧，狂战士朝东时血蓝条明显跟人对不上）——翻转时把偏移按「镜像后的锚点」重算（`ApplyClip`；`EffectSprite` 的 9 条非对称锚点镜像特效同修） |
 | `blendModeOf` | `scripts/Rendering/BlendMaterials.cs`（人物／景物／特效共用一张表） |
 | `setCharacterStealth`（隐身半透明） | `CharacterVisual.SetStealth` + `WorldScene.SyncStealthVisuals`（每帧按状态同步） |
 | `isCurrentLayers` | 不需要：Godot 侧图层是节点，销毁即失效 |

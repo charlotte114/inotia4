@@ -264,6 +264,11 @@ public partial class CharacterVisual : Node2D
 
         Offset = new Vector2(-clip.OriginX * clip.FrameWidth, -clip.OriginY * clip.FrameHeight);
         var flip = _actor.IsMirrored(clip, _placementFlip);
+        // FlipH 只在帧矩形里翻图，矩形原地不动——镜像后脚点会从 OriginX 跳到 1-OriginX，
+        // 整个人横移 (1-2*OriginX)*帧宽：双手姿态的大剑把包围盒撑向一侧，锚点离中心最远，
+        // 朝东时人物明显偏出脚点，头顶血蓝条就挂在原点上跟人对不上（用户实测狂战士向右）。
+        // 原版 setScale(-1,1)+setOrigin(o) 是绕脚点镜像：翻转时按「镜像后的脚点」重算偏移。
+        if (flip) Offset = new Vector2(-(1f - clip.OriginX) * clip.FrameWidth, Offset.Y);
         foreach (var layer in _layers)
         {
             layer.Offset = Offset;
