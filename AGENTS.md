@@ -4,6 +4,12 @@ Phaser 4.2.1 + TypeScript 的剧情与任务体验版。源码、内容、素材
 
 **游戏行为以 `src/`、`public/content/` 和 `tests/` 为准。** 规则不清楚时读现有实现、内容定义和测试；不要依赖仓库外的资料。
 
+## 项目状态（2026-11-08）
+
+- **活跃开发线：Godot 版（`godot/`，C#）**。现状与运行方式见 `godot/PORTING.md`，剩余差异与验证边界见 `godot/MIGRATION_REVIEW.md`；收尾路线与决策记录在 `.scratch/godot-rewrite/`（探索地图）与 `.scratch/godot-rewrite-spec/`（收尾规格与实施票）。
+- **Phaser/TS 版已停更**：代码保留作对拍测试的行为参照（`tests/support/godot-domain.ts`），不修 bug、不加功能；线上部署 https://catgo.online:4002 冻结，不再推新产物。
+- 双轨策略与存档兼容口径见 `docs/adr/0001-godot-single-track-and-save-compat.md`。
+
 ## 沟通
 
 面向用户的解释里禁止直接使用未经解释的内部简称。先用日常语言说清它解决什么问题，再出现技术词。
