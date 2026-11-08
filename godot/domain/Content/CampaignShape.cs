@@ -19,8 +19,9 @@ namespace InotiaStory.Domain.Content;
 /// 没反应」「条件永远不成立」「剧本演到一半没有下一节点」——运行时多半静默跳过，
 /// 反查不到字段。原版在构建期全部拒掉，这里补上同一道闸。
 ///
-/// 与原版的差异：<c>debugStory</c>（GM 调试现场表，内嵌可选）不校验——调试工具链
-/// 不在迁移范围，正式内容也不带这个字段。
+/// 内嵌调试目录（<c>debugStory</c>）与原版同口径：形状在 Campaign 表里校验，
+/// 跨文件引用在 <see cref="ValidateCampaign"/> 末尾交 <c>StoryDebug.ValidateStoryDebug</c>。
+/// 正式内容不带这个字段，GM 模式从独立文件 <c>content/debug/start.json</c> 加载。
 ///
 /// 条件、摆放与刷怪点的形状与地图文件同源（<see cref="WorldShape"/> 的
 /// <see cref="WorldShape.Condition"/>／<see cref="WorldShape.EntityFields"/>／
@@ -48,6 +49,11 @@ public static class CampaignShape
     ];
 
     private static readonly ShapeCheck Facing = OneOf(Facings);
+
+    /// <summary>内嵌调试目录（原版 campaign 形状里的 debugStory:optional(debugStory)）。</summary>
+    private static readonly ShapeCheck DebugStory = (value, path) =>
+        InotiaStory.Domain.Story.StoryDebug.CheckShape(
+            System.Text.Json.JsonSerializer.SerializeToElement(value.Node), path);
 
     private static readonly ShapeCheck Strings = ArrayOf(Text);
 
@@ -292,6 +298,7 @@ public static class CampaignShape
         ("mapEntryPlacements", Optional(ArrayOf(Placement))),
         ("enemyPlacements", Optional(ArrayOf(CampaignEnemy))),
         ("events", ArrayOf(StoryEvent)),
+        ("debugStory", Optional(DebugStory)),
         ("exitRules", Optional(ArrayOf(Object(Fields(
             ("id", Text), ("map", Text), ("condition", WorldShape.Condition))))))));
 
@@ -306,6 +313,15 @@ public static class CampaignShape
         if (root is not JsonObject campaign) return;
         CheckCampaign(campaign);
         CheckStoryGraph(campaign);
+        // 内嵌调试目录：形状已在 Campaign 表里过掉，这里补原版 parseCampaign 末尾的
+        // validateStoryDebug（跨文件引用校验）。正式内容不带 debugStory，走不到这段。
+        if (campaign["debugStory"] is not null)
+        {
+            var content = System.Text.Json.JsonSerializer.Deserialize<Story.CampaignContent>(root);
+            var catalog = Story.StoryDebug.Parse(
+                System.Text.Json.JsonSerializer.SerializeToElement(campaign["debugStory"]));
+            Story.StoryDebug.ValidateStoryDebug(content, catalog);
+        }
     }
 
     // ------------------------------------------------------------ parseCampaign 断言

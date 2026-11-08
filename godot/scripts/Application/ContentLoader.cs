@@ -78,6 +78,28 @@ public sealed class ContentLoader
 	public CampaignContent Campaign => _campaign ??= Read<CampaignContent>("content/campaign.json");
 
 	/// <summary>
+	/// GM 调试现场表（原版 <c>content.storyDebug()</c> 的独立产物通道）：
+	/// <c>content/debug/start.json</c>，只有 GM 模式才该读。形状校验与跨文件
+	/// 引用校验都在 <see cref="Story.StoryDebugCatalog.Parse"/> 一并完成。
+	/// </summary>
+	public Story.StoryDebugCatalog StoryDebug
+	{
+		get
+		{
+			var path = ContentRoot.Resolve("content/debug/start.json");
+			if (!File.Exists(path)) throw new FileNotFoundException("找不到内容文件：content/debug/start.json", path);
+
+			using var document = JsonDocument.Parse(File.ReadAllText(path), new JsonDocumentOptions
+			{
+				AllowTrailingCommas = true,
+				CommentHandling = JsonCommentHandling.Skip,
+			});
+
+			return Story.StoryDebugCatalog.Parse(document.RootElement);
+		}
+	}
+
+	/// <summary>
 	/// 战斗内容（4.6MB）。只在需要时加载——整包解析要一两秒，
 	/// 普通跑图不该为它买单。
 	/// </summary>

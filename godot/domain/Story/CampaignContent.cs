@@ -130,6 +130,9 @@ public sealed class CampaignContent
 
     [JsonPropertyName("events")] public JsonElement[] Events { get; init; } = [];
 
+    /// <summary>GM 调试现场表（原版 campaign.debugStory，运行时 GM 模式从独立文件加载）。</summary>
+    [JsonPropertyName("debugStory")] public StoryDebugCatalog? DebugStory { get; init; }
+
     private StoryEventTable? _eventTable;
 
     /// <summary>剧情触发器表。593 条事件决定「什么时候开演哪段剧本」。</summary>
