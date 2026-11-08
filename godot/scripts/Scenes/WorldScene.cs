@@ -4906,6 +4906,16 @@ public partial class WorldScene : Node2D
         var targetFrame = index + 1 < arguments.Length && int.TryParse(arguments[index + 1], out var parsed)
             ? parsed
             : 3;
+        // 第二个参数可选方向：把靶子摆到角色的哪一边（默认东），用来核对
+        // 「面朝别的方向时刀光落点」——比如 south 摆到下方看三段刀光是不是都在角色下方。
+        var direction = index + 2 < arguments.Length ? arguments[index + 2] : "east";
+        var targetOffset = direction switch
+        {
+            "west" => new Vec2(-14f, 0f),
+            "south" => new Vec2(0f, 14f),
+            "north" => new Vec2(0f, -14f),
+            _ => new Vec2(14f, 0f),
+        };
 
         var target = _enemies.FirstOrDefault(enemy => !enemy.Dead);
         if (target is null)
@@ -4917,7 +4927,7 @@ public partial class WorldScene : Node2D
 
         EnsurePlayerCombat();
         SetInvincible(PlayerCombatId, true);
-        target.Position = new Vector2(_position.X + 14f, _position.Y);
+        target.Position = new Vector2(_position.X + targetOffset.X, _position.Y + targetOffset.Y);
         target.RestoreHealth(target.Fighter.MaxHealth);
 
         _autoAttack.Engage();
@@ -4936,7 +4946,7 @@ public partial class WorldScene : Node2D
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
         var swings = _playerAttack?.Definition.Swings ?? [];
-        GD.Print($"[attackshot] 动作 {_player.Visual.Animation} 第 {_player.Visual.Frame} 帧，" +
+        GD.Print($"[attackshot] 靶位 {direction}，动作 {_player.Visual.Animation} 第 {_player.Visual.Frame} 帧，" +
                  $"这套普攻的挥击 {string.Join("+", swings)}（{_playerAttack?.Definition.SwingPlacement ?? "world"}），" +
                  $"已命中 {_playerContacts} 次");
         SaveShot();

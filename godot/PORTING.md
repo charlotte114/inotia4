@@ -2898,7 +2898,8 @@ $ --classselect warrior --classstart --map training-dungeon-two --frenzycheck
 - 连击槽：连续普攻时 `(slot+1)%3`，中间插了非普攻动作（技能）就归零回第 0 条，
   与原版「上次动作不是 5/6/7 就归零」同口径；普攻动作带上 `SwingVariant`。
 - 普攻挥击按 `SwingVariant` 取片段，顺序 **east（横斩）→ south（下斩）→ north（上斩）**，
-  与朝向无关；技能等非普攻路径仍按朝向取，不受影响。
+  与朝向无关；刀光落在**目标所在的那一格**（面朝下连打时三段都在角色下方，
+  见 #93），没有目标时退回施法者位置；技能等非普攻路径仍按朝向取，不受影响。
 - 实测 `--classselect warrior --classstart --map training-dungeon-two --attackcyclecheck`：
   7 击依次 east→south→north→east→south→north→east，退出码 0；
   回归 `--attackanimcheck`／`--frenzycheck`／`--attackcheck`／`--attackrepeatcheck`

@@ -148,8 +148,12 @@ public sealed class CombatActionDispatcher(ICombatActionPort port)
                 if (!events.Swing) return;
                 // 普攻挥击按连击槽取模板（原版与朝向无关）；技能等没有槽的路径仍按朝向。
                 var variant = action.SwingVariant ?? facing;
+                // 刀光落在攻击方向的那一格（目标头顶），不是施法者脚下——面朝下连打时
+                // 三段刀光都在角色下方，若挂在施法者脚上，横向的那段会伸到角色右旁
+                //（用户实测原版表现）。没有目标时退回施法者位置。
+                var position = target?.Position ?? caster.Position;
                 foreach (var name in definition.Swings)
-                    port.Effect(name, variant, caster.Position, definition.SwingPlacement ?? "world", caster.Id);
+                    port.Effect(name, variant, position, definition.SwingPlacement ?? "world", caster.Id);
             }
 
             if (!definition.SwingAfterStrike) Swing();
