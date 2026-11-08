@@ -146,8 +146,10 @@ public sealed class CombatActionDispatcher(ICombatActionPort port)
             void Swing()
             {
                 if (!events.Swing) return;
+                // 普攻挥击按连击槽取模板（原版与朝向无关）；技能等没有槽的路径仍按朝向。
+                var variant = action.SwingVariant ?? facing;
                 foreach (var name in definition.Swings)
-                    port.Effect(name, facing, caster.Position, definition.SwingPlacement ?? "world", caster.Id);
+                    port.Effect(name, variant, caster.Position, definition.SwingPlacement ?? "world", caster.Id);
             }
 
             if (!definition.SwingAfterStrike) Swing();

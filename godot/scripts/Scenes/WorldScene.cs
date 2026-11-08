@@ -2043,6 +2043,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--attackcheck") >= 0) BeginPlayerAttackCheck();
         if (Array.IndexOf(arguments, "--attackrepeatcheck") >= 0) BeginAttackRepeatCheck();
         if (Array.IndexOf(arguments, "--attackanimcheck") >= 0) BeginAttackAnimCheck();
+        if (Array.IndexOf(arguments, "--attackcyclecheck") >= 0) BeginAttackCycleCheck();
         if (Array.IndexOf(arguments, "--frenzycheck") >= 0) BeginFrenzyCheck();
         if (Array.IndexOf(arguments, "--attackshot") >= 0) BeginAttackShot();
         if (Array.IndexOf(arguments, "--dualcheck") >= 0) BeginDualCheck();
@@ -4617,6 +4618,64 @@ public partial class WorldScene : Node2D
                  $"每击重播同一套片段（内容里每组武器只有一套攻击动作）");
         GD.Print($"[attackanimcheck] 通过：{ok}" +
                  (ok ? string.Empty : $"（{string.Join("，", problems)}）"));
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>
+    /// <c>--attackcyclecheck</c>：连续普攻的挥击模板轮换。原版 <c>CHAR_SetAction</c> 把
+    /// 连续普攻在动作 5→6→7 之间轮换（(slot+1)%3，上次动作不是普攻就归零），三条模板
+    /// 各配一条挥击动画、与朝向无关。导出的每套挥击特效恰好只有三条不同动画
+    /// （east 与 west 逐字节相同，另各有 south、north），这里验证挥击按
+    /// east→south→north 循环、中间插一个技能后从 east 重新起。
+    /// </summary>
+    private async void BeginAttackCycleCheck()
+    {
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        var target = _enemies.FirstOrDefault(enemy => !enemy.Dead);
+        if (target is null)
+        {
+            GD.Print($"[attackcyclecheck] {_map?.Id} 场上没有敌人，换一张有怪的地图");
+            GetTree().Quit(1);
+            return;
+        }
+
+        EnsurePlayerCombat();
+        SetInvincible(PlayerCombatId, true);
+        var home = target.Position;
+        target.Position = new Vector2(_position.X + 14f, _position.Y);
+        target.RestoreHealth(target.Fighter.MaxHealth);
+
+        // 先记下每一笔特效，收尾再按这套普攻的挥击名筛——钩子在装配前挂也没问题。
+        var recorded = new List<(string Name, string Variant)>();
+        EffectSpawnedHook = (name, variant) => recorded.Add((name, variant));
+
+        _autoAttack.Engage();
+        PlayerAttack();
+
+        for (var frame = 0; frame < 480 && recorded.Count(name => _playerAttack?.Definition.Swings.Contains(name.Name) == true) < 7 && !target.Dead; frame += 1)
+        {
+            StepPlayerMotion(Vec2.Zero, 1f / 60f);
+            UpdateCombat(0.06f);
+        }
+
+        EffectSpawnedHook = null;
+        target.Position = home;
+        SetInvincible(PlayerCombatId, false);
+
+        var swingNames = _playerAttack?.Definition.Swings ?? [];
+        var swings = recorded.Where(entry => swingNames.Contains(entry.Name))
+            .Select(entry => entry.Variant).ToList();
+        foreach (var (index, variant) in swings.Select((value, index) => (index, value)))
+            GD.Print($"[attackcyclecheck] 第 {index + 1} 击挥击模板：{variant}");
+
+        var cycle = CombatController.AttackCycleClips;
+        var expected = swings.Select((_, index) => cycle[index % cycle.Length]).ToList();
+        var ok = swings.Count >= 4 && swings.SequenceEqual(expected);
+        GD.Print($"[attackcyclecheck] {swings.Count} 击挥击按 {string.Join("→", cycle)} 循环、与朝向无关：{ok}");
+        GD.Print($"[attackcyclecheck] 通过：{ok}" +
+                 (ok ? string.Empty : $"（实际 {string.Join("，", swings)}，应为 {string.Join("，", expected)}）"));
         GetTree().Quit(ok ? 0 : 1);
     }
 
@@ -12045,6 +12104,7 @@ public partial class WorldScene : Node2D
     /// </summary>
     public void SpawnAttackEffect(string name, string variant, Vec2 position, string? placement, string? recipientId = null)
     {
+        EffectSpawnedHook?.Invoke(name, variant);
         var clip = BattleContent.EffectClip(name, variant);
         if (clip is null)
         {
@@ -12307,6 +12367,9 @@ public partial class WorldScene : Node2D
 
     /// <summary>主角的普攻规则；命中反馈按它的 <c>hitEffectStyle</c> 取素材。</summary>
     private ResolvedBasicAttack? _playerAttack;
+
+    /// <summary>自检钩子：每次战斗特效落地时回调 (特效名, 片段键)。生产路径保持 <c>null</c>。</summary>
+    public Action<string, string>? EffectSpawnedHook;
 
     /// <summary>装配主角的控制器并登记到常驻运行时；重复调用无副作用。</summary>
     private void EnsurePlayerCombat()

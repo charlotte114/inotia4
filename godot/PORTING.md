@@ -2861,7 +2861,7 @@ $ --classselect warrior --classstart --map training-dungeon-two --frenzycheck
 [attackshot] 动作 attack-east 第 5 帧，这套普攻的挥击 heavy-swing（above-characters），已命中 1 次
 ```
 
-## 连打的「攻击模板」：三动作轮换（机制已证实，内容未还原）
+## 连打的「攻击模板」：三动作轮换（已按连击槽实现）
 
 用户指出的「连续平 A 时平 A 动画不一样」在原包引擎里找到了确切实现，
 在 `CHAR_SetAction`（libgame.so 0x9cd88）：
@@ -2886,27 +2886,37 @@ $ --classselect warrior --classstart --map training-dungeon-two --frenzycheck
 另外同函数里还有两条覆盖分支：双持掷中 → 动作 0x13，属性 0x42 掷中 → 动作 0x70
 （这两条已按 `--dualcheck`／`--frenzycheck` 的口径接过）。
 
-**缺口**：内容管线只把模板 1（每个武器一组 cycle/strike/swing + 一套动作）导进了
-`wardrobe.attacks`；模板 2/3 的节奏、刀光与动画帧区间还锁在 `game.dat` 的
-ACTUNIT／ACTDATABASE 与 `i_player.dat` 里没有解出。已核对线索：
+**用户随后点破的关键**：原版不管你哪个朝向，挥砍动画只和**平 A 次数**有关系，
+是一个循环。回头复核导出素材，实锤了这一点——五套近战挥击特效
+（`sword-swing`／`heavy-swing`／`dagger-swing`／`dual-blade-swing`／`dual-dagger-swing`）
+的 east 与 west 两份 PNG **逐字节相同**（md5 一致），加上 south、north 各一条，
+每套挥击其实只有**三条不同的动画**——正是连击槽 0/1/2 的三条模板，
+当初提取时把三条模板错标成了四个朝向（原版挥击本来就不随朝向镜像）。
 
-- ACTUNIT 记录（21 字节）：动画引用固定在 @7/@9 两个 u16（动作 5/6/7 =
-  [447,448]／[449,450]／[451,452]，全表严格成对递增）；@2/@4 的字段映射与
-  怪物名里的 cycle/strike 对不上（u16@2 分布 0/11/5/9/4/14/12/10，无 13/15/20），
-  还需找锚点。
-- `i_player.dat` 不是 game.dat 式容器，自带头部；`wardrobe.json` 只导出了被
-  引用的姿态。**姿态 id 区间的缺口与三模板位置吻合**：双手剑普攻是
-  pose-4073/4074/4075（南/西/北），紧随其后的 **4076-4084（整整 3 组×3 朝向）
-  没有导出**——正是模板 2/3 动画的头号候选；长剑（3992-3994）后面也缺
-  3995-4000、4004-4009 两组。
-- 下一步：解 i_player.dat 的姿态表，把缺口姿态按 `CostumePose` 格式提出来；
-  再以怪物名为锚点解 ACTUNIT 的 cycle/strike 字段，拼出模板 2/3 的
-  `BasicAttackDefinition`。
+**已实现**（`CombatController`＋`CombatActionDispatcher`，自检 `--attackcyclecheck`）：
 
-在内容还原之前**不做近似实现**（不猜帧区间），以免引入与原版不符的表现。
+- 连击槽：连续普攻时 `(slot+1)%3`，中间插了非普攻动作（技能）就归零回第 0 条，
+  与原版「上次动作不是 5/6/7 就归零」同口径；普攻动作带上 `SwingVariant`。
+- 普攻挥击按 `SwingVariant` 取片段，顺序 **east（横斩）→ south（下斩）→ north（上斩）**，
+  与朝向无关；技能等非普攻路径仍按朝向取，不受影响。
+- 实测 `--classselect warrior --classstart --map training-dungeon-two --attackcyclecheck`：
+  7 击依次 east→south→north→east→south→north→east，退出码 0；
+  回归 `--attackanimcheck`／`--frenzycheck`／`--attackcheck`／`--attackrepeatcheck`
+  与领域测试 324 项全部通过。
+
+**仍未还原**（不影响本次表现，记回差异清单）：
+
+- 模板→片段的**顺序**（横斩→下斩→上斩）是按素材推的假设；要逐条对上原版，
+  还得解 `game.dat` ACTDATABASE 里每条模板的特效字段。
+- **人物动作**仍是每组武器一套（`attack-<朝向>`）：i_player.dat 里双手剑
+  pose-4073/74/75 之后缺的 4076-4084（3 组×3 朝向）与长剑后缺的两组，
+  仍是模板 2/3 人物动画的头号候选，没导出、没接。
+- 怪物的三份模板（`monster-melee-*-variant-2` 无刀光／`-variant-3` 换细弧）
+  没有按连击槽轮换规则——现在怪与玩家一样只轮挥击片段，不换规则、不消刀光。
+
 另记：`CHAR_BeginAction`（0x9d458）里还有「动作起步按目标坐标 SetDirection」的
 转向行为，曾短暂实现（#91）后按用户要求整体回退；当前移植与参考实现一致
-（只在移动和带 `TurnToTarget` 的技能里转向），等模板轮换还原时一并定夺。
+（只在移动和带 `TurnToTarget` 的技能里转向），等模板轮换完全还原时一并定夺。
 
 ## 待迁移（按依赖顺序）
 
