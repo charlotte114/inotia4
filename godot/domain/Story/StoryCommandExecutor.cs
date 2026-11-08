@@ -11,6 +11,9 @@ namespace InotiaStory.Domain.Story;
 /// 已实现：任务状态、旗标、物品给收（背包）、金钱给收（会话）。
 /// 队伍、换装、世界可见性会记进 <see cref="Skipped"/>，等对应系统接上再补，
 /// 不会假装执行成功——否则任务链会静默断在某个没人发现的点上。
+///
+/// 批量入口 <see cref="ApplyBatch"/> 按原版 <c>Session.applyStoryCommands</c> 的事务口径执行：
+/// 先拍基线、逐条应用，任何一条真失败就整批回滚并原样抛出。
 /// </summary>
 public sealed class StoryCommandExecutor
 {
@@ -131,6 +134,35 @@ public sealed class StoryCommandExecutor
             default:
                 _skipped.Add(type.Length > 0 ? type : "未知命令");
                 return;
+        }
+    }
+
+    /// <summary>
+    /// 整批执行一批剧本命令（原版 <c>Session.applyStoryCommands</c> 的事务口径）：
+    /// 先拍基线（任务簿、剧情世界、背包、会话），逐条 <see cref="Apply"/>；
+    /// 任何一条真失败——物品/金币不足、任务状态非法——就把这些子系统恢复到基线，
+    /// 再原样抛出。绝不出现「命令执行一半」的世界。
+    ///
+    /// 缺系统（没挂背包/会话/任务簿）依旧按迁移口径记 <see cref="Skipped"/>，不算失败：
+    /// 那是「这一系统还没接上」，不是「这一批命令不该落地」。
+    /// </summary>
+    public void ApplyBatch(IEnumerable<JsonElement> commands)
+    {
+        var bookBefore = _journal.Book.CaptureState();
+        var worldBefore = _journal.StoryWorld?.CaptureState();
+        var bagBefore = _inventory?.CaptureState();
+        var sessionBefore = _session?.CaptureState();
+        try
+        {
+            foreach (var command in commands) Apply(command);
+        }
+        catch
+        {
+            _journal.Book.RestoreState(bookBefore);
+            if (worldBefore is not null) _journal.StoryWorld!.RestoreState(worldBefore);
+            if (bagBefore is not null) _inventory!.RestoreState(bagBefore);
+            if (sessionBefore is not null) _session!.RestoreState(sessionBefore);
+            throw;
         }
     }
 
@@ -296,16 +328,21 @@ public sealed class StoryCommandExecutor
         }
 
         if (_inventory!.Remove(item, quantity)) _applied.Add($"item-take {item}×{quantity}");
-        else _skipped.Add($"item-take {item} 不足");
+        // 原版：非 allowPartial 的不足会抛「剧情物品不足」，让整批命令回滚。
+        else throw new InvalidOperationException($"剧情物品不足：{item}×{quantity}");
     }
 
     private void ApplyMoneyTake(JsonElement command)
     {
         var amount = (int)StoryType.Float(command, "amount");
-        var taken = StoryType.Bool(command, "allowPartial")
-            ? int.Min(amount, _session!.Money)
-            : _session!.Money >= amount ? amount : 0;
+        var allowPartial = StoryType.Bool(command, "allowPartial");
 
+        // 原版：非 allowPartial 的金币不足会抛「剧情金币不足」，整批命令回滚；
+        // allowPartial 有多少收多少，收 0 也不算失败。
+        if (!allowPartial && _session!.Money < amount)
+            throw new InvalidOperationException($"剧情金币不足：需要 {amount}，现有 {_session!.Money}");
+
+        var taken = allowPartial ? int.Min(amount, _session!.Money) : amount;
         if (taken <= 0)
         {
             _skipped.Add($"money-take {amount} 不足");
@@ -329,10 +366,8 @@ public sealed class StoryCommandExecutor
         }
 
         // 剧情发起的指令一律走任务簿的计划/提交：接取道具、交付物品、经验与金币都按原版落地。
-        // 原版一条命令失败会让整批回滚；这里只丢这一条并记下来，免得一段剧情因为一个
-        // 已经交付过的任务而整段停演。
-        try
-        {
+        // 原版一条命令失败会让整批回滚（<see cref="ApplyBatch"/> 恢复基线后原样抛出）；
+        // 这里不再吞 InvalidOperationException——吞掉就是「任务做了一半、世界改了一半」。
             switch (action)
             {
                 case "accept":
@@ -386,11 +421,6 @@ public sealed class StoryCommandExecutor
                     _skipped.Add($"quest:{action}");
                     return;
             }
-        }
-        catch (InvalidOperationException error)
-        {
-            _skipped.Add($"quest:{action} {questId}（{error.Message}）");
-        }
     }
 
 /// <summary>

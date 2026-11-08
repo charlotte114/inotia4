@@ -377,9 +377,9 @@ public sealed class StoryDirector
                 return StoryStep.Presentation(_node.Presentation[_indexInNode++]);
 
             // world 命令已在进节点时执行过（演出前语义），这里只跑其余命令。
-            foreach (var command in _node.Commands)
-                if (StoryType.Of(command) != "world")
-                    _executor.Apply(command);
+            // 整批事务（原版 Session.applyStoryCommands 的口径）：任何一条真失败
+            // 都回滚本批并原样抛出——失败时保留原状态与原游标，不会改一半。
+            _executor.ApplyBatch(_node.Commands.Where(command => StoryType.Of(command) != "world"));
 
             // 节点提交点（原版 <c>story-director.commit()</c> 末尾那次 <c>world.checkpoint()</c>）：
             // 这一节点的演出已经播完、命令也都落地了，世界场景据此刷新「死亡回退」的检查点——
@@ -607,9 +607,8 @@ public sealed class StoryDirector
         // world 命令（place/移除/可见性/travel）在演出**之前**生效——
         // 原版是 prepare → begin 的顺序：先把人摆到位，appear/walk 才有对象和坐标。
         // 这类命令也不参与「演完再执行」的批次，否则演员永远站在默认位置上。
-        foreach (var command in node.Commands)
-            if (StoryType.Of(command) == "world")
-                _executor.Apply(command);
+        // 摆位同样走整批事务：一条失败整批不落地，不会摆出一半人马。
+        _executor.ApplyBatch(node.Commands.Where(command => StoryType.Of(command) == "world"));
 
         _node = node;
         _indexInNode = 0;
