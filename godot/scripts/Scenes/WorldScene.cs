@@ -2447,18 +2447,37 @@ public partial class WorldScene : Node2D
             _story.Start(id);
             var guard = 0;
 
-            while (guard++ < 20000)
+            // 审计是「检查剧本状态机能否走通」的工具，不是运行时：某段剧本的命令在干净会话上
+            // 执行失败（例如试图接取一个还不可接取的任务）要记成这段的结局，而不是让异常
+            // 穿透整个审计循环。运行时语义仍由执行器的整批事务保证（失败回滚并抛出）。
+            try
             {
-                var step = _story.Next();
-                if (step.Kind == StoryStepKind.End)
+                while (guard++ < 20000)
                 {
-                    var reason = step.Note ?? "正常结束";
-                    stoppedAt[reason] = stoppedAt.GetValueOrDefault(reason) + 1;
-                    break;
-                }
+                    var step = _story.Next();
+                    if (step.Kind == StoryStepKind.End)
+                    {
+                        var reason = step.Note ?? "正常结束";
+                        stoppedAt[reason] = stoppedAt.GetValueOrDefault(reason) + 1;
+                        break;
+                    }
 
-                // 审计不打真战斗：遭遇一律判胜，看的是分支与状态推进走不走得通。
-                if (step.Kind == StoryStepKind.Encounter) _story.ResolveEncounter(true);
+                    // 审计不打真战斗：遭遇一律判胜，看的是分支与状态推进走不走得通。
+                    if (step.Kind == StoryStepKind.Encounter) _story.ResolveEncounter(true);
+                }
+            }
+            catch (Exception error)
+            {
+                // 区分两类失败：任务前置不满足是「剧本在干净会话里跑不成立前置」的正常现象
+                // （审计不预置 debug/start.json 的现场表，接取/交付本来就会失败）；
+                // 其余命令失败才是真的状态机问题。
+                var reason = error.Message.Contains("任务尚不可接取")
+                    || error.Message.Contains("任务目标尚未达成")
+                    || error.Message.Contains("交付物品") && error.Message.Contains("不足")
+                    ? "前置未满足（审计未预置现场表与背包）"
+                    : $"命令失败：{error.Message}";
+                stoppedAt[reason] = stoppedAt.GetValueOrDefault(reason) + 1;
+                continue;
             }
 
             if (guard >= 20000) stoppedAt["超过步数上限"] = stoppedAt.GetValueOrDefault("超过步数上限") + 1;
