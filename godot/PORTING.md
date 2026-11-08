@@ -2861,24 +2861,6 @@ $ --classselect warrior --classstart --map training-dungeon-two --frenzycheck
 [attackshot] 动作 attack-east 第 5 帧，这套普攻的挥击 heavy-swing（above-characters），已命中 1 次
 ```
 
-**真凶：出手时没转向目标（#91）**。录屏里「连打挥砍方向来回变」的机制不在素材，
-也不在规则表，而在引擎的动作起手：`CHAR_BeginAction`（libgame.so 0x9d458）在动作
-起步、目标已在射程内时，一律按「自身坐标 → 目标坐标」算方向并 `CHAR_SetDirection`，
-普攻也不例外。所以敌人围在两侧时，角色一下朝左劈、一下朝右劈——刀光与动作本来就
-按朝向取片段，方向一换，画面自然不同。移植版（和参考实现）只在移动时转向、技能按
-`TurnToTarget` 转向，站定普攻从不转向，于是永远朝一个方向挥。
-
-修法：`CombatController` 起手时普攻一律 `FaceTarget(自身, 目标)`，并把朝向落到人物
-画面上（技能仍按各自的 `TurnToTarget`）。`--attackshot` 扩成 `[帧] [面向] [靶位]`，
-可以摆「面东打西」验证转向：
-
-```
-[attackshot] 面向 east、靶子在 west，动作 attack-west 第 5 帧，… 已命中 1 次
-```
-
-截图里人物已转向目标侧挥砍；反向 `west east` 同理。`--attackanimcheck`、
-`--dualcheck`、`--encountercheck` 与域测试 324 项不回归。
-
 ## 连打的「攻击模板」：三动作轮换（机制已证实，内容未还原）
 
 用户指出的「连续平 A 时平 A 动画不一样」在原包引擎里找到了确切实现，
@@ -2922,8 +2904,9 @@ ACTUNIT／ACTDATABASE 与 `i_player.dat` 里没有解出。已核对线索：
   `BasicAttackDefinition`。
 
 在内容还原之前**不做近似实现**（不猜帧区间），以免引入与原版不符的表现。
-#91 的「出手转向目标」是 `CHAR_BeginAction` 里独立存在的引擎行为
-（每次动作起步都按目标坐标 SetDirection），与本条无关，予以保留。
+另记：`CHAR_BeginAction`（0x9d458）里还有「动作起步按目标坐标 SetDirection」的
+转向行为，曾短暂实现（#91）后按用户要求整体回退；当前移植与参考实现一致
+（只在移动和带 `TurnToTarget` 的技能里转向），等模板轮换还原时一并定夺。
 
 ## 待迁移（按依赖顺序）
 

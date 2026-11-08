@@ -4835,9 +4835,7 @@ public partial class WorldScene : Node2D
     /// <summary>
     /// 自检：在普攻的某一动作帧截一张图（默认第 3 帧，双手武器的挥击帧），
     /// 用来核对挥击刀光到底有没有画出来、落在哪一层。要窗口模式：
-    /// <c>--classselect warrior --classstart --map training-dungeon-two --attackshot [帧] [朝向]</c>。
-    /// 第二个参数给 south/east/north/west：把靶子摆到那一侧并让主角转向，用来核对
-    /// 「不同朝向的挥砍长得不一样」（原版刀光与动作都按朝向取片段）。
+    /// <c>--classselect warrior --classstart --map training-dungeon-two --attackshot [帧]</c>。
     /// </summary>
     private async void BeginAttackShot()
     {
@@ -4849,21 +4847,6 @@ public partial class WorldScene : Node2D
         var targetFrame = index + 1 < arguments.Length && int.TryParse(arguments[index + 1], out var parsed)
             ? parsed
             : 3;
-        var facing = index + 2 < arguments.Length && !arguments[index + 2].StartsWith("--")
-            ? arguments[index + 2]
-            : "east";
-        // 第三个参数给「靶子那一侧」：和朝向不同时，用来核对「出手时转向目标」
-        // （原版 CHAR_BeginAction 每次动作起步都按目标坐标 SetDirection）。
-        var targetSide = index + 3 < arguments.Length && !arguments[index + 3].StartsWith("--")
-            ? arguments[index + 3]
-            : facing;
-        var offset = targetSide switch
-        {
-            "west" => new Vec2(-14f, 0f),
-            "north" => new Vec2(0f, -14f),
-            "south" => new Vec2(0f, 14f),
-            _ => new Vec2(14f, 0f),
-        };
 
         var target = _enemies.FirstOrDefault(enemy => !enemy.Dead);
         if (target is null)
@@ -4875,9 +4858,8 @@ public partial class WorldScene : Node2D
 
         EnsurePlayerCombat();
         SetInvincible(PlayerCombatId, true);
-        target.Position = new Vector2(_position.X + offset.X, _position.Y + offset.Y);
+        target.Position = new Vector2(_position.X + 14f, _position.Y);
         target.RestoreHealth(target.Fighter.MaxHealth);
-        FacePlayer(facing);
 
         _autoAttack.Engage();
         PlayerAttack();
@@ -4895,7 +4877,7 @@ public partial class WorldScene : Node2D
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
         var swings = _playerAttack?.Definition.Swings ?? [];
-        GD.Print($"[attackshot] 面向 {facing}、靶子在 {targetSide}，动作 {_player.Visual.Animation} 第 {_player.Visual.Frame} 帧，" +
+        GD.Print($"[attackshot] 动作 {_player.Visual.Animation} 第 {_player.Visual.Frame} 帧，" +
                  $"这套普攻的挥击 {string.Join("+", swings)}（{_playerAttack?.Definition.SwingPlacement ?? "world"}），" +
                  $"已命中 {_playerContacts} 次");
         SaveShot();
