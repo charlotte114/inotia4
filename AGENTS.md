@@ -121,3 +121,17 @@ npm run dev                        # 开发服务器 http://localhost:4003/
 npm run apk                        # 打包 Android 安装包
 npm run verify:apk                 # 校验 APK 产物
 ```
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs are local markdown files under `.scratch/` (one feature per directory; wayfinder maps under `.scratch/<effort>/`); deck tools write and read them. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five canonical triage roles use their default strings: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` at the repo root, architecture decisions in `docs/adr/`. See `docs/agents/domain.md`.
