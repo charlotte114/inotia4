@@ -2879,6 +2879,52 @@ $ --classselect warrior --classstart --map training-dungeon-two --frenzycheck
 截图里人物已转向目标侧挥砍；反向 `west east` 同理。`--attackanimcheck`、
 `--dualcheck`、`--encountercheck` 与域测试 324 项不回归。
 
+## 连打的「攻击模板」：三动作轮换（机制已证实，内容未还原）
+
+用户指出的「连续平 A 时平 A 动画不一样」在原包引擎里找到了确切实现，
+在 `CHAR_SetAction`（libgame.so 0x9cd88）：
+
+```
+0009ce12  bl 0x95800   ; CHAR_IsDefaultAttack(char, 动作id) —— 是普攻才继续
+0009ce7e  ldrh r3,[r4,#0x24c]   ; 上一次动作的 id
+0009ce80  subs r3,#5
+0009ce84  cmp  r3,#2            ; 上一次 ∈ {5,6,7}？
+0009ce88  ldrsb r0,[r4,#8]      ; 连击槽（byte @8）
+0009ce8e  bl  0x124100          ; 连击槽 = (连击槽+1) % 3
+0009cea0  cmp  r3,#1 → 查动作 6 ; 槽 1
+0009cea4  cmp  r3,#2 → 查动作 7 ; 槽 2
+0009cea8  默认      → CHAR_GetDefaultAttack（动作 5，按武器查）
+```
+
+也就是说**连续普攻在三个攻击动作（5→6→7）之间轮换**，被打断（上一次动作不是
+5/6/7）就归零回动作 5。三个动作在 ACTUNIT 表里是三条独立记录（[5]/[6]/[7]），
+各有自己的参数与动画引用（动画对 [447,448]／[449,450]／[451,452]）。内容侧的旁证：
+怪物普攻规则名 `monster-melee-cycle-11-strike-4`／`…-variant-2`（无刀光）／
+`…-variant-3`（换 sword-swing 细弧）——同一形状的三份模板，正是连击槽 0/1/2。
+另外同函数里还有两条覆盖分支：双持掷中 → 动作 0x13，属性 0x42 掷中 → 动作 0x70
+（这两条已按 `--dualcheck`／`--frenzycheck` 的口径接过）。
+
+**缺口**：内容管线只把模板 1（每个武器一组 cycle/strike/swing + 一套动作）导进了
+`wardrobe.attacks`；模板 2/3 的节奏、刀光与动画帧区间还锁在 `game.dat` 的
+ACTUNIT／ACTDATABASE 与 `i_player.dat` 里没有解出。已核对线索：
+
+- ACTUNIT 记录（21 字节）：动画引用固定在 @7/@9 两个 u16（动作 5/6/7 =
+  [447,448]／[449,450]／[451,452]，全表严格成对递增）；@2/@4 的字段映射与
+  怪物名里的 cycle/strike 对不上（u16@2 分布 0/11/5/9/4/14/12/10，无 13/15/20），
+  还需找锚点。
+- `i_player.dat` 不是 game.dat 式容器，自带头部；`wardrobe.json` 只导出了被
+  引用的姿态。**姿态 id 区间的缺口与三模板位置吻合**：双手剑普攻是
+  pose-4073/4074/4075（南/西/北），紧随其后的 **4076-4084（整整 3 组×3 朝向）
+  没有导出**——正是模板 2/3 动画的头号候选；长剑（3992-3994）后面也缺
+  3995-4000、4004-4009 两组。
+- 下一步：解 i_player.dat 的姿态表，把缺口姿态按 `CostumePose` 格式提出来；
+  再以怪物名为锚点解 ACTUNIT 的 cycle/strike 字段，拼出模板 2/3 的
+  `BasicAttackDefinition`。
+
+在内容还原之前**不做近似实现**（不猜帧区间），以免引入与原版不符的表现。
+#91 的「出手转向目标」是 `CHAR_BeginAction` 里独立存在的引擎行为
+（每次动作起步都按目标坐标 SetDirection），与本条无关，予以保留。
+
 ## 待迁移（按依赖顺序）
 
 0. **多层人物片段、增益着色、换装外观、舞台演员换装、world-object 都已完成**
