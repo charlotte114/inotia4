@@ -80,9 +80,9 @@ public sealed class ContentLoader
 	/// <summary>
 	/// GM 调试现场表（原版 <c>content.storyDebug()</c> 的独立产物通道）：
 	/// <c>content/debug/start.json</c>，只有 GM 模式才该读。形状校验与跨文件
-	/// 引用校验都在 <see cref="Story.StoryDebugCatalog.Parse"/> 一并完成。
+	/// 引用校验都在 <see cref="InotiaStory.Domain.Story.StoryDebug.Parse"/> 一并完成。
 	/// </summary>
-	public Story.StoryDebugCatalog StoryDebug
+	public StoryDebugCatalog StoryDebug
 	{
 		get
 		{
@@ -95,7 +95,7 @@ public sealed class ContentLoader
 				CommentHandling = JsonCommentHandling.Skip,
 			});
 
-			return Story.StoryDebugCatalog.Parse(document.RootElement);
+			return InotiaStory.Domain.Story.StoryDebug.Parse(document.RootElement);
 		}
 	}
 
