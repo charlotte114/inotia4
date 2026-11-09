@@ -16593,7 +16593,12 @@ public partial class WorldScene : Node2D
     /// </summary>
     private void PlayStage(JsonElement item)
     {
-        var mapId = StoryType.Text(item, "map");
+        // mapFromWorld：舞台用的就是「玩家当前所在的那张图」，`map` 字段在这种情况下只是
+        // 原版导出的占位（event-9 写着 shadow-camp 但玩家其实在 shadow-hall）。
+        // 原版 story-presenter.ts:206：`declaration.mapFromWorld ? current?.map ?? world.map.id : declaration.map`。
+        // 不认这个标记，剧情会把玩家从礼堂拽到营地的舞台上、收尾再提交过去——于是回不来。
+        var declared = StoryType.Text(item, "map");
+        var mapId = StoryType.Bool(item, "mapFromWorld") && _map is not null ? _map.Id : declared;
         if (mapId.Length > 0 && mapId != _stage.StageMapId)
         {
             var x = StoryType.Float(item, "x", _position.X);
