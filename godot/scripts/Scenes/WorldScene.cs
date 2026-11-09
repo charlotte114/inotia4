@@ -4375,13 +4375,18 @@ public partial class WorldScene : Node2D
 
         var totalActive = catalog.Skills.Count(pair => pair.Value.Action is not null);
         GD.Print($"[skillplaycheck] 职业 {_classId}：主动技能 {skillIds.Count}/{totalActive}，" +
-                 $"受理 {started}，拒绝 {rejected.Count}，失败 {failures.Count}");
-        foreach (var entry in rejected) GD.Print($"[skillplaycheck]   拒绝 {entry}");
+                 $"受理并跑完 {started}，拒绝 {rejected.Count}，失败 {failures.Count}");
+        foreach (var entry in rejected) GD.PrintErr($"[skillplaycheck]   未实放 {entry}");
         foreach (var entry in failures) GD.PrintErr($"[skillplaycheck]   失败 {entry}");
         if (skillIds.Count < totalActive)
             GD.Print($"[skillplaycheck] 其余 {totalActive - skillIds.Count} 门属于别的职业，换 --class 再冒烟一次");
 
-        var ok = failures.Count == 0;
+        // 「每技能实放一次」是票面的验收原话：**每一门都必须真的被受理并跑完**。
+        // 被拒（哪怕是 no-target 这种正常理由）也说明这一门没验到，算失败——
+        // 否则「9 门全被拒」也会打印通过，冒烟就白跑了。
+        var ok = failures.Count == 0 && rejected.Count == 0 && started == skillIds.Count;
+        if (!ok) GD.PrintErr($"[skillplaycheck] 未达成「每门都实放一次」：本职业共 {skillIds.Count} 门，" +
+                             $"实放 {started}，拒绝 {rejected.Count}");
         GD.Print(ok ? "[skillplaycheck] 通过" : "[skillplaycheck] 失败");
         GetTree().Quit(ok ? 0 : 1);
     }
@@ -11179,7 +11184,6 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// <summary>
     /// 队员被敌对单位接战就累加连续受击计数（原版 <c>attackContact</c> 派发前那一步）。
     /// 普攻与技能两条接触路径共用它，保证只有一处口径。
     ///
@@ -12885,7 +12889,8 @@ public partial class WorldScene : Node2D
             var ally = _allies.FirstOrDefault(entry => entry.MemberId == ControlledId);
             var member = _party?.Get(ControlledId);
             if (ally is null || member is null) return "unavailable";
-            // 伙伴没有快捷栏装配表（IsEquipped 只在主角配置上）：学过就能放，记为差异。
+            // 伙伴只查「学过没有」——原版的 isEquipped 检查只对主角生效
+            // （world-combat.ts:2299 那个 `controlledId==='player'` 的短路），不是漏写。
             var memberLevel = member.Skills.Draft(catalog, member.ClassId).LevelOf(skillId);
             if (memberLevel < 1) return "not-equipped";
             var memberPlayback = new SkillPlayback(skillId, definition.Action, memberLevel);
