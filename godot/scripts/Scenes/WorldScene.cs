@@ -9667,8 +9667,8 @@ public partial class WorldScene : Node2D
         if (held && !_attackHeld)
         {
             _autoAttack.Engage();
-            // 原版按下攻击先锁定当前选中目标（focusSelected）：没有选中就回到跟随被控者。
-            FocusEnemy(CombatRuntime.SelectedTargetId(ControlledId));
+            // 原版按下攻击先走 focusSelected：有选中目标就锁他，否则回到跟随被控者。
+            FocusSelected();
             PlayerAttack();
         }
         _attackHeld = held;
@@ -10880,6 +10880,32 @@ public partial class WorldScene : Node2D
         foreach (var ally in _allies)
             if (ally.MemberId != ControlledId) ally.Ai.Cancel();
         if (ControlledId != PlayerCombatId) _heroAi?.Cancel();
+    }
+
+    /// <summary>
+    /// 按下攻击时的锁定（原版 <c>focusSelected</c>）：有选中目标就锁他，
+    /// 否则回到跟随被控者——解除锁定并撤掉被控者当前动作（<c>cancel(false)</c>：
+    /// 收起动作但不撤特效，与原版两个参数的次序一致）。
+    /// </summary>
+    private void FocusSelected()
+    {
+        if (CombatRuntime.SelectedTargetId(ControlledId) is { Length: > 0 } target)
+        {
+            FocusEnemy(target);
+            return;
+        }
+
+        FocusEnemy(null);
+        CombatRuntime.CancelAndClearTarget(ControlledId);
+    }
+
+    /// <summary>
+    /// 队员被敌对单位接战就累加连续受击计数（原版 <c>attackContact</c> 派发前那一步）。
+    /// 普攻与技能两条接触路径共用它，保证只有一处口径。
+    /// </summary>
+    private void CountPartyHit(string casterId, string targetId)
+    {
+        if (IsPartyMember(targetId) && !IsPartyMember(casterId)) _damageCount++;
     }
 
     /// <summary>目标从场上消失就撒手（原版 removeEnemy／destroyEnemy 里 focusTargetId===key 的那一清）。</summary>
@@ -12611,7 +12637,7 @@ public partial class WorldScene : Node2D
     public void NotifySkillContact(AttackContact contact)
     {
         // 技能命中的接战同样计数（原版 attackContact 在技能分支之前累加）。
-        if (IsPartyMember(contact.TargetId) && !IsPartyMember(contact.CasterId)) _damageCount++;
+        CountPartyHit(contact.CasterId, contact.TargetId);
         var target = FindEnemy(contact.TargetId);
         target?.Ai?.OnContact(contact.CasterId, contact.TargetId);
     }
@@ -12994,7 +13020,7 @@ public partial class WorldScene : Node2D
         {
             RecordSummonContact(casterId, targetId);
             // 连续受击计数在派发之前累加（原版 attackContact）：第 3 次受击当帧就能满足延迟档门槛。
-            if (IsPartyMember(targetId) && !IsPartyMember(casterId)) _damageCount++;
+            CountPartyHit(casterId, targetId);
             // 被打到的怪立刻知道（原版 attackContact 里 controller?.onContact）。
             if (FindEnemy(targetId) is { } hitEnemy && !hitEnemy.Dead)
             {

@@ -237,6 +237,16 @@ public sealed class CombatRuntime
         if (_controllers.TryGetValue(actorId, out var controller)) controller.Cancel(false, false);
     }
 
+    /// <summary>
+    /// 撤掉动作并清掉选中目标、不撤特效（原版 <c>controller.cancel(false)</c>，
+    /// 即 <c>cancel(clearEffects=false, clearTarget=true)</c>）：跟随时解除锁定用这一条，
+    /// 与 <see cref="CancelAttack"/>（保留目标）语义不同，别混用。
+    /// </summary>
+    public void CancelAndClearTarget(string actorId)
+    {
+        if (_controllers.TryGetValue(actorId, out var controller)) controller.Cancel(false, true);
+    }
+
     /// <summary>只读动作阶段（原版 <c>actionState()</c>），没有控制器时按 idle。</summary>
     public CombatState ActionState(string actorId) =>
         _controllers.TryGetValue(actorId, out var controller) ? controller.ActionState() : CombatState.Idle;

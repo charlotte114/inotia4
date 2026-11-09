@@ -3185,3 +3185,13 @@ $ --classselect warrior --classstart --map training-dungeon-two --frenzycheck
 此前已接（2026-11-03 两轮）：时钟／冷却／恢复相位进会话并存档往返、召唤物重建与实时站位、frenzyAnimations 进存档。本轮之后差异组 2 的「部分 JSON 形状也不同」收口：世界快照的战斗部分与原版逐字段同义（summonGroups 在 Godot 侧按 summonedBy 现推，属实现差别）。
 
 验证：新增 `tests/godot-combat-snapshot.test.ts`（prepareCombatRestore ↔ Validate+Stationaryize 判定与静止化效果逐例一致，9 场景；JSON 键名与原版同名）；2026-11-03 写毕但漏提交的 `tests/godot-combat-clock.test.ts` 入库（时钟逐帧／冷却形状／非法状态 3 用例）；C# 域自检 324 条全绿；`tsc --noEmit` 通过；`godot build` 0 错误。
+
+**为什么没动存档版本号**：`focusTargetId`／`damageCount` 是 TS 侧 `WorldCombatState` 早已定义、Godot 侧此前漏写的两个字段，
+不是新结构；旧档缺这两项时反序列化为 `null`，恢复成「没锁定任何人、受击计数 0」——正是旧档应有的语义。
+`SaveFormat` 保持不动，与 2026-11-03 那批（`combatClock`／`cooldowns`／`resourceRecovery` 加账不加版）同一口径。
+若将来真正新增「旧档无法解释」的结构，才按 AGENTS.md 双侧加版并补升级链。
+
+**复审后补的一条语义**：按下攻击走 `FocusSelected`（原版 `focusSelected`）——有选中目标就锁定，
+否则解除锁定并把被控者的动作撤掉但不撤特效（`cancel(false)` = `cancel(clearEffects:false, clearTarget:true)`）。
+运行时为此补了 `CombatRuntime.CancelAndClearTarget`；原有的 `CancelAttack` 是 `cancel(false,false)`（保留目标），
+两者语义不同，不要混用。
