@@ -506,6 +506,9 @@ public partial class WorldScene : Node2D
     {
         if (_map is null || _player is null) return;
         if (_loadingWorld || _storyPlaying || _defeated || _defeatPanel is { IsOpen: true }) return;
+        // 锁定了攻击目标就不收拢（原版 settleFriendlyUnitsAroundHero 开头的 focusTargetId 早退）：
+        // 正在打的这一场没结束，伙伴不该被拉回主角身边。
+        if (_focusTargetId is not null) return;
         if (!CanControl() || _pendingDefeats.Count > 0) return;
 
         foreach (var ally in _allies.ToList())
@@ -657,6 +660,9 @@ public partial class WorldScene : Node2D
 
         ClearMemberLimits(id);
         Conditions.Remove(id);
+
+        // 锁定的目标倒了就撒手（原版 memberDefeated 里 focusTargetId===id 的那一清）。
+        if (_focusTargetId == id) _focusTargetId = null;
 
         if (id == PlayerCombatId)
         {
@@ -909,6 +915,7 @@ public partial class WorldScene : Node2D
 
         _wipeoutPosition = null;
         _defeated = false;
+        _focusTargetId = null;
         if (!party.Alive(party.ControlledId) && party.LivingIds.Count > 0)
             party.SwitchControl(party.LivingIds[0]);
         SyncControlled();
@@ -925,6 +932,7 @@ public partial class WorldScene : Node2D
         ReviveMember(id, origin);
         _wipeoutPosition = null;
         _defeated = false;
+        _focusTargetId = null;
         if (!_party.Alive(_party.ControlledId) && _party.LivingIds.Count > 0)
             _party.SwitchControl(_party.LivingIds[0]);
         SyncControlled();
@@ -971,6 +979,7 @@ public partial class WorldScene : Node2D
 
         // 剧本的败北分支把人救回来了：战斗重新开盘。
         _defeated = false;
+        _focusTargetId = null;
         foreach (var id in _fallen.ToList())
             if (MemberHealth(id) > 0) ReviveMember(id);
         SyncControlled();
@@ -1017,6 +1026,7 @@ public partial class WorldScene : Node2D
         _defeated = false;
         _defeatPending = false;
         _fallen.Clear();
+        _focusTargetId = null;
         foreach (var tween in _deathTweens.Values) tween.Kill();
         _deathTweens.Clear();
         _partyDefeatWork.Clear();
@@ -1082,6 +1092,7 @@ public partial class WorldScene : Node2D
         CancelEnemyAction(enemy);
         _enemies.Remove(enemy);
         _threat?.RemoveActor(enemy.CombatId);
+        ForgetFocusedEnemy(enemy.CombatId);
         enemy.QueueFree();
     }
 
@@ -1221,14 +1232,15 @@ public partial class WorldScene : Node2D
 
         public Combatant? Leader() => scene.FindCombatant(PlayerCombatId);
 
-        public string? FocusTarget() => null;
+        public string? FocusTarget() => scene._focusTargetId;
 
-        public bool InCombat() => scene.SummonAwareness.InCombat(scene.SummonNow);
+        public bool InCombat() =>
+            scene._focusTargetId is not null || scene.SummonAwareness.InCombat(scene.SummonNow);
 
         public CounterattackMode Counterattack() =>
             (CounterattackMode)Math.Clamp(scene._party?.Counterattack(memberId) ?? 2, 0, 2);
 
-        public int DamageCount() => 0;
+        public int DamageCount() => scene._damageCount;
 
         public Rect NavigationBounds() => scene._grid.Bounds;
 
@@ -1331,15 +1343,16 @@ public partial class WorldScene : Node2D
 
         public Combatant? Leader() => scene.FindCombatant(scene.ControlledId);
 
-        public string? FocusTarget() => null;
+        public string? FocusTarget() => scene._focusTargetId;
 
-        /// <summary>整队是否在战斗：与伙伴端口同一份战术观察（原版 awareness.inCombat）。</summary>
-        public bool InCombat() => scene.SummonAwareness.InCombat(scene.SummonNow);
+        /// <summary>整队是否在战斗：锁定目标也算（原版 awareness.inCombat 的调用方带上 focusTargetId）。</summary>
+        public bool InCombat() =>
+            scene._focusTargetId is not null || scene.SummonAwareness.InCombat(scene.SummonNow);
 
         public CounterattackMode Counterattack() =>
             (CounterattackMode)Math.Clamp(scene._party?.HeroCounterattack ?? 2, 0, 2);
 
-        public int DamageCount() => 0;
+        public int DamageCount() => scene._damageCount;
 
         public void FollowPath(Func<Vec2?> nextWaypoint) => scene._heroFollow = nextWaypoint;
 
@@ -8152,6 +8165,9 @@ public partial class WorldScene : Node2D
             Threat = _threat?.CaptureState(),
             Party = [],
             Enemies = [],
+            // 锁定目标与受击计数进世界快照（原版 WorldCombatState.focusTargetId／damageCount）。
+            FocusTargetId = _focusTargetId,
+            DamageCount = _damageCount,
         };
 
         // 队伍成员：主角记落点，伙伴记落点 + AI（跟随目标、反击记仇、寻路余路）。
@@ -8669,6 +8685,9 @@ public partial class WorldScene : Node2D
         _defeated = false;
         _defeatPending = false;
         _wipeoutPosition = null;
+        // 换图/重建等于新建一份世界战斗：锁定目标与受击计数也一并归零（原版世界战斗整体重建）。
+        _focusTargetId = null;
+        _damageCount = 0;
 
         SyncAllies();
 
@@ -8862,6 +8881,11 @@ public partial class WorldScene : Node2D
         // 条件与仇恨（原版 conditions.restoreState／threat.restoreState 整份替换）。
         if (state.Conditions is { } conditions) Conditions.RestoreState(conditions);
         if (state.Threat is { } threat) ThreatSystem.RestoreState(threat);
+
+        // 锁定目标与受击计数（原版 restoreState 里 focusTargetId=state.focusTargetId、damageCount=??0；
+        // 直接赋值，不走 FocusEnemy 的撤寻路副作用）。
+        _focusTargetId = state.FocusTargetId;
+        _damageCount = state.DamageCount ?? 0;
 
         // 队伍成员：主角的落点由 LoadMap 处理好了；伙伴按存档位置归位并恢复 AI。
         // 换图后伙伴节点要等签名比对重建，这里先显式拉起来再铺位置。
@@ -9643,6 +9667,8 @@ public partial class WorldScene : Node2D
         if (held && !_attackHeld)
         {
             _autoAttack.Engage();
+            // 原版按下攻击先锁定当前选中目标（focusSelected）：没有选中就回到跟随被控者。
+            FocusEnemy(CombatRuntime.SelectedTargetId(ControlledId));
             PlayerAttack();
         }
         _attackHeld = held;
@@ -9656,6 +9682,8 @@ public partial class WorldScene : Node2D
         _session.AdvanceCombatFrames(deltaMs, frame =>
         {
             Conditions.Update(CombatClock.LogicFrameMs, ApplyPeriodicTick);
+            // 锁定的目标不可瞄准（隐身等）就撒手（原版 advanceCombatFrames 回调里 focusTargetId 的那一清）。
+            if (_focusTargetId is { } focus && !Conditions.CanTarget(focus)) _focusTargetId = null;
             // 状态到期可能改变容量；让角色卡恢复到当前仍生效的上限。
             foreach (var id in ActivePartySlots())
             {
@@ -9693,6 +9721,9 @@ public partial class WorldScene : Node2D
                 if (enemy.SummonAi is null) enemy.Ai?.Step();
             }
 
+            // 全队都打出过伤害后受击计数清零（原版 partyFullyEngaged → damageCount=0）。
+            if (PartyFullyEngaged()) _damageCount = 0;
+
             ObserveSummonCombat();
 
             foreach (var enemy in _enemies.ToList())
@@ -9716,6 +9747,7 @@ public partial class WorldScene : Node2D
                 if (_summonsByOwner.TryGetValue(enemy.SummonedBy ?? "", out var list)) list.Remove(enemy.CombatId);
                 CancelEnemyAction(enemy);
                 _enemies.Remove(enemy);
+                ForgetFocusedEnemy(enemy.CombatId);
                 enemy.QueueFree();
             }
 
@@ -10825,6 +10857,58 @@ public partial class WorldScene : Node2D
     /// <summary>打出过正数伤害的角色（治疗选人按它放大评分；原版 dealtDamage）。</summary>
     private readonly HashSet<string> _dealtDamage = [];
 
+    /// <summary>
+    /// 当前锁定的攻击目标（原版 world-combat.focusTargetId）：按下攻击时锁到当前选中目标，
+    /// 目标消失／不可瞄准／团灭与复活收尾时清空；进世界快照（原版 WorldCombatState.focusTargetId）。
+    /// </summary>
+    private string? _focusTargetId;
+
+    /// <summary>
+    /// 连续受击计数（原版 damageCount，即 PLAYER_nDamageCount）：队员被非队伍单位命中时累加，
+    /// 在场上阵成员全部打出过伤害后清零；延迟档自动反击据此转入战斗。进世界快照。
+    /// </summary>
+    private int _damageCount;
+
+    /// <summary>
+    /// 锁定/解除攻击目标（原版 <c>world-combat.focusTarget</c>）：待击倒名单里的目标不收；
+    /// 锁定或解除都撤掉旧寻路（被控者除外，他此刻是玩家的手）。
+    /// </summary>
+    private void FocusEnemy(string? key)
+    {
+        if (key is not null && _pendingDefeats.Contains(key)) return;
+        _focusTargetId = key;
+        foreach (var ally in _allies)
+            if (ally.MemberId != ControlledId) ally.Ai.Cancel();
+        if (ControlledId != PlayerCombatId) _heroAi?.Cancel();
+    }
+
+    /// <summary>目标从场上消失就撒手（原版 removeEnemy／destroyEnemy 里 focusTargetId===key 的那一清）。</summary>
+    private void ForgetFocusedEnemy(string key)
+    {
+        if (_focusTargetId == key) _focusTargetId = null;
+    }
+
+    /// <summary>
+    /// 一名队员是否属于「队伍」账（原版 memberOf）：主角与上阵伙伴都算，
+    /// 受击计数与锁定目标的方向判定都用它。
+    /// </summary>
+    private bool IsPartyMember(string id) => id == PlayerCombatId || _party?.Get(id) is not null;
+
+    private bool IsPartyMemberAlive(string id) =>
+        id == PlayerCombatId ? _playerHealth > 0 : _party?.Alive(id) ?? true;
+
+    /// <summary>
+    /// 原版 PARTY_IsCombatAll：在场上阵成员（含主角）全部打出过伤害。
+    /// 满足时受击计数清零——全队都还手了，「被打几下才反击」的延迟档就该归位。
+    /// </summary>
+    private bool PartyFullyEngaged()
+    {
+        var living = new List<string> { PlayerCombatId };
+        living.AddRange(_allies.Select(ally => ally.MemberId));
+        var alive = living.Where(IsPartyMemberAlive).ToList();
+        return alive.Count > 0 && alive.All(id => _dealtDamage.Contains(id));
+    }
+
     /// <summary>一个技能单元落到一个目标身上的结算（原版 <c>skillUnit</c>）。</summary>
     public SkillUnitOutcome SkillUnit(SkillUnitHit hit)
     {
@@ -11435,7 +11519,7 @@ public partial class WorldScene : Node2D
         : EnemyPort(scene, enemy), IFriendlySummonPort
     {
         public SummonTactics Tactics() =>
-            scene.SummonAwareness.Tactics(ownerId, scene.ActivePartySlots());
+            scene.SummonAwareness.Tactics(ownerId, scene.ActivePartySlots(), scene._focusTargetId);
 
         public bool TryRecall() => scene.TryRecallSummon(enemy);
 
@@ -11636,7 +11720,7 @@ public partial class WorldScene : Node2D
     {
         var enemy = TargetOnMap(CombatRuntime.SelectedTargetId(ControlledId))
                     ?? TargetOnMap(PartySelectedTarget())
-                    ?? TargetOnMap(SummonAwareness.Tactics(ControlledId, ActivePartySlots())
+                    ?? TargetOnMap(SummonAwareness.Tactics(ControlledId, ActivePartySlots(), _focusTargetId)
                         .EngagedTargetIds.FirstOrDefault());
         return enemy is null ? null : TargetStatusOf(enemy, _mapRoster, _hero?.Level ?? 1);
     }
@@ -12526,6 +12610,8 @@ public partial class WorldScene : Node2D
     /// </summary>
     public void NotifySkillContact(AttackContact contact)
     {
+        // 技能命中的接战同样计数（原版 attackContact 在技能分支之前累加）。
+        if (IsPartyMember(contact.TargetId) && !IsPartyMember(contact.CasterId)) _damageCount++;
         var target = FindEnemy(contact.TargetId);
         target?.Ai?.OnContact(contact.CasterId, contact.TargetId);
     }
@@ -12907,6 +12993,8 @@ public partial class WorldScene : Node2D
         _hits.Run(() =>
         {
             RecordSummonContact(casterId, targetId);
+            // 连续受击计数在派发之前累加（原版 attackContact）：第 3 次受击当帧就能满足延迟档门槛。
+            if (IsPartyMember(targetId) && !IsPartyMember(casterId)) _damageCount++;
             // 被打到的怪立刻知道（原版 attackContact 里 controller?.onContact）。
             if (FindEnemy(targetId) is { } hitEnemy && !hitEnemy.Dead)
             {
@@ -13105,6 +13193,7 @@ public partial class WorldScene : Node2D
         CancelEnemyAction(enemy);
         _enemies.Remove(enemy);
         _threat?.RemoveActor(enemy.CombatId);
+        ForgetFocusedEnemy(enemy.CombatId);
         // 全场控制器把这只怪从目标与记忆里摘掉（原版 destroyEnemy 的 targetRemoved 广播）。
         foreach (var other in _enemies)
         {
@@ -13580,6 +13669,8 @@ public partial class WorldScene : Node2D
         ClearPlaybacks();
         _enemies.Clear();
         _threat?.Clear();
+        _focusTargetId = null;
+        _damageCount = 0;
         SpawnArena();
         GD.Print("[arena] 主角倒下，已重置");
     }
@@ -14199,6 +14290,7 @@ public partial class WorldScene : Node2D
                 CancelEnemyAction(enemy);
                 _enemies.Remove(enemy);
                 _threat?.RemoveActor(enemy.CombatId);
+                ForgetFocusedEnemy(enemy.CombatId);
                 enemy.QueueFree();
                 removed.Add(enemy.SpawnKey!);
                 GD.Print($"[enemies] 剧情移除 {enemy.EnemyInfo.Id}（{enemy.SpawnKey}）");
@@ -14282,6 +14374,7 @@ public partial class WorldScene : Node2D
         CancelEnemyAction(enemy);
         _enemies.Remove(enemy);
         _threat?.RemoveActor(enemy.CombatId);
+        ForgetFocusedEnemy(enemy.CombatId);
         var tween = CreateTween();
         tween.TweenProperty(enemy, "modulate:a", 0f, 0.45f);
         tween.TweenCallback(Callable.From(enemy.QueueFree));

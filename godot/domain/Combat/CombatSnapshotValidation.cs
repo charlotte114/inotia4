@@ -170,6 +170,12 @@ public static class CombatSnapshotValidation
     /// </summary>
     public static void Stationaryize(WorldSnapshotState state)
     {
+        // 原版 prepareCombatRestore 末尾：锁定的目标不在场上（成员或敌人）就静默丢掉，
+        // 不拒整份快照——旧档、内容改版后的档都可能带着一个已经不存在的目标。
+        if (state.FocusTargetId is { Length: > 0 } focus &&
+            state.Party.All(saved => saved.Id != focus) && state.Enemies.All(saved => saved.Id != focus))
+            state.FocusTargetId = null;
+
         foreach (var saved in state.Party)
         {
             if (saved?.Ai is not { } ai) continue;

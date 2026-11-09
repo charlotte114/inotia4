@@ -3171,3 +3171,17 @@ $ --classselect warrior --classstart --map training-dungeon-two --frenzycheck
 
 验证：两份新对拍全绿；C# 域自检 324 条全绿（伙伴落点两条用例走的就是新 `Scan`）；
 `tsc --noEmit` 通过；`godot-collision-boundary`／`godot-movement-speed`／`godot-water-tile` 复跑全绿。
+
+## 本轮：战斗续存收尾——锁定目标与受击计数入世界快照（规格票04）
+
+差异组 2 评审记录里「仍未接」的世界快照 JSON 形状，这一轮收口：
+
+| 原版 | 这里 | 说明 |
+| --- | --- | --- |
+| `WorldCombatState.focusTargetId` | `WorldSnapshotState.FocusTargetId` + `WorldScene._focusTargetId` | 按下攻击锁定当前选中目标（原版 focusSelected）；目标死亡／剧情移除／召唤到期／不可瞄准／团灭与复活收尾时清空；伙伴 AI 端口与召唤战术传入真值；校验对「不在场上的目标」静默丢弃（原版 prepareCombatRestore 同款） |
+| `WorldCombatState.damageCount` | `WorldSnapshotState.DamageCount` + `WorldScene._damageCount` | 队员被非队伍单位命中 +1（普攻与技能接触都在派发前累加）；全队打出过伤害（PARTY_IsCombatAll）后清零；AI 端口返回真值——延迟档自动反击（PartyAi.CounterattackReady）此前恒读 0 |
+| `settleFriendlyUnitsAroundHero` 的 focusTargetId 早退 | `SettleFriendlyUnitsAroundHero` | 锁定目标期间不收拢 |
+
+此前已接（2026-11-03 两轮）：时钟／冷却／恢复相位进会话并存档往返、召唤物重建与实时站位、frenzyAnimations 进存档。本轮之后差异组 2 的「部分 JSON 形状也不同」收口：世界快照的战斗部分与原版逐字段同义（summonGroups 在 Godot 侧按 summonedBy 现推，属实现差别）。
+
+验证：新增 `tests/godot-combat-snapshot.test.ts`（prepareCombatRestore ↔ Validate+Stationaryize 判定与静止化效果逐例一致，9 场景；JSON 键名与原版同名）；2026-11-03 写毕但漏提交的 `tests/godot-combat-clock.test.ts` 入库（时钟逐帧／冷却形状／非法状态 3 用例）；C# 域自检 324 条全绿；`tsc --noEmit` 通过；`godot build` 0 错误。

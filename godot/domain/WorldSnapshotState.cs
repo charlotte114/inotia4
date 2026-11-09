@@ -33,6 +33,18 @@ public sealed class WorldSnapshotState
     [JsonPropertyName("enemies")] public List<WorldEnemySaved> Enemies { get; set; } = [];
 
     /// <summary>
+    /// 当前锁定的攻击目标（原版 <c>WorldCombatState.focusTargetId</c>）：点选敌人或按下攻击时锁定，
+    /// 目标消失／不可瞄准／团灭时清空；不在场上时读档静默丢弃，不拒整份快照。
+    /// </summary>
+    [JsonPropertyName("focusTargetId")] public string? FocusTargetId { get; set; }
+
+    /// <summary>
+    /// 连续受击计数（原版 <c>damageCount</c>，即 <c>PLAYER_nDamageCount</c>）：队伍成员被非队伍单位
+    /// 命中时累加，在场上阵成员全部打出过伤害后清零；延迟档自动反击据此转入战斗。
+    /// </summary>
+    [JsonPropertyName("damageCount")] public int? DamageCount { get; set; }
+
+    /// <summary>
     /// 本次进图掷出来的地图摆放（原版 <c>world.generatedEntities</c>）：出现判定的结果、
     /// 降级后的外观、泉水档位都在里面。带着它读档，宝箱不会换一批、泉水不会换一档。
     /// 旧档没有这一项，读档时按当前内容重掷（原版 33 版之前也是这个行为）。
