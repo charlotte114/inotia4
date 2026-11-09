@@ -4353,12 +4353,17 @@ run.Case("世界快照：掷骰结果、场景与音轨随存档往返", () =>
             ],
         },
         Audio = new StoryAudioSaved { Music = "bgm-camp" },
+        // 规格票 04：锁定目标与连续受击计数也在世界快照里（原版 WorldCombatState 同名两项）。
+        FocusTargetId = "enemy-7",
+        DamageCount = 3,
     };
 
     var json = JsonSerializer.SerializeToNode(state, SaveGameStore.JsonOptions)!.ToJsonString();
     run.True(json.Contains("\"generatedEntities\""), "掷骰结果进档");
     run.True(json.Contains("\"scene\""), "场景快照进档");
     run.True(json.Contains("\"audio\""), "音轨进档");
+    run.True(json.Contains("\"focusTargetId\""), "锁定目标进档");
+    run.True(json.Contains("\"damageCount\""), "受击计数进档");
 
     var read = JsonSerializer.Deserialize<WorldSnapshotState>(json, SaveGameStore.JsonOptions)!;
     run.Equal(1, read.GeneratedEntities?.Count ?? -1);
@@ -4367,7 +4372,14 @@ run.Case("世界快照：掷骰结果、场景与音轨随存档往返", () =>
     run.Equal("static", read.Scene!.Actors[0].Authority);
     run.Equal(0.5, read.Scene.Actors[0].Alpha ?? -1);
     run.Equal("bgm-camp", read.Audio?.Music);
+    run.Equal("enemy-7", read.FocusTargetId, "锁定目标读回来还是它");
+    run.Equal(3, read.DamageCount ?? -1, "受击计数读回来还是 3");
     run.True(read.HasWorld, "带场景的世界快照算「有世界内容」");
+
+    // 旧档没有这两项：反序列化为 null，恢复时按「没锁人、计数 0」——不必加存档版本号。
+    var legacy = JsonSerializer.Deserialize<WorldSnapshotState>(
+        "{\"location\":{\"map\":\"m\",\"x\":0,\"y\":0,\"facing\":\"south\"}}", SaveGameStore.JsonOptions)!;
+    run.True(legacy.FocusTargetId is null && legacy.DamageCount is null, "旧档两项缺失时为空");
 
     // 只有落点的旧格式占位不算内容，读档时不该触发恢复。
     run.False(new WorldSnapshotState().HasWorld);
