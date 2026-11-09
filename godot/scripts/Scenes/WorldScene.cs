@@ -13273,12 +13273,18 @@ public partial class WorldScene : Node2D
     /// 一次击杀的经验（原版 <c>calculateEnemy(...).experience</c> 与 <c>party.addExperience</c>）。
     /// 景物怪不发经验；击杀者不是主角时也不发（世界里暂时只有主角一方，召唤物未迁）。
     /// </summary>
+    /// <summary>
+    /// 这一击算不算队伍的战功（原版 <c>earnsExperience</c>）：队伍成员打的，或队伍成员的召唤物打的。
+    /// 伙伴击杀同样升级——只认主角会让伙伴白打一整场。
+    /// </summary>
+    private bool EarnsDefeatExperience(string? killerId) =>
+        killerId is not null &&
+        (IsPartyMember(killerId) ||
+         (FindEnemy(killerId)?.SummonedBy is { Length: > 0 } owner && IsPartyMember(owner)));
+
     private void GrantDefeatExperience(EnemyNode enemy, string? killerId)
     {
-        // 原版 earnsExperience：队伍成员打的，或队伍成员的召唤物打的，都算这一场战功。
-        var earnsExperience = killerId == PlayerCombatId ||
-                              (killerId is not null && FindEnemy(killerId)?.SummonedBy == PlayerCombatId);
-        if (!earnsExperience || _party is null) return;
+        if (!EarnsDefeatExperience(killerId) || _party is null) return;
         if (Drops.BreakableKindOf(enemy.EnemyInfo.Id) is not null) return;
 
         var heroLevel = _hero?.Level ?? 1;
