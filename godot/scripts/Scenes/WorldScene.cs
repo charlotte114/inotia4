@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
@@ -2040,6 +2040,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--settingscheck") >= 0) BeginSettingsCheck();
         if (Array.IndexOf(arguments, "--skillcheck") >= 0) RunSkillCheck();
         if (Array.IndexOf(arguments, "--skillplaycheck") >= 0) BeginSkillPlayCheck();
+        if (Array.IndexOf(arguments, "--enemycastcheck") >= 0) BeginEnemyCastCheck();
         if (Array.IndexOf(arguments, "--conditioncheck") >= 0) RunConditionCheck();
         if (Array.IndexOf(arguments, "--reactioncheck") >= 0) RunReactionCheck();
         if (Array.IndexOf(arguments, "--layercheck") >= 0) RunLayerCheck();
@@ -4431,6 +4432,110 @@ public partial class WorldScene : Node2D
             }
             if (!placed) break;
         }
+    }
+
+    /// <summary>
+    /// 自检：敌人会放技能（规格票 06 的另一半验收）。把带技能的怪逐只召到身边、
+    /// 把主角当靶子，只喂渲染帧，看它有没有真的放出技能、放完不炸。
+    ///
+    /// 判据与 <c>--skillplaycheck</c> 同口径：**异常与卡死才算失败**；
+    /// 释放条件没满足（如血量门槛）或站位不够的怪记为「没放」，不算失败但要列出来。
+    /// 需要一张有敌人的地图：<c>--enemycastcheck --map training-dungeon-two</c>。
+    /// </summary>
+    private async void BeginEnemyCastCheck()
+    {
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        EnsurePlayerCombat();
+        // 主角站着当靶子：免疫 + 满血，别在测完之前被围死。
+        SetInvincible(PlayerCombatId, true);
+
+        // 带技能的敌人定义；只取前若干种，够覆盖各类释放条件即可。
+        var withSkills = _loader.Battle.Enemies
+            .Where(definition => definition.Skills is { Count: > 0 })
+            .OrderBy(definition => definition.Id, StringComparer.Ordinal)
+            .Take(12)
+            .ToList();
+        if (withSkills.Count == 0)
+        {
+            GD.Print("[enemycastcheck] 内容里没有带技能的敌人");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var cast = 0;
+        var idle = new List<string>();
+        var failures = new List<string>();
+
+        foreach (var definition in withSkills)
+        {
+            // 清场后单独召一只，避免别的怪抢仇恨或替它把技能放掉。
+            foreach (var existing in _enemies.ToList()) KillEnemy(existing, null);
+            SetPlayerHealth(_hero?.Player.MaxHealth ?? 100);
+
+            EnemyNode? foe = null;
+            try
+            {
+                foe = SpawnEnemyForCheck(definition, new Vec2(_position.X + 24f, _position.Y));
+            }
+            catch (Exception error)
+            {
+                failures.Add($"{definition.Id} 召出失败：{error.GetType().Name}: {error.Message}");
+                continue;
+            }
+
+            // 释放条件里有血量门槛的，把它压到阈值以下（原版 hp-below-X 就是在低血时才放）。
+            var lowest = definition.Skills
+                .Select(skill => skill.ReleaseCondition)
+                .Where(condition => condition is { Length: > 0 })
+                .DefaultIfEmpty(null)
+                .FirstOrDefault();
+            if (lowest is not null && foe.Health > 1)
+                foe.RestoreHealth(Math.Max(1, foe.Fighter.MaxHealth * 20 / 100));
+
+            var played = false;
+            try
+            {
+                for (var frame = 0; frame < 600 && !played; frame += 1)
+                {
+                    await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+                    // 控制器进入攻击态或运行时有这只怪的动作，都算「放出来了」。
+                    played = foe.Ai?.CombatController.ActionState() == CombatState.Attacking ||
+                             CombatRuntime.ActionState(foe.CombatId) == CombatState.Attacking;
+                }
+            }
+            catch (Exception error)
+            {
+                failures.Add($"{definition.Id} 施放中抛异常：{error.GetType().Name}: {error.Message}");
+                continue;
+            }
+
+            if (played) cast += 1;
+            else idle.Add(definition.Id);
+        }
+
+        GD.Print($"[enemycastcheck] 带技能敌人 {withSkills.Count}，放出技能 {cast}，" +
+                 $"没放 {idle.Count}，失败 {failures.Count}");
+        if (idle.Count > 0) GD.Print($"[enemycastcheck]   没放：{string.Join("、", idle)}");
+        foreach (var entry in failures) GD.PrintErr($"[enemycastcheck]   失败 {entry}");
+
+        var ok = failures.Count == 0;
+        GD.Print(ok ? "[enemycastcheck] 通过" : "[enemycastcheck] 失败");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>自检用：按定义在指定点召一只敌人（不走地图名册，方便逐只验）。</summary>
+    private EnemyNode? SpawnEnemyForCheck(InotiaStory.Domain.Content.EnemyDefinition definition, Vec2 position)
+    {
+        var node = new EnemyNode { Name = definition.Id };
+        _entities.AddChild(node);
+        node.SetupEnemy(definition, _textures);
+        node.TeleportTo(new Vector2(position.X, position.Y));
+        node.Home = position;
+        _enemies.Add(node);
+        AttachEnemyCombat(node);
+        return node;
     }
 
     /// <summary>
