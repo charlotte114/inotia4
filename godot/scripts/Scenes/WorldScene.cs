@@ -14484,27 +14484,26 @@ public partial class WorldScene : Node2D
         var commands = _session.StoryWorld.PendingEnemyRemovals;
         if (commands.Count == 0) return;
 
-        var removed = new HashSet<string>();
-        foreach (var command in commands)
+        // 选人规则在域里（对拍能钉住它）：命令顺序、地图过滤、all 与跨命令去重。
+        var placed = _enemies
+            .Where(enemy => enemy.SpawnKey is not null)
+            .Select(enemy => new StoryEnemyRemovalRules.Placed(enemy.SpawnKey!, enemy.EnemyInfo.Id))
+            .ToList();
+        var selection = StoryEnemyRemovalRules.Select(_map.Id,
+            commands.Select(command => new StoryEnemyRemovalRules.Command(command.Map, command.EnemyId, command.All))
+                .ToList(), placed);
+
+        foreach (var key in selection)
         {
-            if (command.Map is { Length: > 0 } map && map != _map.Id) continue;
-
-            var matches = _enemies
-                .Where(enemy => enemy.SpawnKey is not null && !removed.Contains(enemy.SpawnKey) &&
-                                enemy.EnemyInfo.Id == command.EnemyId)
-                .ToArray();
-
-            foreach (var enemy in command.All ? matches : matches.Take(1))
-            {
-                _session.RemoveStoryEnemy(enemy.SpawnKey!);
-                CancelEnemyAction(enemy);
-                _enemies.Remove(enemy);
-                _threat?.RemoveActor(enemy.CombatId);
-                ForgetFocusedEnemy(enemy.CombatId);
-                enemy.QueueFree();
-                removed.Add(enemy.SpawnKey!);
-                GD.Print($"[enemies] 剧情移除 {enemy.EnemyInfo.Id}（{enemy.SpawnKey}）");
-            }
+            var enemy = _enemies.FirstOrDefault(entry => entry.SpawnKey == key);
+            if (enemy is null) continue;
+            _session.RemoveStoryEnemy(key);
+            CancelEnemyAction(enemy);
+            _enemies.Remove(enemy);
+            _threat?.RemoveActor(enemy.CombatId);
+            ForgetFocusedEnemy(enemy.CombatId);
+            enemy.QueueFree();
+            GD.Print($"[enemies] 剧情移除 {enemy.EnemyInfo.Id}（{enemy.SpawnKey}）");
         }
 
         _session.StoryWorld.ConsumeEnemyRemovals();
