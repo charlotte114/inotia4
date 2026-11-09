@@ -3196,21 +3196,21 @@ $ --classselect warrior --classstart --map training-dungeon-two --frenzycheck
 运行时为此补了 `CombatRuntime.CancelAndClearTarget`；原有的 `CancelAttack` 是 `cancel(false,false)`（保留目标），
 两者语义不同，不要混用。
 
-## 本轮：队伍战斗剩余规则收尾（规格票05）
+## 本轮：队伍战斗剩余规则收尾（规格票 05）
 
 差异组 3 的代码在 2026-11-03 那轮基本接完（PartyCombat／FrenzyAnimation／双持与狂气选择／collectMana），
 这一轮补对拍并修掉一个真缺口：
 
 - **伙伴击杀经验**（真缺口，已修）：`GrantDefeatExperience` 的战功判定原本只认
-  `killerId == PlayerCombatId`，而原版是「任意队伍成员或其召唤物」——
-  伙伴打死怪不升级、一场下来白打。现在走 `EarnsDefeatExperience`，
-  与 `IsPartyMember` 同一份口径。
-- **对拍沉淀**：新增 `tests/godot-party-combat.test.ts`
+  `killerId == PlayerCombatId`，而原版 `earnsExperience` 就是 `partySide(casterId)`——
+  主角一方（任意成员及其召唤物，含多层）打的都算。伙伴打死怪不升级、一场下来白打。
+  现直接复用既有的 `PartySideOf`，不再另写一份判定。**这条在场景层，只有引擎内验证，没有对拍。**
+- **对拍沉淀**：`tests/godot-party-combat.test.ts`
   （`partyCombatModifiers` ↔ `PartyCombat.PartyCombatModifiers` 15 例：六条装备口径、
   低血阈值 `floor(30%)` 临界两侧、0 与缺省不加、负值照加；`partyProcSucceeds` ↔
-  `PartyProcSucceeds` 逐点：1..999、严格小于、阈值 0／1000 两端）。
+  `PartyProcSucceeds` 逐点：1..999、严格小于、阈值 0／1000 两端）与
+  `tests/godot-frenzy-animation.test.ts`（`FrenzyAnimationMemory` 12 步：取值优先级、
+  换装只改已记过的、移除后可重新起算、快照裸二元组形状）。
 
-`FrenzyAnimationMemory`（`select`／`updateEquipment`／快照裸二元组）与
-`partyCombatModifiers` 的组装次序（职业被动在前、佣兵团技能在后）此前已逐行对齐并有引擎自检覆盖。
-
-验证：`godot-party-combat` 2 用例全绿；C# 域自检 324 条全绿；`tsc --noEmit` 通过；godot 工程 0 错误。
+验证：`godot-party-combat` 2 用例、`godot-frenzy-animation` 1 用例全绿；C# 域自检 324 条全绿；
+`tsc --noEmit` 通过；godot 工程 0 错误。
