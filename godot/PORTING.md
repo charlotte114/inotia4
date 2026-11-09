@@ -3159,11 +3159,15 @@ $ --classselect warrior --classstart --map training-dungeon-two --frenzycheck
 | `navigation-world.ts` 的 `scanNearest` | `NavigationWorld.Scan`（重写） | 全图半格步长、欧氏最近、行优先平局；起点可站先返回 |
 | `domain/party-placement.ts` 的 `choosePartyLanding` | `PartyPlacement.ChoosePartyLanding` | 新增对拍：六场景逐例同点，含走不进口袋按路径绕行的 Dijkstra 场景 |
 | `arcade-movement.ts` 的口径选择 + `constrain` 分轴推进 | `MovementSolver.Step` | 新增对拍：窄足底 13 例 + 整盒 9 例逐例同位移 |
+| `navigation-world.ts` 的 `canStand`（地形 + 占位） | `NavigationWorld.CanStandAt` | 新增对拍：逐点判定，覆盖同队互不挡、ghost 双向不挡、停用不挡、ghost 仍受地形 |
+| `terrainRoute` 的「标签为空退回精确搜索」分支 | `NavigationWorld.TerrainRoute` | 对齐原版兜底（16 像素瓦片下正常点总能挂上格点，此分支为防御性口径） |
 
-新增 `tests/godot-party-landing.test.ts`（队伍归位落点）与
+新增 `tests/godot-party-landing.test.ts`（队伍归位落点 + 动态身体占位）与
 `tests/godot-movement-solver.test.ts`（移动求解：窄足底/整盒两种口径）。
-对拍里的 TS 整盒口径用 `bodyTerrainFree`（同一份 `canStandInRect`）；
-「身体不压别人」那一半由物理分离负责，不在域求解器里，两边同口径。
+对拍里的 TS 整盒口径用 `bodyTerrainFree`（同一份 `canStandInRect`）；「身体不压别人」
+那一半不进移动求解器、由物理分离负责，但占位规则本身（同队/ghost/停用）有逐点对拍，
+两边域内合成方式一致（推进循环 × 可站谓词）。
+共用对拍支架（地图折叠、C# 输入 record 与地图重建）抽在 `tests/support/godot-domain.ts`。
 
 验证：两份新对拍全绿；C# 域自检 324 条全绿（伙伴落点两条用例走的就是新 `Scan`）；
 `tsc --noEmit` 通过；`godot-collision-boundary`／`godot-movement-speed`／`godot-water-tile` 复跑全绿。

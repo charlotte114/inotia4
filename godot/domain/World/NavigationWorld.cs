@@ -297,12 +297,17 @@ public sealed class NavigationWorld
 
         var fromLabels = LabelsAt(from);
         var toLabels = LabelsAt(to);
-        if (fromLabels.Count == 0 || toLabels.Count == 0) return false;
+        if (fromLabels.Count > 0 && toLabels.Count > 0)
+        {
+            foreach (var label in fromLabels)
+                if (toLabels.Contains(label)) return true;
 
-        foreach (var label in fromLabels)
-            if (toLabels.Contains(label)) return true;
+            return false;
+        }
 
-        return false;
+        // 极边缘或没有相邻网格点时退回精确搜索（原版同分支），仍加同一预算兜底；
+        // 16 像素瓦片下正常点总能挂到至少一个格点上，这条主要是防御性口径对齐。
+        return Pathfinding.Find(from, new ActorPathQuery(Bounds, TerrainFree, to), PlacementSearchBudget) is not null;
     }
 
     // ── 内部 ───────────────────────────────────────────────────────────────
