@@ -1,9 +1,0 @@
-{
-  "identity": {"uuid": "c71e025c-f4e8-41ac-a253-6e02457399cd"},
-  "tasks": {
-    "20261109-0841-62e0-实施-godot-移动与操控收尾票": {"category": "收尾实施", "created": "2026-11-09 08:41:00", "creator": "c71e025c-f4e8-41ac-a253-6e02457399cd", "creator_name": "和泉纱雾", "finished": null, "owner": "c71e025c-f4e8-41ac-a253-6e02457399cd", "owner_name": "和泉纱雾", "started": "2026-11-09 08:41:00", "status": "doing", "tags": ["迁移", "移动碰撞", "队伍归位"], "title": "实施 Godot 移动与操控收尾票", "updated": "2026-11-09 09:47:10", "worklog": "worklog/202611/09-0841-62e0-实施-godot-移动与操控收尾票.md"},
-    "20261109-0848-d1f0-建立任务台账记账规则": {"category": "开发规则", "created": "2026-11-09 08:48:05", "creator": "c71e025c-f4e8-41ac-a253-6e02457399cd", "creator_name": "和泉纱雾", "finished": null, "owner": "c71e025c-f4e8-41ac-a253-6e02457399cd", "owner_name": "和泉纱雾", "started": "2026-11-09 08:48:05", "status": "doing", "tags": ["台账", "文档"], "title": "建立任务台账记账规则", "updated": "2026-11-09 08:48:56", "worklog": "worklog/202611/09-0848-d1f0-建立任务台账记账规则.md"},
-    "20261109-1005-7dc5-实施战斗续存与会话票": {"category": "收尾实施", "created": "2026-11-09 10:05:09", "creator": "c71e025c-f4e8-41ac-a253-6e02457399cd", "creator_name": "和泉纱雾", "finished": null, "owner": "c71e025c-f4e8-41ac-a253-6e02457399cd", "owner_name": "和泉纱雾", "started": "2026-11-09 10:05:09", "status": "doing", "tags": ["迁移", "存档", "战斗时钟"], "title": "实施战斗续存与会话票", "updated": "2026-11-09 10:05:09", "worklog": "worklog/202611/09-1005-7dc5-实施战斗续存与会话票.md"}
-  },
-  "version": "20261022000000"
-}

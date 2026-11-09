@@ -130,10 +130,6 @@ npm run verify:apk                 # 校验 APK 产物
 
 ## Agent skills
 
-### 任务台账：每次更新都要记（硬性）
-
-本仓库任何一次改动都要在工作区根目录的 `ledger/`（任务台账）里留一条记录。有 `task-ledger` 插件的会话直接跑命令记账；没有该插件的 agent，先把这次改了什么写进 `ledger-inbox/`（一人一个 md 文件），回到 DSH 会话时再补进台账。规则、命令与模板见根目录 `TASK_LEDGER.md`。
-
 ### Issue tracker
 
 Issues and specs are local markdown files under `.scratch/` (one feature per directory; wayfinder maps under `.scratch/<effort>/`); deck tools write and read them. See `docs/agents/issue-tracker.md`.
