@@ -31,9 +31,11 @@ public sealed partial class StatusHud : Control
 
     /// <summary>
     /// 主角面板被点（原版 <c>world-scene.ts:388</c> 状态面板的 onFocus → <c>combat.focusSelected()</c>）：
-    /// 有选中目标就锁定他，否则回到跟随被控者。
+    /// 有选中目标就锁定他，否则回到跟随被控者。没接时是空操作、面板也不吃点击。
     /// </summary>
-    private Action _onFocus = () => { };
+    private static readonly Action NoFocus = () => { };
+
+    private Action _onFocus = NoFocus;
 
     /// <summary>大面板左下角那排状态图标（原版 <c>playerIcons</c>）：按需增删，槽位顺序即条件顺序。</summary>
     private readonly List<TextureRect> _playerIcons = [];
@@ -87,8 +89,9 @@ public sealed partial class StatusHud : Control
         _readConditions = readConditions;
         _readControlledId = controlledId;
         _tick = tick;
-        _onFocus = onFocus ?? (() => { });
-        if (_playerRoot is not null) _playerRoot.MouseFilter = MouseFilterEnum.Stop;
+        _onFocus = onFocus ?? NoFocus;
+        // 面板在 _Ready 里才建（Data() 早于 AddChild），这里不能直接改 _playerRoot 的
+        // MouseFilter——由 _Ready 建面板时按「有没有给 onFocus」决定。
         return this;
     }
 
@@ -225,8 +228,8 @@ public sealed partial class StatusHud : Control
         _playerRoot = new Control
         {
             Size = new Vector2(layout.Width, layout.Height),
-            // Data() 给了 onFocus 才接点击；没给就保持穿透，不挡下面的操作。
-            MouseFilter = MouseFilterEnum.Ignore,
+            // 接了 onFocus 才吃点击；没接就保持穿透，不挡下面的操作。
+            MouseFilter = ReferenceEquals(_onFocus, NoFocus) ? MouseFilterEnum.Ignore : MouseFilterEnum.Stop,
         };
         _playerRoot.GuiInput += @event =>
         {

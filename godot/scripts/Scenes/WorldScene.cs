@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
@@ -4332,7 +4332,7 @@ public partial class WorldScene : Node2D
             StageTarget();
             // 每门技能都从满蓝、无冷却、已学会起手：冒烟验的是「放完不炸」，
             // 资源门由 --skillcheck 与 combat-mana-cost 对拍另行覆盖。
-            RefillResourcesForCheck();
+            PrepareSkillsForCheck();
             CombatRuntime.CancelAttack(ControlledId);
 
             string? failure;
@@ -4393,7 +4393,7 @@ public partial class WorldScene : Node2D
     /// 只写等级会继续以 not-equipped 被拒。走 <c>RestoreState</c> 而不是 Learn——技能点是等级
     /// 派生出来的，自检里凭空加点会跟真实成长账打架。
     /// </summary>
-    private void RefillResourcesForCheck()
+    private void PrepareSkillsForCheck()
     {
         if (_hero is { } hero) SetPlayerHealth(hero.Player.MaxHealth);
         SetManaAbsolute(PlayerCombatId, ResourceCapacityOf(PlayerCombatId, "maxMana"));
@@ -4415,14 +4415,15 @@ public partial class WorldScene : Node2D
         loadouts.Add(new KeyValuePair<string, SkillLoadout>(_classId, levels));
         _skills.RestoreState(new SkillConfigurationState { Loadouts = loadouts, Pages = state.Pages });
 
-        // 装配进快捷栏：栏位有限，装满为止；冒烟只求「能起手」，不求同时装下全部。
+        // 装配进快捷栏：每组前五格排技能、第六格是消耗品位（原版 HUD 的排法）。
+        // 栏位装不下全部技能时能装几个装几个——冒烟只求「能起手」。
         var bar = _skills.Bar();
         foreach (var skillId in active)
         {
             if (bar.Assigned(ShortcutEntry.SkillKind, skillId)) continue;
             var placed = false;
-            for (var page = 0; page < 2 && !placed; page += 1)
-            for (var slot = 0; slot < 6 && !placed; slot += 1)
+            for (var page = 0; page < ShortcutLayout.PageCount && !placed; page += 1)
+            for (var slot = 0; slot < ShortcutLayout.SkillSlots && !placed; slot += 1)
             {
                 if (bar.Page(page)[slot] is not null) continue;
                 bar.Assign(page, slot, new ShortcutEntry(ShortcutEntry.SkillKind, skillId));
@@ -9237,8 +9238,9 @@ public partial class WorldScene : Node2D
 
     /// <summary>
     /// 调试参数 <c>--class &lt;职业 id&gt;</c>：把开局职业钉到指定值。
-    /// 优先级排在读档之后、标题页选择之前——自检要按职业分组跑技能冒烟（<c>--skillplaycheck</c>），
-    /// 每个职业一次进程，职业必须在建角色卡之前就定下来（角色卡的 ClassId 是只读的）。
+    /// 优先级最低（读档与标题页的选择都排在它前面）——它只是自检用的默认值，
+    /// 有存档或玩家选了职业时不该覆盖它们。自检要按职业跑技能冒烟（<c>--skillplaycheck</c>），
+    /// 每个职业一次进程，职业必须在建角色卡之前定下来（角色卡的 ClassId 是只读的）。
     /// </summary>
     private string? DebugClassOverride()
     {
