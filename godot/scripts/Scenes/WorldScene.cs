@@ -4482,7 +4482,9 @@ public partial class WorldScene : Node2D
             EnemyNode? foe = null;
             try
             {
-                foe = SpawnEnemyForCheck(definition, new Vec2(_position.X + 24f, _position.Y));
+                // 贴身召（重合站位）：`approachDistanceUnits` 最小的技能只要求 1 个单位，
+                // 站远一点它就得先追过来，600 帧里未必追得到——那是站位的锅，不是技能的锅。
+                foe = SpawnEnemyForCheck(definition, _position);
             }
             catch (Exception error)
             {
@@ -4505,9 +4507,12 @@ public partial class WorldScene : Node2D
                 for (var frame = 0; frame < 600 && !played; frame += 1)
                 {
                     await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
-                    // 控制器进入攻击态或运行时有这只怪的动作，都算「放出来了」。
-                    played = foe.Ai?.CombatController.ActionState() == CombatState.Attacking ||
-                             CombatRuntime.ActionState(foe.CombatId) == CombatState.Attacking;
+                    // 「放出来了」= 技能已被受理并起手。Approaching 也算：那说明技能已选中、
+                    // 正带着它接近目标（原版 request 成功后就是这个状态）——它已经在放了，
+                    // 只是动作还没走到出手帧。只看 Attacking 会把这种正常情况误判成「没放」。
+                    var state = foe.Ai?.CombatController.ActionState() ?? CombatState.Idle;
+                    var casting = foe.Ai?.CombatController.IsCastingSkill == true;
+                    played = casting && (state == CombatState.Attacking || state == CombatState.Approaching);
                 }
             }
             catch (Exception error)
@@ -4517,7 +4522,18 @@ public partial class WorldScene : Node2D
             }
 
             if (played) cast += 1;
-            else idle.Add(definition.Id);
+            else
+            {
+                // 没放的时候把现场记下来：「没放」本身可以是正常的（释放条件没满足），
+                // 但要看得出是哪一条——血量比、与靶子的距离、AI 当前状态。
+                var health = foe?.Health ?? 0;
+                var maxHealth = foe?.Fighter.MaxHealth ?? 1;
+                var gap = foe is null
+                    ? -1f
+                    : new Vec2(foe.Position.X - _position.X, foe.Position.Y - _position.Y).Length;
+                idle.Add($"{definition.Id} [combat={foe?.Ai?.CombatController.State.ToString() ?? "none"} " +
+                         $"hp={health}/{maxHealth} dist={(int)MathF.Round(gap)}]");
+            }
         }
 
         GD.Print($"[enemycastcheck] 带技能敌人 {withSkills.Count}，放出技能 {cast}，" +
