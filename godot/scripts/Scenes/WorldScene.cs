@@ -661,9 +661,6 @@ public partial class WorldScene : Node2D
         ClearMemberLimits(id);
         Conditions.Remove(id);
 
-        // 锁定的目标倒了就撒手（原版 memberDefeated 里 focusTargetId===id 的那一清）。
-        if (_focusTargetId == id) _focusTargetId = null;
-
         if (id == PlayerCombatId)
         {
             _heroAi?.Disable();
@@ -2042,6 +2039,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--targetcheck") >= 0) BeginTargetCheck();
         if (Array.IndexOf(arguments, "--settingscheck") >= 0) BeginSettingsCheck();
         if (Array.IndexOf(arguments, "--skillcheck") >= 0) RunSkillCheck();
+        if (Array.IndexOf(arguments, "--skillplaycheck") >= 0) BeginSkillPlayCheck();
         if (Array.IndexOf(arguments, "--conditioncheck") >= 0) RunConditionCheck();
         if (Array.IndexOf(arguments, "--reactioncheck") >= 0) RunReactionCheck();
         if (Array.IndexOf(arguments, "--layercheck") >= 0) RunLayerCheck();
@@ -4275,6 +4273,163 @@ public partial class WorldScene : Node2D
                      $"站位 {SkillActionRules.NeedsTarget(sample)}");
 
         GetTree().Quit(failed ? 1 : 0);
+    }
+
+    /// <summary>
+    /// 自检：主动技能冒烟（规格票 06 的验收项）。技能按职业归属（battle.json 的
+    /// <c>classes[].skills</c>），所以只冒烟**当前职业**的那一组——切职业会牵动角色卡、
+    /// 装备与外观重建，不该为自检去动。要覆盖别的职业就用 <c>--class</c> 换一次。
+    ///
+    /// 每门技能走真实起手路径（<see cref="PlayerCastSkill"/> →
+    /// <c>CombatController.RequestManualSkill</c>），然后只喂渲染帧把动作推到结束。
+    /// 判据：要么「受理并跑完」，要么以明确原因被拒（还没学、蓝不够、冷却中、没目标）；
+    /// **不接受的只有异常与卡死**——这才叫「实放一次不报错」。
+    /// 需要一张有敌人的地图：<c>--skillplaycheck --map training-dungeon-two</c>。
+    /// </summary>
+    private async void BeginSkillPlayCheck()
+    {
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        EnsurePlayerCombat();
+        // 自检期间免疫：站着让每门技能跑完，不能中途被怪打死。
+        SetInvincible(PlayerCombatId, true);
+
+        // 放一门技能前都备好靶子：贴着主角站、满血、不动。
+        void StageTarget()
+        {
+            if (!_enemies.Any(enemy => !enemy.Dead)) SpawnArena();
+            foreach (var enemy in _enemies.Where(enemy => !enemy.Dead))
+            {
+                enemy.TeleportTo(new Vector2(_position.X + 14f, _position.Y));
+                enemy.RestoreHealth(enemy.Fighter.MaxHealth);
+                enemy.HaltMotion();
+            }
+        }
+
+        var catalog = _loader.Skills;
+        var characterClass = catalog.Class(_classId);
+        if (characterClass is null)
+        {
+            GD.Print($"[skillplaycheck] 职业 {_classId} 不在内容里");
+            GetTree().Quit(1);
+            return;
+        }
+
+        // 该职业的主动技能；把该职业的每一门都记为已学（冒烟验「能不能放」，不是「学没学」）。
+        var skillIds = characterClass.SkillIds
+            .Where(id => catalog.Skills.GetValueOrDefault(id)?.Action is not null)
+            .Distinct()
+            .OrderBy(id => id, StringComparer.Ordinal)
+            .ToList();
+
+        var started = 0;
+        var rejected = new List<string>();
+        var failures = new List<string>();
+
+        foreach (var skillId in skillIds)
+        {
+            StageTarget();
+            // 每门技能都从满蓝、无冷却、已学会起手：冒烟验的是「放完不炸」，
+            // 资源门由 --skillcheck 与 combat-mana-cost 对拍另行覆盖。
+            RefillResourcesForCheck();
+            CombatRuntime.CancelAttack(ControlledId);
+
+            string? failure;
+            try
+            {
+                failure = PlayerCastSkill(skillId);
+            }
+            catch (Exception error)
+            {
+                failures.Add($"{skillId} 起手抛异常：{error.GetType().Name}: {error.Message}");
+                continue;
+            }
+
+            if (failure is not null)
+            {
+                rejected.Add($"{skillId}:{failure}");
+                continue;
+            }
+
+            started += 1;
+
+            // 只喂渲染帧，让动作自己走到 idle；给足 240 帧仍不结束就是卡死。
+            var settled = false;
+            for (var frame = 0; frame < 240; frame += 1)
+            {
+                await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+                if (CombatRuntime.ActionState(ControlledId) == CombatState.Idle)
+                {
+                    settled = true;
+                    break;
+                }
+            }
+
+            if (!settled)
+                failures.Add($"{skillId} 起手后 240 帧仍停在 {CombatRuntime.ActionState(ControlledId)}");
+            if (MemberHealth(ControlledId) <= 0)
+                failures.Add($"{skillId} 施放过程中自己倒下了");
+        }
+
+        var totalActive = catalog.Skills.Count(pair => pair.Value.Action is not null);
+        GD.Print($"[skillplaycheck] 职业 {_classId}：主动技能 {skillIds.Count}/{totalActive}，" +
+                 $"受理 {started}，拒绝 {rejected.Count}，失败 {failures.Count}");
+        foreach (var entry in rejected) GD.Print($"[skillplaycheck]   拒绝 {entry}");
+        foreach (var entry in failures) GD.PrintErr($"[skillplaycheck]   失败 {entry}");
+        if (skillIds.Count < totalActive)
+            GD.Print($"[skillplaycheck] 其余 {totalActive - skillIds.Count} 门属于别的职业，换 --class 再冒烟一次");
+
+        var ok = failures.Count == 0;
+        GD.Print(ok ? "[skillplaycheck] 通过" : "[skillplaycheck] 失败");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>
+    /// 自检用：把主角的血蓝补满、冷却清空、本职业的主动技能都记为 1 级并装配进快捷栏。
+    /// 只动技能进度、快捷栏与资源读数，不碰职业、装备与外观。
+    ///
+    /// 两件事都要做：<see cref="StorySkillProgression.IsEquipped"/> 要求「学过 + 装配在快捷栏」，
+    /// 只写等级会继续以 not-equipped 被拒。走 <c>RestoreState</c> 而不是 Learn——技能点是等级
+    /// 派生出来的，自检里凭空加点会跟真实成长账打架。
+    /// </summary>
+    private void RefillResourcesForCheck()
+    {
+        if (_hero is { } hero) SetPlayerHealth(hero.Player.MaxHealth);
+        SetManaAbsolute(PlayerCombatId, ResourceCapacityOf(PlayerCombatId, "maxMana"));
+        _session.Cooldowns.ForActor(PlayerCombatId).Reset();
+
+        var catalog = _loader.Skills;
+        if (_skills is null || catalog.Class(_classId) is not { } characterClass) return;
+
+        var active = characterClass.SkillIds
+            .Where(id => catalog.Skills.GetValueOrDefault(id)?.Action is not null)
+            .Distinct()
+            .ToList();
+
+        var state = _skills.CaptureState();
+        var levels = state.Loadouts.FirstOrDefault(pair => pair.Key == _classId).Value?.Clone() ?? new SkillLoadout();
+        foreach (var skillId in active)
+            if (levels.LevelOf(skillId) < 1) levels.Levels[skillId] = 1;
+        var loadouts = state.Loadouts.Where(pair => pair.Key != _classId).ToList();
+        loadouts.Add(new KeyValuePair<string, SkillLoadout>(_classId, levels));
+        _skills.RestoreState(new SkillConfigurationState { Loadouts = loadouts, Pages = state.Pages });
+
+        // 装配进快捷栏：栏位有限，装满为止；冒烟只求「能起手」，不求同时装下全部。
+        var bar = _skills.Bar();
+        foreach (var skillId in active)
+        {
+            if (bar.Assigned(ShortcutEntry.SkillKind, skillId)) continue;
+            var placed = false;
+            for (var page = 0; page < 2 && !placed; page += 1)
+            for (var slot = 0; slot < 6 && !placed; slot += 1)
+            {
+                if (bar.Page(page)[slot] is not null) continue;
+                bar.Assign(page, slot, new ShortcutEntry(ShortcutEntry.SkillKind, skillId));
+                placed = true;
+            }
+            if (!placed) break;
+        }
     }
 
     /// <summary>
@@ -8685,9 +8840,12 @@ public partial class WorldScene : Node2D
         _defeated = false;
         _defeatPending = false;
         _wipeoutPosition = null;
-        // 换图/重建等于新建一份世界战斗：锁定目标与受击计数也一并归零（原版世界战斗整体重建）。
+        // 换图/重建等于新建一份世界战斗：锁定目标与受击计数也一并归零（原版世界战斗整体重建），
+        // 「打出过伤害」的名单同样重建——原版每张图新建 world-combat，dealtDamage 跟着清空，
+        // 否则上一张图里打过人的成员会让新图第一帧就判「全队已交战」，受击计数永远归零。
         _focusTargetId = null;
         _damageCount = 0;
+        _dealtDamage.Clear();
 
         SyncAllies();
 
@@ -9069,10 +9227,26 @@ public partial class WorldScene : Node2D
         if (TitleClassId is { Length: > 0 } chosen && _loader.StoryClasses.Class(chosen) is not null)
             return chosen;
 
+        if (DebugClassOverride() is { } overridden) return overridden;
+
         var fallback = _loader.StoryClasses.DefaultClass;
         return fallback.Length > 0 && _loader.StoryClasses.Class(fallback) is not null
             ? fallback
             : FallbackClassId;
+    }
+
+    /// <summary>
+    /// 调试参数 <c>--class &lt;职业 id&gt;</c>：把开局职业钉到指定值。
+    /// 优先级排在读档之后、标题页选择之前——自检要按职业分组跑技能冒烟（<c>--skillplaycheck</c>），
+    /// 每个职业一次进程，职业必须在建角色卡之前就定下来（角色卡的 ClassId 是只读的）。
+    /// </summary>
+    private string? DebugClassOverride()
+    {
+        var arguments = OS.GetCmdlineUserArgs();
+        var index = Array.IndexOf(arguments, "--class");
+        if (index < 0 || index + 1 >= arguments.Length) return null;
+        var classId = arguments[index + 1];
+        return _loader.StoryClasses.Class(classId) is not null ? classId : null;
     }
 
     /// <summary>调试旗标 <c>--continue &lt;槽&gt;</c> 指定的读档槽；没给就是空。</summary>
@@ -9667,8 +9841,6 @@ public partial class WorldScene : Node2D
         if (held && !_attackHeld)
         {
             _autoAttack.Engage();
-            // 原版按下攻击先走 focusSelected：有选中目标就锁他，否则回到跟随被控者。
-            FocusSelected();
             PlayerAttack();
         }
         _attackHeld = held;
@@ -10883,9 +11055,9 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 按下攻击时的锁定（原版 <c>focusSelected</c>）：有选中目标就锁他，
-    /// 否则回到跟随被控者——解除锁定并撤掉被控者当前动作（<c>cancel(false)</c>：
-    /// 收起动作但不撤特效，与原版两个参数的次序一致）。
+    /// 状态栏大面板的点击（原版 <c>focusSelected</c>，挂在 <c>world-scene.ts:388</c> 的
+    /// 状态面板 onFocus 上，**不是攻击键**）：有选中目标就锁他，否则回到跟随被控者——
+    /// 解除锁定并撤掉被控者的当前动作（<c>cancel(false)</c>：收动作、留特效、清目标）。
     /// </summary>
     private void FocusSelected()
     {
@@ -10900,11 +11072,19 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
+    /// <summary>
     /// 队员被敌对单位接战就累加连续受击计数（原版 <c>attackContact</c> 派发前那一步）。
     /// 普攻与技能两条接触路径共用它，保证只有一处口径。
+    ///
+    /// 原版这一行在四个早退门之后（<c>world-combat.ts:989-993</c>：全灭／已关闭／
+    /// 任一方已倒下／任一方待结算阵亡），所以这里同口径先过门再计数——
+    /// 给已经倒下的人补刀不该再算「被打第 N 下」。
     /// </summary>
     private void CountPartyHit(string casterId, string targetId)
     {
+        if (_defeated) return;
+        if (_fallen.Contains(casterId) || _fallen.Contains(targetId)) return;
+        if (_pendingDefeats.Contains(casterId) || _pendingDefeats.Contains(targetId)) return;
         if (IsPartyMember(targetId) && !IsPartyMember(casterId)) _damageCount++;
     }
 
@@ -10926,12 +11106,14 @@ public partial class WorldScene : Node2D
     /// <summary>
     /// 原版 PARTY_IsCombatAll：在场上阵成员（含主角）全部打出过伤害。
     /// 满足时受击计数清零——全队都还手了，「被打几下才反击」的延迟档就该归位。
+    ///
+    /// 名单取「主角 + 上阵伙伴」，与原版 <c>activeParty</c> 同义（<c>_allies</c> 是场上实体，
+    /// 可能有正在离场的人）。`_dealtDamage` 在换图重建时清空——原版每张图新建一份
+    /// <c>world-combat</c>，dealtDamage 跟着归零。
     /// </summary>
     private bool PartyFullyEngaged()
     {
-        var living = new List<string> { PlayerCombatId };
-        living.AddRange(_allies.Select(ally => ally.MemberId));
-        var alive = living.Where(IsPartyMemberAlive).ToList();
+        var alive = ActivePartySlots().Where(IsPartyMemberAlive).ToList();
         return alive.Count > 0 && alive.All(id => _dealtDamage.Contains(id));
     }
 
@@ -13271,13 +13453,16 @@ public partial class WorldScene : Node2D
 
     /// <summary>
     /// 一次击杀的经验（原版 <c>calculateEnemy(...).experience</c> 与 <c>party.addExperience</c>）。
-    /// 景物怪不发经验；战功按 <see cref="PartySideOf"/> 判——主角一方（任意成员及其召唤物）打的都算。
+    /// 景物怪不发经验；战功判据照抄 <c>world-combat.ts:1114</c>：
+    /// <c>memberOf(casterId) || memberOf(arena[casterId].summonedBy)</c>——
+    /// 队伍成员本人，或**它的召唤物**（一层；伙伴不能召唤，实际起作用的是伙伴本人击杀）。
     /// </summary>
     private void GrantDefeatExperience(EnemyNode enemy, string? killerId)
     {
-        // 原版 earnsExperience 就是 partySide(casterId)：伙伴击杀同样升级，
-        // 只认主角会让伙伴白打一整场；召唤物（含多层）也算主人的战功。
-        if (killerId is null || !PartySideOf(killerId) || _party is null) return;
+        var earnsExperience = killerId is not null &&
+                              (IsPartyMember(killerId) ||
+                               (FindEnemy(killerId)?.SummonedBy is { Length: > 0 } owner && IsPartyMember(owner)));
+        if (!earnsExperience || _party is null) return;
         if (Drops.BreakableKindOf(enemy.EnemyInfo.Id) is not null) return;
 
         var heroLevel = _hero?.Level ?? 1;
@@ -14970,7 +15155,9 @@ public partial class WorldScene : Node2D
                 // 状态图标（原版 buffIcons）：大面板只收增益，队友面板收全部有图的条目。
                 id => Conditions.Snapshot(id),
                 () => ControlledId,
-                () => _session.CombatTick);
+                () => _session.CombatTick,
+                // 点主角面板：锁定当前选中目标，没有就回到跟随被控者（原版 focusSelected）。
+                () => { if (CanControl()) FocusSelected(); });
         layer.AddChild(_statusHud);
 
         // 即时提示（原版 INSTANTMSG_Draw）：水平居中、纵向三成屏高，24 号字，

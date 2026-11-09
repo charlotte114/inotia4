@@ -29,6 +29,12 @@ public sealed partial class StatusHud : Control
     private Func<long>? _tick;
     private Action<string> _onSelect = _ => { };
 
+    /// <summary>
+    /// 主角面板被点（原版 <c>world-scene.ts:388</c> 状态面板的 onFocus → <c>combat.focusSelected()</c>）：
+    /// 有选中目标就锁定他，否则回到跟随被控者。
+    /// </summary>
+    private Action _onFocus = () => { };
+
     /// <summary>大面板左下角那排状态图标（原版 <c>playerIcons</c>）：按需增删，槽位顺序即条件顺序。</summary>
     private readonly List<TextureRect> _playerIcons = [];
 
@@ -72,7 +78,8 @@ public sealed partial class StatusHud : Control
         Action<string> onSelect,
         Func<string, IReadOnlyList<ActiveCondition>>? readConditions = null,
         Func<string>? controlledId = null,
-        Func<long>? tick = null)
+        Func<long>? tick = null,
+        Action? onFocus = null)
     {
         _readControlled = readControlled;
         _readMembers = readMembers;
@@ -80,6 +87,8 @@ public sealed partial class StatusHud : Control
         _readConditions = readConditions;
         _readControlledId = controlledId;
         _tick = tick;
+        _onFocus = onFocus ?? (() => { });
+        if (_playerRoot is not null) _playerRoot.MouseFilter = MouseFilterEnum.Stop;
         return this;
     }
 
@@ -216,7 +225,13 @@ public sealed partial class StatusHud : Control
         _playerRoot = new Control
         {
             Size = new Vector2(layout.Width, layout.Height),
+            // Data() 给了 onFocus 才接点击；没给就保持穿透，不挡下面的操作。
             MouseFilter = MouseFilterEnum.Ignore,
+        };
+        _playerRoot.GuiInput += @event =>
+        {
+            if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
+                _onFocus();
         };
         AddChild(_playerRoot);
 
