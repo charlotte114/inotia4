@@ -15,18 +15,22 @@
 直接跑命令。**不要手改 `ledger/` 里的任何文件**（连标题、错字、执行记录都不能手改）——台账由脚本维护，手写会把数据写坏。
 
 ```powershell
+# 可执行文件在 task-ledger 插件的 skill 目录里，每台机器装的位置可能不同：
+#   Windows：<插件目录>\skill\scripts\bin\ledger-windows-amd64.exe
+#   macOS / Linux：<插件目录>\skill\scripts\progress
+# 本机（DSH desktop profile）当前是：
+#   C:\Users\charlotte\.dsh\profiles\desktop\node_modules\dsh-task-ledger\skill\scripts\bin\ledger-windows-amd64.exe
+$ledger = "<本机插件目录>\skill\scripts\bin\ledger-windows-amd64.exe"
+
 # 建任务并认领（--self 表示现在就做；标题一句话说清做了什么，别加类型前缀）
-& "C:\Users\charlotte\.dsh\profiles\desktop\node_modules\dsh-task-ledger\skill\scripts\bin\ledger-windows-amd64.exe" `
-    new --title "……" --tags "标签1,标签2" --category "分类" --self --repo "<仓库根>"
+& $ledger new --title "……" --tags "标签1,标签2" --category "分类" --self --repo "<仓库根>"
 
 # 记一条进展：写结论 / 文件:行号 / 符号名 / 提交哈希之一
-& "……\ledger-windows-amd64.exe" log --id <任务号> --note "改了……；验证：……"
+& $ledger log --id <任务号> --note "改了……；验证：……"
 
 # 结案（用户明确说「结束掉 / 做完」时才跑）
-& "……\ledger-windows-amd64.exe" close --id <任务号> --summary "做完了什么，验证结果"
+& $ledger close --id <任务号> --summary "做完了什么，验证结果"
 ```
-
-macOS / Linux 把可执行文件换成同目录的 `scripts/progress`（或 `ledger-linux-amd64` / `ledger-darwin-arm64`）。
 
 口径：
 
@@ -39,7 +43,7 @@ macOS / Linux 把可执行文件换成同目录的 `scripts/progress`（或 `led
 
 ## 二、没有这个插件（Claude Code / Codex / Cursor / 一次性脚本 …）
 
-在 `ledger-inbox/` 下**新建一个 md 文件**，文件名 `YYYYMMDD-HHMM-<一句话的短名>.md`，照 `ledger-inbox/_template.md` 填四段：
+在 `ledger-inbox/` 下**新建一个 md 文件**，文件名 `YYYYMMDD-HHMM-<一句话的短名>.md`，照 `ledger-inbox/_template.md` 填：头部三行（时间、执行者、提交短哈希——还没提交就写「未提交」）加三个小节：
 
 1. **改了什么** —— 行为层面说清，不要只列文件；
 2. **改了哪些文件** —— 路径清单；
