@@ -115,7 +115,77 @@
 
 ---
 
-## 三、给后续会话的入口
+## 四、`i_player.dat` 动画记录：已定位，但缺少转换规则
+
+走 B 路线（先补「模板 2/3 缺动画」这一半）的进展与卡点。
+
+### 4.1 解包链路已打通（此前记录有误）
+
+`i_player.dat.jpg` **本身是 LZMA 压缩的**（头 `01 00 5d 00 00 00 01`），
+必须先 `inotia_dat.unpack` 再交给 `re_pack.segments`——直接喂 `re_pack` 只会解出
+17,596 B（严重不完整），而实际解压后是 **656,831 B**。
+
+```python
+import inotia_dat as D
+payload = D.unpack(open(P, 'rb').read())   # 402,639 → 656,831
+count = struct.unpack_from('<I', payload, 0)[0]   # 4399
+# 偏移表起点 18，delta 0，掩码 0x7FFFFF
+offs = [int.from_bytes(payload[18+i*3: 18+i*3+3], 'little') & 0x7FFFFF for i in range(count+1)]
+```
+
+### 4.2 分组表（实锤）
+
+头部 7 个 u16 在偏移 4 起：`[2950, 16, 988, 240, 0, 57, 148]`，和 = 4399 ✓
+
+| 组 | 段区间 | 条数 |
+|---|---|---|
+| sprite | 0–2949 | 2950 |
+| frame | 2950–2965 | 16 |
+| **animation** | **2966–3953** | **988** |
+| palette | 3954–4193 | 240 |
+| costume | — | 0 |
+| mani | 4194–4250 | 57 |
+| extra | 4251–4398 | 148 |
+
+### 4.3 pose id ↔ 动画段 的映射（已锚定）
+
+`pose = 3974 + 段序号`。验证方式：以这个 base 映射时，4070–4090 全部落在
+**155 B / 首字节 0x0e** 的同一连续族里；换成 base=3982 则在 4070–4075 出现
+265/287 B、首字节 0x18/0x1a 的断裂。因此 base=3974 成立。
+
+`wardrobe.json` 的 pose id 范围正是 3974..4190（153 个），中间连续缺
+**4076–4084 共 9 个**——与票面描述的缺口完全一致。
+
+### 4.4 缺口记录已在手上
+
+```
+pose-4076 动画段偏移 102  len=155  首字节 0x0e (14 帧)
+pose-4077 动画段偏移 103  len=155
+...
+pose-4084 动画段偏移 110  len=155
+```
+
+记录结构：**1 字节帧数 (=14) + 14 帧 × 11 字节**。
+每帧 11 B 的首部形如 `01 00 0a 64 | 04 03 | 00 00 | ff ff | 00`。
+
+### 4.5 卡点：缺「二进制记录 → wardrobe JSON 帧数据」的转换规则
+
+- `wardrobe.json` 的 pose 条目是 `{mirrorX, frameRate, frames: [[{part, piece, x, y,
+  scaleX, scaleY, angle, alpha}, …]]}`，每帧固定 10 个部件（`body / cloak /
+  coat-back / coat-front ×3 / body / head-front / head-back / two-handed`）。
+- 但二进制是 **定长 155 B、恒定 14 帧**，而 JSON 里的帧数分别是 8 / 12 / 24
+  （`ticks-0` 与 `ticks-24` 两种）——两者**不是一对一**。
+- 仓库里**没有导出 `wardrobe.json` 的工具**（`tools/` 下无 wardrobe/pose 脚本，
+  全仓 grep 也只命中内容加载与测试），所以这套转换规则是外部做的，没有落进仓库。
+
+**结论**：缺口动画的原始记录已经定位并可取出，但要写回 `wardrobe.json`，
+必须先确定那套 11 字节/帧 → 10 部件/帧、14 帧 → 8/12/24 帧 的转换规则。
+没有它只能硬编一张瞎猜的表，那比不做更糟。
+
+---
+
+## 五、给后续会话的入口
+
 
 ```python
 import sys; sys.path.insert(0, r'<repo>/inotia4/tools')
