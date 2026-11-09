@@ -13,6 +13,7 @@ config_version=5
 config/name="inoita4"
 run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.5", "C#", "Forward Plus")
+config/icon="res://icon.png"
 
 [display]
 
@@ -26,11 +27,10 @@ project/assembly_name="InotiaStory"
 
 [physics]
 
-; 2D 物理插帧：逻辑固定 60Hz，画面按显示器刷新率补中间帧（原版 movement-interpolation 的引擎版）。
-common/physics_interpolation=true
-; 插帧时关掉物理抖动补偿，否则它会在物理步之间再挪一次时间，反而把插值弄得不均匀。
 common/physics_jitter_fix=0.0
+common/physics_interpolation=true
 
 [rendering]
 
 textures/canvas_textures/default_texture_filter=0
+textures/vram_compression/import_etc2_astc=true

@@ -56,8 +56,11 @@ node --test tests/godot-skill-cast-gate.test.ts
 逐只把带技能的怪召到主角身边（清场后单只、把有血量门槛的压到阈值以下），只喂渲染帧，
 看它有没有真的进入出手态。
 
-实测（2026-11-09）：`带技能敌人 12，放出技能 11，没放 1，失败 0`。没放的那只
-（`enemy-berkel-dispatch-soldier-2`）释放条件未满足，脚本如实列出而不算失败。
+实测（2026-11-09）：`带技能敌人 12，放出技能 12，没放 0，失败 0`。
+
+判据：技能**已受理并起手**即算放出——`IsCastingSkill && (Attacking || Approaching)`。
+只看 `Attacking` 会把「技能已选中、正带着接近目标」的 `Approaching` 误判成没放
+（正是原版 `request` 成功后的状态）。
 
 ## 4. 命中反应链
 

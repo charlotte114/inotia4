@@ -27,3 +27,10 @@ godot/.godot/
 bin/
 obj/
 
+
+# Android 导出时临时从 public/ 复制进来的内容与素材（198MB，不入库）
+godot/assets/
+godot/content/
+godot/build/
+godot/.godot/
+godot/*.sln.DotSettings.user
