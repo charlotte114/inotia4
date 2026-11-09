@@ -1,0 +1,7 @@
+{
+  "identity": {"uuid": "c71e025c-f4e8-41ac-a253-6e02457399cd"},
+  "tasks": {
+    "20261109-0841-62e0-实施-godot-移动与操控收尾票": {"category": "收尾实施", "created": "2026-11-09 08:41:00", "creator": "c71e025c-f4e8-41ac-a253-6e02457399cd", "creator_name": "和泉纱雾", "finished": null, "owner": "c71e025c-f4e8-41ac-a253-6e02457399cd", "owner_name": "和泉纱雾", "started": "2026-11-09 08:41:00", "status": "doing", "tags": ["迁移", "移动碰撞", "队伍归位"], "title": "实施 Godot 移动与操控收尾票", "updated": "2026-11-09 08:41:00", "worklog": "worklog/202611/09-0841-62e0-实施-godot-移动与操控收尾票.md"}
+  },
+  "version": "20261022000000"
+}
