@@ -90,9 +90,6 @@ public sealed class NavigationWorld
     /// <summary>没有首选落点时的同步兜底搜索预算（原版 <c>PLACEMENT_SEARCH_BUDGET</c>）。</summary>
     private const int PlacementSearchBudget = 512;
 
-    /// <summary>就近扫描的最大半径：再远就不如报「没有落点」。</summary>
-    private const int ScanRadius = 128;
-
     private static readonly (int Dx, int Dy)[] Directions =
     [
         (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1),
@@ -431,22 +428,35 @@ public sealed class NavigationWorld
         return -1;
     }
 
-    /// <summary>按 8 像素一圈圈往外找，返回第一个满足谓词的点。</summary>
-    private static Vec2? Scan(Vec2 origin, Func<Vec2, bool> accept)
+    /// <summary>
+    /// 就近扫描（原版 <c>scanNearest</c>）：起点可站就原样返回；否则按半格步长遍历全图栅格，
+    /// 取离起点欧氏距离最近的合法点，同距时先扫到的那格赢（y 在外、x 在内的行优先）。
+    ///
+    /// 之前这里按 8 像素环形扩散取环内第一个命中点：同一环里斜角排在正交之前、左上排在右下
+    /// 之前，落点会系统性偏向主角左上方——空地上主角正上方的合法点会输给更远的左上斜角，
+    /// 与原版选点不一致（规格票 03 的落点对拍抓出来的，原 <c>scanNearest</c> 是全图按距离取最近）。
+    /// </summary>
+    private Vec2? Scan(Vec2 origin, Func<Vec2, bool> accept)
     {
-        var grid = PathGrid.Size;
         if (accept(origin)) return origin;
 
-        for (var radius = grid; radius <= ScanRadius; radius += grid)
-        for (var dx = -radius; dx <= radius; dx += grid)
-        for (var dy = -radius; dy <= radius; dy += grid)
+        var bounds = Bounds;
+        var step = Math.Max(4, _grid.TileSize / 2);
+        Vec2? best = null;
+        var bestDistance = float.MaxValue;
+
+        for (var y = bounds.Y + step / 2f; y < bounds.Y + bounds.Height; y += step)
+        for (var x = bounds.X + step / 2f; x < bounds.X + bounds.Width; x += step)
         {
-            if (Math.Abs(dx) != radius && Math.Abs(dy) != radius) continue;
-            var spot = new Vec2(origin.X + dx, origin.Y + dy);
-            if (accept(spot)) return spot;
+            var dx = x - origin.X;
+            var dy = y - origin.Y;
+            var distance = dx * dx + dy * dy;
+            if (distance >= bestDistance || !accept(new Vec2(x, y))) continue;
+            best = new Vec2(x, y);
+            bestDistance = distance;
         }
 
-        return null;
+        return best;
     }
 
     /// <summary>碰撞盒放到某个脚点上之后的世界矩形。</summary>

@@ -3144,3 +3144,26 @@ $ --classselect warrior --classstart --map training-dungeon-two --frenzycheck
   没有字母快捷键；操作区 HUD（待迁移第 4 条）没搬之前，先用这四个键进出四个已搬的页。
 - **加点视图的长按连点**：按住步进钮先延迟后连发，节奏对齐原版的 `hold` 计时；
   超额时域层抛错、界面把原话显示出来（「没有可分配的能力点」等），与原版一致。
+
+## 本轮：落点就近扫描对齐原版 + 移动/归位两份域对拍（规格票 03 收尾）
+
+队伍归位落点对拍抓出一个真差异：`NavigationWorld` 的就近扫描（`Scan`）此前按
+8 像素环形扩散、取环内第一个命中点；原版 `scanNearest` 是**全图半格步长栅格、
+按欧氏距离取最近、同距行优先**。差别不是平局细节——同一环里斜角排在正交之前、
+左上排在右下之前，空地上伙伴的落点会系统性偏向主角左上方（主角正上方的合法点
+会输给更远的左上斜角）。本轮把 `Scan` 改成原版口径（删掉 128 半径上限，
+`nearestBody`／`nearestSettledBody`／`nearest` 三个调用方语义随之全部对齐）。
+
+| 原版 | 这里 | 说明 |
+| --- | --- | --- |
+| `navigation-world.ts` 的 `scanNearest` | `NavigationWorld.Scan`（重写） | 全图半格步长、欧氏最近、行优先平局；起点可站先返回 |
+| `domain/party-placement.ts` 的 `choosePartyLanding` | `PartyPlacement.ChoosePartyLanding` | 新增对拍：六场景逐例同点，含走不进口袋按路径绕行的 Dijkstra 场景 |
+| `arcade-movement.ts` 的口径选择 + `constrain` 分轴推进 | `MovementSolver.Step` | 新增对拍：窄足底 13 例 + 整盒 9 例逐例同位移 |
+
+新增 `tests/godot-party-landing.test.ts`（队伍归位落点）与
+`tests/godot-movement-solver.test.ts`（移动求解：窄足底/整盒两种口径）。
+对拍里的 TS 整盒口径用 `bodyTerrainFree`（同一份 `canStandInRect`）；
+「身体不压别人」那一半由物理分离负责，不在域求解器里，两边同口径。
+
+验证：两份新对拍全绿；C# 域自检 324 条全绿（伙伴落点两条用例走的就是新 `Scan`）；
+`tsc --noEmit` 通过；`godot-collision-boundary`／`godot-movement-speed`／`godot-water-tile` 复跑全绿。
