@@ -15,6 +15,9 @@ godot/.godot/
 godot/assets/
 godot/content/
 godot/build/
+
+# 导出用的内容包（public/ 打成的 zip，225MB，由 godot/tools/pack_game_data.py 生成）
+godot/game_data.zip
 godot/*.sln.DotSettings.user
 
 # Godot Android 导出的 Gradle 构建目录（含导出前复制的 content/assets 副本，1.2GB）

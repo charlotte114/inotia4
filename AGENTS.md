@@ -77,10 +77,14 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj   # 域自测，当
 | 开发 | 用 Godot 编辑器打开 `godot/project.godot`（4.5.1 mono） |
 | 无头自检 | `"<Godot>/Godot_v4.5.1-stable_mono_win64_console.exe" --path godot --headless -- --autoplay --exitcheck` |
 | 编译 | `dotnet build godot/Inotia4.csproj` |
-| Android 导出 | 用 `godot/export_presets.cfg` 导出；产物在 `godot/build/`（不入库） |
+| Android 导出 | 先 `python godot/tools/pack_game_data.py` 打内容包，再用 `godot/export_presets.cfg` 导出；产物在 `godot/build/`（不入库） |
 | 域自测 | `dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj` |
 
 **运行时直接读 `public/`**：`godot/scripts/Application/ContentRoot.cs` 依次找「项目目录」和「`../public`」。所以 `public/` 必须与 `godot/` 同级，且不能删——内容是 434 份 JSON，素材是 11,556 张 PNG，全量预导入进 Godot 会让首包体积和导入时间都不可接受。
+
+**装到手机上靠一个内容包**：Android 上 `res://` 在 APK 里，不是文件路径，`System.IO.File` 一律读不到。所以导出前先把 `public/` 打成 `godot/game_data.zip`（`godot/tools/pack_game_data.py`），随包分发；首次启动由 `ContentRoot` 解压到 `user://game_data`，之后所有读取照旧走文件系统，`ContentLoader`／`TextureCache` 一行都不用改。
+
+这个 zip 必须原样存进 APK（不能二次压缩），否则 Android 上无法随机定位、`ZipReader` 打不开。配置在 Android 构建模板的 `aaptOptions { noCompress "zip" }`，构建模板重装会冲掉，打包脚本每次都会检查并补上。
 
 ## 5. 内容
 

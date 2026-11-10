@@ -243,7 +243,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 
 **1. `domain` 是独立类库，不是文件夹。** 参照原型的纪律是「领域层不依赖渲染引擎」，这里把它变成编译期约束：`Inotia4.Domain.csproj` 根本不引用 Godot，想 import 也 import 不到。所以通行判定、移动求解这类规则可以脱离引擎跑测试，测试项目也不需要拉起 Godot 运行时。
 
-**2. 运行时读 `public/`，不让 Godot 预导入素材。** 素材有 11,556 张 PNG。走 Godot 的导入管线意味着整个素材库进包、编辑器卡在导入上、`.godot` 缓存几个 GB。这套做法原型里本来就是「进这张图才加载这张图要的素材」，这里沿用：`ContentRoot` 定位到仓库的 `public/`，`TextureCache` 按需解码。导出时再写一个步骤，只把当前内容引用到的素材复制进包。
+**2. 运行时读 `public/`，不让 Godot 预导入素材。** 素材有 11,556 张 PNG。走 Godot 的导入管线意味着整个素材库进包、编辑器卡在导入上、`.godot` 缓存几个 GB。这套做法原型里本来就是「进这张图才加载这张图要的素材」，这里沿用：`ContentRoot` 定位到仓库的 `public/`，`TextureCache` 按需解码。导出到 Android 时 `res://` 不再是文件路径，所以先由 `godot/tools/pack_game_data.py` 把 `public/` 打成 `game_data.zip` 随包分发，首次启动解压到应用私有目录，之后的读取路径不变。
 
 **3. 不引入 NUnit。** 参照原型用零外部依赖的断言器，换机器不用先还原一堆包。这里对应地写了一个几十行的断言器：`dotnet run` 就能跑，失败数决定退出码。
 
