@@ -1,5 +1,9 @@
 # 游戏音频
 
+> **说明（2026-11-10）**：本文写于 TS/Phaser 版时期，文中的 `npm`／`src/`／`tests/` 路径已随该版下线
+> （代码在标签 `ts-oracle-final` 上）。**字段定义与玩法规则仍然有效**，Godot 侧的消费入口在
+> `godot/domain/`，改内容后跑 `dotnet run --project godot/tests` 校验。
+
 `public/content/audio.json` 是运行时的音频目录，当前结构版本为 3。`AudioScene` 常驻，`GameAudio` 使用 Phaser 全局 SoundManager（声音管理器），地图场景重启后仍能控制音乐、环境音和音效。目录字段定义在 `src/application/game-audio.ts`，加载入口是 `src/scenes/audio-scene.ts`，跨文件引用校验在 `src/application/content-relations.ts`，行为测试在 `tests/game-audio.test.ts`。
 
 地图进场按 `maps[mapId]` 切换曲目。原版用 255 表示“这张图不更换音轨”，导出成 `null`，所以地图的 `music: null` 和 `ambience: null` 都表示保留此前音轨，而不是停止。返回标题、进入剧情或显式传入 `null` 才会停止。剧情 `setStoryMusic(null)` 明确停止音乐，与地图的保留语义不同。世界快照保存持续音乐与环境音，恢复时验证目录引用后切换。

@@ -1,5 +1,9 @@
 # 剧情与任务创作
 
+> **说明（2026-11-10）**：本文写于 TS/Phaser 版时期，文中的 `npm`／`src/`／`tests/` 路径已随该版下线
+> （代码在标签 `ts-oracle-final` 上）。**字段定义与玩法规则仍然有效**，Godot 侧的消费入口在
+> `godot/domain/`，改内容后跑 `dotnet run --project godot/tests` 校验。
+
 修改 `public/content/campaign.json` 后，运行 `npm run validate:content`；任务条件、剧情分支或演出行为有变化时，再用 `npm test -- <相关测试文件...>` 运行对应测试。测试文件从 `tests/*.test.ts` 中按修改的行为和直接依赖选择，例如内容校验规则使用 `tests/content.test.ts`，剧情调度使用 `tests/story-runtime.test.ts`。全量单元测试只在用户明确要求时运行 `npm run test:all`。运行和构建共用内容、引用及演出校验。游戏运行及测试只读取本目录的源码、内容和资源。
 
 ## 先定义任务与触发

@@ -1,112 +1,81 @@
 # 艾诺迪亚 · 故事
 
-Phaser 4.2.1 + TypeScript 的剧情与任务体验版，面向手机横屏。源码、内容、素材、测试和构建工具都在本仓库内，安装依赖后可以直接运行。
+用 **Godot 4.5（C#）** 重做的《艾诺迪亚4》剧情与任务体验版，目标平台是桌面与 Android。代码在 `godot/`，内容和素材在 `public/`。
+
+原来那版 Phaser + TypeScript 的移植已于 2026-11-10 下线，仓库现在只开发 Godot 版。旧代码仍可在标签 `ts-oracle-final` 里取回（见文末）。
 
 ## 环境要求
 
-- Node.js 24 或更高版本（工程直接执行 `.ts` 脚本，并运行 Vite 8）
-- npm
+- **Godot 4.5.1（.NET/mono 版）**：编辑器与导出都要 mono 版本
+- **.NET SDK 9**：`dotnet --version` 能出结果
+- Windows / Linux 桌面，或 Android 真机
 
 ## 快速开始
 
 ```bash
-npm ci
-npm run dev
+dotnet build godot/InotiaStory.csproj
 ```
 
-开发服务默认在 http://localhost:4003/ 。首次安装请用 `npm ci`，不要用 `npm run test:standalone` 作为安装方式。
+然后用 Godot 编辑器打开 `godot/project.godot` 按 F5 运行。
+
+内容与素材是运行时按需读磁盘的：`godot/scripts/Application/ContentRoot.cs` 会去找 `godot/` 同级的 `public/`，**所以 `public/` 不能挪也不能删**（434 份内容 JSON + 11,556 张 PNG，全量预导入会让首包和导入时间都失控）。
 
 ## 常用命令
 
 ```bash
-npm run dev                 # Vite 开发服务，4003
-npm run build               # 校验内容后构建到 dist/
-npm run serve               # 前台静态服务，默认 4004
-npm run deploy              # 类型检查 + 构建 + 核对 HTTPS 入口版本
-npm run typecheck           # 只做 TypeScript 类型检查
-npm test -- tests/combat.test.ts   # 类型检查 + 指定测试文件
-npm run test:all            # 全量单元测试
-npm run validate:content    # 内容、校验器或素材引用变化时
-npm run test:standalone     # 独立安装、类型检查和构建验收
-npm run apk                 # 打包 Android 安装包
-npm run verify:apk          # 校验 APK 产物
+dotnet build godot/InotiaStory.csproj                                # 编译，应为 0 错误 0 警告
+dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 域自测，当前 324 项全绿
+"<Godot>/Godot_v4.5.1-stable_mono_win64_console.exe" --path godot --headless -- --autoplay --exitcheck
 ```
 
-本机访问地址是 https://catgo.online:4002/：nginx 终止 TLS 后转发到 127.0.0.1:4004 的静态服务。`npm run deploy` 需要 nginx 和 4004 静态服务都在运行。构建产物在 `dist/`，服务直接读磁盘，构建完成即生效。
+无头自检的开关清单（`--autoplay`、`--controlcheck`、`--skillplaycheck`、`--storyaudit` 等）见 [godot/PORTING.md](godot/PORTING.md)。
 
 ## 目录结构
 
 ```text
-src/                游戏源码
-  application/      能力接口、内容加载、存档与音频装配
-  domain/           战斗、剧情、任务、背包、存档等纯规则
-  rendering/        Phaser 世界、战斗、特效与角色表现
-  scenes/           地图、剧情舞台、菜单与调试场景
-  ui/               菜单、HUD、对话与 Phaser 面板
-  debug/            GM 调试动作层
-public/             随游戏发布的静态资源
-  content/          剧情、任务、地图、战斗、物品等内容 JSON
-  assets/           地图、角色、UI、特效、音频等素材
-tests/              单元测试与独立构建验收
-tools/              构建、校验、静态服务、APK 打包
-docs/               架构、剧情创作、部署、调试与诊断说明
-android/            Android WebView 壳（可选打包层）
-.agents/skills/     随仓库提供的 Phaser 4 开发技能
+godot/                 Godot 4.5 + C# 工程（唯一开发线）
+  domain/              纯 C# 规则：内容、角色、战斗、剧情、世界、存档
+  scripts/             场景与界面：Scenes、Ui、Application、Rendering、Debug
+  tests/               域自测控制台项目，dotnet run 直接跑，不开引擎
+  docs/                验收记录
+  PORTING.md           能力现状、自检开关、运行方式
+  MIGRATION_REVIEW.md  逐组差异底账与验证边界
+  EQUIVALENCE_VERDICT_2026-11-10.md  等价性结论与三项已知差异
+public/                内容与素材（运行时按需读取）
+  content/             434 份内容 JSON（campaign 9.5MB、maps、items、battle…）
+  assets/              图片与音频
+inotia4/               原版 APK 逆向：工具、文档、反汇编笔记（不参与运行）
+docs/                  adr/（决策记录）、agents/（协作规则）、内容格式说明
 ```
 
-## 内容与素材
+## 内容怎么写
 
 - `public/content/campaign.json` 是剧情、任务、事件与角色摆放的源文件。
-- `public/content/world.json`、`public/content/maps/`、`public/content/battle.json` 等保存地图与战斗数据。
-- `public/assets/` 保存图片与音频，路径由内容 JSON 引用。
-- 内容字段的写法和校验规则见 [剧情与任务创作](docs/story-content.md)。
-- 改动内容、校验器或素材引用后运行 `npm run validate:content`；构建时也会再校验一次。
+- `public/content/world.json`、`maps/`、`battle.json`、`drops.json`、`audio.json` 等保存世界、战斗、掉落与音频数据。
+- `public/assets/` 存图片与音频，路径由内容 JSON 引用。
+- 字段写法见 [剧情与任务创作](docs/story-content.md)；改完跑域自测——内容形状、跨文件引用与素材引用都在那里校验（原 `npm run validate:content` 的职责已由 C# 侧承接）。
 
-素材和内容随游戏版本管理，不依赖仓库外部数据。新增素材时按现有目录和命名规则放置，并确认内容校验与构建通过。
+## 验证与验收
 
-## 开发入口
+- 规则改动：写进 `godot/tests/`，`dotnet run` 全绿。
+- 场景与表现改动：跑对应无头自检；画面与手感由人工验收。
+- 按项目约定，不主动启动游戏或浏览器自动化；界面和真机效果由用户验收。
 
-| 要做的工作 | 从哪里开始 |
-|---|---|
-| 先弄懂各模块怎么协作 | [模块原理入门](docs/module-guide.md) |
-| 改功能、规则或生命周期 | [架构与修改入口](docs/architecture.md) → 对应源码与测试 |
-| 写对白、任务、事件或地图条件 | [剧情与任务创作](docs/story-content.md) → `public/content/campaign.json` |
-| 改音乐、环境音与音效 | [音频说明](docs/audio.md) → `public/content/audio.json` |
-| 调试游戏或任务 | [GM 调试模式](docs/debugging.md) |
-| 部署与缓存 | [打包服务与部署](docs/deployment.md) |
-| 收集手机端报错 | [诊断说明](docs/diagnostics.md) |
+## Android
 
-## 界面与调试场景
+用 `godot/export_presets.cfg` 导出，产物在 `godot/build/`（不入库）。导出前会临时把 `public/` 的内容与素材复制进包，仓库里不会留下副本。
 
-游戏界面由 Phaser 的场景、游戏对象和现有界面组件绘制。
+## 旧版（Phaser + TypeScript）
 
-- `?gm`：本次会话打开 GM 调试模式，标题页出现「调试」入口。
-- `?animation-debug`：跳过标题和剧情，查看人物动画、换装与地图角色。
-- `?ui-debug`：单独查看界面布局。
+TS 版停用前的完整状态在标签 `ts-oracle-final` 上，包含 81 项对拍测试（用同一份内容跑 TS 与 C# 两侧逐字段比对）：
 
-GM 面板包含状态、人物、道具和剧情四个子页；浏览器里也可以通过 `globalThis.gm` 调用同一套调试动作。
+```bash
+git checkout ts-oracle-final -- src tests package.json tsconfig.json tools
+node node_modules/typescript/bin/tsc --noEmit
+node --test tests/godot-*.test.ts
+```
 
-## Phaser 技能
-
-仓库自带 28 个 Phaser 4 开发技能，位于 `.agents/skills/`，Claude Code 通过 `.claude/skills` 符号链接读取。技能覆盖场景、动画、物理、相机、瓦片地图、输入、文本、粒子、滤镜、缩放与 Phaser 4 新特性。
-
-实现功能时按这个顺序找解法：
-
-1. Phaser 内置 API；
-2. 项目内对应的 Phaser 技能；
-3. Phaser 4.2.1 官方文档。
-
-引擎版本以 `package.json` 为准。
-
-## 测试与验收
-
-默认选择与改动直接相关的 `tests/*.test.ts`，可以一次传多个文件。单元测试验证规则和轻量表现替身；内容校验验证文件和引用。二者都不能替代真机画面、音频和长时间资源占用验收。
-
-按项目约定，不主动启动浏览器自动化；界面和真机效果由用户验收。用户明确要求时才使用浏览器。
-
-## 打包 Android 安装包
-
-`npm run apk` 会把 `dist/` 打进 `android/` 提供的 WebView 壳。首次运行会自动下载 Android SDK 与 Gradle，并生成签名密钥到用户目录；`android/keystore.properties`、构建缓存和产物都不会进入仓库。
+这是现在唯一能「拿原版实现验一遍」的手段，需要复核规则时再用，平时不必取回。
 
 ## 特别感谢
 
@@ -116,7 +85,7 @@ GM 面板包含状态、人物、道具和剧情四个子页；浏览器里也�
 
 ## 许可证
 
-本仓库的源代码（`src/`、`tests/`、`tools/` 等）采用 [MIT License](LICENSE)。
+本仓库的源代码（`godot/`、`inotia4/tools/` 等）采用 [MIT License](LICENSE)。
 
 `public/assets/` 中的图片、音频等素材，以及 `public/content/` 中派生自原版游戏的剧情、任务和文本，版权归原权利方所有，不包含在 MIT 许可范围内，仅用于学习与研究。
 

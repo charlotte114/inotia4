@@ -2,7 +2,7 @@
 
 这份文档回答一个问题：**Godot 版和 TS 原版，现在算不算等价？剩下的差异还要不要修？**
 
-- 行为依据只取本仓库 `src/`、`public/content/`、`tests/`（AGENTS.md 的规矩）。
+- 行为依据原先取本仓库 `src/`、`public/content/`、`tests/`（AGENTS.md 的规矩）。`src/` 与 `tests/` 已于 2026-11-10 随 TS 版下线，代码在标签 `ts-oracle-final` 上；`public/content` 仍在库里。本文引用的对拍套件同样只存在于那个标签。
 - 差异底账在 [MIGRATION_REVIEW.md](MIGRATION_REVIEW.md)（9 组）与 [MIGRATION_AUDIT.json](MIGRATION_AUDIT.json)（逐文件）。
 - 收尾规格与验收口径在 `.scratch/godot-rewrite-spec/spec.md`（本机，不进 Git）。
 
