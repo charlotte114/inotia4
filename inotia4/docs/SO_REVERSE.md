@@ -1,0 +1,708 @@
+# libgame.so 逆向分析
+
+对象：`lib/armeabi-v7a/libgame.so`（1,725,020 B，32 位 ARM Thumb-2）
+基线副本：`_apk/lib/armeabi-v7a/libgame.orig.so`（MD5 `831b9d36fbf4bcbc927e6bd86d8c8e2a`）
+成品副本：`_apk/lib/armeabi-v7a/libgame.ui.so`（MD5 `e8ce46a91632efc108bd84332b879f48`，与成品包内一致）
+
+---
+
+## 1. ELF 结构
+
+```
+ELF32 / EM_ARM(40) / ET_DYN / EABI v5 / Thumb-2 / PIE
+interp      /system/bin/linker
+链接器      GNU gold 1.11
+编译器      GCC 4.8 / 4.6 20120106 / 4.4.3 混合（多年代代码累积）
+DT_NEEDED   libfmodex.so libfmodevent.so libGLESv1_CM.so libdl.so liblog.so libstdc++.so libm.so libc.so
+DT_RELCOUNT 3795（前 3795 个重定位可跳过）
+```
+
+| 段 | vaddr | 大小 | 说明 |
+|---|---|---:|---|
+| `.dynsym` | 0x148 | 0x208C0 | 8332 项 |
+| `.dynstr` | 0x20A08 | 0x2D40A | 185,354 B 符号名 |
+| `.hash` | 0x4DE14 | 0x1027C | SysV hash |
+| `.rel.dyn` | 0x5E090 | 0x78D8 | 3867 条 |
+| `.rel.plt` | 0x65968 | 0x820 | 260 条 |
+| `.plt` | 0x66188 | 0xC44 | 外部调用跳板（**ARM 态，必须 `blx` 进**） |
+| `.text` | 0x66DD0 | 0xF5A34 | 1,006,132 B 代码 |
+| `.ARM.extab` | 0x15C804 | 0x79D8 | 异常表 |
+| `.ARM.exidx` | 0x1641DC | 0xC000 | 展开索引 |
+| `.rodata` | 0x1701E0 | 0x2BC64 | 179,300 B 常量/字符串 |
+| `.data.rel.ro.local` | 0x19DC68 | 0x1D4 | |
+| `.data.rel.ro` | 0x19DE68 | 0x1CF0 | |
+| `.got` | 0x19FC70 | 0x2390 | |
+| `.data` | 0x1A2000 | 0x3978 | 图集名表等 |
+| `.bss` | 0x1A5978 | 0x43342E | 4.2 MB 全局状态（全部玩法数据） |
+
+> **关键：符号未 strip。** 8332 个动态符号里 6376 个 `STT_FUNC`（共 779,858 B，占 .text 77.5%）、1685 个 `STT_OBJECT`、268 个未定义导入。函数名全部可读，逆向成本极低。
+> Thumb 函数的 `st_value` **带 bit0**（如 `C2S_HubMain = 0x6BD59`），处理时要 `& ~1`。
+
+---
+
+## 2. 导入函数画像（268 个未定义符号）
+
+| 类别 | 代表 | 说明 |
+|---|---|---|
+| 图形 | `glClear` `glTexImage2D` `glDrawArrays` `glDrawElements` `glOrthox` `glFrustumx` `glCompressedTexImage2D` `glCopyTexSubImage2D` … 共 66 个 | **OpenGL ES 1.x 固定管线**（`libGLESv1_CM.so`），含 `glColor4x`/`glOrthox` 等定点接口 |
+| 网络 | `socket` `connect` `select` `send` `recvfrom` `getaddrinfo` `gethostbyname` `inet_addr` `inet_ntoa` | **native 自己建 TCP 连接**，不经 Java |
+| 文件 | `open` `read` `write` `lseek` `stat` `statfs` `mmap` `munmap` `opendir` `readdir` `realpath` `access` `chmod` `unlink` `rename` `mkdir` | 直接走 POSIX，配合 `MMappedFile` 读 assets |
+| 线程/同步 | `pthread_create` `pthread_join` `pthread_mutex_*` `pthread_cond_*` `pthread_key_create` `pthread_setspecific` | |
+| 时间 | `clock_gettime` `gettimeofday` `time` `localtime` `mktime` `nanosleep` `usleep` `clock` | |
+| 音频 | `FMOD_EventSystem_*`（17 个）`FMOD_Event_*` `FMOD_EventGroup_*` `FMOD_EventParameter_*` | 来自 `libfmodevent.so` |
+| 日志 | `__android_log_print` `__android_log_write` | |
+| 其它 | `dlopen` `dlsym` `dladdr` `popen` `system` `kill` `getpid` `gettid` `sysconf` `uname` `setlocale` | `system()`/`popen()` 存在但**无调用点**（用 `re_xref` 全表扫过） |
+
+**没有任何反调试导入**：无 `ptrace`，无 `frida`/`xposed`/`magisk` 字符串，无 `__system_property_get("ro.debuggable")` 检查。
+
+---
+
+## 3. 引擎与模块划分（按符号前缀，360 组）
+
+```
+COM2US GEM 引擎（GEM_LIB_*，源码路径见 §12）
+├── 平台抽象层 CS_*（333）      fs / net / grp / uic / knl / hlp / mda / im / util
+├── 图形 SGL_*（89）           Texture / Device / Font / PixelFormat
+│   ├── GRP_*（79）            像素级 blit：Normal/Filter/Gray/Gamma/Sepia/Palette 565
+│   ├── GRPX_*（54）           高层绘制：LoadImage/DrawPart/DrawPartFlip/WithMask/Flush
+│   ├── CSOGL_*（56）          GL ES 后端实现
+│   ├── CSFB_*（55）           软件帧缓冲后端实现（与 CSOGL 同接口，可切换）
+│   └── SPR_*（19）            精灵：Draw/Rotate/FlipRotate/Scale/Pattern/Palette
+├── 数据 EXCELDATA_*（19）     定长表加载、LZMA 解包、MemoryText
+├── 资源 RES_* / FILEPACK_* / MMappedFile / ResourceManager / textureStore
+├── UI 框架 UI_*（69）+ Control*（Object/Button/Scroll/Item/Skill）+ TouchHandle（42）+ InputLayer/InputQueue
+├── 场景 Scene_*（189，54 个 POPUP_SC_* × 7 个回调）+ POPUPSTATE_*（12）+ STATE_*（34）
+├── 任务管理 TM_*（7）         协作式任务链表，每帧 TM_Run 轮转
+└── 第三方：libpng 1.2.24、zlib inflate、LZMA SDK、cJSON、nlohmann-HerculesJson、Base64、MD5、crc32/adler32
+```
+
+### 玩法系统（业务层）
+
+| 前缀 | 数量 | 职责 |
+|---|---:|---|
+| `CHAR_*` | 354 | 角色：属性/状态/装备/技能/动作/AI/绘制/寻路/伤害计算 |
+| `ITEMSYSTEM_*` | 75 | 物品：生成/词条/强化/镶嵌/宝石/鉴定/宝箱 |
+| `SAVE_*` | 68 | 存档：分块读写 + 加密 + 云同步合并（`_v119` 新旧两套） |
+| `MAP_*` | 55 | 地图：加载/图层/寻路/遮挡/震动/聚焦 |
+| `UIMix_*` | 52 | 合成界面 |
+| `MEM_*` | 51 | 内存池 + 带游标的顺序读（`MEM_ReadUint8_S` 等） |
+| `SNASYS_*` | 46 | 精灵包（sprite/frame/animation/palette/costume/mani） |
+| `CHARSYSTEM_*` | 45 | 角色池管理 + 掉落判定 |
+| `UIEquip/UIInApp/UISkill_*` | 各 44 | 装备/内购/技能界面 |
+| `UTIL_*` | 43 | 位操作/网络序/数组去重/网络检测 |
+| `PARTY_*` | 36 | 队伍（3 人） |
+| `MAPITEMSYSTEM/SOUNDSYSTEM` | 各 36 | 地面物品 / 声音 |
+| `NET_*`（35） | 35 | 缓冲区序列化：`NET_WriteInt8/16/32` `NET_ReadString` … |
+| `QUESTSYSTEM_*` | 35 | 任务 |
+| `UIMercenary/UIDesc` | 各 35 | 佣兵/物品描述 |
+| `UIStore_*` | 34 | 商店 |
+| `EVTSYSTEM_*` | 33 | 剧情事件机 |
+| `APPINFO/INVEN` | 各 33 | 设置 / 背包 |
+| `C2S_*` | 31 | Com2uS Hub 客户端协议（登录/存档云同步/内购） |
+| `MONSTERAI_*` | 22 | 14 种怪物 AI 脚本（`MONSTERAI_00`…`MONSTERAI_14`） |
+| `MAPSYSTEM/MERCENARYSYSTEM/DEALSYSTEM` | 21/17/17 | 地图系统/佣兵/商店货架 |
+| `GAMELOADER_*` | 14 | 分阶段加载（每阶段画进度条） |
+| `NetworkStore_*` | 26 | 联网商店（已废弃） |
+
+---
+
+## 4. 启动与主循环
+
+### 4.1 JNI 入口
+
+| 符号 | 地址 | 作用 |
+|---|---|---|
+| `JNI_OnLoad` | 0x127A6C | 缓存 `JavaVM`/`JNIEnv`/类引用，注册 native 方法 |
+| `nativePreInit` | 0x1294E8 | 读 `jGetRenderer`/`jGetOriginalWidth/Height`，`jSetOriginalSize` |
+| `nativeInit` | 0x12A398 | `CS_knlGetVersionString` → `CS_getBuildVersion` → **`jProtectionInitialize`** → 4 次虚调用（模块注册）→ `TM_Initialize` |
+| `nativeRender` | 0x128EAC | **每帧入口**，14 字节：`push {r4,lr}; mov r0,r2; bl TM_Run(0x139BB4); bl ThreadProc(0x139EDC); pop {r4,pc}` |
+| `nativeEvent` | 0x1293AC | 触摸/按键事件入队（`handleCletEvent`） |
+| `nativePause/Resume/Done/ReDraw` | 0x1294C8/0x129424/0x12A008/0x128E9C | 生命周期 |
+| `nativeHerculesInit` | 0x67CAC | 20 字节，只返回 |
+| `jExitPopup` `jGotoURL` `jGotoMoreGame` `jGotoPLUS` `jAlertPopup` `jOpenActivity` `jCloseActivity` `jShowLoadDialog` `jDismissLoadDialog` `jRequestNotice` `jGetStringFromXml(Ex)` `jGetSerialNo` `jGetCC_MD5` … | 0x67280–0x67D4C | 37 个 Java 回调桥（`j*` 前缀） |
+| `Java_com_com2us_module_inapp_InApp_resultPostInApp` | 0xE94AC | **4292 B，全 so 第 10 大函数**：内购回调，解析 Google Play 回执 |
+| `Java_com_com2us_peppermint_HubBridge_*` | 0xE76DC/0xE7714 | Hive 桥 |
+| `Java_com_com2us_module_activeuser_ActiveUser_jni*` | 0xE7744–0xE8056 | ActiveUser（DID 上报、公告、条款） |
+| `Java_com_com2us_module_mercury_Mercury_native*` | 0xEA6A0–0xEA708 | Mercury 推广 |
+| `Java_com_com2us_wrapper_WrapperHttp_nativeConnectCB` | 0x128D88 | Java 侧 HTTP 回调 |
+| `Java_com_com2us_wrapper_WrapperProtection_native*` | 0x12D1C8/0x12D4F8 | 反内存修改模块 |
+
+### 4.2 帧循环（`MainProcess` 0x92650）
+
+```
+CS_knlCurrentTime() → 存全局 tick
+UI_PopupProcess()
+STATE_NextStartProcess()          ← 状态机推进（含 STATE_Set 切换）
+if (g_bPopupMsgOn) UIPopupMsg_Process()
+if (POPUPSTATE_Exist()) POPUPSTATE_Process()      ← 弹窗栈优先
+else if (g_pfnExtraProcess) g_pfnExtraProcess()
+NOTIFIER_Process(2)
+SOUNDSYSTEM_Process()
+CS_knlSetTimer(handle, max(now - frameStart, 10))   ← 最短 10ms 间隔
+```
+即：**弹窗栈 > 额外处理 > 通知器 > 声音**，最后用 `max(dt,10ms)` 限速。
+
+### 4.3 顶层状态（`STATE_*` / `GAMESTATE_*`）
+
+```
+STATE_EnterInit   → STATE_ProcessInit    (0xD724C) 初始化/解包
+STATE_EnterLogo   → STATE_ProcessLogo    (0xD73B0) logo
+STATE_EnterTitle  → STATE_ProcessTitle   (0xD884C) 标题（点开始）
+STATE_EnterMainMenu → STATE_ProcessMainMenu (0xD80B8) 存档列表
+STATE_EnterGame   → STATE_ProcessGame    (0xD6FA4) 正式游戏
+STATE_EnterGrade                      ← 评级/分级提示
+GAMESTATE_*：EnterPlay/ProcessPlay/PressKeyPlay/DrawPlay（0xD71364–0xD71BB0）
+              EnterEvent/ProcessEvent/DrawEvent（剧情）
+              EnterMapChange/ProcessMapChange/DrawMapChange（过图）
+```
+
+`GAMELOADER_ProcessLoad`(0xAAE34) 是加载阶段机：每完成一步就 `GAMELOADER_FlushProgress` 画一次进度，按 `MEMORYTEXT` 取当前步骤文案。加载顺序（由调用序列还原）：
+
+```
+EXCELDATA_Create → MEMORYTEXT_Create_E
+SNASYS_CreateGroup ×4 → SGRP_Initialize ×4 → IMGFONT_Create
+OBJVIEWPOOL_Create → CHARSYSTEM_Create → MAPSYSTEM_Create → ACTSYSTEM_Create
+ITEMSYSTEM_Create → BUFFSYSTEM_Create → HATESYSTEM_Create → PATHPOOL_Create
+CHARSTATEPOOL_Create → EFFECTSYSTEM_Create → MONSYSTEM_Create → GOBJSYSTEM_Create
+ASSYSTEM_Create → EVTSYSTEM_Create → QUESTSYSTEM_Create → NPCSYSTEM_Create
+INSTANTMSGSYSTEM_Create → TEXTINPUTSYSTEM_Create → POS_Initialize
+GENSYSTEM_Create → CHARLOCSYSTEM_Create → MAPTRASHSYSTEM_Create
+NAMEHIDESYSTEM_Create → DROPSYSTEM_Create …
+```
+
+`GAME_Initialize`(0xAA6CC) 则是「新档/读档后」把上面这些系统逐个 `Initialize`，最后 `MAP_Load` + `PLAYER_SetMainPlayer` + 送新手物品。
+
+---
+
+## 5. 数据加载链
+
+### 5.1 资源读取（不经 Java）
+
+```
+RES_LoadToHeap(name, &size)   @0x784B6
+  ├ CS_knlGetResourceID(name, &size)  @0x138ECC → ResourceManager::Add(name, &size) @0x143628
+  │   失败则 ResourceManager::Remove(name) @0x1423F0
+  ├ CS_knlCalloc(size)
+  └ CS_knlGetResource(id, buf, size)  @0x138DD8
+       └ ResourceManager::FindInformation(id) @0x1422B8
+          └ MMappedFile::Open(path, off, len, 1, 3) @0x141588
+             └ MMappedFile::GetPointer() @0x140C08
+
+RES_LoadToPool(name, &ptr, &size)  @0x784FC   = LoadToHeap + memcpy 到自己的堆
+RES_MoveToFileEx(...)              @0x785F0   = 解 LZMA 后写回文件（热更新用）
+```
+
+`ResourceManager` 按文件名建索引，`MMappedFile` 直接把 APK 内 STORED 的 `assets` 映射进内存——这就是所有 `assets` 条目必须不压缩的原因。
+
+### 5.2 表加载
+
+```
+EXCELDATA_LoadGameData @0xA98D8   "game.dat"
+  → FILE_IsExist / EXCELDATA_LoadFullFile / LoadFullResource
+  → MEM_ReadUint16_S(表数) / MEM_ReadUint24_S(偏移)
+  → EXCELDATA_Create @0x6FEE8（4208 B，全 so 第 9 大函数）
+     按 .dynsym 顺序把每张表指针塞进 XXX_pData，count/size 塞进 XXX_nRecordCount/nRecordSize
+
+EXCELDATA_LoadMemoryText @0xA9750  → MEMORYTEXT_Create / Create_E
+EXCELDATA_LoadFileText   @0xA9856  → FILETEXT_Load @0xA9D08   "filetext.dat"
+FILEPACK_Load            @0xA99C0  "i_pack.dat"（增量资源包索引）
+```
+
+### 5.3 地图
+
+```
+MAP_Load(mapID, flag) @0xB4F38
+  CS_knlSprintk("m%d.dat", id) → RES_LoadToPool
+  首字节 == 1 → LZMA_Decode @0x77A1A
+  MEM_ReadUint8_S ×3 → MAP_LoadBase(x,y,w,h) @0xB3AB0
+     每格 2 字节：tile = ((b0 & 0x0F) << 8) | b1   （12 位，0..4095）
+  MAP_LoadLayer(x,y,buf) @0xB4D58
+     u16 layerType
+     4 × u16 → MAPFEATURESYSTEM_AddLayer @0xB56CC
+     u8 blockCount，每 block：u8（高 4 位 = 0..3 层）、u16 条数
+       每条 4B：dx, dy, packed, tileLo
+         packed bit0-2 = tile 高位；bit3 = 0x800 标记；bit4-7 = 类型 0..5
+         类型 0/1/2/3 → MAP_AddLayerTile / AddShadowTile1 / AddShadowTile2 / AddTopTile
+         类型 4      → MAP_AddNPCItemLocation（NPC/物件）
+         类型 5      → MAPTRASHSYSTEM_Find + CHARSYSTEM_Produce（生成物/怪物点）
+```
+
+实测：m0 = 25×30=750 格 + 7 block（1/39/267/0/20/4/14 条），尾部剩 25 B（事件 id 表，未完全解析）。
+`i_tile` 的 1983 个精灵段覆盖 tile id 0..1880。
+
+### 5.4 精灵包
+
+```
+SNASYS_LoadPack(packID, subID) @0xC680C
+  FILEPACK_Seek(0) → FILE_ReadUint32 = count
+  FILEPACK_Seek(14 + 3*subID) → FILE_ReadUint24 ×2
+     start = 值 & 0x7FFFFF,  end = 值 & 0x7FFFFF
+     bit23(0x800000) = 该段 LZMA
+  FILEPACK_Seek(start) → FILE_Read(len) → 可选 LZMA_Decode
+  → SNASYS_LoadDataFromMemory @0xC677C
+     段内又是「u32 count + 14B 头 + (count+1)×3B 偏移」的二级索引
+```
+
+**实测修正（比上面的原始反汇编结论更细）**：外层偏移表并不总是 `18 + 3*subID`，也不是所有包都 delta=0。
+逐包验证（`tools/re_pack.py`，14,935 段全部解压成功）得到：
+
+| 项 | 实际 |
+|---|---|
+| 表起点 | 多数包 18；`i_portrait` 是 **16**（前面还有 60 B 头） |
+| delta | 多数包 0；`i_item`/`i_npc`/`i_tile`/`i_effect`/`i_efx`/`i_imoticon`/`i_portrait` 是 **1** |
+| 段数 | 一般等于 `u32@0`；`i_portrait` 的 `u32@0=3328` 是**精灵总数**，表里只有 **14** 项（13 chunk + 哨兵） |
+
+即真实段区间是 `[(off[i] & 0x7FFFFF) + delta, (off[i+1] & 0x7FFFFF) + delta)`，
+delta=1 与 LZMA 容器「调用方传文件指针+1」是同一个 off-by-one 家族。
+判定方法：掩码 + delta 后必须单调不减且末值恰好等于文件长度。
+
+段内还有一层 LZMA 容器，13 字节头 + 裸流：
+
+```
+[0..4]   5B  props（5d 00 00 00 01 = lc3 lp0 pb2 dict16MB）
+[5..8]   u32 解压后长度
+[9..12]  u32 保留
+[13..]   裸流
+```
+`i_portrait` 的段多一个前导 `0x00`，流从 +14 开始——这是最初「i_portrait 解不开」的真正原因，
+不是索引表的问题。`tools/re_pack.py` 的 `unpack_segment()` 两种头都试。
+
+19 个包合计 **14,935 段，全部解压成功，其中 6,886 段二次压缩，解压总量 6,199,134 B**。
+段内二级索引以 `i_npc` 段 0 为例：外层 706 B → 解压 1887 B，二级头 `81 21 00 37 00 0F 00 31 00 1D …`。
+
+六类对象由 `SNASYS_ReadObjectCountAll`(0xC6720) 读出：从偏移 4 起连读 7 个 u16 到 0x1C，
+即 sprite/frame/animation/palette/costume/mani 各自的 count。
+
+---
+
+## 6. 存档系统
+
+### 6.1 路径
+
+```
+SAVE_GetSaveFileName(slot, out) @0xBE768
+  CS_knlSprintk(out, "save%d.dat", slot)
+  HubSave_GetKey()      @0x69700
+  HubSave_GetFolderName @0x6972C
+     = 16 个字节的 MD5(包名) 拼成 32 位十六进制字符串（CC_MD5 @0x13785C）
+  HubSave_MakeFullName  @0x697C4
+     "/sdcard/Android/data/%s/files/%s"
+```
+
+所以存档实际落在 `/sdcard/Android/data/com.com2us.inotia4.cat/files/d332b56cf8a2b9c51bbe7f431ce6602f/save0.dat`
+（`d332b56cf8a2b9c51bbe7f431ce6602f` = `md5("com.com2us.inotia4.cat")`，32 个十六进制字符）。
+`HubSave_MakeFolder`(0x697A0) 用 `CS_fsIsExist`/`CS_fsMkDir` 建目录，`HubSave_MoveFile`(0x697F8) 做原子替换（先写新文件、`SAVE_SaveDataAsNameAndKey`、再 `CS_fsRemove` 旧文件）。
+
+### 6.2 分块
+
+`SAVE_Save/SAVE_Load` 把存档拆成固定块，每块一对函数：
+
+| 块 | Save | Load |
+|---|---|---|
+| 头/版本 | `SAVE_SaveInformation` 0xBE960 | `SAVE_LoadInformation` 0xBE9D4 |
+| Player | `SAVE_SavePlayer` 0xBF954 | `SAVE_LoadPlayer` 0xBEB10 |
+| Character | `SAVE_SaveCharacter` 0xBEC20 | `SAVE_LoadCharacter` 0xBEE98 |
+| Inventory | `SAVE_SaveInventory` 0xBF09C | `SAVE_LoadInventory` 0xBF11C |
+| Item | `SAVE_SaveItem` 0xBEBA8 | `SAVE_LoadItem` 0xBEDC4 |
+| Quest | `SAVE_SaveQuest` 0xBF1BC | `SAVE_LoadQuest` 0xBF274 |
+| Event | `SAVE_SaveEvent` 0xBF30C | `SAVE_LoadEvent` 0xBF3F0 |
+| ETC | `SAVE_SaveETC` 0xBF544 | `SAVE_LoadETC` 0xBF5C0 |
+| 佣兵槽 | `SAVE_SaveMercenarySlot` 0xBF83C | `SAVE_LoadMercenarySlot` 0xBEA48 |
+
+另有 `SAVE_Merge/UnMerge`（云存档合并）、`SAVE_ChangeKey`（换密钥）、`_v119` 后缀的兼容旧版函数。
+
+### 6.3 加密
+
+```
+ENCRYPT_Process2(buf, len, mode, key) @0x755F0
+  mode == 0（加密）：
+      seed = MATH_GetRandom(0, 0xFF)     @0x77BA0
+      buf[len]   = seed
+      buf[len+1] = ?
+      逐字节： buf[i] ^= key[i % keylen] + ENCRYPT_GetKey(i, acc)
+  mode != 0（解密）：读回 seed 反向还原
+ENCRYPT_GetKey @0x755E4
+```
+`SAVE_SaveDataAsNameAndKey` / `SAVE_LoadDataAsNameAndKey` 是带名字+密钥的变体，供云同步用。
+`jProtectionInitialize` 走的是另一套：`loadProtectionFile` → `CS_fsOpen/Seek/Read` → `CS_knlGetCom2usUDID` → `CS_knlDecryptData`。
+
+---
+
+## 7. UI 框架
+
+### 7.1 控件对象
+
+`ControlObject_*`（101 个）是基类，字段偏移由 `Set/Get` 的存取指令直接读出：
+
+| 偏移 | 字段 | 证据 |
+|---|---|---|
+| `+0x00` | ID | `ControlObject_SetID`(0x72002) `str r4,[r5]` |
+| `+0x04` | Type | `ControlObject_SetType`(0x71DD4) `str r1,[r0,#4]` |
+| `+0x08` | Active | `ControlObject_SetActive`(0x71DE8) 写 `'1'`(0x31)/`'0'`(0x30) 到 `+8` |
+| `+0x0C` | Show | `ControlObject_SetShow`(0x71E08) 写 `'1'`/`'0'` 到 `+0xC` |
+| `+0x10` | Rect.x | `ControlObject_SetRect`(0x71EE8) `str r6,[r5,#0x10]` |
+| `+0x14` | Rect.y | 同上 `str r7,[r5,#0x14]` |
+| `+0x18` | Rect.w | 同上 `str r3,[r5,#0x18]`（来自 `[sp,#0x28]`） |
+| `+0x1C` | Rect.h | 同上 `str r3,[r5,#0x1C]`（来自 `[sp,#0x2C]`） |
+| `+0x20` | FocusType | `ControlObject_SetFocusType`(0x7201A) `ldr/str [r0,#0x20]` |
+| `+0x28` | UserType | 0x71DDA `ldr r0,[r0,#0x28]` / 0x71DDE `str r1,[r0,#0x28]` |
+| `+0x2C` | 子节点链表头 | 0x71E24 `ldr r0,[r0,#0x2C]` |
+
+> 注意 Show/Active 存的是**字符** `'1'`/`'0'`（0x31/0x30），不是 0/1。这是这套 UI 框架的历史包袱，读的时候要按字节比较。
+
+子类：`ControlButton`(19)、`ControlScroll`(26)、`ControlItem`(11)、`ControlSkill`(12)。
+
+### 7.2 控件树与绘制
+
+```
+UI_CreateGroupBaseControl(layer, x, y, w, h) @0x7ADB4   ← 所有界面容器的起点
+ControlObject_AddControlObject(parent, child) @0x72274
+ControlButton_Create(...) @0x7891C
+ControlObject_SetFocusType @0x7201A
+ControlObject_SetControlEventCallType @0x71E56
+```
+绘制统一走 `GRPX_Start`(0x68EDC) … `GRPX_End`(0x68EEC) 包夹，中间 `GRPX_DrawPart*` 画图集切片。
+`UI_SetPopupProcessInfo`(0x7AEF0) 是弹窗结果投递入口（`(id, result)`），`UI_PopupProcess`(0x7AE7C) 是弹窗处理器。
+
+### 7.2b 分辨率与缩放（改 UI 坐标必看）
+
+这套引擎把**基准分辨率固定为 960×640**（`0x3C0`×`0x280`），由 `resolutioninit`(0x6C31C) 在启动时算好：
+
+```
+resolutioninit @0x6C31C
+  s14 = (float)devW ;  s15 = (float)devH
+  if (devW / devH > 1.5)          ← 比 3:2 更宽（现代手机都是）
+        scale = 640.0f / devH     ← 按高度贴
+  else  scale = 960.0f / devW     ← 按宽度贴
+  resW = (int)(devW * scale)
+  resH = (int)(devH * scale)
+
+GetResolutionWidth()  @0x6C378   return g_resW            ; 全局 +8
+GetResolutionHeight() @0x6C384   return g_resH            ; 全局 +0xC
+CalcResolutionWidth() @0x6C390   (g_resW - 0x3C0 + sign) >> 1   ← 960 画布外的左偏移
+CalcResolutionHeight()@0x6C3A8   (g_resH - 0x280 + sign) >> 1
+GetScalevalue()       @0x6C3C0   (float)g_resH / 640.0f   ← 全局缩放因子（除数就是 0x6C3DC 的 640.0f）
+GetScalePlusW/H()     @0x6C3E4 / 0x6C428   带 0x258/0x25B 修正的缩放版
+```
+
+所以 `UIPlay_Create` 里所有 `movs r3,#0x9b` 之类的坐标都是**960×640 基准下的值**，运行时再乘 `GetScalevalue()` 换算到实际屏幕。
+
+**但要分两派**（实测各函数调用表）：
+
+| 用法 | 代表函数 | 说明 |
+|---|---|---|
+| 调 `GetScalevalue` / `GetScalePlusW/H` | `STATE_DrawMainMenu`(0xD7940) | 绘制时自己乘缩放，坐标写死 960×640 也正确 |
+| 只调 `SGL_GetScreenWidth/Height` | `UIPlay_Create`(0x8978C)、`Scene_Init_POPUP_SC_SAVESLOT`(0xD473C) | 用**实际屏幕像素**做基准（如 `x = 屏宽 - 93`），坐标是物理像素 |
+| 调 `CalcResolutionWidth` | `STATE_EnterMainMenu`(0xD75B8) | 主菜单按「960 画布外的左偏移」居中 |
+
+改坐标前先确认目标函数属于哪一派，否则会差一个 1.6875 倍。
+（实测魅族 20：逻辑坐标 2400×1080，比例 2.222 > 1.5 → 按高度贴，scale = 640/1080，resW = 1422，resH = 640。）
+
+### 7.3 场景（弹窗）注册表
+
+54 个 `POPUP_SC_*`，每个 7 个回调（`Scene_Init/Process/Draw/Event/Event_KeyPress/Resume/Terminate`）：
+
+```
+POPUP_SC_CHARACTER_INFO  POPUP_SC_CHOICE       POPUP_SC_DAILY_REWARD
+POPUP_SC_EQUIP           POPUP_SC_INAPP_ARMOR  POPUP_SC_INAPP_GEMSHOP
+POPUP_SC_INAPP_GOODS     POPUP_SC_INAPP_HOT    POPUP_SC_INAPP_PACKAGE
+POPUP_SC_INAPP_WEAPON    POPUP_SC_INPUT_ITEMCOUNT
+POPUP_SC_MERCENARY_MANAGER  POPUP_SC_MIX       POPUP_SC_NPC
+POPUP_SC_NPC_QUEST       POPUP_SC_NPC_REST     POPUP_SC_NPC_REVIVE
+POPUP_SC_OPTION_MMENU    POPUP_SC_QUESTMENU    POPUP_SC_SAVESLOT
+POPUP_SC_SELECT_CHARACTER POPUP_SC_SHORTCUT_MENU  POPUP_SC_SKILL
+POPUP_SC_STORE           POPUP_SC_SYSTEMMENU   POPUP_SC_WIPEOUT
+POPUP_SC_WORLDMAP
+```
+栈由 `POPUPSTATE_Push/Pop/Process/Event`（0xBC68C 起，每项 32 字节：`{sceneID, flag, Init, Process, Draw, Event, Terminate, Resume}`）管理。
+
+### 7.4 图集目录表
+
+`.data:0x1A102C` 起 **98 项 × 64 字节**的定长结构，前 16 字节是文件名：
+
+```
+i  文件名                i  文件名
+0  portrait_001.png      49 UI_BUT_JP_004.png
+1  portrait_002.png      ...
+…                        79 UI_TITLEMAIN_01.png
+13 portrait_014.png      80 UI_TITLEMAIN_02.png
+14 ui_002.png            81 UI_TITLEMAIN_BUT_ENG_001.png
+15 UI_003.png            …（7 种语言各 1）
+…                        88 UI_TITLESLOT_01.png
+22 UI_015.png            89 UI_TITLE_SETTINGS_01.png
+23 item_001.png          90 UI_013.png
+…                        91 UI_cashitem88icon.png
+31 item_009.png          92 UI_010.png
+32 UI_iconskill75_001    93 UI_011.png
+…                        94 UI_012.png
+35 UI_iconskill75_004    95 ETC_ban_001.png
+36 UI_BUT_ENG_001.png    96 UI_BUT_RightCancel.png
+…                        97 UI_BUT_Probability.png
+```
+
+`IMGSYS_UnitLoad(i)`(0x69A40) = `GRPX_LoadImage(&g_imgTable[i])`，`IMGSYS_GetLoc(i)`(0x69C68) 用 `cmp r0,#0x61` 的 switch 分发坐标。
+`Default.png` / `GRB.png` / `Googleplay.png` / `ETC_ban_002(_K).png` 不在表里，由代码按名直取。
+
+完整列表：`data/imgtable.txt`（`tools/re_imgtable.py` 生成）。
+
+---
+
+## 8. 网络
+
+### 8.1 服务器
+
+| 用途 | 地址 | 位置 |
+|---|---|---|
+| 游戏 TCP 服务器 | `inotia4.com2us.net` | `.rodata:0x174891`，由 `Network_Connect`(0xDB0CC) 的 `CS_netConnect` 使用 |
+| Hub / 计费 / 推送 | `https://api-gsp.qpyou.cn/` | `.rodata:0x1706C2`（Java 侧另有 50 处 `*.qpyou.cn`） |
+| 条款 | `http://terms.withhive.com/terms/policy/view/M31` | `.rodata:0x1725C3` |
+| 公告图 | `https://image-glb.qpyou.cn/markup/img/2015/tf/inotia4_1.html` | `.rodata:0x1725F3` |
+| 更多游戏 | `http://m.com2us.com/r?c=2760` | `.rodata:0x17265F` |
+
+### 8.2 连接流程
+
+```
+Network_Connect(ip) @0xDB0CC
+  CS_knlGetSystemProperty("MODEL",    buf, 0x32)   ← 设备信息上报准备
+  CS_knlGetSystemProperty("SYSTEMVERSION", buf, 0x2A)
+  CS_knlSprintk(buf, "UDID")                        ← 拼设备唯一号
+  Network_SetState(1)
+  OpenActivity()                                    ← 唤起 Activity
+  CS_netConnect(0x139B10)                           ← 实际 connect()
+  CS_knlCurrentTime() → 记 startTime
+  CS_knlSetTimer(100ms 轮询)                        ← 每 100ms 检查一次
+Network_ConnectCB @0xDBBFC
+  if (state != 1) → CS_knlUnsetTimer; return
+  if (now - startTime < 45000) → 再 CS_knlSetTimer(100ms)，继续等
+  else → CS_knlUnsetTimer，放弃
+NW_Connect / NW_SOCKET_CONNECT_CB / NW_SOCKET_READ_HEADER_CB / NW_SOCKET_READ_DATA_CB
+  ← 应用层协议：读头 → 读体 → NW_C2SReceive
+NET_WriteInt8/16/32, NET_ReadString …       ← 报文序列化
+C2S_*（31 个）                               ← Hub 客户端协议：guest/create、guest/auth、
+                                               savedata/upload、savedata/download、
+                                               savedata/delete、device/registered、
+                                               migration/hubv1、social/send_app_message …
+```
+`CS_netConnect` 是**同步阻塞**调用（内部走 `connect()`），应用层的 45 秒窗口只能在它返回后生效；
+所以服务器下线时，真正的耗时由内核 SYN 重传决定（实测 20 秒），45 秒只是「返回后还不通就彻底放弃」的上限。
+
+
+### 8.3 网络状态检测
+
+`UTIL_CheckAirplane`(0xCCC68)、`UTIL_CheckRoamig`(0xCCCC0)、`UTIL_CheckNetworkDisable`(0xCCCBc)、
+`UTIL_CheckDSLock`(0xCCCAC)、`CS_netGetActiveNetwork`/`CS_netGetActiveWiFi` 决定是否发请求。
+
+---
+
+## 9. 反修改（Protection）模块
+
+`WrapperProtection` 是 Com2uS 自带的内存修改检测，全在 0x12BB60–0x12D550：
+
+| 函数 | 地址 | 作用 |
+|---|---|---|
+| `jProtectionInitialize` | 0x12D4D0 | 在 `nativeInit` 里调用：`getAppData` → `finishDirectly` → `jGetMemoryHackCheckType` |
+| `getAppData` | 0x12D3E8 | `loadProtectionFile` → `makeHackAppList` → `getCurrentTime` → `jGetDataFromWeb` |
+| `loadProtectionFile` | 0x12D1E8 | `CS_fsOpen/Seek/Read` 读文件 → `CS_knlGetCom2usUDID` → `CS_knlDecryptData` |
+| `makeHackAppList` | 0x12C768 | 分配内存 → `decryptString` 解出**作弊 App 包名黑名单** |
+| `decryptString` | 0x12BC00 | 逐字节 `idiv` 取模的字符串解密 |
+| `saveProtectionFile` | 0x12C900 | 写回检测结果 |
+| `finishDirectly` | 0x12BCD0 | 命中黑名单时 `exit`/`kill` 进程 |
+| `getDataFromWebDirectly` | 0x12CCB0 | 从服务器拉最新黑名单 |
+| `jGetMemoryHackCheckType` | 0x67D4C | 由 Java 传入的检测等级 |
+
+**`getDataFromWebDirectly` 在成品包里被整段 NOP 掉了**（0x12CCCA–0x12CCDD，20 字节），
+这是重打包作者 Noname 干的，不是我们改的；对应的笔记 `lib/armeabi-v7a/关于so的改动.txt` 就是他漏删的。
+NOP 之后该函数在 0x12CCDE 直接 `b 0x12CDFA` 跳过整段 JNI 调用，等于不联网取黑名单。
+
+---
+
+## 10. 音频
+
+```
+LoadFMOD(path) @0x68590
+  FMOD_EventSystem_Create / Init / Load("Inotia_03.fev")
+  FMOD_EventSystem_SetMediaPath("/sdcard/Android/data/%s/files/SND/")
+FMODsndPlay / FMODsndBGMPlay / FmodSoundID / FmodSoundIDStop / FmodSoundIDPause
+FMODsetParameter / FMODgetParameter / FMODgetVolume / FMODupdate / IsFmodPlaying
+```
+事件名形如 `inotia_03/BGM/...`、`inotia_03/SE/...`，与 `SOUNDINFOBASE`(99 条)、`SOUNDEFFECTBASE`(170)、`SOUNDBGMBASE`(14) 三张表对应。
+另有 `SOUNDSYSTEM_*`（36 个）是游戏层封装：`SetBGM`/`PlayEx`/`StopAll`/`GetVolumeBGM`…
+
+---
+
+## 11. 关键函数索引
+
+| 功能 | 符号 | 地址 | 大小 |
+|---|---|---|---:|
+| 世界地图生成 | `WORLDMAPBUILDER_Maker` | 0xCD1ED | **18,352** |
+| 精灵绘制（含旋转/翻转） | `SPR_DrawEx` | 0xC47F9 | 6,676 |
+| zlib 解压 | `inflate` | 0x12E231 | 5,036 |
+| 事件系统主循环 | `EVTSYSTEM_Process` | 0xA82F1 | 4,788 |
+| 精灵绘制（翻转旋转） | `SPR_DrawFlipRotate` | 0xC30B1 | 4,676 |
+| 联网商店数据 | `NetworkStore_InitializeMenuData` | 0xDC34D | 4,480 |
+| 内购回调 | `InApp_resultPostInApp` | 0xE94AC | 4,292 |
+| 表加载核心 | `EXCELDATA_Create` | 0x6FEE8 | 4,208 |
+| 精灵绘制（旋转） | `SPR_DrawRotate` | 0xC2059 | 4,184 |
+| 角色绘制 | `CHAR_Draw` | 0x9BBC1 | 2,016 |
+| 掉落判定 | `CHARSYSTEM_DropItem` | 0xA43C0 | — |
+| 队伍掉率加成 | `PARTY_GetItemChance` | 0xBB6F0 | — |
+| 背包金钱 | `INVEN_GetMoney` / `SetMoney` / `AddMoney` / `MinusMoney` | 0xACAF8 / 0xACB14 / 0xACB3C / 0xACC64 | |
+| 属性重置 | `CHAR_InitializeStatus` | 0x9C5A8 | |
+| 主菜单 HUD 创建 | `UIPlay_Create` | 0x8978C | 1,436 |
+| 主菜单绘制 | `STATE_DrawMainMenu` | 0xD7940 | 1,912 |
+| 存档文件名 | `SAVE_GetSaveFileName` | 0xBE768 | 80 |
+| 存档加密 | `ENCRYPT_Process2` | 0x755F0 | 260 |
+| 消息弹窗（按文本表 id） | `UIPopupMsg_CreateOKFromTextData` | 0x8BD40 | |
+| 消息弹窗（按字符串） | `UIPopupMsg_CreateFromTextData` | 0x8BCE8 | |
+| 弹窗结果投递 | `UI_SetPopupProcessInfo` | 0x7AEF0 | |
+| Hive 登录状态 | `isAuthUser` | 0x6B6FC | |
+| Hive 主入口 | `C2S_HubMain` | 0x6BD58 | 120 |
+| 更多游戏 | `GotoHubMain` | 0x68DD4 | 4 |
+
+---
+
+## 12. 泄露的原始源码路径（8 条）
+
+`.rodata` 里保留了编译机的绝对路径，可直接还原工程结构：
+
+```
+/Users/sanghyun/Desktop/com2us/task/Inotia/Android/AndroidStudioPorting/
+  Inotia4_Google_Global/src/main/jni/gamesrc/
+    GameCode/w_HubSave.c
+    Hub/Hub2Extend.c
+    Source/GEM_LIB_InputQueue.c
+    Source/GEM_LIB_Logger.c
+    Source/GEM_LIB_Stack.c
+    Source/Ino3_UI.c
+    Source/s_character.c
+    Source/s_save.c
+```
+
+从命名可以确认：**引擎叫 GEM（`GEM_LIB_*`），是从 Inotia 3 移植来的（`Ino3_UI.c`）**，用 Android Studio 移植工程（`AndroidStudioPorting`）重编到 Android。
+
+---
+
+## 13. 本包对 so 的 10 处改动（37 字节）
+
+基线 `libgame.orig.so` → 成品 `libgame.ui.so`。补丁链：
+`patch_uibtn.py`(orig→ui0) → `patch_hub.py`(ui0→ui) → `patch_hublogin.py`(ui→ui) → `patch_freeability.py`(ui→ui) → `patch_msg_reset.py`(ui→ui)
+
+| # | 地址 | 函数 | 原字节 | 新字节 | 反汇编 | 语义 |
+|---|---|---|---|---|---|---|
+| 1 | 0x6BD58–0x6BD5B | `C2S_HubMain` | `10 b5 8e b0` | `00 20 70 47` | `push {r4,lr}; sub sp,#0x38` → `movs r0,#0; bx lr` | HIVE 主入口置空。调用方两处：`ExeHubButton`(0xD75AC) 直接 `bl`，`MainMenu_HubLoginOK`(0xD75B4) → `GotoHubMain`(0x68DD4) → `b.w`。**底部「更多游戏」是另一条链**：`0xD7568 bl GotoShowMoreGames`(0x68DD0) → `b.w onHubMoreGames`(0x6B7D4) → `CS_hubShowDialog` 类调用，未被本次补丁触及 |
+| 2 | 0x897E2 | `UIPlay_Create`+0x56 | `9b` | `e8` | `movs r3,#0x9b` → `#0xe8` | 保存按钮 y 155→232（原收费商店位置） |
+| 3 | 0x897FA–0x897FD | `UIPlay_Create`+0x6E | `df f8 f4 34` | `1b e0 00 bf` | `ldr.w r3,[pc,#0x4f4]` → `b 0x89834; nop` | 整块跳过收费商店按钮创建 |
+| 4 | 0x8E9B2–0x8E9B5 | `UISkill_ButtonSkillPointResetExe`+0x6 | `44 f6 20 61` | `4f f0 00 01` | `movw r1,#0x4E20` → `mov.w r1,#0` | 技能点重置判定价 20000→0 |
+| 5 | 0x8E9BA–0x8E9BD | 同上+0xE | `44 f6 20 60` | `4f f0 00 00` | `movw r0,#0x4E20` → `mov.w r0,#0` | 技能点重置扣款 20000→0 |
+| 6 | 0x8E9C6 | 同上+0x1A | `20` | `8d` | `movs r0,#0x20` → `#0x8D` | 成功提示改用消息 0x8D（技能点已返还） |
+| 7 | 0xD1DA6–0xD1DA9 | `CharacterInfo_ButtonStatResetExe`+0x6 | `44 f6 20 61` | `4f f0 00 01` | 同上 | 能力点重置判定价→0 |
+| 8 | 0xD1DAE–0xD1DB1 | 同上+0xE | `44 f6 20 60` | `4f f0 00 00` | 同上 | 能力点重置扣款→0 |
+| 9 | 0xD1DBA | 同上+0x1A | `20` | `8c` | `movs r0,#0x20` → `#0x8C` | 成功提示改用消息 0x8C |
+| 10 | 0xD81B6–0xD81BF | 匿名（0xD81A8 内） | `10 b1 ff f7 a8 ff 16 e0 d2 f7` | `01 20 00 21 a2 f7 99 fe 15 e0` | `cbz r0,0xD81BE; bl 0xD810C; b 0xD81EC` → `movs r0,#1; movs r1,#0; bl 0x7AEF0; b 0xD81EC` | 跳过 Hive 注册/登录弹窗，直接投递「否」的结果 |
+
+### 补丁 10 的原理（容易踩坑）
+
+原逻辑：
+```
+0xD81A8  push {r0-r4,lr}
+0xD81B0  bl  isAuthUser(0x6B6FC)
+0xD81B4  mov r4,r0
+0xD81B6  cbz r0, 0xD81BE     ; 未登录 → 弹窗
+0xD81B8  bl  0xD810C         ; 已登录 → 云端流程（见下）
+0xD81BC  b   0xD81EC
+0xD81BE  bl  GetConfigLanguage(0xAB084)
+         ... bl GetCharStringFromPlist(0x68E48) 取文案
+0xD81E8  bl  SetMessageBox(0x8BE08)   ; 弹「注册/登录 Com2uS Hive」
+0xD81EC  movs r0,#1; add sp,#0x10; pop {r4,pc}
+```
+
+已登录分支 `0xD810C` 做的是**宝石弹窗检查**：
+```
+0xD811E  bl  C2S_HubIsRequiredGemPopup(0x6AF10)
+0xD8124  cbz r0, 0xD817A        ; 不需要 → 直接 UI_SetPopupProcessInfo(1,2)
+0xD812A  bl  C2S_HubSetbNeedGemPopup(0x6AF20)   ; 清标记
+0xD813E  bl  GetConfigLanguage / GetCharStringFromPlist 取文案
+0xD8174  bl  UIPopupMsg_CreateOK(0x8BDD4)
+```
+
+弹窗的「否」回调 `MainMenu_HubLoginCancel`(0xD821A) = `movs r0,#1; movs r1,#0; bl UI_SetPopupProcessInfo; pop; b STATE_HideModuleMainMenu`。
+
+**第一版只把 `cbz` 改成 `b 0xD81EC` 会卡死**：调用方在等弹窗结果，不收结果就不往下走。
+定稿必须显式投递 `UI_SetPopupProcessInfo(1, 0)`，等价于「每次自动按否」。
+
+### 消息 id → 文本映射（TEXTDATABASE，game.dat 第 73 张表，190 条 × 2B）
+
+| 消息 id | memorytext 索引 | 原文 |
+|---:|---:|---|
+| `0x0A` | 35326 | 您的金币不足。 |
+| `0x20` | 35348 | 购买成功。 |
+| `0x8C` | 35456 | 能力点已被初始化。→ 现「能力点已返还」 |
+| `0x8D` | 35457 | 技能点已被初始化。→ 现「技能点已返还」 |
+| `0x8E` | 35458 | 增加了佣兵槽。 |
+
+---
+
+## 14. 已确认的数值/结构常量
+
+| 常量 | 位置 | 含义 |
+|---|---|---|
+| `movw #0x4E20` | 0x8E9B2/0x8E9BA/0xD1DA6/0xD1DAE/0x843A2/0x843AA | 20000 铜币 = 2 金币（重置/佣兵格价格） |
+| `movw r1,#0xFA` | 0xA4598 | 掉落率除数 250（rate/2500 × 队伍加成） |
+| `movw r4,#0xAFC7` | 0xDBC12 | 连接超时 45000 ms |
+| `cmp r2,#0xA` | 0x926BE | 帧最短间隔 10 ms |
+| `mov.w fp,#0x50` | 0x8992E | 技能按钮边长 80 |
+| `mov.w r8,#0x4B` | 0x897AC | 左侧竖排按钮（保存/收费商店/菜单）边长 75，`SetRect` 的 w=h=r8 |
+| `mov.w sl,#0x4E` | 0x897B0 | 左侧竖排按钮用的图集分组号 78 |
+| `sub.w fp,r7,#0x5D` | 0x897BE | `fp = 屏宽 - 93`，右侧竖排按钮的 x |
+| `movw r3,#0x135` | 0x89856 | 游戏菜单按钮 y = 309 |
+| 0x17B7F8 / 0x17B810 | .rodata | 6 个技能按钮距右/距底 `[462,362,262,249,181,87]` / `[89,89,89,179,242,245]` |
+| `cmp r0,#0x61` | 0x69C7A | 图集索引上限 97（表长 98） |
+| `movs r0,#0x4F` / `#0x50` | 0xD7948/0xD7958 | 主菜单背景用图集 79(UI_TITLEMAIN_01)/80(UI_TITLEMAIN_02) |
+
+---
+
+## 15. 分析工具（本轮新增，位于 `tools/`）
+
+| 脚本 | 用途 |
+|---|---|
+| `re_calls.py` | 全 .text 线性扫描 `bl/b.w`，建调用图；`modules` / `callers` / `callees` / `edges` 四种视图 |
+| `re_xref.py` | 字符串 xref：只认 `ldr rN,[pc,#imm]` + 后续 5 条内 `add rN,pc` 的 PIC 套路，避免把 GOT 索引误判。**注意 `ldr` 与 `add` 之间常夹 `mov`/`movs`，所以按「窗口」匹配而不是「相邻」** |
+| `re_modules.py` | 按 `XXX_` 前缀导出 360 个模块的函数清单 → `data/sym_by_module.txt` |
+| `re_imgtable.py` | 解析 `.data:0x1A102C` 的 98 项图集目录，并与 APK 内 `*.png.jpg` 做双向覆盖校验 → `data/imgtable.txt` |
+| `re_pack.py` | 解析 `i_*.dat` 精灵包（外层 3B 偏移 + 段内二级索引），统计 count/压缩段/解压量 |
+| `re_map.py` | 解析 `m*.dat` 地图（地形层 + 图层 block + 4B 记录），验证尾部剩余字节 |
+| `re_assets.py` | 批量解 549 个 `game_res` 文件，输出形态/条数/记录长度 → `data/survey_game_res.txt` |
+| `re_images.py` | 读 PNG IHDR，导出 103 张图集的真实尺寸 → `data/survey_images.txt` |
+| `re_libs.py` | 三个 so 的 ELF 概况（依赖/符号数/编译器） |
+| `re_strings.py` | 按关键字搜 so 内字符串并打印上下文 |
+| `re_mutf8.py` | 按 MUTF-8 规范正确解码 dex 字符串（长度前缀是 UTF-16 码元数，不是字节数） |
+| `re_dexstrings.py` / `re_dexreadme.py` | 导出 dex 字符串池 / 作者留言 |
+| `re_pack_probe.py` | 穷举 `(起始, 宽度, 标志位)` 组合来定位未知偏移表 |
+| `re_atlas.py` | 早期探针（已被 `re_pack.py` 取代，保留作对照） |
+
+依赖：`capstone 5.0.9`、`pyelftools 0.33`、`keystone-engine 0.9.2`。
+> capstone 5 的坑：`ARM_OP_MEM` / `ARM_REG_PC` 已移到 `capstone.arm` 子模块，顶层 `capstone` 里没有。
+
+---
+
+## 16. 未解出的部分（明确记录，避免重复劳动）
+
+| 项 | 现状 |
+|---|---|
+| `m*.dat` 尾部剩余字节 | 每个地图末尾 2–49 B 未解析，疑为「事件 id 列表」（`MAP_AddEventID` 0xB5xxx） |
+| `i_*.dat` 的头部字段 | 各包取值不同（`i_npc`=`a6 00 02 00 97 00 4b 00 …`、`i_player`=`86 0b 10 00 dc 03 f0 00 …`），疑为 7 个 u16 的「各类对象总数」，与 `SNASYS_ReadObjectCountAll` 读 7 个 u16 吻合，但字段顺序未逐一验证 |
+| `m*.dat` 的 `layerType` / 4 个 `u16` | `layerType` 取值 0/59/68/91/99 等，与 `MAPFEATURESYSTEM_AddLayer` 的语义未完全对上 |
+| `Protection` 黑名单内容 | `makeHackAppList` 里 `decryptString` 的密钥未还原，黑名单是加密常量 |
+| `eventdata` 的 3 种命令语义 | 只知 `EVTCMDBASE` 78 条全是 1/2/3，各命令参数含义未解 |
+| `i_portrait` 的段内结构 | 外层 13 个 chunk 已能全部解压（合计 223,677 B），但段内精灵记录（`81 xx 00 yy 00 …`）的字段布局与其它 `i_*` 不同，未逐字段解析 |
+
+### 本轮已解决、可删除的旧疑问
+
+| 旧结论 | 修正 |
+|---|---|
+| `i_portrait` 索引表读不出来 | **已解**：表起点 16、delta=1、14 项（13 chunk + 哨兵），`u32@0=3328` 是精灵总数而非段数；段头多一个 0x00 所以流从 +14 起 |
+| 精灵包统一「18 + 3*subID、delta=0」 | **修正**：表起点与 delta 逐包不同，见 §5.4 |
+| `C2S_HubMain` 同时管「更多游戏」 | **修正**：「更多游戏」走 `GotoShowMoreGames`(0x68DD0) → `onHubMoreGames`(0x6B7D4)，与 `C2S_HubMain` 无关 |
+| `Network_Connect` 读 `PHONENUMBER`/`AIRPLANE_MODE` | **修正**：读的是 `MODEL` 与 `SYSTEMVERSION`，再拼 `UDID`；`AIRPLANE_MODE` 由 `UTIL_CheckAirplane`(0xCCC68) 单独读 |
+| `ControlObject` 的 `+8`=UserType、`+0xC`=Show、`+0x10`=Active | **修正**：`+8`=Active、`+0xC`=Show、`+0x10..0x1C`=Rect(x,y,w,h)、`+0x20`=FocusType、`+0x28`=UserType、`+0x2C`=子节点链表头 |
+| UI 坐标是「物理像素」 | **修正**：分两派——`STATE_DrawMainMenu` 乘 `GetScalevalue()`（960×640 基准），`UIPlay_Create` 直接用 `SGL_GetScreenWidth/Height`（物理像素），见 §7.2b |
