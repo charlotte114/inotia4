@@ -1,6 +1,6 @@
-using InotiaStory.Domain.World;
+using Inotia4.Domain.World;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>一次技能结算的起点：谁、哪门技能、第几个单元。</summary>
 public class SkillUnitStart

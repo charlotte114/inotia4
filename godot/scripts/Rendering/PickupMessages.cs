@@ -1,12 +1,12 @@
 using System;
 using System.Collections.Generic;
 using Godot;
-using InotiaStory.Domain;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.World;
-using InotiaStory.Domain.Ui;
+using Inotia4.Domain;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.World;
+using Inotia4.Domain.Ui;
 
-namespace InotiaStory.Rendering;
+namespace Inotia4.Rendering;
 
 /// <summary>
 /// 拾取飘字：每次拾取在收集者头顶飘一行——物品名按稀有度着色，金币拆金／银／铜三档带图标。

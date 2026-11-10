@@ -1,13 +1,13 @@
 using System;
 using System.Collections.Generic;
 using Godot;
-using InotiaStory.Application;
-using InotiaStory.Domain;
-using InotiaStory.Domain.Audio;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.Ui;
+using Inotia4.Application;
+using Inotia4.Domain;
+using Inotia4.Domain.Audio;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.Ui;
 
-namespace InotiaStory.Ui;
+namespace Inotia4.Ui;
 
 /// <summary>
 /// 标题页（原版 <c>src/scenes/menu-scene.ts</c>）：主页／存档槽／环境设置三页共用

@@ -1,12 +1,12 @@
 using System;
 using Godot;
-using InotiaStory.Application;
-using InotiaStory.Domain.Combat;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.World;
-using InotiaStory.Rendering;
+using Inotia4.Application;
+using Inotia4.Domain.Combat;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.World;
+using Inotia4.Rendering;
 
-namespace InotiaStory.Scenes;
+namespace Inotia4.Scenes;
 
 /// <summary>
 /// 地图上的一个人物：位置代表脚点，含一张可播动画的贴图。

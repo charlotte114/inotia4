@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.World;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.World;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 参与动作的一方：身份、阵营、位置、碰撞盒与朝向。

@@ -1,13 +1,13 @@
 using System;
 using System.Collections.Generic;
 using Godot;
-using InotiaStory.Application;
-using InotiaStory.Domain.Combat;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.World;
-using InotiaStory.Rendering;
+using Inotia4.Application;
+using Inotia4.Domain.Combat;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.World;
+using Inotia4.Rendering;
 
-namespace InotiaStory.Scenes;
+namespace Inotia4.Scenes;
 
 /// <summary>
 /// 世界场景作为动作派发的落点。对应原版 <c>world-combat.dispatcherFor</c> 传给

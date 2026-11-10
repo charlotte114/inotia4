@@ -1,9 +1,9 @@
 using System;
 using System.Linq;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.World;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.World;
 
-namespace InotiaStory.Domain.Story;
+namespace Inotia4.Domain.Story;
 
 /// <summary>
 /// 汇总当前进行中任务需要的敌人（原版 <c>src/domain/quest-enemies.ts</c>）：

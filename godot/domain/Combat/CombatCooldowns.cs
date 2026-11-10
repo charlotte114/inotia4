@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>快照里的一条冷却：剩余毫秒与本次时长。对应原版 <c>Cooldown</c>。</summary>
 public sealed record Cooldown(long RemainingMs, long DurationMs);

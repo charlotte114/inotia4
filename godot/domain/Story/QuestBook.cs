@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 
-namespace InotiaStory.Domain.Story;
+namespace Inotia4.Domain.Story;
 
 /// <summary>
 /// 一条任务的进度。对应原版 <c>QuestProgress</c>：状态、周期、完成过的周期数、每个目标的计数。

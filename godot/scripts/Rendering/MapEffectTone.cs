@@ -1,7 +1,7 @@
 using Godot;
-using InotiaStory.Domain.Story;
+using Inotia4.Domain.Story;
 
-namespace InotiaStory.Rendering;
+namespace Inotia4.Rendering;
 
 /// <summary>
 /// 剧情的地图效果（原版命令 <c>0x32</c>／<c>0x33</c> 写 <c>MAP_nBaseEffect</c>）：

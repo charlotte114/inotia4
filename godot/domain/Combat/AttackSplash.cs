@@ -1,6 +1,6 @@
-using InotiaStory.Domain.World;
+using Inotia4.Domain.World;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 范围普攻／目标区域技能的选点与收集

@@ -1,8 +1,8 @@
 using System.Text.Json.Serialization;
-using InotiaStory.Domain.Character;
-using InotiaStory.Domain.Combat;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Combat;
 
-namespace InotiaStory.Domain.Content;
+namespace Inotia4.Domain.Content;
 
 /// <summary>
 /// 角色数值表，对应 <c>public/content/character-stats.json</c> 里用到的部分。

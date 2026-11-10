@@ -1,12 +1,12 @@
 using System;
 using System.Collections.Generic;
 using Godot;
-using InotiaStory.Domain;
-using InotiaStory.Domain.Audio;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.Ui;
+using Inotia4.Domain;
+using Inotia4.Domain.Audio;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.Ui;
 
-namespace InotiaStory.Ui;
+namespace Inotia4.Ui;
 
 /// <summary>系统／存档页要用的外部依赖。存与读都由场景层完成：捕获口只有一个
 /// （原版 <c>captureSaveRecord</c>），读档是「准备→恢复→进图」一条龙（原版 <c>resumeSlot</c>）。</summary>

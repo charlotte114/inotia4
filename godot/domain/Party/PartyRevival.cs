@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using InotiaStory.Domain.Character;
+using Inotia4.Domain.Character;
 
-namespace InotiaStory.Domain.Party;
+namespace Inotia4.Domain.Party;
 
 /// <summary>
 /// 治疗师复活的报价（原版 <c>party-revival.ts</c> 的 <c>HealerRevivalQuote</c>）：

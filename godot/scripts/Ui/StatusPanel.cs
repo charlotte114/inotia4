@@ -2,12 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
-using InotiaStory.Domain.Character;
-using InotiaStory.Domain.Combat;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.Ui;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Combat;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.Ui;
 
-namespace InotiaStory.Ui;
+namespace Inotia4.Ui;
 
 /// <summary>
 /// 人物页要用的外部依赖。<see cref="Member"/> 是当前选中的队员（原版 <c>selectedMemberId</c>

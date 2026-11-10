@@ -5,7 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace InotiaStory.Domain.Content;
+namespace Inotia4.Domain.Content;
 
 /// <summary>
 /// 一条待校验的值：<see cref="Present"/> 是「键在不在」——JSON 里「缺键」与「显式 null」

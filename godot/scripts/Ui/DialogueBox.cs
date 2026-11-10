@@ -3,10 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Godot;
-using InotiaStory.Domain.Story;
-using InotiaStory.Domain.Ui;
+using Inotia4.Domain.Story;
+using Inotia4.Domain.Ui;
 
-namespace InotiaStory.Ui;
+namespace Inotia4.Ui;
 
 /// <summary>
 /// 对话框。两种呈现方式对应内容里的两种 <c>presentation</c>：

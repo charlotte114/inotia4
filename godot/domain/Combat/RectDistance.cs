@@ -1,7 +1,7 @@
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.World;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.World;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 带碰撞盒的实体：脚点加上相对角色的矩形。原版 <c>PlacedRect</c>。

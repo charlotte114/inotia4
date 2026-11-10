@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 召唤物战术观察（对照 <c>src/domain/summon-tactics.ts</c> 整文件）。

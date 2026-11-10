@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Ui;
+namespace Inotia4.Domain.Ui;
 
 /// <summary>合成材料格：原点、步长、格子与图标、数量文字的落点。</summary>
 public readonly record struct CraftingMaterialRow(

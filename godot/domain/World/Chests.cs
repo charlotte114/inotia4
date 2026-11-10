@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using InotiaStory.Domain.Content;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Domain.World;
+namespace Inotia4.Domain.World;
 
 /// <summary>
 /// 宝箱、泉水与可破坏物引出的敌人。

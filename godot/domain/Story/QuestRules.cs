@@ -1,7 +1,7 @@
 using System.Collections.Generic;
-using InotiaStory.Domain.Character;
+using Inotia4.Domain.Character;
 
-namespace InotiaStory.Domain.Story;
+namespace Inotia4.Domain.Story;
 
 /// <summary>
 /// NPC 侧接取的入口，对应原版 <c>QuestCommand.accept</c> 里 <c>source: 'interaction'</c> 那一支。

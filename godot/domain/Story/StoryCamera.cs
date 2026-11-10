@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Story;
+namespace Inotia4.Domain.Story;
 
 /// <summary>
 /// 剧情镜头滚动的时长（原版 <c>story-performance.ts</c> 的 <c>cameraDuration</c>）。

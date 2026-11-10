@@ -1,7 +1,7 @@
 using System.Text.Json.Serialization;
-using InotiaStory.Domain.Character;
+using Inotia4.Domain.Character;
 
-namespace InotiaStory.Domain.Content;
+namespace Inotia4.Domain.Content;
 
 /// <summary>
 /// <c>battle.json</c> 里的技能表与职业表，对应原版 <c>domain/battle.ts</c> 的

@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Content;
+namespace Inotia4.Domain.Content;
 
 /// <summary>
 /// 剧情姿态名（原版 <c>STORY_POSE_NAMES</c>，见 <c>src/domain/content.ts</c>）。

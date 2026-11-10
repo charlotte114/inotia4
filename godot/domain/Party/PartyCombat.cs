@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
-using InotiaStory.Domain.Combat;
-using InotiaStory.Domain.Content;
+using Inotia4.Domain.Combat;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Domain.Party;
+namespace Inotia4.Domain.Party;
 
 /// <summary>
 /// 角色常驻修正的组装输入（原版 <c>MemberCombatModifierInput</c>）。

@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
 using Godot;
-using InotiaStory.Application;
-using InotiaStory.Domain.Content;
-using InotiaStory.Rendering;
+using Inotia4.Application;
+using Inotia4.Domain.Content;
+using Inotia4.Rendering;
 
-namespace InotiaStory.Ui;
+namespace Inotia4.Ui;
 
 /// <summary>
 /// 职业选择场景，对应原版 <c>src/scenes/story-class-scene.ts</c> 的 <c>StoryClassScene</c>。

@@ -4,10 +4,10 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using InotiaStory.Domain.Combat;
-using static InotiaStory.Domain.Content.ContentShape;
+using Inotia4.Domain.Combat;
+using static Inotia4.Domain.Content.ContentShape;
 
-namespace InotiaStory.Domain.Content;
+namespace Inotia4.Domain.Content;
 
 /// <summary>
 /// <c>campaign.json</c> 的形状校验，逐条对照 <c>src/application/content-validation.ts</c> 的
@@ -52,7 +52,7 @@ public static class CampaignShape
 
     /// <summary>内嵌调试目录（原版 campaign 形状里的 debugStory:optional(debugStory)）。</summary>
     private static readonly ShapeCheck DebugStory = (value, path) =>
-        InotiaStory.Domain.Story.StoryDebug.CheckShape(
+        Inotia4.Domain.Story.StoryDebug.CheckShape(
             System.Text.Json.JsonSerializer.SerializeToElement(value.Node), path);
 
     private static readonly ShapeCheck Strings = ArrayOf(Text);

@@ -1,11 +1,11 @@
 using System;
 using Godot;
-using InotiaStory.Application;
-using InotiaStory.Domain.Combat;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.World;
+using Inotia4.Application;
+using Inotia4.Domain.Combat;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.World;
 
-namespace InotiaStory.Scenes;
+namespace Inotia4.Scenes;
 
 /// <summary>
 /// 一个可战斗的敌人：在普通人物之上加了生命值。数值来自 battle.json，

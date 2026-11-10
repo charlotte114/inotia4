@@ -1,6 +1,6 @@
 using Godot;
 
-namespace InotiaStory.Ui;
+namespace Inotia4.Ui;
 
 /// <summary>
 /// 全局主题：给所有界面一个能画中文的字体。

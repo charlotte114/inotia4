@@ -1,6 +1,6 @@
-using InotiaStory.Domain.Character;
+using Inotia4.Domain.Character;
 
-namespace InotiaStory.Domain.Ui;
+namespace Inotia4.Domain.Ui;
 
 /// <summary>
 /// 物品名的颜色。对应 <c>src/ui/item-name-color.ts</c>：

@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
 using Godot;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.Ui;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.Ui;
 
-namespace InotiaStory.Ui;
+namespace Inotia4.Ui;
 
 /// <summary>
 /// 人物头顶的血蓝双条（原版 <c>rendering/overhead-status.ts</c>）。

@@ -1,8 +1,8 @@
-using InotiaStory.Domain.Combat;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.Story;
+using Inotia4.Domain.Combat;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.Story;
 
-namespace InotiaStory.Domain.World;
+namespace Inotia4.Domain.World;
 
 /// <summary>
 /// 一个世界刷怪点（原版 <c>world-enemies.ts</c> 的 <c>WorldSpawn</c>＝

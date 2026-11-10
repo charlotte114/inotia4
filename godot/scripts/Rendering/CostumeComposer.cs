@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
 using Godot;
-using InotiaStory.Domain.Character;
-using InotiaStory.Domain.Content;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Rendering;
+namespace Inotia4.Rendering;
 
 /// <summary>合成出来的一条外观片段：贴图与片段定义。</summary>
 public sealed record ComposedClip(Texture2D Texture, string TextureKey, ActorClip Clip);

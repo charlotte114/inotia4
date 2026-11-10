@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using InotiaStory.Domain.Character;
-using InotiaStory.Domain.Content;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Domain;
+namespace Inotia4.Domain;
 
 /// <summary>
 /// 商店的价格口径，对应参照原型 <c>domain/shop.ts</c> 的 <c>itemValue</c> / <c>saleValue</c>。

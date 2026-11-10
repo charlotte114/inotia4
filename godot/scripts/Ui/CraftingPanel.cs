@@ -2,12 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
-using InotiaStory.Domain;
-using InotiaStory.Domain.Character;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.Ui;
+using Inotia4.Domain;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.Ui;
 
-namespace InotiaStory.Ui;
+namespace Inotia4.Ui;
 
 /// <summary>
 /// 合成页要用的外部依赖。原版 <c>CraftingPanel</c> 构造时收 <c>EquipmentCrafting</c>、

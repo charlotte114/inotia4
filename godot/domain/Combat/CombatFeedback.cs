@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Serialization;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 命中反馈的定义（原版 <c>src/domain/combat-feedback.ts</c> 的 <c>CombatFeedbackDefinition</c>）。

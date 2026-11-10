@@ -4,14 +4,14 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using InotiaStory.Domain;
-using InotiaStory.Domain.Audio;
-using InotiaStory.Domain.Character;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.Party;
-using InotiaStory.Domain.Story;
+using Inotia4.Domain;
+using Inotia4.Domain.Audio;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.Party;
+using Inotia4.Domain.Story;
 
-namespace InotiaStory.Application;
+namespace Inotia4.Application;
 
 /// <summary>
 /// 读取并缓存共用的内容 JSON。反序列化只建立模型，不能替代字段和跨目录关系校验；
@@ -33,7 +33,7 @@ public sealed class ContentLoader
 			AllowTrailingCommas = true,
 			ReadCommentHandling = JsonCommentHandling.Skip,
 		};
-		InotiaStory.Domain.Combat.SkillActionJson.Configure(options);
+		Inotia4.Domain.Combat.SkillActionJson.Configure(options);
 		return options;
 	}
 
@@ -80,7 +80,7 @@ public sealed class ContentLoader
 	/// <summary>
 	/// GM 调试现场表（原版 <c>content.storyDebug()</c> 的独立产物通道）：
 	/// <c>content/debug/start.json</c>，只有 GM 模式才该读。形状校验与跨文件
-	/// 引用校验都在 <see cref="InotiaStory.Domain.Story.StoryDebug.Parse"/> 一并完成。
+	/// 引用校验都在 <see cref="Inotia4.Domain.Story.StoryDebug.Parse"/> 一并完成。
 	/// </summary>
 	public StoryDebugCatalog StoryDebug
 	{
@@ -95,7 +95,7 @@ public sealed class ContentLoader
 				CommentHandling = JsonCommentHandling.Skip,
 			});
 
-			return InotiaStory.Domain.Story.StoryDebug.Parse(document.RootElement);
+			return Inotia4.Domain.Story.StoryDebug.Parse(document.RootElement);
 		}
 	}
 
@@ -188,7 +188,7 @@ public sealed class ContentLoader
 				CommentHandling = JsonCommentHandling.Skip,
 			});
 
-			return _drops = InotiaStory.Domain.Drops.ParseDrops(
+			return _drops = Inotia4.Domain.Drops.ParseDrops(
 				document.RootElement, Items, Battle.Enemies.Select(enemy => enemy.Id).ToList());
 		}
 	}

@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
 using Godot;
-using InotiaStory.Domain.Character;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.Ui;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.Ui;
 
-namespace InotiaStory.Ui;
+namespace Inotia4.Ui;
 
 /// <summary>
 /// 键位编辑器，逐条对照原版 <c>src/ui/phaser/control-layout-editor.ts</c>：

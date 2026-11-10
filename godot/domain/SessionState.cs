@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
-using InotiaStory.Domain.Character;
-using InotiaStory.Domain.Party;
-using InotiaStory.Domain.Story;
-using InotiaStory.Domain.World;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Party;
+using Inotia4.Domain.Story;
+using Inotia4.Domain.World;
 
-namespace InotiaStory.Domain;
+namespace Inotia4.Domain;
 
 /// <summary>
 /// 会话状态的存档快照，对应原版 <c>SessionState</c>（<c>session.ts</c>）。

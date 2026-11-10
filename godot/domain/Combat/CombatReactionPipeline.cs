@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
-using InotiaStory.Domain.World;
+using Inotia4.Domain.World;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>命中种类 → 原版字符串（<c>miss</c>／<c>hit</c>／<c>critical</c>／<c>weapon-block</c>／<c>shield-block</c>）。</summary>
 public static class HitKindNames

@@ -1,6 +1,6 @@
 using System;
 
-namespace InotiaStory.Domain.Ui;
+namespace Inotia4.Domain.Ui;
 
 /// <summary>
 /// 屏幕即时提示（原版 <c>INSTANTMSGSYSTEM_Add</c> / <c>INSTANTMSG_Draw</c>，

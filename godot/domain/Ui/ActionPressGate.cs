@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Ui;
+namespace Inotia4.Domain.Ui;
 
 /// <summary>对应 src/ui/action-press-gate.ts：同一时刻只有一根指针持有动作按钮。</summary>
 public sealed class ActionPressGate

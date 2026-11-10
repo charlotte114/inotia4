@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using static InotiaStory.Domain.Content.ContentShape;
+using static Inotia4.Domain.Content.ContentShape;
 
-namespace InotiaStory.Domain.Content;
+namespace Inotia4.Domain.Content;
 
 /// <summary>
 /// <c>wardrobe.json</c> 的形状校验，逐条对照 <c>src/application/content-validation.ts</c> 的

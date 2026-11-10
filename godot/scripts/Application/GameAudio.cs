@@ -2,9 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Godot;
-using InotiaStory.Domain.Audio;
+using Inotia4.Domain.Audio;
 
-namespace InotiaStory.Application;
+namespace Inotia4.Application;
 
 /// <summary>
 /// 音频播放层。对应 <c>src/application/game-audio.ts</c> 的 <c>GameAudio</c>：

@@ -1,7 +1,7 @@
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.World;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.World;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 派发的收尾动作。<paramref name="work"/> 是主体，<paramref name="after"/> 是「命中之后再播」的那一步

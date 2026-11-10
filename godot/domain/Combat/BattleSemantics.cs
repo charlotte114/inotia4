@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 战斗规则与内容共用的那几组概念键：属性、状态、增益。

@@ -1,6 +1,6 @@
 using System;
 
-namespace InotiaStory.Domain.Ui;
+namespace Inotia4.Domain.Ui;
 
 /// <summary>
 /// 顶部地名条那块半透明底衬的尺寸（原版 <c>name-banner.ts</c> 把它恒设为 480×34）。

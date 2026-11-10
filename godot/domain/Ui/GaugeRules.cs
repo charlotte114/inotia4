@@ -1,6 +1,6 @@
 using System;
 
-namespace InotiaStory.Domain.Ui;
+namespace Inotia4.Domain.Ui;
 
 /// <summary>槽的取值规则（原版 <c>domain/status-hud.ts</c>）。</summary>
 public static class GaugeRules

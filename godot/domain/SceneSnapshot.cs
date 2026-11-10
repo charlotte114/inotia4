@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
-using InotiaStory.Domain.Story;
+using Inotia4.Domain.Story;
 
-namespace InotiaStory.Domain;
+namespace Inotia4.Domain;
 
 /// <summary>
 /// 存档里的场景快照：这张图上都有谁、各自在哪、看不看得见。

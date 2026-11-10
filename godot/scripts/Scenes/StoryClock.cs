@@ -2,7 +2,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Godot;
 
-namespace InotiaStory.Scenes;
+namespace Inotia4.Scenes;
 
 /// <summary>
 /// 剧情演出的可跳过等待。原版每个等待（延迟、镜头、走位）都同时监听

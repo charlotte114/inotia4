@@ -1,6 +1,6 @@
 using System;
 
-namespace InotiaStory.Domain.Ui;
+namespace Inotia4.Domain.Ui;
 
 /// <summary>
 /// 逐字显示的进度（原版 <c>game-ui.ts</c> 的 <c>tick</c>）：每 24 毫秒出 2 个字，

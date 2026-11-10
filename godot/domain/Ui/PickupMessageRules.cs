@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Ui;
+namespace Inotia4.Domain.Ui;
 
 /// <summary>
 /// 拾取飘字的节奏与几何规则。对应 <c>src/rendering/pickup-messages.ts</c>：

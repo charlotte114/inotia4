@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 技能音效的取舍（原版 <c>world-combat</c> 里 <c>frame()</c> 回调那段判断）。

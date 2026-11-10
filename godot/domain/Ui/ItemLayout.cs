@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Ui;
+namespace Inotia4.Domain.Ui;
 
 /// <summary>一个界面矩形，原点取内容区左上角。对应参照原型各处 <c>{x,y,width,height}</c> 字面量。</summary>
 public readonly record struct UiRect(float X, float Y, float Width, float Height);

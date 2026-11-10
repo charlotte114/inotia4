@@ -2,9 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using InotiaStory.Domain.Content;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Domain.Character;
+namespace Inotia4.Domain.Character;
 
 /// <summary>
 /// 背包袋位：原版右侧那几个背包袋里的五个分类袋，对应参照原型 <c>INVENTORY_POUCHES</c>。

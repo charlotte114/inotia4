@@ -1,6 +1,6 @@
-using InotiaStory.Domain.Content;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Domain.World;
+namespace Inotia4.Domain.World;
 
 /// <summary>
 /// 地形通行查询。只回答「这块矩形能不能站」，不认识画面也不认识引擎。

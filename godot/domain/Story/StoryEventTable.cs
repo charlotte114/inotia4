@@ -1,8 +1,8 @@
 using System.Collections.Generic;
 using System.Text.Json;
-using InotiaStory.Domain.World;
+using Inotia4.Domain.World;
 
-namespace InotiaStory.Domain.Story;
+namespace Inotia4.Domain.Story;
 
 /// <summary>
 /// 剧情事件触发器。<c>campaign.json</c> 的 <c>events</c> 一共 593 条，决定「什么时候开演哪段剧本」：

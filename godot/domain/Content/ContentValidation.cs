@@ -1,11 +1,11 @@
 using System.Text.Json;
-using InotiaStory.Domain.Audio;
-using InotiaStory.Domain.Character;
-using InotiaStory.Domain.Combat;
-using InotiaStory.Domain.Party;
-using InotiaStory.Domain.Story;
+using Inotia4.Domain.Audio;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Combat;
+using Inotia4.Domain.Party;
+using Inotia4.Domain.Story;
 
-namespace InotiaStory.Domain.Content;
+namespace Inotia4.Domain.Content;
 
 /// <summary>
 /// 内容关系校验（原版 <c>src/application/content-validation.ts</c> 里不依赖 shape 解析的那批）。

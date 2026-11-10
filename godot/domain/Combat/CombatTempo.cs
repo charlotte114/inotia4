@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 普攻节奏（原版 <c>src/domain/combat-tempo.ts</c>，整文件）。

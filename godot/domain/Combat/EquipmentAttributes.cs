@@ -1,7 +1,7 @@
 using System.Collections.Generic;
-using InotiaStory.Domain.Character;
+using Inotia4.Domain.Character;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 装备对属性的直接贡献（对照 <c>src/domain/equipment-attack-procs.ts</c>、

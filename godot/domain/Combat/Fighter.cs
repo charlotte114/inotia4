@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 参与命中结算的一方。字段名与内容里的敌人属性、面板属性一一对应，

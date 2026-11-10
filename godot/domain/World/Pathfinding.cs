@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.World;
+namespace Inotia4.Domain.World;
 
 /// <summary>
 /// 寻路栅格的边长（像素）。地图通行格是 16 像素，寻路再用 8 像素细分，

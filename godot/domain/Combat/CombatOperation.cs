@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 一条数值运算。原版所有加成都是「对某个数做一次确定运算」，

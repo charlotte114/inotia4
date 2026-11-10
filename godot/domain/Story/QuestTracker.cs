@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace InotiaStory.Domain.Story;
+namespace Inotia4.Domain.Story;
 
 /// <summary>
 /// 任务目标的记账入口。原版的进度不是「谁想到就改一下数字」，而是统一的一类**事实**：

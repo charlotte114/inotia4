@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 增益着色与受击闪白的颜色规则（对应原版 <c>src/domain/status-color.ts</c>）。

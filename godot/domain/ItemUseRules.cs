@@ -1,7 +1,7 @@
 using System.Collections.Generic;
-using InotiaStory.Domain.Content;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Domain;
+namespace Inotia4.Domain;
 
 /// <summary>
 /// 物品用途的结算归属，对应参照原型 <c>domain/items.ts</c> 的 <c>USE_HANDLING</c>。

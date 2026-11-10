@@ -1,6 +1,6 @@
 # 项目定位：对原版 APK 的逆向重写
 
-2026-11-10 定：本仓库是《艾诺迪亚4》（1.2.9）的**逆向重写**——规则、内容与素材都从原包（`inotia4/`）逆出来，用 Godot 4.5 + C# 写成，只开发 `godot/` 这一条线。
+2026-11-10 定：本仓库（项目名 **inotia4**）是《艾诺迪亚4》（1.2.9）的**逆向重写**——规则、内容与素材都从原包（`inotia4/`）逆出来，用 Godot 4.5 + C# 写成，只开发 `godot/` 这一条线。
 
 同一天把重写早期用作对照物的那份原型（另一套渲染技术栈）从工作区移出，整份归档在标签 `ts-oracle-final`。它是查证用的参照，不是本项目的源码，也不参与构建。
 
@@ -28,7 +28,7 @@
   `git checkout ts-oracle-final -- src tests package.json tsconfig.json tools`
   之后可恢复那 81 项对照测试（`node --test tests/godot-*.test.ts`）。用完可以再删。
 - **「与原版一致」的依据变成逆向记录与底账**：`inotia4/docs/` 记原包字节与反汇编，
-  `godot/MIGRATION_REVIEW.md` 记历史核对结果。这两处的准确性从此更重要。
+  `godot/REWRITE_REVIEW.md` 记历史核对结果。这两处的准确性从此更重要。
 - **`public/content/debug/start.json` 失去生成器**：GM 现场表（1.6MB）已入库，
   以后要改只能手改 + 跑域自测确认能解析。
 - **风险**：本机仓库没有配置远端，标签只在本地。仓库一旦丢失，标签一起没了。

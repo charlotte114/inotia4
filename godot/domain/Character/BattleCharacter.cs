@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
-using InotiaStory.Domain.Combat;
-using InotiaStory.Domain.Content;
+using Inotia4.Domain.Combat;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Domain.Character;
+namespace Inotia4.Domain.Character;
 
 /// <summary>角色卡的存档快照，对应原版 <c>BattleCharacterState</c>（<c>character-stats.ts</c>）。</summary>
 public sealed class BattleCharacterState

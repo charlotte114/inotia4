@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace InotiaStory.Domain.Content;
+namespace Inotia4.Domain.Content;
 
 /// <summary>
 /// 剧情界面图，对应 <c>public/content/story-interface.json</c>。

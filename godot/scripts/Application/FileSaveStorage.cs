@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 using Godot;
-using InotiaStory.Domain;
+using Inotia4.Domain;
 
 /// <summary>
 /// 存档的文件后端：把 <see cref="ISaveStorage"/> 的键值读写落到 <c>user://</c> 目录。

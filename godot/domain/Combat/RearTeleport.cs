@@ -1,6 +1,6 @@
-using InotiaStory.Domain.World;
+using Inotia4.Domain.World;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 背后瞬移的落点搜索（原版 <c>src/domain/rear-teleport.ts</c>，整文件）。

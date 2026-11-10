@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using InotiaStory.Domain.Character;
+using Inotia4.Domain.Character;
 
-namespace InotiaStory.Domain.Story;
+namespace Inotia4.Domain.Story;
 
 /// <summary>任务状态。顺序就是原版的生命周期：锁定 → 可接 → 已接 → 可交付 → 已完成。</summary>
 public enum QuestStatus

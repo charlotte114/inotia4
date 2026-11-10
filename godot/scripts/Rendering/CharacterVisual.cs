@@ -2,11 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
-using InotiaStory.Application;
-using InotiaStory.Domain.Combat;
-using InotiaStory.Domain.Content;
+using Inotia4.Application;
+using Inotia4.Domain.Combat;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Rendering;
+namespace Inotia4.Rendering;
 
 /// <summary>
 /// 地图上的人：一个动作片段可能有多层贴图（身体 + 发光 + 残影），

@@ -2,11 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.Story;
-using InotiaStory.Domain.Ui;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.Story;
+using Inotia4.Domain.Ui;
 
-namespace InotiaStory.Ui;
+namespace Inotia4.Ui;
 
 /// <summary>任务页要用的外部依赖。</summary>
 public sealed record QuestPanelContext(

@@ -1,7 +1,7 @@
-using InotiaStory.Domain.Character;
-using InotiaStory.Domain.Content;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Domain.Ui;
+namespace Inotia4.Domain.Ui;
 
 /// <summary>交易方向。</summary>
 public enum TradeKind

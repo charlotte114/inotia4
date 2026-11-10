@@ -1,8 +1,8 @@
 using System.Collections.Generic;
 using System.Text.Json;
-using InotiaStory.Domain.Character;
+using Inotia4.Domain.Character;
 
-namespace InotiaStory.Domain.Story;
+namespace Inotia4.Domain.Story;
 
 /// <summary>
 /// 剧本命令的执行器。节点演完后依次执行，然后才走出口——

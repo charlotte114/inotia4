@@ -23,7 +23,7 @@ window/stretch/mode="canvas_items"
 
 [dotnet]
 
-project/assembly_name="InotiaStory"
+project/assembly_name="Inotia4"
 
 [physics]
 

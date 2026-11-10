@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace InotiaStory.Domain.Character;
+namespace Inotia4.Domain.Character;
 
 /// <summary>
 /// 快捷栏一格里的东西：技能与物品共用同一排槽，用 <see cref="Kind"/> 分派。

@@ -1,7 +1,7 @@
 using System.Text.Json.Serialization;
-using InotiaStory.Domain.World;
+using Inotia4.Domain.World;
 
-namespace InotiaStory.Domain;
+namespace Inotia4.Domain;
 
 /// <summary>存档落点（原版 <c>world.location</c>）：地图与主角脚点、朝向。</summary>
 public sealed class WorldLocationSaved

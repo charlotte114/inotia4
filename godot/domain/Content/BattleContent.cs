@@ -1,8 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using InotiaStory.Domain.Combat;
+using Inotia4.Domain.Combat;
 
-namespace InotiaStory.Domain.Content;
+namespace Inotia4.Domain.Content;
 
 /// <summary>
 /// battle.json 里战斗相关的部分：敌人、普攻规则（<c>basicAttacks</c> + 职业绑定）、

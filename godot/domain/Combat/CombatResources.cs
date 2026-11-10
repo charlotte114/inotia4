@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>一件角色在恢复脉冲上的四项资源属性。</summary>
 public readonly record struct ResourceAttributes(

@@ -1,8 +1,8 @@
 using System;
 using Godot;
-using InotiaStory.Domain.Content;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Ui;
+namespace Inotia4.Ui;
 
 /// <summary>
 /// 剧情跳过按钮。原版 <c>formal-ui-scene</c> 在右上角摆一枚 136×62 的图钮

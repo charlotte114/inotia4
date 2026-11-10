@@ -1,6 +1,6 @@
 using System;
 
-namespace InotiaStory.Domain.Ui;
+namespace Inotia4.Domain.Ui;
 
 /// <summary>
 /// 选项面板的竖向约束（原版 <c>src/ui/choice-layout.ts</c> 的 <c>layoutChoicePanel</c>）。

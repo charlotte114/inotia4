@@ -3,11 +3,11 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using InotiaStory.Domain.Character;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.Story;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.Story;
 
-namespace InotiaStory.Domain;
+namespace Inotia4.Domain;
 
 /// <summary>合成材料条目。</summary>
 public sealed class CraftingMaterial

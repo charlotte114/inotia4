@@ -1,7 +1,7 @@
 using System.Linq;
 using System.Text.Json;
 
-namespace InotiaStory.Domain.Ui;
+namespace Inotia4.Domain.Ui;
 
 /// <summary>
 /// 操作区的默认键位。对应 <c>src/ui/control-layout.ts</c> 的 <c>SHORTCUT_OFFSETS</c>／

@@ -1,12 +1,12 @@
 using System;
 using System.Collections.Generic;
 using Godot;
-using InotiaStory.Application;
-using InotiaStory.Domain.Combat;
-using InotiaStory.Domain.Content;
-using InotiaStory.Scenes;
+using Inotia4.Application;
+using Inotia4.Domain.Combat;
+using Inotia4.Domain.Content;
+using Inotia4.Scenes;
 
-namespace InotiaStory.Rendering;
+namespace Inotia4.Rendering;
 
 /// <summary>
 /// 命中反馈的画面部分。对应 <c>src/rendering/combat-feedback.ts</c> 的 <c>CombatFeedback</c>：

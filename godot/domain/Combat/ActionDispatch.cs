@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>动作派发要的回调（对照 <c>src/domain/action-dispatch.ts</c> 的 ActionDispatchPort）。</summary>
 public interface IActionDispatchPort

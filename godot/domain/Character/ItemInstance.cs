@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
-using InotiaStory.Domain.Content;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Domain.Character;
+namespace Inotia4.Domain.Character;
 
 /// <summary>
 /// 与参照原型 <c>itemRandom</c> 完全一致的确定性随机：FNV-1a 派生种子 + LCG 取值。

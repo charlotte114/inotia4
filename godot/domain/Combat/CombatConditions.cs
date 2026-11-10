@@ -4,7 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>一名角色身上正在生效的增益或状态，供界面与存档用。</summary>
 public sealed class ActiveCondition

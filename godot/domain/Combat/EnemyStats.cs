@@ -1,6 +1,6 @@
-using InotiaStory.Domain.Content;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>敌人属性的计算选项（原版 <c>EnemyStatsOptions</c>）。</summary>
 public sealed record EnemyStatsOptions(

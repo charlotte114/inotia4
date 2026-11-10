@@ -1,9 +1,9 @@
 using System.Text.Json.Serialization;
-using InotiaStory.Domain.Character;
-using InotiaStory.Domain.Combat;
-using InotiaStory.Domain.Content;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Combat;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Domain.Party;
+namespace Inotia4.Domain.Party;
 
 /// <summary>
 /// 佣兵团技能的作用。原版 <c>CompanionGroupEffect</c> 的二十四项，名字与内容里的键一致。

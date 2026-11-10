@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 using Godot;
-using InotiaStory.Domain;
+using Inotia4.Domain;
 
-namespace InotiaStory.Ui;
+namespace Inotia4.Ui;
 
 /// <summary>
 /// 一行存档的画法，逐条照搬 <c>src/ui/phaser/save-board.ts</c> 的 <c>drawSaveBoardRow</c>。

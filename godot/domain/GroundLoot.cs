@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using InotiaStory.Domain.Character;
+using Inotia4.Domain.Character;
 
-namespace InotiaStory.Domain;
+namespace Inotia4.Domain;
 
 /// <summary>
 /// 地面掉落库，逐条照搬 <c>src/domain/ground-loot.ts</c>：掉落按图索引、每图 64 件封顶

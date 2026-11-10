@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.World;
+namespace Inotia4.Domain.World;
 
 /// <summary>
 /// 二维向量。领域层不引用引擎，所以这里自带一个最小实现，

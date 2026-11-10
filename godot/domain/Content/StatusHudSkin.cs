@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace InotiaStory.Domain.Content;
+namespace Inotia4.Domain.Content;
 
 /// <summary>状态 HUD 皮肤（原版 <c>status-hud.json</c> → <c>StatusHudSkin</c>）。</summary>
 public sealed class StatusHudSkin

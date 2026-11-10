@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using System.Text;
 
-namespace InotiaStory.Domain.Story;
+namespace Inotia4.Domain.Story;
 
 /// <summary>
 /// 原版文本控制码的转换。剧情对白、任务说明、物品描述共用同一套标记：

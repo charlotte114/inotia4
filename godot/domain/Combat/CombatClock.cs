@@ -1,7 +1,7 @@
 using System;
 using System.Text.Json.Serialization;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 时钟快照（原版 <c>CombatClockState</c>）：帧号加不足一帧的余数。

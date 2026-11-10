@@ -2,12 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
-using InotiaStory.Domain;
-using InotiaStory.Domain.Character;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.Ui;
+using Inotia4.Domain;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.Ui;
 
-namespace InotiaStory.Ui;
+namespace Inotia4.Ui;
 
 /// <summary>
 /// 商店页要用的外部依赖。<see cref="Asset"/> 取的是 <c>shops.json</c> 那批商店图（货架格、分类页签、

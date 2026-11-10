@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using InotiaStory.Domain.Combat;
-using InotiaStory.Domain.Content;
+using Inotia4.Domain.Combat;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Domain.Character;
+namespace Inotia4.Domain.Character;
 
 /// <summary>
 /// 主角的能力点账本：职业基础五维 + 玩家分配，以及 <c>(等级−1)×每级能力点 − 已分配</c> 的余额。

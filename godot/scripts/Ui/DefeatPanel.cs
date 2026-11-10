@@ -2,7 +2,7 @@ using System;
 using System.Threading.Tasks;
 using Godot;
 
-namespace InotiaStory.Ui;
+namespace Inotia4.Ui;
 
 /// <summary>
 /// 全队阵亡面板（原版 <c>formal-ui-scene</c> 里 <c>defeat</c> 那一段 + <c>GameUI.showDefeat</c>）。

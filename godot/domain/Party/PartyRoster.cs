@@ -1,9 +1,9 @@
 using System.Text.Json.Serialization;
-using InotiaStory.Domain.Character;
-using InotiaStory.Domain.Combat;
-using InotiaStory.Domain.Content;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Combat;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Domain.Party;
+namespace Inotia4.Domain.Party;
 
 /// <summary>
 /// 一个可招募伙伴的定义。对应原版 <c>CompanionDefinition</c>，字段名与

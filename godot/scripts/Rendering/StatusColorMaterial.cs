@@ -1,7 +1,7 @@
 using Godot;
-using InotiaStory.Domain.Combat;
+using Inotia4.Domain.Combat;
 
-namespace InotiaStory.Rendering;
+namespace Inotia4.Rendering;
 
 /// <summary>
 /// 增益着色用的材质（对应原版 <c>src/rendering/status-color.ts</c> 的 <c>StatusColorRenderer</c>）。

@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace InotiaStory.Domain;
+namespace Inotia4.Domain;
 
 /// <summary>
 /// 存档槽版面与行数据的纯逻辑，逐条照搬 <c>src/ui/phaser/save-board.ts</c>。

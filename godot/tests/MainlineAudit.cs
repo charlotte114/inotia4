@@ -1,11 +1,11 @@
 using System.Text.Json;
-using InotiaStory.Domain;
-using InotiaStory.Domain.Character;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.Story;
-using InotiaStory.Domain.World;
+using Inotia4.Domain;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.Story;
+using Inotia4.Domain.World;
 
-namespace InotiaStory.Domain.Tests;
+namespace Inotia4.Domain.Tests;
 
 /// <summary>
 /// 主线走查：不画画面，只用领域层把主线从头走一遍。

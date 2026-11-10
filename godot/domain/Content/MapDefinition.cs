@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace InotiaStory.Domain.Content;
+namespace Inotia4.Domain.Content;
 
 /// <summary>
 /// 一张地图的静态定义，字段与 <c>public/content/maps/*.json</c> 一一对应。

@@ -2,11 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
-using InotiaStory.Domain.Character;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.Ui;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.Ui;
 
-namespace InotiaStory.Ui;
+namespace Inotia4.Ui;
 
 /// <summary>一格快捷位上要画什么、能不能点。对应原版 <c>ShortcutSlot</c>：
 /// 技能与物品共用同一套格子，由世界场景按类型算好。</summary>
@@ -14,7 +14,7 @@ namespace InotiaStory.Ui;
 /// 冷却在走的时候格子上画扇形，图标不再额外压暗（原版 <c>paintFan</c> 与 <c>paint</c> 的分工）。</param>
 public sealed record HudShortcutSlot(
     ShortcutEntry? Entry, string? Icon, int Quantity, bool Enabled,
-    InotiaStory.Domain.Combat.Cooldown? Cooldown = null)
+    Inotia4.Domain.Combat.Cooldown? Cooldown = null)
 {
     public static readonly HudShortcutSlot Empty = new(null, null, 0, false);
 

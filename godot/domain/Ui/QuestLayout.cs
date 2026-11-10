@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Ui;
+namespace Inotia4.Domain.Ui;
 
 /// <summary>
 /// 任务页的版面常量，对应原版 <c>ui/phaser/quest-panel.ts</c> 的 <c>render</c>：

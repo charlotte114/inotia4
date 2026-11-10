@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using Godot;
 
-namespace InotiaStory.Application;
+namespace Inotia4.Application;
 
 /// <summary>
 /// 贴图缓存，带租约计数。

@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
 using Godot;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.Ui;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.Ui;
 
-namespace InotiaStory.Ui;
+namespace Inotia4.Ui;
 
 /// <summary>
 /// 屏幕左下角的移动控制器，逐条对照原版 <c>src/ui/phaser/move-stick.ts</c>：

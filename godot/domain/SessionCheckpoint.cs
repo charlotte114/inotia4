@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace InotiaStory.Domain;
+namespace Inotia4.Domain;
 
 /// <summary>检查点记下的落点：哪张图、哪一点。朝向随世界快照一起走。</summary>
 public sealed record CheckpointLocation(string Map, double X, double Y);

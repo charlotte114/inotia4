@@ -3,7 +3,7 @@
 这份文档回答一个问题：**Godot 版的行为和原版《艾诺迪亚4》算不算对得上？剩下的差异还要不要修？**
 
 - 行为依据是 `inotia4/` 里的逆向记录（原包字节、反汇编、字段语义）与 `godot/tests` 的回归用例。当年另有一份参照原型当对照物，已归档在标签 `ts-oracle-final` 上，本文引用的那组对照测试只存在于那个标签。
-- 差异底账在 [MIGRATION_REVIEW.md](MIGRATION_REVIEW.md)（9 组）与 [MIGRATION_AUDIT.json](MIGRATION_AUDIT.json)（逐文件）。
+- 差异底账在 [REWRITE_REVIEW.md](REWRITE_REVIEW.md)（9 组）与 [REWRITE_AUDIT.json](REWRITE_AUDIT.json)（逐文件）。
 - 收尾规格与验收口径在 `.scratch/godot-rewrite-spec/spec.md`（本机，不进 Git）。
 
 ## 一、判定口径
@@ -30,7 +30,7 @@
 | 8 内容消费与校验 | 多数目录只反序列化 | **已消除**（跨文件校验 + 三条消费链） |
 | 9 细节与边界 | 排序、随机数消费、数值范围 | **已消除** |
 
-逐条核对的证据链（哪份文件、哪个提交、哪份测试）在 MIGRATION_REVIEW 的「2026-11-10 九组差异逐条重核」一节。
+逐条核对的证据链（哪份文件、哪个提交、哪份测试）在 REWRITE_REVIEW 的「2026-11-10 九组差异逐条重核」一节。
 
 ## 三、已知差异清单（三项，全部有意保留）
 
@@ -63,7 +63,7 @@
 
 | 项目 | 结果 |
 |---|---|
-| `dotnet build godot/InotiaStory.csproj`（`--no-incremental`） | **0 错误 0 警告**（本轮清理前是 45 条警告） |
+| `dotnet build godot/Inotia4.csproj`（`--no-incremental`） | **0 错误 0 警告**（本轮清理前是 45 条警告） |
 | `node node_modules/typescript/bin/tsc --noEmit` | 通过 |
 | `dotnet run --project godot/tests` | **324 项全过**（C# 域自测） |
 | `node --test tests/godot-*.test.ts` | **81/81 全过**（63 个对拍文件，约 404 秒） |
@@ -87,5 +87,5 @@
 ## 六、结论
 
 1. **可以收尾。** 按第一节的口径，行为等价已经成立；剩余三项都落在「表现精度」或「明确不做」一侧，不影响状态、流程、存档与战斗规则。
-2. **交接时的最低要求**：读这份文档 + MIGRATION_REVIEW 的 2026-11-10 一节，不要再用 2026-11-01 那版差异表判断现状（其中大多数条目已经做掉了）。
+2. **交接时的最低要求**：读这份文档 + REWRITE_REVIEW 的 2026-11-10 一节，不要再用 2026-11-01 那版差异表判断现状（其中大多数条目已经做掉了）。
 3. **若要继续投入，优先级是**：真机冒烟 → 补 `SNAFRAME` 帧组表（唯一还剩的实质缺口）→ 拆 `WorldScene.cs`（16972 行，占全部源码约两成）。

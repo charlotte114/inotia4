@@ -1,6 +1,6 @@
-using InotiaStory.Domain.World;
+using Inotia4.Domain.World;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>一个角色当前的资源三件套。</summary>
 public readonly record struct Vitals(int Health, int Mana, int MaxMana);

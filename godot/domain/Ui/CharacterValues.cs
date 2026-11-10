@@ -1,7 +1,7 @@
 using System.Globalization;
-using InotiaStory.Domain.Character;
+using Inotia4.Domain.Character;
 
-namespace InotiaStory.Domain.Ui;
+namespace Inotia4.Domain.Ui;
 
 /// <summary>
 /// 人物菜单里那一列战斗数值，次序照搬原版：物攻／魔攻／暴击率／命中率／暴击伤害／

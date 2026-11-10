@@ -1,8 +1,8 @@
 using System;
 using Godot;
-using InotiaStory.Domain.Ui;
+using Inotia4.Domain.Ui;
 
-namespace InotiaStory.Ui;
+namespace Inotia4.Ui;
 
 /// <summary>
 /// 屏幕顶部中间的地名／交互对象名横幅（原版 <c>rendering/name-banner.ts</c> 整文件）。

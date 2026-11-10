@@ -4,7 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace InotiaStory.Domain.Content;
+namespace Inotia4.Domain.Content;
 
 /// <summary>
 /// 一档泉水。等级达到 <see cref="UnlockLevel"/> 才有机会随机到它，所以等级越高水越杂。

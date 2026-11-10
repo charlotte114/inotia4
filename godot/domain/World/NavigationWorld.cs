@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using InotiaStory.Domain.Content;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Domain.World;
+namespace Inotia4.Domain.World;
 
 /// <summary>人物在地图上占的那块地：碰撞盒（可空 = 不占位，只受地形约束）。</summary>
 public readonly record struct NavigationShape(CollisionBox? Collision)

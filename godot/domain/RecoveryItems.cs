@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using InotiaStory.Domain.Character;
-using InotiaStory.Domain.Combat;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Combat;
 
-namespace InotiaStory.Domain;
+namespace Inotia4.Domain;
 
 /// <summary>
 /// 能被恢复药影响的一名队员（原版 <c>RecoveryMember</c>：读四个数值、写两个）。

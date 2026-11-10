@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
 using Godot;
-using InotiaStory.Domain;
-using InotiaStory.Domain.Combat;
-using InotiaStory.Domain.Content;
+using Inotia4.Domain;
+using Inotia4.Domain.Combat;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Rendering;
+namespace Inotia4.Rendering;
 
 /// <summary>
 /// 地面掉落视图：每件掉落一张地面小图（金币是专门的图），随存档的掉落库差量重建。

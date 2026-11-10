@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace InotiaStory.Domain.Content;
+namespace Inotia4.Domain.Content;
 
 /// <summary>
 /// 单件装备的数值定义，对应 <c>character-stats.json</c> 的 <c>equipment[id]</c>。

@@ -1,7 +1,7 @@
 using System;
 using Godot;
 
-namespace InotiaStory.Rendering;
+namespace Inotia4.Rendering;
 
 /// <summary>
 /// 颜色减淡合成：把景物按「底图 × 遮罩」算出一张新贴图。

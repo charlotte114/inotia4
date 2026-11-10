@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using InotiaStory.Domain.Combat;
+using Inotia4.Domain.Combat;
 
-namespace InotiaStory.Domain.Character;
+namespace Inotia4.Domain.Character;
 
 /// <summary>
 /// 五维的键名与次序，对应 <c>src/domain/character-stats.ts</c> 的 <c>PRIMARY_STATS</c>。

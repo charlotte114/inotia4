@@ -1,6 +1,6 @@
 using Godot;
 
-namespace InotiaStory.Ui;
+namespace Inotia4.Ui;
 
 /// <summary>
 /// 加载页（原版 formal-ui-scene 里 <c>ui.loadingState</c> 的那块模态层）：

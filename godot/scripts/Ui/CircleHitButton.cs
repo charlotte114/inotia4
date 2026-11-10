@@ -1,6 +1,6 @@
 using Godot;
 
-namespace InotiaStory.Ui;
+namespace Inotia4.Ui;
 
 /// <summary>
 /// 圆形命中的透明按钮：只认圆内，四角不响应。

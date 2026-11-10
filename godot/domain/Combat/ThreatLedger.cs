@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>一条仇恨账目：谁记谁、多少分、最后一次接受新增是哪个逻辑帧。</summary>
 public sealed class ThreatEntry

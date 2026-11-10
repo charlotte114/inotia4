@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 攻击附率执行器（原版 <c>src/domain/attack-proc.ts</c>，整文件）。

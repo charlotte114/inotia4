@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 
-namespace InotiaStory.Domain.Ui;
+namespace Inotia4.Domain.Ui;
 
 /// <summary>
 /// 一页对白（原版 <c>DialoguePage</c>）：要显示的那段**原文**，以及这一页在原文里结束的位置。

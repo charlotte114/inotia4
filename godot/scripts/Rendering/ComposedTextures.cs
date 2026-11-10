@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using Godot;
 
-namespace InotiaStory.Rendering;
+namespace Inotia4.Rendering;
 
 /// <summary>
 /// 合成出来的外观贴图登记表（对应原版 Phaser 的纹理管理器里那批动态纹理）。

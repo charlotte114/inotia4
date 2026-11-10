@@ -2,7 +2,7 @@ using System;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 技能动作里的几个联合类型在 JSON 里靠一个判别字段分支（<c>kind</c> 或 <c>effect</c>）。

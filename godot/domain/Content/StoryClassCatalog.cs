@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Serialization;
 
-namespace InotiaStory.Domain.Content;
+namespace Inotia4.Domain.Content;
 
 /// <summary>
 /// 职业表，对应 <c>public/content/story-classes.json</c>（原版 <c>src/domain/story-class.ts</c>）。

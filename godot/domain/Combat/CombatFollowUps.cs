@@ -1,9 +1,9 @@
 using System;
-using InotiaStory.Domain.Character;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.World;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.World;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>私有追击要的外部能力（对照 <c>src/domain/combat-follow-ups.ts</c> 的 CombatFollowUpPort）。</summary>
 public interface ICombatFollowUpPort

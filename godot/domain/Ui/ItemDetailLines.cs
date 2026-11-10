@@ -1,8 +1,8 @@
 using System.Globalization;
-using InotiaStory.Domain.Character;
-using InotiaStory.Domain.Content;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Domain.Ui;
+namespace Inotia4.Domain.Ui;
 
 /// <summary>说明面板里看的「这个人」：职业与等级。等级不够或职业不合会标红。</summary>
 public readonly record struct DescriptionMember(string ClassId, int Level);

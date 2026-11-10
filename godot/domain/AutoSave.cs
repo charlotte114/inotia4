@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
-using InotiaStory.Domain.Story;
+using Inotia4.Domain.Story;
 
-namespace InotiaStory.Domain;
+namespace Inotia4.Domain;
 
 /// <summary>自动存档的写入原因；只用于诊断与测试，玩家看不到。</summary>
 public enum AutoSaveReason

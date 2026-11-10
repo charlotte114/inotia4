@@ -4,7 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace InotiaStory.Domain.Content;
+namespace Inotia4.Domain.Content;
 
 /// <summary>
 /// 商店内容，对应 <c>public/content/shops.json</c> 与参照原型 <c>domain/shop.ts</c> 的 <c>ShopCatalog</c>。

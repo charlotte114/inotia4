@@ -2,7 +2,7 @@ using System;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// <see cref="SkillReaction"/> 是二十二支的判别联合，JSON 里靠 <c>kind</c> 分支。

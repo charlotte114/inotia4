@@ -2,9 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Godot;
-using InotiaStory.Domain.Story;
+using Inotia4.Domain.Story;
 
-namespace InotiaStory.Ui;
+namespace Inotia4.Ui;
 
 /// <summary>
 /// 任务弹窗：接任务／任务完成时把标题与正文拍在屏幕中间，按确定收下。

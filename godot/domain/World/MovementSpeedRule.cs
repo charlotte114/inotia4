@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.World;
+namespace Inotia4.Domain.World;
 
 /// <summary>
 /// 移动速度折算（原版 <c>world-combat.movementSpeed</c>）。

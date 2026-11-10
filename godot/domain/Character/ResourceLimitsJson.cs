@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace InotiaStory.Domain.Character;
+namespace Inotia4.Domain.Character;
 
 /// <summary>生命与魔法上限写成与原版相同的具名对象；旧版空对象退回面板上限。</summary>
 public sealed class ResourceLimitsConverter : JsonConverter<(int MaxHealth, int MaxMana)?>

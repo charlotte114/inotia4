@@ -1,8 +1,8 @@
 using System;
 using Godot;
-using InotiaStory.Domain.Combat;
+using Inotia4.Domain.Combat;
 
-namespace InotiaStory.Scenes;
+namespace Inotia4.Scenes;
 
 /// <summary>
 /// 状态容器要的资源端口（原版 <c>world-combat</c> 传给 <c>CombatConditions</c> 的第一组回调）。

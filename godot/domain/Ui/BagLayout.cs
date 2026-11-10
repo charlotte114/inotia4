@@ -1,6 +1,6 @@
-using InotiaStory.Domain.Character;
+using Inotia4.Domain.Character;
 
-namespace InotiaStory.Domain.Ui;
+namespace Inotia4.Domain.Ui;
 
 /// <summary>说明面板的一组子件几何。</summary>
 public readonly record struct DescriptionPanelLayout(

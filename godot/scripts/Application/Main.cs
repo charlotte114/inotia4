@@ -1,10 +1,10 @@
 using System;
 using System.Linq;
 using Godot;
-using InotiaStory.Domain;
-using InotiaStory.Ui;
+using Inotia4.Domain;
+using Inotia4.Ui;
 
-namespace InotiaStory.Application;
+namespace Inotia4.Application;
 
 /// <summary>
 /// 根场景切换器（原版 main.ts 的 MODE_SCENES：menu ↔ class-select ↔ game）。

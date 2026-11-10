@@ -1,10 +1,10 @@
-# 艾诺迪亚 · 故事 开发规则
+# inotia4 开发规则
 
 **《艾诺迪亚4》的逆向重写**：规则、内容与素材都从原版 APK（`inotia4/`）逆出来，用 Godot 4.5 + C# 重写。代码在 `godot/`，内容与素材在 `public/`。
 
 ## 项目状态（2026-11-10）
 
-- **唯一开发线：`godot/`（C#）**。现状与运行方式见 `godot/PORTING.md`，逐组差异底账见 `godot/MIGRATION_REVIEW.md`，逐文件对应见 `godot/MIGRATION_AUDIT.json`，**「算不算等价、还剩什么」见 `godot/EQUIVALENCE_VERDICT_2026-11-10.md`**。
+- **唯一开发线：`godot/`（C#）**。现状与运行方式见 `godot/PORTING.md`，逐组差异底账见 `godot/REWRITE_REVIEW.md`，逐文件对应见 `godot/REWRITE_AUDIT.json`，**「算不算等价、还剩什么」见 `godot/EQUIVALENCE_VERDICT_2026-11-10.md`**。
 - **行为依据只有两个来源**：`inotia4/` 里的逆向记录（原包字节、反汇编、字段语义），和 `godot/tests` 里的回归用例。早年另有一份参照原型（另一套渲染技术栈）充当「规则写对了没有」的对照物，2026-11-10 起归档在标签 `ts-oracle-final` 上（提交 `c22430f` 已把它移出工作区），只在复核旧结论时取回：
   ```bash
   git checkout ts-oracle-final -- src tests package.json tsconfig.json tools
@@ -56,8 +56,8 @@
 ## 3. 测试与验证
 
 ```bash
-dotnet build godot/InotiaStory.csproj                              # 必须 0 错误 0 警告
-dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj   # 域自测，当前 324 项
+dotnet build godot/Inotia4.csproj                              # 必须 0 错误 0 警告
+dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj   # 域自测，当前 324 项
 ```
 
 - **把警告当错误对待**：新增警告要么改掉，要么说明为什么留。修可空警告要改成真实的空引用闸门（`is null` 提前返回、`?.`、`TryGetValue`），**不要用 `!` 压**。
@@ -76,9 +76,9 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj   # 域自测�
 |---|---|
 | 开发 | 用 Godot 编辑器打开 `godot/project.godot`（4.5.1 mono） |
 | 无头自检 | `"<Godot>/Godot_v4.5.1-stable_mono_win64_console.exe" --path godot --headless -- --autoplay --exitcheck` |
-| 编译 | `dotnet build godot/InotiaStory.csproj` |
+| 编译 | `dotnet build godot/Inotia4.csproj` |
 | Android 导出 | 用 `godot/export_presets.cfg` 导出；产物在 `godot/build/`（不入库） |
-| 域自测 | `dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj` |
+| 域自测 | `dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj` |
 
 **运行时直接读 `public/`**：`godot/scripts/Application/ContentRoot.cs` 依次找「项目目录」和「`../public`」。所以 `public/` 必须与 `godot/` 同级，且不能删——内容是 434 份 JSON，素材是 11,556 张 PNG，全量预导入进 Godot 会让首包体积和导入时间都不可接受。
 
@@ -99,7 +99,7 @@ godot/                 唯一开发线（Godot 4.5 + C#）
   tests/               域自测控制台项目（dotnet run 直接跑）
   docs/                验收记录（ACCEPTANCE_RUN_*、SKILL_WIRING_*）
   PORTING.md           能力现状、自检开关清单、运行方式
-  MIGRATION_REVIEW.md  逐组差异底账与验证边界
+  REWRITE_REVIEW.md  逐组差异底账与验证边界
   EQUIVALENCE_VERDICT_2026-11-10.md  等价性结论与已知差异
 public/                内容与素材（运行时按需读取，不是构建输入）
   content/             434 份内容 JSON
@@ -120,4 +120,4 @@ docs/                  adr/（决策）、agents/（协作规则）、内容格�
 - 别删 `public/`——它是运行时依赖，不是历史遗留目录。
 - 别删 `inotia4/`——原版逆向是「行为为什么是这样」的唯一一手材料。
 - 别把规则写进 `godot/scripts/`（引擎类型跑不了自测），也别在 `godot/domain/` 里引用 Godot。
-- 别在没有依据的情况下声称「与原版一致」：依据要么是 `inotia4/docs/` 的逆向结论，要么是 `godot/tests` 的回归用例，要么是 `godot/MIGRATION_REVIEW.md` 记录的历史核对结果。
+- 别在没有依据的情况下声称「与原版一致」：依据要么是 `inotia4/docs/` 的逆向结论，要么是 `godot/tests` 的回归用例，要么是 `godot/REWRITE_REVIEW.md` 记录的历史核对结果。

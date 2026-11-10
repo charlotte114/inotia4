@@ -2,11 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
-using InotiaStory.Application;
-using InotiaStory.Domain.Character;
-using InotiaStory.Domain.Content;
+using Inotia4.Application;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Rendering;
+namespace Inotia4.Rendering;
 
 /// <summary>
 /// 换装外观的合成与缓存（对应原版 <c>src/rendering/wardrobe.ts</c> 的 <c>Wardrobe</c> 类）。

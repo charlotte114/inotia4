@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Ui;
+namespace Inotia4.Domain.Ui;
 
 /// <summary>
 /// 技能页的版面。数值全部来自 <c>src/ui/story-ui.ts</c> 的 <c>renderSkills</c> 与

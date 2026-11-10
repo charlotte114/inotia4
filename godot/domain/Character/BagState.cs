@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 
-namespace InotiaStory.Domain.Character;
+namespace Inotia4.Domain.Character;
 
 /// <summary>
 /// 一份背包状态的完整快照，对应参照原型 <c>BagState</c>。

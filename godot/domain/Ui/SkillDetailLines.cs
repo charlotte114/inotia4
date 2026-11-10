@@ -1,7 +1,7 @@
-using InotiaStory.Domain.Character;
-using InotiaStory.Domain.Content;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Domain.Ui;
+namespace Inotia4.Domain.Ui;
 
 /// <summary>
 /// 学习一门技能的条件，对应原版 <c>StorySkillProgression.learningRequirements</c> 的返回值。

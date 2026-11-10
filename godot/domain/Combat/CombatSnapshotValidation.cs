@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 读档时的战斗快照校验与静止化（原版 <c>src/domain/combat-snapshot.ts</c> 的 <c>prepareCombatRestore</c>）。

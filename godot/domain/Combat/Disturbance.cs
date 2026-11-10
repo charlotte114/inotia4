@@ -1,7 +1,7 @@
 using System.Collections.Generic;
-using InotiaStory.Domain.World;
+using Inotia4.Domain.World;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 扰乱被动的候选选取（原版 <c>src/domain/disturbance.ts</c>，整文件）。

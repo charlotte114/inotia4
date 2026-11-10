@@ -1,4 +1,4 @@
-# 艾诺迪亚 · 故事
+# inotia4
 
 **《艾诺迪亚4》的逆向重写。** 从原版 APK（`inotia4/`，1.2.9）逆出规则、内容与素材，用 **Godot 4.5（C#）** 重写成可玩的原生版本，目标平台是桌面与 Android。代码在 `godot/`，内容和素材在 `public/`。
 
@@ -13,7 +13,7 @@
 ## 快速开始
 
 ```bash
-dotnet build godot/InotiaStory.csproj
+dotnet build godot/Inotia4.csproj
 ```
 
 然后用 Godot 编辑器打开 `godot/project.godot` 按 F5 运行。
@@ -23,8 +23,8 @@ dotnet build godot/InotiaStory.csproj
 ## 常用命令
 
 ```bash
-dotnet build godot/InotiaStory.csproj                                # 编译，应为 0 错误 0 警告
-dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 域自测，当前 324 项全绿
+dotnet build godot/Inotia4.csproj                                # 编译，应为 0 错误 0 警告
+dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj     # 域自测，当前 324 项全绿
 "<Godot>/Godot_v4.5.1-stable_mono_win64_console.exe" --path godot --headless -- --autoplay --exitcheck
 ```
 
@@ -39,7 +39,7 @@ godot/                 Godot 4.5 + C# 工程（唯一开发线）
   tests/               域自测控制台项目，dotnet run 直接跑，不开引擎
   docs/                验收记录
   PORTING.md           能力现状、自检开关、运行方式
-  MIGRATION_REVIEW.md  逐组差异底账与验证边界
+  REWRITE_REVIEW.md  逐组差异底账与验证边界
   EQUIVALENCE_VERDICT_2026-11-10.md  等价性结论与三项已知差异
 public/                内容与素材（运行时按需读取）
   content/             434 份内容 JSON（campaign 9.5MB、maps、items、battle…）

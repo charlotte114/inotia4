@@ -5,11 +5,11 @@
     <Nullable>enable</Nullable>
     <LangVersion>12</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
-    <RootNamespace>InotiaStory.Domain.Tests</RootNamespace>
-    <AssemblyName>InotiaStory.Domain.Tests</AssemblyName>
+    <RootNamespace>Inotia4.Domain.Tests</RootNamespace>
+    <AssemblyName>Inotia4.Domain.Tests</AssemblyName>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../domain/InotiaStory.Domain.csproj" />
+    <ProjectReference Include="../domain/Inotia4.Domain.csproj" />
   </ItemGroup>
 </Project>

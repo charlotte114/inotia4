@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace InotiaStory.Domain.Audio;
+namespace Inotia4.Domain.Audio;
 
 /// <summary>
 /// 音频目录，对应 <c>public/content/audio.json</c> 与参照原型 <c>src/application/game-audio.ts</c>

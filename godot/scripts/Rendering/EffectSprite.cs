@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
 using Godot;
-using InotiaStory.Application;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.Effects;
+using Inotia4.Application;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.Effects;
 
-namespace InotiaStory.Rendering;
+namespace Inotia4.Rendering;
 
 /// <summary>
 /// 特效渲染器：把一个 <see cref="EffectClip"/> 播成一串动画层，播完自己销毁。
@@ -16,7 +16,7 @@ namespace InotiaStory.Rendering;
 /// 层与层的混合方式照 <see cref="EffectColors.LayerDrawOf"/> 的判断，
 /// <c>backdrop</c> 层按最接近的相加／正片叠底画（与 TS 同口径，findings/56）。
 /// 试过用读屏着色器把滤镜链算准，但画在频繁增删的特效精灵上会拖出错乱的
-/// 背景拷贝（暴击冲击实测复现），已撤回——见 MIGRATION_SELF_CHECK.md #77。
+/// 背景拷贝（暴击冲击实测复现），已撤回——见 REWRITE_SELF_CHECK.md #77。
 /// </summary>
 public partial class EffectSprite : Node2D
 {

@@ -1,10 +1,10 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Godot;
-using InotiaStory.Domain.Story;
-using InotiaStory.Domain.Ui;
+using Inotia4.Domain.Story;
+using Inotia4.Domain.Ui;
 
-namespace InotiaStory.Ui;
+namespace Inotia4.Ui;
 
 /// <summary>
 /// 选项面板。剧情里的 <c>choice</c> 演出项把提示语、一段描述与候选一起给出，

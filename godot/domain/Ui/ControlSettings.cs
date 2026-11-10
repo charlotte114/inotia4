@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace InotiaStory.Domain.Ui;
+namespace Inotia4.Domain.Ui;
 
 /// <summary>移动控制样式（原版 <c>MoveControlStyle</c>）：虚拟摇杆或符文四向十字键。</summary>
 public enum MoveControlStyle

@@ -1,7 +1,7 @@
-using InotiaStory.Domain.Character;
-using InotiaStory.Domain.Content;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Domain.Ui;
+namespace Inotia4.Domain.Ui;
 
 /// <summary>背包说明面板底部那一横排按钮要做的动作。</summary>
 public enum BagActionKind

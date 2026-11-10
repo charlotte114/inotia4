@@ -1,8 +1,8 @@
 using System;
 using Godot;
-using InotiaStory.Domain.Ui;
+using Inotia4.Domain.Ui;
 
-namespace InotiaStory.Ui;
+namespace Inotia4.Ui;
 
 /// <summary>
 /// 菜单面板共用的绘制原语：贴图、纯色块、透明命中区、文字、图框、文本底板。

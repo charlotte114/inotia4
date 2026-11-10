@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.World;
+namespace Inotia4.Domain.World;
 
 /// <summary>
 /// 一步移动的求解：先试横轴、再试纵轴，被挡住的那一轴单独放弃。

@@ -1,6 +1,6 @@
-using InotiaStory.Domain.World;
+using Inotia4.Domain.World;
 
-namespace InotiaStory.Domain.Party;
+namespace Inotia4.Domain.Party;
 
 /// <summary>
 /// 给上阵队员在主角身边找一个能放下整个身体、且从主角身边走得到的落点。

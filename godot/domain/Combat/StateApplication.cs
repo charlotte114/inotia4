@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 目标的固有状态规则；装备免疫和实时抵抗数值由调用方另行提供。

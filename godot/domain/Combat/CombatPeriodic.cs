@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 周期效果结算时能读到的施法者属性。对应 <c>src/domain/combat-damage-source.ts</c> 的

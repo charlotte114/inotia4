@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain;
+namespace Inotia4.Domain;
 
 /// <summary>
 /// 金币换算，对应原版 <c>economy.ts</c>。体验版把作者态的金币统一放大 10 倍，

@@ -4,7 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace InotiaStory.Domain.Story;
+namespace Inotia4.Domain.Story;
 
 /// <summary>
 /// GM 调试现场表（原版 <c>src/domain/story-debug.ts</c> + <c>parseStoryDebugCatalog</c>）。

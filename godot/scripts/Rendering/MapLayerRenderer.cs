@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
 using Godot;
-using InotiaStory.Application;
-using InotiaStory.Domain.Content;
+using Inotia4.Application;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Rendering;
+namespace Inotia4.Rendering;
 
 /// <summary>
 /// 静态地图的三层：地面、景物、顶盖。对应参照原型的 <c>rendering/map-layers.ts</c>。

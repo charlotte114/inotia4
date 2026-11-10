@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace InotiaStory.Domain.Story;
+namespace Inotia4.Domain.Story;
 
 /// <summary>计划里的一名演员：稳定实例引用加指向它的舞台别名（原版 <c>PlannedActor</c>）。</summary>
 public sealed class PlannedActor

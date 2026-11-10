@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Ui;
+namespace Inotia4.Domain.Ui;
 
 /// <summary>
 /// 人物页的版面，逐条照 <c>src/ui/story-ui.ts</c> 的 <c>renderStatus</c>。

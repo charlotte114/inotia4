@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json;
 
-namespace InotiaStory.Domain.Story;
+namespace Inotia4.Domain.Story;
 
 /// <summary>
 /// 条件判定要读的世界状态。对应原版 <c>story-condition.ts</c> 的 <c>StoryConditionContext</c>：

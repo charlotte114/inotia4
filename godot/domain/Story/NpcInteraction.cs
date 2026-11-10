@@ -1,8 +1,8 @@
 using System.Collections.Generic;
 using System.Linq;
-using InotiaStory.Domain.Character;
+using Inotia4.Domain.Character;
 
-namespace InotiaStory.Domain.Story;
+namespace Inotia4.Domain.Story;
 
 /// <summary>
 /// NPC 交互的任务槽与结算，对应原版 <c>session.npcQuestSlot</c> + <c>director.talk/settle</c>。

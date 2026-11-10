@@ -6,20 +6,20 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Godot;
-using InotiaStory.Application;
-using InotiaStory.Domain;
-using InotiaStory.Domain.Audio;
-using InotiaStory.Domain.Character;
-using InotiaStory.Domain.Combat;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.Party;
-using InotiaStory.Domain.Story;
-using InotiaStory.Domain.Ui;
-using InotiaStory.Domain.World;
-using InotiaStory.Rendering;
-using InotiaStory.Ui;
+using Inotia4.Application;
+using Inotia4.Domain;
+using Inotia4.Domain.Audio;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Combat;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.Party;
+using Inotia4.Domain.Story;
+using Inotia4.Domain.Ui;
+using Inotia4.Domain.World;
+using Inotia4.Rendering;
+using Inotia4.Ui;
 
-namespace InotiaStory.Scenes;
+namespace Inotia4.Scenes;
 
 /// <summary>
 /// 正式地图场景：加载一张图、画出三层、放上人物，让玩家能走、能切图。
@@ -104,11 +104,11 @@ public partial class WorldScene : Node2D
 
     /// <summary>本窗口里已经记过账的掉落 id：掉落捡不起来时每帧都会重试，同一件只记一次。</summary>
     private readonly HashSet<string> _lootMissedSeen = new();
-    private InotiaStory.Rendering.GroundLootView _groundLootView = null!;
+    private Inotia4.Rendering.GroundLootView _groundLootView = null!;
     private int _groundLootRevision = -1;
 
     /// <summary>收集者头顶的拾取飘字（原版 <c>rendering/pickup-messages.ts</c>）；随地图销毁，换图即清。</summary>
-    private InotiaStory.Rendering.PickupMessages _pickupMessages = null!;
+    private Inotia4.Rendering.PickupMessages _pickupMessages = null!;
     private ActionControls _actionControls = null!;
     private ControlLayoutPreferences? _controlLayout;
 
@@ -1452,7 +1452,7 @@ public partial class WorldScene : Node2D
     private bool _initialCurtain;
 
     /// <summary>加载页（原版 formal-ui 的 loadingState 模态层）；切图与读档时盖在黑场之上。</summary>
-    private InotiaStory.Ui.LoadingOverlay? _loading;
+    private Inotia4.Ui.LoadingOverlay? _loading;
 
     /// <summary>
     /// 加载页单独一层：它要在内容都还没读的时候就能画出来，所以不能等 <see cref="SetUpHud"/>
@@ -1506,7 +1506,7 @@ public partial class WorldScene : Node2D
     private CanvasLayer _hudLayer = null!;
 
     /// <summary>屏幕顶部中间的地名／对象名条（原版 <c>name-banner.ts</c>）。</summary>
-    private InotiaStory.Ui.NameBanner? _nameBanner;
+    private Inotia4.Ui.NameBanner? _nameBanner;
 
     /// <summary>本图摆出来的 NPC。交互目标与剧情演员借用都从这里找。</summary>
     private readonly List<MapNpc> _npcs = [];
@@ -1799,7 +1799,7 @@ public partial class WorldScene : Node2D
         // 玩家看到的就是「点开始游戏之后画面不动」。所以先建这一层、立刻显示，再分帧干活。
         _loadingLayer = new CanvasLayer { Name = "LoadingLayer", Layer = 100 };
         AddChild(_loadingLayer);
-        _loading = new InotiaStory.Ui.LoadingOverlay { Name = "Loading" };
+        _loading = new Inotia4.Ui.LoadingOverlay { Name = "Loading" };
         _loadingLayer.AddChild(_loading);
         _loading.Show("正在载入…", WorldLoadStartProgress);
 
@@ -1907,7 +1907,7 @@ public partial class WorldScene : Node2D
 
         // 换装外观：底稿是这份合并后的定义，真正的外观按当前装备合成（原版 wardrobe.prepare）。
         _heroBase = hero;
-        _outfits = new InotiaStory.Rendering.WardrobeOutfits(_loader.Wardrobe, _loader.Items, _heroLease);
+        _outfits = new Inotia4.Rendering.WardrobeOutfits(_loader.Wardrobe, _loader.Items, _heroLease);
         ApplyPlayerOutfit();
 
         // 舞台是独立演出层（原版 StoryStageScene）：有自己的地图与玩家演员，
@@ -4559,7 +4559,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>自检用：按定义在指定点召一只敌人（不走地图名册，方便逐只验）。</summary>
-    private EnemyNode? SpawnEnemyForCheck(InotiaStory.Domain.Content.EnemyDefinition definition, Vec2 position)
+    private EnemyNode? SpawnEnemyForCheck(Inotia4.Domain.Content.EnemyDefinition definition, Vec2 position)
     {
         var node = new EnemyNode { Name = definition.Id };
         _entities.AddChild(node);
@@ -6334,7 +6334,7 @@ public partial class WorldScene : Node2D
 
         if (outfit.Actor.Clips.GetValueOrDefault("idle-south") is { } idle)
         {
-            if (InotiaStory.Rendering.ComposedTextures.Find(idle.Layers[0].Key) is { } texture)
+            if (Inotia4.Rendering.ComposedTextures.Find(idle.Layers[0].Key) is { } texture)
             {
                 var directory = ProjectSettings.GlobalizePath("res://.shots");
                 DirAccess.MakeDirRecursiveAbsolute(directory);
@@ -6435,7 +6435,7 @@ public partial class WorldScene : Node2D
             clip.Layers.Length == 1 && clip.Layers[0].File.Length == 0);
         var registered = definition.Clips.Values
             .Where(clip => clip.Layers.Length == 1 && clip.Layers[0].File.Length == 0)
-            .All(clip => InotiaStory.Rendering.ComposedTextures.Find(clip.Layers[0].Key) is not null);
+            .All(clip => Inotia4.Rendering.ComposedTextures.Find(clip.Layers[0].Key) is not null);
 
         ok &= composed > 0;
         ok &= registered;
@@ -6687,9 +6687,9 @@ public partial class WorldScene : Node2D
         ShowMenuPage(SystemPanel.PageSettings);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         var tabPoint = _systemPanel.CanvasPointToViewport(new Vector2(
-            InotiaStory.Domain.Ui.MenuTabs.FirstX + 4 * InotiaStory.Domain.Ui.MenuTabs.Stride +
-            InotiaStory.Domain.Ui.MenuTabs.Width / 2f,
-            InotiaStory.Domain.Ui.MenuTabs.Y + InotiaStory.Domain.Ui.MenuTabs.Height / 2f));
+            Inotia4.Domain.Ui.MenuTabs.FirstX + 4 * Inotia4.Domain.Ui.MenuTabs.Stride +
+            Inotia4.Domain.Ui.MenuTabs.Width / 2f,
+            Inotia4.Domain.Ui.MenuTabs.Y + Inotia4.Domain.Ui.MenuTabs.Height / 2f));
         (TopmostControlAt(_systemPanel, tabPoint) as Button)?.EmitSignal(BaseButton.SignalName.Pressed);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         var switched = !_systemPanel.IsOpen && _questPanel?.IsOpen == true;
@@ -8917,7 +8917,7 @@ public partial class WorldScene : Node2D
         SpawnMapActors(entities);
 
         // 地面掉落画在人物层下面（原版 layer depth 0.3）；随掉落库 revision 差量重建。
-        _groundLootView = new InotiaStory.Rendering.GroundLootView { Name = "GroundLoot", ZIndex = -1 }
+        _groundLootView = new Inotia4.Rendering.GroundLootView { Name = "GroundLoot", ZIndex = -1 }
             .TextureOf(path => _mapLease.Texture(path))
             .Items(_loader.Items)
             .FlightEffectOf((clip, x, y, startFrame) => EffectSprite.Create(clip, _mapLease!, x, y,
@@ -8926,7 +8926,7 @@ public partial class WorldScene : Node2D
         _groundLootRevision = -1;
 
         // 拾取飘字跟收集者走（原版挂在场景上、随图销毁）；这里同样挂地图根下。
-        _pickupMessages = new InotiaStory.Rendering.PickupMessages { Name = "PickupMessages" }
+        _pickupMessages = new Inotia4.Rendering.PickupMessages { Name = "PickupMessages" }
             .AnchorOf(id => ActorNodeOf(id) is not { } node
                 ? null
                 : (new Vec2(node.Position.X, node.Position.Y),
@@ -8950,12 +8950,12 @@ public partial class WorldScene : Node2D
 
         // 命中反馈（数字、冲击、震屏）由地图持有：动作结束或被打断都不会提前销毁已出现的数字。
         _feedbackView?.Clear();
-        _feedbackView = new InotiaStory.Rendering.CombatFeedbackView(
+        _feedbackView = new Inotia4.Rendering.CombatFeedbackView(
             entities, () => BattleContent, _mapLease, _camera);
 
         // 恢复／消失／升级表现（原版 CombatOutcomes）：同样由地图持有，换图时随图层一起重来。
         _outcomes?.Clear();
-        _outcomes = new InotiaStory.Rendering.CombatOutcomeView(
+        _outcomes = new Inotia4.Rendering.CombatOutcomeView(
             entities, () => BattleContent, _mapLease);
 
         if (_player.GetParent() is null) entities.AddChild(_player);
@@ -9261,7 +9261,7 @@ public partial class WorldScene : Node2D
     ///
     /// 原版走 <c>movement.placeAll</c> 会顺带挤开重叠的人；Godot 版直接落位
     /// （<see cref="NodePlacement.TeleportTo"/>），重叠由存档那一刻的实际站位决定，
-    /// 不会因为读档再挤一次。这是已知差异，记在 MIGRATION_SELF_CHECK。
+    /// 不会因为读档再挤一次。这是已知差异，记在 REWRITE_SELF_CHECK。
     /// </summary>
     private void RestoreSceneActors(SceneSnapshotSaved? scene)
     {
@@ -10823,7 +10823,7 @@ public partial class WorldScene : Node2D
             var ranks = definition?.ReactionsByRank;
             var index = Math.Min(level, ranks?.Count ?? 0) - 1;
             if (ranks is null || index < 0 || ranks[index] is not { } tier) return null;
-            return tier.FirstOrDefault(reaction => reaction.Kind == skillId) is global::InotiaStory.Domain.Combat.ISkillReactionWithBuff
+            return tier.FirstOrDefault(reaction => reaction.Kind == skillId) is global::Inotia4.Domain.Combat.ISkillReactionWithBuff
                 { } withBuff ? withBuff.Buff : null;
         }
 
@@ -12802,24 +12802,24 @@ public partial class WorldScene : Node2D
     private CombatController? _playerCombat;
 
     /// <summary>命中反馈的画面（数字、冲击、震屏）；每次进图重建。</summary>
-    private InotiaStory.Rendering.CombatFeedbackView? _feedbackView;
+    private Inotia4.Rendering.CombatFeedbackView? _feedbackView;
 
     /// <summary>
     /// 换装外观的合成器（原版 <c>Wardrobe</c>）：按当前装备把人物动作合成成新的外观。
     /// </summary>
-    private InotiaStory.Rendering.WardrobeOutfits? _outfits;
+    private Inotia4.Rendering.WardrobeOutfits? _outfits;
 
     /// <summary>
     /// 主角的底稿外观（职业合并后的那份）。合成外观叠在它上面：
     /// 姿态片段换掉同名的，其余（剧情姿态）保留。
     /// </summary>
-    private InotiaStory.Domain.Content.ActorDefinition _heroBase = null!;
+    private Inotia4.Domain.Content.ActorDefinition _heroBase = null!;
 
     /// <summary>主角当前这套外观（同一套不重复重建画面）。</summary>
-    private InotiaStory.Rendering.WardrobeOutfits.Outfit? _playerOutfit;
+    private Inotia4.Rendering.WardrobeOutfits.Outfit? _playerOutfit;
 
     /// <summary>恢复／消失／升级表现（原版 <c>CombatOutcomes</c>）；每次进图重建。</summary>
-    private InotiaStory.Rendering.CombatOutcomeView? _outcomes;
+    private Inotia4.Rendering.CombatOutcomeView? _outcomes;
 
     /// <summary>派发器的场景落点（画特效、播姿态、找召唤点）。</summary>
     private SceneActionPort? _actionPort;
@@ -12866,7 +12866,7 @@ public partial class WorldScene : Node2D
     public void NoticeSkillSound(SkillPlayback skill) => _audio?.PlayerSkill(skill.Id);
 
     /// <summary>技能目录（端口与输入层都要按技能查等级、法力与图标）。</summary>
-    public InotiaStory.Domain.Content.SkillCatalog SkillCatalog => _loader.Skills;
+    public Inotia4.Domain.Content.SkillCatalog SkillCatalog => _loader.Skills;
 
     /// <summary>主角当前魔力。</summary>
     public int PlayerMana => _hero?.Player.Mana ?? 0;
@@ -13207,7 +13207,7 @@ public partial class WorldScene : Node2D
     /// 队员在剧情舞台上的换装外观（原版 <c>showStage</c> 里对每个队员各 prepare 一套）：
     /// 底稿是这名队员的本体素材，装备与职业取他自己那份。
     /// </summary>
-    private InotiaStory.Domain.Content.ActorDefinition? StageMemberAppearance(string memberId)
+    private Inotia4.Domain.Content.ActorDefinition? StageMemberAppearance(string memberId)
     {
         if (_outfits is null || _bag is null || _party is null) return null;
         var member = _party.Get(memberId);
@@ -13764,7 +13764,7 @@ public partial class WorldScene : Node2D
                     Instance = _bag.PrepareDrop(item.Item,
                         item.Roll is null
                             ? null
-                            : new InotiaStory.Domain.Character.DropRoll(item.Roll.Sockets, item.Roll)),
+                            : new Inotia4.Domain.Character.DropRoll(item.Roll.Sockets, item.Roll)),
                 }
                 : reward);
         _session.GroundLoot.Add(mapId, landing.X, landing.Y, prepared,
@@ -15332,7 +15332,7 @@ public partial class WorldScene : Node2D
 
         // 顶部中间的地名／对象名条（原版 name-banner）：压在 HUD 文字之上、菜单遮罩之下，
         // 所以排在 _fade 与 _menuBackdrop 之前。地图名在 LoadMap 里灌进去。
-        _nameBanner = new InotiaStory.Ui.NameBanner();
+        _nameBanner = new Inotia4.Ui.NameBanner();
         layer.AddChild(_nameBanner);
 
         // 切图时铺一层黑再淡出；放在最上层，但不要吃输入。
@@ -16983,7 +16983,7 @@ public partial class WorldScene : Node2D
 /// 把剧本的 world 命令落到场景上：先写剧情世界状态，再更新看得见的那部分。
 /// 对应原版 <c>StoryWorldPort.prepare</c>：舞台开着就落舞台，没开才落正式世界。
 /// </summary>
-public sealed class SceneWorldCommands(InotiaStory.Scenes.WorldScene scene) : IWorldCommandSink
+public sealed class SceneWorldCommands(Inotia4.Scenes.WorldScene scene) : IWorldCommandSink
 {
     public void Apply(StoryWorldCommand command) => scene.ApplyStoryCommand(command);
 

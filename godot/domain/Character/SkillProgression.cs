@@ -1,7 +1,7 @@
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.Ui;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.Ui;
 
-namespace InotiaStory.Domain.Character;
+namespace Inotia4.Domain.Character;
 
 /// <summary>一位成员的技能等级表。对应原版 <c>SkillLoadout</c>。</summary>
 public sealed class SkillLoadout

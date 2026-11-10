@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Ui;
+namespace Inotia4.Domain.Ui;
 
 /// <summary>
 /// 左栏最左边那一列队员位（104×340 的栏里三个 104×113 的成员按钮）。

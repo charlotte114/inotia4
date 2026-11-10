@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
-using InotiaStory.Domain.Character;
-using InotiaStory.Domain.Content;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 一门技能在某一级携带的一条「命中之后追加什么」的规则。

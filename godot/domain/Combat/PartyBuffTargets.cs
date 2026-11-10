@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 一个队伍槽（原版 <c>PartyBuffSlot</c>）。<c>Active</c>：仍参与战斗，

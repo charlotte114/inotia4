@@ -1,8 +1,8 @@
 using System;
 using Godot;
-using InotiaStory.Domain.Ui;
+using Inotia4.Domain.Ui;
 
-namespace InotiaStory.Ui;
+namespace Inotia4.Ui;
 
 /// <summary>
 /// 操作区计算用的视口（原版 <c>controlViewport</c>）：窗口尺寸加四周的安全区内缩。

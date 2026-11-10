@@ -1,8 +1,8 @@
 using System;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.World;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.World;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 察觉范围（对应 <c>src/domain/enemy-engagement.ts</c>，整文件）。

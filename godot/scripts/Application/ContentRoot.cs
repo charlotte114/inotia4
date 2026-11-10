@@ -1,7 +1,7 @@
 using System.IO;
 using Godot;
 
-namespace InotiaStory.Application;
+namespace Inotia4.Application;
 
 /// <summary>
 /// 内容与素材的根目录。开发时指向仓库的 <c>public/</c>，导出后指向打进包里的同名目录。

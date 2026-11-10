@@ -1,6 +1,6 @@
 using System;
 
-namespace InotiaStory.Domain.Character;
+namespace Inotia4.Domain.Character;
 
 /// <summary>混沌合成的档位：<c>chaos</c> 或 <c>epic-chaos</c>。</summary>
 public sealed record EquipmentChaos(string Tier, int ValuePercent, int LevelOffset)

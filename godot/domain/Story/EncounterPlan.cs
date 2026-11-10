@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Story;
+namespace Inotia4.Domain.Story;
 
 /// <summary>剧本里的遭遇战计划：在哪张图、布哪些怪。</summary>
 public sealed class EncounterPlan

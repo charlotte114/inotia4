@@ -1,9 +1,9 @@
 using System;
 using Godot;
-using InotiaStory.Domain.Combat;
-using InotiaStory.Domain.World;
+using Inotia4.Domain.Combat;
+using Inotia4.Domain.World;
 
-namespace InotiaStory.Scenes;
+namespace Inotia4.Scenes;
 
 /// <summary>
 /// 一名上阵伙伴的世界实体（原版 world-combat 的 <c>MapAlly</c> 视觉与移动部分）：

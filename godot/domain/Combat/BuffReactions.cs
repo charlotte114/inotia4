@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 一个「当前生效的增益」在命中链上发出的阶段。对应 <c>src/domain/buff-reactions.ts</c> 的

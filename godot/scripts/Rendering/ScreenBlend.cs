@@ -1,6 +1,6 @@
 using Godot;
 
-namespace InotiaStory.Rendering;
+namespace Inotia4.Rendering;
 
 /// <summary>
 /// <c>screen</c> 混合的着色器实现（对应原版 <c>blend-modes.ts</c> 里的 <c>Phaser.BlendModes.SCREEN</c>）。

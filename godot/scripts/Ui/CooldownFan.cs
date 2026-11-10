@@ -1,7 +1,7 @@
 using System;
 using Godot;
 
-namespace InotiaStory.Ui;
+namespace Inotia4.Ui;
 
 /// <summary>
 /// 快捷位的冷却扇形。对应原版 <c>ui/phaser/action-controls.ts</c> 的 <c>paintFan</c>：

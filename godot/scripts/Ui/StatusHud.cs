@@ -2,11 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
-using InotiaStory.Domain.Combat;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.Ui;
+using Inotia4.Domain.Combat;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.Ui;
 
-namespace InotiaStory.Ui;
+namespace Inotia4.Ui;
 
 /// <summary>一位成员的瞬时数值（原版 <c>MemberValues</c>：等级 + 三条槽）。</summary>
 public sealed record StatusMemberValues(int Level, int Health, int MaxHealth, int Mana, int MaxMana,

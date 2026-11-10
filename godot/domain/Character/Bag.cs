@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using InotiaStory.Domain.Content;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Domain.Character;
+namespace Inotia4.Domain.Character;
 
 /// <summary>一次物品用途的结果，界面拿它弹窗与刷新，对应参照原型 <c>ItemResult</c>。</summary>
 public sealed class ItemResult

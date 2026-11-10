@@ -3,10 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using InotiaStory.Domain.Combat;
-using static InotiaStory.Domain.Content.ContentShape;
+using Inotia4.Domain.Combat;
+using static Inotia4.Domain.Content.ContentShape;
 
-namespace InotiaStory.Domain.Content;
+namespace Inotia4.Domain.Content;
 
 /// <summary>
 /// <c>battle.json</c> 的形状校验，逐条对照 <c>src/application/content-validation.ts</c> 的

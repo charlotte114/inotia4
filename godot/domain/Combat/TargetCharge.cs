@@ -1,6 +1,6 @@
-using InotiaStory.Domain.World;
+using Inotia4.Domain.World;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>一次冲锋的计划：落点，以及「已经贴身、只做顶身动作」的标记。</summary>
 public readonly record struct ChargePlan(Vec2 Destination, bool Close);

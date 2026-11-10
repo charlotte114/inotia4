@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
 using Godot;
-using InotiaStory.Domain.Character;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.Party;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.Party;
 
-namespace InotiaStory.Ui;
+namespace Inotia4.Ui;
 
 /// <summary>
 /// 队伍页要用的外部依赖。原版 <c>PartyPanel</c> 从 <c>StoryUIContext</c> 拿这一大串：

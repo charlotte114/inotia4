@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 普通治疗量（原版 <c>src/domain/action-healing.ts</c>，整文件）。

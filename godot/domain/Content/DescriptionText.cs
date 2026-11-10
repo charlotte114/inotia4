@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Content;
+namespace Inotia4.Domain.Content;
 
 using System.Text.Json.Serialization;
 

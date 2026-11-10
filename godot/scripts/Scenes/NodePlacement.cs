@@ -1,6 +1,6 @@
 using Godot;
 
-namespace InotiaStory.Scenes;
+namespace Inotia4.Scenes;
 
 /// <summary>
 /// 直接落位：传送、出生、剧情摆位。

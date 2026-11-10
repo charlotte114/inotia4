@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
-using InotiaStory.Domain.Combat;
-using InotiaStory.Domain.Content;
+using Inotia4.Domain.Combat;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Domain.Character;
+namespace Inotia4.Domain.Character;
 
 /// <summary>
 /// 人物面板。逐项照搬参照原型 <c>domain/character-stats.ts</c> 的 <c>calculateCharacter</c>。

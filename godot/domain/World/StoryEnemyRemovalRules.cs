@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.World;
+namespace Inotia4.Domain.World;
 
 /// <summary>
 /// 剧情移除敌人的选人规则（对照 <c>src/domain/world-enemies.ts</c> 的

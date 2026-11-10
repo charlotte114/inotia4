@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 
-namespace InotiaStory.Domain.Story;
+namespace Inotia4.Domain.Story;
 
 /// <summary>
 /// 血量门的结论：<see cref="Handled"/> 为真表示剧情接管了这次伤害（保留存活判断由调用方做）；

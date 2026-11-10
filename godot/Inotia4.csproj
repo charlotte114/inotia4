@@ -4,8 +4,8 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <Nullable>enable</Nullable>
     <LangVersion>12</LangVersion>
-    <RootNamespace>InotiaStory</RootNamespace>
-    <AssemblyName>InotiaStory</AssemblyName>
+    <RootNamespace>Inotia4</RootNamespace>
+    <AssemblyName>Inotia4</AssemblyName>
   </PropertyGroup>
 
   <ItemGroup>
@@ -15,6 +15,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="domain/InotiaStory.Domain.csproj" />
+    <ProjectReference Include="domain/Inotia4.Domain.csproj" />
   </ItemGroup>
 </Project>

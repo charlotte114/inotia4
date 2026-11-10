@@ -5,7 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
-namespace InotiaStory.Domain;
+namespace Inotia4.Domain;
 
 /// <summary>手动存档槽数量：原版三个，体验版扩到十个，方便反复测任务时保进度。</summary>
 public static class SaveGameStore

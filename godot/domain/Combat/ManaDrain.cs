@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>一次吸蓝的结果：双方魔力与真正扣掉的量。</summary>
 public readonly record struct ManaDrainResult(int TargetMana, int CasterMana, int Deducted);

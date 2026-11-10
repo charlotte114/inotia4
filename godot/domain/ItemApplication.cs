@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace InotiaStory.Domain;
+namespace Inotia4.Domain;
 
 /// <summary>
 /// 装备加工被拒时的提示类别，对应参照原型 <c>domain/item-application.ts</c> 的 <c>ItemNotice</c>。

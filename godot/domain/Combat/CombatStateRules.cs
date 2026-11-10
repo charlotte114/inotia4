@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 一组状态键能做什么、不能做什么。原版 <c>combat-state.ts</c> 的 <c>CombatStateCapabilities</c>。

@@ -1,7 +1,7 @@
 using System;
-using InotiaStory.Domain.Content;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Domain.Character;
+namespace Inotia4.Domain.Character;
 
 /// <summary>地面掉落要预先掷定的东西：开不开孔、中了哪一档。</summary>
 public sealed record DropRoll(bool Sockets = true, EquipmentGradeSeed? Grade = null);

@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 地图上一个敌人实例（原版 <c>battle.ts</c> 的 <c>PlacedEnemy</c>）：

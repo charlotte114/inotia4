@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace InotiaStory.Domain.Content;
+namespace Inotia4.Domain.Content;
 
 /// <summary>
 /// 操作区的按钮皮肤（<c>public/content/control-skin.json</c>）。文件是一张「键 → 图片路径」的平表，

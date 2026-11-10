@@ -1,12 +1,12 @@
 using System;
 using System.Collections.Generic;
 using Godot;
-using InotiaStory.Application;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.World;
-using InotiaStory.Scenes;
+using Inotia4.Application;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.World;
+using Inotia4.Scenes;
 
-namespace InotiaStory.Rendering;
+namespace Inotia4.Rendering;
 
 /// <summary>
 /// 场景自己持有的「恢复、消失、升级」表现，与攻击取消无关。

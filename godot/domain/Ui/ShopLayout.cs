@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Ui;
+namespace Inotia4.Domain.Ui;
 
 /// <summary>商人标题框：288 宽、82 高，压在左框顶边上方 35 像素。</summary>
 public readonly record struct ShopTitle(float X, float Y, float Width, float Height);

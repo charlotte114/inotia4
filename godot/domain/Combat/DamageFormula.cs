@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>角色的五维：力量、敏捷、体力、智力、精力。</summary>
 public sealed class PrimaryAttributes

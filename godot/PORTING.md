@@ -1,8 +1,8 @@
 # Godot 重写：进度与路线
 
-> 本文是重写过程的进度记录。逐组差异与验证边界见 [MIGRATION_REVIEW.md](MIGRATION_REVIEW.md)，逐文件核对底账见 [MIGRATION_AUDIT.json](MIGRATION_AUDIT.json)。文中出现的 `src/…`、`tests/…` 是当年核对时用过的参照原型路径（已归档在标签 `ts-oracle-final`），不是本项目源码。
+> 本文是重写过程的进度记录。逐组差异与验证边界见 [REWRITE_REVIEW.md](REWRITE_REVIEW.md)，逐文件核对底账见 [REWRITE_AUDIT.json](REWRITE_AUDIT.json)。文中出现的 `src/…`、`tests/…` 是当年核对时用过的参照原型路径（已归档在标签 `ts-oracle-final`），不是本项目源码。
 
-本目录是《艾诺迪亚 · 故事》的重写实现：规则、内容与素材都从原版《艾诺迪亚4》（1.2.9，逆向资料在 `inotia4/`）逆出来，用 Godot 4.5 + C# 写成，运行在原生 Android 与桌面，不做 Web 导出。
+本目录是 **inotia4** 的重写实现：规则、内容与素材都从原版《艾诺迪亚4》（1.2.9，逆向资料在 `inotia4/`）逆出来，用 Godot 4.5 + C# 写成，运行在原生 Android 与桌面，不做 Web 导出。
 
 ## 现在能做什么
 
@@ -76,14 +76,14 @@
 已验证的切图路径：`shadow-camp` → 出口 (392, 312) → `shadow-forest-west`，落点 (40, 168)。
 
 ```bash
-dotnet build godot/InotiaStory.csproj
+dotnet build godot/Inotia4.csproj
 "D:/Godot/Godot_v4.5.1-stable_mono_win64/Godot_v4.5.1-stable_mono_win64.exe" --path godot
 
 # 打开编辑器
 ... --path godot --editor
 
 # 领域层测试（零依赖，不需要 Godot）
-dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj
+dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj
 ```
 
 调试参数（写在 `--` 之后）：
@@ -158,7 +158,7 @@ timeout 240 "D:/Godot/Godot_v4.5.1-stable_mono_win64/Godot_v4.5.1-stable_mono_wi
 ```text
 godot/
   project.godot
-  InotiaStory.csproj            引擎层；domain/ 与 tests/ 已从编译项排除
+  Inotia4.csproj            引擎层；domain/ 与 tests/ 已从编译项排除
   scenes/World.tscn             唯一场景，逻辑全在脚本里
   scripts/
     Application/                内容根目录、JSON 加载、贴图缓存与租约、音频播放层
@@ -203,8 +203,8 @@ godot/
 改完之后照旧跑这三条：
 
 ```bash
-dotnet build godot/InotiaStory.csproj
-dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj     # 241 条，应全绿
+dotnet build godot/Inotia4.csproj
+dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj     # 241 条，应全绿
 "D:/Godot/…/Godot_v4.5.1-stable_mono_win64_console.exe" --path godot --headless -- --autoplay --exitcheck
 ```
 
@@ -241,7 +241,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 
 ## 三个关键决定
 
-**1. `domain` 是独立类库，不是文件夹。** 参照原型的纪律是「领域层不依赖渲染引擎」，这里把它变成编译期约束：`InotiaStory.Domain.csproj` 根本不引用 Godot，想 import 也 import 不到。所以通行判定、移动求解这类规则可以脱离引擎跑测试，测试项目也不需要拉起 Godot 运行时。
+**1. `domain` 是独立类库，不是文件夹。** 参照原型的纪律是「领域层不依赖渲染引擎」，这里把它变成编译期约束：`Inotia4.Domain.csproj` 根本不引用 Godot，想 import 也 import 不到。所以通行判定、移动求解这类规则可以脱离引擎跑测试，测试项目也不需要拉起 Godot 运行时。
 
 **2. 运行时读 `public/`，不让 Godot 预导入素材。** 素材有 11,556 张 PNG。走 Godot 的导入管线意味着整个素材库进包、编辑器卡在导入上、`.godot` 缓存几个 GB。这套做法原型里本来就是「进这张图才加载这张图要的素材」，这里沿用：`ContentRoot` 定位到仓库的 `public/`，`TextureCache` 按需解码。导出时再写一个步骤，只把当前内容引用到的素材复制进包。
 
@@ -2075,7 +2075,7 @@ shadow-forest-west (216,168)；用玩家存档跑 `--exitdiagnose` 也在第一�
 **验证**：
 
 ```bash
-dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj   # 306 通过 / 0 失败
+dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj   # 306 通过 / 0 失败
 Godot --headless --path godot -- --validatecontent                 # 通过，2609 ms
 ```
 
@@ -2187,7 +2187,7 @@ Godot --headless --path godot -- --validatecontent                 # 通过，26
 **验证**：
 
 ```bash
-dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj   # 307 通过 / 0 失败
+dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj   # 307 通过 / 0 失败
 Godot --headless --path godot -- --validatecontent                 # 通过，3046 ms
 ```
 
@@ -2243,7 +2243,7 @@ Godot --headless --path godot -- --validatecontent                 # 通过，30
 **验证**：
 
 ```bash
-dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj   # 305 通过 / 0 失败
+dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj   # 305 通过 / 0 失败
 Godot --headless --path godot -- --validatecontent                 # 通过，2016 ms
 ```
 
@@ -2289,7 +2289,7 @@ Godot --headless --path godot -- --validatecontent                 # 通过，20
 **验证**：
 
 ```bash
-dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj              # 301 通过 / 0 失败
+dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj              # 301 通过 / 0 失败
 Godot --headless --path godot -- --map shadow-forest-east --savecheck        # 通过
 Godot --headless --path godot -- --defeatcheck                               # 回检查点通过
 Godot --headless --path godot -- --continue auto --exitcheck                 # 旧档升级读档后切图通过

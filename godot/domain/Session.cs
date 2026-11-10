@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using InotiaStory.Domain.Character;
-using InotiaStory.Domain.World;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.World;
 
-namespace InotiaStory.Domain;
+namespace Inotia4.Domain;
 
 /// <summary>
 /// 一次游戏的会话状态：人在哪张图、站在哪、朝哪、过了多久。

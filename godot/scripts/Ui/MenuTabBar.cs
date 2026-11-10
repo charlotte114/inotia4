@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 using Godot;
-using InotiaStory.Domain.Ui;
+using Inotia4.Domain.Ui;
 
-namespace InotiaStory.Ui;
+namespace Inotia4.Ui;
 
 /// <summary>
 /// 菜单顶部的六个页签（人物／背包／技能／队伍／任务／系统）。

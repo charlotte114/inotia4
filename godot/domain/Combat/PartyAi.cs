@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.World;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.World;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>伙伴的自动技能分类（原版 <c>PartySkillKind</c>）。</summary>
 public static class PartySkillKind

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace InotiaStory.Domain.World;
+namespace Inotia4.Domain.World;
 
 /// <summary>存档快照，对应原版 <c>SpringVisitsState</c>。</summary>
 public sealed record SpringVisitsState(string? Map, IReadOnlyList<string> Used);

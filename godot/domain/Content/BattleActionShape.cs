@@ -3,10 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using InotiaStory.Domain.Combat;
-using static InotiaStory.Domain.Content.ContentShape;
+using Inotia4.Domain.Combat;
+using static Inotia4.Domain.Content.ContentShape;
 
-namespace InotiaStory.Domain.Content;
+namespace Inotia4.Domain.Content;
 
 /// <summary>
 /// 战斗动作的形状校验：技能动作（事件表与结算单元）、增益效果、状态规则、各类反应。

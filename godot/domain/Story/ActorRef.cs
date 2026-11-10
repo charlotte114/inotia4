@@ -1,6 +1,6 @@
 using System;
 
-namespace InotiaStory.Domain.Story;
+namespace Inotia4.Domain.Story;
 
 /// <summary>
 /// 带作用域的演员实例引用（原版 <c>actor-ref.ts</c>）。

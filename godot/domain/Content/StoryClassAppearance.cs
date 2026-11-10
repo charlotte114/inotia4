@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 
-namespace InotiaStory.Domain.Content;
+namespace Inotia4.Domain.Content;
 
 /// <summary>
 /// 开局装配里与职业有关的那一段，对应原版 <c>src/domain/story-class.ts</c> 的 <c>newStorySession</c>。

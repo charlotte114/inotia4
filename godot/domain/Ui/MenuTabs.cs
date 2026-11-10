@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Ui;
+namespace Inotia4.Domain.Ui;
 
 /// <summary>菜单顶部六个页签。对应 <c>src/ui/story-ui.ts</c> 的
 /// <c>tabs:[Page,string][]</c>，次序与文案照原样。</summary>

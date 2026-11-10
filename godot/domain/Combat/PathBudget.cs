@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 每渲染帧共享的寻路扩展预算（对应 <c>src/domain/path-budget.ts</c>，整文件）。

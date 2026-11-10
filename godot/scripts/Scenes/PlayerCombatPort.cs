@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
-using InotiaStory.Domain.Combat;
-using InotiaStory.Domain.World;
+using Inotia4.Domain.Combat;
+using Inotia4.Domain.World;
 
-namespace InotiaStory.Scenes;
+namespace Inotia4.Scenes;
 /// <summary>
 /// 主角看到的战斗世界。对应原版 <c>world-combat.createPartyController</c> 里给
 /// <c>new CombatController(id, attack, port)</c> 的那份端口——它把「控制器要问的事」

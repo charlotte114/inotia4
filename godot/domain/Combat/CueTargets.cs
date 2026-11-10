@@ -1,6 +1,6 @@
-using InotiaStory.Domain.World;
+using Inotia4.Domain.World;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 技能触发项（cue）的选人：从 <c>src/domain/combat.ts</c> 的 <c>resolveCueTargets</c>

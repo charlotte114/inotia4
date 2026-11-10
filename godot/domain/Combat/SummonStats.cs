@@ -1,7 +1,7 @@
 using System;
 using System.Text.Json.Serialization;
 
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 召唤物按主人等级派生的属性；未列出的属性沿用召唤物自身的数据。

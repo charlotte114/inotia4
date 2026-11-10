@@ -1,4 +1,4 @@
-namespace InotiaStory.Domain.Combat;
+namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 普攻连打的输入门控（原版 <c>src/domain/basic-attack-repeat.ts</c> 整文件）。

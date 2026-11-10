@@ -1,6 +1,6 @@
 using Godot;
 
-namespace InotiaStory.Application;
+namespace Inotia4.Application;
 
 /// <summary>
 /// <c>user://</c> 下的文本读写。原版这些偏好都放 <c>localStorage</c>，

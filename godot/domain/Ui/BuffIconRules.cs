@@ -1,6 +1,6 @@
 using System;
 
-namespace InotiaStory.Domain.Ui;
+namespace Inotia4.Domain.Ui;
 
 /// <summary>
 /// 状态图标（原版 <c>status-hud.ts</c> 的 <c>buffIconPosition</c> 与 <c>buffIconBlinking</c>）。

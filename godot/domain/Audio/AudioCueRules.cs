@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace InotiaStory.Domain.Audio;
+namespace Inotia4.Domain.Audio;
 
 /// <summary>
 /// 命中反馈该放哪条音效。对应 <c>src/application/game-audio.ts</c> 的 <c>playerHit</c>：

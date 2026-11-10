@@ -1,6 +1,6 @@
-using InotiaStory.Domain.Content;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Domain.Effects;
+namespace Inotia4.Domain.Effects;
 
 /// <summary>
 /// 一层的绘制方式：按某种混合方式直接画，还是按整条原版滤镜链读背景合成。

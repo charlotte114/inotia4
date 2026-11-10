@@ -1,6 +1,6 @@
-using InotiaStory.Domain.Content;
+using Inotia4.Domain.Content;
 
-namespace InotiaStory.Domain.Ui;
+namespace Inotia4.Domain.Ui;
 
 /// <summary>
 /// 顶部目标窗的数据（原版 <c>TargetStatus</c>）：要显示的是哪只怪、叫什么、几级、多少血。

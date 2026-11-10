@@ -2,7 +2,7 @@ using System;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace InotiaStory.Domain.Audio;
+namespace Inotia4.Domain.Audio;
 
 /// <summary>
 /// 音频偏好：音乐与音效两个开关。对应 <c>src/application/game-audio.ts</c> 的

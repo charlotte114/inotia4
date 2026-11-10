@@ -2,17 +2,17 @@ using System;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using InotiaStory.Domain;
-using InotiaStory.Domain.Audio;
-using InotiaStory.Domain.Character;
-using InotiaStory.Domain.Combat;
-using InotiaStory.Domain.Content;
-using InotiaStory.Domain.Effects;
-using InotiaStory.Domain.Party;
-using InotiaStory.Domain.Story;
-using InotiaStory.Domain.Ui;
-using InotiaStory.Domain.World;
-using InotiaStory.Domain.Tests;
+using Inotia4.Domain;
+using Inotia4.Domain.Audio;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Combat;
+using Inotia4.Domain.Content;
+using Inotia4.Domain.Effects;
+using Inotia4.Domain.Party;
+using Inotia4.Domain.Story;
+using Inotia4.Domain.Ui;
+using Inotia4.Domain.World;
+using Inotia4.Domain.Tests;
 
 // 领域层自测。刻意不引入测试框架：只用 dotnet run 就能跑，和原项目用 node:test
 // 不装库是同一个取舍——换机器、换 CI 都不用先还原一堆包。
