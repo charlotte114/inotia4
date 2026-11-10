@@ -4,9 +4,10 @@ Phaser 4.2.1 + TypeScript 的剧情与任务体验版。源码、内容、素材
 
 **游戏行为以 `src/`、`public/content/` 和 `tests/` 为准。** 规则不清楚时读现有实现、内容定义和测试；不要依赖仓库外的资料。
 
-## 项目状态（2026-11-08）
+## 项目状态（2026-11-10）
 
-- **活跃开发线：Godot 版（`godot/`，C#）**。现状与运行方式见 `godot/PORTING.md`，剩余差异与验证边界见 `godot/MIGRATION_REVIEW.md`；收尾路线与决策记录在 `.scratch/godot-rewrite/`（探索地图）与 `.scratch/godot-rewrite-spec/`（收尾规格与实施票）。
+- **活跃开发线：Godot 版（`godot/`，C#）**。现状与运行方式见 `godot/PORTING.md`，逐组差异底账见 `godot/MIGRATION_REVIEW.md`，**「现在算不算等价、还剩什么」看 `godot/EQUIVALENCE_VERDICT_2026-11-10.md`**；收尾路线与决策记录在 `.scratch/godot-rewrite/`（探索地图）与 `.scratch/godot-rewrite-spec/`（收尾规格与实施票）。
+- 收尾状态：九组差异清零七组半，剩三项已知差异（窗口缩放不重排、操控者头像、连打特效 9 条 pose），均为表现层或明确决定不做；编译 0 警告，对拍 81/81、C# 域自测 324 项全过。
 - **Phaser/TS 版已停更**：代码保留作对拍测试的行为参照（`tests/support/godot-domain.ts`），不修 bug、不加功能；线上部署 https://catgo.online:4002 冻结，不再推新产物。
 - 双轨策略与存档兼容口径见 `docs/adr/0001-godot-single-track-and-save-compat.md`。
 
