@@ -1,6 +1,6 @@
 # 友方召唤物的自主行为
 
-> **说明（2026-11-10）**：本文写于 TS/Phaser 版时期，文中的 `npm`／`src/`／`tests/` 路径已随该版下线
+> **说明（2026-11-10）**：本文写于原型时期，文中的 `npm`／`src/`／`tests/` 路径已随那份原型一起归档
 > （代码在标签 `ts-oracle-final` 上）。**字段定义与玩法规则仍然有效**，Godot 侧的消费入口在
 > `godot/domain/`，改内容后跑 `dotnet run --project godot/tests` 校验。
 

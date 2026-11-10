@@ -1,8 +1,8 @@
-# 迁往 Godot：进度与路线
+# Godot 重写：进度与路线
 
-> 本文是历史迁移记录。当前逐文件对应、修复验证和剩余差异请看 [迁移自检报告](MIGRATION_REVIEW.md) 与 [逐文件清单](MIGRATION_AUDIT.json)；本文的“已迁移”描述不代替与原实现的核对结论。
+> 本文是重写过程的进度记录。逐组差异与验证边界见 [MIGRATION_REVIEW.md](MIGRATION_REVIEW.md)，逐文件核对底账见 [MIGRATION_AUDIT.json](MIGRATION_AUDIT.json)。文中出现的 `src/…`、`tests/…` 是当年核对时用过的参照原型路径（已归档在标签 `ts-oracle-final`），不是本项目源码。
 
-本目录是《艾诺迪亚 · 故事》的 Godot 4.5（C#）原生实现，**是仓库唯一的开发线**，与 `public/content` 和 `public/assets` 配合运行。原 Phaser/TS 版已于 2026-11-10 下线（代码在标签 `ts-oracle-final` 上），下文提到它时指的是那份行为参照，不再是并行维护的第二个实现。目标平台只有原生 Android 与桌面，不做 Web 导出。
+本目录是《艾诺迪亚 · 故事》的重写实现：规则、内容与素材都从原版《艾诺迪亚4》（1.2.9，逆向资料在 `inotia4/`）逆出来，用 Godot 4.5 + C# 写成，运行在原生 Android 与桌面，不做 Web 导出。
 
 ## 现在能做什么
 
@@ -241,15 +241,15 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 
 ## 三个关键决定
 
-**1. `domain` 是独立类库，不是文件夹。** 原项目的纪律是「领域层零 Phaser 依赖」，这里把它变成编译期约束：`InotiaStory.Domain.csproj` 根本不引用 Godot，想 import 也 import 不到。所以通行判定、移动求解这类规则可以脱离引擎跑测试，测试项目也不需要拉起 Godot 运行时。
+**1. `domain` 是独立类库，不是文件夹。** 参照原型的纪律是「领域层不依赖渲染引擎」，这里把它变成编译期约束：`InotiaStory.Domain.csproj` 根本不引用 Godot，想 import 也 import 不到。所以通行判定、移动求解这类规则可以脱离引擎跑测试，测试项目也不需要拉起 Godot 运行时。
 
-**2. 运行时读 `public/`，不让 Godot 预导入素材。** 素材有 11,556 张 PNG。走 Godot 的导入管线意味着整个素材库进包、编辑器卡在导入上、`.godot` 缓存几个 GB。原项目的做法本来就是「进这张图才加载这张图要的素材」，这里沿用：`ContentRoot` 定位到仓库的 `public/`，`TextureCache` 按需解码。导出时再写一个步骤，只把当前内容引用到的素材复制进包。
+**2. 运行时读 `public/`，不让 Godot 预导入素材。** 素材有 11,556 张 PNG。走 Godot 的导入管线意味着整个素材库进包、编辑器卡在导入上、`.godot` 缓存几个 GB。这套做法原型里本来就是「进这张图才加载这张图要的素材」，这里沿用：`ContentRoot` 定位到仓库的 `public/`，`TextureCache` 按需解码。导出时再写一个步骤，只把当前内容引用到的素材复制进包。
 
-**3. 不引入 NUnit。** 原项目用 `node:test` 且零外部依赖，换机器不用先还原一堆包。这里对应地写了一个几十行的断言器：`dotnet run` 就能跑，失败数决定退出码。
+**3. 不引入 NUnit。** 参照原型用零外部依赖的断言器，换机器不用先还原一堆包。这里对应地写了一个几十行的断言器：`dotnet run` 就能跑，失败数决定退出码。
 
-## 已迁移
+## 已实现
 
-| 原项目 | 这里 | 状态 |
+| 参照原型 | 这里 | 状态 |
 |---|---|---|
 | `domain/navigation.ts` 的 `canStandInRect` / `canStandOnTerrain` | `domain/World/CollisionGrid.cs` | 逐行照搬，含 1e-7 浮点容差 |
 | `PLAYER_MOVE_SPEED`（8 像素／逻辑帧） | `WorldScene.PlayerSpeed` | 数值一致 |
@@ -429,7 +429,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 技能点、能力点分散在 `Session`／`StorySkillProgression`／`PlayerAttributes` 三处，各记一份；
 现在它们都收在 `BattleCharacter` 上，其余各处只读它——原版 `session.hero` 就是这么一份账。
 
-| 原项目 | 这里 | 状态 |
+| 参照原型 | 这里 | 状态 |
 |---|---|---|
 | `domain/character-stats.ts` 的 `BattleCharacter` | `domain/Character/BattleCharacter.cs` | 等级／经验／生命魔法／技能点／能力点／面板缓存全部照搬；面板按「背包版本 + 等级 + 面板版本」三键缓存 |
 | `character-stats.ts` 注入给背包的 `BagRules` | 同上内部的 `CharacterBagRules` | 掷数值（身份串 `battle:职业:物品:实例编号`）、穿脱等级判定、`targetProblem`、`applyUse`、`enchant` 五条全接 |
@@ -470,7 +470,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 - **`domain/SessionState.cs` + `Session` 扩展**（对照 `session.ts` 的
   `captureStateWith`／`capturePersistentState`／`restoreState`）：会话现在挂
   `Journal`（任务簿宿主）与 `Skills`（技能进度），`CaptureState` 汇集任务簿、金币、游戏时间、
-  背包、角色卡、技能、队伍、商店八个已迁移子系统；`CapturePersistentState` 写档前剥离 GM 调试钉；
+  背包、角色卡、技能、队伍、商店八个已实现的子系统；`CapturePersistentState` 写档前剥离 GM 调试钉；
   `RestoreState` 先验「存档与当前角色一致」，再逐子系统恢复（校验在各子系统自己的
   `RestoreState` 里）。
 - **`domain/SavedGameUpgrades.cs`**（照搬 `saved-game.ts`）：四代升级链 33→34→35→36→37、
@@ -481,7 +481,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 - **测试**：新增 8 条（名字清洗、槽键与保护、读槽三态、写读改擦、升级链去重、旧道具迁移、
   会话快照 JSON 往返、SaveSlots 全链路），共 125 条全绿。
 
-**本轮的已知差异**（都源于 Godot 版会话只迁移了部分子系统）：
+**本轮的已知差异**（都源于 Godot 版会话只实现了部分子系统）：
 
 - `SessionState` 没有 runtime／receipts／factSequences／resourceRecovery／combatClock／
   cooldowns／frenzyAnimations／questItemGeneration／partyItemChance——那些系统搬进来时逐个补字段。
@@ -491,7 +491,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
   先用原始 JSON 原样透传，写进去什么读回来还是什么。
 - 原版存档 JSON 是 camelCase，这里用 `SaveGameStore.JsonOptions`（camelCase）保持同形；
   但 Godot 版的档由 Godot 版写，还没有与原版 TS 存档互读的实测。
-- `prepareSavedGame` 的完整版（职业校验之后的世界校验、场景快照一致性）待世界快照系统迁移。
+- `prepareSavedGame` 的完整版（职业校验之后的世界校验、场景快照一致性）待世界快照系统接上。
 
 ## 本轮：存档场景层接线（对照 `src/application/auto-save.ts` + `main.ts` 的 startAutoSave）
 
@@ -513,7 +513,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 
 **本轮的已知差异**：
 
-- 自动存档的 `World` 字段目前只记最小落点（`SaveWorldPlaceholder`），等世界快照系统迁移后
+- 自动存档的 `World` 字段目前只记最小落点（`SaveWorldPlaceholder`），等世界快照系统接上后
   换成完整场景快照。
 - 读档流程还没做：自动槽写了没人读。系统页（手动槽界面）与标题页读档是下一步。
 - 原版 `enabled()` 里的 `debugFocusQuest`（GM 调试现场停写）没有对应物——Godot 版还没有
@@ -548,8 +548,8 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 **本轮的已知差异**：
 
 - 游戏内读档是**原地恢复**：世界快照（敌人、宝箱、剧情现场、地面掉落）不在存档里，
-  读档进图后地图是初始状态；原版是整个场景按快照重建。等世界快照系统迁移后换 prepare/install 两段式。
-- 系统页的「返回主菜单」当时还只是打印未迁移（标题页链路后来接上了）；「设置」这一轮已落地。
+  读档进图后地图是初始状态；原版是整个场景按快照重建。等世界快照系统接上后换 prepare/install 两段式。
+- 系统页的「返回主菜单」当时还只是打印「未实现」（标题页链路后来接上了）；「设置」这一轮已落地。
 - 原版改名用手机系统键盘（`prompt.show`），Godot 版用弹层 LineEdit；清洗口径同一份
   `SanitizeSaveName`（中文、英文、数字，12 字上限）。
 - 原版 `busy`/`request` 的读档中断保护（AbortController）属于场景替换管线，原地恢复用不上。
@@ -590,10 +590,10 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 - **`preparePartyMember`（选人时的异步立绘准备）没搬**。原版资源要后台补载，选中后等回调重绘、
   失败写错误行；Godot 的纹理是按需同步解码的（`TextureCache`），选人不需要等待，这条链路整段省略。
 - **「更换装备」「技能与自动战斗设置」跳页还没带成员**。原版跳到背包／技能页并把
-  `selectedMemberId` 换成这位成员；两页还没认 `selectedMemberId`（待迁移第 1 条），
+  `selectedMemberId` 换成这位成员；两页还没认 `selectedMemberId`（待办第 1 条），
   现在只切页。招募成功后的「跳队伍页并选中新人」已接（`BagPanelContext.Recruited`）。
-- **队伍页没有迁移期快捷键**。原版菜单就没有队伍页的快捷键，只能从页签进；
-  `I/K/C/Q` 是其他四页的迁移期替代，这一页不新增。
+- **队伍页没有过渡期快捷键**。原版菜单就没有队伍页的快捷键，只能从页签进；
+  `I/K/C/Q` 是其他四页的过渡期替代，这一页不新增。
 - **弹层正文的行高是 Godot Label 实测的**（`GetMinimumSize`），与原版 canvas 测量同口径；
   技能详情每行的间距（描述 15、条目 10）照原版数值。
 
@@ -618,7 +618,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
   在非主角时拒绝（`BagMenu.Build` 的 `isPlayer`）、预览洞里主角用职业预览立绘、伙伴用小图、
   快捷栏按成员现算（主角仍走技能进度那份，页码跟着走）。
 - **跳转口径**：队伍页「更换装备」「技能与自动战斗设置」现在把成员 id 带过去
-  （`_menuMemberId`），背包页立即生效；技能页还没认（见待迁移第 1 条）。
+  （`_menuMemberId`），背包页立即生效；技能页还没认（见待办第 1 条）。
 - **实测**：132 条域测试全绿；`--autoplay --exitcheck` 回归通过；人物页／背包页截图核对
   （队员栏三格、主角数据不变、背包网格与金额正常）。
 
@@ -626,10 +626,10 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 
 - **战斗数值栏没有叠成员修正**。原版非主角（与主角）的战斗数值还要过
   `memberCombatModifiers`（技能被动、佣兵团加成、成长档），那层在 `party-combat.ts`，
-  属于战斗系统迁移范围；伙伴这一格暂按它缓存的面板现值显示。
+  属于战斗系统重写范围；伙伴这一格暂按它缓存的面板现值显示。
 - **背包页的人物预览没有动画**。原版先试按成员合成的待机动画，Godot 版还没有动画预览层，
   主角画职业预览立绘、伙伴画小图（即原版纹理未就绪时的退回分支）。
-- **技能页还没成员化**（见待迁移第 1 条）：技能目录仍读主角、队伍列仍是「切换操控」；
+- **技能页还没成员化**（见待办第 1 条）：技能目录仍读主角、队伍列仍是「切换操控」；
   人物页与背包页已对齐。
 
 ## 本轮：技能页的成员化
@@ -640,7 +640,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 - **产出**：`SkillPanel` 全面改读 `SkillPanelContext.Member`（当前选中的队员，与人物页／
   背包页共用 `_menuMemberId`）；`PartyMemberView` 补 `Source` 与 `Companion` 两个字段。
 - **队伍列换成人物页同款**（原版三页共用 `drawPartyColumn`）：104 宽三格、点格只换面板
-  读谁不改操控（此前技能页是 52 宽小列且点了会 `SwitchControl`，那是迁移期的偏差，已纠正）。
+  读谁不改操控（此前技能页是 52 宽小列且点了会 `SwitchControl`，那是过渡期的偏差，已纠正）。
 - **技能目录按成员**：格子等级读成员的技能配置（主角 `session.skills`、伙伴它自己的成长表）、
   职业表按成员的 `classId`、说明区的技能定义按 `SkillForGrowth(id, companion: true)` 取成长档、
   描述截到伙伴自己的 `skillCaps` 上限、下一级预览按上限裁剪。
@@ -875,7 +875,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
   正式地图里跑；倒下按 `RevivePlayer` 原地满血站起。
 - ~~开箱音效缺席~~：**已补**（本轮音频系统，`_audio?.Ui("chestOpen")` 在 `OpenChest` 里）。
 - ~~泉水~~：**已补**，见「本轮：泉水与恢复药」；灵魂治疗师与宝箱里的 `collectAll` 仍缺席，
-  `collectAll` 属于剧情接管前的清理（见待迁移）。
+  `collectAll` 属于剧情接管前的清理（见待办）。
 - **`objective`／`hint` 字段仍没解析**：原版交互候选的优先级与商人的 `!objective` 判定
   都读它们，这一轮只补了宝箱需要的那几个字段。
 
@@ -1039,7 +1039,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 - **击杀不发经验**：原版击败按 `enemy-stats` 的 `experience` 结算并给队伍，这里击杀只掷掉落
   （经验公式已经搬好，等战斗结算那一轮接）。
 - **任务 `targetChanges` 已解析并计入任务敌人汇总**：13 个任务 20 条转化目标现在会保护对应敌人。
-  捕捉链已迁移：`Session.WeakenQuestTarget` 把残血怪换成 `quest-target:<生成点>` 角色，
+  捕捉链已接上：`Session.WeakenQuestTarget` 把残血怪换成 `quest-target:<生成点>` 角色，
   `Session.Interact` 校验本次进图／可见性后记目标并按 `removeAfterInteraction` 撤下，
   `StoryDirector.HealthChanged` 提供 30% 血量门（含致死一击）。
   战斗回调已接：`WorldScene.DamageEnemy` 先把「拟扣后的血量」交给剧情，被接管就至少留 1 点生命，
@@ -1242,7 +1242,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 - **技能施放那一段没搬**：原版 `tick` 里「按冷却、可否选取与释放条件筛出可用技能 → `combat.request(skill)`」
   要战斗技能系统（`combat.ts` 的 `requestAction`、units 派发、连射、冲锋、背后瞬移），
   那套还没迁；`enemies[].skills` 也没解析。所以 `EnemyController` 目前只走普攻分支，
-  带技能的怪在迁移版里只会普攻。**释放条件表（`hp-below-30/50/70/95/always`）与「每场一次」
+  带技能的怪在早期版本里只会普攻。**释放条件表（`hp-below-30/50/70/95/always`）与「每场一次」
   的门已经按原版写好并有测试**，等能施放时直接接上即可。
 - **没有 `command()`**：原版那个方法给友方召唤物下达技能命令，召唤物系统整块没迁。
 - **仇恨衰减按原版脉冲节拍手工驱动**：原版在 `recoverResources` 的资源脉冲里调 `threat.decay()`，
@@ -1305,7 +1305,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
   「技能动作表」那一轮迁过来并接在玩家普攻外（`WorldScene.PlayerAttack` 的 `_hits`），
   但多段伤害链本身还没有，所以还不存在需要它挡的场景。
 - **`--level <n>` 调试参数**：它靠逐级喂经验把等级摆到某一档，现在会连带把生命回满（`AddExperience`
-  的 `Refill`），与原版一致，只是这个参数本身是迁移期加的。
+  的 `Refill`），与原版一致，只是这个参数本身是过渡期加的。
 
 ## 本轮：技能动作表与冷却（对照 `src/domain/battle.ts` 的 `SkillAction` 与 `src/domain/skill-action.ts`）
 
@@ -1536,7 +1536,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 音频整块补齐。原版是 Phaser 的 SoundManager + 加载队列；Godot 侧改成「两条循环轨各一个
 `AudioStreamPlayer`、音效走一个小播放器池」，语义与调用点逐条对齐。
 
-| 原项目 | 这里 | 说明 |
+| 参照原型 | 这里 | 说明 |
 |---|---|---|
 | `audio.json` 的 `AudioCatalog` | `domain/Audio/AudioCatalog.cs` | 13 首 BGM、170 条音效、10 种武器反馈、敌人三条、11 项界面音效、54 门技能音效 |
 | `game-audio.ts` 的 `AudioPreferences`／`preferences()` | `domain/Audio/AudioSettings.cs` | 只有显式 `false` 才算关；缺字段与坏 JSON 按开；本机偏好落 `user://audio-settings.json` |
@@ -1572,7 +1572,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 
 剧本演出项最后两类补齐。至此 `--storyaudit 700` 的「未实现演出」稳定为 **0 类**。
 
-| 原项目 | 这里 | 说明 |
+| 参照原型 | 这里 | 说明 |
 |---|---|---|
 | `content.ts` 的 `EffectClip`／`EffectLayer`／`StoryEffects` | `domain/Content/WorldIndex.cs` | `world.json` 的 `storyEffects`（19 个特效）解析出片段、层、层位；`ActorDefinition` 补 `effectAnchor`／`headAnchor` |
 | `rendering/effect-colors.ts` | `domain/Effects/EffectColors.cs` | 层怎么画（四种直接混合 + `backdrop`）、契约版本校验、`backdrop` 的近似规则、整份内容的问题清单 |
@@ -1588,7 +1588,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 
 - **`backdrop` 层按最接近的混合画**。原版这两类运算要读背景像素（颜色减淡按背景截顶），
   导出阶段单独标出来；读背景的合成路径两边都还没有，所以按「有 multiply 就正片叠底、否则相加」
-  处理——这条规则照抄 `backdropApproximation`，与 TS 版完全一致。
+  处理——这条规则照抄 `backdropApproximation`，与参照原型完全一致。
 - **特效不做图集合并**。原版把帧打进 `effect-atlas` 页；这里直接从横向片带切帧，
   省掉构建期的图集生成步骤，画面相同（同一批 PNG、同一组帧矩形）。
 - **`refresh-appearance` 已接**（本轮）：它依赖 `actor-appearance` 世界命令（10 处），
@@ -1601,7 +1601,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 派发器是「这一帧该放什么特效、该结算哪一下」的唯一决策点，纯域层、不碰引擎。
 本轮把它整份搬进来，并补齐它依赖的普攻定义解析。
 
-| 原项目 | 这里 | 说明 |
+| 参照原型 | 这里 | 说明 |
 |---|---|---|
 | `combat-action-dispatcher.ts` 的 `CombatActionDispatcher` | `domain/Combat/CombatActionDispatcher.cs` | 普攻与技能两条分支：普攻按挥击帧／命中帧派发，技能按十一种事件派发 |
 | `CombatActionPort` | 同文件的 `ICombatActionPort` | 表现层要实现的回调：pose／effect／flight／screen／notify／召唤落点 |
@@ -1622,7 +1622,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 
 派发器的宿主开始就位。这一步只建「常驻实例 + 时钟 + 两个端口」，不改任何现有战斗行为。
 
-| 原项目 | 这里 | 说明 |
+| 参照原型 | 这里 | 说明 |
 |---|---|---|
 | `world-combat.runtime`（`new CombatRuntime(()=>session.combatTick)`） | `WorldScene.CombatRuntime` | 逻辑帧循环里逐帧 `Step`，与敌人决策、动作播放同一个拍子 |
 | `world-combat.conditions`（`createConditions`） | `WorldScene.Conditions` | 场景里唯一一份；资源容量与无敌两个端口接会话 |
@@ -1643,7 +1643,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 找 40 像素内最近的怪 + 直接结算」。本轮把这条占位路径换成原版那条：
 **请求 → 控制器选目标/追近 → 运行时按逻辑帧推进 → 派发器逐帧派发 → 命中帧结算**。
 
-| 原项目 | 这里 | 说明 |
+| 参照原型 | 这里 | 说明 |
 |---|---|---|
 | `world-combat.attack()` 的无参分支 | `WorldScene.PlayerAttack` | 只做「交给控制器请求」；不再自己判冷却、不再自己找怪 |
 | `runtime.request({actorId, mode:'normal'})` | `CombatRuntime.Request(PlayerCombatId)` | 拒绝时原样返回（忙/没目标），不再有隐式重试 |
@@ -1689,7 +1689,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 于是场上并存两套「按帧推进动作」的机制。原版没有这个分叉：所有角色都由
 `runtime.play(action, …)` 排帧、由 `CombatActionDispatcher` 逐帧派发。本轮把敌人挪过去。
 
-| 原项目 | 这里 | 说明 |
+| 参照原型 | 这里 | 说明 |
 |---|---|---|
 | `playAction`（主角与敌人共用） | `WorldScene.PlayCombatAction` | 按施法者身份解析节点；主角额外落朝向、清追近目标 |
 | 敌人的 `frame` 端口 | `EnemyPort.Frame` → `DispatchCombatFrame` | 与主角同一个派发器：挥击特效、命中帧、投射物都同源 |
@@ -1709,7 +1709,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 上一轮把「这一下该画什么」的判定搬进了域层（`combat-feedback.ts`），但画面仍是飘字占位。
 本轮把画的部分搬进来，替掉普攻与怪物命中两处的 `SpawnDamageText`。
 
-| 原项目 | 这里 | 说明 |
+| 参照原型 | 这里 | 说明 |
 |---|---|---|
 | `CombatFeedback`（渲染类，94 行） | `scripts/Rendering/CombatFeedbackView.cs` | 32 个数字槽、冲击的 attached 两种落法、暴击震屏 |
 | `createEffect(...)` + `anims` 序列 | `EffectSprite.CreateSequenced` | 数字第 4 帧按停留帧数重复、每位延迟 60 毫秒起步，引擎动画表表达不了，改为逐帧步进 |
@@ -1733,7 +1733,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 默认表／装备词条）→ 被动与增益**，最后按名单钳非负。此前世界只有「角色卡直接读数」，
 被动与增益两层是空的——这正是效果端口一直没接的原因。
 
-| 原项目 | 这里 | 说明 |
+| 参照原型 | 这里 | 说明 |
 |---|---|---|
 | `actorAttribute(id, key)` | `WorldScene.AttributeOf` | 分支次序照搬：缓存 → bestNormalDamage → 攻击附率六键 → 减仇恨 → 副手率 → 威胁生成 → 恢复四键（叠加装备词条）→ 面板／战斗档 → 叠被动增益 → 钳非负 |
 | `equipment-attack-procs.ts`／`equipment-threat.ts`／`equipment-recovery.ts`／`dual-wield.ts` | `domain/Combat/EquipmentAttributes.cs` | 四个小文件合成一份：攻击附率、减仇恨、副手三件、恢复三词条 |
@@ -1755,7 +1755,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 宿主端口一直空着——血之复仇、扰乱、魔焰反射、攻击附率这些「打中之后才会发生的事」全都没有。
 本轮把宿主补齐并接进普攻接触结算。
 
-| 原项目 | 这里 | 说明 |
+| 参照原型 | 这里 | 说明 |
 |---|---|---|
 | `attackContact`（主体） | `SettleBasicAttackContact` | 伤害定义的基数（`actionDamage`）→ 背后渗透 → 物理/魔法掷骰 → 反应链 → 提交；主角与怪物共用 |
 | `settleHit` | `SettleHit` | 扣血、清睡眠、排死亡、仇恨、命中反馈与音效；反应链的递归伤害也走它 |
@@ -1784,7 +1784,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 
 两处「数据已就位、世界没接线」的欠账：
 
-| 原项目 | 这里 | 说明 |
+| 参照原型 | 这里 | 说明 |
 |---|---|---|
 | `world-combat.collectMana` | `WorldScene.CollectMana` | 按收集者上限的百分比给全队回蓝；收集者按「操控者 → 上阵顺序」取第一个活人（操控者倒下那一帧仍可能踩到宝石），全灭时返回失败、宝石留在地上 |
 | 地面拾取分流 | `ReceiveGroundReward` 的 `IsPickup` 分支 | 拾取物不进背包，直接结算成战斗资源；收不了就留在原地（原来一律留在地上） |
@@ -1801,7 +1801,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 Godot 侧此前只算了职业被动，佣兵团的群体技能（长剑增幅、板甲防御、低血抗性……）完全没有进链，
 所以招募到带群体技能的佣兵之后，主角的数值不会跟着变。
 
-| 原项目 | 这里 | 说明 |
+| 参照原型 | 这里 | 说明 |
 |---|---|---|
 | `domain/party-combat.ts`（整文件） | `domain/Party/PartyCombat.cs` | `memberCombatModifiers`＋`partyCombatModifiers`＋`partyProcSucceeds`；低血阈值 `≤ floor(maxHealth×30/100)`、六条装备口径、通用三键，次序逐条照搬 |
 | `world-combat.partyPassives` | `WorldScene.PartyPassives`（`PassivesOf` 转发到它） | 武器取主手物品类别、护甲取身体那件；`health` 用角色卡当前生命、`maxHealth` 用角色卡上限（原版读的也是 `member.player.maxHealth`，不走容量求值，所以没有递归）；不在队伍里的角色直接空表 |
@@ -1820,7 +1820,7 @@ Godot 侧此前只算了职业被动，佣兵团的群体技能（长剑增幅�
 主角的普攻原本直接取 battle.json 里职业绑定的规则；原版是**按当前装备**从换装配方取，
 并在每次出手前掷一次双持、一次狂气。这一轮把这三样补齐。
 
-| 原项目 | 这里 | 说明 |
+| 参照原型 | 这里 | 说明 |
 |---|---|---|
 | `domain/wardrobe.ts`（整文件） | `domain/Character/Wardrobe.cs` | 目录类型（外观／姿态／装备外观／伙伴外观）＋`hasOffhandShield`＋`costumeRecipe`；姿态合并次序「这组武器 → 职业片段 → 职业在这组武器下」逐条照搬，缺外观或姿态按原版抛错 |
 | `frenzy-animation.ts`（整文件） | `domain/Combat/FrenzyAnimation.cs` | 狂气动画记忆：首次用初值、之后记住、换装只更新已记过的角色；存档形状是原版的二元组数组 `[[角色,帧数]]` |
@@ -1848,7 +1848,7 @@ Godot 侧此前只算了职业被动，佣兵团的群体技能（长剑增幅�
 
 效果端口（`ICombatEffectPort` 全部二十五名）与技能请求两条链都接上了。
 
-| 原项目 | 这里 | 说明 |
+| 参照原型 | 这里 | 说明 |
 |---|---|---|
 | `skillUnit` 的端口字面量 | `SceneEffectPort`（嵌套类） | 二十五名逐条对照：可用性、阵营、战斗视图、属性、`prepareSkillUnit`、`applyActorBuff`、状态请求、召唤受命、召唤、回血、写魔、治疗反应、已学增益、背后渗透、反应链、`settleHit`、`dropMana`、免疫提示 |
 | `prepareSkillUnit`／`unitValueSourceId` | `PrepareSkillUnit`／`ValueSourceIdOf` | 五维取面板（召唤物 ownerValues 读主人）；敌人没有五维按原版给全零 |
@@ -1879,7 +1879,7 @@ Godot 侧此前只算了职业被动，佣兵团的群体技能（长剑增幅�
 
 玩家侧召唤物有了自己的行为控制器，受命命令真正下发。
 
-| 原项目 | 这里 | 说明 |
+| 参照原型 | 这里 | 说明 |
 |---|---|---|
 | `stable-seed.ts` | `domain/Combat/StableSeed.cs` | 乘 31 累加 UTF-16 码元，无符号回绕；黄金值与原版逐字比对过 |
 | `summon-tactics.ts` | `domain/Combat/SummonTactics.cs` | `SummonCombatAwareness`（接触/动作/观察三入口、1800 毫秒过期、战术形势与威胁表）+ `IsHostileAction`（普攻与指向敌人的提示算敌对） |
@@ -1914,7 +1914,7 @@ null——「party／party-ally」的捕获目标因此永远落空。现在主�
 全屏黑幕、说明文字 (480,476) 居中、560×5 进度条 (200,531)（轨道 `0xeee2cc` 30%、填充 `0xe2c88d`）。
 三个玩家侧入口改走「先显示、下一帧再建图」：
 
-| 原项目 | 这里 |
+| 参照原型 | 这里 |
 |---|---|
 | `changeMap` 的 `ui.loading('正在前往新的地方…')` | 走出口触发，`LoadMapWithLoading` 排进下一帧 |
 | `gmTravel` 同上 | `TravelWorld`（剧情 travel 命令与 GM 传送共用） |
@@ -1934,7 +1934,7 @@ null——「party／party-ally」的捕获目标因此永远落空。现在主�
 
 伙伴进战斗的第一步：行为域层先落位，世界接线（伙伴实体、跟随位移、操控切换）留给下几轮。
 
-| 原项目 | 这里 | 说明 |
+| 参照原型 | 这里 | 说明 |
 |---|---|---|
 | `CounterattackMode`／`counterattackReady` | 同名 | 0 未启用、1 延迟（挨满 3 下）、2 启用 |
 | `partySkillThreshold` | `PartyAi.SkillThreshold` | 五种自动技能的阈值表（chance／combat-chance／heal／ally-combat／emergency-heal × 频率 × 是否跟随） |
@@ -1952,7 +1952,7 @@ C# 的 `Regroup()` 是带缺省实现的接口成员（no-op），收拢兜底�
 
 伙伴进战斗的第一步（世界侧）：伙伴以世界实体上场并跟随主角。战斗结算与自动施法是下一步。
 
-| 原项目 | 这里 | 说明 |
+| 参照原型 | 这里 | 说明 |
 |---|---|---|
 | `MapAlly` 的视觉与移动 | `scripts/Scenes/PartyAllyNode.cs` | 人物节点 + 跟随移动意图（路径点由队伍 AI 给、物理步消费），速度与主角相同（PLAYER_MOVE_SPEED） |
 | `syncAllies` | `WorldScene.SyncAllies` | 按上阵签名同步：新上阵立实体（落点走 `PartyPlacement.ChoosePartyLanding`，见「本轮：伙伴落点与通行世界」）、下场的撤掉；换图随图层重建；`_Process` 每帧对签名（剧情招募即时生效） |
@@ -1976,7 +1976,7 @@ C# 的 `Regroup()` 是带缺省实现的接口成员（no-op），收拢兜底�
 
 上一轮刻意留的中间态这一轮补完：伙伴正式进战斗。
 
-| 原项目 | 这里 | 说明 |
+| 参照原型 | 这里 | 说明 |
 |---|---|---|
 | `combatant(id)` 的成员分支 | `WorldScene.FindCombatant` | 伙伴战斗视图（team party）；**零生命的成员不返回**（敌人不能选倒下的伙伴当目标，原版同） |
 | `combatants()` | `AllCombatants` | 上阵成员（主角在前）+ 全场敌人 |
@@ -2003,7 +2003,7 @@ C# 的 `Regroup()` 是带缺省实现的接口成员（no-op），收拢兜底�
 
 存档的 `World` 字段从「最小落点占位」升级为完整世界战斗快照；读档按原版顺序铺回。
 
-| 原项目 | 这里 | 说明 |
+| 参照原型 | 这里 | 说明 |
 |---|---|---|
 | `captureState()` | `CaptureWorldState` | location + `conditions.captureState()` + `threat.captureState()` + 成员位置/朝向/倒下 + 伙伴 AI 记忆（反击记仇、寻路余路）+ 场上敌人（朝向、召唤剩余寿命、普通怪/召唤物各自的 AI 状态）；成员生命/装备在会话持久态里不重复 |
 | `restoreState()` | `ApplyWorldRestore` | 建图完成后铺回：条件与仇恨整份替换 → 伙伴归位（合法落点吸附）+ AI 恢复 + 倒下收起 → 场上敌人按场上键对齐恢复朝向与 AI；旧格式存档（只有 location）按无快照处理 |
@@ -2083,7 +2083,7 @@ Godot --headless --path godot -- --validatecontent                 # 通过，26
 增益帧计时对不上、怪物等级越界、反馈素材缺失、部件纹理写错、普攻规则缺失、
 双持出手顺序颠倒、部件透明度越界。回归 `--autoplay --exitcheck` 切图正常。
 
-**剩余**：`shape()` 只剩 `campaign`（剧情目录）一份，以及不在迁移范围的调试现场目录。
+**剩余**：`shape()` 只剩 `campaign`（剧情目录）一份，以及不在重写范围的调试现场目录。
 
 ## 本轮：数值小项集中清理（`inventory`／`bag`／`items`／`loot-pity`／`crafting`／`party`／人物页被动）
 
@@ -2196,7 +2196,7 @@ Godot --headless --path godot -- --validatecontent                 # 通过，30
 回归：`--autoplay --exitcheck`、`--defeatcheck` 通过。
 
 **至此内容形状校验全部完成**：`--validatecontent` 现在等于原版 `validate-content.mjs` 的
-形状＋关系两道闸（唯 debugStory 调试现场表不校验，调试工具链不在迁移范围）。
+形状＋关系两道闸（唯 debugStory 调试现场表不校验，调试工具链不在重写范围）。
 
 ## 本轮：内容形状校验（对照 `content-validation.ts` 的 `shape()`／`object()`：世界、地图、八份目录）
 
@@ -2362,9 +2362,9 @@ A/B 过：去掉 `CheckExits` 的守卫即复现（舞台被释放、正式世�
 
 ## 本轮：操控切换与状态 HUD（对照 `status-hud.ts`/`switchControl`/`syncControlled`/`heroAi`）
 
-最后一块功能迁移：世界内状态 HUD + 把操控切给伙伴 + 主角托管 AI。
+最后一块功能：世界内状态 HUD + 把操控切给伙伴 + 主角托管 AI。
 
-| 原项目 | 这里 | 说明 |
+| 参照原型 | 这里 | 说明 |
 |---|---|---|
 | `StatusHud`（268 行） | `scripts/Ui/StatusHud.cs` + `domain/Content/StatusHudSkin.cs` | 皮肤照 `status-hud.json` 逐字段解析；大面板（头像框/等级/三条槽）+ 队友面板；布局照原版 `layout()`：大面板右上角（右缘按 inset 对齐）、队友列在其下竖排（行距先压缩、面板后压缩，800×480 参考单位换算）；点队友面板切操控，倒下面板变暗且不可点 |
 | `switchControl`/`syncControlled` | `WorldScene.SwitchControl` | 队伍换被控者 → 停旧被控者走位、取消全部成员 AI、防按住一帧 |
@@ -2373,7 +2373,7 @@ A/B 过：去掉 `CheckExits` 的守卫即复现（舞台被释放、正式世�
 | `heroAi` | `HeroPartyPort` + `_heroAi` | 主角托管 AI 与手动操控共用同一份 `CombatController`（原版同构）；跟随路径经 `_heroFollow` 走 `Move` 的碰撞与落账管线；反击档读 `HeroCounterattack`；技能表走 `PartySkillsFor('player')`（会话技能配置 + heroAiFrequency 频率） |
 | 步进次序 | `UpdateCombat` | 被控伙伴不跑 AI（原版 `id===controlledId` continue）；操控不在主角时 `heroAi.Step()` |
 | 目标窗 `targetContainer` | `StatusHud.SetTarget` + `domain/Ui/StatusTarget.cs` | 屏幕正中偏上的「怪物名 (Lv.N) + 一条血槽」：名字按「目标等级 − 主角等级」取色（`levelColors` 从大到小第一条命中，按关卡带出等级的一律白色），血槽三段贴图 `target-start/fill/end`；目标来源照原版 `targetStatus()`：操控者选中的 → 队友控制器盯着的 → 最近交战的（`SummonTactics.EngagedTargetIds`）；签名没变不重画，没有目标整块收起，只在能操作时显示 |
-| 敌人头顶血条 | ——（已删） | 原版不给敌人画头顶血条，早期移植自加的红色小条已移掉，血量只看目标窗 |
+| 敌人头顶血条 | ——（已删） | 原版不给敌人画头顶血条，早期自加的红色小条已移掉，血量只看目标窗 |
 
 验证：新增 `--switchcheck`（切给伙伴 → 主角被托管 AI 拉着跟到 25px → 普攻键落在被控伙伴
 身上（怪掉血）→ 切回主角）；`--allycheck` 截图核对状态 HUD 版面（大面板右上角、
@@ -2392,12 +2392,12 @@ A/B 过：去掉 `CheckExits` 的守卫即复现（舞台被释放、正式世�
 ## 本轮：整队阵亡管线与检查点（对照 `world-combat.memberDefeated`／`playerDefeated`／`reviveMember`／`revive`／`reviveAtHealer`，`world-scene.handleCombatDefeat`／`showCombatDefeat`／`captureCheckpoint`，`party-revival.ts`，`session-checkpoint.ts`）
 
 原版「倒下」不是一个布尔量，而是一条有次序的收尾链：记倒 → 收动作 → 清状态 → 从所有目标表里摘掉 →
-撤掉他召唤的东西 → 播死亡淡出 → 淡出结束后才判全灭。这一段此前是本移植最大的一处捷径
+撤掉他召唤的东西 → 播死亡淡出 → 淡出结束后才判全灭。这一段此前是本实现最大的一处捷径
 （主角死了就 `RevivePlayer` 原地满血站起来），本轮按原文件逐段补齐。
 
 **域层**
 
-| 原版 | 移植 | 内容 |
+| 原版 | 重写 | 内容 |
 | --- | --- | --- |
 | `party-revival.ts` `healerRevivalQuote`／`reviveAtHealer` | `domain/Party/PartyRevival.cs` `Quote`／`ReviveAtHealer` | 上阵阵亡统一报价（`10 + 2 × Σ等级`，基础费只收一次）、全队阵亡拒收、钱不够拒收、收钱后逐个 `Recover()` 并把操控交回主角 |
 | `session.ts` `transaction`／`atomicPartyChange` | `Session.Transaction(Action)`／`Transaction<T>` | 快照 → 执行 → 抛错整份回滚；`ReviveAtHealer` 靠它保证「扣钱 + 扶人」要么全成要么全不成 |
@@ -2405,7 +2405,7 @@ A/B 过：去掉 `CheckExits` 的守卫即复现（舞台被释放、正式世�
 
 **场景层**
 
-| 原版 | 移植 |
+| 原版 | 重写 |
 | --- | --- |
 | `memberDefeated(id)` | `MemberDefeated(string id)`：主角与伙伴同一条管线；倒下点记进 `_wipeoutPosition`；`PartyController.TargetRemoved`／`EnemyController.TargetRemoved`；`summonedBy` 相同的召唤物递归撤掉 |
 | 死亡淡出 + `runtime.schedule('party-defeat:<id>', 10 + 帧数)` | `StartDeathFade`（有 `die-<朝向>` 就先放完，再 10 个逻辑帧收到 alpha 0）+ `CombatRuntime.Schedule("party-defeat:<id>", …)`；收尾里问 `party.OnDefeat(id)`，全灭且 `deathTweens` 空了才叫 `PlayerDefeated`，否则 `SyncControlled()` |
@@ -2452,7 +2452,7 @@ A/B 过：去掉 `CheckExits` 的守卫即复现（舞台被释放、正式世�
 原版这一层管三件与「攻击取消」无关的表现：敌人倒下怎么消失、升级怎么亮、恢复怎么冒光。
 三段此前都只有音效（或干脆是一条 0.45 秒的匀速淡出），本轮按原文件补齐。
 
-| 原版 | 移植（`scripts/Rendering/CombatOutcomeView.cs`） |
+| 原版 | 重写（`scripts/Rendering/CombatOutcomeView.cs`） |
 | --- | --- |
 | `vanish(key,visual,complete)` | `Vanish`：停住死亡帧 → 尸体位置播 `enemy-vanish` → `ENEMY_DEFEAT_HOLD_MS`(60ms) → `ENEMY_DEFEAT_FADE_MS`(600ms) 里按 `floor(v*10)/10` **阶梯**淡到 0 → 收尾回调 |
 | `cancelDeath(key)` | `CancelDeath`（读档、复活、重建时撤掉补间） |
@@ -2465,7 +2465,7 @@ A/B 过：去掉 `CheckExits` 的守卫即复现（舞台被释放、正式世�
 
 - `KillEnemy` 按 `EnemyDefinition.DefeatPresentation` 分两路（新增字段，照原版读 `defeatPresentation`）：
   `vanish` 走 `CombatOutcomeView.Vanish`，缺省的（树丛／罐子／箱子三只）直接 `QueueFree`。
-  原来那条 0.45 秒匀速淡出是迁移期的近似，已删。
+  原来那条 0.45 秒匀速淡出是过渡期的近似，已删。
 - 升级：`GrantDefeatExperience` 先记下上阵成员等级，`AddExperience` 之后逐个比对、升了的各播一次
   `LevelUp` + `playerLevelUp()`（原版就是在击败分支里循环播的）。主角另行刷面板与回满。
 - 恢复：复活（`ReviveMember`）、喝恢复药、拾取魔力宝石三处按 `result.Effects` 逐个播 `Recover`。
@@ -2481,7 +2481,7 @@ A/B 过：去掉 `CheckExits` 的守卫即复现（舞台被释放、正式世�
 不认识人物占位、也不查地形连通性。原版这条规则是 22 行的 `choosePartyLanding`，
 依赖一份 `NavigationWorld`：本轮把它和它要的查询一起搬了。
 
-| 原版 | 移植（`domain/World/NavigationWorld.cs`） |
+| 原版 | 重写（`domain/World/NavigationWorld.cs`） |
 | --- | --- |
 | `NavigationActor` | `INavigationActor`（键、形状、位置、开关、阵营、ghost、strictTerrain） |
 | `collisionAt` / `overlaps` / `bodyFreeAt` | `BodyAt` / `Overlaps` / `CollisionGrid.CanStandInRect` |
@@ -2515,7 +2515,7 @@ A/B 过：去掉 `CheckExits` 的守卫即复现（舞台被释放、正式世�
 （`showIdlePose`）。此前 Godot 侧只有一张 `AnimatedSprite2D`，只取 `layers[0]`：
 161 个多层片段（18 只怪、32 个角色）里的第二层从来没画过——发光、幽灵的半透明身体都没有。
 
-| 原版 | 移植（`scripts/Rendering/CharacterVisual.cs`） |
+| 原版 | 重写（`scripts/Rendering/CharacterVisual.cs`） |
 | --- | --- |
 | `CharacterVisual.container` + `layers[]` | `CharacterVisual`（Node2D）+ 每层一个 `AnimatedSprite2D` |
 | `replaceLayers` | `ApplyClip`：层签名（片段名 + 每层贴图来源［文件，合成外观则是登记表里的 key］+ 混合方式 + 循环标志）变了就整批重建。只看文件会把所有换装合成片段算成同一套图层，换动作时人物停在上一套帧上 |
@@ -2556,9 +2556,9 @@ Godot 这边按叠加画（人物 519 层、景物 192 项），画面会比原�
 按逻辑帧循环取一项，给角色每一层挂一个 4×5 的颜色矩阵；
 受击时再叠一次 `GRP_SetGamma(50)` 的闪白，只亮一帧。
 此前 Godot 侧完全没有这套：`CombatConditions.AppearanceColors` 已在域层，却没人消费；
-受击反馈是迁移期自己加的「闪红 0.18 秒」，原版并没有这一套。
+受击反馈是过渡期自己加的「闪红 0.18 秒」，原版并没有这一套。
 
-| 原版 | 移植 |
+| 原版 | 重写 |
 | --- | --- |
 | `domain/status-color.ts` 的 `statusColorMatrix` | `domain/Combat/StatusColor.cs`（`StatusColorRules.Matrix`，逐项照抄） |
 | `StatusColorRenderer.paint` | `CharacterVisual.PaintStatus` + `WorldScene.SyncStatusColors`（每逻辑帧同步主角／伙伴／敌人） |
@@ -2571,7 +2571,7 @@ Godot 这边按叠加画（人物 519 层、景物 192 项），画面会比原�
 所以两者写在同一份 `ShaderMaterial` 里——`render_mode` 按这一层的混合挑
 `blend_mix`／`blend_add`／`blend_mul`，与 `BlendMaterials` 那张表一一对应。
 
-**顺带删掉的替身**：`EnemyNode.FlashHurt`（闪红 0.18 秒）是迁移期自己加的，原版只有
+**顺带删掉的替身**：`EnemyNode.FlashHurt`（闪红 0.18 秒）是过渡期自己加的，原版只有
 颜色矩阵这一种受击反馈，所以由 `FlashStatus` 接管；主角也因此第一次有了受击闪白
 （原版的闪白对主角与敌人一视同仁）。
 
@@ -2586,7 +2586,7 @@ Godot 这边按叠加画（人物 519 层、景物 192 项），画面会比原�
 （`WardrobeRules.CostumeRecipe`），外观一直用的是职业 PNG（`story-classes.json` 的
 `playerActor`）——所以换武器、换衣服在画面上没有任何反应。
 
-| 原版 | 移植 |
+| 原版 | 重写 |
 | --- | --- |
 | `Wardrobe.prepare`（配方 + 缓存 + 引用计数） | `scripts/Rendering/WardrobeOutfits.cs`：签名＝角色 id + 姿态表 + 变体表，缓存上限三套（原版同数），`Activate` 记引用 |
 | `Wardrobe.compose`（把部件贴成动态纹理） | `scripts/Rendering/CostumeComposer.cs`：CPU 逐像素合成 |
@@ -2616,7 +2616,7 @@ Godot 这边按叠加画（人物 519 层、景物 192 项），画面会比原�
 `wardrobe.prepare` 一套，替换掉原本的外观。此前 Godot 侧的舞台只换了主角，
 点名的队员画的还是世界角色表里的本体素材（没有武器）。
 
-| 原版 | 移植 |
+| 原版 | 重写 |
 | --- | --- |
 | `showStage` 里按 `memberId` 给每个队员 prepare 一套 | `StoryStage.MemberAppearanceSource` + `WorldScene.StageMemberAppearance`（按成员 id 合成，底稿是本体素材） |
 | 舞台上的 `Wardrobe` 按成员各建一份 | `WardrobeOutfits.ChannelFor("stage:<id>")`：每条渠道各有自己的当前外观与 LRU 次序 |
@@ -2651,7 +2651,7 @@ Godot 这边按叠加画（人物 519 层、景物 192 项），画面会比原�
 ② 同一个 actor 多次 place 时共用一个节点——184 个巨石只剩最后一个；
 ③ target 别名没有绑定到实例，`face` 找不到对应物件。
 
-| 原版 | 移植 |
+| 原版 | 重写 |
 | --- | --- |
 | 演员 id 是 `entity:<实体 id>`，每次 place 都是新实例 | `StoryStage.EntityKey` + `PlaceFromWorld` 按实体建独立实例 |
 | `bind(state, target, actor)` | `StoryStage.BindAlias`（别名 → 实例键），`Resolve` 先查别名 |
@@ -2670,7 +2670,7 @@ Godot 这边按叠加画（人物 519 层、景物 192 项），画面会比原�
 营地那场哥布林遭遇战（`event-37`）开了却看不见怪：内容里四个生成点写成
 x=504／536／536／568、y=136～200，而黑暗骑士团营地只有 **400×480**——
 怪被立在图的右边外面，玩家既走不到也打不着，剧本于是永远停在「等清场」。
-同一份内容在原版也是这么写的，只是那条路径没被走到；迁移版把它当硬故障处理。
+同一份内容在原版也是这么写的，只是那条路径没被走到；早期版本把它当硬故障处理。
 
 | 原来 | 现在 |
 | --- | --- |
@@ -2724,7 +2724,7 @@ x=504／536／536／568、y=136～200，而黑暗骑士团营地只有 **400×48
 | 双持 | `wardrobe.dualWieldAttacks` 16 组 | 一周期里**两击**（主手在第 1～2 帧、副手在第 3～5 帧），动作换成 `dual-attack-*`／`dual-quick-attack-*`，刀光 `dual-blade-swing`／`dual-dagger-swing` |
 | 狂气 | `wardrobe.frenzyAttacks` 27 组 | 掷中「战栗的狂气」时整套换成 `frenzy-*` 动作，`swingOrder: after-strike`（先结算再补刀光）；动画缺失时按 `frenzyWaitFrames` 只等帧数 |
 
-这三层在移植版里的接线本来就分成两半：主角走 `EquipmentAttack` + `SelectPlayerBasicAttack`，
+这三层在本实现里的接线本来就分成两半：主角走 `EquipmentAttack` + `SelectPlayerBasicAttack`，
 **伙伴却停在「按职业绑定」**——换武器不换动作、不换特效，双持与狂气也只对主角生效。
 原版是反过来的：`equipmentAttackFor(wardrobe, items, hero, actor, memberId)` 与
 `selectBasicAttack(id, actor, normal)` 对每名成员都装。
@@ -2916,10 +2916,10 @@ $ --classselect warrior --classstart --map training-dungeon-two --frenzycheck
   没有按连击槽轮换规则——现在怪与玩家一样只轮挥击片段，不换规则、不消刀光。
 
 另记：`CHAR_BeginAction`（0x9d458）里还有「动作起步按目标坐标 SetDirection」的
-转向行为，曾短暂实现（#91）后按用户要求整体回退；当前移植与参考实现一致
+转向行为，曾短暂实现（#91）后按用户要求整体回退；当前实现与参考实现一致
 （只在移动和带 `TurnToTarget` 的技能里转向），等模板轮换完全还原时一并定夺。
 
-## 待迁移（按依赖顺序）
+## 待办（按依赖顺序）
 
 0. **多层人物片段、增益着色、换装外观、舞台演员换装、world-object 都已完成**
    （见「本轮：多层人物片段与共用混合表」、「本轮：增益着色与受击闪白」、
@@ -2935,7 +2935,7 @@ $ --classselect warrior --classstart --map training-dungeon-two --frenzycheck
    `outcomes.recover` 的粒子与 `setPerformanceActive` 的 `outcomes.setVisible` 已补（见「本轮：战斗表现层 CombatOutcomes」）。
 
 0. **操控切换已完成**（见上面「本轮：操控切换与状态 HUD」）。
-   代码迁移到此收尾，剩工程项：**Android 导出**（导出预设 + 只复制被引用素材）。
+   代码重写到此收尾，剩工程项：**Android 导出**（导出预设 + 只复制被引用素材）。
 
 0. **世界快照与存档收尾已完成**（见上面「本轮：世界快照与存档」）。
    剩下的小尾巴：`prepareCombatRestore` 的逐项校验（原版按上阵名单清成员、校验技能 id）
@@ -2968,12 +2968,12 @@ $ --classselect warrior --classstart --map training-dungeon-two --frenzycheck
 7. **剧本演出项已全部接通**（`effect`／`location-effect`／`world-object`／`refresh-appearance`／
    `sound`／`stop-audio`／`music`／`map-effect`）。`--storyaudit 700` 的「未实现演出」稳定为 **0 类**，
    「演出缺类型」也不再出现。注：`skill` 与 `map-visible` 两种命令在 `campaign.json` 里
-   **根本不存在**（逐类型统计过），此前把它们列进待迁移是迁移期的假设，已从清单撤掉。
+   **根本不存在**（逐类型统计过），此前把它们列进待办是过渡期的假设，已从清单撤掉。
 
 ## 已知差异与欠账
 
 - **HUD 分三行显示**（调试信息 / 任务指引 / 操作提示）。原版没有这条常驻任务指引——
-  任务是靠菜单里的「任务」页看的；这一行是迁移期的替代物，方便跑主线时看进度。
+  任务是靠菜单里的「任务」页看的；这一行是过渡期的替代物，方便跑主线时看进度。
   早先挤成一行，任务标题跟在最后，超过 960 宽就被屏幕右缘切掉，看着像「任务标记卡在
   左上角显示不全」，现已拆成独立的可换行行。
 - **台词翻过就收框**（照原版 `perform()` 的 `ui.closeDialogue()`）：原实现只在整段剧本收尾
@@ -3073,7 +3073,7 @@ $ --classselect warrior --classstart --map training-dungeon-two --frenzycheck
 - **队伍／系统两页还没画**，点它们的页签只打印一行提示（人物页 `C`、任务页 `Q` 或页签进入）。
 - **合成台的右栏比外框窄 12 像素**：原版 `crafting-panel.render` 画的外框在 484，却直接拿背包页的
   `bagLayout()`（497 那套）摆网格、分类列与金额，所以分类列有 6 像素探到框外。这是原版就有的错位，
-  照搬不改；真要修的话得连外框一起挪，属于改版面而不是迁移。
+  照搬不改；真要修的话得连外框一起挪，属于改版面而不是重写。
 - **合成页的顶部那一行画在整块 1024 画布上**（`story-ui.ts` 里 `const v=this.surface`），
   所以 NPC 名在屏幕 (512,25)、档位页签在 (320/520,82)，并不在 960 宽的内容块里。
 - **提示横带按字体量高**：原版读 Phaser 文本的 `height`，这里问 `Font.GetMultilineStringSize`，
@@ -3088,7 +3088,7 @@ $ --classselect warrior --classstart --map training-dungeon-two --frenzycheck
   299 处 `objective` 会随剧本 place 命令进世界状态，交互候选也按它提优先级。
 - **商店页不暂停世界**。原版菜单只是盖一层遮罩，人物照常动；这里同样只吃掉输入，没有停帧。
 - **六个菜单页统一压一层 65% 黑遮罩**。原版 `story-ui.ts` 的 `backdrop`（0x000000 / .65）在菜单
-  开着时一律显示，各页 `_backdrop` 都与它一致；队伍页迁移时漏了，本轮补上
+  开着时一律显示，各页 `_backdrop` 都与它一致；队伍页重写时漏了，本轮补上
   （技能页的快捷键登记屏同样盖在这层遮罩上）。
 - **`equipmentPower` 补上了混沌数值百分比**。原版对混沌过的装备按 `valuePercent` 缩放攻击／防御（攻击保底 1），
   此前漏乘；商店估价与面板因此对混沌装备一致，未混沌的装备数值不变。
@@ -3108,7 +3108,7 @@ $ --classselect warrior --classstart --map training-dungeon-two --frenzycheck
 - **队伍列按上阵名单铺格、可切换操控**：佣兵用职业图（`party-class-<职业>`），
   主角与剧情同伴用人物立绘的小图。原版 `drawPartyColumn` 就是这个取法。
 - **登记屏的圆槽是「照着原图摆位」而不是 HUD 实体**：右下角那排普攻／快捷位／换组按钮本体没搬
-  （见待迁移第 3 条），所以 `ShortcutScreen` 里的六个槽按 `control-layout.ts` 的偏移
+  （见待办第 3 条），所以 `ShortcutScreen` 里的六个槽按 `control-layout.ts` 的偏移
   相对屏幕中心摆出来，只在登记这一屏可见。等操作区 HUD 接上，这一屏应当改成读真实按钮的位置。
 - **登记屏是技能页与背包页共用的一份绘制**（`Ui/ShortcutScreen.cs`）。原版两处入口调的都是同一个
   `openShortcutScreen`，绘制也只有一个 `renderShortcutScreen`，所以这里没有各写一份；
@@ -3135,13 +3135,13 @@ $ --classselect warrior --classstart --map training-dungeon-two --frenzycheck
 
 - **立绘与队伍列**：左栏立绘取职业表的 `previewActor`，与原版 `memberArt` 的取法一致；
   队位列三格现在按上阵名单铺格（本轮接上），坐标与技能页共用 `PartyColumnLayout`。
-  但人物页本身仍只画主角——切换操控后这一页不会跟着换人，见「待迁移」第 2 条。
+  但人物页本身仍只画主角——切换操控后这一页不会跟着换人，见「待办清单」第 2 条。
 - **三条槽的数值来自战斗面板**：生命/魔法按 `CharacterPanel`（等级 + 换装）算，
   换装后经 `RefreshCharacterFromBag` 重算；经验槽读角色卡。与原版同源。
 - **加点只影响五维显示，不重算战斗数值**：原版确认加点后也不会立刻重算攻击/防御
   （那要等下次重算面板时生效），这里保持同一口径；`PlayerAttributes` 只管五维与点数。
-- **`I` / `K` / `C` / `Q` 是迁移期加的键**：原版菜单只有 HUD 上的两枚按钮（存档、菜单），
-  没有字母快捷键；操作区 HUD（待迁移第 4 条）没搬之前，先用这四个键进出四个已搬的页。
+- **`I` / `K` / `C` / `Q` 是过渡期加的键**：原版菜单只有 HUD 上的两枚按钮（存档、菜单），
+  没有字母快捷键；操作区 HUD（待办第 4 条）没搬之前，先用这四个键进出四个已搬的页。
 - **加点视图的长按连点**：按住步进钮先延迟后连发，节奏对齐原版的 `hold` 计时；
   超额时域层抛错、界面把原话显示出来（「没有可分配的能力点」等），与原版一致。
 

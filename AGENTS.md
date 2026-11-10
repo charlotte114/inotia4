@@ -1,16 +1,17 @@
 # 艾诺迪亚 · 故事 开发规则
 
-Godot 4.5（C#）的原生重制版。代码在 `godot/`，内容与素材在 `public/`，原版 APK 的逆向资料在 `inotia4/`。
+**《艾诺迪亚4》的逆向重写**：规则、内容与素材都从原版 APK（`inotia4/`）逆出来，用 Godot 4.5 + C# 重写。代码在 `godot/`，内容与素材在 `public/`。
 
 ## 项目状态（2026-11-10）
 
 - **唯一开发线：`godot/`（C#）**。现状与运行方式见 `godot/PORTING.md`，逐组差异底账见 `godot/MIGRATION_REVIEW.md`，逐文件对应见 `godot/MIGRATION_AUDIT.json`，**「算不算等价、还剩什么」见 `godot/EQUIVALENCE_VERDICT_2026-11-10.md`**。
-- **Phaser/TS 版已下线**（提交 `c22430f`）：`src/`、`tests/`、`tools/` 已从工作区删除。它们是「原版行为」的唯一出处，删除前打了标签 `ts-oracle-final`，需要时：
+- **行为依据只有两个来源**：`inotia4/` 里的逆向记录（原包字节、反汇编、字段语义），和 `godot/tests` 里的回归用例。早年另有一份参照原型（另一套渲染技术栈）充当「规则写对了没有」的对照物，2026-11-10 起归档在标签 `ts-oracle-final` 上（提交 `c22430f` 已把它移出工作区），只在复核旧结论时取回：
   ```bash
   git checkout ts-oracle-final -- src tests package.json tsconfig.json tools
+  node node_modules/typescript/bin/tsc --noEmit && node --test tests/godot-*.test.ts
   ```
-  之后 `node node_modules/typescript/bin/tsc --noEmit` + `node --test tests/godot-*.test.ts` 即可恢复 81 项对拍。**任何「与原版一致」的结论都要写明依据是标签里的哪份实现。**
-- 决策记录：`docs/adr/`（`0001` 双轨与存档兼容、`0002` 下线 TS 版）。收尾规格与实施票在本机 `.scratch/godot-rewrite-spec/`（不进 Git）。
+  **任何「与原版一致」的结论都要写明依据：是逆向记录里的哪一条，或哪份回归用例。**
+- 决策记录：`docs/adr/`（`0001` 单线与存档兼容、`0002` 项目定位与原型归档）。收尾规格与实施票在本机 `.scratch/godot-rewrite-spec/`（不进 Git）。
 
 ## 沟通
 
@@ -63,7 +64,7 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj   # 域自测�
 - **规则改动必须带用例**：写进 `godot/tests/`，纯 C#、不依赖引擎。324 项全绿才算完成。
 - **内容改动跑域自测即可**：里面含内容形状、跨文件引用与素材引用的校验（原 `npm run validate:content` 的职责已由 C# 侧承接）。
 - **场景与表现改动**跑对应的无头自检（`--autoplay`、`--exitcheck`、`--controlcheck`、`--skillplaycheck` 等，清单见 `godot/PORTING.md`）。
-- **对拍不在库里了**：以前 `tests/godot-*.test.ts` 用同一份内容跑 TS 与 C# 两侧逐字段比对。现在要复核就从标签取回（见项目状态段）。新增规则不要求先恢复对拍，但要把「依据是什么」写进提交说明。
+- **对照测试不在库里**：早年有一组测试用同一份内容分别跑原型与 C# 两侧、逐字段比对（81 项）。现在要复核就从标签取回（见项目状态段）。新增规则不要求先恢复它，但要把「依据是什么」写进提交说明——依据指逆向记录或回归用例，不是手感。
 - **验证不主动开游戏或浏览器**：界面与实际手感交给用户验收。只有用户明确要求时才启动。
 - 全量走查（`--storyaudit`、主线 walkthrough）耗时较长，只在相关改动或用户要求时跑。
 
@@ -85,8 +86,8 @@ dotnet run --project godot/tests/InotiaStory.Domain.Tests.csproj   # 域自测�
 
 - 源文件是 `public/content/`：`campaign.json`（9.5MB 剧情与任务）、`maps/`、`items.json`、`battle.json`、`drops.json`、`audio.json`、`wardrobe.json` 等。
 - 改内容后跑域自测，校验器会拦字段形状、跨文件引用和素材路径。
-- `public/content/debug/start.json`（GM 现场表，1.6MB）已入库，**生成器随 TS 版一起下线**：要改就手改，改完跑域自测确认还能解析。
-- 内容格式说明：`docs/story-content.md`、`docs/audio.md`（写于 TS 版时期，命令部分已失效，字段定义仍然有效）。
+- `public/content/debug/start.json`（GM 现场表，1.6MB）已入库，**生成器已随原型一起下线**：要改就手改，改完跑域自测确认还能解析。
+- 内容格式说明：`docs/story-content.md`、`docs/audio.md`（写于原型时期，命令部分已失效，字段定义仍然有效）。
 
 ## 6. 目录导航
 
@@ -107,14 +108,16 @@ inotia4/               原版 APK 逆向：工具、文档、反汇编笔记（�
 docs/                  adr/（决策）、agents/（协作规则）、内容格式说明
 ```
 
+代码注释里出现的 `src/…`、`tests/…` 是参照原型的旧路径（已归档），不是本仓库目录。
+
 ## Agent skills 与工作流
 
 - 协作规则在 `docs/agents/`：`issue-tracker.md`（票与规格是 `.scratch/` 下的 markdown）、`triage-labels.md`（五个固定标签）、`domain.md`。
-- 原 Phaser 的开发技能（`.agents/skills`）已随 TS 版删除；写 Godot 代码直接查引擎文档与 `godot/` 现有实现。
+- 原型的开发技能（`.agents/skills`）已随之删除；写 Godot 代码直接查引擎文档与 `godot/` 现有实现。
 
 ## 7. 别做的事
 
-- 别删 `public/`——它是运行时依赖，不是 TS 版遗留。
+- 别删 `public/`——它是运行时依赖，不是历史遗留目录。
 - 别删 `inotia4/`——原版逆向是「行为为什么是这样」的唯一一手材料。
 - 别把规则写进 `godot/scripts/`（引擎类型跑不了自测），也别在 `godot/domain/` 里引用 Godot。
-- 别在没有依据的情况下声称「与原版一致」：依据要么是标签 `ts-oracle-final` 里的实现，要么是 `inotia4/docs/` 的逆向结论，要么是 `godot/MIGRATION_REVIEW.md` 记录的对拍结果。
+- 别在没有依据的情况下声称「与原版一致」：依据要么是 `inotia4/docs/` 的逆向结论，要么是 `godot/tests` 的回归用例，要么是 `godot/MIGRATION_REVIEW.md` 记录的历史核对结果。

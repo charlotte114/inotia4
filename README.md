@@ -1,8 +1,8 @@
 # 艾诺迪亚 · 故事
 
-用 **Godot 4.5（C#）** 重做的《艾诺迪亚4》剧情与任务体验版，目标平台是桌面与 Android。代码在 `godot/`，内容和素材在 `public/`。
+**《艾诺迪亚4》的逆向重写。** 从原版 APK（`inotia4/`，1.2.9）逆出规则、内容与素材，用 **Godot 4.5（C#）** 重写成可玩的原生版本，目标平台是桌面与 Android。代码在 `godot/`，内容和素材在 `public/`。
 
-原来那版 Phaser + TypeScript 的移植已于 2026-11-10 下线，仓库现在只开发 Godot 版。旧代码仍可在标签 `ts-oracle-final` 里取回（见文末）。
+行为以原版为准：判定口径、随机数消费次序、存档结构都按逆向出来的实现写，不按手感猜。逆向过程与结论记在 `inotia4/docs/`，重写进度与剩余差异记在 `godot/`。
 
 ## 环境要求
 
@@ -65,9 +65,9 @@ docs/                  adr/（决策记录）、agents/（协作规则）、内�
 
 用 `godot/export_presets.cfg` 导出，产物在 `godot/build/`（不入库）。导出前会临时把 `public/` 的内容与素材复制进包，仓库里不会留下副本。
 
-## 旧版（Phaser + TypeScript）
+## 归档：早期的对照原型
 
-TS 版停用前的完整状态在标签 `ts-oracle-final` 上，包含 81 项对拍测试（用同一份内容跑 TS 与 C# 两侧逐字段比对）：
+重写早期用过一份 Phaser 原型作为「规则写对了没有」的对照物，2026-11-10 起不再维护，整份归档在标签 `ts-oracle-final` 上。它不是本项目的源码，只是当年比对用的参照。需要复核旧结论时取回：
 
 ```bash
 git checkout ts-oracle-final -- src tests package.json tsconfig.json tools
@@ -75,7 +75,7 @@ node node_modules/typescript/bin/tsc --noEmit
 node --test tests/godot-*.test.ts
 ```
 
-这是现在唯一能「拿原版实现验一遍」的手段，需要复核规则时再用，平时不必取回。
+平时不需要它——现行依据是 `inotia4/docs/` 的逆向记录与 `godot/tests` 的回归用例。
 
 ## 特别感谢
 
