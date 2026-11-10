@@ -34,3 +34,10 @@ godot/content/
 godot/build/
 godot/.godot/
 godot/*.sln.DotSettings.user
+
+# Godot Android 导出的 Gradle 构建目录（含导出前复制的 content/assets 副本，
+# 1.2GB；上面的 android/build/ 只匹配仓库根目录的 android/，管不到这里）
+godot/android/
+
+# 原包逆向的数据快照（可由 inotia4/tools/re_*.py 重新生成，1.1MB）
+inotia4/data/
