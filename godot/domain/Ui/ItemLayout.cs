@@ -1,6 +1,6 @@
 namespace InotiaStory.Domain.Ui;
 
-/// <summary>一个界面矩形，原点取内容区左上角。对应原项目各处 <c>{x,y,width,height}</c> 字面量。</summary>
+/// <summary>一个界面矩形，原点取内容区左上角。对应参照原型各处 <c>{x,y,width,height}</c> 字面量。</summary>
 public readonly record struct UiRect(float X, float Y, float Width, float Height);
 
 /// <summary>格子里图标的内缩量与选中框的外扩量。</summary>

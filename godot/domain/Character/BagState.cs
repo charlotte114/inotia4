@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace InotiaStory.Domain.Character;
 
 /// <summary>
-/// 一份背包状态的完整快照，对应原项目 <c>BagState</c>。
+/// 一份背包状态的完整快照，对应参照原型 <c>BagState</c>。
 /// 存档、检查点与一致性自检都读它；字段名与原版一致，方便将来逐字写进存档。
 /// </summary>
 public sealed class BagState

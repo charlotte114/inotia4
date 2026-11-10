@@ -9,7 +9,7 @@ namespace InotiaStory.Domain;
 /// <summary>
 /// 一次游戏的会话状态：人在哪张图、站在哪、朝哪、过了多久。
 ///
-/// 原项目的 <c>Session</c> 是个大账本，装着任务、背包、队伍、战斗时钟。
+/// 参照原型的 <c>Session</c> 是个大账本，装着任务、背包、队伍、战斗时钟。
 /// 这里先只收「跨图必须留住」的那部分——切一次图，人物位置和朝向不能丢，
 /// 否则每换一张图都像重新开了一局。战斗、背包、任务会按依赖顺序陆续搬进来。
 ///
@@ -44,7 +44,7 @@ public sealed class Session
     private int _experience;
 
     /// <summary>
-    /// 背包。原项目的 <c>Session.bag</c> 在构造时就建好（没有英雄时也会造一个空包）；
+    /// 背包。参照原型的 <c>Session.bag</c> 在构造时就建好（没有英雄时也会造一个空包）；
     /// 这里由场景在开局时挂上，界面与商店都从这里取。
     /// </summary>
     public Bag? Bag { get; set; }

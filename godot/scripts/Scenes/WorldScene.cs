@@ -34,10 +34,10 @@ namespace InotiaStory.Scenes;
 /// </summary>
 public partial class WorldScene : Node2D
 {
-    /// <summary>与原项目 <c>PLAYER_MOVE_SPEED</c> 一致：每逻辑帧 8 像素，60 帧即 133.3 像素／秒。</summary>
+    /// <summary>与参照原型 <c>PLAYER_MOVE_SPEED</c> 一致：每逻辑帧 8 像素，60 帧即 133.3 像素／秒。</summary>
     private const float PlayerSpeed = 8f * 1000f / 60f;
 
-    /// <summary>原项目地图镜头倍率，视野约 20×13 格。</summary>
+    /// <summary>参照原型地图镜头倍率，视野约 20×13 格。</summary>
     private const float CameraZoom = 3f;
 
     /// <summary>剧情起点：campaign.json 的 start 节点。</summary>
@@ -54,7 +54,7 @@ public partial class WorldScene : Node2D
 
     private static readonly Vec2 StartPosition = new(120f, 312f);
 
-    /// <summary>脚点判定半径，与原项目 <c>PLAYER_RADIUS</c> 一致。</summary>
+    /// <summary>脚点判定半径，与参照原型 <c>PLAYER_RADIUS</c> 一致。</summary>
     private const float FootRadius = 8f;
 
     /// <summary>从出口进来后，要离开落点这么远，出口才重新生效。</summary>

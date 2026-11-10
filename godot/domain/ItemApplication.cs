@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace InotiaStory.Domain;
 
 /// <summary>
-/// 装备加工被拒时的提示类别，对应原项目 <c>domain/item-application.ts</c> 的 <c>ItemNotice</c>。
+/// 装备加工被拒时的提示类别，对应参照原型 <c>domain/item-application.ts</c> 的 <c>ItemNotice</c>。
 /// 界面按类别取本地化文本，不自己拼字符串。
 /// </summary>
 public enum ItemNotice

@@ -7,7 +7,7 @@ using InotiaStory.Domain.Content;
 namespace InotiaStory.Rendering;
 
 /// <summary>
-/// 静态地图的三层：地面、景物、顶盖。对应原项目的 <c>rendering/map-layers.ts</c>。
+/// 静态地图的三层：地面、景物、顶盖。对应参照原型的 <c>rendering/map-layers.ts</c>。
 ///
 /// 层次关系是固定的：
 /// <list type="bullet">

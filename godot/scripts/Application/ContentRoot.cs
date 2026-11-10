@@ -6,7 +6,7 @@ namespace InotiaStory.Application;
 /// <summary>
 /// 内容与素材的根目录。开发时指向仓库的 <c>public/</c>，导出后指向打进包里的同名目录。
 ///
-/// 之所以运行时直接读磁盘、而不是让 Godot 预导入 11,556 张 PNG：原项目的做法是
+/// 之所以运行时直接读磁盘、而不是让 Godot 预导入 11,556 张 PNG：参照原型的做法是
 /// 「进这张图才加载这张图要的素材」，预导入会把整个素材库塞进包，首包体积和导入时间都无法接受。
 /// </summary>
 public static class ContentRoot

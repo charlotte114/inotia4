@@ -15,7 +15,7 @@ public readonly record struct HitResult(HitKind Kind, int Damage)
 }
 
 /// <summary>
-/// 命中结算。逐行照搬原项目 <c>domain/physical-hit.ts</c>：
+/// 命中结算。逐行照搬参照原型 <c>domain/physical-hit.ts</c>：
 /// 先判闪避，再判盾挡、武器格挡，最后判暴击，然后才应用伤害加成与目标减伤。
 ///
 /// 随机数由调用方注入，测试里可以给定固定序列，结果完全可复现。

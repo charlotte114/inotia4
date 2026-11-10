@@ -5,7 +5,7 @@ using InotiaStory.Domain.Content;
 
 namespace InotiaStory.Domain.Character;
 
-/// <summary>一次物品用途的结果，界面拿它弹窗与刷新，对应原项目 <c>ItemResult</c>。</summary>
+/// <summary>一次物品用途的结果，界面拿它弹窗与刷新，对应参照原型 <c>ItemResult</c>。</summary>
 public sealed class ItemResult
 {
     public ItemNotice? Notice { get; set; }
@@ -32,7 +32,7 @@ public sealed class ItemResult
 
 /// <summary>
 /// 背包：散装物品、格位、穿在身上的装备、伙伴装备、快捷栏与配方本，
-/// 逐条照搬原项目 <c>domain/bag.ts</c> 的 <c>Bag</c>。
+/// 逐条照搬参照原型 <c>domain/bag.ts</c> 的 <c>Bag</c>。
 ///
 /// 三套状态必须同步维护：物品实例表、五个分类袋的格位、全部页面的格位。
 /// <see cref="VerifyConsistency"/> 是这套手工纪律的唯一机器检查。

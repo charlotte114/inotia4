@@ -4,7 +4,7 @@ using InotiaStory.Domain.Content;
 namespace InotiaStory.Domain;
 
 /// <summary>
-/// 物品用途的结算归属，对应原项目 <c>domain/items.ts</c> 的 <c>USE_HANDLING</c>。
+/// 物品用途的结算归属，对应参照原型 <c>domain/items.ts</c> 的 <c>USE_HANDLING</c>。
 /// </summary>
 public enum UseHandling
 {

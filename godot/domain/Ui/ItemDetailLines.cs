@@ -12,7 +12,7 @@ public readonly record struct DescriptionSkill(string Name, string ClassName);
 
 /// <summary>
 /// 说明正文的一行：要么是一句纯文本，要么是一串带色片段。
-/// 对应原项目 <c>ItemDescriptionRow = string | {parts}</c>。
+/// 对应参照原型 <c>ItemDescriptionRow = string | {parts}</c>。
 /// </summary>
 public sealed class ItemDescriptionRow
 {

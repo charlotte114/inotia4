@@ -6,7 +6,7 @@ using InotiaStory.Domain.Content;
 namespace InotiaStory.Domain.Character;
 
 /// <summary>
-/// 人物面板。逐项照搬原项目 <c>domain/character-stats.ts</c> 的 <c>calculateCharacter</c>。
+/// 人物面板。逐项照搬参照原型 <c>domain/character-stats.ts</c> 的 <c>calculateCharacter</c>。
 ///
 /// 关键口径（这几条写错了数值就会整体偏掉）：
 /// <list type="bullet">

@@ -1,7 +1,7 @@
 namespace InotiaStory.Domain.Ui;
 
 /// <summary>
-/// 通用按钮皮，对应原项目 <c>src/ui/common-button.ts</c>：三段式（左右各 80 宽不拉伸，
+/// 通用按钮皮，对应参照原型 <c>src/ui/common-button.ts</c>：三段式（左右各 80 宽不拉伸，
 /// 中间延展），按下时叠一张同形的亮图。
 /// </summary>
 public static class CommonButton

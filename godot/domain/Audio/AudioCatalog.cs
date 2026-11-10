@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace InotiaStory.Domain.Audio;
 
 /// <summary>
-/// 音频目录，对应 <c>public/content/audio.json</c> 与原项目 <c>src/application/game-audio.ts</c>
+/// 音频目录，对应 <c>public/content/audio.json</c> 与参照原型 <c>src/application/game-audio.ts</c>
 /// 的 <c>AudioCatalog</c>。字段名与内容一一对应，一个都不省——预加载与播放全靠它索引。
 /// </summary>
 public sealed class AudioCatalog
