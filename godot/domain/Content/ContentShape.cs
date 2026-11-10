@@ -134,7 +134,8 @@ public static class ContentShape
         Require(IsObject(value), path, "需要对象");
         var kind = Str(((JsonObject)value.Node!)[key]);
         Require(kind is not null && variants.ContainsKey(kind), path, $"未知 {key}: {kind ?? "无"}");
-        variants[kind](value, path);
+        // 上面这道 Require 已经保证 kind 非空且命中，失败时当场抛错，走不到这一行。
+        variants[kind!](value, path);
     };
 
     public static ShapeCheck ArrayOf(ShapeCheck check) => (value, path) =>

@@ -115,7 +115,8 @@ public static class CampaignShape
         Require(value.Present && value.Node is JsonObject, path, "需要演出动作");
         var type = Str(((JsonObject)value.Node!)["type"]);
         Require(type is not null && PerformanceChecks.ContainsKey(type), path, $"未定义演出动作 {type}");
-        PerformanceChecks[type](value, path);
+        // 上一行已经保证 type 非空且命中，失败即抛，走不到这里。
+        PerformanceChecks[type!](value, path);
     };
 
     private static readonly ShapeCheck Action = (value, path) =>
@@ -205,7 +206,7 @@ public static class CampaignShape
             ["end"] = Object(Fields(("type", OneOf("end")))),
         };
         Require(type is not null && checks.ContainsKey(type), path, $"未定义节点出口 {type}");
-        checks[type](value, path);
+        checks[type!](value, path);
     };
 
     // ------------------------------------------------------------ 地点与摆放
@@ -317,7 +318,8 @@ public static class CampaignShape
         // validateStoryDebug（跨文件引用校验）。正式内容不带 debugStory，走不到这段。
         if (campaign["debugStory"] is not null)
         {
-            var content = System.Text.Json.JsonSerializer.Deserialize<Story.CampaignContent>(root);
+            var content = System.Text.Json.JsonSerializer.Deserialize<Story.CampaignContent>(root)
+                ?? throw new System.IO.InvalidDataException("内容无效 campaign: 调试现场表无法物化");
             var catalog = Story.StoryDebug.Parse(
                 System.Text.Json.JsonSerializer.SerializeToElement(campaign["debugStory"]));
             Story.StoryDebug.ValidateStoryDebug(content, catalog);
@@ -384,6 +386,7 @@ public static class CampaignShape
         var placementIds = PlacementIds(campaign).Select(entity => Str(entity?["id"]) ?? string.Empty).ToHashSet(StringComparer.Ordinal);
         var scripts = campaign["scripts"] as JsonObject;
 
+        if (scripts is not null)
         {
             foreach (var (name, script) in scripts)
             {

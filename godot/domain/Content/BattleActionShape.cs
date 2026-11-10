@@ -49,10 +49,15 @@ internal static class BattleActionShape
     /// <summary>结算公式里的属性权重：五项基础属性各一个带符号整数。</summary>
     private static readonly ShapeCheck AttributeWeights = BuildAttributeWeights();
 
-    /// <summary>增益与反应互相引用（增益里带反应、反应里又带增益），两处都靠延迟绑定断开环。</summary>
-    private static readonly ShapeCheck BuffEffectRef = (value, path) => BuffEffect(value, path);
+    /// <summary>
+    /// 增益与反应互相引用（增益里带反应、反应里又带增益），两处都靠延迟绑定断开环。
+    ///
+    /// 写成方法而不是静态字段：两者在下面才建出来，静态字段按书写顺序初始化，
+    /// 声明在后面时这里读到的还是 null；方法的解析与初始化顺序无关。
+    /// </summary>
+    private static void BuffEffectRef(ShapeValue value, string path) => BuffEffect(value, path);
 
-    private static readonly ShapeCheck BuffReactionRef = (value, path) => BuffReaction(value, path);
+    private static void BuffReactionRef(ShapeValue value, string path) => BuffReaction(value, path);
 
     /// <summary>数值运算（原版 <c>combatOperation</c>）：攻击、防御、恢复全走这一套。</summary>
     internal static readonly ShapeCheck CombatOperation = BuildCombatOperation();

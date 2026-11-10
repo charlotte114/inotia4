@@ -174,7 +174,8 @@ public static class SceneSnapshotRules
         // 实例查重（原版 validateSceneSnapshot 末尾的 assertUniqueActorInstances）：
         // 同一个摆放／队员／敌人出现两个可见演员，读档会画出两份——坏档在这里拒，
         // 而不是铺完才发现画面上多一个人。
-        var parsed = node.Deserialize<SceneSnapshotSaved>(SaveGameStore.JsonOptions);
+        var parsed = node.Deserialize<SceneSnapshotSaved>(SaveGameStore.JsonOptions)
+            ?? throw Fail("剧情场景快照无法物化");
         ActorCensus.AssertUnique(parsed.Actors, "剧情场景快照");
     }
 

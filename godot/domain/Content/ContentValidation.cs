@@ -194,7 +194,7 @@ public static class ContentValidation
             foreach (var skillId in character!.SkillIds)
                 if (skills.Skills.TryGetValue(skillId, out var skill) && skill.Action is not null)
                     foreach (var direction in directions)
-                        Require(actor.Clips.ContainsKey($"skill-{skillId}-{direction}"), id,
+                        Require(actor!.Clips.ContainsKey($"skill-{skillId}-{direction}"), id,
                             $"伙伴技能动作缺失：{skillId}-{direction}");
 
             Require(catalog.Growth.TryGetValue(definition.ClassId, out var growth) &&
@@ -477,8 +477,11 @@ public static class ContentValidation
             }
         }
 
-        Require(mapIds.Contains(campaign.Start.Map) && world.Actors.ContainsKey(campaign.Start.Actor) &&
-                campaign.Scripts.ContainsKey(campaign.Start.Script), "campaign.start", "剧情起点不完整");
+        // 起点地图可能没写（旧内容里有过空值）；没写就按「起点不完整」拒，不把 null 传进字典。
+        Require(campaign.Start.Map is { } startMap && mapIds.Contains(startMap) &&
+                world.Actors.ContainsKey(campaign.Start.Actor) &&
+                campaign.Start.Script is { } startScript && campaign.Scripts.ContainsKey(startScript),
+            "campaign.start", "剧情起点不完整");
 
         foreach (var placement in campaign.PlacementTable.Concat(campaign.EntryPlacements))
         {

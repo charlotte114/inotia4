@@ -51,7 +51,11 @@ public interface IEnemyPort : ICombatPort
     /// <summary>当前生命与上限；用于原版释放条件的 HP 阈值判定。</summary>
     (int Current, int Maximum)? Health(string id) => null;
 
-    Rect NavigationBounds();
+    /// <summary>
+    /// 地图边界。基接口给的是可空的 <c>Rect?</c>（不提供就当没有边界），敌人寻路必须有边界，
+    /// 所以这里把返回类型收紧成非空——同名成员靠 <c>new</c> 明说是有意收窄，不是漏写。
+    /// </summary>
+    new Rect NavigationBounds();
 
     /// <summary>每渲染帧共享的寻路扩展预算；缺省时按单次上限同步推进（测试与无场景调用）。</summary>
     PathBudget? PathBudget => null;
@@ -61,10 +65,8 @@ public interface IEnemyPort : ICombatPort
 
     IEnemyThreatPort? Threat => null;
 
-    /// <summary>闲逛时改朝向（原版 <c>port.face?.</c>）。</summary>
-    void Face(string facing)
-    {
-    }
+    // 「闲逛时改朝向」的 Face(facing) 直接沿用 ICombatPort 的空实现，
+    // 这里不再重复声明一遍（重复声明只是把同一个空实现遮了一层）。
 }
 
 /// <summary>

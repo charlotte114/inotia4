@@ -41,7 +41,7 @@ internal static class SaveRowView
     /// <summary>画一行存档。<paramref name="originX"/> 是行框左缘、<paramref name="top"/> 是行框顶；
     /// 画进滚动区时坐标相对容器。</summary>
     public static void Draw(Func<string, Texture2D?> texture, string? framePath, string? emptyPath,
-        float originX, float top, Row row, Control? parent = null)
+        float originX, float top, Row row, Control parent)
     {
         PanelGfx.Image(texture, framePath, originX, top,
             SaveBoard.FrameWidth, SaveBoard.FrameHeight, parent);

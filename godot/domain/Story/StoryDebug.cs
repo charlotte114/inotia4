@@ -732,7 +732,8 @@ public static class StoryDebug
     public static StoryDebugCatalog Parse(JsonElement value)
     {
         CheckShape(value, "debugStory");
-        return value.Deserialize<StoryDebugCatalog>();
+        return value.Deserialize<StoryDebugCatalog>()
+            ?? throw new System.IO.InvalidDataException("内容无效 debugStory: 现场表无法物化");
     }
 
     // ── 跨文件校验（story-debug.ts 的 validateStoryDebug） ─────────────────────

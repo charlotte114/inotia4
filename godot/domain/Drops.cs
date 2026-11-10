@@ -492,6 +492,8 @@ public static class Drops
 
     private static string? PickEquipment(DropCatalog catalog, int level, Func<double> random, int? maxItemLevel)
     {
+        // 装备池分组缺整张表属于目录结构无效，和 validateAndGet 那几处同一口径：当场拒，不悄悄当空池。
+        var equipment = catalog.Equipment ?? throw new InvalidOperationException("掉落目录版本或结构无效");
         var lowest = level < 10 ? 1 : Math.Max(1, (int)Math.Floor(level * 3.0 / 10));
         var first = lowest + Draw(random, level - lowest + 1);
         var second = lowest + Draw(random, level - lowest + 1);
@@ -502,15 +504,15 @@ public static class Drops
         var kind = classRoll < 20 ? "weapon" : classRoll < 70 ? "armor" : "special";
 
         bool InWindow(EquipmentPoolEntry choice) => choice.DropLevel >= bottom && choice.DropLevel <= top;
-        var options = catalog.Equipment[kind].Where(InWindow).ToList();
+        var options = equipment[kind].Where(InWindow).ToList();
         // 某个类别在这个等级窗口没有候选（武器池有断档）时，换到任意装备类别；
         // 仍然没有就取最接近窗口上限的一件，不能因为类别掷点让成功的槽位掉空。
         if (options.Count == 0)
             options = new[] { "weapon", "armor", "special" }
-                .SelectMany(name => catalog.Equipment[name].Where(InWindow)).ToList();
+                .SelectMany(name => equipment[name].Where(InWindow)).ToList();
         if (options.Count == 0)
         {
-            var nearest = new[] { "weapon", "armor", "special" }.SelectMany(name => catalog.Equipment[name])
+            var nearest = new[] { "weapon", "armor", "special" }.SelectMany(name => equipment[name])
                 .Where(choice => choice.DropLevel <= cap)
                 .OrderBy(choice => Math.Abs(choice.DropLevel - top))
                 .ToList();
@@ -523,7 +525,8 @@ public static class Drops
 
     private static string? PickUnique(DropCatalog catalog, int level, Func<double> random, int? maxItemLevel)
     {
-        var options = catalog.Equipment["unique"]
+        var equipment = catalog.Equipment ?? throw new InvalidOperationException("掉落目录版本或结构无效");
+        var options = equipment["unique"]
             .Where(choice => choice.DropLevel <= Math.Min(level, maxItemLevel ?? level)).ToList();
         if (options.Count == 0) return null;
         return options[Draw(random, options.Count)].Item;
@@ -543,7 +546,7 @@ public static class Drops
         IReadOnlyList<IReadOnlyList<QuestDropRequirement>> quests, Func<double>? random = null)
     {
         random ??= System.Random.Shared.NextDouble;
-        var rules = catalog.QuestItems.GetValueOrDefault(enemyId) ?? [];
+        var rules = catalog.QuestItems?.GetValueOrDefault(enemyId) ?? [];
         foreach (var goals in quests)
         foreach (var goal in goals)
         {
@@ -648,7 +651,8 @@ public static class Drops
         }
 
         var level = rule.Level;
-        var pool = catalog.Pools[rule.Pool];
+        var pools = catalog.Pools ?? throw new InvalidOperationException("掉落目录版本或结构无效");
+        var pool = pools[rule.Pool];
         for (var repeat = 0; repeat < rule.Rolls; repeat++)
         foreach (var kind in ChanceKinds)
         {
@@ -743,7 +747,7 @@ public static class Drops
         int? equipmentBonus = null)
     {
         if (level is < 1 or > 255) throw new InvalidOperationException("宝箱掉落等级无效");
-        if (!catalog.Chests.TryGetValue(kind, out var baseRule) || baseRule is null)
+        if (catalog.Chests is not { } chests || !chests.TryGetValue(kind, out var baseRule) || baseRule is null)
             throw new InvalidOperationException($"宝箱掉落规则缺失：{kind}");
         random ??= System.Random.Shared.NextDouble;
         var band = ChapterBandOf(catalog, level);

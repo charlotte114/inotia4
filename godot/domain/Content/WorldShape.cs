@@ -280,8 +280,13 @@ public static class WorldShape
                  json.GetValueKind() == JsonValueKind.Number && TryDouble(value.Node, out _)),
             path, "世界条件值无效");
 
-    /// <summary>刷怪点与任务敌人都不能刷新：原版要求写成 <c>false</c> 或不写。</summary>
-    private static readonly ShapeCheck NeverRespawn = (value, path) =>
+    /// <summary>
+    /// 刷怪点与任务敌人都不能刷新：原版要求写成 <c>false</c> 或不写。
+    ///
+    /// 写成方法而不是静态字段：它在上面的 <see cref="EnemySpawnFields"/> 里当值用，
+    /// 静态字段按书写顺序初始化，声明在后面时那一刻还是 null——方法没有这个先后问题。
+    /// </summary>
+    private static void NeverRespawn(ShapeValue value, string path) =>
         Require(value.Present && value.Node is JsonValue json && json.GetValueKind() == JsonValueKind.False,
             path, "一次性敌人不可刷新");
 }

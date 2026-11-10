@@ -2171,6 +2171,8 @@ public partial class WorldScene : Node2D
              dropIndex >= 0 && dropIndex + 1 < arguments.Length;
              dropIndex = Array.IndexOf(arguments, "--drop", dropIndex + 1))
         {
+            // 还没进图就没有地图，也没有「主角脚下」这回事：这类调试参数直接跳过。
+            if (_map is null) break;
             var spec = arguments[dropIndex + 1].Split(':');
             var count = spec.Length > 1 && int.TryParse(spec[1], out var amount) ? Math.Max(1, amount) : 1;
             if (spec[0] == "money")
@@ -4492,8 +4494,15 @@ public partial class WorldScene : Node2D
                 continue;
             }
 
+            // 召出成功但拿到的还是空引用：与抛异常同一类失败，记一条而不是让后面直接空引用。
+            if (foe is null)
+            {
+                failures.Add($"{definition.Id} 召出返回空引用");
+                continue;
+            }
+
             // 释放条件里有血量门槛的，把它压到阈值以下（原版 hp-below-X 就是在低血时才放）。
-            var lowest = definition.Skills
+            var lowest = (definition.Skills ?? [])
                 .Select(skill => skill.ReleaseCondition)
                 .Where(condition => condition is { Length: > 0 })
                 .DefaultIfEmpty(null)
@@ -4510,8 +4519,8 @@ public partial class WorldScene : Node2D
                     // 「放出来了」= 技能已被受理并起手。Approaching 也算：那说明技能已选中、
                     // 正带着它接近目标（原版 request 成功后就是这个状态）——它已经在放了，
                     // 只是动作还没走到出手帧。只看 Attacking 会把这种正常情况误判成「没放」。
-                    var state = foe.Ai?.CombatController.ActionState() ?? CombatState.Idle;
-                    var casting = foe.Ai?.CombatController.IsCastingSkill == true;
+                    var state = foe.Ai?.CombatController?.ActionState() ?? CombatState.Idle;
+                    var casting = foe.Ai?.CombatController?.IsCastingSkill == true;
                     played = casting && (state == CombatState.Attacking || state == CombatState.Approaching);
                 }
             }
@@ -4531,7 +4540,10 @@ public partial class WorldScene : Node2D
                 var gap = foe is null
                     ? -1f
                     : new Vec2(foe.Position.X - _position.X, foe.Position.Y - _position.Y).Length;
-                idle.Add($"{definition.Id} [combat={foe?.Ai?.CombatController.State.ToString() ?? "none"} " +
+                // 这里的 foe 已经过上面的空引用闸门；用 ?. 是因为 await 之后编译器不再保留这个判定。
+                var controller = foe?.Ai?.CombatController;
+                var combatText = controller is null ? "none" : controller.State.ToString();
+                idle.Add($"{definition.Id} [combat={combatText} " +
                          $"hp={health}/{maxHealth} dist={(int)MathF.Round(gap)}]");
             }
         }
@@ -4683,7 +4695,7 @@ public partial class WorldScene : Node2D
             return result switch
             {
                 CombatRequestStarted => "started",
-                CombatRequestRejected rejected => rejected.Reason,
+                CombatRequestRejected rejected => rejected.Reason ?? "rejected",
                 _ => result.GetType().Name,
             };
         }
@@ -6680,10 +6692,10 @@ public partial class WorldScene : Node2D
             InotiaStory.Domain.Ui.MenuTabs.Y + InotiaStory.Domain.Ui.MenuTabs.Height / 2f));
         (TopmostControlAt(_systemPanel, tabPoint) as Button)?.EmitSignal(BaseButton.SignalName.Pressed);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        var switched = !_systemPanel.IsOpen && _questPanel.IsOpen;
+        var switched = !_systemPanel.IsOpen && _questPanel?.IsOpen == true;
         ok &= switched;
         GD.Print($"[settingscheck] 点「任务」切页={switched}（系统面板开 {_systemPanel.IsOpen}，" +
-                 $"任务页开 {_questPanel.IsOpen}）");
+                 $"任务页开 {_questPanel?.IsOpen}）");
 
         // 还原：去掉这次自检写下的键位覆盖项。
         if (original is { } previous) _controlLayout.Set("attack", previous.Item1, previous.Item2);
@@ -9184,7 +9196,8 @@ public partial class WorldScene : Node2D
                 ally.Node.Definition.Collision) ?? new Vec2((float)saved.X, (float)saved.Y);
             ally.Node.TeleportTo(new Vector2(landing.X, landing.Y));
             ally.Node.SetFacing(saved.Facing);
-            ally.Ai.RestoreState(saved.Ai);
+            // 存档里的 AI 记忆可能整段缺失（旧档）：没有就保持新建时的初始状态。
+            if (saved.Ai is { } aiState) ally.Ai.RestoreState(aiState);
             // 存档里已经倒下的成员直接收起（原版 markAlreadyFallen）；活着的不用动。
             if (saved.Fallen || _party is not { } party || !party.Alive(saved.Id))
             {
@@ -9542,14 +9555,14 @@ public partial class WorldScene : Node2D
         ToggleBag();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         var shown = _menuClose?.Visible == true;
-        var bagOpen = _bagPanel.IsOpen;
+        var bagOpen = _bagPanel?.IsOpen == true;
         GD.Print($"[closecheck] 背包打开：关闭钮可见={shown}（应为 True），背包开着={bagOpen}");
 
         // 点它（自检直接调落点，等价于点击命中区）。
         CloseOpenMenuPage();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         var hidden = _menuClose?.Visible == false;
-        var bagClosed = !_bagPanel.IsOpen;
+        var bagClosed = _bagPanel?.IsOpen != true;
         GD.Print($"[closecheck] 关闭后：关闭钮隐藏={hidden}（应为 True），背包关掉={bagClosed}");
 
         // 系统页：共用钮照样在，而且落点与其它页完全一致（系统页不再自己画一份，
@@ -11850,19 +11863,29 @@ public partial class WorldScene : Node2D
     /// 基类 <see cref="EnemyPort"/> 提供战斗与移动；这里只补战术四件：
     /// 战术形势、冻结通行快照、召回、自主索敌准入。
     /// </summary>
-    private sealed class FriendlySummonPort(WorldScene scene, EnemyNode enemy, string ownerId)
-        : EnemyPort(scene, enemy), IFriendlySummonPort
+    private sealed class FriendlySummonPort : EnemyPort, IFriendlySummonPort
     {
-        public SummonTactics Tactics() =>
-            scene.SummonAwareness.Tactics(ownerId, scene.ActivePartySlots(), scene._focusTargetId);
+        private readonly WorldScene _scene;
+        private readonly EnemyNode _enemy;
+        private readonly string _ownerId;
 
-        public bool TryRecall() => scene.TryRecallSummon(enemy);
+        public FriendlySummonPort(WorldScene scene, EnemyNode enemy, string ownerId) : base(scene, enemy)
+        {
+            _scene = scene;
+            _enemy = enemy;
+            _ownerId = ownerId;
+        }
+
+        public SummonTactics Tactics() =>
+            _scene.SummonAwareness.Tactics(_ownerId, _scene.ActivePartySlots(), _scene._focusTargetId);
+
+        public bool TryRecall() => _scene.TryRecallSummon(_enemy);
 
         /// <summary>原版还看 <c>!target.definition.displayOnlyReason</c>；该字段本移植未解析，
         /// 按「非纯展示＝aggression 不是 none」的可用部分判定。</summary>
         public bool AutonomousTarget(string id)
         {
-            var target = scene.FindEnemy(id);
+            var target = _scene.FindEnemy(id);
             return target is not null && !target.Dead &&
                    target.EnemyInfo.Behavior.Aggression != "none";
         }
@@ -15615,7 +15638,7 @@ public partial class WorldScene : Node2D
     /// </summary>
     private bool CanSkipStory() =>
         _storyPlaying && !_autoStory && _story.CanSkip &&
-        !_loading.Visible && !_defeatPanel.Visible && !_choice.Visible && !_questPopup.Visible;
+        _loading?.Visible != true && _defeatPanel?.Visible != true && !_choice.Visible && !_questPopup.Visible;
 
     /// <summary>
     /// 按下跳过：当前这句立刻翻过去，正在等的计时／走位松开。后续台词由

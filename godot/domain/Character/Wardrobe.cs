@@ -225,7 +225,10 @@ public static class WardrobeRules
             : null;
 
         // 姿态的合并次序：这组武器的基础姿态 → 职业片段 → 职业在这组武器下的姿态。
-        Dictionary<string, string?> poses = new(stance);
+        // 逐条抄进来而不是 new(stance)：基础姿态表的值类型是非空的 string，
+        // 目标表允许「这一项没有片段」的 null，直接拷贝会被当成泛型实参不匹配。
+        Dictionary<string, string?> poses = new();
+        foreach (var (name, file) in stance) poses[name] = file;
         if (classId is not null)
         {
             if (catalog.Skills.GetValueOrDefault(classId) is { } classClips)

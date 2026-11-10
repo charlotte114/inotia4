@@ -89,7 +89,8 @@ public static class UiShape
             foreach (var (_, numbers) in equipment)
             {
                 foreach (var key in new[] { "fixedOptions", "randomOptions" })
-                    if (numbers[key] is JsonArray ranges)
+                    // 条目可能是 null 或不是对象：跳过而不是当场崩，形状校验要给出「词条无效」。
+                    if (numbers?[key] is JsonArray ranges)
                         foreach (var range in ranges.OfType<JsonObject>())
                         {
                             var stat = Str(range["stat"]) ?? string.Empty;
@@ -99,10 +100,10 @@ public static class UiShape
                                 "characterStats", "词条类型或数值范围无效");
                         }
 
-                if (TryDouble(numbers["defaultGrade"], out var defaultGrade))
+                if (TryDouble(numbers?["defaultGrade"], out var defaultGrade))
                     Require(defaultGrade >= 0 && defaultGrade < 15, "characterStats.equipment", "装备品级超出范围");
 
-                if (numbers["gradeVariants"] is JsonArray variants)
+                if (numbers?["gradeVariants"] is JsonArray variants)
                 {
                     Require(variants.Count == 15, "characterStats.equipment", "装备品级档位不完整");
                     foreach (var variant in variants.OfType<JsonObject>())
@@ -116,10 +117,10 @@ public static class UiShape
                     }
                 }
 
-                if (TryDouble(numbers["defaultRarity"], out var defaultRarity))
+                if (TryDouble(numbers?["defaultRarity"], out var defaultRarity))
                     Require(defaultRarity >= 0 && defaultRarity <= 4, "characterStats.equipment", "装备稀有度超出范围");
 
-                if (numbers["magicPercent"] is JsonArray magicPercent)
+                if (numbers?["magicPercent"] is JsonArray magicPercent)
                 {
                     Require(magicPercent.Count == 2, "characterStats.equipment", "装备生成范围无效");
                     if (magicPercent.Count == 2 &&
@@ -127,7 +128,7 @@ public static class UiShape
                         Require(low <= high, "characterStats.equipment", "装备生成范围无效");
                 }
 
-                if (numbers["enhancementUses"] is JsonArray uses)
+                if (numbers?["enhancementUses"] is JsonArray uses)
                 {
                     Require(uses.Count == 2, "characterStats.equipment", "装备生成范围无效");
                     if (uses.Count == 2 &&
@@ -135,7 +136,7 @@ public static class UiShape
                         Require(first <= last, "characterStats.equipment", "装备生成范围无效");
                 }
 
-                if (TryDouble(numbers["socketLimit"], out var socketLimitValue))
+                if (TryDouble(numbers?["socketLimit"], out var socketLimitValue))
                     Require(socketLimitValue <= 4, "characterStats.equipment", "装备生成范围无效");
             }
 

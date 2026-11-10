@@ -349,7 +349,7 @@ public sealed class StoryCommandExecutor
             return;
         }
 
-        _session.GrantReward(0, -taken);
+        _session!.GrantReward(0, -taken);
         _applied.Add($"money-take {taken}");
     }
 

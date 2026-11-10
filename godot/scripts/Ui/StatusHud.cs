@@ -303,8 +303,8 @@ public sealed partial class StatusHud : Control
         if (_health is null) return;
         var controlled = _readControlled();
         _health.Update(controlled.Health, controlled.MaxHealth);
-        _mana.Update(controlled.Mana, controlled.MaxMana);
-        _experience.Update(controlled.Experience, controlled.NextLevelExperience);
+        _mana?.Update(controlled.Mana, controlled.MaxMana);
+        _experience?.Update(controlled.Experience, controlled.NextLevelExperience);
         if (_level is not null)
         {
             var text = controlled.Level.ToString();
@@ -330,8 +330,10 @@ public sealed partial class StatusHud : Control
             var (id, values, living, portrait) = members[index];
             panel.Root.Visible = true;
             panel.Id = id;
-            var texture = _texture(living ? portrait ?? _skin.Assets.GetValueOrDefault("member-portrait")
-                : _skin.Assets.GetValueOrDefault(id == "player" ? "player-portrait-down" : "member-portrait-down"));
+            var portraitPath = living
+                ? portrait ?? _skin.Assets.GetValueOrDefault("member-portrait")
+                : _skin.Assets.GetValueOrDefault(id == "player" ? "player-portrait-down" : "member-portrait-down");
+            var texture = portraitPath is null ? null : _texture(portraitPath);
             if (texture is not null) panel.Portrait.Texture = texture;
             var levelText = values.Level.ToString();
             if (panel.Level.Text != levelText)

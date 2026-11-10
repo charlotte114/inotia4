@@ -702,7 +702,7 @@ public partial class StatusPanel : Control
                 .Where(stat => _allocation.PendingOf(stat) != 0)
                 .Select(stat => $"{stat}+{_allocation.PendingOf(stat)}"));
         return string.Join(" ", PrimaryStats.All.Select(stat =>
-            $"{stat}={PrimaryAttributeMath.Get(allocated, stat)}"))
+            $"{stat}={(allocated is null ? 0 : PrimaryAttributeMath.Get(allocated, stat))}"))
             + (pending is { Length: > 0 } ? $"（暂存 {pending}）" : string.Empty)
             + $" 剩余={RemainingPoints}";
     }
