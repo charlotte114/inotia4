@@ -89,6 +89,7 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj   # 域自测，当
 ## 5. 内容
 
 - 源文件是 `public/content/`：`campaign.json`（9.5MB 剧情与任务）、`maps/`、`items.json`、`battle.json`、`drops.json`、`audio.json`、`wardrobe.json` 等。
+- `npc-functions.json` 不是手写的：由 `inotia4/tools/export_npc_functions.py` 从 `game.dat` 的 `NPCFUNCBASE`／`NPCINFOBASE`／`NPCFUNCLINKBASE` 还原（功能名、三参数、NPC→功能绑定）。NPC 的 `characterId`（`npc-39`）就是表下标。要加一条新交互，先在导出脚本的 `BEHAVIORS` 里写 `kind`，再在 `NpcFunctionCatalog` 里登记这个 kind，最后在 `WorldScene.RunNpcFunction` 里分派——三处缺一处，加载或测试就会报出来。
 - 改内容后跑域自测，校验器会拦字段形状、跨文件引用和素材路径。
 - `public/content/debug/start.json`（GM 现场表，1.6MB）已入库，**生成器已随原型一起下线**：要改就手改，改完跑域自测确认还能解析。
 - 内容格式说明：`docs/story-content.md`、`docs/audio.md`（写于原型时期，命令部分已失效，字段定义仍然有效）。

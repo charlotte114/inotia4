@@ -723,6 +723,62 @@ public sealed class PartyRoster
         return (member, result);
     }
 
+    /// <summary>
+    /// 旅馆休息：全队（上阵与候补）回满血魔，清掉战斗限时资源。
+    /// 返回回满的人数（不含本来就满的）。
+    /// </summary>
+    public int RestAll()
+    {
+        var touched = 0;
+        if (Hero.Player.Health < Hero.Player.MaxHealth || Hero.Player.Mana < Hero.Player.MaxMana) touched++;
+        Hero.ClearCombatResourceLimits();
+        Hero.SetHealth(Hero.Player.MaxHealth);
+        Hero.SetMana(Hero.Player.MaxMana);
+
+        foreach (var member in _owned.Values)
+        {
+            if (member.Player.Health < member.Player.MaxHealth || member.Player.Mana < member.Player.MaxMana) touched++;
+            member.ClearCombatResourceLimits();
+            member.SetHealth(member.Player.MaxHealth);
+            member.SetMana(member.Player.MaxMana);
+        }
+
+        _changed();
+        return touched;
+    }
+
+    /// <summary>
+    /// 灵魂治疗师：把倒下的上阵队员按 <paramref name="percent"/> 拉起来（主角与伙伴都算）。
+    /// 返回复活的人数；没有倒下的就是 0。
+    /// </summary>
+    public int ReviveFallen(int percent)
+    {
+        var ratio = Math.Clamp(percent, 1, 100) / 100.0;
+        var revived = 0;
+        foreach (var id in ActiveIds)
+        {
+            if (Alive(id)) continue;
+            if (id == "player")
+            {
+                Hero.ClearCombatResourceLimits();
+                Hero.SetHealth((int)Math.Floor(Hero.Player.MaxHealth * ratio));
+                Hero.SetMana((int)Math.Floor(Hero.Player.MaxMana * ratio));
+            }
+            else
+            {
+                var member = _owned[id];
+                member.ClearCombatResourceLimits();
+                member.SetHealth((int)Math.Floor(member.Player.MaxHealth * ratio));
+                member.SetMana((int)Math.Floor(member.Player.MaxMana * ratio));
+            }
+
+            revived++;
+        }
+
+        if (revived > 0) _changed();
+        return revived;
+    }
+
     /// <summary>复活道具。复活圣文只能在全队阵亡时用；普通卷轴回 10%，改良卷轴回满。</summary>
     public ItemResult Revive(string id, string itemInstanceId)
     {

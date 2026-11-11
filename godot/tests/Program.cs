@@ -11245,6 +11245,96 @@ run.Case("普攻连打：站定才接下一击，摇杆一动或目标没了就�
     run.False(repeat.Next("", idle), "空串目标按没有目标处理");
 });
 
+// ---------- NPC 功能表（game.dat 的三张表 → content/npc-functions.json） ----------
+
+run.Case("NPC 功能表：51 条功能，npc-39 绑的是拔剑", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    using var document = JsonDocument.Parse(
+        File.ReadAllText(Path.Combine(root, "content", "npc-functions.json")));
+    var catalog = NpcFunctionCatalog.Parse(document.RootElement);
+
+    run.Equal(51, catalog.Functions.Length, "功能表条目数");
+    run.Equal("试图拔出插在地上的剑！", catalog.Of(44)!.Name, "功能 44 的名字");
+    run.Equal(2807, catalog.Of(44)!.TextId, "功能 44 的文本 id");
+
+    var sword = catalog.ActionOf("npc-39");
+    run.Equal(44, sword?.Index ?? -1, "npc-39 走拔剑");
+    run.Equal(NpcFunctionBehavior.PullSword, sword?.Behavior?.Kind);
+    run.Equal("black-sword", NpcFunctionCatalog.RewardFor(sword!, "dark-knight"), "骑士拿长剑");
+    run.Equal("black-staff", NpcFunctionCatalog.RewardFor(sword!, "warlock"), "黑魔导拿法杖");
+    run.Null(NpcFunctionCatalog.RewardFor(sword!, "no-such-class"), "没配的职业没有奖励");
+
+    // 商人、融合器、宝箱那些功能都有别的入口，不能在这里抢走。
+    run.Null(catalog.ActionOf("npc-0"), "武器商人不是功能交互");
+    run.Null(catalog.ActionOf("npc-428"), "融合器不是功能交互");
+    run.Null(catalog.ActionOf("npc-9999"), "不存在的 NPC");
+
+    // 一个 NPC 可以挂多个功能（邮件 NPC 是「读取」+「编写」），列表要按表顺序给全。
+    run.Equal(2, catalog.FunctionsOf("npc-17").Count, "npc-17 有两条功能");
+});
+
+run.Case("NPC 功能表：没有实现的行为在加载时报错", () =>
+{
+    const string json = """
+        {"version":1,
+         "functions":[{"index":0,"textId":1,"name":"试试","params":[0,0,1]}],
+         "npcs":{"npc-1":[0]},
+         "behaviors":{"0":{"kind":"teleport"}}}
+        """;
+    var thrown = false;
+    try { NpcFunctionCatalog.Parse(JsonDocument.Parse(json).RootElement); }
+    catch (InvalidOperationException) { thrown = true; }
+    run.True(thrown, "未知行为种类被拦下");
+});
+
+run.Case("一次性摆放：拔过的剑记住，存档往返不丢", () =>
+{
+    var props = new PropVisits();
+    run.True(props.Consume("delos-cave", "sword-001"), "第一次消耗");
+    run.False(props.Consume("delos-cave", "sword-001"), "同一把剑不会再消耗一次");
+    run.True(props.IsConsumed("delos-cave", "sword-001"));
+    run.False(props.IsConsumed("delos-cave", "sword-002"), "别的摆放不受影响");
+    run.False(props.IsConsumed("other-map", "sword-001"), "换图按新摆放算");
+
+    var restored = new PropVisits();
+    restored.RestoreState(props.CaptureState());
+    run.True(restored.IsConsumed("delos-cave", "sword-001"), "读档后仍然算拔过");
+    run.Equal(1, restored.Consumed.Count);
+});
+
+run.Case("旅馆休息与灵魂治疗：回满、复活都只改队伍状态", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var stats = ReadStats(root);
+    var items = JsonSerializer.Deserialize<ItemCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
+    var companions = JsonSerializer.Deserialize<CompanionCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "companions.json")))!;
+    var hero = new BattleCharacter("dark-knight", stats, items);
+    var party = new PartyRoster(hero, stats, items, companions, () => { });
+
+    hero.SetHealth(1);
+    hero.SetMana(0);
+    run.True(party.RestAll() > 0, "有需要恢复的人");
+    run.Equal(hero.Player.MaxHealth, hero.Player.Health, "主角回满");
+    run.Equal(hero.Player.MaxMana, hero.Player.Mana, "魔力回满");
+    run.Equal(0, party.RestAll(), "都满了再休息没有变化");
+
+    var story = companions.Definitions.Values.First(definition => definition.SourceOrDefault == "story");
+    var member = party.JoinStory(story.Id);
+    member.SetHealth(0);
+    run.False(party.Alive(member.Id), "同伴倒下");
+    run.Equal(1, party.ReviveFallen(50), "复活一名同伴");
+    run.True(party.Alive(member.Id), "活过来了");
+    run.Equal((int)Math.Floor(member.Player.MaxHealth * 0.5), member.Player.Health, "按比例回血");
+    run.Equal(0, party.ReviveFallen(50), "没有倒下的人就什么都不做");
+});
+
 return run.Report();
 
 /// <summary>被动修正的比对口径必须和基准脚本一致：只取该运算种类真正用到的操作数。</summary>

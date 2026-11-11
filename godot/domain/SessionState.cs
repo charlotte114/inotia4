@@ -56,6 +56,12 @@ public sealed class SessionState
     /// <summary>本次地图访问里喝空的泉水。原版 <c>session.springs.captureState()</c>；旧档按空记录处理。</summary>
     public SpringVisitsState? Springs { get; set; }
 
+    /// <summary>
+    /// 用掉的一次性摆放（拔走的剑之类），键是「地图:实体」，跨访问保留。
+    /// 原版没有这一项（它把这类道具记在自己的对象状态里）；旧档按空记录处理。
+    /// </summary>
+    public PropVisitsState? Props { get; set; }
+
     /// <summary>恢复药冷却与持续回复。原版 <c>session.recovery.captureState()</c>；旧档按初始时钟处理。</summary>
     public RecoveryItemsState? Recovery { get; set; }
 

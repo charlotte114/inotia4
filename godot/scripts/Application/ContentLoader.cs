@@ -55,10 +55,31 @@ public sealed class ContentLoader
 	private StoryClassCatalog? _storyClasses;
 	private CompanionCatalog? _companions;
 	private AudioCatalog? _audio;
+	private NpcFunctionCatalog? _npcFunctions;
 	private readonly Dictionary<string, MapDefinition> _maps = new();
 
 	public WorldIndex World => _world ??= Read<WorldIndex>("content/world.json");
 
+	/// <summary>
+	/// NPC 功能表（<c>content/npc-functions.json</c>）：从 <c>game.dat</c> 的
+	/// NPCFUNCBASE／NPCINFOBASE／NPCFUNCLINKBASE 还原，决定「走近这个人能做什么」。
+	/// 8KB，跟着世界一起加载也不心疼。
+	/// </summary>
+	public NpcFunctionCatalog NpcFunctions
+	{
+		get
+		{
+			if (_npcFunctions is not null) return _npcFunctions;
+			var path = ContentRoot.Resolve("content/npc-functions.json");
+			if (!File.Exists(path)) throw new FileNotFoundException("找不到内容文件：content/npc-functions.json", path);
+			using var document = JsonDocument.Parse(File.ReadAllText(path), new JsonDocumentOptions
+			{
+				AllowTrailingCommas = true,
+				CommentHandling = JsonCommentHandling.Skip,
+			});
+			return _npcFunctions = NpcFunctionCatalog.Parse(document.RootElement);
+		}
+	}
 	/// <summary>角色数值表（1.5MB），同样按需加载。</summary>
 	public CharacterStatsCatalog Stats => _stats ??= Read<CharacterStatsCatalog>("content/character-stats.json");
 

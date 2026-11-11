@@ -1,0 +1,681 @@
+{
+ "version": 1,
+ "note": "由 inotia4/tools/export_npc_functions.py 从 game.dat 导出：NPCFUNCBASE（功能名与参数）/ NPCINFOBASE（NPC→功能槽）/ NPCFUNCLINKBASE（槽→功能）。",
+ "functions": [
+  {
+   "index": 0,
+   "textId": 2763,
+   "name": "休息",
+   "params": [
+    0,
+    0,
+    1
+   ]
+  },
+  {
+   "index": 1,
+   "textId": 2764,
+   "name": "武器商店",
+   "params": [
+    100,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 2,
+   "textId": 2765,
+   "name": "防具商店",
+   "params": [
+    100,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 3,
+   "textId": 2766,
+   "name": "杂货商店",
+   "params": [
+    100,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 4,
+   "textId": 2767,
+   "name": "黑店",
+   "params": [
+    44,
+    1,
+    0
+   ]
+  },
+  {
+   "index": 5,
+   "textId": 2768,
+   "name": "珍品商店",
+   "params": [
+    200,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 6,
+   "textId": 2769,
+   "name": "神灯商店",
+   "params": [
+    200,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 7,
+   "textId": 2770,
+   "name": "网络仓库",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 8,
+   "textId": 2771,
+   "name": "读取邮件",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 9,
+   "textId": 2772,
+   "name": "编写邮件",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 10,
+   "textId": 2773,
+   "name": "网络购买",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 11,
+   "textId": 2774,
+   "name": "网络出售",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 12,
+   "textId": 2775,
+   "name": "公会列表",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 13,
+   "textId": 2776,
+   "name": "创建公会",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 14,
+   "textId": 2777,
+   "name": "公会成员列表",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 15,
+   "textId": 2778,
+   "name": "退出公会",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 16,
+   "textId": 2779,
+   "name": "公会加入申请列表",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 17,
+   "textId": 2780,
+   "name": "公会公告设置",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 18,
+   "textId": 2781,
+   "name": "公会仓库",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 19,
+   "textId": 2782,
+   "name": "公会金库",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 20,
+   "textId": 2783,
+   "name": "公会仓库登录",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 21,
+   "textId": 2784,
+   "name": "玩家列表",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 22,
+   "textId": 2785,
+   "name": "道具列表",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 23,
+   "textId": 2786,
+   "name": "自由布告板",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 24,
+   "textId": 2787,
+   "name": "布告文",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 25,
+   "textId": 2788,
+   "name": "自由布告板",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 26,
+   "textId": 2789,
+   "name": "查看公告",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 27,
+   "textId": 2790,
+   "name": "兑换",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 28,
+   "textId": 2791,
+   "name": "正式游戏",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 29,
+   "textId": 2792,
+   "name": "练习游戏",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 30,
+   "textId": 2793,
+   "name": "公会攻城战",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 31,
+   "textId": 2794,
+   "name": "一般攻城战",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 32,
+   "textId": 2795,
+   "name": "攻城战结果",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 33,
+   "textId": 2796,
+   "name": "查看城堡信息",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 34,
+   "textId": 2797,
+   "name": "登录",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 35,
+   "textId": 2798,
+   "name": "道具合成",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 36,
+   "textId": 2799,
+   "name": "开箱",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 37,
+   "textId": 2800,
+   "name": "开箱",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 38,
+   "textId": 2801,
+   "name": "",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 39,
+   "textId": 2802,
+   "name": "复活同伴",
+   "params": [
+    0,
+    0,
+    1
+   ]
+  },
+  {
+   "index": 40,
+   "textId": 2803,
+   "name": "获得佣兵",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 41,
+   "textId": 2804,
+   "name": "加入",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 42,
+   "textId": 2805,
+   "name": "踢出",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 43,
+   "textId": 2806,
+   "name": "查看情报",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 44,
+   "textId": 2807,
+   "name": "试图拔出插在地上的剑！",
+   "params": [
+    0,
+    0,
+    1
+   ]
+  },
+  {
+   "index": 45,
+   "textId": 2808,
+   "name": "召唤BOSS",
+   "params": [
+    0,
+    0,
+    1
+   ]
+  },
+  {
+   "index": 46,
+   "textId": 2809,
+   "name": "召唤BOSS",
+   "params": [
+    0,
+    0,
+    1
+   ]
+  },
+  {
+   "index": 47,
+   "textId": 2810,
+   "name": "召唤BOSS",
+   "params": [
+    0,
+    0,
+    1
+   ]
+  },
+  {
+   "index": 48,
+   "textId": 2811,
+   "name": "交换矿石",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 49,
+   "textId": 2812,
+   "name": "瞬间移动",
+   "params": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "index": 50,
+   "textId": 2813,
+   "name": "网络商店",
+   "params": [
+    0,
+    0,
+    1
+   ]
+  }
+ ],
+ "npcs": {
+  "npc-0": [
+   1
+  ],
+  "npc-1": [
+   2
+  ],
+  "npc-2": [
+   3
+  ],
+  "npc-3": [
+   5
+  ],
+  "npc-4": [
+   40
+  ],
+  "npc-5": [
+   0
+  ],
+  "npc-6": [
+   4
+  ],
+  "npc-7": [
+   6
+  ],
+  "npc-8": [
+   28,
+   29
+  ],
+  "npc-17": [
+   8,
+   9
+  ],
+  "npc-36": [
+   37
+  ],
+  "npc-37": [
+   37
+  ],
+  "npc-39": [
+   44
+  ],
+  "npc-145": [
+   36
+  ],
+  "npc-146": [
+   36
+  ],
+  "npc-147": [
+   36
+  ],
+  "npc-148": [
+   36
+  ],
+  "npc-149": [
+   36
+  ],
+  "npc-212": [
+   37
+  ],
+  "npc-357": [
+   3
+  ],
+  "npc-358": [
+   0
+  ],
+  "npc-359": [
+   2
+  ],
+  "npc-360": [
+   1
+  ],
+  "npc-378": [
+   3
+  ],
+  "npc-379": [
+   0
+  ],
+  "npc-380": [
+   2
+  ],
+  "npc-381": [
+   1
+  ],
+  "npc-428": [
+   35
+  ],
+  "npc-576": [
+   35
+  ],
+  "npc-577": [
+   35
+  ],
+  "npc-578": [
+   35
+  ],
+  "npc-579": [
+   35
+  ],
+  "npc-580": [
+   35
+  ],
+  "npc-581": [
+   35
+  ],
+  "npc-582": [
+   35
+  ],
+  "npc-583": [
+   35
+  ],
+  "npc-584": [
+   35
+  ],
+  "npc-585": [
+   35
+  ],
+  "npc-586": [
+   35
+  ],
+  "npc-589": [
+   3
+  ],
+  "npc-590": [
+   0
+  ],
+  "npc-591": [
+   2
+  ],
+  "npc-592": [
+   1
+  ],
+  "npc-612": [
+   3
+  ],
+  "npc-618": [
+   39
+  ],
+  "npc-641": [
+   1
+  ],
+  "npc-642": [
+   2
+  ]
+ },
+ "behaviors": {
+  "0": {
+   "kind": "rest"
+  },
+  "39": {
+   "kind": "revive",
+   "percent": 100
+  },
+  "44": {
+   "kind": "pull-sword",
+   "rewardByClass": {
+    "dark-knight": "black-sword",
+    "assassin": "black-dagger",
+    "warlock": "black-staff",
+    "priest": "black-staff",
+    "ranger": "black-bow",
+    "warrior": "heavy-black-sword"
+   }
+  }
+ }
+}

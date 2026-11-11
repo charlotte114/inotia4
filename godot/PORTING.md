@@ -96,6 +96,7 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj
 | `--face <dir>` | 进图时按指定方向站定（south / west / north / east） |
 | `--exitcheck` | 自动走向最近的出口，验证切图后退出（无头模式下也能跑） |
 | `--interactcheck` | 站到营地杂货商人旁边走一遍交互链路：选人 → 计划 → 闲话（无头也能跑） |
+| `--npccheck` | NPC 功能分派：在 `--map delos-cave-9172c82a` 上站到插在地上的剑旁边按一次交互，核对「提示 → 按职业发武器 → 剑消失 → 不重复领取」；加 `--npcfunc <编号>` 可只验一条（0 旅馆休息、39 复活同伴） |
 | `--arena` | 在主角旁边放一只 1 级蝙蝠，验证战斗流程（空格或 `J` 攻击） |
 | `--panel` / `--gear` | 打印初始装备清单与「徒手 / 装备后」两套面板，核对数值公式 |
 | `--texaudit <n>` | 连续切 n 张景物密集地图再原路返回，贴图数回不到基线就以退出码 1 失败 |

@@ -1997,6 +1997,7 @@ public partial class WorldScene : Node2D
 
         if (Array.IndexOf(arguments, "--exitcheck") >= 0) BeginExitCheck();
         if (Array.IndexOf(arguments, "--interactcheck") >= 0) BeginInteractCheck();
+        if (Array.IndexOf(arguments, "--npccheck") >= 0) BeginNpcFunctionCheck();
         if (Array.IndexOf(arguments, "--allycheck") >= 0) BeginAllyCheck();
         if (Array.IndexOf(arguments, "--settlecheck") >= 0) BeginSettleCheck();
         if (Array.IndexOf(arguments, "--overheadcheck") >= 0) BeginOverheadCheck();
@@ -4175,6 +4176,131 @@ public partial class WorldScene : Node2D
         await ToSignal(GetTree().CreateTimer(0.5), SceneTreeTimer.SignalName.Timeout);
         GD.Print("[interactcheck] 完成");
         GetTree().Quit();
+    }
+
+    /// <summary>
+    /// 无头验证 NPC 功能分派：站到插在地上的剑旁边按一次交互，核对
+    /// 「说出功能名 → 按职业发武器 → 剑消失 → 再按一次不会重复领取」。
+    /// 要 <c>--map delos-cave-9172c82a --npccheck</c>（只有那张图上有剑）。
+    /// </summary>
+    private async void BeginNpcFunctionCheck()
+    {
+        var catalog = _loader.NpcFunctions;
+        GD.Print($"[npccheck] 功能表 {catalog.Functions.Length} 条，绑定了 {catalog.Npcs.Count} 个 NPC");
+
+        // --npcfunc <功能编号>：只验一条（0 旅馆休息、39 复活同伴、44 拔剑），配合 --map 用。
+        var arguments = OS.GetCmdlineUserArgs();
+        var funcIndex = Array.IndexOf(arguments, "--npcfunc");
+        if (funcIndex >= 0 && funcIndex + 1 < arguments.Length && int.TryParse(arguments[funcIndex + 1], out var wanted))
+        {
+            await RunSingleNpcFunctionCheck(wanted);
+            return;
+        }
+
+        var swordFunction = catalog.ActionOf("npc-39");
+        var expected = swordFunction is null ? null : NpcFunctionCatalog.RewardFor(swordFunction, _classId);
+        GD.Print($"[npccheck] npc-39 → {swordFunction?.Name ?? "(没有实现的功能)"}，职业 {_classId} 应得 {expected ?? "(无)"}");
+
+        var sword = _npcs.FirstOrDefault(npc =>
+            catalog.ActionOf(npc.CharacterId)?.Behavior?.Kind == NpcFunctionBehavior.PullSword);
+        if (sword is null)
+        {
+            GD.Print($"[npccheck] {_map.Id} 里没有可拔的剑，换 --map delos-cave-9172c82a");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var east = new Vec2(sword.Node.Position.X + 16f, sword.Node.Position.Y);
+        var spot = _grid.CanStandOnTerrain(east.X, east.Y)
+            ? east
+            : new Vec2(sword.Node.Position.X, sword.Node.Position.Y);
+        _session.Moved(spot, "west");
+        _player.Position = new Vector2(_position.X, _position.Y);
+        UpdateInteraction();
+
+        if (_nearNpc is null)
+        {
+            GD.Print("[npccheck] 没选中剑");
+            GetTree().Quit(1);
+            return;
+        }
+
+        GD.Print($"[npccheck] 选中 {_nearNpc.ActorId}（{_nearNpc.CharacterId}）");
+        _dialogue.AutoAdvance = true;
+        TryInteract();
+
+        // 对白一句 + 600 毫秒淡出，留够时间。
+        await ToSignal(GetTree().CreateTimer(0.9), SceneTreeTimer.SignalName.Timeout);
+
+        var consumed = _session.Props.IsConsumed(_map.Id, sword.EntityId);
+        var count = expected is null ? -1 : _bag?.Count(expected) ?? -1;
+        var visible = GodotObject.IsInstanceValid(sword.Node) && sword.Node.Visible;
+        GD.Print($"[npccheck] 已消耗={consumed} 背包里 {expected}={count} 剑还看得见={visible}");
+
+        // 再按一次：剑已经退出交互表，不应该再发一件。
+        _dialogue.AutoAdvance = true;
+        TryInteract();
+        await ToSignal(GetTree().CreateTimer(0.3), SceneTreeTimer.SignalName.Timeout);
+        var again = expected is null ? -1 : _bag?.Count(expected) ?? -1;
+        GD.Print($"[npccheck] 再交互一次后 {expected}={again}");
+
+        var ok = consumed && count == 1 && !visible && again == 1;
+        GD.Print($"[npccheck] {(ok ? "通过" : "失败")}");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>
+    /// 只验一条功能（<c>--npcfunc &lt;编号&gt;</c>）：找到本图挂了它的 NPC，站过去按一次，
+    /// 打印交互前后的队伍状态。休息前会先把主角打残，否则看不出变化。
+    /// </summary>
+    private async Task RunSingleNpcFunctionCheck(int wanted)
+    {
+        var catalog = _loader.NpcFunctions;
+        var function = catalog.Of(wanted);
+        var npc = _npcs.FirstOrDefault(candidate =>
+            catalog.FunctionsOf(candidate.CharacterId).Any(entry => entry.Index == wanted));
+        GD.Print($"[npccheck] 功能 {wanted}（{function?.Name ?? "?"}，" +
+                 $"{function?.Behavior?.Kind ?? "未实现"}）");
+        if (npc is null)
+        {
+            GD.Print($"[npccheck] {_map.Id} 上没有挂这个功能的 NPC");
+            GetTree().Quit(1);
+            return;
+        }
+
+        if (wanted == 0 && _party is not null && _hero is not null)
+        {
+            var quarter = Math.Max(1, _hero.Player.MaxHealth / 4);
+            _hero.SetHealth(quarter);
+            GD.Print($"[npccheck] 先扣血：{quarter}/{_hero.Player.MaxHealth}");
+        }
+
+        var east = new Vec2(npc.Node.Position.X + 16f, npc.Node.Position.Y);
+        var spot = _grid.CanStandOnTerrain(east.X, east.Y)
+            ? east
+            : new Vec2(npc.Node.Position.X, npc.Node.Position.Y);
+        _session.Moved(spot, "west");
+        _player.Position = new Vector2(_position.X, _position.Y);
+        UpdateInteraction();
+        if (_nearNpc is null)
+        {
+            GD.Print("[npccheck] 没选中 NPC");
+            GetTree().Quit(1);
+            return;
+        }
+
+        GD.Print($"[npccheck] 选中 {_nearNpc.ActorId}（{_nearNpc.CharacterId}）");
+        _dialogue.AutoAdvance = true;
+        TryInteract();
+        await ToSignal(GetTree().CreateTimer(0.6), SceneTreeTimer.SignalName.Timeout);
+
+        if (_hero is not null)
+            GD.Print($"[npccheck] 交互后主角 血 {_hero.Player.Health}/{_hero.Player.MaxHealth} " +
+                     $"魔 {_hero.Player.Mana}/{_hero.Player.MaxMana}");
+
+        var implemented = function?.Behavior is not null;
+        GD.Print($"[npccheck] {(implemented ? "通过" : "失败")}");
+        GetTree().Quit(implemented ? 0 : 1);
     }
 
     /// <summary>
@@ -14255,7 +14381,9 @@ public partial class WorldScene : Node2D
     private bool IsEntityVisible(MapEntity entity, ActorDefinition definition, bool oneTime) =>
         _session.StoryWorld.Visible(entity.Id) &&
         _session.StoryWorld.ActorVisible(_map.Id, entity.Actor, entity.CharacterId) &&
-        !(definition.Chest is not null && _session.Chests.IsOpened(_map.Id, entity.Id, oneTime));
+        !(definition.Chest is not null && _session.Chests.IsOpened(_map.Id, entity.Id, oneTime)) &&
+        // 已经用掉的一次性摆放（拔走的剑）：跨访问都不再出现。
+        !_session.Props.IsConsumed(_map.Id, entity.Id);
 
     // ── NPC 交互 ──────────────────────────────────────────────────────────
 
@@ -14293,6 +14421,8 @@ public partial class WorldScene : Node2D
                 _session.Chests.IsOpened(_map.Id, npc.EntityId, npc.OneTime)) continue;
             // 喝空的泉水变成水井：没有 NPC 功能，原版同样把它从候选里剔掉。
             if (npc.Spring && _session.Springs.IsEmpty(_map.Id, npc.EntityId)) continue;
+            // 拔走的剑：实体已经不在图上，别再让它占着交互位。
+            if (_session.Props.IsConsumed(_map.Id, npc.EntityId)) continue;
 
             var distance = MathF.Abs(target.X - controlled.X) + MathF.Abs(target.Y - controlled.Y);
             // 任务槽优先；没有任务槽但有 objective 的物件仍算可交互（原版
@@ -14366,6 +14496,16 @@ public partial class WorldScene : Node2D
                 GD.Print($"[quest] {questId} 目标达成，可以回去了");
 
         var actor = _loader.World.Actors.TryGetValue(npc.ActorId, out var definition) ? definition : null;
+
+        // NPC 功能表：原版交互按 NPCFUNCBASE 的功能编号分派，和剧情数据无关。
+        // 拔剑、旅馆休息、复活同伴都只有这一条入口——只看 world.json 里的名字是点不出反应的。
+        // 任务槽仍然优先（原版 NPCSYSTEM_MakeFunctionList 命中任务槽就直接返回）。
+        if (!TakesQuestSlot(npc) && _loader.NpcFunctions.ActionOf(npc.CharacterId) is { } function)
+        {
+            await RunNpcFunction(npc, function, actor?.Name ?? npc.ActorId);
+            return;
+        }
+
         var plan = NpcInteraction.Interact(
             _loader.Campaign, _journal, npc.ActorId, npc.CharacterId,
             hint: npc.Hint, description: actor?.Description);
@@ -14418,6 +14558,104 @@ public partial class WorldScene : Node2D
                 _dialogue.Close();
                 return;
         }
+    }
+
+    // ── NPC 功能（原版 NPCFUNCBASE 分派）────────────────────────────────
+
+    /// <summary>
+    /// 按功能编号跑一次交互。原版在 <c>NPCSYSTEM_MakeFunctionList</c> 排出功能列表后逐条分派；
+    /// 这里只认内容里配了 behavior 的那几条——没配的行为在加载时就已经被拦下，
+    /// 所以走到这里的 <see cref="NpcFunction.Behavior"/> 一定不为空。
+    /// </summary>
+    private Task RunNpcFunction(MapNpc npc, NpcFunction function, string speaker) =>
+        function.Behavior?.Kind switch
+        {
+            NpcFunctionBehavior.PullSword => PullSwordAsync(npc, function, speaker),
+            NpcFunctionBehavior.Rest => RestAtInnAsync(speaker),
+            NpcFunctionBehavior.Revive => ReviveCompanionsAsync(function, speaker),
+            _ => Task.CompletedTask,
+        };
+
+    /// <summary>
+    /// 拔出插在地上的剑（功能 44）。原版那句提示就是功能名「试图拔出插在地上的剑！」，
+    /// 说完再判定：按当前操控角色的职业给一把武器，剑从这张图上消失（跨访问不再出现）。
+    /// </summary>
+    private async Task PullSwordAsync(MapNpc npc, NpcFunction function, string speaker)
+    {
+        if (!CanControl() || !npc.Node.Visible) return;
+        if (_session.Props.IsConsumed(_map.Id, npc.EntityId)) return;
+
+        var position = new Vec2(npc.Node.Position.X, npc.Node.Position.Y);
+        if (!ChestReach.CanReach(ControlPosition, position)) return;
+
+        await _dialogue.ShowAsync(speaker, function.Name, screen: false);
+        _dialogue.Close();
+
+        var item = NpcFunctionCatalog.RewardFor(function, _classId);
+        if (_bag is null || item is null)
+        {
+            ShowHudNotice("剑纹丝不动。");
+            GD.Print($"[npc] {npc.EntityId}（{function.Name}）：职业 {_classId} 没有配奖励，不消耗");
+            return;
+        }
+
+        // 先记消耗再发物品：中途抛错时这把剑已经算拔掉了，不会出现「重复领取」。
+        if (!_session.Props.Consume(_map.Id, npc.EntityId)) return;
+        _bag.Add(item);
+
+        var itemName = _loader.Items.Items.TryGetValue(item, out var definition) ? definition.Name : item;
+        _audio?.Ui("chestOpen");
+        ShowHudNotice($"拔出了{itemName}");
+
+        // 剑随拔出一起消失（和开箱同一个淡出口径）。
+        _npcs.Remove(npc);
+        _nearNpc = null;
+        var tween = CreateTween();
+        tween.TweenProperty(npc.Node, "modulate:a", 0f, ChestVisits.OpenMs / 1000f);
+        tween.TweenCallback(Callable.From(() =>
+        {
+            if (GodotObject.IsInstanceValid(npc.Node)) npc.Node.Visible = false;
+        }));
+
+        GD.Print($"[npc] {npc.EntityId}（{function.Name}）：拔出 {itemName}（{item}），职业 {_classId}");
+    }
+
+    /// <summary>旅馆休息（功能 0）：全队回满血魔。原版参数里没有价钱，这里同样不收钱。</summary>
+    private async Task RestAtInnAsync(string speaker)
+    {
+        if (!CanControl()) return;
+
+        var recovered = _party?.RestAll() ?? 0;
+        if (_party is null && _hero is not null)
+        {
+            _hero.SetHealth(_hero.Player.MaxHealth);
+            _hero.SetMana(_hero.Player.MaxMana);
+            recovered = 1;
+        }
+
+        _audio?.Ui("heal");
+        await _dialogue.ShowAsync(speaker,
+            recovered > 0 ? "床铺收拾好了，睡一觉再上路吧。" : "床铺很舒服，不过你们现在状态正好。",
+            screen: false);
+        _dialogue.Close();
+        ShowHudNotice(recovered > 0 ? "全队体力与魔力恢复" : "队伍状态已满");
+        GD.Print($"[npc] 旅馆休息：恢复 {recovered} 人");
+    }
+
+    /// <summary>复活同伴（功能 39）：把倒下的上阵队员按配置比例拉起来。</summary>
+    private async Task ReviveCompanionsAsync(NpcFunction function, string speaker)
+    {
+        if (!CanControl()) return;
+
+        var percent = function.Behavior?.Percent ?? 100;
+        var revived = _party?.ReviveFallen(percent) ?? 0;
+        _audio?.Ui(revived > 0 ? "heal" : "select");
+        await _dialogue.ShowAsync(speaker,
+            revived > 0 ? "灵魂已经归位，带他们好好休息吧。" : "队伍里没有倒下的同伴。",
+            screen: false);
+        _dialogue.Close();
+        if (revived > 0) ShowHudNotice($"{revived} 名同伴复活");
+        GD.Print($"[npc] 复活同伴：{revived} 人（{percent}%）");
     }
 
     // ── 宝箱 ──────────────────────────────────────────────────────────────

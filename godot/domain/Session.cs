@@ -137,6 +137,11 @@ public sealed class Session
     public World.SpringVisits Springs { get; } = new();
 
     /// <summary>
+    /// 用掉的一次性摆放（地上插着的剑拔走之后不再出现）：跨地图访问保留，进存档。
+    /// </summary>
+    public World.PropVisits Props { get; } = new();
+
+    /// <summary>
     /// 恢复药的冷却与持续回复（原版 <c>session.recovery</c>）：全队共用一份时钟。
     /// </summary>
     public RecoveryItems Recovery { get; } = new();
@@ -628,6 +633,7 @@ public sealed class Session
             LootPity = LootPity.CaptureState(),
             Chests = Chests.CaptureState(),
             Springs = Springs.CaptureState(),
+            Props = Props.CaptureState(),
             Recovery = Recovery.CaptureState(),
             CombatClock = this.CombatClock.CaptureState(),
             Cooldowns = Cooldowns.CaptureState(),
@@ -691,6 +697,7 @@ public sealed class Session
         if (state.LootPity is not null) LootPity.RestoreState(state.LootPity);
         if (state.Chests is not null) Chests.RestoreState(state.Chests);
         if (state.Springs is not null) Springs.RestoreState(state.Springs);
+        if (state.Props is not null) Props.RestoreState(state.Props);
         if (state.Recovery is not null) Recovery.RestoreState(state.Recovery);
 
         // 战斗时钟先落地，冷却与恢复都按它的帧号解释（原版 restoreState 的次序）。
