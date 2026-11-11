@@ -2455,7 +2455,15 @@ public partial class WorldScene : Node2D
     private void RunStoryAudit(int count)
     {
         var stoppedAt = new Dictionary<string, int>();
+        var stoppedIds = new Dictionary<string, List<string>>();
         var ids = _loader.Campaign.Scripts.Keys.Take(count).ToList();
+
+        void Note(string reason, string id)
+        {
+            stoppedAt[reason] = stoppedAt.GetValueOrDefault(reason) + 1;
+            if (!stoppedIds.TryGetValue(reason, out var list)) stoppedIds[reason] = list = [];
+            list.Add(id);
+        }
 
         foreach (var id in ids)
         {
@@ -2476,7 +2484,6 @@ public partial class WorldScene : Node2D
                         stoppedAt[reason] = stoppedAt.GetValueOrDefault(reason) + 1;
                         break;
                     }
-
                     // 审计不打真战斗：遭遇一律判胜，看的是分支与状态推进走不走得通。
                     if (step.Kind == StoryStepKind.Encounter) _story.ResolveEncounter(true);
                 }
@@ -2491,16 +2498,22 @@ public partial class WorldScene : Node2D
                     || error.Message.Contains("交付物品") && error.Message.Contains("不足")
                     ? "前置未满足（审计未预置现场表与背包）"
                     : $"命令失败：{error.Message}";
-                stoppedAt[reason] = stoppedAt.GetValueOrDefault(reason) + 1;
+                Note(reason, id);
+                if (id.StartsWith("event-")) GD.Print($"[storyaudit] 事件 {id} 停在：{error.Message}");
                 continue;
             }
 
-            if (guard >= 20000) stoppedAt["超过步数上限"] = stoppedAt.GetValueOrDefault("超过步数上限") + 1;
+            if (guard >= 20000) Note("超过步数上限", id);
         }
 
         GD.Print($"[storyaudit] 跑了 {ids.Count} 段剧本：");
         foreach (var (reason, total) in stoppedAt.OrderByDescending(pair => pair.Value))
             GD.Print($"[storyaudit]   {total,4}  {reason}");
+
+        foreach (var (reason, list) in stoppedIds.OrderByDescending(pair => pair.Value.Count))
+        {
+            GD.Print($"[storyaudit] {reason}：{string.Join(" ", list.Take(120))}");
+        }
 
         var unsupported = _unsupportedStoryTypes.ToList();
         if (unsupported.Count > 0)
