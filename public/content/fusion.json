@@ -1,0 +1,1474 @@
+{
+  "version": 1,
+  "source": "game.dat RECIPEBASE + MIXTUREBASE（原始物品编号按名称映射到 items.json）",
+  "menus": [
+    {
+      "id": "potion",
+      "name": "药水合成"
+    },
+    {
+      "id": "gem",
+      "name": "宝石强化"
+    },
+    {
+      "id": "socket",
+      "name": "宝石孔生成"
+    },
+    {
+      "id": "chaos",
+      "name": "混沌合成"
+    },
+    {
+      "id": "legendary",
+      "name": "传说装备"
+    }
+  ],
+  "recipes": [
+    {
+      "id": "recipe-176",
+      "recipeId": 176,
+      "menu": "chaos",
+      "name": "混沌",
+      "target": "equipment",
+      "product": null,
+      "materials": [
+        {
+          "item": "magic-branch",
+          "quantity": 2
+        },
+        {
+          "item": "spell-crystal",
+          "quantity": 2
+        },
+        {
+          "item": "mithril",
+          "quantity": 6
+        },
+        {
+          "item": "chaos-scale",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "recipe-177",
+      "recipeId": 177,
+      "menu": "chaos",
+      "name": "深渊混沌",
+      "target": "equipment",
+      "product": null,
+      "materials": [
+        {
+          "item": "transcendent-flower",
+          "quantity": 1
+        },
+        {
+          "item": "palpitant-crystal",
+          "quantity": 3
+        },
+        {
+          "item": "mithril",
+          "quantity": 8
+        },
+        {
+          "item": "chaos-scale",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "recipe-178",
+      "recipeId": 178,
+      "menu": "potion",
+      "name": "恢复药水（小）",
+      "target": null,
+      "product": "healing-potion-s",
+      "materials": [
+        {
+          "item": "leaf-of-life",
+          "quantity": 3
+        }
+      ]
+    },
+    {
+      "id": "recipe-179",
+      "recipeId": 179,
+      "menu": "potion",
+      "name": "恢复药水（中）",
+      "target": null,
+      "product": "healing-potion-m",
+      "materials": [
+        {
+          "item": "healing-potion-s",
+          "quantity": 2
+        },
+        {
+          "item": "leaf-of-life",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-180",
+      "recipeId": 180,
+      "menu": "potion",
+      "name": "恢复药水（大）",
+      "target": null,
+      "product": "healing-potion-l",
+      "materials": [
+        {
+          "item": "healing-potion-m",
+          "quantity": 2
+        },
+        {
+          "item": "leaf-of-life",
+          "quantity": 4
+        }
+      ]
+    },
+    {
+      "id": "recipe-181",
+      "recipeId": 181,
+      "menu": "potion",
+      "name": "恢复药水（特大）",
+      "target": null,
+      "product": "healing-potion-xl",
+      "materials": [
+        {
+          "item": "healing-potion-l",
+          "quantity": 2
+        },
+        {
+          "item": "leaf-of-life",
+          "quantity": 6
+        }
+      ]
+    },
+    {
+      "id": "recipe-182",
+      "recipeId": 182,
+      "menu": "potion",
+      "name": "再生药水（小）",
+      "target": null,
+      "product": "life-potion-s",
+      "materials": [
+        {
+          "item": "healing-potion-s",
+          "quantity": 1
+        },
+        {
+          "item": "fruit-of-cause",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-183",
+      "recipeId": 183,
+      "menu": "potion",
+      "name": "再生药水（中）",
+      "target": null,
+      "product": "life-potion-m",
+      "materials": [
+        {
+          "item": "healing-potion-m",
+          "quantity": 1
+        },
+        {
+          "item": "fruit-of-cause",
+          "quantity": 4
+        }
+      ]
+    },
+    {
+      "id": "recipe-184",
+      "recipeId": 184,
+      "menu": "potion",
+      "name": "再生药水（大）",
+      "target": null,
+      "product": "life-potion-l",
+      "materials": [
+        {
+          "item": "healing-potion-l",
+          "quantity": 1
+        },
+        {
+          "item": "fruit-of-cause",
+          "quantity": 6
+        }
+      ]
+    },
+    {
+      "id": "recipe-185",
+      "recipeId": 185,
+      "menu": "potion",
+      "name": "再生药水（特大）",
+      "target": null,
+      "product": "life-potion-xl",
+      "materials": [
+        {
+          "item": "healing-potion-xl",
+          "quantity": 1
+        },
+        {
+          "item": "fruit-of-cause",
+          "quantity": 8
+        }
+      ]
+    },
+    {
+      "id": "recipe-186",
+      "recipeId": 186,
+      "menu": "potion",
+      "name": "元气恢复药水",
+      "target": null,
+      "product": "elixir",
+      "materials": [
+        {
+          "item": "life-potion-xl",
+          "quantity": 3
+        },
+        {
+          "item": "root-of-soul",
+          "quantity": 12
+        }
+      ]
+    },
+    {
+      "id": "recipe-187",
+      "recipeId": 187,
+      "menu": "potion",
+      "name": "卓越灵药",
+      "target": null,
+      "product": "supreme-elixir",
+      "materials": [
+        {
+          "item": "transcendent-flower",
+          "quantity": 1
+        },
+        {
+          "item": "dust-of-death",
+          "quantity": 4
+        }
+      ]
+    },
+    {
+      "id": "recipe-188",
+      "recipeId": 188,
+      "menu": "gem",
+      "name": "中级宝石",
+      "target": null,
+      "product": "standard-jewel",
+      "materials": [
+        {
+          "item": "novice-jewel",
+          "quantity": 3
+        }
+      ]
+    },
+    {
+      "id": "recipe-189",
+      "recipeId": 189,
+      "menu": "gem",
+      "name": "高级宝石",
+      "target": null,
+      "product": "advanced-jewel",
+      "materials": [
+        {
+          "item": "standard-jewel",
+          "quantity": 3
+        }
+      ]
+    },
+    {
+      "id": "recipe-190",
+      "recipeId": 190,
+      "menu": "gem",
+      "name": "顶级宝石",
+      "target": null,
+      "product": "supreme-jewel",
+      "materials": [
+        {
+          "item": "advanced-jewel",
+          "quantity": 3
+        }
+      ]
+    },
+    {
+      "id": "recipe-191",
+      "recipeId": 191,
+      "menu": "gem",
+      "name": "混沌宝石",
+      "target": null,
+      "product": "chaos-jewel",
+      "materials": [
+        {
+          "item": "supreme-jewel",
+          "quantity": 3
+        }
+      ]
+    },
+    {
+      "id": "recipe-192",
+      "recipeId": 192,
+      "menu": "socket",
+      "name": "宝石孔生成",
+      "target": "equipment",
+      "product": null,
+      "materials": [
+        {
+          "item": "sharp-claw",
+          "quantity": 8
+        },
+        {
+          "item": "novice-jewel",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "recipe-193",
+      "recipeId": 193,
+      "menu": "legendary",
+      "name": "安格巴德的剑",
+      "target": null,
+      "product": "angurvadel",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 2
+        },
+        {
+          "item": "leather",
+          "quantity": 7
+        },
+        {
+          "item": "novice-jewel",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "recipe-194",
+      "recipeId": 194,
+      "menu": "legendary",
+      "name": "月灵圣剑",
+      "target": null,
+      "product": "durandal",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 2
+        },
+        {
+          "item": "leather",
+          "quantity": 8
+        },
+        {
+          "item": "novice-jewel",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "recipe-195",
+      "recipeId": 195,
+      "menu": "legendary",
+      "name": "龙之心脏",
+      "target": null,
+      "product": "dragon-heart",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 2
+        },
+        {
+          "item": "leather",
+          "quantity": 8
+        },
+        {
+          "item": "novice-jewel",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "recipe-196",
+      "recipeId": 196,
+      "menu": "legendary",
+      "name": "冷漠匕首",
+      "target": null,
+      "product": "impassivity-blade",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 2
+        },
+        {
+          "item": "leather",
+          "quantity": 8
+        },
+        {
+          "item": "novice-jewel",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "recipe-197",
+      "recipeId": 197,
+      "menu": "legendary",
+      "name": "虐杀者之弩",
+      "target": null,
+      "product": "slayer-s-crossbow",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 2
+        },
+        {
+          "item": "leather",
+          "quantity": 8
+        },
+        {
+          "item": "novice-jewel",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "recipe-198",
+      "recipeId": 198,
+      "menu": "legendary",
+      "name": "猫耳朵",
+      "target": null,
+      "product": "cat-ears",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 1
+        },
+        {
+          "item": "magic-cloth",
+          "quantity": 7
+        },
+        {
+          "item": "novice-jewel",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "recipe-199",
+      "recipeId": 199,
+      "menu": "legendary",
+      "name": "光战士之头盔",
+      "target": null,
+      "product": "berserker-helm",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 1
+        },
+        {
+          "item": "magic-cloth",
+          "quantity": 7
+        },
+        {
+          "item": "novice-jewel",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "recipe-200",
+      "recipeId": 200,
+      "menu": "legendary",
+      "name": "轻盈的凉鞋",
+      "target": null,
+      "product": "light-sandals",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 1
+        },
+        {
+          "item": "magic-cloth",
+          "quantity": 7
+        },
+        {
+          "item": "novice-jewel",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "recipe-201",
+      "recipeId": 201,
+      "menu": "legendary",
+      "name": "武士板甲",
+      "target": null,
+      "product": "balrog-mail",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 1
+        },
+        {
+          "item": "magic-cloth",
+          "quantity": 17
+        },
+        {
+          "item": "novice-jewel",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "recipe-202",
+      "recipeId": 202,
+      "menu": "legendary",
+      "name": "燃烧的水晶",
+      "target": null,
+      "product": "searing-crystal",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 2
+        },
+        {
+          "item": "leather",
+          "quantity": 12
+        },
+        {
+          "item": "standard-jewel",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-203",
+      "recipeId": 203,
+      "menu": "legendary",
+      "name": "格斗之剑",
+      "target": null,
+      "product": "duel-master",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 2
+        },
+        {
+          "item": "leather",
+          "quantity": 12
+        },
+        {
+          "item": "standard-jewel",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-204",
+      "recipeId": 204,
+      "menu": "legendary",
+      "name": "地狱之刃",
+      "target": null,
+      "product": "blade-of-hell",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 2
+        },
+        {
+          "item": "leather",
+          "quantity": 12
+        },
+        {
+          "item": "standard-jewel",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-205",
+      "recipeId": 205,
+      "menu": "legendary",
+      "name": "偷心者之弩",
+      "target": null,
+      "product": "heart-extortionist",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 2
+        },
+        {
+          "item": "leather",
+          "quantity": 13
+        },
+        {
+          "item": "standard-jewel",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-206",
+      "recipeId": 206,
+      "menu": "legendary",
+      "name": "暴君之铁槌",
+      "target": null,
+      "product": "tyrant-s-iron-mace",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 2
+        },
+        {
+          "item": "leather",
+          "quantity": 13
+        },
+        {
+          "item": "standard-jewel",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-207",
+      "recipeId": 207,
+      "menu": "legendary",
+      "name": "旅行者的项链",
+      "target": null,
+      "product": "adventurer-talisman",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 2
+        },
+        {
+          "item": "bloody-fur",
+          "quantity": 14
+        },
+        {
+          "item": "standard-jewel",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-208",
+      "recipeId": 208,
+      "menu": "legendary",
+      "name": "黑暗的追逐者",
+      "target": null,
+      "product": "dark-chaser",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 2
+        },
+        {
+          "item": "magic-cloth",
+          "quantity": 25
+        },
+        {
+          "item": "advanced-jewel",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "recipe-209",
+      "recipeId": 209,
+      "menu": "legendary",
+      "name": "铁壁之盾",
+      "target": null,
+      "product": "iron-wall-shield",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 2
+        },
+        {
+          "item": "magic-cloth",
+          "quantity": 12
+        },
+        {
+          "item": "advanced-jewel",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "recipe-210",
+      "recipeId": 210,
+      "menu": "legendary",
+      "name": "灵魂长靴",
+      "target": null,
+      "product": "soul-boots",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 2
+        },
+        {
+          "item": "magic-cloth",
+          "quantity": 13
+        },
+        {
+          "item": "advanced-jewel",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "recipe-211",
+      "recipeId": 211,
+      "menu": "legendary",
+      "name": "切裂之歌",
+      "target": null,
+      "product": "excalibur",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 5
+        },
+        {
+          "item": "leather",
+          "quantity": 16
+        },
+        {
+          "item": "advanced-jewel",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "recipe-212",
+      "recipeId": 212,
+      "menu": "legendary",
+      "name": "刺杀之剑",
+      "target": null,
+      "product": "sashimi",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 5
+        },
+        {
+          "item": "leather",
+          "quantity": 17
+        },
+        {
+          "item": "advanced-jewel",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "recipe-213",
+      "recipeId": 213,
+      "menu": "legendary",
+      "name": "防具撕裂者",
+      "target": null,
+      "product": "skull-breaker",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 6
+        },
+        {
+          "item": "leather",
+          "quantity": 17
+        },
+        {
+          "item": "advanced-jewel",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "recipe-214",
+      "recipeId": 214,
+      "menu": "legendary",
+      "name": "精钢弩",
+      "target": null,
+      "product": "hellfire",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 6
+        },
+        {
+          "item": "leather",
+          "quantity": 17
+        },
+        {
+          "item": "advanced-jewel",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "recipe-215",
+      "recipeId": 215,
+      "menu": "legendary",
+      "name": "天国之棒",
+      "target": null,
+      "product": "divine-staff",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 6
+        },
+        {
+          "item": "leather",
+          "quantity": 17
+        },
+        {
+          "item": "advanced-jewel",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "recipe-216",
+      "recipeId": 216,
+      "menu": "legendary",
+      "name": "小可爱耳朵",
+      "target": null,
+      "product": "perky-ears",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 3
+        },
+        {
+          "item": "magic-cloth",
+          "quantity": 16
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-217",
+      "recipeId": 217,
+      "menu": "legendary",
+      "name": "信念指环",
+      "target": null,
+      "product": "faith-loop",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 3
+        },
+        {
+          "item": "bloody-fur",
+          "quantity": 18
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-218",
+      "recipeId": 218,
+      "menu": "legendary",
+      "name": "阿尔卡纳的长袍",
+      "target": null,
+      "product": "arcana-s-robe",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 3
+        },
+        {
+          "item": "magic-cloth",
+          "quantity": 33
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-219",
+      "recipeId": 219,
+      "menu": "legendary",
+      "name": "魔之护手",
+      "target": null,
+      "product": "demon-bracers",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 3
+        },
+        {
+          "item": "magic-cloth",
+          "quantity": 17
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-220",
+      "recipeId": 220,
+      "menu": "legendary",
+      "name": "死亡铠甲",
+      "target": null,
+      "product": "death-mail",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 3
+        },
+        {
+          "item": "magic-cloth",
+          "quantity": 35
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-221",
+      "recipeId": 221,
+      "menu": "legendary",
+      "name": "魔力长靴",
+      "target": null,
+      "product": "charm-greaves",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 3
+        },
+        {
+          "item": "magic-cloth",
+          "quantity": 17
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-222",
+      "recipeId": 222,
+      "menu": "legendary",
+      "name": "繁荣之冠",
+      "target": null,
+      "product": "crown-of-prosperity",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 3
+        },
+        {
+          "item": "magic-cloth",
+          "quantity": 17
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "recipe-223",
+      "recipeId": 223,
+      "menu": "legendary",
+      "name": "嗜血的征服者",
+      "target": null,
+      "product": "blood-conqueror",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 3
+        },
+        {
+          "item": "magic-cloth",
+          "quantity": 36
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "recipe-224",
+      "recipeId": 224,
+      "menu": "legendary",
+      "name": "龙牙刀",
+      "target": null,
+      "product": "dragon-saber",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 7
+        },
+        {
+          "item": "leather",
+          "quantity": 21
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "recipe-225",
+      "recipeId": 225,
+      "menu": "legendary",
+      "name": "噩梦之棒",
+      "target": null,
+      "product": "staff-of-nightmares",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 7
+        },
+        {
+          "item": "leather",
+          "quantity": 21
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "recipe-226",
+      "recipeId": 226,
+      "menu": "legendary",
+      "name": "自动弩",
+      "target": null,
+      "product": "autoshooter",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 7
+        },
+        {
+          "item": "leather",
+          "quantity": 21
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "recipe-227",
+      "recipeId": 227,
+      "menu": "legendary",
+      "name": "精灵之弓",
+      "target": null,
+      "product": "elven-bow",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 7
+        },
+        {
+          "item": "leather",
+          "quantity": 21
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "recipe-228",
+      "recipeId": 228,
+      "menu": "legendary",
+      "name": "郞吉弩斯之矛",
+      "target": null,
+      "product": "lance-of-longinus",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 7
+        },
+        {
+          "item": "leather",
+          "quantity": 22
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "recipe-229",
+      "recipeId": 229,
+      "menu": "legendary",
+      "name": "灵魂毁灭者",
+      "target": null,
+      "product": "soul-destroyer",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 8
+        },
+        {
+          "item": "leather",
+          "quantity": 25
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-230",
+      "recipeId": 230,
+      "menu": "legendary",
+      "name": "世界树之枝",
+      "target": null,
+      "product": "yggdrasil-branch",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 8
+        },
+        {
+          "item": "leather",
+          "quantity": 25
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-231",
+      "recipeId": 231,
+      "menu": "legendary",
+      "name": "地狱引路者",
+      "target": null,
+      "product": "hell-guider",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 8
+        },
+        {
+          "item": "leather",
+          "quantity": 25
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-232",
+      "recipeId": 232,
+      "menu": "legendary",
+      "name": "死亡之弓",
+      "target": null,
+      "product": "death-wind",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 8
+        },
+        {
+          "item": "leather",
+          "quantity": 25
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-233",
+      "recipeId": 233,
+      "menu": "legendary",
+      "name": "东洋剑",
+      "target": null,
+      "product": "east-blade",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 8
+        },
+        {
+          "item": "leather",
+          "quantity": 25
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-234",
+      "recipeId": 234,
+      "menu": "legendary",
+      "name": "阿斯卡仑的魔剑",
+      "target": null,
+      "product": "ashcalon",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 8
+        },
+        {
+          "item": "leather",
+          "quantity": 25
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-235",
+      "recipeId": 235,
+      "menu": "legendary",
+      "name": "艾诺迪亚之弩",
+      "target": null,
+      "product": "inotia-fire",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 8
+        },
+        {
+          "item": "leather",
+          "quantity": 25
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-236",
+      "recipeId": 236,
+      "menu": "legendary",
+      "name": "战意之护手",
+      "target": null,
+      "product": "fighter-bracers",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 4
+        },
+        {
+          "item": "magic-cloth",
+          "quantity": 21
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-237",
+      "recipeId": 237,
+      "menu": "legendary",
+      "name": "金指环",
+      "target": null,
+      "product": "golden-ring",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 4
+        },
+        {
+          "item": "bloody-fur",
+          "quantity": 24
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-238",
+      "recipeId": 238,
+      "menu": "legendary",
+      "name": "漆黑之袍",
+      "target": null,
+      "product": "abyss-garb",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 4
+        },
+        {
+          "item": "magic-cloth",
+          "quantity": 43
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-239",
+      "recipeId": 239,
+      "menu": "legendary",
+      "name": "黑色制服",
+      "target": null,
+      "product": "black-uniform",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 4
+        },
+        {
+          "item": "magic-cloth",
+          "quantity": 44
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-240",
+      "recipeId": 240,
+      "menu": "legendary",
+      "name": "羽翼长靴",
+      "target": null,
+      "product": "wing-boots",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 4
+        },
+        {
+          "item": "magic-cloth",
+          "quantity": 44
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-241",
+      "recipeId": 241,
+      "menu": "legendary",
+      "name": "合金盾牌",
+      "target": null,
+      "product": "alloy-shield",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 4
+        },
+        {
+          "item": "magic-cloth",
+          "quantity": 44
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-242",
+      "recipeId": 242,
+      "menu": "legendary",
+      "name": "古代铠甲",
+      "target": null,
+      "product": "ancient-armor",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 4
+        },
+        {
+          "item": "magic-cloth",
+          "quantity": 45
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-243",
+      "recipeId": 243,
+      "menu": "legendary",
+      "name": "武士之头盔",
+      "target": null,
+      "product": "samurai-helmet",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 4
+        },
+        {
+          "item": "magic-cloth",
+          "quantity": 45
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 2
+        }
+      ]
+    },
+    {
+      "id": "recipe-244",
+      "recipeId": 244,
+      "menu": "legendary",
+      "name": "飞龙骑士的翅膀",
+      "target": null,
+      "product": "drake-wings",
+      "materials": [
+        {
+          "item": "mithril",
+          "quantity": 4
+        },
+        {
+          "item": "bloody-fur",
+          "quantity": 25
+        },
+        {
+          "item": "supreme-jewel",
+          "quantity": 2
+        }
+      ]
+    }
+  ]
+}
