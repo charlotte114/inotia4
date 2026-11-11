@@ -943,14 +943,25 @@ public partial class BagPanel : Control
         {
             var entryId = _learnConfirm!;
             _learnConfirm = null;
-            _selectedItem = null;
             try
             {
-                if (context.Bag.Get(entryId) is { } current) _itemResult = UseItem(context, current);
+                if (context.Bag.Get(entryId) is { } current)
+                {
+                    _itemResult = UseItem(context, current);
+                    _selectedItem = null;
+                }
             }
             catch (Exception error)
             {
-                GD.PushWarning($"学习失败：{error.Message}");
+                // 学不了（书是别的职业的、技能还没到普通上限、已满级）也要给一句话，
+                // 对应原版 35442「学习条件不足。」——书留在包里，选中状态不变。
+                _itemResult = new ItemResult
+                {
+                    Kind = ItemUseRules.Learn,
+                    Title = "学习技能",
+                    Message = error.Message,
+                    Item = context.Bag.Get(entryId)?.ItemId,
+                };
             }
 
             context.Changed?.Invoke();

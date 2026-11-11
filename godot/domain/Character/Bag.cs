@@ -900,6 +900,13 @@ public sealed class Bag
         }
 
         var learnedSkill = source.Skill ?? skill;
+        // 旧档里造的书可能还没附技能（新代码在进背包时就会掷），用的时候补一条。
+        if (use.Kind == ItemUseRules.Learn && learnedSkill is null)
+        {
+            learnedSkill = _rules?.RollLearnSkill();
+            source.Skill = learnedSkill;
+        }
+
         if (use.Kind == ItemUseRules.Learn &&
             (learnedSkill is null || !Catalog.ClassSkillsOf(ClassId).Contains(learnedSkill)))
             throw new InvalidOperationException("请选择本职业的技能");

@@ -223,6 +223,9 @@ public static class ItemDetailLines
         var lines = new List<string>();
         if (result is null) return lines;
 
+        // 结果语（「XX 提升至 N 级」「强化 +1」之类）放最前面，其余按明细列。
+        if (result.Message.Length > 0) lines.Add(result.Message);
+
         foreach (var reward in result.Rewards)
             lines.Add($"{catalog.Get(reward.Item).Name} × {reward.Quantity}");
         if (result.Skill is { } skillId) lines.Add($"技能：{skillName(skillId)}");
