@@ -8,9 +8,12 @@ public readonly record struct CraftingMaterialRow(
 public readonly record struct CraftingCostRow(
     float X, float Y, float Stride, float CoinWidth, float CoinHeight, UiPoint Digit, int TextSize);
 
-/// <summary>合成档位页签：两个按钮并排，标题在内容区正中。</summary>
+/// <summary>合成档位页签：五个按钮并排，标题在内容区正中。</summary>
 public readonly record struct CraftingTierRow(
     float X, float Y, float Width, float Height, float Stride, UiPoint Name, int NameSize);
+
+/// <summary>配方列表：左栏上部的一块滚动区，行高固定。</summary>
+public readonly record struct CraftingRecipeList(UiRect Area, float RowHeight, int TextSize);
 
 /// <summary>合成装备那一格：落点、尺寸、右侧的名称行与数值行。</summary>
 public readonly record struct CraftingTarget(
@@ -48,10 +51,21 @@ public static class CraftingLayouts
 
     public static readonly UiRect BagFrame = new(484f, 0f, 395f, 431f);
 
-    /// <summary>合成档位页签与顶上的名字。</summary>
+    /// <summary>
+    /// 菜单页签与顶上的名字。原来是两档（混沌／深渊混沌）并排，现在要放下
+    /// 药水／宝石／宝石孔／混沌／深渊混沌五档，所以按钮收窄到 176、间距 190、从 x=32 起。
+    /// 原版这五项的栏位没有反出来（见 SO_REVERSE.md §17.7），这一组是按现有版面推的。
+    /// </summary>
     public static readonly CraftingTierRow Tiers =
-        new(X: 320f, Y: 82f, Width: 184f, Height: 54f, Stride: 200f,
+        new(X: 32f, Y: 82f, Width: 176f, Height: 54f, Stride: 190f,
             Name: new UiPoint(512f, 25f), NameSize: 28);
+
+    /// <summary>
+    /// 配方列表：药水与宝石这两类一页有多条配方，列表占掉原本「合成目标格＋名称行」那块，
+    /// 三行可见、余下的滚。材料格与「组合」按钮的位置不变。
+    /// </summary>
+    public static readonly CraftingRecipeList Recipes =
+        new(Area: new UiRect(20f, 48f, 430f, 132f), RowHeight: 44f, TextSize: 20);
 
     /// <summary>合成目标格与它下面的名称行、数值行。</summary>
     public static readonly CraftingTarget Target = new(

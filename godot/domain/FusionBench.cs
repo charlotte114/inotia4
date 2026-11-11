@@ -1,0 +1,103 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Content;
+
+namespace Inotia4.Domain;
+
+/// <summary>
+/// 融合器的三类「固定产出」合成：药水、宝石、宝石孔。
+///
+/// 原版融合器有五个菜单页（<c>memorytext</c> 35290–35294）：药水合成、宝石强化、
+/// 宝石孔生成、混沌合成、传说装备。混沌那两类另有一套数值重掷规则，走
+/// <see cref="EquipmentCrafting"/>；传说装备需要「配方登录」，机制还没解开。
+/// 所以这里只接剩下三类，流程与原版一致：先核对 → 出报价 → 确认时复核 → 一次性提交。
+/// </summary>
+public sealed class FusionBench(FusionCatalog catalog, ItemCatalog items, Session session, Bag bag)
+{
+    public FusionCatalog Catalog => catalog;
+
+    public Bag Bag => bag;
+
+    /// <summary>某个菜单页的配方，按内容里的次序。</summary>
+    public IReadOnlyList<FusionRecipe> Recipes(string menu) => catalog.OfMenu(menu);
+
+    /// <summary>这件装备现在能不能拿来改；能就返回 <c>null</c>。</summary>
+    public string? TargetProblem(FusionRecipe recipe, string? target)
+    {
+        if (!recipe.NeedsTarget) return null;
+
+        if (target is null) return CraftingCatalog.Notice.Target;
+        var entry = bag.Get(target);
+        if (entry is null) return CraftingCatalog.Notice.Target;
+
+        var definition = items.Get(entry.ItemId);
+        if (entry.Numbers is null || definition.Equipment is null ||
+            definition.PriceKind is not ("weapon" or "armor"))
+            return CraftingCatalog.Notice.Incompatible;
+
+        // 宝石孔生成：孔已经开满就不能再开。上限取内容的「宝石孔数量」
+        // （首饰那一类是 0，也就是根本不能开孔）。
+        if (recipe.Menu == FusionCatalog.SocketMenu)
+        {
+            var limit = definition.Equipment.SocketCapacity;
+            if (limit <= 0 || entry.Numbers.Sockets >= limit) return CraftingCatalog.Notice.Max;
+        }
+
+        return null;
+    }
+
+    public FusionQuote Quote(string recipeId, string? target)
+    {
+        var recipe = catalog.Recipe(recipeId) ?? throw new FusionError(CraftingCatalog.Notice.Target);
+
+        if (TargetProblem(recipe, target) is { } problem) throw new FusionError(problem);
+
+        if (recipe.Materials.Any(material => bag.Count(material.Item) < material.Quantity))
+            throw new FusionError(CraftingCatalog.Notice.Materials);
+
+        // 改造类配方按目标装备的等级收费；固定产出类没有目标，费用为 0。
+        var cost = 0;
+        if (recipe.NeedsTarget && target is not null && bag.Get(target) is { } entry)
+            cost = items.Get(entry.ItemId).Level * recipe.CostPerLevel;
+
+        if (session.Money < cost) throw new FusionError(CraftingCatalog.Notice.Money);
+
+        return new FusionQuote(recipeId, recipe.NeedsTarget ? target : null, bag.Revision, cost);
+    }
+
+    /// <summary>
+    /// 提交：扣材料、给产物（或改造目标装备）包在一个事务里，中途失败整体回滚，
+    /// 不会留下「扣了材料没拿到东西」的半写状态。
+    /// </summary>
+    public void Commit(FusionQuote quote)
+    {
+        if (bag.Revision != quote.Revision) throw new FusionError(CraftingCatalog.Notice.Target);
+
+        // 复核：材料、金币、目标在这一刻仍然成立（确认框可能开了很久）。
+        var current = Quote(quote.RecipeId, quote.Target);
+        var recipe = catalog.Recipe(current.RecipeId)!;
+
+        session.Transaction(() =>
+        {
+            // 先动目标装备：它按报价时的背包版本校验，扣材料会把版本推走，
+            // 顺序反过来就会被自己的扣料动作判成「装备已变化」。
+            if (recipe.Product is { } product) bag.Add(product);
+            else if (current.Target is { } target) bag.ApplySocket(target, current.Revision);
+
+            foreach (var material in recipe.Materials) bag.Remove(material.Item, material.Quantity);
+
+            if (current.Cost > 0) session.SpendMoney(current.Cost);
+        });
+    }
+}
+
+/// <summary>融合器拒绝一次合成。带提示类别，界面按它取文案。</summary>
+public sealed class FusionError(string notice) : Exception("无法进行合成")
+{
+    public string Notice { get; } = notice;
+}
+
+/// <summary>一次融合的报价：配方、目标装备、背包版本、花费。</summary>
+public sealed record FusionQuote(string RecipeId, string? Target, int Revision, int Cost);

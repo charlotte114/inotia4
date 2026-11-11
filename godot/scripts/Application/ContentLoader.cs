@@ -45,6 +45,7 @@ public sealed class ContentLoader
 	private WardrobeCatalog? _wardrobe;
 	private CampaignContent? _campaign;
 	private CraftingCatalog? _crafting;
+	private FusionCatalog? _fusion;
 	private ShopCatalog? _shops;
 	private MenuPanelsCatalog? _menuPanels;
 	private ControlSkinCatalog? _controlSkin;
@@ -161,6 +162,31 @@ public sealed class ContentLoader
 			_crafting = CraftingCatalog.Parse(document.RootElement);
 			_crafting.Validate(Items);
 			return _crafting;
+		}
+	}
+
+	/// <summary>
+	/// 融合器配方表（69 条，五个菜单）。与 <see cref="Crafting"/> 是两份内容：
+	/// 那份是混沌两档的数值规则，这份是原版配方表的完整内容化结果。
+	/// </summary>
+	public FusionCatalog Fusion
+	{
+		get
+		{
+			if (_fusion is not null) return _fusion;
+
+			var path = ContentRoot.Resolve("content/fusion.json");
+			if (!File.Exists(path)) throw new FileNotFoundException("找不到内容文件：content/fusion.json", path);
+
+			using var document = JsonDocument.Parse(File.ReadAllText(path), new JsonDocumentOptions
+			{
+				AllowTrailingCommas = true,
+				CommentHandling = JsonCommentHandling.Skip,
+			});
+
+			_fusion = FusionCatalog.Parse(document.RootElement);
+			_fusion.Validate(Items);
+			return _fusion;
 		}
 	}
 

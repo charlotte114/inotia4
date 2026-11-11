@@ -4359,6 +4359,29 @@ public partial class WorldScene : Node2D
         await ToSignal(GetTree().CreateTimer(0.3), SceneTreeTimer.SignalName.Timeout);
         var opened = _craftPanel is { IsOpen: true };
         GD.Print($"[craftcheck] 合成台{(opened ? "已打开" : "没打开")}");
+
+        if (opened && _craftPanel is { } panel)
+        {
+            foreach (var (key, label) in panel.DebugTabs())
+                GD.Print($"[craftcheck] 页签 {key}（{label}）：{panel.DebugRecipeCount(key)} 条");
+
+            // 药水那一页应当一进来就有十条配方；选第一条按一次「组合」，
+            // 材料多半不够，正好验证「被拒的理由走提示横带」这条链路。
+            var picked = panel.DebugPickFirst(FusionCatalog.PotionMenu);
+            GD.Print($"[craftcheck] 药水页选中 {picked ?? "（没有配方）"}");
+            panel.Begin();
+            GD.Print($"[craftcheck] 组合按钮：{(panel.DebugMessage is { } text ? "提示「" + text.Replace("\n", "") + "」" : "直接出了确认框")}");
+
+            // 补足材料再走一遍完整链路：报价 → 确认 → 真的出货。
+            _bag.Add("leaf-of-life", 3);
+            panel.DebugPickFirst(FusionCatalog.PotionMenu);
+            panel.Begin();
+            GD.Print($"[craftcheck] 材料补足后：{(panel.DebugMessage is { } again ? "仍被拒「" + again.Replace("\n", "") + "」" : "出了确认框")}");
+            panel.Confirm();
+            GD.Print($"[craftcheck] 确认后：生命之叶 {_bag.Count("leaf-of-life")} 份、" +
+                     $"恢复药水（小）{_bag.Count("healing-potion-s")} 瓶");
+        }
+
         GetTree().Quit(opened ? 0 : 1);
     }
 
@@ -10055,12 +10078,16 @@ public partial class WorldScene : Node2D
             : actorId;
 
         var crafting = new EquipmentCrafting(_loader.Crafting, _loader.Items, _session, _bag);
+        // 融合器配方表与混沌两档并行：前者管药水／宝石／宝石孔，后者管混沌的数值重掷，
+        // 两者共用同一个背包，界面按页签在里面挑一条走。
+        var fusion = new FusionBench(_loader.Fusion, _loader.Items, _session, _bag);
         _craftPanel.Open(new CraftingPanelContext(crafting, _loader.Items, _loader.Stats, _loader.Shops,
             _loader.MenuPanels, _session, name, _classId, _loader.StoryClasses.NameOf(_classId),
             _session.PlayerLevel, _loader.StoryClasses.Names(), path => _heroLease.Texture(path),
-            Random.Shared.NextDouble, RefreshCharacterFromBag,
+            fusion, Random.Shared.NextDouble, RefreshCharacterFromBag,
             UiSound: name => _audio?.Ui(name)));
-        GD.Print($"[craft] {name}：{crafting.Catalog.Operations.Count} 档合成（金币 {_session.Money}）");
+        GD.Print($"[craft] {name}：{crafting.Catalog.Operations.Count} 档混沌 + " +
+                 $"{fusion.Catalog.Recipes.Length} 条配方（金币 {_session.Money}）");
     }
 
     /// <summary>把真实内容算出来的面板打到控制台，核对公式是否落地。</summary>

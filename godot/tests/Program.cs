@@ -2081,6 +2081,148 @@ run.Case("合成：装备不可合成、材料不足、金币不足各自拒绝�
         "非装备在深渊混沌那里同样先判不兼容");
 });
 
+run.Case("融合器：药水按配方出货、宝石三合一、宝石孔给装备加一格", () =>
+{
+    var items = new ItemCatalog
+    {
+        Items = new Dictionary<string, ItemDefinition>
+        {
+            ["sword"] = new()
+            {
+                Name = "长剑", Category = "equipment", Stackable = false, Level = 10,
+                PriceKind = "weapon", BasePrice = 100,
+                Equipment = new EquipmentSlotDefinition { Slot = "main-hand", SocketCapacity = 3 },
+            },
+            ["potion-s"] = new() { Name = "恢复药水（小）", Category = "consumable", Stackable = true },
+            ["leaf"] = new() { Name = "生命之叶", Category = "material", Stackable = true },
+            ["gem-1"] = new() { Name = "低级宝石", Category = "material", Kind = "gem", Stackable = false },
+            ["gem-2"] = new() { Name = "中级宝石", Category = "material", Kind = "gem", Stackable = false },
+            ["claw"] = new() { Name = "锋利脚爪", Category = "material", Stackable = true },
+        },
+    };
+    var stats = new CharacterStatsCatalog
+    {
+        Equipment = new Dictionary<string, EquipmentNumbers>
+        {
+            // 孔数上限 1，掷骰只会给 0 或 1 格；容量 3 留给「宝石孔生成」往上加。
+            ["sword"] = new() { Attack = 10, MagicPercent = [80, 90], EnhancementUses = [1, 3], SocketLimit = 1 },
+        },
+    };
+
+    var catalog = new FusionCatalog
+    {
+        Version = 1,
+        Menus = [new FusionMenu { Id = FusionCatalog.PotionMenu, Name = "药水合成" },
+                 new FusionMenu { Id = FusionCatalog.GemMenu, Name = "宝石强化" },
+                 new FusionMenu { Id = FusionCatalog.SocketMenu, Name = "宝石孔生成" }],
+        Recipes =
+        [
+            new FusionRecipe
+            {
+                Id = "recipe-potion", RecipeId = 178, Menu = FusionCatalog.PotionMenu, Name = "恢复药水（小）",
+                Product = "potion-s",
+                Materials = [new FusionMaterial { Item = "leaf", Quantity = 3 }],
+            },
+            new FusionRecipe
+            {
+                Id = "recipe-gem", RecipeId = 188, Menu = FusionCatalog.GemMenu, Name = "中级宝石",
+                Product = "gem-2",
+                Materials = [new FusionMaterial { Item = "gem-1", Quantity = 3 }],
+            },
+            new FusionRecipe
+            {
+                Id = "recipe-socket", RecipeId = 192, Menu = FusionCatalog.SocketMenu, Name = "宝石孔生成",
+                Target = FusionCatalog.EquipmentTarget,
+                Materials =
+                [
+                    new FusionMaterial { Item = "claw", Quantity = 8 },
+                    new FusionMaterial { Item = "gem-1", Quantity = 1 },
+                ],
+            },
+        ],
+    };
+    catalog.Validate(items);
+
+    var bag = new Bag(() => { }, items, "dark-knight",
+        rules: new EquipmentBagRules(stats, items, "dark-knight"));
+    var session = new Session { Bag = bag, Journal = new QuestJournal(new CampaignContent()) { Bag = bag } };
+    var bench = new FusionBench(catalog, items, session, bag);
+
+    // ── 药水：三片叶子换一瓶 ──
+    var missing = false;
+    try { bench.Quote("recipe-potion", null); }
+    catch (FusionError error) { missing = error.Notice == CraftingCatalog.Notice.Materials; }
+    run.True(missing, "材料不够要拦");
+
+    bag.Add("leaf", 3);
+    bench.Commit(bench.Quote("recipe-potion", null));
+    run.Equal(1, bag.Count("potion-s"), "产出一瓶药水");
+    run.Equal(0, bag.Count("leaf"), "材料扣掉");
+
+    // ── 宝石：三颗低级（各自独立的一件）换一颗中级 ──
+    bag.Add("gem-1", 3);
+    run.Equal(3, bag.Count("gem-1"), "三颗宝石是三条独立记录");
+    bench.Commit(bench.Quote("recipe-gem", null));
+    run.Equal(0, bag.Count("gem-1"), "三颗全扣");
+    run.Equal(1, bag.Count("gem-2"), "合成一颗中级");
+
+    // ── 宝石孔：只能对装备，加一格，开满就拒 ──
+    bag.Add("sword");
+    var sword = bag.Entries.First(entry => entry.ItemId == "sword").Id;
+    var potion = bag.Entries.First(entry => entry.ItemId == "potion-s").Id;
+    run.Equal(CraftingCatalog.Notice.Incompatible, bench.TargetProblem(catalog.Recipe("recipe-socket")!, potion),
+        "药水不能开孔");
+    run.Equal(CraftingCatalog.Notice.Target, bench.TargetProblem(catalog.Recipe("recipe-socket")!, null),
+        "没选目标要拦");
+
+    bag.Add("claw", 8);
+    bag.Add("gem-1", 1);
+    var before = bag.Get(sword)!.Numbers!.Sockets;
+    bench.Commit(bench.Quote("recipe-socket", sword));
+    run.Equal(before + 1, bag.Get(sword)!.Numbers!.Sockets, "多开一格");
+    run.Equal(0, bag.Count("claw"), "材料扣掉");
+
+    // 开到容量上限后就不能再开。
+    while (bag.Get(sword)!.Numbers!.Sockets < 3) bag.ApplySocket(sword, bag.Revision);
+    run.Equal(CraftingCatalog.Notice.Max, bench.TargetProblem(catalog.Recipe("recipe-socket")!, sword),
+        "孔开满就不让再开");
+});
+
+run.Case("融合器配方表：真实 fusion.json 能解析，五类齐全且与 crafting.json 不冲突", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "content", "fusion.json")));
+    var catalog = FusionCatalog.Parse(document.RootElement);
+
+    var items = JsonSerializer.Deserialize<ItemCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
+    catalog.Validate(items);
+
+    run.Equal(69, catalog.Recipes.Length, "69 条配方");
+    run.Equal(5, catalog.Menus.Length, "五个菜单");
+    run.Equal(10, catalog.OfMenu(FusionCatalog.PotionMenu).Count, "药水 10 条");
+    run.Equal(4, catalog.OfMenu(FusionCatalog.GemMenu).Count, "宝石 4 条");
+    run.Equal(1, catalog.OfMenu(FusionCatalog.SocketMenu).Count, "宝石孔 1 条");
+    run.Equal(2, catalog.OfMenu(FusionCatalog.ChaosMenu).Count, "混沌 2 条");
+    run.Equal(52, catalog.OfMenu(FusionCatalog.LegendaryMenu).Count, "传说装备 52 条");
+
+    // 混沌那两条与 crafting.json 是同一套材料，来自两张不同的表，必须仍然一致。
+    using var crafting = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "content", "crafting.json")));
+    var tiers = CraftingCatalog.Parse(crafting.RootElement);
+    foreach (var (recipeId, tier) in new[] { ("recipe-176", CraftingCatalog.ChaosTier),
+                                             ("recipe-177", CraftingCatalog.EpicChaosTier) })
+    {
+        var recipe = catalog.Recipe(recipeId)!;
+        var operation = tiers.Operations[tier];
+        run.Equal(operation.Materials.Length, recipe.Materials.Length, $"{tier} 材料样数一致");
+        foreach (var material in operation.Materials)
+            run.True(recipe.Materials.Any(entry => entry.Item == material.Item && entry.Quantity == material.Quantity),
+                $"{tier} 材料 {material.Item}×{material.Quantity} 两份内容一致");
+    }
+});
+
 run.Case("合成目录：真实 crafting.json 能解析并通过材料校验", () =>
 {
     var root = FindContentRoot();

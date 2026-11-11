@@ -27,6 +27,7 @@ public sealed record CraftingPanelContext(
     int Level,
     IReadOnlyDictionary<string, string> ClassNames,
     Func<string, Texture2D?> Texture,
+    FusionBench? Fusion = null,
     Func<double>? Random = null,
     Action? Changed = null,
     Action<string>? UiSound = null)
@@ -36,6 +37,9 @@ public sealed record CraftingPanelContext(
 
     /// <summary>提示键 → 文案（合成被拒的理由都从这里取）。</summary>
     public string Message(string key) => Panels.Message(key);
+
+    /// <summary>合成台用的背包。融合器与混沌两档共用同一个实例。</summary>
+    public Bag Bag => Fusion?.Bag ?? Crafting.Bag;
 }
 
 /// <summary>
@@ -79,7 +83,12 @@ public partial class CraftingPanel : Control
     /// <summary>弹层（原生提示横带）挂在画布上，铺满整屏；重画时单独释放。</summary>
     private Control? _modal;
 
-    private string _tier = CraftingCatalog.ChaosTier;
+    /// <summary>当前页签：混沌两档之一，或融合器的三个菜单之一。</summary>
+    private string _tab = CraftingCatalog.ChaosTier;
+
+    /// <summary>融合器配方 id（药水、宝石、宝石孔这三类用）。</summary>
+    private string? _recipe;
+
     private string? _target;
     private InventoryViewKind _filter = InventoryViewKind.All;
     private int _offset;
@@ -87,11 +96,34 @@ public partial class CraftingPanel : Control
     /// <summary>当前提示（合成被拒的理由）。有它时原生提示只有一个「确认」。</summary>
     private string? _message;
 
-    /// <summary>待确认的报价。有它时原生提示是「是／否」。</summary>
+    /// <summary>待确认的混沌报价。有它时原生提示是「是／否」。</summary>
     private CraftingQuote? _confirmation;
+
+    /// <summary>待确认的融合器报价。</summary>
+    private FusionQuote? _fusionConfirmation;
 
     /// <summary>提交中：原版用它挡住重入。</summary>
     private bool _committing;
+
+    /// <summary>当前页签是不是混沌那两档。</summary>
+    private bool IsChaosTab => _tab is CraftingCatalog.ChaosTier or CraftingCatalog.EpicChaosTier;
+
+    /// <summary>当前页签对应的融合器配方；混沌两档不走融合器，返回 <c>null</c>。</summary>
+    private FusionRecipe? RecipeOf(CraftingPanelContext context) =>
+        _recipe is null || context.Fusion is null ? null : context.Fusion.Catalog.Recipe(_recipe);
+
+    /// <summary>当前页签下，这件物品能不能当目标；能就返回 <c>null</c>。</summary>
+    private string? TargetProblemOf(CraftingPanelContext context, string? id)
+    {
+        if (IsChaosTab) return context.Crafting.TargetProblem(_tab, id);
+        if (RecipeOf(context) is { NeedsTarget: true } recipe && context.Fusion is { } bench)
+            return bench.TargetProblem(recipe, id);
+        return CraftingCatalog.Notice.Target;
+    }
+
+    /// <summary>当前页签要不要玩家先选一件装备。</summary>
+    private bool NeedsTargetOf(CraftingPanelContext context) =>
+        IsChaosTab || RecipeOf(context) is { NeedsTarget: true };
 
     // ── 拖动 ──────────────────────────────────────────────────────────────
 
@@ -171,17 +203,20 @@ public partial class CraftingPanel : Control
     public bool IsOpen => Visible;
 
     /// <summary>提示或确认框开着（对应原版 <c>modalOpen</c>）。</summary>
-    public bool ModalOpen => _message is not null || _confirmation is not null;
+    public bool ModalOpen =>
+        _message is not null || _confirmation is not null || _fusionConfirmation is not null;
 
     public void Open(CraftingPanelContext context)
     {
         _context = context;
-        _tier = CraftingCatalog.ChaosTier;
+        _tab = CraftingCatalog.ChaosTier;
+        _recipe = null;
         _target = null;
         _filter = InventoryViewKind.All;
         _offset = 0;
         _message = null;
         _confirmation = null;
+        _fusionConfirmation = null;
         _committing = false;
         CancelDrag();
         Visible = true;
@@ -211,12 +246,26 @@ public partial class CraftingPanel : Control
 
     // ── 动作（原版同名方法） ───────────────────────────────────────────────
 
-    /// <summary>切档：清掉目标，原版 <c>choose</c> 就是这样连带 <c>cancel()</c>。</summary>
-    public void Choose(string tier)
+    /// <summary>切页签：清掉目标与配方，原版 <c>choose</c> 就是这样连带 <c>cancel()</c>。</summary>
+    public void Choose(string tab)
     {
-        _tier = tier;
+        _tab = tab;
         _target = null;
+        _recipe = null;
+
+        // 只有一条配方的页签（宝石孔）直接选中，省一次点击。
+        if (_context?.Fusion is { } bench && !IsChaosTab && bench.Recipes(tab) is { Count: 1 } single)
+            _recipe = single[0].Id;
+
         Cancel();
+    }
+
+    /// <summary>选配方（药水、宝石那两类）。</summary>
+    public void Pick(string recipeId)
+    {
+        if (ModalOpen || _committing) return;
+        _recipe = recipeId;
+        Render();
     }
 
     /// <summary>选目标：先问能不能合成这一档，不能就把理由放进提示。</summary>
@@ -225,7 +274,11 @@ public partial class CraftingPanel : Control
         if (_context is not { } context) return;
         if (ModalOpen || _committing) return;
 
-        var problem = context.Crafting.TargetProblem(_tier, target);
+        // 药水、宝石两页是「选配方」而不是「选装备」，点背包格子不该弹「请选择道具」。
+        if (!NeedsTargetOf(context)) return;
+
+        var problem = TargetProblemOf(context, target);
+
         if (problem is not null) _message = context.Message(problem);
         else _target = target;
 
@@ -238,13 +291,31 @@ public partial class CraftingPanel : Control
         if (_context is not { } context) return;
         if (ModalOpen || _committing) return;
 
-        try
+        if (IsChaosTab)
         {
-            _confirmation = context.Crafting.Quote(_tier, _target);
+            try
+            {
+                _confirmation = context.Crafting.Quote(_tab, _target);
+            }
+            catch (CraftingError error)
+            {
+                _message = context.Message(error.Notice);
+            }
         }
-        catch (CraftingError error)
+        else if (context.Fusion is { } bench && RecipeOf(context) is { } recipe)
         {
-            _message = context.Message(error.Notice);
+            try
+            {
+                _fusionConfirmation = bench.Quote(recipe.Id, recipe.NeedsTarget ? _target : null);
+            }
+            catch (FusionError error)
+            {
+                _message = context.Message(error.Notice);
+            }
+        }
+        else
+        {
+            _message = context.Message(CraftingCatalog.Notice.Target);
         }
 
         Render();
@@ -258,22 +329,31 @@ public partial class CraftingPanel : Control
         if (_context is not { } context) return;
 
         var quote = _confirmation;
-        if (quote is null || _committing) return;
+        var fusion = _fusionConfirmation;
+        if ((quote is null && fusion is null) || _committing) return;
 
         _committing = true;
         _confirmation = null;
+        _fusionConfirmation = null;
         var target = _target;
         _target = null;
 
         var committed = false;
         try
         {
-            context.Crafting.Commit(quote, context.Random ?? Random.Shared.NextDouble);
+            if (quote is not null) context.Crafting.Commit(quote, context.Random ?? Random.Shared.NextDouble);
+            else context.Fusion!.Commit(fusion!);
+
             committed = true;
             // 原版合成面板把 `audio.ui('craft')` 挂在提交成功的回调上。
             context.UiSound?.Invoke("craft");
         }
         catch (CraftingError error)
+        {
+            _target = target;
+            _message = context.Message(error.Notice);
+        }
+        catch (FusionError error)
         {
             _target = target;
             _message = context.Message(error.Notice);
@@ -293,13 +373,14 @@ public partial class CraftingPanel : Control
     {
         _message = null;
         _confirmation = null;
+        _fusionConfirmation = null;
         Render();
     }
 
     /// <summary>调试用：按物品 id 选目标，与点格子走同一条判定。</summary>
     public bool SelectById(string id)
     {
-        if (_context?.Crafting.Bag.Get(id) is null) return false;
+        if (_context?.Bag.Get(id) is null) return false;
         Select(id);
         return _target == id;
     }
@@ -309,8 +390,8 @@ public partial class CraftingPanel : Control
     {
         if (_context is not { } context) return false;
 
-        foreach (var entry in context.Crafting.Bag.Entries)
-            if (context.Crafting.TargetProblem(_tier, entry.Id) is null)
+        foreach (var entry in context.Bag.Entries)
+            if (TargetProblemOf(context, entry.Id) is null)
             {
                 _target = entry.Id;
                 Render();
@@ -325,12 +406,12 @@ public partial class CraftingPanel : Control
     {
         if (_context is not { } context) return false;
 
-        foreach (var entry in context.Crafting.Bag.Entries)
-            if (context.Crafting.TargetProblem(_tier, entry.Id) is null)
+        foreach (var entry in context.Bag.Entries)
+            if (TargetProblemOf(context, entry.Id) is null)
             {
                 _target = entry.Id;
                 Begin();
-                return _confirmation is not null;
+                return _confirmation is not null || _fusionConfirmation is not null;
             }
 
         return false;
@@ -354,11 +435,11 @@ public partial class CraftingPanel : Control
         _drops.Clear();
 
         // 目标已经不在背包里（卖掉、用掉）就清掉，原版同样在重画入口做这一步。
-        if (_target is not null && context.Crafting.Bag.Entries.All(entry => entry.Id != _target))
+        if (_target is not null && context.Bag.Entries.All(entry => entry.Id != _target))
             _target = null;
 
         DrawFrames(context);
-        DrawTiers(context);
+        DrawTabs(context);
         DrawLeftColumn(context);
         DrawBag(context);
 
@@ -377,33 +458,98 @@ public partial class CraftingPanel : Control
     }
 
     /// <summary>
-    /// 顶上那行 NPC 名，与两个 184×54 的档位页签（选中档的亮图常亮）。
-    /// 这两样在原版是画在**整块 1024 画布**上的（<c>story-ui.ts</c> 里 <c>const v=this.surface</c>），
+    /// 顶上那行 NPC 名，与五个 176×54 的菜单页签（当前页的亮图常亮）。
+    /// 页签画在**整块 1024 画布**上（<c>story-ui.ts</c> 里 <c>const v=this.surface</c>），
     /// 不在内容块里，所以坐标是屏幕坐标，不随内容块那 32 像素的偏移走。
     /// </summary>
-    private void DrawTiers(CraftingPanelContext context)
+    private void DrawTabs(CraftingPanelContext context)
     {
         var tiers = CraftingLayouts.Tiers;
         PanelGfx.Centered(context.ActorName, tiers.Name.X - 300f, tiers.Name.Y, 600f, tiers.NameSize,
             Gold, _top);
 
-        var operations = context.Crafting.Catalog.Operations;
-        for (var index = 0; index < Tiers.Length; index += 1)
+        var tabs = Tabs(context);
+        for (var index = 0; index < tabs.Count; index += 1)
         {
-            var tier = Tiers[index];
-            if (!operations.TryGetValue(tier, out var operation)) continue;
-
+            var (key, label) = tabs[index];
             var button = PanelGfx.Hit(tiers.X + index * tiers.Stride, tiers.Y, tiers.Width, tiers.Height,
-                () => Choose(tier), _top);
-            PanelGfx.ButtonSkin(context.Texture, tiers.Width, tiers.Height, button, _tier == tier);
-            PanelGfx.CenteredAt(operation.Name, tiers.Width / 2f, tiers.Height / 2f, tiers.Width - 12f, 22,
+                () => Choose(key), _top);
+            PanelGfx.ButtonSkin(context.Texture, tiers.Width, tiers.Height, button, _tab == key);
+            PanelGfx.CenteredAt(label, tiers.Width / 2f, tiers.Height / 2f, tiers.Width - 12f, 22,
                 Gold, button);
         }
     }
 
+    /// <summary>
+    /// 页签清单：融合器的三个菜单（药水／宝石／宝石孔）在前，混沌两档在后。
+    /// 传说装备要有「配方登录」才出得来，机制没解开，所以暂时不列。
+    /// </summary>
+    private List<(string Key, string Label)> Tabs(CraftingPanelContext context)
+    {
+        var tabs = new List<(string Key, string Label)>();
+
+        if (context.Fusion is { } bench)
+            foreach (var menu in bench.Catalog.Menus)
+            {
+                if (menu.Id == FusionCatalog.ChaosMenu || menu.Id == FusionCatalog.LegendaryMenu) continue;
+                if (bench.Recipes(menu.Id).Count == 0) continue;
+                tabs.Add((menu.Id, menu.Name));
+            }
+
+        foreach (var tier in Tiers)
+            if (context.Crafting.Catalog.Operations.TryGetValue(tier, out var operation))
+                tabs.Add((tier, operation.Name));
+
+        return tabs;
+    }
+
     private void DrawLeftColumn(CraftingPanelContext context)
     {
-        var bag = context.Crafting.Bag;
+        if (IsChaosTab) DrawChaosColumn(context);
+        else DrawFusionColumn(context);
+    }
+
+    /// <summary>混沌两档：目标格、名称与数值、四样材料、花费、组合按钮。</summary>
+    private void DrawChaosColumn(CraftingPanelContext context)
+    {
+        DrawTargetBlock(context);
+
+        var operation = context.Crafting.Catalog.Operations.GetValueOrDefault(_tab);
+        if (operation is null) return;
+
+        DrawMaterials(context, operation.Materials
+            .Select(material => (material.Item, material.Quantity)).ToArray());
+
+        var entry = _target is null ? null : context.Bag.Get(_target);
+        var cost = entry is null ? 0 : context.Items.Get(entry.ItemId).Level * operation.CostPerLevel;
+        DrawCost(context, cost);
+        DrawCraftButton(context);
+    }
+
+    /// <summary>融合器的三类：药水与宝石走配方列表，宝石孔走目标格。</summary>
+    private void DrawFusionColumn(CraftingPanelContext context)
+    {
+        if (context.Fusion is not { } bench) return;
+        if (RecipeOf(context) is not { } recipe) return;
+
+        if (recipe.NeedsTarget) DrawTargetBlock(context);
+        else DrawRecipeList(context, bench);
+
+        DrawMaterials(context, recipe.Materials
+            .Select(material => (material.Item, material.Quantity)).ToArray());
+
+        var entry = _target is null ? null : bench.Bag.Get(_target);
+        var cost = recipe.NeedsTarget && entry is not null
+            ? context.Items.Get(entry.ItemId).Level * recipe.CostPerLevel
+            : 0;
+        DrawCost(context, cost);
+        DrawCraftButton(context);
+    }
+
+    /// <summary>要选装备的那两块（混沌、宝石孔）共用：目标格、名称行、数值行。</summary>
+    private void DrawTargetBlock(CraftingPanelContext context)
+    {
+        var bag = context.Bag;
         var target = CraftingLayouts.Target;
         var entry = _target is null ? null : bag.Get(_target);
         var item = entry is null ? null : context.Items.Items.GetValueOrDefault(entry.ItemId);
@@ -421,60 +567,110 @@ public partial class CraftingPanel : Control
             PanelGfx.Image(context.Texture, item.Icon, 5f, 5f, 64f, 64f, slot);
         _drops.Add(new DropTarget { Node = slot, Craft = true });
 
-        if (item is not null && entry is not null)
+        if (item is null || entry is null) return;
+
+        var numbers = context.Stats.Equipment.GetValueOrDefault(entry.ItemId);
+        var body = ItemDetailLines.Build(item, entry, numbers, context.Stats, context.Shops.Grades,
+            new DescriptionMember(context.ClassId, context.Level), context.ClassNames);
+        PanelGfx.Centered(body.Title, target.Name.X - target.TextWidth / 2f, target.Name.Y,
+            target.TextWidth, target.NameSize, body.Color is null ? White : new Color(body.Color), _content);
+
+        if (numbers is null) return;
+
+        var power = EquipmentPowerCalculator.Power(numbers, entry);
+        var text = item.PriceKind == "weapon"
+            ? $"等级 {ChaosEquipment.EquipmentLevel(item.Level, entry)}　" +
+              $"物理攻击 {power.Attack}　魔法攻击 {power.MagicAttack}"
+            : $"等级 {ChaosEquipment.EquipmentLevel(item.Level, entry)}　防御力 {power.Defense}";
+        PanelGfx.Centered(text, target.Power.X - target.TextWidth / 2f, target.Power.Y,
+            target.TextWidth, target.PowerSize, AreaColor, _content);
+    }
+
+    /// <summary>
+    /// 配方列表：一行一条，选中那条高亮；材料凑不齐的行把名字压暗，和材料格上的红字同口径。
+    /// 列表占掉原本「目标格＋名称行」那块，材料格与按钮不动。
+    /// </summary>
+    private void DrawRecipeList(CraftingPanelContext context, FusionBench bench)
+    {
+        var layout = CraftingLayouts.Recipes;
+        var recipes = bench.Recipes(_tab);
+        var area = layout.Area;
+
+        var scroll = new ScrollContainer
         {
-            var numbers = context.Stats.Equipment.GetValueOrDefault(entry.ItemId);
-            var body = ItemDetailLines.Build(item, entry, numbers, context.Stats, context.Shops.Grades,
-                new DescriptionMember(context.ClassId, context.Level), context.ClassNames);
-            PanelGfx.Centered(body.Title, target.Name.X - target.TextWidth / 2f, target.Name.Y,
-                target.TextWidth, target.NameSize, body.Color is null ? White : new Color(body.Color), _content);
+            Position = new Vector2(area.X, area.Y),
+            Size = new Vector2(area.Width, area.Height),
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            VerticalScrollMode = ScrollContainer.ScrollMode.ShowNever,
+            ClipContents = true,
+        };
+        scroll.AddThemeStyleboxOverride("panel", PanelGfx.EmptyStyle());
+        _content.AddChild(scroll);
 
-            if (numbers is not null)
-            {
-                var power = EquipmentPowerCalculator.Power(numbers, entry);
-                var text = item.PriceKind == "weapon"
-                    ? $"等级 {ChaosEquipment.EquipmentLevel(item.Level, entry)}　" +
-                      $"物理攻击 {power.Attack}　魔法攻击 {power.MagicAttack}"
-                    : $"等级 {ChaosEquipment.EquipmentLevel(item.Level, entry)}　防御力 {power.Defense}";
-                PanelGfx.Centered(text, target.Power.X - target.TextWidth / 2f, target.Power.Y,
-                    target.TextWidth, target.PowerSize, AreaColor, _content);
-            }
-        }
-
-        var operation = context.Crafting.Catalog.Operations.GetValueOrDefault(_tier);
-        if (operation is null) return;
-
-        // 四个材料格：数量在格心下方，不够时标红。
-        var materials = CraftingLayouts.Materials;
-        for (var index = 0; index < operation.Materials.Length; index += 1)
+        var list = new Control
         {
-            var material = operation.Materials[index];
-            var x = materials.X + index * materials.Stride;
-            var available = bag.Count(material.Item);
-            var definition = context.Items.Items.GetValueOrDefault(material.Item);
+            CustomMinimumSize = new Vector2(area.Width, recipes.Count * layout.RowHeight),
+            Size = new Vector2(area.Width, recipes.Count * layout.RowHeight),
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        scroll.AddChild(list);
 
-            PanelGfx.Image(context.Texture, context.Asset("inventory-slot"), x, materials.Y,
-                materials.SlotSize, materials.SlotSize, _content);
-            PanelGfx.Image(context.Texture, definition?.Icon, x + materials.Icon.X,
-                materials.Y + materials.Icon.Y, materials.Icon.Size, materials.Icon.Size, _content);
-            PanelGfx.Centered($"{available}/{material.Quantity}", x, materials.Count.Y, materials.SlotSize,
-                materials.TextSize, available < material.Quantity ? Short : AreaColor, _content);
+        for (var index = 0; index < recipes.Count; index += 1)
+        {
+            var recipe = recipes[index];
+            var y = index * layout.RowHeight;
+            var ready = recipe.Materials.All(material => bench.Bag.Count(material.Item) >= material.Quantity);
+
+            var row = PanelGfx.Hit(0f, y, area.Width, layout.RowHeight, () => Pick(recipe.Id), list);
+
+            // 选中那条用亮色，材料不齐的用红色（与材料格上的红字同口径），其余是区域色。
+            var color = recipe.Id == _recipe ? Gold : ready ? AreaColor : Short;
+            PanelGfx.Text(recipe.Name, 12f, (layout.RowHeight - layout.TextSize) / 2f, layout.TextSize,
+                color, row);
         }
+    }
 
-        // 花费：装备等级 × 每级费用，拆成金／银／铜三枚币。
-        var cost = CraftingLayouts.Cost;
-        var coins = MoneyDisplay.SplitMoney(item is null ? 0 : item.Level * operation.CostPerLevel);
+    /// <summary>材料格：数量在格心下方，不够时标红。</summary>
+    private void DrawMaterials(CraftingPanelContext context, (string Item, int Quantity)[] materials)
+    {
+        var bag = context.Bag;
+        var layout = CraftingLayouts.Materials;
+
+        for (var index = 0; index < materials.Length; index += 1)
+        {
+            var (item, quantity) = materials[index];
+            var x = layout.X + index * layout.Stride;
+            var available = bag.Count(item);
+            var definition = context.Items.Items.GetValueOrDefault(item);
+
+            PanelGfx.Image(context.Texture, context.Asset("inventory-slot"), x, layout.Y,
+                layout.SlotSize, layout.SlotSize, _content);
+            PanelGfx.Image(context.Texture, definition?.Icon, x + layout.Icon.X,
+                layout.Y + layout.Icon.Y, layout.Icon.Size, layout.Icon.Size, _content);
+            PanelGfx.Centered($"{available}/{quantity}", x, layout.Count.Y, layout.SlotSize,
+                layout.TextSize, available < quantity ? Short : AreaColor, _content);
+        }
+    }
+
+    /// <summary>花费：拆成金／银／铜三枚币。</summary>
+    private void DrawCost(CraftingPanelContext context, int cost)
+    {
+        var layout = CraftingLayouts.Cost;
+        var coins = MoneyDisplay.SplitMoney(cost);
         var units = new (string Key, int Amount)[] { ("gold", coins.Gold), ("silver", coins.Silver), ("copper", coins.Copper) };
         for (var index = 0; index < units.Length; index += 1)
         {
-            var x = cost.X + index * cost.Stride;
-            PanelGfx.Image(context.Texture, context.Asset($"craft-money-{units[index].Key}"), x, cost.Y,
-                cost.CoinWidth, cost.CoinHeight, _content);
-            PanelGfx.Text(units[index].Amount.ToString(), x + cost.Digit.X, cost.Y + cost.Digit.Y,
-                cost.TextSize, White, _content);
+            var x = layout.X + index * layout.Stride;
+            PanelGfx.Image(context.Texture, context.Asset($"craft-money-{units[index].Key}"), x, layout.Y,
+                layout.CoinWidth, layout.CoinHeight, _content);
+            PanelGfx.Text(units[index].Amount.ToString(), x + layout.Digit.X, layout.Y + layout.Digit.Y,
+                layout.TextSize, White, _content);
         }
+    }
 
-        // 「组合」：原版那张 229×82 的专用按钮图按原始尺寸盖在 205×62 的命中区上。
+    /// <summary>「组合」：原版那张 229×82 的专用按钮图按原始尺寸盖在 205×62 的命中区上。</summary>
+    private void DrawCraftButton(CraftingPanelContext context)
+    {
         var box = CraftingLayouts.CraftButton;
         PanelGfx.NativeImageButton(context.Texture, context.Asset, "craft-button", box.X, box.Y, box.Width,
             box.Height, Begin, _content);
@@ -483,7 +679,7 @@ public partial class CraftingPanel : Control
     /// <summary>右栏：背包网格（四列，按侧边分类筛）、分类列、金额。版面直接借背包页的那一套。</summary>
     private void DrawBag(CraftingPanelContext context)
     {
-        var bag = context.Crafting.Bag;
+        var bag = context.Bag;
         var layout = BagLayouts.Create();
         var grid = layout.Grid;
         var cells = CellsOf(bag, _filter);
@@ -641,7 +837,7 @@ public partial class CraftingPanel : Control
         var message = _message ?? context.Message("craft-confirm");
         PanelGfx.NativeMessage(context.Texture, context.Asset, message,
             accept: _message is not null ? Cancel : Confirm,
-            cancel: _confirmation is not null ? Cancel : null,
+            cancel: _confirmation is not null || _fusionConfirmation is not null ? Cancel : null,
             parent: modal);
     }
 
@@ -699,7 +895,7 @@ public partial class CraftingPanel : Control
     private void ActivateDrag(DragState drag, Vector2 pointer)
     {
         if (_context is not { } context) return;
-        if (context.Crafting.Bag.Get(drag.EntryId) is not { } entry) { CancelDrag(); return; }
+        if (context.Bag.Get(drag.EntryId) is not { } entry) { CancelDrag(); return; }
 
         drag.Active = true;
         Render();
@@ -746,7 +942,7 @@ public partial class CraftingPanel : Control
 
         if (target.Cell is { } cell && target.View is { } view)
         {
-            context.Crafting.Bag.PlaceInCell(entryId, view, cell);
+            context.Bag.PlaceInCell(entryId, view, cell);
             context.Changed?.Invoke();
             Render();
         }
@@ -774,4 +970,30 @@ public partial class CraftingPanel : Control
         EndDrag(slot.Node.GetGlobalRect().GetCenter());
         return _target == entryId;
     }
+
+    /// <summary>调试用：当前页签清单（键、标题），核对是不是五档。</summary>
+    public List<(string Key, string Label)> DebugTabs() =>
+        _context is { } context ? Tabs(context) : [];
+
+    /// <summary>调试用：某个页签下的配方条数。</summary>
+    public int DebugRecipeCount(string tab)
+    {
+        if (_context?.Fusion is not { } bench) return 0;
+        if (tab is CraftingCatalog.ChaosTier or CraftingCatalog.EpicChaosTier) return 1;
+        return bench.Recipes(tab).Count;
+    }
+
+    /// <summary>调试用：切到某个页签并选中它第一条配方，返回选中的配方 id。</summary>
+    public string? DebugPickFirst(string tab)
+    {
+        Choose(tab);
+        if (_context?.Fusion is not { } bench) return null;
+        var first = bench.Recipes(tab).FirstOrDefault();
+        if (first is null) return null;
+        Pick(first.Id);
+        return _recipe;
+    }
+
+    /// <summary>调试用：当前提示文案（没有就是 <c>null</c>）。</summary>
+    public string? DebugMessage => _message;
 }

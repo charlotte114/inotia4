@@ -849,6 +849,25 @@ public sealed class Bag
         Notify();
     }
 
+    /// <summary>
+    /// 宝石孔生成：在原装备实例上多开一格，其余数值、格位、宝石都不动。
+    /// 上限取装备的 <c>socketLimit</c>，与掷骰时判孔数上限是同一个字段。
+    /// </summary>
+    public void ApplySocket(string id, int expectedRevision)
+    {
+        if (Revision != expectedRevision || !_instances.TryGetValue(id, out var entry) || entry.Numbers is null ||
+            CellOf(id) < 0)
+            throw new InvalidOperationException("合成装备已变化");
+
+        var definition = Catalog.Get(entry.ItemId);
+        if (definition.Equipment is null || definition.PriceKind is not ("weapon" or "armor") ||
+            entry.Numbers.Sockets >= definition.Equipment.SocketCapacity)
+            throw new InvalidOperationException("合成装备已变化");
+
+        entry.Numbers.Sockets += 1;
+        Notify();
+    }
+
     // ── 使用 ───────────────────────────────────────────────────────────────
 
     public ItemResult Use(string id, string? target = null, string? skill = null, Func<double>? random = null)
