@@ -11335,6 +11335,49 @@ run.Case("旅馆休息与灵魂治疗：回满、复活都只改队伍状态", (
     run.Equal(0, party.ReviveFallen(50), "没有倒下的人就什么都不做");
 });
 
+run.Case("招募事实：用徽章招到人，recruit 目标就记数（勇士徽章那条主线）", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    // 极简战役：只有一个 recruit 目标，口径和 quest-168「勇士徽章」一致（目标写物品 id）。
+    const string json = """
+    {
+      "scripts": {},
+      "quests": [
+        { "id": "q-recruit", "title": "勇士徽章", "completion": "all",
+          "goals": [ { "id": "objective", "kind": "recruit",
+                       "target": "shadow-mercenary-emblem", "quantity": 1 } ] }
+      ]
+    }
+    """;
+
+    var campaign = JsonSerializer.Deserialize<CampaignContent>(json)!;
+    var stats = ReadStats(root);
+    var items = JsonSerializer.Deserialize<ItemCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
+    var companions = JsonSerializer.Deserialize<CompanionCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "companions.json")))!;
+    var hero = new BattleCharacter("dark-knight", stats, items);
+    var journal = new QuestJournal(campaign) { Bag = hero.Bag };
+    var tracker = new QuestTracker(campaign, journal);
+    // 世界侧就是这么接的：名册招到人 → 任务簿收一条事实。
+    var party = new PartyRoster(hero, stats, items, companions, () => { },
+        onRecruited: (itemId, _) => tracker.ReportRecruit(itemId));
+
+    journal.Accept("q-recruit", "script");
+    hero.Bag.Add("shadow-mercenary-emblem");
+    var emblem = hero.Bag.Entries.Last(entry => entry.ItemId == "shadow-mercenary-emblem");
+    run.Equal(0, tracker.CountOf("q-recruit", "objective"), "还没招人，目标不该动");
+
+    var (member, _) = party.Recruit(emblem.Id, () => 0.5);
+
+    run.Equal(1, tracker.CountOf("q-recruit", "objective"), "招到人记一次");
+    run.Equal(QuestStatus.Ready, journal.StatusOf("q-recruit"), "任务转可交付");
+    run.Equal(0, hero.Bag.Count("shadow-mercenary-emblem"), "徽章用掉了");
+    run.True(party.Get(member.Id) is not null, "人进了名册");
+});
+
 return run.Report();
 
 /// <summary>被动修正的比对口径必须和基准脚本一致：只取该运算种类真正用到的操作数。</summary>

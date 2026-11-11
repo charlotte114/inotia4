@@ -9546,7 +9546,7 @@ public partial class WorldScene : Node2D
         // 队伍名册（原版 session.party）：十八格佣兵、两个上阵位、佣兵团技能。
         // 招募中途失败要把整份会话（背包、名册、金币）回滚，所以把事务入口一起交给它。
         _party = new PartyRoster(_hero, _loader.Stats, _loader.Items, _loader.Companions,
-            () => { }, transaction: action => action());
+            () => { }, onRecruited: ReportRecruit, transaction: action => action());
         _session.Party = _party;
 
         // 技能进度直接读角色卡：技能点、等级、背包都在那一份上（原版 StorySkillProgression(hero, catalog)）。
@@ -9555,6 +9555,19 @@ public partial class WorldScene : Node2D
         _session.Skills = _skills;
 
         _panel = _hero.Panel;
+    }
+
+    /// <summary>
+    /// 招募成功的事实上报。原版的 <c>recruit</c> 目标按**物品 id** 计数——用「教团勇士徽章」
+    /// 召到一个勇士就算完成，不看招到的是谁。以前这条线是断的：名册把人加进来了，
+    /// 任务簿却没收到事实，「勇士徽章」这条主线会永远停在半路。
+    /// </summary>
+    private void ReportRecruit(string itemId, string memberId)
+    {
+        GD.Print($"[party] 招募 {memberId}（{itemId}）");
+        if (_tracker is null) return;
+        foreach (var questId in _tracker.ReportRecruit(itemId))
+            GD.Print($"[quest] {questId} 目标达成，可以回去了");
     }
 
     /// <summary>

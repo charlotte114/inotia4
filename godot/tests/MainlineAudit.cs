@@ -2,6 +2,7 @@ using System.Text.Json;
 using Inotia4.Domain;
 using Inotia4.Domain.Character;
 using Inotia4.Domain.Content;
+using Inotia4.Domain.Party;
 using Inotia4.Domain.Story;
 using Inotia4.Domain.World;
 
@@ -23,6 +24,7 @@ internal sealed class MainlineAudit
     private readonly CampaignContent _campaign;
     private readonly QuestJournal _journal;
     private readonly Bag _bag;
+    private readonly PartyRoster _party;
     private readonly Session _session = new();
     private readonly QuestTracker _tracker;
     private readonly StoryDirector _story;
@@ -31,32 +33,56 @@ internal sealed class MainlineAudit
     /// <summary>真正被接上过的任务（进过进行中／可交付），用来区分「规则走不通」与「走不到触发点」。</summary>
     private readonly HashSet<string> _touched = [];
 
-    private MainlineAudit(CampaignContent campaign, ItemCatalog items)
+    private MainlineAudit(CampaignContent campaign, ItemCatalog items, CharacterStatsCatalog stats,
+        CompanionCatalog companions)
     {
         _campaign = campaign;
-        _bag = new Bag(() => { }, items);
+        // 走查用主角自己的背包：任务物品、招募徽章、交付物都落在同一份账上。
+        var hero = new BattleCharacter("dark-knight", stats, items);
+        _bag = hero.Bag;
         // 走查用真实任务簿：可见条件、运行池、物品目标都按原版规则走。
         _journal = new QuestJournal(campaign) { Bag = _bag, Session = _session };
+        // 剧本命令是按批执行的，执行前会拍一份会话快照好回滚；快照要求会话挂上任务簿与背包。
+        _session.Bag = _bag;
+        _session.Journal = _journal;
         _tracker = new QuestTracker(campaign, journal: _journal);
+        // 名册与游戏里同一条招募入口：招到人就把事实报给任务簿（「勇士徽章」靠这条推进）。
+        _party = new PartyRoster(hero, stats, items, companions, () => { },
+            onRecruited: (itemId, _) => _tracker.ReportRecruit(itemId));
         _story = new StoryDirector(campaign, _journal, _bag, _session, new TravelSink(_session));
     }
 
     public static int Run(string contentRoot)
     {
-        var options = new JsonSerializerOptions { AllowTrailingCommas = true };
+        var options = ContentJson();
         var campaign = JsonSerializer.Deserialize<CampaignContent>(
             File.ReadAllText(Path.Combine(contentRoot, "content", "campaign.json")), options)!;
         var items = JsonSerializer.Deserialize<ItemCatalog>(
             File.ReadAllText(Path.Combine(contentRoot, "content", "items.json")), options)!;
+        var stats = JsonSerializer.Deserialize<CharacterStatsCatalog>(
+            File.ReadAllText(Path.Combine(contentRoot, "content", "character-stats.json")), options)!;
+        var companions = JsonSerializer.Deserialize<CompanionCatalog>(
+            File.ReadAllText(Path.Combine(contentRoot, "content", "companions.json")), options)!;
         DropsParse(items, contentRoot);
 
-        return new MainlineAudit(campaign, items).Walk();
+        return new MainlineAudit(campaign, items, stats, companions).Walk();
+    }
+
+    /// <summary>
+    /// 和 <c>ContentLoader</c> 同一套 JSON 口径：<c>battle.json</c> 的 <c>action</c> 是联合类型，
+    /// 不登记转换器就反序列化不了（技能事件 SkillEvent 是抽象类型）。
+    /// </summary>
+    private static JsonSerializerOptions ContentJson()
+    {
+        var options = new JsonSerializerOptions { AllowTrailingCommas = true };
+        Inotia4.Domain.Combat.SkillActionJson.Configure(options);
+        return options;
     }
 
     /// <summary>掉落目录走真实文件校验：550 个敌人的掉率表，错一条都不许过。</summary>
     private static void DropsParse(ItemCatalog items, string contentRoot)
     {
-        var options = new JsonSerializerOptions { AllowTrailingCommas = true };
+        var options = ContentJson();
         var drops = JsonDocument.Parse(
             File.ReadAllText(Path.Combine(contentRoot, "content", "drops.json")),
             new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
@@ -303,8 +329,23 @@ internal sealed class MainlineAudit
                     break;
 
                 case "recruit":
-                    // 招募要伙伴加入系统；现在只有事实入口，没有把目标变成伙伴的那一步。
-                    return "招募目标还没有伙伴加入系统";
+                    // 招募目标写的是物品 id：把徽章放进背包，走名册的正式招募入口。
+                    // 和背包页「使用」是同一条路，名册成功后会自己把事实报给任务簿。
+                    try
+                    {
+                        while (_tracker.CountOf(quest.Id, goal.Id) < goal.Quantity)
+                        {
+                            if (_bag.Count(goal.Target) == 0) _bag.Add(goal.Target);
+                            var emblem = _bag.Entries.Last(entry => entry.ItemId == goal.Target);
+                            _party.Recruit(emblem.Id);
+                        }
+                    }
+                    catch (InvalidOperationException error)
+                    {
+                        return $"招募走不通：{error.Message}";
+                    }
+
+                    break;
 
                 default:
                     return $"目标类型 {goal.Kind} 没有进度上报入口";
