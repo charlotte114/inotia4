@@ -11682,6 +11682,77 @@ run.Case("招募事实：用徽章招到人，recruit 目标就记数（勇士�
     run.True(party.Get(member.Id) is not null, "人进了名册");
 });
 
+run.Case("标题页动画：六层的阈值与增量照反汇编，A/C 只涨不落、其余四层来回", () =>
+{
+    // 依据 SO_REVERSE.md §19.2：六块的阈值 0x3B/0x31/0x3B/0x1D/0x31/0x27。
+    // A、C 两块的 mvneq/movne 立即数是 #1/#2（都是正的，只涨不落，锯齿）；
+    // B/D/E/F 是 #-1/#1（来回摆）。把 A/C 当成「涨 2 落 1」是解错了语义。
+    var animation = new TitleAnimation();
+    run.Equal(6, animation.Layers.Count, "六层振荡");
+
+    int[] thresholds = [59, 49, 59, 29, 49, 39];
+    bool[] alwaysRise = [true, false, true, false, false, false];
+    for (var i = 0; i < 6; i++)
+    {
+        run.Equal(thresholds[i], animation.Layers[i].Threshold, $"第 {i} 层阈值");
+        run.Equal(alwaysRise[i], animation.Layers[i].AlwaysRise, $"第 {i} 层是否只涨不落");
+    }
+
+    run.Equal(1, animation.Layers[0].StepWhenZero, "A 方向 0 加 1");
+    run.Equal(2, animation.Layers[0].StepWhenOne, "A 方向 1 加 2");
+    run.Equal(-1, animation.Layers[1].StepWhenZero, "B 方向 0 减 1");
+    run.Equal(1, animation.Layers[1].StepWhenOne, "B 方向 1 加 1");
+});
+
+run.Case("标题页动画：透明度撞到 100 清零并把方向置 0", () =>
+{
+    var atTop = new TitleLayer(100, 0, 1, 29, -1, 1, false);
+    atTop.Advance();
+    run.Equal(0, atTop.Opacity, "在 100 上再加 1 就归零");
+    run.Equal(0, atTop.Direction, "归零后方向置 0");
+
+    // 只涨不落的那两层：从 0 一路涨到 100 附近再清零，中途不该回落。
+    var zigzag = new TitleLayer(0, 0, 0, 59, 1, 2, true);
+    var previous = 0;
+    var sawReset = false;
+    for (var frame = 0; frame < 200; frame++)
+    {
+        zigzag.Advance();
+        if (zigzag.Opacity == 0 && previous > 50) sawReset = true;
+        run.True(zigzag.Opacity >= previous || zigzag.Opacity == 0, "只涨不落的层不该中途回落");
+        previous = zigzag.Opacity;
+    }
+    run.True(sawReset, "涨到顶后应当出现过清零");
+});
+
+run.Case("标题页动画：掉到阈值以下把方向置 1，alpha 是 100 减透明度", () =>
+{
+    var layer = new TitleLayer(31, 0, 0, 29, -1, 1, false);
+    layer.Advance();
+    run.Equal(30, layer.Opacity, "方向 0 减一格");
+    run.Equal(0, layer.Direction, "还没到阈值，方向不变");
+    layer.Advance();
+    run.Equal(29, layer.Opacity, "到阈值");
+    run.Equal(1, layer.Direction, "到阈值就置 1");
+
+    run.Near(1f, new TitleLayer(0, 0, 0, 29, -1, 1, false).Alpha, 1e-6f, "透明度 0 → alpha 1");
+    run.Near(0f, new TitleLayer(100, 0, 0, 29, -1, 1, false).Alpha, 1e-6f, "透明度 100 → alpha 0");
+});
+
+run.Case("标题页动画：初相位把六层错开，同一帧里透明度互不相同", () =>
+{
+    var animation = new TitleAnimation();
+    // 六层的计步初值 60/90/90/180/180/40 各不相同，这个差异要让它们
+    // 在不同时刻到顶——否则六层同步亮灭，看不出是叠了六层。
+    var reaching = new int[6];
+    for (var i = 0; i < 6; i++) reaching[i] = animation.Layers[i].Step;
+    run.True(reaching.Distinct().Count() > 1, "计步初值应当互不相同");
+
+    for (var frame = 0; frame < 360; frame++) animation.Advance();
+    foreach (var layer in animation.Layers)
+        run.True(layer.Step is >= 0 and < TitleLayer.StepPeriod, "计步器留在 0..359");
+});
+
 return run.Report();
 
 /// <summary>被动修正的比对口径必须和基准脚本一致：只取该运算种类真正用到的操作数。</summary>

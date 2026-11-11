@@ -85,14 +85,13 @@ public partial class TitleScene : Control
         _audio.EnterMenu();
         PanelGfx.UiSound = name => _audio?.Ui(name);
 
-        // 背景：盖满窗口的 cover 缩放（原版 backdrop 的 factor = max 两轴比）。
-        var backdrop = new TextureRect
+        // 背景：原版是「两层图集 + 六层振荡烟雾」的叠层（见 SO_REVERSE.md §19），
+        // 不是一张静态图。TitleBackdrop 负责魔法阵与烟雾，固定元素（logo、副标题）
+        // 仍由本类按设计坐标画。
+        var backdrop = new TitleBackdrop
         {
             Name = "Backdrop",
-            Texture = _lease.Texture(Art("background")),
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
-            MouseFilter = MouseFilterEnum.Ignore,
+            DesignSize = new Vector2(DesignWidth, DesignHeight),
         };
         backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(backdrop);
