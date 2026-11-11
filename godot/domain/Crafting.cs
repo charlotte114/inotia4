@@ -63,7 +63,7 @@ public sealed class CraftingCatalog
         {
             if (!catalog.Operations.TryGetValue(tier, out var operation) ||
                 string.IsNullOrWhiteSpace(operation.Name) ||
-                operation.CostPerLevel <= 0 ||
+                operation.CostPerLevel < 0 ||
                 operation.Materials.Length != 4 ||
                 operation.Materials.Select(material => material.Item).Distinct().Count() != 4 ||
                 operation.Materials.Any(material => string.IsNullOrEmpty(material.Item) || material.Quantity <= 0))
@@ -102,6 +102,9 @@ public sealed class CraftingCatalog
         public const string Max = "craft-max";
         public const string Money = "craft-money";
         public const string Materials = "craft-materials";
+
+        /// <summary>传说装备那一页一条配方都没学会（原版 35299）。</summary>
+        public const string NoRecipe = "craft-no-recipe";
     }
 }
 
@@ -196,7 +199,8 @@ public sealed class EquipmentCrafting(CraftingCatalog catalog, ItemCatalog items
         {
             bag.ApplyChaos(current.Target, chaos, current.Revision);
             foreach (var material in operation.Materials) bag.Remove(material.Item, material.Quantity);
-            session.SpendMoney(current.Cost);
+            // 原版配方表里没有费用字段，合成一律不收费；保留报价里的 Cost 只为兼容旧档与界面。
+            if (current.Cost > 0) session.SpendMoney(current.Cost);
         });
     }
 }

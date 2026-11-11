@@ -7,12 +7,12 @@ using Inotia4.Domain.Content;
 namespace Inotia4.Domain;
 
 /// <summary>
-/// 融合器的三类「固定产出」合成：药水、宝石、宝石孔。
+/// 融合器的四类合成：药水、宝石、宝石孔、传说装备。
 ///
 /// 原版融合器有五个菜单页（<c>memorytext</c> 35290–35294）：药水合成、宝石强化、
 /// 宝石孔生成、混沌合成、传说装备。混沌那两类另有一套数值重掷规则，走
-/// <see cref="EquipmentCrafting"/>；传说装备需要「配方登录」，机制还没解开。
-/// 所以这里只接剩下三类，流程与原版一致：先核对 → 出报价 → 确认时复核 → 一次性提交。
+/// <see cref="EquipmentCrafting"/>；传说装备要先学会配方才出现在列表里，见
+/// <see cref="Recipes"/>。流程与原版一致：先核对 → 出报价 → 确认时复核 → 一次性提交。
 /// </summary>
 public sealed class FusionBench(FusionCatalog catalog, ItemCatalog items, Session session, Bag bag)
 {
@@ -20,8 +20,21 @@ public sealed class FusionBench(FusionCatalog catalog, ItemCatalog items, Sessio
 
     public Bag Bag => bag;
 
-    /// <summary>某个菜单页的配方，按内容里的次序。</summary>
-    public IReadOnlyList<FusionRecipe> Recipes(string menu) => catalog.OfMenu(menu);
+    /// <summary>
+    /// 某个菜单页在界面上列得出来的配方。传说装备要先学会才出得来（原版
+    /// <c>MIXSYSTEM_MakeRecipeList</c> 按配方簿的位图过滤），其余三类一开始就有。
+    /// </summary>
+    public IReadOnlyList<FusionRecipe> Recipes(string menu) =>
+        menu == FusionCatalog.LegendaryMenu
+            ? catalog.OfMenu(menu).Where(recipe => Knows(recipe.Id)).ToList()
+            : catalog.OfMenu(menu);
+
+    /// <summary>这条配方学会了没有。只有传说装备需要登录，其余三类默认可用。</summary>
+    public bool Knows(string recipeId)
+    {
+        if (catalog.Recipe(recipeId) is not { } recipe) return false;
+        return recipe.Menu != FusionCatalog.LegendaryMenu || bag.LearnedRecipes.Contains(recipeId);
+    }
 
     /// <summary>这件装备现在能不能拿来改；能就返回 <c>null</c>。</summary>
     public string? TargetProblem(FusionRecipe recipe, string? target)
@@ -51,6 +64,9 @@ public sealed class FusionBench(FusionCatalog catalog, ItemCatalog items, Sessio
     public FusionQuote Quote(string recipeId, string? target)
     {
         var recipe = catalog.Recipe(recipeId) ?? throw new FusionError(CraftingCatalog.Notice.Target);
+
+        // 没学会的传说装备配方点不出来，报价这一层也挡住，别让界面绕过列表。
+        if (!Knows(recipeId)) throw new FusionError(CraftingCatalog.Notice.NoRecipe);
 
         if (TargetProblem(recipe, target) is { } problem) throw new FusionError(problem);
 

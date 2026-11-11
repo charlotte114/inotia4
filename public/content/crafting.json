@@ -2,7 +2,7 @@
   "operations": {
     "chaos": {
       "name": "混沌",
-      "costPerLevel": 700,
+      "costPerLevel": 0,
       "materials": [
         {
           "item": "magic-branch",
@@ -36,7 +36,7 @@
     },
     "epic-chaos": {
       "name": "深渊混沌",
-      "costPerLevel": 900,
+      "costPerLevel": 0,
       "materials": [
         {
           "item": "transcendent-flower",

@@ -54,7 +54,7 @@ public static class CraftingLayouts
     /// <summary>
     /// 菜单页签与顶上的名字。原来是两档（混沌／深渊混沌）并排，现在要放下
     /// 药水／宝石／宝石孔／混沌／深渊混沌五档，所以按钮收窄到 176、间距 190、从 x=32 起。
-    /// 原版这五项的栏位没有反出来（见 SO_REVERSE.md §17.7），这一组是按现有版面推的。
+    /// 原版这五项的栏位没有反出来（见 SO_REVERSE.md §17.8），这一组是按现有版面推的。
     /// </summary>
     public static readonly CraftingTierRow Tiers =
         new(X: 32f, Y: 82f, Width: 176f, Height: 54f, Stride: 190f,

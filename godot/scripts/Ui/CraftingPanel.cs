@@ -481,8 +481,8 @@ public partial class CraftingPanel : Control
     }
 
     /// <summary>
-    /// 页签清单：融合器的三个菜单（药水／宝石／宝石孔）在前，混沌两档在后。
-    /// 传说装备要有「配方登录」才出得来，机制没解开，所以暂时不列。
+    /// 页签清单：融合器的四个菜单（药水／宝石／宝石孔／传说装备）在前，混沌两档在后。
+    /// 传说装备一开始没有配方登录，页签照样列出来——点进去显示原版那句「没有合成配方可以使用」。
     /// </summary>
     private List<(string Key, string Label)> Tabs(CraftingPanelContext context)
     {
@@ -491,8 +491,9 @@ public partial class CraftingPanel : Control
         if (context.Fusion is { } bench)
             foreach (var menu in bench.Catalog.Menus)
             {
-                if (menu.Id == FusionCatalog.ChaosMenu || menu.Id == FusionCatalog.LegendaryMenu) continue;
-                if (bench.Recipes(menu.Id).Count == 0) continue;
+                // 混沌两档的规则在 crafting.json 里，菜单名也从那边取，不重复列。
+                if (menu.Id == FusionCatalog.ChaosMenu) continue;
+                if (menu.Id != FusionCatalog.LegendaryMenu && bench.Recipes(menu.Id).Count == 0) continue;
                 tabs.Add((menu.Id, menu.Name));
             }
 
@@ -522,18 +523,21 @@ public partial class CraftingPanel : Control
 
         var entry = _target is null ? null : context.Bag.Get(_target);
         var cost = entry is null ? 0 : context.Items.Get(entry.ItemId).Level * operation.CostPerLevel;
-        DrawCost(context, cost);
+        if (cost > 0) DrawCost(context, cost);
         DrawCraftButton(context);
     }
 
-    /// <summary>融合器的三类：药水与宝石走配方列表，宝石孔走目标格。</summary>
+    /// <summary>融合器的四类：药水与宝石与传说装备走配方列表，宝石孔走目标格。</summary>
     private void DrawFusionColumn(CraftingPanelContext context)
     {
         if (context.Fusion is not { } bench) return;
-        if (RecipeOf(context) is not { } recipe) return;
 
-        if (recipe.NeedsTarget) DrawTargetBlock(context);
+        // 先画列表（传说装备一条没学会时这里显示提示），再决定要不要画材料与按钮。
+        var recipe = RecipeOf(context);
+        if (recipe is { NeedsTarget: true }) DrawTargetBlock(context);
         else DrawRecipeList(context, bench);
+
+        if (recipe is null) return;
 
         DrawMaterials(context, recipe.Materials
             .Select(material => (material.Item, material.Quantity)).ToArray());
@@ -542,7 +546,7 @@ public partial class CraftingPanel : Control
         var cost = recipe.NeedsTarget && entry is not null
             ? context.Items.Get(entry.ItemId).Level * recipe.CostPerLevel
             : 0;
-        DrawCost(context, cost);
+        if (cost > 0) DrawCost(context, cost);
         DrawCraftButton(context);
     }
 
@@ -595,6 +599,17 @@ public partial class CraftingPanel : Control
         var layout = CraftingLayouts.Recipes;
         var recipes = bench.Recipes(_tab);
         var area = layout.Area;
+
+        // 传说装备一条都没学会：原版这时给一句「没有合成配方可以使用……」（文本 35299）。
+        if (recipes.Count == 0)
+        {
+            var hint = PanelGfx.Text(context.Message(CraftingCatalog.Notice.NoRecipe).Trim(), 12f,
+                layout.RowHeight * 0.5f, layout.TextSize, AreaColor, _content);
+            hint.Position = new Vector2(area.X, area.Y + layout.RowHeight * 0.5f);
+            hint.Size = new Vector2(area.Width - 24f, layout.RowHeight * 3f);
+            hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            return;
+        }
 
         var scroll = new ScrollContainer
         {

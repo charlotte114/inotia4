@@ -2023,7 +2023,7 @@ run.Case("合成：装备不可合成、材料不足、金币不足各自拒绝�
         {
             ["chaos"] = new()
             {
-                Name = "混沌", CostPerLevel = 700,
+                Name = "混沌", CostPerLevel = 0,
                 Materials = [new CraftingMaterial { Item = "mithril", Quantity = 6 }],
                 Rule = new CraftingRule
                 {
@@ -2033,7 +2033,7 @@ run.Case("合成：装备不可合成、材料不足、金币不足各自拒绝�
             },
             ["epic-chaos"] = new()
             {
-                Name = "深渊混沌", CostPerLevel = 900,
+                Name = "深渊混沌", CostPerLevel = 0,
                 Materials = [new CraftingMaterial { Item = "mithril", Quantity = 8 }],
                 Rule = new CraftingRule
                 {
@@ -2064,18 +2064,14 @@ run.Case("合成：装备不可合成、材料不足、金币不足各自拒绝�
     run.True(materials, "材料不够要拦");
 
     bag.Add("mithril", 6);
-    var money = false;
-    try { crafting.Quote("chaos", sword); }
-    catch (CraftingError error) { money = error.Notice == CraftingCatalog.Notice.Money; }
-    run.True(money, "钱不够要拦");
-
-    session.GainMoney(700 * 10);
+    // 原版配方表里没有费用字段：合成一律免费，钱包空着也能合成。
+    run.Equal(0, session.Money, "钱包本来就是空的");
     var quote = crafting.Quote("chaos", sword);
-    run.Equal(7000, quote.Cost, "费用＝装备等级 × 每级价");
+    run.Equal(0, quote.Cost, "合成不收费");
 
     crafting.Commit(quote, () => 0.5);
     run.Equal(0, bag.Count("mithril"), "材料扣掉");
-    run.Equal(0, session.Money, "钱扣掉");
+    run.Equal(0, session.Money, "金币不变");
     run.Equal("chaos", bag.Get(sword)!.Numbers!.Chaos!.Tier, "写下混沌结果");
     run.Equal(CraftingCatalog.Notice.Incompatible, crafting.TargetProblem("epic-chaos", potion),
         "非装备在深渊混沌那里同样先判不兼容");
@@ -2188,6 +2184,105 @@ run.Case("融合器：药水按配方出货、宝石三合一、宝石孔给装�
         "孔开满就不让再开");
 });
 
+run.Case("融合器：传说装备要先学会配方，合成套装开出随机一条", () =>
+{
+    var items = new ItemCatalog
+    {
+        Items = new Dictionary<string, ItemDefinition>
+        {
+            ["blade-a"] = new()
+            {
+                Name = "安格巴德的剑", Category = "equipment", Stackable = false, Level = 20,
+                PriceKind = "weapon", BasePrice = 0,
+                Equipment = new EquipmentSlotDefinition { Slot = "main-hand", SocketCapacity = 2 },
+            },
+            ["blade-b"] = new()
+            {
+                Name = "月灵圣剑", Category = "equipment", Stackable = false, Level = 20,
+                PriceKind = "weapon", BasePrice = 0,
+                Equipment = new EquipmentSlotDefinition { Slot = "main-hand", SocketCapacity = 2 },
+            },
+            ["mithril"] = new() { Name = "秘银", Category = "material", Stackable = true },
+            // 原版 ITEMMIXLINKBASE：一个「合成套装」道具对应同一档的若干条传说配方。
+            ["combo"] = new()
+            {
+                Name = "D级武器合成套装", Category = "consumable", Kind = "goods", Stackable = false,
+                Use = new ItemUse { Kind = ItemUseRules.Recipe, Recipes = ["recipe-a", "recipe-b"] },
+            },
+        },
+        // 存档校验按这张表认配方簿（真实内容里就是 items.json 顶层的 recipes）。
+        Recipes = new Dictionary<string, RecipeDefinition>
+        {
+            ["recipe-a"] = new() { Name = "安格巴德的剑", Result = "blade-a" },
+            ["recipe-b"] = new() { Name = "月灵圣剑", Result = "blade-b" },
+        },
+    };
+    var stats = new CharacterStatsCatalog
+    {
+        Equipment = new Dictionary<string, EquipmentNumbers>
+        {
+            ["blade-a"] = new() { Attack = 30, MagicPercent = [80, 90], EnhancementUses = [1, 3], SocketLimit = 2 },
+            ["blade-b"] = new() { Attack = 32, MagicPercent = [80, 90], EnhancementUses = [1, 3], SocketLimit = 2 },
+        },
+    };
+
+    var catalog = new FusionCatalog
+    {
+        Version = 1,
+        Menus = [new FusionMenu { Id = FusionCatalog.LegendaryMenu, Name = "传说装备" }],
+        Recipes =
+        [
+            new FusionRecipe
+            {
+                Id = "recipe-a", RecipeId = 193, Menu = FusionCatalog.LegendaryMenu, Name = "安格巴德的剑",
+                Product = "blade-a",
+                Materials = [new FusionMaterial { Item = "mithril", Quantity = 2 }],
+            },
+            new FusionRecipe
+            {
+                Id = "recipe-b", RecipeId = 194, Menu = FusionCatalog.LegendaryMenu, Name = "月灵圣剑",
+                Product = "blade-b",
+                Materials = [new FusionMaterial { Item = "mithril", Quantity = 3 }],
+            },
+        ],
+    };
+    catalog.Validate(items);
+
+    var bag = new Bag(() => { }, items, "dark-knight",
+        rules: new EquipmentBagRules(stats, items, "dark-knight"));
+    var session = new Session { Bag = bag, Journal = new QuestJournal(new CampaignContent()) { Bag = bag } };
+    var bench = new FusionBench(catalog, items, session, bag);
+
+    // 一条都没学会：列表是空的，报价也挡住（原版文本 35299）。
+    run.Equal(0, bench.Recipes(FusionCatalog.LegendaryMenu).Count, "没学过的配方不列出来");
+    var denied = false;
+    try { bench.Quote("recipe-a", null); }
+    catch (FusionError error) { denied = error.Notice == CraftingCatalog.Notice.NoRecipe; }
+    run.True(denied, "没登录的配方报「没有合成配方」");
+
+    // 用一次合成套装：随机开出这套里的一条，物品消耗掉。
+    bag.Add("combo");
+    var combo = bag.Entries.First(entry => entry.ItemId == "combo").Id;
+    var learned = bag.Use(combo, random: () => 0.0).Recipe;
+    run.Equal("recipe-a", learned, "随机值为 0 时开第一条");
+    run.Equal(0, bag.Count("combo"), "套装道具用掉");
+    run.Equal(1, bench.Recipes(FusionCatalog.LegendaryMenu).Count, "学会一条就列出一条");
+    run.True(bench.Knows("recipe-a"), "学会的那条可以合成");
+    run.True(!bench.Knows("recipe-b"), "没学会的仍然不行");
+
+    // 学会之后按普通配方走：材料够就能出本体。
+    bag.Add("mithril", 2);
+    bench.Commit(bench.Quote("recipe-a", null));
+    run.Equal(1, bag.Count("blade-a"), "炼出传说武器");
+    run.Equal(0, bag.Count("mithril"), "材料扣掉");
+
+    // 再用一个：这套只剩一条没学，随机落到它就凑齐两条。
+    bag.Add("combo");
+    var second = bag.Use(bag.Entries.First(entry => entry.ItemId == "combo").Id, random: () => 0.999).Recipe;
+    run.Equal("recipe-b", second, "随机值贴近 1 时开最后一条");
+    run.Equal(2, bench.Recipes(FusionCatalog.LegendaryMenu).Count, "两条都学会");
+});
+
 run.Case("融合器配方表：真实 fusion.json 能解析，五类齐全且与 crafting.json 不冲突", () =>
 {
     var root = FindContentRoot();
@@ -2207,6 +2302,17 @@ run.Case("融合器配方表：真实 fusion.json 能解析，五类齐全且与
     run.Equal(1, catalog.OfMenu(FusionCatalog.SocketMenu).Count, "宝石孔 1 条");
     run.Equal(2, catalog.OfMenu(FusionCatalog.ChaosMenu).Count, "混沌 2 条");
     run.Equal(52, catalog.OfMenu(FusionCatalog.LegendaryMenu).Count, "传说装备 52 条");
+
+    // 12 种「合成套装」道具引用的就是传说页这 52 条，一条不多一条不少（原版 ITEMMIXLINKBASE）。
+    var combos = items.Items.Where(pair => pair.Value.Name.Contains("合成套装")).ToList();
+    run.Equal(12, combos.Count, "12 种合成套装");
+    var referenced = combos.SelectMany(pair => pair.Value.Use?.Recipes ?? Array.Empty<string>()).ToList();
+    run.Equal(52, referenced.Count, "52 条配方引用");
+    run.Equal(52, referenced.Distinct().Count(), "每条传说配方只被引用一次");
+    var legendary = catalog.OfMenu(FusionCatalog.LegendaryMenu).Select(recipe => recipe.Id).ToHashSet();
+    run.True(referenced.All(legendary.Contains), "引用全部落在传说页");
+    // 存档校验按 items.json 顶层的 recipes 表认配方簿，两边必须同源。
+    run.Equal(52, items.Recipes.Keys.Count(legendary.Contains), "items.json 的配方表就是这 52 条");
 
     // 混沌那两条与 crafting.json 是同一套材料，来自两张不同的表，必须仍然一致。
     using var crafting = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "content", "crafting.json")));

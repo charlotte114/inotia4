@@ -38,8 +38,8 @@ public sealed class FusionRecipe
     [JsonPropertyName("product")] public string? Product { get; init; }
 
     /// <summary>
-    /// 每级装备要花的金币：费用＝装备等级 × 这个数。原版的费用公式还没反出来，
-    /// 内容里因此是 0，等 §17.7 那条解开再补。
+    /// 每级装备要花的金币：费用＝装备等级 × 这个数。原版的收费公式没反出来
+    /// （SO_REVERSE.md §17.8），项目已决定合成一律免费，内容里因此是 0。
     /// </summary>
     [JsonPropertyName("costPerLevel")] public int CostPerLevel { get; init; }
 

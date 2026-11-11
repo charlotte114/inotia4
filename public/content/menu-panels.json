@@ -353,6 +353,7 @@
     "craft-max": "已经达到合成最大值，无法再次进行合成。",
     "craft-money": "您的金币不足。",
     "craft-confirm": "是否以当前的配方来合成？",
+    "craft-no-recipe": "没有合成配方可以使用。\n请完成融合器发布的任务，\n获得合成配方。",
     "craft-materials": "材料不足。\n无法进行合成。",
     "craft-target": "需要在背包中\n选择要进行合成的道具。",
     "enchant-max": "强化已达到上限。"
