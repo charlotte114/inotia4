@@ -4,7 +4,7 @@
 
 ## 项目状态（2026-11-10）
 
-- **唯一开发线：`godot/`（C#）**。现状与运行方式见 `godot/PORTING.md`，逐组差异底账见 `godot/REWRITE_REVIEW.md`，逐文件对应见 `godot/REWRITE_AUDIT.json`，**「算不算等价、还剩什么」见 `godot/EQUIVALENCE_VERDICT_2026-11-10.md`**。
+- **唯一开发线：`godot/`（C#）**。现状与运行方式见 `godot/PORTING.md`，逐组差异底账见 `godot/REWRITE_REVIEW.md`，逐文件对应见 `godot/REWRITE_AUDIT.json`，**「算不算等价、还剩什么」见 `godot/REWRITE_REVIEW.md` 末尾一节的收尾结论（2026-11-10，含三项有意保留的已知差异）**。
 - **行为依据只有两个来源**：`inotia4/` 里的逆向记录（原包字节、反汇编、字段语义），和 `godot/tests` 里的回归用例。早年另有一份参照原型（另一套渲染技术栈）充当「规则写对了没有」的对照物，2026-11-10 起归档在标签 `ts-oracle-final` 上（提交 `c22430f` 已把它移出工作区），只在复核旧结论时取回：
   ```bash
   git checkout ts-oracle-final -- src tests package.json tsconfig.json tools
@@ -51,17 +51,17 @@
 - **工程自包含**。运行、测试与构建只读本仓库的 `godot/` 与 `public/`。`inotia4/` 是逆向资料，不是运行时依赖。
 - **剧情独立创作**。`public/content/campaign.json` 是剧情、任务与角色摆放的源文件；新增字段先定义游戏含义、单位和消费方式，内容加载与校验共用 `godot/domain/Content/` 的校验器。
 - **名字用游戏里的概念**。动画叫 `walk-east`、`idle-south`，地图属性叫 `blocked`、`exits`、`entities`，剧情行为叫 `dialogue`、`choice`。
-- **存档兼容上一版**。当前代码必须能读回最近一次发布的存档格式。改了存档结构或校验口径就把 `SAVE_FORMAT` 加一，同时在升级链里补上旧版到新版的迁移与旧档用例。格式号目前是 **38**。
+- **存档兼容上一版**。当前代码必须能读回最近一次发布的存档格式。改了存档结构或校验口径就把 `SAVE_FORMAT` 加一，同时在升级链里补上旧版到新版的迁移与旧档用例。格式号目前是 **43**（`godot/domain/SaveGame.cs` 的 `SaveFormat`，升级链已铺到 33）。
 
 ## 3. 测试与验证
 
 ```bash
 dotnet build godot/Inotia4.csproj                              # 必须 0 错误 0 警告
-dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj   # 域自测，当前 324 项
+dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj   # 域自测，当前 334 项
 ```
 
 - **把警告当错误对待**：新增警告要么改掉，要么说明为什么留。修可空警告要改成真实的空引用闸门（`is null` 提前返回、`?.`、`TryGetValue`），**不要用 `!` 压**。
-- **规则改动必须带用例**：写进 `godot/tests/`，纯 C#、不依赖引擎。324 项全绿才算完成。
+- **规则改动必须带用例**：写进 `godot/tests/`，纯 C#、不依赖引擎。334 项全绿才算完成。
 - **内容改动跑域自测即可**：里面含内容形状、跨文件引用与素材引用的校验（原 `npm run validate:content` 的职责已由 C# 侧承接）。
 - **场景与表现改动**跑对应的无头自检（`--autoplay`、`--exitcheck`、`--controlcheck`、`--skillplaycheck` 等，清单见 `godot/PORTING.md`）。
 - **对照测试不在库里**：早年有一组测试用同一份内容分别跑原型与 C# 两侧、逐字段比对（81 项）。现在要复核就从标签取回（见项目状态段）。新增规则不要求先恢复它，但要把「依据是什么」写进提交说明——依据指逆向记录或回归用例，不是手感。
@@ -80,7 +80,7 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj   # 域自测，当
 | Android 导出 | 先 `python godot/tools/pack_game_data.py` 打内容包，再用 `godot/export_presets.cfg` 导出；产物在 `godot/build/`（不入库） |
 | 域自测 | `dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj` |
 
-**运行时直接读 `public/`**：`godot/scripts/Application/ContentRoot.cs` 依次找「项目目录」和「`../public`」。所以 `public/` 必须与 `godot/` 同级，且不能删——内容是 434 份 JSON，素材是 11,556 张 PNG，全量预导入进 Godot 会让首包体积和导入时间都不可接受。
+**运行时直接读 `public/`**：`godot/scripts/Application/ContentRoot.cs` 依次找「项目目录」和「`../public`」。所以 `public/` 必须与 `godot/` 同级，且不能删——内容是 436 份 JSON，素材是 11,556 张 PNG，全量预导入进 Godot 会让首包体积和导入时间都不可接受。
 
 **装到手机上靠一个内容包**：Android 上 `res://` 在 APK 里，不是文件路径，`System.IO.File` 一律读不到。所以导出前先把 `public/` 打成 `godot/game_data.zip`（`godot/tools/pack_game_data.py`），随包分发；首次启动由 `ContentRoot` 解压到 `user://game_data`，之后所有读取照旧走文件系统，`ContentLoader`／`TextureCache` 一行都不用改。
 
@@ -105,10 +105,9 @@ godot/                 唯一开发线（Godot 4.5 + C#）
   tests/               域自测控制台项目（dotnet run 直接跑）
   docs/                验收记录（ACCEPTANCE_RUN_*、SKILL_WIRING_*）
   PORTING.md           能力现状、自检开关清单、运行方式
-  REWRITE_REVIEW.md  逐组差异底账与验证边界
-  EQUIVALENCE_VERDICT_2026-11-10.md  等价性结论与已知差异
+  REWRITE_REVIEW.md  逐组差异底账、验证边界与收尾结论（含已知差异清单）
 public/                内容与素材（运行时按需读取，不是构建输入）
-  content/             434 份内容 JSON
+  content/             436 份内容 JSON
   assets/              图片与音频
 inotia4/               原版 APK 逆向：工具、文档、反汇编笔记（不是运行时依赖）
 docs/                  adr/（决策）、agents/（协作规则）、内容格式说明

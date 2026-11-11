@@ -18,13 +18,13 @@ dotnet build godot/Inotia4.csproj
 
 然后用 Godot 编辑器打开 `godot/project.godot` 按 F5 运行。
 
-内容与素材是运行时按需读磁盘的：`godot/scripts/Application/ContentRoot.cs` 会去找 `godot/` 同级的 `public/`，**所以 `public/` 不能挪也不能删**（434 份内容 JSON + 11,556 张 PNG，全量预导入会让首包和导入时间都失控）。
+内容与素材是运行时按需读磁盘的：`godot/scripts/Application/ContentRoot.cs` 会去找 `godot/` 同级的 `public/`，**所以 `public/` 不能挪也不能删**（436 份内容 JSON + 11,556 张 PNG，全量预导入会让首包和导入时间都失控）。
 
 ## 常用命令
 
 ```bash
 dotnet build godot/Inotia4.csproj                                # 编译，应为 0 错误 0 警告
-dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj     # 域自测，当前 324 项全绿
+dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj     # 域自测，当前 334 项全绿
 "<Godot>/Godot_v4.5.1-stable_mono_win64_console.exe" --path godot --headless -- --autoplay --exitcheck
 ```
 
@@ -40,9 +40,9 @@ godot/                 Godot 4.5 + C# 工程（唯一开发线）
   docs/                验收记录
   PORTING.md           能力现状、自检开关、运行方式
   REWRITE_REVIEW.md  逐组差异底账与验证边界
-  EQUIVALENCE_VERDICT_2026-11-10.md  等价性结论与三项已知差异
+  REWRITE_REVIEW.md  逐组差异底账、验证边界与收尾结论（含三项已知差异）
 public/                内容与素材（运行时按需读取）
-  content/             434 份内容 JSON（campaign 9.5MB、maps、items、battle…）
+  content/             436 份内容 JSON（campaign 9.5MB、maps、items、battle…）
   assets/              图片与音频
 inotia4/               原版 APK 逆向：工具、文档、反汇编笔记（不参与运行）
 docs/                  adr/（决策记录）、agents/（协作规则）、内容格式说明
