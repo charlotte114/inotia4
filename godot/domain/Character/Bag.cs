@@ -445,6 +445,10 @@ public sealed class Bag
         if (Catalog.Items.TryGetValue(item, out var definition) && definition.IsPickup)
             throw new InvalidOperationException("该物品在地面拾取时生效");
 
+        // 技能书不指名技能时，进背包那一刻就随机附着一条（原版 CreateItem → MakeSkillBook）。
+        if (skill is null && definition?.Use?.Kind == ItemUseRules.Learn)
+            skill = _rules?.RollLearnSkill();
+
         var entry = new ItemInstance
         {
             Id = $"owned-{++_serial}",

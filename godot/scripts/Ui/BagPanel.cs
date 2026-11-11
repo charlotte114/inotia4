@@ -109,6 +109,9 @@ public partial class BagPanel : Control
     /// <summary>正在确认的丢弃操作：物品 id 与当前选中的数量。</summary>
     private (string Id, int Quantity)? _discard;
 
+    /// <summary>正在确认学习的技能书（原版 <c>modalUse</c> 的「是否学习该技能？」，文本 35441）。</summary>
+    private string? _learnConfirm;
+
     /// <summary>
     /// 正在登记的对象与当前组。非空时整页让位给登记屏（原版 <c>shortcutEdit</c>：
     /// 菜单整块隐藏，只留压暗的画面 + 六个圆槽）。
@@ -235,6 +238,7 @@ public partial class BagPanel : Control
         _selectedItem = null;
         _itemResult = null;
         _discard = null;
+        _learnConfirm = null;
         _shortcutEdit = null;
         _filter = InventoryViewKind.All;
         _gridScroll = 0;
@@ -277,6 +281,7 @@ public partial class BagPanel : Control
         _selectedItem = null;
         _itemResult = null;
         _discard = null;
+        _learnConfirm = null;
         _shortcutEdit = null;
         CancelDrag();
     }
@@ -756,6 +761,14 @@ public partial class BagPanel : Control
                     context.Bag.Unequip(slot, context.Owner);
                     break;
                 case BagActionKind.Use:
+                    // 技能书先问一句「是否学习该技能？」（文本 35441），其余直接结算。
+                    if (context.Items.Get(entry.ItemId)?.Use?.Kind == ItemUseRules.Learn)
+                    {
+                        _learnConfirm = entry.Id;
+                        Render();
+                        return;
+                    }
+
                     _itemResult = UseItem(context, entry);
                     break;
                 case BagActionKind.Discard:
@@ -790,6 +803,7 @@ public partial class BagPanel : Control
     /// </summary>
     private void DrawOperation(BagPanelContext context)
     {
+        if (_learnConfirm is not null) { DrawLearnConfirm(context); return; }
         if (_discard is not { } pending) return;
         if (context.Bag.Get(pending.Id) is not { } entry)
         {
@@ -883,6 +897,75 @@ public partial class BagPanel : Control
         TextButton(context, cancel, "取消", box.Button.Width, box.Button.Height);
     }
 
+    /// <summary>
+    /// 技能书的确认框（原版文本 35441「是否学习该技能？」）。书里附着哪条技能在
+    /// 进背包时就掷定了，这里报出来；确认才结算，学不了（职业不符、已到最高级）
+    /// 会在结算时抛错、书不消耗。
+    /// </summary>
+    private void DrawLearnConfirm(BagPanelContext context)
+    {
+        if (context.Bag.Get(_learnConfirm!) is not { } entry)
+        {
+            _learnConfirm = null;
+            return;
+        }
+
+        var skillName = "未知技能";
+        if (entry.Skill is { } skill && context.Items.SkillDescriptions.TryGetValue(skill, out var info))
+            skillName = $"{info.Name}（{info.ClassName}）";
+
+        var box = TradeLayouts.Quantity;
+        var modal = NewModal(box.Width, box.Height);
+        PanelGfx.PopupPanel(context.Texture, context.Asset, box.Width, box.Height, modal);
+
+        var inner = box.Plate;
+        PanelGfx.Text("学习技能", inner.X, inner.Y + 5f, 26, Gold, modal);
+
+        var body = new RichTextLabel
+        {
+            BbcodeEnabled = true,
+            ScrollActive = false,
+            Position = new Vector2(inner.X, inner.Y + 37f),
+            Size = new Vector2(inner.Width, 112f),
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            MouseFilter = MouseFilterEnum.Stop,
+            Text = $"[font_size=25]{Escape(skillName)}[/font_size]\n" +
+                   $"[font_size=22]{Escape("使用技能书提高技能等级。")}[/font_size]\n" +
+                   "[font_size=22]是否学习该技能？[/font_size]",
+        };
+        body.AddThemeFontSizeOverride("normal_font_size", 22);
+        body.AddThemeColorOverride("default_color", White);
+        body.AddThemeConstantOverride("line_separation", 10);
+        modal.AddChild(body);
+
+        // 底部两枚 125×55：确定在左、取消在右，与丢弃框同一副骨架。
+        var confirm = Hit(box.Button.Left, box.Button.Y, box.Button.Width, box.Button.Height, () =>
+        {
+            var entryId = _learnConfirm!;
+            _learnConfirm = null;
+            _selectedItem = null;
+            try
+            {
+                if (context.Bag.Get(entryId) is { } current) _itemResult = UseItem(context, current);
+            }
+            catch (Exception error)
+            {
+                GD.PushWarning($"学习失败：{error.Message}");
+            }
+
+            context.Changed?.Invoke();
+            Render();
+        }, modal);
+        TextButton(context, confirm, "确定", box.Button.Width, box.Button.Height);
+
+        var cancel = Hit(box.Button.Right, box.Button.Y, box.Button.Width, box.Button.Height, () =>
+        {
+            _learnConfirm = null;
+            Render();
+        }, modal);
+        TextButton(context, cancel, "取消", box.Button.Width, box.Button.Height);
+    }
+
     /// <summary>弹层画布：按内容尺寸在 1024×640 设计画布上居中（原版 <c>centerModal</c>）。</summary>
     private Control NewModal(float width, float height)
     {
@@ -925,7 +1008,8 @@ public partial class BagPanel : Control
     /// </summary>
     private void BeginDrag(string entryId)
     {
-        if (_context is null || _discard is not null || _itemResult is not null) return;
+        if (_context is null || _discard is not null || _learnConfirm is not null || _itemResult is not null)
+            return;
 
         CancelDrag();
         _drag = new DragState

@@ -529,6 +529,9 @@ public sealed class BattleCharacter : IAllocationOwner
             return hero.SkillUseHandler?.Invoke(source.ItemId, skill);
         }
 
+        /// <summary>技能书进背包就掷一条随机技能（原版 CreateItem → MakeSkillBook）。</summary>
+        public override string? RollLearnSkill() => RollLearnSkill(Items, Random.Shared.NextDouble);
+
         /// <summary>
         /// 强化结算，对应原版 <c>enchant</c>：
         /// 混沌卷轴先判成败（失败降一级且不再往下走）；第二次判定通过则再升一级（总 +2）。

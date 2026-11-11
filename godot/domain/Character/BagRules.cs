@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Inotia4.Domain.Content;
 
 namespace Inotia4.Domain.Character;
@@ -32,6 +34,25 @@ public abstract class BagRules
     /// <summary>应用的副作用（记强化规则、写宝石词条、技能书效果），返回替换后的提示语。</summary>
     public virtual string? ApplyUse(ItemInstance source, ItemInstance? target, string? skill) => null;
 
+    /// <summary>
+    /// 技能书进背包时随机附着一条可训练的技能。原版 <c>ITEMSYSTEM_CreateItem</c> 对技能书
+    /// 一律走 <c>ITEMSYSTEM_MakeSkillBook</c>：在全部可训练技能里等概率挑一条，**不分职业**，
+    /// 所以开出的书可能是别的职业的（用不了，只能卖掉）。返回 <c>null</c> 表示没有池。
+    /// </summary>
+    public virtual string? RollLearnSkill() => null;
+
+    /// <summary>技能书的随机池：全部职业的可训练技能，等概率抽一条。</summary>
+    public static string? RollLearnSkill(ItemCatalog items, Func<double> random)
+    {
+        var pool = items.ClassSkills.Values.SelectMany(skills => skills).Distinct().ToList();
+        if (pool.Count == 0) return null;
+
+        var value = random();
+        if (!double.IsFinite(value) || value < 0 || value >= 1)
+            throw new InvalidOperationException("随机结果无效");
+        return pool[(int)Math.Floor(value * pool.Count)];
+    }
+
     /// <summary>强化结算。返回 <c>null</c> 表示按必定 +1 处理。</summary>
     public virtual EnchantOutcome? Enchant(ItemInstance source, ItemInstance target, Func<double> random) => null;
 
@@ -54,14 +75,23 @@ public sealed class EquipmentBagRules : BagRules
     private readonly ItemCatalog _items;
     private readonly string _classId;
     private readonly Func<int> _level;
+    private readonly Func<double> _bookRoll;
 
-    public EquipmentBagRules(CharacterStatsCatalog stats, ItemCatalog items, string classId, Func<int>? level = null)
+    public EquipmentBagRules(CharacterStatsCatalog stats, ItemCatalog items, string classId,
+        Func<int>? level = null, Func<double>? bookRoll = null)
     {
         _stats = stats;
         _items = items;
         _classId = classId;
         _level = level ?? (() => 1);
+        _bookRoll = bookRoll ?? Random.Shared.NextDouble;
     }
+
+    /// <summary>
+    /// 技能书开出来的技能：全部职业的可训练技能一起等概率抽。池的次序跟内容里
+    /// <c>classSkills</c> 的键序走。
+    /// </summary>
+    public override string? RollLearnSkill() => RollLearnSkill(_items, _bookRoll);
 
     /// <summary>
     /// 掷数值。身份串与原版 <c>initializeItem</c> 一致：<c>battle:职业:物品:实例编号</c>，

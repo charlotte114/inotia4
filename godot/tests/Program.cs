@@ -2283,6 +2283,62 @@ run.Case("融合器：传说装备要先学会配方，合成套装开出随机�
     run.Equal(2, bench.Recipes(FusionCatalog.LegendaryMenu).Count, "两条都学会");
 });
 
+run.Case("技能书：进背包随机附着一条技能，别职业的用不了", () =>
+{
+    var items = new ItemCatalog
+    {
+        Items = new Dictionary<string, ItemDefinition>
+        {
+            ["skillbook"] = new()
+            {
+                Name = "技能书", Category = "consumable", Kind = "book", Stackable = false,
+                Use = new ItemUse { Kind = ItemUseRules.Learn },
+            },
+        },
+        ClassSkills = new Dictionary<string, string[]>
+        {
+            ["dark-knight"] = ["sk-dk-1", "sk-dk-2"],
+            ["priest"] = ["sk-pr-1"],
+        },
+    };
+
+    // 原版 CreateItem → MakeSkillBook：书一造出来就带一条随机技能，不分职业。
+    var rules = new EquipmentBagRules(new CharacterStatsCatalog(), items, "dark-knight", bookRoll: () => 0.0);
+    var bag = new Bag(() => { }, items, "dark-knight", rules: rules);
+    bag.Add("skillbook");
+    run.Equal("sk-dk-1", bag.Entries.First().Skill, "掷骰为 0 时开池里第一条");
+    bag.Add("skillbook");
+    run.Equal(2, bag.Entries.Count(), "技能书不堆叠，各带各的技能");
+    run.True(bag.Entries.All(entry => entry.Skill is not null), "每条都附着技能");
+
+    // 开出来的是祭司的书：黑暗骑士用不了，书也不消耗（原版「学习条件不足」）。
+    var foreign = new EquipmentBagRules(new CharacterStatsCatalog(), items, "dark-knight", bookRoll: () => 0.999);
+    var other = new Bag(() => { }, items, "dark-knight", rules: foreign);
+    other.Add("skillbook");
+    run.Equal("sk-pr-1", other.Entries.First().Skill, "掷骰贴近 1 时开池里最后一条");
+    var refused = false;
+    try { other.Use(other.Entries.First().Id); }
+    catch (InvalidOperationException error) { refused = error.Message == "请选择本职业的技能"; }
+    run.True(refused, "别职业的书拒绝使用");
+    run.Equal(1, other.Count("skillbook"), "拒绝后不消耗");
+});
+
+run.Case("技能书：真实内容的随机池就是六个职业的全部技能", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var items = JsonSerializer.Deserialize<ItemCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
+    var book = items.Items.GetValueOrDefault("skillbook");
+    run.True(book is not null, "技能书在物品表里");
+    run.Equal(ItemUseRules.Learn, book!.Use?.Kind, "用途是 learn");
+    run.False(book.Stackable, "不堆叠，每本各带各的技能");
+
+    var pool = items.ClassSkills.Values.SelectMany(skills => skills).Distinct().ToList();
+    run.Equal(90, pool.Count, "六个职业 90 条可训练技能（原版 SKILLTRAINBASE 93 行去掉 3 条特殊）");
+});
+
 run.Case("融合器配方表：真实 fusion.json 能解析，五类齐全且与 crafting.json 不冲突", () =>
 {
     var root = FindContentRoot();
