@@ -364,8 +364,9 @@ public partial class PartyPanel : Control
         {
             var deployed = snapshot.Active.Contains(id);
             var fallen = member.Player.Health <= 0;
-            MenuButton(context, deployed ? "party-reserve" : "party-join",
-                deployed ? "移出队伍" : "加入队伍", 70f,
+            // 这两枚的底图自带「加入」「踢出」的字（party-join.png／party-reserve.png），
+            // 上阵时按钮写的是「踢出」（移回候补），不是「移出队伍」。
+            MenuButton(context, deployed ? "party-reserve" : "party-join", 70f,
                 () =>
                 {
                     _error = string.Empty;
@@ -380,7 +381,7 @@ public partial class PartyPanel : Control
                     }
                     Render();
                 }, disabled: deployed ? fallen : snapshot.Active.Count >= 3 || fallen);
-            MenuButton(context, "party-dismiss", "放逐", 272f,
+            MenuButton(context, "party-dismiss", 272f,
                 () =>
                 {
                     _modalState = new PartyModal { Kind = "dismiss", Id = id };
@@ -389,13 +390,16 @@ public partial class PartyPanel : Control
         }
     }
 
-    /// <summary>「移出队伍／加入队伍／放逐」：底图 225×78 压在 197×52 的命中区上（原版 menuButton）。</summary>
-    private void MenuButton(PartyPanelContext context, string image, string label, float x,
+    /// <summary>
+    /// 「加入」「踢出」「放逐」三枚按钮：底图 225×78 压在 197×52 的命中区上（原版 menuButton）。
+    /// 底图本身已经把字印在图上（原版对应 <c>v.button('', …, {bare:true})</c>，bare 不画文字），
+    /// 所以这里只贴图、不再叠标签——叠上去会和图上原有的字压成两层。
+    /// </summary>
+    private void MenuButton(PartyPanelContext context, string image, float x,
         Action action, bool disabled)
     {
         var button = PanelGfx.Hit(x, 374f, 197f, 52f, action, _content, disabled);
         PanelGfx.Image(context.Texture, context.Asset(image), -14f, -13f, 225f, 78f, button);
-        PanelGfx.CenteredAt(label, 197f / 2f, 52f / 2f, 185f, 21, Gold, button);
         if (disabled) button.Modulate = new Color(1f, 1f, 1f, .4f);
     }
 
