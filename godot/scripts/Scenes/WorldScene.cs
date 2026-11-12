@@ -2077,6 +2077,24 @@ public partial class WorldScene : Node2D
             ToggleBag();
             if (Array.IndexOf(arguments, "--bagselect") >= 0 && _bag.Entries.Count > 0)
                 _bagPanel?.SelectById(_bag.Entries[0].Id);
+
+            // --bagpage <n>：塞够三页物品后翻到第 n 页（0 起），配 --shot 核对翻页条版面。
+            // 必须用**不可堆叠**的物品：可堆叠的 36 瓶药水会全堆进同一格，页数仍是一页。
+            var pageIndex = Array.IndexOf(arguments, "--bagpage");
+            if (pageIndex >= 0 && pageIndex + 1 < arguments.Length &&
+                int.TryParse(arguments[pageIndex + 1], out var wantedPage))
+            {
+                var sample = _loader.Items.Items
+                    .FirstOrDefault(pair => pair.Value.Category == "equipment" && !pair.Value.Stackable);
+                if (sample.Key is null) GD.PushWarning("[bagpage] 内容里找不到不可堆叠的物品");
+                else
+                    for (var index = 0; index < InventoryPaging.PageSize * 3; index += 1)
+                        _bag.Add(sample.Key, 1);
+
+                for (var turn = 0; turn < wantedPage; turn += 1) _bagPanel?.DebugTurnPage(1);
+                GD.Print($"[bagpage] {_bagPanel?.DebugPageLabel}（页号 {_bagPanel?.DebugPage}，" +
+                         $"格数 {_bagPanel?.DebugSlotCount}）");
+            }
             // --baggear：选中身上第一件装备，核对说明面板停在右栏（不压住分类列）。
             if (Array.IndexOf(arguments, "--baggear") >= 0 && _bag.WornInstances.Count > 0)
                 _bagPanel?.SelectById(_bag.WornInstances.Values.First().Id, "right");
@@ -7085,8 +7103,18 @@ public partial class WorldScene : Node2D
     /// </summary>
     private async void BeginBagPageCheck()
     {
-        // 塞够两页：消耗品袋里先放 20 瓶药水（每页 12 格，20 格 > 一页）。
-        for (var index = 0; index < 20; index += 1) _bag.Add("healing-potion-s", 1);
+        // 塞够两页：必须用**不可堆叠**的物品。可堆叠的药水不管塞多少瓶都只占一格，
+        // 页数永远是一页——第一版自检就是这么假通过的。
+        var sample = _loader.Items.Items
+            .FirstOrDefault(pair => pair.Value.Category == "equipment" && !pair.Value.Stackable);
+        if (sample.Key is null)
+        {
+            GD.Print("[bagpagecheck] 内容里找不到不可堆叠的物品，验不了翻页");
+            GetTree().Quit(1);
+            return;
+        }
+
+        for (var index = 0; index < InventoryPaging.PageSize * 2 + 4; index += 1) _bag.Add(sample.Key, 1);
         ToggleBag();
         if (_bagPanel is null)
         {
