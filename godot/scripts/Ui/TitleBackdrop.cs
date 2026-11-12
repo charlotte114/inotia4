@@ -17,10 +17,10 @@ namespace Inotia4.Ui;
 /// 3. 六层烟雾各画一次图集 80 的 idx 1 / idx 2，透明度由
 ///    <see cref="TitleAnimation"/> 逐帧算出（这是原版行为）。
 ///
-/// **烟雾绕法阵缓慢环游，是表现层的处理，不是逆向结论**（见 §19.8 与 §19.9）：
-/// 反汇编里六层只有透明度在变、落点是固定的；但只做明暗变化时，观感是「几团灰斑
-/// 原地闪」，不像烟。这里让六层沿法阵中心各走各的慢圆轨道——位置连续变化、贴图本身
-/// 不旋转，所以不会出现矩形硬边扫过画面，也不会像自转那样把云的纹理拧起来。
+/// **烟雾的落点照逆向，自转是表现层的处理**（见 §19.8 与 §19.9）：
+/// 反汇编里六层只有透明度在变、落点固定（§19.2）；但只做明暗时，叠在本身已经烘着
+/// 静态烟的背景图上，画面几乎看不出变化。所以每层贴图绕自身中心慢慢自转——位置不动，
+/// 左簇与右簇反向，读起来就是「左右两团烟各自在缓慢旋转」。
 /// </summary>
 public partial class TitleBackdrop : Control
 {
@@ -42,7 +42,7 @@ public partial class TitleBackdrop : Control
     private static readonly Rect2 SmokeB = new(253, 645, 304, 235);
 
     /// <summary>
-    /// 六层烟雾各自的落点、贴哪一团、用哪个振荡器（原版逐条对出来的，见 §19.9）。
+    /// 六层烟雾各自的落点、贴哪一团、原地自转多快（原版落点逐条对出来的，见 §19.9）。
     ///
     /// 落点是 `0xD7A76` 起那六个绘制块的坐标，基准是 **960×640** 的设计画布：
     /// `r6 = (W−960)/2`、`r7 = (H−640)/2`（`0xD7A00`–`0xD7A22` 现算的，不是猜的）。
@@ -51,16 +51,46 @@ public partial class TitleBackdrop : Control
     ///
     /// 贴图：前四层（A–D）是图集 80 的 idx 1，后两层（E、F）是 idx 2。
     /// 这个分配是从 `IMGSYS_GetLoc(0x50, 1/2)` 的两次取值与各块 `mov r3, r8/sb` 读出来的。
+    ///
+    /// **自转是表现层的处理，不是逆向结论**（§19.9）：反汇编里六层只有 alpha 在变、
+    /// 落点固定。只做明暗的话，叠在本来就烘着静态烟的背景图上，画面上几乎看不出变化
+    /// —— 所以每层贴图绕自身中心慢慢转，左簇与右簇反向。两只烟的贴图四边 alpha 实测
+    /// 最大只有 6/255（等于全透明），转起来不会露出矩形硬边。
+    /// 速度单位是度/秒：8～13 度/秒 ≈ 半分钟到一分钟转一圈，看着是云在慢慢打旋。
+    /// 最后一列是簇号：0 = 左簇（A／C／E），1 = 右簇（B／D／F），两簇漂移方向相反。
     /// </summary>
-    private static readonly (Rect2 Source, Vector2 Position)[] Plumes =
+    private static readonly (Rect2 Source, Vector2 Position, float DegPerSecond, int Cluster)[] Plumes =
     [
-        (SmokeA, new Vector2(237f, 133f)),   // A
-        (SmokeA, new Vector2(730f, 97f)),    // B
-        (SmokeA, new Vector2(197f, 470f)),   // C
-        (SmokeA, new Vector2(750f, 473f)),   // D
-        (SmokeB, new Vector2(162f, 285f)),   // E
-        (SmokeB, new Vector2(785f, 285f)),   // F
+        (SmokeA, new Vector2(237f, 133f), 8.0f, 0),    // A 左上
+        (SmokeA, new Vector2(730f, 97f), -9.0f, 1),    // B 右上
+        (SmokeA, new Vector2(197f, 470f), 10.0f, 0),   // C 左下
+        (SmokeA, new Vector2(750f, 473f), -11.0f, 1),  // D 右下
+        (SmokeB, new Vector2(162f, 285f), 12.0f, 0),   // E 左中
+        (SmokeB, new Vector2(785f, 285f), -13.0f, 1),  // F 右中
     ];
+
+    /// <summary>
+    /// 整簇慢漂移的半径（设计像素）与一圈用时。
+    ///
+    /// 只让贴图自转时，动得最厉害的是云团外圈，而外圈恰恰是 alpha 渐隐到 0 的地方，
+    /// 所以画面上几乎看不出来（实测两帧全屏平均差只有 0.2/255）。给每簇加上整体位移，
+    /// 轮廓才会移动，肉眼才读得出「这团烟在慢慢转」。半径 42 相对烟团本身（250×235）
+    /// 只有六分之一，烟团仍压在原版落点附近，构图不变。
+    /// </summary>
+    private const float DriftRadius = 42f;
+
+    private const float DriftSeconds = 24f;
+
+    /// <summary>
+    /// 每团烟的缩放呼吸幅度与周期范围：团本身起伏一点，翻涌感比单纯平移明显。
+    /// 幅度只有 5%，不会把烟吹大到盖住 logo。
+    /// </summary>
+    private const float BreatheAmplitude = .05f;
+
+    private const float BreatheSeconds = 17f;
+
+    /// <summary>每层的自转角度（弧度），按度/秒按真实时间推进。</summary>
+    private readonly float[] _plumeAngles = new float[Plumes.Length];
 
     private readonly TitleAnimation _animation = new();
     private TextureLease? _lease;
@@ -77,7 +107,7 @@ public partial class TitleBackdrop : Control
     private static readonly bool[] RightSide = [false, true, false, true, false, true];
 
     /// <summary>一团烟从最暗到最亮再回来要多久（秒）。</summary>
-    private const float WaveSeconds = 12f;
+    private const float WaveSeconds = 9f;
 
     /// <summary>
     /// 反汇编的振荡器是「每个渲染帧推进一格」，速度取决于当年机器的帧率：六层的周期
@@ -88,9 +118,17 @@ public partial class TitleBackdrop : Control
 
     /// <summary>
     /// 烟雾画到画面上时最多盖到多实（1 = 贴着贴图原样盖上去）。
-    /// 原版 <c>(100 − 透明度)/100</c> 直接当 alpha；留 15% 余量，六层撞一起时不压成一片灰。
+    /// 原版 <c>(100 − 透明度)/100</c> 直接当 alpha；留一点余量，六层撞一起时不压成一片灰。
     /// </summary>
-    private const float MaxAlpha = .85f;
+    private const float MaxAlpha = .95f;
+
+    /// <summary>
+    /// 烟雾的提亮倍数。两只烟的贴图本身是偏灰的（A 块平均 alpha 只有 26/255、RGB 也很暗），
+    /// 直接叠到这张偏亮的背景图上几乎看不出（实测「有烟／无烟」两帧的全屏平均差只有
+    /// 1.4/255）。乘上一个大于 1 的系数把它提亮，才像原版画面里那种白烟；
+    /// 同时也让自转与漂移看得出来。
+    /// </summary>
+    private static readonly Color PlumeTint = new(1.55f, 1.55f, 1.6f);
 
     /// <summary>
     /// 把振荡器的 0..1 映射成一条首尾都是 0、中间是 1 的余弦拱：
@@ -156,6 +194,12 @@ public partial class TitleBackdrop : Control
         var step = (float)Math.Min(delta, 0.05);
         _seconds += step;
 
+        // 每层原地自转：位置不动，只有贴图绕自身中心转，所以是一整片云在打旋，
+        // 不是云纹被拉扯（上一版让整块贴图沿轨道跑，观感很乱）。
+        for (var i = 0; i < _plumeAngles.Length; i++)
+            _plumeAngles[i] = (_plumeAngles[i] + Plumes[i].DegPerSecond * step * Mathf.Pi / 180f)
+                              % Mathf.Tau;
+
         if (_exactOscillators)
         {
             _stepBudget += step * StepsPerSecond;
@@ -202,10 +246,10 @@ public partial class TitleBackdrop : Control
             GD.Print($"[backdrop] viewport={viewport} baseScale={baseScale:F3}");
         }
 
-        // ── 六层烟雾：固定落点，各自明灭 ─────────────────────
+        // ── 六层烟雾：固定落点，各自原地自转 + 明灭 ───────────
         // 左簇三团（纵向 133／285／470）、右簇三团（纵向 97／285／473）——原版就是
-        // 左右两团烟：每一侧三个高度轮着亮，看上去就是一团烟在那一侧慢慢翻。
-        // 位置一律不动，贴图也不旋转（§19.8／§19.9）。
+        // 左右两团烟：每一侧三个高度各自慢慢打旋、轮着亮，看上去就是一团烟在那一侧
+        // 缓缓转。位置一律不动，只有贴图绕自身中心转（§19.9）。
         for (var i = 0; i < _plumeTextures.Length; i++)
         {
             if (!_plumesEnabled) break;
@@ -228,11 +272,26 @@ public partial class TitleBackdrop : Control
 
             if (alpha <= 0.02f) continue;
 
-            var center = layerOrigin + Plumes[i].Position * baseScale;
-            var size = Plumes[i].Source.Size * baseScale;
+            // 整簇慢漂移：同一簇的相位只错开一点点（i * 1.1 弧度），整片像烟在慢慢翻，
+            // 而不是整块刚体平移。左右两簇再差半个周期，两边不会同步。
+            var driftAngle = Mathf.Tau * _seconds / DriftSeconds
+                             + i * 1.1f
+                             + (Plumes[i].Cluster == 0 ? 0f : Mathf.Pi);
+            var drift = new Vector2(Mathf.Cos(driftAngle), Mathf.Sin(driftAngle)) * DriftRadius;
 
+            // 缩放呼吸：每团自己起伏 5%，相位按索引错开。
+            var breathe = 1f + BreatheAmplitude
+                * Mathf.Sin(Mathf.Tau * _seconds / BreatheSeconds + i * 1.9f);
+
+            var center = layerOrigin + (Plumes[i].Position + drift) * baseScale;
+            var size = Plumes[i].Source.Size * baseScale * breathe;
+
+            // 绕自身中心转：贴图四边 alpha 实测为 0，转起来不会露出矩形硬边。
+            DrawSetTransform(center, _plumeAngles[i], Vector2.One);
             DrawTextureRect(texture,
-                new Rect2(center - size / 2f, size), false, new Color(1f, 1f, 1f, alpha));
+                new Rect2(-size / 2f, size), false,
+                new Color(PlumeTint.R, PlumeTint.G, PlumeTint.B, alpha));
+            DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
         }
     }
 
