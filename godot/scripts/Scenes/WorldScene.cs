@@ -7162,6 +7162,41 @@ public partial class WorldScene : Node2D
         if (after.Count != before.Count || before.Where((cell, index) => cell?.Id != after[index]?.Id).Any())
             problems.Add("翻页之后背包格位变了（翻页不该改格号）");
 
+        // 手势：往左滑（dx 为负）翻下一页，往右滑翻回上一页；滑得太短不算。
+        if (_bagPanel.DebugGridRect is not { } gridRect) problems.Add("网格区没记下来，手势翻页不会生效");
+        else
+        {
+            GD.Print($"[bagpagecheck] 网格区 {gridRect}");
+            // 网格在屏幕下半部：这条断言防住「用错变换」——早先拿 canvas 的变换算，
+            // y 会落在 45（顶部页签那一带），手势就在错误的位置判定。
+            if (gridRect.Position.Y < 150f)
+                problems.Add($"网格区 y={gridRect.Position.Y:F0} 落到了屏幕上半部，换算用错层了");
+            if (gridRect.Size.X < 200f) problems.Add($"网格区宽只有 {gridRect.Size.X:F0}，不像网格");
+        }
+
+        _bagPanel.DebugSwipe(20f);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (_bagPanel.DebugPage != 0) problems.Add($"横滑 20 像素不该翻页（页号 {_bagPanel.DebugPage}）");
+
+        _bagPanel.DebugSwipe(-120f);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        GD.Print($"[bagpagecheck] 左滑 → {_bagPanel.DebugPageLabel}");
+        if (_bagPanel.DebugPage != 1) problems.Add($"左滑没翻到下一页（页号 {_bagPanel.DebugPage}）");
+
+        _bagPanel.DebugSwipe(120f);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        GD.Print($"[bagpagecheck] 右滑 → {_bagPanel.DebugPageLabel}");
+        if (_bagPanel.DebugPage != 0) problems.Add($"右滑没翻回上一页（页号 {_bagPanel.DebugPage}）");
+
+        // 键盘：A/← 上一页、D/→ 下一页。
+        _bagPanel.PagerKey(Key.D);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (_bagPanel.DebugPage != 1) problems.Add($"按 D 没翻到下一页（页号 {_bagPanel.DebugPage}）");
+        _bagPanel.PagerKey(Key.Left);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        GD.Print($"[bagpagecheck] 键盘 D/← → {_bagPanel.DebugPageLabel}");
+        if (_bagPanel.DebugPage != 0) problems.Add($"按 ← 没翻回上一页（页号 {_bagPanel.DebugPage}）");
+
         if (problems.Count == 0)
         {
             GD.Print("[bagpagecheck] 通过：翻页只换显示区间，格号与背包状态不变");
@@ -9074,8 +9109,9 @@ public partial class WorldScene : Node2D
                 return;
             }
 
-            // 背包开着时只认关闭键：别让底下的人物跟着走开，也别把空格当成出招。
+            // 背包开着时只认关闭键与翻页键：别让底下的人物跟着走开，也别把空格当成出招。
             // Esc 与技能页同序：先退登记屏，没有再关页。
+            // 翻页键（A/← 上一页、D/→ 下一页）与网格上的横滑、滚轮是同一份规则。
             if (_bagPanel is { IsOpen: true })
             {
                 if (key.Keycode == Key.Escape)
@@ -9083,6 +9119,7 @@ public partial class WorldScene : Node2D
                     if (!_bagPanel.Escape()) _bagPanel.Close();
                 }
                 else if (key.Keycode == Key.I) _bagPanel.Close();
+                else _bagPanel.PagerKey(key.Keycode);
                 return;
             }
 

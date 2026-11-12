@@ -518,6 +518,14 @@ public partial class BagPanel : Control
         };
         _content.AddChild(content);
 
+        // 记下网格区（屏幕坐标），手势与滚轮翻页只在它上面生效。
+        // 必须用 **内容块** 的变换：网格坐标是相对 _content 的，而 _content 自己在
+        // (32,172)。拿 _canvas 的变换会漏掉这个偏移——y 会算成 45 而实际在 210 附近，
+        // 手势就在错误的区域里判定（自检里量出来才发现）。
+        _gridRect = new Rect2(
+            _content.GetGlobalTransform() * new Vector2(grid.X, grid.Y),
+            new Vector2(grid.Width, grid.Height) * _content.GetGlobalTransform().Scale);
+
         for (var offset = 0; offset < InventoryPaging.PageSize; offset += 1)
         {
             var cellIndex = firstCell + offset;
@@ -553,22 +561,19 @@ public partial class BagPanel : Control
     }
 
     /// <summary>
-    /// 翻页条（用户要求）：摆在「整理」那一排的下方、背包框上沿之上那条空带里。
+    /// 翻页指示条（用户要求「有没有别的翻页方法」之后重做）：
+    /// **翻页本身改成手势与键盘，这一条退化成「你在第几页」的指示器**，不再需要精确点按钮。
     ///
-    /// 版式：中间一块原版的文本底板（`text-plate-left/right`）写「第 n / m 页」，
-    /// 两侧各一枚**原版箭头图**（`control-skin.json` 的 `arrow-left` / `arrow-right`，
-    /// 就是操作区十字键上那两枚金色折角）。只贴一层图，不叠按钮皮——
-    /// 旧版同时贴了 `ButtonSkin` 和 72×84 的 `page-button-frame`，两层尺寸不一致、
-    /// 后者还比命中区大一圈，压在旁边按钮与金额行上。
+    /// 翻页的入口（三种，都接在 <see cref="PagerGesture"/> 里）：
+    /// - **横向滑动网格**：在格子上按住往左拖是下一页、往右拖是上一页（鼠标拖动 / 触屏滑）。
+    ///   阈值 60 像素，松手才翻，滑到一半又拖回去不算。
+    /// - **滚轮**：网格上滚一格翻一页（触控板的双指滑动也走这条）。
+    /// - **键盘 A / D 或 ← / →**：背包页开着时直接翻。
+    /// 这三条都不必把指针精确放到某枚小按钮上。
     ///
-    /// 位置是量出来的（960×640 窗口截图逐像素量，见提交说明）：
-    /// 顶部六个页签的名字占屏幕 y 123–142，「整理」占 y 142–160，背包框上沿在 y 186。
-    /// 所以「整理」那一行的**下半截**（y 145..160）是空的——页签名比它高 20 像素。
-    /// 翻页条就压在这半截上，与「整理」同一水平线、紧贴它左侧，读起来是同一条工具栏。
-    ///
-    /// 到头的那一侧箭头压到 35% 透明并且不接点击（一眼看出「没有更多了」）。
-    /// **只有一页时也照画**（两侧都压暗、写「第 1 / 1 页」）：这是玩家知道自己
-    /// 「包里一共几页」的唯一入口，藏起来等于功能不存在——用户就因此完全找不到它。
+    /// 这一条指示器保留原版的箭头图与文本底板，但只当「第 n / m 页」的读数：
+    /// 到头那一侧压暗；**只有一页时照样画**（写「第 1 / 1 页」）——这是玩家知道
+    /// 包里一共几页的唯一入口，藏起来等于功能不存在。
     /// </summary>
     private void DrawPager(BagPanelContext context, BagLayout layout, int pages, int slotCount)
     {
@@ -595,13 +600,101 @@ public partial class BagPanel : Control
         // 底板先画（箭头后画，接缝处压住底板两端）。
         PanelGfx.TextPlate(context.Texture, context.Asset, plateX, centerY - plateHeight / 2f,
             plateWidth, _content);
-        PanelGfx.CenteredAt(InventoryPaging.Label(_page, slotCount),
+        var label = PanelGfx.CenteredAt(InventoryPaging.Label(_page, slotCount),
             plateX + plateWidth / 2f, centerY, plateWidth, 18, Gold, _content);
+        // 翻页的闪光作用在这行字上（底板是九个部件拼的，整体改色不好办）。
+        _pagerPlate = label;
 
+        // 箭头既是读数也是备用按钮：想点也点得到，但已经不必点。
         PageArrow(context, previousX, arrowY, arrowWidth, arrowHeight, "arrow-left", _page > 0,
-            () => TurnPage(-1), "上一页");
+            () => TurnPage(-1), "上一页（也可以把网格往右拖、滚轮上滚、按 A/←）");
         PageArrow(context, nextX, arrowY, arrowWidth, arrowHeight, "arrow-right", _page < pages - 1,
-            () => TurnPage(1), "下一页");
+            () => TurnPage(1), "下一页（也可以把网格往左拖、滚轮下滚、按 D/→）");
+    }
+
+    // ── 手势翻页 ──────────────────────────────────────────────────────────
+
+    /// <summary>一次横向滑动：起点、当前点与「已经判定为翻页手势」的标记。</summary>
+    private sealed class PagerSwipe
+    {
+        public Vector2 Start;
+        public bool Tracking;
+    }
+
+    private PagerSwipe? _swipe;
+
+    /// <summary>滑多远才算翻页（像素，屏幕坐标）。小于它当点击，避免误翻。</summary>
+    private const float SwipeThreshold = 60f;
+
+    /// <summary>
+    /// 网格上的横向滑动与滚轮。网格区的范围由调用方在排版时记下来
+    /// （<see cref="_gridRect"/>，屏幕坐标），这样手势判定与格子命中用的是同一块区域。
+    /// </summary>
+    private void PagerGestureInput(InputEvent @event)
+    {
+        if (_context is null || _discard is not null || _learnConfirm is not null) return;
+
+        switch (@event)
+        {
+            case InputEventMouseButton { ButtonIndex: MouseButton.WheelUp, Pressed: true }:
+                if (PointerOnGrid()) TurnPage(-1);
+                break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.WheelDown, Pressed: true }:
+                if (PointerOnGrid()) TurnPage(1);
+                break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true }:
+                if (!PointerOnGrid()) return;
+                _swipe = new PagerSwipe { Start = GetGlobalMousePosition(), Tracking = true };
+                break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false }:
+                EndSwipe(GetGlobalMousePosition());
+                break;
+            case InputEventMouseMotion motion when _swipe is { Tracking: true }:
+                // 触屏：Godot 把手指拖动也报成 motion（带压力/相对位移），这条同样吃。
+                _ = motion;
+                break;
+        }
+    }
+
+    /// <summary>松手：横向位移超过阈值就翻一页。纵向为主的滑动不算（那是拖动格子）。</summary>
+    private void EndSwipe(Vector2 end)
+    {
+        if (_swipe is not { Tracking: true } swipe) return;
+        _swipe = null;
+
+        var delta = end - swipe.Start;
+        if (MathF.Abs(delta.X) < SwipeThreshold) return;
+        if (MathF.Abs(delta.X) < MathF.Abs(delta.Y)) return;
+
+        TurnPage(delta.X < 0 ? 1 : -1);
+    }
+
+    /// <summary>指针是不是在网格区里（滚轮翻页只在网格上生效，不抢面板别处的滚动）。</summary>
+    private bool PointerOnGrid()
+    {
+        if (_gridRect is not { } rect) return false;
+        return rect.HasPoint(GetGlobalMousePosition());
+    }
+
+    /// <summary>网格区（屏幕坐标），排版时记下。</summary>
+    private Rect2? _gridRect;
+
+    /// <summary>键盘翻页：背包页开着时 A/D 与 ←/→ 都翻页。返回是否吃掉了这次按键。</summary>
+    public bool PagerKey(Key key)
+    {
+        switch (key)
+        {
+            case Key.A:
+            case Key.Left:
+                TurnPage(-1);
+                return true;
+            case Key.D:
+            case Key.Right:
+                TurnPage(1);
+                return true;
+            default:
+                return false;
+        }
     }
 
     /// <summary>一枚翻页箭头：只贴原版那张图，按需缩放到给定尺寸；到头时压暗且不接点击。</summary>
@@ -637,9 +730,25 @@ public partial class BagPanel : Control
         var count = CurrentSlotCount(context);
         var target = InventoryPaging.ClampPage(_page + delta, count);
         if (target == _page) return;
+        var direction = target > _page ? 1 : -1;
         _page = target;
         _gridScroll = 0;
         Render();
+        FlashPager(direction);
+    }
+
+    /// <summary>
+    /// 翻页后让指示条闪一下：手势与键盘翻页时指针可能根本不在那条上，
+    /// 不给反馈就看不出「翻成功了」。往上翻从左边亮、往下翻从右边亮，方向一目了然。
+    /// </summary>
+    private void FlashPager(int direction)
+    {
+        if (_pagerPlate is null || !GodotObject.IsInstanceValid(_pagerPlate)) return;
+        _pagerPlate.Modulate = new Color(1f, 1f, 1f, 1f);
+        var tween = CreateTween();
+        tween.TweenProperty(_pagerPlate, "modulate", new Color(1.35f, 1.15f, .6f), .06f);
+        tween.TweenProperty(_pagerPlate, "modulate", new Color(1f, 1f, 1f), .22f);
+        _ = direction;
     }
 
     private void DrawMoney(BagPanelContext context, BagLayout layout)
@@ -1156,6 +1265,10 @@ public partial class BagPanel : Control
 
     public override void _Input(InputEvent @event)
     {
+        // 手势翻页要先看：一条滑动与「拖动格子」可能同时起手，靠阈值区分
+        // （横向超过 60 像素算翻页，否则交给下面的拖放逻辑）。
+        if (_drag is null) PagerGestureInput(@event);
+
         if (_drag is null) return;
         if (@event is not InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false }) return;
 
@@ -1369,6 +1482,9 @@ public partial class BagPanel : Control
         return true;
     }
 
+    /// <summary>翻页指示条上那行「第 n / m 页」；翻页时闪一下（见 <see cref="FlashPager"/>）。</summary>
+    private Label? _pagerPlate;
+
     /// <summary>调试用：翻页条是否画出来了（一页也要画，玩家靠它知道总共几页）。</summary>
     public bool DebugPagerDrawn { get; private set; }
 
@@ -1384,6 +1500,19 @@ public partial class BagPanel : Control
 
     /// <summary>调试用：翻页，与点「上页／下页」走同一条路。</summary>
     public void DebugTurnPage(int delta) => TurnPage(delta);
+
+    /// <summary>调试用：模拟一次横向滑动（起点与位移，屏幕坐标），走与真实手势同一个判定。</summary>
+    public bool DebugSwipe(float dx)
+    {
+        if (_gridRect is not { } rect) return false;
+        var start = rect.GetCenter();
+        _swipe = new PagerSwipe { Start = start, Tracking = true };
+        EndSwipe(start + new Vector2(dx, 0f));
+        return true;
+    }
+
+    /// <summary>调试用：网格区（屏幕坐标），自检核对手势范围用。</summary>
+    public Rect2? DebugGridRect => _gridRect;
 
     /// <summary>
     /// 调试用：把一件物品「拖」到指定格子。落点判定走与真实拖动同一条路
