@@ -3,9 +3,7 @@ using Godot;
 using Inotia4.Application;
 using Inotia4.Domain.Combat;
 using Inotia4.Domain.Content;
-using Inotia4.Domain.Ui;
 using Inotia4.Domain.World;
-using Inotia4.Rendering;
 
 namespace Inotia4.Scenes;
 
@@ -14,8 +12,6 @@ namespace Inotia4.Scenes;
 /// 命中结算交给领域层的 <see cref="HitResolver"/>。
 ///
 /// 原版不给敌人画头顶血条：要看的血在屏幕正中的目标窗里（见 <c>StatusHud</c> 的 target）。
-/// 精英怪例外——按用户要求给它们（以及 Boss）头顶挂一枚金色警示标记，
-/// 判定与落点在 <see cref="EliteWarning"/>，画法在 <see cref="EliteMarker"/>。
 /// </summary>
 public partial class EnemyNode : ActorNode
 {
@@ -29,35 +25,12 @@ public partial class EnemyNode : ActorNode
 
     public bool Dead => Health <= 0;
 
-    /// <summary>精英怪的头顶警示标记；普通怪为 <c>null</c>。</summary>
-    public EliteMarker? EliteMark { get; private set; }
-
-    /// <summary>这只怪要不要警示（精英与 Boss 都要）。</summary>
-    public bool Warns { get; private set; }
-
-    public void SetupEnemy(EnemyDefinition definition, TextureCache textures, Fighter? fighter = null,
-        Func<string, Texture2D?>? markerTexture = null, bool warns = false)
+    public void SetupEnemy(EnemyDefinition definition, TextureCache textures, Fighter? fighter = null)
     {
         EnemyInfo = definition;
         Fighter = fighter ?? definition.ToFighter();
         Health = Fighter.MaxHealth;
         Setup(definition.Actor, textures);
-        SetupWarning(definition, markerTexture, warns);
-    }
-
-    /// <summary>
-    /// 挂上精英标记。判定由调用方给（场景按掉落表的 <c>threat</c> 算），
-    /// 因为同一个敌人定义在不同地图上可能属于不同档位（档位怪）。
-    /// </summary>
-    public void SetupWarning(EnemyDefinition definition, Func<string, Texture2D?>? markerTexture, bool warns)
-    {
-        Warns = warns;
-        if (!warns || markerTexture is null) return;
-        if (EliteMark is not null && GodotObject.IsInstanceValid(EliteMark)) return;
-
-        EliteMark = new EliteMarker().Build(markerTexture);
-        EliteMark.PlaceAt(definition.Actor, Facing);
-        AddChild(EliteMark);
     }
 
     /// <summary>
@@ -185,8 +158,6 @@ public partial class EnemyNode : ActorNode
     {
         var facing = Facing;
         UpdateMotion(axis, moving);
-        if (canTurn && Facing != facing) SyncEliteMark();
-
         if (canTurn || Facing == facing) return;
 
         // 朝向还原成走之前那一面，动画也跟着回到那一面的退待机／行走。
@@ -194,9 +165,6 @@ public partial class EnemyNode : ActorNode
         var wanted = (moving ? "walk-" : "idle-") + facing;
         if (moving && Definition.HasClip(wanted) && Visual.Animation != wanted) Visual.Play(wanted);
     }
-
-    /// <summary>朝向变了，头顶警示标记跟着挪（各朝向的帧高不同，头顶高度也不同）。</summary>
-    public void SyncEliteMark() => EliteMark?.PlaceAt(Definition, Facing);
 
     /// <summary>按会话里记的当前血量恢复（原版名册 <c>restoreEnemy</c> 带血量回来）。</summary>
     public void RestoreHealth(int health)
