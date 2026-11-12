@@ -460,17 +460,16 @@ public partial class BagPanel : Control
         var panelCoversBag = (describing || showingResult) && _descSide == "right";
 
         DrawGrid(context, layout, panelCoversBag);
-        DrawMoney(context, layout);
+        // 原来这里画金币／银币／铜币那一行。按用户要求换成翻页条：币值在商店页与合成页
+        // 都看得到（那两处照旧），背包里这一行空出来正好给翻页——它比余额更常用。
+        DrawPager(context, layout, panelCoversBag);
         DrawSideFilters(context, layout);
         DrawOrganize(context, layout);
     }
 
     /// <summary>
-    /// 分类列上方那一排：左边「整理」，右边翻页（用户要求把翻页放到整理这一排）。
-    ///
-    /// 「整理」仍在原位（分类列正上方、与「全部」水平居中，原版落点不动）；
-    /// 翻页条往左铺开——整理左边那块一直是空的，正好放下「◀ 第 n / m 页 ▶」。
-    /// 只有一页时只画「整理」，翻页那半不出现。
+    /// 分类列上方那一排：只剩「整理」（分类列正上方、与「全部」水平居中，原版落点不动）。
+    /// 翻页已经搬到网格下方原来放金额的那一行（见 <see cref="DrawPager"/>）。
     /// </summary>
     private void DrawOrganize(BagPanelContext context, BagLayout layout)
     {
@@ -484,9 +483,6 @@ public partial class BagPanel : Control
             Render();
         }, _content);
         Centered("整理", organize.X, organize.Y + 8f, organize.Width, 22, Gold, _content);
-
-        var filled = CurrentSlotCount(context);
-        DrawPager(context, layout, InventoryPaging.PageCount(filled), filled);
     }
 
     private void DrawGrid(BagPanelContext context, BagLayout layout, bool panelCoversBag)
@@ -564,45 +560,56 @@ public partial class BagPanel : Control
     /// 翻页指示条（用户要求「有没有别的翻页方法」之后重做）：
     /// **翻页本身改成手势与键盘，这一条退化成「你在第几页」的指示器**，不再需要精确点按钮。
     ///
-    /// 翻页的入口（三种，都接在 <see cref="PagerGesture"/> 里）：
+    /// 翻页的入口（三种，都接在 <see cref="PagerGestureInput"/> 里）：
     /// - **横向滑动网格**：在格子上按住往左拖是下一页、往右拖是上一页（鼠标拖动 / 触屏滑）。
     ///   阈值 60 像素，松手才翻，滑到一半又拖回去不算。
     /// - **滚轮**：网格上滚一格翻一页（触控板的双指滑动也走这条）。
     /// - **键盘 A / D 或 ← / →**：背包页开着时直接翻。
     /// 这三条都不必把指针精确放到某枚小按钮上。
     ///
-    /// 这一条指示器保留原版的箭头图与文本底板，但只当「第 n / m 页」的读数：
-    /// 到头那一侧压暗；**只有一页时照样画**（写「第 1 / 1 页」）——这是玩家知道
+    /// 这一条指示器**取代了原来那一行金币／银币／铜币**（用户要求）：币值在商店页与合成页
+    /// 都看得到，背包里那一行空出来给翻页更实用。位置就取原来金额那一行的落点。
+    ///
+    /// 版式按用户要求**不放黄色底板**（原版文本底板那块土黄色在这里太抢眼）：
+    /// 只有「◀  第 n / m 页  ▶」三件东西，字号提到 20、金色，直接浮在压暗的世界画面上。
+    /// 到头那一侧箭头压暗；**只有一页时照样画**（写「第 1 / 1 页」）——这是玩家知道
     /// 包里一共几页的唯一入口，藏起来等于功能不存在。
     /// </summary>
-    private void DrawPager(BagPanelContext context, BagLayout layout, int pages, int slotCount)
+    private void DrawPager(BagPanelContext context, BagLayout layout, bool panelCoversBag)
     {
         DebugPagerDrawn = true;
-        const float arrowWidth = 30f, arrowHeight = 26f;
-        const float plateWidth = 130f, plateHeight = 26f;
-        const float gap = 5f;
-        var total = arrowWidth * 2f + gap * 2f + plateWidth;
+        var filled = CurrentSlotCount(context);
+        var pages = InventoryPaging.PageCount(filled);
+        var slotCount = filled;
 
-        // 横向：整条右缘停在屏幕 x=864（内容坐标 832），往左铺开。
-        // 这个数是量出来的：「系统」两个字占屏幕 x 868..906、「整理」占 893..906，
-        // 页签名字比「整理」多出来那一截正好在这一带上，所以右缘必须留在 868 以内。
-        const float pagerRightEdge = 832f;
-        var startX = pagerRightEdge - total;
+        // 说明面板盖住背包栏时，底下这一行也一起让位（原版金额行同样被盖住）。
+        if (panelCoversBag) return;
 
-        // 纵向：与「整理」文字同一水平线（内容坐标 -45..-11，取中点 -28）。
-        const float centerY = -28f;
+        const float arrowWidth = 32f, arrowHeight = 28f;
+        const float labelWidth = 132f, gap = 6f;
+        var total = arrowWidth * 2f + gap * 2f + labelWidth;
+
+        // 横向：对齐网格的中轴（不是金额那三枚币的中轴——币是从 x=34 起排的，
+        // 拿它居中整条会偏左，跟上面的四列格子对不齐）。
+        var grid = layout.Grid;
+        var startX = grid.X + (grid.Width - total) / 2f;
+
+        // 纵向：原来金额那一行的地方（layout.Money 的 y 就是它的落点）。
+        var money = layout.Money;
+        var centerY = money.Y + money.CoinHeight / 2f;
         var arrowY = centerY - arrowHeight / 2f;
 
         var previousX = startX;
-        var plateX = previousX + arrowWidth + gap;
-        var nextX = plateX + plateWidth + gap;
+        var labelX = previousX + arrowWidth + gap;
+        var nextX = labelX + labelWidth + gap;
 
-        // 底板先画（箭头后画，接缝处压住底板两端）。
-        PanelGfx.TextPlate(context.Texture, context.Asset, plateX, centerY - plateHeight / 2f,
-            plateWidth, _content);
+        // 不放底板：只有文字，直接压在压暗的画面上；加一层薄阴影保证浅色背景也读得清。
         var label = PanelGfx.CenteredAt(InventoryPaging.Label(_page, slotCount),
-            plateX + plateWidth / 2f, centerY, plateWidth, 18, Gold, _content);
-        // 翻页的闪光作用在这行字上（底板是九个部件拼的，整体改色不好办）。
+            labelX + labelWidth / 2f, centerY, labelWidth, 20, Gold, _content);
+        label.AddThemeColorOverride("font_shadow_color", new Color(0f, 0f, 0f, .85f));
+        label.AddThemeConstantOverride("shadow_offset_x", 1);
+        label.AddThemeConstantOverride("shadow_offset_y", 1);
+        // 翻页的闪光作用在这行字上。
         _pagerPlate = label;
 
         // 箭头既是读数也是备用按钮：想点也点得到，但已经不必点。
@@ -751,19 +758,9 @@ public partial class BagPanel : Control
         _ = direction;
     }
 
-    private void DrawMoney(BagPanelContext context, BagLayout layout)
-    {
-        var money = layout.Money;
-        var parts = MoneyDisplay.SplitMoney(context.Money());
-        var units = new (string Key, int Value)[] { ("money-gold", parts.Gold), ("money-silver", parts.Silver), ("money-copper", parts.Copper) };
-
-        for (var index = 0; index < units.Length; index += 1)
-        {
-            var x = money.X + index * money.Stride;
-            Image(context.StoryAssets.GetValueOrDefault(units[index].Key), x, money.Y, money.CoinWidth, money.CoinHeight, _content, context);
-            Text(units[index].Value.ToString(), x + money.Digit.X, money.Y + money.Digit.Y, 20, White, _content);
-        }
-    }
+    // DrawMoney 已下线：用户要求把背包里那行金币／银币／铜币换成翻页指示条。
+    // 币值在商店页（ShopPanel.MoneyRow）与合成页（CraftingPanel 的金额行）照旧显示，
+    // 那两处不动。要恢复背包里的金额，把 DrawMoney 接回 DrawBagColumn 即可（git 历史里有）。
 
     private void DrawSideFilters(BagPanelContext context, BagLayout layout)
     {
