@@ -11784,6 +11784,17 @@ run.Case("标题页动画：六层的阈值与增量照反汇编，A/C 只涨不
     run.Equal(2, animation.Layers[0].StepWhenOne, "A 方向 1 加 2");
     run.Equal(-1, animation.Layers[1].StepWhenZero, "B 方向 0 减 1");
     run.Equal(1, animation.Layers[1].StepWhenOne, "B 方向 1 加 1");
+
+    // 初值（0xD7A28–0xD7A60 的置数段）：透明度 60/50/60/30/50/40、计步 0/90/90/180/0/180、
+    // 六个方向字节都置 1。早先这一列被读成了计步初值、透明度全写 0，六层就会同步明灭。
+    int[] opacities = [60, 50, 60, 30, 50, 40];
+    int[] steps = [0, 90, 90, 180, 0, 180];
+    for (var i = 0; i < 6; i++)
+    {
+        run.Equal(opacities[i], animation.Layers[i].Opacity, $"第 {i} 层初始透明度");
+        run.Equal(steps[i], animation.Layers[i].Step, $"第 {i} 层初始计步");
+        run.Equal(1, animation.Layers[i].Direction, $"第 {i} 层初始方向");
+    }
 });
 
 run.Case("标题页动画：透明度撞到 100 清零并把方向置 0", () =>
@@ -11824,11 +11835,15 @@ run.Case("标题页动画：掉到阈值以下把方向置 1，alpha 是 100 减
 run.Case("标题页动画：初相位把六层错开，同一帧里透明度互不相同", () =>
 {
     var animation = new TitleAnimation();
-    // 六层的计步初值 60/90/90/180/180/40 各不相同，这个差异要让它们
-    // 在不同时刻到顶——否则六层同步亮灭，看不出是叠了六层。
-    var reaching = new int[6];
-    for (var i = 0; i < 6; i++) reaching[i] = animation.Layers[i].Step;
-    run.True(reaching.Distinct().Count() > 1, "计步初值应当互不相同");
+    // 错开相位的是**初始透明度**（60/50/60/30/50/40），不是计步器：
+    // 计步器只写不读，改它错不开任何东西。
+    var start = animation.Layers.Select(layer => layer.Opacity).ToArray();
+    run.True(start.Distinct().Count() > 1, "初始透明度应当互不相同");
+
+    // 跑一阵之后六层的透明度不该还完全同步——否则画面上就是六团一起明灭。
+    for (var frame = 0; frame < 30; frame++) animation.Advance();
+    var now = animation.Layers.Select(layer => layer.Opacity).ToArray();
+    run.True(now.Distinct().Count() > 1, "推进 30 帧后六层仍然错开");
 
     for (var frame = 0; frame < 360; frame++) animation.Advance();
     foreach (var layer in animation.Layers)

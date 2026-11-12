@@ -42,38 +42,60 @@ public partial class TitleBackdrop : Control
     private static readonly Rect2 SmokeB = new(253, 645, 304, 235);
 
     /// <summary>
-    /// 六层烟雾各自贴哪一团、从法阵中心的哪个角度出发、离中心多远、多久绕一圈、
-    /// 画成多大（相对贴图原尺寸）。
+    /// 六层烟雾各自的落点、贴哪一团、用哪个振荡器（原版逐条对出来的，见 §19.9）。
     ///
-    /// 角度按 60 度均分、半径 150～260、转速 5～8 度/秒且方向交替：
-    /// 六个相位错开后，任何时刻都有两三层在动、其余在淡，看上去就是烟在慢慢翻涌。
-    /// 原版每层的精确落点没逐条对齐（§19.7），这里是按构图均分，不是抄来的常量。
+    /// 落点是 `0xD7A76` 起那六个绘制块的坐标，基准是 **960×640** 的设计画布：
+    /// `r6 = (W−960)/2`、`r7 = (H−640)/2`（`0xD7A00`–`0xD7A22` 现算的，不是猜的）。
+    /// 六层分成左右两簇——左边 162～237、右边 730～785，各有上中下三个高度，
+    /// 所以画面上看到的就是「左右两团烟」，而不是绕着法阵跑的一圈。
+    ///
+    /// 贴图：前四层（A–D）是图集 80 的 idx 1，后两层（E、F）是 idx 2。
+    /// 这个分配是从 `IMGSYS_GetLoc(0x50, 1/2)` 的两次取值与各块 `mov r3, r8/sb` 读出来的。
     /// </summary>
-    private static readonly (Rect2 Source, float Angle, float Radius, float CycleSeconds, float Scale)[]
-        Plumes =
+    private static readonly (Rect2 Source, Vector2 Position)[] Plumes =
     [
-        (SmokeB, -20f, 250f, 62f, 1.15f),
-        (SmokeA, 40f, 215f, 51f, 1.05f),
-        (SmokeB, 100f, 275f, 71f, 1.25f),
-        (SmokeA, 160f, 230f, 57f, 1.10f),
-        (SmokeB, 220f, 205f, 47f, 1.00f),
-        (SmokeA, 285f, 285f, 66f, 1.20f),
+        (SmokeA, new Vector2(237f, 133f)),   // A
+        (SmokeA, new Vector2(730f, 97f)),    // B
+        (SmokeA, new Vector2(197f, 470f)),   // C
+        (SmokeA, new Vector2(750f, 473f)),   // D
+        (SmokeB, new Vector2(162f, 285f)),   // E
+        (SmokeB, new Vector2(785f, 285f)),   // F
     ];
 
     private readonly TitleAnimation _animation = new();
-    private readonly float[] _plumeAngles = new float[Plumes.Length];
     private TextureLease? _lease;
     private AtlasTexture[] _plumeTextures = [];
 
     /// <summary>
+    /// 每层属于哪一档高度：上（A 左／B 右）、中（E 左／F 右）、下（C 左／D 右）。
+    /// 默认那条慢波按档位错相位，一档比一档晚三分之一周期——看上去就是一团烟
+    /// 在那一侧由上往下翻（用户描述的「缓慢旋转」）。
+    /// </summary>
+    private static readonly int[] SlotOf = [0, 0, 2, 2, 1, 1];
+
+    /// <summary>右簇与左簇反相半个周期：两边不会同时最亮。</summary>
+    private static readonly bool[] RightSide = [false, true, false, true, false, true];
+
+    /// <summary>一团烟从最暗到最亮再回来要多久（秒）。</summary>
+    private const float WaveSeconds = 12f;
+
+    /// <summary>
+    /// 反汇编的振荡器是「每个渲染帧推进一格」，速度取决于当年机器的帧率：六层的周期
+    /// 是 21～70 格，在 2013 年的中端机上约 1.5～5 秒一轮。`--plumeexact` 用它，
+    /// 按 60fps 原速推进会快到像在闪，所以折算成**每秒 8 格**。见 §19.9。
+    /// </summary>
+    private const float StepsPerSecond = 8f;
+
+    /// <summary>
     /// 烟雾画到画面上时最多盖到多实（1 = 贴着贴图原样盖上去）。
-    /// 六层同时接近满值时会把法阵压成一片灰；压到 0.85 还看得出层次，也不糊画面。
+    /// 原版 <c>(100 − 透明度)/100</c> 直接当 alpha；留 15% 余量，六层撞一起时不压成一片灰。
     /// </summary>
     private const float MaxAlpha = .85f;
 
     /// <summary>
     /// 把振荡器的 0..1 映射成一条首尾都是 0、中间是 1 的余弦拱：
-    /// 反汇编的曲线到顶直接清零（§19.3），原样画就是闪烁；拱形把接缝抹平。
+    /// 反汇编的曲线到顶直接清零（§19.3），原样画就是每一两秒闪一下；拱形把接缝抹平，
+    /// 相位与周期都不变。这是表现层处理，写进 §19.9。
     /// </summary>
     private static float Smooth(float value) =>
         .5f - .5f * Mathf.Cos(Mathf.Tau * Mathf.Clamp(value, 0f, 1f));
@@ -81,11 +103,23 @@ public partial class TitleBackdrop : Control
     /// <summary>背景整图纹理（1200×640）；见 <see cref="Background"/> 的注释。</summary>
     private ImageTexture? _magicCircle;
     private bool _debugOnce = true;
-    private double _accumulator;
-    private float _orbitSeconds;
+    private float _seconds;
+    private float _stepBudget;
 
-    /// <summary>设计画布尺寸：背景整图就是 1200×640。</summary>
+    /// <summary>
+    /// 调试用：<c>--plumeexact</c> 改用反汇编那六组振荡器（每层自己的周期与初相位）。
+    /// 默认是慢波——六层照反汇编推进的话，A/C 只有 21 格一轮，画面上是快闪不是转动。
+    /// </summary>
+    private bool _exactOscillators;
+
+    /// <summary>背景整图的尺寸（1200×640）。</summary>
     public Vector2 DesignSize { get; set; } = new(1200, 640);
+
+    /// <summary>
+    /// 烟雾落点用的设计画布（960×640）。原版这两组坐标是按「屏幕减去 960×640 再居中」
+    /// 算的（见 <see cref="Plumes"/> 的注释），不是 1200 宽的那张背景图。
+    /// </summary>
+    private static readonly Vector2 LayerCanvas = new(960, 640);
 
     /// <summary>调试用：<c>--noplumes</c> 关掉烟雾，单独看魔法阵有没有接缝。</summary>
     private bool _plumesEnabled = true;
@@ -96,6 +130,7 @@ public partial class TitleBackdrop : Control
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
         _plumesEnabled = Array.IndexOf(OS.GetCmdlineUserArgs(), "--noplumes") < 0;
+        _exactOscillators = Array.IndexOf(OS.GetCmdlineUserArgs(), "--plumeexact") >= 0;
 
         _lease = new TextureCache().Lease();
         // 背景是一张 1200×640 整图（魔法阵与烟雾都已烘在里面），不再是两张图集的拼接。
@@ -118,25 +153,17 @@ public partial class TitleBackdrop : Control
 
     public override void _Process(double delta)
     {
-        // 原版每个渲染帧推进一次（不是按固定 60 帧），这里跟渲染帧走。
-        // 透明度振荡限到 120Hz 以免帧率越高振荡越快；环游速度按真实时间推进。
-        var step = Math.Min(delta, 0.05);
+        var step = (float)Math.Min(delta, 0.05);
+        _seconds += step;
 
-        _accumulator += step;
-        if (_accumulator >= 1.0 / 120.0)
+        if (_exactOscillators)
         {
-            _accumulator = 0;
-            _animation.Advance();
-        }
-
-        _orbitSeconds += (float)step;
-
-        for (var i = 0; i < _plumeAngles.Length; i++)
-        {
-            // 正负交替：一三五顺着走、二四六逆着走，六层不会渐渐挤成一团。
-            var direction = i % 2 == 0 ? 1f : -1f;
-            _plumeAngles[i] = (Plumes[i].Angle
-                               + direction * 360f * _orbitSeconds / Plumes[i].CycleSeconds) % 360f;
+            _stepBudget += step * StepsPerSecond;
+            while (_stepBudget >= 1f)
+            {
+                _stepBudget -= 1f;
+                _animation.Advance();
+            }
         }
 
         QueueRedraw();
@@ -165,8 +192,9 @@ public partial class TitleBackdrop : Control
         DrawTextureRect(_magicCircle, new Rect2(Vector2.Zero, DesignSize), false);
         DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
 
-        // 烟雾的落点以画布中心为基准。
-        var center = viewport / 2f;
+        // 烟雾落点用的基准：原版是 r6 = (W−960)/2、r7 = (H−640)/2，
+        // 也就是把 960×640 的设计画布居中，落点再相对它取偏移。
+        var layerOrigin = (viewport - LayerCanvas * baseScale) / 2f;
 
         if (_debugOnce)
         {
@@ -174,28 +202,37 @@ public partial class TitleBackdrop : Control
             GD.Print($"[backdrop] viewport={viewport} baseScale={baseScale:F3}");
         }
 
-        // ── 六层烟雾：沿各自的慢轨道环游法阵 ─────────────────
-        // 只移动位置、不旋转贴图：烟雾边缘是柔的，平移看不出边界；旋转才会把云的
-        // 纹理拧起来（那是上一版被否掉的做法，见 §19.8 末尾）。
+        // ── 六层烟雾：固定落点，各自明灭 ─────────────────────
+        // 左簇三团（纵向 133／285／470）、右簇三团（纵向 97／285／473）——原版就是
+        // 左右两团烟：每一侧三个高度轮着亮，看上去就是一团烟在那一侧慢慢翻。
+        // 位置一律不动，贴图也不旋转（§19.8／§19.9）。
         for (var i = 0; i < _plumeTextures.Length; i++)
         {
             if (!_plumesEnabled) break;
             var texture = _plumeTextures[i];
             if (texture is null) continue;
 
-            // 透明度进画面时再走一道平滑：反汇编那条曲线到顶是「直接清零重爬」
-            // （§19.3），照抄就是每隔半秒到一秒闪一下。这里把它映射成一条首尾相接的
-            // 余弦拱（0 → 1 → 0），值连续、没有跳变，观感才是烟在慢慢翻涌。
-            var alpha = Smooth(_animation.AlphaOf(i)) * MaxAlpha;
-            if (alpha <= 0.01f) continue;
+            float alpha;
+            if (_exactOscillators)
+            {
+                // 反汇编那六组：每层自己的周期与初相位，一格一格推。
+                alpha = Smooth(_animation.AlphaOf(i)) * MaxAlpha;
+            }
+            else
+            {
+                // 默认：同一侧三档错开三分之一周期，右侧再反相半圈，
+                // 于是「左边一团往下翻、右边另一团接力」，读起来就是缓慢旋转。
+                var phase = SlotOf[i] * Mathf.Tau / 3f + (RightSide[i] ? Mathf.Pi : 0f);
+                alpha = (.5f + .5f * Mathf.Sin(Mathf.Tau * _seconds / WaveSeconds - phase)) * MaxAlpha;
+            }
 
-            var radians = Mathf.DegToRad(_plumeAngles[i]);
-            var position = center + new Vector2(Mathf.Cos(radians), Mathf.Sin(radians))
-                * Plumes[i].Radius * baseScale;
-            var size = Plumes[i].Source.Size * baseScale * Plumes[i].Scale;
+            if (alpha <= 0.02f) continue;
+
+            var center = layerOrigin + Plumes[i].Position * baseScale;
+            var size = Plumes[i].Source.Size * baseScale;
 
             DrawTextureRect(texture,
-                new Rect2(position - size / 2f, size), false, new Color(1f, 1f, 1f, alpha));
+                new Rect2(center - size / 2f, size), false, new Color(1f, 1f, 1f, alpha));
         }
     }
 

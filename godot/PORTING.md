@@ -761,11 +761,12 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
   （自动开局，配合 `--autoplay --exitcheck` 走「标题页→世界」完整链路）、Main 侧 `--shot`。
 - **动态背景 `scripts/Ui/TitleBackdrop.cs`**：魔法阵是静态的 1200×640 整图
   （`assets/ui/title-menu/background.png`，盖满窗口 cover 缩放），活的只有六层烟雾——
-  每层贴图集 80 的 idx 1／2，透明度来自 `domain/Ui/TitleAnimation.cs`（六组振荡器，
-  参数逐条照 `inotia4/docs/SO_REVERSE.md` §19.2，4 条回归用例守着）。
-  三处表现层的处理写在 §19.9：**落点绕法阵慢环游**（一圈 47～71 秒，贴图不旋转）、
-  **透明度过一道余弦拱**（反汇编那条曲线到顶直接清零，照抄会闪）、**最大不透明度 0.85**。
-  `--noplumes` 关掉烟雾单独看魔法阵有没有接缝。
+  落点与贴图逐条照反汇编（`SO_REVERSE.md` §19.4 的表：左簇 162/197/237、右簇 730/750/785，
+  A–D 用图集 80 的 idx 1、E/F 用 idx 2），透明度数值来自 `domain/Ui/TitleAnimation.cs`
+  （六组振荡器，参数照 §19.2，6 条回归用例守着）。
+  默认走一条 12 秒的慢波（同一侧上／中／下三档错 1/3 周期、右侧反相），
+  `--plumeexact` 换回反汇编那六组逐格推进，`--noplumes` 关掉烟雾看魔法阵有没有接缝。
+  哪些是逆向、哪些是观感补的，见 §19.9。
 - **验证**：132 条域测试全绿；三条链路 exitcheck 全过——标题页读档开局、标题页新开局、
   调试直进世界（`切图成功：shadow-forest-west`）；主页／存档槽页／设置页截图逐项核对。
 

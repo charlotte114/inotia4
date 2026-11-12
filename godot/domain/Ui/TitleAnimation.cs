@@ -100,22 +100,30 @@ public sealed class TitleAnimation
 {
     /// <summary>
     /// 每层的定义：<c>(初始透明度, 初始计步, 初始方向, 阈值, 方向0增量, 方向1增量, 只涨不落)</c>。
+    ///
+    /// 初值取 `0xD7A28`–`0xD7A60` 的置数段（2026-11-12 重核）：
+    /// 透明度写 `[+0x38]/[+0x3C]/[+0x40]/[+0x44]/[+0x48]/[+0x4C]`，值是
+    /// 60／50／60／30／50／40；计步器写 `[+0x24]/[+0x2C]/[+0x28]/[+0x34]/[+0x20]/[+0x30]`，
+    /// 值是 0／90／90／180／0／180；六个方向字节 `[+0x55]..[+0x50]` 都置 1。
+    ///
+    /// **初值不是全 0**：六层的初始透明度本来就各不相同，靠这一点错开相位。
+    /// 早先这里全写 0，六层就会同步明灭（`计步器`只写不读，错不开相位）。
     /// </summary>
     public static readonly (int Opacity, int Step, int Direction, int Threshold,
         int StepWhenZero, int StepWhenOne, bool AlwaysRise)[] LayerSpecs =
     [
-        //  A 0xD7A80  +0x38/+0x24  阈值 0x3B  计步初值 60    mvneq #1 / movne #2 → 只涨
-        (0, 60, 0, 59, +1, +2, true),
-        //  B 0xD7AE6  +0x3C/+0x2C  阈值 0x31  计步初值 90    moveq #-1 / movne #1 → 来回
-        (0, 90, 0, 49, -1, +1, false),
-        //  C 0xD7B4E  +0x40/+0x28  阈值 0x3B  计步初值 90    mvneq #1 / movne #2 → 只涨
-        (0, 90, 0, 59, +1, +2, true),
-        //  D 0xD7BB2  +0x44/+0x34  阈值 0x1D  计步初值 180   moveq #-1 / movne #1 → 来回
-        (0, 180, 0, 29, -1, +1, false),
-        //  E 0xD7C32  +0x48/+0x20  阈值 0x31  计步初值 180   moveq #-1 / movne #1 → 来回
-        (0, 180, 0, 49, -1, +1, false),
-        //  F 0xD7CB8  +0x4C/+0x30  阈值 0x27  计步初值 40    moveq #-1 / movne #1 → 来回
-        (0, 40, 0, 39, -1, +1, false),
+        //  A 0xD7A80  +0x38/+0x24  阈值 0x3B  初值 60/0     mvneq #1 / movne #2 → 只涨
+        (60, 0, 1, 59, +1, +2, true),
+        //  B 0xD7AE6  +0x3C/+0x2C  阈值 0x31  初值 50/90    moveq #-1 / movne #1 → 来回
+        (50, 90, 1, 49, -1, +1, false),
+        //  C 0xD7B4E  +0x40/+0x28  阈值 0x3B  初值 60/90    mvneq #1 / movne #2 → 只涨
+        (60, 90, 1, 59, +1, +2, true),
+        //  D 0xD7BB2  +0x44/+0x34  阈值 0x1D  初值 30/180   moveq #-1 / movne #1 → 来回
+        (30, 180, 1, 29, -1, +1, false),
+        //  E 0xD7C32  +0x48/+0x20  阈值 0x31  初值 50/0     moveq #-1 / movne #1 → 来回
+        (50, 0, 1, 49, -1, +1, false),
+        //  F 0xD7CB8  +0x4C/+0x30  阈值 0x27  初值 40/180   moveq #-1 / movne #1 → 来回
+        (40, 180, 1, 39, -1, +1, false),
     ];
 
     private readonly TitleLayer[] _layers;
