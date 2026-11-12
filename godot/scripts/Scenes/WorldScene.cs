@@ -4362,13 +4362,15 @@ public partial class WorldScene : Node2D
 
         if (opened && _craftPanel is { } panel)
         {
+            // 左栏那一列竖排菜单（原版五类合成）进来就开着；选一类之后收起，由「菜单」钮叫回。
+            GD.Print($"[craftcheck] 进来时菜单列表{(panel.DebugMenuOpen ? "开着" : "没开")}");
             foreach (var (key, label) in panel.DebugTabs())
                 GD.Print($"[craftcheck] 页签 {key}（{label}）：{panel.DebugRecipeCount(key)} 条");
 
             // 药水那一页应当一进来就有十条配方；选第一条按一次「组合」，
             // 材料多半不够，正好验证「被拒的理由走提示横带」这条链路。
             var picked = panel.DebugPickFirst(FusionCatalog.PotionMenu);
-            GD.Print($"[craftcheck] 药水页选中 {picked ?? "（没有配方）"}");
+            GD.Print($"[craftcheck] 药水页选中 {picked ?? "（没有配方）"}，菜单列表{(panel.DebugMenuOpen ? "仍开着" : "已收起")}");
             panel.Begin();
             GD.Print($"[craftcheck] 组合按钮：{(panel.DebugMessage is { } text ? "提示「" + text.Replace("\n", "") + "」" : "直接出了确认框")}");
 

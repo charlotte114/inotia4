@@ -4905,6 +4905,29 @@ run.Case("存档行：删除叉骑在行框右上角，主命中区让开它", (
     run.True(SaveBoard.DeleteLeft <= SaveBoard.RowInset + mainWidth, "主命中区与删除叉之间不留缝");
 });
 
+run.Case("合成菜单：五类合成是左栏竖排整行列表，行宽与组原点是反汇编实数", () =>
+{
+    // UIMix_CreateMainControl @0x856A0：滚动组建在内容块 (0xA=10, 0x37=55)，
+    // 尺寸 0x1BA=442 × 0x157=343；往里循环建的行宽 442。
+    var menus = CraftingLayouts.Menus;
+    run.Equal(10f, menus.Area.X);
+    run.Equal(55f, menus.Area.Y);
+    run.Equal(442f, menus.Area.Width);
+    run.Equal(343f, menus.Area.Height);
+    run.Equal(menus.Area.Width, menus.RowWidth);
+
+    // 行高必须放得下字号，且 343 高的组至少能一次露出 5 行里的 3 行。
+    run.True(menus.RowHeight > menus.TextSize, "行高要放得下字");
+    run.True(menus.Area.Height / menus.RowHeight >= 3f, "滚动组至少露出三行");
+
+    // 菜单列表整列落在左框里（左框 10,0,462×431），不压右栏背包框。
+    run.True(menus.Area.X >= CraftingLayouts.LeftFrame.X, "列表不越出左框左边");
+    run.True(menus.Area.X + menus.Area.Width <= CraftingLayouts.LeftFrame.X + CraftingLayouts.LeftFrame.Width,
+        "列表不越出左框右边");
+    run.True(menus.Area.Y + menus.Area.Height <= CraftingLayouts.LeftFrame.Height,
+        "列表不越出左框下边");
+});
+
 run.Case("读档准备：升级+旧道具迁移，职业与落点校验", () =>
 {
     var root = FindContentRoot();

@@ -12,6 +12,15 @@ public readonly record struct CraftingCostRow(
 public readonly record struct CraftingTierRow(
     float X, float Y, float Width, float Height, float Stride, UiPoint Name, int NameSize);
 
+/// <summary>
+/// 融合器的菜单列表：左栏一列**竖排整行**按钮，不是顶部横排页签。
+/// 版面来自 <c>UIMix_CreateMainControl</c>（0x856A0）：先建一个 442×343 的滚动组
+/// <c>UI_CreateGroupBaseControl(parent,10,0x37=55,0x1ba=442,0x157=343)</c>，再在里面
+/// 逐个建 5 个 442 宽的行，行高是 <c>GRPX_GetFontHeight()+0x29</c>（字高 + 41）。
+/// </summary>
+public readonly record struct CraftingMenuList(
+    UiRect Area, float RowWidth, float RowHeight, int TextSize);
+
 /// <summary>配方列表：左栏上部的一块滚动区，行高固定。</summary>
 public readonly record struct CraftingRecipeList(UiRect Area, float RowHeight, int TextSize);
 
@@ -52,12 +61,30 @@ public static class CraftingLayouts
     public static readonly UiRect BagFrame = new(484f, 0f, 395f, 431f);
 
     /// <summary>
-    /// 菜单页签与顶上的名字。原来是两档（混沌／深渊混沌）并排，现在要放下
-    /// 药水／宝石／宝石孔／混沌／深渊混沌五档，所以按钮收窄到 176、间距 190、从 x=32 起。
-    /// 原版这五项的栏位没有反出来（见 SO_REVERSE.md §17.8），这一组是按现有版面推的。
+    /// 菜单页签与顶上的名字。
+    ///
+    /// **与原版对齐的部分**（`UIMix_CreateMainControl` @0x856A0、`ControlScroll_SetOption`
+    /// @0x78E5C 与 `UIMix_ButtonMenuListDraw` @0x84FDC 的反汇编）：
+    ///
+    /// - 融合器菜单是**左栏一列竖排整行**，不是顶部横排页签。它建在 442×343 的滚动组里
+    ///   （组位于内容块 (10, 55)），每行 442 宽、行高 = 字高 + 41，第一行从组的 0 起；
+    ///   `UIMix_ButtonMenuListDraw` 里每一行都是「整行 em 底 + 居中文字」，选中行换高亮色。
+    /// - `UIMix_StartMix` 按 `UIMix_GetType()` 分派到五类合成（0..4），菜单项就是文本池
+    ///   35290–35294 那五条（见 SO_REVERSE.md §17.1）。
+    ///
+    /// **仍是推的部分**：原版那五个菜单项各自在表里的落点没有单独反出来（建行是循环里
+    /// 用累加算的，字高要由字模算），所以这里的 46 行高与 20 号字取「与既有页签一致」的
+    /// 观感值；行宽 442、组原点 (10,55) 是反汇编里的实数。
+    /// </summary>
+    public static readonly CraftingMenuList Menus =
+        new(Area: new UiRect(10f, 55f, 442f, 343f), RowWidth: 442f, RowHeight: 46f, TextSize: 20);
+
+    /// <summary>
+    /// 顶上那行 NPC 名。它画在正文层、内容区正中（原版 `(512, 25)` 居中、28 号字），
+    /// 与左栏的菜单列表分开：名字在内容块上方，菜单列表在左栏里。
     /// </summary>
     public static readonly CraftingTierRow Tiers =
-        new(X: 32f, Y: 82f, Width: 176f, Height: 54f, Stride: 190f,
+        new(X: 10f, Y: 8f, Width: 442f, Height: 40f, Stride: 0f,
             Name: new UiPoint(512f, 25f), NameSize: 28);
 
     /// <summary>

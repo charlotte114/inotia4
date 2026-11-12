@@ -89,6 +89,14 @@ public partial class CraftingPanel : Control
     /// <summary>融合器配方 id（药水、宝石、宝石孔这三类用）。</summary>
     private string? _recipe;
 
+    /// <summary>
+    /// 菜单列表开着：原版把五类合成做成左栏里一列**竖排整行**的列表
+    /// （442×343 的滚动组，位于内容块 (10,55)），选完一类就把列表收起来、
+    /// 换成那一类的加工区（`UIMix_SetType` → `UIMix_ResetStuffItemControl` 那一路），
+    /// 想换类型再按右上角那枚「菜单」钮把列表叫回来（`UIMix_ButtonRecipeListOpenExe`）。
+    /// </summary>
+    private bool _menuOpen = true;
+
     private string? _target;
     private InventoryViewKind _filter = InventoryViewKind.All;
     private int _offset;
@@ -211,6 +219,8 @@ public partial class CraftingPanel : Control
         _context = context;
         _tab = CraftingCatalog.ChaosTier;
         _recipe = null;
+        // 一进来先给菜单列表：原版进融合器也是先看到五类合成那一列，选完才换加工区。
+        _menuOpen = true;
         _target = null;
         _filter = InventoryViewKind.All;
         _offset = 0;
@@ -246,18 +256,31 @@ public partial class CraftingPanel : Control
 
     // ── 动作（原版同名方法） ───────────────────────────────────────────────
 
-    /// <summary>切页签：清掉目标与配方，原版 <c>choose</c> 就是这样连带 <c>cancel()</c>。</summary>
+    /// <summary>
+    /// 选一类合成：清掉目标与配方（原版 <c>UIMix_ButtonMenuListExe</c> 里就是
+    /// <c>UIMix_SetType(type)</c> 之后连带 reset 加工区），并把菜单列表收起来，
+    /// 露出这一类自己的加工区。想换一类按左上角那枚「菜单」钮叫回来。
+    /// </summary>
     public void Choose(string tab)
     {
         _tab = tab;
         _target = null;
         _recipe = null;
+        _menuOpen = false;
 
         // 只有一条配方的页签（宝石孔）直接选中，省一次点击。
         if (_context?.Fusion is { } bench && !IsChaosTab && bench.Recipes(tab) is { Count: 1 } single)
             _recipe = single[0].Id;
 
         Cancel();
+    }
+
+    /// <summary>把菜单列表叫回来（原版 <c>UIMix_ButtonRecipeListOpenExe</c> 的效果）。</summary>
+    public void OpenMenu()
+    {
+        if (ModalOpen || _committing) return;
+        _menuOpen = true;
+        Render();
     }
 
     /// <summary>选配方（药水、宝石那两类）。</summary>
@@ -439,8 +462,9 @@ public partial class CraftingPanel : Control
             _target = null;
 
         DrawFrames(context);
-        DrawTabs(context);
-        DrawLeftColumn(context);
+        DrawHeader(context);
+        if (_menuOpen) DrawMenuList(context);
+        else DrawLeftColumn(context);
         DrawBag(context);
 
         if (ModalOpen) DrawMessage(context);
@@ -458,25 +482,63 @@ public partial class CraftingPanel : Control
     }
 
     /// <summary>
-    /// 顶上那行 NPC 名，与五个 176×54 的菜单页签（当前页的亮图常亮）。
-    /// 页签画在**整块 1024 画布**上（<c>story-ui.ts</c> 里 <c>const v=this.surface</c>），
-    /// 不在内容块里，所以坐标是屏幕坐标，不随内容块那 32 像素的偏移走。
+    /// 顶上那行 NPC 名。原本和名条同一层的是五个横排页签，现在页签改成左栏的竖排菜单列表
+    /// （见 <see cref="DrawMenuList"/>），这一层只剩名字。
     /// </summary>
-    private void DrawTabs(CraftingPanelContext context)
+    private void DrawHeader(CraftingPanelContext context)
     {
         var tiers = CraftingLayouts.Tiers;
         PanelGfx.Centered(context.ActorName, tiers.Name.X - 300f, tiers.Name.Y, 600f, tiers.NameSize,
             Gold, _top);
+    }
 
+    /// <summary>
+    /// 左栏的一列竖排菜单：五类合成各占一整行，选中那一行亮皮常亮。
+    ///
+    /// **版面依据**（`UIMix_CreateMainControl` @0x856A0 的反汇编）：菜单是一个
+    /// 442×343 的滚动组，位于内容块 (10,55)；往里面循环建 5 个 442 宽的行，
+    /// 行高 = 字高 + 41；`UIMix_ButtonMenuListDraw` @0x84FDC 把每行画成
+    /// 「整行 em 底 + 居中文字」，选中行换高亮色。行宽与组原点是实数，
+    /// 行高与字号是按现有版面推的（原版按字模算），见 <see cref="CraftingLayouts.Menus"/>。
+    /// </summary>
+    private void DrawMenuList(CraftingPanelContext context)
+    {
+        var menus = CraftingLayouts.Menus;
+        var area = menus.Area;
         var tabs = Tabs(context);
+        var rows = Math.Max(1, tabs.Count);
+
+        var scroll = new ScrollContainer
+        {
+            Name = "MenuList",
+            Position = new Vector2(area.X, area.Y),
+            Size = new Vector2(area.Width, area.Height),
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            VerticalScrollMode = ScrollContainer.ScrollMode.ShowNever,
+            ClipContents = true,
+        };
+        scroll.AddThemeStyleboxOverride("panel", PanelGfx.EmptyStyle());
+        _content.AddChild(scroll);
+
+        var list = new Control
+        {
+            CustomMinimumSize = new Vector2(area.Width, rows * menus.RowHeight),
+            Size = new Vector2(area.Width, rows * menus.RowHeight),
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        scroll.AddChild(list);
+
         for (var index = 0; index < tabs.Count; index += 1)
         {
             var (key, label) = tabs[index];
-            var button = PanelGfx.Hit(tiers.X + index * tiers.Stride, tiers.Y, tiers.Width, tiers.Height,
-                () => Choose(key), _top);
-            PanelGfx.ButtonSkin(context.Texture, tiers.Width, tiers.Height, button, _tab == key);
-            PanelGfx.CenteredAt(label, tiers.Width / 2f, tiers.Height / 2f, tiers.Width - 12f, 22,
-                Gold, button);
+            var top = index * menus.RowHeight;
+            var selected = _tab == key;
+            var button = PanelGfx.Hit(0f, top, menus.RowWidth, menus.RowHeight, () => Choose(key), list);
+
+            // 整行底：选中行用亮皮常亮，其余用普通皮（原版每行都是整行 em 底）。
+            PanelGfx.ButtonSkin(context.Texture, menus.RowWidth, menus.RowHeight, button, selected);
+            PanelGfx.CenteredAt(label, menus.RowWidth / 2f, menus.RowHeight / 2f, menus.RowWidth - 24f,
+                menus.TextSize, selected ? Gold : new Color("#e2cb9e"), button);
         }
     }
 
@@ -506,8 +568,23 @@ public partial class CraftingPanel : Control
 
     private void DrawLeftColumn(CraftingPanelContext context)
     {
+        DrawMenuButton(context);
         if (IsChaosTab) DrawChaosColumn(context);
         else DrawFusionColumn(context);
+    }
+
+    /// <summary>
+    /// 加工区左上角那枚「菜单」钮：把五类合成的列表叫回来（原版菜单列表收起之后
+    /// 由 <c>UIMix_ButtonRecipeListOpenExe</c> 再打开）。它落在左框左上角的空白处，
+    /// 不压目标格（目标格从 x=204 起）也不压页眉的名字。
+    /// </summary>
+    private void DrawMenuButton(CraftingPanelContext context)
+    {
+        const float x = 10f, y = 6f, width = 116f, height = 36f;
+        var button = PanelGfx.Hit(x, y, width, height, OpenMenu, _content);
+        PanelGfx.ButtonSkin(context.Texture, width, height, button);
+        PanelGfx.CenteredAt("菜单", width / 2f, height / 2f, width - 12f, 20, Gold, button);
+        button.TooltipText = "回到合成菜单";
     }
 
     /// <summary>混沌两档：目标格、名称与数值、四样材料、花费、组合按钮。</summary>
@@ -989,6 +1066,9 @@ public partial class CraftingPanel : Control
     /// <summary>调试用：当前页签清单（键、标题），核对是不是五档。</summary>
     public List<(string Key, string Label)> DebugTabs() =>
         _context is { } context ? Tabs(context) : [];
+
+    /// <summary>调试用：菜单列表是否正开着（原版左栏那列五类合成）。</summary>
+    public bool DebugMenuOpen => _menuOpen;
 
     /// <summary>调试用：某个页签下的配方条数。</summary>
     public int DebugRecipeCount(string tab)
