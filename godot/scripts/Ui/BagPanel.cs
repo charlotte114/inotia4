@@ -563,40 +563,40 @@ public partial class BagPanel : Control
     ///
     /// 位置是量出来的（960×640 窗口截图逐像素量，见提交说明）：
     /// 顶部六个页签的名字占屏幕 y 123–142，「整理」占 y 142–160，背包框上沿在 y 186。
-    /// 所以「整理」那一行**整行都贴着页签文字，没有横向空位**；真正空着的只有
-    /// y 160–186 这条带。翻页条就落在这条带里，横向居中于右栏（网格左缘到整理右缘）。
+    /// 所以「整理」那一行的**下半截**（y 145..160）是空的——页签名比它高 20 像素。
+    /// 翻页条就压在这半截上，与「整理」同一水平线、紧贴它左侧，读起来是同一条工具栏。
     ///
     /// 到头的那一侧箭头压到 35% 透明并且不接点击（一眼看出「没有更多了」）。
-    /// 只有一页时整条不画。
+    /// **只有一页时也照画**（两侧都压暗、写「第 1 / 1 页」）：这是玩家知道自己
+    /// 「包里一共几页」的唯一入口，藏起来等于功能不存在——用户就因此完全找不到它。
     /// </summary>
     private void DrawPager(BagPanelContext context, BagLayout layout, int pages, int slotCount)
     {
-        if (pages <= 1) return;
-
-        const float arrowWidth = 28f, arrowHeight = 26f;
-        const float plateWidth = 126f, plateHeight = 26f;
-        const float gap = 6f;
+        DebugPagerDrawn = true;
+        const float arrowWidth = 30f, arrowHeight = 26f;
+        const float plateWidth = 130f, plateHeight = 26f;
+        const float gap = 5f;
         var total = arrowWidth * 2f + gap * 2f + plateWidth;
 
-        // 横向：在「网格左缘 .. 整理右缘」之间居中。
-        var left = layout.Grid.X;
-        var right = layout.Organize.X + layout.Organize.Width;
-        var startX = left + (right - left - total) / 2f;
+        // 横向：整条右缘停在屏幕 x=864（内容坐标 832），往左铺开。
+        // 这个数是量出来的：「系统」两个字占屏幕 x 868..906、「整理」占 893..906，
+        // 页签名字比「整理」多出来那一截正好在这一带上，所以右缘必须留在 868 以内。
+        const float pagerRightEdge = 832f;
+        var startX = pagerRightEdge - total;
 
-        // 纵向：页签名之下（屏幕 142）与背包框上沿（186）之间那条带，取中间。
-        // 内容坐标换算：屏幕 y = 内容 y + 188（由「整理」文字实测位置反推）。
-        const float bandCenterY = -15f;
-        var arrowY = bandCenterY - arrowHeight / 2f;
+        // 纵向：与「整理」文字同一水平线（内容坐标 -45..-11，取中点 -28）。
+        const float centerY = -28f;
+        var arrowY = centerY - arrowHeight / 2f;
 
         var previousX = startX;
         var plateX = previousX + arrowWidth + gap;
         var nextX = plateX + plateWidth + gap;
 
         // 底板先画（箭头后画，接缝处压住底板两端）。
-        PanelGfx.TextPlate(context.Texture, context.Asset, plateX, bandCenterY - plateHeight / 2f,
+        PanelGfx.TextPlate(context.Texture, context.Asset, plateX, centerY - plateHeight / 2f,
             plateWidth, _content);
         PanelGfx.CenteredAt(InventoryPaging.Label(_page, slotCount),
-            plateX + plateWidth / 2f, bandCenterY, plateWidth, 18, Gold, _content);
+            plateX + plateWidth / 2f, centerY, plateWidth, 18, Gold, _content);
 
         PageArrow(context, previousX, arrowY, arrowWidth, arrowHeight, "arrow-left", _page > 0,
             () => TurnPage(-1), "上一页");
@@ -1368,6 +1368,9 @@ public partial class BagPanel : Control
         Render();
         return true;
     }
+
+    /// <summary>调试用：翻页条是否画出来了（一页也要画，玩家靠它知道总共几页）。</summary>
+    public bool DebugPagerDrawn { get; private set; }
 
     /// <summary>调试用：当前页号（0 起）。</summary>
     public int DebugPage => _page;

@@ -7132,6 +7132,11 @@ public partial class WorldScene : Node2D
         if (pages < 2) problems.Add($"只塞出 {pages} 页，验不到翻页（格数 {count}）");
         if (_bagPanel.DebugPage != 0) problems.Add($"进来不在第一页（{_bagPanel.DebugPage}）");
 
+        // 翻页条必须画出来。**一页时也要画**——旧版一页就整条隐藏，
+        // 玩家的包里物品少，结果完全看不到这个功能（用户实测反馈「在哪，我怎么没看到」）。
+        if (!_bagPanel.DebugPagerDrawn) problems.Add("翻页条没画出来");
+        if (InventoryPaging.PageCount(1) != 1) problems.Add("一页的页数算错了");
+
         // 记下第一页第一格的物品，翻走再翻回来必须还是它（格号不能被翻页改掉）。
         var before = _bag.AllCells;
         _bagPanel.DebugTurnPage(1);
