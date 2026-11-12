@@ -533,9 +533,9 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
   `RestoreSaveGame`），场景快照两段校验缺席（世界 JSON 透传，等快照系统）。
 - **`scripts/Ui/SystemPanel.cs`**：系统页（保存游戏／读取存档／设置／返回主菜单四项，
   间距按条数收缩）+ 存档槽/读取存档两页（自动槽置顶只读，手动槽滚动区 newest-first；
-  行内画立绘、自定义名、地图名、LV·职业、存档时间；空槽画 EMPTY 图；ok 槽有改名/删除、
-  坏档只剩删除）。确认弹层三条（读取覆盖进度／覆盖存档／删除不可恢复）与提示弹层
-  （保存成功/失败/当前地图无法存档）走 `PanelGfx.NativeMessage`；改名是弹层框 + LineEdit。
+  行内画立绘、自定义名、地图名、LV·职业、存档时间；空槽画 EMPTY 图；有存档（含坏档）
+  的行右上角画一枚删除叉，空槽与自动槽没有）。确认弹层三条（读取覆盖进度／覆盖存档／
+  删除不可恢复）与提示弹层（保存成功/失败/当前地图无法存档）走 `PanelGfx.NativeMessage`。
   页签只在系统页画（save/load 两页没有页签，原版同）。存档板按 1024×640 整块画布定位
   （`saveBoardOrigin`：668 宽居中 x=178、自动槽 56 起、列表 222 起），不能套内容块的 (32,172)；
   顶部页签调的是场景层的 `ShowMenuPage`（原版全局 `show(page)`），不是面板自己的子页切换。
@@ -551,8 +551,9 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 - 游戏内读档是**原地恢复**：世界快照（敌人、宝箱、剧情现场、地面掉落）不在存档里，
   读档进图后地图是初始状态；原版是整个场景按快照重建。等世界快照系统接上后换 prepare/install 两段式。
 - 系统页的「返回主菜单」当时还只是打印「未实现」（标题页链路后来接上了）；「设置」这一轮已落地。
-- 原版改名用手机系统键盘（`prompt.show`），Godot 版用弹层 LineEdit；清洗口径同一份
-  `SanitizeSaveName`（中文、英文、数字，12 字上限）。
+- 原版改名用手机系统键盘（`prompt.show`）。**改名入口按用户要求去掉了**（2026-11-12）：
+  存档行右上角只留一枚删除叉，不再有改名按钮与取名弹层；`SaveSlots.Rename` 与
+  `SanitizeSaveName` 仍留在域层（旧档里的自定义名字照旧显示，读档、覆盖、迁移都不受影响）。
 - 原版 `busy`/`request` 的读档中断保护（AbortController）属于场景替换管线，原地恢复用不上。
 
 ## 本轮：队伍页
@@ -736,12 +737,12 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
   - 主页：logo、左右副标题、开始游戏（→存档槽页）、环境设置、挑战模式（原版就是禁用占位）、
 	右下角版本号 v0.0.1 与同人声明。
   - 存档槽页：自动存档置顶（有存档即可读）、十个手动槽滚动区按写入时间倒序、
-	有效档可读/改名/删除、坏档只可删、**空槽点下去直接在那格开始新游戏**（原版 `enterGame(slot)`）、
+	有效档可读、空槽可开始新游戏、坏档与有效档右上角都有删除叉、**空槽点下去直接在那格开始新游戏**（原版 `enterGame(slot)`）、
 	左上关闭钮。行画法抽到共用的 `SaveRowView`（原版 `drawSaveBoardRow` 本就两处共用），
 	系统页同步改走它；立绘对旧档缺失容错（少一张画不让整页失败）。
   - 环境设置页：面板框与滚动区照原版；音乐／音效／暴击光效／全屏／移动方式五行都能用
 	（音频两行是本轮补的）。
-  - 删除确认弹层与改名弹层（弹层框 + LineEdit + 是/否）照游戏内系统页同一套流程。
+  - 删除确认弹层照游戏内系统页同一套流程；改名入口已按用户要求整块去掉。
 - **存档摘要修正**：`SaveSummaryOf` 此前存的是立绘**键**（"kiyan"），原版
   `playerPortrait()` 存的是解析后的立绘**路径**——已改为经 MenuPanels portraits 表解析，
   游戏内存档的立绘从此能画出来；标题页顺带暴露并修掉了这个隐患。

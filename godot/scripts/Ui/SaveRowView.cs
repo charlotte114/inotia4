@@ -13,17 +13,24 @@ namespace Inotia4.Ui;
 /// </summary>
 internal static class SaveRowView
 {
-    /// <summary>一行存档的读数、动作与行内控件（原版 saveRow 的产出）。</summary>
+    /// <summary>
+    /// 一行存档的读数、动作与「能不能删除」。
+    /// 原版行内原本还有「改名」「删除」两枚文字按钮并排在右下角；改名按用户要求去掉了，
+    /// 删除改成右上角那枚叉（<see cref="DeleteArt"/>），所以这里只剩一个布尔。
+    /// </summary>
     public sealed record Row(
         SlotSummaryReading Reading,
         Action? Action,
         string Title,
         bool Auto,
-        List<(string Text, string Label, Action Action)>? Controls);
+        Action? Delete = null);
 
     public static readonly Color SlotTextColor = new(SaveBoard.SlotTextHex);
 
     public static readonly Color SlotTimeTextColor = new(SaveBoard.SlotTimeTextHex);
+
+    /// <summary>右上角那枚删除叉的图（原版存档槽图集 88 的右上角圆钮）。</summary>
+    public const string DeleteArt = "assets/ui/title-menu/cancel.png";
 
     /// <summary>贴图缺失时返回 null 而不是抛异常（Phaser 的 textures.get 对缺图不炸，这里同口径）。</summary>
     private static Texture2D? Safe(Func<string, Texture2D?> texture, string path)
@@ -84,21 +91,24 @@ internal static class SaveRowView
 
         if (row.Action is not null)
         {
-            var width = row.Controls is { Count: > 0 } ? SaveBoard.RowWidth - SaveBoard.ControlColumn : SaveBoard.RowWidth;
+            // 主命中区让开右上角那枚删除叉，两者不重叠。
+            var width = row.Delete is not null
+                ? SaveBoard.DeleteLeft - left
+                : SaveBoard.RowWidth;
             PanelGfx.Hit(left, bottom, width, SaveBoard.RowHeight, row.Action, parent);
         }
 
-        if (row.Controls is not { } controls) return;
-        for (var index = 0; index < controls.Count; index += 1)
-        {
-            var (text, label, action) = controls[index];
-            var x = left + SaveBoard.RowWidth - SaveBoard.ControlWidth;
-            var y = bottom + (index == 0 ? 20f : 76f);
-            var button = PanelGfx.Hit(x, y, SaveBoard.ControlWidth, 44f, action, parent);
-            PanelGfx.ButtonSkin(texture, SaveBoard.ControlWidth, 44f, button);
-            PanelGfx.CenteredAt(text, SaveBoard.ControlWidth / 2f, 22f, SaveBoard.ControlWidth - 8f, 20,
-                new Color("#f3deb0"), button);
-            button.TooltipText = label;
-        }
+        if (row.Delete is not { } delete) return;
+
+        // 删除：原版存档槽图集右上角那枚 57×57 的叉，骑在行框右上角。
+        var art = Safe(texture, DeleteArt);
+        var deleteX = originX + SaveBoard.DeleteLeft;
+        var deleteTop = top + SaveBoard.DeleteInset;
+        if (art is not null)
+            PanelGfx.Image(texture, DeleteArt, deleteX, deleteTop, SaveBoard.DeleteSize,
+                SaveBoard.DeleteSize, parent);
+        var hit = PanelGfx.Hit(deleteX, deleteTop, SaveBoard.DeleteSize, SaveBoard.DeleteSize, delete,
+            parent);
+        hit.TooltipText = $"删除{row.Title}";
     }
 }

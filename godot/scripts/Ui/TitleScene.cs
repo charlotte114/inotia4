@@ -65,7 +65,6 @@ public partial class TitleScene : Control
     private Control _modal = null!;
     private string _page = "home";
     private SaveSlotRef? _deleteConfirm;
-    private SaveSlotRef? _renameRef;
 
     public override void _Ready()
     {
@@ -170,8 +169,6 @@ public partial class TitleScene : Control
                 cancel: () => { _deleteConfirm = null; Render(); },
                 parent: _modal);
         }
-
-        if (_renameRef is { } renameSlot) RenderRenameModal(renameSlot);
     }
 
     private void RenderHome()
@@ -197,14 +194,14 @@ public partial class TitleScene : Control
         var frame = Art("slot");
         var empty = Art("slot-empty");
 
-        // 自动存档固定一行置顶；它没有改名与删除，有存档就能读。
+        // 自动存档固定一行置顶；它没有删除，有存档就能读。
         var autoReading = _saves.Peek(SaveSlotRef.Auto);
         SaveRowView.Draw(Tex, frame, empty, origin.X, SaveBoard.AutoTop, new SaveRowView.Row(
             autoReading,
             Action: autoReading is SlotSummaryReading.Ok ? () => Resume(SaveSlotRef.Auto) : null,
             Title: SaveBoard.RowTitle(SaveSlotRef.Auto, autoReading),
             Auto: true,
-            Controls: null), _pageContent);
+            Delete: null), _pageContent);
 
         // 十个手动槽放进滚动区；按写入时间倒序，最新的排最前，空槽排在后面。
         var scroll = new ScrollContainer
@@ -229,20 +226,6 @@ public partial class TitleScene : Control
             var slot = slots[index];
             var reading = _saves.Peek(slot);
             var reference = new SaveSlotRef(slot);
-            var slotLabel = SaveGameStore.SaveSlotLabel(reference);
-            List<(string, string, Action)>? controls = reading switch
-            {
-                SlotSummaryReading.Ok =>
-                [
-                    ("改名", $"{slotLabel} 改名", () => RequestRename(reference)),
-                    ("删除", $"{slotLabel} 删除", () => RequestDelete(reference)),
-                ],
-                SlotSummaryReading.Unreadable =>
-                [
-                    ("删除", $"{slotLabel} 删除", () => RequestDelete(reference)),
-                ],
-                _ => null,
-            };
             // 空槽点下去是「在这格开始新游戏」（原版 enterGame(slot)）。
             var action = reading switch
             {
@@ -250,8 +233,15 @@ public partial class TitleScene : Control
                 SlotSummaryReading.Empty => () => StartRequested?.Invoke(null, slot),
                 _ => null,
             };
+            // 有存档（含读不出来的损坏档）才给删除；空槽右上角不画叉。
+            var delete = reading switch
+            {
+                SlotSummaryReading.Ok => (Action?)(() => RequestDelete(reference)),
+                SlotSummaryReading.Unreadable => () => RequestDelete(reference),
+                _ => null,
+            };
             SaveRowView.Draw(Tex, frame, empty, 0f, index * SaveBoard.RowStep, new SaveRowView.Row(
-                reading, action, SaveBoard.RowTitle(reference, reading), false, controls), rows);
+                reading, action, SaveBoard.RowTitle(reference, reading), false, delete), rows);
         }
     }
 
@@ -336,7 +326,6 @@ public partial class TitleScene : Control
     private void OpenSlots()
     {
         _deleteConfirm = null;
-        _renameRef = null;
         _page = "slots";
         Render();
     }
@@ -344,7 +333,6 @@ public partial class TitleScene : Control
     private void ShowHome()
     {
         _deleteConfirm = null;
-        _renameRef = null;
         _page = "home";
         Render();
     }
@@ -370,31 +358,6 @@ public partial class TitleScene : Control
         }
 
         _deleteConfirm = null;
-        Render();
-    }
-
-    private void RequestRename(SaveSlotRef reference)
-    {
-        if (reference.IsAuto || _saves.Peek(reference) is not SlotSummaryReading.Ok) return;
-        _renameRef = reference;
-        Render();
-    }
-
-    private void ApplyRename(SaveSlotRef reference, string? value)
-    {
-        if (value is not null)
-        {
-            try
-            {
-                _saves.Rename(reference, value);
-            }
-            catch (Exception error)
-            {
-                GD.PushWarning($"存档改名失败：{error.Message}");
-            }
-        }
-
-        _renameRef = null;
         Render();
     }
 
@@ -478,40 +441,5 @@ public partial class TitleScene : Control
             MouseFilter = MouseFilterEnum.Stop,
         };
         _modal.AddChild(shield);
-    }
-
-    /// <summary>改名弹层：弹层框 + 标题 + 输入框 + 是／否（与游戏内系统页同一套流程）。</summary>
-    private void RenderRenameModal(SaveSlotRef reference)
-    {
-        Shield();
-        const float width = 480f, height = 200f;
-        var box = new Control
-        {
-            Name = "RenameBox",
-            Position = new Vector2((ModalWidth - width) / 2f, (ModalHeight - height) / 2f),
-            Size = new Vector2(width, height),
-        };
-        _modal.AddChild(box);
-        PanelGfx.PopupPanel(Tex, key => _panels.Asset(key), width, height, box);
-
-        PanelGfx.CenteredAt("存档名称", width / 2f, 36f, width - 40f, 22, new Color("#e2cb9e"), box);
-
-        var initial = _saves.Peek(reference) is SlotSummaryReading.Ok ok ? ok.Summary.Name ?? "" : "";
-        var edit = new LineEdit
-        {
-            Name = "RenameEdit",
-            Position = new Vector2(60f, 82f),
-            Size = new Vector2(width - 120f, 40f),
-            Text = initial,
-            MaxLength = 24,
-            Alignment = HorizontalAlignment.Center,
-        };
-        edit.AddThemeFontSizeOverride("font_size", 20);
-        box.AddChild(edit);
-
-        PanelGfx.NativeImageButton(Tex, key => _panels.Asset(key), "message-yes",
-            width / 2f - 150f, height - 62f, 120f, 44f, () => ApplyRename(reference, edit.Text), box);
-        PanelGfx.NativeImageButton(Tex, key => _panels.Asset(key), "message-no",
-            width / 2f + 30f, height - 62f, 120f, 44f, () => ApplyRename(reference, null), box);
     }
 }

@@ -4889,6 +4889,22 @@ run.Case("行标题：自动槽固定，手动槽用自定义名或默认；时�
     run.Equal("", SaveBoard.FormatSavedAt(null));
 });
 
+run.Case("存档行：删除叉骑在行框右上角，主命中区让开它", () =>
+{
+    // 删除叉取原版存档槽图集（图组 88）右上角那枚圆钮，实测 57×57：
+    // 距行框右缘、上边各 10 像素，所以左缘 = 668 − 57 − 10 = 601。
+    run.Equal(57, SaveBoard.DeleteSize);
+    run.Equal(10, SaveBoard.DeleteInset);
+    run.Equal(601, SaveBoard.DeleteLeft);
+    run.True(SaveBoard.DeleteLeft + SaveBoard.DeleteSize <= SaveBoard.PanelWidth, "叉不越出行框右边");
+
+    // 主命中区从行内缩处起、到叉的左缘为止，两者不重叠。
+    var mainWidth = SaveBoard.DeleteLeft - SaveBoard.RowInset;
+    run.Equal(584, mainWidth);
+    run.True(mainWidth > SaveBoard.RowWidth / 2, "主命中区仍盖住大半行");
+    run.True(SaveBoard.DeleteLeft <= SaveBoard.RowInset + mainWidth, "主命中区与删除叉之间不留缝");
+});
+
 run.Case("读档准备：升级+旧道具迁移，职业与落点校验", () =>
 {
     var root = FindContentRoot();

@@ -2698,7 +2698,7 @@ public partial class WorldScene : Node2D
         GD.Print($"[soundcheck] ui.select = '{(select.Length > 0 ? select : "<缺失>")}'");
         if (select.Length == 0) problems.Add("audio.json 的 ui.select 没解析出来");
 
-        // ② 画一行存档：主行是「存档／读取」，行内第一枚控件是「删除」。
+        // ② 画一行存档：主行是「存档／读取」，右上角那枚叉是「删除」。
         //    这两处正是玩家最常用的存档操作，按钮路径与系统页、标题页完全同一份（SaveRowView）。
         var host = new Control { Name = "SoundCheckHost" };
         AddChild(host);
@@ -2706,7 +2706,7 @@ public partial class WorldScene : Node2D
         SaveRowView.Draw(
             path => _heroLease.Texture(path), null, null, 0f, 0f,
             new SaveRowView.Row(new SlotSummaryReading.Empty(), () => fired.Add("save"), "存档槽 1", false,
-                [("删除", "删除存档槽 1", () => fired.Add("delete"))]), host);
+                () => fired.Add("delete")), host);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
         var buttons = host.FindChildren("*", "Button", true, false).OfType<Button>().ToList();

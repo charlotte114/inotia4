@@ -87,9 +87,6 @@ public partial class SystemPanel : Control
 
     private SaveSlotRef? _deleteConfirm;
 
-    /// <summary>改名停在哪个槽（原版 renameRef）。</summary>
-    private SaveSlotRef? _renameRef;
-
     /// <summary>提示条与提示弹层（原版 notice／itemNotice）。</summary>
     private string? _notice;
 
@@ -175,7 +172,7 @@ public partial class SystemPanel : Control
     {
         _context = context;
         _page = page;
-        _loadConfirm = _saveConfirm = _deleteConfirm = _renameRef = null;
+        _loadConfirm = _saveConfirm = _deleteConfirm = null;
         _notice = null;
         _slotsScroll = 0;
         Visible = true;
@@ -187,7 +184,7 @@ public partial class SystemPanel : Control
     public void ShowPage(string page)
     {
         _page = page;
-        _loadConfirm = _saveConfirm = _deleteConfirm = _renameRef = null;
+        _loadConfirm = _saveConfirm = _deleteConfirm = null;
         _notice = null;
         _slotsScroll = 0;
         Render();
@@ -217,7 +214,7 @@ public partial class SystemPanel : Control
         Visible = false;
         SetSuppressed(false);
         _page = PageSystem;
-        _loadConfirm = _saveConfirm = _deleteConfirm = _renameRef = null;
+        _loadConfirm = _saveConfirm = _deleteConfirm = null;
         _notice = null;
     }
 
@@ -384,10 +381,8 @@ public partial class SystemPanel : Control
         PanelGfx.CenteredAt(value, 110f, 33f, 208f, 25, Gold, button);
     }
 
-    /// <summary>
-    /// 存档槽：自动存档固定一行置顶（读档页可读，存档页只展示；永远没有改名与删除），
-    /// 十个手动槽放进滚动区；按写入时间倒序，最新的排最前，空槽排在后面。
-    /// </summary>
+    /// <summary>存档槽：自动存档固定一行置顶（读档页可读，存档页只展示；永远没有删除），
+    /// 十个手动槽放进滚动区；按写入时间倒序，最新的排最前，空槽排在后面。</summary>
     private void RenderSaveSlots(SystemPanelContext context)
     {
         var loading = _page == PageLoad;
@@ -442,7 +437,7 @@ public partial class SystemPanel : Control
         scroll.GetVScrollBar().ValueChanged += value => _slotsScroll = (int)value;
     }
 
-    /// <summary>一行存档的读数、动作与行内控件；自动槽在存档页没有动作（原版 saveRow）。</summary>
+    /// <summary>一行存档的读数、动作与删除入口；自动槽在存档页没有动作（原版 saveRow）。</summary>
     private SaveRowView.Row RowOf(SystemPanelContext context, SaveSlotRef reference, bool loading)
     {
         var reading = context.Slots.Peek(reference);
@@ -455,22 +450,15 @@ public partial class SystemPanel : Control
         else if (auto) action = null;
         else action = () => RequestSave(context, reference);
 
-        var slotLabel = SaveGameStore.SaveSlotLabel(reference);
-        List<(string Text, string Label, Action Action)>? controls = reading switch
+        // 删除走行右上角那枚叉（原版存档槽图集 88 的右上角圆钮）。自动槽没有，空槽也没有。
+        var delete = reading switch
         {
-            SlotSummaryReading.Ok when !auto =>
-            [
-                ("改名", $"{slotLabel} 改名", () => RequestRename(context, reference)),
-                ("删除", $"{slotLabel} 删除", () => RequestDelete(context, reference)),
-            ],
-            SlotSummaryReading.Unreadable when !auto =>
-            [
-                ("删除", $"{slotLabel} 删除", () => RequestDelete(context, reference)),
-            ],
+            SlotSummaryReading.Ok when !auto => (Action?)(() => RequestDelete(context, reference)),
+            SlotSummaryReading.Unreadable when !auto => () => RequestDelete(context, reference),
             _ => null,
         };
 
-        return new SaveRowView.Row(reading, action, title, auto, controls);
+        return new SaveRowView.Row(reading, action, title, auto, delete);
     }
 
     /// <summary>画一行存档。行画法在 <see cref="SaveRowView"/>（原版 drawSaveBoardRow 两处共用）。</summary>
@@ -553,33 +541,6 @@ public partial class SystemPanel : Control
         Render();
     }
 
-    /// <summary>改名：确认后只改摘要里的名字（清洗在 <see cref="SaveSlots.Rename"/> 里）。</summary>
-    private void RequestRename(SystemPanelContext context, SaveSlotRef reference)
-    {
-        if (reference.IsAuto) return;
-        if (context.Slots.Peek(reference) is not SlotSummaryReading.Ok ok) return;
-        _renameRef = reference;
-        Render();
-        // 输入框在弹层里现起，初始值用现在的名字（原版 prompt.show({initial})）。
-        if (_modal.FindChild("RenameEdit", true, false) is not LineEdit edit) return;
-        edit.GrabFocus();
-        edit.SelectAll();
-        edit.CaretColumn = (ok.Summary.Name ?? "").Length;
-    }
-
-    private void ApplyRename(SystemPanelContext context, SaveSlotRef reference, string? value)
-    {
-        if (value is not null)
-        {
-            try { context.Slots.Rename(reference, value); }
-            catch (Exception error) { GD.PushWarning("存档改名失败：", error.Message); }
-        }
-        _renameRef = null;
-        Render();
-    }
-
-    // ---------------------------------------------------------------- modals
-
     /// <summary>确认弹层与提示（原版 renderNow 末尾那一串 if）。</summary>
     private void RenderModals(SystemPanelContext context)
     {
@@ -619,60 +580,6 @@ public partial class SystemPanel : Control
                 cancel: () => { _deleteConfirm = null; Render(); },
                 parent: _modal);
         }
-
-        if (_renameRef is { } renameSlot)
-        {
-            BeginModal();
-            RenderRenameModal(context, renameSlot);
-        }
-    }
-
-    /// <summary>改名弹层：弹层框 + 标题 + 输入框 + 是／否（原版 prompt.show({title:'存档名称'})）。</summary>
-    private void RenderRenameModal(SystemPanelContext context, SaveSlotRef reference)
-    {
-        const float width = 480f, height = 200f;
-        var box = new Control
-        {
-            Name = "RenameBox",
-            Position = new Vector2((DesignWidth - width) / 2f, (DesignHeight - height) / 2f),
-            Size = new Vector2(width, height),
-        };
-        _modal.AddChild(box);
-        PanelGfx.PopupPanel(context.Texture, context.Asset, width, height, box);
-
-        PanelGfx.CenteredAt("存档名称", width / 2f, 36f, width - 40f, 22, new Color("#e2cb9e"), box);
-
-        var reading = context.Slots.Peek(reference);
-        var initial = reading is SlotSummaryReading.Ok ok ? ok.Summary.Name ?? "" : "";
-
-        var edit = new LineEdit
-        {
-            Name = "RenameEdit",
-            Position = new Vector2(60f, 82f),
-            Size = new Vector2(width - 120f, 40f),
-            Text = initial,
-            MaxLength = SaveGameStore.SaveNameMaxLength,
-            Alignment = HorizontalAlignment.Center,
-        };
-        edit.AddThemeFontSizeOverride("font_size", 20);
-        // 原版输入时就过滤：玩家不会先看到会被悄悄丢掉的字符。
-        edit.TextChanged += value =>
-        {
-            var filtered = SaveGameStore.SanitizeSaveName(value);
-            if (filtered != value)
-            {
-                edit.Text = filtered;
-                edit.CaretColumn = filtered.Length;
-            }
-        };
-        box.AddChild(edit);
-
-        PanelGfx.NativeImageButton(context.Texture, context.Asset, "message-yes",
-            width / 2f - 150f, height - 62f, 120f, 44f,
-            () => ApplyRename(context, reference, edit.Text), box);
-        PanelGfx.NativeImageButton(context.Texture, context.Asset, "message-no",
-            width / 2f + 30f, height - 62f, 120f, 44f,
-            () => ApplyRename(context, reference, null), box);
     }
 
     /// <summary>弹层底：挡板先加，横带后加（原版 beginModal）。</summary>

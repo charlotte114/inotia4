@@ -50,12 +50,17 @@ public static class SaveBoard
 
     public const string SlotTimeTextHex = "#b9ad86";
 
-    /// <summary>行内小控件（改名/删除）的宽度与留白；主按钮让开这一列，两者不重叠。</summary>
-    public const int ControlWidth = 96;
+    /// <summary>
+    /// 行右上角那枚「删除」叉：原版存档槽图集（图组 88）右上角那枚圆钮，实测 55×55，
+    /// 连同投影裁成 57×57（`assets/ui/title-menu/cancel.png`，见
+    /// `inotia4/tools/export_ui_sprites.py`）。它骑在行框右上角，距行框上边、右边各 10 像素。
+    /// </summary>
+    public const int DeleteSize = 57;
 
-    public const int ControlGap = 20;
+    public const int DeleteInset = 10;
 
-    public const int ControlColumn = ControlWidth + ControlGap;
+    /// <summary>删除叉左缘相对行框左缘的位置。</summary>
+    public const int DeleteLeft = PanelWidth - DeleteSize - DeleteInset;
 
     /// <summary>
     /// 手动槽的展示顺序：有存档的按写入时间倒序，最新的排在最前；空槽和损坏档
