@@ -135,6 +135,7 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj
 | `--chestcheck` | 站到本图第一个宝箱旁边、正面朝向它按一次交互，打印开箱记录与地面掉落；再同图重进一次核对「箱子不再出现」（无头也能跑） |
 | `--classselect [职业]` | 直接打开职业选择场景（`--shot` 截版面；`--classstart` 立刻以该职业开局，不给职业就用默认职业） |
 | `--enemycheck` | 档位选中的刷怪点与场上敌人对齐、静止怪不动、主动怪靠近、把主动怪贴身后推 90 逻辑帧验证普攻命中、击败一只后同图重建不再出现（无头也能跑） |
+| `--elitecheck` | 精英警示自检：本图的精英／Boss 头顶都有金色标记、落点踩在待机帧上方、目标窗名字带「精英」；普通怪两者都没有（配 `--map drow-s-soul-district-2-6eb82a4a`） |
 | `--attackcheck` | 贴一只怪到身边按一次普攻，验证「控制器接单 → 派发器逐帧 → 命中帧结算 → 回 idle」（无头也能跑，配 `--map <有怪的图>`） |
 | `--storycheck` | 剧情世界状态自检：登记物件、`actor-visibility` 在场标记、敌人按图禁用／剧情换位／按名移除、出口开关、存档往返（退出码 0 表示全过） |
 | `--encountercheck` | 直接登记一场两怪的剧本遭遇：怪按实例前缀上场、全灭才算打完、结果写回后撤场（退出码 0 表示全过，配 `--map <有刷怪点的图>`） |
@@ -1024,6 +1025,9 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
   击败时 `MarkEnemyDefeated` + 名册撤下，一次性生成点记永久死亡、其余按 60 秒复活。
   敌人 AI 只按内容里的 `behavior` 取舍：`none` 不动手（树丛／罐子／箱子）、`passive` 挨打才还手、
   `canMove` 为假的原地不挪。敌人不画头顶血条（原版也没有）：血量看屏幕正中的目标窗。
+  精英与 Boss 例外——头顶挂一枚金色菱形标记（`EliteMarker`，原图是队伍领袖那枚 8×7，
+  放大到 18×16 并做透明度呼吸），目标窗名字前面加「精英·」；判定取掉落表的 `threat`，
+  与同一条记录决定掉落档位的是同一个字段（`domain/Ui/EliteWarning.cs`）。
 - **调试旗标**：`--enemycheck`（档位选中数与上场数一致、静止怪不动、主动怪靠近、击败后同图重建不再出现）。
 - **验证**：163 条域测试全绿（新增 8 条：数值公式、队伍与精英、越界报错、名册快照、档位选择与回退、
   可破坏物替换与宝箱怪入册、死亡与复活、会话存读档）；`--map training-dungeon-two --enemycheck`

@@ -4928,6 +4928,61 @@ run.Case("合成菜单：五类合成是左栏竖排整行列表，行宽与组�
         "列表不越出左框下边");
 });
 
+run.Case("精英警示：判定与掉落 threat 同源，名条带「精英」，标记落在待机帧上方", () =>
+{
+    // 判定只看掉落表的 threat：normal 不警示，elite/boss 都警示（内容里 503/33/14）。
+    run.False(EliteWarning.Warns(Drops.ThreatNormal), "普通怪不警示");
+    run.False(EliteWarning.Warns(null), "没有威胁档不警示");
+    run.False(EliteWarning.Warns(""), "空威胁档不警示");
+    run.True(EliteWarning.Warns(Drops.ThreatElite), "精英警示");
+    run.True(EliteWarning.Warns(Drops.ThreatBoss), "Boss 也警示");
+
+    // 名条：普通怪只报名字，精英／Boss 前面加「精英·」。
+    run.Equal("哥布林战士", EliteWarning.BannerText("哥布林战士", Drops.ThreatNormal));
+    run.Equal("精英·哥布林战士", EliteWarning.BannerText("哥布林战士", Drops.ThreatElite));
+    run.Equal("精英·魔王", EliteWarning.BannerText("魔王", Drops.ThreatBoss));
+
+    // 标记落点按待机帧算：帧高 32、脚点在 0.75 → 帧顶 −24，再上移 gap + 半个标记高。
+    var actor = new ActorDefinition
+    {
+        Clips =
+        {
+            ["idle-south"] = new ActorClip { FrameWidth = 32, FrameHeight = 32, OriginY = .75f },
+            ["idle-east"] = new ActorClip { FrameWidth = 48, FrameHeight = 24, OriginY = .5f },
+        },
+    };
+    var south = EliteWarning.MarkerAnchor(actor);
+    run.Equal(0f, south.X);
+    run.Equal(-24f - 6f - EliteWarning.MarkerHeight / 2f, south.Y);
+    var east = EliteWarning.MarkerAnchor(actor, "east");
+    run.Equal(-12f - 6f - EliteWarning.MarkerHeight / 2f, east.Y);
+
+    // 没有待机片段（炮台一类）时退到固定高度，不能返回 0 把标记按在脚上。
+    var bare = new ActorDefinition();
+    run.True(EliteWarning.MarkerAnchor(bare).Y < -EliteWarning.MarkerHeight, "缺片段也要挂在头顶");
+});
+
+run.Case("精英警示：内容里 33 只精英 + 14 只 Boss 都认得出，普通怪一个都不误报", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var catalog = JsonSerializer.Deserialize<Drops.DropCatalog>(
+        File.ReadAllText(Path.Combine(root, "content", "drops.json")),
+        new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+
+    var warned = catalog.Enemies!.Where(pair => EliteWarning.Warns(pair.Value.Threat)).ToList();
+    var quiet = catalog.Enemies.Count - warned.Count;
+    run.Equal(33 + 14, warned.Count, "精英 33 只 + Boss 14 只都要警示");
+    run.Equal(503, quiet, "普通怪 503 只不警示");
+
+    // ThreatOf 与判定同一条口径：表里没有的怪按普通处理。
+    run.Equal(Drops.ThreatElite, Drops.ThreatOf(catalog, "enemy-elite-drow-s-soul-1"));
+    run.Equal(Drops.ThreatNormal, Drops.ThreatOf(catalog, "enemy-drow-s-soul-1"));
+    run.Equal(Drops.ThreatNormal, Drops.ThreatOf(catalog, "没有这只怪"));
+    run.False(EliteWarning.Warns(Drops.ThreatOf(null, "enemy-elite-drow-s-soul-1")), "没有目录时不警示");
+});
+
 run.Case("读档准备：升级+旧道具迁移，职业与落点校验", () =>
 {
     var root = FindContentRoot();

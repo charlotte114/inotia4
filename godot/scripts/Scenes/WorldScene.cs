@@ -2037,6 +2037,7 @@ public partial class WorldScene : Node2D
         if (encounterPlay >= 0 && encounterPlay + 1 < arguments.Length)
             BeginEncounterPlay(arguments[encounterPlay + 1]);
         if (Array.IndexOf(arguments, "--enemycheck") >= 0) BeginEnemyCheck();
+        if (Array.IndexOf(arguments, "--elitecheck") >= 0) BeginEliteCheck();
         if (Array.IndexOf(arguments, "--targetcheck") >= 0) BeginTargetCheck();
         if (Array.IndexOf(arguments, "--settingscheck") >= 0) BeginSettingsCheck();
         if (Array.IndexOf(arguments, "--skillcheck") >= 0) RunSkillCheck();
@@ -7078,8 +7079,72 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 剧情世界自检：登记物件、在场标记、敌人禁用／换位／按名移除、出口开关，
-    /// 最后走一遍存档往返。判据都落在「投影出来的场景」上，而不是只看状态值。
+    /// 精英警示自检（无头）：本图要有精英／Boss 怪，它们的头顶都有金色标记、
+    /// 普通怪没有，标记落在待机帧上方，且目标窗名字前面带「精英」。
+    /// 用 <c>--map &lt;有精英怪的地图&gt; --elitecheck</c> 跑。
+    /// </summary>
+    private async void BeginEliteCheck()
+    {
+        if (_enemies.Count == 0)
+        {
+            GD.Print($"[elitecheck] {_map.Id} 没有敌人，换一张有怪的地图");
+            GetTree().Quit(1);
+            return;
+        }
+
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        var problems = new List<string>();
+        var elites = _enemies.Where(enemy => enemy.Warns).ToList();
+        var normal = _enemies.Where(enemy => !enemy.Warns).ToList();
+
+        GD.Print($"[elitecheck] {_map.Id}：上场 {_enemies.Count} 只，" +
+                 $"需要警示 {elites.Count} 只（{string.Join("、", elites.Select(e => e.EnemyInfo.Id).Distinct())}）");
+        if (elites.Count == 0) problems.Add("这张图上没有精英／Boss，验不到警示");
+
+        foreach (var enemy in elites)
+        {
+            if (enemy.EliteMark is null) problems.Add($"{enemy.EnemyInfo.Id} 没挂标记");
+            else if (!enemy.EliteMark.Drawn) problems.Add($"{enemy.EnemyInfo.Id} 的标记没有贴图");
+            else
+            {
+                // 标记必须在头顶（y 为负、比待机帧顶更高），横向踩在 x=0 上。
+                var expected = EliteWarning.MarkerAnchor(enemy.EnemyInfo.Actor, enemy.Facing);
+                var actual = enemy.EliteMark.Position;
+                if (MathF.Abs(actual.X - expected.X) > 0.01f || MathF.Abs(actual.Y - expected.Y) > 0.01f)
+                    problems.Add($"{enemy.EnemyInfo.Id} 标记落点 ({actual.X:F1},{actual.Y:F1})，" +
+                                 $"应为 ({expected.X:F1},{expected.Y:F1})");
+                if (actual.Y > -EliteWarning.MarkerHeight)
+                    problems.Add($"{enemy.EnemyInfo.Id} 标记没在头顶（y={actual.Y:F1}）");
+            }
+
+            // 目标窗名字前面要带「精英」。
+            var status = TargetStatusOf(enemy, _mapRoster, _hero?.Level ?? 1);
+            if (!status.Name.StartsWith(EliteWarning.BadgeText))
+                problems.Add($"{enemy.EnemyInfo.Id} 目标窗名字「{status.Name}」没带精英标记");
+        }
+
+        foreach (var enemy in normal)
+        {
+            if (enemy.EliteMark is not null) problems.Add($"{enemy.EnemyInfo.Id} 是普通怪却挂了标记");
+            var status = TargetStatusOf(enemy, _mapRoster, _hero?.Level ?? 1);
+            if (status.Name.StartsWith(EliteWarning.BadgeText))
+                problems.Add($"{enemy.EnemyInfo.Id} 是普通怪，目标窗却写了「{status.Name}」");
+        }
+
+        GD.Print($"[elitecheck] 普通怪 {normal.Count} 只（不该有标记）");
+        if (problems.Count == 0)
+        {
+            GD.Print("[elitecheck] 通过：精英头顶有金色标记、目标窗带「精英」，普通怪两者都没有");
+            GetTree().Quit(0);
+            return;
+        }
+
+        GD.Print($"[elitecheck] 未通过：{string.Join("；", problems)}");
+        GetTree().Quit(1);
+    }
+
+    /// <summary> 最后走一遍存档往返。判据都落在「投影出来的场景」上，而不是只看状态值。
     /// 配 <c>--map training-dungeon-two --storycheck</c> 跑（那张图有刷怪点）。
     /// </summary>
     private async void BeginStoryCheck()
@@ -12285,7 +12350,7 @@ public partial class WorldScene : Node2D
     /// 一只敌人的目标窗数值：名字与等级取内容定义，血量取场上实例，
     /// 等级按关卡带出的标记从名册快照里读（决定名字颜色）。
     /// </summary>
-    private static TargetStatus TargetStatusOf(EnemyNode enemy, WorldEnemyRoster? roster, int playerLevel)
+    private TargetStatus TargetStatusOf(EnemyNode enemy, WorldEnemyRoster? roster, int playerLevel)
     {
         var snapshot = enemy.SpawnKey is { Length: > 0 } key
             ? roster?.EnemySnapshot(key, enemy.EnemyInfo, playerLevel)
@@ -12293,7 +12358,8 @@ public partial class WorldScene : Node2D
 
         return new TargetStatus(
             enemy.SpawnKey ?? enemy.CombatId,
-            enemy.EnemyInfo.Name,
+            // 精英／Boss 的名字前面加「精英」，与头顶那枚金色标记同一口径（EliteWarning）。
+            EliteWarning.BannerText(enemy.EnemyInfo.Name, Drops.ThreatOf(_loader.Drops, enemy.EnemyInfo.Id)),
             snapshot?.Level ?? enemy.Fighter.Level,
             enemy.Health,
             snapshot?.MaxHealth ?? enemy.Fighter.MaxHealth,
@@ -14968,9 +15034,13 @@ public partial class WorldScene : Node2D
 
         var enemy = new EnemyNode { Name = $"Enemy-{placed.Key}", SpawnKey = placed.Key };
         _entities.AddChild(enemy);
+        // 精英警示：判定取掉落表里这只怪的 threat（精英／Boss 才画头顶标记），
+        // 与同一条记录决定掉落档位的是同一个字段，界面上不会有第二套口径。
+        var threat = Drops.ThreatOf(_loader.Drops, placed.EnemyId);
         enemy.SetupEnemy(definition, _textures,
             definition.ToFighter(_hero?.Level ?? 1, _mapRoster?.PartySize ?? 1,
-                placed.Elite ?? false, placed.Level));
+                placed.Elite ?? false, placed.Level),
+            path => _heroLease.Texture(path), EliteWarning.Warns(threat));
         var home = PlaceOnMap(placed.Key, placed.X, placed.Y);
         enemy.TeleportTo(new Vector2(home.X, home.Y));
         // 出生点：原版 <c>home()</c> 读名册里的登记坐标，追丢之后回到这里。

@@ -706,6 +706,23 @@ public static class Drops
         return new ChestOpenResult(result, enemies);
     }
 
+    /// <summary>
+    /// 一只怪属于哪一档威胁（原版掉落表的 <c>threat</c> 字段）。
+    /// 精英怪与 Boss 的掉落档位更高，界面上也要给玩家额外警示；
+    /// 表里没有这只怪时按普通处理。
+    /// </summary>
+    public static string ThreatOf(DropCatalog? catalog, string enemyId) =>
+        catalog?.Enemies?.GetValueOrDefault(enemyId)?.Threat ?? ThreatNormal;
+
+    /// <summary>普通怪（掉落表里出现最多的那一档）。</summary>
+    public const string ThreatNormal = "normal";
+
+    /// <summary>精英怪：血量为普通的 3.6 倍、攻魔攻 ×1.2，掉落走更高档的稀有度。</summary>
+    public const string ThreatElite = "elite";
+
+    /// <summary>Boss：有首杀保底。</summary>
+    public const string ThreatBoss = "boss";
+
     /// <summary>章节带：按物品等级找到稀有度缩放与装备等级上限。</summary>
     public static ChapterBand? ChapterBandOf(DropCatalog catalog, int level) =>
         catalog.ChapterBands?.FirstOrDefault(band => level >= band.MinLevel && level <= band.MaxLevel);
