@@ -52,27 +52,13 @@ public partial class TitleBackdrop : Control
         (SmokeB, new Vector2(-40, -420), -11.0f),
     ];
 
-    /// <summary>魔法阵整体自转速度（度/秒）。极慢，一圈两分钟，只为了不让画面死住。</summary>
-    private const float CircleDegPerSecond = 3.0f;
-
-    /// <summary>
-    /// 旋转时为盖住窗口额外乘的缩放系数：取 45° 这一最坏情况，
-    /// <c>k = (w + h) / (2·max(w,h))</c> 的倒数。设计画布 1200×640 算得 ≈1.30。
-    /// </summary>
-    private static readonly float RotationCoverFactor =
-        1f / ((DesignWidthForFactor + DesignHeightForFactor)
-              / (2f * Math.Max(DesignWidthForFactor, DesignHeightForFactor)));
-
-    private const float DesignWidthForFactor = 1200f;
-    private const float DesignHeightForFactor = 640f;
-
     private readonly TitleAnimation _animation = new();
     private readonly float[] _plumeAngles = new float[Plumes.Length];
     private TextureLease? _lease;
     private AtlasTexture[] _plumeTextures = [];
     private Texture2D? _magicCircleLeft;
     private Texture2D? _magicCircleRight;
-    private float _circleAngle;
+    private bool _debugOnce = true;
     private double _accumulator;
 
     /// <summary>设计画布尺寸（原版 960×640 基准，这里沿用标题页的 1200×640）。</summary>
@@ -104,8 +90,7 @@ public partial class TitleBackdrop : Control
     public override void _Process(double delta)
     {
         // 原版每个渲染帧推进一次（不是按固定 60 帧），这里跟渲染帧走。
-        // 透明度振荡限到 120Hz 以免帧率越高振荡越快；旋转按真实时间推进，
-        // 两者都靠同一个 delta 累计，不额外存状态。
+        // 透明度振荡限到 120Hz 以免帧率越高振荡越快；烟雾自转按真实时间推进。
         var step = Math.Min(delta, 0.05);
 
         _accumulator += step;
@@ -115,7 +100,6 @@ public partial class TitleBackdrop : Control
             _animation.Advance();
         }
 
-        _circleAngle = (_circleAngle + CircleDegPerSecond * (float)step) % 360f;
         for (var i = 0; i < _plumeAngles.Length; i++)
             _plumeAngles[i] = (_plumeAngles[i] + Plumes[i].DegPerSecond * (float)step) % 360f;
 
@@ -133,29 +117,37 @@ public partial class TitleBackdrop : Control
         // 缩放用 max（cover）而不是 min：这一层是**背景**，要盖满窗口——原版这里
         // 也走整屏铺底，窗口比例与 1200x640 不一致时宁可裁掉两侧也不留黑边。
         // 界面元素仍走 TitleScene 的 min 缩放（那份是 1200x640 设计画布）。
-        var scale = Math.Max(Size.X / DesignSize.X, Size.Y / DesignSize.Y);
+        // 视口尺寸取窗口分辨率，而不是本节点的 Size：这个节点铺满全屏，
+        // 但 Godot 的 stretch 模式下 Size 与真实像素不一定一致，用视口最准。
+        var viewport = GetViewportRect().Size;
 
-        // 旋转后要盖住窗口，得按**旋转后的外接矩形**再补一个系数：
-        // 一块 w×h 转过 θ 之后的轴对齐包围盒是
-        //   w' = |w·cosθ| + |h·sinθ|,  h' = |w·sinθ| + |h·cosθ|
-        // 取最坏情况 θ=45° 就能得到与角度无关的固定系数
-        //   k = (w+h) / (2·max(w,h))
-        // 设计画布是 1200x640 → k = 1840/2400 ≈ 0.767，所以这里要乘 1/0.767 ≈ 1.3。
-        // 不补这一下，转到斜角时画面的四角会露出底色。
-        scale *= RotationCoverFactor;
+        var halfW = DesignSize.X / 2f;
 
-        var origin = (Size - DesignSize * scale) / 2f;
-        var center = origin + DesignSize * scale / 2f;
+        // ── 魔法阵：固定不动 ──────────────────────────────────
+        // 这里是 1200×640 的一条长画布。绕中心旋转时，四个角本来就没有像素：
+        // 转 45° 需要 1.77 倍缩放才能盖满，但那时整圈符文会被裁掉；转 90° 要 1.5 倍，
+        // 长边又会竖起来顶出上下。**没有任何缩放能既盖满窗口又保持构图**，
+        // 所以这一层不转——原版同样不转（见 SO_REVERSE.md §19.8，「转」是后来加的）。
+        // 画面「活起来」交给下面六层软边的烟雾，它们原地自转不会有接缝。
+        var baseScale = Math.Max(viewport.X / DesignSize.X, viewport.Y / DesignSize.Y);
+        var baseOrigin = (viewport - DesignSize * baseScale) / 2f;
+        DrawSetTransform(baseOrigin, 0f, new Vector2(baseScale, baseScale));
+        DrawTextureRect(_magicCircleLeft, new Rect2(0, 0, halfW, DesignSize.Y), false);
+        DrawTextureRect(_magicCircleRight, new Rect2(halfW, 0, halfW, DesignSize.Y), false);
+        DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
 
-        // 魔法阵：整块绕自己的中心转（两半共用同一个变换，接缝才不会裂开）。
-        var half = MagicCircleHalf.Size * scale;
-        DrawSetTransform(center, Mathf.DegToRad(_circleAngle), Vector2.One);
-        DrawTextureRect(_magicCircleLeft,
-            new Rect2(new Vector2(-half.X, -half.Y / 2f), half), false);
-        DrawTextureRect(_magicCircleRight,
-            new Rect2(new Vector2(0, -half.Y / 2f), half), false);
+        // 烟雾的落点以画布中心为基准。
+        var center = viewport / 2f;
 
-        // 六层烟雾：各自绕自己的中心转，alpha 来自透明度振荡。
+        if (_debugOnce)
+        {
+            _debugOnce = false;
+            GD.Print($"[backdrop] viewport={viewport} baseScale={baseScale:F3}");
+        }
+
+        // ── 六层烟雾：各自原地自转 ───────────────────────────
+        // 每团只在**自己那一点**旋转（绕自身中心），不移动、不缩放。
+        // 烟雾是边缘柔化的云团，转起来就是缓慢翻涌，四角永远不会露出底色。
         for (var i = 0; i < _plumeTextures.Length; i++)
         {
             var texture = _plumeTextures[i];
@@ -164,16 +156,14 @@ public partial class TitleBackdrop : Control
             var alpha = _animation.AlphaOf(i);
             if (alpha <= 0.01f) continue;
 
-            var position = center + Plumes[i].Offset * scale;
-            var size = Plumes[i].Source.Size * scale;
+            var position = center + Plumes[i].Offset * baseScale;
+            var size = Plumes[i].Source.Size * baseScale;
 
             DrawSetTransform(position, Mathf.DegToRad(_plumeAngles[i]), Vector2.One);
             DrawTextureRect(texture,
                 new Rect2(-size / 2f, size), false, new Color(1f, 1f, 1f, alpha));
+            DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
         }
-
-        // 变换是累积的，画完必须复位，否则后续兄弟节点会跟着转。
-        DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
     }
 
     /// <summary>把图集里的一块切成独立纹理；越界就退回整张图，不让一张坏表把画面整个吞掉。</summary>
