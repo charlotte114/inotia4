@@ -462,8 +462,18 @@ public partial class BagPanel : Control
         DrawGrid(context, layout, panelCoversBag);
         DrawMoney(context, layout);
         DrawSideFilters(context, layout);
+        DrawOrganize(context, layout);
+    }
 
-        // 整理：分类列正上方，与「全部」水平居中。
+    /// <summary>
+    /// 分类列上方那一排：左边「整理」，右边翻页（用户要求把翻页放到整理这一排）。
+    ///
+    /// 「整理」仍在原位（分类列正上方、与「全部」水平居中，原版落点不动）；
+    /// 翻页条往左铺开——整理左边那块一直是空的，正好放下「◀ 第 n / m 页 ▶」。
+    /// 只有一页时只画「整理」，翻页那半不出现。
+    /// </summary>
+    private void DrawOrganize(BagPanelContext context, BagLayout layout)
+    {
         var organize = layout.Organize;
         Hit(organize.X, organize.Y, organize.Width, organize.Height, () =>
         {
@@ -474,6 +484,9 @@ public partial class BagPanel : Control
             Render();
         }, _content);
         Centered("整理", organize.X, organize.Y + 8f, organize.Width, 22, Gold, _content);
+
+        var filled = CurrentSlotCount(context);
+        DrawPager(context, layout, InventoryPaging.PageCount(filled), filled);
     }
 
     private void DrawGrid(BagPanelContext context, BagLayout layout, bool panelCoversBag)
@@ -482,14 +495,14 @@ public partial class BagPanel : Control
         var (_, slots) = InventoryViews.Layout(cells, _filter);
         var grid = layout.Grid;
 
-        // 翻页（用户要求）：只画当前页那 12 格，格号仍是全局格号，落格与整理不受影响。
+        // 翻页（用户要求）：只画当前页那 16 格（四列四行，一页正好铺满网格区），
+        // 格号仍是全局格号，落格与整理不受影响。
         //
         // 页数按「真正用到第几格」算（InventoryViews.UsedCells），不按 Layout 补足后的格数：
         // Layout 会至少补到 16 格再留一行空格，照它算的话包里只有 5 瓶药水也会显示两页、
         // 第二页全是空槽。但**格子要画满一整页**——背面是压暗的世界画面，
         // 只画有内容的那几格会让网格缺角、看着像坏了。
         var filled = CurrentSlotCount(context);
-        var pages = InventoryPaging.PageCount(filled);
         _page = InventoryPaging.ClampPage(_page, filled);
         var (firstCell, _) = InventoryPaging.Range(_page, filled);
         var slotCount = slots.Count;
@@ -498,7 +511,8 @@ public partial class BagPanel : Control
         {
             Name = "Grid",
             Position = new Vector2(grid.X, grid.Y),
-            Size = new Vector2(grid.Width, InventoryPaging.GridHeight(grid.Stride)),
+            Size = new Vector2(grid.Width,
+                InventoryPaging.GridHeight(grid.Stride, ItemLayout.SlotSize)),
             MouseFilter = MouseFilterEnum.Ignore,
             ClipContents = true,
         };
@@ -536,48 +550,53 @@ public partial class BagPanel : Control
 
             SlotMarkers(entry, item, x, y, content);
         }
-
-        DrawPager(context, layout, pages);
     }
 
     /// <summary>
-    /// 翻页条（用户要求）：一格高的横条，落在网格下方那 74 像素里。
+    /// 翻页条（用户要求）：摆在「整理」那一排的下方、背包框上沿之上那条空带里。
     ///
     /// 版式：中间一块原版的文本底板（`text-plate-left/right`）写「第 n / m 页」，
     /// 两侧各一枚**原版箭头图**（`control-skin.json` 的 `arrow-left` / `arrow-right`，
-    /// 就是操作区十字键上那两枚金色折角）。只贴一层图，不再叠按钮皮——
-    /// 之前那版同时贴了 `ButtonSkin` 和 72×84 的 `page-button-frame`，两层尺寸不一致、
+    /// 就是操作区十字键上那两枚金色折角）。只贴一层图，不叠按钮皮——
+    /// 旧版同时贴了 `ButtonSkin` 和 72×84 的 `page-button-frame`，两层尺寸不一致、
     /// 后者还比命中区大一圈，压在旁边按钮与金额行上。
+    ///
+    /// 位置是量出来的（960×640 窗口截图逐像素量，见提交说明）：
+    /// 顶部六个页签的名字占屏幕 y 123–142，「整理」占 y 142–160，背包框上沿在 y 186。
+    /// 所以「整理」那一行**整行都贴着页签文字，没有横向空位**；真正空着的只有
+    /// y 160–186 这条带。翻页条就落在这条带里，横向居中于右栏（网格左缘到整理右缘）。
     ///
     /// 到头的那一侧箭头压到 35% 透明并且不接点击（一眼看出「没有更多了」）。
     /// 只有一页时整条不画。
     /// </summary>
-    private void DrawPager(BagPanelContext context, BagLayout layout, int pages)
+    private void DrawPager(BagPanelContext context, BagLayout layout, int pages, int slotCount)
     {
         if (pages <= 1) return;
 
-        var grid = layout.Grid;
-
-        const float arrowWidth = 30f, arrowHeight = 40f;
-        const float plateWidth = 140f, plateHeight = 30f;
+        const float arrowWidth = 28f, arrowHeight = 26f;
+        const float plateWidth = 126f, plateHeight = 26f;
         const float gap = 6f;
         var total = arrowWidth * 2f + gap * 2f + plateWidth;
-        var startX = grid.X + (grid.Width - total) / 2f;
 
-        // 纵向：三行格子到 249 为止，金额行从 365 起，这条就摆在这段空当的中间。
-        var bandTop = grid.Y + InventoryPaging.GridHeight(grid.Stride);
-        var centerY = bandTop + (grid.Y + 365f - bandTop) / 2f;
-        var arrowY = centerY - arrowHeight / 2f;
+        // 横向：在「网格左缘 .. 整理右缘」之间居中。
+        var left = layout.Grid.X;
+        var right = layout.Organize.X + layout.Organize.Width;
+        var startX = left + (right - left - total) / 2f;
+
+        // 纵向：页签名之下（屏幕 142）与背包框上沿（186）之间那条带，取中间。
+        // 内容坐标换算：屏幕 y = 内容 y + 188（由「整理」文字实测位置反推）。
+        const float bandCenterY = -15f;
+        var arrowY = bandCenterY - arrowHeight / 2f;
 
         var previousX = startX;
         var plateX = previousX + arrowWidth + gap;
         var nextX = plateX + plateWidth + gap;
 
         // 底板先画（箭头后画，接缝处压住底板两端）。
-        PanelGfx.TextPlate(context.Texture, context.Asset, plateX, centerY - plateHeight / 2f,
+        PanelGfx.TextPlate(context.Texture, context.Asset, plateX, bandCenterY - plateHeight / 2f,
             plateWidth, _content);
-        PanelGfx.CenteredAt(InventoryPaging.Label(_page, CurrentSlotCount(context)),
-            plateX + plateWidth / 2f, centerY, plateWidth, 18, Gold, _content);
+        PanelGfx.CenteredAt(InventoryPaging.Label(_page, slotCount),
+            plateX + plateWidth / 2f, bandCenterY, plateWidth, 18, Gold, _content);
 
         PageArrow(context, previousX, arrowY, arrowWidth, arrowHeight, "arrow-left", _page > 0,
             () => TurnPage(-1), "上一页");

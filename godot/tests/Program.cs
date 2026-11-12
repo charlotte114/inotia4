@@ -4983,46 +4983,47 @@ run.Case("精英警示：内容里 33 只精英 + 14 只 Boss 都认得出，普
     run.False(EliteWarning.Warns(Drops.ThreatOf(null, "enemy-elite-drow-s-soul-1")), "没有目录时不警示");
 });
 
-run.Case("背包翻页：每页四列三行，页码与格位区间夹取正确，格号仍是全局格号", () =>
+run.Case("背包翻页：每页四列四行（一页铺满网格），页码与格位区间夹取正确", () =>
 {
-    // 每页 12 格（四列 × 三行），是网格 323 高 ÷ 步长 83 放得下的整行数。
+    // 每页 16 格 = 原版网格本来的四列四行，一页正好铺满网格区、不需要滚动。
     run.Equal(4, InventoryPaging.Columns);
-    run.Equal(3, InventoryPaging.Rows);
-    run.Equal(12, InventoryPaging.PageSize);
+    run.Equal(4, InventoryPaging.Rows);
+    run.Equal(16, InventoryPaging.PageSize);
 
-    // 空背包也算一页；17 格正好两页（12 + 5）。
+    // 四行放得下：前三行各占一个行距（83），最后一行只占格子本身（74）→ 323，正好是网格高。
+    // 不能拿「行距 × 4 = 332」当占用高度，那 9 像素是格间距，不是最后一行的高度。
+    run.Equal(323f, InventoryPaging.GridHeight(ItemLayout.SlotStride, ItemLayout.SlotSize));
+    run.Equal(BagLayouts.Create().Grid.Height,
+        InventoryPaging.GridHeight(ItemLayout.SlotStride, ItemLayout.SlotSize));
+
+    // 空背包也算一页；17 格正好两页（16 + 1）。
     run.Equal(1, InventoryPaging.PageCount(0));
-    run.Equal(1, InventoryPaging.PageCount(12));
-    run.Equal(2, InventoryPaging.PageCount(13));
+    run.Equal(1, InventoryPaging.PageCount(16));
     run.Equal(2, InventoryPaging.PageCount(17));
-    run.Equal(3, InventoryPaging.PageCount(25));
+    run.Equal(2, InventoryPaging.PageCount(32));
+    run.Equal(3, InventoryPaging.PageCount(33));
 
     // 页号夹取：换分类格数变少时不会停在越界页。
     run.Equal(0, InventoryPaging.ClampPage(-3, 17));
     run.Equal(1, InventoryPaging.ClampPage(9, 17));
     run.Equal(0, InventoryPaging.ClampPage(0, 0));
 
-    // 区间：第一页 0..12，第二页 12..17。
-    run.Equal((0, 12), InventoryPaging.Range(0, 17));
-    run.Equal((12, 17), InventoryPaging.Range(1, 17));
+    // 区间：第一页 0..16，第二页 16..17。
+    run.Equal((0, 16), InventoryPaging.Range(0, 17));
+    run.Equal((16, 17), InventoryPaging.Range(1, 17));
     run.Equal((0, 0), InventoryPaging.Range(0, 0));
 
     // 某一格落在第几页（落格后把视角带过去用）。
     run.Equal(0, InventoryPaging.PageOf(0));
-    run.Equal(0, InventoryPaging.PageOf(11));
-    run.Equal(1, InventoryPaging.PageOf(12));
-    run.Equal(1, InventoryPaging.PageOf(23));
+    run.Equal(0, InventoryPaging.PageOf(15));
+    run.Equal(1, InventoryPaging.PageOf(16));
+    run.Equal(1, InventoryPaging.PageOf(31));
     run.Equal(0, InventoryPaging.PageOf(-5));
 
     // 页码文案。
     run.Equal("第 1 / 2 页", InventoryPaging.Label(0, 17));
     run.Equal("第 2 / 2 页", InventoryPaging.Label(1, 17));
     run.Equal("第 1 / 1 页", InventoryPaging.Label(7, 0));
-
-    // 网格里看得见的高度 = 三行 × 步长 = 249，剩下的 74 够放翻页条。
-    run.Equal(249f, InventoryPaging.GridHeight(ItemLayout.SlotStride));
-    run.True(BagLayouts.Create().Grid.Height - InventoryPaging.GridHeight(ItemLayout.SlotStride) >= 44f,
-        "网格余高要放得下 44 高的翻页按钮");
 });
 
 run.Case("读档准备：升级+旧道具迁移，职业与落点校验", () =>

@@ -7,12 +7,11 @@ namespace Inotia4.Domain.Character;
 /// 背包翻页（用户要求，原版没有这一套）。
 ///
 /// 原版背包是一块可滚动的四列网格：格位一多就要靠拖动／滚轮去找，找特定一格代价高，
-/// 也看不出「包里一共有几页」。这里把它切成固定页——每页 <see cref="PageSize"/> 格
-/// （四列 × 三行，正好铺满 323 高的网格里能完整看见的那三行），
-/// 网格下方那 74 像素正好放一排上一页／页码／下一页。
+/// 也看不出「包里一共有几页」。这里把它切成固定页——每页 <see cref="PageSize"/> 格，
+/// 也就是原版网格本来的四列 × 四行，一页正好铺满网格区、不需要滚动。
 ///
-/// 为什么是三行不是四行：网格区域只有 323 高、格子步长 83，四行要 332 像素，
-/// 第四行会被裁掉 9 像素；三行是 249，剩下的 74 刚好一格高，翻页条塞进去不压金额。
+/// 四行放得下：格子 74 见方、行距 83，第四行在 y=249，底边 249+74=323，
+/// 正好落在网格区 323 的下沿（行距本身含 9 像素格间距，不能拿「行距 × 4」当占用高度）。
 ///
 /// 分页只影响「显示哪一段格位」，不改袋位与格号：拖动落格、整理、堆叠都还落在原来的格上，
 /// 所以翻页不会让界面与背包状态出现第二套坐标。
@@ -22,8 +21,8 @@ public static class InventoryPaging
     /// <summary>每页列数（与原版网格一致）。</summary>
     public const int Columns = 4;
 
-    /// <summary>每页行数：网格 323 高 ÷ 步长 83 只放得下三整行。</summary>
-    public const int Rows = 3;
+    /// <summary>每页行数（与原版网格一致，一页铺满 323 高的网格区）。</summary>
+    public const int Rows = 4;
 
     public const int PageSize = Columns * Rows;
 
@@ -58,6 +57,9 @@ public static class InventoryPaging
     public static string Label(int page, int slotCount) =>
         $"第 {ClampPage(page, slotCount) + 1} / {PageCount(slotCount)} 页";
 
-    /// <summary>网格里看得见的高度：每页行数 × 步长（落翻页条时用）。</summary>
-    public static float GridHeight(float stride) => Rows * stride;
+    /// <summary>
+    /// 一页占用的高度：前 <c>Rows-1</c> 行各占一个行距，最后一行只占格子本身
+    /// （行距里那 9 像素是格间距，不该算进高度）。四行 74 见方、行距 83 → 323。
+    /// </summary>
+    public static float GridHeight(float stride, float slotSize) => (Rows - 1) * stride + slotSize;
 }
