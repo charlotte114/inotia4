@@ -103,6 +103,12 @@ public partial class BagPanel : Control
     private string _descSide = "left";
     private int _gridScroll;
 
+    /// <summary>
+    /// 当前页（用户要求的翻页，原版没有）。每页 <see cref="InventoryPaging.PageSize"/> 格，
+    /// 底部一排翻页钮与「第 n / m 页」。换分类、整理之后格数会变，重画时按当前格数夹一次。
+    /// </summary>
+    private int _page;
+
     /// <summary>操作结果（「获得 X × 2」之类）。有内容时说明面板改显示它。</summary>
     private ItemResult? _itemResult;
 
@@ -475,34 +481,28 @@ public partial class BagPanel : Control
         var cells = CellsOf(context.Bag, _filter);
         var (slotCount, slots) = InventoryViews.Layout(cells, _filter);
         var grid = layout.Grid;
-        var rows = (slotCount + grid.Columns - 1) / grid.Columns;
 
-        var scroll = new ScrollContainer
-        {
-            Name = "Grid",
-            Position = new Vector2(grid.X, grid.Y),
-            Size = new Vector2(grid.Width, grid.Height),
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-            // 原版的滚动区没有可见滚动条（靠滚轮与拖动），这里同样不画，但滚轮照旧可用。
-            VerticalScrollMode = ScrollContainer.ScrollMode.ShowNever,
-            ClipContents = true,
-        };
-        scroll.AddThemeStyleboxOverride("panel", EmptyStyle());
-        _content.AddChild(scroll);
+        // 翻页（用户要求）：只画当前页那 16 格，格号仍是全局格号，落格与整理不受影响。
+        var pages = InventoryPaging.PageCount(slotCount);
+        _page = InventoryPaging.ClampPage(_page, slotCount);
+        var (firstCell, lastCell) = InventoryPaging.Range(_page, slotCount);
 
         var content = new Control
         {
-            CustomMinimumSize = new Vector2(grid.Width, rows * grid.Stride),
-            Size = new Vector2(grid.Width, rows * grid.Stride),
+            Name = "Grid",
+            Position = new Vector2(grid.X, grid.Y),
+            Size = new Vector2(grid.Width, InventoryPaging.GridHeight(grid.Stride)),
             MouseFilter = MouseFilterEnum.Ignore,
+            ClipContents = true,
         };
-        scroll.AddChild(content);
+        _content.AddChild(content);
 
-        for (var index = 0; index < slotCount; index += 1)
+        for (var cellIndex = firstCell; cellIndex < lastCell; cellIndex += 1)
         {
-            var slot = slots[index];
-            var x = index % grid.Columns * grid.Stride;
-            var y = index / grid.Columns * grid.Stride;
+            var slot = slots[cellIndex];
+            var local = cellIndex - firstCell;
+            var x = local % grid.Columns * grid.Stride;
+            var y = local / grid.Columns * grid.Stride;
 
             if (slot.Entry is null)
             {
@@ -529,13 +529,59 @@ public partial class BagPanel : Control
             SlotMarkers(entry, item, x, y, content);
         }
 
-        // 滚动位置在整页重建后要接上，否则每次点一下都会跳回顶部。
-        scroll.ScrollVertical = _gridScroll;
-        var bar = scroll.GetVScrollBar();
-        bar.ValueChanged += value =>
-        {
-            _gridScroll = (int)value;
-        };
+        DrawPager(context, layout, pages);
+    }
+
+    /// <summary>
+    /// 翻页条（用户要求）：网格正下方一排——上一页、页码、下一页。
+    /// 网格区 323 高只放得下三整行（三行 249，余 74），这一排就落在余下的 74 像素里。
+    /// 只有一页时整条不画，省得在空背包上摆三个点不动的按钮。
+    /// </summary>
+    private void DrawPager(BagPanelContext context, BagLayout layout, int pages)
+    {
+        if (pages <= 1) return;
+
+        var grid = layout.Grid;
+
+        const float buttonWidth = 57f, buttonHeight = 44f, gap = 12f;
+        var labelWidth = 200f;
+        var total = buttonWidth * 2f + gap * 2f + labelWidth;
+        var startX = grid.X + (grid.Width - total) / 2f;
+        var y = grid.Y + InventoryPaging.GridHeight(grid.Stride);
+
+        var previous = Hit(startX, y, buttonWidth, buttonHeight, () => TurnPage(-1), _content);
+        PanelGfx.ButtonSkin(context.Texture, buttonWidth, buttonHeight, previous, false);
+        Image(context.Asset("page-button-frame"), -5f, -12f, 0f, 0f, previous, context);
+        PanelGfx.CenteredAt("上页", buttonWidth / 2f, buttonHeight / 2f, buttonWidth - 6f, 18,
+            Gold, previous);
+
+        var nextX = startX + buttonWidth + gap + labelWidth + gap;
+        var next = Hit(nextX, y, buttonWidth, buttonHeight, () => TurnPage(1), _content);
+        PanelGfx.ButtonSkin(context.Texture, buttonWidth, buttonHeight, next, false);
+        Image(context.Asset("page-button-frame"), -5f, -12f, 0f, 0f, next, context);
+        PanelGfx.CenteredAt("下页", buttonWidth / 2f, buttonHeight / 2f, buttonWidth - 6f, 18,
+            Gold, next);
+
+        var label = InventoryPaging.Label(_page, CurrentSlotCount(context));
+        var text = PanelGfx.CenteredAt(label, startX + buttonWidth + gap, y, labelWidth, 18, Gold, _content);
+        text.VerticalAlignment = VerticalAlignment.Center;
+        text.Size = new Vector2(labelWidth, buttonHeight);
+    }
+
+    /// <summary>当前分类下的格位总数（翻页夹取与页码都用它）。</summary>
+    private int CurrentSlotCount(BagPanelContext context) =>
+        InventoryViews.Layout(CellsOf(context.Bag, _filter), _filter).SlotCount;
+
+    /// <summary>翻页：夹在合法范围内。</summary>
+    private void TurnPage(int delta)
+    {
+        if (_context is not { } context) return;
+        var count = CurrentSlotCount(context);
+        var target = InventoryPaging.ClampPage(_page + delta, count);
+        if (target == _page) return;
+        _page = target;
+        _gridScroll = 0;
+        Render();
     }
 
     private void DrawMoney(BagPanelContext context, BagLayout layout)
@@ -569,6 +615,8 @@ public partial class BagPanel : Control
                 _itemResult = null;
                 _selectedItem = null;
                 _gridScroll = 0;
+                // 换分类后格数变了，页号回到第一页。
+                _page = 0;
                 Render();
             }, _content);
 
@@ -1262,6 +1310,19 @@ public partial class BagPanel : Control
         Render();
         return true;
     }
+
+    /// <summary>调试用：当前页号（0 起）。</summary>
+    public int DebugPage => _page;
+
+    /// <summary>调试用：当前页的页码文案。</summary>
+    public string DebugPageLabel =>
+        _context is { } context ? InventoryPaging.Label(_page, CurrentSlotCount(context)) : string.Empty;
+
+    /// <summary>调试用：当前分类下的格位总数。</summary>
+    public int DebugSlotCount => _context is { } context ? CurrentSlotCount(context) : 0;
+
+    /// <summary>调试用：翻页，与点「上页／下页」走同一条路。</summary>
+    public void DebugTurnPage(int delta) => TurnPage(delta);
 
     /// <summary>
     /// 调试用：把一件物品「拖」到指定格子。落点判定走与真实拖动同一条路

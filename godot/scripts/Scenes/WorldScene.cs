@@ -2038,6 +2038,7 @@ public partial class WorldScene : Node2D
             BeginEncounterPlay(arguments[encounterPlay + 1]);
         if (Array.IndexOf(arguments, "--enemycheck") >= 0) BeginEnemyCheck();
         if (Array.IndexOf(arguments, "--elitecheck") >= 0) BeginEliteCheck();
+        if (Array.IndexOf(arguments, "--bagpagecheck") >= 0) BeginBagPageCheck();
         if (Array.IndexOf(arguments, "--targetcheck") >= 0) BeginTargetCheck();
         if (Array.IndexOf(arguments, "--settingscheck") >= 0) BeginSettingsCheck();
         if (Array.IndexOf(arguments, "--skillcheck") >= 0) RunSkillCheck();
@@ -7076,6 +7077,67 @@ public partial class WorldScene : Node2D
         GD.Print($"[enemycheck] 同图重建后仍在场={!rebuilt}，上场 {_enemies.Count}");
 
         GetTree().Quit(ok && gone && rebuilt ? 0 : 1);
+    }
+
+    /// <summary>
+    /// 背包翻页自检（无头）：往包里塞够两页的物品，开背包，翻到第二页再翻回来，
+    /// 核对页号、页码文案、格位总数，以及「翻页不改格号」（同一件物品仍在原来的格上）。
+    /// </summary>
+    private async void BeginBagPageCheck()
+    {
+        // 塞够两页：消耗品袋里先放 20 瓶药水（每页 12 格，20 格 > 一页）。
+        for (var index = 0; index < 20; index += 1) _bag.Add("healing-potion-s", 1);
+        ToggleBag();
+        if (_bagPanel is null)
+        {
+            GD.Print("[bagpagecheck] 背包面板没建出来");
+            GetTree().Quit(1);
+            return;
+        }
+
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        var problems = new List<string>();
+        var count = _bagPanel.DebugSlotCount;
+        var pages = InventoryPaging.PageCount(count);
+        GD.Print($"[bagpagecheck] 全部页 {count} 格、{pages} 页，起始 {_bagPanel.DebugPageLabel}");
+        if (pages < 2) problems.Add($"只塞出 {pages} 页，验不到翻页（格数 {count}）");
+        if (_bagPanel.DebugPage != 0) problems.Add($"进来不在第一页（{_bagPanel.DebugPage}）");
+
+        // 记下第一页第一格的物品，翻走再翻回来必须还是它（格号不能被翻页改掉）。
+        var before = _bag.AllCells;
+        _bagPanel.DebugTurnPage(1);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        GD.Print($"[bagpagecheck] 下一页：{_bagPanel.DebugPageLabel}（页号 {_bagPanel.DebugPage}）");
+        if (_bagPanel.DebugPage != 1) problems.Add($"翻下一页后页号是 {_bagPanel.DebugPage}，应为 1");
+
+        // 到底之后继续按不该越界。
+        _bagPanel.DebugTurnPage(1);
+        _bagPanel.DebugTurnPage(1);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (_bagPanel.DebugPage != pages - 1)
+            problems.Add($"连翻到底后页号 {_bagPanel.DebugPage}，应为 {pages - 1}");
+
+        _bagPanel.DebugTurnPage(-1);
+        _bagPanel.DebugTurnPage(-1);
+        _bagPanel.DebugTurnPage(-1);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        GD.Print($"[bagpagecheck] 翻回：{_bagPanel.DebugPageLabel}（页号 {_bagPanel.DebugPage}）");
+        if (_bagPanel.DebugPage != 0) problems.Add($"翻回第一页失败（页号 {_bagPanel.DebugPage}）");
+
+        var after = _bag.AllCells;
+        if (after.Count != before.Count || before.Where((cell, index) => cell?.Id != after[index]?.Id).Any())
+            problems.Add("翻页之后背包格位变了（翻页不该改格号）");
+
+        if (problems.Count == 0)
+        {
+            GD.Print("[bagpagecheck] 通过：翻页只换显示区间，格号与背包状态不变");
+            GetTree().Quit(0);
+            return;
+        }
+
+        GD.Print($"[bagpagecheck] 未通过：{string.Join("；", problems)}");
+        GetTree().Quit(1);
     }
 
     /// <summary>
