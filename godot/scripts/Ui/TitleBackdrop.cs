@@ -9,17 +9,18 @@ namespace Inotia4.Ui;
 /// 标题页的动态背景（原版 <c>STATE_ProcessTitle</c> 那套叠层，见
 /// <c>inotia4/docs/SO_REVERSE.md</c> §19）。
 ///
-/// 原版的画法是「两张 1024x1024 图集 + 六层各自振荡的烟雾」，不是一张静态图：
+/// 原版的画法是「两层 1024×1024 图集 + 六层各自振荡的烟雾」：
 ///
-/// 1. 图集 79 的 idx 0 与图集 80 的 idx 0 并排拼成 1200x640 的魔法阵；
-/// 2. 固定元素（logo、副标题等）由 <see cref="TitleScene"/> 自己按设计坐标画；
-/// 3. 六层烟雾各画一次图集 80 的 idx 1 / idx 2，alpha 由
+/// 1. 图集 79 的 idx 0 与图集 80 的 idx 0 拼成 1200×640 的魔法阵（合成图已在项目里，
+///    见 <see cref="Background"/>）；
+/// 2. 固定元素（logo、副标题、按钮）由 <see cref="TitleScene"/> 自己按设计坐标画；
+/// 3. 六层烟雾各画一次图集 80 的 idx 1 / idx 2，透明度由
 ///    <see cref="TitleAnimation"/> 逐帧算出（这是原版行为）。
 ///
-/// **旋转是额外加的，不是原版行为**（见 §19.8）：反汇编里标题页整条绘制路径
-/// 最终都走 <c>SGL_DrawTexturePartEx</c>(0x6D250)，那段只做裁剪搬运、没有角度；
-/// 全库仅有的两处 <c>Rotate</c> 调用都是固定 90° 的转屏逻辑。这里加自转是为了
-/// 「云在翻涌」的观感，按用户要求实现，**不要当成逆向结论**。
+/// **烟雾绕法阵缓慢环游，是表现层的处理，不是逆向结论**（见 §19.8 与 §19.9）：
+/// 反汇编里六层只有透明度在变、落点是固定的；但只做明暗变化时，观感是「几团灰斑
+/// 原地闪」，不像烟。这里让六层沿法阵中心各走各的慢圆轨道——位置连续变化、贴图本身
+/// 不旋转，所以不会出现矩形硬边扫过画面，也不会像自转那样把云的纹理拧起来。
 /// </summary>
 public partial class TitleBackdrop : Control
 {
@@ -41,26 +42,22 @@ public partial class TitleBackdrop : Control
     private static readonly Rect2 SmokeB = new(253, 645, 304, 235);
 
     /// <summary>
-    /// 六层烟雾各自贴哪一团、落点在哪、自转多快（度/秒）。
-    /// 落点与原版一致（§19.4 的固定偏移）；**自转速度原版没有，是加的**：
-    /// 方向正负交替、速度略有差别，避免六层同步转成一块。
+    /// 六层烟雾各自贴哪一团、从法阵中心的哪个角度出发、离中心多远、多久绕一圈、
+    /// 画成多大（相对贴图原尺寸）。
     ///
-    /// 旋转的一条硬约束：**图块的硬边不许落在画面中线附近**。
-    /// 烟雾贴图是矩形，四边外圈 alpha 为 0（实测边缘平均 alpha 0.0），
-    /// 不转时看不出来；一旋转，那四条「绝对透明」的边就成了一条斜切的硬边界，
-    /// 压在画面中间就是一道看得见的缝。第 4 层的左边缘原本落在屏幕 x≈476
-    /// （中心 600 − 宽 248/2），正好在中线上——用户看到的「主界面中间一条缝」就是它。
-    /// 所以这一层整体右移，把硬边推出中线两侧的安全区。
+    /// 角度按 60 度均分、半径 150～260、转速 5～8 度/秒且方向交替：
+    /// 六个相位错开后，任何时刻都有两三层在动、其余在淡，看上去就是烟在慢慢翻涌。
+    /// 原版每层的精确落点没逐条对齐（§19.7），这里是按构图均分，不是抄来的常量。
     /// </summary>
-    private static readonly (Rect2 Source, Vector2 Offset, float DegPerSecond)[] Plumes =
+    private static readonly (Rect2 Source, float Angle, float Radius, float CycleSeconds, float Scale)[]
+        Plumes =
     [
-        (SmokeA, new Vector2(-380, -230), 6.0f),
-        (SmokeB, new Vector2(-120, -300), -8.0f),
-        (SmokeA, new Vector2(60, -180), 10.0f),
-        (SmokeB, new Vector2(-260, 20), -7.0f),
-        // 原来是 120：中心 600、左边缘 476 正好压中线，右移 80 让左边缘退到 556。
-        (SmokeA, new Vector2(200, -60), 9.0f),
-        (SmokeB, new Vector2(-40, -420), -11.0f),
+        (SmokeB, -20f, 250f, 62f, 1.15f),
+        (SmokeA, 40f, 215f, 51f, 1.05f),
+        (SmokeB, 100f, 275f, 71f, 1.25f),
+        (SmokeA, 160f, 230f, 57f, 1.10f),
+        (SmokeB, 220f, 205f, 47f, 1.00f),
+        (SmokeA, 285f, 285f, 66f, 1.20f),
     ];
 
     private readonly TitleAnimation _animation = new();
@@ -68,10 +65,24 @@ public partial class TitleBackdrop : Control
     private TextureLease? _lease;
     private AtlasTexture[] _plumeTextures = [];
 
+    /// <summary>
+    /// 烟雾画到画面上时最多盖到多实（1 = 贴着贴图原样盖上去）。
+    /// 六层同时接近满值时会把法阵压成一片灰；压到 0.85 还看得出层次，也不糊画面。
+    /// </summary>
+    private const float MaxAlpha = .85f;
+
+    /// <summary>
+    /// 把振荡器的 0..1 映射成一条首尾都是 0、中间是 1 的余弦拱：
+    /// 反汇编的曲线到顶直接清零（§19.3），原样画就是闪烁；拱形把接缝抹平。
+    /// </summary>
+    private static float Smooth(float value) =>
+        .5f - .5f * Mathf.Cos(Mathf.Tau * Mathf.Clamp(value, 0f, 1f));
+
     /// <summary>背景整图纹理（1200×640）；见 <see cref="Background"/> 的注释。</summary>
     private ImageTexture? _magicCircle;
     private bool _debugOnce = true;
     private double _accumulator;
+    private float _orbitSeconds;
 
     /// <summary>设计画布尺寸：背景整图就是 1200×640。</summary>
     public Vector2 DesignSize { get; set; } = new(1200, 640);
@@ -108,7 +119,7 @@ public partial class TitleBackdrop : Control
     public override void _Process(double delta)
     {
         // 原版每个渲染帧推进一次（不是按固定 60 帧），这里跟渲染帧走。
-        // 透明度振荡限到 120Hz 以免帧率越高振荡越快；烟雾自转按真实时间推进。
+        // 透明度振荡限到 120Hz 以免帧率越高振荡越快；环游速度按真实时间推进。
         var step = Math.Min(delta, 0.05);
 
         _accumulator += step;
@@ -118,8 +129,15 @@ public partial class TitleBackdrop : Control
             _animation.Advance();
         }
 
+        _orbitSeconds += (float)step;
+
         for (var i = 0; i < _plumeAngles.Length; i++)
-            _plumeAngles[i] = (_plumeAngles[i] + Plumes[i].DegPerSecond * (float)step) % 360f;
+        {
+            // 正负交替：一三五顺着走、二四六逆着走，六层不会渐渐挤成一团。
+            var direction = i % 2 == 0 ? 1f : -1f;
+            _plumeAngles[i] = (Plumes[i].Angle
+                               + direction * 360f * _orbitSeconds / Plumes[i].CycleSeconds) % 360f;
+        }
 
         QueueRedraw();
     }
@@ -133,14 +151,13 @@ public partial class TitleBackdrop : Control
         // 魔法阵是**一张 600×640**，居中铺底（§19.5 第 1 步只画图集 79 的 idx 0）。
         //
         // 缩放用 max（cover）而不是 min：这一层是**背景**，要盖满窗口——窗口比例
-        // 与 600×640 不一致时宁可裁掉两侧也不留黑边。界面元素仍走 TitleScene 的
+        // 与 1200×640 不一致时宁可裁掉两侧也不留黑边。界面元素仍走 TitleScene 的
         // min 缩放（那份是 1200×640 设计画布）。视口尺寸取窗口分辨率，而不是本节点的
         // Size：这个节点铺满全屏，但 Godot 的 stretch 模式下两者不一定一致。
         var viewport = GetViewportRect().Size;
 
         // ── 魔法阵：固定不动 ──────────────────────────────────
-        // 这一层不转——原版同样不转（见 SO_REVERSE.md §19.8，「转」是后来加的）。
-        // 画面「活起来」交给下面六层软边的烟雾，它们原地自转、边是软的，不会有接缝。
+        // 这一层不转——原版同样不转（见 SO_REVERSE.md §19.8）。
         var baseScale = Math.Max(viewport.X / DesignSize.X, viewport.Y / DesignSize.Y);
         var baseOrigin = (viewport - DesignSize * baseScale) / 2f;
         DrawSetTransform(baseOrigin, 0f, new Vector2(baseScale, baseScale));
@@ -157,25 +174,28 @@ public partial class TitleBackdrop : Control
             GD.Print($"[backdrop] viewport={viewport} baseScale={baseScale:F3}");
         }
 
-        // ── 六层烟雾：各自原地自转 ───────────────────────────
-        // 每团只在**自己那一点**旋转（绕自身中心），不移动、不缩放。
-        // 烟雾是边缘柔化的云团，转起来就是缓慢翻涌，四角永远不会露出底色。
+        // ── 六层烟雾：沿各自的慢轨道环游法阵 ─────────────────
+        // 只移动位置、不旋转贴图：烟雾边缘是柔的，平移看不出边界；旋转才会把云的
+        // 纹理拧起来（那是上一版被否掉的做法，见 §19.8 末尾）。
         for (var i = 0; i < _plumeTextures.Length; i++)
         {
             if (!_plumesEnabled) break;
             var texture = _plumeTextures[i];
             if (texture is null) continue;
 
-            var alpha = _animation.AlphaOf(i);
+            // 透明度进画面时再走一道平滑：反汇编那条曲线到顶是「直接清零重爬」
+            // （§19.3），照抄就是每隔半秒到一秒闪一下。这里把它映射成一条首尾相接的
+            // 余弦拱（0 → 1 → 0），值连续、没有跳变，观感才是烟在慢慢翻涌。
+            var alpha = Smooth(_animation.AlphaOf(i)) * MaxAlpha;
             if (alpha <= 0.01f) continue;
 
-            var position = center + Plumes[i].Offset * baseScale;
-            var size = Plumes[i].Source.Size * baseScale;
+            var radians = Mathf.DegToRad(_plumeAngles[i]);
+            var position = center + new Vector2(Mathf.Cos(radians), Mathf.Sin(radians))
+                * Plumes[i].Radius * baseScale;
+            var size = Plumes[i].Source.Size * baseScale * Plumes[i].Scale;
 
-            DrawSetTransform(position, Mathf.DegToRad(_plumeAngles[i]), Vector2.One);
             DrawTextureRect(texture,
-                new Rect2(-size / 2f, size), false, new Color(1f, 1f, 1f, alpha));
-            DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+                new Rect2(position - size / 2f, size), false, new Color(1f, 1f, 1f, alpha));
         }
     }
 

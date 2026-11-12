@@ -759,6 +759,13 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
   游戏内存档的立绘从此能画出来；标题页顺带暴露并修掉了这个隐患。
 - **调试旗标**：`--titlepage <home|slots|settings>`（看版面）、`--titleplay <auto|new|0-9>`
   （自动开局，配合 `--autoplay --exitcheck` 走「标题页→世界」完整链路）、Main 侧 `--shot`。
+- **动态背景 `scripts/Ui/TitleBackdrop.cs`**：魔法阵是静态的 1200×640 整图
+  （`assets/ui/title-menu/background.png`，盖满窗口 cover 缩放），活的只有六层烟雾——
+  每层贴图集 80 的 idx 1／2，透明度来自 `domain/Ui/TitleAnimation.cs`（六组振荡器，
+  参数逐条照 `inotia4/docs/SO_REVERSE.md` §19.2，4 条回归用例守着）。
+  三处表现层的处理写在 §19.9：**落点绕法阵慢环游**（一圈 47～71 秒，贴图不旋转）、
+  **透明度过一道余弦拱**（反汇编那条曲线到顶直接清零，照抄会闪）、**最大不透明度 0.85**。
+  `--noplumes` 关掉烟雾单独看魔法阵有没有接缝。
 - **验证**：132 条域测试全绿；三条链路 exitcheck 全过——标题页读档开局、标题页新开局、
   调试直进世界（`切图成功：shadow-forest-west`）；主页／存档槽页／设置页截图逐项核对。
 
