@@ -9068,13 +9068,10 @@ public partial class WorldScene : Node2D
                 return;
             }
 
-            // 人物页开着时同理；Esc 先关加点确认框，没有再关页。
+            // 人物页没有弹层可退，Esc 直接关（加点没按「勾」的增量跟着丢掉）。
             if (_statusPanel is { IsOpen: true })
             {
-                if (key.Keycode is Key.Escape)
-                {
-                    if (!_statusPanel.Escape()) _statusPanel.Close();
-                }
+                if (key.Keycode is Key.Escape) _statusPanel.Close();
                 else if (key.Keycode == Key.C) _statusPanel.Close();
                 return;
             }

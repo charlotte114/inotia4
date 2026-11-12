@@ -150,15 +150,11 @@ public static class StatusLayouts
 
     public const int PointsSize = 20;
 
-    /// <summary>确认加点的弹层：718×415（<c>beginModal(718,415)</c>），标题 26 号、五行 +N、底部两枚按钮。</summary>
-    public static readonly UiRect ConfirmModal = new(0f, 0f, 718f, 415f);
-
-    public const string ConfirmTitle = "确定按当前分配增加能力？";
-
-    /// <summary>按钮：取消 170×48 在 (270,350)，确定 190×48 在 (480,350)。</summary>
-    public static readonly UiRect ConfirmCancel = new(270f, 350f, 170f, 48f);
-
-    public static readonly UiRect ConfirmOk = new(480f, 350f, 190f, 48f);
+    /// <summary>
+    /// 写回被拒绝时那行原因，画在内容块下沿（原版把它放在加点确认框里，
+    /// 那个框已按用户要求去掉，见 `Ui/StatusPanel.cs` 的 `CommitAllocation`）。
+    /// </summary>
+    public const float PointsErrorY = 437f;
 
     /// <summary>长按加点：按住 400 毫秒开始，之后每 90 毫秒一点（原版 <c>startAllocationHold</c>）。</summary>
     public const double HoldDelaySeconds = .4;

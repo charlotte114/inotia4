@@ -67,7 +67,8 @@
 
 **人物页**：左栏立绘卡（等级／职业／名字）与三条槽（生命／魔法／经验），中列五行属性，
 右列十二行战斗数值；右上角「能力点」带与加号进入加点视图——五行各配左右步进钮（可长按连点），
-暂存的增量以橙色 +N 显示，退出前未确认会先弹确认框，「能力初始化」一键清空已分配的点。
+暂存的增量以橙色 +N 显示，点右上那枚勾钮就**直接写回**（原版的「确定按当前分配增加能力？」
+确认框按用户要求于 2026-11-12 去掉），「能力初始化」一键清空已分配的点。
 
 **任务页**：左栏任务组列表（主线组在前、组内按任务表倒序，每行配 MAIN／可交付角标），
 右栏同组各段任务的详情正文——完成段整段灰掉、目标数值红字、说话人与对话目标蓝字，
@@ -121,7 +122,7 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj
 | `--bagassign <格>` | 配 `--bagshortcut`：在登记屏里点某一格（0 起算），打印落格结果 |
 | `--menupage <页名>` | 走与点顶部页签同一条路（`ShowMenuPage`）：`status` / `bag` / `skills` 可互切，其余三页只打印提示 |
 | `--status` | 开局直接打开人物页（配 `--shot` 截版面）；`--level <n>` 先把等级摆到某一档再开 |
-| `--statusadjust` / `--statusadd <属性>[:<次数>]` / `--statuscommit` | 配 `--status`：进加点视图／给某一行加点（超额自动停在点数用尽）／按「确定」写回，各打印一行账目 |
+| `--statusadjust` / `--statusadd <属性>[:<次数>]` / `--statuscommit` | 配 `--status`：进加点视图／给某一行加点（超额自动停在点数用尽）／点那枚「勾」直接写回，各打印一行账目 |
 | `--quests` / `--questaccept <任务id>` | 配 `--shot`：开任务页／先接一个任务再看（开局日志为空是正常态） |
 | `--skills` / `--skillsel <id>` / `--skilllearn` | 开技能页／选中某门技能／给选中项学一级 |
 | `--skillshortcut` / `--skillassign <格>` | 进技能侧的登记屏／在里面点某一格 |
@@ -351,7 +352,7 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 | `ui/story-ui.ts` 的 `renderNow` 页签栏 | `domain/Ui/MenuTabs.cs` + `Ui/MenuTabBar.cs` | 六页（人物／背包／技能／队伍／任务／系统）的文案与次序；命中区 102×116、x=35 步进 149、y=25，图标 78×78 在 +(12,0)，文案 20 号居中于 +(51,85)，非当前页 0.65 |
 | `domain/character-stats.ts` 的属性加点 | `domain/Character/AttributeAllocation.cs` + `PlayerAttributes.cs` | 能力点＝(等级−1)×每级−已分配；加减只认 ±1、超额报「没有可分配的能力点」；确认时把增量交给角色写回，被拒就原样还原 |
 | `ui/story-ui.ts` 的 `renderStatus` 版面 | `domain/Ui/StatusLayout.cs` | 内容块 (32,172) 960×431；左立绘卡、三条槽（生命/魔法/经验）、中列五行属性（行高 58 间距 66）、右列战斗数值、能力点带与对勾确认钮 |
-| 人物页画面 | `Ui/StatusPanel.cs` | 立绘、三条槽、五行属性的「当前值 +N（暂存）」、战斗数值列、加点视图（左右步进钮 + 长按连点）、退出确认框、能力初始化 |
+| 人物页画面 | `Ui/StatusPanel.cs` | 立绘、三条槽、五行属性的「当前值 +N（暂存）」、战斗数值列、加点视图（左右步进钮 + 长按连点）、勾钮直接写回（无二次确认）、能力初始化 |
 | 技能页与人物页的左栏队伍列 | `domain/Ui/PartyColumnLayout.cs` + `Ui/MenuMember.cs`（`MenuMemberColumn`）／`Ui/SkillPanel.cs`（`DrawPartyColumn`） | 三格图框 8/49 步进 113、头像相对按钮 (9,9)；原版两页画的是同一套坐标，因此数值统一放在 `PartyColumnLayout` |
 | `domain/quest-journal.ts` | `domain/Story/QuestJournalView.cs` | 任务日志的分组与排序：只显示已接取的任务、整组同进退、主线组在前、组内倒序；详情正文（`Text`）含完成段灰锁与对话目标兜底 |
 | `domain/quest-text.ts` + `ui/quest-popup-layout.ts` 的排版 | `domain/Story/QuestTextLayout.cs` | 控制符拆段（`$A/$R/$S/$G/$B/&N/&C` 灰锁）与逐字断行（合法断点规则）；任务窗口的五色在 draw 侧 |
@@ -614,8 +615,8 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
   `_menuMemberId` 与 `SelectMenuMember`。
 - **队员栏照原版 `drawPartyColumn` 逐像素**：三个 104×113 的成员按钮（(8, 49+index×113)），
   头像 86×96 落在框内 +(9,9)；空上阵位只画框。点哪一格就切到那位成员身上，页面不变
-  （原版 `selectMember` 不改操控）；人物页在加点视图有未确认增量时先出确认框
-  （原版 `requestAllocationExit` 的保护）。
+  （原版 `selectMember` 不改操控）；人物页在加点视图里还挂着没写回的点数时，先按「勾」写回再切人
+  （原版这里是一次确认框，见下面的差异节）。
 - **人物页按成员读**：立绘（佣兵用职业图，原版 `memberArt`）、等级／职业／姓名、三条槽按
   成员当前生命魔法与经验（此前主角固定显示满值）、五行属性行按成员面板；
   加点圆钮 `disabled:!hero`、`toggleAllocation／resetAttributes` 对非主角直接返回、
@@ -631,6 +632,11 @@ buff:physical-success-threat→attack-effects→physical-hit-received→buff:phy
 
 ### 人物页／背包页相关的差异
 
+- **加点的二次确认去掉了（2026-11-12 按用户要求）**。原版点那枚勾钮会先弹一个
+  「确定按当前分配增加能力？」的确认框（`requestAllocationExit`），点「确定」才写回角色；
+  现在勾钮点了就直接写回并回到属性总览，切队员栏也会先按同一条路写回。
+  点数怎么记账、被角色拒绝时怎么还原，都还是原口径（`AttributeAllocation` 没动）——
+  少的只是「再问一次」这一步。放弃这一轮增量只剩两条路：按「−」退回去，或按 Esc 收页。
 - **战斗数值栏没有叠成员修正**。原版非主角（与主角）的战斗数值还要过
   `memberCombatModifiers`（技能被动、佣兵团加成、成长档），那层在 `party-combat.ts`，
   属于战斗系统重写范围；伙伴这一格暂按它缓存的面板现值显示。

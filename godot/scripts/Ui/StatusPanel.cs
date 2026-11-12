@@ -49,7 +49,9 @@ public sealed record StatusPanelContext(
 /// 右下是战斗数值栏，底部左侧一行「能力点: n」。
 ///
 /// 两种视图：总览显示战斗数值栏，加点显示加减按钮与「能力初始化」。
-/// 加点只改这一轮的增量，点「确认属性加点」才写回角色（原版 <c>AttributeAllocation</c>）。
+/// 加减只改这一轮的增量，点右上那枚勾钮才写回角色（原版 <c>AttributeAllocation</c>）。
+/// 原版在勾完之后还有一个「确定按当前分配增加能力？」的确认框；按用户要求（2026-11-12）
+/// 去掉了这一步——勾钮点了就直接分配，见 <see cref="CommitAllocation"/>。
 /// </summary>
 public partial class StatusPanel : Control
 {
@@ -69,6 +71,9 @@ public partial class StatusPanel : Control
     /// <summary>加点视图右侧那串「+N」的橙色。</summary>
     private static readonly Color Added = new("#e1823b");
 
+    /// <summary>加点被拒时那行原因（与队伍页的错误行同色）。</summary>
+    private static readonly Color ErrorText = new("#e6a191");
+
     private StatusPanelContext? _context;
 
     private Control _canvas = null!;
@@ -77,17 +82,13 @@ public partial class StatusPanel : Control
     /// <summary>顶部页签栏（原版画在 surface 上、内容块之外），单独一层便于每次重画清掉。</summary>
     private Control _tabs = null!;
 
-    private Control? _modal;
-
     /// <summary>是否停在加点视图（原版 <c>this.adjusting</c>）。</summary>
     private bool _adjusting;
 
     /// <summary>这一轮加点（原版 <c>this.allocation</c>）。</summary>
     private AttributeAllocation? _allocation;
 
-    /// <summary>退出加点的后续动作；非空即「确认框开着」（原版 <c>allocationExit</c>）。</summary>
-    private Action? _allocationExit;
-
+    /// <summary>加点被拒的原因（角色拒绝写回时才有），画在内容块下沿。</summary>
     private string _allocationError = string.Empty;
 
     /// <summary>长按加点：按住 400 毫秒开始，之后每 90 毫秒一点。</summary>
@@ -163,26 +164,10 @@ public partial class StatusPanel : Control
         DiscardAllocation();
     }
 
-    /// <summary>
-    /// Esc 的次序照原版：确认框开着先关它（等于「取消」，不写回），
-    /// 否则整页收起（<see cref="Close"/> 会一并丢掉这一轮的增量）。
-    /// </summary>
-    public bool Escape()
-    {
-        if (_allocationExit is not null)
-        {
-            FinishAllocation(false);
-            return true;
-        }
-
-        return false;
-    }
-
     public void Render()
     {
         if (_context is not { } context) return;
 
-        ReleaseModal();
         PanelGfx.Clear(_content);
         PanelGfx.Clear(_tabs);
 
@@ -195,7 +180,9 @@ public partial class StatusPanel : Control
         DrawCombat(context);
         DrawPoints(context);
 
-        if (_allocationExit is not null) DrawConfirm(context);
+        // 写回被角色拒绝时的原因：加点视图里没有弹层，画在内容块下沿（原版放在确认框里）。
+        if (_allocationError.Length > 0)
+            PanelGfx.Text(_allocationError, 85f, StatusLayouts.PointsErrorY, 18, ErrorText, _content);
     }
 
     // ── 左栏：立绘、队员列、等级与三条槽 ──────────────────────────────────
@@ -215,17 +202,17 @@ public partial class StatusPanel : Control
             StatusLayouts.Portrait.Width, StatusLayouts.Portrait.Height, _content);
 
         // 队员栏：点哪一格就切到那位成员身上，页面不变（原版 selectMember）；
-        // 加点视图里有未确认增量时先出确认框（原版 selectMember 的 requestAllocationExit）。
+        // 加点视图里还挂着没写回的点数时先按「勾」同一条路写回，再切人。
         MenuMemberColumn.Draw(_content, context.Texture, context.Asset, context.MemberIds,
             context.MemberIconOf, context.Member.Id,
             id => RequestMember(context, id));
     }
 
-    /// <summary>队员栏的切人入口：加点视图先退（原版 requestAllocationExit 的保护）。</summary>
+    /// <summary>队员栏的切人入口：加点视图先按「勾」写回（原版这里是一次确认框）。</summary>
     private void RequestMember(StatusPanelContext context, string id)
     {
         if (context.SelectMember is null) return;
-        if (RequestAllocationExit(() => RequestMember(context, id))) return;
+        if (_adjusting && !CommitAllocation()) return;
         context.SelectMember(id);
     }
 
@@ -347,7 +334,8 @@ public partial class StatusPanel : Control
             DrawStepper(context, stat, 1, index);
         }
 
-        // 右上那枚圆钮：加点视图是「确认」（846），总览是「查看属性加点」（661）。
+        // 右上那枚圆钮：总览是「查看属性加点」（图在 661），加点视图是「勾」（846）——
+        // 点了就把这一轮的五维直接写回角色（原版后面还有一步确认框，已按用户要求去掉）。
         // 原版 disabled:!hero：只有主角能进加点视图。
         var buttonX = adjusting ? StatusLayouts.AdjustButtonWideX : StatusLayouts.AdjustButtonNarrowX;
         var image = adjusting ? "confirm" : "character-adjust";
@@ -443,110 +431,71 @@ public partial class StatusPanel : Control
             StatusLayouts.PointsSize, AreaText, _content);
     }
 
-    // ── 加点：确认弹层 ────────────────────────────────────────────────────
-
-    private void DrawConfirm(StatusPanelContext context)
-    {
-        var box = StatusLayouts.ConfirmModal;
-        var modal = NewModal(box.Width, box.Height);
-
-        // 弹层开着时整页按钮不该还能点（原版 `surface.enabled` 里排除 allocationExit）。
-        var shield = new Control
-        {
-            Name = "Shield",
-            Position = -new Vector2((DesignWidth - box.Width) / 2f, (DesignHeight - box.Height) / 2f),
-            Size = new Vector2(DesignWidth, DesignHeight),
-            MouseFilter = MouseFilterEnum.Stop,
-        };
-        modal.AddChild(shield);
-
-        PanelGfx.Fill(0f, 0f, box.Width, box.Height, new Color(0x15 / 255f, 0x10 / 255f, 0x0b / 255f, .96f), modal);
-        PanelGfx.Border(context.Texture, context.Asset, 0f, 0f, box.Width, box.Height, modal);
-
-        PanelGfx.Text(StatusLayouts.ConfirmTitle, 35f, 30f, 26, Gold, modal);
-
-        var rows = context.Classes.Class(context.Member.ClassId)?.Attributes ?? [];
-        var pending = _allocation!.Pending;
-        for (var index = 0; index < PrimaryStats.All.Length; index += 1)
-        {
-            var stat = PrimaryStats.All[index];
-            var name = index < rows.Length ? rows[index].Name : stat;
-            PanelGfx.Text($"{name}　＋{PrimaryAttributeMath.Get(pending, stat)}", 65f, 91f + index * 38f, 22,
-                Gold, modal);
-        }
-
-        if (_allocationError.Length > 0)
-            PanelGfx.Text(_allocationError, 35f, 292f, 20, Gold, modal);
-
-        var cancel = StatusLayouts.ConfirmCancel;
-        TextButton(context, PanelGfx.Hit(cancel.X, cancel.Y, cancel.Width, cancel.Height,
-            () => FinishAllocation(false), modal), "取消", cancel.Width, cancel.Height);
-
-        var ok = StatusLayouts.ConfirmOk;
-        TextButton(context, PanelGfx.Hit(ok.X, ok.Y, ok.Width, ok.Height,
-            () => FinishAllocation(true), modal), "确定", ok.Width, ok.Height);
-    }
-
     // ── 交互 ──────────────────────────────────────────────────────────────
 
-    /// <summary>原版 <c>toggleAllocation</c>：进加点视图；出去时若还有未确认的点就先问。</summary>
+    /// <summary>原版 <c>toggleAllocation</c>：总览进加点视图；加点里再点就是「勾」——直接分配。</summary>
     private void ToggleAllocation()
     {
         if (_adjusting)
         {
-            if (RequestAllocationExit(Render)) return;
-        }
-        else
-        {
-            if (_context is not { } context) return;
-            // 原版 selectedMemberId!=='player' 直接 return（按钮本身也已禁用）。
-            if (!context.IsPlayer || context.HeroAttributes is null) return;
-            _allocation = new AttributeAllocation(context.HeroAttributes);
-            _allocationError = string.Empty;
-            _adjusting = true;
+            if (!CommitAllocation()) return;
+            // 点数已经写进角色，按当前成员重开这一页，总览读到的才是新值。
+            Reload();
+            return;
         }
 
+        if (_context is not { } context) return;
+        // 原版 selectedMemberId!=='player' 直接 return（按钮本身也已禁用）。
+        if (!context.IsPlayer || context.HeroAttributes is null) return;
+
+        _allocation = new AttributeAllocation(context.HeroAttributes);
+        _allocationError = string.Empty;
+        _adjusting = true;
         Render();
     }
 
     /// <summary>
-    /// 加点视图要在没有未确认增量时才直接退出；有增量就出确认框（原版 <c>requestAllocationExit</c>）。
-    /// 返回 true 表示这一下被确认框吃掉了。
+    /// 勾＝分配：把这一轮增量写回角色并退出加点视图。原版这之后还有一步
+    /// 「确定按当前分配增加能力？」的确认框，按用户要求（2026-11-12）去掉，点了就生效。
+    /// 返回 false 表示角色拒绝写回：增量留在原处、原因画在内容块下沿，调用方别继续切人／重开。
     /// </summary>
-    private bool RequestAllocationExit(Action next)
+    private bool CommitAllocation()
     {
-        if (_allocationExit is not null) return true;
-        if (_allocation is null || !_allocation.HasChanges)
+        if (_allocation is not null && _allocation.HasChanges)
         {
-            DiscardAllocation();
-            return false;
+            try
+            {
+                _allocation.Commit();
+            }
+            catch (Exception error)
+            {
+                _allocationError = error.Message;
+                Render();
+                return false;
+            }
+
+            // 五维变了：世界侧的战斗数值（装备、被动、生命/魔法上限）跟着重算。
+            _context?.Changed?.Invoke();
         }
 
-        _allocationExit = next;
-        Render();
+        DiscardAllocation();
         return true;
     }
 
-    /// <summary>确认框的两个出口：确定＝写回角色，取消＝丢掉这一轮增量。</summary>
-    private void FinishAllocation(bool commit)
+    /// <summary>
+    /// 按当前选中的成员重开这一页。面板显示的是开页那一刻取的快照（五维、能力点余额、
+    /// 生命/魔法上限都是值拷贝），写完点数不重取一遍就还是旧数字。
+    /// </summary>
+    private void Reload()
     {
-        var next = _allocationExit;
-        if (next is null) return;
-
-        try
+        if (_context is not { } context) return;
+        if (context.SelectMember is null)
         {
-            if (commit) _allocation!.Commit();
-        }
-        catch (Exception error)
-        {
-            _allocationError = error.Message;
             Render();
             return;
         }
 
-        _allocationExit = null;
-        DiscardAllocation();
-        next();
+        context.SelectMember(context.Member.Id);
     }
 
     /// <summary>丢掉这一轮的增量并回到总览（原版 <c>discardAllocation</c>）。</summary>
@@ -555,7 +504,6 @@ public partial class StatusPanel : Control
         _hold = null;
         _allocation?.Cancel();
         _allocation = null;
-        _allocationExit = null;
         _allocationError = string.Empty;
         _adjusting = false;
     }
@@ -627,33 +575,9 @@ public partial class StatusPanel : Control
 
     // ── 小工具 ────────────────────────────────────────────────────────────
 
-    private Control NewModal(float width, float height)
-    {
-        var modal = new Control
-        {
-            Name = "Modal",
-            MouseFilter = MouseFilterEnum.Ignore,
-            Position = new Vector2((DesignWidth - width) / 2f, (DesignHeight - height) / 2f),
-        };
-        _canvas.AddChild(modal);
-        _modal = modal;
-        return modal;
-    }
-
-    private void ReleaseModal()
-    {
-        if (_modal is null) return;
-        if (GodotObject.IsInstanceValid(_modal))
-        {
-            _canvas.RemoveChild(_modal);
-            _modal.QueueFree();
-        }
-
-        _modal = null;
-    }
-
     /// <summary>文字按钮：三段式按钮皮 + 居中金色字。</summary>
-    private static void TextButton(StatusPanelContext context, Button button, string label, float width, float height)
+    private static void TextButton(StatusPanelContext context, Button button, string label, float width,
+        float height)
     {
         PanelGfx.ButtonSkin(context.Texture, width, height, button);
         PanelGfx.CenteredAt(label, width / 2f, height / 2f, width - 12f,
@@ -676,12 +600,12 @@ public partial class StatusPanel : Control
         return true;
     }
 
-    /// <summary>调试用：模拟点确认框里的「确定」（原版 <see cref="FinishAllocation"/>(true) 同一条路）。</summary>
+    /// <summary>调试用：模拟点那枚「勾」钮（与 <see cref="ToggleAllocation"/> 同一条路：直接写回）。</summary>
     public bool DebugCommit()
     {
         if (!_adjusting || _allocation is null || !_allocation.HasChanges) return false;
-        _allocationExit = () => { };
-        FinishAllocation(true);
+        if (!CommitAllocation()) return false;
+        Reload();
         return true;
     }
 
@@ -689,7 +613,7 @@ public partial class StatusPanel : Control
     public int RemainingPoints => _allocation?.RemainingPoints ?? _context?.Member.StatPoints ?? 0;
 
     /// <summary>
-    /// 调试用：打印一行加点状态。已分配＝确认写回的；暂存＝这一轮还没按「确认」的；
+    /// 调试用：打印一行加点状态。已分配＝已经写回的；暂存＝这一轮还没按「勾」的；
     /// 剩余与 <see cref="RemainingPoints"/> 同口径（扣掉暂存），跟界面右上角的数字一致。
     /// </summary>
     public string DescribeAllocation()
