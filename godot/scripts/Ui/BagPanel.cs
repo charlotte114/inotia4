@@ -38,8 +38,10 @@ public sealed record BagPanelContext(
     Action<string>? UiSound = null,
     PartyRoster? Party = null,
     Func<string>? ReviveTarget = null,
+    /// <summary>用神灯成功（原版 <c>confirmOperation</c> 的 merchant 分支：场景接着召唤神灯商人）。</summary>
     Action<string>? Recruited = null,
-    Func<string, RecoveryResult>? UseRecovery = null)
+    Func<string, RecoveryResult>? UseRecovery = null,
+    Action? MerchantSummoned = null)
 {
     public string? Asset(string key) => Panels.Asset(key);
 
@@ -947,6 +949,16 @@ public partial class BagPanel : Control
                         ?? throw new InvalidOperationException("当前会话没有队伍，无法复活");
             var target = context.ReviveTarget?.Invoke() ?? party.ControlledId;
             return party.Revive(target, entry.Id);
+        }
+
+        // 用神灯：消耗归背包（上面的 Bag.Use），召唤归场景（原版 CHAR_UseItemEx 用途
+        // 0x3e 的分支——CHARSYSTEM_Produce(2,7) 造 npc-7、CHAR_AppearFromCharacter 让他
+        // 在主角身边现身）。背包只发通知，场景收到后关背包页、立商人；不触发就维持旧行为。
+        if (use?.Kind == ItemUseRules.Merchant)
+        {
+            var result = context.Bag.Use(entry.Id);
+            context.MerchantSummoned?.Invoke();
+            return result;
         }
 
         return context.Bag.Use(entry.Id);

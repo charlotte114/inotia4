@@ -2068,6 +2068,9 @@ public partial class WorldScene : Node2D
         // --cooldownshot：把快捷位的冷却扇形摆到一半，配 --shot 截图核对几何（自检只能量状态，量不到形状）。
         if (Array.IndexOf(arguments, "--cooldownshot") >= 0) BeginCooldownShot();
         if (Array.IndexOf(arguments, "--defeatcheck") >= 0) BeginDefeatCheck();
+        // --lampcheck：用神灯的无头自检——塞神灯进包、走真实「使用」通路，
+        // 断言背包页关闭且神灯商店打开（退出码 0 表示全过）。
+        if (Array.IndexOf(arguments, "--lampcheck") >= 0) BeginLampCheck();
 
         // --bag：开局直接把背包打开，配合 --shot 截一张版面图核对像素落点。
         // --bagselect：顺手选中包里第一件物品，核对说明面板。
@@ -4826,6 +4829,54 @@ public partial class WorldScene : Node2D
     /// <c>--defeatcheck</c>：全队阵亡管线自检（原版 <c>memberDefeated → playerDefeated → 战败面板</c>）。
     /// 依次验：倒下收尾会弹面板、复活圣文能把队伍拉起来、返回检查点能退回记录那一刻。
     /// </summary>
+    /// <summary>
+    /// 无头验证用神灯（原版 <c>CHAR_UseItemEx</c> 用途 0x3e 分支）：等开局剧情演完，
+    /// 塞神灯进包、走背包面板的真实「使用」通路，断言「物品消耗、神灯商人 NPC 真的
+    /// 立在主角身边、再按一次交互能开神灯商店」。npc-7 不在地图上，只能召出来。
+    /// </summary>
+    private async void BeginLampCheck()
+    {
+        _autoStory = true;   // 对白自动翻页
+        _hold = true;        // 剧本播完别退出，这里要自己判
+
+        // 先演完开场（event-0 会接任务、摆 NPC），面板在这之后才可信。
+        for (var wait = 0; wait < 3600 && _storyPlaying; wait += 1)
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        var lampShop = _loader.Shops.LampShop;
+        _bag.Add("lamp");
+        var lampsBefore = _bag.Count("lamp");
+
+        ToggleBag();
+        var result = _bagPanel?.DebugUse("lamp");
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        var consumed = _bag.Count("lamp") == lampsBefore - 1;
+        var summoned = _npcs.FirstOrDefault(npc => npc.CharacterId == "npc-7");
+        var bagClosed = _bagPanel is not { IsOpen: true };
+
+        // 召唤成功后站到商人旁边按一次交互：店面应该打开（原版功能 6「神灯商店」）。
+        var shopOpen = false;
+        if (summoned is not null)
+        {
+            _session.Moved(new Vec2(summoned.Node.Position.X + 16f, summoned.Node.Position.Y), "west");
+            _player.Position = new Vector2(_position.X, _position.Y);
+            UpdateInteraction();
+            if (_nearNpc is { } near && near.CharacterId == "npc-7")
+            {
+                TryInteract();
+                shopOpen = _shopPanel is { IsOpen: true } && _shopPanel.DebugShopName == "神灯商人";
+            }
+        }
+
+        var ok = result is not null && consumed && bagClosed && summoned is not null && shopOpen;
+        GD.Print($"[lampcheck] 使用{(result is null ? "未执行" : "成功")}，神灯 {lampsBefore}→{_bag.Count("lamp")}，" +
+                 $"商人{(summoned is null ? "没出现" : $"已现身 ({summoned.Node.Position.X:F0},{summoned.Node.Position.Y:F0})")}，" +
+                 $"背包{(bagClosed ? "已关" : "还开着")}，交互开店{(shopOpen ? $"成功（{lampShop}）" : "失败")}，" +
+                 $"{(ok ? "通过" : "失败")}");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
     private async void BeginDefeatCheck()
     {
         await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
@@ -9800,6 +9851,14 @@ public partial class WorldScene : Node2D
                 ShowMenuPage(PartyPanel.Page);
                 _partyPanel?.Select(id);
             },
+            // 用神灯：关背包页、在主角身边召唤神灯商人 NPC（原版 CHAR_UseItemEx 的
+            // 0x3e 分支：CHARSYSTEM_Produce(2, 7) + CHAR_AppearFromCharacter——npc-7
+            // 绑定功能 6「神灯商店」，玩家走近交互才开店）。
+            MerchantSummoned: () =>
+            {
+                _bagPanel?.Close();
+                SummonLampMerchant();
+            },
             UiSound: name => _audio?.Ui(name)));
     }
 
@@ -10162,6 +10221,40 @@ public partial class WorldScene : Node2D
     /// <summary>这个角色是不是融合器（原版按 actor 的 <c>service</c> 字段判，不看 id）。</summary>
     private bool IsFusionMachine(string actorId) =>
         _loader.World.Actors.TryGetValue(actorId, out var actor) && actor.Service == "fusion-machine";
+
+    /// <summary>
+    /// 用神灯：在主角身边召唤神灯商人 NPC（原版 <c>CHAR_UseItemEx</c> 用途 0x3e 的分支：
+    /// <c>CHARSYSTEM_Produce(2, 7)</c> 造出 npc-7、<c>CHAR_AppearFromCharacter</c> 让他
+    /// 在主角旁边现身）。npc-7 绑定功能 6「神灯商店」，玩家走近交互才开店——
+    /// 原版没有任何一张地图摆放他，只能靠这条路召出来。
+    /// 已在场就不重复立（原版再按一次只是再耗一盏灯，商人仍是那一个）。
+    /// </summary>
+    private void SummonLampMerchant()
+    {
+        if (_npcs.Any(npc => npc.CharacterId == "npc-7")) return;
+        if (!_loader.World.Actors.TryGetValue("lamp-dealer-007", out var definition))
+        {
+            GD.PushWarning("神灯商人的角色定义缺失");
+            return;
+        }
+
+        const string entityId = "summoned-lamp-dealer";
+        var spot = NearestSummonSpot(ControlPosition, definition.Collision)
+                   ?? SettleLanding(NavigationShape.Of(definition.Collision), ControlPosition,
+                       new NavigationIgnore(PlayerCombatId));
+
+        var actor = new ActorNode { Name = entityId };
+        _entities.AddChild(actor);
+        actor.Setup(definition, _mapLease!, "south");
+        actor.TeleportTo(new Vector2(spot.X, spot.Y));
+        _npcs.Add(new MapNpc(actor, entityId, "lamp-dealer-007", "npc-7", definition, OneTime: false));
+
+        // 商人站定位置可能压着主角：让主角就近让开（与内容摆放同一条落位规则）。
+        EvictPlayerFrom(spot, definition.Collision, definition.Id);
+
+        GD.Print($"[lamp] 神灯商人现身于 ({spot.X:F0}, {spot.Y:F0})");
+        UpdateInteraction();
+    }
 
     /// <summary>
     /// 开一家店。原版 <c>openShop(shopId, mapId)</c>：店面按当前地图定级，

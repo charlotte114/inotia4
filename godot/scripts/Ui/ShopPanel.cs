@@ -121,6 +121,9 @@ public partial class ShopPanel : Control
 
     public bool IsOpen => Visible;
 
+    /// <summary>当前开的商店名（自检用；没开过是 <c>null</c>）。</summary>
+    public string? DebugShopName => _context?.Store.Shop.Name ?? null;
+
     /// <summary>交易停在哪一步（说明／数量／确认／提示）。开着才算。</summary>
     public TradeStep Step => _trade?.Step ?? TradeStep.Description;
 
