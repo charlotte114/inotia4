@@ -16,7 +16,7 @@ namespace Inotia4.Rendering;
 /// 层与层的混合方式照 <see cref="EffectColors.LayerDrawOf"/> 的判断，
 /// <c>backdrop</c> 层按最接近的相加／正片叠底画（与 TS 同口径，findings/56）。
 /// 试过用读屏着色器把滤镜链算准，但画在频繁增删的特效精灵上会拖出错乱的
-/// 背景拷贝（暴击冲击实测复现），已撤回——见 REWRITE_SELF_CHECK.md #77。
+/// 背景拷贝（暴击冲击实测复现），已撤回（历史台账 #77，文件已删、结论查 git 历史）。
 /// </summary>
 public partial class EffectSprite : Node2D
 {

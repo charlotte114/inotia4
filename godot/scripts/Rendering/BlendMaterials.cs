@@ -26,7 +26,7 @@ public static class BlendMaterials
     /// （挥击弧光、命中冲击、伤害数字）。这类精灵<b>不能</b>挂读屏着色器：
     /// 它们频繁增删，读屏要的屏幕拷贝常拿到错乱或残缺的一份，结果是精灵整块矩形
     /// 把下面的画面（主角、身边的阻挡物）刷成一片空白——表现就是「身边的东西缺一块」。
-    /// 见 REWRITE_SELF_CHECK.md #61（#77 的同类问题在 backdrop 滤镜链上已经踩过一次）。
+    /// 历史台账 #61 记过这件事（#77 的同类问题在 backdrop 滤镜链上已经踩过一次；台账已删、查 git 历史）。
     /// 常驻图层（人物、火把光晕、景物）照旧走读屏，画面差别本来就出在那里。
     /// </summary>
     public static Material? For(string blend, bool transient = false) => blend switch

@@ -10,7 +10,8 @@
 
 - 它自 2026-11-08 起已零维护，只在复核旧结论时被引用。
 - 重写的等价性结论已经沉淀成文：九组差异清零七组半，剩三项都是表现层或明确不做
-  （见 `godot/REWRITE_REVIEW.md` 的「2026-11-10 九组差异逐条重核」与文末收尾结论）。结论不依赖「随时能跑一遍对照」来维持。
+  （结论原文见 git 历史：`git show e02739b:godot/REWRITE_REVIEW.md`——该台账已于
+  2026-11-13 随另两份核对台账一起删除）。结论不依赖「随时能跑一遍对照」来维持。
 - C# 侧已能独立承担校验：内容形状、跨文件引用、素材路径都在
   `godot/tests`（334 项）里。
 
@@ -27,8 +28,8 @@
 - **对照能力改为「按需取回」**：删除前打了标签 `ts-oracle-final`。
   `git checkout ts-oracle-final -- src tests package.json tsconfig.json tools`
   之后可恢复那 81 项对照测试（`node --test tests/godot-*.test.ts`）。用完可以再删。
-- **「与原版一致」的依据变成逆向记录与底账**：`inotia4/docs/` 记原包字节与反汇编，
-  `godot/REWRITE_REVIEW.md` 记历史核对结果。这两处的准确性从此更重要。
+- **「与原版一致」的依据是逆向记录与回归用例**：`inotia4/docs/` 记原包字节与反汇编，
+  `godot/tests` 钉行为（历史核对台账已删，要用时查 git 历史）。
 - **`public/content/debug/start.json` 失去生成器**：GM 现场表（1.6MB）已入库，
   以后要改只能手改 + 跑域自测确认能解析。
 - **风险**：本机仓库没有配置远端，标签只在本地。仓库一旦丢失，标签一起没了。

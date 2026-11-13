@@ -39,8 +39,6 @@ godot/                 Godot 4.5 + C# 工程（唯一开发线）
   tests/               域自测控制台项目，dotnet run 直接跑，不开引擎
   docs/                验收记录
   PORTING.md           能力现状、自检开关、运行方式
-  REWRITE_REVIEW.md  逐组差异底账与验证边界
-  REWRITE_REVIEW.md  逐组差异底账、验证边界与收尾结论（含三项已知差异）
 public/                内容与素材（运行时按需读取）
   content/             436 份内容 JSON（campaign 9.5MB、maps、items、battle…）
   assets/              图片与音频

@@ -9613,7 +9613,7 @@ public partial class WorldScene : Node2D
     ///
     /// 原版走 <c>movement.placeAll</c> 会顺带挤开重叠的人；Godot 版直接落位
     /// （<see cref="NodePlacement.TeleportTo"/>），重叠由存档那一刻的实际站位决定，
-    /// 不会因为读档再挤一次。这是已知差异，记在 REWRITE_SELF_CHECK。
+    /// 不会因为读档再挤一次。这是有意保留的已知差异（历史台账记过，文件已删、查 git 历史）。
     /// </summary>
     private void RestoreSceneActors(SceneSnapshotSaved? scene)
     {
