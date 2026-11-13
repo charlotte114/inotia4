@@ -412,10 +412,20 @@ public partial class BagPanel : Control
         // 预览洞里：直接放队员头像（与左侧队员栏同一张 partyIcon，主角是立绘头像、
         // 佣兵是职业图）。原版这里先试按成员合成的待机动画，Godot 版没有动画预览
         // 这一层（见 PORTING.md 差异）；按用户要求改用头像，不再放职业立绘。
-        Image(context.IsPlayer
+        // 头像源图 86×96，放进 157×157 的洞里保持比例居中、上下留边不拉伸。
+        if ((context.IsPlayer
                 ? context.MemberIconOf(context.Owner)
-                : context.Member.PartyIcon,
-            layout.Preview.X, layout.Preview.Y, 157f, 157f, _content, context);
+                : context.Member.PartyIcon) is { } portrait &&
+            context.Texture(portrait) is { } portraitTexture)
+        {
+            var height = Math.Min(layout.Preview.Height, layout.Preview.Width *
+                portraitTexture.GetHeight() / (float)portraitTexture.GetWidth());
+            var width = height * portraitTexture.GetWidth() / (float)portraitTexture.GetHeight();
+            Image(portrait,
+                layout.Preview.X + (layout.Preview.Width - width) / 2f,
+                layout.Preview.Y + (layout.Preview.Height - height) / 2f,
+                width, height, _content, context);
+        }
 
         foreach (var slot in slots)
         {
