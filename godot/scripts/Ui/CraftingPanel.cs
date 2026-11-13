@@ -83,8 +83,18 @@ public partial class CraftingPanel : Control
     /// <summary>弹层（原生提示横带）挂在画布上，铺满整屏；重画时单独释放。</summary>
     private Control? _modal;
 
-    /// <summary>当前页签：混沌两档之一，或融合器的三个菜单之一。</summary>
+    /// <summary>当前菜单页：五类之一，取 <c>fusion.json</c> 的菜单 id（原版文本池 35290–35294 的顺序）。</summary>
+    private string _page = FusionCatalog.ChaosMenu;
+
+    /// <summary>
+    /// 当前页签。非混沌页就是所在页本身；混沌合成页则是档位 key（混沌／深渊混沌）——
+    /// 原版只有一行「混沌合成」，两档是同一页里的两条配方，规则仍走
+    /// <see cref="EquipmentCrafting"/>（<c>crafting.json</c>）。
+    /// </summary>
     private string _tab = CraftingCatalog.ChaosTier;
+
+    /// <summary>混沌合成页正在列两档（选完一档才露出目标格、材料与「组合」）。</summary>
+    private bool _chaosList = true;
 
     /// <summary>融合器配方 id（药水、宝石、宝石孔这三类用）。</summary>
     private string? _recipe;
@@ -113,17 +123,19 @@ public partial class CraftingPanel : Control
     /// <summary>提交中：原版用它挡住重入。</summary>
     private bool _committing;
 
-    /// <summary>当前页签是不是混沌那两档。</summary>
-    private bool IsChaosTab => _tab is CraftingCatalog.ChaosTier or CraftingCatalog.EpicChaosTier;
+    /// <summary>当前页是不是混沌合成（原版五类里的第四类，含混沌／深渊混沌两档）。</summary>
+    private bool IsChaosPage => _page == FusionCatalog.ChaosMenu;
 
-    /// <summary>当前页签对应的融合器配方；混沌两档不走融合器，返回 <c>null</c>。</summary>
+    /// <summary>当前页对应的融合器配方；混沌合成不走融合器配方，返回 <c>null</c>。</summary>
     private FusionRecipe? RecipeOf(CraftingPanelContext context) =>
-        _recipe is null || context.Fusion is null ? null : context.Fusion.Catalog.Recipe(_recipe);
+        IsChaosPage || _recipe is null || context.Fusion is null
+            ? null
+            : context.Fusion.Catalog.Recipe(_recipe);
 
     /// <summary>当前页签下，这件物品能不能当目标；能就返回 <c>null</c>。</summary>
     private string? TargetProblemOf(CraftingPanelContext context, string? id)
     {
-        if (IsChaosTab) return context.Crafting.TargetProblem(_tab, id);
+        if (IsChaosPage) return context.Crafting.TargetProblem(_tab, id);
         if (RecipeOf(context) is { NeedsTarget: true } recipe && context.Fusion is { } bench)
             return bench.TargetProblem(recipe, id);
         return CraftingCatalog.Notice.Target;
@@ -131,7 +143,7 @@ public partial class CraftingPanel : Control
 
     /// <summary>当前页签要不要玩家先选一件装备。</summary>
     private bool NeedsTargetOf(CraftingPanelContext context) =>
-        IsChaosTab || RecipeOf(context) is { NeedsTarget: true };
+        IsChaosPage || RecipeOf(context) is { NeedsTarget: true };
 
     // ── 拖动 ──────────────────────────────────────────────────────────────
 
@@ -217,7 +229,9 @@ public partial class CraftingPanel : Control
     public void Open(CraftingPanelContext context)
     {
         _context = context;
+        _page = FusionCatalog.ChaosMenu;
         _tab = CraftingCatalog.ChaosTier;
+        _chaosList = true;
         _recipe = null;
         // 一进来先给菜单列表：原版进融合器也是先看到五类合成那一列，选完才换加工区。
         _menuOpen = true;
@@ -263,13 +277,18 @@ public partial class CraftingPanel : Control
     /// </summary>
     public void Choose(string tab)
     {
-        _tab = tab;
+        _page = tab;
         _target = null;
         _recipe = null;
         _menuOpen = false;
 
+        // 混沌合成：进页先列两档（原版这一页只有一行菜单，两档在页内选）；
+        // 其余四页的页签就是页本身。
+        _chaosList = IsChaosPage;
+        _tab = IsChaosPage ? CraftingCatalog.ChaosTier : tab;
+
         // 只有一条配方的页签（宝石孔）直接选中，省一次点击。
-        if (_context?.Fusion is { } bench && !IsChaosTab && bench.Recipes(tab) is { Count: 1 } single)
+        if (_context?.Fusion is { } bench && !IsChaosPage && bench.Recipes(tab) is { Count: 1 } single)
             _recipe = single[0].Id;
 
         Cancel();
@@ -280,6 +299,16 @@ public partial class CraftingPanel : Control
     {
         if (ModalOpen || _committing) return;
         _menuOpen = true;
+        Render();
+    }
+
+    /// <summary>选混沌的一档（混沌合成页里的两条配方）。</summary>
+    public void PickTier(string tier)
+    {
+        if (ModalOpen || _committing) return;
+        _tab = tier;
+        _chaosList = false;
+        _target = null;
         Render();
     }
 
@@ -298,7 +327,9 @@ public partial class CraftingPanel : Control
         if (ModalOpen || _committing) return;
 
         // 药水、宝石两页是「选配方」而不是「选装备」，点背包格子不该弹「请选择道具」。
+        // 混沌合成还停在两档列表上时同理：那一格还没出来。
         if (!NeedsTargetOf(context)) return;
+        if (IsChaosPage && _chaosList) return;
 
         var problem = TargetProblemOf(context, target);
 
@@ -314,8 +345,16 @@ public partial class CraftingPanel : Control
         if (_context is not { } context) return;
         if (ModalOpen || _committing) return;
 
-        if (IsChaosTab)
+        if (IsChaosPage)
         {
+            if (_chaosList)
+            {
+                // 还没选档（两档列表正开着）：原版这时按「请选择道具」拦一下。
+                _message = context.Message(CraftingCatalog.Notice.Target);
+                Render();
+                return;
+            }
+
             try
             {
                 _confirmation = context.Crafting.Quote(_tab, _target);
@@ -412,6 +451,7 @@ public partial class CraftingPanel : Control
     public bool DebugSelect()
     {
         if (_context is not { } context) return false;
+        if (IsChaosPage) _chaosList = false;
 
         foreach (var entry in context.Bag.Entries)
             if (TargetProblemOf(context, entry.Id) is null)
@@ -428,6 +468,8 @@ public partial class CraftingPanel : Control
     public bool DebugQuote()
     {
         if (_context is not { } context) return false;
+        // 还在两档列表上时先当作选了第一档（截图脚本不必先点一次）。
+        if (IsChaosPage) _chaosList = false;
 
         foreach (var entry in context.Bag.Entries)
             if (TargetProblemOf(context, entry.Id) is null)
@@ -532,18 +574,35 @@ public partial class CraftingPanel : Control
         {
             var (key, label) = tabs[index];
             var top = index * menus.RowHeight;
-            var selected = _tab == key;
+            var selected = _page == key;
             var button = PanelGfx.Hit(0f, top, menus.RowWidth, menus.RowHeight, () => Choose(key), list);
 
-            // 整行底：选中行用亮皮常亮，其余用普通皮（原版每行都是整行 em 底）。
-            PanelGfx.ButtonSkin(context.Texture, menus.RowWidth, menus.RowHeight, button, selected);
+            // 整行底：原版是图集 19 那枚深色胶囊（UIMix_ButtonMenuListDraw 的 0x13/3 号块），
+            // 不是通用按钮皮——通用皮是浅灰半透明的，铺上去会透着世界画面。
+            var plate = PanelGfx.Patch(context.Texture, CraftingMenuRow.Image, menus.RowWidth,
+                menus.RowHeight, button, CraftingMenuRow.Cap);
+
+            if (selected && plate is not null)
+            {
+                // 选中行叠一层暖色（原版那层是 RGB(255,130,59) alpha 30 的填充；这里用同一枚
+                // 胶囊做遮罩、加法混合，形状才跟着圆角走，不会在留白处露出方角）。
+                var addBlend = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
+                var lit = PanelGfx.Patch(context.Texture, CraftingMenuRow.Image, menus.RowWidth,
+                    menus.RowHeight, button, CraftingMenuRow.Cap, addBlend);
+                if (lit is not null) lit.Modulate = new Color(1f, 0.78f, 0.52f, 0.55f);
+            }
+
             PanelGfx.CenteredAt(label, menus.RowWidth / 2f, menus.RowHeight / 2f, menus.RowWidth - 24f,
-                menus.TextSize, selected ? Gold : new Color("#e2cb9e"), button);
+                menus.TextSize, selected ? Gold : AreaColor, button);
         }
     }
 
     /// <summary>
-    /// 页签清单：融合器的四个菜单（药水／宝石／宝石孔／传说装备）在前，混沌两档在后。
+    /// 菜单列表就是原版那五个菜单项，顺序取 <c>fusion.json</c> 的菜单顺序——也就是
+    /// 文本池 35290–35294 的顺序：药水合成、宝石强化、宝石孔生成、混沌合成、传说装备。
+    /// `UIMix_CreateMainControl` 的循环也只建 5 行（`cmp r6,#0x14` 配 `adds r6,#4`）。
+    /// 混沌合成是**一行**，混沌／深渊混沌两档在这一页里选。
+    ///
     /// 传说装备一开始没有配方登录，页签照样列出来——点进去显示原版那句「没有合成配方可以使用」。
     /// </summary>
     private List<(string Key, string Label)> Tabs(CraftingPanelContext context)
@@ -551,14 +610,17 @@ public partial class CraftingPanel : Control
         var tabs = new List<(string Key, string Label)>();
 
         if (context.Fusion is { } bench)
+        {
             foreach (var menu in bench.Catalog.Menus)
             {
-                // 混沌两档的规则在 crafting.json 里，菜单名也从那边取，不重复列。
-                if (menu.Id == FusionCatalog.ChaosMenu) continue;
                 if (menu.Id != FusionCatalog.LegendaryMenu && bench.Recipes(menu.Id).Count == 0) continue;
                 tabs.Add((menu.Id, menu.Name));
             }
 
+            return tabs;
+        }
+
+        // 没有融合器目录时退化成分档列表（正常进融合器不会走到这里）。
         foreach (var tier in Tiers)
             if (context.Crafting.Catalog.Operations.TryGetValue(tier, out var operation))
                 tabs.Add((tier, operation.Name));
@@ -569,8 +631,56 @@ public partial class CraftingPanel : Control
     private void DrawLeftColumn(CraftingPanelContext context)
     {
         DrawMenuButton(context);
-        if (IsChaosTab) DrawChaosColumn(context);
-        else DrawFusionColumn(context);
+        if (!IsChaosPage) DrawFusionColumn(context);
+        else if (_chaosList) DrawChaosTierList(context);
+        else DrawChaosColumn(context);
+    }
+
+    /// <summary>
+    /// 混沌合成页里两档的列表：混沌、深渊混沌。原版只有「混沌合成」一行菜单，
+    /// 两档是同一页里的两条配方（`RECIPEBASE` 的 +11 掩码 bit1 一共就这两条）。
+    /// 选完一档才露出目标格、材料与「组合」，与药水页「先选配方、再补材料」同一个节奏。
+    /// </summary>
+    private void DrawChaosTierList(CraftingPanelContext context)
+    {
+        var layout = CraftingLayouts.Recipes;
+        var area = layout.Area;
+        var bench = context.Bag;
+
+        var tiers = Tiers
+            .Where(tier => context.Crafting.Catalog.Operations.ContainsKey(tier))
+            .Select(tier => (Key: tier, context.Crafting.Catalog.Operations[tier]))
+            .ToArray();
+
+        var scroll = new ScrollContainer
+        {
+            Position = new Vector2(area.X, area.Y),
+            Size = new Vector2(area.Width, area.Height),
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            VerticalScrollMode = ScrollContainer.ScrollMode.ShowNever,
+            ClipContents = true,
+        };
+        scroll.AddThemeStyleboxOverride("panel", PanelGfx.EmptyStyle());
+        _content.AddChild(scroll);
+
+        var list = new Control
+        {
+            CustomMinimumSize = new Vector2(area.Width, tiers.Length * layout.RowHeight),
+            Size = new Vector2(area.Width, tiers.Length * layout.RowHeight),
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        scroll.AddChild(list);
+
+        for (var index = 0; index < tiers.Length; index += 1)
+        {
+            var (tier, operation) = tiers[index];
+            var y = index * layout.RowHeight;
+            var ready = operation.Materials.All(material => bench.Count(material.Item) >= material.Quantity);
+            var row = PanelGfx.Hit(0f, y, area.Width, layout.RowHeight, () => PickTier(tier), list);
+            var color = _tab == tier ? Gold : ready ? AreaColor : Short;
+            PanelGfx.Text(operation.Name, 12f, (layout.RowHeight - layout.TextSize) / 2f, layout.TextSize,
+                color, row);
+        }
     }
 
     /// <summary>
@@ -1055,6 +1165,15 @@ public partial class CraftingPanel : Control
     public bool DebugDrag(string entryId)
     {
         if (_context is null) return false;
+
+        // 合成目标格只在加工区里建出来：菜单列表或混沌两档列表正开着时先切过去。
+        if (_menuOpen || (IsChaosPage && _chaosList))
+        {
+            _menuOpen = false;
+            if (IsChaosPage) _chaosList = false;
+            Render();
+        }
+
         var slot = _drops.FirstOrDefault(drop => drop.Craft);
         if (slot is null) return false;
 
@@ -1074,9 +1193,15 @@ public partial class CraftingPanel : Control
     public int DebugRecipeCount(string tab)
     {
         if (_context?.Fusion is not { } bench) return 0;
+        // 混沌合成页列的是两档，条数按 crafting.json 的档位数算。
+        if (tab == FusionCatalog.ChaosMenu)
+            return Tiers.Count(tier => _context.Crafting.Catalog.Operations.ContainsKey(tier));
         if (tab is CraftingCatalog.ChaosTier or CraftingCatalog.EpicChaosTier) return 1;
         return bench.Recipes(tab).Count;
     }
+
+    /// <summary>调试用：混沌合成页是不是正列着两档。</summary>
+    public bool DebugChaosList => _chaosList;
 
     /// <summary>调试用：切到某个页签并选中它第一条配方，返回选中的配方 id。</summary>
     public string? DebugPickFirst(string tab)

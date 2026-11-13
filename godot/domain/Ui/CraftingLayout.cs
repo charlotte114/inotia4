@@ -21,6 +21,21 @@ public readonly record struct CraftingTierRow(
 public readonly record struct CraftingMenuList(
     UiRect Area, float RowWidth, float RowHeight, int TextSize);
 
+/// <summary>
+/// 菜单行的整行底：原版不是通用按钮皮，而是图集 19（<c>UI_007.png</c>）里那枚深色胶囊。
+/// <c>UIMix_ButtonMenuListDraw</c>（0x84FDC）先 <c>IMGSYS_GetGroup(0x13)</c> 取图集、
+/// 再 <c>IMGSYS_GetLoc(0x13, 3)</c> 取第 3 号块、<c>GRPX_DrawPart</c> 铺满整行，最后在
+/// 行中央写字。图块矩形表的 case 分发还没解开，所以这里裁的是该图集里唯一的整行胶囊，
+/// 实测包围盒 (87,192)-(373,262)，见 <c>inotia4/tools/export_ui_sprites.py</c>。
+/// </summary>
+public static class CraftingMenuRow
+{
+    public const string Image = "assets/ui/crafting/menu-row.png";
+
+    /// <summary>两端保留的像素宽度：装饰括号 + 圆角，不参与横向拉伸。</summary>
+    public const float Cap = 34f;
+}
+
 /// <summary>配方列表：左栏上部的一块滚动区，行高固定。</summary>
 public readonly record struct CraftingRecipeList(UiRect Area, float RowHeight, int TextSize);
 
@@ -67,17 +82,22 @@ public static class CraftingLayouts
     /// @0x78E5C 与 `UIMix_ButtonMenuListDraw` @0x84FDC 的反汇编）：
     ///
     /// - 融合器菜单是**左栏一列竖排整行**，不是顶部横排页签。它建在 442×343 的滚动组里
-    ///   （组位于内容块 (10, 55)），每行 442 宽、行高 = 字高 + 41，第一行从组的 0 起；
-    ///   `UIMix_ButtonMenuListDraw` 里每一行都是「整行 em 底 + 居中文字」，选中行换高亮色。
-    /// - `UIMix_StartMix` 按 `UIMix_GetType()` 分派到五类合成（0..4），菜单项就是文本池
-    ///   35290–35294 那五条（见 SO_REVERSE.md §17.1）。
+    ///   （组位于内容块 (10, 55)），每行 442 宽、行高 = 字高 + 41，第一行从组的 0 起。
+    ///   循环体里 `cmp r6,#0x14` 配 `adds r6,#4` —— **正好建 5 行**，对应文本池
+    ///   35290–35294 那五条菜单（顺序即文本顺序：药水合成、宝石强化、宝石孔生成、
+    ///   混沌合成、传说装备）。
+    ///   `UIMix_ButtonMenuListDraw` 里每一行都是「整行底 + 居中文字」，文字色 0xE2CB9E，
+    ///   选中行另铺一层半透明色（state 字节 +0x44 == 1 时 RGB(255,130,59)、alpha 30，
+    ///   普通行 RGB(89,85,79)、alpha 20）。
+    /// - `UIMix_StartMix` 按 `UIMix_GetType()` 分派到五类合成（0..4）。
     ///
-    /// **仍是推的部分**：原版那五个菜单项各自在表里的落点没有单独反出来（建行是循环里
-    /// 用累加算的，字高要由字模算），所以这里的 46 行高与 20 号字取「与既有页签一致」的
-    /// 观感值；行宽 442、组原点 (10,55) 是反汇编里的实数。
+    /// **仍是推的部分**：字高依赖引擎的字体度量（`GRPX_GetFontHeight(1)` 读的是运行时
+    /// 填的数组，静态解不出来）。两条间接约束把行高夹在 61–69 之间：按本页 20 号字算是 61，
+    /// 按「343 的组正好装下 5 行」算是 68.6。取 68——组高 343 除以 5 几乎是整数，
+    /// 而 61 会让五行只占 305、底下空一截；68 下的胶囊比例也更接近原图集那一枚（70 高）。
     /// </summary>
     public static readonly CraftingMenuList Menus =
-        new(Area: new UiRect(10f, 55f, 442f, 343f), RowWidth: 442f, RowHeight: 46f, TextSize: 20);
+        new(Area: new UiRect(10f, 55f, 442f, 343f), RowWidth: 442f, RowHeight: 68f, TextSize: 20);
 
     /// <summary>
     /// 顶上那行 NPC 名。它画在正文层、内容区正中（原版 `(512, 25)` 居中、28 号字），

@@ -2295,6 +2295,12 @@ public partial class WorldScene : Node2D
             if (machine is null) GD.PushWarning("内容里没有融合器");
             else OpenCrafting(machine.Id);
 
+            // --crafttab <菜单 id>：进某一类（potion／gem／socket／chaos／legendary），
+            // 混沌合成停在两档列表上，正好截图核对这一页。
+            var tabIndex = Array.IndexOf(arguments, "--crafttab");
+            if (tabIndex >= 0 && tabIndex + 1 < arguments.Length)
+                _craftPanel?.Choose(arguments[tabIndex + 1]);
+
             var stepIndex = Array.IndexOf(arguments, "--craftstep");
             if (stepIndex >= 0 && stepIndex + 1 < arguments.Length)
             {
@@ -2304,7 +2310,8 @@ public partial class WorldScene : Node2D
                     case "confirm": _craftPanel?.DebugQuote(); break;
                     // 切到「深渊混沌」再点一件没混沌过的装备：应当弹出「只适用于混沌道具」那条提示。
                     case "epic":
-                        _craftPanel?.Choose(CraftingCatalog.EpicChaosTier);
+                        _craftPanel?.Choose(FusionCatalog.ChaosMenu);
+                        _craftPanel?.PickTier(CraftingCatalog.EpicChaosTier);
                         var gear = _bag.Entries.FirstOrDefault(entry =>
                             _loader.Items.Get(entry.ItemId).Equipment is not null);
                         if (gear is not null) _craftPanel?.Select(gear.Id);

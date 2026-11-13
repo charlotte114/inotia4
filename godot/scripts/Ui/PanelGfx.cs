@@ -277,12 +277,20 @@ internal static class PanelGfx
     }
 
     private static void Skin(Func<string, Texture2D?> texture, string path, float width, float height,
-        Control parent, Material? material = null)
+        Control parent, Material? material = null) =>
+        Patch(texture, path, width, height, parent, CommonButton.Cap, material);
+
+    /// <summary>
+    /// 按给定「两端不拉伸的像素宽度」铺一张九宫格底，返回铺好的补丁节点（贴图缺失时是 null）。
+    /// 融合器菜单行自带一枚胶囊（<see cref="CraftingMenuRow"/>），两端要比通用按钮皮窄得多，
+    /// 所以把 cap 放出来单独给。
+    /// </summary>
+    public static NinePatchRect? Patch(Func<string, Texture2D?> texture, string path, float width,
+        float height, Control parent, float cap, Material? material = null)
     {
-        if (texture(path) is not { } source) return;
+        if (texture(path) is not { } source) return null;
 
         var sourceHeight = source.GetHeight();
-        const float cap = CommonButton.Cap;
         var scale = Math.Min(height / sourceHeight, width / (cap * 2f));
         var span = width / scale;
         var top = (height - sourceHeight * scale) / 2f;
@@ -312,6 +320,7 @@ internal static class PanelGfx
             Material = material,
         };
         root.AddChild(patch);
+        return patch;
     }
 
     /// <summary>
