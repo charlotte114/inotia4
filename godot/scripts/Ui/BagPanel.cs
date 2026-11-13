@@ -409,10 +409,11 @@ public partial class BagPanel : Control
         MenuMemberColumn.Draw(_content, context.Texture, context.Asset, context.MemberIds,
             context.MemberIconOf, context.Owner, context.SelectMember);
 
-        // 预览洞里：主角用职业预览立绘，伙伴用小图（原版 1010 行的三元）。
-        // 原版先试按成员合成的待机动画，Godot 版还没有动画预览这一层（见 PORTING.md 差异）。
+        // 预览洞里：直接放队员头像（与左侧队员栏同一张 partyIcon，主角是立绘头像、
+        // 佣兵是职业图）。原版这里先试按成员合成的待机动画，Godot 版没有动画预览
+        // 这一层（见 PORTING.md 差异）；按用户要求改用头像，不再放职业立绘。
         Image(context.IsPlayer
-                ? context.Panels.Classes.GetValueOrDefault(context.ClassId)?.Preview
+                ? context.MemberIconOf(context.Owner)
                 : context.Member.PartyIcon,
             layout.Preview.X, layout.Preview.Y, 157f, 157f, _content, context);
 
