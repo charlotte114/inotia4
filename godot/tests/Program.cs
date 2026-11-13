@@ -3559,6 +3559,31 @@ run.Case("伙伴：招募按原生品质权重与属性骰掷数值，技能等�
     run.Throws(() => common.Skills.Save(battle, common.ClassId, draft), "佣兵技能随角色等级成长");
 });
 
+run.Case("伙伴：招募池只收显式标了品质的定义（原版 definition.quality===quality）", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (hero, party) = ReadParty(root, "dark-knight");
+
+    // 拿掉全部黑暗骑士定义，换一只没标品质的：原版里它不进任何招募池，
+    // 掷到该职业+品质时直接报「招募角色数据缺失」，不会被当成普通品质顶上。
+    var survivors = party.Catalog.Definitions
+        .Where(pair => pair.Value.ClassId != "dark-knight")
+        .ToDictionary(pair => pair.Key, pair => pair.Value);
+    survivors["no-quality"] = new CompanionDefinition
+    {
+        Id = "no-quality", Name = "无名佣兵", Actor = "mercenary-black-knight",
+        ClassId = "dark-knight", Source = "mercenary",
+    };
+    party.Catalog.Definitions.Clear();
+    foreach (var pair in survivors) party.Catalog.Definitions[pair.Key] = pair.Value;
+
+    hero.Bag.Add("mercenary-emblem-black-knight");
+    var badge = hero.Bag.Entries.First(entry => entry.ItemId == "mercenary-emblem-black-knight");
+    run.Throws(() => party.Recruit(badge.Id, () => 0), "招募角色数据缺失");
+});
+
 run.Case("伙伴：候补也提供佣兵团技能，重复不叠加，全部放逐后失效", () =>
 {
     var root = FindContentRoot();

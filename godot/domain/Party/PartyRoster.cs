@@ -695,9 +695,12 @@ public sealed class PartyRoster
         }
 
         var quality = CompanionProgression.WeightedIndex(random, weights);
+        // 招募池只收**显式标了品质**的定义（原版 party.ts recruitMember 的
+        // definition.quality===quality）：没标品质的定义不进任何池，而不是按普通品质
+        // 顶上——万一内容漏标，宁可报「招募角色数据缺失」也不要混进普通池。
         var pool = Catalog.Definitions.Values
             .Where(definition => definition.SourceOrDefault == "mercenary" &&
-                                 (definition.Quality ?? 0) == quality &&
+                                 definition.Quality == quality &&
                                  definition.ClassId == classId &&
                                  definition.Recruitable != false)
             .ToList();
