@@ -652,11 +652,10 @@ public partial class BagPanel : Control
                 if (PointerOnGrid()) TurnPage(1);
                 break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true }:
-                if (!PointerOnGrid()) return;
-                _swipe = new PagerSwipe { Start = GetGlobalMousePosition(), Tracking = true };
+                GridPress(GetGlobalMousePosition());
                 break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false }:
-                EndSwipe(GetGlobalMousePosition());
+                GridRelease(GetGlobalMousePosition());
                 break;
             case InputEventMouseMotion motion when _swipe is { Tracking: true }:
                 // 触屏：Godot 把手指拖动也报成 motion（带压力/相对位移），这条同样吃。
@@ -664,6 +663,26 @@ public partial class BagPanel : Control
                 break;
         }
     }
+
+    /// <summary>指针是不是在网格区里（滚轮翻页只在网格上生效，不抢面板别处的滚动）。</summary>
+    private bool PointerOnGrid() => PointerOnGrid(GetGlobalMousePosition());
+
+    private bool PointerOnGrid(Vector2 point) =>
+        _gridRect is { } rect && rect.HasPoint(point);
+
+    /// <summary>
+    /// 左键按下：网格上起一条手势，网格外把没结算的手势作废——在格子上起手、
+    /// 被拖动逻辑截走的那条如果留着，松手时「格子 → 按钮」的位移会被误判成
+    /// 一次翻页（表现就是点「使用」总是翻页）。
+    /// </summary>
+    private void GridPress(Vector2 point)
+    {
+        if (!PointerOnGrid(point)) { _swipe = null; return; }
+        _swipe = new PagerSwipe { Start = point, Tracking = true };
+    }
+
+    /// <summary>左键松开：横向位移超过阈值就翻一页；纵向为主的滑动不算（那是拖动格子）。</summary>
+    private void GridRelease(Vector2 point) => EndSwipe(point);
 
     /// <summary>松手：横向位移超过阈值就翻一页。纵向为主的滑动不算（那是拖动格子）。</summary>
     private void EndSwipe(Vector2 end)
@@ -676,13 +695,6 @@ public partial class BagPanel : Control
         if (MathF.Abs(delta.X) < MathF.Abs(delta.Y)) return;
 
         TurnPage(delta.X < 0 ? 1 : -1);
-    }
-
-    /// <summary>指针是不是在网格区里（滚轮翻页只在网格上生效，不抢面板别处的滚动）。</summary>
-    private bool PointerOnGrid()
-    {
-        if (_gridRect is not { } rect) return false;
-        return rect.HasPoint(GetGlobalMousePosition());
     }
 
     /// <summary>网格区（屏幕坐标），排版时记下。</summary>
@@ -1281,6 +1293,9 @@ public partial class BagPanel : Control
         if (_drag is null) return;
         if (@event is not InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false }) return;
 
+        // 这一次按下交给拖动逻辑了，起手时挂着的那条手势一并作废——
+        // 否则松手时它还挂着，下一次点击的位移会被算成翻页。
+        _swipe = null;
         if (_drag.Active) EndDrag();
         else CancelDrag();
     }
@@ -1403,6 +1418,9 @@ public partial class BagPanel : Control
             ghost.QueueFree();
         }
 
+        // 拖动把这次按下收走了：起手时挂着的手势一并作废，免得它拿「格子 → 下一次
+        // 点击的位置」的位移被结算成翻页（点「使用」总是翻页的根源）。
+        _swipe = null;
         _drag = null;
     }
 
@@ -1518,6 +1536,30 @@ public partial class BagPanel : Control
         _swipe = new PagerSwipe { Start = start, Tracking = true };
         EndSwipe(start + new Vector2(dx, 0f));
         return true;
+    }
+
+    /// <summary>调试用：模拟「在格子上按下」（走与真实输入同一个 <see cref="GridPress"/>），
+    /// 再走拖动分支的收尾（<see cref="CancelDrag"/> 里作废手势）——复现
+    /// 「格子 → 使用按钮」的遗留手势把下一次点击位移结算成翻页的现场。
+    /// </summary>
+    public void DebugPressGrid()
+    {
+        if (_gridRect is not { } rect) return;
+        GridPress(rect.GetCenter());
+        // 真实输入里这次按下会让格子登记拖动；自检没有真拖，直接走收尾——
+        // 与修复后的真实路径（_Input 的拖动分支）保持一致。
+        CancelDrag();
+    }
+
+    /// <summary>
+    /// 调试用：模拟在指定屏幕坐标「按下再松开」，走与真实输入同一对入口
+    /// （<see cref="GridPress"/> + <see cref="GridRelease"/>）。自检用它扮演
+    /// 「点说明面板上的使用按钮」：坐标在网格外，正确行为是不翻页。
+    /// </summary>
+    public void DebugClick(Vector2 point)
+    {
+        GridPress(point);
+        GridRelease(point);
     }
 
     /// <summary>调试用：网格区（屏幕坐标），自检核对手势范围用。</summary>

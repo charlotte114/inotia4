@@ -7247,6 +7247,15 @@ public partial class WorldScene : Node2D
         GD.Print($"[bagpagecheck] 键盘 D/← → {_bagPanel.DebugPageLabel}");
         if (_bagPanel.DebugPage != 0) problems.Add($"按 ← 没翻回上一页（页号 {_bagPanel.DebugPage}）");
 
+        // 遗留手势：在格子上按下（被拖动逻辑收走）后，下一次点击的位移不能被
+        // 结算成翻页——「点使用总是翻页」的根源。DebugPressGrid 走真实按下路径
+        // （起一条手势再被拖动收尾作废）；DebugClick 扮演点说明面板上的「使用」
+        // 按钮：网格外按下+松开，把遗留手势作废且不产生翻页。页号必须纹丝不动。
+        _bagPanel.DebugPressGrid();
+        _bagPanel.DebugClick(_bagPanel.DebugGridRect!.Value.Position - new Vector2(400f, 60f));
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (_bagPanel.DebugPage != 0) problems.Add($"遗留手势被结算成了翻页（页号 {_bagPanel.DebugPage}）");
+
         if (problems.Count == 0)
         {
             GD.Print("[bagpagecheck] 通过：翻页只换显示区间，格号与背包状态不变");
