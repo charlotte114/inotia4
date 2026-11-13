@@ -146,8 +146,9 @@ public sealed class CombatActionDispatcher(ICombatActionPort port)
             void Swing()
             {
                 if (!events.Swing) return;
-                // 普攻挥击按连击槽取模板（原版与朝向无关）；技能等没有槽的路径仍按朝向。
-                var variant = action.SwingVariant ?? facing;
+                // 刀光方向 = 出手朝向。三连打只换人物动作，不换刀光方向：素材里
+                // east 与 west 本来就是同一张图，三张图是三个朝向、不是三套模板。
+                var variant = facing;
                 // 刀光落在攻击方向的那一格（目标头顶），不是施法者脚下——面朝下连打时
                 // 三段刀光都在角色下方，若挂在施法者脚上，横向的那段会伸到角色右旁
                 //（用户实测原版表现）。没有目标时退回施法者位置。

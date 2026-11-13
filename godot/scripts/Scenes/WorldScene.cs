@@ -5182,11 +5182,10 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// <c>--attackcyclecheck</c>：连续普攻的挥击模板轮换。原版 <c>CHAR_SetAction</c> 把
-    /// 连续普攻在动作 5→6→7 之间轮换（(slot+1)%3，上次动作不是普攻就归零），三条模板
-    /// 各配一条挥击动画、与朝向无关。导出的每套挥击特效恰好只有三条不同动画
-    /// （east 与 west 逐字节相同，另各有 south、north），这里验证挥击按
-    /// east→south→north 循环、中间插一个技能后从 east 重新起。
+    /// <c>--attackcyclecheck</c>：连打时刀光朝哪边。三连打换的是**人物动作**，
+    /// 刀光方向始终跟出手朝向走——素材里 east 与 west 逐字节相同，三张图是三个朝向、
+    /// 不是三套模板（早先把三张图当模板轮着播，三连打会朝三个方向甩刀光）。
+    /// 这里连打若干下，验证每一击的挥击片段键都相同，且等于角色当前朝向。
     /// </summary>
     private async void BeginAttackCycleCheck()
     {
@@ -5228,14 +5227,16 @@ public partial class WorldScene : Node2D
         var swings = recorded.Where(entry => swingNames.Contains(entry.Name))
             .Select(entry => entry.Variant).ToList();
         foreach (var (index, variant) in swings.Select((value, index) => (index, value)))
-            GD.Print($"[attackcyclecheck] 第 {index + 1} 击挥击模板：{variant}");
+            GD.Print($"[attackcyclecheck] 第 {index + 1} 击刀光方向：{variant}");
 
-        var cycle = CombatController.AttackCycleClips;
-        var expected = swings.Select((_, index) => cycle[index % cycle.Length]).ToList();
-        var ok = swings.Count >= 4 && swings.SequenceEqual(expected);
-        GD.Print($"[attackcyclecheck] {swings.Count} 击挥击按 {string.Join("→", cycle)} 循环、与朝向无关：{ok}");
+        // 目标放在正右方，角色出手前会转过去，所以每一击都该是同一个方向。
+        var facing = _player?.Facing ?? "?";
+        var same = swings.Count > 0 && swings.All(variant => variant == facing);
+        var ok = swings.Count >= 4 && same;
+        GD.Print($"[attackcyclecheck] {swings.Count} 击刀光方向 [{string.Join("→", swings)}]，" +
+                 $"角色朝向 {facing}：{ok}");
         GD.Print($"[attackcyclecheck] 通过：{ok}" +
-                 (ok ? string.Empty : $"（实际 {string.Join("，", swings)}，应为 {string.Join("，", expected)}）"));
+                 (ok ? string.Empty : "（连打时刀光方向应当始终等于出手朝向）"));
         GetTree().Quit(ok ? 0 : 1);
     }
 

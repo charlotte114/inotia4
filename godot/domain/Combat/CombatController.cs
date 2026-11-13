@@ -81,13 +81,6 @@ public sealed class CombatAction
     /// <summary>普通普攻每个逻辑帧读取当前攻速；1000 为基础值，固定动画及主动技能不消费。
     /// 原版由表现层的 <c>play</c> 在动作开始时塞进去（<c>action.getAttackSpeedRate = () =&gt; …</c>）。</summary>
     public Func<int>? GetAttackSpeedRate { get; set; }
-
-    /// <summary>
-    /// 普攻挥击用哪条模板（<see cref="CombatController.AttackCycleClips"/> 里的片段键）。
-    /// 原版连击槽在动作 5→6→7 间轮换（(slot+1)%3，上次动作不是普攻就归零），三条模板
-    /// 各配一条挥击动画、与朝向无关；<c>null</c> 时按朝向取（技能等非普攻路径）。
-    /// </summary>
-    public string? SwingVariant { get; set; }
 }
 
 /// <summary>
@@ -306,20 +299,6 @@ public sealed class CombatController
     private Action? _cancelPlayback;
     private int _generation;
     private readonly List<Action<CombatSnapshot>> _listeners = [];
-
-    /// <summary>连击槽：连续普攻在三条挥击模板间轮换（原版动作 5→6→7，(slot+1)%3）。</summary>
-    private int _attackSlot;
-
-    /// <summary>上一个动作是不是普攻；中间插了技能等其他动作就重新从第 0 条起。</summary>
-    private bool _lastActionWasAttack;
-
-    /// <summary>
-    /// 连击槽 → 挥击片段键。导出的挥击特效把三条模板错标成了四个朝向——每套挥击素材里
-    /// east 与 west 是逐字节相同的同一份文件，加上 south、north 正好三条不同的挥击动画，
-    /// 对应原版三份普攻模板（<c>CHAR_SetAction</c> 的动作 5→6→7 循环）：按连续平A次数
-    /// 轮换、与朝向无关。这里按 横斩／下斩／上斩 的顺序取用。
-    /// </summary>
-    public static readonly string[] AttackCycleClips = ["east", "south", "north"];
 
     private sealed class Active
     {
@@ -653,20 +632,9 @@ public sealed class CombatController
         _active.BasicAttack = basicAttack;
         _active.BasicAttackWait = selection?.WaitFrames;
 
-        // 连击槽：连续普攻时三条挥击模板轮着播（原版 CHAR_SetAction 的动作 5→6→7），
-        // 中间插了非普攻动作就归零；与朝向无关，挥击不随朝向转向。
-        string? swingVariant = null;
-        if (skill is null && basicAttack is not null)
-        {
-            _attackSlot = _lastActionWasAttack ? (_attackSlot + 1) % AttackCycleClips.Length : 0;
-            swingVariant = AttackCycleClips[_attackSlot];
-            _lastActionWasAttack = true;
-        }
-        else if (skill is not null)
-        {
-            _lastActionWasAttack = false;
-        }
-
+        // 刀光方向跟出手朝向走。原先这里有个「连击槽」把三张挥击图当三模板轮着播，
+        // 于是三连打会朝三个方向甩刀光（素材里 east 与 west 本来就同一张图，三张图是
+        // 三个朝向、不是三套模板）。原版三模板指的是人物动作的连段，刀光不跟着换方向。
         var action = new CombatAction
         {
             Caster = caster,
@@ -675,7 +643,6 @@ public sealed class CombatController
             Charge = charge,
             BasicAttack = basicAttack,
             BasicAttackWait = selection?.WaitFrames,
-            SwingVariant = swingVariant,
             Facing = target is not null && _active.TurnToTarget
                 ? BasicAttackRules.FaceTarget(charge?.Destination ?? caster.Position, target.Position)
                 : _port.Facing(),
