@@ -197,9 +197,20 @@ public partial class StatusPanel : Control
             PanelGfx.Image(context.Texture, context.Asset(key), x, y,
                 StatusLayouts.PortraitSize, StatusLayouts.PortraitSize, _content);
 
-        PanelGfx.Image(context.Texture, context.Member.PortraitImage,
-            StatusLayouts.Portrait.X, StatusLayouts.Portrait.Y,
-            StatusLayouts.Portrait.Width, StatusLayouts.Portrait.Height, _content);
+        // 立绘按源图比例等比缩放、居中留边：主角的图原生 252×271 正好铺满；
+        // 佣兵的职业图只有 127×114，直接拉伸会放大近两倍还变形（头大了一圈）。
+        if (context.Member.PortraitImage is { } portrait &&
+            context.Texture(portrait) is { } portraitTexture)
+        {
+            var box = StatusLayouts.Portrait;
+            var scale = Math.Min(box.Width / portraitTexture.GetWidth(),
+                box.Height / portraitTexture.GetHeight());
+            var width = portraitTexture.GetWidth() * scale;
+            var height = portraitTexture.GetHeight() * scale;
+            PanelGfx.Image(context.Texture, portrait,
+                box.X + (box.Width - width) / 2f, box.Y + (box.Height - height) / 2f,
+                width, height, _content);
+        }
 
         // 队员栏：点哪一格就切到那位成员身上，页面不变（原版 selectMember）；
         // 加点视图里还挂着没写回的点数时先按「勾」同一条路写回，再切人。
