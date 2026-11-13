@@ -4077,6 +4077,18 @@ public partial class WorldScene : Node2D
         }
         GD.Print($"[switchcheck] 操控切给 {ally.MemberId}，主角 ({_position.X:F0},{_position.Y:F0})");
 
+        // 大面板头像必须跟着操控者换（原版 portraitFor(controlled)）：切到伙伴后
+        // 还挂着主角那张，玩家看到的就是「头像跟当前操控的角色不匹配」。
+        _statusHud?.Refresh();
+        var expectedPortrait = HudPortraitFor(ControlledId);
+        if (expectedPortrait is not null && _statusHud?.PlayerPortraitDebug != expectedPortrait)
+        {
+            GD.Print($"[switchcheck] 大面板头像没跟着换：{_statusHud?.PlayerPortraitDebug ?? "无"}（应为 {expectedPortrait}）");
+            GetTree().Quit(1);
+            return;
+        }
+        GD.Print($"[switchcheck] 大面板头像 {_statusHud?.PlayerPortraitDebug ?? "无"}，与操控者一致");
+
         // 把伙伴挪到 120px 外的合法落点：主角应被托管 AI 拉着跟上来。
         var moved = false;
         for (var offset = 120f; offset <= 240f; offset += 8f)
@@ -4106,8 +4118,17 @@ public partial class WorldScene : Node2D
 
         var heroDrift = GoalQuery.Distance(new Vec2(_position.X, _position.Y), heroPosBefore);
         var heroToAlly = GoalQuery.Distance(new Vec2(_position.X, _position.Y), allyPos);
+        // 被控的伙伴这 240 帧里没有输入，位置就该一动不动。托管 AI 曾经会把它拖着走
+        // （主角 AI 的跟随／追近走的是「挪被控者」那条路），所以这里把它一起钉住。
+        var allyDrift = GoalQuery.Distance(new Vec2(ally.Node.Position.X, ally.Node.Position.Y), allyPos);
         GD.Print($"[switchcheck] 主角移动 {heroDrift:F0}px，距伙伴 {heroToAlly:F0}px，" +
-                 $"主角 AI {_heroAi?.ActionState().ToString() ?? "无"}");
+                 $"被控伙伴自己移了 {allyDrift:F0}px，主角 AI {_heroAi?.ActionState().ToString() ?? "无"}");
+        if (allyDrift > 8f)
+        {
+            GD.Print("[switchcheck] 被控伙伴被托管 AI 拖着自己走了");
+            GetTree().Quit(1);
+            return;
+        }
         if (heroDrift < 40f || heroToAlly > 72f)
         {
             GD.Print("[switchcheck] 主角没有跟上来（托管 AI 未生效）");
@@ -8477,6 +8498,25 @@ public partial class WorldScene : Node2D
             view.Player.Mana, view.Player.MaxMana, view.Player.Experience, view.Player.NextLevelExperience);
     }
 
+    /// <summary>
+    /// 状态 HUD 上某位成员的小头像（原版 <c>world-scene.ts:382</c> 传给状态面板的
+    /// <c>portraitFor</c>，大面板与队友面板共用这一条）：
+    /// 主角固定用皮肤里的 <c>player-portrait</c>；剧情伙伴用人物立绘的 partyIcon；
+    /// 佣兵（以及没有立绘的伙伴）用职业图。**不要**换成菜单里那套
+    /// <see cref="PartyMembers.IconOf"/>——那一套找不到人物立绘时回退到主角头像，
+    /// 在这里会让别人的面板顶着主角的脸。
+    /// </summary>
+    private string? HudPortraitFor(string id)
+    {
+        if (id == PlayerCombatId) return _loader.StatusHud.Assets.GetValueOrDefault("player-portrait");
+        var member = _party?.Get(id);
+        if (member is null) return null;
+        var actor = _loader.World.Actors.GetValueOrDefault(member.Definition.Actor);
+        if (member.Source == "story" && !string.IsNullOrEmpty(actor?.Portrait))
+            return _loader.MenuPanels.Character.Portraits.GetValueOrDefault(actor!.Portrait!)?.PartyIcon;
+        return _loader.MenuPanels.Asset($"party-class-{member.ClassId}");
+    }
+
     /// <summary>队友面板的名单：上阵成员里除当前操控者之外的每一位（原版 memberPanelIds）。</summary>
     private IReadOnlyList<(string Id, StatusMemberValues Values, bool Living, string? Portrait)> ReadOtherMembers()
     {
@@ -8491,7 +8531,9 @@ public partial class WorldScene : Node2D
                 new StatusMemberValues(view.Level, view.Player.Health, view.Player.MaxHealth,
                     view.Player.Mana, view.Player.MaxMana, view.Player.Experience, view.Player.NextLevelExperience),
                 _party?.Alive(id) ?? view.Player.Health > 0,
-                view.PartyIcon));
+                // 头像与「谁是当前操控者」用同一条规则（原版 portraitFor），
+                // 不能拿菜单那套 memberArt 顶上——两者在「剧情伙伴没配立绘」时结果不同。
+                HudPortraitFor(id)));
         }
 
         return list;
@@ -13879,7 +13921,7 @@ public partial class WorldScene : Node2D
 
         var direction = new Vec2(delta.X / distance, delta.Y / distance);
         var stepLength = MathF.Min(MovementSpeed(PlayerCombatId, PlayerSpeed) * seconds, distance);
-        var moved = Move(direction * stepLength);
+        var moved = MovePlayer(direction * stepLength);
         _player.UpdateMotion(direction, moved);
     }
 
@@ -15495,30 +15537,44 @@ public partial class WorldScene : Node2D
 
     // ── 移动 ──────────────────────────────────────────────────────────────
 
-    private bool Move(Vec2 step)
+    /// <summary>
+    /// 挪某个角色一步（原版 <c>movement.step(visual)</c>）：碰撞按**它自己**的盒子判，
+    /// 位移写回**它自己**的节点。
+    ///
+    /// 这里必须显式指定给谁走，不能「谁被操控就挪谁」——操控切到伙伴时，主角的托管 AI
+    /// 仍然要按跟随／追近自己走（<see cref="MovePlayer"/>），以前两条路共用一份
+    /// 「挪被控者」的实现，托管 AI 一走就把**被控的伙伴**拖走，玩家看到的就是
+    /// 「切换操控后，刚接手的那个人自己往某个地方走」。主角那条路同时给会话落账
+    /// （存档与检查点的口径始终是主角）。
+    /// </summary>
+    private bool MoveActor(ActorNode node, Vec2 step, bool asHero)
     {
         // 原版玩家移动由 arcade-movement 决定判定口径：单步超过半个碰撞盒才查整盒，
         // 平时走 4 像素的窄足底。把碰撞盒一起传进去，由求解器按位移大小选口径。
-        // 谁被操控谁挪：伙伴移动不写会话（存档口径始终是主角的，原版
-        // checkpoint.capture 读主角的视觉位置）。
-        var node = ControlledNode();
-        var from = ControlPosition;
+        var from = asHero ? _position : new Vec2(node.Position.X, node.Position.Y);
         var box = node.Definition.Collision;
         var applied = MovementSolver.Step(_grid, from, step,
             body: new Rect(box.X, box.Y, box.Width, box.Height));
         if (applied.X == 0f && applied.Y == 0f) return false;
 
-        if (ControllingAlly)
-        {
-            node.Position += new Vector2(applied.X, applied.Y);
-        }
-        else
+        if (asHero)
         {
             _session.Moved(_position + applied, _player.Facing);
             _player.Position = new Vector2(_position.X, _position.Y);
         }
+        else
+        {
+            node.Position += new Vector2(applied.X, applied.Y);
+        }
+
         return true;
     }
+
+    /// <summary>被控者走一步：手动方向键与点地寻路都走这条（伙伴移动不写会话）。</summary>
+    private bool Move(Vec2 step) => MoveActor(ControlledNode(), step, asHero: !ControllingAlly);
+
+    /// <summary>主角走一步：操控在伙伴身上时，托管 AI 的跟随与追近也挪的是主角。</summary>
+    private bool MovePlayer(Vec2 step) => MoveActor(_player, step, asHero: true);
 
     /// <summary>
     /// 主角的物理步移动（原版 movement-world 的玩家那份）：手动优先，其次战斗接近，
@@ -15570,7 +15626,7 @@ public partial class WorldScene : Node2D
                 return;
             }
 
-            var moved = Move(axis * (MovementSpeed(PlayerCombatId, PlayerSpeed) * seconds));
+            var moved = MovePlayer(axis * (MovementSpeed(PlayerCombatId, PlayerSpeed) * seconds));
             _player.UpdateMotion(axis, moved);
         }
         else if (StandingAutoAttack())
@@ -15589,7 +15645,8 @@ public partial class WorldScene : Node2D
         }
         else if (_heroFollow?.Invoke() is { } waypoint)
         {
-            // 托管 AI 的跟随路径（原版 movement.followPath）：走 Move 同一条碰撞与落账管线。
+            // 托管 AI 的跟随路径（原版 movement.followPath）：走同一条碰撞与落账管线，
+            // 但挪的是**主角**——操控在伙伴身上时，被控者由 StepControlledMember 负责。
             var toTarget = waypoint - _position;
             var distance = toTarget.Length;
             if (distance <= 0.5f)
@@ -15600,7 +15657,7 @@ public partial class WorldScene : Node2D
 
             var direction = new Vec2(toTarget.X / distance, toTarget.Y / distance);
             var step = MathF.Min(distance, MovementSpeed(PlayerCombatId, PlayerSpeed) * seconds);
-            var moved = Move(direction * step);
+            var moved = MovePlayer(direction * step);
             _player.UpdateMotion(direction, moved);
         }
         else
@@ -15831,7 +15888,9 @@ public partial class WorldScene : Node2D
                 () => ControlledId,
                 () => _session.CombatTick,
                 // 点主角面板：锁定当前选中目标，没有就回到跟随被控者（原版 focusSelected）。
-                () => { if (CanControl()) FocusSelected(); });
+                () => { if (CanControl()) FocusSelected(); },
+                // 大面板头像跟着操控者换（原版 portraitFor(controlled)）。
+                () => HudPortraitFor(ControlledId));
         layer.AddChild(_statusHud);
 
         // 即时提示（原版 INSTANTMSG_Draw）：水平居中、纵向三成屏高，24 号字，

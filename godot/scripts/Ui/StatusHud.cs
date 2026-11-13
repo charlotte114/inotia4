@@ -26,6 +26,13 @@ public sealed partial class StatusHud : Control
     private Func<IReadOnlyList<(string Id, StatusMemberValues Values, bool Living, string? Portrait)>> _readMembers = null!;
     private Func<string, IReadOnlyList<ActiveCondition>>? _readConditions;
     private Func<string>? _readControlledId;
+
+    /// <summary>
+    /// 当前操控者的大头像（原版 <c>world-scene.ts:383</c> 传给 StatusHud 的 <c>portraitFor</c>）：
+    /// 主角是皮肤里的 <c>player-portrait</c>，伙伴换成自己的队员小图。没接就一直是皮肤那张。
+    /// </summary>
+    private Func<string?>? _readControlledPortrait;
+
     private Func<long>? _tick;
     private Action<string> _onSelect = _ => { };
 
@@ -81,7 +88,8 @@ public sealed partial class StatusHud : Control
         Func<string, IReadOnlyList<ActiveCondition>>? readConditions = null,
         Func<string>? controlledId = null,
         Func<long>? tick = null,
-        Action? onFocus = null)
+        Action? onFocus = null,
+        Func<string?>? controlledPortrait = null)
     {
         _readControlled = readControlled;
         _readMembers = readMembers;
@@ -90,6 +98,7 @@ public sealed partial class StatusHud : Control
         _readControlledId = controlledId;
         _tick = tick;
         _onFocus = onFocus ?? NoFocus;
+        _readControlledPortrait = controlledPortrait;
         // 面板在 _Ready 里才建（Data() 早于 AddChild），这里不能直接改 _playerRoot 的
         // MouseFilter——由 _Ready 建面板时按「有没有给 onFocus」决定。
         return this;
@@ -222,6 +231,12 @@ public sealed partial class StatusHud : Control
 
     private Control _playerRoot = null!;
 
+    /// <summary>大面板头像：跟着当前操控者换图（原版 StatusHud 的 <c>portrait</c>／<c>portraitKey</c>）。</summary>
+    private TextureRect _playerPortrait = null!;
+
+    /// <summary>大面板头像当前用的图路径；没变就不重设纹理。</summary>
+    private string? _playerPortraitPath;
+
     private void BuildPlayerPanel()
     {
         var layout = _skin.Player;
@@ -239,8 +254,9 @@ public sealed partial class StatusHud : Control
         AddChild(_playerRoot);
 
         // 头像在框体之下：框体压住头像下缘（原版同一叠法）。
-        var portrait = Picture(_skin.Assets.GetValueOrDefault("player-portrait"), layout.Portrait);
-        _playerRoot.AddChild(portrait);
+        _playerPortraitPath = _skin.Assets.GetValueOrDefault("player-portrait");
+        _playerPortrait = Picture(_playerPortraitPath, layout.Portrait);
+        _playerRoot.AddChild(_playerPortrait);
         var frame = Picture(_skin.Assets.GetValueOrDefault("player-frame"),
             new Domain.Content.StatusRectSkin { Width = layout.Width, Height = layout.Height });
         _playerRoot.AddChild(frame);
@@ -313,6 +329,15 @@ public sealed partial class StatusHud : Control
                 _level.Text = text;
                 PlaceLevel(_level, _skin.Player.Level);
             }
+        }
+
+        // 大面板头像跟着操控者走：切到哪位伙伴，就把皮肤那张主角头像换成他的队员小图
+        // （原版 refresh 里的 portraitFor(controlled) → setTexture，路径没变就不重设）。
+        if (_readControlledPortrait?.Invoke() is { Length: > 0 } portraitFile &&
+            portraitFile != _playerPortraitPath && _texture(portraitFile) is { } portraitTexture)
+        {
+            _playerPortraitPath = portraitFile;
+            _playerPortrait.Texture = portraitTexture;
         }
 
         var members = _readMembers();
@@ -454,6 +479,9 @@ public sealed partial class StatusHud : Control
 
     /// <summary>自检用：大面板上的状态图标（原位节点，位置是面板局部坐标）。</summary>
     internal IReadOnlyList<TextureRect> PlayerIconsDebug => _playerIcons;
+
+    /// <summary>自检用：大面板头像当前用的图路径（切操控后应当跟着换）。</summary>
+    internal string? PlayerPortraitDebug => _playerPortraitPath;
 
     /// <summary>自检用：第 <paramref name="panel"/> 块队友面板上的状态图标。</summary>
     internal IReadOnlyList<TextureRect> MemberIconsDebug(int panel) =>
