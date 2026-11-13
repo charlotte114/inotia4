@@ -13,13 +13,22 @@ public readonly record struct CraftingTierRow(
     float X, float Y, float Width, float Height, float Stride, UiPoint Name, int NameSize);
 
 /// <summary>
-/// 融合器的菜单列表：左栏一列**竖排整行**按钮，不是顶部横排页签。
-/// 版面来自 <c>UIMix_CreateMainControl</c>（0x856A0）：先建一个 442×343 的滚动组
-/// <c>UI_CreateGroupBaseControl(parent,10,0x37=55,0x1ba=442,0x157=343)</c>，再在里面
-/// 逐个建 5 个 442 宽的行，行高是 <c>GRPX_GetFontHeight()+0x29</c>（字高 + 41）。
+/// 顶部那排「合成种类」页签：药水／宝石／装备。三个 168×48 的按钮横排、居中于 512，
+/// 落在 NPC 名（y=25）与两栏面板（内容块从 y=172 起）之间的空带里。
+/// 这一层是用户要的界面结构（原版只有五个菜单项，没有上一层分类），见
+/// <see cref="CraftingCategories"/>。
+/// </summary>
+public readonly record struct CraftingCategoryRow(
+    float X, float Y, float Width, float Height, float Stride, int TextSize);
+
+/// <summary>
+/// 左栏那列「具体合成」：竖排整行，行与行之间留缝。
+/// 组原点 (10,55) 与行宽 442 是原版 <c>UIMix_CreateMainControl</c> 的实数，但按 442 满宽、
+/// 68 行高铺出来太大（一类只有 1–2 项，看着像一块块砖），所以行收窄到 356 居中、
+/// 高度 52、间距 10 —— 版面比例是观感调整，不是逆向结论。
 /// </summary>
 public readonly record struct CraftingMenuList(
-    UiRect Area, float RowWidth, float RowHeight, int TextSize);
+    UiRect Area, float RowWidth, float RowHeight, float RowGap, int TextSize);
 
 /// <summary>
 /// 菜单行的整行底：原版不是通用按钮皮，而是图集 19（<c>UI_007.png</c>）里那枚深色胶囊。
@@ -76,28 +85,27 @@ public static class CraftingLayouts
     public static readonly UiRect BagFrame = new(484f, 0f, 395f, 431f);
 
     /// <summary>
-    /// 菜单页签与顶上的名字。
+    /// 左栏那列「具体合成」。
     ///
-    /// **与原版对齐的部分**（`UIMix_CreateMainControl` @0x856A0、`ControlScroll_SetOption`
-    /// @0x78E5C 与 `UIMix_ButtonMenuListDraw` @0x84FDC 的反汇编）：
+    /// **与原版对齐的部分**（`UIMix_CreateMainControl` @0x856A0、`UIMix_ButtonMenuListDraw`
+    /// @0x84FDC）：这一列是竖排整行、不是顶部横排页签；建行循环 `cmp r6,#0x14` 配
+    /// `adds r6,#4` 正好建 5 行，对应文本池 35290–35294 那五条菜单；行高 = 字高 + 41；
+    /// 每行「整行底 + 居中文字」，字色 0xE2CB9E，选中行另铺一层半透明色。
     ///
-    /// - 融合器菜单是**左栏一列竖排整行**，不是顶部横排页签。它建在 442×343 的滚动组里
-    ///   （组位于内容块 (10, 55)），每行 442 宽、行高 = 字高 + 41，第一行从组的 0 起。
-    ///   循环体里 `cmp r6,#0x14` 配 `adds r6,#4` —— **正好建 5 行**，对应文本池
-    ///   35290–35294 那五条菜单（顺序即文本顺序：药水合成、宝石强化、宝石孔生成、
-    ///   混沌合成、传说装备）。
-    ///   `UIMix_ButtonMenuListDraw` 里每一行都是「整行底 + 居中文字」，文字色 0xE2CB9E，
-    ///   选中行另铺一层半透明色（state 字节 +0x44 == 1 时 RGB(255,130,59)、alpha 30，
-    ///   普通行 RGB(89,85,79)、alpha 20）。
-    /// - `UIMix_StartMix` 按 `UIMix_GetType()` 分派到五类合成（0..4）。
-    ///
-    /// **仍是推的部分**：字高依赖引擎的字体度量（`GRPX_GetFontHeight(1)` 读的是运行时
-    /// 填的数组，静态解不出来）。两条间接约束把行高夹在 61–69 之间：按本页 20 号字算是 61，
-    /// 按「343 的组正好装下 5 行」算是 68.6。取 68——组高 343 除以 5 几乎是整数，
-    /// 而 61 会让五行只占 305、底下空一截；68 下的胶囊比例也更接近原图集那一枚（70 高）。
+    /// **这里没收原版的尺寸**：原版是 442 宽、行高 60 上下的满宽行；现在每类只有 1–2 项，
+    /// 满宽高行看着像一排砖，所以收成 356×52、行间留 10 的缝（用户要求「按钮别太大」）。
+    /// 原版的 442×343 组原点仍然是 `UIMix_CreateMainControl` 的实数，需要时可改回来。
     /// </summary>
     public static readonly CraftingMenuList Menus =
-        new(Area: new UiRect(10f, 55f, 442f, 343f), RowWidth: 442f, RowHeight: 68f, TextSize: 20);
+        new(Area: new UiRect(10f, 34f, 462f, 86f), RowWidth: 340f, RowHeight: 40f, RowGap: 6f,
+            TextSize: 19);
+
+    /// <summary>
+    /// 顶部三个种类页签：168×48、间距 182，整体居中（512 − (168 + 182×2)/2 = 246），
+    /// y=92——名字在 25、面板从 172 起，正好卡中间那条空带。
+    /// </summary>
+    public static readonly CraftingCategoryRow Categories =
+        new(X: 246f, Y: 92f, Width: 168f, Height: 48f, Stride: 182f, TextSize: 21);
 
     /// <summary>
     /// 顶上那行 NPC 名。它画在正文层、内容区正中（原版 `(512, 25)` 居中、28 号字），
@@ -108,31 +116,38 @@ public static class CraftingLayouts
             Name: new UiPoint(512f, 25f), NameSize: 28);
 
     /// <summary>
-    /// 配方列表：药水与宝石这两类一页有多条配方，列表占掉原本「合成目标格＋名称行」那块，
-    /// 三行可见、余下的滚。材料格与「组合」按钮的位置不变。
+    /// 配方列表：药水与宝石这两类一页有多条配方，落在两块固定框上方的动态区，两行可见、余下的滚。
     /// </summary>
     public static readonly CraftingRecipeList Recipes =
-        new(Area: new UiRect(20f, 48f, 430f, 132f), RowHeight: 44f, TextSize: 20);
+        new(Area: new UiRect(20f, 38f, 430f, 74f), RowHeight: 36f, TextSize: 18);
 
-    /// <summary>合成目标格与它下面的名称行、数值行。</summary>
+    /// <summary>
+    /// 左栏下半两块固定框：**上面成品、下面材料**。合成页无论选到哪一步，这两块都在原位，
+    /// 换的只是框里的内容（成品格亮出产物或目标装备，材料格亮出这一条配方的四样材料）。
+    /// </summary>
+    public static readonly UiRect ProductFrame = new(18f, 122f, 426f, 130f);
+
+    public static readonly UiRect MaterialFrame = new(18f, 256f, 426f, 104f);
+
+    /// <summary>成品格与它下面的名称行、数值行（居中对齐成品框）。</summary>
     public static readonly CraftingTarget Target = new(
-        Slot: new UiRect(204f, 48f, 74f, 74f),
-        Name: new UiPoint(241f, 133f),
-        Power: new UiPoint(241f, 162f),
-        TextWidth: 410f, NameSize: 22, PowerSize: 18);
+        Slot: new UiRect(194f, 126f, 74f, 74f),
+        Name: new UiPoint(231f, 202f),
+        Power: new UiPoint(231f, 222f),
+        TextWidth: 300f, NameSize: 20, PowerSize: 16);
 
-    /// <summary>材料格：四个格子从 x=49 起，间距 104；图标内缩 5；数量文字在格心、y=270。</summary>
+    /// <summary>材料格：四个格子从 x=49 起，间距 98、格 70；数量文字在格下沿、y=344。</summary>
     public static readonly CraftingMaterialRow Materials =
-        new(X: 49f, Y: 187f, Stride: 104f, SlotSize: 74f, Icon: new SlotInset(5f, 5f, 64f),
-            Count: new UiPoint(37f, 270f), TextSize: 22);
+        new(X: 55f, Y: 264f, Stride: 96f, SlotSize: 64f, Icon: new SlotInset(5f, 5f, 54f),
+            Count: new UiPoint(32f, 332f), TextSize: 14);
 
-    /// <summary>花费一行：币原点 (82,306)、间距 103、币 44×40、数字在币右侧 44、下移 6。</summary>
+    /// <summary>花费一行：币原点 (82,272)、间距 103、币 44×40、数字在币右侧 44、下移 6。</summary>
     public static readonly CraftingCostRow Cost =
-        new(X: 82f, Y: 306f, Stride: 103f, CoinWidth: 44f, CoinHeight: 40f,
+        new(X: 82f, Y: 272f, Stride: 103f, CoinWidth: 44f, CoinHeight: 40f,
             Digit: new UiPoint(44f, 6f), TextSize: 20);
 
     /// <summary>「组合」按钮：205×62，原是原版那张带花纹的专用按钮图。</summary>
-    public static readonly UiRect CraftButton = new(139f, 360f, 205f, 62f);
+    public static readonly UiRect CraftButton = new(139f, 366f, 205f, 62f);
 
     /// <summary>原生提示横带。</summary>
     public static readonly NativeMessageLayout Message = new(

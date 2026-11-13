@@ -2295,23 +2295,46 @@ public partial class WorldScene : Node2D
             if (machine is null) GD.PushWarning("内容里没有融合器");
             else OpenCrafting(machine.Id);
 
-            // --crafttab <菜单 id>：进某一类（potion／gem／socket／chaos／legendary），
-            // 混沌合成停在两档列表上，正好截图核对这一页。
+            // --crafttab <种类或菜单 id>：种类是 potions／gems／equipment（顶部那排页签，左栏列具体合成），
+            // 菜单 id 是 potion／gem／socket／chaos／legendary（直接进那一项的加工区）。
             var tabIndex = Array.IndexOf(arguments, "--crafttab");
             if (tabIndex >= 0 && tabIndex + 1 < arguments.Length)
-                _craftPanel?.Choose(arguments[tabIndex + 1]);
+            {
+                var tab = arguments[tabIndex + 1];
+                if (CraftingCategories.All.Any(category => category.Key == tab))
+                    _craftPanel?.ChooseCategory(tab);
+                else
+                    _craftPanel?.Choose(tab);
+            }
+
+            // --craftpick <菜单 id>：进那一项并选中它的第一条配方（截图看「成品＋材料」用）。
+            var pickIndex = Array.IndexOf(arguments, "--craftpick");
+            if (pickIndex >= 0 && pickIndex + 1 < arguments.Length)
+                _craftPanel?.DebugPickFirst(arguments[pickIndex + 1]);
+
+            // 下面这几步都是拿一件装备去混沌，所以先站到「装备 → 混沌合成」那一页上。
+            void ToChaos(string tier)
+            {
+                _craftPanel?.Choose(FusionCatalog.ChaosMenu);
+                _craftPanel?.PickTier(tier);
+            }
 
             var stepIndex = Array.IndexOf(arguments, "--craftstep");
             if (stepIndex >= 0 && stepIndex + 1 < arguments.Length)
             {
                 switch (arguments[stepIndex + 1])
                 {
-                    case "select": _craftPanel?.DebugSelect(); break;
-                    case "confirm": _craftPanel?.DebugQuote(); break;
+                    case "select":
+                        ToChaos(CraftingCatalog.ChaosTier);
+                        _craftPanel?.DebugSelect();
+                        break;
+                    case "confirm":
+                        ToChaos(CraftingCatalog.ChaosTier);
+                        _craftPanel?.DebugQuote();
+                        break;
                     // 切到「深渊混沌」再点一件没混沌过的装备：应当弹出「只适用于混沌道具」那条提示。
                     case "epic":
-                        _craftPanel?.Choose(FusionCatalog.ChaosMenu);
-                        _craftPanel?.PickTier(CraftingCatalog.EpicChaosTier);
+                        ToChaos(CraftingCatalog.EpicChaosTier);
                         var gear = _bag.Entries.FirstOrDefault(entry =>
                             _loader.Items.Get(entry.ItemId).Equipment is not null);
                         if (gear is not null) _craftPanel?.Select(gear.Id);
@@ -2325,6 +2348,7 @@ public partial class WorldScene : Node2D
                         break;
                     // 一路走到提交：报价 → 确认，然后报出金币、材料与目标的混沌数值。
                     case "commit":
+                        ToChaos(CraftingCatalog.ChaosTier);
                         if (_craftPanel?.DebugQuote() == true) _craftPanel.Confirm();
                         var crafted = _bag.Entries.FirstOrDefault(entry => entry.Numbers?.Chaos is not null);
                         GD.Print($"[craftcommit] 金币 {_session.Money}，" +
@@ -2332,7 +2356,10 @@ public partial class WorldScene : Node2D
                                  $"秘银 {_bag.Count("mithril")}");
                         break;
                     // 选一件背包里没有的装备：走的是同一条「不能合成」通路，只为截下提示横带。
-                    case "message": _craftPanel?.Select("missing-item"); break;
+                    case "message":
+                        ToChaos(CraftingCatalog.ChaosTier);
+                        _craftPanel?.Select("missing-item");
+                        break;
                 }
             }
         }
@@ -4412,10 +4439,15 @@ public partial class WorldScene : Node2D
 
         if (opened && _craftPanel is { } panel)
         {
-            // 左栏那一列竖排菜单（原版五类合成）进来就开着；选一类之后收起，由「菜单」钮叫回。
+            // 左栏那一列「具体合成」按顶部种类分组；进来时列表开着，选一项之后收起，
+            // 由「菜单」钮叫回。三类都过一遍，别只看到当前这一类。
             GD.Print($"[craftcheck] 进来时菜单列表{(panel.DebugMenuOpen ? "开着" : "没开")}");
-            foreach (var (key, label) in panel.DebugTabs())
-                GD.Print($"[craftcheck] 页签 {key}（{label}）：{panel.DebugRecipeCount(key)} 条");
+            foreach (var (categoryKey, categoryLabel, _) in CraftingCategories.All)
+            {
+                panel.ChooseCategory(categoryKey);
+                foreach (var (key, label) in panel.DebugTabs())
+                    GD.Print($"[craftcheck] 种类 {categoryLabel} → {key}（{label}）：{panel.DebugRecipeCount(key)} 条");
+            }
 
             // 药水那一页应当一进来就有十条配方；选第一条按一次「组合」，
             // 材料多半不够，正好验证「被拒的理由走提示横带」这条链路。
