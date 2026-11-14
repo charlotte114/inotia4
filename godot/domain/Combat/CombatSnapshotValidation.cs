@@ -1,7 +1,7 @@
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 读档时的战斗快照校验与静止化（原版 <c>src/domain/combat-snapshot.ts</c> 的 <c>prepareCombatRestore</c>）。
+/// 读档时的战斗快照校验与静止化（原版的 <c>prepareCombatRestore</c>）。
 ///
 /// 原版在读档铺回世界之前做两件事，缺一件都会出问题：
 /// <list type="number">

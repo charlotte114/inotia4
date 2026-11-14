@@ -8,7 +8,7 @@ public enum WalkState
 }
 
 /// <summary>
-/// 走到指定脚点的路线。对应参照原型 <c>domain/walk-route.ts</c>。
+/// 走到指定脚点的路线。对应原版。
 ///
 /// 两个要点：
 /// <list type="bullet">

@@ -282,7 +282,7 @@ public enum CombatState
 }
 
 /// <summary>
-/// 战斗动作控制器（原版 <c>src/domain/combat.ts</c> 的 <c>CombatController</c>，整文件）。
+/// 战斗动作控制器（原版的 <c>CombatController</c>，整文件）。
 ///
 /// 职责边界与原版一致：只决定「打谁、走到多近、每帧派发什么」，不推进时钟
 /// （<see cref="CombatClock"/> 在场景侧）、不算伤害（<see cref="HitResolver"/>）、不画图（port）。

@@ -12,7 +12,7 @@ public readonly record struct DescriptionSkill(string Name, string ClassName);
 
 /// <summary>
 /// 说明正文的一行：要么是一句纯文本，要么是一串带色片段。
-/// 对应参照原型 <c>ItemDescriptionRow = string | {parts}</c>。
+/// 对应原版的 <c>ItemDescriptionRow = string | {parts}</c>。
 /// </summary>
 public sealed class ItemDescriptionRow
 {
@@ -38,7 +38,7 @@ public sealed class ItemDescriptionBody
 }
 
 /// <summary>
-/// 物品说明正文的生成器。逐条照搬 <c>src/ui/item-detail-lines.ts</c> 的
+/// 物品说明正文的生成器。逐条照搬原版的 
 /// <c>itemDescriptionBody</c> 与 <c>equipmentAttributeLines</c>：商品、背包物品和穿戴装备
 /// 用同一份顺序——类型／等级／适合职业／强化耐久／孔数／攻速／攻防／职业加成／词条／技能／说明。
 /// </summary>
@@ -213,7 +213,7 @@ public static class ItemDetailLines
     }
 
     /// <summary>
-    /// 操作结果里的具体获得物，对应 <c>src/ui/item-result-details.ts</c>：
+    /// 操作结果里的具体获得物，对应原版：
     /// 奖励清单、技能、职业、配方与所需材料。
     /// </summary>
     public static List<string> ResultDetails(

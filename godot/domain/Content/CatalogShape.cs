@@ -7,7 +7,7 @@ using static Inotia4.Domain.Content.ContentShape;
 namespace Inotia4.Domain.Content;
 
 /// <summary>
-/// 物品、商店、伙伴与职业表的形状校验，逐条对照 <c>src/application/content-validation.ts</c>
+/// 物品、商店、伙伴与职业表的形状校验，逐条对照原版
 /// 的 <c>itemCatalog</c>／<c>shops</c>／<c>companionCatalog</c>／<c>storyClasses</c> 四张表。
 ///
 /// 这四份内容里「写错一个字段」的后果都离得很远：物品少写 <c>stackable</c> 只是堆叠行为变了、

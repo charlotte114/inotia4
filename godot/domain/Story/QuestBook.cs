@@ -209,7 +209,7 @@ public sealed class QuestPlan
 }
 
 /// <summary>
-/// 任务簿，逐条照搬原版 <c>quest-book.ts</c>。
+/// 任务簿，逐条照搬原版。
 ///
 /// 它只管任务本身：状态机、目标计数、运行池、事实序号、周期。物品增减、经验与金币在
 /// <see cref="QuestPlan"/> 里算好但**不落地**，由调用方按计划同步执行；这就是原版

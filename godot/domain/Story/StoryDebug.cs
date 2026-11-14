@@ -7,7 +7,7 @@ using System.Text.Json.Serialization;
 namespace Inotia4.Domain.Story;
 
 /// <summary>
-/// GM 调试现场表（原版 <c>src/domain/story-debug.ts</c> + <c>parseStoryDebugCatalog</c>）。
+/// GM 调试现场表（原版 + <c>parseStoryDebugCatalog</c>）。
 /// 两条通道：内嵌在 <c>campaign.json</c> 的 <c>debugStory</c> 字段，或 GM 模式独立加载的
 /// <c>content/debug/start.json</c>（导出器产物，只有 GM 模式才读）。
 /// </summary>
@@ -354,7 +354,7 @@ public sealed class StoryDebugGap
 }
 
 /// <summary>
-/// 调试目录的校验与运行时助手，逐条照搬 <c>src/domain/story-debug.ts</c>：
+/// 调试目录的校验与运行时助手，逐条照搬：
 /// 形状校验的错误消息与原版逐字一致，跨文件校验读同一份 campaign 口径。
 /// </summary>
 public static class StoryDebug

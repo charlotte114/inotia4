@@ -72,7 +72,7 @@ public interface IEnemyPort : ICombatPort
 /// <summary>
 /// 敌人一次状态快照，随存档往返。
 ///
-/// 原版里 <c>enemy-ai.ts</c> 与 <c>enemy-roster.ts</c> 各有一个同名 <c>EnemySnapshot</c>，
+/// 原版里 与 各有一个同名 <c>EnemySnapshot</c>，
 /// C# 同一命名空间里不能重名；名册那一份（数值 + 血魔）已先占用该名字，
 /// 这里按来源文件加 <c>Ai</c> 后缀区分。
 /// </summary>
@@ -150,7 +150,7 @@ public sealed class EnemyControllerState
 }
 
 /// <summary>
-/// 敌人行为控制器（对应 <c>src/domain/enemy-ai.ts</c>，整文件）。
+/// 敌人行为控制器（对应原版，整文件）。
 ///
 /// 只决定目标、路径和动作；位置推进及碰撞仍由场景物理系统负责。
 /// 技能选择、命令施放与普攻共用战斗控制器；选敌、仇恨、巡逻、回家、
@@ -1055,7 +1055,7 @@ public sealed class EnemyController
 
     private static float Square(float value) => value * value;
 
-    /// <summary>原版在 <c>enemy-ai.ts</c> 里就地拼的 <c>PathQuery</c>。</summary>
+    /// <summary>原版在 里就地拼的 <c>PathQuery</c>。</summary>
     private sealed class EnemyPathQuery(
         Rect bounds,
         Func<Vec2, bool> canStand,

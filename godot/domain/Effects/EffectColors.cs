@@ -4,7 +4,7 @@ namespace Inotia4.Domain.Effects;
 
 /// <summary>
 /// 一层的绘制方式：按某种混合方式直接画，还是按整条原版滤镜链读背景合成。
-/// 对应 <c>src/rendering/effect-colors.ts</c> 的 <c>LayerDraw</c>。
+/// 对应原版的 <c>LayerDraw</c>。
 /// </summary>
 public sealed record LayerDraw(string Kind, string? Blend, string[] Operations)
 {
@@ -13,7 +13,7 @@ public sealed record LayerDraw(string Kind, string? Blend, string[] Operations)
 
 /// <summary>
 /// 特效颜色与混合的公共判断：每层该按哪种方式画、哪些运算必须读背景。
-/// 逐条照搬 <c>src/rendering/effect-colors.ts</c>。
+/// 逐条照搬。
 ///
 /// 原版给一帧挂一串滤镜，滤镜按顺序作用在「背景通道」和「源通道」上，透明度是链末的最后一步。
 /// 这里不碰引擎，渲染器与内容校验共用同一份判断。

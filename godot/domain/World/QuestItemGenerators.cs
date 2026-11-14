@@ -33,7 +33,7 @@ public sealed class QuestItemGenerationState
 }
 
 /// <summary>
-/// 任务物品的地面生成。对应原版 <c>src/domain/quest-item-spawns.ts</c>：
+/// 任务物品的地面生成。对应原版：
 /// 159 个任务物品生成点（内容里 263 条）只在对应任务「进行中」时落地，
 /// 捡走后按 <c>respawnFrames</c> 重刷，0 表示一次性。
 ///

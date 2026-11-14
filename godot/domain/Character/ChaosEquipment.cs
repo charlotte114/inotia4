@@ -14,7 +14,7 @@ public sealed record ChaosRule(
     int[] ValueDelta, int[] ValueBounds, int LevelDiceDivisor, int LevelClampDivisor);
 
 /// <summary>
-/// 混沌装备与原版的装备等级口径，对应 <c>domain/chaos-equipment.ts</c>。
+/// 混沌装备与原版的装备等级口径，对应原版。
 /// 只有这两条规则被背包事务用到，掷骰本身留给合成系统。
 /// </summary>
 public static class ChaosEquipment

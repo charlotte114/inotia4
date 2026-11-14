@@ -8,7 +8,7 @@ namespace Inotia4.Scenes;
 /// 剧情演出的可跳过等待。原版每个等待（延迟、镜头、走位）都同时监听
 /// <c>playback.signal</c> 与 <c>playback.skipSignal</c>：
 /// 取消终止整段播放，跳过只结束**当前这一次**等待
-/// （<c>story-performance.ts</c>：「跳过仅结束表现等待；取消终止整段播放」）。
+/// （：「跳过仅结束表现等待；取消终止整段播放」）。
 ///
 /// Godot 侧取消走 async 的异常/返回值，跳过走这个令牌。
 /// </summary>

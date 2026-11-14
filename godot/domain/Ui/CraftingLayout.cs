@@ -51,7 +51,7 @@ public readonly record struct CraftingBatchRow(
     float X, float Y, float Width, float Height, float Step, int TextSize);
 
 /// <summary>
-/// 原生提示横带的版面，对应 <c>src/ui/phaser/native-message.ts</c> 的 <c>drawNativeMessage</c>。
+/// 原生提示横带的版面，对应原版的 <c>drawNativeMessage</c>。
 /// 横带横向铺满整屏，纵向是文字高度加 150；上下各贴一排 240 宽的花纹，
 /// 按钮 94×50 贴在横带底边上方 82 像素处。
 /// </summary>
@@ -133,7 +133,7 @@ public static class CraftingLayouts
         new(X: 70f, Y: 239f, Stride: 102f, SlotSize: 74f, Icon: new SlotInset(5f, 5f, 64f),
             Count: new UiPoint(37f, 52f), TextSize: 16);
 
-    /// <summary>花费一行：合成免费，`costPerLevel` 全 0，这一行不会画。位置沿用原型。</summary>
+    /// <summary>花费一行：合成免费，`costPerLevel` 全 0，这一行不会画。位置沿用原版。</summary>
     public static readonly CraftingCostRow Cost =
         new(X: 82f, Y: 306f, Stride: 103f, CoinWidth: 44f, CoinHeight: 40f,
             Digit: new UiPoint(44f, 6f), TextSize: 20);

@@ -9,7 +9,7 @@ using Inotia4.Scenes;
 namespace Inotia4.Rendering;
 
 /// <summary>
-/// 命中反馈的画面部分。对应 <c>src/rendering/combat-feedback.ts</c> 的 <c>CombatFeedback</c>：
+/// 命中反馈的画面部分。对应原版的 <c>CombatFeedback</c>：
 /// 把选好的素材（数字、冲击、暴击光环与爆闪）画出来，并按需震屏。
 ///
 /// 分工与原版一致——「打中一下该画什么」由域层 <see cref="CombatFeedback"/> 判定，

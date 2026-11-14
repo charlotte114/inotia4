@@ -7,7 +7,7 @@ namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 每名角色首次触发狂气后记住那次用到的动画长度；换装会更新已找到的长度，
-/// 缺少动画时保留上一次的长度（对照 <c>src/domain/frenzy-animation.ts</c> 整文件）。
+/// 缺少动画时保留上一次的长度（对照原版整文件）。
 /// </summary>
 public sealed class FrenzyAnimationMemory
 {

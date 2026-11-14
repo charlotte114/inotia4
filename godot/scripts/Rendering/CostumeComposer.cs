@@ -10,9 +10,9 @@ namespace Inotia4.Rendering;
 public sealed record ComposedClip(Texture2D Texture, string TextureKey, ActorClip Clip);
 
 /// <summary>
-/// 把换装部件逐帧贴成一条外观片带（对应原版 <c>src/rendering/wardrobe.ts</c> 的 <c>compose</c>）。
+/// 把换装部件逐帧贴成一条外观片带（对应原版的 <c>compose</c>）。
 ///
-/// 原版用 Phaser 的动态纹理（<c>addDynamicTexture</c> + <c>stamp</c>）把每个部件
+/// 原版用动态纹理（<c>addDynamicTexture</c> + <c>stamp</c>）把每个部件
 /// 盖到一张大画布上，再把这一串画布当成人物片段的贴图。
 /// Godot 这边没有动态纹理，就在 CPU 上合成：先按部件角点算包围盒，
 /// 再逐像素反变换取样（最近邻，与原版 <c>pixelArt: true</c> 的纹理过滤一致）。
@@ -273,7 +273,7 @@ public static class CostumeComposer
         /// <summary>
         /// 最近邻取样。
         ///
-        /// 原版游戏开着 <c>pixelArt: true</c>（Phaser 会据此把画布纹理过滤设成 NEAREST，
+        /// 原版游戏开着 <c>pixelArt: true</c>（原版会据此把画布纹理过滤设成 NEAREST，
         /// 并且关掉 <c>imageSmoothing</c>），动态纹理的 <c>stamp</c> 落笔同样是最近邻；
         /// 再加上换装数据里的变换只有整数平移、±1 翻转与 90° 步进的旋转，每个目标像素都
         /// 恰好对得上一个源像素——这里若做双线性插值，正好落在两格中间，等于给整张人物

@@ -7,7 +7,7 @@ namespace Inotia4.Ui;
 
 /// <summary>
 /// 菜单顶部的六个页签（人物／背包／技能／队伍／任务／系统）。
-/// 照 <c>src/ui/story-ui.ts</c> 的 <c>renderNow</c>：图在 <c>story-interface.json</c> 的 <c>assets</c>
+/// 照 的 <c>renderNow</c>：图在 <c>story-interface.json</c> 的 <c>assets</c>
 /// （键 <c>tab-&lt;page&gt;</c>），当前页不透明、其余 0.65；点哪一格就切到那一页。
 ///
 /// 这一条画在整块 1024×640 画布上（原版是 <c>this.surface</c>），

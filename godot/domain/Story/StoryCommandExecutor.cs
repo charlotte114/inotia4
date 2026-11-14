@@ -143,7 +143,7 @@ public sealed class StoryCommandExecutor
     /// 任何一条真失败——物品/金币不足、任务状态非法——就把这些子系统恢复到基线，
     /// 再原样抛出。绝不出现「命令执行一半」的世界。
     ///
-    /// 缺系统（没挂背包/会话/任务簿）依旧按迁移口径记 <see cref="Skipped"/>，不算失败：
+    /// 缺系统（没挂背包/会话/任务簿）依旧按「系统未接」的口径记 <see cref="Skipped"/>，不算失败：
     /// 那是「这一系统还没接上」，不是「这一批命令不该落地」。
     /// </summary>
     public void ApplyBatch(IEnumerable<JsonElement> commands)
@@ -182,9 +182,9 @@ public sealed class StoryCommandExecutor
 
     /// <summary>
     /// 演员类命令：队伍加入/离队、切换操控、改生命魔法、穿脱装备。
-    /// 逐条照搬 <c>src/domain/session.ts</c> 的 <c>applyActorCommand</c>。
+    /// 逐条照搬原版的 <c>applyActorCommand</c>。
     /// 缺角色卡或名册时记进跳过清单——原版在这种情况下会抛「剧情队伍能力尚未装配」，
-    /// 这里沿用迁移期的口径：只丢这一条，免得一段剧情因为一个系统没接整段停演。
+    /// 这里沿用同一口径：只丢这一条，免得一段剧情因为一个系统没接整段停演。
     /// </summary>
     private void ApplyActorCommand(JsonElement command, string type)
     {

@@ -6,7 +6,7 @@ namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 技能动作上的纯函数：动画名、目标需求、逐帧事件、连续施放序列与事件收集。
-/// 逐条对应 <c>src/domain/skill-action.ts</c>。
+/// 逐条对应原版。
 ///
 /// 这里的顺序都是规则的一部分：特效名去重但不排序（资源清单按首次出现次序生成），
 /// 同一帧的事件按内容里列出的先后执行。
@@ -314,7 +314,7 @@ public static class SkillActionRules
 
     /// <summary>
     /// 一份增益（连同它能创建的每一个子增益）引用到的全部特效名。
-    /// 对应 <c>src/domain/buff-effects.ts</c> 的 <c>buffEffectNames</c>。
+    /// 对应原版的 <c>buffEffectNames</c>。
     /// </summary>
     public static List<string> BuffEffectNames(BattleBuffEffect effect)
     {
@@ -335,7 +335,7 @@ public static class SkillActionRules
 }
 
 /// <summary>
-/// 构建期把技能动作编译成运行时 IR，对应 <c>src/domain/skill-action-compiler.ts</c>。
+/// 构建期把技能动作编译成运行时 IR，对应原版。
 ///
 /// 不改变 events／combatUnits／transition 的结构，只把运行时每次都要算的东西预先写进
 /// 派生字段；源 JSON 没有这些字段时，<see cref="SkillActionRules"/> 仍走原计算。

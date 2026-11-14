@@ -86,7 +86,7 @@ public sealed class StoryDirector
     private int _indexInNode;
 
     /// <summary>
-    /// 运行表（原版 <c>story-runtime.ts</c> 的 <c>runs</c>）：每次播放登记身份、序号与游标。
+    /// 运行表（原版的 <c>runs</c>）：每次播放登记身份、序号与游标。
     /// 只登记不调度——本步先把「这次运行是谁、演到哪、什么状态」立住，
     /// 检查点、回滚与续播都建在它上面。
     /// </summary>

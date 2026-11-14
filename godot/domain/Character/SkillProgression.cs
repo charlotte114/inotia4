@@ -34,7 +34,7 @@ public sealed class SkillConfigurationState
 
 /// <summary>
 /// 队员的技能配置：等级、按职业记的快捷组页码，以及「已学会的主动技能」。
-/// 逐条照搬 <c>src/domain/skill-configuration.ts</c>；快捷栏本身不在这里
+/// 逐条照搬；快捷栏本身不在这里
 /// （它每组六格、技能与物品共用，存在 <see cref="ShortcutBar"/>）。
 /// </summary>
 public class SkillConfiguration
@@ -140,7 +140,7 @@ public class SkillConfiguration
 }
 
 /// <summary>
-/// 正式游戏的已学技能与快捷栏，菜单与战斗读同一份状态。对应 <c>src/domain/story-skills.ts</c>。
+/// 正式游戏的已学技能与快捷栏，菜单与战斗读同一份状态。对应原版。
 ///
 /// 原版的 <c>hero</c> 是一个 <c>BattleCharacter</c>，技能点数由
 /// 「(等级−1)×每级技能点 ＋ 药水加的 − 已花掉的」算出来；等级、背包都在角色卡上，

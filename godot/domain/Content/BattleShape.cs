@@ -9,7 +9,7 @@ using static Inotia4.Domain.Content.ContentShape;
 namespace Inotia4.Domain.Content;
 
 /// <summary>
-/// <c>battle.json</c> 的形状校验，逐条对照 <c>src/application/content-validation.ts</c> 的
+/// <c>battle.json</c> 的形状校验，逐条对照原版的 
 /// <c>battle</c>／<c>classes</c>／<c>skills</c>／<c>basicAttacks</c>／<c>enemies</c>／
 /// <c>attackEffects</c>／<c>feedback</c> 这几张表，外加 <c>parseBattle</c> 里的纯结构断言。
 ///

@@ -8,7 +8,7 @@ namespace Inotia4.Rendering;
 /// 打开之后每帧把世界层包进 <c>GRP_AddColorTone(2,0)</c>，按 BT.601 亮度重新着色。
 ///
 /// 原版是逐像素式 <c>L = (77R + 151G + 28B) &gt;&gt; 8</c>、<c>R' = B' = 230L &gt;&gt; 8</c>、
-/// <c>G' = 220L &gt;&gt; 8</c>；<c>src/domain/story-performance.ts</c> 的 <c>mapEffectTone</c>
+/// <c>G' = 220L &gt;&gt; 8</c>； 的 <c>mapEffectTone</c>
 /// 把它展开成 4×5 颜色矩阵。这里用同一个矩阵写成 <see cref="CanvasItemMaterial"/> 的着色器，
 /// 所以两种实现的画面是同一条式子算出来的，不是「看起来差不多」。
 ///

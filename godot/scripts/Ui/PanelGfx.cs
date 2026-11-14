@@ -14,7 +14,7 @@ internal static class PanelGfx
 {
     /// <summary>
     /// 按钮被点选时播的界面音效（原版 <c>UI_EVENTS.select</c> → <c>audio.ui('select')</c>）。
-    /// 原版挂在 Phaser 的全局事件总线上，所以每个 <c>v.button(...)</c> 都会响；
+    /// 原版挂在 原版的全局事件总线上，所以每个 <c>v.button(...)</c> 都会响；
     /// 这里所有按钮都经 <see cref="Hit"/> 建，于是接在这一个入口上，语义等价。
     /// </summary>
     public static Action<string>? UiSound { get; set; }
@@ -76,14 +76,14 @@ internal static class PanelGfx
     /// <summary>
     /// 按一下按钮的那一声（原版 <c>UI_EVENTS.select</c>）。原版挂在全局事件总线上：
     /// 所有经 <c>v.button</c> 造的按钮——菜单页、存档行、选项、阵亡面板、任务确认、跳过钮——
-    /// 点击或键盘确认时都先 emit 一次，再由 <c>main.ts</c> 统一播 <c>select</c>。
+    /// 点击或键盘确认时都先 emit 一次，再由 统一播 <c>select</c>。
     /// Godot 没有事件总线，这里留一个静态入口当那条总线：<see cref="Hit"/> 内部走它，
     /// 自己 new Button 的地方也调它，保证「点了就有声」只有一个来源。
     /// </summary>
     public static void Select() => UiSound?.Invoke("select");
 
     /// <summary>透明的命中区。原版的按钮都是「一张图 + 一个矩形命中区」，这里同构。</summary>
-    /// <param name="hitRadius">给了就改成圆形命中区（原版 <c>Phaser.Geom.Circle.Contains</c>）：
+    /// <param name="hitRadius">给了就改成圆形命中区（原版 <c>原版.Geom.Circle.Contains</c>）：
     /// 圆形按钮四角不该能点，操作区那六格原版半径 40 也不等于外框一半 47。</param>
     public static Button Hit(float x, float y, float width, float height, Action action,
         Control parent, bool disabled = false, float? hitRadius = null)
@@ -200,7 +200,7 @@ internal static class PanelGfx
     }
 
     /// <summary>
-    /// 压暗的圆角带，对应原版 <c>ui/phaser/round-band.ts</c> 的 <c>drawRoundBand</c>
+    /// 压暗的圆角带，对应原版的 <c>drawRoundBand</c>
     /// （原生 <c>UI_FillRoundRect @0x1434d4</c>）：四角是四块 15×15 圆角件，
     /// 中间用 RGB(111,111,111) 铺满九宫格的五条；强度同时是填充与四角的不透明度。
     /// 人物属性行与队伍页的条带用强度 50。
@@ -235,7 +235,7 @@ internal static class PanelGfx
 
     /// <summary>
     /// 实心边框：四角 24×27／24×26，上下两条 27／26 高的边。只有「标题带」用它
-    /// （背包页的等级行、技能页右上的技能点数带），对应原版 <c>ui/phaser/solid-border.ts</c>。
+    /// （背包页的等级行、技能页右上的技能点数带），对应原版。
     /// </summary>
     public static void SolidBorder(Func<string, Texture2D?> texture, Func<string, string?> asset,
         float x, float y, float width, float height, Control parent)
@@ -295,7 +295,7 @@ internal static class PanelGfx
         var span = width / scale;
         var top = (height - sourceHeight * scale) / 2f;
 
-        // 原版 WebGL 用 Phaser 的 nineslice 一次画完，没有拼接缝；拆成三张
+        // 原版 WebGL 用 原版的 nineslice 一次画完，没有拼接缝；拆成三张
         // TextureRect 的话相邻边界各自光栅化，浮点缩放下会露出 1px 的暗缝
         // （选中态的亮图上特别明显）。NinePatchRect 同样一次绘制， margins
         // 以纹理像素给出，整个节点按 scale 缩放，几何与原版一致。
@@ -358,7 +358,7 @@ internal static class PanelGfx
 
     /// <summary>
     /// 原生提示：居中的黑色横带、上下各排一排 240 宽的花纹、底部一枚原生按钮。
-    /// 逐条照搬 <c>src/ui/phaser/native-message.ts</c> 的 <c>drawNativeMessage</c>——
+    /// 逐条照搬原版的 <c>drawNativeMessage</c>——
     /// 横带横向铺满整屏（这里就是 1024 宽的设计画布），纵向是文字高度加 150。
     /// 按钮图自带「确认／是／否」的字，所以不再叠文字。
     /// </summary>

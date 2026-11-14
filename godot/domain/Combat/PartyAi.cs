@@ -142,7 +142,7 @@ public static class PartyAi
 }
 
 /// <summary>
-/// 伙伴的意图与跟随（原版 <c>src/domain/party-ai.ts</c> 的 <c>PartyController</c>，整文件照搬）。
+/// 伙伴的意图与跟随（原版的 <c>PartyController</c>，整文件照搬）。
 /// 意图独立于怪物的警戒与闲逛；出手节奏仍由共用的战斗控制器执行。
 /// </summary>
 public sealed class PartyController

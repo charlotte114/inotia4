@@ -7,7 +7,7 @@ using Inotia4.Domain.Content;
 namespace Inotia4.Domain.Character;
 
 /// <summary>
-/// 背包袋位：原版右侧那几个背包袋里的五个分类袋，对应参照原型 <c>INVENTORY_POUCHES</c>。
+/// 背包袋位：原版右侧那几个背包袋里的五个分类袋，对应原版的 <c>INVENTORY_POUCHES</c>。
 /// 每个袋各记自己的一套格位，物品之间可以留空位；武器与防具从装备里按左右手位置拆出来。
 /// 次序即袋位次序。
 /// </summary>
@@ -32,7 +32,7 @@ public enum InventoryViewKind
 }
 
 /// <summary>
-/// 背包分类的判定与摆放次序，逐条照搬参照原型 <c>domain/inventory.ts</c>。
+/// 背包分类的判定与摆放次序，逐条照搬原版。
 /// 界面与背包事务都读这里，不各写一份分类规则。
 /// </summary>
 public static class InventoryViews

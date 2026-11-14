@@ -2,7 +2,7 @@ namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 战斗规则与内容共用的那几组概念键：属性、状态、增益。
-/// 对应 <c>src/domain/battle-semantics.ts</c> 的三个 <c>as const</c> 数组。
+/// 对应原版的三个 <c>as const</c> 数组。
 ///
 /// 原版是字符串联合类型，编译期就挡住写错的键；C# 这边是字符串，所以另给一份名单，
 /// 让内容加载与调试断言能查出来。次序与原版一致——它出现在报错信息和面板行里。

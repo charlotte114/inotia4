@@ -51,7 +51,7 @@ docs/                  adr/（决策记录）、agents/（协作规则）、内�
 - `public/content/campaign.json` 是剧情、任务、事件与角色摆放的源文件。
 - `public/content/world.json`、`maps/`、`battle.json`、`drops.json`、`audio.json` 等保存世界、战斗、掉落与音频数据。
 - `public/assets/` 存图片与音频，路径由内容 JSON 引用。
-- 字段写法见 [剧情与任务创作](docs/story-content.md)；改完跑域自测——内容形状、跨文件引用与素材引用都在那里校验（原 `npm run validate:content` 的职责已由 C# 侧承接）。
+- 字段写法见 [剧情与任务创作](docs/story-content.md)；改完跑域自测——内容形状、跨文件引用与素材引用都在那里校验。
 
 ## 验证与验收
 
@@ -62,31 +62,3 @@ docs/                  adr/（决策记录）、agents/（协作规则）、内�
 ## Android
 
 用 `godot/export_presets.cfg` 导出，产物在 `godot/build/`（不入库）。导出前会临时把 `public/` 的内容与素材复制进包，仓库里不会留下副本。
-
-## 归档：早期的对照原型
-
-重写早期用过一份 Phaser 原型作为「规则写对了没有」的对照物，2026-11-10 起不再维护，整份归档在标签 `ts-oracle-final` 上。它不是本项目的源码，只是当年比对用的参照。需要复核旧结论时取回：
-
-```bash
-git checkout ts-oracle-final -- src tests package.json tsconfig.json tools
-node node_modules/typescript/bin/tsc --noEmit
-node --test tests/godot-*.test.ts
-```
-
-平时不需要它——现行依据是 `inotia4/docs/` 的逆向记录与 `godot/tests` 的回归用例。
-
-## 特别感谢
-
-<p align="center">测试人员：kj</p>
-
-<p align="center">感谢 kj 的反馈与验证。</p>
-
-## 许可证
-
-本仓库的源代码（`godot/`、`inotia4/tools/` 等）采用 [MIT License](LICENSE)。
-
-`public/assets/` 中的图片、音频等素材，以及 `public/content/` 中派生自原版游戏的剧情、任务和文本，版权归原权利方所有，不包含在 MIT 许可范围内，仅用于学习与研究。
-
-## 版权
-
-游戏素材与派生内容的版权归原权利方所有，本项目用于学习与研究。

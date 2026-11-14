@@ -6,7 +6,7 @@ using Inotia4.Domain.Content;
 namespace Inotia4.Domain.Character;
 
 /// <summary>
-/// 与参照原型 <c>itemRandom</c> 完全一致的确定性随机：FNV-1a 派生种子 + LCG 取值。
+/// 与原版的 <c>itemRandom</c> 完全一致的确定性随机：FNV-1a 派生种子 + LCG 取值。
 ///
 /// 同一件装备（同职业、同物品、同实例编号）永远掷出同一组词条。
 /// 这不是为了「可预测」，而是因为面板每次重算都会重读实例——如果随机源不稳定，
@@ -129,7 +129,7 @@ public sealed class ItemNumbers
 
 /// <summary>
 /// 背包里的一件具体物品。<see cref="Id"/> 决定随机词条，换一件就是另一组数值。
-/// 字段与参照原型 <c>ItemInstance</c> 一一对应。
+/// 字段与原版的 <c>ItemInstance</c> 一一对应。
 /// </summary>
 public sealed class ItemInstance
 {
@@ -173,7 +173,7 @@ public sealed class ItemInstance
 }
 
 /// <summary>
-/// 掷装备数值。逐条照搬参照原型 <c>rollEquipmentNumbers</c>：
+/// 掷装备数值。逐条照搬原版的 <c>rollEquipmentNumbers</c>：
 /// 魔法占比掷两次取平均、强化次数掷两次加一、随机词条从池里抽且不重复、开槽先过 80% 再按权重定孔数。
 /// 传了 <paramref name="grade"/> 就用档位覆盖攻防、词条数与孔上限。
 /// </summary>

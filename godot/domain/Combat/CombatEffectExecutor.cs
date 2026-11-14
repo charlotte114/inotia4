@@ -89,7 +89,7 @@ public interface ICombatEffectPort
 }
 
 /// <summary>
-/// 单元效果解释器（原版 <c>src/domain/combat-effect-executor.ts</c>，整文件）。
+/// 单元效果解释器（原版，整文件）。
 /// 十二种单元各走一条分支；资源与世界生命周期经语义接口提交，公式独立于场景。
 /// </summary>
 public sealed class CombatEffectExecutor(ICombatEffectPort port)

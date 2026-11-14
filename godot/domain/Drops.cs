@@ -10,7 +10,7 @@ using Inotia4.Domain.Story;
 namespace Inotia4.Domain;
 
 /// <summary>
-/// 掉落目录与结算，逐条照搬 <c>src/domain/drops.ts</c>：槽位判定的原版公式、
+/// 掉落目录与结算，逐条照搬：槽位判定的原版公式、
 /// 装备等级窗口、固定掉落权重表、容器（宝箱/景物）等级封顶与章节带稀有度。
 /// 槽位的判定次序就是 <see cref="ChanceKinds"/> 的次序——原表随机抽取次序不能动。
 /// </summary>

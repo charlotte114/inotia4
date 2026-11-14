@@ -8,7 +8,7 @@ namespace Inotia4.Domain.Ui;
 /// </summary>
 public sealed record TargetStatus(string Id, string Name, int Level, int Health, int MaxHealth, bool SceneLevel);
 
-/// <summary>目标名与血槽的取值规则（原版 <c>domain/status-hud.ts</c> 的同名函数）。</summary>
+/// <summary>目标名与血槽的取值规则（原版的 同名函数）。</summary>
 public static class StatusTargetRules
 {
     /// <summary>

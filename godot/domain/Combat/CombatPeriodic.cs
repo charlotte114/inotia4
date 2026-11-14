@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 周期效果结算时能读到的施法者属性。对应 <c>src/domain/combat-damage-source.ts</c> 的
+/// 周期效果结算时能读到的施法者属性。对应原版的
 /// <c>CombatActorAttributes</c>：攻击力已经合并自身属性修改，但尚未乘伤害增幅。
 /// </summary>
 public sealed class CombatActorAttributes
@@ -83,7 +83,7 @@ public sealed class PeriodicVisualCommand : PeriodicCommand
 }
 
 /// <summary>
-/// 把增益的周期效果换算成命令。逐条对应 <c>src/domain/combat-periodic.ts</c>（整文件）。
+/// 把增益的周期效果换算成命令。逐条对应原版（整文件）。
 ///
 /// 返回的命令按原版顺序排列：血咒先给恢复、再打伤害；其余只有一条。
 /// 来源死亡本身不改变公式，来源对象仍由调用方提供。

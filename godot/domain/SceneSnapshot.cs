@@ -9,7 +9,7 @@ namespace Inotia4.Domain;
 
 /// <summary>
 /// 存档里的场景快照：这张图上都有谁、各自在哪、看不看得见。
-/// 对应原版 <c>src/domain/scene-snapshot.ts</c> 的 <c>SceneSnapshot</c>。
+/// 对应原版的 <c>SceneSnapshot</c>。
 ///
 /// 只存「换图后重投影不出来」的那部分：地图静态摆放本来就会重建，但剧情摆过的位置、
 /// 显隐与朝向只有这一刻是真的，读档要照它铺回去。

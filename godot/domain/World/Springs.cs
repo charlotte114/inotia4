@@ -8,7 +8,7 @@ namespace Inotia4.Domain.World;
 public sealed record SpringVisitsState(string? Map, IReadOnlyList<string> Used);
 
 /// <summary>
-/// 一次地图访问里喝空过的泉水。对应原版 <c>src/domain/springs.ts</c> 的 <c>SpringVisits</c>：
+/// 一次地图访问里喝空过的泉水。对应原版的 <c>SpringVisits</c>：
 /// 原版喝过就把这口泉水改成水井外观，重新进图时地图对象会重建，
 /// 所以泉水和宝箱一样按「每次进图重置」记录。
 /// </summary>

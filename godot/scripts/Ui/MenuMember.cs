@@ -48,7 +48,7 @@ public sealed record PartyMemberView(
 }
 
 /// <summary>
-/// 菜单成员的取值与头像规则，逐条照搬 <c>story-ui.ts</c> 的
+/// 菜单成员的取值与头像规则，逐条照搬原版的 
 /// <c>member()／actor()／memberArt()／memberPartyIcon()</c>。
 /// </summary>
 public static class PartyMembers

@@ -12,7 +12,7 @@ public sealed record EnemyStatsOptions(
 
 /// <summary>
 /// 一只敌人的完整数值：内容里的属性 + 按等级／队伍人数／精英算出来的派生项。
-/// 对应原版 <c>enemy-stats.ts</c> 的 <c>EnemyStats</c>（字段名逐个对齐）。
+/// 对应原版的 <c>EnemyStats</c>（字段名逐个对齐）。
 /// </summary>
 public sealed record EnemyStats(
     int MaxMana,
@@ -58,7 +58,7 @@ public sealed record EnemySnapshot(
 }
 
 /// <summary>
-/// 敌人属性公式（原版 <c>src/domain/enemy-stats.ts</c> 的 <c>calculateEnemy</c> 与
+/// 敌人属性公式（原版的 <c>calculateEnemy</c> 与
 /// <c>enemyPartySize</c>）。所有比率都是千分数，取整一律向零截断，与 JS 的 <c>Math.trunc</c> 一致。
 /// </summary>
 public static class EnemyStatsCalculator

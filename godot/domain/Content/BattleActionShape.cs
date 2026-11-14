@@ -10,7 +10,7 @@ namespace Inotia4.Domain.Content;
 
 /// <summary>
 /// 战斗动作的形状校验：技能动作（事件表与结算单元）、增益效果、状态规则、各类反应。
-/// 逐条对照 <c>src/application/content-validation.ts</c> 的 <c>skillAction</c>／
+/// 逐条对照原版的 <c>skillAction</c>／
 /// <c>combatUnit</c>／<c>skillEvent</c>／<c>buffEffect</c>／<c>buffReaction</c>／
 /// <c>skillReaction</c>／<c>stateRules</c> 这几张表。
 ///

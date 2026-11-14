@@ -80,7 +80,7 @@ public sealed class CompanionStatDice
 }
 
 /// <summary>
-/// 伙伴的生成规则。对应 <c>src/domain/companion-progression.ts</c> 的
+/// 伙伴的生成规则。对应原版的
 /// <c>CompanionGenerationRules</c>，字段名与 <c>public/content/companions.json</c> 一致。
 /// </summary>
 public sealed class CompanionGenerationRules
@@ -130,7 +130,7 @@ public sealed class GeneratedCompanion
 }
 
 /// <summary>
-/// 招募掷骰与伙伴技能成长。逐条照搬 <c>src/domain/companion-progression.ts</c>。
+/// 招募掷骰与伙伴技能成长。逐条照搬。
 ///
 /// 掷骰全部走调用方给的 <c>random</c>（原版 <c>random:() =&gt; number</c>），
 /// 所以同一串随机值在任何机器上都得到同一只伙伴——测试靠这一点钉住数值。

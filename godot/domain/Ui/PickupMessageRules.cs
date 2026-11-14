@@ -1,7 +1,7 @@
 namespace Inotia4.Domain.Ui;
 
 /// <summary>
-/// 拾取飘字的节奏与几何规则。对应 <c>src/rendering/pickup-messages.ts</c>：
+/// 拾取飘字的节奏与几何规则。对应原版：
 /// 每次拾取在收集者头顶飘一行（物品名按稀有度着色，金币拆三档带图标），
 /// 行与行错开 120ms、最多同时 32 条；原地停 1440ms 后用 960ms 上飘 16px，随后整条移除。
 /// </summary>

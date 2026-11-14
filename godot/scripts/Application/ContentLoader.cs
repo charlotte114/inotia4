@@ -320,7 +320,7 @@ public sealed class ContentLoader
 	/// 为什么不在加载时自动跑：这些校验都是「跨文件对不上」的检查，必须同时持有
 	/// 物品、技能、商店、数值表、伙伴、剧情与菜单几份目录；战斗包 4.6MB、剧情包 9.5MB，
 	/// 按需加载正是为了不让跑图买单（见各属性上的注释）。原版同样只在构建工具里跑
-	/// （<c>tools/validate-content.mjs</c>，<c>npm run validate:content</c>），不是运行时。
+	/// （构建期的内容校验脚本），不是运行时。
 	///
 	/// 所以这里做成一个显式入口：<c>--validatecontent</c> 启动一次、跑完就退，
 	/// 内容和校验器改动后用它兜底。失败会抛出校验器给出的第一条原因。
@@ -413,7 +413,7 @@ public sealed class ContentLoader
 	/// <summary>
 	/// 全量校验用的地图读取：同一份文本先做形状校验、再反序列化成模型。
 	/// 与运行时的 <see cref="ReadMapUncached"/> 分开——形状校验是构建期工具的事，
-	/// 玩家换图不该为它买单（原版也只在 <c>npm run validate:content</c> 里跑）。
+	/// 玩家换图不该为它买单（这类校验只在构建期跑）。
 	/// </summary>
 	private MapDefinition ReadMapForValidation(string mapId)
 	{

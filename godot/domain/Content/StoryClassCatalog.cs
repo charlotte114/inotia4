@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 namespace Inotia4.Domain.Content;
 
 /// <summary>
-/// 职业表，对应 <c>public/content/story-classes.json</c>（原版 <c>src/domain/story-class.ts</c>）。
+/// 职业表，对应 <c>public/content/story-classes.json</c>（原版）。
 ///
 /// 这张表有两个用处：
 /// <list type="bullet">

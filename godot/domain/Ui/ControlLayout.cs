@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace Inotia4.Domain.Ui;
 
 /// <summary>
-/// 操作区的默认键位。对应 <c>src/ui/control-layout.ts</c> 的 <c>SHORTCUT_OFFSETS</c>／
+/// 操作区的默认键位。对应原版的 <c>SHORTCUT_OFFSETS</c>／
 /// <c>SWAP_OFFSET</c>／<c>PENDING_OFFSET</c> 与 <c>resolveControlLayout</c>。
 /// </summary>
 public static class ControlLayouts

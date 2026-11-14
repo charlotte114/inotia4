@@ -1,7 +1,6 @@
 # 友方召唤物的自主行为
 
-> **说明（2026-11-10）**：本文写于原型时期，文中的 `npm`／`src/`／`tests/` 路径已随那份原型一起归档
-> （代码在标签 `ts-oracle-final` 上）。**字段定义与玩法规则仍然有效**，Godot 侧的消费入口在
+> **说明**：本文的字段定义与玩法规则有效；Godot 侧的消费入口在
 > `godot/domain/`，改内容后跑 `dotnet run --project godot/tests` 校验。
 
 玩家与队友召出的地狱之兵和驯兽召唤自动跟随固定的施法者，护主，并按自身警戒范围主动发现附近的敌人。切换操控者不改变召唤物的主人。
@@ -54,17 +53,17 @@
 
 | 证据入口 | 验证结论 |
 |---|---|
-| `tests/friendly-summon-ai.test.ts` | 专用控制器的自索敌、跟随、角色决策、归队、预算、解卡与动作时序 |
-| `tests/navigation-placement.test.ts` | 召唤落点从主人位置可达，隔墙时退回主人一侧 |
-| `tests/summon-tactics.test.ts`、`tests/combat.test.ts` | 区分选中目标、实际动作与敌对接触，防止自增益误开怪 |
-| `tests/friendly-summon-world.test.ts` | 世界观察到召回落位的真实适配，包含追击、隐身、隔墙、出口和实例保留 |
-| `tests/sliced-pathfinding.test.ts` | 分步搜索预算、冻结碰撞，以及旧同步搜索的等价性 |
-| `tests/combat-snapshot.test.ts`、`tests/save-game.test.ts` | 新格式读回、静止恢复和身份校验 |
+| `godot/tests` 回归用例 | 专用控制器的自索敌、跟随、角色决策、归队、预算、解卡与动作时序 |
+| `godot/tests` 回归用例 | 召唤落点从主人位置可达，隔墙时退回主人一侧 |
+| `godot/tests` 回归用例 | 区分选中目标、实际动作与敌对接触，防止自增益误开怪 |
+| `godot/tests` 回归用例 | 世界观察到召回落位的真实适配，包含追击、隐身、隔墙、出口和实例保留 |
+| `godot/tests` 回归用例 | 分步搜索预算、冻结碰撞，以及旧同步搜索的等价性 |
+| `godot/tests` 回归用例 | 新格式读回、静止恢复和身份校验 |
 
 从游戏根目录复核：
 
 ```bash
-npm test -- tests/friendly-summon-ai.test.ts tests/friendly-summon-world.test.ts tests/summon-tactics.test.ts tests/sliced-pathfinding.test.ts tests/combat.test.ts tests/enemy-ai.test.ts tests/party-ai.test.ts tests/navigation-placement.test.ts tests/movement.test.ts tests/hell-s-pawn.test.ts tests/beast-companion.test.ts tests/curse-of-screams.test.ts tests/world-runtime-review.test.ts tests/combat-snapshot.test.ts tests/save-game.test.ts
+dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj
 ```
 
 实际跟随、战斗与召回观感在游戏入口（默认 4002）验收。

@@ -6,14 +6,14 @@ using Inotia4.Domain.Character;
 namespace Inotia4.Domain.Party;
 
 /// <summary>
-/// 治疗师复活的报价（原版 <c>party-revival.ts</c> 的 <c>HealerRevivalQuote</c>）：
+/// 治疗师复活的报价（原版的 <c>HealerRevivalQuote</c>）：
 /// 本次上阵的阵亡队员一起报，基础费用只收一次。
 /// </summary>
 public sealed record HealerRevivalQuote(int Cost, IReadOnlyList<string> MemberIds);
 
 /// <summary>
 /// 治疗师复活：盘点上阵的阵亡队员、统一报价、收钱、把人扶起来。
-/// 对应原版 <c>party-revival.ts</c> 的 <c>healerRevivalQuote</c> 与 <c>reviveAtHealer</c>。
+/// 对应原版的 <c>healerRevivalQuote</c> 与 <c>reviveAtHealer</c>。
 ///
 /// 与原版一致的三条拒绝：没人需要复活、全队阵亡（要用复活圣文或回检查点）、钱不够。
 /// </summary>

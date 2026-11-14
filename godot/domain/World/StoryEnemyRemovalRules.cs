@@ -1,7 +1,7 @@
 namespace Inotia4.Domain.World;
 
 /// <summary>
-/// 剧情移除敌人的选人规则（对照 <c>src/domain/world-enemies.ts</c> 的
+/// 剧情移除敌人的选人规则（对照原版的 
 /// <c>applyStoryEnemyRemovals</c> 里「选哪些」那一段）。
 ///
 /// 场景负责真的摘节点、清仇恨与广播；这里只回答「这批命令要移除哪几个场上键」，

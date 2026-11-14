@@ -10,7 +10,7 @@ namespace Inotia4.Rendering;
 
 /// <summary>
 /// 场景自己持有的「恢复、消失、升级」表现，与攻击取消无关。
-/// 对应 <c>src/rendering/combat-outcomes.ts</c> 的 <c>CombatOutcomes</c>：
+/// 对应原版的 <c>CombatOutcomes</c>：
 /// 一套「按名取 attackEffects 片段、挂在角色锚点上、随暂停冻结」的东西，
 /// 敌人消失、成员升级、复活与喝药共用。
 ///

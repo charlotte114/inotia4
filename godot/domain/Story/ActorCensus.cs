@@ -5,7 +5,7 @@ using System.Linq;
 namespace Inotia4.Domain.Story;
 
 /// <summary>
-/// 场景演员的唯一实例键与查重（原版 <c>actor-census.ts</c>）。
+/// 场景演员的唯一实例键与查重（原版）。
 ///
 /// <c>characterId</c> 是人物编号，不是实例编号：同一张图上可以有多盏火把、几块同样的
 /// 路障或多名同外观士兵。真正判断「这是不是同一个人」要用这份来源键：

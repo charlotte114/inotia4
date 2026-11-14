@@ -28,7 +28,7 @@ public readonly record struct ShopSlot(float Size, float Stride, SlotInset Icon,
 
 /// <summary>
 /// 商店面板的参考像素布局，原点取左右两栏外框的左上角。逐条照搬
-/// <c>src/ui/shop-layout.ts</c>：数值来自原版反汇编，注释里的地址原样保留。
+///：数值来自原版反汇编，注释里的地址原样保留。
 /// </summary>
 public readonly record struct ShopLayout(
     UiRect LeftFrame,

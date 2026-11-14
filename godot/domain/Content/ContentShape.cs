@@ -32,7 +32,7 @@ public readonly struct ShapeValue
 public delegate void ShapeCheck(ShapeValue value, string path);
 
 /// <summary>
-/// 内容文件的形状校验原语，逐条对照 <c>src/application/content-validation.ts</c> 的
+/// 内容文件的形状校验原语，逐条对照原版的 
 /// <c>text</c>／<c>object</c>／<c>array</c>／<c>oneOf</c> 那一套。
 ///
 /// 为什么单独做一层：Godot 侧的内容是直接反序列化成模型的，字段名写错、必填字段缺失都会被

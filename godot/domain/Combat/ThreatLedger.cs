@@ -29,7 +29,7 @@ public sealed class ThreatLedgerState
 public sealed record ThreatAdditionRules(int? SourceReductionRate = null, string? AllowedSourceId = null);
 
 /// <summary>
-/// 仇恨账本（对应 <c>src/domain/combat-threat.ts</c>，整文件）。
+/// 仇恨账本（对应原版，整文件）。
 ///
 /// 全部敌方角色共用的有序账本；世界负责关系、目标有效性和共用脉冲。
 /// 分数与增量都按 32 位有符号整数运算（原版的 <c>Math.imul</c> 与 <c>| 0</c>），

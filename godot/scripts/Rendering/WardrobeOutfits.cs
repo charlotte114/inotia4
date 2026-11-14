@@ -9,7 +9,7 @@ using Inotia4.Domain.Content;
 namespace Inotia4.Rendering;
 
 /// <summary>
-/// 换装外观的合成与缓存（对应原版 <c>src/rendering/wardrobe.ts</c> 的 <c>Wardrobe</c> 类）。
+/// 换装外观的合成与缓存（对应原版的 <c>Wardrobe</c> 类）。
 ///
 /// 原版每个用得到换装的角色各有一份 <c>Wardrobe</c>（主角一份、每个伙伴一份、
 /// 舞台上每个队员一份），每份各有自己的缓存与「当前显示的那套」，缓存上限三套。

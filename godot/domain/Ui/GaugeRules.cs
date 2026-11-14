@@ -2,7 +2,7 @@ using System;
 
 namespace Inotia4.Domain.Ui;
 
-/// <summary>槽的取值规则（原版 <c>domain/status-hud.ts</c>）。</summary>
+/// <summary>槽的取值规则（原版）。</summary>
 public static class GaugeRules
 {
     /// <summary>

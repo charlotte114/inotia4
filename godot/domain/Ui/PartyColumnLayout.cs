@@ -2,7 +2,7 @@ namespace Inotia4.Domain.Ui;
 
 /// <summary>
 /// 左栏最左边那一列队员位（104×340 的栏里三个 104×113 的成员按钮）。
-/// 原版 <c>story-ui.ts</c> 的 <c>drawPartyColumn</c> 由人物页与技能页共用，
+/// 原版的 <c>drawPartyColumn</c> 由人物页与技能页共用，
 /// 所以这里的数值也是两页共用的一份：格图 104×114、格距 113、首格 49，
 /// 头像 86×96 落在格里 +(9,9)（即内容坐标 (17, top+9)）。
 /// </summary>

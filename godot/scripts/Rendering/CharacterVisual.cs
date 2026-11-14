@@ -12,7 +12,7 @@ namespace Inotia4.Rendering;
 /// 地图上的人：一个动作片段可能有多层贴图（身体 + 发光 + 残影），
 /// 逐层建一个精灵，按同一帧号同步推进。
 ///
-/// 对应原版 <c>src/rendering/characters.ts</c>：原版每个角色是一个容器，
+/// 对应原版：原版每个角色是一个容器，
 /// 容器里每层一个 Sprite；<c>replaceLayers</c> 换动作时整批重建图层，
 /// <c>showIdlePose</c> 逐层改帧、把多出来的层藏起来，
 /// <c>setCharacterClip</c> 决定这一组动作是播一次还是循环。
@@ -203,7 +203,7 @@ public partial class CharacterVisual : Node2D
     }
 
     /// <summary>
-    /// 隐身：所有层半透明（原版 <c>character-visibility.ts</c> 的 <c>setCharacterStealth</c>，
+    /// 隐身：所有层半透明（原版的 <c>setCharacterStealth</c>，
     /// 半透明只作用在人物图层上，不影响死亡淡出与头顶状态）。
     /// </summary>
     public void SetStealth(bool stealthed)
@@ -372,7 +372,7 @@ public partial class CharacterVisual : Node2D
         if (_lease is null) return null;
 
         var loop = LoopFor(_animation);
-        // 合成外观的图层只有 key 没有文件：贴图在合成登记表里（原版是 Phaser 的动态纹理）。
+        // 合成外观的图层只有 key 没有文件：贴图在合成登记表里（原版是 原版的动态纹理）。
         var source = string.IsNullOrEmpty(layer.File) ? layer.Key : layer.File;
         var key = $"{source}|{clip.Frames}|{clip.FrameRate}|{loop}";
         if (_frameCache.TryGetValue(key, out var cached)) return cached;

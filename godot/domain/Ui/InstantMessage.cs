@@ -4,7 +4,7 @@ namespace Inotia4.Domain.Ui;
 
 /// <summary>
 /// 屏幕即时提示（原版 <c>INSTANTMSGSYSTEM_Add</c> / <c>INSTANTMSG_Draw</c>，
-/// 移植自 <c>src/ui/instant-message.ts</c>）。
+/// 移植自）。
 ///
 /// 泉水效果、技能放不出来这类「一句话打发」的反馈走这条通道：水平居中、纵向三成屏高，
 /// 活 30 个逻辑帧（1.8 秒），最后四帧按 75／50／25 的台阶淡出，然后整条收起。

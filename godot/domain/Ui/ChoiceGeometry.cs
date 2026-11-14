@@ -3,7 +3,7 @@ using System;
 namespace Inotia4.Domain.Ui;
 
 /// <summary>
-/// 选项面板的竖向约束（原版 <c>src/ui/choice-layout.ts</c> 的 <c>layoutChoicePanel</c>）。
+/// 选项面板的竖向约束（原版的 <c>layoutChoicePanel</c>）。
 ///
 /// 原版的面板总是从底边往上长：底边固定在 y=620（960×640 画布），顶边最多长到 y=20，
 /// 也就是最高 600。选项再多也不能顶出画面——放不下时从选项列表的视口里扣，

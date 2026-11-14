@@ -8,7 +8,7 @@ using static Inotia4.Domain.Content.ContentShape;
 namespace Inotia4.Domain.Content;
 
 /// <summary>
-/// <c>wardrobe.json</c> 的形状校验，逐条对照 <c>src/application/content-validation.ts</c> 的
+/// <c>wardrobe.json</c> 的形状校验，逐条对照原版的 
 /// <c>wardrobe</c> 表，外加 <c>parseWardrobe</c> 里的结构断言。
 ///
 /// 换装表是「部件错一处、满屏缺零件」的那类：部件纹理写错一笔，穿任何装备都少一块；

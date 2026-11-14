@@ -7,7 +7,7 @@ using System.Text.Json.Serialization;
 namespace Inotia4.Domain.Content;
 
 /// <summary>
-/// 商店内容，对应 <c>public/content/shops.json</c> 与参照原型 <c>domain/shop.ts</c> 的 <c>ShopCatalog</c>。
+/// 商店内容，对应 <c>public/content/shops.json</c> 与原版的 <c>ShopCatalog</c>。
 ///
 /// 十八家店共用一张表：货架规则、品级与稀有度权重、按图定级的随机池、以及 662 条装备模板。
 /// 模板的 <c>variants</c> 就是装备档位（十五档），商店按档报价、按档给词条数。

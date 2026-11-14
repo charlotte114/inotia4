@@ -51,7 +51,7 @@ public sealed class SkillExecutionPort
 
 /// <summary>
 /// 主动释放与追加释放共用的目标、预备数值与失败历史
-/// （原版 <c>src/domain/combat-unit-execution.ts</c>，整文件）。
+/// （原版，整文件）。
 /// </summary>
 public static class CombatUnitExecution
 {

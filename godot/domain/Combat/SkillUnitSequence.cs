@@ -18,7 +18,7 @@ public sealed record ResolvedSkillUnit(int CueIndex, string TargetId, SkillUnitO
 
 /// <summary>
 /// 一次技能结算的宿主：谁提供目标、怎么结算、结算完做什么。
-/// 对应 <c>skill-unit-sequence.ts</c> 的 <c>SkillUnitSequencePort</c>，后两个钩子可省略。
+/// 对应原版的 <c>SkillUnitSequencePort</c>，后两个钩子可省略。
 /// </summary>
 public interface ISkillUnitSequencePort
 {

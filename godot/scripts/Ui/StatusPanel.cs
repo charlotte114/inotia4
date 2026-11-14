@@ -44,7 +44,7 @@ public sealed record StatusPanelContext(
 }
 
 /// <summary>
-/// 人物页。版面照 <c>src/ui/story-ui.ts</c> 的 <c>renderStatus</c>：
+/// 人物页。版面照 的 <c>renderStatus</c>：
 /// 左框是立绘与队员栏，右上属性栏（总览 224 宽／加点 409 宽）列五行，
 /// 右下是战斗数值栏，底部左侧一行「能力点: n」。
 ///

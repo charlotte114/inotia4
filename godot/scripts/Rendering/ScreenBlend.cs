@@ -3,10 +3,10 @@ using Godot;
 namespace Inotia4.Rendering;
 
 /// <summary>
-/// <c>screen</c> 混合的着色器实现（对应原版 <c>blend-modes.ts</c> 里的 <c>Phaser.BlendModes.SCREEN</c>）。
+/// <c>screen</c> 混合的着色器实现（对应原版 里的 <c>原版.BlendModes.SCREEN</c>）。
 ///
 /// Godot 的 <see cref="CanvasItemMaterial"/> 只有 Mix／Add／Sub／Mul，没有 Screen；
-/// 但 Phaser 那边是硬件混合方程，画面差别是实打实的：屏幕混合按
+/// 但 原版 那边是硬件混合方程，画面差别是实打实的：屏幕混合按
 /// <c>1 − (1 − 背景)(1 − 源)</c> 算，亮区不会像加法那样一片糊白。
 /// 内容里 759 处用了 <c>screen</c>（火把／路灯的光晕层、技能特效用得最多），
 /// 所以这里用一段 <c>canvas_item</c> 着色器读屏实现，而不是继续用加法近似。

@@ -8,7 +8,7 @@ using static Inotia4.Domain.Content.ContentShape;
 namespace Inotia4.Domain.Content;
 
 /// <summary>
-/// 数值表与几份界面目录的形状校验，对照 <c>src/application/content-validation.ts</c> 的
+/// 数值表与几份界面目录的形状校验，对照原版的 
 /// <c>characterStats</c>／<c>menuPanels</c>／<c>statusHud</c>／<c>controlSkin</c>／
 /// <c>storyInterface</c>。
 ///

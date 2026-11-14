@@ -58,7 +58,7 @@ public interface IHitReactionPort
 }
 
 /// <summary>
-/// 一次命中之后的有序反应链（原版 <c>combat-reaction-pipeline.ts</c> 整文件）。
+/// 一次命中之后的有序反应链（原版 整文件）。
 ///
 /// 每一步的先后都不能挪：骰子是按次序消耗的，挪一步后面的判定就会拿到不同的随机数。
 /// 外层命中事务要等整条链跑完才提交死亡检查。

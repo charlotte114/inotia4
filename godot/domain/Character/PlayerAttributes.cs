@@ -8,7 +8,7 @@ namespace Inotia4.Domain.Character;
 
 /// <summary>
 /// 主角的能力点账本：职业基础五维 + 玩家分配，以及 <c>(等级−1)×每级能力点 − 已分配</c> 的余额。
-/// 对应 <c>src/domain/character-stats.ts</c> 里 <c>BattleCharacter</c> 的 <c>allocated</c> /
+/// 对应原版 里 <c>BattleCharacter</c> 的 <c>allocated</c> /
 /// <c>statPoints</c> / <c>commitAllocation</c> / <c>resetAttributes</c> 这几项。
 ///
 /// 整块角色卡（血量、经验、技能点的自持计数）还没搬，所以等级仍由会话给（<see cref="Func{TResult}"/>），

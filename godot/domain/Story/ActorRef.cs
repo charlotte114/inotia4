@@ -3,7 +3,7 @@ using System;
 namespace Inotia4.Domain.Story;
 
 /// <summary>
-/// 带作用域的演员实例引用（原版 <c>actor-ref.ts</c>）。
+/// 带作用域的演员实例引用（原版）。
 ///
 /// 地图实体编号只在单图唯一，所以 world 必须带地图；敌人实例只在一次战斗/遭遇里唯一，
 /// 所以 combat 带地图与遭遇作用域；剧情替身只在一次演出运行里唯一。

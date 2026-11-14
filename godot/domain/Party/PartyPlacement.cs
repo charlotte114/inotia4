@@ -4,7 +4,7 @@ namespace Inotia4.Domain.Party;
 
 /// <summary>
 /// 给上阵队员在主角身边找一个能放下整个身体、且从主角身边走得到的落点。
-/// 直接对应 <c>src/domain/party-placement.ts</c>（原文只有 22 行的判定次序，注释里写明三条口径）：
+/// 直接对应原版（原文只有 22 行的判定次序，注释里写明三条口径）：
 ///
 /// <list type="number">
 /// <item><c>nearestBody</c> 只按整盒判定，不查脚点；落位的严格校验还要求脚点可站，

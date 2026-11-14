@@ -63,7 +63,7 @@ public readonly record struct BagLayout(
 
 /// <summary>
 /// 背包面板的参考像素布局，原点取内容区左上角（与装备框 x=85、背包框 x=496 同一坐标系）。
-/// 逐条照搬 <c>src/ui/bag-layout.ts</c>：数值来自原版反汇编，注释里的地址原样保留。
+/// 逐条照搬：数值来自原版反汇编，注释里的地址原样保留。
 /// </summary>
 public static class BagLayouts
 {

@@ -9,7 +9,7 @@ namespace Inotia4.Domain.Combat;
 public sealed record HealSlot(Combatant Actor, bool Active, bool HasDisplay, int? Score);
 
 /// <summary>
-/// 治疗选人（原版 <c>src/domain/heal-target.ts</c>，整文件）。
+/// 治疗选人（原版，整文件）。
 /// </summary>
 public static class HealTarget
 {

@@ -62,7 +62,7 @@ public static class CombatOperations
 
 /// <summary>
 /// 一条常驻修正：对哪个属性、做什么运算。对应原版 <c>AttributeModifier</c>
-/// （<c>src/domain/combat-operation.ts</c>）。被动技能与常驻 Buff 都产出这个形状。
+/// 。被动技能与常驻 Buff 都产出这个形状。
 /// </summary>
 public sealed class AttributeModifier
 {

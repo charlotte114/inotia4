@@ -26,7 +26,7 @@ public sealed record SkillPreviewRow(string Label, string From, string To, strin
 }
 
 /// <summary>
-/// 技能说明区的文字，逐条照搬 <c>src/ui/skill-detail-lines.ts</c>：
+/// 技能说明区的文字，逐条照搬：
 /// 「技能名 (LV n)」→ 介绍 → 详情各行 → 分隔线 → 下一级的条件与预览。
 /// </summary>
 public static class SkillDetailLines

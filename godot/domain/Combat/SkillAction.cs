@@ -5,7 +5,7 @@ namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 技能动作的视觉特效：作用对象 + 摆放层 + 特效名。
-/// 对应 <c>src/domain/battle.ts</c> 的 <c>SkillVisualEffect</c>。
+/// 对应原版的 <c>SkillVisualEffect</c>。
 /// </summary>
 public sealed class SkillVisualEffect
 {
@@ -480,7 +480,7 @@ public sealed class ClearAttributeUnit : ICombatUnit
 
 /// <summary>
 /// 一份增益的效果体。对应 <c>BattleBuffEffect</c>：时长、逐帧模拟、修正、状态与周期效果。
-/// 本轮只解出数据，施加与结算属于条件系统（<c>combat-conditions.ts</c>）那一轮。
+/// 本轮只解出数据，施加与结算属于条件系统那一轮。
 /// </summary>
 public sealed class BattleBuffEffect
 {
@@ -700,7 +700,7 @@ public sealed class VisualTick : BuffPeriodicEffect
 
 /// <summary>
 /// 当前生效的增益可以创建独立子增益、恢复资源，或改变本次命中的仇恨分配。
-/// 对应 <c>BuffReaction</c>；结算在 <c>buff-reactions.ts</c>，本轮只解数据。
+/// 对应 <c>BuffReaction</c>；结算在，本轮只解数据。
 /// </summary>
 public abstract class BuffReaction
 {

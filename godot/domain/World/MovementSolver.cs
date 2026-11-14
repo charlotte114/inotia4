@@ -22,7 +22,7 @@ public static class MovementSolver
     /// 判定口径照原版 <c>arcade-movement.update</c>：
     /// 单步位移超过半个碰撞盒才查整盒（<c>constrainMotion</c>），否则走
     /// <paramref name="footRadius"/> 的窄足底（<c>constrainTerrain</c>）。原版
-    /// <c>navigation-world.ts</c> 把这条不对称写明了——「行走、寻路和普通摆放继续走
+    /// 把这条不对称写明了——「行走、寻路和普通摆放继续走
     /// 窄足底口径，别为了统一把它扩散到移动上」。一律按整盒判的后果是：一格宽的
     /// 通道必须把 16×16 的身体精确对齐到格心才过得去，摇杆推过去就永远差一点。
     /// </summary>

@@ -36,7 +36,7 @@ public sealed record ShopPanelContext(
 }
 
 /// <summary>
-/// 商店页，逐条对照 <c>src/ui/phaser/shop-panel.ts</c> 与 <c>src/ui/shop-layout.ts</c>：
+/// 商店页，逐条对照原版与：
 /// 左栏是商人货架（分类店多一条 88 宽的分类列），右栏是玩家背包与余额，
 /// 点货架格买、点背包格卖，都先弹物品说明面板，再由底部按钮进数量框或确认框。
 ///

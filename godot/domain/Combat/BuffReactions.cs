@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 一个「当前生效的增益」在命中链上发出的阶段。对应 <c>src/domain/buff-reactions.ts</c> 的
+/// 一个「当前生效的增益」在命中链上发出的阶段。对应原版的
 /// <c>BuffReactionEvent</c>。与技能反应分开：这里的反应来自增益本身，不查已学等级。
 /// </summary>
 public abstract class BuffReactionEvent
@@ -127,7 +127,7 @@ public sealed class ApplyBuffStateCommand : BuffReactionCommand
 }
 
 /// <summary>
-/// 增益反应结算（原版 <c>buff-reactions.ts</c> 整文件）。
+/// 增益反应结算（原版 整文件）。
 /// 输入只包含当前生效的配置；不查已学技能、也不保留母子节点移除关系。
 /// </summary>
 public static class BuffReactions

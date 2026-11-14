@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 namespace Inotia4.Domain.Ui;
 
 /// <summary>
-/// 画面开关（原版 <c>src/application/display-settings.ts</c>）：帧率显示与暴击光效。
+/// 画面开关（原版）：帧率显示与暴击光效。
 /// 属于本机偏好，不进存档，也不随存档回退。
 ///
 /// 两项都是「只有显式写 false 才算关」——原版读档时用 <c>saved.fps !== false</c> 判定，

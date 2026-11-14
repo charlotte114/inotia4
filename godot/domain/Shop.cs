@@ -7,7 +7,7 @@ using Inotia4.Domain.Content;
 namespace Inotia4.Domain;
 
 /// <summary>
-/// 商店的价格口径，对应参照原型 <c>domain/shop.ts</c> 的 <c>itemValue</c> / <c>saleValue</c>。
+/// 商店的价格口径，对应原版的 <c>itemValue</c> / <c>saleValue</c>。
 ///
 /// 装备的价值按「掷定后的攻防」算，不是按定义里的基础值——同一件装备洗出好词条就更值钱，
 /// 这也是商店报价与说明面板必须共用同一份数值的原因。
@@ -86,7 +86,7 @@ public sealed class ShopVisitsState
 
 /// <summary>
 /// 限定库存：换图之前，十八家店共用十六个货位。
-/// 对应参照原型 <c>ShopVisits</c>——先进店的先占位，后来者能开几个算几个。
+/// 对应原版的 <c>ShopVisits</c>——先进店的先占位，后来者能开几个算几个。
 /// </summary>
 public sealed class ShopVisits
 {
@@ -139,7 +139,7 @@ public sealed class ShopVisits
 }
 
 /// <summary>
-/// 一个柜台。对应参照原型 <c>Storefront</c>：构造函数里就把货上齐，
+/// 一个柜台。对应原版的 <c>Storefront</c>：构造函数里就把货上齐，
 /// 分类店按分类重铺，其余按固定商品 + 随机规则铺，最后只留四十八个货位、界面显示前十六个。
 /// </summary>
 public sealed class Storefront

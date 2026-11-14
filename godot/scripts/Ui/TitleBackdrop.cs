@@ -28,7 +28,7 @@ public partial class TitleBackdrop : Control
 
     /// <summary>
     /// 整张标题背景：**1200×640 一张图**，本来就含完整魔法阵与烟雾
-    /// （`public/assets/ui/title-menu/background.png`，参照原型也是这一张铺底）。
+    /// （`public/assets/ui/title-menu/background.png`，原版也是这一张铺底）。
     ///
     /// 这里以前把图集 79 与图集 80 各切 600×640 拼成 1200 宽，那是错的：
     /// 两张图集里那两块本来就是**同一张图的不同拷贝**（左半 x=601 与右半 x=2 的

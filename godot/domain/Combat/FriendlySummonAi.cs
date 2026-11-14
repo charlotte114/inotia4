@@ -180,7 +180,7 @@ internal sealed record FriendlyReadyChoice(string TargetId, Vec2 Destination, fl
 
 /// <summary>
 /// 玩家侧召唤物只决定战术和路径，攻击周期仍由共用战斗控制器执行。
-/// 对照 <c>src/domain/friendly-summon-ai.ts</c> 的 <c>FriendlySummonController</c>，整文件逐段搬。
+/// 对照原版的 <c>FriendlySummonController</c>，整文件逐段搬。
 /// </summary>
 public sealed class FriendlySummonController
 {

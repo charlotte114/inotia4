@@ -22,7 +22,7 @@ public enum MoveControlStyle
 }
 
 /// <summary>
-/// 操作方式偏好（原版 <c>src/application/control-settings.ts</c>）：目前只有移动方式一项。
+/// 操作方式偏好（原版）：目前只有移动方式一项。
 /// 本机偏好，不进存档；改动会通知订阅者（摇杆与键位编辑器据此换皮）。
 /// </summary>
 public sealed class ControlSettings

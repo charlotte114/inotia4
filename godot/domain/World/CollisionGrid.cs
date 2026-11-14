@@ -5,7 +5,7 @@ namespace Inotia4.Domain.World;
 /// <summary>
 /// 地形通行查询。只回答「这块矩形能不能站」，不认识画面也不认识引擎。
 ///
-/// 判定方式直接照搬 TypeScript 版的 <c>domain/navigation.ts</c>：
+/// 判定方式直接照搬 原版的：
 /// 把矩形换算成覆盖到的格子逐个检查，界外一律算挡住。
 /// 浮点误差用 <see cref="Epsilon"/> 抹掉，否则贴着格子右边界时会被判到下一格。
 /// </summary>

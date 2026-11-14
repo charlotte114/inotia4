@@ -3,7 +3,7 @@ using System;
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 概率门槛与动作单元的等级取值。对应 <c>src/domain/action-state.ts</c>（整文件）。
+/// 概率门槛与动作单元的等级取值。对应原版（整文件）。
 /// </summary>
 public static class ActionStateRules
 {

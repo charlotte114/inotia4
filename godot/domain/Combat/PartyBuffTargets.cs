@@ -7,7 +7,7 @@ namespace Inotia4.Domain.Combat;
 public sealed record PartyBuffSlot(Combatant Actor, bool Active, bool HasDisplay);
 
 /// <summary>
-/// 队伍增益的选人（原版 <c>src/domain/party-buff-targets.ts</c> 与 <c>party-slots.ts</c>）。
+/// 队伍增益的选人（原版与）。
 /// </summary>
 public static class PartyBuffTargets
 {

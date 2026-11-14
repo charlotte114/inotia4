@@ -4,7 +4,7 @@ namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 范围普攻／目标区域技能的选点与收集
-/// （原版 <c>src/domain/attack-splash.ts</c>，整文件）。
+/// （原版，整文件）。
 /// </summary>
 public static class AttackSplash
 {

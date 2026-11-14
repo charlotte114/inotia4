@@ -5,7 +5,7 @@ namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 目标的固有状态规则；装备免疫和实时抵抗数值由调用方另行提供。
-/// 对应 <c>src/domain/state-application.ts</c> 的 <c>StateApplicationRules</c>。
+/// 对应原版的 <c>StateApplicationRules</c>。
 /// </summary>
 public sealed class StateApplicationRules
 {

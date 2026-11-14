@@ -10,7 +10,7 @@ using Inotia4.Domain.World;
 namespace Inotia4.Domain.Story;
 
 /// <summary>
-/// 演出校验（原版 <c>src/application/story-performance-validation.ts</c>）：把 693 段剧本
+/// 演出校验（原版）：把 693 段剧本
 /// 按节点出口走一遍，沿途核对每一次登台／走位／特效／音效／对白引用的东西是否真的存在，
 /// 并且（给了地图时）检查演员落位是否嵌墙、走位是否走得通。
 ///

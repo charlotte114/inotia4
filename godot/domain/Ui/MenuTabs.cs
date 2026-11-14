@@ -1,6 +1,6 @@
 namespace Inotia4.Domain.Ui;
 
-/// <summary>菜单顶部六个页签。对应 <c>src/ui/story-ui.ts</c> 的
+/// <summary>菜单顶部六个页签。对应原版的
 /// <c>tabs:[Page,string][]</c>，次序与文案照原样。</summary>
 public readonly record struct MenuTab(string Page, string Label);
 

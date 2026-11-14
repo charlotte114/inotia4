@@ -6,7 +6,7 @@ namespace Inotia4.Domain.Combat;
 public readonly record struct ChargePlan(Vec2 Destination, bool Close);
 
 /// <summary>
-/// 冲锋落点搜索（原版 <c>src/domain/target-charge.ts</c>，整文件）。
+/// 冲锋落点搜索（原版，整文件）。
 /// 场景提供物理世界的占用查询，规则只处理网格路径。
 /// </summary>
 public static class TargetCharge

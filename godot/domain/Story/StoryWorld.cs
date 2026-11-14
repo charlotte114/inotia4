@@ -205,7 +205,7 @@ public sealed record EncounterCommand(StoryEncounter Encounter) : StoryWorldComm
 public sealed record EncounterResultCommand(string Id, string Result) : StoryWorldCommand;
 
 /// <summary>
-/// 一个可见对象是谁放下的（原版 <c>actor-authority.ts</c> 的 <c>placementAuthority</c>）。
+/// 一个可见对象是谁放下的（原版的 <c>placementAuthority</c>）。
 ///
 /// - <c>registered</c>：剧情位置登记，代表这个角色在这张图上的正式副本；
 /// - <c>npc</c>：任务摆放的普通 NPC；
@@ -242,7 +242,7 @@ public static class PlacementAuthority
 }
 
 /// <summary>
-/// 剧情世界状态机（原版 <c>StoryWorldState</c>，整文件 <c>src/domain/story-world.ts</c>）。
+/// 剧情世界状态机（原版 <c>StoryWorldState</c>，整文件）。
 ///
 /// 它记的是「剧情把世界改成了什么样」：谁被摆到哪、谁被撤下、哪些敌人禁用或换位、
 /// 出口开关、旗标与选择、队伍状态、遭遇战进度、当前转场落点。场景每次进图都从这份状态

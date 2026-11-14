@@ -3,7 +3,7 @@ using Inotia4.Domain.World;
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 背后瞬移的落点搜索（原版 <c>src/domain/rear-teleport.ts</c>，整文件）。
+/// 背后瞬移的落点搜索（原版，整文件）。
 /// 依次寻找背后、两侧和正面的可达位置。
 ///
 /// 类名带 <c>Rules</c> 后缀：内容里的 <see cref="RearTeleport"/>（技能动作的 <c>rearTeleport</c> 段）

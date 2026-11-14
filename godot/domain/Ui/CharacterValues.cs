@@ -7,7 +7,7 @@ namespace Inotia4.Domain.Ui;
 /// 人物菜单里那一列战斗数值，次序照搬原版：物攻／魔攻／暴击率／命中率／暴击伤害／
 /// 防御／物理抵抗率／魔法抵抗率／回避率／武器格挡／盾牌格挡。
 /// 千分比一律写成一位小数（<c>230</c> → <c>23.0%</c>），整数直接写数字。
-/// 对应 <c>src/ui/character-values.ts</c>。
+/// 对应原版。
 /// </summary>
 public static class CharacterValues
 {

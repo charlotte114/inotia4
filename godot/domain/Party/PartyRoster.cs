@@ -191,7 +191,7 @@ public sealed class PartyState
 
 /// <summary>
 /// 一位伙伴：等级、生命魔法、经验、技能成长、佣兵团技能与背包里的装备。
-/// 逐条照搬 <c>src/domain/party.ts</c> 的 <c>CompanionMember</c>。
+/// 逐条照搬原版的 <c>CompanionMember</c>。
 ///
 /// 面板按「背包版本 + 等级」缓存（原版 <c>panelCache</c>）：战斗每个逻辑帧会多次读面板
 /// （技能频率、HP/MP 上限），只在等级或背包实例变化时重算。
@@ -482,7 +482,7 @@ public sealed class CompanionMember
 }
 
 /// <summary>
-/// 主角一人、最多两名上阵伙伴、再加十八格佣兵名册。逐条照搬 <c>src/domain/party.ts</c> 的
+/// 主角一人、最多两名上阵伙伴、再加十八格佣兵名册。逐条照搬原版的 
 /// <c>PartyRoster</c>。
 ///
 /// 「上阵」只改操控归属与站位，候补成员照样吃经验、照样提供佣兵团技能——

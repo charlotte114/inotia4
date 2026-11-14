@@ -11,7 +11,7 @@ public readonly record struct ResourceAttributes(
     int ManaCostReductionRate);
 
 /// <summary>
-/// 战斗资源（对应 <c>src/domain/combat-resources.ts</c>，整文件）。
+/// 战斗资源（对应原版，整文件）。
 ///
 /// 两件事：恢复脉冲（每 31 个逻辑帧给在场角色回一次生命与魔力），
 /// 以及法力消耗的千分率换算。数值默认值按原版：成员每脉冲回

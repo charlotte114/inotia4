@@ -69,7 +69,7 @@ public interface ICombatThreatPort
 }
 
 /// <summary>
-/// 仇恨系统（对应 <c>src/domain/combat-threat-system.ts</c>，整文件）。
+/// 仇恨系统（对应原版，整文件）。
 ///
 /// 协调已结算效果与敌方账本；动作选择时机、HP 写入、状态节点和时钟由宿主负责。
 /// </summary>

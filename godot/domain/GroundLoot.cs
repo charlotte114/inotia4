@@ -8,7 +8,7 @@ using Inotia4.Domain.Character;
 namespace Inotia4.Domain;
 
 /// <summary>
-/// 地面掉落库，逐条照搬 <c>src/domain/ground-loot.ts</c>：掉落按图索引、每图 64 件封顶
+/// 地面掉落库，逐条照搬：掉落按图索引、每图 64 件封顶
 /// 淘汰最旧、飞行状态按帧推进、附近 12px 拾取与剧情接管前的全拾。
 /// 存档快照随 <c>SessionState.groundLoot</c> 走，跨切图与重启保留。
 /// </summary>

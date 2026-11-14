@@ -7,10 +7,10 @@ using Inotia4.Domain.Audio;
 namespace Inotia4.Application;
 
 /// <summary>
-/// 音频播放层。对应 <c>src/application/game-audio.ts</c> 的 <c>GameAudio</c>：
+/// 音频播放层。对应原版的 <c>GameAudio</c>：
 /// 音乐与环境音各占一条循环轨，音效按需解码、播放后即弃；两条开关各自管一条轨。
 ///
-/// 与原版（Phaser SoundManager + 加载队列）的差别只在实现：
+/// 与原版（原版 SoundManager + 加载队列）的差别只在实现：
 /// <list type="bullet">
 /// <item>Godot 的 <c>AudioStreamMP3</c> 直接从磁盘读，没有「解码进缓存」这一步，
 ///   所以原版那套 <c>cache.audio</c>／<c>retainedMusic</c>／<c>failedUntil</c> 缓存策略在这里没有对象，
@@ -279,7 +279,7 @@ public sealed class GameAudio
 
     /// <summary>
     /// 解码一个音频文件。<c>.mp3</c> 走 <see cref="AudioStreamMP3"/>，其余按 WAV 处理。
-    /// 解码结果按路径缓存——原版也有同样的缓存（Phaser 的 audio cache）。
+    /// 解码结果按路径缓存——原版也有同样的缓存（原版的 audio cache）。
     /// </summary>
     private AudioStream? Decode(string path, bool loop = false)
     {

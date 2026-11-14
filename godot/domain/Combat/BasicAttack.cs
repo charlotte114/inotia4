@@ -23,7 +23,7 @@ public sealed record BasicAttackStrike
 
 /// <summary>
 /// 一名角色的普攻绑定：规则取自哪份配置、四个方向各用哪段素材。
-/// 对应 <c>src/domain/battle.ts</c> 的 <c>BasicAttackBinding</c>（职业与敌人都带一份）。
+/// 对应原版的 <c>BasicAttackBinding</c>（职业与敌人都带一份）。
 /// </summary>
 public sealed class BasicAttackBinding
 {
@@ -37,7 +37,7 @@ public sealed class BasicAttackBinding
 
 /// <summary>
 /// 装配时解析出的普攻：规则、角色动画，以及按方向展开的逻辑帧序列。
-/// 对应 <c>src/domain/battle.ts</c> 的 <c>ResolvedBasicAttack</c>。
+/// 对应原版的 <c>ResolvedBasicAttack</c>。
 /// </summary>
 public sealed class ResolvedBasicAttack : IApproachProfile
 {
@@ -75,7 +75,7 @@ public sealed class ResolvedBasicAttack : IApproachProfile
 }
 
 /// <summary>
-/// 普攻规则（原版 <c>src/domain/basic-attack.ts</c>，整文件）。
+/// 普攻规则（原版，整文件）。
 ///
 /// 这一层只管「多近能打、打谁、第几帧出手、素材帧怎么取」，不碰伤害数值
 /// （伤害仍由 <see cref="HitResolver"/> 按面板属性结算）也不碰时钟

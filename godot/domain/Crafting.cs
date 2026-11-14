@@ -118,7 +118,7 @@ public sealed class CraftingError(string notice) : Exception("无法进行合成
 public sealed record CraftingQuote(string Tier, string Target, int Revision, int Cost);
 
 /// <summary>
-/// 装备合成，对应原版 <c>crafting.ts</c> 的 <c>EquipmentCrafting</c>。
+/// 装备合成，对应原版的 <c>EquipmentCrafting</c>。
 ///
 /// 流程是「先核对 → 出报价 → 确认时再核对 → 一次性提交」：报价里记着背包版本，
 /// 提交时版本变了就作废，免得玩家在说明面板改过装备还按旧价合成。

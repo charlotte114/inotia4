@@ -63,7 +63,7 @@ public sealed class EffectDirections
 }
 
 /// <summary>
-/// 一份普攻规则（原版 <c>BasicAttackDefinition</c>，见 <c>src/domain/battle.ts</c>）。
+/// 一份普攻规则（原版 <c>BasicAttackDefinition</c>，见）。
 ///
 /// 伤害（<see cref="Damage"/>）与派发（<see cref="Dispatch"/>）按原始 JSON 留着不动：
 /// 伤害公式属于战斗结算那一轮，现在仍由 <see cref="HitResolver"/> 按面板属性算。

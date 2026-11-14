@@ -30,7 +30,7 @@ public partial class Main : Node
         var args = OS.GetCmdlineUserArgs();
 
         // --validatecontent：把内容全量读一遍再跑关系校验，跑完就退。原版对应的是构建期的
-        // `npm run validate:content`，运行时按需加载几个大包，不该为校验买单。
+        // 构建期的全量校验会跑，运行时按需加载几个大包，不该为校验买单。
         if (Array.IndexOf(args, "--validatecontent") >= 0)
         {
             RunContentValidation();

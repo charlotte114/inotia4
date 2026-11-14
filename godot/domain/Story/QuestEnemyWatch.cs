@@ -6,7 +6,7 @@ using Inotia4.Domain.World;
 namespace Inotia4.Domain.Story;
 
 /// <summary>
-/// 汇总当前进行中任务需要的敌人（原版 <c>src/domain/quest-enemies.ts</c>）：
+/// 汇总当前进行中任务需要的敌人（原版）：
 /// <list type="bullet">
 /// <item>击杀目标；</item>
 /// <item>削弱／转化目标（<c>targetChanges</c>）；</item>

@@ -62,11 +62,11 @@ public sealed record SkillPanelContext(
 }
 
 /// <summary>
-/// 技能页。版面照 <c>src/ui/story-ui.ts</c> 的 <c>renderSkills</c> 系列：
+/// 技能页。版面照 的 <c>renderSkills</c> 系列：
 /// 左栏是队伍列与三列技能格（可滚动），右栏是技能点数标题带与说明区，
 /// 两栏之间竖排三个分区页签；说明区底部是「学习」「快捷键」两枚菜单按钮。
 ///
-/// 与原版（Phaser 图集 + 容器树）的差别只在画法：这里用 Godot 控件贴同一批 PNG。
+/// 与原版（原版 图集 + 容器树）的差别只在画法：这里用 Godot 控件贴同一批 PNG。
 /// 坐标、绘制次序、按钮落点、文字的取色全部照原版。
 /// </summary>
 public partial class SkillPanel : Control

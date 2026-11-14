@@ -7,9 +7,9 @@ using Inotia4.Domain.Ui;
 namespace Inotia4.Ui;
 
 /// <summary>
-/// 人物头顶的血蓝双条（原版 <c>rendering/overhead-status.ts</c>）。
+/// 人物头顶的血蓝双条（原版）。
 ///
-/// 原版把这块挂在角色的 Phaser 容器里，所以它天然跟着人物走、跟着镜头缩放；
+/// 原版把这块挂在角色的 原版 容器里，所以它天然跟着人物走、跟着镜头缩放；
 /// Godot 这边同样挂成角色节点的子节点，位置取内容里的 <c>headAnchor</c>
 /// （相对脚点、y 为负），整块不再需要每帧对世界坐标。
 ///

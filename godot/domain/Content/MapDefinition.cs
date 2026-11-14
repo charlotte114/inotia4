@@ -72,7 +72,7 @@ public sealed class MapDefinition
 }
 
 /// <summary>
-/// 一个任务物品生成点（原版 <c>content.ts</c> 的 <c>QuestItemSpawn</c>）。
+/// 一个任务物品生成点（原版的 <c>QuestItemSpawn</c>）。
 /// <see cref="RespawnFrames"/> 为 0 表示一次性：捡走就不再出现。
 /// </summary>
 public sealed class QuestItemSpawn
@@ -93,7 +93,7 @@ public sealed class QuestItemSpawn
 }
 
 /// <summary>
-/// 一个刷怪点（原版 <c>content.ts</c> 的 <c>EnemySpawn</c>）。<see cref="Id"/> 是稳定身份，
+/// 一个刷怪点（原版的 <c>EnemySpawn</c>）。<see cref="Id"/> 是稳定身份，
 /// 名册、存档里的血魔与死亡计时都按它记。
 /// </summary>
 public sealed class EnemySpawn

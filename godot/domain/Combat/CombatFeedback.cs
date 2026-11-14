@@ -6,7 +6,7 @@ using System.Text.Json.Serialization;
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 命中反馈的定义（原版 <c>src/domain/combat-feedback.ts</c> 的 <c>CombatFeedbackDefinition</c>）。
+/// 命中反馈的定义（原版的 <c>CombatFeedbackDefinition</c>）。
 /// 它描述「打中一下要画什么」：伤害数字的五组素材、普通／技能／暴击三种冲击、
 /// 暴击光环与爆闪、落空特效，以及震屏的逐帧偏移。
 /// </summary>
@@ -116,7 +116,7 @@ public sealed record CombatFeedbackSelection(
 public readonly record struct DamageDigitSpec(int Digit, float X, float Y, int DelayMs, int HoldFrames);
 
 /// <summary>
-/// 命中反馈的纯逻辑（原版 <c>src/domain/combat-feedback.ts</c>，整文件）。
+/// 命中反馈的纯逻辑（原版，整文件）。
 ///
 /// 这里只回答「该画什么」：数字用哪一组、冲击放哪一个、要不要震屏。
 /// 真正画出来、放声音的那一层在场景里，随机源由调用方传进来——

@@ -393,7 +393,7 @@ public partial class StoryStage : Node2D
     }
 
     /// <summary>
-    /// world-object：只改舞台快照，不写世界状态（原版 <c>story-scene.ts</c> 的同名分支）。
+    /// world-object：只改舞台快照，不写世界状态（原版的 同名分支）。
     ///
     /// 正式世界的物件由节点命令里的 <c>world:place</c> 登记；这里的 <c>world-object</c>
     /// 是演出期间在舞台上摆／撤的物件，收尾时按舞台快照提交回去。

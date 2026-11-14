@@ -8,7 +8,7 @@ namespace Inotia4.Domain.Character;
 /// <summary>
 /// 稀有度档位与品级抽样。原版地面随机装备走 <c>GenerateGrade(0)</c>：先按稀有度权重选档，
 /// 再在该档的品级里按 <c>ITEMGRADEBASE</c> 的档内权重抽；两层权重都来自原版表。
-/// 对应参照原型 <c>domain/equipment-grade.ts</c>。
+/// 对应原版。
 /// </summary>
 public sealed class GradeProfile
 {

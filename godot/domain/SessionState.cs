@@ -8,10 +8,10 @@ using Inotia4.Domain.World;
 namespace Inotia4.Domain;
 
 /// <summary>
-/// 会话状态的存档快照，对应原版 <c>SessionState</c>（<c>session.ts</c>）。
+/// 会话状态的存档快照，对应原版 <c>SessionState</c>。
 ///
 /// 原版的这份状态装着整局游戏：任务簿、剧情世界、剧本运行时、奖励收据、敌人状态、
-/// 恢复道具、战斗时钟……这里只收 Godot 版已经迁移的子系统——没有的子系统
+/// 恢复道具、战斗时钟……这里只收已经接上的子系统——没接的子系统
 /// （runtime / receipts / factSequences / frenzyAnimations / partyItemChance / trackedQuest）缺席，
 /// 等那些系统搬进来再补字段。字段名与原版一致，方便将来逐字对齐存档 JSON。
 /// </summary>
@@ -96,7 +96,7 @@ public sealed class SessionState
     public StoryWorldSnapshot? StoryWorld { get; set; }
 
     /// <summary>
-    /// 剧情事件进度（开演过 / 播完过的 id）。原版在运行时快照里（<c>story-runtime.ts</c> 的
+    /// 剧情事件进度（开演过 / 播完过的 id）。原版在运行时快照里（ 的
     /// <c>eventStatus</c>），Godot 版没有运行时对象，单独存一档；旧档没有这个字段就按空表处理。
     /// </summary>
     public StoryEventState? StoryEvents { get; set; }

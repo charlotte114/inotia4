@@ -5,7 +5,7 @@ using Inotia4.Domain.Story;
 namespace Inotia4.Domain.World;
 
 /// <summary>
-/// 一个世界刷怪点（原版 <c>world-enemies.ts</c> 的 <c>WorldSpawn</c>＝
+/// 一个世界刷怪点（原版的 <c>WorldSpawn</c>＝
 /// <c>EnemySpawn | CampaignEnemyPlacement</c>）。地图自带的、剧情摆的、宝箱怪都归成这一种。
 /// </summary>
 public sealed record WorldSpawn(
@@ -103,7 +103,7 @@ public sealed record MapSpawnSelectionOptions(
     IReadOnlySet<string>? QuestEnemies = null,
     Func<WorldSpawn, bool>? Spawnable = null);
 
-/// <summary>档位选择与名册（原版 <c>src/domain/world-enemies.ts</c>）。</summary>
+/// <summary>档位选择与名册（原版）。</summary>
 public static class WorldEnemyRules
 {
     /// <summary>本图出现过的档位等级，升序。</summary>

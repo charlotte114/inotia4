@@ -49,7 +49,7 @@ public sealed record StoryCommitResult(
     string? CompletionFlag);
 
 /// <summary>
-/// 收尾提交规则（原版 <c>src/domain/story-commit.ts</c> 的 <c>storyCommitCommands</c>）。
+/// 收尾提交规则（原版的 <c>storyCommitCommands</c>）。
 ///
 /// 节点命令里已经有一条 <c>place</c> 的对象，演出期间可能被挪动过。收尾要做四件事：
 /// <list type="number">

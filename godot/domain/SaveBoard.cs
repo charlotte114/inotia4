@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Inotia4.Domain;
 
 /// <summary>
-/// 存档槽版面与行数据的纯逻辑，逐条照搬 <c>src/ui/phaser/save-board.ts</c>。
+/// 存档槽版面与行数据的纯逻辑，逐条照搬。
 /// 原版 <c>Scene_Init_POPUP_SC_SAVESLOT @0x1eae4c</c> 的实测几何：
 /// 面板 668×530 居中、三个槽按钮 634×150、行距 166、面板内缩 17；行框是 668×184 的图
 /// （图组 88 项 0），画在槽按钮左上角 −17，所以 184 高的图里可见的框正好落在 150 高的

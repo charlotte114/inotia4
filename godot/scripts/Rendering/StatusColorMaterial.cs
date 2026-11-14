@@ -4,9 +4,9 @@ using Inotia4.Domain.Combat;
 namespace Inotia4.Rendering;
 
 /// <summary>
-/// 增益着色用的材质（对应原版 <c>src/rendering/status-color.ts</c> 的 <c>StatusColorRenderer</c>）。
+/// 增益着色用的材质（对应原版的 <c>StatusColorRenderer</c>）。
 ///
-/// 原版给每个角色图层挂一个 Phaser 的颜色矩阵滤镜。Godot 这边没有现成的颜色矩阵滤镜，
+/// 原版给每个角色图层挂一个 颜色矩阵滤镜。Godot 这边没有现成的颜色矩阵滤镜，
 /// 所以写成一段 <c>canvas_item</c> 着色器：把矩阵的三行系数与偏移当 uniform 传进去。
 ///
 /// 着色器同时承担混合方式：<c>render_mode</c> 按这一层的混合挑

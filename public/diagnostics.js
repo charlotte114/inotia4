@@ -1,4 +1,4 @@
-/* 在游戏模块之前安装，诊断发送不依赖 Phaser 的帧循环。 */
+/* 在游戏模块之前安装，诊断发送不依赖游戏的帧循环。 */
 (() => {
   if (window.storyDiagnostics) return;
   const storageKey = 'inotia4.diagnostics.pending.v1';

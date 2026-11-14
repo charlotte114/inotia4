@@ -1,7 +1,7 @@
 namespace Inotia4.Domain.Ui;
 
 /// <summary>
-/// 技能页的版面。数值全部来自 <c>src/ui/story-ui.ts</c> 的 <c>renderSkills</c> 与
+/// 技能页的版面。数值全部来自 的 <c>renderSkills</c> 与
 /// <c>renderSkillDirectory</c>／<c>renderSkillAi</c>／<c>renderSkillSettings</c>；
 /// 都是相对内容块 (32,172) 的坐标，与背包页、商店页同一套口径。
 ///

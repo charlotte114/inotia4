@@ -9,7 +9,7 @@ using static Inotia4.Domain.Content.ContentShape;
 namespace Inotia4.Domain.Content;
 
 /// <summary>
-/// <c>world.json</c> 与地图文件的形状校验，逐条对照 <c>src/application/content-validation.ts</c>
+/// <c>world.json</c> 与地图文件的形状校验，逐条对照原版
 /// 的 <c>world</c>／<c>map</c>／<c>actor</c>／<c>clip</c>／<c>effectClip</c> 这几张表，
 /// 外加 <c>parseWorld</c>／<c>parseMap</c> 里那几项数值与尺幅检查。
 ///

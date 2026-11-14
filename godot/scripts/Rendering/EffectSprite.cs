@@ -9,9 +9,9 @@ namespace Inotia4.Rendering;
 
 /// <summary>
 /// 特效渲染器：把一个 <see cref="EffectClip"/> 播成一串动画层，播完自己销毁。
-/// 对应 <c>src/rendering/effects.ts</c> 的 <c>createEffect</c>／<c>setEffectClip</c>。
+/// 对应原版的 <c>createEffect</c>／<c>setEffectClip</c>。
 ///
-/// 与原版（Phaser 图集 + 动画管理器）的差别只在画法：这里的素材是横向片带，
+/// 与原版（原版 图集 + 动画管理器）的差别只在画法：这里的素材是横向片带，
 /// 每帧切一张 <see cref="AtlasTexture"/>，按 <c>frameRate</c> 推进；
 /// 层与层的混合方式照 <see cref="EffectColors.LayerDrawOf"/> 的判断，
 /// <c>backdrop</c> 层按最接近的相加／正片叠底画（与 TS 同口径，findings/56）。
@@ -123,7 +123,7 @@ public partial class EffectSprite : Node2D
 
     /// <summary>
     /// 混合方式到 Godot 材质的映射，与人物图层共用一张表
-    /// （原版 <c>blend-modes.ts</c> 也是人物、景物与特效共用）。
+    /// （原版也是人物、景物与特效共用）。
     ///
     /// 特效精灵一律按「一次性」取材质：<c>screen</c> 层退回加法近似而不读屏。
     /// 读屏着色器的屏幕拷贝在频繁增删的精灵上不稳（#61／#77 两次实测），

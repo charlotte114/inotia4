@@ -10,7 +10,7 @@ using static Inotia4.Domain.Content.ContentShape;
 namespace Inotia4.Domain.Content;
 
 /// <summary>
-/// <c>campaign.json</c> 的形状校验，逐条对照 <c>src/application/content-validation.ts</c> 的
+/// <c>campaign.json</c> 的形状校验，逐条对照原版的 
 /// <c>campaign</c> 表与它引用的 <c>storyCondition</c>／<c>entity</c>／<c>storyCommand</c>／
 /// <c>worldCommand</c>／<c>nodeExit</c>／<c>presentation</c>／<c>storyPlace</c> 几张表，
 /// 外加 <c>parseCampaign</c> 的结构断言与 <c>validateStoryGraph</c> 的图校验。

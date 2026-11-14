@@ -329,7 +329,7 @@ public sealed class QuestDescriptionTarget
 }
 
 /// <summary>
-/// 削弱／转化目标（原版 <c>campaign.ts</c> 的 <c>QuestTargetChange</c>）：
+/// 削弱／转化目标（原版的 <c>QuestTargetChange</c>）：
 /// 低血量的这只怪会被换成同格可交互的角色，交互后才记目标次数。
 /// </summary>
 public sealed class QuestTargetChange

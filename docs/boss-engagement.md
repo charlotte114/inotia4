@@ -1,7 +1,6 @@
 # Boss 进图主动开战
 
-> **说明（2026-11-10）**：本文写于原型时期，文中的 `npm`／`src/`／`tests/` 路径已随那份原型一起归档
-> （代码在标签 `ts-oracle-final` 上）。**字段定义与玩法规则仍然有效**，Godot 侧的消费入口在
+> **说明**：本文的字段定义与玩法规则有效；Godot 侧的消费入口在
 > `godot/domain/`，改内容后跑 `dotnet run --project godot/tests` 校验。
 
 现有地图中已生成的饥饿的狼首领、骷髅士兵头领，在加载和演出结束、正式战斗恢复后的第一个逻辑帧发现全图队伍并开始追击。攻击仍要求合法站位和既有攻击距离。
@@ -35,17 +34,15 @@
 
 | 可复核入口 | 验证结论 |
 |---|---|
-| `tests/boss-engagement.test.ts` 的两张真实地图与实际 Boss 定义 | 远超普通警戒范围的入口可以发现玩家，沿合法路线接近并出手 |
+| `godot/tests` 回归用例 的两张真实地图与实际 Boss 定义 | 远超普通警戒范围的入口可以发现玩家，沿合法路线接近并出手 |
 | 同文件的世界仇恨适配、距离衰减和嘲讽用例 | 发现与衰减范围一致；不反复增加初始仇恨，不打断现有动作换目标 |
 | 同文件的堵路、隐身、读档、暂停及销毁用例 | 受阻后限频重试，恢复后参战，销毁后旧动作不再命中 |
-| 同文件的等级批次与击败记录、`tests/enemy-content.test.ts` | 标记仅覆盖两个现有 Boss，不改变生成阶段和普通被动怪 |
+| 同文件的等级批次与击败记录、`godot/tests` 回归用例 | 标记仅覆盖两个现有 Boss，不改变生成阶段和普通被动怪 |
 
 运行：
 
 ```bash
-npm test -- tests/boss-engagement.test.ts tests/enemy-content.test.ts tests/enemy-ai.test.ts tests/combat-threat-system.test.ts tests/world-threat.test.ts tests/world-threat-life.test.ts tests/world-enemies.test.ts tests/world-runtime-review.test.ts tests/combat-clock-runtime.test.ts tests/combat-snapshot.test.ts tests/save-game.test.ts tests/saved-game.test.ts tests/saved-game-loader.test.ts tests/friendly-summon-ai.test.ts tests/friendly-summon-world.test.ts
-npm run validate:content
-npm run build
+dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj
 ```
 
-实际画面和战斗观感在游戏入口 https://catgo.online:4002/ 验收。
+实际画面和战斗观感在游戏里验收。

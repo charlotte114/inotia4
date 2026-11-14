@@ -6,7 +6,7 @@ using Inotia4.Domain;
 namespace Inotia4.Ui;
 
 /// <summary>
-/// 一行存档的画法，逐条照搬 <c>src/ui/phaser/save-board.ts</c> 的 <c>drawSaveBoardRow</c>。
+/// 一行存档的画法，逐条照搬原版的 <c>drawSaveBoardRow</c>。
 /// 原版标题页（menu-scene）与游戏内系统页（story-ui）共用这一个函数，这里同样只留一份：
 /// 行框图由调用方给（标题页是 title-menu 的 slot.png，游戏内是 story-interface 的 save-slot），
 /// 版面几何来自 <see cref="SaveBoard"/>。
@@ -32,7 +32,7 @@ internal static class SaveRowView
     /// <summary>右上角那枚删除叉的图（原版存档槽图集 88 的右上角圆钮）。</summary>
     public const string DeleteArt = "assets/ui/title-menu/cancel.png";
 
-    /// <summary>贴图缺失时返回 null 而不是抛异常（Phaser 的 textures.get 对缺图不炸，这里同口径）。</summary>
+    /// <summary>贴图缺失时返回 null 而不是抛异常（原版的 textures.get 对缺图不炸，这里同口径）。</summary>
     private static Texture2D? Safe(Func<string, Texture2D?> texture, string path)
     {
         try

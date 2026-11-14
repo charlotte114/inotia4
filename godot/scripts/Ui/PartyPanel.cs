@@ -31,7 +31,7 @@ public sealed record PartyPanelContext(
 }
 
 /// <summary>
-/// 队伍页。逐条照搬 <c>src/ui/phaser/party-panel.ts</c>：
+/// 队伍页。逐条照搬：
 /// 左侧是主角与剧情伙伴的固定列（52×65 一格）与两页九宫格佣兵名册（127×114 一格），
 /// 右侧 409 宽的详情栏带人物能力／装备／技能目录三个页签；佣兵另有「移出队伍／加入队伍／放逐」
 /// 三枚按钮与放逐确认、技能详情、佣兵团技能三种弹层。
@@ -89,7 +89,7 @@ public partial class PartyPanel : Control
     private Control _canvas = null!;
     private Control _content = null!;
 
-    /// <summary>整屏 65% 黑遮罩（原版 <c>story-ui.ts</c> 的 backdrop，菜单开着时一律显示）。</summary>
+    /// <summary>整屏 65% 黑遮罩（原版的 backdrop，菜单开着时一律显示）。</summary>
     /// <summary>顶部页签栏，单独一层便于每次重画清掉。</summary>
     private Control _tabs = null!;
 

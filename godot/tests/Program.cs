@@ -1516,7 +1516,7 @@ run.Case("world 命令解析：place/remove/visibility/travel 全部落到 sink"
     run.True(executor.Skipped.Contains("world:audio-bgm"), "不认识的 kind 记跳过，不静默");
 });
 
-// ── 背包：逐条对照原项目 tests/bag.test.ts 与 tests/inventory.test.ts ─────────
+// ── 背包：逐条对照原版的背包与物品分类规则 ─────────
 
 static ItemDefinition Def(string name, string category, string? slot = null, bool stackable = true,
     ItemUse? use = null, int level = 1, int sockets = 0, bool enchantable = false, bool locked = false,

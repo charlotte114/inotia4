@@ -8,7 +8,7 @@ using Inotia4.Domain.Story;
 namespace Inotia4.Domain.Content;
 
 /// <summary>
-/// 内容关系校验（原版 <c>src/application/content-validation.ts</c> 里不依赖 shape 解析的那批）。
+/// 内容关系校验（原版 里不依赖 shape 解析的那批）。
 ///
 /// 原版的 <c>shape()</c> 同时干两件事：校验字段形状、把值转成目录对象。Godot 用反序列化
 /// 顶替了解析那半，但「引用的 id 存不存在」这类关系**反序列化管不了**——写错一个技能名、
@@ -502,7 +502,7 @@ public static class ContentValidation
     }
 
     /// <summary>
-    /// 任务与事件的地点（原版 <c>content-relations.ts</c> 的 <c>checkPlace</c>／<c>checkSpot</c>）。
+    /// 任务与事件的地点（原版的 <c>checkPlace</c>／<c>checkSpot</c>）。
     ///
     /// 这些坐标是导出层按原版证据算出来的，运行时用来指路与放触发区域：指到不存在的图、
     /// 或者指到图外，结果就是「任务指引指向一片空白」或「走到那儿什么都不发生」。

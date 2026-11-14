@@ -7,7 +7,7 @@ using Inotia4.Domain.Content;
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 被动技能产出的常驻属性修正。对应 <c>src/domain/passive-skills.ts</c>（整文件）。
+/// 被动技能产出的常驻属性修正。对应原版（整文件）。
 ///
 /// 原版 <c>PassiveModifier</c> 与 <c>AttributeModifier</c> 是同一个形状（属性 + 一次运算），
 /// 这里直接复用后者，免得两套结构各自演化。

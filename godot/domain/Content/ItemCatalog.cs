@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 namespace Inotia4.Domain.Content;
 
 /// <summary>
-/// 物品表，对应 <c>public/content/items.json</c>，与参照原型 <c>domain/items.ts</c> 的
+/// 物品表，对应 <c>public/content/items.json</c>，与原版的 
 /// <c>ItemCatalog</c> 同形。
 ///
 /// 字段按「背包事务要用」的范围解析：装备槽位与职业限制、堆叠与丢弃、用途与奖励、
@@ -203,7 +203,7 @@ public sealed class ItemRegeneration
     [JsonPropertyName("manaRecoveryPerPulse")] public int ManaRecoveryPerPulse { get; init; }
 }
 
-/// <summary>物品用途，对应参照原型 <c>ItemUse</c>。</summary>
+/// <summary>物品用途，对应原版的 <c>ItemUse</c>。</summary>
 public sealed class ItemUse
 {
     /// <summary>十六种之一，见 <see cref="ItemUseRules.Kinds"/>。</summary>

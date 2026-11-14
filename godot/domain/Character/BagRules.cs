@@ -12,7 +12,7 @@ public sealed record DropRoll(bool Sockets = true, EquipmentGradeSeed? Grade = n
 public sealed record EnchantOutcome(int Level, string Message, ItemNotice? Notice = null);
 
 /// <summary>
-/// 背包要向外借的规则。对应参照原型 <c>BagRules</c>：背包本身不懂面板、等级与强化卷轴，
+/// 背包要向外借的规则。对应原版的 <c>BagRules</c>：背包本身不懂面板、等级与强化卷轴，
 /// 这些都由会话注入，背包只负责把物品挪来挪去。
 ///
 /// 默认实现全部返回「没有意见」：<see cref="Initialize"/> 不掷数值、
@@ -64,7 +64,7 @@ public abstract class BagRules
 
 /// <summary>
 /// 真正接上内容的规则：装备数值按「职业 + 物品 + 实例编号」掷定，
-/// 穿脱按人物等级判定。对应参照原型 <c>BattleCharacter</c> 里注入给背包的那一段。
+/// 穿脱按人物等级判定。对应原版的 <c>BattleCharacter</c> 里注入给背包的那一段。
 ///
 /// 面板数值、技能书效果与强化卷轴规则还没搬，因此 <see cref="TargetProblem"/>、
 /// <see cref="ApplyUse"/>、<see cref="Enchant"/> 保持默认——见 PORTING.md 的欠账清单。

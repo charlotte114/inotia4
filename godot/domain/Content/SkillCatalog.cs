@@ -4,7 +4,7 @@ using Inotia4.Domain.Character;
 namespace Inotia4.Domain.Content;
 
 /// <summary>
-/// <c>battle.json</c> 里的技能表与职业表，对应原版 <c>domain/battle.ts</c> 的
+/// <c>battle.json</c> 里的技能表与职业表，对应原版的 
 /// <c>BattleCatalog.skills</c> / <c>BattleCatalog.classes</c>。
 ///
 /// 每门技能的 <c>ranks[].details</c> 是作者态的「标签 + 值」，展示文本要在读取时按

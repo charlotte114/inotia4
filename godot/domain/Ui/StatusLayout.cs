@@ -1,7 +1,7 @@
 namespace Inotia4.Domain.Ui;
 
 /// <summary>
-/// 人物页的版面，逐条照 <c>src/ui/story-ui.ts</c> 的 <c>renderStatus</c>。
+/// 人物页的版面，逐条照 的 <c>renderStatus</c>。
 ///
 /// 左框只有图框，四角 41×41 画在框外 2 像素处，立绘 252×271 在 (95,10)；
 /// 右上是属性栏（总览宽 224、加点时 409），右下是战斗数值栏（722 起、224 宽）。

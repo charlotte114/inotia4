@@ -4,7 +4,7 @@ using Inotia4.Domain.World;
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 扰乱被动的候选选取（原版 <c>src/domain/disturbance.ts</c>，整文件）。
+/// 扰乱被动的候选选取（原版，整文件）。
 /// </summary>
 public static class Disturbance
 {

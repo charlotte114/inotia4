@@ -29,7 +29,7 @@ public enum BagActionKind
 public sealed record BagMenuAction(string Label, BagActionKind Kind, string? Slot = null, bool Disabled = false);
 
 /// <summary>
-/// 说明面板底部的动作菜单，逐条照搬 <c>src/ui/story-ui.ts</c> 的 <c>bagMenu</c>：
+/// 说明面板底部的动作菜单，逐条照搬原版的 <c>bagMenu</c>：
 /// 穿着的只给「卸下」；背包里的先想空槽，再想唯一可穿槽，多个可穿槽就每个给一个「替换X」；
 /// 然后是使用、快捷键、丢弃。这些「菜单里出现什么」的规矩不该由画面层各写一份。
 /// </summary>

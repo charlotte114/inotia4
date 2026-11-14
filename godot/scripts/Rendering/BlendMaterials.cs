@@ -4,10 +4,10 @@ using Godot;
 namespace Inotia4.Rendering;
 
 /// <summary>
-/// 混合方式到 Godot 材质的映射（原版 <c>src/rendering/blend-modes.ts</c> 的 <c>blendModeOf</c>）。
+/// 混合方式到 Godot 材质的映射（原版的 <c>blendModeOf</c>）。
 ///
 /// 原版把人物图层、场景物件与特效都交给同一张表：
-/// <c>normal</c>／<c>multiply</c>／<c>screen</c>／<c>add</c> 各对应一个 Phaser 混合模式，
+/// <c>normal</c>／<c>multiply</c>／<c>screen</c>／<c>add</c> 各对应一个 原版 混合模式，
 /// <c>color-dodge</c> 没有对应，原版直接报错（它走各自的合成路径）。
 ///
 /// Godot 的 <see cref="CanvasItemMaterial"/> 有 <c>Add</c> 与 <c>Mul</c>，但没有 <c>Screen</c>。

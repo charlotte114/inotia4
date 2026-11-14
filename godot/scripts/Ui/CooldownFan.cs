@@ -4,7 +4,7 @@ using Godot;
 namespace Inotia4.Ui;
 
 /// <summary>
-/// 快捷位的冷却扇形。对应原版 <c>ui/phaser/action-controls.ts</c> 的 <c>paintFan</c>：
+/// 快捷位的冷却扇形。对应原版的 <c>paintFan</c>：
 /// 剩余时间画成一块深色扇形，随时间顺时针收掉，剩 0 时整块消失。
 ///
 /// 半径跟图标走（技能 75／物品 64 的一半，由调用方给），所以技能格与物品格的扇形

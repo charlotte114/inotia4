@@ -3,7 +3,7 @@ using Inotia4.Domain.World;
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 技能触发项（cue）的选人：从 <c>src/domain/combat.ts</c> 的 <c>resolveCueTargets</c>
+/// 技能触发项（cue）的选人：从 的 <c>resolveCueTargets</c>
 /// 与 <c>resolveTargetArea</c> 逐条搬过来。原版把这两个函数放在控制器文件里，
 /// 这里单独成文件，方便判断「选人」这一层不依赖控制器状态。
 /// </summary>

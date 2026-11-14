@@ -34,10 +34,10 @@ namespace Inotia4.Scenes;
 /// </summary>
 public partial class WorldScene : Node2D
 {
-    /// <summary>与参照原型 <c>PLAYER_MOVE_SPEED</c> 一致：每逻辑帧 8 像素，60 帧即 133.3 像素／秒。</summary>
+    /// <summary>与原版的 <c>PLAYER_MOVE_SPEED</c> 一致：每逻辑帧 8 像素，60 帧即 133.3 像素／秒。</summary>
     private const float PlayerSpeed = 8f * 1000f / 60f;
 
-    /// <summary>参照原型地图镜头倍率，视野约 20×13 格。</summary>
+    /// <summary>原版地图镜头倍率，视野约 20×13 格。</summary>
     private const float CameraZoom = 3f;
 
     /// <summary>剧情起点：campaign.json 的 start 节点。</summary>
@@ -54,7 +54,7 @@ public partial class WorldScene : Node2D
 
     private static readonly Vec2 StartPosition = new(120f, 312f);
 
-    /// <summary>脚点判定半径，与参照原型 <c>PLAYER_RADIUS</c> 一致。</summary>
+    /// <summary>脚点判定半径，与原版的 <c>PLAYER_RADIUS</c> 一致。</summary>
     private const float FootRadius = 8f;
 
     /// <summary>从出口进来后，要离开落点这么远，出口才重新生效。</summary>
@@ -107,7 +107,7 @@ public partial class WorldScene : Node2D
     private Inotia4.Rendering.GroundLootView _groundLootView = null!;
     private int _groundLootRevision = -1;
 
-    /// <summary>收集者头顶的拾取飘字（原版 <c>rendering/pickup-messages.ts</c>）；随地图销毁，换图即清。</summary>
+    /// <summary>收集者头顶的拾取飘字（原版）；随地图销毁，换图即清。</summary>
     private Inotia4.Rendering.PickupMessages _pickupMessages = null!;
     private ActionControls _actionControls = null!;
     private ControlLayoutPreferences? _controlLayout;
@@ -497,7 +497,7 @@ public partial class WorldScene : Node2D
 
     /// <summary>
     /// 剧情正常交还操作权后，把被剧情障碍或战斗留在远处的佣兵、友方召唤物收拢到主角身边
-    /// （原版 <c>world-combat.ts</c> 的 <c>settleFriendlyUnitsAroundHero</c>）。
+    /// （原版的 <c>settleFriendlyUnitsAroundHero</c>）。
     ///
     /// 只动「离得远」或「当前站位站不住」的单位：正在出手、正在追敌、待结算阵亡的一概不碰。
     /// 取消演出、换图、回滚和开菜单本来就走各自的快照／落位路径，这里不重复移动。
@@ -758,7 +758,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 隐身表现（原版 <c>character-visibility.ts</c> 的 <c>setCharacterStealth</c>）：
+    /// 隐身表现（原版的 <c>setCharacterStealth</c>）：
     /// 带「stealthed」状态的人物半透明。原版每个逻辑帧按当前状态同步一次，这里照做。
     /// </summary>
     private void SyncStealthVisuals()
@@ -1387,7 +1387,7 @@ public partial class WorldScene : Node2D
     /// <summary>存档槽（原版 <c>app.saves</c>）：手动槽与唯一的自动槽都落 <c>user://saves/</c>。</summary>
     private SaveSlots _saveSlots = null!;
 
-    /// <summary>自动存档（原版 <c>main.ts</c> 的 <c>autoSaver</c>）：四种触发合并低频写入。</summary>
+    /// <summary>自动存档（原版的 <c>autoSaver</c>）：四种触发合并低频写入。</summary>
     private AutoSaver _autoSaver = null!;
 
     /// <summary>系统页与存读档（原版 <c>story-ui</c> 的 system／save／load 三页）。</summary>
@@ -1505,7 +1505,7 @@ public partial class WorldScene : Node2D
     private string? CloseAsset => _loader.Interface.Assets.GetValueOrDefault("close");
     private CanvasLayer _hudLayer = null!;
 
-    /// <summary>屏幕顶部中间的地名／对象名条（原版 <c>name-banner.ts</c>）。</summary>
+    /// <summary>屏幕顶部中间的地名／对象名条（原版）。</summary>
     private Inotia4.Ui.NameBanner? _nameBanner;
 
     /// <summary>本图摆出来的 NPC。交互目标与剧情演员借用都从这里找。</summary>
@@ -2780,7 +2780,7 @@ public partial class WorldScene : Node2D
 
     /// <summary>
     /// 无头验证界面音效的派发：原版所有按钮都经 <c>v.button</c> 先 emit <c>UI_EVENTS.select</c>，
-    /// 由 <c>main.ts</c> 的总线统一出声；这里按存档行（主行＝存档、行内「删除」）核对
+    /// 由 的总线统一出声；这里按存档行（主行＝存档、行内「删除」）核对
     /// 那一声真的发出去了，顺带确认内容里确实有这个音效。
     /// </summary>
     private async void BeginSoundCheck()
@@ -6268,7 +6268,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 多层人物片段自检（原版 <c>characters.ts</c> 的图层容器）：
+    /// 多层人物片段自检（原版的 图层容器）：
     /// 挑几只层数大于一的怪，确认每层都建出来、帧号同步、混合方式按内容来。
     /// </summary>
     /// <summary>
@@ -6812,7 +6812,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// world-object 自检（原版 <c>story-scene.ts</c> 的同名分支）：
+    /// world-object 自检（原版的 同名分支）：
     /// 同一个 actor 连摆多个物件，确认台上是多个独立实例（不是同一个节点换位置），
     /// 别名指向最后一个摆上去的那个，并且物件没有写进正式世界。
     /// </summary>
@@ -10789,7 +10789,7 @@ public partial class WorldScene : Node2D
     /// 冷却不再是场景里的固定毫秒数——节奏由普攻规则的有效周期帧数与攻速决定。
     /// </summary>
     /// <summary>
-    /// 站定就接下一击（原版 <c>world-scene.ts</c> 的 <c>autoAttack.next(...)</c> 一段）。
+    /// 站定就接下一击（原版的 <c>autoAttack.next(...)</c> 一段）。
     ///
     /// 原版是「摇杆为空 且 动作回到 idle 且 还选着目标」就再发起一次默认攻击；
     /// 这版多了三条自动走位通道（点地寻路、战斗追近、托管跟随），正在走的时候
@@ -14248,7 +14248,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 一次击杀的掉落结算，对照原版 <c>world-combat.ts</c> 的击败分支：
+    /// 一次击杀的掉落结算，对照原版的 击败分支：
     /// 景物怪按容器等级只掷一次；普通怪按名册存活成员逐个结算（连击落点 0/5/−5），
     /// Boss 首杀走保底，成员保底计数按等级窗口记账；任务掉落共享、每次最多一件。
     /// </summary>
@@ -14702,7 +14702,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 把这张图上的角色摆出来。三步照原版 <c>scene-visit.ts</c>：
+    /// 把这张图上的角色摆出来。三步照原版：
     /// ① 静态摆放掷出现判定（<c>rollPlacement</c>），被当前有效剧情摆放顶掉的先剔掉；
     /// ② 加上当前条件成立的剧情摆放（<c>campaign.placements</c>）；
     /// ③ 交给剧情世界投影（<c>storyWorld.projectEntities</c>）——谁在哪、谁被撤下、
@@ -14837,7 +14837,7 @@ public partial class WorldScene : Node2D
             : authored.Actor == entity.Actor;
 
     /// <summary>
-    /// 这个人物该不该画（原版 <c>scene-visit.ts</c> 里那条 visible 组合判定）：
+    /// 这个人物该不该画（原版 里那条 visible 组合判定）：
     /// 剧情可见性、本图在场标记，以及「开过的一次性宝箱不再出现」。
     /// </summary>
     private bool IsEntityVisible(MapEntity entity, ActorDefinition definition, bool oneTime) =>
@@ -15123,7 +15123,7 @@ public partial class WorldScene : Node2D
     // ── 宝箱 ──────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// 开箱，对照原版 <c>world-scene.ts</c> 的 <c>openChest</c>：距离要够得着（矩形间隙档），
+    /// 开箱，对照原版的 <c>openChest</c>：距离要够得着（矩形间隙档），
     /// 掉落按地图的宝箱等级掷一次（<c>chestLevel</c> → <c>lootLevel</c> → 1 级），
     /// 保底加成按「宝箱档位」记账，开箱怪随记录一起出场，箱子 600 毫秒淡出后隐藏。
     /// 一次性宝箱（剧情摆放）开过之后跨地图访问都不再出现。

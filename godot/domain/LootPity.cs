@@ -7,7 +7,7 @@ namespace Inotia4.Domain;
 /// <summary>
 /// 温和保底：连续没有出装备/稀有以上时，下一次的概率逐步提高，直到上限。
 /// 不做「固定次数必出」，也不改变槽位的基础概率；计数按成员、按存档保存。
-/// 逐条照搬 <c>src/domain/loot-pity.ts</c>。
+/// 逐条照搬。
 /// </summary>
 public sealed class LootPity
 {

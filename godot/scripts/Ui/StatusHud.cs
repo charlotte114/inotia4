@@ -13,7 +13,7 @@ public sealed record StatusMemberValues(int Level, int Health, int MaxHealth, in
     int Experience, int NextLevelExperience);
 
 /// <summary>
-/// 世界内状态 HUD（原版 <c>ui/phaser/status-hud.ts</c>）：右上主角大面板 + 其余成员的
+/// 世界内状态 HUD（原版）：右上主角大面板 + 其余成员的
 /// 队友面板，以及顶部正中的目标窗（怪物名 + 血槽）。点队友面板切换操控者
 /// （原版 onSelect → world-combat.switchControl）；大面板点击只找回焦点。
 /// 状态图标（buffIcons）未迁，见 PORTING.md。

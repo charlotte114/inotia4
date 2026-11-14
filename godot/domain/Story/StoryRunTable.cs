@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace Inotia4.Domain.Story;
 
-/// <summary>一次剧情运行的状态（原版 <c>story-runtime.ts</c> 的 <c>StoryRun.status</c>）。</summary>
+/// <summary>一次剧情运行的状态（原版的 <c>StoryRun.status</c>）。</summary>
 public enum StoryRunStatus
 {
     /// <summary>正在演，播放器拿着它推进。</summary>

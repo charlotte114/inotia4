@@ -35,7 +35,7 @@ public sealed record ActionControlsHandlers(Action Attack, Action<string> Item, 
 
 /// <summary>
 /// 操作区 HUD：右下角普攻大钮、六格快捷位与换组钮。对应原版
-/// <c>src/ui/phaser/action-controls.ts</c>（皮肤与几何数值逐项照搬）。
+///（皮肤与几何数值逐项照搬）。
 ///
 /// 键位（默认位置与玩家拖过的覆盖项）走域层 <see cref="ControlLayoutResolver"/>，
 /// 偏好存档在 <see cref="ControlLayoutPreferences"/>。

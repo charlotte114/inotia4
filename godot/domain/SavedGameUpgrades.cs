@@ -7,7 +7,7 @@ using Inotia4.Domain.Character;
 namespace Inotia4.Domain;
 
 /// <summary>
-/// 旧存档升级链，对应原版 <c>application/saved-game.ts</c> 的 <c>SAVE_UPGRADES</c>。
+/// 旧存档升级链，对应原版的 <c>SAVE_UPGRADES</c>。
 ///
 /// 33 → 34 时剧情运行时从 1 升到 2；旧舞台快照没有新版演出需要的场景和绑定，丢弃舞台
 /// 让剧情从当前节点继续，其余进度原样保留。——运行时与舞台快照在 Godot 版会话里不存在

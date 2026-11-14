@@ -48,7 +48,7 @@ public sealed class PathResult
 }
 
 /// <summary>
-/// 八邻接 A*，带节点预算。和参照原型 <c>domain/pathfinding.ts</c> 逐条对应：
+/// 八邻接 A*，带节点预算。和原版 逐条对应：
 /// 每步只展开有限个节点，预算用完返回 <see cref="PathStatus.Pending"/>，
 /// 调用方下一帧接着推进——**不能把预算耗尽当成无路**。
 /// </summary>

@@ -5,7 +5,7 @@ namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 召唤物按主人等级派生的属性；未列出的属性沿用召唤物自身的数据。
-/// 对照 <c>src/domain/summon-stats.ts</c>（整文件）。
+/// 对照原版（整文件）。
 /// </summary>
 public sealed record SummonStats
 {

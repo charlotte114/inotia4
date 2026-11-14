@@ -4,8 +4,8 @@ using Inotia4.Domain.Character;
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 装备对属性的直接贡献（对照 <c>src/domain/equipment-attack-procs.ts</c>、
-/// <c>src/domain/equipment-threat.ts</c> 与 <c>src/domain/dual-wield.ts</c>，三个整文件）。
+/// 装备对属性的直接贡献（对照原版、
+/// 与，三个整文件）。
 ///
 /// 它们都只读「已生成的实例 + 宝石词条」，合并后的钳位由宿主负责。
 /// </summary>
@@ -131,7 +131,7 @@ public static class EquipmentAttributes
 
     /// <summary>
     /// 装备攒出的状态免疫值：睡抗（<c>sleepResistance</c>）与晕抗（<c>stunResistance</c>）两档，
-    /// 其余状态没有对应词条（对照 <c>src/domain/equipment-state-immunity.ts</c>，整文件）。
+    /// 其余状态没有对应词条（对照原版，整文件）。
     /// </summary>
     public static int StateImmunity(IReadOnlyList<ItemInstance> equipped, string state)
     {
@@ -156,7 +156,7 @@ public static class EquipmentAttributes
         return value;
     }
 
-    /// <summary>装备攒出的三项恢复相关词条（对照 <c>src/domain/equipment-recovery.ts</c>，整文件）。</summary>
+    /// <summary>装备攒出的三项恢复相关词条（对照原版，整文件）。</summary>
     public readonly record struct RecoveryModifiers(
         int LifeDrainPerThousand,
         int ManaRecoveryPerPulse,

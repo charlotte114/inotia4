@@ -20,7 +20,7 @@ public sealed record DialoguePage(string Text, int End)
 }
 
 /// <summary>
-/// 对白分页与逐字进度（原版 <c>src/ui/dialogue-text.ts</c> + <c>text-markup.ts</c> 的 <c>visibleIndex</c>
+/// 对白分页与逐字进度（原版 + 的 <c>visibleIndex</c>
 /// 与 <c>typedIndex</c>）。
 /// <para>
 /// 分页按**可见字符**计量：<c>$A</c>..<c>$Y</c>／<c>$B</c>／<c>&amp;C</c> 这些控制码零宽，既不占行宽

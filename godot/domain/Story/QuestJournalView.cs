@@ -5,7 +5,7 @@ using System.Linq;
 namespace Inotia4.Domain.Story;
 
 /// <summary>
-/// 任务日志的只读视图，对应原版 <c>domain/quest-journal.ts</c>：
+/// 任务日志的只读视图，对应原版：
 /// 把运行中的任务按内容里的任务组分组、排序，并生成详情正文。
 /// 只负责阅读，不改变任务簿里的任何状态。
 /// </summary>

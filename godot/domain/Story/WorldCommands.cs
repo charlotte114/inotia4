@@ -40,7 +40,7 @@ public readonly record struct WorldPlace(
 /// world 命令解析。与演出项一样是异构 JSON，按 <c>kind</c> 分发；
 /// 不认识的 kind 记进跳过清单，不假装成功。
 ///
-/// 命令形状照原版 <c>StoryWorldCommand</c>（<c>src/domain/story-world.ts</c>）。
+/// 命令形状照原版 <c>StoryWorldCommand</c>。
 /// </summary>
 public static class WorldCommands
 {

@@ -5,7 +5,7 @@ using Godot;
 namespace Inotia4.Rendering;
 
 /// <summary>
-/// 合成出来的外观贴图登记表（对应原版 Phaser 的纹理管理器里那批动态纹理）。
+/// 合成出来的外观贴图登记表（对应原版 原版的纹理管理器里那批动态纹理）。
 ///
 /// 原版的合成外观是往 <c>scene.textures</c> 里注册一张动态纹理，片段的图层只带 key 不带文件；
 /// Godot 这边合成出来的是内存贴图，所以按 key 记在这里，<see cref="CharacterVisual"/> 取图层时

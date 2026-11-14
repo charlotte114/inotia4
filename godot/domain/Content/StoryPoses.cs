@@ -1,7 +1,7 @@
 namespace Inotia4.Domain.Content;
 
 /// <summary>
-/// 剧情姿态名（原版 <c>STORY_POSE_NAMES</c>，见 <c>src/domain/content.ts</c>）。
+/// 剧情姿态名（原版 <c>STORY_POSE_NAMES</c>，见）。
 ///
 /// 名字取自原版 <c>0x17</c> 命令指定的 ACTDATABASE 行号：哭号／巡视／拾取／给予……
 /// 没有名字的按画面形态取。

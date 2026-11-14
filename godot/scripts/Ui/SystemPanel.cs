@@ -44,9 +44,9 @@ public sealed record SystemPanelContext(
 }
 
 /// <summary>
-/// 系统页与其下的存档槽／读取存档页，对照 <c>src/ui/story-ui.ts</c> 的
+/// 系统页与其下的存档槽／读取存档页，对照原版的 
 /// <c>renderSystem</c>／<c>renderSaveSlots</c>／<c>saveRow</c> 与一系列确认弹层。
-/// 存档槽版面照 <c>src/ui/phaser/save-board.ts</c>（几何与行绘制搬进了
+/// 存档槽版面照（几何与行绘制搬进了
 /// <see cref="SaveBoard"/>）：面板 668×530 居中、行框 668×184，面板不画底图，
 /// 界面的样子全来自三张行框图。
 /// </summary>

@@ -8,7 +8,7 @@ using Inotia4.Domain.World;
 namespace Inotia4.Ui;
 
 /// <summary>
-/// 屏幕左下角的移动控制器，逐条对照原版 <c>src/ui/phaser/move-stick.ts</c>：
+/// 屏幕左下角的移动控制器，逐条对照原版：
 /// 经典虚拟摇杆（自由 360°）与符文四向十字按键（严格四向互斥 + 发光反馈）两套视图
 /// 预挂在同一容器里，切换移动方式时只切显隐与热区半径。
 ///

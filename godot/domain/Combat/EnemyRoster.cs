@@ -1,7 +1,7 @@
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 地图上一个敌人实例（原版 <c>battle.ts</c> 的 <c>PlacedEnemy</c>）：
+/// 地图上一个敌人实例（原版的 <c>PlacedEnemy</c>）：
 /// <see cref="Key"/> 是生成点的稳定 id（同图重建靠它认回同一个敌人）。
 /// </summary>
 public sealed class PlacedEnemy
@@ -35,7 +35,7 @@ public sealed class PlacedEnemy
 public sealed record EnemyRosterState(IReadOnlyList<PlacedEnemy> Enemies, int Sequence, int PartySize);
 
 /// <summary>
-/// 管理地图敌人及召唤物的实例状态（原版 <c>src/domain/enemy-roster.ts</c> 的 <c>EnemyRoster</c>）。
+/// 管理地图敌人及召唤物的实例状态（原版的 <c>EnemyRoster</c>）。
 /// 只存身份与血魔，不含外观；外观由场景按 <see cref="PlacedEnemy.Key"/> 对齐。
 /// </summary>
 public class EnemyRoster

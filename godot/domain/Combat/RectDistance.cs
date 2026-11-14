@@ -14,7 +14,7 @@ public interface IPlacedRect
 }
 
 /// <summary>
-/// 矩形格距（原版 <c>src/domain/rect-distance.ts</c>，整文件）。
+/// 矩形格距（原版，整文件）。
 /// 两轴间隙各自整除 8 后相加，重叠时为 0；返回值是原版格距，不是像素。
 /// </summary>
 public static class RectDistance

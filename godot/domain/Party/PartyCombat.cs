@@ -34,7 +34,7 @@ public sealed class MemberCombatModifierInput
 }
 
 /// <summary>
-/// 队伍战斗修正（对照 <c>src/domain/party-combat.ts</c>，整文件）：
+/// 队伍战斗修正（对照原版，整文件）：
 /// 佣兵团的群体技能按武器、护甲与当前血量折算成属性修正，再与职业被动一起进求值链。
 /// </summary>
 public static class PartyCombat

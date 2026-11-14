@@ -1,6 +1,6 @@
 namespace Inotia4.Domain.Ui;
 
-/// <summary>把金额拆成金／银／铜。对应 <c>src/ui/money-display.ts</c>。</summary>
+/// <summary>把金额拆成金／银／铜。对应原版。</summary>
 public readonly record struct MoneyParts(int Gold, int Silver, int Copper);
 
 public static class MoneyDisplay

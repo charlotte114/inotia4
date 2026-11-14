@@ -8,7 +8,7 @@ using Inotia4.Domain.Ui;
 namespace Inotia4.Ui;
 
 /// <summary>
-/// 键位编辑器，逐条对照原版 <c>src/ui/phaser/control-layout-editor.ts</c>：
+/// 键位编辑器，逐条对照原版：
 /// 把九个可拖的控件画在屏幕上的实际位置，拖动即改键位，松手写入偏好。
 /// 编辑的是独立预览：真正的操作区仍由菜单锁暂停。
 ///

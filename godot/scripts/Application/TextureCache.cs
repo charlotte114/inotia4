@@ -10,7 +10,7 @@ namespace Inotia4.Application;
 ///
 /// 只做「同一张 PNG 解一次」是不够的：切图时旧图的贴图没人释放，走遍全图内存会线性上涨
 /// （实测从 71 张涨到 143 张）。这里让每个使用方先租后还——最后一个租户还完，
-/// 贴图与像素才真正释放。参照原型用 <c>AssetPool</c> / <c>AssetLease</c> 做同一件事。
+/// 贴图与像素才真正释放。原版用 <c>AssetPool</c> / <c>AssetLease</c> 做同一件事。
 /// </summary>
 public sealed class TextureCache
 {

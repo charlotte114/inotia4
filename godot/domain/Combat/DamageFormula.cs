@@ -91,7 +91,7 @@ public sealed class NumericUnit : ICombatUnit
 public sealed record PreparedDamage(string Source, int WeightedAddition, int FixedAddition, CombatOperation Operation);
 
 /// <summary>
-/// 伤害公式。逐条对应参照原型 <c>action-damage.ts</c> 与 <c>combat-damage-source.ts</c>。
+/// 伤害公式。逐条对应原版与。
 ///
 /// 分两步是刻意的：技能可能在多个目标上复用同一条公式，但基础值来自不同的施法者属性，
 /// 所以先「准备」出与施法者无关的部分，再逐目标「结算」。

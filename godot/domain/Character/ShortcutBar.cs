@@ -6,7 +6,7 @@ namespace Inotia4.Domain.Character;
 
 /// <summary>
 /// 快捷栏一格里的东西：技能与物品共用同一排槽，用 <see cref="Kind"/> 分派。
-/// 对应参照原型 <c>ShortcutEntry</c>。
+/// 对应原版的 <c>ShortcutEntry</c>。
 /// </summary>
 public sealed record ShortcutEntry(string Kind, string Id)
 {

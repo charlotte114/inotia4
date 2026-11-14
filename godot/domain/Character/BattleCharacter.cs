@@ -5,7 +5,7 @@ using Inotia4.Domain.Content;
 
 namespace Inotia4.Domain.Character;
 
-/// <summary>角色卡的存档快照，对应原版 <c>BattleCharacterState</c>（<c>character-stats.ts</c>）。</summary>
+/// <summary>角色卡的存档快照，对应原版 <c>BattleCharacterState</c>。</summary>
 public sealed class BattleCharacterState
 {
     public int Level { get; set; } = 1;
@@ -46,7 +46,7 @@ public readonly record struct PlayerVitals(
 
 /// <summary>
 /// 主角的角色卡：等级、已分配五维、生命魔法、经验、技能点，以及背包。
-/// 逐项照搬 <c>src/domain/character-stats.ts</c> 的 <c>BattleCharacter</c>。
+/// 逐项照搬原版的 <c>BattleCharacter</c>。
 ///
 /// 面板按「背包版本 + 等级 + 面板版本」缓存（原版 <c>panelCache</c>）：战斗每个逻辑帧会多次读面板，
 /// 只在装备、等级或加点变化时重算。背包规则（掷数值、穿脱等级判定、强化、宝石词条）也由这里注入，
@@ -421,7 +421,7 @@ public sealed class BattleCharacter : IAllocationOwner
 
     /// <summary>
     /// 原版 <c>BattleCharacter</c> 里注入给背包的那一段规则：掷数值、穿脱等级判定、
-    /// 强化卷轴结算、宝石与技能书的副作用。逐条照搬 <c>character-stats.ts</c>。
+    /// 强化卷轴结算、宝石与技能书的副作用。逐条照搬。
     /// </summary>
     private sealed class CharacterBagRules(BattleCharacter hero) : BagRules
     {

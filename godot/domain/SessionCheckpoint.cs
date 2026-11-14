@@ -18,7 +18,7 @@ public sealed class CheckpointSnapshot<TWorld>
 /// <summary>
 /// 内存里的一份检查点。场景只提供自己那份显式、可序列化的世界状态，
 /// 会话进度由 <see cref="Session.CaptureState"/> 自己取。
-/// 对应原版 <c>session-checkpoint.ts</c>：全队阵亡时的「返回检查点」就恢复这一份。
+/// 对应原版：全队阵亡时的「返回检查点」就恢复这一份。
 ///
 /// 原版用 <c>structuredClone</c> 隔离快照与现场；这里用同一份存档 JSON 口径做深拷贝
 /// （<see cref="SaveGameStore.JsonOptions"/>）——能进存档的结构才能进检查点。

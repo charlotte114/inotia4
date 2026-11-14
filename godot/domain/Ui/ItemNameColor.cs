@@ -3,7 +3,7 @@ using Inotia4.Domain.Character;
 namespace Inotia4.Domain.Ui;
 
 /// <summary>
-/// 物品名的颜色。对应 <c>src/ui/item-name-color.ts</c>：
+/// 物品名的颜色。对应原版：
 /// 原版像素颜色按低字节 R、G、B 存储，稀有度 0（未标注）用控件基础色；
 /// 混沌装备压过稀有度——混沌蓝、史诗混沌橙。
 /// </summary>

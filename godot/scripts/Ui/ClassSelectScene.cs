@@ -8,7 +8,7 @@ using Inotia4.Rendering;
 namespace Inotia4.Ui;
 
 /// <summary>
-/// 职业选择场景，对应原版 <c>src/scenes/story-class-scene.ts</c> 的 <c>StoryClassScene</c>。
+/// 职业选择场景，对应原版的 <c>StoryClassScene</c>。
 ///
 /// 一块 960×640 的设计画布（原版 <c>UiSurface(960,640)</c>，内缩 8 后按窗口等比缩放居中）：
 /// 背景 800×640 贴在 x=80，顶部一条印好「选择职业」的标题条，六格职业图标围成弧形，

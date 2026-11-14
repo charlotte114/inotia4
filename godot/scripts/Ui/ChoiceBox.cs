@@ -12,7 +12,7 @@ namespace Inotia4.Ui;
 ///
 /// 用真按钮而不是自绘列表：这样键盘焦点、鼠标悬停、按下反馈都由 Godot 处理，
 /// 手柄与触屏也能直接用。选项多、描述长的时候不撑出屏幕——描述与列表各自带视口，
-/// 超出的部分滚动（原版 <c>choice-layout.ts</c> 用同一套上限）。
+/// 超出的部分滚动（原版 用同一套上限）。
 /// </summary>
 public partial class ChoiceBox : Control
 {
@@ -153,7 +153,7 @@ public partial class ChoiceBox : Control
     /// <summary>
     /// 量完内容再把两个视口收紧，并把面板夹进画面的上下边界：
     /// 描述最多 53 高、选项列表按「面板最高 600（顶边 20、底边 620）」扣掉其余部分，
-    /// 其余滚动（原版 <c>choice-layout.ts</c> 的 <c>topLimit</c>／<c>bottom</c>）。
+    /// 其余滚动（原版的 <c>topLimit</c>／<c>bottom</c>）。
     /// 必须在按钮与文字都进树之后再量，否则拿到的是 0。
     /// </summary>
     private void FitViewport()

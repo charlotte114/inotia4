@@ -79,7 +79,7 @@ public sealed class WardrobeEquipmentAppearance
 }
 
 /// <summary>
-/// 换装目录（原版 <c>src/domain/wardrobe.ts</c> 的 <c>WardrobeCatalog</c>）。
+/// 换装目录（原版的 <c>WardrobeCatalog</c>）。
 /// 它也持有「每对武器 → 普攻规则」的配方，所以战斗侧要用它取当前装备的普攻。
 /// </summary>
 public sealed class WardrobeCatalog
@@ -161,7 +161,7 @@ public sealed class CostumeRecipe
 }
 
 /// <summary>
-/// 换装规则的纯函数部分（对照 <c>src/domain/wardrobe.ts</c> 整文件）。
+/// 换装规则的纯函数部分（对照原版整文件）。
 /// </summary>
 public static class WardrobeRules
 {

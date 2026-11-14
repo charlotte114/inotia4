@@ -59,11 +59,11 @@ public sealed record BagPanelContext(
 
 
 /// <summary>
-/// 背包页。版面按 <c>src/ui/bag-layout.ts</c> 的参考像素逐一摆放：左栏装十个装备槽与人物预览，
+/// 背包页。版面按 的参考像素逐一摆放：左栏装十个装备槽与人物预览，
 /// 右栏是四列网格 + 六格分类列 + 金额，点物品在对面那一栏盖出说明面板。
 ///
-/// 与原版（Phaser + 图集）的差别只在「怎么画」：这里用 Godot 的 TextureRect／Label／Button
-/// 按同一批 UI 素材（<c>menu-panels.json</c> 的 assets）逐块贴，没有图集，也没有 Phaser 的容器树。
+/// 与原版（原版 + 图集）的差别只在「怎么画」：这里用 Godot 的 TextureRect／Label／Button
+/// 按同一批 UI 素材（<c>menu-panels.json</c> 的 assets）逐块贴，没有图集，也没有 原版的容器树。
 /// 布局数值、绘制次序、按钮落点都与原版一致，所以两种实现的画面应当是同一个版面。
 /// </summary>
 public partial class BagPanel : Control
@@ -129,7 +129,7 @@ public partial class BagPanel : Control
     // ── 拖动 ──────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// 一个落点。原版 <c>story-ui.ts</c> 的 <c>drops</c> 表：背包格子（页面 + 格号）、
+    /// 一个落点。原版的 <c>drops</c> 表：背包格子（页面 + 格号）、
     /// 装备槽（槽位名），测试时按控件当前全局矩形判命中——滚到哪儿、缩放到多少都自动跟着。
     /// </summary>
     private sealed class DropTarget

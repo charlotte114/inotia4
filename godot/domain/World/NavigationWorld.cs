@@ -67,7 +67,7 @@ public readonly record struct NavigationPlacement(INavigationActor Actor, Vec2 P
 public readonly record struct NavigationEviction(INavigationActor Actor, Vec2 Position, bool Enabled);
 
 /// <summary>
-/// 地图的通行查询（原版 <c>navigation-world.ts</c> 的 Godot 版）。
+/// 地图的通行查询（原版的 Godot 版）。
 ///
 /// 只搬了这一层真正被用到的几种查询：整盒落点 <see cref="CanPlaceBody"/>、
 /// 就近落点 <see cref="NearestBody"/>／<see cref="Nearest"/>、带地形连通性的

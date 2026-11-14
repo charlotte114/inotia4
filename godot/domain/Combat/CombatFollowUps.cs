@@ -5,7 +5,7 @@ using Inotia4.Domain.World;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>私有追击要的外部能力（对照 <c>src/domain/combat-follow-ups.ts</c> 的 CombatFollowUpPort）。</summary>
+/// <summary>私有追击要的外部能力（对照原版的 CombatFollowUpPort）。</summary>
 public interface ICombatFollowUpPort
 {
     SkillCatalog Catalog { get; }

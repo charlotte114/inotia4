@@ -6,7 +6,7 @@ namespace Inotia4.Domain.Character;
 
 /// <summary>
 /// 编译后的一行技能详情：模板里只有一个 <c>{v}</c>，每级只换数值。
-/// 对应原版 <c>domain/skill-display.ts</c> 的 <c>SkillDisplayRow</c>。
+/// 对应原版的 <c>SkillDisplayRow</c>。
 /// </summary>
 public sealed record SkillDisplayRow(
     string Label,
@@ -29,7 +29,7 @@ public sealed record SkillDetailEntry(
     string ZeroText);
 
 /// <summary>
-/// 技能详情的编译与还原，逐条照搬 <c>src/domain/skill-display.ts</c>：
+/// 技能详情的编译与还原，逐条照搬：
 /// 作者态是「伤害增加：+21.0%」这样的整串，编译时把数字抠成模板 <c>{v}</c> 并记下小数位，
 /// 之后每级只按模板填数值。任何无法逐字还原的行都直接失败，不做近似。
 /// </summary>

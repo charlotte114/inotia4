@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace Inotia4.Domain.Story;
 
 /// <summary>
-/// 条件判定要读的世界状态。对应原版 <c>story-condition.ts</c> 的 <c>StoryConditionContext</c>：
+/// 条件判定要读的世界状态。对应原版的 <c>StoryConditionContext</c>：
 /// 任务、事件、选择、旗标、世界键五类，任务簿与剧本出口共用同一份。
 /// </summary>
 public interface IStoryConditionContext

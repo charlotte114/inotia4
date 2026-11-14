@@ -40,7 +40,7 @@ public interface IStoryWorld
 
 /// <summary>
 /// 世界状态 + 任务簿的持有者，对应原版 <c>Session</c> 里那一块：
-/// 剧情旗标、选项、事件进度留在会话，任务状态机全在 <see cref="Book"/>（原版 <c>quest-book.ts</c>）。
+/// 剧情旗标、选项、事件进度留在会话，任务状态机全在 <see cref="Book"/>（原版）。
 ///
 /// 任务指令走 <see cref="Apply"/>：先预演成一份 <see cref="QuestPlan"/>，把物品增减与奖励
 /// 落到背包／会话，再提交计划——与原版「整批一次提交」的写法一致。
@@ -354,7 +354,7 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
 
     /// <summary>
     /// 存档用：把事件进度收成两份可序列化的名单（按 id 排序，写档稳定、便于对拍）。
-    /// 原版这份状态跟着剧情运行时一起进快照（<c>story-runtime.ts</c> 的 <c>eventStatus</c>）。
+    /// 原版这份状态跟着剧情运行时一起进快照（ 的 <c>eventStatus</c>）。
     /// </summary>
     public StoryEventState CaptureEvents() => new()
     {
@@ -482,7 +482,7 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
 }
 
 /// <summary>
-/// 剧情事件进度：哪些事件开演过、哪些播完了（原版 <c>story-runtime.ts</c> 的 <c>eventStatus</c>）。
+/// 剧情事件进度：哪些事件开演过、哪些播完了（原版的 <c>eventStatus</c>）。
 ///
 /// 原版这份表跟着运行时快照一起进存档与检查点；Godot 版会话没有运行时对象，单独存一份。
 /// 少了它，读档后一次性事件（<c>repeat: false</c>）能重演，「某事件完成后」这类条件也会

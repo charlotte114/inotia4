@@ -6,7 +6,7 @@ using Inotia4.Domain.Combat;
 namespace Inotia4.Domain.Character;
 
 /// <summary>
-/// 五维的键名与次序，对应 <c>src/domain/character-stats.ts</c> 的 <c>PRIMARY_STATS</c>。
+/// 五维的键名与次序，对应原版的 <c>PRIMARY_STATS</c>。
 /// 属性行、加点、能力点余额都按这个次序走。
 /// </summary>
 public static class PrimaryStats
@@ -92,7 +92,7 @@ public interface IAllocationOwner
 }
 
 /// <summary>
-/// 一次加点会话。对应 <c>src/domain/attribute-allocation.ts</c>：
+/// 一次加点会话。对应原版：
 /// 只有这一轮新加的点能撤回，已确认的属于角色本身。
 /// </summary>
 public sealed class AttributeAllocation

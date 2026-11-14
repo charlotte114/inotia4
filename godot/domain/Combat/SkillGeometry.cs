@@ -7,7 +7,7 @@ namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 技能的空间规则：固定落点过渡的步进与召唤落点搜索。
-/// 逐条对应 <c>src/domain/skill-geometry.ts</c>。
+/// 逐条对应原版。
 /// </summary>
 public static class SkillGeometry
 {

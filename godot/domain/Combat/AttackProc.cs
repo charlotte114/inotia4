@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 攻击附率执行器（原版 <c>src/domain/attack-proc.ts</c>，整文件）。
+/// 攻击附率执行器（原版，整文件）。
 ///
 /// 六个阶段按固定次序掷骰：风击（眩晕）→ 火附（溅射）→ 冰击（减速）→
 /// 圣击（破防）→ 暗击（重击）→ 毒击（中毒）。骰子按次序消耗，挪一步后面的判定

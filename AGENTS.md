@@ -4,14 +4,9 @@
 
 ## 项目状态（2026-11-10）
 
-- **唯一开发线：`godot/`（C#）**。现状、运行方式与自检开关清单见 `godot/PORTING.md`。早期生成的三份核对台账（`REWRITE_REVIEW.md`／`REWRITE_SELF_CHECK.md`／`REWRITE_AUDIT.json`）已于 2026-11-13 删除，历史结论要用时查 git 历史（如 `git show e02739b:godot/REWRITE_REVIEW.md`）。
-- **行为依据只有两个来源**：`inotia4/` 里的逆向记录（原包字节、反汇编、字段语义），和 `godot/tests` 里的回归用例。早年另有一份参照原型（另一套渲染技术栈）充当「规则写对了没有」的对照物，2026-11-10 起归档在标签 `ts-oracle-final` 上（提交 `c22430f` 已把它移出工作区），只在复核旧结论时取回：
-  ```bash
-  git checkout ts-oracle-final -- src tests package.json tsconfig.json tools
-  node node_modules/typescript/bin/tsc --noEmit && node --test tests/godot-*.test.ts
-  ```
-  **任何「与原版一致」的结论都要写明依据：是逆向记录里的哪一条，或哪份回归用例。**
-- 决策记录：`docs/adr/`（`0001` 单线与存档兼容、`0002` 项目定位与原型归档）。收尾规格与实施票在本机 `.scratch/godot-rewrite-spec/`（不进 Git）。
+- **唯一开发线：`godot/`（C#）**。现状、运行方式与自检开关清单见 `godot/PORTING.md`。
+- **行为依据只有两个来源**：`inotia4/` 里的逆向记录（原包字节、反汇编、字段语义），和 `godot/tests` 里的回归用例。** **任何「与原版一致」的结论都要写明依据：是逆向记录里的哪一条，或哪份回归用例。**
+- 决策记录：`docs/adr/`（`0001` 单线与存档兼容、`0002` 项目定位与素材边界）。收尾规格与实施票在本机 `.scratch/godot-rewrite-spec/`（不进 Git）。
 
 ## 沟通
 
@@ -62,9 +57,8 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj   # 域自测，当
 
 - **把警告当错误对待**：新增警告要么改掉，要么说明为什么留。修可空警告要改成真实的空引用闸门（`is null` 提前返回、`?.`、`TryGetValue`），**不要用 `!` 压**。
 - **规则改动必须带用例**：写进 `godot/tests/`，纯 C#、不依赖引擎。342 项全绿才算完成。
-- **内容改动跑域自测即可**：里面含内容形状、跨文件引用与素材引用的校验（原 `npm run validate:content` 的职责已由 C# 侧承接）。
+- **内容改动跑域自测即可**：里面含内容形状、跨文件引用与素材引用的校验。
 - **场景与表现改动**跑对应的无头自检（`--autoplay`、`--exitcheck`、`--controlcheck`、`--skillplaycheck` 等，清单见 `godot/PORTING.md`）。
-- **对照测试不在库里**：早年有一组测试用同一份内容分别跑原型与 C# 两侧、逐字段比对（81 项）。现在要复核就从标签取回（见项目状态段）。新增规则不要求先恢复它，但要把「依据是什么」写进提交说明——依据指逆向记录或回归用例，不是手感。
 - **验证不主动开游戏或浏览器**：界面与实际手感交给用户验收。只有用户明确要求时才启动。
 - 全量走查（`--storyaudit`、主线 walkthrough）耗时较长，只在相关改动或用户要求时跑。
 
@@ -93,8 +87,8 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj   # 域自测，当
 - `fusion.json` 同样不是手写的：由 `inotia4/tools/export_fusion_recipes.py` 从 `game.dat` 的 `RECIPEBASE`（配方）＋`MIXTUREBASE`（材料）还原，共 69 条、按 5 个菜单分类。表结构见 `inotia4/docs/SO_REVERSE.md` §17。导出时会校验「69 条配方的材料区间正好铺满 189 条材料表」，任何字段读错都会直接报错。
 - `wardrobe.json` 的 `poses` 也是从包里还原的：由 `inotia4/tools/export_wardrobe_poses.py` 读 `i_player` 的动画段生成（段号 = pose 号，层 11 字节，字段表见 `inotia4/docs/COMBO_FX_REVERSE.md` §13）。`--check` 会拿现有的 220 条逐字段回归（八项全对才算链路没坏），`--fill <段号>` 补缺条目；改这个脚本前后都要跑一次 `--check`。
 - 改内容后跑域自测，校验器会拦字段形状、跨文件引用和素材路径。
-- `public/content/debug/start.json`（GM 现场表，1.6MB）已入库，**生成器已随原型一起下线**：要改就手改，改完跑域自测确认还能解析。
-- 内容格式说明：`docs/story-content.md`、`docs/audio.md`（写于原型时期，命令部分已失效，字段定义仍然有效）。
+- `public/content/debug/start.json`（GM 现场表，1.6MB）已入库，**生成器已下线**：要改就手改，改完跑域自测确认还能解析。
+- 内容格式说明：`docs/story-content.md`、`docs/audio.md`（命令部分已失效，字段定义仍然有效）。
 
 ## 6. 目录导航
 
@@ -113,12 +107,11 @@ inotia4/               原版 APK 逆向：工具、文档、反汇编笔记（�
 docs/                  adr/（决策）、agents/（协作规则）、内容格式说明
 ```
 
-代码注释里出现的 `src/…`、`tests/…` 是参照原型的旧路径（已归档），不是本仓库目录。
 
 ## Agent skills 与工作流
 
 - 协作规则在 `docs/agents/`：`issue-tracker.md`（票与规格是 `.scratch/` 下的 markdown）、`triage-labels.md`（五个固定标签）、`domain.md`。
-- 原型的开发技能（`.agents/skills`）已随之删除；写 Godot 代码直接查引擎文档与 `godot/` 现有实现。
+- 写 Godot 代码直接查引擎文档与 `godot/` 现有实现。
 
 ## 7. 别做的事
 

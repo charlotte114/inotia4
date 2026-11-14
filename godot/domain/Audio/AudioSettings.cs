@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 namespace Inotia4.Domain.Audio;
 
 /// <summary>
-/// 音频偏好：音乐与音效两个开关。对应 <c>src/application/game-audio.ts</c> 的
+/// 音频偏好：音乐与音效两个开关。对应原版的
 /// <c>AudioPreferences</c> 与 <c>preferences()</c>／<c>setEnabled()</c>。
 ///
 /// 与原版同口径：只有显式写 <c>false</c> 才算关，缺字段或读取失败一律按开启；

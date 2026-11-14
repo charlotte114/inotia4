@@ -23,7 +23,7 @@ public enum TradeStep
 }
 
 /// <summary>
-/// 商店面板里那一次选中与它的四步流程，逐条照搬 <c>src/ui/phaser/shop-panel.ts</c> 的
+/// 商店面板里那一次选中与它的四步流程，逐条照搬原版的 
 /// <c>select</c> / <c>beginTrade</c> / <c>maximum</c> / <c>cancel</c>。
 ///
 /// 放在域层是为了能直接断言「哪件货进哪一步、能买几件、什么时候置灰」——

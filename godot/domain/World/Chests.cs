@@ -27,7 +27,7 @@ public sealed record ChestVisitsState(
 
 /// <summary>
 /// 开启记录与宝箱怪，属于**一次地图访问**。
-/// 对应原版 <c>src/domain/chests.ts</c> 的 <c>ChestVisits</c>：
+/// 对应原版的 <c>ChestVisits</c>：
 /// 同图场景重建继续使用这份记录（走过的地方不应该重新长出一个已经开过的箱子）。
 /// </summary>
 public sealed class ChestVisits
@@ -150,7 +150,7 @@ public sealed class ChestVisits
 
 /// <summary>
 /// 原版 <c>MAP_AddNPCItemLocation</c> 对宝箱的判定：每次进图重掷一次。
-/// 对应 <c>src/domain/chests.ts</c> 的 <c>rollPlacement</c>。
+/// 对应原版的 <c>rollPlacement</c>。
 ///
 /// 普通宝箱掷 1..99，不超过 29 才出现（约 29%）；优质宝箱先过同一道关，再过一道
 /// 「1..99 达到 60」的关——过了才是优质宝箱，没过就降级成普通宝箱，所以优质宝箱
@@ -171,7 +171,7 @@ public static class ChestPlacement
     }
 }
 
-/// <summary>距离与朝向判定，对应 <c>src/domain/chests.ts</c> 的后半段（原版反汇编出来的常量）。</summary>
+/// <summary>距离与朝向判定，对应原版的后半段（原版反汇编出来的常量）。</summary>
 public static class ChestReach
 {
     /// <summary>原版实体范围矩形 16×16、锚在脚底。</summary>

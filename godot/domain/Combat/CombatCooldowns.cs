@@ -186,7 +186,7 @@ public sealed class CombatCooldownStateConverter : JsonConverter<CombatCooldownS
 
 /// <summary>
 /// 保存角色技能的绝对截止帧；时钟推进及角色生命周期由宿主负责。
-/// 逐条对应 <c>src/domain/combat-cooldowns.ts</c> 的 <c>CombatCooldownStore</c>。
+/// 逐条对应原版的 <c>CombatCooldownStore</c>。
 /// </summary>
 public sealed class CombatCooldownStore
 {

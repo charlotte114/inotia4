@@ -31,7 +31,7 @@ public sealed record ShortcutScreenContext(
 }
 
 /// <summary>
-/// 登记快捷键这一屏，照 <c>src/ui/story-ui.ts</c> 的 <c>renderShortcutScreen</c>（原版是
+/// 登记快捷键这一屏，照 的 <c>renderShortcutScreen</c>（原版是
 /// <c>UIShortcutMenu</c>）：菜单整块让位、露出背后压暗的画面；顶部一行白色提示，
 /// 右侧浮出与游戏 HUD 同一排的六个圆槽与换组钮，待登记的对象画在屏幕中间偏右的圆框里，
 /// 左上角一枚圆形关闭钮。这一层以屏幕左上角为原点，圆槽位置读设备键位配置。
@@ -41,7 +41,7 @@ public sealed record ShortcutScreenContext(
 /// </summary>
 public static class ShortcutScreen
 {
-    /// <summary>原版 <c>SHORTCUT_PROMPT</c>（写死在 <c>story-ui.ts</c>，不在内容表里）。</summary>
+    /// <summary>原版 <c>SHORTCUT_PROMPT</c>（写死在，不在内容表里）。</summary>
     public const string Prompt = "请选择要设置的快捷键。";
 
     /// <summary>技能图标 75×75，物品内图小一圈（原版消耗品位就是 64×64）。</summary>

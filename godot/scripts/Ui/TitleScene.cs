@@ -10,7 +10,7 @@ using Inotia4.Domain.Ui;
 namespace Inotia4.Ui;
 
 /// <summary>
-/// 标题页（原版 <c>src/scenes/menu-scene.ts</c>）：主页／存档槽／环境设置三页共用
+/// 标题页（原版）：主页／存档槽／环境设置三页共用
 /// 一块 1200×640 的设计画布（原版 UiSurface(1200,640)），按窗口等比缩放居中。
 ///
 /// 存档槽页与游戏内系统页同一套行画法（<see cref="SaveRowView"/>）与同一份

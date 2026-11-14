@@ -57,7 +57,7 @@ public interface ICombatActionPort
 }
 
 /// <summary>
-/// 在逻辑帧中派发动作。逐条照搬 <c>src/domain/combat-action-dispatcher.ts</c>。
+/// 在逻辑帧中派发动作。逐条照搬。
 ///
 /// 它只决定「这一帧该放什么、该结算什么」，具体画法与伤害由
 /// <see cref="ICombatActionPort"/> 的实现接手；投射物抵达由

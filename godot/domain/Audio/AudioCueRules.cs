@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Inotia4.Domain.Audio;
 
 /// <summary>
-/// 命中反馈该放哪条音效。对应 <c>src/application/game-audio.ts</c> 的 <c>playerHit</c>：
+/// 命中反馈该放哪条音效。对应原版的 <c>playerHit</c>：
 /// 落空 → 该武器的落空声；打中的敌人自带受击声 → 用它；暴击 → 暴击声；
 /// 被格挡 → 格挡声；其余按权重从普通命中里抽一条。
 ///

@@ -22,7 +22,7 @@ public sealed class PlannedActor
 }
 
 /// <summary>
-/// 从当前快照派生的只读演出计划（原版 <c>scene-plan.ts</c> 的 <c>planScene</c>）：
+/// 从当前快照派生的只读演出计划（原版的 <c>planScene</c>）：
 /// 不修改快照，也不写回世界。可见实例按引用键分组，每份状态必须只有一个可见演员。
 /// </summary>
 public sealed class ScenePlan
@@ -137,7 +137,7 @@ public sealed record SceneDelta
 }
 
 /// <summary>
-/// 按 <see cref="ActorRef"/> 比较同一张地图的舞台状态（原版 <c>scene-delta.ts</c> 的
+/// 按 <see cref="ActorRef"/> 比较同一张地图的舞台状态（原版的 
 /// <c>diffSceneActors</c>）：这是新提交层的纯函数基础，不修改任何快照。
 /// 变化判定的口径与原版一致——只比身份、站位、朝向与显隐；
 /// 动作片段与透明度不进差量，由表现层自己平滑。

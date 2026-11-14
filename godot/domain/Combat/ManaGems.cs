@@ -8,7 +8,7 @@ using Inotia4.Domain.World;
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 一次命中的魔力宝石掉落判定与拾取恢复（对照 <c>src/domain/mana-gems.ts</c>，整文件）。
+/// 一次命中的魔力宝石掉落判定与拾取恢复（对照原版，整文件）。
 /// 每次造成伤害的接触掷一次；持续状态与后续附带效果不再掷。
 /// </summary>
 public static class ManaGems
@@ -95,7 +95,7 @@ public interface ManaMember
     void SetMana(int value);
 }
 
-/// <summary>宝石落点：世界坐标与朝向序号（对应 <c>mana-gems.ts</c> 的 landing）。</summary>
+/// <summary>宝石落点：世界坐标与朝向序号（对应原版的 landing）。</summary>
 public sealed record ManaLanding(float X, float Y, int Direction);
 
 // ── 内容类型（原版定义在 items.ts 的 ManaPickup）────────────────────────────

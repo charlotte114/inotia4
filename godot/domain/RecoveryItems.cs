@@ -58,7 +58,7 @@ public sealed record RecoveryItemsState(
     long ElapsedMs, long NextTick, long DurationMs, RegenerationState? Regeneration);
 
 /// <summary>
-/// 恢复药与全队共用的一个时钟。对应原版 <c>src/domain/recovery-items.ts</c>：
+/// 恢复药与全队共用的一个时钟。对应原版：
 /// 冷却按逻辑帧计（原版 <c>LOGIC_FRAME_MS</c> 60 毫秒），持续回复按毫秒倒计时。
 /// </summary>
 public sealed class RecoveryItems

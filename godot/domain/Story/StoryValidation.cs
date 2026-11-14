@@ -8,7 +8,7 @@ using Inotia4.Domain.World;
 namespace Inotia4.Domain.Story;
 
 /// <summary>
-/// 剧情内容的引用校验（原版 <c>src/application/story-reference-validation.ts</c>）。
+/// 剧情内容的引用校验（原版）。
 ///
 /// 它查的是「剧本里写的名字，内容里到底有没有」：舞台点的是哪张图、出场的人是谁、
 /// 遭遇的怪在哪、任务的交付对象是否存在、摆放坐标有没有出界。这些错在运行时表现为

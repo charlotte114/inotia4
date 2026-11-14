@@ -11,7 +11,7 @@ namespace Inotia4.Rendering;
 /// <summary>
 /// 拾取飘字：每次拾取在收集者头顶飘一行——物品名按稀有度着色，金币拆金／银／铜三档带图标。
 /// 行与行错开 120ms、跟随收集者走、原地停 1.44s 后上飘 0.96s 再移除。
-/// 对应原版 <c>src/rendering/pickup-messages.ts</c>；节奏与几何规则在 <see cref="PickupMessageRules"/>。
+/// 对应原版；节奏与几何规则在 <see cref="PickupMessageRules"/>。
 ///
 /// 挂在世界根节点下（跟地面掉落同一层）：坐标是世界像素，随镜头缩放；
 /// 文字本体再按 1/镜头缩放 收缩，屏上观感与原版 20px 字一致。

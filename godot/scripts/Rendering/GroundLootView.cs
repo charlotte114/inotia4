@@ -9,7 +9,7 @@ namespace Inotia4.Rendering;
 
 /// <summary>
 /// 地面掉落视图：每件掉落一张地面小图（金币是专门的图），随存档的掉落库差量重建。
-/// 对应原版 <c>src/rendering/ground-loot.ts</c> 的 <c>GroundLootView</c>。
+/// 对应原版的 <c>GroundLootView</c>。
 ///
 /// 飞行中的掉落（魔力宝石被打出来那段）播 <c>pickup.hitDrop</c> 的方向片段，
 /// 按已飞时长对到起始帧；特效由场景层的 <see cref="EffectSprite"/> 建，视图只管差量增删。

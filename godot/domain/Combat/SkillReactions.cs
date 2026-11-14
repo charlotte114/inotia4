@@ -7,7 +7,7 @@ namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 一门技能在某一级携带的一条「命中之后追加什么」的规则。
-/// 对应 <c>src/domain/skill-reactions.ts</c> 的 <c>SkillReaction</c> 联合类型（二十一种）。
+/// 对应原版的 <c>SkillReaction</c> 联合类型（二十一种）。
 ///
 /// 原版是字符串判别联合；这里同样一支一个类型，判别键是 <see cref="Kind"/>。
 /// 结算见 <see cref="SkillReactions.Resolve"/>。
@@ -508,7 +508,7 @@ public interface ISkillReactionPorts
 }
 
 /// <summary>
-/// 反应结算（原版 <c>skill-reactions.ts</c> 整文件）。
+/// 反应结算（原版 整文件）。
 ///
 /// 这一层不查已学等级、不施加增益、也不排增益到期；它只把「哪个阶段、抽中了没有」
 /// 翻译成一串命令，施加与排期归宿主。

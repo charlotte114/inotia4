@@ -147,7 +147,7 @@ public sealed class CombatConditionsState
 }
 
 /// <summary>
-/// 状态与增益容器。逐条对应 <c>src/domain/combat-conditions.ts</c> 的 <c>CombatConditions</c>。
+/// 状态与增益容器。逐条对应原版的 <c>CombatConditions</c>。
 ///
 /// 这里只负责「挂着什么、还剩多久、属性怎么算」；周期脉冲的伤害／治疗由调用方通过回调收到
 /// （原版 <c>update(deltaMs, onTick)</c> 也是这样），换算成命令是 <see cref="CombatPeriodic"/> 的事。

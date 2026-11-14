@@ -36,7 +36,7 @@ public interface IAutoSavePorts
 /// 只记一次待写，去抖窗口结束后写一份；两次写入之间至少隔 <see cref="DefaultMinGapMs"/>，
 /// 避免写风暴。
 ///
-/// 原版（<c>auto-save.ts</c>）用 setTimeout/setInterval 计时；这里把时间改成调用方喂进来的
+/// 原版用 setTimeout/setInterval 计时；这里把时间改成调用方喂进来的
 /// 毫秒数（<see cref="Update"/> 每帧调用一次），行为等价，还能脱离引擎测试。
 /// </summary>
 public sealed class AutoSaver

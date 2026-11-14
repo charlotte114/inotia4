@@ -6,7 +6,7 @@ using Inotia4.Domain.World;
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 魔焰装甲的反射与溅射（原版 <c>src/domain/molten-armor.ts</c>，整文件）。
+/// 魔焰装甲的反射与溅射（原版，整文件）。
 /// </summary>
 public static class MoltenArmor
 {
