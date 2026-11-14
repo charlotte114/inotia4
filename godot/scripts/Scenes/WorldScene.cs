@@ -2523,7 +2523,11 @@ public partial class WorldScene : Node2D
                 problems.Add($"进度回头了：{_loadStages[index - 1].Progress} → {stage.Progress}");
         }
 
-        if (_loading is { Visible: true }) problems.Add("加载结束后没有收起");
+        if (!(_loading?.Dismissing ?? true)) problems.Add("加载结束后没有收起");
+        // 收起现在是 0.2 秒淡出，自检在同一帧里跑不到淡完；核过「收起指令已下」之后把它结算掉，
+        // 免得下面那行「结束后收起」和退出码被一个还在淡出的层卡住。
+        _loading?.CompleteFade();
+
         // 少于 5 段说明分帧没生效：整段又挤回了一帧。
         if (_loadStages.Count < 5) problems.Add($"只走了 {_loadStages.Count} 段，分帧没生效");
         if (total < 100) problems.Add($"总耗时只有 {total} ms，看起来没真的加载");

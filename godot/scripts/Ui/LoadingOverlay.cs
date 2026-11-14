@@ -19,9 +19,15 @@ public sealed partial class LoadingOverlay : Control
     /// <summary>差值小到这个程度就直接落到目标值，免得尾巴上一直算不完。</summary>
     private const float ProgressSnapThreshold = 0.002f;
 
+    /// <summary>收尾淡出时长。原版没有淡出（黑幕直接消失），这里是表现层自己的主意。</summary>
+    private const float FadeOutSeconds = 0.2f;
+
     private readonly Label _label;
     private readonly ColorRect _track;
     private readonly ColorRect _fill;
+
+    /// <summary>收尾淡出用的补间；重复收起时先掐掉上一段，免得两个补间抢同一个 alpha。</summary>
+    private Tween? _fade;
 
     /// <summary>写进去的进度（阶段给的档位，例如 0.66）。</summary>
     private float _target;
@@ -121,6 +127,9 @@ public sealed partial class LoadingOverlay : Control
     /// <summary>画出来的值还没追上目标：加载那边据此决定要不要多让几帧给它滑完。</summary>
     public bool Settling => !Mathf.IsEqualApprox(_displayed, _target);
 
+    /// <summary>收起指令已下（淡出中，或已经不可见）；自检用它核对「加载结束后确实收了」。</summary>
+    public bool Dismissing => _fade is not null || !Visible;
+
     /// <summary>原版 v.rect(200,531,560*progress,5,…)：填充宽度按进度走，位置不动。</summary>
     private void ApplyFillWidth() => _fill.Size = new Vector2(TrackWidth * _displayed, 5f);
 
@@ -130,5 +139,28 @@ public sealed partial class LoadingOverlay : Control
     /// <summary>当前进度（由填充宽度反推，是画出来的值）；自检用它核对进度只向前。</summary>
     public float Progress => _fill.Size.X / TrackWidth;
 
-    public void HideOverlay() => Visible = false;
+    /// <summary>
+    /// 收起加载页：0.2 秒淡出，淡完才真正不可见。
+    ///
+    /// 淡出期间进度条还在往 1 滑（<see cref="_Process"/> 没停），所以最后那 3% 是画完再消失的，
+    /// 不是像以前那样停在 97% 直接闪没。这一层全程 忽略鼠标（<see cref="MouseFilterEnum.Ignore"/>），
+    /// 淡出时玩家已经能操作角色，不用担心吃输入。
+    /// </summary>
+    public void HideOverlay()
+    {
+        _fade?.Kill();
+        Modulate = Colors.White;
+        _fade = CreateTween();
+        _fade.TweenProperty(this, "modulate:a", 0f, FadeOutSeconds);
+        _fade.TweenCallback(Callable.From(CompleteFade));
+    }
+
+    /// <summary>跳过淡出、立刻收起。<c>--loadcheck</c> 在同一帧里核对「加载页已收起」，用它结算淡出。</summary>
+    public void CompleteFade()
+    {
+        _fade?.Kill();
+        _fade = null;
+        Visible = false;
+        Modulate = Colors.White;
+    }
 }
