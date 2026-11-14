@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Godot;
 using Inotia4.Domain.Content;
 using Inotia4.Domain.Ui;
+using Inotia4.Domain.World;
 
 namespace Inotia4.Ui;
 
@@ -338,22 +339,19 @@ public partial class VirtualStick : Control
         var local = (point - Position) / Scale.X;
         var distance = local.Length();
 
-        if (_settings?.MoveStyle == MoveControlStyle.Dpad)
-        {
-            if (distance < DpadDeadZone)
-            {
-                _axis = Vector2.Zero;
-            }
-            else
-            {
-                var degrees = Mathf.RadToDeg(Mathf.Atan2(local.Y, local.X));
-                if (degrees >= -45f && degrees < 45f) _axis = new Vector2(1f, 0f);
-                else if (degrees >= 45f && degrees < 135f) _axis = new Vector2(0f, 1f);
-                else if (degrees >= -135f && degrees < -45f) _axis = new Vector2(0f, -1f);
-                else _axis = new Vector2(-1f, 0f);
-            }
+        var style = _settings?.MoveStyle ?? MoveControlStyle.Stick;
 
+        if (style == MoveControlStyle.Dpad)
+        {
+            _axis = distance < DpadDeadZone ? Vector2.Zero : SnapCardinal(local);
             UpdateArrows();
+        }
+        else if (style == MoveControlStyle.FourWay)
+        {
+            // 四向移动：摇杆的皮不变，但方向压到上下左右——斜推只走一条轴，
+            // 摇杆头也跟着停在那个正方向上。
+            _axis = distance >= StickDeadZone ? SnapCardinal(local) : Vector2.Zero;
+            _stickKnob.Position = _axis * StickKnobLimit - _stickKnob.Size / 2f;
         }
         else
         {
@@ -362,6 +360,16 @@ public partial class VirtualStick : Control
             _axis = pushed ? local * ratio / StickKnobLimit : Vector2.Zero;
             _stickKnob.Position = (pushed ? local * ratio : Vector2.Zero) - _stickKnob.Size / 2f;
         }
+    }
+
+    /// <summary>
+    /// 把摇杆的原始方向压成四个正方向之一（<see cref="MoveDirection.Snap"/> 在领域层，
+    /// 这里只做 Vector2 ↔ Vec2 的搬运）。十字键与四向移动共用同一套判定。
+    /// </summary>
+    private static Vector2 SnapCardinal(Vector2 local)
+    {
+        var snapped = MoveDirection.Snap(new Vec2(local.X, local.Y));
+        return new Vector2(snapped.X, snapped.Y);
     }
 
     /// <summary>换箭头贴图与缩放；同 key 只改缩放（原版 <c>setArrow</c>）。</summary>

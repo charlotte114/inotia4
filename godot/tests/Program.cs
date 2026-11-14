@@ -5771,6 +5771,37 @@ run.Case("移动方式默认摇杆，改十字键会写盘并只通知一次", (
     // 认不出的值按默认摇杆。
     storage.Set("control-settings.json", """{"moveStyle":"wheel"}""");
     run.Equal(MoveControlStyle.Stick, new ControlSettings(storage.Read, storage.Write).MoveStyle);
+
+    // ── 第三档：四向移动 ──
+    // 设置页点一下换下一档：摇杆 → 十字键 → 四向 → 摇杆。
+    run.Equal(MoveControlStyle.Dpad, ControlSettings.Next(MoveControlStyle.Stick));
+    run.Equal(MoveControlStyle.FourWay, ControlSettings.Next(MoveControlStyle.Dpad));
+    run.Equal(MoveControlStyle.Stick, ControlSettings.Next(MoveControlStyle.FourWay));
+    run.Equal("虚拟摇杆", ControlSettings.Describe(MoveControlStyle.Stick));
+    run.Equal("十字按键", ControlSettings.Describe(MoveControlStyle.Dpad));
+    run.Equal("四向移动", ControlSettings.Describe(MoveControlStyle.FourWay));
+
+    settings.SetMoveStyle(MoveControlStyle.FourWay);
+    run.Equal(MoveControlStyle.FourWay, new ControlSettings(storage.Read, storage.Write).MoveStyle,
+        "四向移动要能存能读");
+    run.True((storage.Read("control-settings.json") ?? string.Empty).Contains("\"moveStyle\":\"fourway\""));
+});
+
+run.Case("四向移动：任意方向压到上下左右，45° 边界归竖轴", () =>
+{
+    run.Equal(Vec2.Zero, MoveDirection.Snap(Vec2.Zero), "不动就是不动");
+    run.Equal(new Vec2(1f, 0f), MoveDirection.Snap(new Vec2(1f, 0.2f)), "偏右");
+    run.Equal(new Vec2(-1f, 0f), MoveDirection.Snap(new Vec2(-1f, -0.2f)), "偏左");
+    run.Equal(new Vec2(0f, 1f), MoveDirection.Snap(new Vec2(0.2f, 1f)), "偏下");
+    run.Equal(new Vec2(0f, -1f), MoveDirection.Snap(new Vec2(-0.2f, -1f)), "偏上");
+
+    // 正好 45° 与十字键同口径：归竖轴（跟 Dpad 的角度分区一致，两档手感一致）。
+    run.Equal(new Vec2(0f, 1f), MoveDirection.Snap(new Vec2(1f, 1f)), "右下 45° 走竖轴");
+    run.Equal(new Vec2(0f, -1f), MoveDirection.Snap(new Vec2(-1f, -1f)), "左上 45° 走竖轴");
+
+    run.True(!MoveDirection.IsCardinal(MoveControlStyle.Stick), "摇杆不压方向");
+    run.True(MoveDirection.IsCardinal(MoveControlStyle.Dpad), "十字键压方向");
+    run.True(MoveDirection.IsCardinal(MoveControlStyle.FourWay), "四向移动压方向");
 });
 
 run.Case("键位解析：默认落点与覆盖项都按原版公式", () =>

@@ -297,10 +297,10 @@ public partial class TitleScene : Control
             Render();
         }));
 
-        var dpad = _controls.MoveStyle == MoveControlStyle.Dpad;
-        rows.Add(("移动方式", dpad ? "十字按键" : "虚拟摇杆", () =>
+        var style = _controls.MoveStyle;
+        rows.Add(("移动方式", ControlSettings.Describe(style), () =>
         {
-            _controls.SetMoveStyle(dpad ? MoveControlStyle.Stick : MoveControlStyle.Dpad);
+            _controls.SetMoveStyle(ControlSettings.Next(style));
             Render();
         }));
 

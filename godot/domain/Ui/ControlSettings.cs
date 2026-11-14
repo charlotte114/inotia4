@@ -13,6 +13,12 @@ public enum MoveControlStyle
 
     /// <summary>符文四向十字按键，严格四向互斥。</summary>
     Dpad,
+
+    /// <summary>
+    /// 四向移动：还是摇杆那张皮，但输入压到上下左右四个正方向——斜推也只走一条轴。
+    /// 与 <see cref="Dpad"/> 的区别只在皮（这一档不画箭头），移动行为完全一样。
+    /// </summary>
+    FourWay,
 }
 
 /// <summary>
@@ -50,6 +56,25 @@ public sealed class ControlSettings
         foreach (var listener in _listeners) listener(style);
     }
 
+    /// <summary>
+    /// 设置页点一下换到下一档：虚拟摇杆 → 十字按键 → 四向移动 → 虚拟摇杆。
+    /// 两处设置页（标题页与系统页）共用这一条，别各写一份循环。
+    /// </summary>
+    public static MoveControlStyle Next(MoveControlStyle style) => style switch
+    {
+        MoveControlStyle.Stick => MoveControlStyle.Dpad,
+        MoveControlStyle.Dpad => MoveControlStyle.FourWay,
+        _ => MoveControlStyle.Stick,
+    };
+
+    /// <summary>设置页上显示的名字。</summary>
+    public static string Describe(MoveControlStyle style) => style switch
+    {
+        MoveControlStyle.Dpad => "十字按键",
+        MoveControlStyle.FourWay => "四向移动",
+        _ => "虚拟摇杆",
+    };
+
     /// <summary>样式变化时回调。返回退订委托。</summary>
     public IDisposable Subscribe(Action<MoveControlStyle> listener)
     {
@@ -64,7 +89,12 @@ public sealed class ControlSettings
             var raw = _read(StorageKey);
             if (string.IsNullOrEmpty(raw)) return;
             var saved = JsonSerializer.Deserialize<Preferences>(raw, SaveGameStore.JsonOptions);
-            _moveStyle = saved?.MoveStyle == "dpad" ? MoveControlStyle.Dpad : MoveControlStyle.Stick;
+            _moveStyle = saved?.MoveStyle switch
+            {
+                "dpad" => MoveControlStyle.Dpad,
+                "fourway" => MoveControlStyle.FourWay,
+                _ => MoveControlStyle.Stick,
+            };
         }
         catch
         {
@@ -77,7 +107,15 @@ public sealed class ControlSettings
         try
         {
             _write(StorageKey, JsonSerializer.Serialize(
-                new Preferences { MoveStyle = _moveStyle == MoveControlStyle.Dpad ? "dpad" : "stick" },
+                new Preferences
+            {
+                MoveStyle = _moveStyle switch
+                {
+                    MoveControlStyle.Dpad => "dpad",
+                    MoveControlStyle.FourWay => "fourway",
+                    _ => "stick",
+                },
+            },
                 SaveGameStore.JsonOptions));
         }
         catch

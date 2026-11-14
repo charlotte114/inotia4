@@ -2188,6 +2188,12 @@ public partial class WorldScene : Node2D
         var menuIndex = Array.IndexOf(arguments, "--menupage");
         if (menuIndex >= 0 && menuIndex + 1 < arguments.Length) ShowMenuPage(arguments[menuIndex + 1]);
 
+        // --settingsscroll <像素>：设置页滚到下半页（移动方式那一行在折叠线以下）。
+        var settingsScroll = Array.IndexOf(arguments, "--settingsscroll");
+        if (settingsScroll >= 0 && settingsScroll + 1 < arguments.Length &&
+            float.TryParse(arguments[settingsScroll + 1], out var scrollTo))
+            _systemPanel?.DebugScrollSettings(scrollTo);
+
         // --drop <itemId|money>:<数量>：在主角脚下掉东西（数量默认 1），
         // 下一帧就会被捡走——配 --shot 核对左上角的拾取记录。
         for (var dropIndex = Array.IndexOf(arguments, "--drop");
@@ -2205,12 +2211,15 @@ public partial class WorldScene : Node2D
                     Enumerable.Repeat<Drops.DropReward>(new Drops.DropReward.ItemDrop(spec[0]), count).ToList());
         }
 
-        // --movestyle <stick|dpad>：把移动方式摆到某一档（配 --shot 核对摇杆／十字键的皮）。
+        // --movestyle <stick|dpad|fourway>：把移动方式摆到某一档（配 --shot 核对皮）。
         var styleIndex = Array.IndexOf(arguments, "--movestyle");
         if (styleIndex >= 0 && styleIndex + 1 < arguments.Length)
-            _controlSettings.SetMoveStyle(arguments[styleIndex + 1] == "dpad"
-                ? MoveControlStyle.Dpad
-                : MoveControlStyle.Stick);
+            _controlSettings.SetMoveStyle(arguments[styleIndex + 1] switch
+            {
+                "dpad" => MoveControlStyle.Dpad,
+                "fourway" => MoveControlStyle.FourWay,
+                _ => MoveControlStyle.Stick,
+            });
 
         // --layouteditor：开局直接开键位编辑器（配 --shot 截版面）。
         if (Array.IndexOf(arguments, "--layouteditor") >= 0) OpenControlEditor();
@@ -6967,6 +6976,32 @@ public partial class WorldScene : Node2D
         var controls = new ControlSettings(ReadUserText, WriteUserText);
         ok &= controls.MoveStyle == MoveControlStyle.Dpad && _stick.DpadActive;
         GD.Print($"[settingscheck] 移动方式重读 {controls.MoveStyle}，摇杆十字键={_stick.DpadActive}");
+
+        // 第三档「四向移动」：皮还是摇杆（不显示十字箭头），但斜推只出一条轴。
+        _controlSettings.SetMoveStyle(MoveControlStyle.FourWay);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var fourway = new ControlSettings(ReadUserText, WriteUserText);
+        var fourwayOk = fourway.MoveStyle == MoveControlStyle.FourWay && !_stick.DpadActive;
+        ok &= fourwayOk;
+        GD.Print($"[settingscheck] 四向移动重读 {fourway.MoveStyle}，摇杆十字键={_stick.DpadActive}（应为 False）");
+
+        // 斜推：指针按在摇杆中心右上 45° 以外，轴应当被压成单个正方向。
+        _stick.SetStickVisible(true);
+        var stickCenter = _stick.Position;
+        _stick._Input(new InputEventMouseButton
+        {
+            ButtonIndex = MouseButton.Left, Pressed = true, Position = stickCenter,
+        });
+        _stick._Input(new InputEventMouseMotion { Position = stickCenter + new Vector2(46f, 12f) });
+        var diagonal = _stick.Axis;
+        _stick._Input(new InputEventMouseButton
+        {
+            ButtonIndex = MouseButton.Left, Pressed = false, Position = stickCenter + new Vector2(46f, 12f),
+        });
+        var snapped = Math.Abs(diagonal.X) > 0.99f && Math.Abs(diagonal.Y) < 0.01f;
+        ok &= snapped;
+        GD.Print($"[settingscheck] 四向斜推 → 轴 {diagonal}（应只有一条轴）");
+
         _controlSettings.SetMoveStyle(MoveControlStyle.Stick);
 
         // 键盘：W 按下时摇杆的轴应当朝上，松开回零（原版 MoveStick 自己吃方向键）。

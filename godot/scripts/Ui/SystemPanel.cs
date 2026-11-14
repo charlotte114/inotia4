@@ -96,6 +96,9 @@ public partial class SystemPanel : Control
     /// <summary>设置页的滚动偏移（原版 <c>settingsScroll</c>，只在游戏内菜单里有）。</summary>
     private float _settingsScroll;
 
+    /// <summary>设置页的滚动容器（调试滚动要拿到它才能越过「布局前一帧」）。</summary>
+    private ScrollContainer? _settingsScrollNode;
+
     public override void _Ready()
     {
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -352,12 +355,12 @@ public partial class SystemPanel : Control
             Render();
         });
 
-        // 移动方式：虚拟摇杆 / 十字按键
-        var dpad = controls?.MoveStyle == MoveControlStyle.Dpad;
-        Row(content, context, "移动方式", 530f, dpad ? "十字按键" : "虚拟摇杆", () =>
+        // 移动方式：虚拟摇杆 → 十字按键 → 四向移动，点一下换下一档。
+        var style = controls?.MoveStyle ?? MoveControlStyle.Stick;
+        Row(content, context, "移动方式", 530f, ControlSettings.Describe(style), () =>
         {
             if (controls is null) return;
-            controls.SetMoveStyle(dpad ? MoveControlStyle.Stick : MoveControlStyle.Dpad);
+            controls.SetMoveStyle(ControlSettings.Next(style));
             Render();
         });
 
@@ -367,6 +370,7 @@ public partial class SystemPanel : Control
         PanelGfx.ButtonSkin(context.Texture, 220f, 66f, openEditor);
         PanelGfx.CenteredAt("操作设置", 110f, 33f, 208f, 25, Gold, openEditor);
 
+        _settingsScrollNode = scroll;
         scroll.ScrollVertical = (int)_settingsScroll;
         scroll.GetVScrollBar().ValueChanged += value => _settingsScroll = (float)value;
     }
@@ -379,6 +383,22 @@ public partial class SystemPanel : Control
         var button = PanelGfx.Hit(485f, top, 220f, 66f, action, content);
         PanelGfx.ButtonSkin(context.Texture, 220f, 66f, button);
         PanelGfx.CenteredAt(value, 110f, 33f, 208f, 25, Gold, button);
+    }
+
+    /// <summary>
+    /// 调试用：把设置页滚到某个纵向位置（配 <c>--settingsscroll</c> 截图核对下半页）。
+    /// 内容高度要到下一帧布局完才算得出来，所以先把值记着、再推一次；否则
+    /// <c>ScrollVertical</c> 会被夹回 0，而滚动条的 ValueChanged 又会把字段改回 0。
+    /// </summary>
+    public void DebugScrollSettings(float offset)
+    {
+        _settingsScroll = offset;
+        Render();
+        Callable.From(() =>
+        {
+            _settingsScroll = offset;
+            if (_settingsScrollNode is { } node) node.ScrollVertical = (int)offset;
+        }).CallDeferred();
     }
 
     /// <summary>存档槽：自动存档固定一行置顶（读档页可读，存档页只展示；永远没有删除），
