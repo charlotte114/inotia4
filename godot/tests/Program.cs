@@ -4930,60 +4930,37 @@ run.Case("存档行：删除叉骑在行框右上角，主命中区让开它", (
     run.True(SaveBoard.DeleteLeft <= SaveBoard.RowInset + mainWidth, "主命中区与删除叉之间不留缝");
 });
 
-run.Case("合成菜单：具体合成是左栏竖排列表，整列夹在两块固定框上方", () =>
+run.Case("合成菜单：左栏一列五行、442 宽，位置与尺寸取自原版控件树", () =>
 {
-    // 原版 UIMix_CreateMainControl @0x856A0 的组是 442×343、行宽 442、行高 = 字高 + 41。
-    // 现在每类只有 1–2 项，按用户要求收窄压低（理由写在 CraftingLayouts.Menus 的注释里），
-    // 所以这里断言的是版面自洽，不再钉原版尺寸。
+    // UIMix_CreateMainControl @0x856A0：菜单组建在内容块 (10,55)、442×343；
+    // 行宽 442、行高 = GRPX_GetFontHeight(1)+0x29；循环 cmp r6,#0x14 配 adds r6,#4 = 5 行。
     var menus = CraftingLayouts.Menus;
     var frame = CraftingLayouts.LeftFrame;
+    run.Equal(20f, menus.Area.X);
+    run.Equal(55f, menus.Area.Y);
+    run.Equal(442f, menus.Area.Width);
+    run.Equal(343f, menus.Area.Height);
+    run.Equal(menus.Area.Width, menus.RowWidth);
+
+    // 五行必须一次露全（原版没有滚动条，靠这 343 装下）。
+    run.True(5f * (menus.RowHeight + menus.RowGap) <= menus.Area.Height, "五行装得进 343 的组");
     run.True(menus.RowHeight > menus.TextSize, "行高要放得下字");
-    run.True(menus.RowWidth < frame.Width, "行比左框窄，两侧留边");
-    run.True(menus.Area.X >= frame.X, "列表不越出左框左边");
-    run.True(menus.Area.X + menus.Area.Width <= frame.X + frame.Width, "列表不越出左框右边");
 
-    // 一类最多两项（宝石强化＋宝石孔生成、混沌＋传说装备），列表要能一次全露出来。
-    run.True(menus.Area.Height >= 2f * menus.RowHeight + menus.RowGap, "两行不用滚就露得全");
+    // 整列落在左框里（左框 10,0,462×423）。
+    run.True(menus.Area.X >= frame.X && menus.Area.X + menus.Area.Width <= frame.X + frame.Width,
+        "列表不越出左框左右");
+    run.True(menus.Area.Y + menus.Area.Height <= frame.Height, "列表不越出左框上下");
 
-    // 左栏自上而下：列表 → 成品框 → 材料框 → 组合按钮，各段不许互相压。
-    var product = CraftingLayouts.ProductFrame;
-    var material = CraftingLayouts.MaterialFrame;
+    // 加工区三块：合成格、材料组、组合钮，互不重叠且都在左框内。
+    var slot = CraftingLayouts.Target.Slot;
+    var materials = CraftingLayouts.Materials;
     var craft = CraftingLayouts.CraftButton;
-    run.True(menus.Area.Y + menus.Area.Height <= product.Y, "列表不压成品框");
-    run.True(product.Y + product.Height <= material.Y, "成品框在材料框上方");
-    run.True(material.Y + material.Height <= craft.Y, "材料框不压组合按钮");
-    run.True(craft.Y + craft.Height <= frame.Height, "组合按钮在左框内");
+    run.True(slot.Y + slot.Height <= materials.Y, "合成格在材料组上方");
+    run.True(materials.Y + materials.SlotSize <= craft.Y, "材料组在组合钮上方");
+    run.True(craft.Y + craft.Height <= frame.Height, "组合钮贴到左框底边以内");
 
-    // 两块框宽度一致（用户要的对称版面），成品格居中在成品框里。
-    run.Equal(product.Width, material.Width);
-    var target = CraftingLayouts.Target;
-    run.Equal(product.X + product.Width / 2f, target.Slot.X + target.Slot.Width / 2f);
-    run.True(target.Slot.Y >= product.Y && target.Slot.Y + target.Slot.Height <= product.Y + product.Height,
-        "成品格落在成品框里");
-});
-
-run.Case("合成种类：顶部三类铺满五个菜单，一项不漏也不重复", () =>
-{
-    // 五个菜单项来自 fusion.json（文本 35290–35294）；上面那层分组是界面结构，
-    // 但必须是个划分——每个菜单项恰好归一个种类。
-    var menus = new[]
-    {
-        FusionCatalog.PotionMenu, FusionCatalog.GemMenu, FusionCatalog.SocketMenu,
-        FusionCatalog.ChaosMenu, FusionCatalog.LegendaryMenu,
-    };
-
-    var covered = CraftingCategories.All.SelectMany(category => category.Menus).ToArray();
-    run.Equal(menus.Length, covered.Length);
-    foreach (var menu in menus) run.Equal(1, covered.Count(id => id == menu));
-
-    // 三个种类各有一项，键不与菜单 id 重名（否则按名字分派的入口分不清种类还是菜单项）。
-    run.Equal(3, CraftingCategories.All.Length);
-    foreach (var (key, label, _) in CraftingCategories.All)
-    {
-        run.True(label.Length > 0, "种类要有名字");
-        run.True(menus.All(id => id != key), "种类键不与菜单 id 重名");
-        run.Equal(key, CraftingCategories.OfMenu(CraftingCategories.MenusOf(key)[0]));
-    }
+    // 材料组 380 宽正好铺四格：3×步长 + 格宽。
+    run.Equal(380f, 3f * materials.Stride + materials.SlotSize);
 });
 
 run.Case("背包翻页：每页四列四行（一页铺满网格），页码与格位区间夹取正确", () =>

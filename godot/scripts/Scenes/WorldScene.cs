@@ -2295,17 +2295,10 @@ public partial class WorldScene : Node2D
             if (machine is null) GD.PushWarning("内容里没有融合器");
             else OpenCrafting(machine.Id);
 
-            // --crafttab <种类或菜单 id>：种类是 potions／gems／equipment（顶部那排页签，左栏列具体合成），
-            // 菜单 id 是 potion／gem／socket／chaos／legendary（直接进那一项的加工区）。
+            // --crafttab <菜单 id>：进那一项（potion／gem／socket／chaos／legendary）。
             var tabIndex = Array.IndexOf(arguments, "--crafttab");
             if (tabIndex >= 0 && tabIndex + 1 < arguments.Length)
-            {
-                var tab = arguments[tabIndex + 1];
-                if (CraftingCategories.All.Any(category => category.Key == tab))
-                    _craftPanel?.ChooseCategory(tab);
-                else
-                    _craftPanel?.Choose(tab);
-            }
+                _craftPanel?.Choose(arguments[tabIndex + 1]);
 
             // --craftpick <菜单 id>：进那一项并选中它的第一条配方（截图看「成品＋材料」用）。
             var pickIndex = Array.IndexOf(arguments, "--craftpick");
@@ -4439,15 +4432,10 @@ public partial class WorldScene : Node2D
 
         if (opened && _craftPanel is { } panel)
         {
-            // 左栏那一列「具体合成」按顶部种类分组；进来时列表开着，选一项之后收起，
-            // 由「菜单」钮叫回。三类都过一遍，别只看到当前这一类。
+            // 左栏那一列五行菜单进来就开着；选一行之后收起，由「菜单」钮叫回。
             GD.Print($"[craftcheck] 进来时菜单列表{(panel.DebugMenuOpen ? "开着" : "没开")}");
-            foreach (var (categoryKey, categoryLabel, _) in CraftingCategories.All)
-            {
-                panel.ChooseCategory(categoryKey);
-                foreach (var (key, label) in panel.DebugTabs())
-                    GD.Print($"[craftcheck] 种类 {categoryLabel} → {key}（{label}）：{panel.DebugRecipeCount(key)} 条");
-            }
+            foreach (var (key, label) in panel.DebugTabs())
+                GD.Print($"[craftcheck] 页签 {key}（{label}）：{panel.DebugRecipeCount(key)} 条");
 
             // 药水那一页应当一进来就有十条配方；选第一条按一次「组合」，
             // 材料多半不够，正好验证「被拒的理由走提示横带」这条链路。

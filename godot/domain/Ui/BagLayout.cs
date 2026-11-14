@@ -116,9 +116,15 @@ public static class BagLayouts
     /// </summary>
     public const float BagDescriptionWidth = 384f;
 
-    public static BagLayout Create()
+    public static BagLayout Create() => Create(496f);
+
+    /// <summary>
+    /// 指定右框左边缘。融合器那一页的右框在 484（`UIMix_CreateMainControl` 的实数），
+    /// 比背包页左移 12——「网格 34、分类列 389」都是相对右框的，所以整列跟着走。
+    /// </summary>
+    public static BagLayout Create(float left)
     {
-        var bagFrame = new UiRect(496f, 0f, 395f, 431f);
+        var bagFrame = new UiRect(left, 0f, 395f, 431f);
         var money = ItemLayout.Money;
         return new BagLayout(
             LeftFrame: new UiRect(85f, 0f, 409f, 431f),

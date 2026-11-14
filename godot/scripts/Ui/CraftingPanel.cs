@@ -83,9 +83,6 @@ public partial class CraftingPanel : Control
     /// <summary>弹层（原生提示横带）挂在画布上，铺满整屏；重画时单独释放。</summary>
     private Control? _modal;
 
-    /// <summary>当前种类（顶部那排页签）：药水／宝石／装备，取 <see cref="CraftingCategories"/>。</summary>
-    private string _category = CraftingCategories.Potion;
-
     /// <summary>当前菜单页：五类之一，取 <c>fusion.json</c> 的菜单 id（原版文本池 35290–35294 的顺序）。</summary>
     private string _page = FusionCatalog.ChaosMenu;
 
@@ -96,19 +93,22 @@ public partial class CraftingPanel : Control
     /// </summary>
     private string _tab = CraftingCatalog.ChaosTier;
 
-    /// <summary>混沌合成页正在列两档（选完一档才露出目标格、材料与「组合」）。</summary>
-    private bool _chaosList = true;
+    /// <summary>
+    /// 左栏当前是哪一副面孔。原版这三套控件叠在同一块区域、靠显隐切换（见 SO_REVERSE §17.11）：
+    /// 先看五类菜单，选一类看这一类的配方，选中一条才看加工区。
+    /// </summary>
+    private LeftView _view = LeftView.Menu;
 
     /// <summary>融合器配方 id（药水、宝石、宝石孔这三类用）。</summary>
     private string? _recipe;
 
-    /// <summary>
-    /// 菜单列表开着：原版把五类合成做成左栏里一列**竖排整行**的列表
-    /// （442×343 的滚动组，位于内容块 (10,55)），选完一类就把列表收起来、
-    /// 换成那一类的加工区（`UIMix_SetType` → `UIMix_ResetStuffItemControl` 那一路），
-    /// 想换类型再按右上角那枚「菜单」钮把列表叫回来（`UIMix_ButtonRecipeListOpenExe`）。
-    /// </summary>
-    private bool _menuOpen = true;
+    /// <summary>左栏三副面孔：五类菜单／这一类的配方／某一项的加工区。</summary>
+    private enum LeftView
+    {
+        Menu,
+        Recipes,
+        Detail,
+    }
 
     private string? _target;
     private InventoryViewKind _filter = InventoryViewKind.All;
@@ -232,13 +232,11 @@ public partial class CraftingPanel : Control
     public void Open(CraftingPanelContext context)
     {
         _context = context;
-        _category = CraftingCategories.Potion;
         _page = FusionCatalog.PotionMenu;
         _tab = CraftingCatalog.ChaosTier;
-        _chaosList = false;
         _recipe = null;
-        // 一进来先给左栏那列「具体合成」：顶部种类已选中药水，选完一项才换加工区。
-        _menuOpen = true;
+        // 一进来先给左栏那列五类菜单，选完一类才换。
+        _view = LeftView.Menu;
         _target = null;
         _filter = InventoryViewKind.All;
         _offset = 0;
@@ -279,55 +277,38 @@ public partial class CraftingPanel : Control
     /// <c>UIMix_SetType(type)</c> 之后连带 reset 加工区），并把菜单列表收起来，
     /// 露出这一类自己的加工区。想换一类按左上角那枚「菜单」钮叫回来。
     /// </summary>
-    /// <summary>
-    /// 顶部选一个种类：左栏换成这一类的具体合成项（列表打开），目标与配方清掉。
-    /// </summary>
-    public void ChooseCategory(string category)
-    {
-        if (ModalOpen || _committing) return;
-
-        _category = category;
-        _target = null;
-        _recipe = null;
-
-        // 先落在这一类第一项上：这样「菜单」钮叫回来时左栏还是这一类的内容。
-        var menus = CraftingCategories.MenusOf(category);
-        if (_context?.Fusion is { } bench)
-        {
-            var first = bench.Catalog.Menus.FirstOrDefault(menu => menus.Contains(menu.Id));
-            if (first is not null) _page = first.Id;
-        }
-
-        _menuOpen = true;
-        _chaosList = false;
-        Cancel();
-    }
-
     public void Choose(string tab)
     {
         _page = tab;
-        _category = CraftingCategories.OfMenu(tab);
         _target = null;
         _recipe = null;
-        _menuOpen = false;
-
-        // 混沌合成：进页先列两档（原版这一页只有一行菜单，两档在页内选）；
-        // 其余四页的页签就是页本身。
-        _chaosList = IsChaosPage;
         _tab = IsChaosPage ? CraftingCatalog.ChaosTier : tab;
 
         // 只有一条配方的页签（宝石孔）直接选中，省一次点击。
         if (_context?.Fusion is { } bench && !IsChaosPage && bench.Recipes(tab) is { Count: 1 } single)
             _recipe = single[0].Id;
 
+        // 有配方列表的先看列表（混沌合成那页列的是两档），只有一条的直接进加工区。
+        _view = NeedsRecipeList() ? LeftView.Recipes : LeftView.Detail;
+
         Cancel();
+    }
+
+    /// <summary>
+    /// 这一类要不要先出列表：混沌合成列的是两档，其余页看配方条数——超过一条就列出来让人挑，
+    /// 只有一条（宝石孔）直接进加工区。
+    /// </summary>
+    private bool NeedsRecipeList()
+    {
+        if (IsChaosPage) return Tiers.Count(tier => _context?.Crafting.Catalog.Operations.ContainsKey(tier) == true) > 1;
+        return _context?.Fusion is { } bench && bench.Recipes(_tab).Count > 1;
     }
 
     /// <summary>把菜单列表叫回来（原版 <c>UIMix_ButtonRecipeListOpenExe</c> 的效果）。</summary>
     public void OpenMenu()
     {
         if (ModalOpen || _committing) return;
-        _menuOpen = true;
+        _view = LeftView.Menu;
         Render();
     }
 
@@ -336,7 +317,7 @@ public partial class CraftingPanel : Control
     {
         if (ModalOpen || _committing) return;
         _tab = tier;
-        _chaosList = false;
+        _view = LeftView.Detail;
         _target = null;
         Render();
     }
@@ -346,6 +327,7 @@ public partial class CraftingPanel : Control
     {
         if (ModalOpen || _committing) return;
         _recipe = recipeId;
+        _view = LeftView.Detail;
         Render();
     }
 
@@ -358,7 +340,7 @@ public partial class CraftingPanel : Control
         // 药水、宝石两页是「选配方」而不是「选装备」，点背包格子不该弹「请选择道具」。
         // 混沌合成还停在两档列表上时同理：那一格还没出来。
         if (!NeedsTargetOf(context)) return;
-        if (IsChaosPage && _chaosList) return;
+        if (_view != LeftView.Detail) return;
 
         var problem = TargetProblemOf(context, target);
 
@@ -376,7 +358,7 @@ public partial class CraftingPanel : Control
 
         if (IsChaosPage)
         {
-            if (_chaosList)
+            if (_view != LeftView.Detail)
             {
                 // 还没选档（两档列表正开着）：原版这时按「请选择道具」拦一下。
                 _message = context.Message(CraftingCatalog.Notice.Target);
@@ -480,7 +462,7 @@ public partial class CraftingPanel : Control
     public bool DebugSelect()
     {
         if (_context is not { } context) return false;
-        if (IsChaosPage) _chaosList = false;
+        _view = LeftView.Detail;
 
         foreach (var entry in context.Bag.Entries)
             if (TargetProblemOf(context, entry.Id) is null)
@@ -498,7 +480,7 @@ public partial class CraftingPanel : Control
     {
         if (_context is not { } context) return false;
         // 还在两档列表上时先当作选了第一档（截图脚本不必先点一次）。
-        if (IsChaosPage) _chaosList = false;
+        _view = LeftView.Detail;
 
         foreach (var entry in context.Bag.Entries)
             if (TargetProblemOf(context, entry.Id) is null)
@@ -534,8 +516,7 @@ public partial class CraftingPanel : Control
 
         DrawFrames(context);
         DrawHeader(context);
-        DrawCategories(context);
-        if (_menuOpen) DrawMenuList(context);
+        if (_view == LeftView.Menu) DrawMenuList(context);
         else DrawLeftColumn(context);
         DrawBag(context);
 
@@ -552,45 +533,6 @@ public partial class CraftingPanel : Control
             CraftingLayouts.BagFrame.X, CraftingLayouts.BagFrame.Y,
             CraftingLayouts.BagFrame.Width, CraftingLayouts.BagFrame.Height, _content);
 
-        // 左栏下半两块固定的框：上面成品、下面材料。
-        var product = CraftingLayouts.ProductFrame;
-        PanelGfx.Border(context.Texture, context.Asset, product.X, product.Y, product.Width,
-            product.Height, _content);
-        var material = CraftingLayouts.MaterialFrame;
-        PanelGfx.Border(context.Texture, context.Asset, material.X, material.Y, material.Width,
-            material.Height, _content);
-    }
-
-    /// <summary>
-    /// 顶部那排「合成种类」：药水／宝石／装备。点一个就把左栏换成这一类的具体合成项。
-    /// 它常驻（选完具体项进加工区时也在），换类别才动左栏，和下面那列「具体合成」分工不同。
-    /// 版面见 <see cref="CraftingLayouts.Categories"/>，底图与菜单行同一枚胶囊。
-    /// </summary>
-    private void DrawCategories(CraftingPanelContext context)
-    {
-        var row = CraftingLayouts.Categories;
-
-        for (var index = 0; index < CraftingCategories.All.Length; index += 1)
-        {
-            var (key, label, _) = CraftingCategories.All[index];
-            var left = row.X + index * row.Stride;
-            var selected = _category == key;
-            var button = PanelGfx.Hit(left, row.Y, row.Width, row.Height, () => ChooseCategory(key), _top);
-
-            PanelGfx.Patch(context.Texture, CraftingMenuRow.Image, row.Width, row.Height, button,
-                CraftingMenuRow.Cap);
-
-            if (selected)
-            {
-                var addBlend = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
-                var lit = PanelGfx.Patch(context.Texture, CraftingMenuRow.Image, row.Width, row.Height,
-                    button, CraftingMenuRow.Cap, addBlend);
-                if (lit is not null) lit.Modulate = new Color(1f, 0.78f, 0.52f, 0.55f);
-            }
-
-            PanelGfx.CenteredAt(label, row.Width / 2f, row.Height / 2f, row.Width - 16f, row.TextSize,
-                selected ? Gold : AreaColor, button);
-        }
     }
 
     /// <summary>
@@ -674,13 +616,13 @@ public partial class CraftingPanel : Control
     private List<(string Key, string Label)> Tabs(CraftingPanelContext context)
     {
         var tabs = new List<(string Key, string Label)>();
-        var menus = CraftingCategories.MenusOf(_category);
 
+        // 原版 UIMix_CreateMainControl 的建行循环正好建 5 行（cmp r6,#0x14 配 adds r6,#4），
+        // 顺序就是文本池 35290–35294：药水合成、宝石强化、宝石孔生成、混沌合成、传说装备。
         if (context.Fusion is { } bench)
         {
             foreach (var menu in bench.Catalog.Menus)
             {
-                if (!menus.Contains(menu.Id)) continue;
                 if (menu.Id != FusionCatalog.LegendaryMenu && bench.Recipes(menu.Id).Count == 0) continue;
                 tabs.Add((menu.Id, menu.Name));
             }
@@ -690,7 +632,7 @@ public partial class CraftingPanel : Control
 
         // 没有融合器目录时退化成分档列表（正常进融合器不会走到这里）。
         foreach (var tier in Tiers)
-            if (menus.Contains(tier) && context.Crafting.Catalog.Operations.TryGetValue(tier, out var operation))
+            if (context.Crafting.Catalog.Operations.TryGetValue(tier, out var operation))
                 tabs.Add((tier, operation.Name));
 
         return tabs;
@@ -699,9 +641,38 @@ public partial class CraftingPanel : Control
     private void DrawLeftColumn(CraftingPanelContext context)
     {
         DrawMenuButton(context);
-        if (!IsChaosPage) DrawFusionColumn(context);
-        else if (_chaosList) DrawChaosTierList(context);
-        else DrawChaosColumn(context);
+
+        if (_view == LeftView.Recipes)
+        {
+            if (IsChaosPage) DrawChaosTierList(context);
+            else DrawRecipeList(context);
+            return;
+        }
+
+        DrawDetail(context);
+    }
+
+    /// <summary>加工区：合成格（产物或选中的装备）、材料组、组合钮。</summary>
+    private void DrawDetail(CraftingPanelContext context)
+    {
+        var recipe = RecipeOf(context);
+        DrawProductBlock(context, recipe);
+
+        var operation = IsChaosPage ? context.Crafting.Catalog.Operations.GetValueOrDefault(_tab) : null;
+        var materials = IsChaosPage
+            ? operation?.Materials.Select(material => (material.Item, material.Quantity)).ToArray()
+            : recipe?.Materials.Select(material => (material.Item, material.Quantity)).ToArray();
+        if (materials is null) return;
+
+        DrawMaterials(context, materials);
+
+        var bag = context.Bag;
+        var entry = _target is null ? null : bag.Get(_target);
+        var perLevel = IsChaosPage ? operation?.CostPerLevel ?? 0 : recipe?.CostPerLevel ?? 0;
+        var cost = entry is null ? 0 : context.Items.Get(entry.ItemId).Level * perLevel;
+        if (cost > 0) DrawCost(context, cost);
+
+        DrawCraftButton(context);
     }
 
     /// <summary>
@@ -765,50 +736,6 @@ public partial class CraftingPanel : Control
         button.TooltipText = "回到合成菜单";
     }
 
-    /// <summary>混沌两档：成品框（选中的装备）、四样材料、花费、组合按钮。</summary>
-    private void DrawChaosColumn(CraftingPanelContext context)
-    {
-        DrawProductBlock(context, null);
-
-        var operation = context.Crafting.Catalog.Operations.GetValueOrDefault(_tab);
-        if (operation is null) return;
-
-        DrawMaterials(context, operation.Materials
-            .Select(material => (material.Item, material.Quantity)).ToArray());
-
-        var entry = _target is null ? null : context.Bag.Get(_target);
-        var cost = entry is null ? 0 : context.Items.Get(entry.ItemId).Level * operation.CostPerLevel;
-        if (cost > 0) DrawCost(context, cost);
-        DrawCraftButton(context);
-    }
-
-    /// <summary>
-    /// 融合器的四类：配方列表在上，成品框与材料框固定在下。
-    /// 宝石孔只有一条配方，不占列表那块（直接亮出成品格让人选装备）。
-    /// </summary>
-    private void DrawFusionColumn(CraftingPanelContext context)
-    {
-        if (context.Fusion is not { } bench) return;
-
-        // 传说装备一条没学会时列表位置显示提示。
-        var recipe = RecipeOf(context);
-        if (recipe is not { NeedsTarget: true }) DrawRecipeList(context, bench);
-
-        DrawProductBlock(context, recipe);
-
-        if (recipe is null) return;
-
-        DrawMaterials(context, recipe.Materials
-            .Select(material => (material.Item, material.Quantity)).ToArray());
-
-        var entry = _target is null ? null : bench.Bag.Get(_target);
-        var cost = recipe.NeedsTarget && entry is not null
-            ? context.Items.Get(entry.ItemId).Level * recipe.CostPerLevel
-            : 0;
-        if (cost > 0) DrawCost(context, cost);
-        DrawCraftButton(context);
-    }
-
     /// <summary>
     /// 成品框：固定产出的配方就亮出产物，改造类（混沌、宝石孔）亮出战中的那件装备，
     /// 什么都没选时摆一个空格。改造类同时是拖放落点，点一下清空。
@@ -869,10 +796,11 @@ public partial class CraftingPanel : Control
     /// 配方列表：一行一条，选中那条高亮；材料凑不齐的行把名字压暗，和材料格上的红字同口径。
     /// 列表占掉原本「目标格＋名称行」那块，材料格与按钮不动。
     /// </summary>
-    private void DrawRecipeList(CraftingPanelContext context, FusionBench bench)
+    private void DrawRecipeList(CraftingPanelContext context)
     {
         var layout = CraftingLayouts.Recipes;
-        var recipes = bench.Recipes(_tab);
+        var recipes = _context?.Fusion is { } bench ? bench.Recipes(_tab) : [];
+        var bag = context.Bag;
         var area = layout.Area;
 
         // 传说装备一条都没学会：原版这时给一句「没有合成配方可以使用……」（文本 35299）。
@@ -909,7 +837,7 @@ public partial class CraftingPanel : Control
         {
             var recipe = recipes[index];
             var y = index * layout.RowHeight;
-            var ready = recipe.Materials.All(material => bench.Bag.Count(material.Item) >= material.Quantity);
+            var ready = recipe.Materials.All(material => bag.Count(material.Item) >= material.Quantity);
 
             var row = PanelGfx.Hit(0f, y, area.Width, layout.RowHeight, () => Pick(recipe.Id), list);
 
@@ -937,7 +865,8 @@ public partial class CraftingPanel : Control
                 layout.SlotSize, layout.SlotSize, _content);
             PanelGfx.Image(context.Texture, definition?.Icon, x + layout.Icon.X,
                 layout.Y + layout.Icon.Y, layout.Icon.Size, layout.Icon.Size, _content);
-            PanelGfx.Centered($"{available}/{quantity}", x, layout.Count.Y, layout.SlotSize,
+            // 组高就是格子高，没有多余的竖排空间，数量写在格内下沿。
+            PanelGfx.Centered($"{available}/{quantity}", x, layout.Y + layout.Count.Y, layout.SlotSize,
                 layout.TextSize, available < quantity ? Short : AreaColor, _content);
         }
     }
@@ -970,7 +899,7 @@ public partial class CraftingPanel : Control
     private void DrawBag(CraftingPanelContext context)
     {
         var bag = context.Bag;
-        var layout = BagLayouts.Create();
+        var layout = BagLayouts.Create(CraftingLayouts.BagFrame.X);
         var grid = layout.Grid;
         var cells = CellsOf(bag, _filter);
         var (slotCount, slots) = InventoryViews.Layout(cells, _filter);
@@ -1255,10 +1184,9 @@ public partial class CraftingPanel : Control
         if (_context is null) return false;
 
         // 合成目标格只在加工区里建出来：菜单列表或混沌两档列表正开着时先切过去。
-        if (_menuOpen || (IsChaosPage && _chaosList))
+        if (_view != LeftView.Detail)
         {
-            _menuOpen = false;
-            if (IsChaosPage) _chaosList = false;
+            _view = LeftView.Detail;
             Render();
         }
 
@@ -1275,7 +1203,7 @@ public partial class CraftingPanel : Control
         _context is { } context ? Tabs(context) : [];
 
     /// <summary>调试用：菜单列表是否正开着（原版左栏那列五类合成）。</summary>
-    public bool DebugMenuOpen => _menuOpen;
+    public bool DebugMenuOpen => _view == LeftView.Menu;
 
     /// <summary>调试用：某个页签下的配方条数。</summary>
     public int DebugRecipeCount(string tab)
@@ -1289,7 +1217,7 @@ public partial class CraftingPanel : Control
     }
 
     /// <summary>调试用：混沌合成页是不是正列着两档。</summary>
-    public bool DebugChaosList => _chaosList;
+    public bool DebugChaosList => _view == LeftView.Recipes && IsChaosPage;
 
     /// <summary>调试用：切到某个页签并选中它第一条配方，返回选中的配方 id。</summary>
     public string? DebugPickFirst(string tab)
