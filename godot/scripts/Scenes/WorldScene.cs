@@ -1997,6 +1997,8 @@ public partial class WorldScene : Node2D
         };
         AddChild(_camera);
         _camera.MakeCurrent();
+        // 窗口尺寸／屏幕比例变了，镜头缩放与边界要重算（手机旋转、桌面拖窗口）。
+        GetViewport().SizeChanged += OnViewportResized;
 
         await LoadStageAsync("正在准备界面…", 0.78f);
         SetUpHud();
@@ -10283,10 +10285,16 @@ public partial class WorldScene : Node2D
         _partyPanel is { IsOpen: true } || _systemPanel is { IsOpen: true } ||
         _shopPanel is { IsOpen: true } || _craftPanel is { IsOpen: true };
 
-    /// <summary>自检用：关闭钮在视口里的落点（系统页缩放后也要落在同一处）。</summary>
+    /// <summary>
+    /// 自检用：关闭钮在**菜单画布内**的落点。
+    ///
+    /// 不用屏幕坐标：画布会按视口居中（<see cref="DesignStage"/>），视口一变整体就平移，
+    /// 拿绝对坐标比会误判。真正要保证的是「按钮在这块 960×640 画布里的位置固定」——
+    /// 系统页与其它页共用同一个钮，落点一致就说明没有各画一份、各偏半格。
+    /// </summary>
     private Rect2 CloseButtonRect() =>
         _menuClose is { } root && root.GetChildCount() > 0 && root.GetChild(0) is Control hit
-            ? new Rect2(hit.GetGlobalTransformWithCanvas().Origin, hit.Size)
+            ? new Rect2(hit.Position, hit.Size)
             : default;
 
     /// <summary>
@@ -14847,8 +14855,30 @@ public partial class WorldScene : Node2D
         _camera.LimitTop = 0;
         _camera.LimitRight = map.Width;
         _camera.LimitBottom = map.Height;
+        ApplyCameraZoom(map);
         _camera.ResetSmoothing();
         _camera.GlobalPosition = new Vector2(_position.X, _position.Y);
+    }
+
+    /// <summary>视口尺寸变了（旋转屏幕、拖窗口）：镜头缩放与边界都要按新尺寸重算。</summary>
+    private void OnViewportResized()
+    {
+        if (_map is not null) UpdateCameraLimits();
+    }
+
+    /// <summary>
+    /// 镜头缩放：3 倍是基准（见 <see cref="CameraZoom"/>）。
+    /// 地图比可见区域还小的时候（宽屏手机上很常见：可见宽度 = 视口宽 ÷ 3），
+    /// 镜头会被边界卡住、在地图两侧露出背景，看起来又像黑边——所以按需再拉近一点，
+    /// 让地图至少铺满屏幕。最窄的地图 256 宽、宽屏手机视口 1422，需要 5.55 倍，
+    /// 所以上限放到 2 倍（6 倍）；再往上就是安全栏，不是常态。
+    /// </summary>
+    private void ApplyCameraZoom(MapDefinition map)
+    {
+        var viewport = GetViewportRect().Size;
+        var needed = MathF.Max(viewport.X / map.Width, viewport.Y / map.Height);
+        var zoom = MathF.Min(MathF.Max(CameraZoom, needed), CameraZoom * 2f);
+        _camera.Zoom = new Vector2(zoom, zoom);
     }
 
     /// <summary>
@@ -16231,11 +16261,11 @@ public partial class WorldScene : Node2D
         _menuBackdrop = new ColorRect
         {
             Name = "MenuBackdrop", Visible = false,
-            Position = Vector2.Zero,
-            Size = new Vector2(960f, 640f),
             Color = new Color(0f, 0f, 0f, 0.65f),
             MouseFilter = Control.MouseFilterEnum.Stop,
         };
+        // 铺满整块视口：手机横向比 3:2 宽（expand 模式），写死 960×640 会露出右边一条亮的世界。
+        _menuBackdrop.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         layer.AddChild(_menuBackdrop);
 
         // 加载页在 _Ready 里就建好了（它得能在内容读完之前画出来），这里不再建一份。
@@ -16310,13 +16340,14 @@ public partial class WorldScene : Node2D
         _menuClose = new Control
         {
             Name = "MenuClose", Visible = false,
-            // 项目逻辑分辨率（project.godot 的 viewport 960×640），与各面板的坐标系一致。
+            // 与各面板同一套 960×640 画布坐标，所以和面板一样钉在屏幕中央（见 DesignStage）。
             Size = new Vector2(960f, 640f),
             MouseFilter = Control.MouseFilterEnum.Ignore,
             // 系统页的画布是 1024 基准、整体缩放 0.9375 并居中，挂在它后面会被压在下面；
             // 这是「每页都画」的全局元素，直接提到最上层，位置与哪一页无关。
             ZIndex = 100,
         };
+        DesignStage.Center(_menuClose);
         layer.AddChild(_menuClose);
         var menuCloseHit = PanelGfx.Hit(MenuCloseX, MenuCloseY, 51f, 51f, CloseOpenMenuPage, _menuClose);
         PanelGfx.Image(path => _heroLease.Texture(path), CloseAsset, 0f, 0f, 51f, 51f, menuCloseHit);

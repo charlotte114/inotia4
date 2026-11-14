@@ -53,6 +53,9 @@ public sealed partial class LoadingOverlay : Control
     private readonly ColorRect _sheen;
     private readonly ColorRect _gloss;
 
+    /// <summary>960×640 的内容舞台（居中）；底幕不在里面，它铺满全屏。</summary>
+    private readonly Control _stage;
+
     /// <summary>填充右端那道亮边：进度往前走时它跟着走，看起来像有东西在推着条子。</summary>
     private readonly ColorRect _edge;
 
@@ -81,8 +84,15 @@ public sealed partial class LoadingOverlay : Control
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
         AddChild(BuildBackdrop());
-        AddChild(BuildGlow(new Vector2(620f, 280f), new Vector2(480f, 268f), new Color(0.95f, 0.82f, 0.55f, 0.10f)));
-        AddChild(BuildOrnament());
+        // 内容用的仍是 960×640 的绝对坐标（标题 480、条 200..760），所以整块放进居中的舞台：
+        // 手机横向比 3:2 宽时视口会变宽（expand），不居中就会整块贴左。
+        // 底幕在舞台外面，仍然是铺满全屏的。
+        _stage = new Control { Name = "Stage", MouseFilter = MouseFilterEnum.Ignore };
+        DesignStage.Center(_stage);
+        AddChild(_stage);
+
+        _stage.AddChild(BuildGlow(new Vector2(620f, 280f), new Vector2(480f, 268f), new Color(0.95f, 0.82f, 0.55f, 0.10f)));
+        _stage.AddChild(BuildOrnament());
 
         // 说明文字上方一道极细的分隔线：把「读内容」和「看进度」这半屏框成一个整体，别让它们浮在空里。
         var rule = new ColorRect
@@ -92,7 +102,7 @@ public sealed partial class LoadingOverlay : Control
             Color = new Color(0.78f, 0.65f, 0.40f, 0.15f),
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        AddChild(rule);
+        _stage.AddChild(rule);
 
         _label = new Label
         {
@@ -109,10 +119,10 @@ public sealed partial class LoadingOverlay : Control
         // 说明文字压在暗底上不该发散：一点深色描边把它从背景里割开。
         _label.AddThemeColorOverride("font_outline_color", new Color(0f, 0f, 0f, 0.75f));
         _label.AddThemeConstantOverride("outline_size", 4);
-        AddChild(_label);
+        _stage.AddChild(_label);
 
         _track = BuildBarFrame();
-        AddChild(_track);
+        _stage.AddChild(_track);
 
         _fill = BuildBarFill();
         _gloss = new ColorRect
@@ -151,7 +161,7 @@ public sealed partial class LoadingOverlay : Control
         };
         _percent.AddThemeFontSizeOverride("font_size", 15);
         _percent.AddThemeColorOverride("font_color", new Color("a08a5f"));
-        AddChild(_percent);
+        _stage.AddChild(_percent);
     }
 
     /// <summary>

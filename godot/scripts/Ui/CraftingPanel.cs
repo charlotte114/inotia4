@@ -206,6 +206,8 @@ public partial class CraftingPanel : Control
 
         _canvas = new Control { Name = "Canvas", MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_canvas);
+        // 手机横向比 3:2 宽时视口会变宽（stretch/aspect=expand），画布要钉在屏幕中央。
+        DesignStage.Center(_canvas);
 
         _content = new Control
         {

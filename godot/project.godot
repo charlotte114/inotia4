@@ -20,6 +20,9 @@ config/icon="res://icon.png"
 window/size/viewport_width=960
 window/size/viewport_height=640
 window/stretch/mode="canvas_items"
+; 铺满屏幕：手机横屏比 3:2 更宽，keep 会在左右留黑边。
+; expand 保持高度、按屏幕比例把视口加宽，多出来的横向区域显示更多世界而不是黑条。
+window/stretch/aspect="expand"
 
 [dotnet]
 
@@ -32,5 +35,8 @@ common/physics_interpolation=true
 
 [rendering]
 
+; 地图比屏幕窄时（宽屏手机上常见），镜头被地图边界卡住会露出清屏色。
+; 默认是中性深灰，在暗色场景里像一条坏边；换成与游戏基调一致的近黑蓝。
+environment/defaults/default_clear_color=Color(0.043, 0.055, 0.067, 1)
 textures/canvas_textures/default_texture_filter=0
 textures/vram_compression/import_etc2_astc=true

@@ -170,6 +170,8 @@ public partial class BagPanel : Control
 
         _canvas = new Control { Name = "Canvas", MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_canvas);
+        // 手机横向比 3:2 宽时视口会变宽（stretch/aspect=expand），画布要钉在屏幕中央。
+        DesignStage.Center(_canvas);
 
         // 页签栏（原版 surface 层）：内容块之上、弹层之下，每次重画清掉重建。
         _tabs = new Control

@@ -117,30 +117,43 @@ public sealed partial class StatusHud : Control
             AddChild(panel.Root);
         }
         Layout();
+        // 窗口／屏幕比例变了（桌面拖窗口、手机旋转）要重新贴边。
+        GetViewport().SizeChanged += Layout;
     }
+
+    public override void _ExitTree() => GetViewport().SizeChanged -= Layout;
 
     // ── 布局（原版 status-hud.layout：右上角大面板 + 其下竖排队友面板）──────
 
+    /// <summary>
+    /// 当前视口尺寸。canvas_items 拉伸下控件坐标就是视口坐标：桌面是 960×640，
+    /// 手机横向比这更宽（stretch/aspect=expand），所以布局一律按实际视口算——
+    /// 写死 960／640 的话，右上角面板会停在屏幕中间偏左。
+    /// </summary>
+    private Vector2 Viewport => GetViewportRect().Size;
+
     /// <summary>800×480 参考单位换算（原版 layout 的 size）。</summary>
-    private float HudScale => MathF.Min(960f / 800f, 640f / 480f);
+    private float HudScale => MathF.Min(Viewport.X / 800f, Viewport.Y / 480f);
 
     private void Layout()
     {
         var size = HudScale;
+        var width = Viewport.X;
+        var height = Viewport.Y;
         // 大面板右上角：右缘对齐以素材可见边框为准（inset.right）。
         var playerEdge = _skin.Player.Width - _skin.Player.Inset.Right;
-        _playerRoot.Position = new Vector2(960f - playerEdge * size, 0f);
+        _playerRoot.Position = new Vector2(width - playerEdge * size, 0f);
         _playerRoot.Scale = new Vector2(size, size);
 
         // 目标窗横向居中、贴屏幕顶边（原版 (width - target.width * size) / 2, top）。
-        _targetRoot.Position = new Vector2((960f - _skin.Target.Width * size) / 2f, 0f);
+        _targetRoot.Position = new Vector2((width - _skin.Target.Width * size) / 2f, 0f);
         _targetRoot.Scale = new Vector2(size, size);
 
         // 队友列从大面板下缘往下排（原版 memberColumnLayout：行距先压缩、最后压缩面板）。
         var count = _panels.Count(panel => panel.Root.Visible);        var columnGap = 10f * size;
         var rowGap = 8f * size;
         var start = _skin.Player.Height * size + columnGap;
-        var limit = 640f - 8f * size;
+        var limit = height - 8f * size;
         var available = MathF.Max(0f, limit - start);
         var gap = count > 1 ? MathF.Min(rowGap, available / (count - 1)) : 0f;
         var scale = count == 0 ? 1f
@@ -153,7 +166,7 @@ public sealed partial class StatusHud : Control
         {
             if (!panel.Root.Visible) continue;
             panel.Root.Scale = new Vector2(columnScale, columnScale);
-            panel.Root.Position = new Vector2(960f - memberEdge * columnScale, top);
+            panel.Root.Position = new Vector2(width - memberEdge * columnScale, top);
             top += row + gap;
         }
     }
