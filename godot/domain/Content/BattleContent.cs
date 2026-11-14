@@ -30,6 +30,12 @@ public sealed class BattleContent
     [JsonPropertyName("feedback")] public CombatFeedbackDefinition? Feedback { get; init; }
 
     /// <summary>
+    /// 技能表。技能目录（<see cref="SkillCatalog"/>）读的是同一个文件里的这一段与
+    /// <see cref="Classes"/>：战斗包先解析过就借它的，省掉第二次整包解析。
+    /// </summary>
+    [JsonPropertyName("skills")] public Dictionary<string, SkillDefinition> Skills { get; init; } = new();
+
+    /// <summary>
     /// 攻击附率附带的增益（眩晕／减速／破防／重击／中毒，14 条）。
     /// 对应原版 <c>battleCatalog.statusAttackBuffs</c>。
     /// </summary>

@@ -14,6 +14,13 @@ namespace Inotia4.Domain.Content;
 /// </summary>
 public sealed class SkillCatalog
 {
+    /// <summary>
+    /// 用已解析的战斗包拼出技能目录。<c>skills</c> 与 <c>classes</c> 本来就在同一个
+    /// <c>battle.json</c> 里：战斗包已经解析过就直接借它的那两段，不必为技能把 4.6MB 再读一遍。
+    /// </summary>
+    public static SkillCatalog FromBattle(BattleContent battle) =>
+        new() { Skills = battle.Skills, Classes = battle.Classes };
+
     [JsonPropertyName("skills")] public Dictionary<string, SkillDefinition> Skills { get; init; } = new();
 
     [JsonPropertyName("classes")] public BattleClassDefinition[] Classes { get; init; } = [];
