@@ -3244,8 +3244,19 @@ public partial class WorldScene : Node2D
             return;
         }
 
+        // 跟随途中顺便采一下行走片段到底有没有在推进：曾在 StepMotion 里调 SetFacing，
+        // 每步都先切待机再切行走，行走永远停在第 1 帧，走路时脚不动（23080a93 之后修的）。
+        var walkFrames = new HashSet<int>();
+        var walkSamples = 0;
         for (var frame = 0; frame < 150; frame++)
+        {
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            var layers = ally.Node.Visual.Layers;
+            if (layers.Count == 0 || !ally.Node.Visual.Animation.StartsWith("walk-", StringComparison.Ordinal))
+                continue;
+            walkSamples++;
+            walkFrames.Add(layers[0].Frame);
+        }
 
         var endPos = new Vec2(ally.Node.Position.X, ally.Node.Position.Y);
         var after = MathF.Sqrt((endPos.X - _position.X) * (endPos.X - _position.X) +
@@ -3263,6 +3274,15 @@ public partial class WorldScene : Node2D
             return;
         }
         if (engaged) GD.Print("[allycheck] 伙伴被战斗吸住（跟随段按战斗态放行）");
+
+        GD.Print($"[allycheck] 行走采样 {walkSamples} 帧，出现过 {walkFrames.Count} 个不同帧号");
+        // 有 bug 时照样能摸到第 1 帧（81 帧采样只出现 2 个帧号），所以门槛要 4 个。
+        if (walkSamples >= 12 && walkFrames.Count < 4)
+        {
+            GD.Print("[allycheck] 行走片段没有推进：走路时脚不会动");
+            GetTree().Quit(1);
+            return;
+        }
 
         // ── 战斗段：伙伴放到活怪旁边，验证伤害链两头都通 ──
         // 敌人打伙伴：SettleHit 的成员分支要扣成员卡生命；

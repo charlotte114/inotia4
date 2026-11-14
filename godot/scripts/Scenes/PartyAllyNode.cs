@@ -65,7 +65,9 @@ public partial class PartyAllyNode : ActorNode
         // 最后一步不越过目标点：原版按「剩余距离与速度取小」算这一步的位移。
         var step = MathF.Min(distance, speed);
         Position = new Vector2(from.X + direction.X * step, from.Y + direction.Y * step);
-        SetFacing(BasicAttackRules.FaceTarget(from, target.Value));
+        // 这里**不能**调 SetFacing：它会立刻切到 idle-<朝向>，而下一步 UpdateMotion 又要切回 walk，
+        // 于是每个物理步「待机 → 行走」来回换一次，行走片段永远停在第 1 帧——表现就是走路时脚不动。
+        // 朝向交给 UpdateMotion 统一决定（主角走的是同一条路，所以主角一直是正常的）。
         UpdateMotion(direction, true);
     }
 }
