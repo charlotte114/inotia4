@@ -12,7 +12,7 @@ namespace Inotia4.Ui;
 /// 输入被流程接管（菜单开着、剧情演出中）时整条暂停，恢复后接着往下走。
 ///
 /// 位置与尺寸照原版：宽 <c>min(480, 视口宽 × 0.6)</c>、高 34、水平居中、顶边 24。
-/// 视口固定 960×640 并由 stretch 缩放，所以不需要原版那个按画布尺寸重排的 <c>layout()</c>。
+/// 居中靠锚点（<see cref="LayoutPreset.CenterTop"/>）跟着视口走，不用原版那个按画布尺寸重排的 <c>layout()</c>。
 ///
 /// 唯一的偏差是底衬（那层黑色影子）：原版恒为 480×34 铺满名条，短名字也压掉半屏，
 /// 会和左上角的 HUD 文字叠在一起；这里按文字宽度收窄（见 <see cref="NameBannerRules"/>），
@@ -32,8 +32,8 @@ public sealed partial class NameBanner : Control
     /// <summary>文字两侧的留白：量「文字有没有超出条宽」时要扣掉。</summary>
     private const float TextPadding = 32f;
 
-    /// <summary>横幅左上角与尺寸（原版 960×640 稿：居中 480、顶边 24）。</summary>
-    private static readonly Vector2 BannerPosition = new(240f, 24f);
+    /// <summary>横幅顶边与尺寸（原版 960×640 稿：居中 480、顶边 24）。</summary>
+    private const float BannerTop = 24f;
     private static readonly Vector2 BannerSize = new(480f, 34f);
 
     private enum Phase
@@ -59,8 +59,15 @@ public sealed partial class NameBanner : Control
     public NameBanner()
     {
         Name = "NameBanner";
-        Position = BannerPosition;
-        Size = BannerSize;
+        // 水平居中、顶边 24。原版是 960×640 画布里的绝对坐标 (240, 24)；
+        // 但手机横向比 3:2 宽（stretch/aspect=expand，视口会变成 1422×640 之类），
+        // 写死 240 会让名条停在屏幕偏左的位置——实测在 2400×1080 的手机上
+        // 名条中心落在画面 34% 处而不是正中。改用锚点，视口多宽都自己居中。
+        SetAnchorsPreset(LayoutPreset.CenterTop);
+        OffsetLeft = -BannerSize.X * 0.5f;
+        OffsetRight = BannerSize.X * 0.5f;
+        OffsetTop = BannerTop;
+        OffsetBottom = BannerTop + BannerSize.Y;
         MouseFilter = MouseFilterEnum.Ignore;
         Visible = false;
     }

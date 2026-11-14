@@ -5809,8 +5809,14 @@ public partial class WorldScene : Node2D
         var problems = new List<string>();
 
         // ① 位置与尺寸（原版 960×640 稿：居中 480 宽、高 34、顶边 24）。
-        if (banner.Position != new Vector2(240f, 24f) || banner.Size != new Vector2(480f, 34f))
-            problems.Add($"落点 {banner.Position}/{banner.Size}，应为 (240,24)/(480,34)");
+        //    检查的是「中心落在视口正中」而不是写死的 x=240——手机 expand 后视口会变宽，
+        //    写死 240 会让名条停在偏左的位置（2400×1080 实测落在 34% 处）。
+        var viewportWidth = GetViewportRect().Size.X;
+        var bannerCenter = banner.Position.X + banner.Size.X * 0.5f;
+        if (banner.Size != new Vector2(480f, 34f) ||
+            MathF.Abs(bannerCenter - viewportWidth * 0.5f) > 0.5f ||
+            MathF.Abs(banner.Position.Y - 24f) > 0.5f)
+            problems.Add($"落点 {banner.Position}/{banner.Size}，应在 {viewportWidth:F0} 宽的视口里居中、顶边 24");
 
         // ② 进图报地名：0 起步 → 150ms 到满 → 停 2 秒 → 400ms 淡出 → 收起。
         banner.Setup(mapName).Sync(true, null);
@@ -9075,10 +9081,10 @@ public partial class WorldScene : Node2D
             : npc.ActorId;
 
         // 宝箱走原版的「按攻击键开箱」那条通路，这里换成 E：正面朝着箱子才开得开。
-        if (npc.ChestKind is not null) return $"【E 开箱：{name}】";
+        if (npc.ChestKind is not null) return $"[E] 开箱：{name}";
 
         // 泉水同理：E 键喝一口，喝空之后就不再进候选。
-        if (npc.Spring) return $"【E 喝泉水：{name}】";
+        if (npc.Spring) return $"[E] 喝泉水：{name}";
 
         var slot = _journal.SlotFor(npc.ActorId, npc.CharacterId);
         var marker = slot is null
@@ -9090,7 +9096,7 @@ public partial class WorldScene : Node2D
                 _ => "（按 E 谈进度）",
             };
 
-        return $"【E 交谈：{name}】{marker}";
+        return $"[E] 交谈：{name}{marker}";
     }
 
     /// <summary>当前任务的指引。没有进行中的任务就不占屏幕。</summary>
