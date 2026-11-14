@@ -1935,6 +1935,8 @@ public partial class WorldScene : Node2D
 
         await LoadStageAsync("正在准备界面…", 0.78f);
         SetUpHud();
+        await LoadStageAsync("正在摆放面板…", 0.84f);
+        SetUpHudPages();
 
         // 原版这一段的标签与进度（0.94）就是「正在布置地图…」。
         await LoadStageAsync("正在布置地图…", 0.9f);
@@ -16044,6 +16046,19 @@ public partial class WorldScene : Node2D
         _hudNotice.AddThemeConstantOverride("shadow_offset_x", 1);
         _hudNotice.AddThemeConstantOverride("shadow_offset_y", 1);
         layer.AddChild(_hudNotice);
+    }
+
+    /// <summary>
+    /// 界面里不着急的那一半：地名条、黑场、对话框、六页菜单、系统页、键位编辑器与剧情导演。
+    ///
+    /// 分成两段只为让进度条在 0.78 与 0.84 之间多走一档：实测整段界面装配 220ms，
+    /// 没有哪一块占大头（最贵的两块各 45ms 上下，六页菜单合计 40ms），
+    /// 全改成懒建只能省 40–60ms，却要把十几处引用改成「用前先建」，收益与回归面不成比例。
+    /// 量法与取舍写在 HANDOVER_LOADING.md 任务 5。
+    /// </summary>
+    private void SetUpHudPages()
+    {
+        var layer = _hudLayer ?? throw new InvalidOperationException("界面层还没建");
 
         // 顶部中间的地名／对象名条（原版 name-banner）：压在 HUD 文字之上、菜单遮罩之下，
         // 所以排在 _fade 与 _menuBackdrop 之前。地图名在 LoadMap 里灌进去。
