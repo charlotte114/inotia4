@@ -9978,6 +9978,36 @@ run.Case("检查点：快照与现场隔离，回退拿到记录那一刻的进�
     run.True(checkpoint.Peek() is null);
 });
 
+run.Case("检查点：恢复不改掉记录本身，能反复回退到同一刻", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (hero, _) = ReadParty(root, "dark-knight");
+    var session = new Session { Bag = hero.Bag, Hero = hero, Journal = new QuestJournal() };
+    session.GainMoney(80);
+
+    // Capture 现在直接收下调用方给的状态（不再整份深拷贝，见 SessionCheckpoint.Capture 的注释），
+    // 隔离留在 Restore 那一头：恢复出去的对象被玩法改了，检查点本身不能被改。
+    var checkpoint = new SessionCheckpoint<WorldSnapshotState>();
+    checkpoint.Capture(session, new CheckpointLocation("shadow-camp", 120, 312),
+        new WorldSnapshotState
+        {
+            Location = new WorldLocationSaved { Map = "shadow-camp", X = 120, Y = 312, Facing = "west" },
+        });
+
+    var first = checkpoint.Restore(session)!.Value;
+    run.Equal(80, session.Money, "回退到记录那一刻");
+
+    // 模拟玩法继续消耗，然后再死一次回退。
+    session.SpendMoney(70);
+    first.World.Location.X = 999f;
+    var second = checkpoint.Restore(session)!.Value;
+    run.Equal(80, session.Money, "第二次回退仍是记录那一刻的钱");
+    run.Equal(120f, (float)second.Location.X, "落点没有被上一次恢复改掉");
+    run.Equal(120f, second.World.Location.X, "世界状态也没有被上一次恢复改掉");
+});
+
 run.Case("会话事务：中途抛错整份回滚", () =>
 {
     var root = FindContentRoot();
