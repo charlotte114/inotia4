@@ -87,6 +87,9 @@ public sealed partial class LoadingOverlay : Control
     /// <summary>显示加载页；<paramref name="progress"/> 是 0..1 的进度（原版 loadingState.progress）。</summary>
     public void Show(string label, float progress = 0f)
     {
+        // 还在淡出时又被叫出来（切图、--loadingshot）：先把上一段淡出掐掉，否则刚亮出来又被它藏回去。
+        _fade?.Kill();
+        _fade = null;
         _label.Text = label;
 
         if (!Visible)
