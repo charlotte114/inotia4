@@ -331,6 +331,71 @@ public partial class WorldScene : Node2D
         node.Visible = false;
     }
 
+    /// <summary>
+    /// 两个伙伴之间的最小中心间距。碰撞盒只有 16 宽，但人物贴图约 30 像素宽——
+    /// 按 16 拉不开观感，得按贴图宽度来，17 像素的间隙看着才是两个人。
+    /// </summary>
+    private const float AllyMinSpacing = 30f;
+
+    /// <summary>一帧最多推开多少像素。大了像被弹开，小了要拖好几秒才分开。</summary>
+    private const float AllyNudgeStep = 2.5f;
+
+    /// <summary>
+    /// 伙伴之间互不占位（同阵营不阻挡，见 <see cref="EnumerateNavigationActors"/>），
+    /// 而两个人跟的是同一个目标点，于是会叠成一个人。这里在每帧推进完位移之后补一次轻推：
+    /// 中心间距不够就对半分开，各让一半；某一侧站不住（地形）就让另一侧多让一点。
+    ///
+    /// 为什么不改跟随目标：给每个伙伴算一个队形位要跟着朝向转，转身就得重算路线，
+    /// 在墙边尤其容易反复重算；轻推只动几像素，不碰寻路，也不改原版的跟随距离。
+    /// </summary>
+    private void SeparatePartyAllies()
+    {
+        if (_allies.Count < 2) return;
+        // 剧情演出里伙伴是按剧本摆位的，推一下就把舞台站位推跑了；全灭结算同理。
+        if (_storyPlaying || _defeated) return;
+
+        for (var i = 0; i < _allies.Count; i++)
+        {
+            var first = _allies[i];
+            if (!CanShuffleAlly(first)) continue;
+            for (var j = i + 1; j < _allies.Count; j++)
+            {
+                var second = _allies[j];
+                if (!CanShuffleAlly(second)) continue;
+
+                var delta = second.Node.Position - first.Node.Position;
+                var distance = delta.Length();
+                if (distance >= AllyMinSpacing) continue;
+
+                // 完全重合时方向没有定义：按名单顺序固定左右分开，免得两边同时抖。
+                var axis = distance > 0.01f ? delta / distance : Vector2.Right;
+                var push = Mathf.Min((AllyMinSpacing - distance) * 0.5f, AllyNudgeStep);
+                if (!TryNudgeAlly(second, axis * push)) TryNudgeAlly(first, -axis * push * 2f);
+                else TryNudgeAlly(first, -axis * push);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 能不能被这次轻推动一下：上阵、活着、可见、不是当前被操控的那个，而且没在接近或出手。
+    ///
+    /// 最后这条是防抖：出手时两个人都往同一个目标身上凑，这时推开可能把人推出攻击距离，
+    /// 下一步 AI 又走回来，来回就是可见的抽搐。战斗中宁可让他们叠着。
+    /// </summary>
+    private bool CanShuffleAlly(PartyAlly ally) =>
+        GodotObject.IsInstanceValid(ally.Node) && !ally.Fallen && ally.Node.Visible &&
+        ally.MemberId != ControlledId && Conditions.CanMove(ally.MemberId) &&
+        ally.Ai.ActionState() == CombatState.Idle;
+
+    /// <summary>把伙伴挪一点点；落点站不住就不挪——宁可叠着，也不把人推进墙里。</summary>
+    private bool TryNudgeAlly(PartyAlly ally, Vector2 delta)
+    {
+        var target = ally.Node.Position + delta;
+        if (!_grid.CanStandOnTerrain(target.X, target.Y)) return false;
+        ally.Node.Position = target;
+        return true;
+    }
+
     /// <summary>伙伴已装配的普攻规则：按成员 id 记一份，结算与重算都用它（原版控制器自带的那份）。</summary>
     private readonly Dictionary<string, ResolvedBasicAttack> _memberAttacks = [];
 
@@ -2001,6 +2066,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--interactcheck") >= 0) BeginInteractCheck();
         if (Array.IndexOf(arguments, "--npccheck") >= 0) BeginNpcFunctionCheck();
         if (Array.IndexOf(arguments, "--allycheck") >= 0) BeginAllyCheck();
+        if (Array.IndexOf(arguments, "--allyspacecheck") >= 0) BeginAllySpaceCheck();
         if (Array.IndexOf(arguments, "--settlecheck") >= 0) BeginSettleCheck();
         if (Array.IndexOf(arguments, "--overheadcheck") >= 0) BeginOverheadCheck();
         if (Array.IndexOf(arguments, "--soundcheck") >= 0) BeginSoundCheck();
@@ -3059,6 +3125,68 @@ public partial class WorldScene : Node2D
     /// 无头验证伙伴跟随：把内容里第一个剧情伙伴拉进名册，验证实体上场、
     /// 落点贴着主角，主角挪远之后若干帧内跟到身边。
     /// </summary>
+    /// <summary>
+    /// <c>--allyspacecheck</c>：两个伙伴被摞到同一点之后，轻推分离必须把他们分开。
+    /// 这是「伙伴重叠」这一票的回归用例——删掉 <see cref="SeparatePartyAllies"/> 就会失败。
+    /// </summary>
+    private async void BeginAllySpaceCheck()
+    {
+        var story = _loader.Companions.Definitions
+            .Where(pair => pair.Value.SourceOrDefault == "story")
+            .Select(pair => pair.Key)
+            .Take(2)
+            .ToList();
+        if (story.Count < 2)
+        {
+            GD.Print("[allyspacecheck] 内容里不足两个剧情伙伴");
+            GetTree().Quit(1);
+            return;
+        }
+
+        try
+        {
+            foreach (var id in story) _party?.JoinStory(id);
+        }
+        catch (Exception error)
+        {
+            GD.Print($"[allyspacecheck] 伙伴入队失败：{error.Message}");
+            GetTree().Quit(1);
+            return;
+        }
+
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        SyncAllies();
+
+        var allies = _allies.ToList();
+        if (allies.Count < 2)
+        {
+            GD.Print($"[allyspacecheck] 只上场了 {allies.Count} 个伙伴，没法验证重叠");
+            GetTree().Quit(1);
+            return;
+        }
+
+        // 故意把两个人摞在同一点：这就是「跟着同一个目标点」挤到一处的样子。
+        var spot = allies[0].Node.Position;
+        foreach (var ally in allies) ally.Node.Position = spot;
+        var before = (allies[0].Node.Position - allies[1].Node.Position).Length();
+
+        for (var frame = 0; frame < 90; frame++)
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        var after = (allies[0].Node.Position - allies[1].Node.Position).Length();
+        GD.Print($"[allyspacecheck] 起点间距 {before:F1}px → 90 帧后 {after:F1}px" +
+                 $"（要求 ≥ {AllyMinSpacing - 2f:F0}），主角在 ({_position.X:F0},{_position.Y:F0})");
+        if (after >= AllyMinSpacing - 2f)
+        {
+            GD.Print("[allyspacecheck] 通过");
+            if (!_hold) GetTree().Quit();
+            return;
+        }
+
+        GD.Print("[allyspacecheck] 两个伙伴仍然叠在一起");
+        GetTree().Quit(1);
+    }
+
     private async void BeginAllyCheck()
     {
         var definitionId = _loader.Companions.Definitions
@@ -8301,6 +8429,8 @@ public partial class WorldScene : Node2D
             foreach (var ally in _allies)
                 if (ally.MemberId != ControlledId && Conditions.CanMove(ally.MemberId))
                     ally.Node.StepMotion(MovementSpeed(ally.MemberId, PlayerSpeed) * seconds);
+            // 位移之后补一次轻推：伙伴互不阻挡，跟同一个目标点时会叠成一个人。
+            SeparatePartyAllies();
 
             // 触发器必须先于出口判定：两者的区域常常重叠（营地出口那 16×64 的
             // 剧情区就压在出口瓦片上），晚一帧就被切图抢走了。
