@@ -10,15 +10,32 @@ namespace Inotia4.Ui;
 /// </summary>
 public sealed partial class LoadingOverlay : Control
 {
+    /// <summary>填充宽度按 960×640 设计稿：轨道 560 像素宽。</summary>
+    private const float TrackWidth = 560f;
+
+    /// <summary>进度缓动的跟随速度：越大越跟手（每帧向目标靠拢 1-e^{-k·dt}）。</summary>
+    private const float ProgressEaseSharpness = 10f;
+
+    /// <summary>差值小到这个程度就直接落到目标值，免得尾巴上一直算不完。</summary>
+    private const float ProgressSnapThreshold = 0.002f;
+
     private readonly Label _label;
     private readonly ColorRect _track;
     private readonly ColorRect _fill;
+
+    /// <summary>写进去的进度（阶段给的档位，例如 0.66）。</summary>
+    private float _target;
+
+    /// <summary>真正画出来的进度（缓动后的值）。</summary>
+    private float _displayed;
 
     public LoadingOverlay()
     {
         Name = "Loading";
         MouseFilter = MouseFilterEnum.Ignore;
         Visible = false;
+        // 只在进度还在追目标值时逐帧计算，停下就关掉，免得常驻一个空转的 _Process。
+        SetProcess(false);
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
         var background = new ColorRect
@@ -65,22 +82,53 @@ public sealed partial class LoadingOverlay : Control
     public void Show(string label, float progress = 0f)
     {
         _label.Text = label;
+
+        if (!Visible)
+        {
+            // 刚亮出来时直接落到目标值：开局本来就该是 0.5（原版从半条起），
+            // 不该先画一条空轨道再从 0 爬上来。
+            _displayed = Mathf.Clamp(progress, 0f, 1f);
+            _target = _displayed;
+            ApplyFillWidth();
+            Modulate = Colors.White;
+            Visible = true;
+            return;
+        }
+
         SetProgress(progress);
-        Visible = true;
     }
 
+    /// <summary>
+    /// 把进度定到 <paramref name="progress"/>。这里只写目标值，实际填充宽度由 <see cref="_Process"/>
+    /// 逐帧靠拢——原版是每次拿到新档位就直接改矩形宽度，一档一跳。
+    /// </summary>
     public void SetProgress(float progress)
     {
-        var clamped = Mathf.Clamp(progress, 0f, 1f);
-        // 原版 v.rect(200,531,560*progress,5,…)：填充宽度按进度走，位置不动。
-        _fill.Size = new Vector2(560f * clamped, 5f);
+        _target = Mathf.Clamp(progress, 0f, 1f);
+        SetProcess(true);
     }
+
+    public override void _Process(double delta)
+    {
+        var factor = 1f - Mathf.Exp(-(float)delta * ProgressEaseSharpness);
+        _displayed = Mathf.Lerp(_displayed, _target, factor);
+        if (Mathf.Abs(_target - _displayed) <= ProgressSnapThreshold) _displayed = _target;
+
+        ApplyFillWidth();
+        if (Mathf.IsEqualApprox(_displayed, _target)) SetProcess(false);
+    }
+
+    /// <summary>画出来的值还没追上目标：加载那边据此决定要不要多让几帧给它滑完。</summary>
+    public bool Settling => !Mathf.IsEqualApprox(_displayed, _target);
+
+    /// <summary>原版 v.rect(200,531,560*progress,5,…)：填充宽度按进度走，位置不动。</summary>
+    private void ApplyFillWidth() => _fill.Size = new Vector2(TrackWidth * _displayed, 5f);
 
     /// <summary>当前说明文字；自检用它核对「写进去的那句」确实落到了界面上。</summary>
     public string Label => _label.Text;
 
-    /// <summary>当前进度（由填充宽度反推）；自检用它核对进度只向前。</summary>
-    public float Progress => _fill.Size.X / 560f;
+    /// <summary>当前进度（由填充宽度反推，是画出来的值）；自检用它核对进度只向前。</summary>
+    public float Progress => _fill.Size.X / TrackWidth;
 
     public void HideOverlay() => Visible = false;
 }

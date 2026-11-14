@@ -2457,6 +2457,9 @@ public partial class WorldScene : Node2D
     /// <summary>开局加载从 0.5 起：原版初次进世界也是 0.5 起（前半段留给应用侧初始化）。</summary>
     private const float WorldLoadStartProgress = 0.5f;
 
+    /// <summary>进度条追这一档最多再让几帧；再久就只是白等，进度条也会显得拖沓。</summary>
+    private const int ProgressSettleFrames = 3;
+
     /// <summary>一段加载的现场：写进去的标题、加载页实际显示的标题、进度、是否可见、时间戳。</summary>
     private sealed record LoadStage(string Label, string Shown, float Progress, bool Visible, ulong Ticks);
 
@@ -2473,6 +2476,11 @@ public partial class WorldScene : Node2D
         _loadStages.Add(new LoadStage(label, _loading?.Label ?? string.Empty, progress,
             _loading?.Visible == true, Time.GetTicksMsec()));
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        // 进度条还在往这一档滑时再让几帧，让它滑过去而不是单帧跳过去。
+        // 让一帧实测只要 5–19 ms（交接词第三节的测法），所以这里拿几帧换观感是划算的。
+        for (var frame = 0; frame < ProgressSettleFrames && _loading?.Settling == true; frame += 1)
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
     }
 
     /// <summary>就绪收尾：进度填满、收起加载页、放行主循环。</summary>
