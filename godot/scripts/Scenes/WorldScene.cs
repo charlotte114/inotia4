@@ -9393,7 +9393,13 @@ public partial class WorldScene : Node2D
         public bool Enabled() => !scene._arena;
 
         /// <summary>演出与菜单锁着时不抢写：等解锁后再写，免得存到一半的状态。</summary>
-        public bool Locked() => scene._storyPlaying || scene.IsAnyPanelOpen();
+        /// <remarks>
+        /// 全员倒下时也必须锁住。战败面板不在 <see cref="IsAnyPanelOpen"/> 里（它不是常规菜单），
+        /// 早先只判演出与菜单，于是队伍倒下的那一刻照样落盘——下次读档直接是「已全灭」，
+        /// 进图再记的检查点也是这份死现场，返回检查点只是把同一份状态重新载入，复活即再死。
+        /// </remarks>
+        public bool Locked() => scene._storyPlaying || scene._defeated ||
+            scene._defeatPanel is { IsOpen: true } || scene.IsAnyPanelOpen();
     }
 
     /// <summary>朝向的中文名。HUD 与调试输出共用，避免各写一份。</summary>
@@ -9779,6 +9785,10 @@ public partial class WorldScene : Node2D
     private void CaptureCheckpoint()
     {
         if (_map is null) return;
+        // 全员已经倒下就别记：战败面板的「返回检查点」要靠这份快照把人捞回来，
+        // 记一份「已经全灭」的现场等于没有回退点——读档进来时最容易踩到这一脚
+        // （存档若是在倒下那刻写的，进图就记下一个死现场，之后每次回退都复活即死）。
+        if (_party is { } living ? living.LivingIds.Count == 0 : _playerHealth <= 0) return;
         // 状态容器是惰性建的，这里先把它叫出来，快照里才带得上条件与临时状态。
         _ = Conditions;
 
