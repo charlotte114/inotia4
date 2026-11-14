@@ -5037,6 +5037,14 @@ run.Case("合成菜单：左栏一列五行、442 宽，位置与尺寸取自原
     // 材料组 380 宽正好铺四格：3×步长 + 格宽。
     run.Equal(380f, 3f * materials.Stride + materials.SlotSize);
 
+    // 目标格两侧的切换三角：左右各一，贴住格子、不压材料组（原版 ButtonUp/DownExe）。
+    var prev = CraftingLayouts.TargetPrev;
+    var next = CraftingLayouts.TargetNext;
+    run.True(prev.X + prev.Width <= slot.X, "左三角在格子左侧");
+    run.True(next.X >= slot.X + slot.Width, "右三角在格子右侧");
+    run.True(prev.Y + prev.Height <= materials.Y, "三角不压材料组");
+    run.Equal(prev.Width, next.Width);
+
     // 批量那一行（本项目加的，不是原版控件）卡在材料组与组合钮之间，左右与组合钮对齐。
     var batch = CraftingLayouts.Batch;
     run.True(materials.Y + materials.SlotSize <= batch.Y, "批量行不压材料组");

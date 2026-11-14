@@ -365,6 +365,38 @@ public partial class CraftingPanel : Control
         Render();
     }
 
+    /// <summary>
+    /// 现在能当目标的道具（背包里的顺序）。目标格两侧那两枚三角就在这份名单里循环——
+    /// 原版 <c>UIMix_ButtonUpExe</c>/<c>DownExe</c> 只做序号 ±1 回绕，真正的「能不能用」
+    /// 仍由各处 <see cref="TargetProblemOf"/> 判，这里先筛掉不能用的，免得转过一圈全是提示。
+    /// </summary>
+    private List<string> TargetCandidates(CraftingPanelContext context) =>
+        context.Bag.Entries
+            .Where(entry => TargetProblemOf(context, entry.Id) is null)
+            .Select(entry => entry.Id)
+            .ToList();
+
+    /// <summary>
+    /// 按 −1／+1 切换目标。没选过时按方向取首尾（往上＝最后一件，往下＝第一件），
+    /// 到头回绕——与反汇编里的 <c>index = index % count + 1</c>、`−1 回绕` 同义。
+    /// </summary>
+    public void CycleTarget(int direction)
+    {
+        if (_context is not { } context || ModalOpen || _committing) return;
+        if (_view != LeftView.Detail || !NeedsTargetOf(context)) return;
+
+        var candidates = TargetCandidates(context);
+        if (candidates.Count == 0) return;
+
+        var index = _target is null ? -1 : candidates.IndexOf(_target);
+        var next = index < 0
+            ? (direction >= 0 ? 0 : candidates.Count - 1)
+            : ((index + direction) % candidates.Count + candidates.Count) % candidates.Count;
+
+        _target = candidates[next];
+        Render();
+    }
+
     /// <summary>调试用：直接摆到某个批量次数（截图与自检用）。</summary>
     public bool DebugBatch(int times)
     {
@@ -847,7 +879,11 @@ public partial class CraftingPanel : Control
         }, _content);
         PanelGfx.Image(context.Texture, context.Asset("inventory-slot"), 0f, 0f, target.Slot.Width,
             target.Slot.Height, slot);
-        if (needsTarget) _drops.Add(new DropTarget { Node = slot, Craft = true });
+        if (needsTarget)
+        {
+            _drops.Add(new DropTarget { Node = slot, Craft = true });
+            DrawTargetArrows(context);
+        }
 
         // 固定产出类：成品就是配方产物，不参与选装备。
         if (product is not null)
@@ -884,6 +920,29 @@ public partial class CraftingPanel : Control
             : $"等级 {ChaosEquipment.EquipmentLevel(item.Level, entry)}　防御力 {power.Defense}";
         PanelGfx.Centered(text, target.Power.X - target.TextWidth / 2f, target.Power.Y,
             target.TextWidth, target.PowerSize, AreaColor, _content);
+    }
+
+    /// <summary>
+    /// 目标格两侧的切换三角（原版 <c>UIMix_ButtonUpExe</c>/<c>DownExe</c>）：在可当目标的
+    /// 道具之间循环，不用回背包点。只有一个候选时压暗，点了也不会有变化。
+    /// </summary>
+    private void DrawTargetArrows(CraftingPanelContext context)
+    {
+        var enabled = TargetCandidates(context).Count > 1;
+        var size = Math.Min(CraftingLayouts.TargetPrev.Width, CraftingLayouts.TargetPrev.Height) - 10f;
+
+        void Arrow(UiRect rect, bool flip, int direction, string tip)
+        {
+            var hit = PanelGfx.Hit(rect.X, rect.Y, rect.Width, rect.Height,
+                () => CycleTarget(direction), _content);
+            var icon = PanelGfx.Image(context.Texture, CraftingLayouts.TargetArrowImage,
+                (rect.Width - size) / 2f, (rect.Height - size) / 2f, size, size, hit, flipH: flip);
+            if (icon is not null && !enabled) icon.Modulate = new Color(1f, 1f, 1f, 0.45f);
+            hit.TooltipText = tip;
+        }
+
+        Arrow(CraftingLayouts.TargetPrev, false, -1, "上一件可合成的道具");
+        Arrow(CraftingLayouts.TargetNext, true, 1, "下一件可合成的道具");
     }
 
     /// <summary>
@@ -1333,4 +1392,22 @@ public partial class CraftingPanel : Control
 
     /// <summary>调试用：当前提示文案（没有就是 <c>null</c>）。</summary>
     public string? DebugMessage => _message;
+
+    /// <summary>调试用：当前选中的目标道具 id。</summary>
+    public string? DebugTarget => _target;
+
+    /// <summary>调试用：按方向切一次目标，返回是否切到了新的（没候选时为 false）。</summary>
+    public bool DebugCycleTarget(int direction)
+    {
+        var before = _target;
+        CycleTarget(direction);
+        return _target is not null && _target != before;
+    }
+
+    /// <summary>调试用：当前能当目标的道具件数。</summary>
+    public int DebugTargetCount()
+    {
+        if (_context is not { } context) return 0;
+        return TargetCandidates(context).Count;
+    }
 }

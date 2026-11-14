@@ -105,6 +105,19 @@ public static class CraftingLayouts
     public static readonly CraftingRecipeList Recipes =
         new(Area: new UiRect(49f, 90f, 321f, 224f), RowHeight: 56f, TextSize: 20);
 
+    /// <summary>
+    /// 目标格两侧的切换三角。原版 <c>UIMix_ButtonUpExe</c>（0x84F9C）与
+    /// <c>UIMix_ButtonDownExe</c>（0x84FBC）只做「序号 +1 回绕 / −1 回绕」，也就是在
+    /// 可当目标的道具之间切换，不用回背包点；按钮建在加工区左组 (102,62) 的 x=0 与 x=244，
+    /// 各 51×58。图标是图集 15（<c>UI_003.png</c>）块 36 那枚金色 chevron，右按钮水平镜像。
+    /// </summary>
+    public static readonly UiRect TargetPrev = new(102f, 62f, 51f, 58f);
+
+    public static readonly UiRect TargetNext = new(346f, 62f, 51f, 58f);
+
+    /// <summary>切换三角的图标（导出表里登记在 `crafting/arrow-prev.png`）。</summary>
+    public const string TargetArrowImage = "assets/ui/crafting/arrow-prev.png";
+
     /// <summary>合成格 (213,62) 74×74；名称行与数值行在它下面居中。</summary>
     public static readonly CraftingTarget Target = new(
         Slot: new UiRect(223f, 62f, 74f, 74f),

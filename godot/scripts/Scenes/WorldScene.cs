@@ -2337,6 +2337,18 @@ public partial class WorldScene : Node2D
                         ToChaos(CraftingCatalog.ChaosTier);
                         _craftPanel?.DebugSelect();
                         break;
+                    // 目标格两侧的三角：多塞两把匕首，切一次看得出换了件。
+                    case "cycle":
+                        _bag.Add("dagger", 2);
+                        ToChaos(CraftingCatalog.ChaosTier);
+                        _craftPanel?.DebugSelect();
+                        var firstTarget = _craftPanel?.DebugTarget;
+                        var moved = _craftPanel?.DebugCycleTarget(1) == true;
+                        var secondTarget = _craftPanel?.DebugTarget;
+                        _craftPanel?.DebugCycleTarget(-1);
+                        GD.Print($"[craftstep] 目标循环 候选 {_craftPanel?.DebugTargetCount()} 件，" +
+                                 $"{firstTarget} → {secondTarget}（切动={moved}）→ 回 {_craftPanel?.DebugTarget}");
+                        break;
                     case "confirm":
                         ToChaos(CraftingCatalog.ChaosTier);
                         _craftPanel?.DebugQuote();
@@ -4478,6 +4490,17 @@ public partial class WorldScene : Node2D
             panel.Confirm();
             GD.Print($"[craftcheck] 批量后：生命之叶 {_bag.Count("leaf-of-life")} 份、" +
                      $"恢复药水（小）{_bag.Count("healing-potion-s")} 瓶");
+
+            // 目标格两侧的三角：切到混沌页，在可合成装备之间循环（原版 ButtonUp/DownExe）。
+            // 塞两把：一把是初始就有的、另一把保证「下一个」真的换人。
+            _bag.Add("dagger", 2);
+            panel.Choose(FusionCatalog.ChaosMenu);
+            panel.PickTier(CraftingCatalog.ChaosTier);
+            panel.DebugSelect();
+            var beforeCycle = panel.DebugTarget;
+            var moved = panel.DebugCycleTarget(1);
+            GD.Print($"[craftcheck] 目标切换：候选 {panel.DebugTargetCount()} 件，" +
+                     $"切一次={moved}，{beforeCycle} → {panel.DebugTarget}");
 
             // 右上角那个叉：走的是菜单页共用的关闭入口，融合器也必须被关掉。
             CloseOpenMenuPage();
