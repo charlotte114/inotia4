@@ -35,6 +35,16 @@ public sealed class WardrobeOutfits
         internal readonly List<string> Order = [];
     }
 
+    /// <summary>
+    /// 这套外观里哪些姿态要在加载期就合出像素：人物一露面就要画的待机与行走。
+    ///
+    /// 依据是「露面即用」而不是省事：50 多段里其余的都是攻击／技能／狂怒这类要按键或进战斗
+    /// 才会播的片段，留到第一次播时再合（那一下 3–7 ms，且只在第一次）。
+    /// </summary>
+    private static bool IsImmediatePose(string name) =>
+        name.StartsWith("idle-", StringComparison.Ordinal) ||
+        name.StartsWith("walk-", StringComparison.Ordinal);
+
     /// <summary>原版的缓存上限（每份 <c>Wardrobe</c> 各三套）。</summary>
     private const int CacheLimit = 3;
 
@@ -96,11 +106,25 @@ public sealed class WardrobeOutfits
             if (poseId is null) continue;
 
             var key = $"outfit-{++_serial}";
-            var composed = CostumeComposer.Compose(_catalog, recipe, poseId, Atlas, key);
-            if (composed is null) continue;
+            if (IsImmediatePose(name))
+            {
+                var composed = CostumeComposer.Compose(_catalog, recipe, poseId, Atlas, key);
+                if (composed is null) continue;
 
-            ComposedTextures.Register(key, composed.Texture);
-            clips[name] = composed.Clip;
+                ComposedTextures.Register(key, composed.Texture);
+                clips[name] = composed.Clip;
+                keys.Add(key);
+                continue;
+            }
+
+            // 其余姿态只登记形状，像素等第一次播到再合（实测一段 3–7 ms，看不出来）。
+            // 片段本身必须是齐的：动作名查不到就会退回待机，走路／进攻的动画会静默消失。
+            var lazyClip = CostumeComposer.Measure(_catalog, recipe, poseId, key);
+            if (lazyClip is null) continue;
+
+            var lazyPose = poseId;
+            ComposedTextures.RegisterLazy(key, () => CostumeComposer.Render(_catalog, recipe, lazyPose, key, Atlas));
+            clips[name] = lazyClip;
             keys.Add(key);
         }
 

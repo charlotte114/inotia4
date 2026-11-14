@@ -23,30 +23,64 @@ public sealed record ComposedClip(Texture2D Texture, string TextureKey, ActorCli
 public static class CostumeComposer
 {
     /// <summary>
-    /// 合成一个动作。<paramref name="atlas"/> 按图集键取原始像素（键是
+    /// 只算一个动作的形状：帧宽高、帧数、锚点。不碰任何像素。
+    ///
+    /// 一套外观有五十来段，进图那一刻真正画得出来的只有待机与行走；其余（攻击、各类技能）
+    /// 完全可以等第一次播到再合，那时一段只要 3–7 ms。像素那半在 <see cref="Render"/>。
+    /// </summary>
+    public static ActorClip? Measure(WardrobeCatalog catalog, CostumeRecipe recipe, string poseId, string textureKey)
+    {
+        var fit = Fit(catalog, recipe, poseId);
+        return fit is null ? null : BuildClip(fit, textureKey);
+    }
+
+    /// <summary>按形状合成像素，返回整条片带贴图（帧序与原版的动态纹理一致）。</summary>
+    public static Texture2D? Render(WardrobeCatalog catalog, CostumeRecipe recipe, string poseId,
+        string textureKey, Func<string, Image?> atlas)
+    {
+        var fit = Fit(catalog, recipe, poseId);
+        if (fit is null) return null;
+        return ImageTexture.CreateFromImage(Strip(catalog, recipe, fit, atlas));
+    }
+
+    /// <summary>
+    /// 合成一个动作：形状加像素一次做完。<paramref name="atlas"/> 按图集键取原始像素（键是
     /// <c>wardrobe.textures</c> 里的 key），取不到就跳过这个部件。
     /// </summary>
     public static ComposedClip? Compose(WardrobeCatalog catalog, CostumeRecipe recipe, string poseId,
         Func<string, Image?> atlas, string textureKey)
     {
+        var fit = Fit(catalog, recipe, poseId);
+        if (fit is null) return null;
+        return new ComposedClip(ImageTexture.CreateFromImage(Strip(catalog, recipe, fit, atlas)),
+            textureKey, BuildClip(fit, textureKey));
+    }
+
+    /// <summary>一个姿态的形状：帧宽高、帧数、包围盒左上角，以及姿态本身（速率与镜像还在里面）。</summary>
+    private sealed record PoseFit(int FrameWidth, int FrameHeight, int FrameCount, float Left, float Top,
+        CostumePose Pose);
+
+    /// <summary>部件取材：按配方里这个部位选的变体，取到对应的部件贴图。</summary>
+    private static CostumePiece? Source(WardrobeCatalog catalog, CostumeRecipe recipe, CostumePart part)
+    {
+        if (!recipe.Variants.TryGetValue(part.Part, out var variant)) return null;
+        if (!catalog.Variants.TryGetValue(variant, out var pieces)) return null;
+        if (part.Piece < 0 || part.Piece >= pieces.Count) return null;
+        var key = pieces[part.Piece];
+        if (key is null) return null;
+        return catalog.Sprites.GetValueOrDefault(key);
+    }
+
+    /// <summary>一、包围盒：所有帧的所有部件角点映射后的最小矩形（原版同一算法）。</summary>
+    private static PoseFit? Fit(WardrobeCatalog catalog, CostumeRecipe recipe, string poseId)
+    {
         if (!catalog.Poses.TryGetValue(poseId, out var pose)) return null;
 
-        CostumePiece? Source(CostumePart part)
-        {
-            if (!recipe.Variants.TryGetValue(part.Part, out var variant)) return null;
-            if (!catalog.Variants.TryGetValue(variant, out var pieces)) return null;
-            if (part.Piece < 0 || part.Piece >= pieces.Count) return null;
-            var key = pieces[part.Piece];
-            if (key is null) return null;
-            return catalog.Sprites.GetValueOrDefault(key);
-        }
-
-        // 一、包围盒：所有帧的所有部件角点映射后的最小矩形（原版同一算法）。
         var points = new List<(float X, float Y)>();
         foreach (var frame in pose.Frames)
         foreach (var part in frame)
         {
-            var piece = Source(part);
+            var piece = Source(catalog, recipe, part);
             if (piece is null) continue;
             var angle = part.Angle * MathF.PI / 180f;
             var cos = MathF.Cos(angle);
@@ -69,12 +103,23 @@ public static class CostumeComposer
         var height = MathF.Ceiling(Max(points, p => p.Y)) - top + 1f;
         if (width <= 0f || height <= 0f) return null;
 
-        var frameWidth = (int)width;
-        var frameHeight = (int)height;
         var frameCount = pose.Frames.Count;
         if (frameCount <= 0) return null;
 
-        // 二、逐帧合成，再横向排成一条片带（与原版的动态纹理同一套帧序）。
+        return new PoseFit((int)width, (int)height, frameCount, left, top, pose);
+    }
+
+    /// <summary>二、逐帧合成，再横向排成一条片带（与原版的动态纹理同一套帧序）。</summary>
+    private static Image Strip(WardrobeCatalog catalog, CostumeRecipe recipe, PoseFit fit,
+        Func<string, Image?> atlas)
+    {
+        var frameWidth = fit.FrameWidth;
+        var frameHeight = fit.FrameHeight;
+        var frameCount = fit.FrameCount;
+        var left = fit.Left;
+        var top = fit.Top;
+        var pose = fit.Pose;
+
         var strip = new byte[frameWidth * frameCount * frameHeight * 4];
         var atlases = new Dictionary<string, AtlasPixels>();
 
@@ -83,7 +128,7 @@ public static class CostumeComposer
             var frame = new byte[frameWidth * frameHeight * 4];
             foreach (var part in pose.Frames[index])
             {
-                var piece = Source(part);
+                var piece = Source(catalog, recipe, part);
                 if (piece is null) continue;
 
                 if (!atlases.TryGetValue(piece.Texture, out var pixels))
@@ -106,24 +151,24 @@ public static class CostumeComposer
             }
         }
 
-        var image2 = Image.CreateFromData(frameWidth * frameCount, frameHeight, false, Image.Format.Rgba8, strip);
-        var texture = ImageTexture.CreateFromImage(image2);
-
-        var clip = new ActorClip
-        {
-            FrameWidth = frameWidth,
-            FrameHeight = frameHeight,
-            Frames = frameCount,
-            // 片段的锚点是「人物原点落在这一帧的哪个位置」：合成时整体挪了 (-left, -top)。
-            OriginX = -left / width,
-            OriginY = -top / height,
-            FrameRate = pose.FrameRate,
-            MirrorX = pose.MirrorX,
-            Layers = [new ActorClipLayer { Key = textureKey, File = string.Empty, Blend = "normal" }],
-        };
-
-        return new ComposedClip(texture, textureKey, clip);
+        return Image.CreateFromData(frameWidth * frameCount, frameHeight, false, Image.Format.Rgba8, strip);
     }
+
+    /// <summary>
+    /// 片段定义。锚点是「人物原点落在这一帧的哪个位置」：合成时整体挪了 (-left, -top)，
+    /// 所以按帧宽高把它折成 0..1 的比例。
+    /// </summary>
+    private static ActorClip BuildClip(PoseFit fit, string textureKey) => new()
+    {
+        FrameWidth = fit.FrameWidth,
+        FrameHeight = fit.FrameHeight,
+        Frames = fit.FrameCount,
+        OriginX = -fit.Left / fit.FrameWidth,
+        OriginY = -fit.Top / fit.FrameHeight,
+        FrameRate = fit.Pose.FrameRate,
+        MirrorX = fit.Pose.MirrorX,
+        Layers = [new ActorClipLayer { Key = textureKey, File = string.Empty, Blend = "normal" }],
+    };
 
     /// <summary>部件的四个角（部件自己的像素坐标）。</summary>
     private static (float X, float Y)[] Corners(CostumePiece piece) =>
