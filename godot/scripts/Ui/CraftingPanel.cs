@@ -102,6 +102,12 @@ public partial class CraftingPanel : Control
     /// <summary>融合器配方 id（药水、宝石、宝石孔这三类用）。</summary>
     private string? _recipe;
 
+    /// <summary>
+    /// 批量次数：固定产出类（药水、宝石、传说装备）可以一次连着做多份。
+    /// 改造类（宝石孔）每批只能改一次，这时这个值不参与（见 <see cref="BatchTimes"/>）。
+    /// </summary>
+    private int _batch = 1;
+
     /// <summary>左栏三副面孔：五类菜单／这一类的配方／某一项的加工区。</summary>
     private enum LeftView
     {
@@ -147,6 +153,19 @@ public partial class CraftingPanel : Control
     /// <summary>当前页签要不要玩家先选一件装备。</summary>
     private bool NeedsTargetOf(CraftingPanelContext context) =>
         IsChaosPage || RecipeOf(context) is { NeedsTarget: true };
+
+    /// <summary>
+    /// 这一次要连着做几份。只有固定产出类（有 <c>Product</c>）才认批量；
+    /// 改造类（宝石孔）每批只能改同一件装备一次，恒为 1。
+    /// </summary>
+    private int BatchTimes(CraftingPanelContext context) =>
+        RecipeOf(context) is { Product: not null } ? Math.Max(1, _batch) : 1;
+
+    /// <summary>当前配方材料够做几次（上限给「＋」和提示文案用）。</summary>
+    private int MaxBatchOf(CraftingPanelContext context) =>
+        RecipeOf(context) is { Product: not null } recipe && context.Fusion is { } bench
+            ? bench.MaxBatch(recipe.Id)
+            : 1;
 
     // ── 拖动 ──────────────────────────────────────────────────────────────
 
@@ -238,6 +257,7 @@ public partial class CraftingPanel : Control
         // 一进来先给左栏那列五类菜单，选完一类才换。
         _view = LeftView.Menu;
         _target = null;
+        _batch = 1;
         _filter = InventoryViewKind.All;
         _offset = 0;
         _message = null;
@@ -282,6 +302,7 @@ public partial class CraftingPanel : Control
         _page = tab;
         _target = null;
         _recipe = null;
+        _batch = 1;
         _tab = IsChaosPage ? CraftingCatalog.ChaosTier : tab;
 
         // 只有一条配方的页签（宝石孔）直接选中，省一次点击。
@@ -327,8 +348,29 @@ public partial class CraftingPanel : Control
     {
         if (ModalOpen || _committing) return;
         _recipe = recipeId;
+        _batch = 1;
         _view = LeftView.Detail;
         Render();
+    }
+
+    /// <summary>
+    /// 改批量次数（「−／＋」和点中间那个数字都走这里）。夹在 1 与「材料够做几次」之间：
+    /// 材料只够做 2 次时最多就到 2，免得点出一串红字再去猜为什么做不出来。
+    /// </summary>
+    public void SetBatch(int times)
+    {
+        if (ModalOpen || _committing || _context is not { } context) return;
+        if (RecipeOf(context) is not { Product: not null }) return;
+        _batch = Math.Clamp(times, 1, MaxBatchOf(context));
+        Render();
+    }
+
+    /// <summary>调试用：直接摆到某个批量次数（截图与自检用）。</summary>
+    public bool DebugBatch(int times)
+    {
+        if (_context is not { } context || RecipeOf(context) is not { Product: not null }) return false;
+        SetBatch(times);
+        return _batch == times;
     }
 
     /// <summary>选目标：先问能不能合成这一档，不能就把理由放进提示。</summary>
@@ -379,7 +421,8 @@ public partial class CraftingPanel : Control
         {
             try
             {
-                _fusionConfirmation = bench.Quote(recipe.Id, recipe.NeedsTarget ? _target : null);
+                _fusionConfirmation = bench.Quote(recipe.Id, recipe.NeedsTarget ? _target : null,
+                    BatchTimes(context));
             }
             catch (FusionError error)
             {
@@ -436,8 +479,13 @@ public partial class CraftingPanel : Control
             _committing = false;
         }
 
-        // 成功时背包与金币都变了，通知外层一起刷；失败只需本页重画显示理由。
-        if (committed) context.Changed?.Invoke();
+        // 做完一批材料就少了：把次数夹回「现在还够做几次」，免得界面上挂着一个做不出来的 ×5。
+        if (committed)
+        {
+            _batch = Math.Clamp(_batch, 1, Math.Max(1, MaxBatchOf(context)));
+            context.Changed?.Invoke();
+        }
+
         Render();
     }
 
@@ -656,7 +704,8 @@ public partial class CraftingPanel : Control
     private void DrawDetail(CraftingPanelContext context)
     {
         var recipe = RecipeOf(context);
-        DrawProductBlock(context, recipe);
+        var times = BatchTimes(context);
+        DrawProductBlock(context, recipe, times);
 
         var operation = IsChaosPage ? context.Crafting.Catalog.Operations.GetValueOrDefault(_tab) : null;
         var materials = IsChaosPage
@@ -664,7 +713,8 @@ public partial class CraftingPanel : Control
             : recipe?.Materials.Select(material => (material.Item, material.Quantity)).ToArray();
         if (materials is null) return;
 
-        DrawMaterials(context, materials);
+        // 材料格上的「已有／需要」按批量放大：做 3 次就要 9 片叶子，玩家看到的必须是 9。
+        DrawMaterials(context, materials, times);
 
         var bag = context.Bag;
         var entry = _target is null ? null : bag.Get(_target);
@@ -672,7 +722,45 @@ public partial class CraftingPanel : Control
         var cost = entry is null ? 0 : context.Items.Get(entry.ItemId).Level * perLevel;
         if (cost > 0) DrawCost(context, cost);
 
+        // 批量那一行只给固定产出类：改造类（宝石孔）一次只能改一件装备。
+        // 它和花费行抢同一条带（花费在 306、批量在 318），而固定产出类的 costPerLevel 目前
+        // 全是 0（合成免费），所以不会真的撞上；日后要收费就把花费挪到材料组右侧再打开批量。
+        if (recipe is { Product: not null } && cost <= 0) DrawBatchRow(context, times);
+
         DrawCraftButton(context);
+    }
+
+    /// <summary>
+    /// 批量合成那一行：左边「−」、中间「批量 ×N」、右边「＋」。点中间的数字一次跳到材料
+    /// 够做的上限，省得连点十几下。文字在材料不够时标红（与材料格同一口径）。
+    /// </summary>
+    private void DrawBatchRow(CraftingPanelContext context, int times)
+    {
+        var layout = CraftingLayouts.Batch;
+        var max = MaxBatchOf(context);
+
+        // 两端用菜单行那枚深色胶囊的小号版（cap 收到 10）：通用按钮皮的 cap 是 80，
+        // 铺到 34 宽会被压成两个小圆点，看不清是按钮。
+        static void SmallButton(CraftingPanelContext context, float x, float y, float width,
+            float height, string glyph, Color color, Action action, Control parent)
+        {
+            var hit = PanelGfx.Hit(x, y, width, height, action, parent);
+            PanelGfx.Patch(context.Texture, CraftingMenuRow.Image, width, height, hit, 10f);
+            PanelGfx.CenteredAt(glyph, width / 2f, height / 2f, width - 6f, 24, color, hit);
+        }
+
+        SmallButton(context, layout.X, layout.Y, layout.Step, layout.Height, "−",
+            times > 1 ? Gold : Short, () => SetBatch(times - 1), _content);
+        SmallButton(context, layout.X + layout.Width - layout.Step, layout.Y, layout.Step,
+            layout.Height, "＋", times < max ? Gold : Short, () => SetBatch(times + 1), _content);
+
+        // 中间那块：点一下跳到「材料够做的上限」。
+        var middle = PanelGfx.Hit(layout.X + layout.Step, layout.Y,
+            layout.Width - layout.Step * 2f, layout.Height, () => SetBatch(max), _content);
+        middle.TooltipText = $"材料够做 {max} 次（点这里直接跳到上限）";
+        PanelGfx.CenteredAt($"批量 ×{times}", (layout.Width - layout.Step * 2f) / 2f,
+            layout.Height / 2f, layout.Width - layout.Step * 2f - 8f, layout.TextSize,
+            times > 1 ? Gold : AreaColor, middle);
     }
 
     /// <summary>
@@ -740,7 +828,7 @@ public partial class CraftingPanel : Control
     /// 成品框：固定产出的配方就亮出产物，改造类（混沌、宝石孔）亮出战中的那件装备，
     /// 什么都没选时摆一个空格。改造类同时是拖放落点，点一下清空。
     /// </summary>
-    private void DrawProductBlock(CraftingPanelContext context, FusionRecipe? recipe)
+    private void DrawProductBlock(CraftingPanelContext context, FusionRecipe? recipe, int times = 1)
     {
         var bag = context.Bag;
         var target = CraftingLayouts.Target;
@@ -765,6 +853,12 @@ public partial class CraftingPanel : Control
         if (product is not null)
         {
             PanelGfx.Image(context.Texture, product.Icon, 5f, 5f, 64f, 64f, slot);
+
+            // 批量时在格内右下角标「×N」，一眼看出这一次出几份。
+            if (times > 1)
+                PanelGfx.Text($"×{times}", target.Slot.Width - 30f, target.Slot.Height - 24f, 16,
+                    Gold, slot);
+
             PanelGfx.Centered(product.Name, target.Name.X - target.TextWidth / 2f, target.Name.Y,
                 target.TextWidth, target.NameSize, AreaColor, _content);
             return;
@@ -848,8 +942,9 @@ public partial class CraftingPanel : Control
         }
     }
 
-    /// <summary>材料格：数量在格心下方，不够时标红。</summary>
-    private void DrawMaterials(CraftingPanelContext context, (string Item, int Quantity)[] materials)
+    /// <summary>材料格：数量在格心下方，不够时标红；批量时「需要」按次数累计。</summary>
+    private void DrawMaterials(CraftingPanelContext context, (string Item, int Quantity)[] materials,
+        int times = 1)
     {
         var bag = context.Bag;
         var layout = CraftingLayouts.Materials;
@@ -859,6 +954,7 @@ public partial class CraftingPanel : Control
             var (item, quantity) = materials[index];
             var x = layout.X + index * layout.Stride;
             var available = bag.Count(item);
+            var required = quantity * Math.Max(1, times);
             var definition = context.Items.Items.GetValueOrDefault(item);
 
             PanelGfx.Image(context.Texture, context.Asset("inventory-slot"), x, layout.Y,
@@ -866,8 +962,8 @@ public partial class CraftingPanel : Control
             PanelGfx.Image(context.Texture, definition?.Icon, x + layout.Icon.X,
                 layout.Y + layout.Icon.Y, layout.Icon.Size, layout.Icon.Size, _content);
             // 组高就是格子高，没有多余的竖排空间，数量写在格内下沿。
-            PanelGfx.Centered($"{available}/{quantity}", x, layout.Y + layout.Count.Y, layout.SlotSize,
-                layout.TextSize, available < quantity ? Short : AreaColor, _content);
+            PanelGfx.Centered($"{available}/{required}", x, layout.Y + layout.Count.Y, layout.SlotSize,
+                layout.TextSize, available < required ? Short : AreaColor, _content);
         }
     }
 
@@ -1054,6 +1150,11 @@ public partial class CraftingPanel : Control
         modal.AddChild(shield);
 
         var message = _message ?? context.Message("craft-confirm");
+
+        // 批量时把次数写在第二行——原版那句「是否以当前的配方来合成？」一个字不改。
+        if (_message is null && _fusionConfirmation is { Batch: > 1 } pending)
+            message = $"{message}\n连续合成 {pending.Batch} 次";
+
         PanelGfx.NativeMessage(context.Texture, context.Asset, message,
             accept: _message is not null ? Cancel : Confirm,
             cancel: _confirmation is not null || _fusionConfirmation is not null ? Cancel : null,

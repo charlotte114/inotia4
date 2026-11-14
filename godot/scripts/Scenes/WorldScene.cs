@@ -2288,6 +2288,9 @@ public partial class WorldScene : Node2D
                 _bag.Add("dagger", 1);
                 foreach (var material in _loader.Crafting.Operations[CraftingCatalog.ChaosTier].Materials)
                     _bag.Add(material.Item, material.Quantity * 3);
+                // 药水与宝石的批量要够材料才跳得上去（截图核对「×5」用）。
+                _bag.Add("leaf-of-life", 30);
+                _bag.Add("novice-jewel", 12);
                 _session.GainMoney(200000);
             }
 
@@ -2304,6 +2307,19 @@ public partial class WorldScene : Node2D
             var pickIndex = Array.IndexOf(arguments, "--craftpick");
             if (pickIndex >= 0 && pickIndex + 1 < arguments.Length)
                 _craftPanel?.DebugPickFirst(arguments[pickIndex + 1]);
+
+            // --craftbatch <n>：把批量次数摆到 n（截图与手工核对用），配合 --craftgear 的
+            // 材料量才够跳上去；材料不够时会被夹到「够做几次」。
+            var batchIndex = Array.IndexOf(arguments, "--craftbatch");
+            if (batchIndex >= 0 && batchIndex + 1 < arguments.Length &&
+                int.TryParse(arguments[batchIndex + 1], out var wantedBatch))
+            {
+                var ok = _craftPanel?.DebugBatch(wantedBatch) == true;
+                GD.Print($"[craftbatch] 摆到 ×{wantedBatch}：{(ok ? "成功" : "失败（配方不支持批量或材料不足）")}");
+            }
+
+            // --craftquote：选中当前配方并按一次「组合」，截图核对报价横带（批量时带次数）。
+            if (Array.IndexOf(arguments, "--craftquote") >= 0) _craftPanel?.Begin();
 
             // 下面这几步都是拿一件装备去混沌，所以先站到「装备 → 混沌合成」那一页上。
             void ToChaos(string tier)
@@ -4452,9 +4468,24 @@ public partial class WorldScene : Node2D
             panel.Confirm();
             GD.Print($"[craftcheck] 确认后：生命之叶 {_bag.Count("leaf-of-life")} 份、" +
                      $"恢复药水（小）{_bag.Count("healing-potion-s")} 瓶");
+
+            // 批量：再补 6 片叶子做 2 瓶，材料与产出都按次数算。
+            _bag.Add("leaf-of-life", 6);
+            panel.DebugPickFirst(FusionCatalog.PotionMenu);
+            GD.Print($"[craftcheck] 批量 ×2 摆位={panel.DebugBatch(2)}");
+            panel.Begin();
+            GD.Print($"[craftcheck] 批量组合：{(panel.DebugMessage is { } limit ? "被拒「" + limit.Replace("\n", "") + "」" : "出了确认框")}");
+            panel.Confirm();
+            GD.Print($"[craftcheck] 批量后：生命之叶 {_bag.Count("leaf-of-life")} 份、" +
+                     $"恢复药水（小）{_bag.Count("healing-potion-s")} 瓶");
+
+            // 右上角那个叉：走的是菜单页共用的关闭入口，融合器也必须被关掉。
+            CloseOpenMenuPage();
+            GD.Print($"[craftcheck] 点关闭钮后合成台{(_craftPanel is { IsOpen: true } ? "仍开着（错）" : "已关掉")}");
         }
 
-        GetTree().Quit(opened ? 0 : 1);
+        var closed = _craftPanel is not { IsOpen: true };
+        GetTree().Quit(opened && closed ? 0 : 1);
     }
 
     /// <summary>
@@ -10046,7 +10077,11 @@ public partial class WorldScene : Node2D
         if (_skillPanel is { IsOpen: true }) { _skillPanel.Close(); return; }
         if (_statusPanel is { IsOpen: true }) { _statusPanel.Close(); return; }
         if (_questPanel is { IsOpen: true }) { _questPanel.Close(); return; }
-        if (_partyPanel is { IsOpen: true }) { _partyPanel.Close(); }
+        if (_partyPanel is { IsOpen: true }) { _partyPanel.Close(); return; }
+        // 融合器与商人页也是「菜单页」，右上角这个叉对它们必须一样管用。
+        // 走各自的 Escape：提示／确认框开着时先收那一层，和按 Esc 是同一条次序。
+        if (_craftPanel is { IsOpen: true }) { _craftPanel.Escape(); return; }
+        if (_shopPanel is { IsOpen: true }) { _shopPanel.Escape(); }
     }
 
     /// <summary>

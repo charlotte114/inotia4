@@ -2184,6 +2184,81 @@ run.Case("融合器：药水按配方出货、宝石三合一、宝石孔给装�
         "孔开满就不让再开");
 });
 
+run.Case("融合器批量：材料按次数累计，一次事务出 N 份，改造类不成批", () =>
+{
+    var items = new ItemCatalog
+    {
+        Items = new Dictionary<string, ItemDefinition>
+        {
+            ["sword"] = new()
+            {
+                Name = "长剑", Category = "equipment", Stackable = false, Level = 5,
+                PriceKind = "weapon",
+                Equipment = new EquipmentSlotDefinition { Slot = "main-hand", SocketCapacity = 2 },
+            },
+            ["potion-s"] = new() { Name = "恢复药水（小）", Category = "consumable", Stackable = true },
+            ["leaf"] = new() { Name = "生命之叶", Category = "material", Stackable = true },
+            ["claw"] = new() { Name = "锋利脚爪", Category = "material", Stackable = true },
+        },
+    };
+    var stats = new CharacterStatsCatalog
+    {
+        Equipment = new Dictionary<string, EquipmentNumbers>
+        {
+            ["sword"] = new() { Attack = 10, MagicPercent = [80, 90], EnhancementUses = [1, 3], SocketLimit = 0 },
+        },
+    };
+    var catalog = new FusionCatalog
+    {
+        Version = 1,
+        Menus = [new FusionMenu { Id = FusionCatalog.PotionMenu, Name = "药水合成" },
+                 new FusionMenu { Id = FusionCatalog.SocketMenu, Name = "宝石孔生成" }],
+        Recipes =
+        [
+            new FusionRecipe
+            {
+                Id = "recipe-potion", RecipeId = 178, Menu = FusionCatalog.PotionMenu, Name = "恢复药水（小）",
+                Product = "potion-s",
+                Materials = [new FusionMaterial { Item = "leaf", Quantity = 3 }],
+            },
+            new FusionRecipe
+            {
+                Id = "recipe-socket", RecipeId = 192, Menu = FusionCatalog.SocketMenu, Name = "宝石孔生成",
+                Target = FusionCatalog.EquipmentTarget,
+                Materials = [new FusionMaterial { Item = "claw", Quantity = 8 }],
+            },
+        ],
+    };
+    catalog.Validate(items);
+
+    var bag = new Bag(() => { }, items, "dark-knight",
+        rules: new EquipmentBagRules(stats, items, "dark-knight"));
+    var session = new Session { Bag = bag, Journal = new QuestJournal(new CampaignContent()) { Bag = bag } };
+    var bench = new FusionBench(catalog, items, session, bag);
+
+    // 9 片叶子按 3 片一瓶，正好 3 瓶。
+    bag.Add("leaf", 9);
+    run.Equal(3, bench.MaxBatch("recipe-potion"), "9 片叶子够做 3 次");
+    run.Equal(3, bench.Quote("recipe-potion", null, 3).Batch, "报价记住次数");
+
+    // 要 4 瓶就差一片：整批拦住，不能做 3 瓶凑合。
+    var rejected = false;
+    try { bench.Quote("recipe-potion", null, 4); }
+    catch (FusionError error) { rejected = error.Notice == CraftingCatalog.Notice.Materials; }
+    run.True(rejected, "批量差一份材料就整批拒绝");
+
+    bench.Commit(bench.Quote("recipe-potion", null, 3));
+    run.Equal(3, bag.Count("potion-s"), "一次提交出 3 瓶");
+    run.Equal(0, bag.Count("leaf"), "材料按 3 次扣光");
+
+    // 改造类（宝石孔）没有批量这回事：报价强行传 5 也只算 1 次。
+    bag.Add("sword");
+    var sword = bag.Entries.First(entry => entry.ItemId == "sword").Id;
+    bag.Add("claw", 8);
+    run.Equal(1, bench.MaxBatch("recipe-socket"), "改造类最多 1 次");
+    run.Equal(1, bench.Quote("recipe-socket", sword, 5).Batch, "强行传 5 也只算 1 次");
+});
+
 run.Case("融合器：传说装备要先学会配方，合成套装开出随机一条", () =>
 {
     var items = new ItemCatalog
@@ -4961,6 +5036,14 @@ run.Case("合成菜单：左栏一列五行、442 宽，位置与尺寸取自原
 
     // 材料组 380 宽正好铺四格：3×步长 + 格宽。
     run.Equal(380f, 3f * materials.Stride + materials.SlotSize);
+
+    // 批量那一行（本项目加的，不是原版控件）卡在材料组与组合钮之间，左右与组合钮对齐。
+    var batch = CraftingLayouts.Batch;
+    run.True(materials.Y + materials.SlotSize <= batch.Y, "批量行不压材料组");
+    run.True(batch.Y + batch.Height <= craft.Y, "批量行不压组合钮");
+    run.Equal(craft.X, batch.X);
+    run.Equal(craft.Width, batch.Width);
+    run.True(batch.Step * 2f < batch.Width, "两端按钮之外还留得下中间的字");
 });
 
 run.Case("背包翻页：每页四列四行（一页铺满网格），页码与格位区间夹取正确", () =>

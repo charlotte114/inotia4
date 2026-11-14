@@ -43,6 +43,14 @@ public readonly record struct CraftingTarget(
     UiRect Slot, UiPoint Name, UiPoint Power, float TextWidth, int NameSize, int PowerSize);
 
 /// <summary>
+/// 批量合成的「−／×N／＋」一行。这一行**不是原版的控件**：原版加工区里给「组合」钮上方
+/// 留了 47 像素的空带（材料组到 313、组合钮从 360 起），那两枚 51×58 的小按钮在
+/// 目标格两侧、用途未解。批量合成是本项目加的，就放在这条空带里，宽度与组合钮对齐。
+/// </summary>
+public readonly record struct CraftingBatchRow(
+    float X, float Y, float Width, float Height, float Step, int TextSize);
+
+/// <summary>
 /// 原生提示横带的版面，对应 <c>src/ui/phaser/native-message.ts</c> 的 <c>drawNativeMessage</c>。
 /// 横带横向铺满整屏，纵向是文字高度加 150；上下各贴一排 240 宽的花纹，
 /// 按钮 94×50 贴在横带底边上方 82 像素处。
@@ -119,6 +127,13 @@ public static class CraftingLayouts
 
     /// <summary>「组合」按钮：205×62，原版那张带花纹的专用按钮图是 229×82。</summary>
     public static readonly UiRect CraftButton = new(149f, 360f, 205f, 62f);
+
+    /// <summary>
+    /// 批量合成的「− ×N ＋」一行：卡在材料组（到 313）与组合钮（从 360）之间那条空带里，
+    /// 左右两端与组合钮对齐。只对固定产出类（药水、宝石、传说装备）出现。
+    /// </summary>
+    public static readonly CraftingBatchRow Batch =
+        new(X: 149f, Y: 318f, Width: 205f, Height: 34f, Step: 34f, TextSize: 18);
 
     /// <summary>原生提示横带。</summary>
     public static readonly NativeMessageLayout Message = new(
