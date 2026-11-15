@@ -15054,6 +15054,46 @@ public partial class WorldScene : Node2D
     /// <c>!!actor.collision</c>——内容里 693 个角色只有 7 个灯柱／出口标记／桥没有碰撞盒，
     /// 它们本来也进不了候选，所以这里恒按「有碰撞盒」处理。
     /// </summary>
+    /// <summary>
+    /// 除了任务槽之外，这个物件还有没有别的可交互理由。对应原版「交互候选」那套判定：
+    /// 带提示、带交互目标、是宝箱／泉水、是商店摊位、有 NPC 功能（拔剑、旅馆、复活），
+    /// 是融合器，或者写了描述（描述就是那句闲聊台词）。任务目标物本身也算——交互即推进。
+    ///
+    /// 一条都不满足的就是纯装饰：火把、尸体、柴堆、门板。它们不该进候选，
+    /// 否则战斗里按攻击键会先撞上这些东西。
+    /// </summary>
+    /// <summary>
+    /// 当过任务发布人／交付人的 actor 与角色编号。这些 NPC 即使当前没有任务槽
+    /// （任务还没解锁、或处于隐藏任务阶段）也必须留在交互候选里——
+    /// 剧情里「去找某某人说话」这一步不能因为过滤装饰物而断掉。
+    /// </summary>
+    private HashSet<string>? _questActors;
+
+    private HashSet<string> QuestActors()
+    {
+        if (_questActors is not null) return _questActors;
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var quest in _loader.Campaign.Quests)
+        foreach (var value in new[] { quest.Giver, quest.Delivery, quest.GiverCharacterId, quest.DeliveryCharacterId })
+            if (!string.IsNullOrEmpty(value)) set.Add(value);
+        return _questActors = set;
+    }
+
+    private bool HasInteractionContent(MapNpc npc)
+    {
+        // 任务发布人／交付人：有没有任务槽都要能搭话（隐藏任务阶段靠这条）。
+        var questActors = QuestActors();
+        if (questActors.Contains(npc.ActorId)) return true;
+        if (npc.CharacterId is { Length: > 0 } characterId && questActors.Contains(characterId)) return true;
+        if (npc.ChestKind is not null || npc.Spring) return true;
+        if (npc.Objective is not null || npc.Hint is { Length: > 0 }) return true;
+        if (_loader.Shops.Shops.ContainsKey(npc.ActorId)) return true;
+        if (_loader.NpcFunctions.ActionOf(npc.CharacterId) is not null) return true;
+        if (IsFusionMachine(npc.ActorId)) return true;
+        if (_journal.WaitingGoals(npc.ActorId, npc.CharacterId).Count > 0) return true;
+        return npc.Definition.Description is { Length: > 0 };
+    }
+
     private void UpdateInteraction()
     {
         _nearNpc = null;
@@ -15081,9 +15121,15 @@ public partial class WorldScene : Node2D
             if (_session.Props.IsConsumed(_map.Id, npc.EntityId)) continue;
 
             var distance = MathF.Abs(target.X - controlled.X) + MathF.Abs(target.Y - controlled.Y);
+            var slot = _journal.SlotFor(npc.ActorId, npc.CharacterId);
+            // 既没有任务可谈、也没有任何交互理由的物件直接跳过：火把、尸体、柴堆、
+            // 门板这类装饰物以前也会顶掉真正的目标，交互还只回一句「一路小心。」，
+            // 战斗中这一下误触直接把攻击键吃掉。
+            if (slot is null && !HasInteractionContent(npc)) continue;
+
             // 任务槽优先；没有任务槽但有 objective 的物件仍算可交互（原版
             // `interactionCandidate` 把 `entity.objective` 与 hint／service 并列）。
-            var rank = _journal.SlotFor(npc.ActorId, npc.CharacterId) is null ? 1 : 0;
+            var rank = slot is null ? 1 : 0;
             if (rank > 0 && npc.Objective is not null) rank = 0;
             if (distance >= bestDistance && (distance != bestDistance || rank >= bestRank)) continue;
 
