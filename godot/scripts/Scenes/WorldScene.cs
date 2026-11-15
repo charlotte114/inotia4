@@ -7297,6 +7297,24 @@ public partial class WorldScene : Node2D
         GD.Print($"[settingscheck] 画面设置重读 fps={display.Fps} 暴击光效={display.CriticalDecorations}");
         _displaySettings.SetFps(true);
 
+        // 高帧率：关掉要落盘、另一份实例重读为 false，而且渲染上限真的压到 60。
+        _displaySettings.SetHighRefresh(false);
+        Inotia4.Application.Main.ApplyHighRefresh(false);
+        var reloaded = new DisplaySettings(ReadUserText, WriteUserText);
+        var capped = Engine.MaxFps == 60;
+        ok &= !reloaded.HighRefresh && capped;
+        GD.Print($"[settingscheck] 高帧率关闭：重读={reloaded.HighRefresh}（应为 False），上限={Engine.MaxFps}（应为 60）");
+        _displaySettings.SetHighRefresh(true);
+        Inotia4.Application.Main.ApplyHighRefresh(true);
+        GD.Print($"[settingscheck] 高帧率恢复：上限={Engine.MaxFps}");
+
+        // 震动：关掉要落盘、另一份实例重读为 false（真机才振得动，这里只验开关）。
+        _displaySettings.SetHaptics(false);
+        var hapticReload = new DisplaySettings(ReadUserText, WriteUserText);
+        ok &= !hapticReload.Haptics;
+        GD.Print($"[settingscheck] 震动关闭：重读={hapticReload.Haptics}（应为 False）");
+        _displaySettings.SetHaptics(true);
+
         // 操作方式：切十字键，摇杆要真的换皮。
         _controlSettings.SetMoveStyle(MoveControlStyle.Dpad);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -14595,7 +14613,20 @@ public partial class WorldScene : Node2D
     public void SettlePlayerContact(string targetId, string? hand)
     {
         _playerContacts += 1;
+        Haptic(18);
         SettleBasicAttackContact(PlayerCombatId, targetId, hand, _playerAttack);
+    }
+
+    /// <summary>
+    /// 命中震动（安卓）。打中东西给一下轻的，主角自己挨打给稍长的一下。
+    ///
+    /// 时长刻意短：一场战斗几十下，长震会变成干扰。桌面没有振动器，调用是空操作。
+    /// 「震动」开关在设置页（默认开）。
+    /// </summary>
+    private void Haptic(int milliseconds)
+    {
+        if (_displaySettings is not { Haptics: true }) return;
+        Input.VibrateHandheld(milliseconds);
     }
 
     /// <summary>
@@ -14655,6 +14686,9 @@ public partial class WorldScene : Node2D
                 hit, damageKind, "basic-attack",
                 FindCombatant(targetId)?.Position);
             SettleHit(casterId, targetId, hit, attack.Definition.HitEffectStyle ?? "weapon");
+
+            // 主角自己挨打给一下稍长的震动（闪开／挡住的不震，那种情况没有落血）。
+            if (targetId == PlayerCombatId && hit.Landed) Haptic(28);
             return true;
         });
     }
@@ -16815,6 +16849,9 @@ public partial class WorldScene : Node2D
         // 摇杆要用到键位与移动方式，所以先建偏好再建控件。
         _controlLayout = new ControlLayoutPreferences(ReadUserText, WriteUserText);
         _displaySettings = new DisplaySettings(ReadUserText, WriteUserText);
+
+        // 启动时按偏好定帧率：Main 开头已经按屏幕刷新率铺开，这里若关着高帧率就压回 60。
+        Inotia4.Application.Main.ApplyHighRefresh(_displaySettings.HighRefresh);
         _controlSettings = new ControlSettings(ReadUserText, WriteUserText);
 
         // 音频：目录（audio.json）+ 音乐／音效两个开关。原版在音频场景里建、播放跨场景；

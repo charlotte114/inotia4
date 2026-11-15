@@ -74,6 +74,9 @@ public partial class TitleScene : Control
         _lease = new TextureCache().Lease();
         _saves = new SaveSlots(new FileSaveStorage());
 
+        // 标题页也按偏好定帧率：设置里关过高帧率，回标题页不该又冲回 144。
+        Inotia4.Application.Main.ApplyHighRefresh(_display.HighRefresh);
+
         var loader = new ContentLoader();
         _panels = loader.MenuPanels;
 
@@ -301,6 +304,23 @@ public partial class TitleScene : Control
         rows.Add(("移动方式", ControlSettings.Describe(style), () =>
         {
             _controls.SetMoveStyle(ControlSettings.Next(style));
+            Render();
+        }));
+
+        // 高帧率与震动：原版标题页没有这两项，是 Godot 版加的手机向开关。
+        // 和游戏内系统页同名同义，两边改的是同一份偏好。
+        var highRefresh = _display.HighRefresh;
+        rows.Add(("高帧率", highRefresh ? "开" : "关", () =>
+        {
+            _display.SetHighRefresh(!highRefresh);
+            Inotia4.Application.Main.ApplyHighRefresh(_display.HighRefresh);
+            Render();
+        }));
+
+        var haptics = _display.Haptics;
+        rows.Add(("震动", haptics ? "开" : "关", () =>
+        {
+            _display.SetHaptics(!haptics);
             Render();
         }));
 

@@ -19,6 +19,12 @@ public sealed class DisplaySettings
     private bool _fps = true;
     private bool _criticalDecorations = true;
 
+    /// <summary>高帧率：跟随屏幕刷新率跑（安卓上关 vsync）。默认开，关掉就锁 60。</summary>
+    private bool _highRefresh = true;
+
+    /// <summary>命中震动：安卓上打中东西给一下短震。默认开，桌面没有振动器，调用是空操作。</summary>
+    private bool _haptics = true;
+
     public DisplaySettings(Func<string, string?> read, Action<string, string> write)
     {
         _read = read;
@@ -34,6 +40,29 @@ public sealed class DisplaySettings
 
     /// <summary>暴击光环与爆闪，默认开启；只控制装饰，不影响暴击冲击、数字、震屏或音效。</summary>
     public bool CriticalDecorations => _criticalDecorations;
+
+    /// <summary>
+    /// 高帧率，默认开启：渲染上限跟着屏幕刷新率（144Hz 屏就跑 144）。
+    /// 关掉就回到 60 并重新打开 vsync——省电、少发热，2D 游戏在 60 上也是满帧。
+    /// </summary>
+    public bool HighRefresh => _highRefresh;
+
+    /// <summary>命中震动，默认开启。</summary>
+    public bool Haptics => _haptics;
+
+    public void SetHaptics(bool enabled)
+    {
+        if (_haptics == enabled) return;
+        _haptics = enabled;
+        Save();
+    }
+
+    public void SetHighRefresh(bool enabled)
+    {
+        if (_highRefresh == enabled) return;
+        _highRefresh = enabled;
+        Save();
+    }
 
     public void SetFps(bool enabled)
     {
@@ -57,12 +86,16 @@ public sealed class DisplaySettings
             if (saved is null) return;
             _fps = saved.Fps != false;
             _criticalDecorations = saved.CriticalDecorations != false;
+            _highRefresh = saved.HighRefresh != false;
+            _haptics = saved.Haptics != false;
         }
         catch
         {
             // 存储不可读时按默认值（两项都开）。
             _fps = true;
             _criticalDecorations = true;
+            _highRefresh = true;
+            _haptics = true;
         }
     }
 
@@ -71,7 +104,11 @@ public sealed class DisplaySettings
         try
         {
             _write(StorageKey, JsonSerializer.Serialize(
-                new Preferences { Fps = _fps, CriticalDecorations = _criticalDecorations },
+                new Preferences
+                {
+                    Fps = _fps, CriticalDecorations = _criticalDecorations, HighRefresh = _highRefresh,
+                    Haptics = _haptics,
+                },
                 SaveGameStore.JsonOptions));
         }
         catch
@@ -86,5 +123,9 @@ public sealed class DisplaySettings
         [JsonPropertyName("fps")] public bool? Fps { get; set; }
 
         [JsonPropertyName("criticalDecorations")] public bool? CriticalDecorations { get; set; }
+
+        [JsonPropertyName("highRefresh")] public bool? HighRefresh { get; set; }
+
+        [JsonPropertyName("haptics")] public bool? Haptics { get; set; }
     }
 }

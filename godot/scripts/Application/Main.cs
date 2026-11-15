@@ -231,6 +231,28 @@ public partial class Main : Node
             GetTree().CreateTimer(1.5).Timeout += SyncMaxFps;
     }
 
+    /// <summary>
+    /// 设置页「高帧率」开关：开＝跟着屏幕刷新率（安卓上关 vsync 并请求高刷模式），
+    /// 关＝回到 60 并重新打开 vsync。桌面也照这个走——桌面关掉就是 60，方便省电或录屏。
+    ///
+    /// 关掉时把 vsync 打开是刻意的：只把 MaxFps 调到 60 而 vsync 仍关着，画面会出现
+    /// 60fps 与 144Hz 之间的追帧抖动；交给 vsync 卡住才是稳的 60。
+    /// </summary>
+    public static void ApplyHighRefresh(bool high)
+    {
+        if (high)
+        {
+            if (OS.GetName() == "Android") DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+            if (OS.GetName() == "Android") RequestHighRefreshRate();
+            SyncMaxFps();
+            return;
+        }
+
+        DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Enabled);
+        Engine.MaxFps = 60;
+        GD.Print("[fps] 高帧率关闭：回到 60 帧（vsync 已开）");
+    }
+
     /// <summary>把渲染上限对齐到屏幕当前刷新率（读不到就按 60）。</summary>
     private static void SyncMaxFps()
     {

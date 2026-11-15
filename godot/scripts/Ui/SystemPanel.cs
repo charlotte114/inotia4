@@ -301,7 +301,7 @@ public partial class SystemPanel : Control
 
         var content = new Control
         {
-            CustomMinimumSize = new Vector2(ContentSize.X, 700f),
+            CustomMinimumSize = new Vector2(ContentSize.X, 880f),
             MouseFilter = MouseFilterEnum.Ignore,
         };
         scroll.AddChild(content);
@@ -364,10 +364,28 @@ public partial class SystemPanel : Control
             Render();
         });
 
+        // 高帧率（默认开）：开＝跟屏幕刷新率走，关＝锁 60 并开 vsync。只改渲染上限，
+        // 游戏逻辑本来就是 60，所以关掉不会「变慢」，只是不再多画。
+        Row(content, context, "高帧率", 620f, display?.HighRefresh != false ? "开启" : "关闭", () =>
+        {
+            if (display is null) return;
+            display.SetHighRefresh(!display.HighRefresh);
+            Inotia4.Application.Main.ApplyHighRefresh(display.HighRefresh);
+            Render();
+        });
+
+        // 震动（默认开）：安卓上命中给一下短震。桌面没有振动器，开着也没反应。
+        Row(content, context, "震动", 710f, display?.Haptics != false ? "开启" : "关闭", () =>
+        {
+            if (display is null) return;
+            display.SetHaptics(!display.Haptics);
+            Render();
+        });
+
         // 操作设置：左侧标签 + 打开键位编辑器的按钮（原版 openControlEditor）。
         // 这一行以前只画了右边那枚按钮，左边空着，跟上面六行对不齐。
-        PanelGfx.Text("操作设置", 260f, 620f + 15f, 25, new Color("#e2cb9e"), content);
-        var openEditor = PanelGfx.Hit(485f, 620f, 220f, 66f,
+        PanelGfx.Text("操作设置", 260f, 800f + 15f, 25, new Color("#e2cb9e"), content);
+        var openEditor = PanelGfx.Hit(485f, 800f, 220f, 66f,
             () => context.OpenControlEditor?.Invoke(), content);
         PanelGfx.ButtonSkin(context.Texture, 220f, 66f, openEditor);
         PanelGfx.CenteredAt("编辑键位", 110f, 33f, 208f, 25, Gold, openEditor);
