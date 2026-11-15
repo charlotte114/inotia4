@@ -89,11 +89,6 @@ public partial class WorldScene : Node2D
     private Label _questHud = null!;
     private Label _hintHud = null!;
 
-    /// <summary>
-    /// 触屏设备（手机／平板）。没有键盘，[E] 交互与 [C][I][K][Q] 面板入口都点不出来，
-    /// 所以文案改说「点此」，那行提示本身也接上点击。
-    /// </summary>
-    private static readonly bool TouchUi = OS.HasFeature("mobile");
 
     /// <summary>
     /// 左上角的拾取记录（名称 ×数量，金币按总额）：5 秒窗口内连续拾取合并成一行，
@@ -8685,7 +8680,9 @@ public partial class WorldScene : Node2D
                         $"({Mathf.RoundToInt(_position.X)}, {Mathf.RoundToInt(_position.Y)})" +
                         $"{(_displaySettings.Fps ? $"  {Engine.GetFramesPerSecond()} fps" : string.Empty)}{route}");
         SetHudLine(_questHud, QuestHud());
-        SetHudLine(_hintHud, $"{InteractionHud()}{BagHud()}{ShopHud()}");
+        // 左上只留「身边这个对象能干什么」，不再列键位：手机没有键盘，[C][I][K][Q] 全是死字；
+        // 交互也不再占用专门的键——攻击键顺带就是交互键（原版按攻击键开箱那条通路）。
+        SetHudLine(_hintHud, InteractionHud());
         // 有可交互对象时才吃点击，否则让开——不然这行会把左上角的触摸全吞掉。
         _hintHud.MouseFilter = _nearNpc is not null && !_storyPlaying
             ? Control.MouseFilterEnum.Stop
@@ -8718,21 +8715,6 @@ public partial class WorldScene : Node2D
 
         // 即时提示到点淡出（原版 INSTANTMSG_Draw 的台阶透明度）。
         TickHudNotice((float)(delta * 1000.0));
-
-        string BagHud() => _bagPanel is { IsOpen: true } || _shopPanel is { IsOpen: true } ||
-                           _craftPanel is { IsOpen: true } || _skillPanel is { IsOpen: true } ||
-                           _statusPanel is { IsOpen: true } || _questPanel is { IsOpen: true } ||
-                           _partyPanel is { IsOpen: true }
-            ? string.Empty
-            : "  [C] 人物  [I] 背包  [K] 技能  [Q] 任务";
-
-        string ShopHud() => _shopPanel is { IsOpen: true } ? "  [Esc] 离开商店"
-            : _craftPanel is { IsOpen: true } ? "  [Esc] 离开合成台"
-            : _skillPanel is { IsOpen: true } ? "  [Esc] 离开技能页"
-            : _statusPanel is { IsOpen: true } ? "  [Esc] 离开人物页"
-            : _questPanel is { IsOpen: true } ? "  [Esc] 离开任务页"
-            : _partyPanel is { IsOpen: true } ? "  [Esc] 离开队伍页"
-            : string.Empty;
     }
 
     /// <summary>世界当前是否可操控：面板全关、没有对话框/选项/弹窗在前面挡着，剧情演出也没在播。</summary>
@@ -9090,26 +9072,23 @@ public partial class WorldScene : Node2D
             ? definition.Name
             : npc.ActorId;
 
-        // 手机上这行就是唯一的交互入口（没有 E 键），措辞跟着换，并且可以点。
-        var lead = TouchUi ? "点此" : "[E] ";
+        // 只说「这个对象能干什么」，不提按键：交互键就是攻击键，按下去自然会触发
+        //（原版按攻击键开箱那条通路），手机点攻击钮同理。
+        if (npc.ChestKind is not null) return $"开箱：{name}";
 
-        // 宝箱走原版的「按攻击键开箱」那条通路，这里换成 E：正面朝着箱子才开得开。
-        if (npc.ChestKind is not null) return $"{lead}开箱：{name}";
-
-        // 泉水同理：E 键喝一口，喝空之后就不再进候选。
-        if (npc.Spring) return $"{lead}喝泉水：{name}";
+        if (npc.Spring) return $"喝泉水：{name}";
 
         var slot = _journal.SlotFor(npc.ActorId, npc.CharacterId);
         var marker = slot is null
             ? string.Empty
             : _journal.StatusOf(slot.Id) switch
             {
-                QuestStatus.Available => TouchUi ? "（有任务！点此接）" : "（有任务！按 E 接）",
-                QuestStatus.Ready => TouchUi ? "（可以交付？点此交）" : "（可以交付？按 E 交）",
-                _ => TouchUi ? "（点此谈进度）" : "（按 E 谈进度）",
+                QuestStatus.Available => "（有任务可接）",
+                QuestStatus.Ready => "（可以交付）",
+                _ => "（可以谈进度）",
             };
 
-        return $"{lead}交谈：{name}{marker}";
+        return $"交谈：{name}{marker}";
     }
 
     /// <summary>当前任务的指引。没有进行中的任务就不占屏幕。</summary>
@@ -9535,14 +9514,20 @@ public partial class WorldScene : Node2D
                 return;
             }
 
-            // E 交互：和身边的人说话（接任务、交任务、闲话）。剧情演出期间不理。
-            if (key.Keycode == Key.E)
+            // E／空格／J 都是攻击键。身边有可交互对象时先当交互键用——原版就是
+            // 「按攻击键开箱／交谈」那条通路，手机上点攻击钮走的是同一份判断。
+            if (key.Keycode is Key.E or Key.Space or Key.J)
             {
-                TryInteract();
+                if (_nearNpc is not null && !_storyPlaying)
+                {
+                    TryInteract();
+                    return;
+                }
+
+                // E 按一下即出招；空格／J 留给战斗分支（长按连击在那边读键）。
+                if (key.Keycode == Key.E) PlayerAttack();
                 return;
             }
-
-            if (key.Keycode == Key.Space || key.Keycode == Key.J) return;   // 攻击键在战斗分支里处理
         }
 
         if (!CanControl()) return;   // 被界面挡住的点击不应变成世界走位目标。
@@ -16213,6 +16198,12 @@ public partial class WorldScene : Node2D
                 Attack: () =>
                 {
                     if (!CanControl()) return;
+                    // 与键盘同一个口径：身边有可交互对象时，攻击键先当交互键。
+                    if (_nearNpc is not null && !_storyPlaying)
+                    {
+                        TryInteract();
+                        return;
+                    }
                     PlayerAttack();
                 },
                 Item: UseShortcutItem,
