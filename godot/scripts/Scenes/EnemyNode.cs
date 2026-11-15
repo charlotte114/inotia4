@@ -7,12 +7,6 @@ using Inotia4.Domain.World;
 
 namespace Inotia4.Scenes;
 
-/// <summary>
-/// 一个可战斗的敌人：在普通人物之上加了生命值。数值来自 battle.json，
-/// 命中结算交给领域层的 <see cref="HitResolver"/>。
-///
-/// 原版不给敌人画头顶血条：要看的血在屏幕正中的目标窗里（见 <see cref="Inotia4.Ui.StatusHud"/> 的目标区）。
-/// </summary>
 public partial class EnemyNode : ActorNode
 {
 
@@ -65,37 +59,20 @@ public partial class EnemyNode : ActorNode
         SummonAttributes = stats;
     }
 
-    /// <summary>
-    /// 这只召唤物当初按主人等级派生出的那组属性。
-    /// 读档重建时原样盖回去：主人的等级与装备此刻可能已经变了，重算出来的数值就不对了。
-    /// </summary>
     public SummonStats? SummonAttributes { get; private set; }
 
-    /// <summary>召唤的主人战斗身份；<c>null</c> 表示野生怪。</summary>
     public string? SummonedBy { get; set; }
 
-    /// <summary>召唤剩余寿命（毫秒）；<c>null</c> 表示常驻。</summary>
     public int? SummonRemainingMs { get; set; }
 
-    /// <summary>生成点 id：地图自带的怪、宝箱怪都按它回写会话里的血魔与死亡计时。</summary>
     public string? SpawnKey { get; set; }
 
-    /// <summary>战斗身份：有生成点的用生成点 id（同一只怪跨帧稳定），临时怪退回节点名。</summary>
     public string CombatId => SpawnKey ?? Name;
 
-    /// <summary>这只怪的普攻（规则 + 四向动画序列）；景物怪与纯展示单位没有。</summary>
     public ResolvedBasicAttack? Attack { get; private set; }
 
-    /// <summary>
-    /// 出手控制器：管接近与出手节奏，具体节奏在域层，场景只提供移动、播放与命中结算。
-    /// 玩家侧召唤物用 <see cref="SummonAi"/>，普通敌人用 <see cref="Ai"/>；两者的战斗控制器共用一个属性出口。
-    /// </summary>
     public CombatController? Combat => Ai?.CombatController ?? SummonAi?.CombatController;
 
-    /// <summary>
-    /// 行为控制器：选敌、仇恨、巡逻、回家与跨帧寻路都在域层，
-    /// 场景只负责「把路径变成位移」和「把命中变成伤害」。
-    /// </summary>
     public EnemyController? Ai { get; private set; }
 
     /// <summary>
@@ -103,17 +80,14 @@ public partial class EnemyNode : ActorNode
     /// </summary>
     public FriendlySummonController? SummonAi { get; private set; }
 
-    /// <summary>出生点：追丢之后要回到这里。</summary>
     public Vec2 Home { get; set; }
 
-    /// <summary>接上行为控制器；普攻为空时这只怪永远不出手（景物怪就是这种）。</summary>
     public void AttachAi(EnemyBehavior behavior, ResolvedBasicAttack? attack, IEnemyPort port)
     {
         Attack = attack;
         Ai = new EnemyController(CombatId, behavior, attack, port, skills: EnemyInfo.Skills);
     }
 
-    /// <summary>接上玩家侧召唤物的受命 AI。</summary>
     public void AttachSummonAi(EnemyBehavior behavior, ResolvedBasicAttack? attack, IFriendlySummonPort port,
         string ownerId, string role)
     {
@@ -124,28 +98,24 @@ public partial class EnemyNode : ActorNode
     private Vec2? _moveTarget;
     private Func<Vec2?>? _waypoints;
 
-    /// <summary>交给物理系统一条路径：每个物理步回调一次取下一个路径点。</summary>
     public void FollowPath(Func<Vec2?> nextWaypoint)
     {
         _waypoints = nextWaypoint;
         _moveTarget = null;
     }
 
-    /// <summary>直接朝一点走。</summary>
     public void MoveToward(Vec2 target)
     {
         _moveTarget = target;
         _waypoints = null;
     }
 
-    /// <summary>停下：清掉当前的移动意图。</summary>
     public void HaltMotion()
     {
         _moveTarget = null;
         _waypoints = null;
     }
 
-    /// <summary>物理步要走的下一站；没有移动意图时返回 <c>null</c>。</summary>
     public Vec2? NextMotionTarget() => _waypoints is not null ? _waypoints() : _moveTarget;
 
     /// <summary>
@@ -158,27 +128,23 @@ public partial class EnemyNode : ActorNode
         UpdateMotion(axis, moving);
         if (canTurn || Facing == facing) return;
 
-        // 朝向还原成走之前那一面，动画也跟着回到那一面的退待机／行走。
         SetFacing(facing);
         var wanted = (moving ? "walk-" : "idle-") + facing;
         if (moving && Definition.HasClip(wanted) && Visual.Animation != wanted) Visual.Play(wanted);
     }
 
-    /// <summary>按会话里记的当前血量恢复。</summary>
     public void RestoreHealth(int health)
     {
         Health = Math.Clamp(health, 0, Fighter.MaxHealth);
         QueueRedraw();
     }
 
-    /// <summary>扣血并返回真正扣掉的量（不会扣成负数）。</summary>
     public int ApplyDamage(int damage)
     {
         if (Dead) return 0;
 
         var applied = Math.Min(damage, Health);
         Health -= applied;
-        // 受击闪白由颜色矩阵那一套负责，这里不再另做闪红。
         return applied;
     }
 }

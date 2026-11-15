@@ -4,30 +4,18 @@ using Godot;
 
 namespace Inotia4.Ui;
 
-/// <summary>
-/// 全队阵亡面板。
-///
-/// 两段式：先给两个出口（复活圣文 / 返回检查点），选一项后换成确认页。
-/// 流程状态（选了什么、忙不忙、错在哪）留在面板里，动作本身交给场景：
-/// 面板只持有读数量、复活、回退这三个回调。
-/// </summary>
 public partial class DefeatPanel : Control
 {
-    /// <summary>无头验证时不等人点，直接走「返回检查点」。</summary>
     public bool AutoConfirm { get; set; }
 
-    /// <summary>背包里还有几张复活圣文。</summary>
     public Func<int>? PrayerCount { get; set; }
 
-    /// <summary>用一张复活圣文原地复活全队。</summary>
     public Func<bool>? Revive { get; set; }
 
-    /// <summary>退回最近的检查点。</summary>
     public Func<Task>? Restore { get; set; }
 
     public bool IsOpen { get; private set; }
 
-    /// <summary>最近一次动作失败的原因（自检与调试读它）。</summary>
     public string? Error => _error;
 
     private const string PaletteGold = "#e4c58b";
@@ -45,7 +33,6 @@ public partial class DefeatPanel : Control
     private Button _cancel = null!;
     private Button _confirm = null!;
 
-    /// <summary>确认页对应的动作：<c>true</c> 复活圣文、<c>false</c> 返回检查点。</summary>
     private bool _confirmingPrayer;
 
     private bool _confirming;
@@ -57,7 +44,6 @@ public partial class DefeatPanel : Control
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         MouseFilter = MouseFilterEnum.Stop;
 
-        // 背景压到 65% 黑，世界还看得见。
         _backdrop = new ColorRect
         {
             Name = "Backdrop",
@@ -67,7 +53,6 @@ public partial class DefeatPanel : Control
         _backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(_backdrop);
 
-        // 面板按 960×640 的设计尺寸居中：框本体 676×356。
         _panel = new PanelContainer { Name = "Panel", CustomMinimumSize = new Vector2(676f, 356f) };
         _panel.AddThemeStyleboxOverride("panel", CreateStyle());
         AddChild(_panel);
@@ -134,13 +119,11 @@ public partial class DefeatPanel : Control
         Visible = false;
     }
 
-    // 面板靠锚点居中：视口一变（窗口缩放）就重新摆一次。
     public override void _Notification(int what)
     {
         if (what == NotificationResized) Recenter();
     }
 
-    /// <summary>弹出面板（已经开着就不再重开）。</summary>
     public void Open()
     {
         if (IsOpen) return;
@@ -153,7 +136,6 @@ public partial class DefeatPanel : Control
         Recenter();
         Refresh();
 
-        // 无头验证：不等人点，直接走一次「返回检查点」。
         if (AutoConfirm)
         {
             Select(prayer: false);
@@ -161,7 +143,6 @@ public partial class DefeatPanel : Control
         }
     }
 
-    /// <summary>收起面板。</summary>
     public void Close()
     {
         if (!IsOpen) return;
@@ -171,11 +152,9 @@ public partial class DefeatPanel : Control
         _busy = false;
     }
 
-    /// <summary>选一项出口：换成确认页，显示对应的代价说明。</summary>
     public void Select(bool prayer)
     {
         if (!IsOpen || _busy) return;
-        // 没有复活圣文时按钮就是灰的，点了也不进确认页。
         if (prayer && (PrayerCount?.Invoke() ?? 0) < 1) return;
 
         _confirming = true;
@@ -192,7 +171,6 @@ public partial class DefeatPanel : Control
         Refresh();
     }
 
-    /// <summary>确认：复活圣文原地复活，或退回检查点。</summary>
     public async Task ConfirmAsync()
     {
         if (!IsOpen || !_confirming || _busy) return;
@@ -228,7 +206,6 @@ public partial class DefeatPanel : Control
         Close();
     }
 
-    /// <summary>复活/恢复失败时的外部回填。</summary>
     public void ReportError(string message)
     {
         _error = message;
@@ -237,7 +214,6 @@ public partial class DefeatPanel : Control
         Refresh();
     }
 
-    /// <summary>自检用：选一项并确认，等动作走完（<c>--defeatcheck</c>）。</summary>
     public async Task ConfirmForCheck(bool prayer)
     {
         if (!IsOpen) return;
@@ -287,8 +263,6 @@ public partial class DefeatPanel : Control
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
         };
         button.AddThemeFontSizeOverride("font_size", 20);
-        // 阵亡面板的四个按钮行为一致：按下先发选中音，再跑自己的动作。
-        // 信号按连接顺序触发，挂在这里就覆盖了全部按钮，不用每处重写。
         button.Pressed += PanelGfx.Select;
         return button;
     }

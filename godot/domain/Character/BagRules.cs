@@ -5,33 +5,20 @@ using Inotia4.Domain.Content;
 
 namespace Inotia4.Domain.Character;
 
-/// <summary>地面掉落要预先掷定的东西：开不开孔、中了哪一档。</summary>
 public sealed record DropRoll(bool Sockets = true, EquipmentGradeSeed? Grade = null);
 
-/// <summary>强化结算结果：新的等级、给玩家看的话，以及成功时的提示类别。</summary>
 public sealed record EnchantOutcome(int Level, string Message, ItemNotice? Notice = null);
 
-/// <summary>
-/// 背包要向外借的规则：背包本身不懂面板、等级与强化卷轴，
-/// 这些都由会话注入，背包只负责把物品挪来挪去。
-///
-/// 默认实现全部返回「没有意见」：<see cref="Initialize"/> 不掷数值、
-/// <see cref="EquipProblem"/> 不拦等级、<see cref="Enchant"/> 为 <c>null</c>（按必定 +1 处理）。
-/// </summary>
 public abstract class BagRules
 {
-    /// <summary>新建实例时掷定数值。<paramref name="drop"/> 为空表示这是背包里新造的一件。</summary>
     public virtual void Initialize(ItemInstance entry, DropRoll? drop = null)
     {
     }
 
-    /// <summary>人物等级不够时给出原因；<c>null</c> 表示可以穿。</summary>
     public virtual string? EquipProblem(ItemInstance entry) => null;
 
-    /// <summary>装备加工的物品级限制（耐久、孔数、强化上限）。</summary>
     public virtual ItemNotice? TargetProblem(ItemInstance source, ItemInstance target) => null;
 
-    /// <summary>应用的副作用（记强化规则、写宝石词条、技能书效果），返回替换后的提示语。</summary>
     public virtual string? ApplyUse(ItemInstance source, ItemInstance? target, string? skill) => null;
 
     /// <summary>
@@ -42,7 +29,6 @@ public abstract class BagRules
     /// </summary>
     public virtual string? RollLearnSkill() => null;
 
-    /// <summary>技能书的随机池：全部职业的可训练技能，等概率抽一条。</summary>
     public static string? RollLearnSkill(ItemCatalog items, Func<double> random)
     {
         var pool = items.ClassSkills.Values.SelectMany(skills => skills).Distinct().ToList();
@@ -54,22 +40,11 @@ public abstract class BagRules
         return pool[(int)Math.Floor(value * pool.Count)];
     }
 
-    /// <summary>强化结算。返回 <c>null</c> 表示按必定 +1 处理。</summary>
     public virtual EnchantOutcome? Enchant(ItemInstance source, ItemInstance target, Func<double> random) => null;
 
-    /// <summary>
-    /// 物品用途的展示标签，按内容里的用途种类取。界面与背包共用一份，不各写一张表。
-    /// </summary>
     public static string LabelOf(string kind) => ItemUseRules.LabelOf(kind);
 }
 
-/// <summary>
-/// 真正接上内容的规则：装备数值按「职业 + 物品 + 实例编号」掷定，
-/// 穿脱按人物等级判定。
-///
-/// 面板数值、技能书效果与强化卷轴规则还没搬，因此 <see cref="TargetProblem"/>、
-/// <see cref="ApplyUse"/>、<see cref="Enchant"/> 保持默认——见 PORTING.md 的欠账清单。
-/// </summary>
 public sealed class EquipmentBagRules : BagRules
 {
     private readonly CharacterStatsCatalog _stats;
@@ -88,9 +63,6 @@ public sealed class EquipmentBagRules : BagRules
         _bookRoll = bookRoll ?? Random.Shared.NextDouble;
     }
 
-    /// <summary>
-    /// 技能书开出来的技能：全部职业的可训练技能一起等概率抽。池的次序按内容里的职业技能表来。
-    /// </summary>
     public override string? RollLearnSkill() => RollLearnSkill(_items, _bookRoll);
 
     /// <summary>

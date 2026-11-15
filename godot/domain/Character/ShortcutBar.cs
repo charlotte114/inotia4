@@ -4,10 +4,6 @@ using System.Linq;
 
 namespace Inotia4.Domain.Character;
 
-/// <summary>
-/// 快捷栏一格里的东西：技能与物品共用同一排槽，用 <see cref="Kind"/> 分派。
-/// 对应原版的 <c>ShortcutEntry</c>。
-/// </summary>
 public sealed record ShortcutEntry(string Kind, string Id)
 {
     public const string SkillKind = "skill";
@@ -26,15 +22,10 @@ public static class ShortcutLayout
 
     public const int EntryCount = SlotCount * PageCount;
 
-    /// <summary>每组前五格排技能，第六格是消耗品位——原版 HUD 的消耗品按钮就是这一排的第六个。</summary>
     public const int SkillSlots = SlotCount - 1;
 
     public static ShortcutEntry?[] EmptyRow() => new ShortcutEntry?[EntryCount];
 
-    /// <summary>
-    /// 同一技能只保留最后一次登记：从行末往前扫，后出现的副本优先。
-    /// 物品沿用原来的「可占多格」规则。
-    /// </summary>
     public static ShortcutEntry?[] DedupeSkills(IReadOnlyList<ShortcutEntry?> row)
     {
         var result = row.Select(entry => entry is null ? null : new ShortcutEntry(entry.Kind, entry.Id))
@@ -50,7 +41,6 @@ public static class ShortcutLayout
         return result;
     }
 
-    /// <summary>默认快捷栏：已学会的主动技能按职业次序排前五格，消耗品放第一组第六格。</summary>
     public static ShortcutEntry?[] DefaultRow(IReadOnlyList<string> learnedActive, string? startingItem)
     {
         var row = EmptyRow();
@@ -87,7 +77,6 @@ public sealed class ShortcutBar
     public static ShortcutBar For(Bag bag, string owner, IReadOnlyList<string> learnedActive, string? startingItem = null) =>
         new(bag, owner, ShortcutLayout.DefaultRow(learnedActive, startingItem));
 
-    /// <summary>这一行存在哪本背包里——物品图标与物品目录都从它取。</summary>
     public Bag Bag => _bag;
 
     private static void Check(int page)
@@ -95,10 +84,8 @@ public sealed class ShortcutBar
         if (page < 0 || page >= ShortcutLayout.PageCount) throw new ArgumentException("技能组无效");
     }
 
-    /// <summary>整行十二格。</summary>
     public ShortcutEntry?[] Row() => _bag.EnsureShortcuts(_owner, _defaults);
 
-    /// <summary>某一组的六格，次序与屏幕上的按钮一致。</summary>
     public ShortcutEntry?[] Page(int page)
     {
         Check(page);
@@ -112,7 +99,6 @@ public sealed class ShortcutBar
         if (slot < 0 || slot >= ShortcutLayout.SlotCount) throw new ArgumentException("快捷位无效");
 
         var row = Row();
-        // 一个技能只能占一格；写到新槽时把旧槽一起清掉，目标槽随后写入（最后一次登记生效）。
         if (entry is { Kind: ShortcutEntry.SkillKind })
             for (var index = 0; index < row.Length; index += 1)
                 if (row[index] is { Kind: ShortcutEntry.SkillKind } existing && existing.Id == entry.Id)
@@ -122,7 +108,6 @@ public sealed class ShortcutBar
         _bag.SetShortcuts(_owner, row);
     }
 
-    /// <summary>该对象是否登记在任意一组。</summary>
     public bool Assigned(string kind, string id) =>
         Row().Any(entry => entry is not null && entry.Kind == kind && entry.Id == id);
 

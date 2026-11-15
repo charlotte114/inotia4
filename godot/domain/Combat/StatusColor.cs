@@ -1,12 +1,5 @@
 namespace Inotia4.Domain.Combat;
 
-/// <summary>
-/// 增益着色与受击闪白的颜色规则。
-///
-/// 给人物图层染色用的是颜色矩阵滤镜：矩阵是 4×5 行主序，
-/// 每行五个数依次是「红／绿／蓝三个通道的系数、alpha 系数、偏移」。
-/// 第 0 行决定输出的红、第 1 行绿、第 2 行蓝，第 3 行是 alpha（恒等）。
-/// </summary>
 public static class StatusColorRules
 {
     /// <summary>
@@ -55,7 +48,6 @@ public static class StatusColorRules
         return matrix;
     }
 
-    /// <summary>恒等矩阵（没有颜色时用）。</summary>
     public static float[] Identity() =>
     [
         1f, 0f, 0f, 0f, 0f,

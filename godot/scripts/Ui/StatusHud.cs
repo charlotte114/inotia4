@@ -8,16 +8,9 @@ using Inotia4.Domain.Ui;
 
 namespace Inotia4.Ui;
 
-/// <summary>一位成员的瞬时数值：等级加血、蓝、经验三条槽的当前值与上限。</summary>
 public sealed record StatusMemberValues(int Level, int Health, int MaxHealth, int Mana, int MaxMana,
     int Experience, int NextLevelExperience);
 
-/// <summary>
-/// 世界内状态 HUD：右上主角大面板 + 其下竖排的队友面板，
-/// 以及顶部正中的目标窗（怪物名 + 血槽）。点队友面板切换操控者；
-/// 大面板点击只找回焦点，不换人。
-/// 状态图标的绘制见本文件后半段。
-/// </summary>
 public sealed partial class StatusHud : Control
 {
     private StatusHudSkin _skin = null!;
@@ -27,10 +20,6 @@ public sealed partial class StatusHud : Control
     private Func<string, IReadOnlyList<ActiveCondition>>? _readConditions;
     private Func<string>? _readControlledId;
 
-    /// <summary>
-    /// 当前操控者的大头像：
-    /// 主角用皮肤里的 <c>player-portrait</c>，伙伴换成自己的队员小图。没接就一直是皮肤那张。
-    /// </summary>
     private Func<string?>? _readControlledPortrait;
 
     private Func<long>? _tick;
@@ -44,22 +33,14 @@ public sealed partial class StatusHud : Control
 
     private Action _onFocus = NoFocus;
 
-    /// <summary>
-    /// 短按头像的动作。手机上没有键盘，[C] 人物／[I] 背包／[K] 技能／[Q] 任务这四个入口
-    /// 在触屏上完全够不到；这里把头像当作菜单入口（点开人物页，顶部页签能切到其余五页）。
-    /// 为空时不区分长短按，点一下仍走「锁定目标」，与桌面原有的行为一致。
-    /// </summary>
     private Action? _onTap;
 
-    /// <summary>短按／长按的分界（毫秒）。长按留给锁定目标，短按走菜单入口。</summary>
     private const ulong LongPressMs = 400;
 
     private ulong _portraitPressedAt;
 
-    /// <summary>大面板左下角那排状态图标：按需增删，槽位顺序即条件的先后顺序。</summary>
     private readonly List<TextureRect> _playerIcons = [];
 
-    /// <summary>大面板图标的当前组合：没变就只更新剩余时长，不重贴图标。</summary>
     private string _playerIconSignature = string.Empty;
 
     private Gauge? _health;
@@ -77,10 +58,8 @@ public sealed partial class StatusHud : Control
         public required Gauge Experience;
         public string? Id;
 
-        /// <summary>这块队友面板左下角的状态图标。</summary>
         public readonly List<TextureRect> Icons = [];
 
-        /// <summary>这块队友面板图标的当前组合；没变就只更新剩余时长。</summary>
         public string IconSignature = string.Empty;
     }
 
@@ -123,7 +102,6 @@ public sealed partial class StatusHud : Control
         MouseFilter = MouseFilterEnum.Ignore;
         BuildTargetPanel();
         BuildPlayerPanel();
-        // 队友面板：槽位数就是能显示的人数上限，先全部建好、按需显隐。
         foreach (var _ in _skin.Member.Slots)
         {
             var panel = BuildMemberPanel();
@@ -131,13 +109,10 @@ public sealed partial class StatusHud : Control
             AddChild(panel.Root);
         }
         Layout();
-        // 窗口／屏幕比例变了（桌面拖窗口、手机旋转）要重新贴边。
         GetViewport().SizeChanged += Layout;
     }
 
     public override void _ExitTree() => GetViewport().SizeChanged -= Layout;
-
-    // ── 布局：右上角大面板 + 其下竖排队友面板 ─────────────────────────────
 
     /// <summary>
     /// 当前视口尺寸。canvas_items 拉伸下控件坐标就是视口坐标：桌面是 960×640，
@@ -146,7 +121,6 @@ public sealed partial class StatusHud : Control
     /// </summary>
     private Vector2 Viewport => GetViewportRect().Size;
 
-    /// <summary>皮肤按 800×480 的参考画布设计，这里换算成当前视口的缩放系数。</summary>
     private float HudScale => MathF.Min(Viewport.X / 800f, Viewport.Y / 480f);
 
     private void Layout()
@@ -154,16 +128,13 @@ public sealed partial class StatusHud : Control
         var size = HudScale;
         var width = Viewport.X;
         var height = Viewport.Y;
-        // 大面板右上角：右缘对齐以素材可见边框为准（inset.right）。
         var playerEdge = _skin.Player.Width - _skin.Player.Inset.Right;
         _playerRoot.Position = new Vector2(width - playerEdge * size, 0f);
         _playerRoot.Scale = new Vector2(size, size);
 
-        // 目标窗横向居中、贴屏幕顶边。
         _targetRoot.Position = new Vector2((width - _skin.Target.Width * size) / 2f, 0f);
         _targetRoot.Scale = new Vector2(size, size);
 
-        // 队友列从大面板下缘往下排：先把行距压到最小，还有超出再整体缩小面板。
         var count = _panels.Count(panel => panel.Root.Visible);        var columnGap = 10f * size;
         var rowGap = 8f * size;
         var start = _skin.Player.Height * size + columnGap;
@@ -185,17 +156,11 @@ public sealed partial class StatusHud : Control
         }
     }
 
-    // ── 顶部目标窗 ────────────────────────────────────────────────────────
-
     private Control _targetRoot = null!;
     private Label _targetName = null!;
     private Gauge _targetGauge = null!;
     private string _targetSignature = string.Empty;
 
-    /// <summary>
-    /// 顶部正中的目标窗：怪物名 + 一条血槽，
-    /// 名字按「目标等级 - 主角等级」取色。没有目标时整块隐藏。
-    /// </summary>
     private void BuildTargetPanel()
     {
         var layout = _skin.Target;
@@ -223,19 +188,12 @@ public sealed partial class StatusHud : Control
         _targetRoot.AddChild(_targetGauge.End);
     }
 
-    /// <summary>自检用：目标窗现在有没有显示。</summary>
     public bool TargetVisible => _targetRoot.Visible;
 
-    /// <summary>自检用：目标窗上的名字文本（应为「名字 (Lv.等级)」）。</summary>
     public string TargetText => _targetName.Text;
 
-    /// <summary>自检用：目标血槽当前的填充宽度。</summary>
     public float TargetFillWidth => _targetGauge.Width;
 
-    /// <summary>
-    /// 写顶部目标窗：签名没变就不重画——血条每帧都在调和。
-    /// <c>null</c> 表示当前没有要显示的目标。
-    /// </summary>
     public void SetTarget(TargetStatus? target)
     {
         var playerLevel = _readControlled?.Invoke().Level ?? 1;
@@ -254,14 +212,10 @@ public sealed partial class StatusHud : Control
         _targetGauge.Update(target.Health, target.MaxHealth);
     }
 
-    // ── 大面板 ────────────────────────────────────────────────────────────
-
     private Control _playerRoot = null!;
 
-    /// <summary>大面板头像：跟着当前操控者换图。</summary>
     private TextureRect _playerPortrait = null!;
 
-    /// <summary>大面板头像当前用的图路径；没变就不重设纹理。</summary>
     private string? _playerPortraitPath;
 
     private void BuildPlayerPanel()
@@ -270,7 +224,6 @@ public sealed partial class StatusHud : Control
         _playerRoot = new Control
         {
             Size = new Vector2(layout.Width, layout.Height),
-            // 接了 onFocus／onTap 才吃点击；都没接就保持穿透，不挡下面的操作。
             MouseFilter = ReferenceEquals(_onFocus, NoFocus) && _onTap is null
                 ? MouseFilterEnum.Ignore
                 : MouseFilterEnum.Stop,
@@ -279,14 +232,12 @@ public sealed partial class StatusHud : Control
         {
             if (@event is not InputEventMouseButton { ButtonIndex: MouseButton.Left } click) return;
 
-            // 没给 onTap：保持原样，按下即锁定目标。
             if (_onTap is null)
             {
                 if (click.Pressed) _onFocus();
                 return;
             }
 
-            // 给了 onTap：短按开菜单、长按才锁定目标。
             if (click.Pressed)
             {
                 _portraitPressedAt = Time.GetTicksMsec();
@@ -301,7 +252,6 @@ public sealed partial class StatusHud : Control
         };
         AddChild(_playerRoot);
 
-        // 头像在框体之下：框体压住头像下缘，两张贴图叠出内凹的效果。
         _playerPortraitPath = _skin.Assets.GetValueOrDefault("player-portrait");
         _playerPortrait = Picture(_playerPortraitPath, layout.Portrait);
         _playerRoot.AddChild(_playerPortrait);
@@ -317,8 +267,6 @@ public sealed partial class StatusHud : Control
         _mana = BuildGauge(_playerRoot, "mana", layout.Gauges);
         _experience = BuildGauge(_playerRoot, "experience", layout.Gauges);
     }
-
-    // ── 队友面板 ──────────────────────────────────────────────────────────
 
     private MemberPanel BuildMemberPanel()
     {
@@ -349,7 +297,6 @@ public sealed partial class StatusHud : Control
             Experience = BuildGauge(root, "experience", layout.Gauges)!,
         };
 
-        // 点队友面板就把操控权交给这名成员。
         root.GuiInput += @event =>
         {
             if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } &&
@@ -359,10 +306,6 @@ public sealed partial class StatusHud : Control
         return panel;
     }
 
-    // ── 每帧调和 ──────────────────────────────────────────────────────────
-
-    /// <summary>写当前操控者的大面板与队友面板；数值没变的槽不重画，省掉每帧重建贴图。
-    /// 刷新完重排一次布局——成员增减会改变竖排的起点。</summary>
     public void Refresh()
     {
         if (_health is null) return;
@@ -380,8 +323,6 @@ public sealed partial class StatusHud : Control
             }
         }
 
-        // 大面板头像跟着操控者走：切到哪位伙伴，就把皮肤那张主角头像换成他的队员小图；
-        // 图没换就不重设贴图。
         if (_readControlledPortrait?.Invoke() is { Length: > 0 } portraitFile &&
             portraitFile != _playerPortraitPath && _texture(portraitFile) is { } portraitTexture)
         {
@@ -393,7 +334,6 @@ public sealed partial class StatusHud : Control
         for (var index = 0; index < _panels.Count; index++)
         {
             var panel = _panels[index];
-            // 大面板常驻当前操控者；竖排只列其余成员。
             if (index >= members.Count)
             {
                 panel.Root.Visible = false;
@@ -425,13 +365,6 @@ public sealed partial class StatusHud : Control
         Layout();
     }
 
-    // ── 状态图标：面板左下角那排增益／减益小图 ──────────────────────────────
-
-    /// <summary>
-    /// 面板左下角那排状态图标：左下第一枚，之后往左排。
-    /// 只有皮肤表里有图的才画；大面板只收增益，队友面板不过滤——两块面板的口径本来就不一样。
-    /// 图标挂在面板节点下，面板缩放时跟着缩，坐标用面板局部值。
-    /// </summary>
     private void PaintIcons(List<TextureRect> icons, ref string signature, Control root,
         IReadOnlyList<ActiveCondition> conditions, float panelHeight, bool buffsOnly)
     {
@@ -500,7 +433,6 @@ public sealed partial class StatusHud : Control
         }
     }
 
-    /// <summary>把大面板与各队友面板的图标都刷一遍，再统一按当前逻辑帧定明暗。</summary>
     private void RefreshIcons()
     {
         if (_readConditions is null) return;
@@ -526,17 +458,12 @@ public sealed partial class StatusHud : Control
         }
     }
 
-    /// <summary>自检用：大面板上的状态图标（原位节点，位置是面板局部坐标）。</summary>
     internal IReadOnlyList<TextureRect> PlayerIconsDebug => _playerIcons;
 
-    /// <summary>自检用：大面板头像当前用的图路径（切操控后应当跟着换）。</summary>
     internal string? PlayerPortraitDebug => _playerPortraitPath;
 
-    /// <summary>自检用：第 <paramref name="panel"/> 块队友面板上的状态图标。</summary>
     internal IReadOnlyList<TextureRect> MemberIconsDebug(int panel) =>
         panel >= 0 && panel < _panels.Count ? _panels[panel].Icons : [];
-
-    // ── 小部件 ────────────────────────────────────────────────────────────
 
     private TextureRect Picture(string? path, Domain.Content.StatusRectSkin layout)
     {
@@ -564,10 +491,6 @@ public sealed partial class StatusHud : Control
         return gauge;
     }
 
-    /// <summary>
-    /// 等级数字摆到框心：先按框内空余（宽高各留 4 像素）等比缩小，
-    /// 再把缩好的文字居中——Godot 的 Label 只能按实测文字尺寸反推左上角。
-    /// </summary>
     private static void PlaceLevel(Label label, Domain.Content.StatusRectSkin rect)
     {
         var text = label.GetMinimumSize();
@@ -589,7 +512,6 @@ public sealed partial class StatusHud : Control
         MouseFilter = MouseFilterEnum.Ignore,
     };
 
-    /// <summary>三段贴图拼的进度条：填充按比例裁宽，端帽跟着填充右缘走。</summary>
     private sealed class Gauge(StatusGaugeSkin layout, Func<string, string?> assetPath,
         Func<string, Texture2D?> texture)
     {
@@ -601,7 +523,6 @@ public sealed partial class StatusHud : Control
 
         private float _width = -1f;
 
-        /// <summary>当前填充宽度；自检用它核对血槽比例。</summary>
         public float Width => _width;
 
         private static TextureRect Part(StatusGaugeSkin layout, Func<string, string?> assetPath,
@@ -623,8 +544,6 @@ public sealed partial class StatusHud : Control
 
         public void Update(int value, int max)
         {
-            // 填充宽度向下取整、空槽整条隐藏。不取整的话 fill 与
-            // end 段的交界落在小数位置，光栅化后会出现 1px 的缝。
             var width = GaugeRules.Width(value, max, layout.FillWidth);
             if (MathF.Abs(width - _width) < 0.5f) return;
             _width = width;

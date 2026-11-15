@@ -1,9 +1,5 @@
 namespace Inotia4.Domain.Combat;
 
-/// <summary>
-/// 地图上一个敌人实例：
-/// <see cref="Key"/> 是生成点的稳定 id（同图重建靠它认回同一个敌人）。
-/// </summary>
 public sealed class PlacedEnemy
 {
     public required string Key { get; init; }
@@ -14,13 +10,10 @@ public sealed class PlacedEnemy
 
     public float Y { get; set; }
 
-    /// <summary>当前血量；没写过表示按计算出的上限。</summary>
     public int? Health { get; set; }
 
-    /// <summary>当前魔力；没写过表示按计算出的上限。</summary>
     public int? Mana { get; set; }
 
-    /// <summary>覆盖内容里的等级（召唤物按主人等级派生时用）。</summary>
     public int? Level { get; set; }
 
     public bool? Elite { get; set; }
@@ -31,13 +24,8 @@ public sealed class PlacedEnemy
     };
 }
 
-/// <summary>名册快照：成员、实例序号与模拟队伍人数。</summary>
 public sealed record EnemyRosterState(IReadOnlyList<PlacedEnemy> Enemies, int Sequence, int PartySize);
 
-/// <summary>
-/// 管理地图敌人及召唤物的实例状态。
-/// 只存身份与血魔，不含外观；外观由场景按 <see cref="PlacedEnemy.Key"/> 对齐。
-/// </summary>
 public class EnemyRoster
 {
     private readonly List<PlacedEnemy> _enemies = [];
@@ -50,7 +38,6 @@ public class EnemyRoster
 
     public IReadOnlyList<PlacedEnemy> Enemies => _enemies;
 
-    /// <summary>模拟队伍人数：影响敌人生命与攻击、经验。</summary>
     public int PartySize => _partySize;
 
     public EnemyRosterState CaptureState() => new(
@@ -65,7 +52,6 @@ public class EnemyRoster
         Notify();
     }
 
-    /// <summary>名册变化时回调。返回退订委托。</summary>
     public IDisposable Subscribe(Action listener)
     {
         _listeners.Add(listener);
@@ -77,7 +63,6 @@ public class EnemyRoster
         foreach (var listener in _listeners.ToArray()) listener();
     }
 
-    /// <summary>登记一个敌人并分配实例标识。</summary>
     public PlacedEnemy PlaceEnemy(string enemyId, float x, float y)
     {
         var placed = new PlacedEnemy { Key = $"enemy-{++_sequence}", EnemyId = enemyId, X = x, Y = y };
@@ -86,7 +71,6 @@ public class EnemyRoster
         return placed;
     }
 
-    /// <summary>按稳定实例标识恢复一个生成点（同图重建时用）。</summary>
     public void RestoreEnemy(PlacedEnemy placed)
     {
         if (_enemies.Any(enemy => enemy.Key == placed.Key)) return;
@@ -94,7 +78,6 @@ public class EnemyRoster
         Notify();
     }
 
-    /// <summary>移出名单；外观由场景负责销毁。</summary>
     public void RemoveEnemy(string key)
     {
         if (_enemies.All(enemy => enemy.Key != key)) return;
@@ -102,7 +85,6 @@ public class EnemyRoster
         Notify();
     }
 
-    /// <summary>更新站位或召唤落点。</summary>
     public void MoveEnemy(string key, float x, float y)
     {
         var placed = _enemies.FirstOrDefault(enemy => enemy.Key == key);
@@ -111,7 +93,6 @@ public class EnemyRoster
         placed.Y = y;
     }
 
-    /// <summary>按实例标识与内容定义算一份带血魔的数值快照；找不到就当没有。</summary>
     public EnemySnapshot? EnemySnapshot(string key, Content.EnemyDefinition definition, int playerLevel = 1,
         int sceneLevel = 1)
     {
@@ -150,9 +131,6 @@ public class EnemyRoster
         Notify();
     }
 
-    /// <summary>
-    /// 改模拟队伍人数：先算好全部新血量，再一次性写入，订阅者读到的血量与上限保持一致。
-    /// </summary>
     public virtual void SetPartySize(int size, IReadOnlyList<Content.EnemyDefinition> definitions)
     {
         EnemyStatsCalculator.PartySize(size);
@@ -177,7 +155,6 @@ public class EnemyRoster
         Notify();
     }
 
-    /// <summary>把血量夹到 0..上限。</summary>
     public static int BoundedHealth(int value, int maxHealth) => Math.Max(0, Math.Min(value, maxHealth));
 
     private sealed class Unsubscribe(EnemyRoster owner, Action listener) : IDisposable

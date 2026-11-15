@@ -7,15 +7,8 @@ using Inotia4.Domain.Content;
 
 namespace Inotia4.Rendering;
 
-/// <summary>
-/// 地面掉落视图：每件掉落一张地面小图（金币是专门的图），随存档的掉落库差量重建。
-///
-/// 飞行中的掉落（魔力宝石被打出来那段）播 <c>pickup.hitDrop</c> 的方向片段，
-/// 按已飞时长对到起始帧；特效由场景层的 <see cref="EffectSprite"/> 建，视图只管差量增删。
-/// </summary>
 public partial class GroundLootView : Node2D
 {
-    /// <summary>金币的地面小图：金钱没有物品定义，贴图与锚点在这里写死。</summary>
     private static readonly GroundItemSprite MoneySprite = new()
     {
         File = "assets/ui/items/money-ground.png",
@@ -44,17 +37,12 @@ public partial class GroundLootView : Node2D
         return this;
     }
 
-    /// <summary>
-    /// 飞行特效工厂：参数是片段、落点与起始帧（按已飞时长折算）。
-    /// 场景层用 <see cref="EffectSprite"/> 实现；返回 null 时飞行段不画（贴图缺失）。
-    /// </summary>
     public GroundLootView FlightEffectOf(Func<EffectClip, float, float, int, Node2D?> flight)
     {
         _flight = flight;
         return this;
     }
 
-    /// <summary>按当前掉落表差量重建：消失的移除；飞行↔落地换形态时先销毁再重画。</summary>
     public void Sync(IReadOnlyList<GroundLootStore.GroundDrop> drops)
     {
         var wanted = new HashSet<string>();
@@ -70,14 +58,12 @@ public partial class GroundLootView : Node2D
 
         foreach (var drop in drops)
         {
-            // 形态没变（都在飞或都落地）的保持不动；换了形态就先销毁再重画。
             var old = _visuals.GetValueOrDefault(drop.Id);
             if (old is not null && _flying.Contains(drop.Id) == (drop.Flight is not null)) continue;
             old?.QueueFree();
             _visuals.Remove(drop.Id);
             _flying.Remove(drop.Id);
 
-            // 飞行中：播拾取打击片段，按已飞时长对起始帧。
             if (drop.Flight is { } flight && drop.Reward is Drops.DropReward.ItemDrop flyingItem &&
                 _items.Items.GetValueOrDefault(flyingItem.Item)?.Pickup.AsManaPickup() is { } pickup &&
                 flight.Direction >= 0 && flight.Direction < pickup.HitDrop.Directions.Count)
@@ -101,7 +87,6 @@ public partial class GroundLootView : Node2D
             if (sprite is null) continue;
             if (_texture(sprite.File) is not { } source) continue;
 
-            // 锚点是贴图内的像素坐标：往左上挪这么多，落点才落在图上那个位置。
             var visual = new Sprite2D
             {
                 Name = drop.Id,
@@ -118,7 +103,6 @@ public partial class GroundLootView : Node2D
         }
     }
 
-    /// <summary>接管期间冻结飞行动画：落地小图不受影响。</summary>
     public void SetPaused(bool paused)
     {
         foreach (var (id, visual) in _visuals)

@@ -13,7 +13,6 @@ namespace Inotia4.Domain.Audio;
 /// </summary>
 public static class AudioCueRules
 {
-    /// <summary>按武器种类、命中类型与被打的敌人选一条音效；一条可放的都没有时返回 <c>null</c>。</summary>
     public static string? PlayerHit(AudioCatalog catalog, string weaponKind, string hitKind, string? targetEnemy,
         Func<double> random)
     {
@@ -51,10 +50,6 @@ public static class AudioCueRules
         return null;
     }
 
-    /// <summary>
-    /// 战斗前要预加载的音效名：升级音、盾挡、持续伤害、全部武器的四种反馈、
-    /// 全部敌人的三条（出手／死亡／受击），再加上参战技能与技能动作自带的那些分支音效。
-    /// </summary>
     public static List<string?> PrepareCombatNames(AudioCatalog catalog,
         IEnumerable<string?> skillIds, IEnumerable<string?> actionSounds)
     {
@@ -87,7 +82,6 @@ public static class AudioCueRules
         return names;
     }
 
-    /// <summary>界面音效的预加载清单：开、移动、选择、任务开始／完成、治疗、拾取、移物、开箱、附魔、合成。</summary>
     public static List<string?> PrepareUiNames(AudioCatalog catalog) =>
     [
         catalog.Ui.Open, catalog.Ui.Move, catalog.Ui.Select, catalog.Ui.QuestStart,
@@ -95,8 +89,5 @@ public static class AudioCueRules
         catalog.Ui.ChestOpen, catalog.Ui.Enchant, catalog.Ui.Craft,
     ];
 
-    /// <summary>
-    /// 升级音效不在目录结构的任何索引里，只能按资源名直接引用。
-    /// </summary>
     public const string LevelUpEffect = "Common_LevelUp";
 }

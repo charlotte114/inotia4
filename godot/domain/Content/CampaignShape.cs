@@ -31,18 +31,15 @@ public static class CampaignShape
 {
     private static readonly string[] Facings = WorldShape.Facings;
 
-    /// <summary>装备槽（与物品表一致，equip 命令按它校验）。</summary>
     private static readonly string[] EquipmentSlots =
         ["head", "hands", "back", "body", "feet", "main-hand", "off-hand", "neck", "ring", "accessory"];
 
-    /// <summary>演出姿态名：<c>pose</c> 动作除了 <c>idle</c>／<c>attack</c> 之外还接受这些。</summary>
     private static readonly string[] PoseNames =
     [
         "stand", "fall-down", "heavy-blow", "recovery", "lie-down", "lie-side",
         "sway", "cry", "look-around", "pick-up", "give", "demon-lord-attack", "demon-lord-skill", "skill-2",
     ];
 
-    /// <summary>剧情事件的触发来源：<c>start</c> 开局、<c>map-entry</c> 进图、<c>region</c> 踩格子等。</summary>
     private static readonly string[] TriggerSources =
     [
         "start", "map-entry", "region", "interaction", "quest", "inventory", "choice", "battle", "near", "event",
@@ -50,14 +47,12 @@ public static class CampaignShape
 
     private static readonly ShapeCheck Facing = OneOf(Facings);
 
-    /// <summary>内嵌调试目录：可省略，写了就按 GM 现场表的形状过一遍。</summary>
     private static readonly ShapeCheck DebugStory = (value, path) =>
         Inotia4.Domain.Story.StoryDebug.CheckShape(
             System.Text.Json.JsonSerializer.SerializeToElement(value.Node), path);
 
     private static readonly ShapeCheck Strings = ArrayOf(Text);
 
-    /// <summary>非负数：与整数的区别是允许小数。</summary>
     private static readonly ShapeCheck NonNegative = (value, path) =>
     {
         Number(value, path);
@@ -65,15 +60,12 @@ public static class CampaignShape
         Require(number >= 0, path, "需要非负数");
     };
 
-    /// <summary>透明度：0..1 的数（幕布与淡入淡出共用）。</summary>
     private static readonly ShapeCheck Opacity = (value, path) =>
     {
         NonNegative(value, path);
         TryDouble(value.Node, out var number);
         Require(number <= 1, path, "透明度不得大于一");
     };
-
-    // ------------------------------------------------------------ 对白与选项
 
     private static readonly Dictionary<string, ShapeCheck> LineFields = Fields(
         ("speaker", Text), ("text", Text), ("actor", Nullable(Text)),
@@ -97,15 +89,12 @@ public static class CampaignShape
     private static readonly ShapeCheck PartyAction = Object(Fields(
         ("type", OneOf("party-join", "party-leave")), ("companion", Text)));
 
-    // ------------------------------------------------------------ 演出动作
-
     private static readonly ShapeCheck Member = Object(Fields(
         ("id", Text), ("actor", Text), ("characterId", Optional(Text)), ("enemyId", Optional(Text)),
         ("memberId", Optional(Text)), ("binding", Optional(OneOf("world"))),
         ("worldEntityId", Optional(Text)), ("inheritPosition", Optional(Flag)), ("unpositioned", Optional(Flag)),
         ("x", Number), ("y", Number), ("facing", Facing), ("visible", Flag)));
 
-    /// <summary>世界命令：改写地图上的实体（摆放、显隐、移除、敌人落点等）。见下方 <see cref="WorldCommand"/> 的构造。</summary>
     private static readonly ShapeCheck WorldCommand = BuildWorldCommand();
 
     private static readonly Dictionary<string, ShapeCheck> PerformanceChecks = BuildPerformanceChecks();
@@ -115,7 +104,6 @@ public static class CampaignShape
         Require(value.Present && value.Node is JsonObject, path, "需要演出动作");
         var type = Str(((JsonObject)value.Node!)["type"]);
         Require(type is not null && PerformanceChecks.ContainsKey(type), path, $"未定义演出动作 {type}");
-        // 上一行已经保证 type 非空且命中，失败即抛，走不到这里。
         PerformanceChecks[type!](value, path);
     };
 
@@ -133,7 +121,6 @@ public static class CampaignShape
         check(value, path);
     };
 
-    /// <summary>演出层：选项弹出走自己的形状，其余动作里不许出现队伍变化（那是游戏命令的事）。</summary>
     private static readonly ShapeCheck Presentation = (value, path) =>
     {
         var type = value.Node is JsonObject node ? Str(node["type"]) : null;
@@ -147,8 +134,6 @@ public static class CampaignShape
         Action(value, path);
         Require(type is not "party-join" and not "party-leave", path, "队伍变化通过游戏命令提交");
     };
-
-    // ------------------------------------------------------------ 命令与出口
 
     private static readonly ShapeCheck QuestFact = Object(Fields(
         ("kind", OneOf("talk", "interact", "defeat", "recruit")),
@@ -209,8 +194,6 @@ public static class CampaignShape
         checks[type!](value, path);
     };
 
-    // ------------------------------------------------------------ 地点与摆放
-
     private static readonly ShapeCheck StorySpot = Object(Fields(
         ("map", Text), ("x", Number), ("y", Number), ("source", Text)));
 
@@ -224,17 +207,13 @@ public static class CampaignShape
         ["unavailable"] = Object(Fields(("type", OneOf("unavailable")), ("reason", Text))),
     });
 
-    /// <summary>剧情摆放：地图摆放的身体前面再拼所属地图与初始朝向。</summary>
     private static readonly ShapeCheck Placement = Object(Merge(
         WorldShape.EntityFields,
         Fields(("map", Text), ("facing", Optional(Facing)))));
 
-    /// <summary>任务敌人：刷怪点的身体前面拼归属任务与奖励。</summary>
     private static readonly ShapeCheck CampaignEnemy = Object(Merge(
         WorldShape.EnemySpawnFields,
         Fields(("map", Text), ("activeQuest", Text), ("rewardItem", Text))));
-
-    // ------------------------------------------------------------ 事件与任务
 
     private static readonly ShapeCheck StoryEvent = Object(Fields(
         ("id", Text), ("source", OneOf(TriggerSources)), ("script", Text),
@@ -303,19 +282,12 @@ public static class CampaignShape
         ("exitRules", Optional(ArrayOf(Object(Fields(
             ("id", Text), ("map", Text), ("condition", WorldShape.Condition))))))));
 
-    /// <summary>
-    /// 校验 <c>campaign.json</c>：先过形状，再做结构断言（任务分组、标识唯一、
-    /// 条件引用的来源），最后查节点图（节点唯一、出口可达、选项与分支一致、每个节点
-    /// 都能走到结束／延期／战斗等待）。
-    /// </summary>
     public static void ValidateCampaign(JsonNode? root)
     {
         Campaign(new ShapeValue(root), "campaign");
         if (root is not JsonObject campaign) return;
         CheckCampaign(campaign);
         CheckStoryGraph(campaign);
-        // 内嵌调试目录：形状已在 Campaign 表里过掉，这里补跨文件引用校验
-        // （现场表提到的任务、事件、场景是否真存在）。正式内容不带 debugStory，走不到这段。
         if (campaign["debugStory"] is not null)
         {
             var content = System.Text.Json.JsonSerializer.Deserialize<Story.CampaignContent>(root)
@@ -326,14 +298,11 @@ public static class CampaignShape
         }
     }
 
-    // ------------------------------------------------------------ 结构断言
-
     private static void CheckCampaign(JsonObject campaign)
     {
         var questIds = Ids(campaign["quests"]);
         var eventIds = Ids(campaign["events"]);
 
-        // 任务分组：组内不重、组不空、任务存在。
         var grouped = new HashSet<string>(StringComparer.Ordinal);
         if (campaign["questGroups"] is JsonArray groups)
         {
@@ -351,7 +320,6 @@ public static class CampaignShape
             }
         }
 
-        // 任务本体：标识与分组、目标唯一、完成方式与目标匹配。
         if (campaign["quests"] is JsonArray quests)
             foreach (var quest in quests.OfType<JsonObject>())
             {
@@ -379,7 +347,6 @@ public static class CampaignShape
         if (campaign["exitRules"] is JsonArray exits)
             Unique(exits.Select(exit => Str(exit?["id"]) ?? string.Empty), "campaign.exitRules");
 
-        // 条件引用：任务／事件／选择／标记／世界键都要有来源。
         var choices = new HashSet<string>(StringComparer.Ordinal);
         var flags = new HashSet<string>(eventIds, StringComparer.Ordinal);
         var conditions = new List<(string Owner, JsonObject? Value)>();
@@ -466,7 +433,6 @@ public static class CampaignShape
                     Str(enemy["id"]) ?? "campaign.enemyPlacements", "任务敌人引用了不存在的任务");
     }
 
-    /// <summary>命令里的条件没有独立来源（命令只产生标记与选择），逐条核对任务引用。</summary>
     private static void CollectCommandMarks(
         JsonArray commands, HashSet<string> choices, HashSet<string> flags, HashSet<string> questIds)
     {
@@ -511,7 +477,6 @@ public static class CampaignShape
         foreach (var id in questIds) Visit(id);
     }
 
-    /// <summary>强依赖：quest 状态落到已接／进行／可交付／已完成／已结算才算前置，all 取并集、any 取交集。</summary>
     private static HashSet<string> Mandatory(JsonObject? condition)
     {
         var result = new HashSet<string>(StringComparer.Ordinal);
@@ -538,7 +503,6 @@ public static class CampaignShape
         return result;
     }
 
-    /// <summary>条件引用：递归收条件里提到的任务／事件／选择／标记／世界键。</summary>
     private static (HashSet<string> quests, HashSet<string> events, HashSet<string> choices,
         HashSet<string> flags, HashSet<string> world) CollectReferences(JsonObject condition)
     {
@@ -588,13 +552,6 @@ public static class CampaignShape
     private static bool IsFalse(JsonNode? node) =>
         node is JsonValue value && value.GetValueKind() == JsonValueKind.False;
 
-    // ------------------------------------------------------------ 节点图校验
-
-    /// <summary>
-    /// 节点图的结构校验：节点唯一、入口存在、出口目标存在、
-    /// 选择表现与分支出口一一对应、事件引用的脚本存在；最后是终止性——每个节点都要能
-    /// 到达结束／延期／战斗等待，封死的循环剧情推不进。
-    /// </summary>
     private static void CheckStoryGraph(JsonObject campaign)
     {
         if (campaign["scripts"] is not JsonObject scripts) return;
@@ -673,7 +630,6 @@ public static class CampaignShape
                     $"campaign.events.{id}", $"剧情事件引用了未知脚本 {Str(item["script"])}");
             }
 
-        // 终止性闭包：end／defer／waitEncounter 是终止点，能到终止点的节点逐步并入。
         var terminating = nodes.Where(pair =>
                 pair.Value["exit"] is JsonObject exit &&
                 Str(exit["type"]) is "end" or "defer" or "waitEncounter")
@@ -696,7 +652,6 @@ public static class CampaignShape
             Require(terminating.Contains(id), $"剧情节点 {id}", "无法退出循环或等待战斗");
     }
 
-    /// <summary>出口指向的节点：按出口类型展开成 <c>script</c>／<c>node</c> 引用。</summary>
     private static IEnumerable<JsonObject?> ExitTargets(JsonObject? exit)
     {
         if (exit is null) yield break;
@@ -720,8 +675,6 @@ public static class CampaignShape
                 break;
         }
     }
-
-    // ------------------------------------------------------------ 世界命令与演出动作表
 
     private static ShapeCheck BuildWorldCommand()
     {
@@ -882,7 +835,6 @@ public static class CampaignShape
         };
     }
 
-    /// <summary>并行动作各自控制谁：同一人物或同一镜头被两条动作同时控制就报错。</summary>
     private static List<string> Targets(JsonObject? action)
     {
         var result = new List<string>();

@@ -2,12 +2,6 @@ using System.Text.Json.Serialization;
 
 namespace Inotia4.Domain.Content;
 
-/// <summary>
-/// 剧情界面图，对应 <c>public/content/story-interface.json</c>。
-/// 这里取两张表：<c>assets</c> 是各类界面图（金币／银币／铜币图标、对话框边、关闭钮……），
-/// <c>portraits</c> 是对白用的立绘（键与人物定义里的 <c>portrait</c> 同名）。
-/// 文件只有几 KB，整包照读。
-/// </summary>
 public sealed class StoryInterfaceAssets
 {
     [JsonPropertyName("assets")] public Dictionary<string, string> Assets { get; init; } = new();

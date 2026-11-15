@@ -14,13 +14,8 @@ namespace Inotia4.Domain;
 /// </summary>
 public static class ShopValues
 {
-    /// <summary>向下取整并夹到 0：价格不会是负数。</summary>
     public static int Whole(double value) => Math.Max(0, (int)Math.Truncate(value));
 
-    /// <summary>
-    /// 一件物品值多少钱。<paramref name="instance"/> 决定词条数与实际攻防；
-    /// 不给实例时按模板的满词条数估价（商店进货报费用得上）。
-    /// </summary>
     public static int ItemValue(ItemCatalog items, CharacterStatsCatalog stats, string id, ItemInstance? instance = null)
     {
         if (!items.Items.TryGetValue(id, out var item)) throw new InvalidOperationException("物品不存在");
@@ -46,21 +41,17 @@ public static class ShopValues
         return item.PricePremium ? value * 8 + 30000 : value;
     }
 
-    /// <summary>回收价：约两成，零价物品仍是零。</summary>
     public static int SaleValue(int value) => value == 0 ? 0 : (int)Math.Floor(value * 2 / 11.0) + 1;
 }
 
-/// <summary>货架上的一件商品。限购商品卖掉后货位留着，界面按位置显示。</summary>
 public sealed class ShopOffer
 {
     public required string Id { get; init; }
 
     public required ItemInstance Instance { get; init; }
 
-    /// <summary>限量（掷出来的货／装备）只能买一件；常驻堆叠商品可以买一组。</summary>
     public required bool Limited { get; init; }
 
-    /// <summary>隐匿报价：不点开问价就看不到价格（珍品店与黑市）。</summary>
     public required bool Concealed { get; init; }
 
     public bool Sold { get; set; }
@@ -75,22 +66,15 @@ public sealed class ShopOffer
     };
 }
 
-/// <summary>存档里的一次商店访问：哪张图的货、掷到第几个编号。</summary>
 public sealed class ShopVisitsState
 {
     public string? MapId { get; init; } = null;
 
-    /// <summary>存档里每个店的货架照原样存成「店 id → 货位」的数组对，序列化后是同一个形状。</summary>
     public List<KeyValuePair<string, List<ShopOffer>>> Stock { get; init; } = [];
 }
 
-/// <summary>
-/// 限定库存：换图之前，十八家店共用十六个货位。
-/// 先进店的先占位，后来者能开几个算几个。
-/// </summary>
 public sealed class ShopVisits
 {
-    /// <summary>整张地图的限定货位总数。</summary>
     private const int Capacity = 16;
 
     public string? MapId { get; private set; }
@@ -112,7 +96,6 @@ public sealed class ShopVisits
             _stock[shopId] = offers.Select(offer => offer.DeepClone()).ToList();
     }
 
-    /// <summary>换图即清空：上一张图的限定货不会跟进下一张图。</summary>
     public void EnterMap(string map)
     {
         if (map == MapId) return;
@@ -120,13 +103,8 @@ public sealed class ShopVisits
         MapId = map;
     }
 
-    /// <summary>商品实例的身份串。<c>merchandise-</c> 前缀让存档里能分清货架来源。</summary>
     public string Identity() => $"merchandise-{++_serial}";
 
-    /// <summary>
-    /// 开店取货位。第一次进这家店才上货，<paramref name="create"/> 拿到的是剩余货位数；
-    /// 之后再进同一家店拿到的是同一批货（已经卖掉的位置也还在）。
-    /// </summary>
     public List<ShopOffer> Open(string id, Func<int, List<ShopOffer>> create)
     {
         if (_stock.TryGetValue(id, out var offers)) return offers;
@@ -138,10 +116,6 @@ public sealed class ShopVisits
     }
 }
 
-/// <summary>
-/// 一个柜台：构造函数里就把货上齐，
-/// 分类店按分类重铺，其余按固定商品 + 随机规则铺，最后只留四十八个货位、界面显示前十六个。
-/// </summary>
 public sealed class Storefront
 {
     private readonly ShopCatalog _catalog;
@@ -153,7 +127,6 @@ public sealed class Storefront
 
     public ShopDefinition Shop { get; }
 
-    /// <summary>当前分类页；分类店才有值。</summary>
     public string? Category { get; private set; }
 
     public Storefront(ShopCatalog catalog, ItemCatalog items, CharacterStatsCatalog stats, Session session,
@@ -205,16 +178,13 @@ public sealed class Storefront
         _stock = _stock.Take(48).ToList();
     }
 
-    /// <summary>卖掉的位置留在原处；界面只显示前十六格。</summary>
     public IReadOnlyList<ShopOffer> Offers => _stock.Take(16).ToList();
 
-    /// <summary>说明面板要按同一份装备数值算攻击／防御，报价与详情因此不会各算一套。</summary>
     public CharacterStatsCatalog CharacterStats => _stats;
 
     /// <summary>按 id 取物品定义。界面问「这件能不能叠加」时用它，别自己再查一遍目录。</summary>
     public ItemDefinition? Item(string id) => _items.Items.GetValueOrDefault(id);
 
-    /// <summary>切分类页：整段等级区间按物品 id 顺序铺，满四十八格为止。</summary>
     public void SelectCategory(string category)
     {
         if (Array.IndexOf(Shop.Categories, category) < 0) throw new InvalidOperationException("商品分类不存在");
@@ -247,7 +217,6 @@ public sealed class Storefront
         return min + (int)Math.Floor(value * (max - min + 1));
     }
 
-    /// <summary>按权重抽一个下标；权重全零时返回 -1。</summary>
     private int Weighted(IReadOnlyList<int> weights, int? total = null)
     {
         var sum = total ?? weights.Sum();
@@ -284,9 +253,6 @@ public sealed class Storefront
             var selectedGrade = grade ?? (limited && template.RandomGrade ? Grade("ordinary") : template.DefaultGrade);
             var variant = template.Variants![selectedGrade];
 
-            // 选中的品级要写进这份数值定义本身：商店模板的变体只带品级名、不带品级号，
-            // 而掷骰是按定义里的品级号写实例品级的。不写的话它会用主模板的原生品级，
-            // 然后这里再覆盖一次——品级因此有两个写入点，改一处不影响另一处，也没有报错。
             var definition = _stats.GetEquipment(item) with
             {
                 Attack = variant.Attack,
@@ -304,7 +270,6 @@ public sealed class Storefront
         }
         else
         {
-            // 宝石之类「带实例状态」的商品，和地面掉落走同一个初始化器。
             var prepared = _session.Bag?.PrepareDrop(item);
             if (prepared?.Numbers is not null) instance.Numbers = prepared.Numbers;
         }
@@ -312,7 +277,6 @@ public sealed class Storefront
         return new ShopOffer { Id = id, Instance = instance, Limited = limited, Concealed = concealed };
     }
 
-    /// <summary>随机装备：七成防具、两成武器、一成饰品，按掉落等级落在区间内，只看前 64 条。</summary>
     private ShopOffer? EquipmentOffer(int minimum, int maximum, int? grade = null, bool concealed = false)
     {
         var draw = Roll(0, 99);
@@ -328,7 +292,6 @@ public sealed class Storefront
         return CreateOffer(candidates[Roll(0, candidates.Count - 1)], true, grade, concealed);
     }
 
-    /// <summary>珍稀装备固定第 10 档，且不开孔：自定义装备的孔要靠镶嵌卷轴自己开。</summary>
     private ShopOffer? UniqueOffer(int level, bool concealed = false)
     {
         var candidates = _catalog.Equipment
@@ -340,7 +303,6 @@ public sealed class Storefront
         return CreateOffer(candidates[Roll(0, candidates.Count - 1)], true, 10, concealed, false);
     }
 
-    /// <summary>珍品区间：两次掷骰取平均，往下偏五级再放宽两级。</summary>
     private (int Minimum, int Maximum) RareRange()
     {
         var level = _session.PlayerLevel;
@@ -356,10 +318,6 @@ public sealed class Storefront
         return grade == 10 ? UniqueOffer(range.Maximum, true) : EquipmentOffer(range.Minimum, range.Maximum, grade, true);
     }
 
-    /// <summary>
-    /// 随机货架：按通用、装备、消耗品、强化、合成、杂货的次序
-    /// 逐类掷概率，命中就在该类池子里抽；最后再掷一次珍稀装备。
-    /// </summary>
     private ShopOffer? RandomOffer(ShopStockRule rule)
     {
         var profile = _catalog.Profiles[rule.Profile!];
@@ -403,7 +361,6 @@ public sealed class Storefront
             ? offer
             : throw new InvalidOperationException("这件商品已不在货架上");
 
-    /// <summary>问价。隐匿商品按等级表直接报，看得见的商品按估价 × 店家倍率。</summary>
     public int BuyPrice(string id)
     {
         var offer = Offer(id);

@@ -3,7 +3,6 @@ using System.Text.Json.Serialization;
 
 namespace Inotia4.Domain.Character;
 
-/// <summary>生命与魔法上限写成具名对象；旧版留下的空对象里数字已经丢了，读回交给面板上限。</summary>
 public sealed class ResourceLimitsConverter : JsonConverter<(int MaxHealth, int MaxMana)?>
 {
     public override (int MaxHealth, int MaxMana)? Read(ref Utf8JsonReader reader, Type typeToConvert,

@@ -3,36 +3,27 @@ using System.Collections.Generic;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>
-/// 一个「当前生效的增益」在命中链上发出的阶段。
-/// 与技能反应分开：这里的反应来自增益本身，不查已学等级。
-/// </summary>
 public abstract class BuffReactionEvent
 {
     public abstract string Kind { get; }
 
     public required string OwnerId { get; init; }
 
-    /// <summary><c>physical</c> 或 <c>magic</c>；非物理一律不结算。</summary>
     public string DamageKind { get; init; } = "physical";
 
-    /// <summary><c>miss</c>／<c>hit</c>／<c>critical</c>／<c>weapon-block</c>／<c>shield-block</c>。</summary>
     public string Outcome { get; init; } = "hit";
 }
 
-/// <summary>防守方判定结果之后、命中反应链之前。</summary>
 public sealed class PhysicalAvoidanceEvent : BuffReactionEvent
 {
     public override string Kind => "physical-avoidance";
 }
 
-/// <summary>攻击方本次物理命中成立之后；落空不产生该事件，魔法不进入。</summary>
 public sealed class PhysicalSuccessEvent : BuffReactionEvent
 {
     public override string Kind => "physical-success";
 }
 
-/// <summary>受击方以武器格挡住一次物理攻击；减益以受击者为来源施加给攻击方。</summary>
 public sealed class WeaponBlockCounterEvent : BuffReactionEvent
 {
     public override string Kind => "weapon-block-counter";
@@ -40,7 +31,6 @@ public sealed class WeaponBlockCounterEvent : BuffReactionEvent
     public required string OpponentId { get; init; }
 }
 
-/// <summary>武器格挡时的反晕，排在反制减益之前；时长取受击方自身属性。</summary>
 public sealed class WeaponBlockStunEvent : BuffReactionEvent
 {
     public override string Kind => "weapon-block-stun";
@@ -48,7 +38,6 @@ public sealed class WeaponBlockStunEvent : BuffReactionEvent
     public required string OpponentId { get; init; }
 }
 
-/// <summary>攻击方吸血结算之后；宿主按队伍槽顺序提供仍在战斗中的成员。</summary>
 public sealed class PhysicalSuccessPartyEvent : BuffReactionEvent
 {
     public override string Kind => "physical-success-party";
@@ -56,7 +45,6 @@ public sealed class PhysicalSuccessPartyEvent : BuffReactionEvent
     public required IReadOnlyList<string> PartyIds { get; init; }
 }
 
-/// <summary>熔岩反应结束后，按本次物理伤害重新分配被击者的仇恨。</summary>
 public sealed class PhysicalSuccessThreatEvent : BuffReactionEvent
 {
     public override string Kind => "physical-success-threat";
@@ -66,7 +54,6 @@ public sealed class PhysicalSuccessThreatEvent : BuffReactionEvent
     public int HitDamage { get; init; }
 }
 
-/// <summary>增益反应结算产出的一条命令。</summary>
 public abstract class BuffReactionCommand
 {
     public abstract string Kind { get; }
@@ -112,7 +99,6 @@ public sealed class RedistributeThreatCommand : BuffReactionCommand
     public required int Damage { get; init; }
 }
 
-/// <summary>直接施加一个状态；时长取 <see cref="AttributeOwner"/> 身上的该属性。</summary>
 public sealed class ApplyBuffStateCommand : BuffReactionCommand
 {
     public override string Kind => "apply-state";
@@ -126,13 +112,8 @@ public sealed class ApplyBuffStateCommand : BuffReactionCommand
     public required string DurationAttribute { get; init; }
 }
 
-/// <summary>
-/// 增益反应结算。
-/// 输入只包含当前生效的配置；不查已学技能、也不保留母子节点移除关系。
-/// </summary>
 public static class BuffReactions
 {
-    /// <summary>同时在场的队伍槽位数：命中后按前三槽展开。</summary>
     public const int ActivePartySlotCount = 3;
 
     public static IReadOnlyList<BuffReactionCommand> Resolve(
@@ -217,8 +198,6 @@ public static class BuffReactions
             }
         }
 
-        // 剩下的两支只按「谁挨了/谁挨打」展开目标：回避类只在未命中或格挡时给防守方，
-        // 成功队伍类在命中时给前三槽。
         List<string> targets;
         if (action is PhysicalAvoidanceEvent)
         {

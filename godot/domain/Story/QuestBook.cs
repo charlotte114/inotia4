@@ -18,19 +18,15 @@ public sealed record QuestProgress
 
     public QuestStatus Status { get; init; } = QuestStatus.Locked;
 
-    /// <summary>当前是第几轮（周期任务每完成一轮 +1）。</summary>
     public int Cycle { get; init; }
 
-    /// <summary>历史上完成过几轮。</summary>
     public int CompletedCycles { get; init; }
 
-    /// <summary>目标 id → 已达数量。</summary>
     public IReadOnlyDictionary<string, int> Goals { get; init; } = NoGoals;
 
     public int GoalCount(string goalId) => Goals.TryGetValue(goalId, out var value) ? value : 0;
 }
 
-/// <summary>任务簿的可序列化快照（版本 5）。</summary>
 public sealed class QuestBookState
 {
     public const int CurrentVersion = 5;
@@ -39,13 +35,10 @@ public sealed class QuestBookState
 
     public List<KeyValuePair<string, QuestProgress>> Quests { get; init; } = [];
 
-    /// <summary>接取时追加，完成或重置时由尾项补位；包含进行中与待交付任务。</summary>
     public List<string> RunningQuestIds { get; init; } = [];
 
-    /// <summary>每个事实来源各自记到第几号；历史取每个来源的一个数字。</summary>
     public List<KeyValuePair<string, int>> FactSequences { get; init; } = [];
 
-    /// <summary>GM 调试兜底：这些已接取任务在 refresh 时强制保持进行中。不进玩家存档。</summary>
     public List<string> DebugPins { get; init; } = [];
 
     public QuestBookState Clone()
@@ -83,10 +76,8 @@ public sealed class QuestBookCheckpoint
     internal HashSet<string> DebugPins { get; init; } = [];
 }
 
-/// <summary>任务事实：一次「说了话／动了手／打倒了一个／招到了一个」。</summary>
 public sealed class QuestFact
 {
-    /// <summary><c>talk</c> / <c>interact</c> / <c>defeat</c> / <c>recruit</c>。</summary>
     public required string Kind { get; init; }
 
     public required string Target { get; init; }
@@ -115,17 +106,14 @@ public enum QuestCommandKind
     Refresh,
 }
 
-/// <summary>一条任务指令。</summary>
 public sealed class QuestCommand
 {
     public required QuestCommandKind Kind { get; init; }
 
     public string Quest { get; init; } = string.Empty;
 
-    /// <summary>命令发出时看到的周期；与当前不符说明任务已经被换了一轮。</summary>
     public int? Cycle { get; init; }
 
-    /// <summary><c>interaction</c>（NPC）或 <c>script</c>（剧情）。内部任务只接受后者。</summary>
     public string? Source { get; init; }
 
     public QuestFact? Fact { get; init; }
@@ -159,7 +147,6 @@ public sealed class QuestCommand
     public static QuestCommand Refresh() => new() { Kind = QuestCommandKind.Refresh };
 }
 
-/// <summary>任务奖励回执：界面按它弹「任务完成」的奖励清单。</summary>
 public sealed class RewardReceipt
 {
     public int Experience { get; init; }
@@ -171,13 +158,8 @@ public sealed class RewardReceipt
 
 public sealed record RewardItem(string Item, int Quantity);
 
-/// <summary>一次结算：哪个任务的哪一轮、发了什么。</summary>
 public sealed record QuestSettlement(string Quest, int Cycle, RewardReceipt Reward);
 
-/// <summary>
-/// 一份预演结果：计划本身不改背包，由调用方同步提交整批。
-/// 物品增减与奖励都在计划里算好，提交时按 <see cref="ItemGrants"/> / <see cref="ItemRemovals"/> 落地。
-/// </summary>
 public sealed class QuestPlan
 {
     internal Dictionary<string, QuestProgress> States { get; init; } = [];
@@ -208,13 +190,6 @@ public sealed class QuestPlan
     };
 }
 
-/// <summary>
-/// 任务簿。
-///
-/// 它只管任务本身：状态机、目标计数、运行池、事实序号、周期。物品增减、经验与金币在
-/// <see cref="QuestPlan"/> 里算好但**不落地**，由调用方按计划同步执行——计划不碰背包，
-/// 整批一次提交。
-/// </summary>
 public sealed class QuestBook
 {
     private readonly Dictionary<string, QuestDefinition> _definitions;
@@ -267,7 +242,6 @@ public sealed class QuestBook
         _debugPins = [];
         foreach (var (id, quest) in _definitions) _states[id] = InitialProgress(quest);
 
-        // 已知初态时直接安装：调用方拿的就是本类产出的状态，不必再刷新一遍。
         if (state is not null)
         {
             InstallTrustedState(state);
@@ -287,12 +261,10 @@ public sealed class QuestBook
 
     public IReadOnlyList<KeyValuePair<string, int>> FactSequenceEntries() => [.. _factSequences];
 
-    /// <summary>没记录过的任务按「锁定」处理。</summary>
     public QuestStatus Status(string id) => _states.TryGetValue(id, out var state) ? state.Status : QuestStatus.Locked;
 
     public bool Pinned(string id) => _debugPins.Contains(id);
 
-    /// <summary>GM 调试专用：让已接取任务保持进行中，直到显式解除或脚本结算。</summary>
     public void PinDebug(string id) => Commit(Plan(QuestCommand.PinActive(id)));
 
     public void UnpinDebug(string id) => Commit(Plan(QuestCommand.UnpinActive(id)));
@@ -305,7 +277,6 @@ public sealed class QuestBook
 
     public IReadOnlyList<string> RunningQuestIds => [.. _runningIds];
 
-    /// <summary>任务定义要不要出现在玩家眼前：隐藏任务与内部任务都不出现。</summary>
     public static bool QuestIsVisible(QuestDefinition quest) =>
         !quest.Hidden && quest.Completion != "internal";
 
@@ -318,7 +289,6 @@ public sealed class QuestBook
         DebugPins = [.. _debugPins.OrderBy(id => id, StringComparer.Ordinal)],
     };
 
-    /// <summary>某个来源已经记到的事实序号。比克隆整本任务簿再读一个数字便宜得多。</summary>
     public int FactSequence(string source) => _factSequences.GetValueOrDefault(source);
 
     public QuestBookCheckpoint Checkpoint() => new()
@@ -329,10 +299,6 @@ public sealed class QuestBook
         DebugPins = [.. _debugPins],
     };
 
-    /// <summary>
-    /// 换回检查点记下的状态根。这里**推进**版本而不是回写旧值：版本能倒退会让一个已经作废的
-    /// 计划重新变成有效。
-    /// </summary>
     public void RollbackTo(QuestBookCheckpoint checkpoint)
     {
         _states = checkpoint.States;
@@ -346,7 +312,6 @@ public sealed class QuestBook
 
     public QuestPlan Plan(IReadOnlyList<QuestCommand> commands)
     {
-        // 写时复制：只拷容器、不拷条目。
         var states = new Dictionary<string, QuestProgress>(_states);
         var runningIds = new List<string>(_runningIds);
         var factSequences = new Dictionary<string, int>(_factSequences);
@@ -396,7 +361,6 @@ public sealed class QuestBook
             balances[item] = Count(item) + quantity;
         }
 
-        // 条件上下文读的是**计划本地**的任务状态，这样同一批里「先接后解锁」能看见彼此。
         var conditionContext = new QuestContext
         {
             StatusOf = id => states.TryGetValue(id, out var state) ? state.Status : QuestStatus.Locked,
@@ -435,7 +399,6 @@ public sealed class QuestBook
                         availabilityChanged = true;
                     }
 
-                    // 目标进度先在草稿字典上算，真的变了才落成新条目（`state.Goals` 是共享的只读字典）。
                     Dictionary<string, int>? draft = null;
                     if (status is QuestStatus.Active or QuestStatus.Ready && quest.Completion == "all")
                     {
@@ -455,7 +418,6 @@ public sealed class QuestBook
                         {
                             if (goals.GetValueOrDefault(goal.Id) >= goal.Quantity) continue;
 
-                            // 装备判定捷径：身上带着就算这条满足，并停止后续检查。
                             if (goal.Kind == "item" && quest.ItemCompletion == "equipped-item-shortcut" &&
                                 (context.EquippedItemCount?.Invoke(goal.Target) ?? 0) > 0)
                                 break;
@@ -466,7 +428,6 @@ public sealed class QuestBook
 
                         status = ready ? QuestStatus.Ready : QuestStatus.Active;
 
-                        // GM 调试钉住：目标已满足也留在进行中；脚本结算命令会在批次开始时先解除。
                         if (debugPins.Contains(id)) status = QuestStatus.Active;
                     }
 
@@ -597,7 +558,6 @@ public sealed class QuestBook
 
                 case QuestCommandKind.ResetSideQuests:
                 {
-                    // 按运行池清支线；移除后重看当前槽，处理搬来的尾项。
                     for (var index = 0; index < runningIds.Count;)
                     {
                         var id = runningIds[index];
@@ -657,8 +617,6 @@ public sealed class QuestBook
 
             switch (command.Kind)
             {
-                // 接取写的是绝对状态，只跳过「已经就是目标状态」，不拒绝回头路：
-                // 已交付的任务被重新接取时，照常清空计数、重新进运行池并再发接取物品。
                 case QuestCommandKind.Accept:
                 {
                     var quest = currentQuest;
@@ -686,7 +644,6 @@ public sealed class QuestBook
 
                     foreach (var item in quest.OnAcceptItems) Grant(item.Item, item.Quantity);
 
-                    // 新建运行池条目后立即判一次是否已达成；对话任务直接满足。
                     if (quest.Completion == "talk") Write(quest.Id, status: QuestStatus.Ready);
                     break;
                 }
@@ -704,7 +661,6 @@ public sealed class QuestBook
                     if (state.Status == QuestStatus.Ready) break;
                     if (quest.Completion == "all") throw new InvalidOperationException("常规任务通过目标进度达成");
 
-                    // 任务不在运行池时新建一条计数记录；已有的计数保持不变。
                     var started = state.Status is not (QuestStatus.Active or QuestStatus.Ready);
                     var goals = started ? InitialProgress(quest).Goals : state.Goals;
                     if (started && !runningIds.Contains(quest.Id)) runningIds.Add(quest.Id);
@@ -729,7 +685,6 @@ public sealed class QuestBook
             Refresh();
         }
 
-        // 变更判断用结构比较：只逐字段比「被写过的条目」。
         var changed = !SameList(runningIds, _runningIds) ||
                       !SameNumbers(factSequences, _factSequences) ||
                       !SameStringSet(debugPins, _debugPins) ||
@@ -778,7 +733,6 @@ public sealed class QuestBook
     public QuestBook Fork(Func<QuestContext> context) =>
         new(_definitions, context, _sideQuests, state: null, shareFrom: this);
 
-    /// <summary>接管另一个（同一份任务定义）任务簿的状态根。</summary>
     public void Adopt(QuestBook other)
     {
         if (!ReferenceEquals(other._definitions, _definitions))
@@ -892,8 +846,6 @@ public sealed class QuestBook
         _revision++;
     }
 
-    // ── 内部工具 ──────────────────────────────────────────────────────────
-
     private static Dictionary<string, QuestDefinition> PrepareDefinitions(IReadOnlyList<QuestDefinition> definitions)
     {
         var prepared = new Dictionary<string, QuestDefinition>(definitions.Count);
@@ -986,10 +938,6 @@ public sealed class QuestBook
         a.Count == b.Count && a.All(b.Contains);
 }
 
-/// <summary>
-/// 任务条件上下文：世界状态 + 背包物品数 + 职业。
-/// 全部用委托注入，任务簿在预演时会把「任务状态」这一项换成本地视图。
-/// </summary>
 public sealed class QuestContext : IStoryConditionContext
 {
     public Func<string, QuestStatus> StatusOf { get; init; } = _ => QuestStatus.Locked;
@@ -1010,7 +958,6 @@ public sealed class QuestContext : IStoryConditionContext
 
     public string? ClassId { get; init; }
 
-    /// <summary>遇到不认识的条件时回报一次；剧本侧用它打日志。</summary>
     public Action<string>? Unknown { get; init; }
 
     QuestStatus IStoryConditionContext.QuestStatus(string id) => StatusOf(id);

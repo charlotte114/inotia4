@@ -14,33 +14,14 @@ using Inotia4.Domain.World;
 
 namespace Inotia4.Scenes;
 
-/// <summary>
-/// 独立演出舞台：剧情里一条 stage 命令就有自己的一张地图、自己的演员，
-/// 演完再把结果交回正式世界。
-///
-/// 铁律是**舞台与正式世界分离**：
-/// <list type="bullet">
-/// <item>舞台有自己的地图（由 <see cref="ShowStageMap"/> 现画），切图只切舞台，正式世界的地图、
-/// 会话状态、玩家位置纹丝不动；</item>
-/// <item>舞台画出来后盖住正式世界：舞台在自己的图层上按高 ZIndex 画，
-/// 正式世界那边只停更新、不重建；</item>
-/// <item>舞台里的玩家是独立的演出演员，走位、对白都只动他——
-/// 演出结束时由世界把最终位置写成一次 <c>travel</c> 命令。</item>
-/// </list>
-/// 之前把 stage 的地图直接 <see cref="ContentLoader.LoadMap"/> 进正式世界，
-/// 出口、触发器、会话全被剧情搅乱——这就是「卓拉德隐身」「伯爵卡墙」
-/// 「对话框冻死」三个 bug 的共同根源。
-/// </summary>
 public partial class StoryStage : Node2D
 {
     private ContentLoader _loader = null!;
     private TextureCache _textures = null!;
     private ActorDefinition _hero = null!;
 
-    /// <summary>舞台地图的根节点。ZIndex 高于正式世界，加上世界被隐藏，形成「盖住」。</summary>
     private Node2D? _mapRoot;
 
-    /// <summary>Y 排序层：演员和景物互相遮挡。</summary>
     private Node2D? _actorRoot;
 
     private MapDefinition? _stageMap;
@@ -50,31 +31,20 @@ public partial class StoryStage : Node2D
     private readonly Dictionary<string, ActorNode> _actors = [];
     private readonly HashSet<string> _missing = [];
 
-    /// <summary>演员的 characterId（world 命令按它撤人）。</summary>
     private readonly Dictionary<ActorNode, string> _characterIds = [];
 
-    /// <summary>world:place 的登记表：entity id → 最后一次摆放。换幕时按当前舞台图重放。</summary>
     private readonly Dictionary<string, WorldPlace> _placed = [];
 
-    /// <summary>舞台当前演出的地图；<c>null</c> 表示舞台没开。</summary>
     public string? StageMapId { get; private set; }
 
-    /// <summary>舞台地图定义（相机边界用）。</summary>
     public MapDefinition? StageMap => _stageMap;
 
-    /// <summary>舞台玩家的最终位置——演出结束时由世界提交（travel 语义）。</summary>
     public (Vec2 Position, string Facing) PlayerExit { get; private set; }
 
-    /// <summary>
-    /// 舞台命令的 <c>retainPlayerPosition</c>：这一幕从主角真实站位起步。
-    /// 只影响收尾要不要写 travel，不改变舞台内部的走位。
-    /// </summary>
     public bool RetainPlayerPosition { get; set; }
 
-    /// <summary>舞台点名的演员（<c>cast</c> 字段），收尾撤同图地图副本要用。</summary>
     private readonly List<StoryCommitCastMember> _cast = [];
 
-    /// <summary>解析 stage 命令里的 <c>cast</c>；没有该字段时清空，避免上一幕的名单残留。</summary>
     public void SetCast(JsonElement item)
     {
         _cast.Clear();
@@ -90,31 +60,17 @@ public partial class StoryStage : Node2D
                 memberId.Length == 0 ? null : memberId,
                 characterId.Length == 0 ? null : characterId));
 
-            // 点名了队员的演员：上台时画这名队员自己的换装外观。
             var alias = StoryType.Text(member, "id");
             if (alias.Length > 0 && memberId.Length > 0) _castMembers[alias] = memberId;
         }
     }
 
-    /// <summary>cast 里点名了队员的演员：别名 → 队员 id。</summary>
     private readonly Dictionary<string, string> _castMembers = [];
 
-    /// <summary>
-    /// 剧情别名 → 舞台上那名演员的实例键。
-    /// <c>world-object</c> 每次 place 都是一个新实例（键是 <c>entity:&lt;id&gt;</c>），
-    /// 剧本里的 <c>face</c>／<c>pose</c> 按别名找它。
-    /// </summary>
     private readonly Dictionary<string, string> _aliases = [];
 
-    /// <summary>世界物件在舞台上的实例键。</summary>
     public static string EntityKey(string entityId) => $"entity:{entityId}";
 
-    /// <summary>
-    /// 收尾提交的输入：这一幕的舞台状态，外加演出期摆上舞台的世界实体。
-    ///
-    /// 坐标取演员在舞台上的**当前**位置，而不是 place 命令里的初始值——演出最后站到哪儿，
-    /// 收尾就提交到哪儿。范围限定在「本次演出摆过的人」：只登记过 place 的实体才会进这份快照。
-    /// </summary>
     public (StoryCommitStage? Stage, List<StoryEntityState> Changes) CommitSnapshot()
     {
         if (!Active) return (null, []);
@@ -124,7 +80,6 @@ public partial class StoryStage : Node2D
         foreach (var (entityId, place) in _placed)
         {
             if (place.Map != StageMapId) continue;
-            // 按实体实例找（舞台上的演员键就是 entity:<实体 id>）。
             if (!_actors.TryGetValue(EntityKey(entityId), out var actor) ||
                 !GodotObject.IsInstanceValid(actor)) continue;
 
@@ -148,19 +103,15 @@ public partial class StoryStage : Node2D
             RetainPlayerPosition, actors, _cast.ToArray()), changes);
     }
 
-    /// <summary>演员表里找不到的目标（动态生成的世界物件等）。</summary>
     public IReadOnlyCollection<string> MissingTargets => _missing;
 
-    /// <summary>调试探针用：当前演员表的只读快照。</summary>
     public IReadOnlyDictionary<string, ActorNode> ActorsSnapshot() => _actors;
 
     /// <summary>无头/自动模式下不走位也不等待，直接落位——否则一条主线要跑几分钟。</summary>
     public bool Instant { get; set; }
 
-    /// <summary>镜头要跟随的节点；为空表示不接管镜头。</summary>
     public Node2D? CameraFocus { get; private set; }
 
-    /// <summary>镜头要看的固定世界坐标；优先于 <see cref="CameraFocus"/>。</summary>
     public Vec2? CameraPoint { get; private set; }
 
     public void Setup(ContentLoader loader, TextureCache textures, ActorDefinition hero)
@@ -170,10 +121,6 @@ public partial class StoryStage : Node2D
         _hero = hero;
     }
 
-    /// <summary>
-    /// 换主角外观：演出里的玩家与正式世界长得一样。
-    /// 已经上台的玩家要跟着换——换完外观整幕重画，玩家用的是世界侧算好的那套外观。
-    /// </summary>
     public void SetHeroAppearance(ActorDefinition hero)
     {
         if (ReferenceEquals(_hero, hero)) return;
@@ -197,18 +144,10 @@ public partial class StoryStage : Node2D
         rebuilt.Modulate = modulate;
     }
 
-    // ── 舞台地图（一幕的地图由这里现画） ────────────────────────────────
-
-    /// <summary>
-    /// 画舞台地图。只动舞台自己的图层，正式世界不碰——
-    /// 地图数据、三层渲染、寻路世界全部属于舞台。
-    /// </summary>
     public void ShowStageMap(string mapId, Vec2 playerPosition, string facing)
     {
         ReleaseMap();
 
-        // stage 命令里的坐标就是玩家的演出出发点；
-        // 后续 appear player / walk player 会覆盖它。
         PlayerExit = (playerPosition, facing);
 
         _mapLease = _textures.Lease();
@@ -218,30 +157,21 @@ public partial class StoryStage : Node2D
         _stageMap = _loader.LoadMap(mapId);
         _grid = new CollisionGrid(_stageMap);
 
-        // 舞台地图的三层：地面 / 景物 / 顶盖。没有地图人物——演员由 appear/place 摆，
-        // 全部挂进 Y 排序层，与景物互相遮挡。
         _actorRoot = MapLayerRenderer.Build(_stageMap, _loader.PropFiles(), _mapLease, _mapRoot);
 
         StageMapId = mapId;
         CameraFocus = EnsurePlayerActor();
 
-        // 换幕后重放这批 place 里属于新地图的。
         foreach (var place in _placed.Values.Where(p => p.Map == mapId))
             PlaceFromWorld(place);
     }
 
-    /// <summary>舞台是否开着（有地图）。</summary>
     public bool Active => StageMapId is not null;
 
-    /// <summary>
-    /// 收尾：释放舞台的一切，返回演出提交信息（收尾写 travel 的依据）。
-    /// 玩家最终位置取舞台玩家演员的落点。
-    /// </summary>
     public (string MapId, Vec2 Position, string Facing) Release()
     {
         var result = (StageMapId ?? string.Empty, PlayerExit.Position, PlayerExit.Facing);
         ReleaseMap();
-        // 地图效果随舞台相机一起消失（不随切图复位，只在剧情结束时清掉）。
         MapEffectTone.Reset();
         Material = null;
         return result;
@@ -270,9 +200,6 @@ public partial class StoryStage : Node2D
 
     private void ReleaseMap()
     {
-        // 表里可能残留已经 QueueFree 掉的节点（换位／按 characterId 撤人时被别名或
-        // 重名键漏掉）。访问已释放对象会抛 ObjectDisposedException，把后面的
-        // RevealWorld 一起带走，表现为演出结束后人物看不见、镜头也不跟了。
         foreach (var actor in _actors.Values.ToList())
         {
             if (!GodotObject.IsInstanceValid(actor)) continue;
@@ -301,9 +228,6 @@ public partial class StoryStage : Node2D
         StageMapId = null;
     }
 
-    // ── 演员管理（一律现建，不借正式世界的人） ─────────────────────────
-
-    /// <summary>舞台玩家。正式世界的玩家在演出期间是隐藏的。</summary>
     private ActorNode? _playerActor;
 
     private ActorNode EnsurePlayerActor()
@@ -324,11 +248,8 @@ public partial class StoryStage : Node2D
         if (target.Length == 0 || _mapRoot is null) return null;
         if (target == "player") return EnsurePlayerActor();
 
-        // 别名优先：world-object 的 target 指向它刚 place 的那个实例。
         if (_aliases.TryGetValue(target, out var bound))
         {
-            // 别名绑的实例不在台上（物件所在的图不是这张舞台图时就不画）：
-            // 按别名找不到对象就跳过，不要凭空造一个。
             if (_actors.TryGetValue(bound, out var boundActor) && GodotObject.IsInstanceValid(boundActor))
                 return boundActor;
 
@@ -343,7 +264,6 @@ public partial class StoryStage : Node2D
         var definition = DefinitionFor(target);
         if (definition is null)
         {
-            // 动态世界物件（story-* 那些）由 world-object 命令生成，本实现还没有。
             GD.Print($"[stage] 找不到演员「{target}」，登场/走位会跳过它");
             _missing.Add(target);
             return null;
@@ -353,7 +273,6 @@ public partial class StoryStage : Node2D
         _actorRoot!.AddChild(actor);
         actor.Setup(definition, _mapLease!);
 
-        // 先藏起来：剧情里的人物是「登场」的，不是一建出来就杵在那儿。
         actor.Visible = false;
         actor.Modulate = new Color(1f, 1f, 1f, 0f);
         _actors[target] = actor;
@@ -361,11 +280,9 @@ public partial class StoryStage : Node2D
         return actor;
     }
 
-    /// <summary>按实例键取台上的演员（自检与查询用）。</summary>
     public ActorNode? ActorFor(string instanceKey) =>
         _actors.TryGetValue(instanceKey, out var actor) && GodotObject.IsInstanceValid(actor) ? actor : null;
 
-    /// <summary>按剧情别名取台上的演员（自检与查询用）。</summary>
     public ActorNode? ActorForAlias(string alias) =>
         _aliases.TryGetValue(alias, out var key) ? ActorFor(key) : null;
 
@@ -391,12 +308,6 @@ public partial class StoryStage : Node2D
         _aliases[alias] = instanceKey;
     }
 
-    /// <summary>
-    /// world-object：只改舞台快照，不写世界状态。
-    ///
-    /// 正式世界的物件由节点命令里的 <c>world:place</c> 登记；这里的 <c>world-object</c>
-    /// 是演出期间在舞台上摆／撤的物件，收尾时按舞台快照提交回去。
-    /// </summary>
     public void ApplyWorldObject(JsonElement command, string? target)
     {
         var body = command.TryGetProperty("command", out var nested) ? nested : command;
@@ -417,7 +328,6 @@ public partial class StoryStage : Node2D
                 var map = StoryType.Text(entity, "map");
                 var characterId = StoryType.Text(entity, "characterId");
 
-                // mapFromStage：落点取当前舞台那张图。
                 if (StoryType.Bool(body, "mapFromStage")) map = StageMapId ?? map;
 
                 var place = new WorldPlace(
@@ -427,7 +337,6 @@ public partial class StoryStage : Node2D
                     !entity.TryGetProperty("visible", out _) || StoryType.Bool(entity, "visible"),
                     StoryType.Text(body, "scope") == "visit" ? "visit" : null);
 
-                // 先按旧实体 id 找：同一个物件再 place 一次是覆盖，不是新建。
                 PlaceFromWorld(place);
 
                 if (target is { Length: > 0 }) BindAlias(target, EntityKey(entityId));
@@ -441,7 +350,6 @@ public partial class StoryStage : Node2D
                 if (StoryType.Bool(body, "mapFromStage")) map = StageMapId ?? map;
                 var all = StoryType.Bool(body, "all");
 
-                // 按 characterId 找台上的物件并撤掉：匹配后隐藏并标记移除。
                 var matched = 0;
                 foreach (var actor in _actors.Values.ToList())
                 {
@@ -471,12 +379,6 @@ public partial class StoryStage : Node2D
 
     private string AppearanceOf(string actor) => AppearanceSource?.Invoke(actor) ?? actor;
 
-    /// <summary>
-    /// 舞台上这名演员该用哪份角色定义。三种来源，按这个顺序取：
-    /// ① 主角用换装合成后的外观；
-    /// ② cast 点名了队员的演员用那名队员自己的换装外观；
-    /// ③ 其余演员用世界角色表里的本体素材。
-    /// </summary>
     private ActorDefinition? DefinitionFor(string target)
     {
         if (target == "player") return _hero;
@@ -489,16 +391,8 @@ public partial class StoryStage : Node2D
         return _loader.World.Actors.GetValueOrDefault(appearance);
     }
 
-    /// <summary>
-    /// 队员在舞台上的换装外观（每个上台的队员各备一套）。
-    /// 由世界侧提供：那边才有背包装备与队伍名册。
-    /// </summary>
     public Func<string, ActorDefinition?>? MemberAppearanceSource { get; set; }
 
-    /// <summary>
-    /// 外观刷新：把舞台上的演员按当前外观重建，位置与朝向保留。
-    /// 等价于丢掉旧舞台快照后整幕重放一遍，只是只重建外观真变了的那几个人。
-    /// </summary>
     public void RefreshAppearance()
     {
         foreach (var (id, actor) in _actors.ToList())
@@ -529,8 +423,6 @@ public partial class StoryStage : Node2D
         }
     }
 
-    // ── world 命令（把世界状态投影到舞台） ────────────────────────────────
-
     /// <summary>
     /// world:place：登记 + 若舞台正好在这张图上就立即摆。
     /// 剧本的 place 都在 stage 演出项**之前**执行（进节点时），所以先登记、
@@ -541,8 +433,6 @@ public partial class StoryStage : Node2D
         _placed[place.EntityId] = place;
         if (StageMapId != place.Map) return;
 
-        // 每个实体一个实例（实例键是 entity:<实体 id>）：
-        // 同一个 actor 被 place 多次时是多个物件，不是同一个节点换位置。
         var key = EntityKey(place.EntityId);
         if (!_actors.TryGetValue(key, out var actor) || !GodotObject.IsInstanceValid(actor))
         {
@@ -566,7 +456,6 @@ public partial class StoryStage : Node2D
         actor.Modulate = new Color(1f, 1f, 1f, place.Visible ? 1f : 0f);
     }
 
-    /// <summary>world:remove-character：按 characterId 撤掉舞台演员，并清掉摆放登记。</summary>
     public void RemoveByCharacterId(string? characterId)
     {
         if (characterId is null) return;
@@ -593,7 +482,6 @@ public partial class StoryStage : Node2D
         }
     }
 
-    /// <summary>world:actor-visibility：按 actor id 显隐舞台演员。</summary>
     public void SetVisibilityByActor(string actorId, string? characterId, bool visible)
     {
         if (!_actors.TryGetValue(actorId, out var actor) || !GodotObject.IsInstanceValid(actor)) return;
@@ -603,8 +491,6 @@ public partial class StoryStage : Node2D
         actor.Visible = visible;
         actor.Modulate = new Color(1f, 1f, 1f, visible ? 1f : 0f);
     }
-
-    // ── 演出项 ────────────────────────────────────────────────────────────
 
     public void Appear(JsonElement item)
     {
@@ -618,7 +504,6 @@ public partial class StoryStage : Node2D
 
         if (target == "player")
         {
-            // 舞台玩家的落位就是演出的出发点；正式世界等收尾提交。
             var player = EnsurePlayerActor();
             PlayerExit = (position, facing);
             Reveal(player);
@@ -640,10 +525,6 @@ public partial class StoryStage : Node2D
         actor.SetFacing(facing);
     }
 
-    /// <summary>
-    /// 让一名演员登场并摆到指定位置（自检与外部调用用；
-    /// 剧情里的 <c>appear</c> 走 <see cref="Appear"/>）。
-    /// </summary>
     public ActorNode? AppearActor(string target, Vec2 position, string facing)
     {
         var actor = Resolve(target);
@@ -656,11 +537,6 @@ public partial class StoryStage : Node2D
         return actor;
     }
 
-    /// <summary>
-    /// 台上落位：目标点压在另一位演员身上时
-    /// 就近让开一位。只看演员之间——内容给出的坐标通常贴墙或紧邻景物，地形那关不在这里补，
-    /// 免得好端端的站位被「贴墙也算非法」挪走。
-    /// </summary>
     private Vec2 Settle(Vec2 target, ActorNode actor)
     {
         if (_grid is null || actor.Definition.Collision is not { } box) return target;
@@ -671,7 +547,6 @@ public partial class StoryStage : Node2D
             if (!Overlaps(target, box, new Vec2(other.Position.X, other.Position.Y), other.Definition.Collision))
                 continue;
 
-            // 舞台是按帧现建的查询：演员随演出增删，缓存一张表反而要到处失效。
             var navigation = new NavigationWorld(StageMapId ?? "stage", _grid, DistinctActors);
             try
             {
@@ -686,11 +561,9 @@ public partial class StoryStage : Node2D
         return target;
     }
 
-    /// <summary>台上所有演员（同一节点可能登记在多个键下，按节点去重）。</summary>
     private IEnumerable<INavigationActor> DistinctActors() =>
         _actors.Values.Distinct().Where(GodotObject.IsInstanceValid).Select(node => new StageNavigationActor(node));
 
-    /// <summary>舞台演员的占位包装：寻路世界眼里的一名实体。</summary>
     private sealed class StageNavigationActor(ActorNode node) : INavigationActor
     {
         public object Key => node;
@@ -708,7 +581,6 @@ public partial class StoryStage : Node2D
         public bool StrictTerrain => false;
     }
 
-    /// <summary>两个碰撞盒在同一脚点口径下是否重叠。</summary>
     private static bool Overlaps(Vec2 a, CollisionBox boxA, Vec2 b, CollisionBox? boxB)
     {
         if (boxB is not { } other) return false;
@@ -773,7 +645,6 @@ public partial class StoryStage : Node2D
         if (actor is not null) Reveal(actor);
     }
 
-    /// <summary>登场：可见 + 淡入。自动模式下直接给满不透明度，免得动画停在一半。</summary>
     private void Reveal(ActorNode actor)
     {
         actor.Visible = true;
@@ -784,7 +655,6 @@ public partial class StoryStage : Node2D
             return;
         }
 
-        // 补间挂在演员自己身上：释放演员时补间一起销毁，回调不会再摸已释放的对象。
         actor.CreateTween().TweenProperty(actor, "modulate:a", 1f, 0.18f);
     }
 
@@ -795,12 +665,6 @@ public partial class StoryStage : Node2D
         CameraFocus = Resolve(target);
     }
 
-    // ── 剧情特效（挂在演员身上的／放在地图坐标上的）────────────────────────
-
-    /// <summary>
-    /// 挂在演员身上的特效（表情、光效）：锚点取角色的 <c>effectAnchor</c>。
-    /// 演员不在画面上时什么都不做——角色隐藏时别让感叹号单独浮在地图上。
-    /// </summary>
     public void Effect(JsonElement item)
     {
         var target = StoryType.Text(item, "target");
@@ -821,10 +685,6 @@ public partial class StoryStage : Node2D
         actor.AddChild(effect);
     }
 
-    /// <summary>
-    /// 放在地图坐标上的特效：按 <c>placement</c> 决定画在
-    /// 角色之下还是之上。坐标是地图像素，与演员同一套世界坐标。
-    /// </summary>
     public void LocationEffect(JsonElement item)
     {
         var entry = _loader.World.StoryEffect(StoryType.Text(item, "effect"));
@@ -840,7 +700,6 @@ public partial class StoryStage : Node2D
         var effect = EffectSprite.Create(clip, _mapLease!, x, y);
         if (effect is null) return;
 
-        // 地面层画在角色之下：挂到地图根节点并压到最低；其余挂在演员层之上。
         if (entry!.IsGround)
         {
             effect.ZIndex = -1;
@@ -856,7 +715,6 @@ public partial class StoryStage : Node2D
     public void Point(JsonElement item) =>
         CameraPoint = new Vec2(StoryType.Float(item, "x"), StoryType.Float(item, "y"));
 
-    /// <summary>让镜头回到玩家身上，剧本结束后调用。</summary>
     public void ReleaseCamera()
     {
         CameraFocus = null;
@@ -884,7 +742,6 @@ public partial class StoryStage : Node2D
         }
     }
 
-    /// <summary>并行动作使用与顺序动作相同的派发入口，等待全部子动作结束。</summary>
     public async Task ParallelAsync(JsonElement item, Func<JsonElement, Task> execute)
     {
         if (!item.TryGetProperty("actions", out var actions) || actions.ValueKind != JsonValueKind.Array)
@@ -903,7 +760,6 @@ public partial class StoryStage : Node2D
         if (target == "player") return;
 
         if (!_actors.TryGetValue(target, out var actor)) return;
-        // 同一实例可能被登记在多个键下；只删 target 会在收尾时留下已释放对象。
         foreach (var key in _actors.Where(pair => ReferenceEquals(pair.Value, actor))
                      .Select(pair => pair.Key).ToList())
             _actors.Remove(key);
@@ -918,7 +774,6 @@ public partial class StoryStage : Node2D
             return;
         }
 
-        // 补间挂在演员自己身上：释放演员时补间一起销毁，回调不会再摸已释放的对象。
         var tween = actor.CreateTween();
         tween.TweenProperty(actor, "modulate:a", 0f, 0.3f);
         tween.TweenCallback(Callable.From(actor.QueueFree));
@@ -938,7 +793,6 @@ public partial class StoryStage : Node2D
             return;
         }
 
-        // 舞台走位与玩家同一套 A*：分帧找路、被挡重算。
         var route = new WalkRoute(_grid, PositionOf(actor), destination, speed);
 
         while (route.State is WalkState.Walking)
@@ -947,7 +801,6 @@ public partial class StoryStage : Node2D
             // 走位协程必须安静退出，否则下一步访问就是 ObjectDisposedException。
             if (!GodotObject.IsInstanceValid(actor)) return;
 
-            // 跳过：不再等走到，直接落到终点。落点照写、过程省略——看不见的角色走位也只影响位置。
             if (token.IsCancellationRequested)
             {
                 actor.Position = new Vector2(destination.X, destination.Y);
@@ -969,7 +822,6 @@ public partial class StoryStage : Node2D
             if (route.State != WalkState.Walking) break;
             if (waypoint is null)
             {
-                // 还在分帧搜路，这一帧原地等。
                 await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
                 continue;
             }

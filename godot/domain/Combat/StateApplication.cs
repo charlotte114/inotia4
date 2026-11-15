@@ -3,57 +3,38 @@ using System.Collections.Generic;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>
-/// 目标的固有状态规则；装备免疫和实时抵抗数值由调用方另行提供。
-/// </summary>
 public sealed class StateApplicationRules
 {
     public bool ImmuneToAllStates { get; init; }
 
     public IReadOnlyList<string>? ImmuneStates { get; init; }
 
-    /// <summary>状态时长折算：只有 1 与 0.5 两种，0.5 表示上身时长减半。</summary>
     public double DurationScale { get; init; } = 1;
 
-    /// <summary>按状态分别给增益时长折算；缺省一律 1。</summary>
     public IReadOnlyDictionary<string, double>? BuffDurationScaleByState { get; init; }
 
-    /// <summary>帧龄折算：1 或 0.5。</summary>
     public double FrameDurationScale { get; init; } = 1;
 }
 
-/// <summary>
-/// 一次状态施加的请求，按来源分两种：来自技能动作的带一道概率门槛，
-/// 来自增益的没有门槛（增益附带的状态一律尝试）。
-/// </summary>
 public sealed class StateApplicationRequest
 {
     public required string State { get; init; }
 
-    /// <summary><c>hostile</c>／<c>friendly</c>／<c>none</c>；<c>none</c> 表示没有来源（动作单元直接失败）。</summary>
     public required string SourceRelation { get; init; }
 
-    /// <summary><c>action</c> 或 <c>buff</c>。</summary>
     public required string Kind { get; init; }
 
     public StateApplicationRules? Rules { get; init; }
 
-    /// <summary>装备或被动给的专项免疫值；大于 0 就免疫该状态。</summary>
     public int? SpecificImmunityValue { get; init; }
 
-    /// <summary>实时抵抗阈値（千分比），只对敌对来源生效。</summary>
     public int? ResistanceThreshold { get; init; }
 
-    /// <summary><c>action</c> 专用：这一下的命中概率门槛。</summary>
     public int ChanceThreshold { get; init; }
 
     public bool IsAction => Kind == "action";
 }
 
-/// <summary>
-/// 状态施加的决定。只有 <c>allowed</c> 为真时其余三项才有意义：
-/// 三个折算分别作用于状态时长、增益时长与帧龄。
-/// </summary>
 public sealed record StateApplicationDecision(
     bool Allowed,
     string? Reason,
@@ -67,10 +48,6 @@ public sealed record StateApplicationDecision(
         double frameDurationScale) => new(true, null, durationScale, buffDurationScale, frameDurationScale);
 }
 
-/// <summary>
-/// 状态施加的准入判定：只决定能否进入状态创建，
-/// 刷新、来源关联和节点分配由状态容器（<see cref="CombatConditions"/>）负责。
-/// </summary>
 public static class StateApplication
 {
     public static StateApplicationDecision Resolve(StateApplicationRequest request, Func<double> random)
@@ -101,7 +78,6 @@ public static class StateApplication
             rules?.FrameDurationScale ?? 1);
     }
 
-    /// <summary>状态寿命换算：正常档先按 15/10 截断；被缩短的那一档把原值折半再换算。</summary>
     public static StateDurationProfile FrameStateDurationProfile(int raw)
     {
         static int Age(int value) => (int)Math.Truncate(value * 15.0 / 10);
@@ -112,7 +88,6 @@ public static class StateApplication
         };
     }
 
-    /// <summary>导出阶段已保留各次取整；运行时只选择目标规则对应的最终帧龄。</summary>
     public static StateDurationBound SelectStateDurationProfile(StateDurationProfile profile,
         StateApplicationDecision decision)
     {

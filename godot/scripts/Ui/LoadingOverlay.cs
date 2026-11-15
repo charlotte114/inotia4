@@ -18,30 +18,22 @@ namespace Inotia4.Ui;
 /// </summary>
 public sealed partial class LoadingOverlay : Control
 {
-    /// <summary>轨道外框宽度（原版设计稿是 560）。</summary>
     private const float TrackWidth = 560f;
 
-    /// <summary>轨道外框高度：原版是一条 5 像素的裸条，这里加厚到 14 才能装下描边、圆角与高光。</summary>
     private const float TrackHeight = 14f;
 
-    /// <summary>填充与外框之间留的 2 像素，正好是描边的位置。</summary>
     private const float FillInset = 2f;
 
     private const float FillHeight = TrackHeight - FillInset * 2f;
 
-    /// <summary>进度缓动的跟随速度：越大越跟手（每帧向目标靠拢 1-e^{-k·dt}）。</summary>
     private const float ProgressEaseSharpness = 10f;
 
-    /// <summary>差值小到这个程度就直接落到目标值，免得尾巴上一直算不完。</summary>
     private const float ProgressSnapThreshold = 0.002f;
 
-    /// <summary>收尾淡出时长。原版没有淡出（底幕直接消失），这里是表现层自己的主意。</summary>
     private const float FadeOutSeconds = 0.2f;
 
-    /// <summary>亮出来的淡入时长，同样属于表现层自己的主意。</summary>
     private const float IntroSeconds = 0.28f;
 
-    /// <summary>流光扫过一遍的时长，以及两遍之间停顿多久。</summary>
     private const float GlintSeconds = 1.9f;
 
     private const float GlintGapSeconds = 0.45f;
@@ -53,25 +45,18 @@ public sealed partial class LoadingOverlay : Control
     private readonly ColorRect _sheen;
     private readonly ColorRect _gloss;
 
-    /// <summary>960×640 的内容舞台（居中）；底幕不在里面，它铺满全屏。</summary>
     private readonly Control _stage;
 
-    /// <summary>填充右端那道亮边：进度往前走时它跟着走，看起来像有东西在推着条子。</summary>
     private readonly ColorRect _edge;
 
-    /// <summary>收尾淡出用的补间；重复收起时先掐掉上一段，免得两个补间抢同一个 alpha。</summary>
     private Tween? _fade;
 
-    /// <summary>亮出来的淡入补间；切图重新显示时先掐掉，免得和淡出抢 alpha。</summary>
     private Tween? _intro;
 
-    /// <summary>条上流光的循环补间；收起后掐掉，免得在看不见的层上空转。</summary>
     private Tween? _glint;
 
-    /// <summary>写进去的进度（阶段给的档位，例如 0.66）。</summary>
     private float _target;
 
-    /// <summary>真正画出来的进度（缓动后的值）。</summary>
     private float _displayed;
 
     public LoadingOverlay()
@@ -79,7 +64,6 @@ public sealed partial class LoadingOverlay : Control
         Name = "Loading";
         MouseFilter = MouseFilterEnum.Ignore;
         Visible = false;
-        // 只在进度还在追目标值时逐帧计算，停下就关掉，免得常驻一个空转的 _Process。
         SetProcess(false);
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
@@ -94,7 +78,6 @@ public sealed partial class LoadingOverlay : Control
         _stage.AddChild(BuildGlow(new Vector2(620f, 280f), new Vector2(480f, 268f), new Color(0.95f, 0.82f, 0.55f, 0.10f)));
         _stage.AddChild(BuildOrnament());
 
-        // 说明文字上方一道极细的分隔线：把「读内容」和「看进度」这半屏框成一个整体，别让它们浮在空里。
         var rule = new ColorRect
         {
             Position = new Vector2(200f, 442f),
@@ -106,8 +89,6 @@ public sealed partial class LoadingOverlay : Control
 
         _label = new Label
         {
-            // 说明文字与百分比同一行，压在这条进度条上方：左对齐到轨道起点，右对齐到轨道终点。
-            // 原来文字居中、百分比吊在条下方，两个元素谁也不挨着，看着散。
             Position = new Vector2(200f, 458f),
             Size = new Vector2(440f, 26f),
             HorizontalAlignment = HorizontalAlignment.Left,
@@ -202,10 +183,6 @@ public sealed partial class LoadingOverlay : Control
         return rect;
     }
 
-    /// <summary>
-    /// 一块柔和的椭圆光晕，用来把标题从底幕里托起来。<paramref name="center"/> 是中心点，
-    /// 半径按 <paramref name="size"/> 铺开——纯径向渐变，不带图。
-    /// </summary>
     private static TextureRect BuildGlow(Vector2 size, Vector2 center, Color tint)
     {
         var gradient = new Gradient
@@ -241,7 +218,6 @@ public sealed partial class LoadingOverlay : Control
         return rect;
     }
 
-    /// <summary>标题与它下面那条带菱形的分隔线。纯装饰。</summary>
     private static Control BuildOrnament()
     {
         var root = new Control { MouseFilter = MouseFilterEnum.Ignore };
@@ -296,7 +272,6 @@ public sealed partial class LoadingOverlay : Control
         return root;
     }
 
-    /// <summary>轨道外框：深底 + 一圈暗金描边 + 圆角。原版只有一条 30% 透明度的裸矩形，没有描边也圆不了角。</summary>
     private static Panel BuildBarFrame()
     {
         var panel = new Panel
@@ -320,11 +295,6 @@ public sealed partial class LoadingOverlay : Control
         return panel;
     }
 
-    /// <summary>
-    /// 填充条：金色底，顶部的高光与流光是子节点（见构造函数），
-    /// 看起来像有厚度的金属而不是一块色块。
-    /// <c>ClipContents</c> 让里面的流光只在填充范围内可见——进度只有 10% 时流光不会跑到空轨道上。
-    /// </summary>
     private static Panel BuildBarFill()
     {
         var panel = new Panel
@@ -338,7 +308,6 @@ public sealed partial class LoadingOverlay : Control
         var style = new StyleBoxFlat
         {
             BgColor = new Color("e2c88d"),
-            // 一圈很淡的金色外发光：条子像嵌在暗底里，而不是贴上去的一块色。
             ShadowColor = new Color(0.89f, 0.78f, 0.55f, 0.28f),
             ShadowSize = 8,
             CornerRadiusTopLeft = 2,
@@ -350,7 +319,6 @@ public sealed partial class LoadingOverlay : Control
         return panel;
     }
 
-    /// <summary>显示加载页；<paramref name="progress"/> 是 0..1 的进度。</summary>
     public void Show(string label, float progress = 0f)
     {
         // 还在淡出时又被叫出来（切图、--loadingshot）：先把上一段淡出掐掉，否则刚亮出来又被它藏回去。
@@ -368,15 +336,12 @@ public sealed partial class LoadingOverlay : Control
             _target = _displayed;
             ApplyFillWidth();
             Visible = true;
-            // 亮出来这一下给 0.28 秒淡入，别让整页硬切上来（原版是硬切的，这里属于表现层加的效果）。
             Modulate = new Color(1f, 1f, 1f, 0.35f);
             _intro = CreateTween();
             _intro.TweenProperty(this, "modulate:a", 1f, IntroSeconds);
         }
         else
         {
-            // 淡出到一半又被叫回来（切图正好撞上淡出）：补间已经掐了，但 alpha 还停在半透明，
-            // 不补这一下，整层会一直淡淡地挂着。
             if (Modulate.A < 1f) Modulate = Colors.White;
             SetProgress(progress);
         }
@@ -384,10 +349,6 @@ public sealed partial class LoadingOverlay : Control
         StartGlint();
     }
 
-    /// <summary>
-    /// 把进度定到 <paramref name="progress"/>。这里只写目标值，实际填充宽度由 <see cref="_Process"/>
-    /// 逐帧靠拢——原版是拿到新档位就直接改矩形宽度，一档一跳；这里让它滑过去。
-    /// </summary>
     public void SetProgress(float progress)
     {
         _target = Mathf.Clamp(progress, 0f, 1f);
@@ -404,7 +365,6 @@ public sealed partial class LoadingOverlay : Control
         if (Mathf.IsEqualApprox(_displayed, _target)) SetProcess(false);
     }
 
-    /// <summary>画出来的值还没追上目标：加载那边据此决定要不要多让几帧给它滑完。</summary>
     public bool Settling => !Mathf.IsEqualApprox(_displayed, _target);
 
     /// <summary>收起指令已下（淡出中，或已经不可见）；自检用它核对「加载结束后确实收了」。</summary>
@@ -425,7 +385,6 @@ public sealed partial class LoadingOverlay : Control
         _percent.Modulate = new Color(1f, 1f, 1f, _displayed > 0.004f ? 1f : 0f);
     }
 
-    /// <summary>轨道内可填充的宽度（扣掉两侧描边）。</summary>
     private static float InnerWidth => TrackWidth - FillInset * 2f;
 
     /// <summary>
@@ -444,10 +403,8 @@ public sealed partial class LoadingOverlay : Control
         _glint.TweenInterval(GlintGapSeconds);
     }
 
-    /// <summary>当前说明文字；自检用它核对「写进去的那句」确实落到了界面上。</summary>
     public string Label => _label.Text;
 
-    /// <summary>当前进度（由填充宽度反推，是画出来的值）。</summary>
     public float Progress => _fill.Size.X / InnerWidth;
 
     /// <summary>
@@ -468,7 +425,6 @@ public sealed partial class LoadingOverlay : Control
         _fade.TweenCallback(Callable.From(CompleteFade));
     }
 
-    /// <summary>跳过淡出、立刻收起。<c>--loadcheck</c> 在同一帧里核对「加载页已收起」，用它结算淡出。</summary>
     public void CompleteFade()
     {
         _fade?.Kill();

@@ -5,35 +5,19 @@ using Inotia4.Domain.Content;
 
 namespace Inotia4.Domain.Character;
 
-/// <summary>
-/// 人物面板：把职业、等级、装备与被动合成一页可显示的数值。
-///
-/// 关键口径（这几条写错了数值就会整体偏掉）：
-/// <list type="bullet">
-/// <item>攻击力只从 <c>main-hand</c> 计入，防御所有槽位都算；</item>
-/// <item>武器种类决定五维换算系数：双手 700‰、长剑／斧／锤 600‰、其余 500‰，徒手 500‰；</item>
-/// <item>法杖 600‰、宝珠 700‰ 的智力，只有法杖与宝珠按 600‰ 折精力；徒手这两项都是 0；</item>
-/// <item>暴击率、命中、盾挡是千分比加成，直接相加，不做乘法。</item>
-/// </list>
-/// </summary>
 public sealed class CharacterPanel
 {
-    // 千分比满额同时是各加成式的分母。
     private const int PerMille = 1000;
 
-    /// <summary>武器类型给力量的加成率（千分比）。</summary>
     private const int StrengthRateTwoHanded = 700;
     private const int StrengthRateMartial = 600;
     private const int StrengthRateOther = 500;
 
-    /// <summary>法杖与宝珠给智力的加成率（千分比）。</summary>
     private const int IntelligenceRateStaff = 600;
     private const int IntelligenceRateOrb = 700;
 
-    /// <summary>法杖与宝珠给精力的加成率（千分比）。</summary>
     private const int MentalityRateCasting = 600;
 
-    /// <summary>敏捷对物攻的贡献折半。</summary>
     private const int DexterityAttackDivisor = 2;
 
     private const int BaseHealth = 640;
@@ -41,7 +25,6 @@ public sealed class CharacterPanel
     private const int HealthPerVitality = 80;
     private const int BaseMaxMana = 200;
 
-    /// <summary>命中基础 = 该系数 ×（敏捷 + 精力）。</summary>
     private const int HitBasePerPoint = 4;
 
     private const int RateCap = 750;
@@ -74,7 +57,6 @@ public sealed class CharacterPanel
 
     public int MagicAttack { get; init; }
 
-    /// <summary>装备与体力合计的原始防御；<see cref="Defense"/> 是乘过防御率后的有效值。</summary>
     public int BaseDefense { get; init; }
 
     public int Defense { get; init; }
@@ -85,7 +67,6 @@ public sealed class CharacterPanel
 
     public int MagicResistance { get; init; }
 
-    /// <summary>装备魔抗的有符号合计（未封顶）。战斗合并被动与 Buff 后再限制上界。</summary>
     public int BaseMagicResistance { get; init; }
 
     public int HitBase { get; init; }
@@ -112,16 +93,10 @@ public sealed class CharacterPanel
 
     public int ShieldBlock { get; init; }
 
-    /// <summary>副手是否真的拿了盾；只有这种情况盾挡才有意义。</summary>
     public bool OffHandShield { get; init; }
 
-    /// <summary>主手武器种类，空手是 <c>unarmed</c>。</summary>
     public string WeaponKind { get; init; } = "unarmed";
 
-    /// <summary>
-    /// 算出面板。<paramref name="allocated"/> 是玩家自己加的点，与职业基础五维相加；
-    /// <paramref name="equipped"/> 为空即空手。
-    /// </summary>
     public static CharacterPanel Calculate(
         CharacterStatsCatalog catalog,
         ItemCatalog items,
@@ -154,7 +129,6 @@ public sealed class CharacterPanel
 
             var power = EquipmentPowerCalculator.Power(numbers, entry);
 
-            // 只有主手的攻击计入面板；副手盾牌的攻击字段在内容里本来就是 0。
             if (slot == "main-hand")
             {
                 attack += power.Attack;
@@ -179,7 +153,6 @@ public sealed class CharacterPanel
                     ref intelligence, ref mentality);
         }
 
-        // 主手武器种类；空手返回 unarmed。面板的力量／智力系数按它取值。
         var weapon = equipment.TryGetValue("main-hand", out var mainHand)
             ? items.Get(mainHand.ItemId).Kind
             : "unarmed";
@@ -260,14 +233,12 @@ public sealed class CharacterPanel
             CriticalDamageResistance = Math.Max(0, BonusOf(bonuses, "criticalDamageResistance")),
             WeaponBlock = Math.Max(0, DefaultWeaponBlock + BonusOf(bonuses, "weaponBlock")),
             ShieldBlock = Math.Max(0, BonusOf(bonuses, "shieldBlock")),
-            // 副手真的是盾时，盾挡才计入面板。
             OffHandShield = equipment.TryGetValue("off-hand", out var offHand) &&
                             items.Get(offHand.ItemId).Kind == "shield",
             WeaponKind = weapon,
         };
     }
 
-    /// <summary>转成命中结算用的数值。攻击传原始值，伤害增幅由结算时乘一次。</summary>
     public Fighter ToFighter() => new Fighter
     {
         Level = Level,
@@ -290,11 +261,6 @@ public sealed class CharacterPanel
         ShieldBlock = ShieldBlock,
     }.Resolved();
 
-    /// <summary>
-    /// 把常驻被动叠到人物状态页上。
-    /// 只改显示用的派生字段：<see cref="BaseDefense"/> 与 <see cref="BaseMagicResistance"/>
-    /// 保持原始值，战斗仍从基础值重新叠加，避免同一份被动算两次。
-    /// </summary>
     public CharacterPanel WithPassives(int level, IReadOnlyList<AttributeModifier> modifiers)
     {
         static int Value(IReadOnlyList<AttributeModifier> list, string key, int value) =>

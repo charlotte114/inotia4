@@ -36,7 +36,6 @@ public sealed class AttackProcExecutor
 
     public readonly record struct AttackProcResult(AttackProcStatus Status, int StagesExecuted);
 
-    /// <summary>宿主回调：读概率、结算伤害、上增益、火附溅射（返回收集到的目标数）。</summary>
     public interface IAttackProcPort
     {
         int ReadChance(string key);
@@ -45,7 +44,6 @@ public sealed class AttackProcExecutor
 
         void ApplyBuff(string key);
 
-        /// <summary>先收齐全部目标再返回数量，拒绝伤害的目标也算。</summary>
         int FireSplash(int amount);
 
         Func<double>? Random { get; }
@@ -82,7 +80,6 @@ public sealed class AttackProcExecutor
                     var count = port.FireSplash((int)Math.Truncate((double)normalDamage * stage.DamageRate / 1000));
                     if (count is < 0 or > 16)
                         throw new ArgumentOutOfRangeException(nameof(port), "火附溅射目标数必须在 0 到 16 之间");
-                    // 收集到的数量决定下一段；空溅射会重试火附。
                     index = count + 1;
                 }
                 else

@@ -8,7 +8,6 @@ namespace Inotia4.Domain.Combat;
 /// </summary>
 public static class BattleSemantics
 {
-    /// <summary>战斗属性键：暴击、命中、防御、抗性这一路的加成名。</summary>
     public static readonly string[] StatKeys =
     [
         "criticalRate", "criticalResistance", "criticalDamageResistance", "criticalDamage",
@@ -29,11 +28,9 @@ public static class BattleSemantics
         "frenzyAttackChance", "defenseCooldownResetChance", "deepBreathDurationBonus",
     ];
 
-    /// <summary>状态键：睡眠、眩晕、定身、潜行这类会卡住或改写行动的状态。</summary>
     public static readonly string[] StateKeys =
         ["sleep", "stun", "immobilized", "stealthed", "ambush", "damage-immune", "taunted"];
 
-    /// <summary>增益键：技能给自己或队伍挂上的持续效果。</summary>
     public static readonly string[] BuffKeys =
     [
         "dark-strike", "phantom-clash", "curse-of-screams", "demon-s-shield",
@@ -53,20 +50,13 @@ public static class BattleSemantics
         "shield-of-rage", "shield-of-trust", "blood-revenge", "bard-of-destruction", "deep-breath",
         "ordination-prayer", "magic-insight", "disturbanceThreshold", "flares-of-pain",
         "wrath-of-darkness", "mana-recovery", "dark-sense", "revenge-incarnate",
-        // 恢复泉水给的五个属性增益。同表的三条状态增益（无法用药水／药效削弱／无法用技能）
-        // 机制未确证，没有收进来。
         "story-trap", "spring-mana-recovery", "spring-health-recovery", "spring-mana-cost",
         "spring-power-up", "spring-frenzy",
     ];
 
-    /// <summary>
-    /// 由已学等级提供子增益的那几个被动。
-    /// 双向：<see cref="AcceptedLearnedBuffSkillIds"/> 只列其中会被「已接受增益」那一路引用的三个。
-    /// </summary>
     public static readonly string[] LearnedReactionSkillIds =
         ["bard-of-destruction", "deep-breath", "sniping", "blood-revenge"];
 
-    /// <summary>会被「已接受增益」那一路引用的三个；血之复仇走自伤单元的另一条路。</summary>
     public static readonly string[] AcceptedLearnedBuffSkillIds =
         ["bard-of-destruction", "deep-breath", "sniping"];
 

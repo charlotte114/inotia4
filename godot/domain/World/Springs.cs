@@ -4,7 +4,6 @@ using System.Linq;
 
 namespace Inotia4.Domain.World;
 
-/// <summary>存档快照：哪张图、哪些泉水已经喝空。</summary>
 public sealed record SpringVisitsState(string? Map, IReadOnlyList<string> Used);
 
 /// <summary>
@@ -38,7 +37,6 @@ public sealed class SpringVisits
 
     public bool IsEmpty(string map, string entity) => _map == map && _used.Contains(entity);
 
-    /// <summary>记一口喝空的泉水。地图对不上时忽略——那口泉水属于上一次访问。</summary>
     public void Drain(string map, string entity)
     {
         if (map != _map) return;

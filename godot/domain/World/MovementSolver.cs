@@ -11,7 +11,6 @@ public static class MovementSolver
 {
     public const float DefaultFootRadius = 4f;
 
-    /// <summary>位移被切成的单步长度（像素）：一步跨太远会漏掉中间的墙。</summary>
     private const float ConstrainStep = 3f;
 
     /// <summary>
@@ -28,7 +27,6 @@ public static class MovementSolver
     public static Vec2 Step(CollisionGrid grid, Vec2 position, Vec2 delta,
         float footRadius = DefaultFootRadius, Rect? body = null)
     {
-        // 有碰撞盒时先看这一步大不大：只有跨过半格才升级成整盒判定。
         var wholeBox = body is { } box &&
                        MathF.Max(MathF.Abs(delta.X), MathF.Abs(delta.Y)) > MathF.Min(box.Width, box.Height) / 2f;
 
@@ -36,8 +34,6 @@ public static class MovementSolver
             ? grid.CanStandInRect(new Rect(x + box.X, y + box.Y, box.Width, box.Height))
             : grid.CanStandOnTerrain(x, y, footRadius);
 
-        // 切成 ≤3 像素的小步逐段推进，每段仍是先横后纵。
-        // 单步一次判定会让高速位移直接跨过一整格墙。
         var steps = Math.Max(1,
             (int)MathF.Ceiling(MathF.Max(MathF.Abs(delta.X), MathF.Abs(delta.Y)) / ConstrainStep));
         var stepX = delta.X / steps;

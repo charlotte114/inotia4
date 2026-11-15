@@ -4,9 +4,6 @@ using Inotia4.Domain.Content;
 
 namespace Inotia4.Domain.Character;
 
-/// <summary>
-/// 编译后的一行技能详情：模板里只有一个 <c>{v}</c>，每级只换数值。
-/// </summary>
 public sealed record SkillDisplayRow(
     string Label,
     string? Kind,
@@ -17,7 +14,6 @@ public sealed record SkillDisplayRow(
     bool Highlight,
     string ZeroText);
 
-/// <summary>一行详情的运行态：标签、拼好的文本、颜色片段与零值文本。</summary>
 public sealed record SkillDetailEntry(
     string Label,
     string? Kind,
@@ -27,14 +23,8 @@ public sealed record SkillDetailEntry(
     List<DescriptionTextPart> Parts,
     string ZeroText);
 
-/// <summary>
-/// 技能详情的编译与还原，逐条照搬：
-/// 作者态是「伤害增加：+21.0%」这样的整串，编译时把数字抠成模板 <c>{v}</c> 并记下小数位，
-/// 之后每级只按模板填数值。任何无法逐字还原的行都直接失败，不做近似。
-/// </summary>
 public static class SkillDisplay
 {
-    /// <summary>数值高亮色：整段数值用 <c>#00b4ff</c>。</summary>
     public const string ValueColor = "#00b4ff";
 
     private static readonly Regex ValuePattern = new(
@@ -121,7 +111,6 @@ public static class SkillDisplay
         return (display, values);
     }
 
-    /// <summary>按模板还原文本；<c>highlight</c> 时整段值用上面那个蓝色。</summary>
     public static (string Text, List<DescriptionTextPart> Parts) Format(SkillDisplayRow row, double value)
     {
         var text = row.Template.Replace("{v}", value.ToString("F" + row.Decimals, CultureInfo.InvariantCulture));
@@ -130,10 +119,6 @@ public static class SkillDisplay
             : [DescriptionTextPart.Of(text)]);
     }
 
-    /// <summary>
-    /// 技能详情的每一行：名字、等级、说明与数值。
-    /// 统一读取编译后的 <c>display</c> 或作者态 <c>details</c>——界面不需要知道内容走的是哪条路径。
-    /// </summary>
     public static List<SkillDetailEntry> Entries(SkillDefinition skill, SkillRank rank) => Entries(skill.Display, rank);
 
     public static List<SkillDetailEntry> Entries(IReadOnlyList<SkillDisplayRow> display, SkillRank rank)

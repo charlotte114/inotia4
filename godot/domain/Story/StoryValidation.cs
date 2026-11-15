@@ -7,19 +7,6 @@ using Inotia4.Domain.World;
 
 namespace Inotia4.Domain.Story;
 
-/// <summary>
-/// 剧情内容的引用校验。
-///
-/// 它查的是「剧本里写的名字，内容里到底有没有」：舞台点的是哪张图、出场的人是谁、
-/// 遭遇的怪在哪、任务的交付对象是否存在、摆放坐标有没有出界。这些错在运行时表现为
-/// 静默的缺失——人不上台、遭遇空着、任务永远交不了——而且往往要玩到那一段才撞上。
-///
-/// 与 <see cref="ContentValidation"/> 的分工：那边查「目录之间」的引用（商店卖不存在的物品、
-/// 换装缺外观），这边查剧情脚本内部的引用。两者都由 <c>--validatecontent</c> 调用。
-///
-/// 只接收剧情实际提到的地图：演出与摆放只会碰这些图，
-/// 全量 416 张的引用由 <see cref="ContentValidation.ValidateMaps"/> 负责。
-/// </summary>
 public static class StoryValidation
 {
     private static void Ensure(bool condition, string message)
@@ -27,12 +14,6 @@ public static class StoryValidation
         if (!condition) throw new InvalidDataException($"剧情引用无效：{message}");
     }
 
-    /// <summary>
-    /// 剧情内容会碰到的地图：起点、剧情摆放、进图摆放、
-    /// 触发事件、舞台，以及剧本命令里点名要去／要放的图。
-    ///
-    /// 运行时据此只预载这些图，而不是全部 416 张。
-    /// </summary>
     public static HashSet<string> ReferenceMaps(CampaignContent campaign)
     {
         var ids = new HashSet<string>(StringComparer.Ordinal);
@@ -142,7 +123,6 @@ public static class StoryValidation
             if (command is PlaceCommand place)
                 entities.Add(place.Entity.Id);
 
-        // 人物身份（characterId）：同一个 actor 摆多处时按它区分，任务与舞台都引它。
         var characters = new HashSet<string>(StringComparer.Ordinal);
 
         void RememberCharacter(string? id)
@@ -308,7 +288,6 @@ public static class StoryValidation
                     $"区域没有覆盖地图 {trigger.Id}");
         }
 
-        // 节点的出口、舞台与舞台绑定。
         foreach (var (scriptId, script) in campaign.Scripts)
         foreach (var node in script.Nodes)
         {
@@ -360,13 +339,11 @@ public static class StoryValidation
                 foreach (var id in bindings)
                 {
                     Ensure(entities.Contains(id), $"舞台世界实体不存在 {id}");
-                    // `place` 命令临时创建的实体没有静态归属，只做存在性检查。
                     CheckEntityMap(id, map, "舞台绑定跨越地图");
                 }
             }
         }
 
-        // 剧本命令：节点命令（travel / encounter / talk）与 world 命令。
         foreach (var command in rawCommands)
         {
             var type = StoryType.Of(command);
@@ -433,11 +410,9 @@ public static class StoryValidation
         }
     }
 
-    /// <summary>剧情摆放与进图摆放合在一起：两者都可能摆人，校验要一起看。</summary>
     private static IEnumerable<ActorPlacement> Placements(CampaignContent campaign) =>
         campaign.PlacementTable.Concat(campaign.EntryPlacements);
 
-    /// <summary>全部演出项，<c>parallel</c> 摊平成一层。</summary>
     private static IEnumerable<JsonElement> Actions(CampaignContent campaign)
     {
         foreach (var script in campaign.Scripts.Values)
@@ -484,7 +459,6 @@ public static class StoryValidation
         }
     }
 
-    /// <summary>出口的稳定标识：没写 id 时按目标与矩形拼一个。</summary>
     public static string StoryExitId(string mapId, MapExit exit) =>
         exit.Id ??
         string.Create(System.Globalization.CultureInfo.InvariantCulture,
@@ -526,7 +500,6 @@ public static class StoryValidation
         _ => string.Empty,
     };
 
-    /// <summary>只收命令、不落到任何地方：校验只要那份类型化的清单。</summary>
     private sealed class CollectingSink(List<StoryWorldCommand> commands) : IWorldCommandSink
     {
         public void Apply(StoryWorldCommand command) => commands.Add(command);

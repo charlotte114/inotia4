@@ -2,13 +2,8 @@ using Inotia4.Domain.World;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>一次冲锋的计划：落点，以及「已经贴身、只做顶身动作」的标记。</summary>
 public readonly record struct ChargePlan(Vec2 Destination, bool Close);
 
-/// <summary>
-/// 冲锋落点搜索。
-/// 场景提供物理世界的占用查询，规则只处理网格路径。
-/// </summary>
 public static class TargetCharge
 {
     private const int MaxPathSearchSteps = 101;
@@ -31,7 +26,6 @@ public static class TargetCharge
 
         for (var visited = 0; open.Count > 0 && visited < MaxPathSearchSteps; visited += 1)
         {
-            // 每次取「已走步数 + 曼哈顿距离」最小的一格；排序稳定，同分先来的先展开。
             open = open.OrderBy(step => step.Cost + Distance(step.Point, goal)).ToList();
             var current = open[0];
             open.RemoveAt(0);

@@ -18,33 +18,24 @@ public sealed class SpringDefinition
     [JsonPropertyName("unlockLevel")] public int UnlockLevel { get; init; }
 }
 
-/// <summary>
-/// 一条泉水效果。同一档内按 <see cref="Weight"/> 随机，<see cref="Text"/> 是喝完那句提示。
-/// </summary>
 public sealed class SpringEffect
 {
     [JsonPropertyName("spring")] public string Spring { get; init; } = string.Empty;
 
-    /// <summary><c>heal</c>／<c>heal-mana</c>／<c>buff</c>／<c>spawn</c>／<c>skill-point</c>。</summary>
     [JsonPropertyName("kind")] public string Kind { get; init; } = string.Empty;
 
     [JsonPropertyName("weight")] public int Weight { get; init; }
 
     [JsonPropertyName("text")] public string Text { get; init; } = string.Empty;
 
-    /// <summary><c>heal</c> 的回血百分比。</summary>
     [JsonPropertyName("percent")] public int? Percent { get; init; }
 
-    /// <summary><c>buff</c> 要施加的状态，取自战斗状态名单。</summary>
     [JsonPropertyName("buff")] public string? Buff { get; init; }
 
-    /// <summary>原版机制未确证的状态只留行号，不产生效果。</summary>
     [JsonPropertyName("buffRow")] public int? BuffRow { get; init; }
 
-    /// <summary><c>spawn</c> 要出现的敌人。</summary>
     [JsonPropertyName("enemy")] public string? Enemy { get; init; }
 
-    /// <summary><c>skill-point</c> 加多少点。</summary>
     [JsonPropertyName("points")] public int? Points { get; init; }
 }
 
@@ -56,14 +47,12 @@ public sealed class SpringCatalog
 {
     [JsonPropertyName("version")] public int Version { get; init; }
 
-    /// <summary>喝过之后换成的外观（原版把泉水改写成没有液体的水井，且它没有 NPC 功能）。</summary>
     [JsonPropertyName("empty")] public string Empty { get; init; } = string.Empty;
 
     [JsonPropertyName("springs")] public SpringDefinition[] Springs { get; init; } = [];
 
     [JsonPropertyName("effects")] public SpringEffect[] Effects { get; init; } = [];
 
-    /// <summary>读入即校验：档位缺 id／名字或解锁等级非正、效果挂到不存在的档位或缺权重文案，都在加载时报错。</summary>
     public static SpringCatalog Parse(JsonElement value)
     {
         if (value.ValueKind != JsonValueKind.Object) throw new InvalidOperationException("泉水内容格式不正确");
@@ -92,9 +81,6 @@ public sealed class SpringCatalog
     }
 }
 
-/// <summary>
-/// 泉水的两次掷骰：先按等级决定能喝到哪一档，再在那一档里挑一条效果。
-/// </summary>
 public static class SpringRoll
 {
     /// <summary>

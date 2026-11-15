@@ -4,21 +4,12 @@ using System.Linq;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>
-/// 技能动作上的纯函数：动画名、目标需求、逐帧事件、连续施放序列与事件收集。
-///
-/// 这里的顺序都是规则的一部分：特效名去重但不排序（资源清单按首次出现次序生成），
-/// 同一帧的事件按内容里列出的先后执行。
-/// </summary>
 public static class SkillActionRules
 {
-    /// <summary>选敌方式里对敌的那几种；其余是自己、队友或治疗目标。</summary>
     private static readonly string[] EnemyTargets = ["current", "enemy", "area", "target-area"];
 
-    /// <summary>技能动画统一命名为 <c>skill-&lt;技能编号&gt;-&lt;朝向&gt;</c>；内容没有自定义 clips 时使用。</summary>
     public static string SkillClipName(string skillId, string facing) => $"skill-{skillId}-{facing}";
 
-    /// <summary>四个朝向的技能动画名，供只拿到技能编号的调用方使用。</summary>
     public static Dictionary<string, string> SkillClips(string skillId) => new()
     {
         ["north"] = SkillClipName(skillId, "north"),
@@ -27,7 +18,6 @@ public static class SkillActionRules
         ["west"] = SkillClipName(skillId, "west"),
     };
 
-    /// <summary>动作里所有「执行动作单元」的事件携带的触发项。</summary>
     public static List<SkillEffectCue> ActionCues(SkillAction action)
     {
         var cues = new List<SkillEffectCue>();
@@ -36,7 +26,6 @@ public static class SkillActionRules
         return cues;
     }
 
-    /// <summary>这个动作引用到的全部特效名；收集资源和校验都用同一份遍历。</summary>
     public static string[] SkillEffectNames(SkillAction action)
     {
         if (action.EffectNames is { } compiled) return compiled;
@@ -98,7 +87,6 @@ public static class SkillActionRules
             foreach (var rank in buff.Ranks)
             {
                 foreach (var name in BuffEffectNames(rank.Effect)) Add(name);
-                // 增益本身还能携带反应：物理命中后回蓝的直接特效就挂在这里，不属于增益外观。
                 foreach (var reaction in rank.Effect.Reactions ?? [])
                 {
                     if (reaction is ManaOnPhysicalSuccessReaction mana) Add(mana.Effect);
@@ -115,10 +103,6 @@ public static class SkillActionRules
         return [.. names];
     }
 
-    /// <summary>
-    /// 这个动作会触发的全部音效名，对应运行时的三个触发点：
-    /// 动作单元的触发项音效、派发收尾音效、时间轴反馈音效。
-    /// </summary>
     public static string[] SkillSoundNames(SkillAction action)
     {
         if (action.SoundNames is { } compiled) return compiled;
@@ -152,7 +136,6 @@ public static class SkillActionRules
         return [.. names];
     }
 
-    /// <summary>召唤只收集外观资源，不递归加载召唤物自身的战斗能力。</summary>
     public static string[] SkillSummonNames(SkillAction action)
     {
         if (action.SummonNames is { } compiled) return compiled;
@@ -169,10 +152,6 @@ public static class SkillActionRules
         return [.. names];
     }
 
-    /// <summary>
-    /// 技能是否需要敌人站位。优先读取独立的施放条件；省略时按具有正数范围的对敌触发项推断。
-    /// 纯自身强化的技能（例如黑暗契约）可以在没有敌人时施放。
-    /// </summary>
     public static bool NeedsTarget(SkillAction action)
     {
         if (action.RequiresTarget is { } declared) return declared;
@@ -211,7 +190,6 @@ public static class SkillActionRules
         return filtered;
     }
 
-    /// <summary>把发射后的帧号归零展开为连续序列；最后一次归零后完整播放收尾。</summary>
     public static int[] SkillSequence(SkillAction action, int level, int clipFrames)
     {
         var repeat = action.Repeat;
@@ -223,13 +201,11 @@ public static class SkillActionRules
         return sequence;
     }
 
-    /// <summary>本次连续施放在哪一击停止归零；动画从该击所在片段的当前帧继续收尾。</summary>
     public sealed class SkillRepeatState
     {
         public int? StoppedAtFrame { get; set; }
     }
 
-    /// <summary>目标倒下时在整击边界记下停止帧。</summary>
     public static void SettleSkillRepeat(SkillAction action, int frame, int level, bool targetAlive,
         SkillRepeatState state)
     {
@@ -240,14 +216,12 @@ public static class SkillActionRules
             state.StoppedAtFrame = frame;
     }
 
-    /// <summary>从预展开的最长序列跳到当前片段收尾时，应略过的动画条目数。</summary>
     public static int SkillRepeatSkippedFrames(SkillAction action, int level, SkillRepeatState? state)
     {
         if (state?.StoppedAtFrame is not { } stoppedAt || action.Repeat is not { } repeat) return 0;
         return repeat.RestartAfterFrame * (RepeatCount(action, level) + 1) - stoppedAt;
     }
 
-    /// <summary>以整次施放的递增帧号取事件，动画回到起手姿势时也不会重复或漏发。</summary>
     public static List<SkillEvent> SkillPlaybackEvents(SkillAction action, int frame, int level = 1,
         SkillRepeatState? state = null)
     {
@@ -295,13 +269,11 @@ public static class SkillActionRules
                 events.Add(skillEvent);
         }
 
-        // 靶子活得着的时候起手帧与「命中帧」同帧，单元要先于视觉特效执行。
         return repeat.RequiresLivingTarget == true
             ? events.OrderBy(item => item is UnitsEvent ? 0 : 1).ToList()
             : events;
     }
 
-    /// <summary>本次连射的击数，按技能等级取（下标为等级减一）。</summary>
     public static int RepeatCount(SkillAction action, int level)
     {
         var repeat = action.Repeat ?? throw new InvalidOperationException("技能没有连续施放配置");
@@ -311,9 +283,6 @@ public static class SkillActionRules
         return repeat.CountByLevel[index];
     }
 
-    /// <summary>
-    /// 一份增益（连同它能创建的每一个子增益）引用到的全部特效名。
-    /// </summary>
     public static List<string> BuffEffectNames(BattleBuffEffect effect)
     {
         var names = new List<string>();
@@ -353,7 +322,6 @@ public static class SkillActionCompiler
         return action;
     }
 
-    /// <summary>非 repeat 动作的帧索引；spawn 事件按 [frame, until) 展开，和 <see cref="SkillActionRules.SkillEvents"/> 语义一致。</summary>
     public static Dictionary<int, int[]> EventFrames(IReadOnlyList<SkillEvent> events)
     {
         var frames = new SortedDictionary<int, List<int>>();

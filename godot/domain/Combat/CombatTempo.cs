@@ -1,9 +1,5 @@
 namespace Inotia4.Domain.Combat;
 
-/// <summary>
-/// 普攻节奏。
-/// 攻速只调整普攻结束帧；出手帧和每帧时长不变，属性负数按读值夹到零。
-/// </summary>
 public static class CombatTempo
 {
     public static int AttackCycleFrames(int baseFrames, int attackSpeedRate, int strikeFrame)

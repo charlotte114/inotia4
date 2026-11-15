@@ -39,11 +39,9 @@ public static class UiShape
         "arrow-left", "arrow-left-glow", "arrow-right", "arrow-right-glow",
     ];
 
-    /// <summary>装备槽（与物品、菜单两处同一份契约）。</summary>
     private static readonly string[] EquipmentSlots =
         ["head", "hands", "back", "body", "feet", "main-hand", "off-hand", "neck", "ring", "accessory"];
 
-    /// <summary>六位十六进制颜色（<c>#rrggbb</c>）。</summary>
     private static readonly ShapeCheck RgbColor = (value, path) =>
     {
         Text(value, path);
@@ -65,7 +63,6 @@ public static class UiShape
 
     private static readonly ShapeCheck StoryInterfaceShape = BuildStoryInterface();
 
-    /// <summary>校验 <c>character-stats.json</c>：形状加经验表覆盖全部等级。</summary>
     public static void ValidateCharacterStats(JsonNode? root)
     {
         CharacterStatsShape(new ShapeValue(root), "characterStats");
@@ -81,13 +78,10 @@ public static class UiShape
                 "characterStats.experience", "仅满级可以没有下一级经验");
         }
 
-        // 装备数值的结构断言：词条范围、品级档位与生成区间在这里收口——
-        // 坏数值不拦住，掷装备词条时才会炸。
         if (stats["equipment"] is JsonObject equipment)
             foreach (var (_, numbers) in equipment)
             {
                 foreach (var key in new[] { "fixedOptions", "randomOptions" })
-                    // 条目可能是 null 或不是对象：跳过而不是当场崩，形状校验要给出「词条无效」。
                     if (numbers?[key] is JsonArray ranges)
                         foreach (var range in ranges.OfType<JsonObject>())
                         {
@@ -158,7 +152,6 @@ public static class UiShape
             }
     }
 
-    /// <summary>校验 <c>status-hud.json</c>：形状、素材分段、等级色降序与布局边界。</summary>
     public static void ValidateStatusHud(JsonNode? root)
     {
         StatusHudShape(new ShapeValue(root), "statusHud");
@@ -232,7 +225,6 @@ public static class UiShape
         }
     }
 
-    /// <summary>校验 <c>control-skin.json</c>：整份就是「部件 → 素材路径」。</summary>
     public static void ValidateControlSkin(JsonNode? root)
     {
         Record(AssetPath)(new ShapeValue(root), "controlSkin");
@@ -241,7 +233,6 @@ public static class UiShape
             Require(skin[part] is not null, "controlSkin", $"操作素材缺失 {part}");
     }
 
-    /// <summary>校验 <c>story-interface.json</c>：形状加初始面板的数值边界。</summary>
     public static void ValidateStoryInterface(JsonNode? root)
     {
         StoryInterfaceShape(new ShapeValue(root), "storyInterface");
@@ -253,10 +244,6 @@ public static class UiShape
             "storyInterface.player", "当前状态超过上限");
     }
 
-    /// <summary>
-    /// 校验 <c>menu-panels.json</c>：形状加几项条数断言（十个装备槽、十五个技能位、
-    /// 三列技能标题、十一个战斗属性标签）。
-    /// </summary>
     public static void ValidateMenuPanels(JsonNode? root)
     {
         MenuPanelsShape(new ShapeValue(root), "menuPanels");

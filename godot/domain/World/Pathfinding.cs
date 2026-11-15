@@ -1,9 +1,5 @@
 namespace Inotia4.Domain.World;
 
-/// <summary>
-/// 寻路栅格的边长（像素）。地图通行格是 16 像素，寻路再用 8 像素细分，
-/// 这样人能贴着墙角走，而不是只能走整格。
-/// </summary>
 public static class PathGrid
 {
     public const int Size = 8;
@@ -17,7 +13,6 @@ public interface IStandability
     bool CanStand(Vec2 point);
 }
 
-/// <summary>A* 需要的查询：边界、可站性、终点判定与距离估计。</summary>
 public interface IPathQuery
 {
     Rect Bounds { get; }
@@ -26,7 +21,6 @@ public interface IPathQuery
 
     bool IsGoal(Vec2 point);
 
-    /// <summary>到任意可接受终点的距离下界，单位像素。</summary>
     float Heuristic(Vec2 point);
 }
 
@@ -43,7 +37,6 @@ public sealed class PathResult
 
     public IReadOnlyList<Vec2> Path { get; init; } = Array.Empty<Vec2>();
 
-    /// <summary>本次取出的搜索节点数，包含已过期的队列项；不超过本次预算。</summary>
     public int Expanded { get; init; }
 }
 
@@ -94,7 +87,6 @@ public sealed class PathSearch
 
         _origin = new Node
         {
-            // 起点不在栅格上时用独立键，避免和某个格点撞键后误判「已走过」。
             Key = _aligned ? KeyOf(start) : "start",
             Point = start,
             Cost = 0f,
@@ -120,7 +112,6 @@ public sealed class PathSearch
             var current = Pop();
             expanded++;
 
-            // 同一个格子可能被压进队列多次，代价变大的那几项直接丢掉。
             if (current.Cost != _costs[current.Key]) continue;
 
             if (_query.IsGoal(current.Point))
@@ -168,7 +159,6 @@ public sealed class PathSearch
 
     private IEnumerable<Vec2> Neighbors(Node current)
     {
-        // 起点不在栅格上时，先跳到包围它的四个格点，之后才走常规八邻接。
         if (current.IsOrigin && !_aligned)
         {
             foreach (var column in Corners(_column))
@@ -260,7 +250,6 @@ public sealed class PathSearch
 
     private static bool IsWholeNumber(float value) => MathF.Abs(value - MathF.Round(value)) < 1e-6f;
 
-    /// <summary>取整规则：正数遇半进一（四舍五入），不用银行家舍入。</summary>
     private static int RoundHalfUp(float value) => (int)MathF.Floor(value + 0.5f);
 }
 
@@ -290,7 +279,6 @@ public static class Pathfinding
         return true;
     }
 
-    /// <summary>一次跑完的同步查询；走位请用 <see cref="PathSearch"/> 分帧推进。</summary>
     public static IReadOnlyList<Vec2>? Find(Vec2 start, IPathQuery query, int maxExpanded = int.MaxValue)
     {
         var result = new PathSearch(start, query).Step(maxExpanded);
@@ -298,9 +286,6 @@ public static class Pathfinding
     }
 }
 
-/// <summary>
-/// 走到某个点的标准查询：距终点一格以内、且中间没有墙，就算到达。
-/// </summary>
 public sealed class GoalQuery : IPathQuery
 {
     private readonly IStandability _world;

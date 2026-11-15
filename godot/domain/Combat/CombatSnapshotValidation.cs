@@ -19,18 +19,9 @@ public static class CombatSnapshotValidation
 {
     private static readonly string[] Facings = ["north", "south", "east", "west"];
 
-    /// <summary>
-    /// 校验世界快照里的战斗部分；不通过就抛 <see cref="InvalidOperationException"/>。
-    /// 调用方负责把它变成「读档失败」的提示——宁可拒绝读档，也别把半份脏状态铺进世界。
-    /// </summary>
-    /// <param name="state">刚反序列化出来的世界快照。</param>
-    /// <param name="enemyIds">内容目录里的敌人 id。</param>
-    /// <param name="partyIds">当前上阵的成员 id。</param>
-    /// <param name="playerId">主角的战斗身份。</param>
     public static void Validate(WorldSnapshotState state, IReadOnlySet<string> enemyIds,
         IReadOnlyCollection<string> partyIds, string playerId = "player")
     {
-        // 反序列化时 JSON 里的 null 会盖掉字段默认值，这里要自己兜住。
         if (state.Party is null) throw new InvalidOperationException("战斗快照结构无效：party 不是数组");
         if (state.Enemies is null) throw new InvalidOperationException("战斗快照结构无效：enemies 不是数组");
 
@@ -61,7 +52,6 @@ public static class CombatSnapshotValidation
                 throw new InvalidOperationException($"战斗敌人快照无效：{saved.Id} 的种类 {saved.EnemyId} 不在内容里");
             if (saved.X is { } x && !double.IsFinite(x) || saved.Y is { } y && !double.IsFinite(y))
                 throw new InvalidOperationException($"战斗敌人快照无效：{saved.Id} 的坐标不是有限数");
-            // 敌人的魔力账还没接（见报告 P2 第 16 条），快照里只有生命，就只校这一项。
             if (saved.Health is < 0)
                 throw new InvalidOperationException($"战斗敌人快照无效：{saved.Id} 的生命为负");
             if (saved.SummonRemainingMs is < 0)
@@ -100,7 +90,6 @@ public static class CombatSnapshotValidation
                 if (!friendly)
                     throw new InvalidOperationException($"友方召唤行为类型无效：{saved.Id} 不是友方召唤却带了召唤行为");
 
-                // 按种类推分工：地狱兵 → hell-soldier，兽伴 → beast，其余种类不接受召唤行为。
                 var role = saved.EnemyId switch
                 {
                     "enemy-hell-s-pawn-1" => FriendlySummonRole.HellSoldier,
@@ -163,14 +152,8 @@ public static class CombatSnapshotValidation
         }
     }
 
-    /// <summary>
-    /// 静止化：把「正在追、正在打」的现场
-    /// 全部压回待机，只留跨读档有意义的记忆。幂等，读档与检查点回退都可以过一遍。
-    /// </summary>
     public static void Stationaryize(WorldSnapshotState state)
     {
-        // 末尾这一步：锁定的目标不在场上（成员或敌人）就静默丢掉，
-        // 不拒整份快照——旧档、内容改版后的档都可能带着一个已经不存在的目标。
         if (state.FocusTargetId is { Length: > 0 } focus &&
             state.Party.All(saved => saved.Id != focus) && state.Enemies.All(saved => saved.Id != focus))
             state.FocusTargetId = null;
@@ -178,7 +161,6 @@ public static class CombatSnapshotValidation
         foreach (var saved in state.Party)
         {
             if (saved?.Ai is not { } ai) continue;
-            // 清掉路径、目的地、目的地目标与累计计时：这几项都是可变属性，就地清掉即可。
             ai.Path.Clear();
             ai.Destination = null;
             ai.DestinationTarget = null;

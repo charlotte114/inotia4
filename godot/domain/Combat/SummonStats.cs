@@ -3,9 +3,6 @@ using System.Text.Json.Serialization;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>
-/// 召唤物按主人等级派生的属性；未列出的属性沿用召唤物自身的数据。
-/// </summary>
 public sealed record SummonStats
 {
     public int MaxHealth { get; init; }
@@ -18,7 +15,6 @@ public sealed record SummonStats
 
     public int MagicResistance { get; init; }
 
-    /// <summary>五维取主人：私有动作的公式属性列与五维都按主人算，召唤物自己的五维是 0。</summary>
     public PrimaryAttributes? PrimaryAttributes { get; init; }
 }
 

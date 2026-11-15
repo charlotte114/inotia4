@@ -6,10 +6,8 @@ using System.Text.Json.Serialization;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>一名角色身上正在生效的增益或状态，供界面与存档用。</summary>
 public sealed class ActiveCondition
 {
-    /// <summary><c>buff</c> 或 <c>state</c>。</summary>
     public required string Kind { get; init; }
 
     public required string Id { get; init; }
@@ -22,14 +20,11 @@ public sealed class ActiveCondition
 
     public required int StackCount { get; init; }
 
-    /// <summary>状态所属的母增益；自然到时移除时为空。</summary>
     public string? OwnerBuff { get; init; }
 }
 
-/// <summary>持续特效的一帧：哪个增益、放哪个特效、年龄多少。</summary>
 public readonly record struct BuffLoopFrame(string Buff, string Effect, int FrameAge);
 
-/// <summary>一次周期脉冲：谁对谁、哪个增益的第几次、做什么。</summary>
 public sealed class PeriodicTick
 {
     public required string SourceId { get; init; }
@@ -43,13 +38,8 @@ public sealed class PeriodicTick
     public required BuffPeriodicEffect Effect { get; init; }
 }
 
-/// <summary>生命上限与魔力上限这一对，原版 <c>ResourceCapacities</c>。</summary>
 public readonly record struct ResourceCapacities(int MaxHealth, int MaxMana);
 
-/// <summary>
-/// 无敌开关的宿主。调试开关存在会话上，<see cref="CombatConditions"/> 只读取它；
-/// 没有宿主时退化为类内集合。开关刻意不进快照，因此不写存档。
-/// </summary>
 public interface IInvincibilityPort
 {
     bool Has(string actorId);
@@ -59,10 +49,6 @@ public interface IInvincibilityPort
     void Delete(string actorId);
 }
 
-/// <summary>
-/// 增益挂载／移除时给资源系统的一次回调：先取一份上限快照，再按增益的
-/// <c>onApply</c> 调整生命（状态生效时改一次血量上限或回复）。
-/// </summary>
 public interface IBuffResourcePort
 {
     ResourceCapacities CaptureResourceCapacities(string actorId);
@@ -70,14 +56,11 @@ public interface IBuffResourcePort
     void OnApply(string actorId, BattleBuffEffect effect, ResourceCapacities entry);
 }
 
-/// <summary>结算角色当前装备对属性的影响；缺省表示不检查副手，敌人与召唤物沿自身数据。</summary>
 public sealed class FighterEquipment
 {
-    /// <summary><c>null</c> 表示不检查；<c>false</c> 表示副手不是盾，盾挡直接清零。</summary>
     public bool? OffhandShield { get; init; }
 }
 
-/// <summary>临时属性的两种形态：定值（已经算完）或待执行的一次运算。</summary>
 public sealed class TemporaryAttribute
 {
     public int? Value { get; init; }
@@ -85,10 +68,6 @@ public sealed class TemporaryAttribute
     public CombatOperation? Operation { get; init; }
 }
 
-/// <summary>
-/// 角色身上挂着的一份增益。字段与原版 <c>StoredBuff</c> 一一对应；
-/// 时长与年龄是运行时状态，随快照往返。
-/// </summary>
 public sealed class StoredBuff
 {
     public required string Id { get; init; }
@@ -101,7 +80,6 @@ public sealed class StoredBuff
 
     public double NextTickMs { get; set; }
 
-    /// <summary>帧计时的年龄；不走帧计时的增益为 <c>null</c>。</summary>
     public int? NextFrameAge { get; set; }
 
     public required int Strength { get; init; }
@@ -111,7 +89,6 @@ public sealed class StoredBuff
     public required BattleBuffEffect Effect { get; init; }
 }
 
-/// <summary>角色身上挂着的一个状态。</summary>
 public sealed class StoredState
 {
     public required string Id { get; init; }
@@ -122,15 +99,11 @@ public sealed class StoredState
 
     public double RemainingMs { get; set; }
 
-    /// <summary>帧计时的最后有效步；毫秒计时的状态为 <c>null</c>。</summary>
     public BuffSimulationFrames? SimulationFrames { get; init; }
 
     public int? NextFrameAge { get; set; }
 }
 
-/// <summary>
-/// 状态与增益的快照。原版是四组「id → 记录数组」的元组；这里用字典表达（C# 的 Map 对应物）。
-/// </summary>
 public sealed class CombatConditionsState
 {
     public Dictionary<string, List<StoredBuff>> Buffs { get; init; } = [];
@@ -146,15 +119,8 @@ public sealed class CombatConditionsState
     public double SimulationFrameRemainderMs { get; init; }
 }
 
-/// <summary>
-/// 状态与增益容器。逐条对应原版的 <c>CombatConditions</c>。
-///
-/// 这里只负责「挂着什么、还剩多久、属性怎么算」；周期脉冲的伤害／治疗由调用方通过回调收到
-/// （原版 <c>update(deltaMs, onTick)</c> 也是这样），换算成命令是 <see cref="CombatPeriodic"/> 的事。
-/// </summary>
 public sealed class CombatConditions
 {
-    /// <summary>一个角色最多同时挂多少个状态节点（全场合计）。</summary>
     public const int MaxStateNodes = 128;
 
     private const string MaxHealth = "maxHealth";
@@ -382,7 +348,6 @@ public sealed class CombatConditions
                 ApplyState(actorId, state, effect.DurationMs, sourceId);
             }
 
-            // 初始化拒绝仍会将已有同名节点关联给当前 Buff，保留它的来源和年龄。
             var current = _states.GetValueOrDefault(actorId)?.GetValueOrDefault(state);
             if (current is not null) current.OwnerBuff = id;
         }
@@ -432,7 +397,6 @@ public sealed class CombatConditions
         return true;
     }
 
-    /// <summary>显式解除当前节点时一并移除它的母增益；自然到期只删节点。</summary>
     public void RemoveState(string actorId, string id, string? sourceId = null)
     {
         var state = _states.GetValueOrDefault(actorId)?.GetValueOrDefault(id);
@@ -448,7 +412,6 @@ public sealed class CombatConditions
         InvalidateStateAttributes(actorId, id);
     }
 
-    /// <summary>推进一次时钟：帧计时按逻辑帧边界走，毫秒计时按本次调用的时长走。</summary>
     public void Update(double deltaMs, Action<PeriodicTick>? onTick = null)
     {
         if (double.IsNaN(deltaMs) || double.IsInfinity(deltaMs) || deltaMs <= 0) return;
@@ -456,7 +419,6 @@ public sealed class CombatConditions
         var statesAtStart = StateEntries().Where(entry => entry.State.SimulationFrames is null).ToList();
         var buffsAtStart = BuffEntries().Where(entry => entry.Buff.Effect.SimulationFrames is null).ToList();
 
-        // 帧计时先按每个边界推进；毫秒计时仍只推进本次调用开始时存在的节点。
         AdvanceSimulationFrames(deltaMs, onTick);
 
         foreach (var (actorId, own, buff) in buffsAtStart)
@@ -661,7 +623,6 @@ public sealed class CombatConditions
     public bool HasBuff(string actorId, string id) =>
         _buffs.GetValueOrDefault(actorId)?.ContainsKey(id) == true;
 
-    /// <summary>只读取当前生效的来源，副本与内部 Buff 的属性及寿命互不影响。</summary>
     public IReadOnlyList<BuffReaction> BuffReactions(string actorId) =>
         _buffs.TryGetValue(actorId, out var own)
             ? CopySnapshot(own.Values.Reverse().SelectMany(buff => buff.Effect.Reactions ?? []).ToList())
@@ -691,10 +652,8 @@ public sealed class CombatConditions
             JsonSerializer.Serialize(writer, value, value.GetType(), options);
     }
 
-    /// <summary>当前应当播放的持续特效（按增益的 <c>loopEffects</c> 与帧龄挑）。</summary>
     public IReadOnlyList<BuffLoopFrame> BuffLoopFrames(string actorId)
     {
-        // 绝大多数角色没有持续特效；别为每帧的每个角色分配临时数组。
         if (_buffs.GetValueOrDefault(actorId) is not { Count: > 0 } own) return [];
 
         var frames = new List<BuffLoopFrame>();
@@ -718,18 +677,14 @@ public sealed class CombatConditions
 
     public bool CanTarget(string actorId, bool hostile = true) => Capabilities(actorId, hostile).CanTarget;
 
-    /// <summary>原版状态 14（damage-immune）的整单元门槛：敌对单元在 <c>ProcessActUnit</c> 入口直接失败。</summary>
     public bool CanReceiveDamage(string actorId) => Capabilities(actorId).CanReceiveDamage;
 
-    /// <summary>HP 伤害门：GM 调试无敌与状态 14 都挡伤害；状态、增益等非伤害效果不受 GM 无敌影响。</summary>
     public bool CanLoseHealth(string actorId) => !IsInvincible(actorId) && CanReceiveDamage(actorId);
 
-    /// <summary>MP 扣除门：GM 调试无敌期间技能费用与吸蓝都不扣 MP。</summary>
     public bool LosesMana(string actorId) => !IsInvincible(actorId);
 
     public bool CanAutoApproach(string actorId) => Capabilities(actorId).CanAutoApproach;
 
-    /// <summary>睡眠和眩晕都阻止主动动作。</summary>
     public bool CannotAct(string actorId) => !CanAct(actorId);
 
     public IReadOnlyList<ActiveCondition> Snapshot(string actorId)
@@ -763,7 +718,6 @@ public sealed class CombatConditions
         return result;
     }
 
-    /// <summary>该角色身上某条增益的总寿命上限（帧）。没挂这条增益、或它不走帧计时时返回 <c>null</c>。</summary>
     public int? BuffLifetimeFrames(string actorId, string id) =>
         _buffs.GetValueOrDefault(actorId)?.GetValueOrDefault(id)?.Effect.SimulationFrames?.LastActiveFrame;
 
@@ -771,17 +725,12 @@ public sealed class CombatConditions
     {
         if (_buffs.GetValueOrDefault(actorId) is not { Count: > 0 } buffs) return null;
 
-        // 等价于 reverse().find：后加上的 buff 优先。
         IReadOnlyList<BuffColor>? found = null;
         foreach (var buff in buffs.Values)
             if (buff.Effect.AppearanceColors is { Count: > 0 } colors) found = colors;
         return found;
     }
 
-    /// <summary>
-    /// 一条属性的当前值：临时属性优先，然后被动、增益修正（按叠层放大操作数），
-    /// 最后才是那条「待执行一次」的临时运算（原版 <c>attribute</c>）。
-    /// </summary>
     public int Attribute(string actorId, string id, int baseValue,
         IReadOnlyList<AttributeModifier>? passives = null)
     {
@@ -817,7 +766,6 @@ public sealed class CombatConditions
         return value;
     }
 
-    /// <summary>叠层先把操作数放大，再执行一次运算；百分比不会逐层连乘。</summary>
     private static CombatOperation StackOperation(CombatOperation operation, int stackCount) => operation.Kind switch
     {
         "keep" => operation,
@@ -834,17 +782,12 @@ public sealed class CombatConditions
         _ => throw new ArgumentOutOfRangeException(nameof(operation), $"未知的运算类型：{operation.Kind}"),
     };
 
-    /// <summary>逐段斜坡已经叠过的段数：年龄 0 就叠第一段，之后每过一个间隔再叠一段。</summary>
     private int AttributeRampSteps(StoredBuff buff, int intervalFrames)
     {
         var frameAge = buff.NextFrameAge ?? (int)Math.Floor(buff.ElapsedMs / CombatClock.LogicFrameMs);
         return frameAge / intervalFrames + 1;
     }
 
-    /// <summary>
-    /// 把基础战斗视图按当前状态与增益重算一遍（原版 <c>fighter</c>，即 GetAttr20 的产物）。
-    /// 之后命中结算只读结果。
-    /// </summary>
     public Fighter FighterView(string actorId, Fighter baseValue,
         IReadOnlyList<AttributeModifier>? passives = null, FighterEquipment? equipment = null)
     {
@@ -892,7 +835,6 @@ public sealed class CombatConditions
             EvasionBase = Value("evasionBase", baseValue.EvasionBase),
             WeaponBlock = Value("weaponBlock", baseValue.WeaponBlock),
             MaxHealth = Value("maxHealth", baseValue.MaxHealth),
-            // 原版 GetAttr20 在实际副手不是盾时把盾挡直接清零：技能与增益都加不出虚拟盾。
             ShieldBlock = equipment?.OffhandShield == false ? 0 : Value("shieldBlock", baseValue.ShieldBlock),
         };
     }

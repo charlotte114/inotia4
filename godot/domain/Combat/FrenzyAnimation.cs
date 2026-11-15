@@ -5,10 +5,6 @@ using System.Text.Json.Serialization;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>
-/// 每名角色首次触发狂气后记住那次用到的动画长度；换装会更新已找到的长度，
-/// 缺少动画时保留上一次的长度。
-/// </summary>
 public sealed class FrenzyAnimationMemory
 {
     private readonly Dictionary<string, int> _frames = [];
@@ -21,7 +17,6 @@ public sealed class FrenzyAnimationMemory
         return frames;
     }
 
-    /// <summary>换装：只更新已经记过的角色，且新装备确实有动画帧时才改。</summary>
     public void UpdateEquipment(string actorId, int? animationFrames)
     {
         if (_frames.ContainsKey(actorId) && animationFrames is not null)
@@ -56,7 +51,6 @@ public sealed class FrenzyAnimationEntry
     public required int Frames { get; init; }
 }
 
-/// <summary>读写成那个二元组数组形状。</summary>
 public sealed class FrenzyAnimationStateConverter : JsonConverter<FrenzyAnimationState>
 {
     public override FrenzyAnimationState Read(ref Utf8JsonReader reader, Type typeToConvert,

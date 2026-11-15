@@ -8,20 +8,12 @@ using Inotia4.Scenes;
 
 namespace Inotia4.Rendering;
 
-/// <summary>
-/// 命中反馈的画面部分：
-/// 把选好的素材（数字、冲击、暴击光环与爆闪）画出来，并按需震屏。
-///
-/// 分工是固定的——「打中一下该画什么」由域层 <see cref="CombatFeedback"/> 判定，
-/// 这里只管建节点、推进帧、收尾。反馈由地图持有：动作结束或被打断都不会提前销毁已经出现的数字。
-/// </summary>
 public sealed class CombatFeedbackView(
     Node2D root,
     Func<BattleContent> catalog,
     TextureLease textures,
     Camera2D camera)
 {
-    /// <summary>数字槽位数：同屏最多 32 位数字，满了复用进度最大的那一槽。</summary>
     private const int DigitSlots = 32;
 
     private readonly EffectSprite?[] _digits = new EffectSprite?[DigitSlots];
@@ -30,10 +22,8 @@ public sealed class CombatFeedbackView(
     private Tween? _shake;
     private Vector2 _shakeBase;
 
-    /// <summary>已经画出的伤害数字位数（自检用：证明反馈真的落到了画面上）。</summary>
     public int DrawnDigits { get; private set; }
 
-    /// <summary>画一下命中：冲击、数字、震屏，先后次序不要换。</summary>
     public void Show(CombatHitFeedback feedback, ActorNode target, CombatFeedbackSelection selection,
         FeedbackPlan plan)
     {
@@ -42,10 +32,6 @@ public sealed class CombatFeedbackView(
         if (plan.Shake) StartShake();
     }
 
-    /// <summary>
-    /// 一处冲击。跟随受击者的挂在它身上（锚点取角色的 <c>effectAnchor</c>），
-    /// 不跟随的按世界坐标压在最上层（跟随与否决定挂在谁身上）。
-    /// </summary>
     private void DrawImpact(FeedbackImpact impact, ActorNode target)
     {
         var clip = catalog().EffectClip(impact.Name, "default");
@@ -73,11 +59,6 @@ public sealed class CombatFeedbackView(
         Track(sprite);
     }
 
-    /// <summary>
-    /// 伤害数字：逐位建一个特效节点，按 <see cref="CombatFeedback.DamageDigits"/> 给的落点偏移排布、
-    /// 按 <see cref="CombatFeedback.DigitSequence"/> 展开帧序列。素材按「数字字符」取片段
-    /// （数字素材的片段键是 <c>0</c>…<c>9</c>，不是朝向）。
-    /// </summary>
     private void DrawDigits(HitResult hit, string effect, ActorNode target)
     {
         foreach (var spec in CombatFeedback.DamageDigits(hit.Damage, hit.Kind == HitKind.Miss))
@@ -114,10 +95,6 @@ public sealed class CombatFeedbackView(
         }
     }
 
-    /// <summary>
-    /// 每个数字槽的进度，交给 <see cref="CombatFeedback.ReusableDigit"/> 挑复用对象：
-    /// 空槽与「还没过延迟」的都记 -1（尚未开始的数字不参与替换）。
-    /// </summary>
     private int[] Progress()
     {
         var progress = new int[DigitSlots];
@@ -127,10 +104,6 @@ public sealed class CombatFeedbackView(
         return progress;
     }
 
-    /// <summary>
-    /// 暴击震屏：按 <c>shakeOffsets</c> 逐段（每段 60 毫秒）把镜头偏移推一遍，收尾还原。
-    /// 直接动 <see cref="Camera2D.Offset"/>，不碰相机跟随逻辑。
-    /// </summary>
     public void StartShake()
     {
         var offsets = catalog().Feedback?.ShakeOffsets;
@@ -151,7 +124,6 @@ public sealed class CombatFeedbackView(
 
     private bool _paused;
 
-    /// <summary>世界被菜单遮住时保留震屏进度，恢复操作后继续。</summary>
     public void SetPaused(bool paused)
     {
         if (_paused == paused) return;
@@ -161,10 +133,8 @@ public sealed class CombatFeedbackView(
         else shake.Play();
     }
 
-    /// <summary>停掉震屏并还原镜头偏移；切图与销毁时调用。</summary>
     public void CancelShake()
     {
-        // 先摘引用再 Kill：收尾回调本身也会走到这里，避免对自己的 tween 重入。
         if (_shake is { } shake)
         {
             _shake = null;
@@ -174,7 +144,6 @@ public sealed class CombatFeedbackView(
         camera.Offset = _shakeBase;
     }
 
-    /// <summary>撤掉全部反馈节点（切图、回标题）。</summary>
     public void Clear()
     {
         CancelShake();

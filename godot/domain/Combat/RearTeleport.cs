@@ -2,20 +2,12 @@ using Inotia4.Domain.World;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>
-/// 背后瞬移的落点搜索（原版，整文件）。
-/// 依次寻找背后、两侧和正面的可达位置。
-///
-/// 类名带 <c>Rules</c> 后缀：内容里的 <see cref="RearTeleport"/>（技能动作的 <c>rearTeleport</c> 段）
-/// 已经占用了原名。
-/// </summary>
 public static class RearTeleportRules
 {
     private const int GridSize = 8;
 
     private const int Gap = 8;
 
-    /// <summary>四向的固定顺序：南、西、北、东。顺序变了落点就跟着变。</summary>
     private static readonly string[] Directions = ["south", "west", "north", "east"];
 
     public static Vec2? Plan(
@@ -58,7 +50,6 @@ public static class RearTeleportRules
                 _ => new Vec2(region.Right, target.Position.Y),
             };
 
-            // 原版纵向只试首选格；横向在首选行按朝向逐格检查。
             var firstColumn = Math.Max(
                 (int)MathF.Floor((mapBounds?.X ?? 0f) / GridSize),
                 (int)MathF.Floor(region.Left / GridSize));

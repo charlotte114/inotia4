@@ -4,17 +4,8 @@ using Inotia4.Domain.Content;
 
 namespace Inotia4.Ui;
 
-/// <summary>
-/// 剧情跳过按钮。右上角一枚 136×62 的图钮
-/// （素材取自 <c>control-skin.json</c> 的 <c>skip</c>／<c>skip-pressed</c>，按下图走叠加混合），
-/// 点一下让这段对白整段走完。
-/// </summary>
 public partial class SkipButton : Control
 {
-    /// <summary>
-    /// 原版落在 800×480 逻辑稿的 (right-168, 16, 136, 62)。Godot 视口 960×640 是同一张稿的
-    /// 1.2 倍，尺寸与边距一起放大，保持右上角的相对位置与视觉比例。
-    /// </summary>
     private const float Art = 1.2f;
     private const float Width = 136f * Art;
     private const float Height = 62f * Art;
@@ -36,7 +27,6 @@ public partial class SkipButton : Control
         OffsetBottom = TopMargin + Height;
     }
 
-    /// <summary>装素材并接好点击。图缺失时按钮仍然可点，命中区与位置照旧。</summary>
     public void Setup(ControlSkinCatalog? skin, Func<string, Texture2D?> texture)
     {
         PanelGfx.Image(texture, skin?.Asset("skip"), 0f, 0f, Width, Height, this);
@@ -61,7 +51,6 @@ public partial class SkipButton : Control
         _hit.MouseExited += () => { if (_highlight is not null) _highlight.Visible = false; };
         _hit.Pressed += () =>
         {
-            // 按下先发界面选中音，再交给导演跳过。
             PanelGfx.Select();
             Pressed?.Invoke();
         };

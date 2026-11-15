@@ -6,34 +6,16 @@ using Inotia4.Domain.Content;
 
 namespace Inotia4.Rendering;
 
-/// <summary>合成出来的一条外观片段：贴图与片段定义。</summary>
 public sealed record ComposedClip(Texture2D Texture, string TextureKey, ActorClip Clip);
 
-/// <summary>
-/// 把换装部件逐帧贴成一条外观片带：每个动作一段，圆整成一行帧。
-///
-/// 做法是先把每个部件贴到同一张画布上，再把这一串画布当成人物片段的贴图。
-/// 这里没有运行时画布，就在 CPU 上合成：先按部件角点算包围盒，
-/// 再逐像素反变换取样（最近邻，与像素画素材该有的纹理过滤一致）。
-///
-/// 变换次序：先平移到部件位置、再旋转、最后缩放；
-/// 部件按自己的锚点（<c>anchorX</c>／<c>anchorY</c>）对齐，而不是按贴图中心。
-/// </summary>
 public static class CostumeComposer
 {
-    /// <summary>
-    /// 只算一个动作的形状：帧宽高、帧数、锚点。不碰任何像素。
-    ///
-    /// 一套外观有五十来段，进图那一刻真正画得出来的只有待机与行走；其余（攻击、各类技能）
-    /// 完全可以等第一次播到再合，那时一段只要 3–7 ms。像素那半在 <see cref="Render"/>。
-    /// </summary>
     public static ActorClip? Measure(WardrobeCatalog catalog, CostumeRecipe recipe, string poseId, string textureKey)
     {
         var fit = Fit(catalog, recipe, poseId);
         return fit is null ? null : BuildClip(fit, textureKey);
     }
 
-    /// <summary>按形状合成像素，返回整条片带贴图（帧序与人物片段定义一致）。</summary>
     public static Texture2D? Render(WardrobeCatalog catalog, CostumeRecipe recipe, string poseId,
         string textureKey, Func<string, Image?> atlas)
     {
@@ -42,10 +24,6 @@ public static class CostumeComposer
         return ImageTexture.CreateFromImage(Strip(catalog, recipe, fit, atlas));
     }
 
-    /// <summary>
-    /// 合成一个动作：形状加像素一次做完。<paramref name="atlas"/> 按图集键取原始像素（键是
-    /// <c>wardrobe.textures</c> 里的 key），取不到就跳过这个部件。
-    /// </summary>
     public static ComposedClip? Compose(WardrobeCatalog catalog, CostumeRecipe recipe, string poseId,
         Func<string, Image?> atlas, string textureKey)
     {
@@ -55,11 +33,9 @@ public static class CostumeComposer
             textureKey, BuildClip(fit, textureKey));
     }
 
-    /// <summary>一个姿态的形状：帧宽高、帧数、包围盒左上角，以及姿态本身（速率与镜像还在里面）。</summary>
     private sealed record PoseFit(int FrameWidth, int FrameHeight, int FrameCount, float Left, float Top,
         CostumePose Pose);
 
-    /// <summary>部件取材：按配方里这个部位选的变体，取到对应的部件贴图。</summary>
     private static CostumePiece? Source(WardrobeCatalog catalog, CostumeRecipe recipe, CostumePart part)
     {
         if (!recipe.Variants.TryGetValue(part.Part, out var variant)) return null;
@@ -70,7 +46,6 @@ public static class CostumeComposer
         return catalog.Sprites.GetValueOrDefault(key);
     }
 
-    /// <summary>一、包围盒：所有帧的所有部件角点映射后的最小矩形。</summary>
     private static PoseFit? Fit(WardrobeCatalog catalog, CostumeRecipe recipe, string poseId)
     {
         if (!catalog.Poses.TryGetValue(poseId, out var pose)) return null;
@@ -96,8 +71,6 @@ public static class CostumeComposer
 
         var left = MathF.Floor(Min(points, p => p.X)) - 1f;
         var top = MathF.Floor(Min(points, p => p.Y)) - 1f;
-        // 宽高按 `ceil(max) - left + 1` 算：包围盒右／下边也算进一列一行（多出的那一列通常是空的，
-        // 但公式少算这一格会让片带比原始素材窄一号，锚点比例跟着偏）。
         var width = MathF.Ceiling(Max(points, p => p.X)) - left + 1f;
         var height = MathF.Ceiling(Max(points, p => p.Y)) - top + 1f;
         if (width <= 0f || height <= 0f) return null;
@@ -108,7 +81,6 @@ public static class CostumeComposer
         return new PoseFit((int)width, (int)height, frameCount, left, top, pose);
     }
 
-    /// <summary>二、逐帧合成，再横向排成一条片带（帧序与人物片段定义一致）。</summary>
     private static Image Strip(WardrobeCatalog catalog, CostumeRecipe recipe, PoseFit fit,
         Func<string, Image?> atlas)
     {
@@ -141,7 +113,6 @@ public static class CostumeComposer
                 Stamp(frame, frameWidth, frameHeight, pixels, piece, part, left, top);
             }
 
-            // 把这一帧搬到片带上的第 index 格。
             for (var y = 0; y < frameHeight; y++)
             {
                 var source = y * frameWidth * 4;
@@ -169,7 +140,6 @@ public static class CostumeComposer
         Layers = [new ActorClipLayer { Key = textureKey, File = string.Empty, Blend = "normal" }],
     };
 
-    /// <summary>部件的四个角（部件自己的像素坐标）。</summary>
     private static (float X, float Y)[] Corners(CostumePiece piece) =>
     [
         (0f, 0f),
@@ -192,10 +162,6 @@ public static class CostumeComposer
         return value;
     }
 
-    /// <summary>
-    /// 把一个部件盖到帧上。逐像素反变换取样：
-    /// 画面坐标 → 部件像素坐标，再用最近邻取原图（像素画，不做平滑）。
-    /// </summary>
     private static void Stamp(byte[] frame, int frameWidth, int frameHeight, AtlasPixels atlas,
         CostumePiece piece, CostumePart part, float left, float top)
     {
@@ -207,7 +173,6 @@ public static class CostumeComposer
         if (MathF.Abs(scaleX) < 0.0001f || MathF.Abs(scaleY) < 0.0001f) return;
         if (part.Alpha <= 0f) return;
 
-        // 目标范围：部件四角映射到画面坐标后的最小矩形。
         var minX = float.MaxValue;
         var minY = float.MaxValue;
         var maxX = float.MinValue;
@@ -233,7 +198,6 @@ public static class CostumeComposer
         for (var dy = y0; dy <= y1; dy++)
         for (var dx = x0; dx <= x1; dx++)
         {
-            // 反变换：画面坐标 → 部件像素坐标。
             var fx = dx + left - part.X;
             var fy = dy + top - part.Y;
             var u = (fx * cos + fy * sin) / scaleX;
@@ -246,7 +210,6 @@ public static class CostumeComposer
             alpha *= part.Alpha;
             if (alpha <= 0f) continue;
 
-            // source-over 合成。
             var index = (dy * frameWidth + dx) * 4;
             var destinationAlpha = frame[index + 3] / 255f;
             var outAlpha = alpha + destinationAlpha * (1f - alpha);
@@ -259,14 +222,12 @@ public static class CostumeComposer
         }
     }
 
-    /// <summary>source-over 之后每个通道的取值。</summary>
     private static byte Mix(float destination, float source, float alpha, float destinationAlpha, float outAlpha)
     {
         var value = (source * alpha + destination * destinationAlpha * (1f - alpha)) / outAlpha;
         return (byte)Math.Clamp((int)MathF.Round(value * 255f), 0, 255);
     }
 
-    /// <summary>图集的原始像素（只读）。</summary>
     private sealed record AtlasPixels(byte[] Data, int Width, int Height)
     {
         /// <summary>
@@ -280,7 +241,6 @@ public static class CostumeComposer
         /// </summary>
         public float Sample(float x, float y, out float r, out float g, out float b)
         {
-            // 传进来的是像素索引坐标（整数即格子中心），最近邻就是四舍五入。
             var sx = (int)MathF.Floor(x + 0.5f);
             var sy = (int)MathF.Floor(y + 0.5f);
 

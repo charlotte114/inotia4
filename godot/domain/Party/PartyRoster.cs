@@ -5,10 +5,6 @@ using Inotia4.Domain.Content;
 
 namespace Inotia4.Domain.Party;
 
-/// <summary>
-/// 一个可招募伙伴的定义。字段名与
-/// <c>public/content/companions.json</c> 的 <c>definitions</c> 一致。
-/// </summary>
 public sealed class CompanionDefinition
 {
     [JsonPropertyName("id")] public string Id { get; init; } = string.Empty;
@@ -21,59 +17,46 @@ public sealed class CompanionDefinition
 
     [JsonPropertyName("elite")] public bool Elite { get; init; }
 
-    /// <summary><c>mercenary</c>／<c>story</c>；缺省按佣兵处理。</summary>
     [JsonPropertyName("source")] public string? Source { get; init; }
 
     [JsonPropertyName("quality")] public int? Quality { get; init; }
 
-    /// <summary>徽章招募的候选池按它过滤；<c>false</c> 表示只能由剧情入队。</summary>
     [JsonPropertyName("recruitable")] public bool? Recruitable { get; init; }
 
     [JsonPropertyName("fixedSkills")] public string[] FixedSkills { get; init; } = [];
 
     [JsonPropertyName("defaultShield")] public bool DefaultShield { get; init; }
 
-    /// <summary>佣兵或剧情伙伴。缺省是佣兵。</summary>
     public string SourceOrDefault => Source ?? "mercenary";
 }
 
-/// <summary>
-/// 伙伴表：
-/// 定义、逐级成长五维（1–105 级）、生成规则、佣兵团技能、自动施法类别。
-/// </summary>
 public sealed class CompanionCatalog
 {
     [JsonPropertyName("definitions")] public Dictionary<string, CompanionDefinition> Definitions { get; init; } = new();
 
-    /// <summary>职业 → 1 级到 105 级的五维。索引即「等级 − 1」。</summary>
     [JsonPropertyName("growth")] public Dictionary<string, PrimaryAttributes[]> Growth { get; init; } = new();
 
     [JsonPropertyName("generation")] public CompanionGenerationRules Generation { get; init; } = new();
 
     [JsonPropertyName("groupSkills")] public Dictionary<string, CompanionGroupSkill> GroupSkills { get; init; } = new();
 
-    /// <summary>技能 id → 自动施法的类别（<c>chance</c>／<c>combat-chance</c>／<c>heal</c>／<c>ally-combat</c>／<c>emergency-heal</c>）。</summary>
     [JsonPropertyName("autoSkills")] public Dictionary<string, CompanionAutoSkill> AutoSkills { get; init; } = new();
 
-    /// <summary>某门技能对伙伴的自动施法类别；不在表里返回 <c>null</c>。</summary>
     public string? AutoSkillKind(string skillId) =>
         AutoSkills.TryGetValue(skillId, out var entry) ? entry.Kind : null;
 }
 
-/// <summary>一条自动施法配置。</summary>
 public sealed class CompanionAutoSkill
 {
     [JsonPropertyName("kind")] public string Kind { get; init; } = string.Empty;
 }
 
-/// <summary>一位伙伴的只读快照，界面与战斗读它；改队伍走成员对象，这里只读。</summary>
 public sealed class CompanionSnapshot
 {
     public required string Id { get; init; }
 
     public required string DefinitionId { get; init; }
 
-    /// <summary>在十八格佣兵名册里的位置；不在名册（剧情伙伴）为 <c>null</c>。</summary>
     public int? RosterSlot { get; init; }
 
     public Dictionary<string, int> SkillLevels { get; init; } = new();
@@ -107,7 +90,6 @@ public sealed class CompanionSnapshot
     public int NextLevelExperience { get; init; }
 }
 
-/// <summary>一位伙伴的存档快照。</summary>
 public sealed class CompanionState
 {
     public required string Id { get; set; }
@@ -128,7 +110,6 @@ public sealed class CompanionState
 
     public SkillConfigurationState Skills { get; set; } = new();
 
-    /// <summary>战斗期的生命／魔法上限覆盖；<c>null</c> 表示用面板值。</summary>
     [System.Text.Json.Serialization.JsonConverter(typeof(ResourceLimitsConverter))]
     public (int MaxHealth, int MaxMana)? CombatResourceLimits { get; set; }
 
@@ -153,15 +134,12 @@ public sealed class CompanionState
     };
 }
 
-/// <summary>整支队伍的存档快照。</summary>
 public sealed class PartyState
 {
     public List<CompanionState> Members { get; set; } = [];
 
-    /// <summary>十八格佣兵名册。</summary>
     public List<string?> RosterSlots { get; set; } = [];
 
-    /// <summary>两个上阵位。</summary>
     public List<string?> Slots { get; set; } = [];
 
     public string Selected { get; set; } = "player";
@@ -189,12 +167,6 @@ public sealed class PartyState
     }
 }
 
-/// <summary>
-/// 一位伙伴：等级、生命魔法、经验、技能成长、佣兵团技能与背包里的装备。
-///
-/// 面板按「背包版本 + 等级」缓存：战斗每个逻辑帧会多次读面板
-/// （技能频率、HP/MP 上限），只在等级或背包实例变化时重算。
-/// </summary>
 public sealed class CompanionMember
 {
     private readonly CharacterStatsCatalog _stats;
@@ -257,7 +229,6 @@ public sealed class CompanionMember
 
     public Bag Bag { get; }
 
-    /// <summary>AI 自动施法频率：技能 id → 0..2。</summary>
     public Dictionary<string, int> AiFrequency => _aiFrequency;
 
     public int Counterattack { get; set; } = 2;
@@ -266,7 +237,6 @@ public sealed class CompanionMember
 
     public int Level => _currentLevel;
 
-    /// <summary>当前面板：职业基础五维 + 成长五维 + 装备。</summary>
     public CharacterPanel Panel
     {
         get
@@ -306,7 +276,6 @@ public sealed class CompanionMember
         }
     }
 
-    /// <summary>等级 + 生命/魔法/经验；上限优先取战斗期覆盖值。</summary>
     public PlayerVitals Player
     {
         get
@@ -381,7 +350,6 @@ public sealed class CompanionMember
         _changed();
     }
 
-    /// <summary>给经验，返回升了几级。升级时技能等级跟着涨，活着就回满资源。</summary>
     public int AddExperience(int amount)
     {
         if (amount < 0) throw new ArgumentException("经验奖励无效");
@@ -391,7 +359,6 @@ public sealed class CompanionMember
         var levels = 0;
         while (_currentLevel < _stats.MaxLevel)
         {
-            // 经验表缺项就当升不动（表完整时不会发生，脏内容兜底）。
             var needed = _stats.ExperienceToNext(_currentLevel);
             if (needed is null) break;
             if (_currentExperience < needed) break;
@@ -480,15 +447,8 @@ public sealed class CompanionMember
     }
 }
 
-/// <summary>
-/// 主角一人、最多两名上阵伙伴、再加十八格佣兵名册。
-///
-/// 「上阵」只改操控归属与站位，候补成员照样吃经验、照样提供佣兵团技能——
-/// 别按「没上阵就没效果」去改。
-/// </summary>
 public sealed class PartyRoster
 {
-    /// <summary>佣兵名册的格数。</summary>
     public const int MercenarySlotCount = 18;
 
     private readonly CharacterStatsCatalog _stats;
@@ -501,10 +461,6 @@ public sealed class PartyRoster
 
     private readonly Action<string, string>? _onRecruited;
 
-    /// <summary>
-    /// 招募要在会话事务里跑：中途失败时把整份会话（背包、名册、金币）回滚。
-    /// 没有事务时直接执行。
-    /// </summary>
     private readonly Action<Action>? _transaction;
 
     private readonly Dictionary<string, CompanionMember> _owned = [];
@@ -542,10 +498,8 @@ public sealed class PartyRoster
 
     public int HeroCounterattack { get; set; } = 2;
 
-    /// <summary>当前操控的角色 id。</summary>
     public string ControlledId => _selected;
 
-    /// <summary>上阵名单，主角永远在第一位。</summary>
     public List<string> ActiveIds
     {
         get
@@ -596,7 +550,6 @@ public sealed class PartyRoster
     public bool Alive(string id) =>
         id == "player" ? Hero.Player.Health > 0 : _owned.GetValueOrDefault(id)?.Alive ?? false;
 
-    /// <summary>整支队伍的只读快照：上阵、存活、名册、候补、操控者与每位成员的数值。</summary>
     public PartySnapshot Snapshot()
     {
         var active = ActiveIds;
@@ -636,7 +589,6 @@ public sealed class PartyRoster
             throw;
         }
 
-        // 初始装备可能改掉生命上限；新入队的人按满资源上场。
         member.Recover();
         _owned[id] = member;
 
@@ -655,10 +607,6 @@ public sealed class PartyRoster
         return member;
     }
 
-    /// <summary>
-    /// 用招募徽章招一名佣兵。掷骰全走 <paramref name="random"/>，失败时背包与名册都不动
-    /// （调用方传进来的会话事务会把整笔回滚）。
-    /// </summary>
     public (CompanionMember Member, ItemResult Result) Recruit(string itemInstanceId, Func<double>? random = null)
     {
         var roll = random ?? Random.Shared.NextDouble;
@@ -693,8 +641,6 @@ public sealed class PartyRoster
         }
 
         var quality = CompanionProgression.WeightedIndex(random, weights);
-        // 招募池只收**显式标了品质**的定义：没标品质的定义不进任何池，而不是按普通品质
-        // 顶上——万一内容漏标，宁可报「招募角色数据缺失」也不要混进普通池。
         var pool = Catalog.Definitions.Values
             .Where(definition => definition.SourceOrDefault == "mercenary" &&
                                  definition.Quality == quality &&
@@ -723,10 +669,6 @@ public sealed class PartyRoster
         return (member, result);
     }
 
-    /// <summary>
-    /// 旅馆休息：全队（上阵与候补）回满血魔，清掉战斗限时资源。
-    /// 返回回满的人数（不含本来就满的）。
-    /// </summary>
     public int RestAll()
     {
         var touched = 0;
@@ -747,10 +689,6 @@ public sealed class PartyRoster
         return touched;
     }
 
-    /// <summary>
-    /// 灵魂治疗师：把倒下的上阵队员按 <paramref name="percent"/> 拉起来（主角与伙伴都算）。
-    /// 返回复活的人数；没有倒下的就是 0。
-    /// </summary>
     public int ReviveFallen(int percent)
     {
         var ratio = Math.Clamp(percent, 1, 100) / 100.0;
@@ -779,7 +717,6 @@ public sealed class PartyRoster
         return revived;
     }
 
-    /// <summary>复活道具。复活圣文只能在全队阵亡时用；普通卷轴回 10%，改良卷轴回满。</summary>
     public ItemResult Revive(string id, string itemInstanceId)
     {
         var entry = Bag.Get(itemInstanceId);
@@ -890,7 +827,6 @@ public sealed class PartyRoster
         return true;
     }
 
-    /// <summary>放逐佣兵：只能放逐佣兵，且要先移出队伍。</summary>
     public void Dismiss(string id)
     {
         var member = _owned.GetValueOrDefault(id);
@@ -910,7 +846,6 @@ public sealed class PartyRoster
         _changed();
     }
 
-    /// <summary>把伙伴放到第 <paramref name="slot"/> 个上阵位（1 或 2）。</summary>
     public void Deploy(string id, int slot)
     {
         if (!_owned.ContainsKey(id)) throw new InvalidOperationException("伙伴不存在");
@@ -947,7 +882,6 @@ public sealed class PartyRoster
         _changed();
     }
 
-    /// <summary>切换操控。未上阵或已倒下的人切不过去，返回 <c>false</c>。</summary>
     public bool SwitchControl(string id)
     {
         if (!ActiveIds.Contains(id) || !Alive(id)) return false;
@@ -957,10 +891,6 @@ public sealed class PartyRoster
         return true;
     }
 
-    /// <summary>
-    /// 有人倒下：如果倒的正是被操控的那位，按「主角 → 上阵位」的次序环形找下一个活着的。
-    /// 返回整队是否已经全灭。
-    /// </summary>
     public bool OnDefeat(string id)
     {
         if (_selected == id)
@@ -984,7 +914,6 @@ public sealed class PartyRoster
         return LivingIds.Count == 0;
     }
 
-    /// <summary>全队回满，操控权交回主角。</summary>
     public void Recover()
     {
         Hero.Recover();
@@ -994,10 +923,6 @@ public sealed class PartyRoster
         _changed();
     }
 
-    /// <summary>
-    /// 全队给经验。候补也吃，但「已上阵且等级高于主角」的不吃——这样等级差不会越拉越大。
-    /// 经验倍率来自佣兵团技能 <c>experience</c>。
-    /// </summary>
     public void AddExperience(int amount)
     {
         if (amount < 0) throw new ArgumentException("经验奖励无效");
@@ -1063,7 +988,6 @@ public sealed class PartyRoster
     }
 }
 
-/// <summary>整支队伍的只读快照：上阵与候补、名册、当前操控者与各成员的状态。</summary>
 public sealed class PartySnapshot
 {
     public required List<string> Active { get; init; }

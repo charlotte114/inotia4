@@ -18,7 +18,6 @@ public sealed class CombatOperation
     [System.Text.Json.Serialization.JsonPropertyName("divisor")]
     public int Divisor { get; init; }
 
-    /// <summary>千分比，例如 250 表示 25%。</summary>
     [System.Text.Json.Serialization.JsonPropertyName("ratePerThousand")]
     public int RatePerThousand { get; init; }
 
@@ -27,11 +26,6 @@ public sealed class CombatOperation
 
 public static class CombatOperations
 {
-    /// <summary>
-    /// 整数除法一律向零截断，与整数运算的口径一致。
-    /// 用 <see cref="Math.Truncate(double)"/> 而不是默认的浮点除法再取整，
-    /// 是为了让负数也按同一规则截断。
-    /// </summary>
     public static int Apply(int current, CombatOperation operation) => operation.Kind switch
     {
         "keep" => current,
@@ -46,7 +40,6 @@ public static class CombatOperations
         _ => throw new ArgumentOutOfRangeException(nameof(operation), $"未知的运算类型：{operation.Kind}"),
     };
 
-    /// <summary>按顺序叠加同一属性的常驻修正；面板和战斗共用这一份顺序。</summary>
     public static int ApplyModifiers(int baseValue, IEnumerable<(string Attribute, CombatOperation Operation)> modifiers,
         string attribute)
     {
@@ -60,9 +53,6 @@ public static class CombatOperations
     }
 }
 
-/// <summary>
-/// 一条常驻修正：对哪个属性、做什么运算。被动技能与常驻 Buff 都产出这个形状。
-/// </summary>
 public sealed class AttributeModifier
 {
     [System.Text.Json.Serialization.JsonPropertyName("attribute")]
@@ -71,7 +61,6 @@ public sealed class AttributeModifier
     [System.Text.Json.Serialization.JsonPropertyName("operation")]
     public required CombatOperation Operation { get; init; }
 
-    /// <summary>按次序叠加同一属性的修正：先来的先算，后一条在前一条的结果上继续。</summary>
     public static int Apply(string attribute, int baseValue, IReadOnlyList<AttributeModifier> modifiers)
     {
         var value = baseValue;

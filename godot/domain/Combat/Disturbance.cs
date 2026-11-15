@@ -3,19 +3,14 @@ using Inotia4.Domain.World;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>
-/// 扰乱被动的候选选取：替防御者挑一个「替它挨打」的对象。
-/// </summary>
 public static class Disturbance
 {
-    /// <summary>一名候选：身份、阵营、是不是防御者自己的召唤物、有效防御。</summary>
     public interface IActor : IPlacedRect
     {
         string Id { get; }
 
         bool SameCamp { get; }
 
-        /// <summary>这个对象是防御者自己拥有的召唤物。</summary>
         bool OwnSummon { get; }
 
         int EffectiveDefense { get; }

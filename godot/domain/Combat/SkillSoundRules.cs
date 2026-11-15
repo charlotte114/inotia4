@@ -15,7 +15,6 @@ namespace Inotia4.Domain.Combat;
 /// </summary>
 public static class SkillSoundRules
 {
-    /// <summary>这门技能的动作里有没有「自带出声」的事件。</summary>
     public static bool PlaysOwnSound(SkillAction action)
     {
         foreach (var skillEvent in action.Events)

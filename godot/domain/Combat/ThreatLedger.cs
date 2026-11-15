@@ -4,17 +4,14 @@ using System.Linq;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>一条仇恨账目：谁记谁、多少分、最后一次接受新增是哪个逻辑帧。</summary>
 public sealed class ThreatEntry
 {
     public required string OwnerId { get; set; }
 
     public required string SourceId { get; set; }
 
-    /// <summary>仇恨分数保留有符号整数，零值与负值等到共用脉冲时清理。</summary>
     public int Score { get; set; }
 
-    /// <summary>最后一次接受新增仇恨的共用战斗逻辑帧。</summary>
     public long UpdatedTick { get; set; }
 
     public ThreatEntry Clone() => new() { OwnerId = OwnerId, SourceId = SourceId, Score = Score, UpdatedTick = UpdatedTick };
@@ -25,53 +22,36 @@ public sealed class ThreatLedgerState
     public List<ThreatEntry> Entries { get; init; } = [];
 }
 
-/// <summary>新增仇恨时的两道门：来源减率与嘲讽来源限制。</summary>
 public sealed record ThreatAdditionRules(int? SourceReductionRate = null, string? AllowedSourceId = null);
 
-/// <summary>
-/// 仇恨账本：全部敌方角色共用的一份有序账本。
-///
-/// 世界负责关系、目标有效性和共用脉冲。
-/// 分数与增量都按 32 位有符号整数运算，溢出回绕也照原样回绕，
-/// 免得同一笔账在两处算出不同的分叉点。
-/// </summary>
 public sealed class ThreatLedger
 {
-    /// <summary>全局账本容量：3 人上阵加各自召唤物时，单敌最多约 6 条存在仇恨；256 留出伤害来源的余量。</summary>
     public const int Capacity = 256;
 
-    /// <summary>超过这个矩形距离，伤害和治疗仇恨按远程权重折算。</summary>
     private const int RemoteThreatRangeUnits = 30;
 
-    /// <summary>远程伤害仇恨按 80% 计，近身保持 100%。</summary>
     private const int RemoteDamageThreatPercent = 80;
 
     private const int NearbyDamageThreatPercent = 100;
 
-    /// <summary>治疗仇恨权重：逐单位治疗量先乘权重，再除以一百万。</summary>
     private const int RemoteHealingThreatWeight = 15;
 
     private const int NearbyHealingThreatWeight = 20;
 
     private const int HealingThreatDivisor = 1_000_000;
 
-    /// <summary>状态仇恨：施法者等级 × 200，再除以十万。</summary>
     private const int StateThreatPerLevel = 200;
 
     private const int StateThreatDivisor = 100_000;
 
-    /// <summary>新目标要超过当前目标 110% 才切换，避免分数接近时反复改目标。</summary>
     private const int ThreatSwitchPercent = 110;
 
-    /// <summary>嘲讽把同阵营竞争者压到施法者分数的 80%。</summary>
     private const int TauntRivalCeilingPercent = 80;
 
-    /// <summary>超出视距后，每次资源脉冲先减半，再扣固定值。</summary>
     private const int DecayFlatPenalty = 10;
 
     private readonly List<ThreatEntry> _records = [];
 
-    /// <summary>统一新增入口的减率；负增量同样修正，不把结果夹到零。</summary>
     public static int ReduceThreat(int amount, int reductionRate = 0)
     {
         Integer(amount, "仇恨增量");
@@ -80,7 +60,6 @@ public sealed class ThreatLedger
         return reductionRate > 0 ? unchecked(amount - Divide(Imul(amount, reductionRate), 1000)) : amount;
     }
 
-    /// <summary>传入实际 AddDamage 的伤害，包含过量伤害；矩形距离不含近身的两个单位。</summary>
     public static int CalculateDamageThreat(int damage, int rectangleDistanceUnits, int generationRate = 1000)
     {
         Integer(damage, "伤害");
@@ -96,7 +75,6 @@ public sealed class ThreatLedger
         return Divide(Imul(adjusted, rate), 1000);
     }
 
-    /// <summary>只用于动作治疗的实际 HP 变化；宿主先筛当前锁定被治疗者的敌人。</summary>
     public static int CalculateHealingThreat(int actualHealing, int rectangleDistanceUnits, int generationRate = 1000)
     {
         Integer(actualHealing, "实际治疗量");
@@ -109,7 +87,6 @@ public sealed class ThreatLedger
         return Divide(Imul(Imul(actualHealing, weight), GenerationRate(generationRate)), HealingThreatDivisor);
     }
 
-    /// <summary>宿主仅在直接动作状态成功且双方敌对时调用；Buff 状态与嘲讽不走此入口。</summary>
     public static int CalculateStateThreat(int casterLevel, int generationRate = 1000)
     {
         var level = Integer(casterLevel, "施法者等级");
@@ -135,7 +112,6 @@ public sealed class ThreatLedger
         return true;
     }
 
-    /// <summary>该 owner 下满足条件的最高分；没有条目时返回 <c>null</c>。</summary>
     public int? Highest(string ownerId, Func<string, bool> isEligible)
     {
         int? maximum = null;
@@ -146,10 +122,6 @@ public sealed class ThreatLedger
         return maximum;
     }
 
-    /// <summary>
-    /// 只升不降地把 (owner, source) 抬到 <paramref name="floor"/>，用于召唤物登场确定性地抢仇恨。
-    /// 不经过生成减率；来源门由调用方先判定。分数已不低于 floor 时不刷新 <see cref="ThreatEntry.UpdatedTick"/>。
-    /// </summary>
     public bool RaiseTo(string ownerId, string sourceId, int floor, long tick)
     {
         ActorId(ownerId);
@@ -179,7 +151,6 @@ public sealed class ThreatLedger
 
     public void Clear() => _records.Clear();
 
-    /// <summary>在每次资源恢复后调用一次；越距判断使用角色矩形距离与自身视距。</summary>
     public void Decay(Func<string, string, bool> isBeyondSight)
     {
         for (var index = 0; index < _records.Count;)
@@ -192,7 +163,6 @@ public sealed class ThreatLedger
         }
     }
 
-    /// <summary>最大值候选由宿主筛 active、敌对及隐身；当前目标失效由宿主先清理。</summary>
     public string? Select(string ownerId, string? currentSourceId, Func<string, bool> isEligible)
     {
         ThreatEntry? maximum = null;
@@ -211,7 +181,6 @@ public sealed class ThreatLedger
         return maximum.SourceId;
     }
 
-    /// <summary>嘲讽先压低竞争者，再由宿主尝试状态；这一步不走新增减率或更新时间。</summary>
     public bool ClampCompetitors(string ownerId, string casterId, Func<string, bool> isSameCasterFaction)
     {
         var casterScore = Score(ownerId, casterId);
@@ -286,7 +255,6 @@ public sealed class ThreatLedger
         }
     }
 
-    /// <summary>与末位交换后弹出：删除是 O(1) 的，条目次序本身不参与任何判定。</summary>
     private void RemoveAt(int index)
     {
         var last = _records[^1];
@@ -323,13 +291,11 @@ public sealed class ThreatLedger
 
     private static int GenerationRate(int value = 1000) => Math.Max(0, Integer(value, "仇恨生成倍率"));
 
-    /// <summary>向零截断的整除：结果为零时给 0（顺带消掉 -0）。</summary>
     private static int Divide(int value, int divisor)
     {
         var quotient = Math.Truncate((double)value / divisor);
         return quotient == 0 ? 0 : (int)quotient;
     }
 
-    /// <summary>32 位有符号整数乘法，溢出回绕。</summary>
     private static int Imul(int left, int right) => unchecked(left * right);
 }

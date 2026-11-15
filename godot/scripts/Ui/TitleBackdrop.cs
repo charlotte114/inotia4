@@ -26,18 +26,8 @@ public partial class TitleBackdrop : Control
 {
     private const string AtlasTwo = "assets/ui/title-menu/anim/atlas-02.png";
 
-    /// <summary>
-    /// 整张标题背景：**1200×640 一张图**，本来就含完整魔法阵与烟雾
-    /// （`public/assets/ui/title-menu/background.png`，原版也是这一张铺底）。
-    ///
-    /// 这里以前把图集 79 与图集 80 各切 600×640 拼成 1200 宽，那是错的：
-    /// 两张图集里那两块本来就是**同一张图的不同拷贝**（左半 x=601 与右半 x=2 的
-    /// 逐行平均色差只有 3.79，等于同一列画了两遍），拼起来在屏幕中线浮出一条竖缝。
-    /// 而项目里早就有一张现成的 1200×640 整图，直接铺它即可。
-    /// </summary>
     private const string Background = "assets/ui/title-menu/background.png";
 
-    /// <summary>图集 80 的两团烟雾（§19.1 的 idx 1 与 idx 2）。</summary>
     private static readonly Rect2 SmokeA = new(2, 645, 248, 234);
     private static readonly Rect2 SmokeB = new(253, 645, 304, 235);
 
@@ -81,32 +71,20 @@ public partial class TitleBackdrop : Control
 
     private const float DriftSeconds = 24f;
 
-    /// <summary>
-    /// 每团烟的缩放呼吸幅度与周期范围：团本身起伏一点，翻涌感比单纯平移明显。
-    /// 幅度只有 5%，不会把烟吹大到盖住 logo。
-    /// </summary>
     private const float BreatheAmplitude = .05f;
 
     private const float BreatheSeconds = 17f;
 
-    /// <summary>每层的自转角度（弧度），按度/秒按真实时间推进。</summary>
     private readonly float[] _plumeAngles = new float[Plumes.Length];
 
     private readonly TitleAnimation _animation = new();
     private TextureLease? _lease;
     private AtlasTexture[] _plumeTextures = [];
 
-    /// <summary>
-    /// 每层属于哪一档高度：上（A 左／B 右）、中（E 左／F 右）、下（C 左／D 右）。
-    /// 默认那条慢波按档位错相位，一档比一档晚三分之一周期——看上去就是一团烟
-    /// 在那一侧由上往下翻（用户描述的「缓慢旋转」）。
-    /// </summary>
     private static readonly int[] SlotOf = [0, 0, 2, 2, 1, 1];
 
-    /// <summary>右簇与左簇反相半个周期：两边不会同时最亮。</summary>
     private static readonly bool[] RightSide = [false, true, false, true, false, true];
 
-    /// <summary>一团烟从最暗到最亮再回来要多久（秒）。</summary>
     private const float WaveSeconds = 9f;
 
     /// <summary>
@@ -116,50 +94,24 @@ public partial class TitleBackdrop : Control
     /// </summary>
     private const float StepsPerSecond = 8f;
 
-    /// <summary>
-    /// 烟雾画到画面上时最多盖到多实（1 = 贴着贴图原样盖上去）。
-    /// 原版直接拿「(100 − 透明度)/100」当 alpha；这里留一点余量，六层撞一起时不压成一片灰。
-    /// </summary>
     private const float MaxAlpha = .95f;
 
-    /// <summary>
-    /// 烟雾的提亮倍数。两只烟的贴图本身是偏灰的（A 块平均 alpha 只有 26/255、RGB 也很暗），
-    /// 直接叠到这张偏亮的背景图上几乎看不出（实测「有烟／无烟」两帧的全屏平均差只有
-    /// 1.4/255）。乘上一个大于 1 的系数把它提亮，才像原版画面里那种白烟；
-    /// 同时也让自转与漂移看得出来。
-    /// </summary>
     private static readonly Color PlumeTint = new(1.55f, 1.55f, 1.6f);
 
-    /// <summary>
-    /// 把振荡器的 0..1 映射成一条首尾都是 0、中间是 1 的余弦拱：
-    /// 反汇编的曲线到顶直接清零（§19.3），原样画就是每一两秒闪一下；拱形把接缝抹平，
-    /// 相位与周期都不变。这是表现层处理，写进 §19.9。
-    /// </summary>
     private static float Smooth(float value) =>
         .5f - .5f * Mathf.Cos(Mathf.Tau * Mathf.Clamp(value, 0f, 1f));
 
-    /// <summary>背景整图纹理（1200×640）；见 <see cref="Background"/> 的注释。</summary>
     private ImageTexture? _magicCircle;
     private bool _debugOnce = true;
     private float _seconds;
     private float _stepBudget;
 
-    /// <summary>
-    /// 调试用：<c>--plumeexact</c> 改用反汇编那六组振荡器（每层自己的周期与初相位）。
-    /// 默认是慢波——六层照反汇编推进的话，A/C 只有 21 格一轮，画面上是快闪不是转动。
-    /// </summary>
     private bool _exactOscillators;
 
-    /// <summary>背景整图的尺寸（1200×640）。</summary>
     public Vector2 DesignSize { get; set; } = new(1200, 640);
 
-    /// <summary>
-    /// 烟雾落点用的设计画布（960×640）。原版这两组坐标是按「屏幕减去 960×640 再居中」
-    /// 算的（见 <see cref="Plumes"/> 的注释），不是 1200 宽的那张背景图。
-    /// </summary>
     private static readonly Vector2 LayerCanvas = new(960, 640);
 
-    /// <summary>调试用：<c>--noplumes</c> 关掉烟雾，单独看魔法阵有没有接缝。</summary>
     private bool _plumesEnabled = true;
 
     public override void _Ready()
@@ -171,11 +123,9 @@ public partial class TitleBackdrop : Control
         _exactOscillators = Array.IndexOf(OS.GetCmdlineUserArgs(), "--plumeexact") >= 0;
 
         _lease = new TextureCache().Lease();
-        // 背景是一张 1200×640 整图（魔法阵与烟雾都已烘在里面），不再是两张图集的拼接。
         var background = _lease.Texture(Background);
         _magicCircle = SliceToImage(background, new Rect2(0, 0, 1200, 640));
 
-        // 六层烟雾仍从图集 80 上取（那是「动」的部分；背景图是静态底）。
         var atlas2 = _lease.Texture(AtlasTwo);
         _plumeTextures = new AtlasTexture[Plumes.Length];
         for (var i = 0; i < Plumes.Length; i++) _plumeTextures[i] = Slice(atlas2, Plumes[i].Source);
@@ -217,14 +167,6 @@ public partial class TitleBackdrop : Control
     {
         if (_magicCircle is null) return;
 
-        // 原版 §19.4 的布局：
-        //   x = 屏幕宽/2 - 300 - scaleW;  y = 屏幕高/2 - 60 - scaleH
-        // 魔法阵是**一张 600×640**，居中铺底（§19.5 第 1 步只画图集 79 的 idx 0）。
-        //
-        // 缩放用 max（cover）而不是 min：这一层是**背景**，要盖满窗口——窗口比例
-        // 与 1200×640 不一致时宁可裁掉两侧也不留黑边。界面元素仍走 TitleScene 的
-        // min 缩放（那份是 1200×640 设计画布）。视口尺寸取窗口分辨率，而不是本节点的
-        // Size：这个节点铺满全屏，但 Godot 的 stretch 模式下两者不一定一致。
         var viewport = GetViewportRect().Size;
 
         // ── 魔法阵：固定不动 ──────────────────────────────────
@@ -232,12 +174,9 @@ public partial class TitleBackdrop : Control
         var baseScale = Math.Max(viewport.X / DesignSize.X, viewport.Y / DesignSize.Y);
         var baseOrigin = (viewport - DesignSize * baseScale) / 2f;
         DrawSetTransform(baseOrigin, 0f, new Vector2(baseScale, baseScale));
-        // 一张一次画完（以前错误地拼了左右两半，接缝那一列内容重复，中间留出一条竖缝）。
         DrawTextureRect(_magicCircle, new Rect2(Vector2.Zero, DesignSize), false);
         DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
 
-        // 烟雾落点用的基准：原版是 r6 = (W−960)/2、r7 = (H−640)/2，
-        // 也就是把 960×640 的设计画布居中，落点再相对它取偏移。
         var layerOrigin = (viewport - LayerCanvas * baseScale) / 2f;
 
         if (_debugOnce)
@@ -246,10 +185,6 @@ public partial class TitleBackdrop : Control
             GD.Print($"[backdrop] viewport={viewport} baseScale={baseScale:F3}");
         }
 
-        // ── 六层烟雾：固定落点，各自原地自转 + 明灭 ───────────
-        // 左簇三团（纵向 133／285／470）、右簇三团（纵向 97／285／473）——原版就是
-        // 左右两团烟：每一侧三个高度各自慢慢打旋、轮着亮，看上去就是一团烟在那一侧
-        // 缓缓转。位置一律不动，只有贴图绕自身中心转（§19.9）。
         for (var i = 0; i < _plumeTextures.Length; i++)
         {
             if (!_plumesEnabled) break;
@@ -259,34 +194,27 @@ public partial class TitleBackdrop : Control
             float alpha;
             if (_exactOscillators)
             {
-                // 反汇编那六组：每层自己的周期与初相位，一格一格推。
                 alpha = Smooth(_animation.AlphaOf(i)) * MaxAlpha;
             }
             else
             {
-                // 默认：同一侧三档错开三分之一周期，右侧再反相半圈，
-                // 于是「左边一团往下翻、右边另一团接力」，读起来就是缓慢旋转。
                 var phase = SlotOf[i] * Mathf.Tau / 3f + (RightSide[i] ? Mathf.Pi : 0f);
                 alpha = (.5f + .5f * Mathf.Sin(Mathf.Tau * _seconds / WaveSeconds - phase)) * MaxAlpha;
             }
 
             if (alpha <= 0.02f) continue;
 
-            // 整簇慢漂移：同一簇的相位只错开一点点（i * 1.1 弧度），整片像烟在慢慢翻，
-            // 而不是整块刚体平移。左右两簇再差半个周期，两边不会同步。
             var driftAngle = Mathf.Tau * _seconds / DriftSeconds
                              + i * 1.1f
                              + (Plumes[i].Cluster == 0 ? 0f : Mathf.Pi);
             var drift = new Vector2(Mathf.Cos(driftAngle), Mathf.Sin(driftAngle)) * DriftRadius;
 
-            // 缩放呼吸：每团自己起伏 5%，相位按索引错开。
             var breathe = 1f + BreatheAmplitude
                 * Mathf.Sin(Mathf.Tau * _seconds / BreatheSeconds + i * 1.9f);
 
             var center = layerOrigin + (Plumes[i].Position + drift) * baseScale;
             var size = Plumes[i].Source.Size * baseScale * breathe;
 
-            // 绕自身中心转：贴图四边 alpha 实测为 0，转起来不会露出矩形硬边。
             DrawSetTransform(center, _plumeAngles[i], Vector2.One);
             DrawTextureRect(texture,
                 new Rect2(-size / 2f, size), false,
@@ -295,10 +223,6 @@ public partial class TitleBackdrop : Control
         }
     }
 
-    /// <summary>
-    /// 从图集里切出一块并做成独立纹理（魔法阵用它，避免每帧从整张 1024×1024 图集采样）。
-    /// 越界就退回整张图，不让一张坏表把画面整个吞掉。
-    /// </summary>
     private static ImageTexture? SliceToImage(Texture2D? atlas, Rect2 region)
     {
         if (atlas is null) return null;
@@ -319,7 +243,6 @@ public partial class TitleBackdrop : Control
         return texture;
     }
 
-    /// <summary>把图集里的一块切成独立纹理；越界就退回整张图，不让一张坏表把画面整个吞掉。</summary>
     private static AtlasTexture Slice(Texture2D? atlas, Rect2 region)
     {
         if (atlas is null) return null!;

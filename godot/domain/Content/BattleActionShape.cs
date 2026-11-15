@@ -8,26 +8,13 @@ using static Inotia4.Domain.Content.ContentShape;
 
 namespace Inotia4.Domain.Content;
 
-/// <summary>
-/// 战斗动作的形状校验：技能动作（事件表与结算单元）、增益效果、状态规则、各类反应。
-/// 逐项覆盖 <c>battle.json</c> 里的那几类结构：技能动作、结算单元、技能事件、增益效果、
-/// 增益反应、技能反应、状态规则。
-///
-/// 这几张表是内容里最容易写错、又最难从表现反查的部分：<c>tickMs</c> 与
-/// <c>simulationFrames</c> 对不上，增益就早一拍或晚一拍；<c>ranks</c> 少一级，高等级技能
-/// 静默没效果；<c>stateDurationProfiles</c> 少了 <c>simulationFrames</c>，状态寿命根本没人算。
-/// 这些错都要在加载时就拦住，别等打起来才发现数字不对。
-/// </summary>
 internal static class BattleActionShape
 {
-    /// <summary>五项基础属性：结算公式里的属性权重表按它写，键名与内容一致。</summary>
     private static readonly string[] PrimaryStats =
         ["strength", "dexterity", "vitality", "intelligence", "mentality"];
 
-    /// <summary>伤害来源：结算单元按它决定伤害从哪一项属性折算。</summary>
     private static readonly string[] DamageSources = ["physicalAttack", "magicAttack", "maxHealth", "bestNormalDamage", "none"];
 
-    /// <summary>施法目标：这一项作用在谁身上。</summary>
     private static readonly string[] TargetKinds =
     [
         "self", "current", "area", "target-area", "ally", "ally-heal", "party", "party-ally", "enemy", "none",
@@ -45,27 +32,17 @@ internal static class BattleActionShape
 
     private static readonly ShapeCheck Target = OneOf(TargetKinds);
 
-    /// <summary>结算公式里的属性权重：五项基础属性各一个带符号整数。</summary>
     private static readonly ShapeCheck AttributeWeights = BuildAttributeWeights();
 
-    /// <summary>
-    /// 增益与反应互相引用（增益里带反应、反应里又带增益），两处都靠延迟绑定断开环。
-    ///
-    /// 写成方法而不是静态字段：两者在下面才建出来，静态字段按书写顺序初始化，
-    /// 声明在后面时这里读到的还是 null；方法的解析与初始化顺序无关。
-    /// </summary>
     private static void BuffEffectRef(ShapeValue value, string path) => BuffEffect(value, path);
 
     private static void BuffReactionRef(ShapeValue value, string path) => BuffReaction(value, path);
 
-    /// <summary>数值运算：攻击、防御、恢复全走这一套。</summary>
     internal static readonly ShapeCheck CombatOperation = BuildCombatOperation();
 
-    /// <summary>贴图特效的一处出现位置。</summary>
     internal static readonly ShapeCheck VisualEffect = Object(Fields(
         ("effect", Text), ("recipient", OneOf("caster", "target")), ("placement", OneOf(Placements))));
 
-    /// <summary>位移过渡（冲刺、瞬移、拖尾）。</summary>
     internal static readonly ShapeCheck Transition = Object(Fields(
         ("directional", Optional(Flag)),
         ("missEffects", Optional(ArrayOf(Object(Fields(
@@ -82,7 +59,6 @@ internal static class BattleActionShape
         ("offsetX", Number),
         ("offsetY", Number)));
 
-    /// <summary>动作派发（命中时的震屏、振动、音效与施法者自身特效）。</summary>
     internal static readonly ShapeCheck ActionDispatch = Object(Fields(
         ("breaksStealth", Flag),
         ("casterEffects", Optional(ArrayOf(Object(Fields(
@@ -101,17 +77,14 @@ internal static class BattleActionShape
     private static readonly ShapeCheck Afterimages = Object(Fields(
         ("frame", Integer), ("opacity", Number), ("distancesPx", ArrayOf(Positive))));
 
-    /// <summary>状态的一段帧龄表：只记最后一个活跃帧。</summary>
     private static readonly ShapeCheck StateFrameDuration = Object(Fields(("lastActiveFrame", Integer)));
 
-    /// <summary>状态持续期的四种缩短方案：正常、被目标缩短、被增益缩短、两者都缩短。</summary>
     private static readonly ShapeCheck StateDurationProfile = Object(Fields(
         ("normal", StateFrameDuration),
         ("targetShortened", Optional(StateFrameDuration)),
         ("buffShortened", Optional(StateFrameDuration)),
         ("buffAndTargetShortened", Optional(StateFrameDuration))));
 
-    /// <summary>持续期缩放：只有「完整」与「减半」两种，写 0.7 之类的值没有对应规则。</summary>
     private static readonly ShapeCheck DurationScale = (value, path) =>
     {
         Number(value, path);
@@ -119,7 +92,6 @@ internal static class BattleActionShape
         Require(number is 1 or 0.5, path, "需要完整或减半的状态持续期");
     };
 
-    /// <summary>目标项：选谁、多远、要不要复用上一次的目标列表。</summary>
     private static readonly ShapeCheck Cue = Object(Fields(
         ("target", Target),
         ("targetRangePx", Number),
@@ -129,18 +101,14 @@ internal static class BattleActionShape
         ("targetRangeMetric", Optional(OneOf("octagonal-grid"))),
         ("effects", ArrayOf(VisualEffect))));
 
-    /// <summary>技能事件：按 <c>kind</c> 派发，十一种。</summary>
     internal static readonly ShapeCheck SkillEvent = BuildSkillEvent();
 
     private static readonly ShapeCheck BuffPeriodic = BuildBuffPeriodic();
 
-    /// <summary>增益效果：字段之外还查帧计时与周期的一致性（见 <see cref="CheckBuffFrames"/>）。</summary>
     internal static readonly ShapeCheck BuffEffect = BuildBuffEffect();
 
-    /// <summary>结算单元：物理／魔法／恢复／吸血、状态、增益、召唤、属性读写。</summary>
     internal static readonly ShapeCheck CombatUnit = BuildCombatUnit();
 
-    /// <summary>一段技能动作：事件表、结算单元、冷却与位移。</summary>
     internal static readonly ShapeCheck SkillAction = Object(Fields(
         ("requiredOffhand", Optional(OneOf("shield"))),
         ("requiresActiveSummon", Optional(Flag)),
@@ -169,23 +137,18 @@ internal static class BattleActionShape
         ("summonNames", Optional(Strings)),
         ("eventFrames", Optional(Record(ArrayOf(Integer))))));
 
-    /// <summary>被动单元：属性加成与生效条件。</summary>
     internal static readonly ShapeCheck PassiveUnit = Object(Fields(
         ("attribute", Stat),
         ("condition", OneOf("always", "weapon-two-handed", "weapon-short-or-long-sword", "weapon-mace", "stealthed")),
         ("ranks", ArrayOf(CombatOperation))));
 
-    /// <summary>反应里携带的增益：键、档位优先级与效果。</summary>
     private static readonly ShapeCheck ReactionBuff = Object(Fields(
         ("key", Buff), ("rankPriority", Count), ("effect", BuffEffectRef)));
 
-    /// <summary>增益挂载的反应（六种）。</summary>
     internal static readonly ShapeCheck BuffReaction = BuildBuffReaction();
 
-    /// <summary>技能反应（二十种）。</summary>
     internal static readonly ShapeCheck SkillReaction = BuildSkillReaction();
 
-    /// <summary>状态免疫与持续期缩放规则。</summary>
     internal static readonly ShapeCheck StateRules = BuildStateRules();
 
     private static ShapeCheck BuildAttributeWeights()
@@ -481,7 +444,6 @@ internal static class BattleActionShape
             ("kind", OneOf("blood-thirst")), ("lifeEffect", OneOf("life-drain")),
             ("manaEffect", OneOf("mana-recovery"))));
 
-        // 携带自持增益的那几种：键名与 kind 一一对应，写错键就读不到自己的增益。
         foreach (var (kind, key) in new[]
                  {
                      ("shield-of-rage", "shield-of-rage"), ("shield-of-trust", "shield-of-trust"),

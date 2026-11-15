@@ -5,35 +5,25 @@ using Inotia4.Domain.Content;
 
 namespace Inotia4.Domain.Character;
 
-/// <summary>
-/// 稀有度档位与品级抽样。地面随机装备先按稀有度权重选档，
-/// 再在该档的品级里按档内权重抽；两层权重都取自游戏数据表。
-/// </summary>
 public sealed class GradeProfile
 {
     public required IReadOnlyList<int> Weights { get; init; }
 
-    /// <summary>章节缩放：每档权重先乘这个千分比。</summary>
     public IReadOnlyList<int>? RarityScale { get; init; }
 
-    /// <summary>保底／宝箱品质下限：低于该稀有度的档位权重清零。</summary>
     public int? MinRarity { get; init; }
 
-    /// <summary>地面随机装备只到品级 9；unique／epic 走静态品级。</summary>
     public int? MaxGrade { get; init; }
 
-    /// <summary>幸运：把少量权重从普通档移到稀有档，不改变槽位命中率。</summary>
     public int? Luck { get; init; }
 }
 
-/// <summary>抽中的档位，附带档位自带的两项数值。</summary>
 public sealed record RolledGrade(
     int Grade, int Rarity, string GradeName, int Attack, int Defense, int OptionCount, int SocketLimit)
     : EquipmentGradeSeed(Grade, GradeName, Attack, Defense, OptionCount, SocketLimit);
 
 public static class EquipmentGrade
 {
-    /// <summary>稀有度权重经过章节缩放、品质下限和幸运修正后的结果。</summary>
     public static int[] RarityWeights(GradeProfile profile)
     {
         var scale = profile.RarityScale ?? [];
@@ -56,10 +46,6 @@ public static class EquipmentGrade
         return weights;
     }
 
-    /// <summary>
-    /// 按既定的先稀有度、再品级的顺序抽。返回 <c>null</c> 表示这件物品没有可用的品级档，
-    /// 调用方回退到物品的 <c>defaultGrade</c>。
-    /// </summary>
     public static RolledGrade? RollGrade(CharacterStatsCatalog stats, EquipmentNumbers equipment,
         GradeProfile profile, Func<double> random)
     {
@@ -71,7 +57,6 @@ public static class EquipmentGrade
         var tier = PickWeighted(weights, random);
         if (tier < 0)
         {
-            // 品质下限把所有档都清空时，回退到当前可用的最高档，而不是静默掉普通物品。
             tier = weights.Length - 1;
             while (tier > 0 && weights[tier] == 0) tier -= 1;
         }
@@ -94,7 +79,6 @@ public static class EquipmentGrade
             variant.OptionCount, variant.SocketLimit);
     }
 
-    /// <summary>固定品级（unique 10、epic 11..14、固定掉落）：不重掷，直接取静态档。</summary>
     public static RolledGrade? StaticGrade(CharacterStatsCatalog stats, EquipmentNumbers equipment)
     {
         var index = equipment.DefaultGrade ?? EquipmentRoller.DefaultGrade;
@@ -105,7 +89,6 @@ public static class EquipmentGrade
             variant.OptionCount, variant.SocketLimit);
     }
 
-    /// <summary>按比例缩放后向下取整的抽样；越界就拒绝，避免静默取到第 0 档。</summary>
     private static int Draw(Func<double> random, int max)
     {
         var value = random();

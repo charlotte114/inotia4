@@ -7,16 +7,6 @@ using Inotia4.Domain.Story;
 
 namespace Inotia4.Domain;
 
-/// <summary>
-/// 存档里的场景快照：这张图上都有谁、各自在哪、看不看得见。
-///
-/// 只存「换图后重投影不出来」的那部分：地图静态摆放本来就会重建，但剧情摆过的位置、
-/// 显隐与朝向只有这一刻是真的，读档要照它铺回去。
-///
-/// 与存档格式的两处差异（都在 <see cref="SceneSnapshotRules"/> 里有注释）：
-/// ① 不写 <c>visit</c>——敌人名册存在 <c>world.enemies</c>、宝箱掷骰结果存在 <c>generatedEntities</c>；
-/// ② 不写 <c>appearance</c>——外观由内容和剧情世界里的外观覆盖重新解析出来。
-/// </summary>
 public sealed class SceneSnapshotSaved
 {
     [JsonPropertyName("map")] public string Map { get; set; } = string.Empty;
@@ -24,10 +14,6 @@ public sealed class SceneSnapshotSaved
     [JsonPropertyName("actors")] public List<SceneActorSaved> Actors { get; set; } = [];
 }
 
-/// <summary>
-/// 场景里的一个人物。主角的 <c>id</c> 固定是 <c>player</c>，
-/// 地图人物是 <c>entity:&lt;摆放 id&gt;</c>，队员是 <c>member:&lt;成员 id&gt;</c>。
-/// </summary>
 public sealed class SceneActorSaved
 {
     [JsonPropertyName("id")] public string Id { get; set; } = string.Empty;
@@ -36,10 +22,8 @@ public sealed class SceneActorSaved
 
     [JsonPropertyName("characterId")] public string? CharacterId { get; set; }
 
-    /// <summary>地图摆放 id；没有它的人物（主角、队员）在读档时按别处归位。</summary>
     [JsonPropertyName("worldEntityId")] public string? WorldEntityId { get; set; }
 
-    /// <summary><c>registered</c>／<c>npc</c>／<c>story</c>／<c>static</c>。</summary>
     [JsonPropertyName("authority")] public string? Authority { get; set; }
 
     [JsonPropertyName("memberId")] public string? MemberId { get; set; }
@@ -80,7 +64,6 @@ public sealed class SceneActorSaved
     [JsonPropertyName("alpha")] public double? Alpha { get; set; }
 }
 
-/// <summary>存档里的剧情音轨：读档后接着放同一首曲子、同一层环境音。</summary>
 public sealed class StoryAudioSaved
 {
     [JsonPropertyName("music")] public string? Music { get; set; }
@@ -101,7 +84,6 @@ public static class SceneSnapshotRules
     private static Exception Fail(string detail) =>
         new InvalidOperationException($"剧情场景快照格式无效：{detail}");
 
-    /// <summary>校验一份场景快照；<c>null</c> 表示这份存档没有场景（旧档），直接跳过。</summary>
     public static void Validate(JsonNode? node)
     {
         if (node is null) return;
@@ -109,8 +91,6 @@ public static class SceneSnapshotRules
         if (Text(snapshot["map"]) is not { Length: > 0 }) throw Fail("缺少地图或对象列表");
         if (snapshot["actors"] is not JsonArray actors) throw Fail("缺少地图或对象列表");
 
-        // 剧情地图的访问快照（visit）这里不写也不读：敌人名册在 world.enemies，
-        // 宝箱掷骰结果在 generatedEntities。真出现也不校验——它不影响这里铺回去的任何东西。
         var ids = new HashSet<string>();
         for (var index = 0; index < actors.Count; index++)
         {
@@ -169,18 +149,14 @@ public static class SceneSnapshotRules
             // 读档按 actor id 从内容加剧情外观覆盖重建，所以这里不校验它。
         }
 
-        // 实例查重：同一个摆放／队员／敌人出现两个可见演员，读档会画出两份——坏档在这里拒，
-        // 而不是铺完才发现画面上多一个人。
         var parsed = node.Deserialize<SceneSnapshotSaved>(SaveGameStore.JsonOptions)
             ?? throw Fail("剧情场景快照无法物化");
         ActorCensus.AssertUnique(parsed.Actors, "剧情场景快照");
     }
 
-    /// <summary>取字符串；不是字符串返回 <c>null</c>。空串照样返回，交给调用方判长度。</summary>
     private static string? Text(JsonNode? node) =>
         node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 
-    /// <summary>取有限数字；JSON 里整数与浮点都能读（<c>GetValue&lt;double&gt;</c> 对整数节点会抛）。</summary>
     private static bool Number(JsonNode? node, out double number)
     {
         number = double.NaN;

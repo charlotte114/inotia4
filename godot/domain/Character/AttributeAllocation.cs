@@ -5,10 +5,6 @@ using Inotia4.Domain.Combat;
 
 namespace Inotia4.Domain.Character;
 
-/// <summary>
-/// 五维的键名与次序：力量、敏捷、体力、智力、精神。
-/// 属性行、加点、能力点余额都按这个次序走，界面上的五列据此对齐。
-/// </summary>
 public static class PrimaryStats
 {
     public const string Strength = "strength";
@@ -34,7 +30,6 @@ public static class PrimaryAttributeMath
 
     public static int Get(PrimaryAttributes values, string stat) => values.Get(stat);
 
-    /// <summary>在 <paramref name="values"/> 上把某一项改成 <paramref name="value"/>。</summary>
     public static PrimaryAttributes With(PrimaryAttributes values, string stat, int value) => stat switch
     {
         PrimaryStats.Strength => Copy(values, Strength: value),
@@ -68,32 +63,19 @@ public static class PrimaryAttributeMath
     };
 }
 
-/// <summary>
-/// 能力点的持有者：角色的当前五维、可用点数，以及「确认加点」「初始化」两个动作。
-/// 界面只认这个接口，加点面板因此不必知道角色数据存在哪里。
-/// </summary>
 public interface IAllocationOwner
 {
-    /// <summary>还能分配的点数：(等级−1)×每级能力点 − 已分配的。</summary>
     int StatPoints { get; }
 
-    /// <summary>当前五维；角色卡提供包含装备加成的面板值。</summary>
     PrimaryAttributes Attributes { get; }
 
-    /// <summary>已经确认分配出去的五维（不含职业基础）。界面按它显示橙色的 +N。</summary>
     PrimaryAttributes Allocated { get; }
 
-    /// <summary>把 <paramref name="delta"/> 加到已分配上；点数不够就抛错。</summary>
     void CommitAllocation(PrimaryAttributes delta);
 
-    /// <summary>初始化：清空全部已分配点数，把点数全部还回来，不收费。</summary>
     void ResetAttributes();
 }
 
-/// <summary>
-/// 一次加点会话：玩家在面板上加点、撤点，最后按确认才落到角色身上。
-/// 只有这一轮新加的点能撤回，已经确认的属于角色本身。
-/// </summary>
 public sealed class AttributeAllocation
 {
     private readonly IAllocationOwner _hero;
@@ -102,12 +84,10 @@ public sealed class AttributeAllocation
 
     public AttributeAllocation(IAllocationOwner hero) => _hero = hero;
 
-    /// <summary>这一轮还没确认的增量。</summary>
     public PrimaryAttributes Pending => Build(_additions);
 
     public bool HasChanges => PrimaryStats.All.Any(stat => _additions[stat] > 0);
 
-    /// <summary>可用点数 = 角色的剩余点数 − 这一轮已经点掉的。</summary>
     public int RemainingPoints => _hero.StatPoints - PrimaryStats.All.Sum(stat => _additions[stat]);
 
     /// <summary>预览用的五维：面板是派生数据，只能改副本，不能把本轮加点写回角色。</summary>
@@ -127,7 +107,6 @@ public sealed class AttributeAllocation
         _additions[stat] += delta;
     }
 
-    /// <summary>确认：把增量写进角色。角色拒绝时把增量还原，界面好把错误原样显示。</summary>
     public void Commit()
     {
         var delta = _additions;

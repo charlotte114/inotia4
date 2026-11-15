@@ -9,16 +9,12 @@ namespace Inotia4.Domain.Story;
 /// </summary>
 public static class StoryCamera
 {
-    /// <summary>单帧的时长：游戏逻辑一秒六十帧，一帧 60 毫秒。</summary>
     public const int FrameMs = 60;
 
-    /// <summary>短距离的每帧步长（像素）。</summary>
     public const double ShortStep = 12;
 
-    /// <summary>超过这个距离改用「距离的十分之一」当步长。</summary>
     public const double LongDistance = 120;
 
-    /// <summary>滚完这段距离要多少毫秒；0 表示原地不动、直接落位。</summary>
     public static int DurationMs(double distance)
     {
         if (distance < 0.01) return 0;

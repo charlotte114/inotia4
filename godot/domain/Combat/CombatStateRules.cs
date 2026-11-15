@@ -18,9 +18,6 @@ public readonly record struct CombatStateCapabilities(
 /// </summary>
 public static class CombatStateRules
 {
-    /// <summary>
-    /// 状态限制彼此独立；敌对选取的隐身限制不影响盟友治疗。
-    /// </summary>
     public static CombatStateCapabilities Capabilities(IEnumerable<string>? states, bool hostile = true)
     {
         var active = states is null ? new HashSet<string>() : new HashSet<string>(states);

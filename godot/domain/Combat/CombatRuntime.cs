@@ -5,12 +5,10 @@ using Inotia4.Domain.World;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>一次施放请求的结果：接下了（可能在追近）或被拒（带原因）。</summary>
 public abstract class CombatRequestResult
 {
     public abstract bool Accepted { get; }
 
-    /// <summary>被拒的原因：施放请求被挡下时给出的说明，界面据此提示为什么放不出来。</summary>
     public string? Reason { get; init; }
 }
 
@@ -18,7 +16,6 @@ public sealed class CombatRequestStarted : CombatRequestResult
 {
     public override bool Accepted => true;
 
-    /// <summary>是否接下了但还没走到位：靠近目标途中，尚未真正出手。</summary>
     public bool Approaching { get; init; }
 }
 
@@ -27,10 +24,8 @@ public sealed class CombatRequestRejected : CombatRequestResult
     public override bool Accepted => false;
 }
 
-/// <summary>一次动作的时间口径：素材里有几帧、每逻辑帧走多少毫秒。</summary>
 public readonly record struct ActionTiming(int SourceFrames, float FrameDurationMs);
 
-/// <summary>在途攻击的一个阶段：起飞、逐段推进、抵达，三选一。</summary>
 public abstract class FlightEvent
 {
     public required int Id { get; init; }
@@ -62,7 +57,6 @@ public sealed class FlightEndEvent : FlightEvent
 {
 }
 
-/// <summary>在途攻击把每一阶段交给谁：查角色、播阶段。</summary>
 public interface IFlightPort
 {
     Combatant? Actor(string id);
@@ -70,13 +64,11 @@ public interface IFlightPort
     void Emit(FlightEvent action);
 }
 
-/// <summary>过渡还额外要一条「到点放特效」。</summary>
 public interface ITransitionPort : IFlightPort
 {
     void Effect(string name, Vec2 position);
 }
 
-/// <summary>一次在途攻击的请求：谁放的、什么特效、从哪起飞、追谁、每步多远多久。</summary>
 public sealed class FlightRequest
 {
     public required string OwnerId { get; init; }
@@ -89,7 +81,6 @@ public sealed class FlightRequest
 
     public Vec2? TargetPosition { get; init; }
 
-    /// <summary><c>trace</c> 跟随目标，<c>position</c> 只朝发车时的那个点飞。</summary>
     public required string Kind { get; init; }
 
     public required int StepDistancePx { get; init; }
@@ -103,19 +94,11 @@ public sealed class FlightRequest
     public bool AboveCharacters { get; init; }
 }
 
-/// <summary>一份世界实例里头所有角色的战斗快照，按 id 索引（存档与检查点都按它取）。</summary>
 public sealed class CombatRuntimeState
 {
     public required IReadOnlyList<KeyValuePair<string, CombatSnapshot>> Actors { get; init; }
 }
 
-/// <summary>
-/// 一份世界实例的动作与在途攻击：动作播到哪一帧、排着的定时活什么时候到点、
-/// 飞在半路的投射物走到第几步。这些状态每张图各有一份，换图重建。
-///
-/// 画面只消费进度，不提交抵达或伤害：动作按逻辑帧推进、定时任务到点执行、
-/// 投射物自己一步一步飞——三者都以构造时传进来的帧号为准。
-/// </summary>
 public sealed class CombatRuntime
 {
     private sealed class ScheduledWork
@@ -177,14 +160,12 @@ public sealed class CombatRuntime
 
     public bool Paused => _pauses.Count > 0;
 
-    /// <summary>谁把运行时冻住了：卡住时先看这里（<c>control</c> 是全局暂停，<c>combat-*</c> 等在途动作）。</summary>
     public IReadOnlyCollection<string> PauseOwners => _pauses;
 
     public bool Idle => _actions.Count == 0 && _tasks.Count == 0 && _flights.Count == 0;
 
     public int PendingCount => _tasks.Count;
 
-    /// <summary>这名角色是否还有没落下的普攻出手：动作停在出手判定帧之前就算还有。</summary>
     public bool HasPendingBasicStrike(string ownerId)
     {
         foreach (var track in _actions.Values)
@@ -219,39 +200,27 @@ public sealed class CombatRuntime
         _controllers[id] = controller;
     }
 
-    /// <summary>
-    /// 摇杆一动就清掉该角色的当前目标：
-    /// 下一次普攻在攻击范围内重新选敌，而不是追回上一个打过的目标。
-    /// </summary>
     public void ClearSelection(string actorId)
     {
         if (_controllers.TryGetValue(actorId, out var controller)) controller.ClearSelection();
     }
 
-    /// <summary>该角色当前选中的目标；没有控制器时为空。</summary>
     public string? SelectedTargetId(string actorId) =>
         _controllers.TryGetValue(actorId, out var controller) ? controller.SelectedTargetId : null;
 
-    /// <summary>撤掉进行中的动作，不清已打出的效果与选中的目标。</summary>
     public void CancelAttack(string actorId)
     {
         if (_controllers.TryGetValue(actorId, out var controller)) controller.Cancel(false, false);
     }
 
-    /// <summary>
-    /// 撤掉动作并清掉选中目标、不撤特效：跟随时解除锁定用这一条，
-    /// 与 <see cref="CancelAttack"/>（保留目标）语义不同，别混用。
-    /// </summary>
     public void CancelAndClearTarget(string actorId)
     {
         if (_controllers.TryGetValue(actorId, out var controller)) controller.Cancel(false, true);
     }
 
-    /// <summary>只读动作阶段，没有控制器时按 idle。</summary>
     public CombatState ActionState(string actorId) =>
         _controllers.TryGetValue(actorId, out var controller) ? controller.ActionState() : CombatState.Idle;
 
-    /// <summary>该角色是否正在放主动技能；正在放技能时摇杆推不动它。</summary>
     public bool IsCastingSkill(string actorId) =>
         _controllers.TryGetValue(actorId, out var controller) && controller.IsCastingSkill;
 
@@ -262,7 +231,6 @@ public sealed class CombatRuntime
         _controllers.Remove(id);
     }
 
-    /// <summary>一次施放请求：手动技能、触发动作、普通请求三条入口都收在这里。</summary>
     public CombatRequestResult Request(string actorId, SkillPlayback? skill = null, string? targetId = null,
         string? mode = null)
     {
@@ -298,7 +266,6 @@ public sealed class CombatRuntime
         foreach (var pair in state.Actors) _controllers[pair.Key].RestoreState(pair.Value);
     }
 
-    /// <summary>排一个到点执行的活；返回取消回调。延迟帧非法直接报错。</summary>
     public Action Schedule(string ownerId, int delayFrames, Action work)
     {
         if (delayFrames < 0) throw new ArgumentException("战斗延迟帧无效", nameof(delayFrames));
@@ -309,18 +276,12 @@ public sealed class CombatRuntime
         return () => _tasks.Remove(id);
     }
 
-    /// <summary>
-    /// 开始播放一个动作。帧数取「普攻等待动作的帧数 → 技能序列长度 → 普攻有效周期」，
-    /// 逐帧推进时每帧按当前攻速重算时长。
-    /// </summary>
     public Action Play(CombatAction action, ActionTiming timing, Action<int> frame, Action complete)
     {
         if (_closed) throw new InvalidOperationException("战斗运行实例已关闭");
         if (timing.SourceFrames < 1 || !float.IsFinite(timing.FrameDurationMs) || timing.FrameDurationMs <= 0)
             throw new ArgumentException("战斗动作周期无效", nameof(timing));
 
-        // 帧数按「普攻等待动作的帧数 → 技能序列长度 → 普攻有效周期」这个优先级取：
-        // 等待动作占满自己声明的帧数，技能按等级算出的序列长度，普攻才算攻速周期。
         var frames = action.BasicAttackWait ?? (action.Skill is { } skill
             ? SkillActionRules.SkillSequence(skill.Action, skill.Level ?? 1, timing.SourceFrames).Length
             : action.BasicAttack!.EffectiveCycleFrames);
@@ -340,7 +301,6 @@ public sealed class CombatRuntime
         return () => _actions.Remove(id);
     }
 
-    /// <summary>推进一个逻辑帧：先走动作，再跑到点的定时任务。</summary>
     public void Step(long frame)
     {
         if (_closed || Paused) return;
@@ -376,7 +336,6 @@ public sealed class CombatRuntime
                 }
 
                 track.Frame = next;
-                // 等待动作只占时间，不派发帧内容：它没有逐帧要跑的东西。
                 if (track.Action.BasicAttackWait is null) track.FrameWork(next);
                 if (Paused || _closed) break;
             }
@@ -384,7 +343,6 @@ public sealed class CombatRuntime
             if (Paused || _closed) break;
         }
 
-        // 先移除再执行，嵌套任务及取消可以安全改变这一集合。
         var budget = 4096;
         while (!Paused && !_closed)
         {
@@ -406,7 +364,6 @@ public sealed class CombatRuntime
         }
     }
 
-    /// <summary>发一发在途攻击：起步、逐段推进、抵达或目标消失时收尾。</summary>
     public void Fly(FlightRequest request, IFlightPort port, Action<Vec2> arrive)
     {
         if (request.StepDistancePx <= 0 || request.StepDurationMs <= 0 ||
@@ -455,7 +412,6 @@ public sealed class CombatRuntime
             }
 
             var destination = live?.Position ?? spot;
-            // 只有 position 过渡会消费步序号：trace 每帧都从当前位置重算，不需要步数上限。
             var next = request.Kind == "position"
                 ? SkillGeometry.PositionTransitionStep(position, destination, request.StepDistancePx, steps++,
                     request.SwitchFrame ?? 0)
@@ -489,10 +445,6 @@ public sealed class CombatRuntime
         Advance();
     }
 
-    /// <summary>
-    /// 一次过渡：原地特效直接落点；带飞行的走 <see cref="Fly"/>；
-    /// 其余按切换帧排一个到点回调。
-    /// </summary>
     public void Transition(string ownerId, SkillTransition definition, Combatant? target, Vec2 position,
         ITransitionPort port, Action<Vec2> arrive)
     {
@@ -543,7 +495,6 @@ public sealed class CombatRuntime
         else Schedule(ownerId, definition.SwitchFrame, FinishLive);
     }
 
-    /// <summary>撤掉这名角色名下的动作、任务与在途攻击。</summary>
     public void Cancel(string ownerId)
     {
         foreach (var (id, track) in _actions.ToList())

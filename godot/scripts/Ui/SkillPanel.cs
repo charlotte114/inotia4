@@ -9,13 +9,6 @@ using Inotia4.Domain.Ui;
 
 namespace Inotia4.Ui;
 
-/// <summary>
-/// 技能页要用的外部状态。<see cref="Member"/> 是当前选中的队员，
-/// 与人物页／背包页共用同一份选中：技能目录读他的技能配置、AI 频率与反击档位按他读写。
-/// <see cref="HeroProgression"/> 是主角的技能进度——学习、技能点数与「技能点初始化」只对主角，
-/// 非主角时说明区显示的是「学习级别」（下一级所需角色等级），也没有「学习」按钮。
-/// <see cref="Party"/> 供「AI 设置」「设置」两页读写名册，没有名册时这两页禁用。
-/// </summary>
 public sealed record SkillPanelContext(
     PartyMemberView Member,
     StorySkillProgression? HeroProgression,
@@ -38,37 +31,20 @@ public sealed record SkillPanelContext(
 
     public bool HasParty => Party is not null;
 
-    /// <summary>当前选中的成员 id。</summary>
     public string MemberId => Member.Id;
 
     public bool IsPlayer => Member.IsPlayer;
 
-    /// <summary>
-    /// 当前成员的技能配置：主角读会话上的 <see cref="Inotia4.Domain.Character.StorySkillProgression"/>，
-    /// 伙伴是它自己的成长表。
-    /// </summary>
     public SkillConfiguration Skills => Member.IsPlayer
         ? HeroProgression!
         : Member.Skills!;
 
-    /// <summary>
-    /// 当前成员的快捷栏，按成员取：主角走技能进度（页码持久），
-    /// 伙伴在背包里按 owner 取一份（同样落盘持久）。
-    /// </summary>
     public ShortcutBar Bar() => Member.IsPlayer
         ? HeroProgression!.Bar()
         : ShortcutBar.For(Bag, Member.Owner,
             Member.Skills?.ActiveSkills(Catalog, Member.ClassId) ?? []);
 }
 
-/// <summary>
-/// 技能页。版面分三块：
-/// 左栏是队伍列与三列技能格（可滚动），右栏是技能点数标题带与说明区，
-/// 两栏之间竖排三个分区页签；说明区底部是「学习」「快捷键」两枚菜单按钮。
-///
-/// 坐标、绘制次序、按钮落点、文字的取色都照版面表走；差别只在画法——
-/// 这里用 Godot 控件贴同一批 PNG。
-/// </summary>
 public partial class SkillPanel : Control
 {
     private const float DesignWidth = 1024f;
@@ -83,7 +59,6 @@ public partial class SkillPanel : Control
 
     private static readonly Color White = new("#ffffff");
 
-    /// <summary>三个分区，次序与页签图一致。目前只有「技能目录」可达（另外两个要队伍）。</summary>
     private static readonly string[] Sections = ["directory", "ai", "settings"];
 
     private SkillPanelContext? _context;
@@ -97,25 +72,18 @@ public partial class SkillPanel : Control
     /// <summary>登记屏画在整块 1024×640 画布上，所以单独一层。</summary>
     private Control _screen = null!;
 
-    /// <summary>顶部页签栏画在整块画布上、内容块之外，单独一层便于每次重画清掉。</summary>
     private Control _tabs = null!;
 
     private string _section = "directory";
 
-    /// <summary>当前选中的技能 id；为空或不在本职业技能表里时退回第一个。</summary>
     private string? _skill;
 
     private int _gridScroll;
 
     private int _descriptionScroll;
 
-    /// <summary>
-    /// 正在登记的对象与当前组。非空时整页让位给登记屏：
-    /// 菜单整块隐藏，露出背后压暗的画面 + 六个圆槽 + 换组钮。
-    /// </summary>
     private ShortcutEdit? _shortcutEdit;
 
-    /// <summary>「技能点初始化」的确认弹窗开着。</summary>
     private bool _skillResetConfirm;
 
     public override void _Ready()
@@ -126,7 +94,6 @@ public partial class SkillPanel : Control
 
         _canvas = new Control { Name = "Canvas", MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_canvas);
-        // 手机横向比 3:2 宽时视口会变宽（stretch/aspect=expand），画布要钉在屏幕中央。
         DesignStage.Center(_canvas);
 
         _tabs = new Control
@@ -181,7 +148,6 @@ public partial class SkillPanel : Control
 
     public bool IsOpen => Visible;
 
-    /// <summary>本页在菜单里的页名。</summary>
     public const string Page = "skills";
 
     public void Open(SkillPanelContext context)
@@ -212,14 +178,12 @@ public partial class SkillPanel : Control
         PanelGfx.Clear(_screen);
         PanelGfx.Clear(_tabs);
 
-        // 登记屏是独立的一屏：这时菜单整块隐藏，只留游戏画面、黑遮罩与那一排圆槽。
         if (_shortcutEdit is not null)
         {
             DrawShortcutScreen(context);
             return;
         }
 
-        // 顶部六个页签画在整块 1024 画布上，先于页内容。
         if (context.StoryAssets is { } assets) MenuTabBar.Draw(_tabs, assets, context.Texture, Page, context.ShowPage);
 
         DrawFrames(context);
@@ -233,10 +197,6 @@ public partial class SkillPanel : Control
         DrawSkillResetConfirm(context);
     }
 
-    /// <summary>
-    /// 「技能点初始化」的确认弹窗：横贯全屏的原生提示（是／否），
-    /// 确认后把主角的技能等级表清空、页码归零、快捷栏退回默认、点数清零。
-    /// </summary>
     private void DrawSkillResetConfirm(SkillPanelContext context)
     {
         if (!_skillResetConfirm) return;
@@ -267,7 +227,6 @@ public partial class SkillPanel : Control
             _overlay);
     }
 
-    /// <summary>Esc 先关确认弹窗、再退登记屏、最后才关页。</summary>
     public bool Escape()
     {
         if (_skillResetConfirm)
@@ -283,15 +242,12 @@ public partial class SkillPanel : Control
         return true;
     }
 
-    // ── 左右两栏的图框 ────────────────────────────────────────────────────
-
     private void DrawFrames(SkillPanelContext context)
     {
         PanelGfx.Border(context.Texture, context.Asset,
             SkillLayouts.LeftFrame.X, SkillLayouts.LeftFrame.Y,
             SkillLayouts.LeftFrame.Width, SkillLayouts.LeftFrame.Height, _content);
 
-        // 右上那条是实心边框（标题带），与下面 378 高的内容框相接，中间不留缝。
         PanelGfx.SolidBorder(context.Texture, context.Asset,
             SkillLayouts.RightTitle.X, SkillLayouts.RightTitle.Y,
             SkillLayouts.RightTitle.Width, SkillLayouts.RightTitle.Height, _content);
@@ -300,18 +256,11 @@ public partial class SkillPanel : Control
             SkillLayouts.RightFrame.Width, SkillLayouts.RightFrame.Height, _content);
     }
 
-    // ── 左栏的队伍列（三格，有队伍时按上阵名单铺开）───────────────────────
-
-    /// <summary>
-    /// 队员栏：上阵名单按序占格，点哪一格就切到那位成员身上，页面不变（不改操控）。
-    /// </summary>
     private void DrawPartyColumn(SkillPanelContext context)
     {
         MenuMemberColumn.Draw(_content, context.Texture, context.Asset, context.MemberIds,
             context.MemberIconOf, context.MemberId, context.SelectMember);
     }
-
-    // ── 技能目录：三列格子、等级角标、未学习遮罩、选中环 ──────────────────
 
     private void DrawDirectory(SkillPanelContext context)
     {
@@ -344,7 +293,6 @@ public partial class SkillPanel : Control
         };
         scroll.AddChild(content);
 
-        // 列标题：主动技能1／主动技能2／被动技能，画在滚动内容顶端。
         for (var index = 0; index < context.Panels.SkillColumns.Length; index += 1)
         {
             var column = context.Panels.SkillColumns[index];
@@ -363,7 +311,6 @@ public partial class SkillPanel : Control
             var x = bleed + position.Column * SkillLayouts.CellColumnStride;
             var y = bleed + SkillLayouts.CellTop + position.Row * SkillLayouts.CellRowStride;
 
-            // 次序：外圈 → 图标 → 未学习遮罩／等级角标 → 选中环。
             PanelGfx.Image(context.Texture, context.Asset("skill-slot"),
                 x + SkillLayouts.SlotRingInset, y + SkillLayouts.SlotRingInset,
                 SkillLayouts.SlotRingSize, SkillLayouts.SlotRingSize, content);
@@ -384,7 +331,6 @@ public partial class SkillPanel : Control
                     SkillLayouts.RankDigitWidth, SkillLayouts.RankDigitHeight, content);
             }
 
-            // 选中环两张：有等级圈的格子用带角标的，没有等级圈的用干净那张。
             if (id == SelectedSkill(context))
             {
                 PanelGfx.Image(context.Texture, context.Asset(level > 0 ? "skill-selected" : "skill-selected-ai"),
@@ -396,19 +342,10 @@ public partial class SkillPanel : Control
             PanelGfx.Hit(x, y, SkillLayouts.CellSize, SkillLayouts.CellSize, () => Select(target), content);
         }
 
-        // 内容尺寸要等这一帧布完才算出来，直接写 ScrollVertical 会被夹成 0；
-        // 用 SetDeferred 推到帧末，滚动位置才接得上。
         scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, _gridScroll);
         scroll.GetVScrollBar().ValueChanged += value => _gridScroll = (int)value;
     }
 
-    // ── AI 设置：两列主动技能 + 每格的自动施法频率 ─────────────────────────
-
-    /// <summary>
-    /// AI 设置页。版面：滚动区 (116,24) 364×367、
-    /// 两列标题 72×17、两列之间与右列外侧的压暗竖条、格子按 182 步进、右侧是频率按钮。
-    /// 频率 0／1／2 对应「不使用／一般／高」，点一次 +1，到 2 之后回到 0。
-    /// </summary>
     private void DrawAi(SkillPanelContext context)
     {
         var party = context.Party;
@@ -433,7 +370,6 @@ public partial class SkillPanel : Control
         HideScrollBar(scroll);
         _content.AddChild(scroll);
 
-        // 这一页只画前两个列标题（第三张是被动技能的，只在目录页出现）。
         var height = Math.Max(SkillLayouts.CellTop + 5f * SkillLayouts.CellRowStride + SkillLayouts.CellSize,
             SkillLayouts.CellTop + 2f * 178f + SkillLayouts.CellSize) + bleed * 2f;
         var content = new Control
@@ -501,12 +437,6 @@ public partial class SkillPanel : Control
         scroll.GetVScrollBar().ValueChanged += value => _gridScroll = (int)value;
     }
 
-    // ── 设置：自动反击三档 + 技能点初始化 ─────────────────────────────────
-
-    /// <summary>
-    /// 设置页。版面：标题居中于 x=289、三枚档位钮从 x=147 起
-    /// 每档步进 102，当前档不透明、其余 0.55；「技能点初始化」只对主角出现。
-    /// </summary>
     private void DrawSettings(SkillPanelContext context)
     {
         var party = context.Party;
@@ -538,7 +468,6 @@ public partial class SkillPanel : Control
             SkillLayouts.ResetButtonWidth, SkillLayouts.ResetButtonHeight,
             () =>
             {
-                // 这里只先开确认弹窗；确认后才真正初始化，取消就什么都不动。
                 _skillResetConfirm = true;
                 Render();
             }, _content);
@@ -546,16 +475,13 @@ public partial class SkillPanel : Control
             20, Gold, _content);
     }
 
-    /// 三档频率／反击的按钮图，次序即档位号：不使用、一般、高。
     private static readonly string[] SkillLevelAssets = ["skill-level-none", "skill-level-normal", "skill-level-high"];
 
-    // ── 页签、标题带 ──────────────────────────────────────────────────────
     private void DrawTabs(SkillPanelContext context)
     {
         for (var index = 0; index < Sections.Length; index += 1)
         {
             var section = Sections[index];
-            // AI 设置与设置两项要读队伍（频率、自动反击、技能初始化），没有队伍时禁用。
             var disabled = section != "directory" && !context.HasParty;
             var button = PanelGfx.Hit(SkillLayouts.TabX, SkillLayouts.TabTop + index * SkillLayouts.TabStride,
                 SkillLayouts.TabWidth, SkillLayouts.TabHeight, () =>
@@ -573,14 +499,11 @@ public partial class SkillPanel : Control
 
     private void DrawHeader(SkillPanelContext context)
     {
-        // 标题带三分支：主角显示技能点，剧情伙伴「伙伴技能」、佣兵「佣兵技能」。
         var label = context.IsPlayer
             ? $"{context.Panels.Character.Labels.SkillPoints} {context.HeroProgression?.Points ?? 0}"
             : context.Member.Source == "story" ? "伙伴技能" : "佣兵技能";
         PanelGfx.Text(label, SkillLayouts.HeaderX, SkillLayouts.HeaderY, SkillLayouts.HeaderSize, Gold, _content);
     }
-
-    // ── 右栏说明区 ────────────────────────────────────────────────────────
 
     private void DrawAside(SkillPanelContext context)
     {
@@ -590,14 +513,11 @@ public partial class SkillPanel : Control
         var skillIds = context.Catalog.SkillsOf(context.Member.ClassId);
         if (skillIds.Count == 0) return;
 
-        // 成员读成长档（companion: true）；主角读本体。
         var skill = context.Catalog.SkillForGrowth(SelectedSkill(context)!, !context.IsPlayer);
         var level = configuration.Draft(context.Catalog, context.Member.ClassId).LevelOf(skill.Id);
-        // 伙伴的等级上限取它自己成长档里的技能上限。
         var maximum = context.IsPlayer
             ? skill.NormalMaxLevel
             : context.Member.Companion?.Snapshot().SkillCaps.GetValueOrDefault(skill.Id) ?? 0;
-        // AI 页未掌握的格子只保留选中状态，右侧说明区清空。
         if (_section == "ai" && level == 0) return;
         var height = _section == "ai" ? SkillLayouts.DescriptionAiHeight : SkillLayouts.DescriptionHeight;
 
@@ -622,14 +542,12 @@ public partial class SkillPanel : Control
         column.AddThemeConstantOverride("separation", 0);
         scroll.AddChild(column);
 
-        // 伙伴的描述只写到它自己的上限为止，别把没学会的等级也写进去。
         AppendRich(column, SkillDetailLines.DescriptionParts(skill, level,
             context.IsPlayer ? null : maximum));
 
         var previewHeight = 0;
         if (_section == "directory" && level < maximum && level < skill.Ranks.Count)
         {
-            // 分隔线离正文 5 像素；之后 20 像素才到「学习」那一段。
             var separator = new Control
             {
                 CustomMinimumSize = new Vector2(SkillLayouts.DescriptionWidth, SkillLayouts.SeparatorAdvance),
@@ -638,7 +556,6 @@ public partial class SkillPanel : Control
             column.AddChild(separator);
             DrawSeparator(separator);
 
-            // 两条路：主角显示「条件／需要技能点数」，伙伴显示「学习级别： LV n」（下一级所需角色等级）。
             AppendRich(column, SkillDetailLines.LearningParts(skill.Name, level,
                 context.IsPlayer ? context.HeroProgression?.LearningRequirements(skill.Id) : null,
                 context.IsPlayer ? null
@@ -683,7 +600,6 @@ public partial class SkillPanel : Control
                 SkillLayouts.PreviewSize, labelColor, parent);
 
             var valueY = y + SkillLayouts.PreviewValueOffset;
-            // 原值右对齐到中线左侧 12 像素，箭头压在中线上，新值从中线右侧 12 像素起。
             var from = PanelGfx.Text(row.From, center - 12f - 140f, valueY, SkillLayouts.PreviewSize, valueColor, parent);
             from.Size = new Vector2(140f, SkillLayouts.PreviewSize + 6f);
             from.HorizontalAlignment = HorizontalAlignment.Right;
@@ -696,7 +612,6 @@ public partial class SkillPanel : Control
         }
     }
 
-    /// <summary>浅蓝点线：每 8 像素一段 5 宽、1 高的 <c>#8caace</c>。</summary>
     private static void DrawSeparator(Control parent)
     {
         var color = new Color("#8caace");
@@ -715,7 +630,6 @@ public partial class SkillPanel : Control
     {
         var actions = new List<(string Image, bool Disabled, Action Run)>();
 
-        // 「学习」只对主角出现；伙伴的等级随角色等级自动成长，不用手动学。
         if (context.IsPlayer && context.HeroProgression is { } progression)
         {
             var problem = progression.LearningProblem(skill.Id);
@@ -783,8 +697,6 @@ public partial class SkillPanel : Control
         }
     }
 
-    // ── 快捷键登记屏 ──────────────────────────────────────────────────────
-
     /// <summary>
     /// 登记快捷键这一屏：
     /// 菜单整块让位，露出压暗的画面；顶部一行提示，右侧一排出与游戏 HUD 同位的六个圆槽
@@ -815,7 +727,6 @@ public partial class SkillPanel : Control
     private static ShortcutScreenContext ScreenContext(SkillPanelContext context) =>
         new(context.Bar(), context.Catalog, context.Panels, context.ControlSkin, context.Texture);
 
-    /// <summary>点一格就落格，已占用即覆盖；技能槽再点一次是取消（物品只重新落格）。</summary>
     private void AssignShortcut(int slot)
     {
         if (_context is not { } context || _shortcutEdit is not { } edit) return;
@@ -829,9 +740,6 @@ public partial class SkillPanel : Control
         Render();
     }
 
-    // ── 小工具 ────────────────────────────────────────────────────────────
-
-    /// <summary>当前选中的技能：选中项不在本职业技能表里时退回第一个，保证说明区总有东西可画。</summary>
     private string? SelectedSkill(SkillPanelContext context)
     {
         var ids = context.Catalog.SkillsOf(context.Member.ClassId);
@@ -849,7 +757,6 @@ public partial class SkillPanel : Control
         Render();
     }
 
-    /// <summary>把一段带色的文字塞进纵向排列里；行高与行距照说明面板（22 号字、行距 5）。</summary>
     private static void AppendRich(Container parent, List<DescriptionTextPart> parts)
     {
         var label = new RichTextLabel
@@ -882,7 +789,6 @@ public partial class SkillPanel : Control
             bar.AddThemeStyleboxOverride(state, PanelGfx.EmptyStyle());
     }
 
-    /// <summary>调试用：按技能 id 选中，与点格子走同一条路径（截图核对说明区用）。</summary>
     public bool SelectById(string id)
     {
         if (_context?.Catalog.Skills.ContainsKey(id) != true) return false;
@@ -892,14 +798,12 @@ public partial class SkillPanel : Control
         return true;
     }
 
-    /// <summary>调试用：进快捷键登记屏（与点「快捷键」同一条路径）。</summary>
     public void OpenShortcutScreen(string skillId)
     {
         _shortcutEdit = new ShortcutEdit(ShortcutEntry.SkillKind, skillId, 0);
         Render();
     }
 
-    /// <summary>调试用：在登记屏里点某一格，走与真实点击同一条路径。</summary>
     public bool DebugAssign(int slot)
     {
         if (_shortcutEdit is not { } edit || _context is not { } context) return false;
@@ -909,17 +813,14 @@ public partial class SkillPanel : Control
         return true;
     }
 
-    /// <summary>调试用：当前选中的技能 id。</summary>
     public string? SelectedSkillId => _context is { } context ? SelectedSkill(context) : null;
 
-    /// <summary>调试用：把说明区滚到某个位置，核对分隔线与「下一级」预览的排布。</summary>
     public void ScrollDescription(int offset)
     {
         _descriptionScroll = Math.Max(0, offset);
         Render();
     }
 
-    /// <summary>调试用：给当前选中的技能学一级（走与点「学习」同一条路径）。</summary>
     public bool LearnSelected()
     {
         if (_context is not { } context || SelectedSkill(context) is not { } id) return false;

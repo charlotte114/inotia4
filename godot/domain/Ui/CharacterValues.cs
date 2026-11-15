@@ -3,14 +3,8 @@ using Inotia4.Domain.Character;
 
 namespace Inotia4.Domain.Ui;
 
-/// <summary>
-/// 人物菜单里那一列战斗数值，次序与人物菜单一致：物攻／魔攻／暴击率／命中率／暴击伤害／
-/// 防御／物理抵抗率／魔法抵抗率／回避率／武器格挡／盾牌格挡。
-/// 千分比一律写成一位小数（<c>230</c> → <c>23.0%</c>），整数直接写数字。
-/// </summary>
 public static class CharacterValues
 {
-    /// <summary>面板上的十一个值，顺序与人物菜单一致。</summary>
     public static string[] CombatValues(CharacterPanel panel) =>
     [
         Percentage(panel.PhysicalAttack, false),
@@ -26,7 +20,6 @@ public static class CharacterValues
         Percentage(panel.ShieldBlock),
     ];
 
-    /// <summary>千分比转成一位小数的百分比：除以 10 再保留一位，末尾补百分号。</summary>
     public static string Percentage(int thousandths) =>
         (thousandths / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "%";
 

@@ -8,23 +8,10 @@ using static Inotia4.Domain.Content.ContentShape;
 
 namespace Inotia4.Domain.Content;
 
-/// <summary>
-/// <c>battle.json</c> 的形状校验：整体表、职业、技能、普攻规则、敌人、攻击特效与命中反馈
-/// 这几张表逐项对形状，再补结构断言（标识唯一、等级上限、展示模板与每级数值对得上）。
-///
-/// 为什么值得单独做：战斗内容写错的后果都在「数值怪怪的」这一层——普攻规则少一个
-/// <c>swingFrame</c> 就永远不挥刀、职业的 <c>basicAttack</c> 绑错档位就是另一套出手节奏、
-/// 敌人 <c>level</c> 超过上限时升级曲线直接算错。这些都反查不到具体字段。
-///
-/// 动作层（技能事件、结算单元、增益）在 <see cref="BattleActionShape"/>，那边互相引用太多，
-/// 单独放一份。跨目录引用（技能↔特效、敌人↔召唤物）由 <see cref="ContentValidation"/> 负责。
-/// </summary>
 public static class BattleShape
 {
-    /// <summary>怪物等级上限：敌人内容里的等级超过它，升级曲线就没法算了。</summary>
     public const int MaxEnemyLevel = 107;
 
-    /// <summary>战斗结果特效：升级、击杀消散这些必定会播，内容里少一条就是「打赢了没表现」。</summary>
     private static readonly string[] OutcomeEffects =
         ["energy-column", "enemy-vanish", "level-up-aura", "level-up-light", "level-up-burst"];
 
@@ -86,14 +73,12 @@ public static class BattleShape
 
     private static readonly ShapeCheck BasicAttackObject = Object(BasicAttackFields);
 
-    /// <summary>普攻规则：字段表之外还查「固定动画要包含出手与挥击帧」「范围普攻只能一次直接出手」。</summary>
     internal static readonly ShapeCheck BasicAttackShape = (value, path) =>
     {
         BasicAttackObject(value, path);
         CheckBasicAttack((JsonObject)value.Node!, path);
     };
 
-    /// <summary>绑定了四向人物动画的普攻（换装表的双持与狂气普攻用它）。</summary>
     internal static readonly ShapeCheck BoundBasicAttackShape = (value, path) =>
     {
         Object(Merge(BasicAttackFields, Fields(("clips", FacingClips))))(value, path);
@@ -146,7 +131,6 @@ public static class BattleShape
         ("highlight", Flag),
         ("zeroText", Text)));
 
-    /// <summary>技能成长字段：主动技能与伙伴成长档共用同一套（等级、动作、被动单元、逐级反应）。</summary>
     private static readonly Dictionary<string, ShapeCheck> GrowthFields = Fields(
         ("requiredInvestedSkillPoints", Optional(Integer)),
         ("ranks", ArrayOf(SkillRank)),
@@ -194,10 +178,6 @@ public static class BattleShape
         ("enemies", ArrayOf(Enemy)),
         ("attackEffects", Record(AttackEffect))));
 
-    /// <summary>
-    /// 校验 <c>battle.json</c>：先过形状，再做结构断言——
-    /// 标识唯一、怪物等级上限、技能展示模板与等级数值对得上、反馈素材齐全。
-    /// </summary>
     public static void ValidateBattle(JsonNode? root)
     {
         Battle(new ShapeValue(root), "battle");
@@ -259,10 +239,6 @@ public static class BattleShape
             Require(rank?["details"] is JsonArray { Count: > 0 }, id, "技能缺少 details 或 display");
     }
 
-    /// <summary>
-    /// 命中反馈：数字动画每一档都要有对应片段（普通档十个数、未命中档只有 <c>10</c>），
-    /// 冲击与暴击特效要能取到 <c>default</c>，震屏固定六步。少一条的表现是「打中没数字」。
-    /// </summary>
     private static void CheckFeedback(JsonObject battle)
     {
         if (battle["attackEffects"] is not JsonObject effects) return;
@@ -288,7 +264,6 @@ public static class BattleShape
                 {
                     var name = Str(node);
                     if (string.IsNullOrEmpty(name)) continue;
-                    // 先查这档特效本身在不在，再逐条查它下面每个数字变体的片段。
                     Require(effects[name] is not null, $"feedback.{name}", "反馈素材缺失");
                     foreach (var variant in variants) RequireEffect(effects, name, variant);
                 }
@@ -335,7 +310,6 @@ public static class BattleShape
 
     private static Dictionary<string, ShapeCheck> BuildBasicAttackFields()
     {
-        // 普攻的伤害单元只允许物理或魔法，且只写一份等级公式（普攻没有逐级成长）。
         ShapeCheck damage = (value, path) =>
         {
             BattleActionShape.CombatUnit(value, path);
@@ -378,10 +352,6 @@ public static class BattleShape
                 ("offsetY", Number))))));
     }
 
-    /// <summary>
-    /// 固定动画的普攻要把出手帧与挥击帧放进周期里；范围普攻只能是一次直接出手
-    /// （带连击、投射物或位移就没有「范围内每个目标各吃一下」的确定时机）。
-    /// </summary>
     private static void CheckBasicAttack(JsonObject attack, string path)
     {
         if (Str(attack["timing"]) == "fixed-animation")
@@ -402,10 +372,6 @@ public static class BattleShape
                 $"{path}.targeting", "范围普攻需要一次直接出手");
     }
 
-    /// <summary>
-    /// 怪物技能：报错档只写 <c>unavailableReason</c>（缺素材的技能也要能表达），
-    /// 正常档写动作与四向动画。判别靠「键在不在」，不是看值是否为空。
-    /// </summary>
     private static ShapeCheck BuildEnemySkill()
     {
         var unavailable = Object(Fields(("id", Text), ("name", Text), ("unavailableReason", Text)));
@@ -427,7 +393,6 @@ public static class BattleShape
         };
     }
 
-    /// <summary>攻击附带的增益：键在增益名单内，效果按 <see cref="BattleActionShape.BuffEffect"/> 校验。</summary>
     private static Dictionary<string, ShapeCheck> BuildStatusAttackBuffFields()
     {
         var fields = new Dictionary<string, ShapeCheck>(StringComparer.Ordinal);

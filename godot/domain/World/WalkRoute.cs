@@ -20,10 +20,8 @@ public enum WalkState
 /// </summary>
 public sealed class WalkRoute
 {
-    /// <summary>重算时每帧最多展开的节点数。</summary>
     private const int SearchBudgetPerFrame = 128;
 
-    /// <summary>首次找路多给一档预算，减少「点了之后先愣一下」。</summary>
     private const int FirstSearchBudget = 256;
 
     private const float SearchDeadlineMs = 3000f;
@@ -58,10 +56,6 @@ public sealed class WalkRoute
 
     public string? Error { get; private set; }
 
-    /// <summary>
-    /// 推进一步。返回下一个要走到的路点；返回 <c>null</c> 表示这一帧不动
-    /// （还在搜路、已经到达、或者已经失败）。
-    /// </summary>
     public Vec2? Next(Vec2 current, float deltaMs)
     {
         if (State != WalkState.Walking) return null;

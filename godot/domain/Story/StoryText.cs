@@ -24,7 +24,6 @@ public static class StoryText
         ['V'] = "#9c00ff", ['W'] = "#ffffff", ['X'] = "#000000", ['Y'] = "#fcff00",
     };
 
-    /// <summary>转成 BBCode；未闭合的色段在结尾补齐，避免后续文本被染色。</summary>
     public static string Bbcode(string? raw)
     {
         if (string.IsNullOrEmpty(raw)) return string.Empty;
@@ -100,7 +99,6 @@ public static class StoryText
         return builder.ToString();
     }
 
-    /// <summary>去掉所有控制码的纯文本，用于日志、无头测试与行宽估算。</summary>
     public static string Plain(string? raw)
     {
         if (string.IsNullOrEmpty(raw)) return string.Empty;

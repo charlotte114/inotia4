@@ -18,7 +18,6 @@ public static class PartyColumnLayout
 
     public const float FrameHeight = 114f;
 
-    /// <summary>可点的是一整格 104×113（比图框矮 1 像素，图框的描边不参与点选）。</summary>
     public const float HitHeight = 113f;
 
     public const float IconX = 9f;

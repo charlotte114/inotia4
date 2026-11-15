@@ -6,14 +6,6 @@ using Inotia4.Ui;
 
 namespace Inotia4.Application;
 
-/// <summary>
-/// 根场景切换器：标题页 ↔ 职业选择 ↔ 世界，同一时刻只有一屏。
-///
-/// 默认落标题页；带调试旗标启动时直接进世界（回归管线不动）。
-/// 标题页点「开始游戏」先进职业选择，选完职业再整体换成世界场景；点某个存档则直接进世界
-/// （职业从存档里读）。世界里的「返回主菜单」或职业选择页的关闭钮再换回标题页。
-/// 切换是整树替换：三屏的资源各自带租约，随节点释放。
-/// </summary>
 public partial class Main : Node
 {
     private TitleScene? _title;
@@ -44,8 +36,6 @@ public partial class Main : Node
 
         if (titlePage is not null || titlePlay is not null)
         {
-            // 调试：从标题页进入（--titlepage <页> 只看版面，--titleplay <槽|new> 自动开局，
-            // 配合世界侧的 --autoplay --exitcheck 走完整链路）。
             var title = new TitleScene
             {
                 InitialPage = titlePage,
@@ -55,7 +45,6 @@ public partial class Main : Node
             AddChild(title);
             _title = title;
 
-            // --shot [帧数]：给标题页用的截图（世界侧的 --shot 由 WorldScene 自己处理）。
             var shotIndex = Array.IndexOf(args, "--shot");
             if (shotIndex >= 0)
             {
@@ -68,7 +57,6 @@ public partial class Main : Node
             return;
         }
 
-        // --classselect [职业]：直接看职业选择场景（配 --shot 截版面，配 --classstart 直接开局）。
         if (Array.IndexOf(args, "--classselect") >= 0)
         {
             ShowClassSelect(null, ArgValue(args, "--classselect"));
@@ -91,7 +79,6 @@ public partial class Main : Node
             return;
         }
 
-        // 带任何调试旗标沿用旧入口直接进世界；不带参数才落标题页。
         if (args.Length > 0)
         {
             StartWorld(null, null, null);
@@ -101,7 +88,6 @@ public partial class Main : Node
         ShowTitle();
     }
 
-    /// <summary>回到标题页：先放掉世界与职业选择，再重建标题页。</summary>
     public void ShowTitle()
     {
         if (_world is not null)
@@ -123,10 +109,6 @@ public partial class Main : Node
         _title = title;
     }
 
-    /// <summary>
-    /// 标题页的开局请求：读档直接进世界；
-    /// 新游戏先进职业选择，选完才装配会话。
-    /// </summary>
     private void OnTitleStart(SaveSlotRef? resume, int? newSlot)
     {
         if (resume is not null)
@@ -141,7 +123,6 @@ public partial class Main : Node
         ShowClassSelect(newSlot, null, autoPlay: ArgValue(OS.GetCmdlineUserArgs(), "--titleplay") == "new");
     }
 
-    /// <summary>职业选择场景：选完回调 <see cref="StartChosen"/> 进世界，关闭钮回标题页。</summary>
     private void ShowClassSelect(int? newSlot, string? presetClass, bool autoPlay = false)
     {
         if (_title is not null)
@@ -164,9 +145,6 @@ public partial class Main : Node
 
     private void StartChosen(string classId) => StartWorld(null, _pendingSlot, classId);
 
-    /// <summary>进入世界：<paramref name="resume"/> 是读档开局，<paramref name="newSlot"/>
-    /// 是新游戏落在哪个手动槽，<paramref name="classId"/>
-    /// 是职业选择的结果（读档时留空，职业从存档里读）。</summary>
     private void StartWorld(SaveSlotRef? resume, int? newSlot, string? classId)
     {
         if (_title is not null)
@@ -226,7 +204,6 @@ public partial class Main : Node
 
         SyncMaxFps();
 
-        // 切换显示模式是异步的，刚请求完读到的多半还是旧值；过一会儿再对一次上限。
         if (OS.GetName() == "Android")
             GetTree().CreateTimer(1.5).Timeout += () => SyncMaxFps();
     }
@@ -261,7 +238,6 @@ public partial class Main : Node
 
         var hz = SyncMaxFps();
 
-        // 显示模式是异步切的：过一会儿再对一次，对完再把结果告诉玩家。
         if ((Engine.GetMainLoop() as SceneTree)?.CreateTimer(1.5) is { } timer)
             timer.Timeout += () =>
             {
@@ -274,7 +250,6 @@ public partial class Main : Node
             : $"屏幕只报到 {hz}Hz：上限 {Engine.MaxFps} 帧（系统可能没放开高刷）{request}";
     }
 
-    /// <summary>把渲染上限对齐到屏幕当前刷新率（读不到就按 60），返回读到的 Hz。</summary>
     private static int SyncMaxFps()
     {
         var hz = DisplayServer.ScreenGetRefreshRate(DisplayServer.WindowGetCurrentScreen());
@@ -328,11 +303,6 @@ public partial class Main : Node
         }
     }
 
-    /// <summary>
-    /// 全量内容校验的入口（<c>--validatecontent</c>）：把物品、技能、商店、数值表、伙伴、
-    /// 剧情与菜单几份目录都读出来，跑关系校验，打印一条摘要后按结果退出。
-    /// 校验器只报第一条原因，够定位到具体哪个目录、哪一项对不上。
-    /// </summary>
     private void RunContentValidation()
     {
         try
@@ -357,7 +327,6 @@ public partial class Main : Node
         if (_shotCountdown > 0 && --_shotCountdown == 0) SaveShot();
     }
 
-    /// <summary>标题页／职业选择页截图（与世界场景同款，落 <c>.shots/&lt;名&gt;.png</c>）。</summary>
     private void SaveShot()
     {
         var directory = ProjectSettings.GlobalizePath("res://.shots");

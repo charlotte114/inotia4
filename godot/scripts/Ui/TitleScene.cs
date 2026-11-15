@@ -9,19 +9,6 @@ using Inotia4.Domain.Ui;
 
 namespace Inotia4.Ui;
 
-/// <summary>
-/// 标题页：主页／存档槽／环境设置三页共用
-/// 一块 1200×640 的设计画布，按窗口等比缩放居中。
-///
-/// 存档槽页与游戏内系统页同一套行画法（<see cref="SaveRowView"/>）与同一份
-/// <see cref="SaveBoard"/> 几何；行框用的是 title-menu 的图。
-///
-/// 与原版的差异：主页只留「开始游戏」——「环境设置」「挑战模式」两个入口与右下角的
-/// 版本号、同人作品标识按需求去掉（设置页保留，调试用 <c>--titlepage settings</c> 仍可进）；
-/// 版本号的点击切 GM 调试未搬；设置页只有「全屏」有真实支撑（音频／暴击光效／移动方式的
-/// 系统还没迁），其余条目缺席。点「开始游戏」进职业选择场景，
-/// 选完职业才装配会话。
-/// </summary>
 public partial class TitleScene : Control
 {
     private const float DesignWidth = 1200f;
@@ -36,28 +23,18 @@ public partial class TitleScene : Control
     private MenuPanelsCatalog _panels = null!;
     private TextureLease _lease = null!;
 
-    /// <summary>
-    /// 标题页自己的音频。原版音频场景是跨场景常驻的；这里跟着标题页建、跟着它释放，
-    /// 进世界后由世界场景自己建一份（进场音乐换成地图 BGM）。
-    /// </summary>
     private GameAudio? _audio;
 
-    /// <summary>音频开关：设置页那两行改的就是它，改完立刻重算循环轨。</summary>
     private AudioSettings _audioSettings = null!;
 
-    /// <summary>画面开关：标题页与游戏内共用同一份文件。</summary>
     private readonly DisplaySettings _display = new(UserStorage.Read, UserStorage.Write);
 
-    /// <summary>操作方式偏好（手柄、四向、摇杆这些）。</summary>
     private readonly ControlSettings _controls = new(UserStorage.Read, UserStorage.Write);
 
-    /// <summary>点「开始游戏」或某个存档后的开局请求：(读档槽, 新游戏槽)。由宿主（Main）挂接。</summary>
     public Action<SaveSlotRef?, int?>? StartRequested { get; set; }
 
-    /// <summary>调试用：初始页（<c>--titlepage home|slots|settings</c>）。</summary>
     public string? InitialPage { get; set; }
 
-    /// <summary>调试用：进页后自动开局（<c>--titleplay new|auto|0-9</c>），供无头回归。</summary>
     public string? AutoPlay { get; set; }
 
     private Control _canvas = null!;
@@ -80,7 +57,6 @@ public partial class TitleScene : Control
         var loader = new ContentLoader();
         _panels = loader.MenuPanels;
 
-        // 主菜单背景音乐：进标题页就换成菜单曲。
         _audioSettings = new AudioSettings(UserStorage.Read, UserStorage.Write);
         _audio = new GameAudio(this, loader.Audio, _audioSettings, () => false);
         _audio.PrepareUi();
@@ -98,7 +74,6 @@ public partial class TitleScene : Control
         backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(backdrop);
 
-        // 设计画布：1200×640，按窗口内缩 12 后等比缩放居中。
         var viewport = GetViewportRect().Size;
         var factor = Math.Min((viewport.X - SurfacePadding * 2f) / DesignWidth,
             (viewport.Y - SurfacePadding * 2f) / DesignHeight);
@@ -129,7 +104,6 @@ public partial class TitleScene : Control
         _page = InitialPage is { Length: > 0 } ? InitialPage : "home";
         Render();
 
-        // 调试用：进页后自动开局（无头回归走标题页→世界的完整链路）。
         if (AutoPlay is not { Length: > 0 } play) return;
         if (play == "new") StartRequested?.Invoke(null, 0);
         else if (SaveSlotRef.TryParse(play, out var slot)) StartRequested?.Invoke(slot, null);
@@ -137,13 +111,10 @@ public partial class TitleScene : Control
 
     public override void _ExitTree()
     {
-        // 音频节点挂在标题页上，页面释放时一起收（原版是常驻音频场景，这里按场景各带一份）。
         _audio?.Shutdown();
         _audio = null;
         _lease?.Dispose();
     }
-
-    // ------------------------------------------------------------------ pages
 
     private void Render()
     {
@@ -164,7 +135,6 @@ public partial class TitleScene : Control
 
         if (_deleteConfirm is { } deleteSlot)
         {
-            // 弹层挡板先加：底下的存档页在确认期间不接受输入。
             Shield();
             PanelGfx.NativeMessage(Tex, key => _panels.Asset(key),
                 "删除后无法恢复，确定删除这个存档？",
@@ -180,13 +150,11 @@ public partial class TitleScene : Control
         Image(Art("subtitle-left"), 305f, 385f, null, 122f);
         Image(Art("subtitle-right"), 601f, 385f, null, 122f);
 
-        // 主页只留「开始游戏」：环境设置、挑战模式与右下角的版本号、同人标识已按要求去掉。
         Button("开始游戏", 416f, 457f, 369f, 124f, 36, OpenSlots);
     }
 
     private void RenderSlots()
     {
-        // 返回主菜单：全菜单统一用菜单页右上角那枚关闭图。
         var close = PanelGfx.Hit(28f, 21f, 67f, 67f, ShowHome, _pageContent);
         PanelGfx.Image(Tex, "assets/ui/menus/close.png", 0f, 0f, 67f, 67f, close);
         AddPressedLayer(close, "assets/ui/menus/close-pressed.png", 67f);
@@ -197,7 +165,6 @@ public partial class TitleScene : Control
         var frame = Art("slot");
         var empty = Art("slot-empty");
 
-        // 自动存档固定一行置顶；它没有删除，有存档就能读。
         var autoReading = _saves.Peek(SaveSlotRef.Auto);
         SaveRowView.Draw(Tex, frame, empty, origin.X, SaveBoard.AutoTop, new SaveRowView.Row(
             autoReading,
@@ -206,7 +173,6 @@ public partial class TitleScene : Control
             Auto: true,
             Delete: null), _pageContent);
 
-        // 十个手动槽放进滚动区；按写入时间倒序，最新的排最前，空槽排在后面。
         var scroll = new ScrollContainer
         {
             Name = "Slots",
@@ -229,14 +195,12 @@ public partial class TitleScene : Control
             var slot = slots[index];
             var reading = _saves.Peek(slot);
             var reference = new SaveSlotRef(slot);
-            // 空槽点下去是「在这格开始新游戏」。
             var action = reading switch
             {
                 SlotSummaryReading.Ok => (Action?)(() => Resume(reference)),
                 SlotSummaryReading.Empty => () => StartRequested?.Invoke(null, slot),
                 _ => null,
             };
-            // 有存档（含读不出来的损坏档）才给删除；空槽右上角不画叉。
             var delete = reading switch
             {
                 SlotSummaryReading.Ok => (Action?)(() => RequestDelete(reference)),
@@ -256,7 +220,6 @@ public partial class TitleScene : Control
 
         Centered("环境设置", 600f, 20f, 760f, 49);
 
-        // 边框固定在原版位置；选项排进金色边线内侧的滚动区。
         const float panelX = 200f, panelY = 126f, panelWidth = 800f, panelHeight = 425f;
         Image(Art("slot"), panelX, panelY, panelWidth, panelHeight);
         var scroll = new ScrollContainer
@@ -269,15 +232,12 @@ public partial class TitleScene : Control
         var content = new Control { MouseFilter = MouseFilterEnum.Ignore };
         scroll.AddChild(content);
 
-        // 条目次序照原版：背景音乐、音效、暴击光效、全屏、移动方式。
-        // 原版标题页没有「帧率显示」与「操作设置」两行（那是游戏内系统页才有的）。
         var rows = new List<(string Label, string Value, Action Action)>();
         foreach (var (channel, label) in new[] { ("music", "背景音乐"), ("effects", "音效") })
         {
             var enabled = _audioSettings.Enabled(channel);
             rows.Add((label, enabled ? "开" : "关", () =>
             {
-                // 走 GameAudio 而不是直接改设置：它会把对应的循环轨一起重算。
                 _audio?.SetEnabled(channel, !enabled);
                 Render();
             }));
@@ -290,7 +250,6 @@ public partial class TitleScene : Control
             Render();
         }));
 
-        // 全屏是桌面窗口能力，走 DisplayServer 的窗口模式。
         var mode = DisplayServer.WindowGetMode();
         var fullscreen = mode is DisplayServer.WindowMode.ExclusiveFullscreen or DisplayServer.WindowMode.Fullscreen;
         rows.Add(("全屏", fullscreen ? "开" : "关", () =>
@@ -307,8 +266,6 @@ public partial class TitleScene : Control
             Render();
         }));
 
-        // 高帧率与震动：原版标题页没有这两项，是 Godot 版加的手机向开关。
-        // 和游戏内系统页同名同义，两边改的是同一份偏好。
         var highRefresh = _display.HighRefresh;
         rows.Add(("高帧率", highRefresh ? "开" : "关", () =>
         {
@@ -340,8 +297,6 @@ public partial class TitleScene : Control
             Button(value, 270f, top, 190f, 67f, value.Length > 2 ? 30 : 34, action, parent: content);
         }
     }
-
-    // ---------------------------------------------------------------- actions
 
     private void OpenSlots()
     {
@@ -381,8 +336,6 @@ public partial class TitleScene : Control
         Render();
     }
 
-    // ------------------------------------------------------------- primitives
-
     private static readonly Color Gold = new("#f3deb0");
 
     private Texture2D? Tex(string path) => _lease.Texture(path);
@@ -409,7 +362,6 @@ public partial class TitleScene : Control
         rect.Size = size;
     }
 
-    /// <summary>文字按钮：三段式按钮皮 + 居中金字（与游戏内菜单同款）。</summary>
     private void Button(string label, float x, float y, float width, float height, int fontSize,
         Action action, bool disabled = false, Control? parent = null)
     {
@@ -421,7 +373,6 @@ public partial class TitleScene : Control
 
     private void Centered(string text, float x, float y, float width, int size)
     {
-        // 原版 view.text(...).setOrigin(.5,0)：横向居中、顶对齐。（这里用居中对齐的 Label 摆同一位置。）
         var label = new Label
         {
             Text = text,

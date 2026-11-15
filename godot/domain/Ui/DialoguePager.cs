@@ -15,27 +15,11 @@ namespace Inotia4.Domain.Ui;
 /// <param name="End">本页在整句原文里的结束下标；下一页从这里开始。</param>
 public sealed record DialoguePage(string Text, int End)
 {
-    /// <summary>本页可打字的字符数（可见字符，不含换行）——逐字显示的总量。</summary>
     public int TypedLength { get; init; }
 }
 
-/// <summary>
-/// 对白分页与逐字进度：前者按可见字符切页，后者按同一套下标累计打了几个字。
-/// <para>
-/// 分页按**可见字符**计量：<c>$A</c>..<c>$Y</c>／<c>$B</c>／<c>&amp;C</c> 这些控制码零宽，既不占行宽
-/// 也不占字符预算，页面边界也不会落在控制码中间。<c>&amp;N</c>／<c>&amp;P</c> 是显式换行，
-/// 页首的那个由分页本身提供，不重复占一行。
-/// </para>
-/// <para>
-/// 字宽与行数由调用方给：界面层用自己的字体度量，领域层不碰引擎。
-/// </para>
-/// </summary>
 public static class DialoguePager
 {
-    /// <summary>
-    /// 可见文本，以及每个可见字符在原文里的起始下标；末尾多一项，指向原文长度。
-    /// 换行在这里**算一个字符**——它要占一行位置。
-    /// </summary>
     public static (string Text, List<int> Offsets) VisibleIndex(string? value)
     {
         var text = new StringBuilder();
@@ -47,7 +31,6 @@ public static class DialoguePager
         {
             if (IsCodeAt(source, index, out var length))
             {
-                // 换行码，或纯控制码：换行算一个可见字符，控制码整段跳过。
                 if (IsLineBreakAt(source, index, out var breakLength))
                 {
                     text.Append('\n');
@@ -106,13 +89,8 @@ public static class DialoguePager
         return (text.ToString(), offsets);
     }
 
-    /// <summary>一句话的可打字字符数。</summary>
     public static int TypedLength(string? value) => TypedIndex(value).Text.Length;
 
-    /// <summary>
-    /// 按字宽折行，显式换行原样保留。
-    /// 返回的每一行都不含换行符本身。
-    /// </summary>
     public static List<string> WrapText(string text, float width, Func<string, float> measure)
     {
         var lines = new List<string>();
@@ -142,13 +120,6 @@ public static class DialoguePager
         return lines;
     }
 
-    /// <summary>
-    /// 把一整句对白切成若干页：一页塞满到行数上限，页首的换行由分页本身承担。
-    /// </summary>
-    /// <param name="value">带控制码的原文。</param>
-    /// <param name="width">正文可用宽度（像素）。</param>
-    /// <param name="lines">一页最多几行。</param>
-    /// <param name="measure">量一段文字宽度；由界面层用自己的字体提供。</param>
     public static List<DialoguePage> Pages(string? value, float width, int lines,
         Func<string, float> measure)
     {
@@ -162,8 +133,6 @@ public static class DialoguePager
 
         while (start < text.Length || pages.Count == 0)
         {
-            // 页首换行由分页承担：跳过它，原文起点推到换行码之后
-            // （`&N`／`&P` 两字符，字面换行一字符）。
             while (start < text.Length && text[start] == '\n')
             {
                 raw = offsets[start] + (offsets[start] < source.Length && source[offsets[start]] == '\n' ? 1 : 2);
@@ -193,13 +162,6 @@ public static class DialoguePager
         return pages;
     }
 
-    /// <summary>
-    /// 已打出 <paramref name="typedCount"/> 个字时，RichTextLabel 的 <c>VisibleCharacters</c> 该给多少。
-    /// <para>
-    /// 两个计数口径不同：我们的进度不含换行，控件的可见字数把换行也算一格。
-    /// 这里按原文下标把两者对齐，换行就不会被当成"少打了一个字"。
-    /// </para>
-    /// </summary>
     public static int[] TypedToVisibleMap(string? page)
     {
         var (visibleText, visibleOffsets) = VisibleIndex(page);
@@ -217,7 +179,6 @@ public static class DialoguePager
         return map;
     }
 
-    /// <summary>这个位置是不是控制码的开头；长度给 2（`$A`／`&amp;N` 这类）。</summary>
     private static bool IsCodeAt(string source, int index, out int length)
     {
         length = 0;
@@ -241,7 +202,6 @@ public static class DialoguePager
         return false;
     }
 
-    /// <summary>换行码：`&amp;N`／`&amp;P` 与字面换行。</summary>
     private static bool IsLineBreakAt(string source, int index, out int length)
     {
         length = 0;
@@ -260,9 +220,5 @@ public static class DialoguePager
         return false;
     }
 
-    /// <summary>
-    /// 色码字母表：<c>$A</c> 到 <c>$Y</c> 都是合法字色码。这里只用来判断"这是不是一个控制码"，
-    /// 具体颜色由 <c>StoryText</c> 负责。
-    /// </summary>
     private static bool IsColorCode(char code) => code is >= 'A' and <= 'Y';
 }

@@ -2,7 +2,6 @@ using Inotia4.Domain.World;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>一次技能结算的起点：谁、哪门技能、第几个单元。</summary>
 public class SkillUnitStart
 {
     public required string CasterId { get; init; }
@@ -12,7 +11,6 @@ public class SkillUnitStart
     public required int CueIndex { get; init; }
 }
 
-/// <summary>落到某个目标身上的一个单元。准备阶段算好的数值随它一起传递。</summary>
 public sealed class SkillUnitHit : SkillUnitStart
 {
     public required string TargetId { get; init; }
@@ -20,7 +18,6 @@ public sealed class SkillUnitHit : SkillUnitStart
     public PreparedDamage? PreparedDamage { get; set; }
 }
 
-/// <summary>一次技能结算请求：谁放、放哪门、要跑哪几段特效单元、从哪个点起算、当前选中的目标。</summary>
 public sealed class SkillExecution
 {
     public required string CasterId { get; init; }
@@ -34,10 +31,6 @@ public sealed class SkillExecution
     public string? SelectedTargetId { get; init; }
 }
 
-/// <summary>
-/// 结算宿主：既提供战斗世界，也提供控制器自己那点状态——当前目标怎么问、
-/// 目标被改写时怎么通知、每个单元结算完的回调。三者都可选，不接就少做那一步。
-/// </summary>
 public sealed class SkillExecutionPort
 {
     public required ICombatPort Port { get; init; }
@@ -49,10 +42,6 @@ public sealed class SkillExecutionPort
     public Action<SkillUnitHit>? Resolved { get; init; }
 }
 
-/// <summary>
-/// 主动释放与追加释放共用的那套结算：按特效单元逐个选目标、算好数值再落到人身上，
-/// 途中选过的目标与算出的伤害一路带下去，被跳过的单元不算数。
-/// </summary>
 public static class CombatUnitExecution
 {
     public static List<ResolvedSkillUnit> ExecuteSkillUnits(SkillExecution request, SkillExecutionPort port)

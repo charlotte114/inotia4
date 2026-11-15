@@ -4,16 +4,8 @@ using System.Linq;
 
 namespace Inotia4.Domain.Story;
 
-/// <summary>
-/// 场景演员的唯一实例键与查重。
-///
-/// <c>characterId</c> 是人物编号，不是实例编号：同一张图上可以有多盏火把、几块同样的
-/// 路障或多名同外观士兵。真正判断「这是不是同一个人」要用这份来源键：
-/// 地图摆放（<c>world:</c>）→ 队员（<c>member:</c>）→ 敌人（<c>enemy:</c>）→ 剧情替身（<c>story:</c>）。
-/// </summary>
 public static class ActorCensus
 {
-    /// <summary>一个演员的实例键；来源字段按「地图摆放、队员、敌人、剧情替身」的优先级取第一个。</summary>
     public static string InstanceKey(SceneActorSaved actor)
     {
         if (!string.IsNullOrEmpty(actor.WorldEntityId)) return $"world:{actor.WorldEntityId}";
@@ -22,10 +14,6 @@ public static class ActorCensus
         return $"story:{actor.Id}";
     }
 
-    /// <summary>
-    /// 同一实例键出现两个可见演员，就是舞台上多画了一份；
-    /// 隐藏的那份不算画面重复。
-    /// </summary>
     public static Dictionary<string, List<SceneActorSaved>> DuplicateVisibleActors(
         IReadOnlyList<SceneActorSaved> actors)
     {
@@ -43,11 +31,6 @@ public static class ActorCensus
         return groups;
     }
 
-    /// <summary>
-    /// 在解析舞台、检查点和恢复快照的边界上执行，防止重复演员静默进入画面；
-    /// <paramref name="context"/> 是出错时
-    /// 指明边界的前缀，如「剧情场景快照」「剧情舞台」。
-    /// </summary>
     public static void AssertUnique(IReadOnlyList<SceneActorSaved> actors, string context)
     {
         var duplicates = DuplicateVisibleActors(actors);

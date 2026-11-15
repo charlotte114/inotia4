@@ -21,13 +21,8 @@ public sealed record StoryCommitActor(
     bool Unpositioned = false,
     bool Removed = false);
 
-/// <summary>舞台点名的演员（原版 <c>StoryStage.cast</c> 的成员）。</summary>
 public sealed record StoryCommitCastMember(string? MemberId, string? CharacterId);
 
-/// <summary>
-/// 舞台快照：收尾提交时要把演员的最终位置交回正式世界。
-/// 场景快照的其余字段（镜头、帘幕、音轨、随机物件）不参与命令合成。
-/// </summary>
 public sealed record StoryCommitStage(
     string Map,
     float X,
@@ -37,38 +32,13 @@ public sealed record StoryCommitStage(
     IReadOnlyList<StoryCommitActor> Actors,
     IReadOnlyList<StoryCommitCastMember> Cast);
 
-/// <summary>
-/// 收尾产物。<see cref="Commands"/> 是原版的完整命令序列；<see cref="Incremental"/>
-/// 只含「收尾阶段才产生」的那些（隐式落位、投影改写、重绑定、副本移除、travel），
-/// 供已经边演边执行过节点命令的移植实现使用，避免把给物品、接任务这类命令执行第二遍。
-/// <see cref="CompletionFlag"/> 是原版末尾那条剧本级 <c>flag</c>（它不属于世界命令，由任务簿写）。
-/// </summary>
 public sealed record StoryCommitResult(
     IReadOnlyList<StoryWorldCommand> Commands,
     IReadOnlyList<StoryWorldCommand> Incremental,
     string? CompletionFlag);
 
-/// <summary>
-/// 收尾提交规则：剧本演完时把最终姿态与位置落到正式世界。
-///
-/// 节点命令里已经有一条 <c>place</c> 的对象，演出期间可能被挪动过。收尾要做四件事：
-/// <list type="number">
-/// <item>把舞台上同图最后一次落位的最终姿态投影回那条 <c>place</c>；</item>
-/// <item>演员顶着旧世界实体身份时，先撤掉旧 id 再落新 id；</item>
-/// <item>舞台点名的队伍成员，收尾时撤掉同图的地图副本，免得回图看到两份；</item>
-/// <item>把演出期产生／移动过的实体作为隐式落位插到最前面，最后补 travel 与事件完成旗标。</item>
-/// </list>
-/// 这些都不是「演出额外做了什么」，而是原版本来就在收尾阶段补的命令；缺了它们，
-/// 剧情结束后的世界会停在演出开始时的位置。
-/// </summary>
 public static class StoryCommit
 {
-    /// <summary>
-    /// 合成一次收尾提交。参数与原版一一对应：
-    /// <paramref name="commands"/> 是节点全部命令（world 命令已在演出前执行过，这里只做投影），
-    /// <paramref name="changes"/> 是演出期产生／移动过的世界实体，
-    /// <paramref name="runStatus"/> 取 <c>completed</c>／<c>waiting</c>／其它。
-    /// </summary>
     public static StoryCommitResult Commands(
         IReadOnlyList<StoryWorldCommand> commands,
         StoryWorldState world,
@@ -85,7 +55,6 @@ public static class StoryCommit
         var source = commands as IReadOnlyList<StoryWorldCommand> ?? commands.ToList();
         var explicitTravel = source.Any(command => command is TravelCommand);
         var result = new List<StoryWorldCommand>(source.Count + changes.Count + 2);
-        // 收尾阶段才出生、需要真正执行的命令；顺序与它们在 result 里的出现顺序一致。
         var incremental = new List<StoryWorldCommand>();
 
         for (var index = 0; index < source.Count; index++)
@@ -115,7 +84,6 @@ public static class StoryCommit
                 break;
             }
 
-            // 同图最后一次落位承接演出的最终姿态；生命周期与后续删除、迁移仍由节点命令决定。
             var projected = dirty && actor is not null && !actor.Unpositioned && !actor.Removed && !laterPlacement
                 ? place with
                 {
@@ -141,7 +109,6 @@ public static class StoryCommit
                 continue;
             }
 
-            // 旧身份已经搬到别的图上了，说明这次不是「同一张图换名」，不要撤。
             var existing = world.Entity(previousId);
             if (existing?.Map is not null && existing.Map != map)
             {
@@ -178,7 +145,6 @@ public static class StoryCommit
                 throw new InvalidOperationException("绑定剧情角色缺少地图与位置");
 
             var existing = world.Entity(entity.Id);
-            // 隐式走位只更新仍在本图的实例；复活或迁移由显式命令决定。
             if (existing?.Removed == true) continue;
             if (existing?.Map is not null && existing.Map != entity.Map) continue;
 
@@ -190,8 +156,6 @@ public static class StoryCommit
 
         result.InsertRange(0, bindings);
 
-        // `retainPlayerPosition` 只说明这一幕从主角真实站位起步，不意味着整段都没动过他：
-        // 演出里出现过 `walk`／`face` 时，最终帧已经和入场位置不同，收尾仍要把这个位置写回。
         var current = world.CurrentLocation;
         var moved = stage is not null &&
                     (current is null || stage.Map != current.Map || stage.X != current.X ||
@@ -210,7 +174,6 @@ public static class StoryCommit
 
         var completionFlag = eventId is not null && runStatus == "completed" ? eventId : null;
 
-        // 隐式落位在原版里插到最前面；增量序列保持同一相对顺序。
         var ordered = new List<StoryWorldCommand>(bindings.Count + incremental.Count);
         ordered.AddRange(bindings);
         ordered.AddRange(incremental);

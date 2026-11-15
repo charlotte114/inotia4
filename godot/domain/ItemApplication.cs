@@ -3,10 +3,6 @@ using System.Collections.Generic;
 
 namespace Inotia4.Domain;
 
-/// <summary>
-/// 装备加工被拒时的提示类别。
-/// 界面按类别取本地化文本，不自己拼字符串。
-/// </summary>
 public enum ItemNotice
 {
     EnchantDouble,
@@ -20,7 +16,6 @@ public enum ItemNotice
     SocketFull,
 }
 
-/// <summary>提示类别到玩家看的那句话：界面只按类别取文案，不自己拼字符串。</summary>
 public static class ItemNoticeText
 {
     private static readonly Dictionary<ItemNotice, string> Texts = new()
@@ -39,10 +34,6 @@ public static class ItemNoticeText
     public static string Of(ItemNotice notice) => Texts[notice];
 }
 
-/// <summary>
-/// 装备加工失败。带上提示类别，界面据此显示那一句提示，
-/// 而不是拿异常消息当玩家文案。
-/// </summary>
 public sealed class ItemApplicationException : Exception
 {
     public ItemApplicationException(ItemNotice notice) : base(ItemNoticeText.Of(notice))

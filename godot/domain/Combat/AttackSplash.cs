@@ -2,22 +2,13 @@ using Inotia4.Domain.World;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>
-/// 范围普攻／目标区域技能的选点与收集：
-/// 先定一个落点（已有目标或凝视目标优先，都没有才按评分搜一次），再把落点周围射程内的敌人收进来。
-/// </summary>
 public static class AttackSplash
 {
-    /// <summary>选点结果：中心、被选中的目标、以及这一次是否消耗了凝视目标。</summary>
     public readonly record struct SplashSelection(Vec2 Center, string? TargetId, bool ConsumedGaze);
 
-    /// <summary>敌方且可见（隐身的敌人不参与范围收集）。</summary>
     private static bool HostileVisible(Combatant source, Combatant target) =>
         source.Team != target.Team && (target.States is null || !target.States.Contains("stealthed"));
 
-    /// <summary>
-    /// 已有目标与凝视目标先判可达性；只有完全没有目标时才按评分搜一次。
-    /// </summary>
     public static SplashSelection SelectCenter(
         Combatant source,
         IReadOnlyList<Combatant> candidates,
@@ -56,7 +47,6 @@ public static class AttackSplash
         return new SplashSelection(source.Position, null, consumedGaze);
     }
 
-    /// <summary>按角色池顺序收集敌方脚点范围；免伤目标仍占用名额。</summary>
     public static List<Combatant> Targets(
         Combatant source, Vec2 center, IReadOnlyList<Combatant> candidates, int rangeUnits)
     {

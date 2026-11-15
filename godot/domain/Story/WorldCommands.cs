@@ -3,29 +3,13 @@ using System.Text.Json;
 
 namespace Inotia4.Domain.Story;
 
-/// <summary>
-/// 世界命令的落点：剧情要在舞台上改地图时（摆人、显隐、掉物品、换敌人位置），
-/// 命令从这里交给真正干活的实现。
-/// 一个节点开演**前**就先执行 world 命令：先把人摆到位置上，
-/// appear/walk 才有对象和坐标。没有这套命令，
-/// 「卓拉德说去野营地等你」「伯爵站在林间空地」都只是台词。
-/// </summary>
 public interface IWorldCommandSink
 {
-    /// <summary>
-    /// 套用一条剧情世界命令。实现方先把命令写进剧情世界状态，
-    /// 再顺手更新当前场景里看得见的那部分（两处都改，存档与画面才不会各说各话）。
-    /// </summary>
     void Apply(StoryWorldCommand command);
 
-    /// <summary>把物品掉在地面（<c>item-drop</c> 命令）；地图与坐标按命令给，可为别的图。</summary>
     void DropItem(string map, float x, float y, string item, int quantity);
 }
 
-/// <summary>
-/// world:place 的参数：舞台登记表拿它在换幕时重放同一次摆放。
-/// 剧情世界状态里存的是 <see cref="StoryEntityState"/>；这一份只是舞台侧要的那几个字段。
-/// </summary>
 public readonly record struct WorldPlace(
     string EntityId,
     string Map,
@@ -37,10 +21,6 @@ public readonly record struct WorldPlace(
     bool Visible,
     string? Scope);
 
-/// <summary>
-/// world 命令解析。与演出项一样是异构 JSON，按 <c>kind</c> 分发；
-/// 不认识的 kind 记进跳过清单，不假装成功。
-/// </summary>
 public static class WorldCommands
 {
     public static void Apply(
@@ -201,7 +181,6 @@ public static class WorldCommands
             ? value.GetString()
             : null;
 
-    /// <summary>选项值可能是字符串也可能是数字，统一按文本存（选择记录只认文本）。</summary>
     private static string ScalarText(JsonElement body, string name)
     {
         if (!body.TryGetProperty(name, out var value)) return string.Empty;

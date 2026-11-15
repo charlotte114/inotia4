@@ -12,7 +12,6 @@ namespace Inotia4.Ui;
 /// </summary>
 public static class GameTheme
 {
-    /// <summary>按优先级排列的字体名。系统字体回退打开，命中第一个装了的即可。</summary>
     private static readonly string[] FontNames =
     [
         "Microsoft YaHei UI",
@@ -40,7 +39,6 @@ public static class GameTheme
         };
     }
 
-    /// <summary>把主题挂到根窗口上，之后新建的 Label / Button 都会自动继承。</summary>
     public static void Apply(Node node, int baseFontSize = 16)
     {
         if (node.GetTree().Root is { } root) root.Theme = Create(baseFontSize);

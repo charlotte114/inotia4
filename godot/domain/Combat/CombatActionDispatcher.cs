@@ -3,21 +3,12 @@ using Inotia4.Domain.World;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>
-/// 派发的收尾动作。<paramref name="work"/> 是主体，<paramref name="after"/> 是「命中之后再播」的那一步
-/// （挥击排在命中之后时用它）。
-/// </summary>
 public delegate void ActionDispatchRunner(ActionDispatchDefinition definition, Action work, Action? after = null);
 
-/// <summary>
-/// 动作派发要的外部能力：取角色、放特效、出声、结算伤害。
-/// 表现层只需要实现这些回调，派发次序由 <see cref="CombatActionDispatcher"/> 负责。
-/// </summary>
 public interface ICombatActionPort
 {
     CombatRuntime Runtime { get; }
 
-    /// <summary>敌人表（召唤要按 id 找碰撞盒）。</summary>
     BattleContent Catalog { get; }
 
     Combatant? Actor(string id);
@@ -26,22 +17,16 @@ public interface ICombatActionPort
 
     Func<double> Random { get; }
 
-    /// <summary>视口尺寸，屏幕填充特效的散布范围按它算。</summary>
     (int Width, int Height) Viewport();
 
-    /// <summary>把动作推进到第几帧（角色动画）。</summary>
     void Pose(CombatAction action, int index);
 
-    /// <summary>放一个特效。<paramref name="placement"/> 与 <paramref name="recipientId"/> 由调用方给。</summary>
     void Effect(string name, string variant, Vec2 position, string? placement = null, string? recipientId = null);
 
-    /// <summary>一条在途攻击的进度事件。</summary>
     void Flight(FlightEvent flight);
 
-    /// <summary>整屏填充（透明度 0..1）。</summary>
     void Screen(float transparency);
 
-    /// <summary>派发通知，供诊断与测试观察（<c>skill-effect</c>、<c>basic-attack-strike</c> 等）。</summary>
     void Notify(string name, IReadOnlyDictionary<string, object?> data);
 
     /// <summary>这个落点能不能召唤（整盒可站）。</summary>
@@ -52,7 +37,6 @@ public interface ICombatActionPort
 
     void BeginSummons(string ownerId);
 
-    /// <summary>召唤一只生物，返回它的 id；放不下返回 <c>null</c>。</summary>
     string? Summon(string ownerId, string enemyId, Vec2 position);
 }
 
@@ -77,7 +61,6 @@ public sealed class CombatActionDispatcher(ICombatActionPort port)
         });
     }
 
-    /// <summary>过渡（冲锋一类）：抵达时调 <paramref name="arrive"/>。</summary>
     private void Transition(CombatAction action, Combatant? target, Action<Vec2> arrive)
     {
         var transition = action.Skill!.Action.Transition!;
@@ -85,7 +68,6 @@ public sealed class CombatActionDispatcher(ICombatActionPort port)
             new DispatcherTransitionPort(port), arrive);
     }
 
-    /// <summary>施法者在若干偏移点上各放一次特效；第 0 个立刻放，其余排到对应帧。</summary>
     public void CasterStrikes(string casterId, CasterStrikes strikes)
     {
         for (var index = 0; index < strikes.Offsets.Count; index++)
@@ -105,11 +87,6 @@ public sealed class CombatActionDispatcher(ICombatActionPort port)
         }
     }
 
-    /// <summary>
-    /// 推进一帧。普攻与技能走两条分支：
-    /// 普攻按挥击帧／命中帧派发，技能按
-    /// 十一种播放事件派发。
-    /// </summary>
     public void Frame(
         CombatAction action,
         int index,
@@ -146,12 +123,7 @@ public sealed class CombatActionDispatcher(ICombatActionPort port)
             void Swing()
             {
                 if (!events.Swing) return;
-                // 刀光方向 = 出手朝向。三连打只换人物动作，不换刀光方向：素材里
-                // east 与 west 本来就是同一张图，三张图是三个朝向、不是三套模板。
                 var variant = facing;
-                // 刀光落在攻击方向的那一格（目标头顶），不是施法者脚下——面朝下连打时
-                // 三段刀光都在角色下方，若挂在施法者脚上，横向的那段会伸到角色右旁（实测如此）。
-                // 没有目标时退回施法者位置。
                 var position = target?.Position ?? caster.Position;
                 foreach (var name in definition.Swings)
                     port.Effect(name, variant, position, definition.SwingPlacement ?? "world", caster.Id);
@@ -261,8 +233,6 @@ public sealed class CombatActionDispatcher(ICombatActionPort port)
                 {
                     void Work()
                     {
-                        // 抵达回调：过渡给的是落点（非空），原地出手给 null。
-                        // 同一个抵达对象只结算一次——用 executed 标志挡住重复回调。
                         Action<Vec2?> ExecuteAt(string? selectedTargetId)
                         {
                             var executed = false;
@@ -387,10 +357,6 @@ public sealed class CombatActionDispatcher(ICombatActionPort port)
     private static Combatant CapturedCombatant(string id, Vec2 position) =>
         new(id, "captured", position, new CollisionBox());
 
-    /// <summary>
-    /// 召唤一批生物：先按主人的位置与朝向找落点，再复核偏移与抖动，
-    /// 最后要求「从主人处走得到」。放不下的跳过，不硬塞。
-    /// </summary>
     private void Summon(CombatAction action, SummonEvent summon)
     {
         var count = 0;
@@ -432,7 +398,6 @@ public sealed class CombatActionDispatcher(ICombatActionPort port)
     }
 }
 
-/// <summary>把 <see cref="ICombatActionPort"/> 收成运行时要的飞行端口。</summary>
 internal sealed class DispatcherFlightPort(ICombatActionPort port) : IFlightPort
 {
     public Combatant? Actor(string id) => port.Actor(id);
@@ -440,7 +405,6 @@ internal sealed class DispatcherFlightPort(ICombatActionPort port) : IFlightPort
     public void Emit(FlightEvent action) => port.Flight(action);
 }
 
-/// <summary>过渡端口在飞行端口之上再加「到点放特效」。</summary>
 internal sealed class DispatcherTransitionPort(ICombatActionPort port) : ITransitionPort
 {
     public Combatant? Actor(string id) => port.Actor(id);

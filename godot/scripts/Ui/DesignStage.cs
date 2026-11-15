@@ -12,13 +12,10 @@ namespace Inotia4.Ui;
 /// </summary>
 internal static class DesignStage
 {
-    /// <summary>设计稿宽度（project.godot 的 viewport_width）。</summary>
     public const float Width = 960f;
 
-    /// <summary>设计稿高度（project.godot 的 viewport_height）。</summary>
     public const float Height = 640f;
 
-    /// <summary>把画布锚到屏幕中心，并保持 <paramref name="width"/> × <paramref name="height"/> 的设计尺寸。</summary>
     public static void Center(Control canvas, float width = Width, float height = Height)
     {
         canvas.AnchorLeft = 0.5f;

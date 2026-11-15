@@ -4,12 +4,6 @@ using System.Linq;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>
-/// 召唤物战术观察。
-///
-/// 它只记录真实交战信号：一次命中、一次敌对动作、一只敌人正在追队伍。
-/// 选中、接近、旧仇恨都不算开战；召唤物 AI 的选敌与召回都读这份账。
-/// </summary>
 public sealed class SummonCombatAwareness
 {
     private const int RecentContactMs = 1800;
@@ -72,17 +66,14 @@ public sealed class SummonCombatAwareness
 
     public long QuietFor(long nowMs) => Math.Max(0, nowMs - _lastCombatAt);
 
-    /// <summary>最近一次真实交战后仍算战斗中；没有交战记录时返回 false。</summary>
     public bool InCombat(long nowMs) => _engaged.Values.Any(at => nowMs - at <= RecentContactMs);
 }
 
-/// <summary>一次交战观察：谁、正在做什么动作、正在追谁。</summary>
 public sealed record SummonCombatObservation(
     Combatant Actor,
     ActiveCombatAction? Action = null,
     string? ChasingTargetId = null);
 
-/// <summary>召唤物看到的战术形势：哪些敌人在交战、主人当前的目标、威胁表与队伍成员。</summary>
 public sealed record SummonTactics(
     IReadOnlyList<string> EngagedTargetIds,
     string? OwnerTargetId,

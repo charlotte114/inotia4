@@ -8,17 +8,8 @@ using Inotia4.Domain.Ui;
 
 namespace Inotia4.Rendering;
 
-/// <summary>
-/// 拾取飘字：每次拾取在收集者头顶飘一行——物品名按稀有度着色，金币拆金／银／铜三档带图标。
-/// 行与行错开 120ms、跟随收集者走、原地停 1.44s 后上飘 0.96s 再移除。
-/// 节奏与几何规则在 <see cref="PickupMessageRules"/>。
-///
-/// 挂在世界根节点下（跟地面掉落同一层）：坐标是世界像素，随镜头缩放；
-/// 文字本体再按 1/镜头缩放 收缩，屏上观感与既定的 20px 字一致。
-/// </summary>
 public partial class PickupMessages : Node2D
 {
-    /// <summary>一条在演的飘字：根节点摆世界坐标，内层收缩节点装文字与图标。</summary>
     private sealed class Active
     {
         public Node2D Root = null!;
@@ -57,7 +48,6 @@ public partial class PickupMessages : Node2D
         return this;
     }
 
-    /// <summary>文字收缩比（1/镜头缩放）与视野查询（翻面判定用）。</summary>
     public PickupMessages Presentation(float renderScale, Func<(float Left, float Width)> view)
     {
         _renderScale = renderScale;
@@ -65,10 +55,6 @@ public partial class PickupMessages : Node2D
         return this;
     }
 
-    /// <summary>
-    /// 入队一批拾取：等待 + 在演超过上限就丢弃多余的；
-    /// 只对「纯金币或非拾取型物品」调用（拾取型如魔力宝石走各自的结算，不飘字）。
-    /// </summary>
     public void Enqueue(IReadOnlyList<Drops.DropReward> rewards, string recipientId)
     {
         foreach (var reward in rewards)
@@ -78,13 +64,10 @@ public partial class PickupMessages : Node2D
         }
     }
 
-    /// <summary>在演条数（自检用）。</summary>
     public int ActiveCount => _active.Count;
 
-    /// <summary>等待条数（自检用）。</summary>
     public int PendingCount => _pending.Count;
 
-    /// <summary>演出／读档等接管期间冻结：计时停走、画面藏起。</summary>
     public void SetPaused(bool paused)
     {
         if (_paused == paused) return;
@@ -92,7 +75,6 @@ public partial class PickupMessages : Node2D
         foreach (var entry in _active) entry.Root.Visible = !paused;
     }
 
-    /// <summary>换图清空：等待与在演一并丢弃。</summary>
     public void Clear()
     {
         _pending.Clear();
@@ -101,12 +83,10 @@ public partial class PickupMessages : Node2D
         _nextAllowedMs = 0;
     }
 
-    /// <summary>每帧推进：先补演下一条（间隔到点），再把在演的跟着人走、到寿移除。</summary>
     public void Tick(long nowMs, int deltaMs)
     {
         if (_paused) return;
 
-        // 间隔到点就补演下一条；收集者已经不在场上（换图／切人）的条目直接跳过。
         while (_pending.Count > 0 && nowMs >= _nextAllowedMs)
         {
             var (reward, recipient) = _pending[0];
@@ -129,7 +109,6 @@ public partial class PickupMessages : Node2D
             }
             if (_anchor(entry.RecipientId) is not { } anchor)
             {
-                // 人没了（换图）就把这条收掉。
                 entry.Root.QueueFree();
                 _active.RemoveAt(i);
                 continue;
@@ -163,7 +142,6 @@ public partial class PickupMessages : Node2D
         _active.Add(new Active { Root = root, RecipientId = recipientId, Row = PickupMessageRules.RowFor(occupied) });
     }
 
-    /// <summary>金币拆三档：数字白色，右边跟一枚面额图标，档与档之间留 36px。</summary>
     private void LayoutMoney(Node2D body, int amount)
     {
         var parts = MoneyDisplay.SplitMoney(amount);
@@ -196,7 +174,6 @@ public partial class PickupMessages : Node2D
         AddText(body, text, 0, color);
     }
 
-    /// <summary>加一行 20px 文字，返回它的宽度（金币图标要跟在后面）。</summary>
     private float AddText(Node2D body, string text, float x, string? color)
     {
         var label = new Label

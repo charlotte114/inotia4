@@ -14,7 +14,6 @@ public enum CombatThreatRole
     Enemy,
 }
 
-/// <summary>仇恨视角下的一名角色：阵营、位置之外还要活动标记、等级与视距。</summary>
 public sealed class CombatThreatActor
 {
     public required string Id { get; init; }
@@ -27,25 +26,19 @@ public sealed class CombatThreatActor
 
     public IReadOnlyList<string>? States { get; init; }
 
-    /// <summary>仍处于活动角色阶段，包含同一动作链内等待死亡结算的零 HP 角色。</summary>
     public required bool Active { get; init; }
 
     public required int Level { get; init; }
 
-    /// <summary>视距，单位是「单位」（1 单位 = 8 像素）。</summary>
     public required int SightRangeUnits { get; init; }
 
-    /// <summary>当前玩家友方使用独立统计，本账本只记录设为 true 的角色。</summary>
     public required bool TracksThreat { get; init; }
 
-    /// <summary>来源分类；世界适配层负责填充，缺省按玩家权重处理。</summary>
     public CombatThreatRole? Role { get; init; }
 }
 
-/// <summary>仇恨系统需要的世界查询。关系、目标有效性与时钟都由宿主提供。</summary>
 public interface ICombatThreatPort
 {
-    /// <summary>返回地图中仍存在的角色；倒地角色可保留位置和阵营，但 active 为 false。</summary>
     CombatThreatActor? Actor(string id);
 
     IReadOnlyList<CombatThreatActor> Actors();
@@ -64,18 +57,11 @@ public interface ICombatThreatPort
 
     void ApplyTaunt(string sourceId, string targetId);
 
-    /// <summary>某个敌人第一次记下仇恨时通知宿主。</summary>
     void CombatStarted(string ownerId);
 }
 
-/// <summary>
-/// 仇恨系统：决定敌人打谁。
-///
-/// 协调已结算效果与敌方账本；动作选择时机、HP 写入、状态节点和时钟由宿主负责。
-/// </summary>
 public sealed class CombatThreatSystem
 {
-    /// <summary>存在仇恨权重：主角 10 为基准，召唤物天然更高，佣兵更低。</summary>
     private static readonly Dictionary<CombatThreatRole, int> PresenceWeight = new()
     {
         [CombatThreatRole.Player] = 10,
@@ -84,7 +70,6 @@ public sealed class CombatThreatSystem
         [CombatThreatRole.Enemy] = 10,
     };
 
-    /// <summary>召唤物在敌人已接战后登场，抬到当前最高分的 120%，确定性抢走目标。</summary>
     private const int SummonArrivalRate = 120;
 
     private const int MaxThreatScore = int.MaxValue;
@@ -94,7 +79,6 @@ public sealed class CombatThreatSystem
 
     public CombatThreatSystem(ICombatThreatPort port) => _port = port;
 
-    /// <summary>每次正数 AddDamage 在 HP 写入后调用，保留过量伤害和真正的伤害来源。</summary>
     public void Damage(string sourceId, string targetId, int damage)
     {
         if (damage < 1) return;
@@ -109,7 +93,6 @@ public sealed class CombatThreatSystem
             _port.GenerationRate(sourceId)));
     }
 
-    /// <summary>仅动作治疗调用；实际 HP 变化由宿主在 SetHealth 之后读取，满血的零变化也要传入。</summary>
     public void Heal(string sourceId, string targetId, int actualHealing)
     {
         var source = _port.Actor(sourceId);
@@ -128,7 +111,6 @@ public sealed class CombatThreatSystem
         }
     }
 
-    /// <summary>调用方已确认直接动作状态成功；Buff 附带状态与嘲讽不调用此方法。</summary>
     public void State(string sourceId, string targetId)
     {
         var source = _port.Actor(sourceId);
@@ -138,7 +120,6 @@ public sealed class CombatThreatSystem
         Add(target, source, ThreatLedger.CalculateStateThreat(source.Level, _port.GenerationRate(sourceId)));
     }
 
-    /// <summary>狮子吼减益的攻击者命中后，按被击者已有账目重新分配同阵营来源的仇恨。</summary>
     public void RedistributeAfterPhysicalHit(string attackerId, string targetId, int damage)
     {
         var attacker = _port.Actor(attackerId);
@@ -150,7 +131,6 @@ public sealed class CombatThreatSystem
             var source = _port.Actor(entry.SourceId);
             if (source is null || source.Team != attacker.Team) continue;
 
-            // 本人的旧分数属于新增量的一部分；所有新增量仍经过来源减率与嘲讽来源门。
             var amount = source.Id == attackerId
                 ? unchecked(entry.Score + (damage * 3))
                 : (int)Math.Truncate(entry.Score * -50 / 100.0);
@@ -177,11 +157,6 @@ public sealed class CombatThreatSystem
         _port.ApplyTaunt(sourceId, targetId);
     }
 
-    /// <summary>
-    /// 敌人发现一个来源时记录存在仇恨；同一来源只加一次，避免全图 Boss 每帧重复叠加。
-    /// 召唤物被发现的瞬间就抬到当前最高分的 120%：开战前在场的召唤物也优先，
-    /// 不依赖它先造成伤害。
-    /// </summary>
     public void Notice(string ownerId, string sourceId)
     {
         var owner = _port.Actor(ownerId);
@@ -193,7 +168,6 @@ public sealed class CombatThreatSystem
         var presence = Presence(owner, role);
         Add(owner, source, presence);
 
-        // 嘲讽门拒绝时不会建条目；门解除后下一次候选扫描会重新 notice 并抬分。
         if (role == CombatThreatRole.Summon && Has(ownerId, sourceId))
         {
             var highest = _ledger.Highest(ownerId, id => id != sourceId && Eligible(owner, id));
@@ -205,7 +179,6 @@ public sealed class CombatThreatSystem
         }
     }
 
-    /// <summary>新动作决策点调用；不更改已在攻击或接近中的动作目标。</summary>
     public string? Select(string ownerId, string? currentSourceId)
     {
         var owner = _port.Actor(ownerId);
@@ -223,7 +196,6 @@ public sealed class CombatThreatSystem
 
     public void Clear() => _ledger.Clear();
 
-    /// <summary>由共用资源脉冲在恢复之后调用；倒地、隐身不另加删除门。</summary>
     public void Decay()
     {
         _ledger.Decay((ownerId, sourceId) =>
@@ -239,7 +211,6 @@ public sealed class CombatThreatSystem
         });
     }
 
-    /// <summary>存档里存的就是账本快照本身，没有再包一层。</summary>
     public ThreatLedgerState CaptureState() => _ledger.CaptureState();
 
     public void RestoreState(ThreatLedgerState state) => _ledger.RestoreState(state);

@@ -26,14 +26,12 @@ public sealed class AudioSettings
         Load();
     }
 
-    /// <summary>存储键（<c>user://</c> 下的文件名）。</summary>
     public static string StorageKey => "audio-settings.json";
 
     public bool Music => _music;
 
     public bool Effects => _effects;
 
-    /// <summary>按通道读：<c>music</c> 或 <c>effects</c>。</summary>
     public bool Enabled(string channel) => channel switch
     {
         "music" => _music,
@@ -41,10 +39,6 @@ public sealed class AudioSettings
         _ => throw new ArgumentException($"未知的音频通道：{channel}"),
     };
 
-    /// <summary>
-    /// 写开关。值没变就直接返回，不重复落盘、也不重播循环音。
-    /// 返回是否真的改了。
-    /// </summary>
     public bool SetEnabled(string channel, bool enabled)
     {
         if (channel is not ("music" or "effects")) throw new ArgumentException($"未知的音频通道：{channel}");
@@ -84,11 +78,9 @@ public sealed class AudioSettings
         }
         catch
         {
-            // 写不进去（只读目录等）时本次会话内仍然生效。
         }
     }
 
-    /// <summary>存储里的形状。</summary>
     private sealed class Preferences
     {
         [JsonPropertyName("music")] public bool? Music { get; set; }

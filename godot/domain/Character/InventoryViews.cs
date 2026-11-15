@@ -6,11 +6,6 @@ using Inotia4.Domain.Content;
 
 namespace Inotia4.Domain.Character;
 
-/// <summary>
-/// 背包袋位：右侧那几个背包袋分成五个分类袋，这是它们的固定次序。
-/// 每个袋各记自己的一套格位，物品之间可以留空位；武器与防具从装备里按左右手位置拆出来。
-/// 次序即袋位次序。
-/// </summary>
 public enum InventoryPouch
 {
     Weapon,
@@ -20,7 +15,6 @@ public enum InventoryPouch
     Quest,
 }
 
-/// <summary>侧边六个页面各自保存排列，共享物品实例。</summary>
 public enum InventoryViewKind
 {
     All,
@@ -31,17 +25,11 @@ public enum InventoryViewKind
     Quest,
 }
 
-/// <summary>
-/// 背包分类的判定与摆放次序。
-/// 界面与背包事务都读这里，不各写一份分类规则。
-/// </summary>
 public static class InventoryViews
 {
-    /// <summary>袋位次序。拼接与整理都按它。</summary>
     public static readonly InventoryPouch[] Pouches =
         [InventoryPouch.Weapon, InventoryPouch.Armor, InventoryPouch.Consumable, InventoryPouch.Material, InventoryPouch.Quest];
 
-    /// <summary>侧边六个页面，<c>all</c> 在前。</summary>
     public static readonly InventoryViewKind[] SideFilters =
     [
         InventoryViewKind.All, InventoryViewKind.Weapon, InventoryViewKind.Armor,
@@ -50,7 +38,6 @@ public static class InventoryViews
 
     public const int Columns = 4;
 
-    /// <summary>物品大类次序。整理时先按它排，同类再按名字。</summary>
     public static readonly string[] Categories = ["equipment", "consumable", "material", "quest"];
 
     private static readonly Dictionary<InventoryViewKind, string> Labels = new()
@@ -114,14 +101,9 @@ public static class InventoryViews
 
     public static string LabelOf(InventoryViewKind view) => Labels[view];
 
-    /// <summary>主手与副手是武器，其余装备槽是防具。</summary>
     private static bool IsHandSlot(ItemDefinition item) =>
         item.Equipment?.Slot is "main-hand" or "off-hand";
 
-    /// <summary>
-    /// 按分类页筛物品。商店卖东西时用它把背包筛成一类
-    /// （和背包页读袋位不同，这里按物品定义直接判，不看格位）。
-    /// </summary>
     public static bool Matches(ItemDefinition? item, InventoryViewKind view)
     {
         if (view == InventoryViewKind.All) return true;
@@ -141,10 +123,6 @@ public static class InventoryViews
         };
     }
 
-    /// <summary>
-    /// 物品属于哪个袋。物品定义直接决定归属，实例不会换袋。
-    /// 目录里查不到这件物品时归入任务袋——内容校验保证正式内容不会缺定义。
-    /// </summary>
     public static InventoryPouch PouchFor(ItemDefinition? item)
     {
         if (item is null) return InventoryPouch.Quest;
@@ -177,10 +155,6 @@ public static class InventoryViews
         return 0;
     }
 
-    /// <summary>
-    /// 每个页面直接读取自己的格位，保留内部空位，至少显示 16 格并在末尾留一行空格。
-    /// 全部页面的格位独立于分类页面，分类交界处与其他位置使用相同的连续网格。
-    /// </summary>
     public static (int SlotCount, List<InventorySlot<T>> Slots) Layout<T>(
         IReadOnlyList<T?> cells, InventoryViewKind view) where T : class
     {
@@ -197,10 +171,6 @@ public static class InventoryViews
         return (slotCount, slots);
     }
 
-    /// <summary>
-    /// 整理次序：先按大类，再按中文自然名称，最后按物品 id。
-    /// 返回物品 id 列表即显示次序。
-    /// </summary>
     public static List<string> Organized(
         IReadOnlyDictionary<string, int> counts, IReadOnlyDictionary<string, ItemDefinition> items)
     {
@@ -219,10 +189,6 @@ public static class InventoryViews
     }
 }
 
-/// <summary>
-/// 界面要画的一格：物品格或可接收拖动的空格，格号属于当前页面。
-/// 两个变体：有物品的格与空格。
-/// </summary>
 public sealed class InventorySlot<T> where T : class
 {
     private InventorySlot(T? entry, InventoryViewKind view, int cell)

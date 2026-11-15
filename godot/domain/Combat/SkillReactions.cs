@@ -5,24 +5,16 @@ using Inotia4.Domain.Content;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>
-/// 一门技能在某一级携带的一条「命中之后追加什么」的规则，共二十一种。
-///
-/// 每一种追加效果各占一个类型，靠 <see cref="Kind"/> 区分是哪种。
-/// 结算见 <see cref="SkillReactions.Resolve"/>。
-/// </summary>
 public abstract class SkillReaction
 {
     public abstract string Kind { get; }
 }
 
-/// <summary>带一份子增益的反应（等级越高的那一档优先）。</summary>
 public interface ISkillReactionWithBuff
 {
     SkillReactionBuff Buff { get; }
 }
 
-/// <summary>灵魂之剑：命中抽一次概率，给自己的增益与两道特效。</summary>
 public sealed class SoulSwordReaction : SkillReaction
 {
     public override string Kind => "soul-sword";
@@ -30,7 +22,6 @@ public sealed class SoulSwordReaction : SkillReaction
     [System.Text.Json.Serialization.JsonPropertyName("chanceThreshold")]
     public required int ChanceThreshold { get; init; }
 
-    /// <summary>子增益取自这一门已学被动（内容里挂的是 <c>dark-strike</c>）。</summary>
     [System.Text.Json.Serialization.JsonPropertyName("buffFromLearnedSkill")]
     public required string BuffFromLearnedSkill { get; init; }
 
@@ -41,7 +32,6 @@ public sealed class SoulSwordReaction : SkillReaction
     public required IReadOnlyList<string> MagicEffects { get; init; }
 }
 
-/// <summary>血之剑：物理命中按伤害的千分率回血，不抽概率。</summary>
 public sealed class BloodSwordReaction : SkillReaction
 {
     public override string Kind => "blood-sword";
@@ -50,7 +40,6 @@ public sealed class BloodSwordReaction : SkillReaction
     public required int LifeDrainPerThousand { get; init; }
 }
 
-/// <summary>愤怒之盾：格挡成功即给。</summary>
 public sealed class ShieldOfRageReaction : SkillReaction, ISkillReactionWithBuff
 {
     public override string Kind => "shield-of-rage";
@@ -59,7 +48,6 @@ public sealed class ShieldOfRageReaction : SkillReaction, ISkillReactionWithBuff
     public required SkillReactionBuff Buff { get; init; }
 }
 
-/// <summary>痛苦火焰：成功命中后抽概率，命中火焰风暴或身上有熔岩护甲才施加。</summary>
 public sealed class FlaresOfPainReaction : SkillReaction, ISkillReactionWithBuff
 {
     public override string Kind => "flares-of-pain";
@@ -71,7 +59,6 @@ public sealed class FlaresOfPainReaction : SkillReaction, ISkillReactionWithBuff
     public required SkillReactionBuff Buff { get; init; }
 }
 
-/// <summary>黑暗之怒：受击后抽概率给自己。</summary>
 public sealed class WrathOfDarknessReaction : SkillReaction, ISkillReactionWithBuff
 {
     public override string Kind => "wrath-of-darkness";
@@ -83,7 +70,6 @@ public sealed class WrathOfDarknessReaction : SkillReaction, ISkillReactionWithB
     public required SkillReactionBuff Buff { get; init; }
 }
 
-/// <summary>暗之感知：隐身被打破时无条件给自己。</summary>
 public sealed class DarkSenseReaction : SkillReaction, ISkillReactionWithBuff
 {
     public override string Kind => "dark-sense";
@@ -92,7 +78,6 @@ public sealed class DarkSenseReaction : SkillReaction, ISkillReactionWithBuff
     public required SkillReactionBuff Buff { get; init; }
 }
 
-/// <summary>破甲：物理命中按施法者的破甲概率抽一次，给受击者。</summary>
 public sealed class ArmorPenetrationReaction : SkillReaction, ISkillReactionWithBuff
 {
     public override string Kind => "armor-penetration";
@@ -101,7 +86,6 @@ public sealed class ArmorPenetrationReaction : SkillReaction, ISkillReactionWith
     public required SkillReactionBuff Buff { get; init; }
 }
 
-/// <summary>复仇化身：被打之后抽概率给自己。</summary>
 public sealed class RevengeIncarnateReaction : SkillReaction, ISkillReactionWithBuff
 {
     public override string Kind => "revenge-incarnate";
@@ -110,7 +94,6 @@ public sealed class RevengeIncarnateReaction : SkillReaction, ISkillReactionWith
     public required SkillReactionBuff Buff { get; init; }
 }
 
-/// <summary>嗜血：物理命中抽概率吸血并回魔；两段特效由宿主播放。</summary>
 public sealed class BloodThirstReaction : SkillReaction
 {
     public override string Kind => "blood-thirst";
@@ -122,7 +105,6 @@ public sealed class BloodThirstReaction : SkillReaction
     public required string ManaEffect { get; init; }
 }
 
-/// <summary>残影：命中抽概率进入隐身；没学过残影时用固定那份增益。</summary>
 public sealed class FlareReaction : SkillReaction
 {
     public override string Kind => "flare";
@@ -143,7 +125,6 @@ public sealed class FlareReaction : SkillReaction
     public required SkillReactionBuff UnlearnedStealth { get; init; }
 }
 
-/// <summary>机灵鬼：召唤物物理命中抽概率，抽中就把主人的技能冷却清零。</summary>
 public sealed class CleverFellowReaction : SkillReaction
 {
     public override string Kind => "clever-fellow";
@@ -152,7 +133,6 @@ public sealed class CleverFellowReaction : SkillReaction
     public required int ChanceThreshold { get; init; }
 }
 
-/// <summary>吸血脚爪：召唤物命中后给主人回定值魔力。</summary>
 public sealed class OwnerManaRestoreReaction : SkillReaction
 {
     public override string Kind => "owner-mana-restore";
@@ -164,7 +144,6 @@ public sealed class OwnerManaRestoreReaction : SkillReaction
     public required string Effect { get; init; }
 }
 
-/// <summary>信念之盾：武器或盾格挡后给固定三槽各施加一层。</summary>
 public sealed class ShieldOfTrustReaction : SkillReaction, ISkillReactionWithBuff
 {
     public override string Kind => "shield-of-trust";
@@ -173,7 +152,6 @@ public sealed class ShieldOfTrustReaction : SkillReaction, ISkillReactionWithBuf
     public required SkillReactionBuff Buff { get; init; }
 }
 
-/// <summary>血之复仇：同阵营挨打后，学过的人各自给自己叠一层。</summary>
 public sealed class BloodRevengeReaction : SkillReaction, ISkillReactionWithBuff
 {
     public override string Kind => "blood-revenge";
@@ -182,7 +160,6 @@ public sealed class BloodRevengeReaction : SkillReaction, ISkillReactionWithBuff
     public required SkillReactionBuff Buff { get; init; }
 }
 
-/// <summary>破灭之魔甲：只提供子增益本体，何时建它由魔甲的接受结果决定。</summary>
 public sealed class BardOfDestructionReaction : SkillReaction, ISkillReactionWithBuff
 {
     public override string Kind => "bard-of-destruction";
@@ -191,7 +168,6 @@ public sealed class BardOfDestructionReaction : SkillReaction, ISkillReactionWit
     public required SkillReactionBuff Buff { get; init; }
 }
 
-/// <summary>深呼吸：只提供子增益本体，由隐之觉醒的接受结果决定何时建它。</summary>
 public sealed class DeepBreathReaction : SkillReaction, ISkillReactionWithBuff
 {
     public override string Kind => "deep-breath";
@@ -200,7 +176,6 @@ public sealed class DeepBreathReaction : SkillReaction, ISkillReactionWithBuff
     public required SkillReactionBuff Buff { get; init; }
 }
 
-/// <summary>狙击：只提供子增益本体，由埋伏的接受结果决定何时建它。</summary>
 public sealed class SnipingReaction : SkillReaction, ISkillReactionWithBuff
 {
     public override string Kind => "sniping";
@@ -209,7 +184,6 @@ public sealed class SnipingReaction : SkillReaction, ISkillReactionWithBuff
     public required SkillReactionBuff Buff { get; init; }
 }
 
-/// <summary>凝神之咒：直接治疗被接受之后按概率给受术者一层。</summary>
 public sealed class OrdinationPrayerReaction : SkillReaction, ISkillReactionWithBuff
 {
     public override string Kind => "ordination-prayer";
@@ -221,7 +195,6 @@ public sealed class OrdinationPrayerReaction : SkillReaction, ISkillReactionWith
     public required SkillReactionBuff Buff { get; init; }
 }
 
-/// <summary>魔法之眼：技能命中成功后给受击者一层魔抗削减，不抽概率也不看伤害。</summary>
 public sealed class MagicInsightReaction : SkillReaction, ISkillReactionWithBuff
 {
     public override string Kind => "magic-insight";
@@ -230,7 +203,6 @@ public sealed class MagicInsightReaction : SkillReaction, ISkillReactionWithBuff
     public required SkillReactionBuff Buff { get; init; }
 }
 
-/// <summary>扰乱：受击方抽一次，抽中让同阵营里更扛打的人去拉走攻击者。</summary>
 public sealed class DisturbanceReaction : SkillReaction
 {
     public override string Kind => "disturbance";
@@ -239,7 +211,6 @@ public sealed class DisturbanceReaction : SkillReaction
     public required int ChanceThreshold { get; init; }
 }
 
-/// <summary>地狱之落雷：魔法暴击后抽一次，追加私有追击。</summary>
 public sealed class LightningOfHellReaction : SkillReaction
 {
     public override string Kind => "lightning-of-hell";
@@ -248,7 +219,6 @@ public sealed class LightningOfHellReaction : SkillReaction
     public required int ChanceThreshold { get; init; }
 }
 
-/// <summary>神之定义：神圣一击与天罚之锤暴击后抽一次，追加天界之雷。</summary>
 public sealed class GodOfJusticeReaction : SkillReaction
 {
     public override string Kind => "god-of-justice";
@@ -257,10 +227,6 @@ public sealed class GodOfJusticeReaction : SkillReaction
     public required int ChanceThreshold { get; init; }
 }
 
-/// <summary>
-/// 一次命中链上的一个反应阶段。这些阶段在「提交主伤害之前」按攻击顺序依次发出，
-/// 每个阶段只结算属于它的反应。
-/// </summary>
 public abstract class SkillReactionEvent
 {
     public abstract string Kind { get; }
@@ -269,19 +235,15 @@ public abstract class SkillReactionEvent
     public required string OwnerId { get; init; }
 }
 
-/// <summary>带「谁打谁、什么伤害、什么结果」的那一类阶段。</summary>
 public abstract class AttackReactionEvent : SkillReactionEvent
 {
     public string OpponentId { get; init; } = string.Empty;
 
-    /// <summary><c>physical</c> 或 <c>magic</c>。</summary>
     public string DamageKind { get; init; } = "physical";
 
-    /// <summary><c>miss</c>／<c>hit</c>／<c>critical</c>／<c>weapon-block</c>／<c>shield-block</c>。</summary>
     public string Outcome { get; init; } = "hit";
 }
 
-/// <summary>命中成立之后（物理与魔法都进）。</summary>
 public sealed class AttackSuccessEvent : AttackReactionEvent
 {
     public override string Kind => "attack-success";
@@ -289,12 +251,10 @@ public sealed class AttackSuccessEvent : AttackReactionEvent
     [System.Text.Json.Serialization.JsonPropertyName("hitDamage")]
     public int HitDamage { get; init; }
 
-    /// <summary>装备提供的吸血千分率，与血之剑相加。</summary>
     [System.Text.Json.Serialization.JsonPropertyName("otherLifeDrainPerThousand")]
     public int OtherLifeDrainPerThousand { get; init; }
 }
 
-/// <summary>物理命中之后的破甲判定。</summary>
 public sealed class PhysicalAttackEffectsEvent : AttackReactionEvent
 {
     public override string Kind => "physical-attack-effects";
@@ -303,7 +263,6 @@ public sealed class PhysicalAttackEffectsEvent : AttackReactionEvent
     public int ArmorBreakChance { get; init; }
 }
 
-/// <summary>受击方的复仇判定。</summary>
 public sealed class PhysicalRevengeEvent : AttackReactionEvent
 {
     public override string Kind => "physical-revenge";
@@ -312,7 +271,6 @@ public sealed class PhysicalRevengeEvent : AttackReactionEvent
     public int ChanceThreshold { get; init; }
 }
 
-/// <summary>攻击方的本能判定：双手武器时阈值按 15/10 放大。</summary>
 public sealed class PhysicalInstinctEvent : AttackReactionEvent
 {
     public override string Kind => "physical-instinct";
@@ -324,7 +282,6 @@ public sealed class PhysicalInstinctEvent : AttackReactionEvent
     public bool MainHandTwoHanded { get; init; }
 }
 
-/// <summary>防御方的本能判定：物理落空或武器格挡后抽一次。</summary>
 public sealed class PhysicalDefenseInstinctEvent : AttackReactionEvent
 {
     public override string Kind => "physical-defense-instinct";
@@ -333,7 +290,6 @@ public sealed class PhysicalDefenseInstinctEvent : AttackReactionEvent
     public int ChanceThreshold { get; init; }
 }
 
-/// <summary>残影判定；副手先抽额外那一档。</summary>
 public sealed class PhysicalFlareEvent : AttackReactionEvent
 {
     public override string Kind => "physical-flare";
@@ -342,7 +298,6 @@ public sealed class PhysicalFlareEvent : AttackReactionEvent
     public string? Hand { get; init; }
 }
 
-/// <summary>嗜血判定。</summary>
 public sealed class BloodThirstEvent : AttackReactionEvent
 {
     public override string Kind => "blood-thirst";
@@ -354,7 +309,6 @@ public sealed class BloodThirstEvent : AttackReactionEvent
     public int ChanceThreshold { get; init; }
 }
 
-/// <summary>动作级追加效果判定（痛苦火焰）。</summary>
 public sealed class AttackEffectsEvent : AttackReactionEvent
 {
     public override string Kind => "attack-effects";
@@ -366,25 +320,21 @@ public sealed class AttackEffectsEvent : AttackReactionEvent
     public bool HasMoltenArmor { get; init; }
 }
 
-/// <summary>主人召唤物命中的主人链。</summary>
 public sealed class SummonAttackSuccessEvent : AttackReactionEvent
 {
     public override string Kind => "summon-attack-success";
 }
 
-/// <summary>主人召唤物的物理命中（机灵鬼）。</summary>
 public sealed class SummonPhysicalSuccessEvent : AttackReactionEvent
 {
     public override string Kind => "summon-physical-success";
 }
 
-/// <summary>格挡成功（物理武器格挡或盾格挡）。</summary>
 public sealed class PhysicalBlockEvent : SkillReactionEvent
 {
     public override string Kind => "physical-block";
 }
 
-/// <summary>熔岩反伤结算完成。</summary>
 public sealed class MoltenReflectionCompletedEvent : SkillReactionEvent
 {
     public override string Kind => "molten-reflection-completed";
@@ -392,25 +342,21 @@ public sealed class MoltenReflectionCompletedEvent : SkillReactionEvent
     public string OpponentId { get; init; } = string.Empty;
 }
 
-/// <summary>挨了一次物理命中（黑暗之怒）。</summary>
 public sealed class PhysicalHitReceivedEvent : SkillReactionEvent
 {
     public override string Kind => "physical-hit-received";
 }
 
-/// <summary>同阵营挨打（血之复仇）。</summary>
 public sealed class BloodRevengeEvent : AttackReactionEvent
 {
     public override string Kind => "blood-revenge";
 }
 
-/// <summary>动作打断了隐身（暗之感知）。</summary>
 public sealed class ActionStealthBreakEvent : SkillReactionEvent
 {
     public override string Kind => "action-stealth-break";
 }
 
-/// <summary>直接治疗被接受之后（满血也算）。</summary>
 public sealed class DirectHealAcceptedEvent : SkillReactionEvent
 {
     public override string Kind => "direct-heal-accepted";
@@ -419,13 +365,11 @@ public sealed class DirectHealAcceptedEvent : SkillReactionEvent
     public required string TargetId { get; init; }
 }
 
-/// <summary>技能（不是普攻）的成功命中（魔法之眼）。</summary>
 public sealed class SkillAttackSuccessEvent : AttackReactionEvent
 {
     public override string Kind => "skill-attack-success";
 }
 
-/// <summary>反应结算产出的一条命令。真正施加到人身上、以及排到后续帧执行，都由宿主负责。</summary>
 public abstract class SkillReactionCommand
 {
     public abstract string Kind { get; }
@@ -445,7 +389,6 @@ public sealed class ApplyReactionBuffCommand : SkillReactionCommand
     public required SkillReactionBuff Buff { get; init; }
 }
 
-/// <summary>接收者是固定三槽的一批角色，由宿主展开成逐个 <see cref="ApplyReactionBuffCommand"/>。</summary>
 public sealed class ApplyPartyBuffCommand : SkillReactionCommand
 {
     public override string Kind => "apply-party-buff";
@@ -498,7 +441,6 @@ public sealed class PlayReactionEffectCommand : SkillReactionCommand
     public required string Effect { get; init; }
 }
 
-/// <summary>宿主提供给反应结算的两件事：骰子与「已学被动对应的那份增益」。</summary>
 public interface ISkillReactionPorts
 {
     double Random();
@@ -506,18 +448,8 @@ public interface ISkillReactionPorts
     SkillReactionBuff? LearnedBuff(string ownerId, string skill);
 }
 
-/// <summary>
-/// 反应结算：把「命中链走到哪个阶段、概率抽中了没有」翻成一串命令。
-///
-/// 这一层不查已学等级、不施加增益、也不排增益到期；
-/// 它只出命令，施加与排期归宿主。
-/// </summary>
 public static class SkillReactions
 {
-    /// <summary>
-    /// 学过的技能带来的反应表：
-    /// 按职业技能表顺序遍历，取「等级那一档」的反应，等级超出时用最后一档。
-    /// </summary>
     public static IReadOnlyList<SkillReaction> LearnedReactions(
         SkillCatalog catalog, string classId, SkillLoadout loadout, bool companion = false)
     {
@@ -588,11 +520,9 @@ public static class SkillReactions
         return names;
     }
 
-    /// <summary>概率门槛：先掷 1..999 的骰，严格小于阈值才算抽中；阈值为 0 一律不中。</summary>
     public static bool Succeeds(int threshold, Func<double> random) =>
         threshold > 0 && Math.Floor(random() * 999) + 1 < threshold;
 
-    /// <summary>成功命中：落空不算；魔法被盾挡也不算。</summary>
     public static bool SuccessfulAttack(AttackReactionEvent attack) =>
         attack.Outcome != "miss" && !(attack.DamageKind == "magic" && attack.Outcome == "shield-block");
 
@@ -624,7 +554,6 @@ public static class SkillReactions
         apply(new PlayReactionEffectCommand { TargetId = action.OwnerId, Effect = "mana-recovery" });
     }
 
-    /// <summary>只结算这一阶段，产出一串命令；施加命令与增益排期归宿主。</summary>
     public static IReadOnlyList<SkillReactionCommand> Resolve(
         IReadOnlyList<SkillReaction> reactions, SkillReactionEvent action, ISkillReactionPorts ports)
     {
@@ -694,7 +623,6 @@ public static class SkillReactions
 
             case SummonAttackSuccessEvent summon:
             {
-                // 吸血脚爪：物理或魔法成功（魔法盾挡不算）都按固定值给主人回魔，不抽概率、正值才执行。
                 if (!SuccessfulAttack(summon)) return commands;
                 foreach (var reaction in reactions)
                 {
@@ -727,7 +655,6 @@ public static class SkillReactions
             {
                 if (instinct.DamageKind != "physical" || !SuccessfulAttack(instinct)) break;
                 if (instinct.ChanceThreshold <= 0) break;
-                // 双手武器的概率按 15/10 放大，其余照原值。
                 var threshold = instinct.MainHandTwoHanded
                     ? (int)Math.Truncate(instinct.ChanceThreshold * 15 / 10.0)
                     : instinct.ChanceThreshold;
@@ -747,8 +674,6 @@ public static class SkillReactions
                 foreach (var reaction in reactions)
                     if (reaction is FlareReaction item) flares.Add(item);
 
-                // 这一段无条件抽样：没学残影时阈值是 0，骰子照样消耗，
-                // 后面的反伤扩散、痛苦火焰与黑暗之怒才会拿到同一序号。
                 if (flares.Count == 0)
                 {
                     if (flare.Hand == "offhand") Draw();
@@ -778,7 +703,6 @@ public static class SkillReactions
 
             case PhysicalDefenseInstinctEvent defense:
             {
-                // 防御方的物理落空或武器格挡：阈值来自被动写入，非零才抽样，严格小于才触发。
                 if (defense.DamageKind != "physical") break;
                 if (defense.Outcome != "miss" && defense.Outcome != "weapon-block") break;
                 if (!Succeeds(defense.ChanceThreshold, ports.Random)) break;
@@ -791,7 +715,6 @@ public static class SkillReactions
                 foreach (var reaction in reactions)
                 {
                     if (reaction is ShieldOfRageReaction rage) Apply(rage.Buff, block.OwnerId);
-                    // 信念之盾发给固定三槽；具体是哪三个由宿主按队伍状态展开（见 apply-party-buff）。
                     else if (reaction is ShieldOfTrustReaction trust)
                         commands.Add(new ApplyPartyBuffCommand
                         {
@@ -810,7 +733,6 @@ public static class SkillReactions
                 {
                     if (reaction is not FlaresOfPainReaction pain) continue;
                     if (!Succeeds(pain.ChanceThreshold, ports.Random)) continue;
-                    // 概率先抽，再判动作与熔岩护甲。
                     if (effects.ActionId == "firestorm" || effects.HasMoltenArmor)
                         Apply(pain.Buff, effects.OpponentId);
                 }
@@ -862,7 +784,6 @@ public static class SkillReactions
 
             case BloodRevengeEvent revenge:
             {
-                // 没有概率抽样：成功的物理或非盾挡魔法落在同阵营身上，学过的人各叠一层，来源就是自己。
                 if (!SuccessfulAttack(revenge)) return commands;
                 foreach (var reaction in reactions)
                     if (reaction is BloodRevengeReaction blood) Apply(blood.Buff, revenge.OwnerId);

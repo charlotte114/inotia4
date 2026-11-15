@@ -8,32 +8,20 @@ using Inotia4.Rendering;
 
 namespace Inotia4.Scenes;
 
-/// <summary>
-/// 地图上的一个人物：位置代表脚点，含一张可播动画的贴图。
-/// 世界里的玩家、NPC、商人都用同一种节点，差别只在内容定义。
-/// </summary>
 public partial class ActorNode : Node2D
 {
     public ActorDefinition Definition { get; private set; } = new();
 
-    /// <summary>
-    /// 人物画面：一个动作片段有多层贴图时逐层画，每层一个子贴图。
-    /// </summary>
     public CharacterVisual Visual { get; private set; } = null!;
 
-    /// <summary>四向之一：south / west / north / east。</summary>
     public string Facing { get; private set; } = "south";
 
-    /// <summary>自己租来的贴图；节点释放时归还。借用外部租约时为 <c>null</c>。</summary>
     private TextureLease? _ownedLease;
 
-    /// <summary>当前用的租约（换外观时继续用它）。</summary>
     private TextureLease? _lease;
 
-    /// <summary>摆放点的左右翻转（换外观时沿用）。</summary>
     private bool _placementFlip;
 
-    /// <summary>自建租约：适合「建了就会被释放」的地图人物。</summary>
     public void Setup(
         ActorDefinition definition, TextureCache textures, string facing = "south", bool placementFlip = false)
     {
@@ -60,10 +48,6 @@ public partial class ActorNode : Node2D
         AddChild(Visual);
     }
 
-    /// <summary>
-    /// 换外观：重建人物画面，位置与朝向不动。
-    /// 换装后主角的动作来自合成外观，这里把旧的画面换掉。
-    /// </summary>
     public void SetAppearance(ActorDefinition definition)
     {
         if (_lease is null) return;
@@ -82,7 +66,6 @@ public partial class ActorNode : Node2D
         _ownedLease = null;
     }
 
-    /// <summary>切图落位时按出口方向摆朝向，并立刻换成对应方向的待机。</summary>
     public void SetFacing(string facing)
     {
         Facing = facing;
@@ -112,10 +95,6 @@ public partial class ActorNode : Node2D
         return true;
     }
 
-    /// <summary>
-    /// 画动作的第 <paramref name="index"/> 个逻辑帧。
-    /// 素材比逻辑周期短时，超出部分改画待机的取模帧，免得动作停在最后一帧。
-    /// </summary>
     public void DrawAttackFrame(ResolvedBasicAttack attack, string facing, int index)
     {
         if (!attack.Clips.TryGetValue(facing, out var clip)) return;
@@ -131,7 +110,6 @@ public partial class ActorNode : Node2D
         Visual.Frame = pose ?? sequence[Math.Min(index, sequence.Length - 1)];
     }
 
-    /// <summary>动作结束：交还取帧权，回到待机。</summary>
     public void EndAttack()
     {
         _busyUntilMs = 0;
@@ -143,9 +121,6 @@ public partial class ActorNode : Node2D
         Visual.Frame = 0;
     }
 
-    /// <summary>
-    /// 每物理帧调用一次。只有真正走得动时才播行走，撞墙时应该停在原地而不是原地踏步。
-    /// </summary>
     public void UpdateMotion(Vec2 axis, bool moving)
     {
         if (Time.GetTicksMsec() < _busyUntilMs) return;   // 出招中，把镜头让给攻击动作
@@ -159,7 +134,6 @@ public partial class ActorNode : Node2D
         if (Visual.Animation != wanted) Visual.Play(wanted);
     }
 
-    /// <summary>纵向优先，避免斜着走时脚步在两个方向之间来回跳。</summary>
     private static string FacingFor(Vec2 axis)
     {
         if (MathF.Abs(axis.Y) >= MathF.Abs(axis.X)) return axis.Y < 0f ? "north" : "south";

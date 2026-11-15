@@ -2,9 +2,6 @@ using Inotia4.Domain.Content;
 
 namespace Inotia4.Domain.Effects;
 
-/// <summary>
-/// 一层的绘制方式：按某种混合方式直接画，还是按整条滤镜链读背景合成。
-/// </summary>
 public sealed record LayerDraw(string Kind, string? Blend, string[] Operations)
 {
     public bool IsBackdrop => Kind == "backdrop";
@@ -18,14 +15,12 @@ public sealed record LayerDraw(string Kind, string? Blend, string[] Operations)
 /// </summary>
 public static class EffectColors
 {
-    /// <summary>运行时支持的导出契约版本，与素材导出脚本同值。</summary>
     public const int FormatVersion = 1;
 
     /// <summary>滤镜运算名，按 <c>SNASYS_ApplyFrameFilter</c> 的位序排列。</summary>
     public static readonly string[] Operations =
         ["multiply", "add", "screen", "hard-light", "color-dodge", "overlay"];
 
-    /// <summary>能直接混合的绘制方式，对应普通／正片叠底／滤色／相加。</summary>
     public static readonly string[] DirectBlends = [EffectBlends.Normal, EffectBlends.Multiply, EffectBlends.Screen, EffectBlends.Add];
 
     /// <summary>
@@ -37,7 +32,6 @@ public static class EffectColors
     public static string BackdropApproximation(string[] operations) =>
         operations.Contains("multiply") ? EffectBlends.Multiply : EffectBlends.Add;
 
-    /// <summary>一层的绘制方式；<c>backdrop</c> 层带上它的整条滤镜链。</summary>
     public static LayerDraw LayerDrawOf(EffectLayer layer)
     {
         if (layer.Blend != EffectBlends.Backdrop)
@@ -49,7 +43,6 @@ public static class EffectColors
         return new LayerDraw("backdrop", null, layer.Operations);
     }
 
-    /// <summary>一层是否能画：契约版本、运算名和绘制方式都要认得出。返回问题描述，<c>null</c> 表示可以画。</summary>
     public static string? LayerProblem(EffectClip clip, EffectLayer layer)
     {
         if (clip.Version != FormatVersion)
@@ -65,7 +58,6 @@ public static class EffectColors
         return DirectBlends.Contains(layer.Blend) ? null : $"未核实的绘制方式：{layer.Key} {layer.Blend}";
     }
 
-    /// <summary>一份内容里的全部特效是否能画；问题逐条列出，供校验器与启动检查使用。</summary>
     public static List<string> Problems(IReadOnlyDictionary<string, StoryEffectEntry> effects)
     {
         var problems = new List<string>();

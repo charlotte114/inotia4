@@ -19,7 +19,6 @@ namespace Inotia4.Domain.Content;
 /// </summary>
 public static class ContentValidation
 {
-    /// <summary>校验闸门：条件不成立就抛，消息带上出问题的位置与原因。</summary>
     private static void Require(bool condition, string path, string message)
     {
         if (!condition) throw new InvalidDataException($"内容无效 {path}: {message}");
@@ -43,12 +42,6 @@ public static class ContentValidation
         }
     }
 
-    /// <summary>
-    /// 商店引用的物品与地图：掌柜得是真实人物，货得真实存在。
-    ///
-    /// 固定商品还要求「不是拾取物」——那类条目是地上的掉落物，放进柜台会卖出一个
-    /// 打开就报错的空物品。
-    /// </summary>
     public static void ValidateShops(ShopCatalog shops, ItemCatalog items, WorldIndex world)
     {
         foreach (var (id, shop) in shops.Shops)
@@ -63,7 +56,6 @@ public static class ContentValidation
         foreach (var pool in profile.Pools.Values)
         foreach (var choice in pool)
         {
-            // 分档商品按等级换名，两种形态都要落在物品表里。
             var candidates = choice.Tiers is { Length: > 0 } tiers
                 ? tiers.Select(tier => tier.Item)
                 : [choice.Item];
@@ -79,10 +71,6 @@ public static class ContentValidation
             Require(shops.MapShopLevels.ContainsKey(map.Id), map.Id, "地图商品等级不存在");
     }
 
-    /// <summary>
-    /// 角色数值表与物品表互为镜像：
-    /// 每件装备/宝石/卷轴都要有对应数值，反过来每条数值也要有对应物品。
-    /// </summary>
     public static void ValidateCharacterStats(CharacterStatsCatalog stats, ItemCatalog items, SkillCatalog skills)
     {
         foreach (var character in skills.Classes)
@@ -109,7 +97,6 @@ public static class ContentValidation
             Require(items.Items.TryGetValue(id, out var entry) && entry.Use?.Kind == ItemUseRules.Enchant,
                 "characterStats", $"卷轴引用无效 {id}");
 
-            // 附魔rule按装备类型分组（weapon / armor / …），每个类型至少要有一件装备能承接。
             foreach (var kind in kinds.Keys)
             {
                 var found = items.Items.Values.Any(item => item.Equipment is not null && item.Kind == kind);
@@ -118,16 +105,6 @@ public static class ContentValidation
         }
     }
 
-    /// <summary>
-    /// 剧情物品引用：任务目标、接取／交付物品、奖励物品与职业，
-    /// 以及剧本命令里给／收／丢／穿的物品，都得落在物品表里。
-    ///
-    /// 这类错不会崩：写错一个 id，玩家交任务时就是悄悄少给一件东西，或者「给物品」那条命令
-    /// 变成空操作。505 个任务、几千条命令，靠眼睛对不出来。
-    ///
-    /// 敌人摆放自带的奖励物品也该查；Godot 的战役模型没有解析那张表
-    /// （敌人由世界索引的刷怪点驱动），这一条暂时没有对象。
-    /// </summary>
     public static void ValidateStoryItems(CampaignContent campaign, ItemCatalog items)
     {
         foreach (var quest in campaign.Quests)
@@ -189,7 +166,6 @@ public static class ContentValidation
             foreach (var direction in directions)
                 Require(actor!.Clips.ContainsKey($"{clip}-{direction}"), id, $"伙伴动作缺失：{clip}-{direction}");
 
-            // 只有真正带动作的技能才需要四向施法片段；被动技能没有 action。
             foreach (var skillId in character!.SkillIds)
                 if (skills.Skills.TryGetValue(skillId, out var skill) && skill.Action is not null)
                     foreach (var direction in directions)
@@ -257,10 +233,6 @@ public static class ContentValidation
                 Require(face.Portraits.ContainsKey(key), id, $"缺少立绘 {key}");
     }
 
-    /// <summary>
-    /// 菜单里的职业资料：职业数一致，每个职业都有预览立绘那一条，
-    /// 且技能数与技能格数（15）对得上——缺了它，技能页会把 15 个格子画满空框。
-    /// </summary>
     public static void ValidateMenuClasses(MenuPanelsCatalog menu, SkillCatalog skills)
     {
         Require(menu.Classes.Count == skills.Classes.Length, "menuPanels.classes", "职业数量不匹配");
@@ -270,7 +242,6 @@ public static class ContentValidation
                 character.Id, "缺少职业菜单资料或技能排列不匹配");
     }
 
-    /// <summary>四向动作名：北、南、东、西。</summary>
     private static readonly string[] Facings = ["north", "south", "east", "west"];
 
     /// <summary>
@@ -288,7 +259,6 @@ public static class ContentValidation
             if (item.Equipment is not null)
                 Require(wardrobe.Equipment.ContainsKey(id), id, "缺少装备外观");
 
-        // 动作里用得最靠后的那件（piece 是样式下标，0 起算）。
         var required = new Dictionary<string, int>();
         foreach (var pose in wardrobe.Poses.Values)
         foreach (var frame in pose.Frames)
@@ -339,12 +309,6 @@ public static class ContentValidation
         }
     }
 
-    /// <summary>
-    /// 音频目录覆盖：
-    /// 每张图、每只怪、每种武器都要能落到实际音效，技能与界面音效同理。
-    ///
-    /// 少一条不会崩——播的时候静默跳过，玩家只会觉得「这里怎么没声音」。
-    /// </summary>
     public static void ValidateAudio(AudioCatalog audio, ItemCatalog items, WorldIndex world,
         BattleContent battle, SkillCatalog skills, WardrobeCatalog wardrobe)
     {
@@ -370,7 +334,6 @@ public static class ContentValidation
                     Require(audio.Effects.ContainsKey(cue), enemy.Id, $"怪物音效文件缺失 {cue}");
         }
 
-        // 武器反馈：徒手加上「主手能装备的每种武器」，每种都要有普通命中素材。
         var weaponKinds = new HashSet<string> { "unarmed" };
         foreach (var item in items.Items.Values)
             if (item.Equipment?.Slot == "main-hand")
@@ -401,7 +364,6 @@ public static class ContentValidation
             Require(cue is not null && audio.Effects.ContainsKey(cue), skill.Id, "人物技能音效缺失");
         }
 
-        // 动作内音效（单元触发、派发收尾、时间轴反馈）。收集口径与运行时共用同一份实现。
         foreach (var skill in skills.Skills.Values)
         {
             CheckActionSounds(skill.Action, audio);
@@ -419,7 +381,6 @@ public static class ContentValidation
             if (attack.Dispatch?.Sound is { Length: > 0 } dispatchSound)
                 Require(audio.Effects.ContainsKey(dispatchSound), "wardrobe.attacks", $"动作派发音效缺失 {dispatchSound}");
 
-        // 界面音效：键名是运行时播放时用的名字，缺一条就是那一下没声。
         Require(audio.Ui.Enchant == "UI_Enchant" && audio.Ui.Craft == "UI_Craft", "audio.ui", "装备加工音效缺失");
         Require(audio.Effects.ContainsKey(audio.Ui.ChestOpen), "audio.ui", "宝箱开启音效缺失");
         foreach (var name in UiSoundNames)
@@ -446,12 +407,10 @@ public static class ContentValidation
         var enemyIds = battle.Enemies.Select(enemy => enemy.Id).ToHashSet();
         var propKeys = world.Props.Select(prop => prop.Key).ToHashSet();
         var spawnIds = new HashSet<string>();
-        // 只记尺幅（两个整数），给「地点坐标是否在地图内」用；星表读完就丢。
         var extents = new Dictionary<string, (int Width, int Height)>(StringComparer.Ordinal);
 
         foreach (var entry in world.Maps)
         {
-            // 逐张读、读完就丢：416 张图的格表不必同时在场，峰值内存压在一张图上。
             var map = loadMap(entry.Id);
             extents[entry.Id] = (map.Width, map.Height);
 
@@ -475,7 +434,6 @@ public static class ContentValidation
             }
         }
 
-        // 起点地图可能没写（旧内容里有过空值）；没写就按「起点不完整」拒，不把 null 传进字典。
         Require(campaign.Start.Map is { } startMap && mapIds.Contains(startMap) &&
                 world.Actors.ContainsKey(campaign.Start.Actor) &&
                 campaign.Start.Script is { } startScript && campaign.Scripts.ContainsKey(startScript),
@@ -499,13 +457,6 @@ public static class ContentValidation
         ValidateStoryPlaces(campaign, mapIds.Contains, id => extents.GetValueOrDefault(id));
     }
 
-    /// <summary>
-    /// 任务与事件的地点。
-    ///
-    /// 这些坐标是导出层按逆向证据算出来的，运行时用来指路与放触发区域：指到不存在的图、
-    /// 或者指到图外，结果就是「任务指引指向一片空白」或「走到那儿什么都不发生」。
-    /// 只校验它落在真实地图内，不重新推导坐标。
-    /// </summary>
     public static void ValidateStoryPlaces(CampaignContent campaign, Func<string, bool> mapExists,
         Func<string, (int Width, int Height)?> extentOf)
     {
@@ -565,12 +516,10 @@ public static class ContentValidation
             ? number
             : null;
 
-    /// <summary>界面音效的键：运行时播放时用的名字，少一条就是那一下没声。</summary>
     private static readonly string[] UiSoundNames =
         ["open", "move", "select", "questStart", "questComplete", "heal", "loot", "itemMove", "chestOpen",
          "enchant", "craft"];
 
-    /// <summary>换装表里三种普攻：普通、双持、狂气。</summary>
     private static IEnumerable<BasicAttackDefinition> WardrobeAttacks(WardrobeCatalog wardrobe)
     {
         foreach (var attack in wardrobe.Attacks.Values) yield return attack;

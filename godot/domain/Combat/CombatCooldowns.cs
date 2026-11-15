@@ -5,13 +5,8 @@ using System.Text.Json.Serialization;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>快照里的一条冷却：剩余毫秒与本次时长（界面上画那个转圈的进度用）。</summary>
 public sealed record Cooldown(long RemainingMs, long DurationMs);
 
-/// <summary>
-/// 一名角色的技能冷却视图。
-/// 战斗控制器只认这个接口，拿到的是「自己那一份」，不会读到别人的冷却。
-/// </summary>
 public interface IActorCooldownPort
 {
     bool IsReady(string skillId);
@@ -23,10 +18,6 @@ public interface IActorCooldownPort
     Dictionary<string, Cooldown> Snapshot();
 }
 
-/// <summary>
-/// 一份「永远就绪」的冷却视图：给没有冷却账的角色（敌人、测试替身）当缺省值用。
-/// 这类角色本来就没有冷却记录，读出来永远是空表。
-/// </summary>
 public sealed class AlwaysReadyCooldownPort : IActorCooldownPort
 {
     public static readonly AlwaysReadyCooldownPort Instance = new();
@@ -44,7 +35,6 @@ public sealed class AlwaysReadyCooldownPort : IActorCooldownPort
     public Dictionary<string, Cooldown> Snapshot() => [];
 }
 
-/// <summary>一条冷却的绝对截止帧：第几帧就绪、这一轮总共多少帧。</summary>
 public sealed class CooldownDeadline
 {
     [JsonPropertyName("readyFrame")] public required long ReadyFrame { get; init; }
@@ -52,7 +42,6 @@ public sealed class CooldownDeadline
     [JsonPropertyName("durationFrames")] public required long DurationFrames { get; init; }
 }
 
-/// <summary>一名角色身上还有效的冷却记录：技能 id 与截止帧。</summary>
 public sealed class ActorCooldownEntry
 {
     [JsonPropertyName("actorId")] public required string ActorId { get; init; }
@@ -67,22 +56,12 @@ public sealed class SkillCooldownEntry
     [JsonPropertyName("deadline")] public required CooldownDeadline Deadline { get; init; }
 }
 
-/// <summary>
-/// 冷却快照的存档形状：一层「角色 → 技能 → 截止帧」的嵌套。
-/// 存档里存成 <c>{"actors":[[角色, [[技能, {"readyFrame":n,"durationFrames":n}]]]]}</c> 这样的
-/// 嵌套数组，内存里则用具名对象，读写时由
-/// <see cref="CombatCooldownStateConverter"/> 在两副形状之间转换，旧档读回来才对得上。
-/// </summary>
 [JsonConverter(typeof(CombatCooldownStateConverter))]
 public sealed class CombatCooldownState
 {
     public List<ActorCooldownEntry> Actors { get; init; } = [];
 }
 
-/// <summary>
-/// 冷却快照的存档读写口径：就读上面那副嵌套数组的形状。
-/// 不认识的键跳过、空表省略——省下来的字节不多，但要保证同一份存档在几次读写之后还是同一串字节。
-/// </summary>
 public sealed class CombatCooldownStateConverter : JsonConverter<CombatCooldownState>
 {
     public override CombatCooldownState Read(ref Utf8JsonReader reader, Type typeToConvert,
@@ -184,10 +163,6 @@ public sealed class CombatCooldownStateConverter : JsonConverter<CombatCooldownS
     }
 }
 
-/// <summary>
-/// 保存角色技能的绝对截止帧；时钟推进及角色生命周期由宿主负责。
-/// 一名角色一条记录，记录里是「技能 id → 截止帧」。
-/// </summary>
 public sealed class CombatCooldownStore
 {
     private readonly Func<long> _currentFrame;
@@ -196,7 +171,6 @@ public sealed class CombatCooldownStore
 
     public CombatCooldownStore(Func<long> currentFrame) => _currentFrame = currentFrame;
 
-    /// <summary>GM 用：开启后该角色技能始终就绪；关闭后从下一次施放开始恢复计时。</summary>
     public void SetFree(string actorId, bool free)
     {
         if (free) _freeActors.Add(actorId);
@@ -207,10 +181,8 @@ public sealed class CombatCooldownStore
 
     public IActorCooldownPort ForActor(string actorId) => new ActorCooldownPort(this, actorId);
 
-    /// <summary>清掉当前冷却但保留「无冷却」开关：复活等流程不应该顺手关掉调试开关。</summary>
     public void ResetActor(string actorId) => _actors.Remove(actorId);
 
-    /// <summary>角色离开队伍：连同开关一起清掉。</summary>
     public void RemoveActor(string actorId)
     {
         _actors.Remove(actorId);

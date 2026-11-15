@@ -5,9 +5,6 @@ using Inotia4.Domain.Content;
 
 namespace Inotia4.Domain.Party;
 
-/// <summary>
-/// 角色常驻修正的组装输入：职业、装备、当前血量、佣兵团技能这些影响数值的东西。
-/// </summary>
 public sealed class MemberCombatModifierInput
 {
     public required SkillCatalog Catalog { get; init; }
@@ -24,22 +21,15 @@ public sealed class MemberCombatModifierInput
 
     public required int MaxHealth { get; init; }
 
-    /// <summary>佣兵团技能给出的数值（效果名 → 数值）。</summary>
     public required IReadOnlyDictionary<string, int> GroupEffects { get; init; }
 
     public bool? Stealthed { get; init; }
 
-    /// <summary><c>hero</c> 或 <c>companion</c>：伙伴用技能表里的伙伴成长块。</summary>
     public string? Growth { get; init; }
 }
 
-/// <summary>
-/// 队伍战斗修正：
-/// 佣兵团的群体技能按武器、护甲与当前血量折算成属性修正，再与职业被动一起进求值链。
-/// </summary>
 public static class PartyCombat
 {
-    /// <summary>角色常驻修正的唯一组装入口：职业被动在前，佣兵团技能在后。</summary>
     public static List<AttributeModifier> MemberCombatModifiers(MemberCombatModifierInput input) =>
     [
         .. PassiveSkills.PassiveModifiers(input.Catalog, input.ClassId, input.Loadout, input.WeaponKind,
@@ -55,7 +45,6 @@ public static class PartyCombat
 
         void Add(string attribute, int? value)
         {
-            // 0 与缺省都不加，负值照样加入（负加成要能生效）。
             if (value is null or 0) return;
             result.Add(new AttributeModifier
             {
@@ -64,7 +53,6 @@ public static class PartyCombat
             });
         }
 
-        // 血量低于三成时同时加物理与魔法抗性。
         if (health <= (int)Math.Floor(maxHealth * 30 / 100.0))
         {
             Add("physicalResistanceBonus", effects.GetValueOrDefault("low-health-resistance"));
@@ -89,7 +77,6 @@ public static class PartyCombat
         return result;
     }
 
-    /// <summary>队伍级概率判定：千分比阈值，掷 1..999。</summary>
     public static bool PartyProcSucceeds(int chance, Func<double> random) =>
         chance > 0 && 1 + (int)Math.Floor(random() * 999) < chance;
 }

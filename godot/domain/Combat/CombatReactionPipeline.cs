@@ -4,7 +4,6 @@ using Inotia4.Domain.World;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>命中种类 → 内容与存档里用的字符串（<c>miss</c>／<c>hit</c>／<c>critical</c>／<c>weapon-block</c>／<c>shield-block</c>）。</summary>
 public static class HitKindNames
 {
     public static string Of(HitKind kind) => kind switch
@@ -17,10 +16,6 @@ public static class HitKindNames
     };
 }
 
-/// <summary>
-/// 反应链需要宿主提供的东西。
-/// 一半是查属性，一半是「这条支路交给谁去做」——追击、反伤、转移、召唤物主人链。
-/// </summary>
 public interface IHitReactionPort
 {
     CombatConditions Conditions { get; }
@@ -45,7 +40,6 @@ public interface IHitReactionPort
 
     void PartyRevengeReactions(string casterId, string damageKind, string outcome);
 
-    /// <summary>装备提供的吸血千分率。</summary>
     int EquipmentLifeDrainPerThousand(string id);
 
     bool IsTwoHanded(string id);
@@ -100,27 +94,21 @@ public static class CombatReactionPipeline
 
         if (hit.Kind == HitKind.Miss || (damageKind == "magic" && hit.Kind == HitKind.ShieldBlock)) return;
 
-        // 地狱之落雷：魔法暴击的落雷判定在成功链最前，落雷自己的暴击也会再进来。
         if (damageKind == "magic" && hit.Kind == HitKind.Critical)
             port.LightningOfHellReaction(contact.CasterId, contact.TargetId);
 
-        // 神之定义：神圣一击与天罚之锤的暴击也在这里判，两类伤害都算。
         if (hit.Kind == HitKind.Critical && (actionId == "divine-strike" || actionId == "hammer-of-wrath"))
             port.GodOfJusticeReaction(contact.CasterId, contact.TargetId);
 
-        // 召唤物命中的主人链在成功链里，位于受击方扰乱之前；主伤害在整条链之后才提交。
         port.SummonOwnerReactions(contact, hit, damageKind);
 
-        // 扰乱：成功命中之后由受击方抽一次，抽中交给候选去嘲讽攻击者。
         port.DisturbanceReaction(contact.CasterId, contact.TargetId);
 
-        // 血之复仇：同阵营（含队伍召唤物）挨打后，三个活动队伍槽里学过的人各自给自己叠一层。
         if (port.PartySide(contact.TargetId))
             port.PartyRevengeReactions(contact.CasterId, damageKind, outcome);
 
         if (damageKind == "physical" && hit.Kind == HitKind.WeaponBlock)
         {
-            // 先处理生存本能的眩晕，再处理绝命格挡的反制减益。
             port.ReactToBuff(new WeaponBlockStunEvent
             {
                 OwnerId = contact.TargetId,
@@ -140,7 +128,6 @@ public static class CombatReactionPipeline
         if (damageKind == "physical" && (hit.Kind == HitKind.WeaponBlock || hit.Kind == HitKind.ShieldBlock))
             port.React(new PhysicalBlockEvent { OwnerId = contact.TargetId });
 
-        // 技能（不是普攻）的成功命中：魔法之眼在这一步判定，与伤害是否为正无关。
         if (actionId != "basic-attack")
         {
             port.React(new SkillAttackSuccessEvent
@@ -267,13 +254,11 @@ public static class CombatReactionPipeline
             HasMoltenArmor = port.ActorAttribute(contact.CasterId, "moltenReflectionPerThousand") > 0,
         });
 
-        // 圣徒之牺牲：在灼热反伤之后、黑暗之怒与灵魂之刃回蓝之前切走转移量。
         port.HolySacrificeTransfer(contact, hit, damageKind);
 
         if (damageKind == "physical")
             port.React(new PhysicalHitReceivedEvent { OwnerId = contact.TargetId });
 
-        // 灵魂之刃的回魔位于黑暗之怒之后、正伤门与属性攻击之前。
         port.ReactToBuff(new PhysicalSuccessEvent
         {
             OwnerId = contact.CasterId,

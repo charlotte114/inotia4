@@ -7,13 +7,6 @@ using static Inotia4.Domain.Content.ContentShape;
 
 namespace Inotia4.Domain.Content;
 
-/// <summary>
-/// <c>wardrobe.json</c> 的形状校验，外加贴图／部件／动作三层引用断言。
-///
-/// 换装表是「部件错一处、满屏缺零件」的那类：部件纹理写错一笔，穿任何装备都少一块；
-/// 动作里引用了不存在的服装样式，出手就缺件；范围普攻的帧数与人物片段对不上，
-/// 动作放到一半僵住。这些在加载时就得拦住，别等玩到那一段才看见。
-/// </summary>
 public static class WardrobeShape
 {
     private static readonly string[] Facings = ["north", "south", "east", "west"];
@@ -50,7 +43,6 @@ public static class WardrobeShape
         ("variants", Record(Text)),
         ("fixedParts", ArrayOf(Text))));
 
-    /// <summary>技能姿态：四向各一个人物动作，动作表按技能键指向具体动作。</summary>
     private static readonly ShapeCheck SkillStance = Object(Fields(
         ("poses", Record(Text)),
         ("actions", Record(Nullable(BattleActionShape.SkillAction)))));
@@ -72,11 +64,6 @@ public static class WardrobeShape
         ("frenzyWaitFrames", Optional(Record(Count))),
         ("skillStances", Record(Record(SkillStance)))));
 
-    /// <summary>
-    /// 校验 <c>wardrobe.json</c>：先过形状，再做结构断言——
-    /// 部件纹理、服装样式、动作引用逐条对得上；每个武器组合都要有普攻规则；
-    /// 双持的出手顺序、范围普攻的帧数、部件的缩放与透明度都在这里卡住。
-    /// </summary>
     public static void ValidateWardrobe(JsonNode? root)
     {
         Wardrobe(new ShapeValue(root), "wardrobe");
@@ -128,7 +115,6 @@ public static class WardrobeShape
                         $"wardrobe.{key}.{id}", "动作不存在");
         }
 
-        // 每个武器组合都要有普攻规则；双持与狂气另有出手顺序与帧数的专门断言。
         if (wardrobe["stances"] is JsonObject stanceTable)
         {
             var attacks = wardrobe["attacks"] as JsonObject;
@@ -187,7 +173,6 @@ public static class WardrobeShape
                     "wardrobe.frenzyAttacks", "范围普攻需要固定动画与范围目标");
                 foreach (var facing in Facings)
                 {
-                    // 攻击规则里的 clips 是人物片段名（如 idle-south），姿势名在武器组合的姿态表里。
                     var clipName = Str((node?["clips"] as JsonObject)?[facing]);
                     var poseName = clipName is null || stances[id] is not JsonObject stance
                         ? null

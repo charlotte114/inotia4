@@ -1,6 +1,5 @@
 namespace Inotia4.Domain.Combat;
 
-/// <summary>动作派发要的回调（对照原版的 ActionDispatchPort）。</summary>
 public interface IActionDispatchPort
 {
     bool IsStealthed();
@@ -18,10 +17,6 @@ public interface IActionDispatchPort
     }
 }
 
-/// <summary>
-/// 一次动作派发的收尾：破隐在主体之前判定、主体之后摘状态并触发反应，
-/// 音效最后放：动作帧里的画面先动，声音跟着补上。
-/// </summary>
 public static class ActionDispatch
 {
     public static void Run(bool breaksStealth, IActionDispatchPort port)

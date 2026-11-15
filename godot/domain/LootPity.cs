@@ -4,15 +4,10 @@ using System.Linq;
 
 namespace Inotia4.Domain;
 
-/// <summary>
-/// 温和保底：连续没有出装备/稀有以上时，下一次的概率逐步提高，直到上限。
-/// 不做「固定次数必出」，也不改变槽位的基础概率；计数按成员、按存档保存。
-/// </summary>
 public sealed class LootPity
 {
     public sealed record PityCounters(int EquipmentMisses, int RarePlusMisses);
 
-    /// <summary>存档快照：members/chests 是 id→计数的键值对列表，bossDefeats 排序保存。</summary>
     public sealed record LootPityState(
         int Version,
         IReadOnlyList<KeyValuePair<string, PityCounters>> Members,
@@ -35,7 +30,6 @@ public sealed class LootPity
         return value;
     }
 
-    /// <summary>槽位的绝对加值（万分比），只加在对应槽位上。</summary>
     public int EquipmentBonus(string ownerId, Drops.PityConfig config) =>
         Math.Min(Counters(ownerId).EquipmentMisses * config.Equipment.StepPermille, config.Equipment.CapPermille);
 
@@ -45,7 +39,6 @@ public sealed class LootPity
     public int ChestEquipmentBonus(string key, Drops.PityConfig config) =>
         Math.Min(ChestCounters(key).EquipmentMisses * config.Equipment.StepPermille, config.Equipment.CapPermille);
 
-    /// <summary>一次怪物结算：没有装备时累计 miss，出了装备就清零；稀有以上单独计数。</summary>
     public void RecordEnemy(string ownerId, bool equipment, int bestRarity, bool withinWindow)
     {
         if (!withinWindow) return;
@@ -74,7 +67,6 @@ public sealed class LootPity
         };
     }
 
-    /// <summary>每个存档只对同一 Boss 触发一次首杀保底。</summary>
     public bool TakeBossFirstDefeat(string enemyId)
     {
         if (_bossDefeats.Contains(enemyId)) return false;

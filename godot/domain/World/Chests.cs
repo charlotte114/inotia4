@@ -5,19 +5,8 @@ using Inotia4.Domain.Content;
 
 namespace Inotia4.Domain.World;
 
-/// <summary>
-/// 宝箱、泉水与可破坏物引出的敌人。
-/// 只用到生成所需的几个字段：固定 id、敌人 id、落点，
-/// 以及恒为 <c>false</c> 的 <see cref="Respawn"/>——这些怪只活到本次地图访问结束。
-/// </summary>
-/// <param name="Id">生成记录 id（<c>chest:访问序号:地图:实体:序号</c> 等）。</param>
-/// <param name="EnemyId">battle.json 里的敌人 id。</param>
-/// <param name="X">脚底世界横坐标。</param>
-/// <param name="Y">脚底世界纵坐标。</param>
-/// <param name="Respawn">这三个来源一律写 <c>false</c>：被击败后不再刷新。</param>
 public sealed record ChestEnemySpawn(string Id, string EnemyId, float X, float Y, bool Respawn = false);
 
-/// <summary>存档快照：哪张图、第几次访问、开过哪些箱、消耗过哪些一次性宝箱、引出过哪些敌人。</summary>
 public sealed record ChestVisitsState(
     string? Map,
     int Visit,
@@ -25,10 +14,6 @@ public sealed record ChestVisitsState(
     IReadOnlyList<string> Consumed,
     IReadOnlyList<ChestEnemySpawn> Enemies);
 
-/// <summary>
-/// 开启记录与宝箱怪，属于**一次地图访问**：
-/// 同图场景重建继续使用这份记录（走过的地方不应该重新长出一个已经开过的箱子）。
-/// </summary>
 public sealed class ChestVisits
 {
     private string? _map;
@@ -40,7 +25,6 @@ public sealed class ChestVisits
 
     private readonly List<ChestEnemySpawn> _enemies = [];
 
-    /// <summary>生成记录或本次访问变化时递增；只读投影可以据此复用上一次的结果。</summary>
     public int Revision { get; private set; }
 
     public string? MapId => _map;
@@ -49,10 +33,8 @@ public sealed class ChestVisits
 
     public int Visit => _visit;
 
-    /// <summary>本次访问里已经开过的箱子（按实体 id）。</summary>
     public IReadOnlyCollection<string> Opened => _opened;
 
-    /// <summary>已经消耗掉的一次性宝箱（键是「地图:实体」，跨访问保留）。</summary>
     public IReadOnlyCollection<string> Consumed => _consumed;
 
     public ChestVisitsState CaptureState() => new(
@@ -71,9 +53,6 @@ public sealed class ChestVisits
         _enemies.AddRange(state.Enemies ?? []);
     }
 
-    /// <summary>
-    /// 进图：换了地图才开新的一次访问——同一张图的场景重建沿用旧记录。
-    /// </summary>
     public void EnterMap(string map)
     {
         if (map == _map) return;
@@ -86,18 +65,15 @@ public sealed class ChestVisits
 
     private static string PersistentKey(string map, string entity) => $"{map}:{entity}";
 
-    /// <param name="oneTime">剧情摆放的一次性宝箱：按「地图:实体」跨访问记录。</param>
     public bool IsOpened(string map, string entity, bool oneTime = false) =>
         oneTime ? _consumed.Contains(PersistentKey(map, entity)) : _map == map && _opened.Contains(entity);
 
-    /// <summary>泉水喝出怪物：和宝箱怪走同一份生成记录，随本次地图访问一起重建。</summary>
     public void SpawnEnemy(string map, string key, string enemyId, Vec2 position)
     {
         Revision++;
         _enemies.Add(new ChestEnemySpawn($"spring:{_visit}:{map}:{key}", enemyId, position.X, position.Y));
     }
 
-    /// <summary>可破坏物里开出的怪：同样只活到本次地图访问结束。</summary>
     public void SpawnBreakableEnemies(string map, string key, IReadOnlyList<string> enemyIds, Vec2 position)
     {
         if (map != _map) return;
@@ -109,10 +85,6 @@ public sealed class ChestVisits
         }
     }
 
-    /// <summary>
-    /// 开箱：先记「已开」，再掷掉落；掷的过程中抛错就撤回记录（免得箱子标记开了却没给东西）。
-    /// 返回值里的 <c>Enemies</c> 同时被记进本次访问的生成记录。
-    /// </summary>
     public Drops.ChestOpenResult? Open(string map, string entity, Vec2 position,
         Func<Drops.ChestOpenResult> roll, bool oneTime = false)
     {
@@ -143,7 +115,6 @@ public sealed class ChestVisits
         }
     }
 
-    /// <summary>开箱淡出的时长（毫秒）。</summary>
     public const int OpenMs = 600;
 }
 
@@ -169,10 +140,8 @@ public static class ChestPlacement
     }
 }
 
-/// <summary>距离与朝向判定：够不够得着按反汇编里的那几条距离常量算。</summary>
 public static class ChestReach
 {
-    /// <summary>实体范围矩形 16×16、锚在脚底。</summary>
     private const float FootBoxSize = 16f;
 
     /// <summary><c>UTIL_GetRectDistance</c> 把两轴间隙之和右移 3 位，所以距离单位是 8 像素。</summary>
@@ -181,18 +150,12 @@ public static class ChestReach
     /// <summary><c>GAMESTATE_PressKeyPlay</c> 要求 <c>CHAR_GetDistance</c> 不超过 6。</summary>
     private const float RectDistanceLimit = 6f;
 
-    /// <summary>身边 24 像素：两个脚底坐标的曼哈顿距离不超过它才算身边。</summary>
     public const float NearObjectDistance = 24f;
 
     /// <summary>近距离交互：两个脚底坐标的曼哈顿距离在 24 像素以内（<c>PLAYER_DoCheckNearNPC</c> 的判定）。</summary>
     public static bool NearInteractable(Vec2 from, Vec2 target) =>
         MathF.Abs(from.X - target.X) + MathF.Abs(from.Y - target.Y) <= NearObjectDistance;
 
-    /// <summary>
-    /// 身边的可交互对象。先按脚底曼哈顿 24 像素挑；目标自身带实体范围、把玩家挡在
-    /// 24 像素外时，再用按键链路的矩形间隙档兜底。路障、栅栏这类机关体积大，
-    /// 玩家只能贴着占位边缘站，靠这一档才够得着交互。
-    /// </summary>
     public static bool NearInteractive(Vec2 from, Vec2 target, bool blocking) =>
         NearInteractable(from, target) || (blocking && CanReach(from, target));
 

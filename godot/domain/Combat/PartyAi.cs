@@ -5,8 +5,6 @@ using Inotia4.Domain.World;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>伙伴自动技能的类别（<c>chance</c> / <c>combat-chance</c> / <c>heal</c> /
-/// <c>ally-combat</c> / <c>emergency-heal</c>），决定它按哪种条件决定要不要放。</summary>
 public static class PartySkillKind
 {
     public const string Chance = "chance";
@@ -16,35 +14,28 @@ public static class PartySkillKind
     public const string EmergencyHeal = "emergency-heal";
 }
 
-/// <summary>伙伴 AI 向世界索取的东西：队长是谁、当前目标是谁、队伍有没有开战、
-/// 反击档位、该成员挨了几下、地图边界、技能表与生命值。</summary>
 public interface IPartyPort : ICombatPort
 {
     Combatant? Leader();
 
     string? FocusTarget();
 
-    /// <summary>主操作角色当前的战斗目标；队伍联动时让佣兵攻击同一个敌人。</summary>
     string? PartyTarget() => null;
 
-    /// <summary>整个队伍是否已进入战斗：有指派目标，或最近和敌人真实交战过。</summary>
     bool InCombat();
 
     CounterattackMode Counterattack();
 
-    /// <summary>该成员当前承受的连续受击次数，供延迟档判定。</summary>
     int DamageCount();
 
     /// <summary>地图边界：寻路不会把人带出这张图。基类把这一项写成可空，
     /// 伙伴 AI 每帧都要用它收边，所以这里收窄成一定有值。</summary>
     new Rect NavigationBounds();
 
-    /// <summary>每渲染帧共享的寻路扩展预算；缺省时按单次上限同步搜索（测试与无场景调用）。</summary>
     PathBudget? PathBudget => null;
 
     void FollowPath(Func<Vec2?> nextWaypoint);
 
-    /// <summary>跟随队长时长时间没有位移，让宿主把佣兵收拢到队长身边；无场景调用可省略。</summary>
     void Regroup()
     {
     }
@@ -60,8 +51,6 @@ public interface IPartyPort : ICombatPort
     int AttackRange();
 }
 
-/// <summary>伙伴控制器要跨帧记住的东西：正在反击谁、逻辑帧累计、寻路节流时间、
-/// 当前路线，以及这条路线是走向哪个目标、走到多远。</summary>
 public sealed class PartyControllerState
 {
     public string? Retaliation { get; set; }
@@ -83,42 +72,30 @@ public sealed class PartyControllerState
 
 public static class PartyAiConstants
 {
-    /// <summary>跟随距离按双方碰撞矩形之间的间隔计算，每个距离单位为八个地图像素。
-    /// 同队单位之间不碰撞，这个间隔负责让他们不贴脸、也不和玩家挤在同一点上。</summary>
     public const int PartyFollowDistanceUnits = 4;
 
-    /// <summary>队长走出 3 格才重算；贴脸 8px 会让跟随者每逻辑帧重开搜索。</summary>
     public const int PartyRepathDistancePx = PathGrid.Size * 3;
 
-    /// <summary>两次重算之间的最短间隔。</summary>
     public const int PartyRepathIntervalMs = 180;
 
-    /// <summary>跟随是一次性同步搜索的上限；预算不足时下一帧再试。</summary>
     public const int PartySearchCap = 384;
 
     /// <summary>不可达后的重试间隔。</summary>
     public const int PartyFailedPathMs = 600;
 
-    /// <summary>跟随这么久没有任何位移，就当作被地形或人群卡住，不再干等寻路。</summary>
     public const int PartyFollowStuckMs = 1500;
 
-    /// <summary>追击目标被卡住并收拢后，先停一段时间，避免每次重选同一目标又立刻瞬移。</summary>
     public const int PartyChaseRecoveryMs = 2400;
 
-    /// <summary>位移超过这个距离才算“还在走”；碰撞抖动不算进展。</summary>
     public const int PartyFollowProgressPx = 4;
 
-    /// <summary>离队长还有这么远才值得收拢；贴身的轻微卡顿继续走寻路恢复。</summary>
     public const int PartyRegroupDistancePx = 48;
 
-    /// <summary>自动反击档位的三种取值：0 关掉、1 挨够了才还手、2 挨打就还手。</summary>
     public static readonly int[] CounterattackModes = [0, 1, 2];
 
-    /// <summary>延迟档要连着挨满三下，才转成真正的战斗状态去还手。</summary>
     public const int DelayedCounterattackHits = 3;
 }
 
-/// <summary>自动反击档位：0 关掉、1 挨够了才还手、2 挨打就还手。</summary>
 public enum CounterattackMode
 {
     Off = 0,
@@ -128,12 +105,10 @@ public enum CounterattackMode
 
 public static class PartyAi
 {
-    /// <summary>反击只按进入战斗的那一刻判定；进入后不因计数变化退出。</summary>
     public static bool CounterattackReady(CounterattackMode mode, int damageCount) =>
         mode == CounterattackMode.On ||
         (mode == CounterattackMode.Delayed && damageCount >= PartyAiConstants.DelayedCounterattackHits);
 
-    /// <summary>自动施法抽取 1 至 99 的整数，严格小于阈值时通过。</summary>
     public static int SkillThreshold(string kind, int frequency, bool following)
     {
         var high = frequency == 2;
@@ -145,10 +120,6 @@ public static class PartyAi
     }
 }
 
-/// <summary>
-/// 伙伴的跟随与出手判断：跟着队长走、选谁当目标、什么时候放哪门自动技能。
-/// 这套判断独立于怪物的警戒与闲逛；真正动手的节奏仍由共用的战斗控制器执行。
-/// </summary>
 public sealed class PartyController
 {
     private readonly string _id;
@@ -164,12 +135,9 @@ public sealed class PartyController
     private List<Vec2> _path = [];
     /// <summary>跨帧推进的寻路搜索；每帧只领一段预算，不能在预算用完时丢掉重来。</summary>
     private PathSearch? _search;
-    /// <summary>旧路线第一步失效时立刻重算，但别每个逻辑帧都重开搜索。</summary>
     private long _pathRetryAt;
-    /// <summary>跟随队长时的最近一次真实位移，用来判断是不是一直站着。</summary>
     private Vec2? _followProgress;
     private long _followProgressAt;
-    /// <summary>追击敌人或自动接近时的最近一次真实位移；和队长跟随分开记录，战斗状态不会互相清零。</summary>
     private (string TargetId, Vec2 Position, long Since)? _chaseProgress;
     private long _chaseRecoveryUntil;
     private Vec2? _destination;
@@ -187,7 +155,6 @@ public sealed class PartyController
 
     public CombatSnapshot Snapshot() => CombatController.Snapshot();
 
-    /// <summary>只读动作阶段；不需要冷却快照时用这个。</summary>
     public CombatState ActionState() => CombatController.ActionState();
 
     public string? SelectedTargetId() => CombatController.SelectedTargetId;
@@ -296,7 +263,6 @@ public sealed class PartyController
         }
     }
 
-    /// <summary>宿主按共有逻辑帧派发，寻路时间每次只推进一步。</summary>
     public void Step()
     {
         if (_disposed) return;
@@ -337,8 +303,6 @@ public sealed class PartyController
             return;
         }
         var actionState = CombatController.ActionState();
-        // 默认普攻由 CombatController 直线接近目标；撞上剧情障碍时不会自己寻路。
-        // 这里只在接近阶段做无进展检测，取消接近后交给下面的收拢兜底。
         if (actionState == CombatState.Approaching)
         {
             TrackChaseProgress(actor, CombatController.SelectedTargetId ?? "approach");
@@ -348,7 +312,6 @@ public sealed class PartyController
         if (_port.Counterattack() == CounterattackMode.Off) _retaliation = null;
         var inCombat = _port.InCombat();
         var recovering = _clock < _chaseRecoveryUntil;
-        // 优先级：显式集火 > 自己被谁打 > 主操作角色正在打的目标 > 自己上一轮选中的目标。
         var target = recovering
             ? null
             : HostileTarget(actor,
@@ -366,7 +329,6 @@ public sealed class PartyController
             _followProgress = null;
             _followProgressAt = 0;
         }
-        // 队伍未进入战斗时只跟随，不放任何主动技能；召唤物之类的无目标技能也不例外。
         if (inCombat)
         {
             var cooldowns = CombatController.Snapshot().Cooldowns;
@@ -449,7 +411,6 @@ public sealed class PartyController
         Follow(actor, leader, PartyAiConstants.PartyFollowDistanceUnits - 1, true);
     }
 
-    /// <summary>按优先级取第一个仍可攻击的敌对目标；共享目标只在队伍已战斗时参与。</summary>
     private Combatant? HostileTarget(Combatant actor, IReadOnlyList<string?> ids)
     {
         foreach (var id in ids)
@@ -485,7 +446,6 @@ public sealed class PartyController
             _chaseProgress = (progress.TargetId, actor.Position, _clock);
             return false;
         }
-        // 路径搜索还在跨帧推进时先不算卡住；搜索结束后如果仍没动，计时继续。
         if (_search is not null) return false;
         if (_clock - progress.Since < PartyAiConstants.PartyFollowStuckMs) return false;
         _chaseProgress = null;
@@ -530,8 +490,6 @@ public sealed class PartyController
         if (regroup)
         {
             if (TrackFollowProgress(actor, leader)) return;
-            // 第一步已经走不通（通常是角色被碰撞挤偏，路线起点对不上了）。
-            // 不要等下次固定重算：立刻丢掉旧路线，从当前真实位置重新找路。
             if (_search is null && _path.Count > 0 && _clock >= _pathRetryAt && NextWaypoint() is null)
             {
                 _path = [];
@@ -545,8 +503,6 @@ public sealed class PartyController
             _followProgress = null;
             _followProgressAt = 0;
         }
-        // 搜索跨帧推进：寻路一次算不完时保留现场、下一帧接着算。以前每次重开搜索，
-        // 超过单帧预算的长路（远距离或要绕墙）永远算不出来，佣兵就停在原地不跟随。
         if (_search is not null) AdvanceSearch(actor);
         else if (_clock >= _nextPathAt && (_destination is not { } destination ||
                  BasicAttackRules.TargetDistance(destination, leader.Position) >=
@@ -580,7 +536,6 @@ public sealed class PartyController
         if (_clock - _followProgressAt < PartyAiConstants.PartyFollowStuckMs) return false;
         if (Distance(actor.Position, leader.Position) < PartyAiConstants.PartyRegroupDistancePx)
         {
-            // 已经在队长身边，只是被挤了一下；继续用正常寻路微调，不打断队形。
             _followProgressAt = _clock;
             return false;
         }
@@ -630,7 +585,6 @@ public sealed class PartyController
             _nextPathAt = _clock + PartyAiConstants.PartyFailedPathMs;
             return;
         }
-        // 搜索跨了几帧，角色可能被其他系统挪过；从离当前位置最近的点继续，别掉头走回起点。
         var start = 0;
         var nearest = float.PositiveInfinity;
         for (var index = 0; index < result.Path.Count; index++)
@@ -676,7 +630,6 @@ public sealed class PartyController
     private static float Distance(Vec2 a, Vec2 b) => MathF.Sqrt(
         (a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
 
-    /// <summary>跟随寻路的查询装配：终点按与队长的碰撞间隔判定，启发式按直线距离收边。</summary>
     private sealed class PartyPathQuery(
         IPartyPort port,
         Combatant leader,

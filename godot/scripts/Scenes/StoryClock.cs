@@ -4,19 +4,8 @@ using Godot;
 
 namespace Inotia4.Scenes;
 
-/// <summary>
-/// 剧情演出的可跳过等待。每处等待（延迟、镜头、走位）都要能被两种方式打断：
-/// 取消终止整段播放，跳过只结束**当前这一次**等待
-/// （两条不同的语义：「跳过仅结束表现等待；取消终止整段播放」）。
-///
-/// Godot 侧取消走 async 的异常/返回值，跳过走这个令牌。
-/// </summary>
 internal static class StoryClock
 {
-    /// <summary>
-    /// 等一段时间，被跳过就提前返回。返回 true 表示这次等待是被跳过打断的，
-    /// 调用方据此决定要不要把落点之类的收尾一次做完。
-    /// </summary>
     public static async Task<bool> WaitAsync(Node owner, double seconds, CancellationToken token)
     {
         if (seconds <= 0) return token.IsCancellationRequested;

@@ -3,7 +3,6 @@ using Inotia4.Domain.Content;
 
 namespace Inotia4.Domain.Ui;
 
-/// <summary>交易方向。</summary>
 public enum TradeKind
 {
     Buy,
@@ -22,12 +21,6 @@ public enum TradeStep
     Notice,
 }
 
-/// <summary>
-/// 商店面板里那一次选中与它的四步流程：选货、开交易、算上限、取消。
-///
-/// 放在域层是为了能直接断言「哪件货进哪一步、能买几件、什么时候置灰」——
-/// 界面那一层只负责把这里的状态画出来。
-/// </summary>
 public sealed class ShopTrade
 {
     private readonly Storefront _store;
@@ -39,20 +32,16 @@ public sealed class ShopTrade
         _session = session;
     }
 
-    /// <summary>买还是卖。</summary>
     public TradeKind Kind { get; private set; }
 
-    /// <summary>买是货位 id，卖是背包实例 id。</summary>
     public string? Id { get; private set; }
 
     public TradeStep Step { get; private set; }
 
     public int Quantity { get; private set; } = 1;
 
-    /// <summary>上一次交易失败的原因，显示在确认框第二行。</summary>
     public string? Error { get; private set; }
 
-    /// <summary>有选中就存在，不管停在哪一步；关闭键据此逐级退回。</summary>
     public bool Active => Id is not null;
 
     /// <summary>
@@ -61,20 +50,16 @@ public sealed class ShopTrade
     /// </summary>
     public bool ModalOpen => Active && Step != TradeStep.Description;
 
-    /// <summary>当前选中的那件货（买）；已经卖掉或不存在时为 <c>null</c>。</summary>
     public ShopOffer? Offer =>
         Kind == TradeKind.Buy && Id is not null
             ? _store.Offers.FirstOrDefault(offer => offer.Id == Id && !offer.Sold)
             : null;
 
-    /// <summary>当前选中的那条背包实例（卖）。说明面板、价格与数量上限都读它。</summary>
     public ItemInstance? Entry =>
         Kind == TradeKind.Sell && Id is not null && _session.Bag is { } bag ? bag.Get(Id) : null;
 
-    /// <summary>说明面板与确认框要报的那件实例：买看货架上的样例，卖看背包里的那件。</summary>
     public ItemInstance? Instance => Kind == TradeKind.Buy ? Offer?.Instance : Entry;
 
-    /// <summary>这件货是不是隐匿报价（说明面板据此不显示价格，只写「未鉴定」）。</summary>
     public bool Concealed => Kind == TradeKind.Buy && Offer is { Concealed: true };
 
     /// <summary>
@@ -95,9 +80,6 @@ public sealed class ShopTrade
         return true;
     }
 
-    /// <summary>
-    /// 说明面板底部那枚按钮：可一次买多件的进数量框，其余直接确认。
-    /// </summary>
     public void BeginTrade()
     {
         if (!Active) return;
@@ -125,20 +107,17 @@ public sealed class ShopTrade
         return offer is not null && item is not null && !offer.Limited && item.Stackable ? 99 : 1;
     }
 
-    /// <summary>数量框的加减：下限 1、上限 <see cref="Maximum"/>。</summary>
     public void Adjust(int delta)
     {
         if (Step != TradeStep.Quantity) return;
         Quantity = System.Math.Clamp(Quantity + delta, 1, Maximum());
     }
 
-    /// <summary>数量框的「确定」：进确认框。</summary>
     public void ToConfirm()
     {
         if (Step == TradeStep.Quantity) Step = TradeStep.Confirm;
     }
 
-    /// <summary>确认框要显示的总额：单价 × 数量。</summary>
     public int Total()
     {
         if (!Active) return 0;
@@ -151,10 +130,6 @@ public sealed class ShopTrade
     /// <summary>确认框的「确定」是否置灰：买东西钱不够时不能按。</summary>
     public bool Insufficient() => Kind == TradeKind.Buy && _session.Money < Total();
 
-    /// <summary>
-    /// 确认框的「确定」。成功返回 <c>null</c>，失败返回原因（同时留在 <see cref="Error"/> 上）。
-    /// 调用前先把选中清空：成功时由会话通知重画货架与钱包，只有失败才需要本地重画。
-    /// </summary>
     public string? Confirm()
     {
         if (!Active || Id is null) return null;

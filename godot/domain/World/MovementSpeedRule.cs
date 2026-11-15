@@ -8,7 +8,6 @@ namespace Inotia4.Domain.World;
 /// </summary>
 public static class MovementSpeedRule
 {
-    /// <summary><c>moveSpeed</c> 属性缺省值：1000 表示不缩放。</summary>
     public const int NeutralMoveSpeed = 1000;
 
     public static float Apply(double baseSpeed, double gmMultiplier, int moveSpeedAttribute, bool inWater)

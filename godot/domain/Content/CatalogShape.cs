@@ -6,39 +6,21 @@ using static Inotia4.Domain.Content.ContentShape;
 
 namespace Inotia4.Domain.Content;
 
-/// <summary>
-/// 物品、商店、伙伴与职业表的形状校验，对应四份内容文件：物品、商店、伙伴、职业。
-///
-/// 这四份内容里「写错一个字段」的后果都离得很远：物品少写 <c>stackable</c> 只是堆叠行为变了、
-/// 商店的 <c>stockRules</c> 里 <c>kind</c> 拼错就整条规则静默失效、伙伴的 <c>source</c> 写错
-/// 会让剧情入队找不到人。这些错都该在加载时就拒掉，别等玩到一半才发现。
-///
-/// 只校验形状（字段白名单、必填、类型、枚举取值）与那几项纯结构断言；
-/// 跨目录的引用（物品↔技能、商店↔人物、伙伴↔职业）仍由 <see cref="ContentValidation"/> 负责。
-///
-/// 写法：把每层对象先建成局部变量再拼字段表，比自己嵌五层括号好核对——嵌套一深，
-/// 括号一多就容易数错。
-/// </summary>
 public static class CatalogShape
 {
-    /// <summary>物品分类（四个取值：装备、消耗品、材料、任务品）。</summary>
     private static readonly string[] ItemCategories = ["equipment", "consumable", "material", "quest"];
 
-    /// <summary>装备槽（十处：头、手、背、身、脚、主手、副手、颈、戒指、饰品）。</summary>
     private static readonly string[] EquipmentSlots =
         ["head", "hands", "back", "body", "feet", "main-hand", "off-hand", "neck", "ring", "accessory"];
 
-    /// <summary>物品用途（回复、饮用、附魔、镶孔、净化、打包、开箱、解封、学习等）。</summary>
     private static readonly string[] ItemUses =
     [
         "recover-health", "consume", "enchant", "socket", "purify", "pack", "box", "unseal", "learn",
         "regenerate", "reset-skills", "recruit", "merchant", "revive", "recipe", "dungeon",
     ];
 
-    /// <summary>定价方式（武器、防具、饰品、固定价四种）。</summary>
     private static readonly string[] PriceKinds = ["weapon", "armor", "accessory", "fixed"];
 
-    /// <summary>十位十六进制颜色（<c>#rrggbb</c> 七字符，用在描述分段上）。</summary>
     private static readonly ShapeCheck Rgb = (value, path) =>
     {
         Text(value, path);
@@ -70,7 +52,6 @@ public static class CatalogShape
         ("recipes", Record(Object(Fields(("name", Text), ("result", Text),
             ("materials", ArrayOf(ItemReward))))))));
 
-    /// <summary>货架规则：三种判别式，按 <c>kind</c> 派发。</summary>
     private static readonly ShapeCheck StockRule = Variant("kind", new Dictionary<string, ShapeCheck>
     {
         ["level-range"] = Object(Fields(
@@ -134,7 +115,6 @@ public static class CatalogShape
         ("recruitable", Optional(Flag)),
         ("fixedSkills", Optional(ArrayOf(Text)))));
 
-    /// <summary>伙伴成长表的一行：五维各一个整数。</summary>
     private static readonly ShapeCheck GrowthRow = Object(Fields(
         ("strength", Integer), ("dexterity", Integer), ("vitality", Integer),
         ("intelligence", Integer), ("mentality", Integer)));
@@ -166,7 +146,6 @@ public static class CatalogShape
         ("autoSkills", Record(Object(Fields(
             ("kind", OneOf("chance", "combat-chance", "heal", "ally-combat", "emergency-heal"))))))));
 
-    /// <summary>职业选择页右侧那份初始面板。</summary>
     private static readonly ShapeCheck PlayerPreview = Object(Fields(
         ("level", Count), ("health", Integer), ("maxHealth", Count),
         ("mana", Integer), ("maxMana", Count),
@@ -191,13 +170,11 @@ public static class CatalogShape
         ("assets", StoryClassAssetSet),
         ("classes", ArrayOf(StoryClassEntry))));
 
-    /// <summary>校验 <c>items.json</c>：形状加上几项纯结构断言（初始装备、初始背包、快捷物品）。</summary>
     public static void ValidateItems(JsonNode? root)
     {
         ItemCatalogShape(new ShapeValue(root), "items");
         if (root is not JsonObject items) return;
 
-        // 六个职业的初始装备表（导出层固定六职业）；缺一个后续职业创建就会空手。
         if (items["startingEquipment"] is JsonObject starting)
             Require(starting.Count == 6, "items.startingEquipment", "需要六个职业");
 
@@ -215,7 +192,6 @@ public static class CatalogShape
         }
     }
 
-    /// <summary>校验 <c>shops.json</c>：形状加上商店条数与品质档位的断言。</summary>
     public static void ValidateShopCatalog(JsonNode? root)
     {
         ShopCatalogShape(new ShapeValue(root), "shops");
@@ -241,7 +217,6 @@ public static class CatalogShape
             Require(Str(definition?["id"]) == id, id, "伙伴标识不一致");
     }
 
-    /// <summary>校验 <c>story-classes.json</c>：形状加上六职业互异与默认职业、锚点的断言。</summary>
     public static void ValidateStoryClassCatalog(JsonNode? root)
     {
         StoryClassCatalogShape(new ShapeValue(root), "storyClasses");
@@ -267,7 +242,6 @@ public static class CatalogShape
         }
     }
 
-    /// <summary>物品：装备、用途、药水与掉落动画都在这一层；先建子表再拼字段。</summary>
     private static ShapeCheck BuildItem()
     {
         var groundSprite = Object(Fields(

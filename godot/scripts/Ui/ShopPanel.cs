@@ -9,11 +9,6 @@ using Inotia4.Domain.Ui;
 
 namespace Inotia4.Ui;
 
-/// <summary>
-/// 商店页要用的外部依赖。<see cref="Asset"/> 取的是 <c>shops.json</c> 那批商店图（货架格、分类页签、
-/// 币图、编号按钮），<see cref="Frame"/> 取的是 <c>menu-panels.json</c> 那批通用图框与圆钮——
-/// 两批图分开存：商店自己的贴图跟着商店内容走，图框与圆钮是全菜单共用的。
-/// </summary>
 public sealed record ShopPanelContext(
     Storefront Store,
     ShopCatalog Catalog,
@@ -28,20 +23,11 @@ public sealed record ShopPanelContext(
     Func<string, Texture2D?> Texture,
     Action? Changed = null)
 {
-    /// <summary>商店自己的图（<c>shops.json</c> 的 assets）。</summary>
     public string? Asset(string key) => Catalog.Assets.GetValueOrDefault(key);
 
-    /// <summary>通用图框、圆钮、分页按钮（<c>menu-panels.json</c> 的 assets）。</summary>
     public string? Frame(string key) => Panels.Asset(key);
 }
 
-/// <summary>
-/// 商店页：左栏是商人货架（分类店多一条 88 宽的分类列），右栏是玩家背包与余额，
-/// 点货架格买、点背包格卖，都先弹物品说明面板，再由底部按钮进数量框或确认框。
-///
-/// 说明面板画在主画布上（只占一层），数量框与确认框才另起一层居中的弹层画布。
-/// 版面数值全部来自 <see cref="ShopLayouts"/> 与 <see cref="TradeLayouts"/>，这一层只负责贴图与命中区。
-/// </summary>
 public partial class ShopPanel : Control
 {
     private const float DesignWidth = 1024f;
@@ -56,10 +42,8 @@ public partial class ShopPanel : Control
 
     private static readonly Color White = new("#ffffff");
 
-    /// <summary>商店页区域文字色。</summary>
     private static readonly Color AreaColor = new(ShopLayouts.AreaColor);
 
-    /// <summary>确认框里那行提示文字的颜色（偏橘的浅红，比正文显眼但不刺眼）。</summary>
     private static readonly Color Notice = new("#e9a08a");
 
     private ShopPanelContext? _context;
@@ -82,7 +66,6 @@ public partial class ShopPanel : Control
 
         _canvas = new Control { Name = "Canvas", MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_canvas);
-        // 手机横向比 3:2 宽时视口会变宽（stretch/aspect=expand），画布要钉在屏幕中央。
         DesignStage.Center(_canvas);
 
         _content = new Control
@@ -94,7 +77,6 @@ public partial class ShopPanel : Control
         };
         _canvas.AddChild(_content);
 
-        // 说明面板单独一层：它比货架栏宽，且要压住底下那一栏的图。
         _overlay = new Control
         {
             Name = "Overlay",
@@ -122,10 +104,8 @@ public partial class ShopPanel : Control
 
     public bool IsOpen => Visible;
 
-    /// <summary>当前开的商店名（自检用；没开过是 <c>null</c>）。</summary>
     public string? DebugShopName => _context?.Store.Shop.Name ?? null;
 
-    /// <summary>交易停在哪一步（说明／数量／确认／提示）。开着才算。</summary>
     public TradeStep Step => _trade?.Step ?? TradeStep.Description;
 
     public void Open(ShopPanelContext context)
@@ -146,7 +126,6 @@ public partial class ShopPanel : Control
         _trade?.Cancel();
     }
 
-    /// <summary>关闭键逐级退回：先退交易，再关面板。</summary>
     public void Escape()
     {
         if (_trade is { Active: true })
@@ -159,7 +138,6 @@ public partial class ShopPanel : Control
         Close();
     }
 
-    /// <summary>调试用：直接摆到某个交易步骤，跳过点击链路（截图核对弹层用）。</summary>
     public bool DebugTrade(TradeStep step, TradeKind kind = TradeKind.Buy)
     {
         if (_trade is null) return false;
@@ -167,8 +145,6 @@ public partial class ShopPanel : Control
         if (ok) Render();
         return ok;
     }
-
-    // ── 整页 ──────────────────────────────────────────────────────────────
 
     public void Render()
     {
@@ -200,7 +176,6 @@ public partial class ShopPanel : Control
 
     private void DrawFrames(ShopPanelContext context, ShopLayout layout, bool classified)
     {
-        // 两栏都只画图框，不铺底色：面板里看到的是遮罩下的世界画面，只描一圈边。
         PanelGfx.Border(context.Texture, context.Frame,
             layout.LeftFrame.X, layout.LeftFrame.Y, layout.LeftFrame.Width, layout.LeftFrame.Height, _content);
         PanelGfx.Border(context.Texture, context.Frame,
@@ -214,7 +189,6 @@ public partial class ShopPanel : Control
 
         if (!classified) return;
 
-        // 分类列自己的修饰：上下两块端盖夹住一条竖条，把这一列圈成独立的格子。
         var column = layout.CategoryColumn;
         PanelGfx.Image(context.Texture, context.Asset("category-cap-top"),
             column.Cap.X, column.Cap.Y, column.Cap.Width, column.Cap.Height, _content);
@@ -251,7 +225,6 @@ public partial class ShopPanel : Control
             category.Name.X, category.Name.Y, 290f, 22, AreaColor, _content);
     }
 
-    /// <summary>货架十六格：四列四行，编号 0 在左上。卖掉的格位留空。</summary>
     private void DrawShelf(ShopPanelContext context, ShopLayout layout, ShopTrade trade)
     {
         var slot = layout.Slot;
@@ -280,7 +253,6 @@ public partial class ShopPanel : Control
         }
     }
 
-    /// <summary>背包栏：按侧边六个按钮筛出来的那一类，四列铺开，最少十六格。</summary>
     private void DrawBag(ShopPanelContext context, ShopLayout layout, ShopTrade trade)
     {
         var bag = context.Session.Bag;
@@ -303,7 +275,6 @@ public partial class ShopPanel : Control
             var y = index / grid.Columns * grid.Stride;
             PanelGfx.Image(context.Texture, context.Asset("slot"), x, y, slot.Size, slot.Size, list);
 
-            // 网格向下铺满整个滚动区，空格也画格子——货架看起来才是齐齐的格子，而不是越往下越稀。
             if (index >= entries.Count) continue;
 
             var entry = entries[index];
@@ -315,7 +286,6 @@ public partial class ShopPanel : Control
 
             PanelGfx.Image(context.Texture, item?.Icon, slot.Icon.X, slot.Icon.Y, slot.Icon.Size,
                 slot.Icon.Size, button);
-            // 角标挂在格子容器上，坐标相对格子左上角。
             if (entry.Quantity > 1)
             {
                 var badge = new Label
@@ -340,7 +310,6 @@ public partial class ShopPanel : Control
         scroll.GetVScrollBar().ValueChanged += value => _bagOffset = (int)value;
     }
 
-    /// <summary>金额：先画币再画数字，单位间距 103，数字左对齐于币右侧 44、下移 6、白色。</summary>
     private void DrawMoney(ShopPanelContext context, ShopLayout layout)
     {
         var money = layout.Money;
@@ -383,13 +352,6 @@ public partial class ShopPanel : Control
                 side.Y + side.Offsets[^1] + 38f, 21f, 34f, _content);
     }
 
-    // ── 说明面板 ─────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// 物品说明面板：图标、名称、类型与等级、说明文字，装备再补适用职业，底部一枚「购买／出售」、
-    /// 右上角一枚关闭。面板盖住点选来源的对面那一栏，宽度就跟那一栏一样：
-    /// **买入落背包栏、卖出落货架栏**：说明面板总是盖住操作目标那一栏的对面，方便对照。
-    /// </summary>
     private void DrawDescription(ShopPanelContext context, ShopLayout layout, ShopTrade trade)
     {
         var instance = trade.Instance;
@@ -401,7 +363,6 @@ public partial class ShopPanel : Control
 
         var buying = trade.Kind == TradeKind.Buy;
         var covered = buying ? layout.BagFrame : layout.LeftFrame;
-        // 盖背包栏时右边缘让开右侧那一列分类按钮，与背包页同一套规则。
         var panel = BagLayouts.DescriptionPanel(buying ? BagLayouts.BagDescriptionWidth : covered.Width);
         var left = covered.X;
         var top = panel.Y;
@@ -425,7 +386,6 @@ public partial class ShopPanel : Control
         BodyText(context, string.Join("\n", body.Rows.Select(row => BuildBbcode(row).TrimEnd('\n'))
             .Where(text => text.Length > 0)), panel, left, top);
 
-        // 右上角那枚 67×67 的圆钮，比面板顶边高 6 像素。
         var close = panel.Close;
         var closeButton = PanelGfx.Hit(left + close.X, top + close.Y, close.Width, close.Height, () =>
         {
@@ -434,7 +394,6 @@ public partial class ShopPanel : Control
         }, _overlay);
         PanelGfx.Image(context.Texture, context.Frame("close"), 0f, 0f, close.Width, close.Height, closeButton);
 
-        // 底部那枚「购买／出售」：可一次买多件的进数量框，其余直接确认。
         var offset = panel.Menu.Offsets[1];
         var action = PanelGfx.Hit(left + panel.Menu.X + offset, top + panel.Menu.Y, panel.Menu.ButtonWidth,
             panel.Menu.ButtonHeight, () =>
@@ -458,21 +417,17 @@ public partial class ShopPanel : Control
             Position = new Vector2(left + panel.Scroll.X, top + panel.Scroll.Y),
             Size = new Vector2(panel.Scroll.Width, panel.Scroll.Height),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            // 要接滚轮：说明正文常常比 258 高的滚动区长。
             MouseFilter = MouseFilterEnum.Stop,
             Text = bbcode,
         };
         body.AddThemeFontSizeOverride("normal_font_size", 22);
         body.AddThemeColorOverride("default_color", White);
         body.AddThemeConstantOverride("line_separation", 5);
-        // 滚动区不画滚动条（靠滚轮或拖动），这里把自带的竖条涂成空：滚轮照旧可用。
         var bar = body.GetVScrollBar();
         foreach (var state in new[] { "scroll", "grabber", "grabber_highlight", "grabber_pressed" })
             bar.AddThemeStyleboxOverride(state, PanelGfx.EmptyStyle());
         _overlay.AddChild(body);
     }
-
-    // ── 弹层：数量框与确认框 ──────────────────────────────────────────────
 
     private void DrawModal(ShopPanelContext context, ShopTrade trade)
     {
@@ -515,7 +470,6 @@ public partial class ShopPanel : Control
 
         DrawBox(context, lines, () =>
         {
-            // 成功时会话通知已经重画过；只有失败需要本地重画来显示错误。
             if (trade.Confirm() is not null) Render();
             else
             {
@@ -525,10 +479,6 @@ public partial class ShopPanel : Control
         }, total: total, disabled: insufficient);
     }
 
-    /// <summary>
-    /// 数量框：框内先铺黑底，计数区左边是物品图标、右边是数量，下方是带文本底板的金额，
-    /// 底部两枚按钮确定在左、取消在右。
-    /// </summary>
     private void DrawQuantity(ShopPanelContext context, ShopTrade trade, int total, string? icon)
     {
         var box = TradeLayouts.Quantity;
@@ -577,10 +527,6 @@ public partial class ShopPanel : Control
         TextButton(context, cancel, "取消", box.Button.Width, box.Button.Height);
     }
 
-    /// <summary>
-    /// 确认框：只有文字、金额和按钮——框内铺黑底，金额带文本底板，
-    /// 有取消时两枚并排（确定在左、取消在右），没有取消时确定居中。高度按内容算。
-    /// </summary>
     private void DrawBox(ShopPanelContext context, IEnumerable<string?> lines, Action confirm,
         int total = 0, bool disabled = false, bool cancel = true)
     {
@@ -593,7 +539,6 @@ public partial class ShopPanel : Control
         {
             var value = shown[index];
             var question = value.Contains('？');
-            // 纵向原点取顶边：布局里的 text.y 是问题行的上沿，与黑底的上边同一行。
             var label = new Label
             {
                 Text = value,
@@ -629,7 +574,6 @@ public partial class ShopPanel : Control
         TextButton(context, yes, "确定", box.Button.Width, box.Button.Height);
     }
 
-    /// <summary>弹层画布：按内容尺寸在整块设计画布上居中，与主画布同一个原点。</summary>
     private Control NewModal(float width, float height)
     {
         var modal = new Control
@@ -642,9 +586,6 @@ public partial class ShopPanel : Control
         return modal;
     }
 
-    // ── 小工具 ────────────────────────────────────────────────────────────
-
-    /// <summary>滚动区：不画滚动条（靠滚轮与拖动），返回滚动区与它的内容容器。</summary>
     private (ScrollContainer Scroll, Control Content) NewScroll(UiRect rect, float contentHeight, Control parent)
     {
         var scroll = new ScrollContainer
@@ -668,7 +609,6 @@ public partial class ShopPanel : Control
         return (scroll, list);
     }
 
-    /// <summary>金额排版：先画币再画数字，单位间距 103，数字左对齐于币右侧 44、下移 6、白色。</summary>
     private static void MoneyRow(ShopPanelContext context, Control parent, int amount, float x, float y)
     {
         var money = ItemLayout.Money;
@@ -686,7 +626,6 @@ public partial class ShopPanel : Control
         }
     }
 
-    /// <summary>文字按钮：三段式按钮皮 + 居中的金色字，字太宽时按框宽收小。</summary>
     private void TextButton(ShopPanelContext context, Button button, string label, float width, float height)
     {
         PanelGfx.ButtonSkin(context.Texture, width, height, button);

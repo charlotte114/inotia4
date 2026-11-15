@@ -1,35 +1,23 @@
 namespace Inotia4.Domain.Ui;
 
-/// <summary>商人标题框：288 宽、82 高，压在左框顶边上方 35 像素。</summary>
 public readonly record struct ShopTitle(float X, float Y, float Width, float Height);
 
-/// <summary>分类列自己的修饰：上下两块端盖夹住一条竖条。</summary>
 public readonly record struct ShopColumnCap(float X, float Y, float Bottom, float Width, float Height);
 
-/// <summary>分类列：上下端盖与 14 宽的竖条。</summary>
 public readonly record struct ShopCategoryColumn(ShopColumnCap Cap, UiRect Divider);
 
-/// <summary>货架原点。十六格按四列铺，步长取 <see cref="ItemLayout.SlotStride"/>。</summary>
 public readonly record struct ShopShelf(float X, float Y);
 
-/// <summary>分类按钮：88×69，步长即高度（一列紧排）。</summary>
 public readonly record struct ShopCategoryButton(float Width, float Height, float Stride);
 
-/// <summary>分类列：滚动区、按钮、分类名底板与名字中心。</summary>
 public readonly record struct ShopCategoryArea(
     UiRect Scroll, ShopCategoryButton Button, UiRect Plate, UiPoint Name);
 
-/// <summary>背包网格：原点、尺寸、步长与列数。</summary>
 public readonly record struct ShopBagGrid(
     float X, float Y, float Width, float Height, float Stride, int Columns);
 
-/// <summary>货架／背包共用的格子：74 见方、图标内缩 5、选中外扩 5，另带网格步长 83。</summary>
 public readonly record struct ShopSlot(float Size, float Stride, SlotInset Icon, SlotInset Selection);
 
-/// <summary>
-/// 商店面板的参考像素布局，原点取左右两栏外框的左上角。
-/// 数值全部来自原版反汇编，注释里的地址原样保留。
-/// </summary>
 public readonly record struct ShopLayout(
     UiRect LeftFrame,
     UiRect BagFrame,
@@ -55,21 +43,15 @@ public readonly record struct ShopLayout(
 /// </summary>
 public static class ShopLayouts
 {
-    /// <summary>货架固定十六格（四列四行）。</summary>
     public const int ShelfSlots = 16;
 
-    /// <summary>商店页区域文字色：标题、分类名都用它。</summary>
     public const string AreaColor = "#e2cb9e";
 
-    /// <summary>
-    /// 武器与防具商店多一条 88 宽的九类分类栏，左框也更宽；一般商店左框 395 宽，标题框居中。
-    /// </summary>
     public static ShopLayout Create(bool classified)
     {
         var leftFrame = classified ? new UiRect(18f, 0f, 462f, 431f) : new UiRect(85f, 0f, 395f, 431f);
         var bagFrame = new UiRect(484f, 0f, 395f, 431f);
 
-        // 分类页固定 131；一般商店把 288 宽的标题框居中在左框上。
         var titleX = classified
             ? leftFrame.X + 131f
             : leftFrame.X + (float)Math.Truncate((leftFrame.Width - 288f) / 2f);
@@ -82,7 +64,6 @@ public static class ShopLayouts
             BagFrame: bagFrame,
             Title: title,
             TitleName: new UiPoint(title.X + 144f, title.Y + title.Height / 2f),
-            // `UIStore_Draw` 给分类列画的上下端盖在左框的 (0,0) 与 (0,高−24)，竖条在 (93,10) 14×411。
             CategoryColumn: new ShopCategoryColumn(
                 Cap: new ShopColumnCap(leftFrame.X, leftFrame.Y, leftFrame.Y + 407f, 103f, 24f),
                 Divider: new UiRect(leftFrame.X + 93f, leftFrame.Y + 10f, 14f, 411f)),
@@ -118,19 +99,16 @@ public static class PopupFrame
 {
     public const float Inset = 35f;
 
-    /// <summary>四角 81×81：外沿离框 46 像素、内沿离框 35 像素。</summary>
     public const float CornerSize = 81f;
 
     public const float CornerOuter = 46f;
 
-    /// <summary>上下横条：画在框外 46 像素处，高 81、宽为框宽 −70；下条从下沿往下 45 像素起画。</summary>
     public const float HorizontalHeight = 81f;
 
     public const float HorizontalTop = -46f;
 
     public const float HorizontalBottom = 45f;
 
-    /// <summary>左右竖条：宽 81、高为框高 −70，左条从左边往左 46 像素起画。</summary>
     public const float VerticalWidth = 81f;
 
     public const float VerticalLeft = -46f;
@@ -140,19 +118,15 @@ public static class PopupFrame
     public const float VerticalTop = 35f;
 }
 
-/// <summary>计数区两侧的箭头：51×58，横向偏移相对计数区左边。</summary>
 public readonly record struct TradeStepButton(float Width, float Height, float Left, float Right);
 
-/// <summary>数量框的参考像素，原点取弹层画布 450×350 的左上角。</summary>
 public readonly record struct TradeQuantityLayout(
     float Width, float Height, UiRect Plate, UiRect Field, TradeStepButton Step,
     SlotInset Icon, UiPoint Count, string CountColor,
     UiRect TextPlate, UiPoint Money, TradeButtonRow Button);
 
-/// <summary>底部那一行按钮：宽高、纵向位置，以及确定／取消的横向落点。</summary>
 public readonly record struct TradeButtonRow(float Width, float Height, float Y, float Left, float Right);
 
-/// <summary>确认框的参考像素。<see cref="Height"/> 随文本行数与金额变。</summary>
 public readonly record struct TradeMessageLayout(
     float Width, float Height, UiRect Plate, UiPoint Text, float TextStep,
     UiRect TextPlate, UiPoint Money, TradeButtonRow Button);
@@ -164,25 +138,16 @@ public readonly record struct TradeMessageLayout(
 /// </summary>
 public static class TradeLayouts
 {
-    /// <summary>文本底板的宽度：数量框 323、确认框 377。</summary>
     private const float QuantityPlateWidth = 323f;
 
     private const float MessagePlateWidth = 377f;
 
-    /// <summary>确认框正文的行距；一行一个问题行。</summary>
     private const float MessageStep = 34f;
 
-    /// <summary>正文与金额之间留的空，以及金额底板的高度。</summary>
     private const float MessageGap = 12f;
 
     private const float PlateHeight = 34f;
 
-    /// <summary>
-    /// 数量框：计数区 (95,50,260,58)，两侧箭头各 51×58（左偏移 0、右偏移 209）；
-    /// 物品图标 64×64 画在 (150,47)，数量文字左对齐于 (233,56) 且是米色；
-    /// 323 宽的文本底板在 (63,168)，金额在 (63,165)；
-    /// 底部两枚 125×55 按钮，**确定在左 (45)、取消在右 (280)**。
-    /// </summary>
     public static readonly TradeQuantityLayout Quantity = new(
         Width: 450f,
         Height: 350f,
@@ -197,19 +162,11 @@ public static class TradeLayouts
         Money: new UiPoint(63f, 165f),
         Button: new TradeButtonRow(125f, 55f, 275f, 45f, 280f));
 
-    /// <summary>
-    /// 确认框的框高固定按 <c>max(文本高, 235) + 115</c> 算——
-    /// 235 是给正文留的高度、115 是按钮行到框底。正文不多的确认框与数量框一样是 450×350。
-    ///
-    /// 自上而下是问题行、可选的提示行、可选的金额：正文在黑底上半区（35 到 235）里纵向居中，
-    /// 金额紧接正文、带 377 宽的文本底板并与底板左端对齐。
-    /// </summary>
     public static TradeMessageLayout Message(int lines, bool hasMoney)
     {
         const float width = 450f;
         var block = Math.Max(1, lines) * MessageStep + (hasMoney ? MessageGap + PlateHeight : 0f);
         var height = Math.Max(235f, block) + 115f;
-        // 半数往正无穷取整，与界面上量出来的落点一致。
         var textY = (float)Math.Floor(PopupFrame.Inset + Math.Max(0f, 235f - PopupFrame.Inset - block) / 2f + .5f);
         var plateY = textY + block - (hasMoney ? PlateHeight : 0f);
         var plateX = (float)Math.Floor((width - MessagePlateWidth) / 2f + .5f);

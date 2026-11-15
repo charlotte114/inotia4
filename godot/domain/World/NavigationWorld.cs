@@ -5,16 +5,11 @@ using Inotia4.Domain.Content;
 
 namespace Inotia4.Domain.World;
 
-/// <summary>人物在地图上占的那块地：碰撞盒（可空 = 不占位，只受地形约束）。</summary>
 public readonly record struct NavigationShape(CollisionBox? Collision)
 {
     public static NavigationShape Of(CollisionBox? box) => new(box);
 }
 
-/// <summary>
-/// 参与占位的实体：碰撞盒、脚点、开关与几个例外标记。
-/// 位置读的是当前值，不是登记时的快照——世界一帧里人就动了。
-/// </summary>
 public interface INavigationActor
 {
     /// <summary>实体身份。场景每次查询都重新包一层，所以身份不能靠包装对象的引用。</summary>
@@ -26,20 +21,13 @@ public interface INavigationActor
 
     bool Enabled { get; }
 
-    /// <summary>队伍阵营（主角、伙伴、友方召唤物）：同阵营彼此不占位。</summary>
     bool Party { get; }
 
-    /// <summary>演出角色按脚本走位：不被别人挡住，也不挡别人。</summary>
     bool Ghost { get; }
 
-    /// <summary>由移动层驱动的单位：落位要过整盒 + 脚点两道口径。</summary>
     bool StrictTerrain { get; }
 }
 
-/// <summary>
-/// 「把这个人放在这儿」时用的占位替身：查询里代表被摆放者本人，
-/// 让 <see cref="NavigationWorld.CanPlaceBody"/> 跳过它自己那一份占位。
-/// </summary>
 public sealed record NavigationIgnore(object Key, bool Party = true, bool Ghost = false) : INavigationActor
 {
     public NavigationShape Shape => default;
@@ -51,42 +39,19 @@ public sealed record NavigationIgnore(object Key, bool Party = true, bool Ghost 
     public bool StrictTerrain => false;
 }
 
-/// <summary>
-/// 一条落位请求：把某个实体摆到某点，可顺带指定显隐。
-///
-/// 查询时它盖过实体自己的当前位置——整组落位要按「摆完之后」的站位互相校验，
-/// 而不是按查询那一刻的旧位置。
-/// </summary>
 public readonly record struct NavigationPlacement(INavigationActor Actor, Vec2 Position, bool? Enabled = null)
 {
-    /// <summary>摆完之后这个实体是否在场：没写就沿用实体自己的开关。</summary>
     public bool EffectiveEnabled => Enabled ?? Actor.Enabled;
 }
 
-/// <summary>挤开结果：这个实体被压住了，应该挪到哪。</summary>
 public readonly record struct NavigationEviction(INavigationActor Actor, Vec2 Position, bool Enabled);
 
-/// <summary>
-/// 地图的通行查询。
-///
-/// 只搬了这一层真正被用到的几种查询：整盒落点 <see cref="CanPlaceBody"/>、
-/// 就近落点 <see cref="NearestBody"/>／<see cref="Nearest"/>、带地形连通性的
-/// <see cref="NearestReachableBody"/>、以及连通性本身 <see cref="TerrainRoute"/>。
-/// 分帧寻路与分帧站位快照留给真正需要的调用方，这里不预先搬。
-///
-/// 实现上的一处取舍：实体集合不靠调用方登记／注销维护，
-/// 而是每次查询时向场景要一份当前实体列表——Godot 这边人物节点会随地图重建、
-/// 随剧情增删，用回调读实时状态比到处补登记、补注销更不容易漏。
-/// </summary>
 public sealed class NavigationWorld
 {
-    /// <summary>地形判定的脚点半径：以脚点为圆心，这个半径内都得是可站地形。</summary>
     private const float TerrainRadius = 4f;
 
-    /// <summary>矩形比较的容差：擦边不算重叠，也吸收浮点误差。</summary>
     private const float CollisionEpsilon = 1e-4f;
 
-    /// <summary>没有首选落点时的同步兜底搜索预算：最多展开这么多个格点就放弃。</summary>
     private const int PlacementSearchBudget = 512;
 
     private static readonly (int Dx, int Dy)[] Directions =
@@ -142,24 +107,14 @@ public sealed class NavigationWorld
         return _grid.CanStandInRect(rect) && !BlockedByActors(rect, ignore, placements);
     }
 
-    /// <summary>
-    /// 只问地形：整盒是否压着阻挡格或出界。
-    /// 诊断时用它把「嵌墙」与「被人挡住」分开。
-    /// </summary>
     public bool BodyTerrainFree(NavigationShape shape, Vec2 point) =>
         shape.Collision is not { } box || _grid.CanStandInRect(BodyAt(box, point));
 
-    /// <summary>移动与寻路用的可站判定：地形对任何角色都成立，
-    /// 人物重叠只对有碰撞盒的角色生效。</summary>
     public bool CanStandAt(NavigationShape shape, Vec2 point, INavigationActor? ignore = null,
         IReadOnlyList<NavigationPlacement>? placements = null) =>
         TerrainFree(point) &&
         (shape.Collision is not { } box || !BlockedByActors(BodyAt(box, point), ignore, placements));
 
-    /// <summary>
-    /// 从当前位置走到目标点的路径：目标点本身站不住就没有路；
-    /// 格点搜索算到目标附近，最后一段补上精确终点。走不通返回 <c>null</c>。
-    /// </summary>
     public IReadOnlyList<Vec2>? Path(NavigationShape shape, Vec2 from, Vec2 to,
         INavigationActor? ignore = null, int maxExpanded = int.MaxValue)
     {
@@ -174,8 +129,6 @@ public sealed class NavigationWorld
         return path;
     }
 
-    /// <summary>这块矩形是否压到别人：演出落位与寻路共用。
-    /// <paramref name="placements"/> 里的实体按「摆完之后」的位置与显隐参与判定。</summary>
     private bool BlockedByActors(Rect rect, INavigationActor? ignore,
         IReadOnlyList<NavigationPlacement>? placements = null)
     {
@@ -183,7 +136,6 @@ public sealed class NavigationWorld
         foreach (var actor in _actors())
         {
             if (ignore is not null && SameActor(actor.Key, ignore.Key)) continue;
-            // 被摆放的实体按替身算：位置／显隐都取落位请求里的那一份。
             var placed = Replacement(actor, placements);
             if (placed is { } entry)
             {
@@ -202,7 +154,6 @@ public sealed class NavigationWorld
         return false;
     }
 
-    /// <summary>某个实体在这批落位请求里的替身；不在其中返回 <c>null</c>。</summary>
     private static NavigationPlacement? Replacement(INavigationActor actor,
         IReadOnlyList<NavigationPlacement>? placements)
     {
@@ -220,7 +171,6 @@ public sealed class NavigationWorld
         ReferenceEquals(left, right) ||
         (left is string a && right is string b && string.Equals(a, b, StringComparison.Ordinal));
 
-    /// <summary>寻路用的查询：终点附近 8 像素内、且能直走过去就算到达。</summary>
     private sealed class ActorPathQuery(Rect bounds, Func<Vec2, bool> canStand, Vec2 goal) : IPathQuery
     {
         public Rect Bounds => bounds;
@@ -233,18 +183,10 @@ public sealed class NavigationWorld
         public float Heuristic(Vec2 point) => MathF.Max(0f, (point - goal).Length - PathGrid.Size);
     }
 
-    /// <summary>
-    /// 就近整盒落点：整个碰撞盒站得住、不与人重叠。
-    /// 地图上没有这样的位置时返回 <c>null</c>。
-    /// </summary>
     public Vec2? NearestBody(NavigationShape shape, Vec2 origin, INavigationActor? ignore = null,
         IReadOnlyList<NavigationPlacement>? placements = null) =>
         shape.Collision is null ? null : Scan(origin, point => CanPlaceBody(shape, point, ignore, placements));
 
-    /// <summary>
-    /// 整盒可站、且脚点地形可站的落点：
-    /// 队伍单位落位时整盒与脚点两道校验都要过，选点时就得同时满足。
-    /// </summary>
     public Vec2? NearestSettledBody(NavigationShape shape, Vec2 origin, INavigationActor? ignore = null,
         IReadOnlyList<NavigationPlacement>? placements = null) =>
         shape.Collision is null
@@ -304,20 +246,9 @@ public sealed class NavigationWorld
             return false;
         }
 
-        // 极边缘或没有相邻网格点时退回精确搜索，仍加同一预算兜底；
-        // 16 像素瓦片下正常点总能挂到至少一个格点上，这条主要是防御性口径对齐。
         return Pathfinding.Find(from, new ActorPathQuery(Bounds, TerrainFree, to), PlacementSearchBudget) is not null;
     }
 
-    // ── 内部 ───────────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// 摆放用的可站判定：地形按**脚点**窄足底算，
-    /// 再排除与别人的碰撞盒重叠；没有碰撞盒的角色不参与通行判定。
-    ///
-    /// 与 <see cref="CanPlaceBody"/> 只差地形那一步：凭空召唤看整盒，
-    /// 摆放、行走与寻路看窄足底——贴墙站是允许的，把身体伸进墙里不是。
-    /// </summary>
     public bool CanPlace(NavigationShape shape, Vec2 point, INavigationActor? ignore = null,
         IReadOnlyList<NavigationPlacement>? placements = null)
     {
@@ -327,13 +258,6 @@ public sealed class NavigationWorld
         return !BlockedByActors(BodyAt(box, point), ignore, placements);
     }
 
-    // ── 整组落位（全体校验／只校验变动项／挤开）─────────────────────────────
-
-    /// <summary>
-    /// 整组落位是否都站得住，**包括没动的那些**。
-    /// 判定「一次挪动之后这一组是否成立」用它；与 <see cref="CanSettleAll"/> 的区别是
-    /// 这里不豁免「位置没变的内容实体」。
-    /// </summary>
     public bool CanPlaceAll(IReadOnlyList<NavigationPlacement> placements)
     {
         foreach (var placement in placements)
@@ -393,7 +317,6 @@ public sealed class NavigationWorld
             if (!actor.Enabled) continue;
 
             var index = IndexOf(settled, actor.Key);
-            // 权威落位本身不让位：只有列进 displaceable 的才跟着挤开。
             if (index >= 0 && displaceable?.Contains(actor.Key) != true) continue;
 
             var point = index >= 0 ? settled[index].Position : actor.Position;
@@ -463,7 +386,6 @@ public sealed class NavigationWorld
         return best;
     }
 
-    /// <summary>碰撞盒放到某个脚点上之后的世界矩形。</summary>
     private static Rect BodyAt(CollisionBox box, Vec2 point) =>
         new(point.X + box.X, point.Y + box.Y, box.Width, box.Height);
 
@@ -471,7 +393,6 @@ public sealed class NavigationWorld
         a.X < b.X + b.Width - CollisionEpsilon && a.X + a.Width > b.X + CollisionEpsilon &&
         a.Y < b.Y + b.Height - CollisionEpsilon && a.Y + a.Height > b.Y + CollisionEpsilon;
 
-    /// <summary>某点所属的连通块编号：取周围四个格点里能从该点走过去的那些。</summary>
     private List<int> LabelsAt(Vec2 point)
     {
         var result = new List<int>(4);
@@ -497,7 +418,6 @@ public sealed class NavigationWorld
         return result;
     }
 
-    /// <summary>把整张图的 8 像素格点分成连通块。</summary>
     private void EnsureLabels()
     {
         if (_labels is not null) return;
@@ -551,7 +471,6 @@ public sealed class NavigationWorld
         _labels = labels;
     }
 
-    /// <summary>落点搜索用的查询：可站性只按地形，终点是「整盒放得下」的第一个点。</summary>
     private sealed class PlacementQuery(Rect bounds, Func<Vec2, bool> canStand, Func<Vec2, bool> isGoal) : IPathQuery
     {
         public Rect Bounds => bounds;

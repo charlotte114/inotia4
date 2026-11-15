@@ -3,7 +3,6 @@ using Inotia4.Domain.Ui;
 
 namespace Inotia4.Domain.Character;
 
-/// <summary>一位成员的技能等级表：技能 id → 已学等级。</summary>
 public sealed class SkillLoadout
 {
     public Dictionary<string, int> Levels { get; init; } = new();
@@ -13,13 +12,10 @@ public sealed class SkillLoadout
     public int LevelOf(string id) => Levels.GetValueOrDefault(id);
 }
 
-/// <summary>技能配置的存档快照：每个职业各带一份等级表与快捷组页码。</summary>
 public sealed class SkillConfigurationState
 {
-    /// <summary>职业 → 技能等级表。</summary>
     public List<KeyValuePair<string, SkillLoadout>> Loadouts { get; init; } = [];
 
-    /// <summary>职业 → 快捷组页码。</summary>
     public List<KeyValuePair<string, int>> Pages { get; init; } = [];
 
     public SkillConfigurationState Clone()
@@ -32,18 +28,12 @@ public sealed class SkillConfigurationState
     }
 }
 
-/// <summary>
-/// 队员的技能配置：每个职业一份技能等级表，外加记在职业上的快捷组页码。
-/// 快捷栏本身不在这里
-/// （它每组六格、技能与物品共用，存在 <see cref="ShortcutBar"/>）。
-/// </summary>
 public class SkillConfiguration
 {
     protected readonly Dictionary<string, SkillLoadout> Loadouts = new();
 
     private readonly Dictionary<string, int> _pages = new();
 
-    /// <summary>等级或页码写入后推进，供地图快捷栏判断要不要重画。</summary>
     public int Version { get; private set; }
 
     protected void MarkChanged() => Version += 1;
@@ -66,7 +56,6 @@ public class SkillConfiguration
         MarkChanged();
     }
 
-    /// <summary>该职业的当前配置；还没配过时按「全部 1 级」铺开一份。</summary>
     public virtual SkillLoadout Draft(SkillCatalog catalog, string classId)
     {
         if (Loadouts.TryGetValue(classId, out var existing)) return existing.Clone();
@@ -77,7 +66,6 @@ public class SkillConfiguration
         return new SkillLoadout { Levels = levels };
     }
 
-    /// <summary>该职业已学会的主动技能，按职业技能表次序。默认快捷栏用它排每组前五格。</summary>
     public List<string> ActiveSkills(SkillCatalog catalog, string classId)
     {
         var character = catalog.Class(classId);
@@ -89,7 +77,6 @@ public class SkillConfiguration
             .ToList();
     }
 
-    /// <summary>等级只能通过学习改变：写进来的等级与本职业当前值不一致就拒绝。</summary>
     public virtual void Save(SkillCatalog catalog, string classId, SkillLoadout draft)
     {
         var character = catalog.Class(classId) ?? throw new ArgumentException("技能配置无效");
@@ -100,7 +87,6 @@ public class SkillConfiguration
             if (current.GetValueOrDefault(id) != level) throw new ArgumentException("技能等级只能通过学习改变");
         }
 
-        // 再以职业技能表为准逐项比对：表里有、草稿里缺的技能同样算「私自改等级」，一并拒绝。
         foreach (var id in character.SkillIds)
         {
             if (!draft.Levels.TryGetValue(id, out var level) ||
@@ -114,10 +100,6 @@ public class SkillConfiguration
 
     public int ShortcutPage(string classId) => _pages.GetValueOrDefault(classId);
 
-    /// <summary>
-    /// 自检专用：把某职业的技能等级整表换成给定值（不校验点数、前置与上限）。
-    /// 正式流程只能经 <see cref="Learn"/>／<see cref="Book"/> 改等级。
-    /// </summary>
     public void DebugInstallLevels(string classId, IReadOnlyDictionary<string, int> levels)
     {
         Loadouts[classId] = new SkillLoadout { Levels = new Dictionary<string, int>(levels) };
@@ -158,16 +140,12 @@ public sealed class StorySkillProgression : SkillConfiguration
         _catalog = catalog;
     }
 
-    /// <summary>技能点被重置（洗点）的次数，每次重置加一。</summary>
     public int ResetVersion { get; private set; }
 
-    /// <summary>主角的职业 id；没有角色卡时为空串。</summary>
     public string ClassId => _hero?.ClassId ?? string.Empty;
 
-    /// <summary>主角的背包——快捷栏就存在这里（每组六格、两组，技能与物品共用）。</summary>
     public Bag Bag => RequireHero().Bag;
 
-    /// <summary>可用技能点：直接取角色卡上的余量，没有角色卡时为 0。</summary>
     public int Points => _hero?.SkillPoints ?? 0;
 
     private BattleCharacter RequireHero() =>
@@ -211,7 +189,6 @@ public sealed class StorySkillProgression : SkillConfiguration
         MarkChanged();
     }
 
-    /// <summary>主角自己的快捷栏：默认内容按当前已学会的主动技能与开局消耗品算。</summary>
     public ShortcutBar Bar()
     {
         var hero = RequireHero();
@@ -234,7 +211,6 @@ public sealed class StorySkillProgression : SkillConfiguration
         return Draft(RequireCatalog(), RequireHero().ClassId).LevelOf(id);
     }
 
-    /// <summary>按每门技能当前等级的累计行统计，免费初始技能与技能书等级也参与。</summary>
     public int InvestedPoints()
     {
         var catalog = RequireCatalog();
@@ -279,7 +255,6 @@ public sealed class StorySkillProgression : SkillConfiguration
         return null;
     }
 
-    /// <summary>学一级：扣点、写等级。失败时抛错，界面把消息原样显示。</summary>
     public int Learn(string id)
     {
         var problem = LearningProblem(id);
@@ -295,7 +270,6 @@ public sealed class StorySkillProgression : SkillConfiguration
         return next;
     }
 
-    /// <summary>技能书只能用在已到普通学习上限的技能上。</summary>
     public string? BookProblem(string id)
     {
         var skill = RequireSkill(id);
@@ -318,11 +292,6 @@ public sealed class StorySkillProgression : SkillConfiguration
         return next;
     }
 
-    /// <summary>
-    /// 初始化技能点：清等级与技能点，快捷栏退回默认（初始技能在第一格、其它格清空）。
-    /// 顺序是固定的：重置次数 +1 → 删等级表 → 页码归零 → 快捷栏退回默认 → 角色卡清零点数。
-    /// 顺序反了会出错：快捷栏要先按新的等级表重排，最后才清点数。
-    /// </summary>
     public void Reset()
     {
         var hero = RequireHero();
@@ -337,13 +306,8 @@ public sealed class StorySkillProgression : SkillConfiguration
         hero.ResetSkillPoints();
     }
 
-    /// <summary>该技能是否登记在主角的快捷栏上；手动技能只允许快捷栏里的技能起手。</summary>
     public bool IsEquipped(string id) => SkillLevel(id) > 0 && Bar().Assigned(ShortcutEntry.SkillKind, id);
 
-    /// <summary>
-    /// 物品用途里属于技能进度的三种：技能书学一级、洗点、卓越灵药给一点技能点。
-    /// 其余用途返回 <c>null</c>，由背包自己结算。
-    /// </summary>
     public string? ApplyItem(string itemId, string? skillId = null)
     {
         var hero = RequireHero();

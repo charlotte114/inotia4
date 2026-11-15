@@ -14,7 +14,6 @@ namespace Inotia4.Scenes;
 /// </summary>
 internal static class NodePlacement
 {
-    /// <summary>把节点摆到指定位置，并让画面立即出现在那里（不补中间帧）。</summary>
     public static void TeleportTo(this Node2D node, Vector2 position)
     {
         node.Position = position;

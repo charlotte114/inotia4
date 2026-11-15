@@ -5,19 +5,16 @@ using Inotia4.Domain.Content;
 
 namespace Inotia4.Domain.Character;
 
-/// <summary>角色卡的存档快照：等级、已分配五维、生命魔法、经验与技能点。</summary>
 public sealed class BattleCharacterState
 {
     public int Level { get; set; } = 1;
 
-    /// <summary>已分配的五维。</summary>
     public Dictionary<string, int> Allocation { get; set; } = [];
 
     public int Health { get; set; }
 
     public int Mana { get; set; }
 
-    /// <summary>战斗期的生命／魔法上限覆盖；<c>null</c> 表示直接用面板值。</summary>
     [System.Text.Json.Serialization.JsonConverter(typeof(ResourceLimitsConverter))]
     public (int MaxHealth, int MaxMana)? ResourceLimits { get; set; }
 
@@ -40,16 +37,9 @@ public sealed class BattleCharacterState
     };
 }
 
-/// <summary>角色当前的「等级 + 生命/魔法/经验」投影，给界面读的只读一份。</summary>
 public readonly record struct PlayerVitals(
     int Level, int Health, int MaxHealth, int Mana, int MaxMana, int Experience, int NextLevelExperience);
 
-/// <summary>
-/// 主角的角色卡：等级、已分配五维、生命魔法、经验、技能点，以及背包。
-///
-/// 面板按「背包版本 + 等级 + 面板版本」缓存：战斗每个逻辑帧会多次读面板，
-/// 只在装备、等级或加点变化时重算。背包规则（掷数值、穿脱等级判定、强化、宝石词条）也由这里注入。
-/// </summary>
 public sealed class BattleCharacter : IAllocationOwner
 {
     /// <summary>强化判定掷 1..998（原版 MATH_GetRandom）：小于阈值即成功。</summary>
@@ -57,12 +47,10 @@ public sealed class BattleCharacter : IAllocationOwner
 
     private const int MaxEnhancementLevel = 30;
 
-    /// <summary>混沌卷轴第一次判定阈值 <c>T1 = 50000 / (10 + 等级²)</c>，失败降一级。</summary>
     private const int ChaosChanceNumerator = 50000;
 
     private const int ChaosChanceBase = 10;
 
-    /// <summary>第二次判定阈值 <c>T2 = 1500 / (L + 6)</c>，L 已加一；通过再升一级。</summary>
     private const int SecondChanceNumerator = 1500;
 
     private const int SecondChanceOffset = 5;
@@ -89,7 +77,6 @@ public sealed class BattleCharacter : IAllocationOwner
 
     private readonly List<Action> _listeners = [];
 
-    /// <summary>面板缓存：背包版本、等级、面板版本三者都没变时复用同一份。</summary>
     private PanelCache? _panelCache;
 
     private int _panelRevision;
@@ -115,10 +102,8 @@ public sealed class BattleCharacter : IAllocationOwner
 
     public int Level => _currentLevel;
 
-    /// <summary>已分配的五维（玩家自己加的那部分，不含职业基础）。</summary>
     public PrimaryAttributes Allocated => Build(_allocation);
 
-    /// <summary>基础五维：职业基础 + 已分配。</summary>
     public PrimaryAttributes Attributes
     {
         get
@@ -128,18 +113,14 @@ public sealed class BattleCharacter : IAllocationOwner
         }
     }
 
-    /// <summary>加点预览以当前装备面板为基础：穿脱装备会挪动预览的起点。</summary>
     PrimaryAttributes IAllocationOwner.Attributes => Panel.Attributes;
 
-    /// <summary>还能分配的点数：(等级−1)×每级能力点 − 已分配的。</summary>
     public int StatPoints =>
         (_currentLevel - 1) * _catalog.StatPointsPerLevel - PrimaryAttributeMath.Total(Build(_allocation));
 
-    /// <summary>可用技能点：(等级−1)×每级技能点 ＋ 药水给的 − 已花掉的。</summary>
     public int SkillPoints =>
         (_currentLevel - 1) * _catalog.SkillPointsPerLevel + _bonusSkillPoints - _spentSkillPoints;
 
-    /// <summary>当前面板。背包、等级、加点都没变时复用上一次的结果。</summary>
     public CharacterPanel Panel
     {
         get
@@ -162,7 +143,6 @@ public sealed class BattleCharacter : IAllocationOwner
         }
     }
 
-    /// <summary>等级 + 生命/魔法/经验；上限优先取战斗期覆盖值。</summary>
     public PlayerVitals Player
     {
         get
@@ -177,7 +157,6 @@ public sealed class BattleCharacter : IAllocationOwner
 
     public bool Alive => _health > 0;
 
-    /// <summary>订阅读取变化（界面刷新）。返回退订。</summary>
     public IDisposable Subscribe(Action listener)
     {
         _listeners.Add(listener);
@@ -188,8 +167,6 @@ public sealed class BattleCharacter : IAllocationOwner
     {
         public void Dispose() => cancel();
     }
-
-    // ── 状态进出 ───────────────────────────────────────────────────────────
 
     public BattleCharacterState CaptureState() => new()
     {
@@ -216,8 +193,6 @@ public sealed class BattleCharacter : IAllocationOwner
         _spentSkillPoints = restored.SpentSkillPoints;
         _panelRevision++;
     }
-
-    // ── 生命与魔法 ─────────────────────────────────────────────────────────
 
     public void SetHealth(int value)
     {
@@ -272,16 +247,12 @@ public sealed class BattleCharacter : IAllocationOwner
         return true;
     }
 
-    /// <summary>回满生命与魔法。升级与复活都走这里。</summary>
     public void Recover()
     {
         Refill();
         Changed();
     }
 
-    // ── 经验与升级 ─────────────────────────────────────────────────────────
-
-    /// <summary>给经验，返回升了几级。满级或 0 经验不处理；升级时回满资源。</summary>
     public int AddExperience(int amount)
     {
         if (amount < 0) throw new ArgumentException("经验奖励无效");
@@ -306,8 +277,6 @@ public sealed class BattleCharacter : IAllocationOwner
         return gained;
     }
 
-    // ── 技能点 ─────────────────────────────────────────────────────────────
-
     public void SpendSkillPoints(int amount)
     {
         if (amount <= 0 || amount > SkillPoints) throw new InvalidOperationException("技能点不足");
@@ -321,15 +290,12 @@ public sealed class BattleCharacter : IAllocationOwner
         Changed();
     }
 
-    /// <summary>初始化技能点时把「药水给的」与「已花掉的」一起清零。</summary>
     public void ResetSkillPoints()
     {
         _bonusSkillPoints = 0;
         _spentSkillPoints = 0;
         Changed();
     }
-
-    // ── 加点 ───────────────────────────────────────────────────────────────
 
     /// <summary>确认一次加点。增量必须五项齐全且非负，总数不能超过余额。</summary>
     public void CommitAllocation(PrimaryAttributes delta)
@@ -351,7 +317,6 @@ public sealed class BattleCharacter : IAllocationOwner
         Changed();
     }
 
-    /// <summary>加／减一点。加要有点数余额，减要有已分配的点。</summary>
     public void Allocate(string stat, int delta)
     {
         if (!PrimaryStats.IsPrimary(stat) || delta is not (1 or -1)) throw new ArgumentException("属性操作无效");
@@ -368,8 +333,6 @@ public sealed class BattleCharacter : IAllocationOwner
         _allocation = Zero();
         Changed();
     }
-
-    // ── 变化通知 ───────────────────────────────────────────────────────────
 
     private void Changed()
     {
@@ -415,12 +378,6 @@ public sealed class BattleCharacter : IAllocationOwner
         Mentality = values.GetValueOrDefault(PrimaryStats.Mentality),
     };
 
-    // ── 背包规则（注入给 Bag 的那一份）─────────────────────────────────────
-
-    /// <summary>
-    /// 注入给背包的规则：掷数值、穿脱等级判定、
-    /// 强化卷轴结算、宝石与技能书的副作用。
-    /// </summary>
     private sealed class CharacterBagRules(BattleCharacter hero) : BagRules
     {
         private CharacterStatsCatalog Stats => hero._catalog;
@@ -453,7 +410,6 @@ public sealed class BattleCharacter : IAllocationOwner
             entry.Numbers = EquipmentRoller.Roll(definition!, random, drop?.Sockets ?? true, drop?.Grade);
         }
 
-        /// <summary>人物等级不够就不许穿；混沌偏移算进装备等级。</summary>
         public override string? EquipProblem(ItemInstance entry)
         {
             if (!Items.Items.TryGetValue(entry.ItemId, out var definition)) return null;
@@ -463,9 +419,6 @@ public sealed class BattleCharacter : IAllocationOwner
             return itemLevel > level ? $"需要等级 {itemLevel}，当前等级 {level}" : null;
         }
 
-        /// <summary>
-        /// 加工前的物品级限制：孔满、耐久、强化上限、卷轴不配套。
-        /// </summary>
         public override ItemNotice? TargetProblem(ItemInstance source, ItemInstance target)
         {
             var use = Items.Get(source.ItemId).Use!;
@@ -502,9 +455,6 @@ public sealed class BattleCharacter : IAllocationOwner
             return null;
         }
 
-        /// <summary>
-        /// 应用的副作用：记强化规则与卷轴身份、把宝石词条并进装备、技能书效果交给技能进度。
-        /// </summary>
         public override string? ApplyUse(ItemInstance source, ItemInstance? target, string? skill)
         {
             var use = Items.Get(source.ItemId).Use!;
@@ -529,10 +479,6 @@ public sealed class BattleCharacter : IAllocationOwner
         /// <summary>技能书进背包就掷一条随机技能：全部职业的可训练技能一起等概率抽（造物品时走 ITEMSYSTEM_MakeSkillBook）。</summary>
         public override string? RollLearnSkill() => RollLearnSkill(Items, Random.Shared.NextDouble);
 
-        /// <summary>
-        /// 强化结算：
-        /// 混沌卷轴先判成败（失败降一级且不再往下走）；第二次判定通过则再升一级（总 +2）。
-        /// </summary>
         public override EnchantOutcome? Enchant(ItemInstance source, ItemInstance target, Func<double> random)
         {
             var name = Items.Get(target.ItemId).Name;
@@ -565,6 +511,5 @@ public sealed class BattleCharacter : IAllocationOwner
         return 1 + Math.Floor(value * EnhancementRollMax) < Math.Truncate(threshold);
     }
 
-    /// <summary>技能书与洗点药水的副作用入口：由会话注入，参数是「物品 id、选中的技能」，返回给玩家看的话。</summary>
     public Func<string, string?, string?>? SkillUseHandler { get; set; }
 }

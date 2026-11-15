@@ -20,7 +20,6 @@ public readonly struct ShapeValue
         Present = true;
     }
 
-    /// <summary>键不存在。数组元素不会出现这种值。</summary>
     public static ShapeValue Missing => default;
 
     public JsonNode? Node { get; }
@@ -28,22 +27,10 @@ public readonly struct ShapeValue
     public bool Present { get; }
 }
 
-/// <summary>一条检查：值不合法就抛 <see cref="InvalidDataException"/>（与关系校验同一口径）。</summary>
 public delegate void ShapeCheck(ShapeValue value, string path);
 
-/// <summary>
-/// 内容文件的形状校验原语：文字、数字、布尔、数组、固定字段对象、按判别字段派发的联合类型，
-/// 以及「可省略」「可为 null」两档修饰。所有内容文件共用这一套。
-///
-/// 为什么单独做一层：Godot 侧的内容是直接反序列化成模型的，字段名写错、必填字段缺失都会被
-/// 「默认值」静默吞掉——地图少一个 <c>width</c> 就变成 0×0，人物的 <c>clips</c> 拼错就只剩空动作。
-/// 这一层在加载期把这类错误挡在内容目录外，<c>--validatecontent</c> 才有同一道闸。
-///
-/// 校验对象是**原始 JSON**（<see cref="JsonNode"/>），不是模型：模型已经丢掉「缺键」这个信息了。
-/// </summary>
 public static class ContentShape
 {
-    /// <summary>不合法时的统一口径：抛带路径的 <see cref="InvalidDataException"/>，文案与其它校验点保持一致。</summary>
     public static void Require(bool condition, string path, string message)
     {
         if (!condition) throw new InvalidDataException($"内容无效 {path}: {message}");
@@ -77,7 +64,6 @@ public static class ContentShape
         Require(number > 0, path, "必须是正整数");
     };
 
-    /// <summary>骰面：正整数且不超过 99（判定是从 1 掷到 99 的整型比较）。</summary>
     public static readonly ShapeCheck DiceFace = (value, path) =>
     {
         Count(value, path);
@@ -96,7 +82,6 @@ public static class ContentShape
     public static readonly ShapeCheck Flag = (value, path) =>
         Require(IsKind(value, JsonValueKind.True) || IsKind(value, JsonValueKind.False), path, "需要布尔值");
 
-    /// <summary>游戏内部资源路径：<c>assets/…</c> 或 <c>content/…</c>，且不许出现 <c>..</c>。</summary>
     public static readonly ShapeCheck AssetPath = (value, path) =>
     {
         Text(value, path);
@@ -108,13 +93,11 @@ public static class ContentShape
                 !text.Split('/').Contains(".."), path, "需要游戏内部资源路径");
     };
 
-    /// <summary>缺键就跳过；显式 null 仍需通过检查。</summary>
     public static ShapeCheck Optional(ShapeCheck check) => (value, path) =>
     {
         if (value.Present) check(value, path);
     };
 
-    /// <summary>显式 null 就跳过；缺键仍要报错（缺键说明内容根本没写这个字段）。</summary>
     public static ShapeCheck Nullable(ShapeCheck check) => (value, path) =>
     {
         if (value.Present && value.Node is null) return;
@@ -127,13 +110,11 @@ public static class ContentShape
             path, $"需要 {string.Join('/', values)}");
     };
 
-    /// <summary>按判别字段派发的联合类型：先看判别键落在哪一档，再用那一档的字段表校验。</summary>
     public static ShapeCheck Variant(string key, IReadOnlyDictionary<string, ShapeCheck> variants) => (value, path) =>
     {
         Require(IsObject(value), path, "需要对象");
         var kind = Str(((JsonObject)value.Node!)[key]);
         Require(kind is not null && variants.ContainsKey(kind), path, $"未知 {key}: {kind ?? "无"}");
-        // 上面这道 Require 已经保证 kind 非空且命中，失败时当场抛错，走不到这一行。
         variants[kind!](value, path);
     };
 
@@ -145,7 +126,6 @@ public static class ContentShape
             check(new ShapeValue(items[index]), $"{path}[{index}]");
     };
 
-    /// <summary>键值表：值逐个检查，键名不校验（内容里本来就是数据键）。</summary>
     public static ShapeCheck Record(ShapeCheck check) => (value, path) =>
     {
         Require(IsObject(value), path, "需要对象");
@@ -153,10 +133,6 @@ public static class ContentShape
             check(new ShapeValue(item), $"{path}.{key}");
     };
 
-    /// <summary>
-    /// 固定字段的对象：**多一个键也报错**——内容里最常见的错法就是把
-    /// <c>width</c> 敲成 <c>widht</c>，不查未知键的话它会静默变成 0。
-    /// </summary>
     public static ShapeCheck Object(IReadOnlyDictionary<string, ShapeCheck> fields) => (value, path) =>
     {
         Require(IsObject(value), path, "需要对象");
@@ -172,7 +148,6 @@ public static class ContentShape
         }
     };
 
-    /// <summary>字段表的构造糖：<c>Fields(("id", Text), ("name", Text))</c>。</summary>
     public static Dictionary<string, ShapeCheck> Fields(params (string Name, ShapeCheck Check)[] fields)
     {
         var table = new Dictionary<string, ShapeCheck>(fields.Length, StringComparer.Ordinal);
@@ -180,7 +155,6 @@ public static class ContentShape
         return table;
     }
 
-    /// <summary>字段表合并：几张表并成一张，同名时后面的覆盖前面的。</summary>
     public static Dictionary<string, ShapeCheck> Merge(params IReadOnlyDictionary<string, ShapeCheck>[] tables)
     {
         var merged = new Dictionary<string, ShapeCheck>(StringComparer.Ordinal);
@@ -190,25 +164,21 @@ public static class ContentShape
         return merged;
     }
 
-    /// <summary>标识唯一：同一张表里出现两次同名就报错。</summary>
     public static void Unique(IEnumerable<string> ids, string path)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var id in ids) Require(seen.Add(id), path, "标识重复");
     }
 
-    /// <summary>取字符串；不是字符串返回 null。</summary>
     public static string? Str(JsonNode? node) =>
         node is JsonValue value && value.GetValueKind() == JsonValueKind.String && value.TryGetValue<string>(out var text)
             ? text
             : null;
 
-    /// <summary>取数字；不是数字或不是有限值返回 false。JSON 的整数与浮点都能读。</summary>
     public static bool TryDouble(JsonNode? node, out double number)
     {
         number = double.NaN;
         if (node is not JsonValue value || value.GetValueKind() != JsonValueKind.Number) return false;
-        // 快路径：JsonElement 支撑的数值可以直接读；读不出来再退回文本解析（整数节点曾在这里抛过）。
         if (value.TryGetValue<double>(out var direct))
         {
             if (!double.IsFinite(direct)) return false;

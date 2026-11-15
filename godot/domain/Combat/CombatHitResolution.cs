@@ -16,7 +16,6 @@ public sealed class CombatHitResolution
     private int _depth;
     private readonly Dictionary<string, Action> _finalizers = [];
 
-    /// <summary>把一段结算包进来；最外层结束时按登记顺序执行排队的死亡动作。</summary>
     public T Run<T>(Func<T> resolve)
     {
         _depth += 1;
@@ -36,7 +35,6 @@ public sealed class CombatHitResolution
         }
     }
 
-    /// <summary>排队一次死亡结算：回调自己检查当前生命，再走正常死亡流程。</summary>
     public void DeferDefeat(string id, Action finalizeIfStillZero)
     {
         if (_depth == 0)
@@ -48,6 +46,5 @@ public sealed class CombatHitResolution
         _finalizers[id] = finalizeIfStillZero;
     }
 
-    /// <summary>这名角色血量已经归零、但死亡流程还排在队里——界面上仍算「在场」。</summary>
     public bool IsAwaitingDefeat(string id) => _depth > 0 && _finalizers.ContainsKey(id);
 }

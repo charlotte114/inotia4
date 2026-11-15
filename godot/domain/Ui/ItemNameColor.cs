@@ -2,15 +2,10 @@ using Inotia4.Domain.Character;
 
 namespace Inotia4.Domain.Ui;
 
-/// <summary>
-/// 物品名的颜色：按稀有度取色，混沌装备单独两档。
-/// 稀有度 0（未标注）不着色，用控件基础色；混沌压过稀有度——混沌蓝、史诗混沌橙。
-/// </summary>
 public static class ItemNameColor
 {
     private static readonly string[] RarityColors = ["#4eff00", "#00b4ff", "#ffe600", "#9c00ff"];
 
-    /// <summary>返回颜色字符串；<c>null</c> 表示该稀有度不着色，用控件基础色。</summary>
     public static string? Of(int? rarity, string? chaosTier = null)
     {
         if (chaosTier == EquipmentChaos.ChaosTier) return "#0000ff";

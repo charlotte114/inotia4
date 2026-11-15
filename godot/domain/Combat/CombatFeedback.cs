@@ -5,14 +5,8 @@ using System.Text.Json.Serialization;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>
-/// 命中反馈的定义。
-/// 它描述「打中一下要画什么」：伤害数字的五组素材、普通／技能／暴击三种冲击、
-/// 暴击光环与爆闪、落空特效，以及震屏的逐帧偏移。
-/// </summary>
 public sealed class CombatFeedbackDefinition
 {
-    /// <summary>伤害数字按阵营分五组（敌方／敌方暴击／我方／我方暴击／落空）。</summary>
     [JsonPropertyName("digits")] public CombatDamageDigits Digits { get; init; } = new();
 
     [JsonPropertyName("normalImpacts")] public string[] NormalImpacts { get; init; } = [];
@@ -27,13 +21,8 @@ public sealed class CombatFeedbackDefinition
 
     [JsonPropertyName("missEffect")] public string? MissEffect { get; init; }
 
-    /// <summary>暴击震屏的位移偏移表，逐帧取。</summary>
     [JsonPropertyName("shakeOffsets")] public CombatShakeOffset[] ShakeOffsets { get; init; } = [];
 
-    /// <summary>
-    /// 按数字样式取素材池（<c>enemy</c>／<c>enemyCritical</c>／<c>party</c>／<c>partyCritical</c>／<c>miss</c>）。
-    /// 样式字符串不认识时返回空池。
-    /// </summary>
     public string[] DigitPool(string style) => style switch
     {
         "enemy" => Digits.Enemy,
@@ -44,7 +33,6 @@ public sealed class CombatFeedbackDefinition
         _ => [],
     };
 
-    /// <summary>这份定义会用到的全部素材名，用来算进图时要预加载的清单。</summary>
     public IReadOnlyList<string> AllEffects()
     {
         var names = new List<string>();
@@ -63,7 +51,6 @@ public sealed class CombatFeedbackDefinition
     }
 }
 
-/// <summary>伤害数字素材池，按阵营与暴击与否分成五组。</summary>
 public sealed class CombatDamageDigits
 {
     [JsonPropertyName("enemy")] public string[] Enemy { get; init; } = [];
@@ -77,7 +64,6 @@ public sealed class CombatDamageDigits
     [JsonPropertyName("miss")] public string[] Miss { get; init; } = [];
 }
 
-/// <summary>一帧震屏偏移，逐帧取用。</summary>
 public sealed class CombatShakeOffset
 {
     [JsonPropertyName("x")] public float X { get; init; }
@@ -85,10 +71,6 @@ public sealed class CombatShakeOffset
     [JsonPropertyName("y")] public float Y { get; init; }
 }
 
-/// <summary>
-/// 一次命中的反馈输入。
-/// 「是否受玩家操控」「目标是我方还是敌方」这几位决定了这一下要不要画数字、画哪一组。
-/// </summary>
 public sealed record CombatHitFeedback(
     HitResult Hit,
     string Style,
@@ -98,21 +80,14 @@ public sealed record CombatHitFeedback(
     bool TargetParty,
     bool InvolvesControlled);
 
-/// <summary>
-/// 这一下「要不要显示」：
-/// <paramref name="Impact"/> 是 <c>miss</c>／<c>normal</c>／<c>critical</c>，<c>null</c> 表示不放冲击。
-/// </summary>
 public sealed record FeedbackPlan(bool Digits, string DigitStyle, string? Impact, bool Flash, bool Shake);
 
-/// <summary>选中的一处冲击：素材名 + 是否跟着受击者一起动。</summary>
 public sealed record FeedbackImpact(string Name, bool Attached);
 
-/// <summary>一次命中要放的素材：若干处冲击，外加一位伤害数字。</summary>
 public sealed record CombatFeedbackSelection(
     IReadOnlyList<FeedbackImpact> Impacts,
     string? DigitEffect);
 
-/// <summary>伤害数字里的一位：素材号、世界落点偏移、出现延迟与停留帧数。</summary>
 public readonly record struct DamageDigitSpec(int Digit, float X, float Y, int DelayMs, int HoldFrames);
 
 /// <summary>
@@ -124,11 +99,6 @@ public readonly record struct DamageDigitSpec(int Digit, float X, float Y, int D
 /// </summary>
 public static class CombatFeedback
 {
-    /// <summary>
-    /// 这一下要不要显示：
-    /// 只有「主角或召唤物参与」或「目标是我方」才看得见；只有真掉血才闪；
-    /// 震屏要同时满足「掉血、暴击、主角出手、不是持续伤害」。
-    /// </summary>
     public static FeedbackPlan Plan(CombatHitFeedback feedback)
     {
         var hit = feedback.Hit;
@@ -212,11 +182,6 @@ public static class CombatFeedback
         return new CombatFeedbackSelection(impacts, digitEffect);
     }
 
-    /// <summary>
-    /// 把一个数字拆成逐位的摆放：以中间为原点向两侧铺开，偶数位错开两像素，
-    /// 每位延后 60 毫秒出现、后一位停得更久。
-    /// 落空画的是素材 10，摆在中点、不偏移。
-    /// </summary>
     public static IReadOnlyList<DamageDigitSpec> DamageDigits(int damage, bool miss = false)
     {
         var digits = miss
@@ -237,9 +202,6 @@ public static class CombatFeedback
         return specs;
     }
 
-    /// <summary>
-    /// 每一位数字在「第几帧显示」上的展开：每个逻辑帧各占一项，第 4 帧按停留帧数重复。
-    /// </summary>
     public static IReadOnlyList<int> DigitSequence(int frames, int holdFrames)
     {
         var sequence = new List<int>(frames + Math.Max(0, holdFrames));

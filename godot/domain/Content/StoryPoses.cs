@@ -1,17 +1,7 @@
 namespace Inotia4.Domain.Content;
 
-/// <summary>
-/// 剧情姿态名。
-///
-/// 名字取自原版 <c>0x17</c> 命令指定的 ACTDATABASE 行号：哭号／巡视／拾取／给予……
-/// 没有名字的按画面形态取。
-///
-/// 这份名单有两个用处：剧情的 <c>pose</c> 命令只认这些名字；
-/// 人物动画的「播一次还是循环」也按它判断。
-/// </summary>
 public static class StoryPoses
 {
-    /// <summary>名单与次序。</summary>
     public static readonly string[] Names =
     [
         "stand", "fall-down", "heavy-blow", "recovery", "lie-down", "lie-side",

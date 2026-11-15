@@ -30,13 +30,10 @@ public sealed class PlayerAttributes : IAllocationOwner
 
     public string ClassId { get; }
 
-    /// <summary>已分配的点数（五项之和即已花掉的）。</summary>
     public PrimaryAttributes Allocated => Build(_allocation);
 
-    /// <summary>还能分配的点数。</summary>
     public int StatPoints => (_level() - 1) * _catalog.StatPointsPerLevel - PrimaryStats.All.Sum(stat => _allocation[stat]);
 
-    /// <summary>当前五维：职业基础 + 已分配。</summary>
     public PrimaryAttributes Attributes
     {
         get
@@ -62,11 +59,9 @@ public sealed class PlayerAttributes : IAllocationOwner
             _allocation[PrimaryStats.All[index]] += values[index];
     }
 
-    /// <summary>初始化：清空全部已分配点数。</summary>
     public void ResetAttributes() =>
         _allocation = PrimaryStats.All.ToDictionary(stat => stat, _ => 0);
 
-    /// <summary>存档用：读出／写回已分配的五个数。</summary>
     public Dictionary<string, int> CaptureAllocation() => new(_allocation);
 
     public void RestoreAllocation(IReadOnlyDictionary<string, int> values)

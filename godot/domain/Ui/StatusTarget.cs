@@ -2,13 +2,8 @@ using Inotia4.Domain.Content;
 
 namespace Inotia4.Domain.Ui;
 
-/// <summary>
-/// 顶部目标窗的数据：要显示的是哪只怪、叫什么、几级、多少血。
-/// <paramref name="SceneLevel"/> 指它的等级是按关卡带出来的（不含内容里写死的等级）。
-/// </summary>
 public sealed record TargetStatus(string Id, string Name, int Level, int Health, int MaxHealth, bool SceneLevel);
 
-/// <summary>目标名颜色与血槽的取值规则。</summary>
 public static class StatusTargetRules
 {
     /// <summary>
@@ -26,9 +21,6 @@ public static class StatusTargetRules
         return null;
     }
 
-    /// <summary>
-    /// 名字锚点：横向取名字矩形中心、纵向取矩形顶边；文字按此点居中、顶端对齐。
-    /// </summary>
     public static (float X, float Y) NameAnchor(StatusHudSkin skin) =>
         (skin.Target.Name.X + skin.Target.Name.Width / 2f, skin.Target.Name.Y);
 }

@@ -30,23 +30,18 @@ internal sealed class MainlineAudit
     private readonly StoryDirector _story;
     private readonly HashSet<string> _earlyAccepts = [];
 
-    /// <summary>真正被接上过的任务（进过进行中／可交付），用来区分「规则走不通」与「走不到触发点」。</summary>
     private readonly HashSet<string> _touched = [];
 
     private MainlineAudit(CampaignContent campaign, ItemCatalog items, CharacterStatsCatalog stats,
         CompanionCatalog companions)
     {
         _campaign = campaign;
-        // 走查用主角自己的背包：任务物品、招募徽章、交付物都落在同一份账上。
         var hero = new BattleCharacter("dark-knight", stats, items);
         _bag = hero.Bag;
-        // 走查用真实任务簿：可见条件、运行池、物品目标都按游戏里的那套规则走。
         _journal = new QuestJournal(campaign) { Bag = _bag, Session = _session };
-        // 剧本命令是按批执行的，执行前会拍一份会话快照好回滚；快照要求会话挂上任务簿与背包。
         _session.Bag = _bag;
         _session.Journal = _journal;
         _tracker = new QuestTracker(campaign, journal: _journal);
-        // 名册与游戏里同一条招募入口：招到人就把事实报给任务簿（「勇士徽章」靠这条推进）。
         _party = new PartyRoster(hero, stats, items, companions, () => { },
             onRecruited: (itemId, _) => _tracker.ReportRecruit(itemId));
         _story = new StoryDirector(campaign, _journal, _bag, _session, new TravelSink(_session));
@@ -68,10 +63,6 @@ internal sealed class MainlineAudit
         return new MainlineAudit(campaign, items, stats, companions).Walk();
     }
 
-    /// <summary>
-    /// 和 <c>ContentLoader</c> 同一套 JSON 口径：<c>battle.json</c> 的 <c>action</c> 是联合类型，
-    /// 不登记转换器就反序列化不了（技能事件 SkillEvent 是抽象类型）。
-    /// </summary>
     private static JsonSerializerOptions ContentJson()
     {
         var options = new JsonSerializerOptions { AllowTrailingCommas = true };
@@ -79,7 +70,6 @@ internal sealed class MainlineAudit
         return options;
     }
 
-    /// <summary>掉落目录走真实文件校验：550 个敌人的掉率表，错一条都不许过。</summary>
     private static void DropsParse(ItemCatalog items, string contentRoot)
     {
         var options = ContentJson();
@@ -101,7 +91,6 @@ internal sealed class MainlineAudit
 
         _session.EnterMap(_campaign.Start.Map, new Vec2(_campaign.Start.X, _campaign.Start.Y), "south");
 
-        // 开场脚本和「新的一局」流程一致：先演 start 脚本。
         if (_campaign.Start.Script is { Length: > 0 } startScript)
         {
             foreach (var trigger in _campaign.EventTable.Triggers)
@@ -130,12 +119,10 @@ internal sealed class MainlineAudit
 
             if (completed == mains.Count) break;
 
-            // 两轮都没有新完成的任务，说明剩下的已经走不动了。
             stagnant = completed > beforeCompleted || round == 0 ? 0 : stagnant + 1;
             if (stagnant >= 2) break;
         }
 
-        // ── 报告 ─────────────────────────────────────────────────────────
         var stuck = reasons.Select(pair => new Stuck
         {
             Quest = pair.Key,
@@ -149,8 +136,6 @@ internal sealed class MainlineAudit
             _touched.Contains(quest.Id) && _journal.StatusOf(quest.Id) == QuestStatus.Completed);
         Console.WriteLine($"被接上过的主线 {_touched.Count} 个：完成 {touchedCompleted}，其余停在半路");
 
-        // 只把「规则上根本走不下去」的算硬缺陷：目标缺上报口、目标齐了但状态不动、交付只说进度。
-        // 其余停在「未接／进行中」的多半是走查器到不了触发点（区域事件要有真实走位）。
         var hard = mains.FirstOrDefault(quest =>
             reasons.TryGetValue(quest.Id, out var reason) &&
             (reason.Contains("没有进度上报入口") || reason.Contains("目标都达成") ||
@@ -184,9 +169,6 @@ internal sealed class MainlineAudit
         return 0;
     }
 
-    // ── 单个任务：接 → 目标 → 交 ────────────────────────────────────────
-
-    /// <summary>把一条任务往前推一步。返回 <c>null</c> 表示这一轮能做的都做了。</summary>
     private string? Attempt(QuestDefinition quest, int depth)
     {
         var status = _journal.StatusOf(quest.Id);
@@ -221,11 +203,9 @@ internal sealed class MainlineAudit
                         !_story.Evaluate(offered.AvailableWhen))
                         _earlyAccepts.Add(offered.Id);
 
-                    // 与游戏里同一条接取路径：发道具、talk 类转可交付都在里面。
                     QuestRules.Accept(_campaign, _journal, _bag, offered.Id);
                     Drain();
 
-                    // 这一槽给的是别的任务：先把那条办掉，本轮末尾再回来看自己。
                     if (offered.Id != quest.Id && depth < 6)
                     {
                         var inner = Attempt(offered, depth + 1);
@@ -270,7 +250,6 @@ internal sealed class MainlineAudit
             if (status == QuestStatus.Ready) return Attempt(quest, depth + 1);
             if (status == QuestStatus.Completed) return null;
 
-            // story 类任务没有目标，什么时候完成由剧本命令说了算，等它是正常的。
             return quest.Completion == "story"
                 ? "等待剧情结算（story 类，由脚本命令推进）"
                 : "目标都达成，但没有进入可交付";
@@ -289,7 +268,6 @@ internal sealed class MainlineAudit
 
         string? requested(QuestDefinition current, int level)
         {
-            // 接取后立刻是「进行中」，继续把目标与交付走完。
             return _journal.StatusOf(current.Id) switch
             {
                 QuestStatus.Active => Attempt(current, level + 1),
@@ -318,7 +296,6 @@ internal sealed class MainlineAudit
                     break;
 
                 case "talk":
-                    // 走到目标点说上话：与游戏里同一条事实入口。
                     for (var i = _tracker.CountOf(quest.Id, goal.Id); i < goal.Quantity; i++)
                         _tracker.ReportTalk(goal.Target, goal.CharacterId);
                     break;
@@ -329,8 +306,6 @@ internal sealed class MainlineAudit
                     break;
 
                 case "recruit":
-                    // 招募目标写的是物品 id：把徽章放进背包，走名册的正式招募入口。
-                    // 和背包页「使用」是同一条路，名册成功后会自己把事实报给任务簿。
                     try
                     {
                         while (_tracker.CountOf(quest.Id, goal.Id) < goal.Quantity)
@@ -388,9 +363,6 @@ internal sealed class MainlineAudit
         }
     }
 
-    // ── 场景：触发与移动 ────────────────────────────────────────────────
-
-    /// <summary>把当前位置能触发的事件全部跑掉。剧情里接任务、发物品都靠它。</summary>
     private void Drain()
     {
         for (var guard = 0; guard < 400; guard++)
@@ -438,7 +410,6 @@ internal sealed class MainlineAudit
                         return true;
                 return trigger.Spots.Count == 0;
 
-            // quest / event / choice / battle：不限地点，条件满足就触发。
             default:
                 return true;
         }
@@ -510,7 +481,6 @@ internal sealed class MainlineAudit
 
     private sealed class TravelSink(Session session) : IWorldCommandSink
     {
-        /// <summary>只关心转场：其余命令这里不落场景（这一份用例不跑演出）。</summary>
         public void Apply(StoryWorldCommand command)
         {
             if (command is not TravelCommand travel) return;

@@ -11,19 +11,14 @@ namespace Inotia4.Domain.Story;
 /// </summary>
 public abstract record ActorRef
 {
-    /// <summary>地图上的一处摆放；全游戏唯一。</summary>
     public sealed record World(string Map, string EntityId) : ActorRef;
 
-    /// <summary>队伍里的一名成员。</summary>
     public sealed record Party(string MemberId) : ActorRef;
 
-    /// <summary>一次战斗/遭遇里的一只敌人。</summary>
     public sealed record Combat(string Map, string? EncounterId, string EnemyKey) : ActorRef;
 
-    /// <summary>一次演出运行里创建的替身。</summary>
     public sealed record Story(string RunId, string InstanceId) : ActorRef;
 
-    /// <summary>实例键：作用域加作用域内的身份；字典与比对都用它。</summary>
     public static string Key(ActorRef reference) => reference switch
     {
         World world => $"world|{world.Map}|{world.EntityId}",
@@ -34,14 +29,8 @@ public abstract record ActorRef
     };
 }
 
-/// <summary>解析引用时所在的现场：当前地图，以及这次演出／这场遭遇的作用域。</summary>
 public sealed record ActorRefContext(string Map, string? RunId = null, string? EncounterId = null);
 
-/// <summary>
-/// 旧场景状态的兼容适配器：
-/// 队员优先于敌人、敌人优先于地图摆放，都没有的按剧情替身处理。
-/// 新的计划/提交层只持有 <see cref="ActorRef"/>。
-/// </summary>
 public static class ActorRefs
 {
     public static ActorRef FromState(SceneActorSaved actor, ActorRefContext context)

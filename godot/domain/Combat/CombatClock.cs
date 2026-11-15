@@ -27,16 +27,10 @@ public sealed class CombatClock
 
     public long Frame { get; private set; }
 
-    /// <summary>不足一帧的毫秒数：攒够一帧才推进一次。</summary>
     public long FractionalMs => _remainder;
 
     public void Advance(long deltaMs) => Advance(deltaMs, null);
 
-    /// <summary>
-    /// 逐逻辑帧推进（原版 <c>CombatClock.advance</c>）。每跨过一帧就回调一次当前帧号，
-    /// 回调返回 <c>false</c> 表示这一帧之后要停下——此时**剩下的毫秒不再计入余数**
-    /// （原版直接 `return`，没有把 `pendingMs` 加回去），照搬这个口径。
-    /// </summary>
     public void Advance(long deltaMs, Func<long, bool>? step)
     {
         if (deltaMs <= 0) return;
@@ -53,13 +47,12 @@ public sealed class CombatClock
         _remainder += pending;
     }
 
-    /// <summary>把时钟直接设到某一帧；读档恢复时用。</summary>
     public void Restore(long frame) => Frame = Math.Max(0, frame);
 
     public CombatClockState CaptureState() => new() { Frame = Frame, RemainderMs = _remainder };
 
     /// <summary>
-    /// 恢复快照。校验口径照原版：帧号必须是非负整数，余数必须落在 [0, 60)。
+    /// 恢复快照。校验口径：帧号必须是非负整数，余数必须落在 [0, 60)。
     /// </summary>
     public void RestoreState(CombatClockState state)
     {
@@ -71,10 +64,6 @@ public sealed class CombatClock
     }
 }
 
-/// <summary>
-/// 技能冷却。以「可用帧」记，不用倒计时秒数——和原版一致：
-/// 有效帧数 = trunc(基础帧数 × 加速千分比 / 1000)，到帧就能用。
-/// </summary>
 public sealed class CooldownStore
 {
     private readonly Dictionary<string, long> _readyFrames = new();
@@ -91,7 +80,6 @@ public sealed class CooldownStore
     public int RemainingFrames(string key, long frame) =>
         Math.Max(0, (int)((_readyFrames.GetValueOrDefault(key, 0)) - frame));
 
-    /// <summary>复活、初始化、成员移除时各自清冷却的入口。</summary>
     public void Reset(string key) => _readyFrames.Remove(key);
 
     public void ResetAll() => _readyFrames.Clear();

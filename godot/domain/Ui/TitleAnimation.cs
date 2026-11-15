@@ -17,34 +17,23 @@ namespace Inotia4.Domain.Ui;
 /// </summary>
 public sealed class TitleLayer
 {
-    /// <summary>透明度的满值：各处拿它当上限做比较与取补。</summary>
     public const int Full = 100;
 
     /// <summary>计步器到顶就归零的周期（原版 0x168）。</summary>
     public const int StepPeriod = 360;
 
-    /// <summary>当前透明度，0..100。</summary>
     public int Opacity { get; private set; }
 
-    /// <summary>计步器，0..359。</summary>
     public int Step { get; private set; }
 
-    /// <summary>方向字节：0 或 1，决定这一步用哪个增量。</summary>
     public int Direction { get; private set; }
 
-    /// <summary>低于这个值就把方向置 1（原版各组的 0x3B / 0x31 / 0x1D / 0x27）。</summary>
     public int Threshold { get; }
 
-    /// <summary>方向为 0 时这一步加多少；<see cref="AlwaysRise"/> 为假时可以取负。</summary>
     public int StepWhenZero { get; }
 
-    /// <summary>方向为 1 时这一步加多少。</summary>
     public int StepWhenOne { get; }
 
-    /// <summary>
-    /// 这一层是不是「只涨不落」（A/C 两块）。为真时两个增量都是正的，
-    /// 到顶清零后重新爬——视觉上是锯齿；为假时方向 0 是 −1，来回走。
-    /// </summary>
     public bool AlwaysRise { get; }
 
     public TitleLayer(int opacity, int step, int direction, int threshold,
@@ -60,7 +49,6 @@ public sealed class TitleLayer
         AlwaysRise = alwaysRise;
     }
 
-    /// <summary>推进一帧。</summary>
     public void Advance()
     {
         Step = (Step + 1) % StepPeriod;
@@ -139,15 +127,12 @@ public sealed class TitleAnimation
         }
     }
 
-    /// <summary>六层，按反汇编里的更新次序排。</summary>
     public IReadOnlyList<TitleLayer> Layers => _layers;
 
-    /// <summary>推进一帧，六层各自前进一格。</summary>
     public void Advance()
     {
         foreach (var layer in _layers) layer.Advance();
     }
 
-    /// <summary>第 <paramref name="index"/> 层当前该用的 alpha（0..1）。</summary>
     public float AlphaOf(int index) => _layers[index].Alpha;
 }

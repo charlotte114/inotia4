@@ -6,32 +6,15 @@ using Inotia4.Domain.Content;
 
 namespace Inotia4.Rendering;
 
-/// <summary>
-/// 静态地图的三层：地面、景物、顶盖。
-///
-/// 层次关系是固定的：
-/// <list type="bullet">
-/// <item>地面整图垫在最底下，永远不参与前后排序；</item>
-/// <item>景物和人物放在同一个按 Y 排序的节点里，谁脚点更靠下谁画在上面；</item>
-/// <item>顶盖（树冠、屋檐）盖住所有人物，营造「走到树下」的效果。</item>
-/// </list>
-/// </summary>
 public static class MapLayerRenderer
 {
-    /// <summary>地面沉到这个层级，低于任何景物和人物。</summary>
     private const int GroundZIndex = -1000;
 
-    /// <summary>顶盖升到这个层级，高于任何景物和人物。</summary>
     private const int CanopyZIndex = 1000;
 
-    /// <summary>
-    /// 建好三层并挂到 <paramref name="parent"/> 上，返回需要继续塞人物和景物的排序节点。
-    /// 所有贴图都从 <paramref name="textures"/> 租用，父节点释放时由调用方归还。
-    /// </summary>
     public static Node2D Build(
         MapDefinition map, IReadOnlyDictionary<string, string> propFiles, TextureLease textures, Node2D parent)
     {
-        // 先取像素再取贴图：颜色减淡要拿地面原图逐像素合成，顺序反了会解码两次。
         var groundImage = textures.Image(map.Ground);
 
         var ground = new Sprite2D
@@ -77,7 +60,6 @@ public static class MapLayerRenderer
     {
         var left = feature.X - (feature.Flip ? feature.Width - feature.OffsetX : feature.OffsetX);
 
-        // 节点的 Y 取景物底边，交给按 Y 排序去决定前后；实际画到哪里由偏移补偿。
         var sprite = new Sprite2D
         {
             Centered = false,
@@ -101,10 +83,6 @@ public static class MapLayerRenderer
         return sprite;
     }
 
-    /// <summary>
-    /// 混合方式按共用表来：
-    /// <c>color-dodge</c> 走上面的 CPU 合成，其余交给 <see cref="BlendMaterials"/>。
-    /// </summary>
     private static void ApplyBlend(Sprite2D sprite, string blend)
     {
         sprite.Material = BlendMaterials.For(blend);

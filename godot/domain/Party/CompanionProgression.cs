@@ -5,9 +5,6 @@ using Inotia4.Domain.Content;
 
 namespace Inotia4.Domain.Party;
 
-/// <summary>
-/// 佣兵团技能的作用。一共二十四项，名字与内容里的键一致。
-/// </summary>
 public static class CompanionGroupEffects
 {
     public static readonly string[] All =
@@ -21,7 +18,6 @@ public static class CompanionGroupEffects
     ];
 }
 
-/// <summary>一条佣兵团技能：名字、说明、图标与数值。</summary>
 public sealed class CompanionGroupSkill
 {
     [JsonPropertyName("id")] public string Id { get; init; } = string.Empty;
@@ -36,11 +32,9 @@ public sealed class CompanionGroupSkill
 
     [JsonPropertyName("value")] public int Value { get; init; }
 
-    /// <summary>数值的单位：<c>drop-ten-thousandth</c>／<c>milliseconds</c>／<c>percent</c>／<c>flag</c>／<c>per-thousand</c>。</summary>
     [JsonPropertyName("unit")] public string Unit { get; init; } = string.Empty;
 }
 
-/// <summary>一门伙伴技能的训练配置：属于哪个职业、第几列、最高几级、每级要多少角色等级。</summary>
 public sealed class CompanionTraining
 {
     [JsonPropertyName("classId")] public string ClassId { get; init; } = string.Empty;
@@ -49,11 +43,9 @@ public sealed class CompanionTraining
 
     [JsonPropertyName("maxLevel")] public int MaxLevel { get; init; }
 
-    /// <summary>每一级的角色等级门槛，按级次排。</summary>
     [JsonPropertyName("requiredLevels")] public int[] RequiredLevels { get; init; } = [];
 }
 
-/// <summary>一枚招募徽章的规则：限定职业、品质权重、是否保底稀有。</summary>
 public sealed class CompanionEmblemRule
 {
     [JsonPropertyName("classId")] public string? ClassId { get; init; }
@@ -63,7 +55,6 @@ public sealed class CompanionEmblemRule
     [JsonPropertyName("guaranteedRare")] public bool GuaranteedRare { get; init; }
 }
 
-/// <summary>一项属性骰：掷几次、每颗几面。</summary>
 public sealed class CompanionStatDie
 {
     [JsonPropertyName("sides")] public int Sides { get; init; }
@@ -71,7 +62,6 @@ public sealed class CompanionStatDie
     [JsonPropertyName("count")] public int Count { get; init; }
 }
 
-/// <summary>伙伴属性骰：普通与稀有两档，各五项。</summary>
 public sealed class CompanionStatDice
 {
     [JsonPropertyName("ordinary")] public CompanionStatDie[] Ordinary { get; init; } = [];
@@ -79,35 +69,27 @@ public sealed class CompanionStatDice
     [JsonPropertyName("rare")] public CompanionStatDie[] Rare { get; init; } = [];
 }
 
-/// <summary>
-/// 伙伴的生成规则。字段名与 <c>public/content/companions.json</c> 一致。
-/// </summary>
 public sealed class CompanionGenerationRules
 {
     [JsonPropertyName("emblems")] public Dictionary<string, CompanionEmblemRule> Emblems { get; init; } = new();
 
     [JsonPropertyName("training")] public Dictionary<string, CompanionTraining> Training { get; init; } = new();
 
-    /// <summary>六个技能位分组：每组给的是「训练表里的 position」。</summary>
     [JsonPropertyName("skillChoices")] public int[][] SkillChoices { get; init; } = [];
 
-    /// <summary>每档品质、每个技能位分组各给一份「抽几个」的权重。</summary>
     [JsonPropertyName("skillCountWeights")] public int[][][] SkillCountWeights { get; init; } = [];
 
     [JsonPropertyName("statDice")] public Dictionary<string, CompanionStatDice> StatDice { get; init; } = new();
 
-    /// <summary>职业 → 该职业可抽的佣兵团技能。</summary>
     [JsonPropertyName("groupPools")] public Dictionary<string, string[]> GroupPools { get; init; } = new();
 }
 
-/// <summary>招募掷定出来的伙伴数值：等级、五维、每门技能的成长上限与佣兵团技能。</summary>
 public sealed class GeneratedCompanion
 {
     public int Level { get; set; } = 1;
 
     public PrimaryAttributes BaseAttributes { get; set; } = new();
 
-    /// <summary>技能 id → 这一只的最高可成长等级。</summary>
     public Dictionary<string, int> SkillCaps { get; set; } = new();
 
     public List<string> GroupSkills { get; set; } = [];
@@ -136,7 +118,6 @@ public sealed class GeneratedCompanion
 /// </summary>
 public static class CompanionProgression
 {
-    /// <summary>佣兵职业的抽取次序。徽章没限定职业时按它掷。</summary>
     public static readonly string[] MercenaryClassOrder =
         ["dark-knight", "assassin", "warlock", "priest", "ranger", "warrior"];
 
@@ -149,7 +130,6 @@ public static class CompanionProgression
         return minimum + (int)Math.Floor(value * (maximum - minimum + 1));
     }
 
-    /// <summary>按权重取一项：先掷 0..99，再按权重依次扣减，扣成负数的那一项胜出。</summary>
     public static int WeightedIndex(Func<double> random, IReadOnlyList<int> weights)
     {
         var roll = RandomInteger(random, 0, 99);
@@ -162,7 +142,6 @@ public static class CompanionProgression
         return weights.Count;
     }
 
-    /// <summary>不放回地抽一个：抽中的位置用末项补上再弹出。</summary>
     private static T DrawWithoutReplacement<T>(List<T> pool, Func<double> random)
     {
         var index = RandomInteger(random, 0, pool.Count - 1);
@@ -172,10 +151,6 @@ public static class CompanionProgression
         return result;
     }
 
-    /// <summary>
-    /// 掷定一只伙伴：等级在「主角等级 −3 … 主角等级」里取，
-    /// 普通与训练两档按技能位分组抽技能、再按品质抽佣兵团技能，最后掷五维。
-    /// </summary>
     public static GeneratedCompanion Generate(CompanionGenerationRules rules,
         string classId, int? quality, IReadOnlyList<string> fixedSkills, int heroLevel, Func<double> random)
     {
@@ -211,7 +186,6 @@ public static class CompanionProgression
         var caps = new Dictionary<string, int>();
         foreach (var id in selected) caps[id] = rules.Training[id].MaxLevel;
 
-        // 随机扣级：前 fullCount 个不扣，接着 reducedCount 个扣 1，其余扣 2，最低 1 级。
         var fullCount = RandomInteger(random, 4, 7);
         var reducedCount = RandomInteger(random, 2, 6);
         var remaining = new List<string>(selected);
@@ -255,11 +229,6 @@ public static class CompanionProgression
     }
 }
 
-/// <summary>
-/// 佣兵的技能等级：靠角色等级自然成长，不花主角的技能点。
-/// 继承 <see cref="SkillConfiguration"/>，
-/// 只重写「当前等级该有几级」与「写入时只接受成长算出来的值」两条。
-/// </summary>
 public sealed class CompanionSkillProgression : SkillConfiguration
 {
     private readonly Dictionary<string, int> _levels = [];
@@ -272,10 +241,8 @@ public sealed class CompanionSkillProgression : SkillConfiguration
         _training = training;
     }
 
-    /// <summary>这一只伙伴每门技能的最高可成长等级。</summary>
     public Dictionary<string, int> Caps { get; }
 
-    /// <summary>按角色等级重算每门技能的当前等级：达到几个门槛就是几级。</summary>
     public void UpdateLevel(int level)
     {
         _levels.Clear();
@@ -290,7 +257,6 @@ public sealed class CompanionSkillProgression : SkillConfiguration
 
     public Dictionary<string, int> SkillLevels() => new(_levels);
 
-    /// <summary>伙伴的技能等级表按「职业技能表」铺开，数值取当前成长结果。</summary>
     public override SkillLoadout Draft(SkillCatalog catalog, string classId)
     {
         var character = catalog.Class(classId) ?? throw new ArgumentException("职业不存在");
@@ -299,10 +265,6 @@ public sealed class CompanionSkillProgression : SkillConfiguration
         return new SkillLoadout { Levels = levels };
     }
 
-    /// <summary>
-    /// 写入时只接受「成长算出来的那一份」：多给或改了任何一项都拒绝，
-    /// 拒绝时的提示就是「佣兵技能随角色等级成长」。
-    /// </summary>
     public override void Save(SkillCatalog catalog, string classId, SkillLoadout draft)
     {
         var character = catalog.Class(classId);

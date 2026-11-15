@@ -8,7 +8,6 @@ using Inotia4.Domain.Ui;
 
 namespace Inotia4.Ui;
 
-/// <summary>任务页要用的外部依赖。</summary>
 public sealed record QuestPanelContext(
     CampaignContent Campaign,
     QuestBook Book,
@@ -22,12 +21,6 @@ public sealed record QuestPanelContext(
     public string? Asset(string key) => Panels.Asset(key);
 }
 
-/// <summary>
-/// 任务页。版面照：左栏任务组列表、右栏同组进展的详情正文，
-/// 两栏都只画图框不铺底，面板里露出的是黑色遮罩下的世界画面。
-/// 只负责阅读，不改变任务簿里的任何状态；打开任务页时默认选中第一个组并展示详情，
-/// 滚动列表只暂时收起详情，不改变选中项。
-/// </summary>
 public partial class QuestPanel : Control
 {
     private const float DesignWidth = 1024f;
@@ -46,7 +39,6 @@ public partial class QuestPanel : Control
 
     private Control _content = null!;
 
-    /// <summary>顶部页签栏（画在内容块之外），单独一层便于每次重画清掉。</summary>
     private Control _tabs = null!;
 
     private string? _selectedGroup;
@@ -57,10 +49,8 @@ public partial class QuestPanel : Control
 
     private int _detailScroll;
 
-    /// <summary>详情正文是每次重画现排的，留着引用好让滚动列表把它收起。</summary>
     private ScrollContainer? _detail;
 
-    /// <summary>面板开着时每次任务簿变动都重画，但分组只在版本变化时才算。</summary>
     private (int Version, IReadOnlyList<QuestJournalView.Group> Groups)? _groups;
 
     public override void _Ready()
@@ -71,7 +61,6 @@ public partial class QuestPanel : Control
 
         _canvas = new Control { Name = "Canvas", MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_canvas);
-        // 手机横向比 3:2 宽时视口会变宽（stretch/aspect=expand），画布要钉在屏幕中央。
         DesignStage.Center(_canvas);
 
         _tabs = new Control
@@ -109,7 +98,6 @@ public partial class QuestPanel : Control
 
     public bool IsOpen => Visible;
 
-    /// <summary>本页在菜单里的页名。</summary>
     public const string Page = "quests";
 
     public void Open(QuestPanelContext context)
@@ -133,7 +121,6 @@ public partial class QuestPanel : Control
         _groups = null;
     }
 
-    /// <summary>任务页没有弹层，Esc 只负责关页。</summary>
     public bool Escape() => false;
 
     public void Render()
@@ -144,13 +131,11 @@ public partial class QuestPanel : Control
         PanelGfx.Clear(_tabs);
         MenuTabBar.Draw(_tabs, context.StoryAssets, context.Texture, Page, context.ShowPage);
 
-        // 分组按任务簿的版本缓存：任务没变就不重算。
         var groups = _groups?.Version == context.Book.Version
             ? _groups!.Value.Groups
             : QuestJournalView.Groups(context.Campaign, context.Book.ProgressEntries());
         _groups = (context.Book.Version, groups);
 
-        // 打开任务页时默认选中第一个任务组并展示详情。
         if (groups.All(group => group.Definition.Id != _selectedGroup))
         {
             _selectedGroup = groups.FirstOrDefault()?.Definition.Id;
@@ -158,8 +143,6 @@ public partial class QuestPanel : Control
             _detailScroll = 0;
         }
 
-        // 任务页两栏只描边框、不填底色（底下的黑色遮罩与世界画面照样透出来），
-        // 反汇编里这两处也只调了画边框的那一个函数。
         PanelGfx.Border(context.Texture, context.Asset,
             QuestLayouts.ListFrameX, QuestLayouts.ListFrameY,
             QuestLayouts.ListFrameWidth, QuestLayouts.ListFrameHeight, _content);
@@ -214,7 +197,6 @@ public partial class QuestPanel : Control
                     QuestLayouts.MainIconX, QuestLayouts.MainIconY,
                     QuestLayouts.MainIconWidth, QuestLayouts.MainIconHeight, row);
 
-            // 标题的可用宽度给右缘的「可交付」角标让位：ready 时窄一截。
             var titleX = main ? 70f : 10f;
             var titleWidth = group.Ready
                 ? (main ? 381f : 441f)
@@ -229,13 +211,11 @@ public partial class QuestPanel : Control
                     QuestLayouts.ReadyIconWidth, QuestLayouts.ReadyIconHeight, row);
         }
 
-        // 内容尺寸要等这一帧布完才算出来，直接写 ScrollVertical 会被夹成 0；用 SetDeferred 推到帧末。
         scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, _listScroll);
         scroll.GetVScrollBar().ValueChanged += value =>
         {
             if ((int)value == _listScroll) return;
             _listScroll = (int)value;
-            // 滚动列表只暂时收起详情，不改变选中项，也不整页重画。
             _detailVisible = false;
             if (_detail is { }) _detail.Visible = false;
         };
@@ -279,7 +259,6 @@ public partial class QuestPanel : Control
         };
         _detail.AddChild(content);
 
-        // 逐行画色段：run.x 是该段起点的测量偏移。
         for (var index = 0; index < lines.Count; index += 1)
         {
             var line = lines[index];
@@ -306,7 +285,6 @@ public partial class QuestPanel : Control
         context.Changed?.Invoke();
     }
 
-    /// <summary>按住时的叠层：原图 quest-row-pressed，按下时叠在行底上。</summary>
     private static void AddPressedLayer(Button button, QuestPanelContext context,
         float x, float y, float width, float height)
     {

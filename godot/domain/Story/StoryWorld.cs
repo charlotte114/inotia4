@@ -6,13 +6,6 @@ using Inotia4.Domain.Content;
 
 namespace Inotia4.Domain.Story;
 
-/// <summary>
-/// 剧情世界命令：一条命令一个类型，
-///
-/// 只有被剧情登记过的物件才在这张表里；地图静态摆放不在表内。
-/// <see cref="Authority"/> 与 <see cref="MapVisit"/> 决定它算不算「这张图上的正式副本」、
-/// 还是「只为这一次访问摆出来的过场副本」。
-/// </summary>
 public sealed record StoryEntityState
 {
     public required string Id { get; init; }
@@ -23,10 +16,8 @@ public sealed record StoryEntityState
 
     public string? CharacterId { get; init; }
 
-    /// <summary><c>registered</c> / <c>npc</c> / <c>story</c> / <c>static</c>。</summary>
     public string? Authority { get; init; }
 
-    /// <summary>只活到这一号访问：换图（<see cref="StoryWorldState.Visit"/> 变化）就作废。</summary>
     public int? MapVisit { get; init; }
 
     public float? X { get; init; }
@@ -41,13 +32,8 @@ public sealed record StoryEntityState
 
     public string? Hint { get; init; }
 
-    /// <summary>
-    
-    /// 商人判定要用它：有 objective 的摊位先走交互，不开店。
-    /// </summary>
     public string? Objective { get; init; }
 }
-
 
 public sealed record StoryEncounterSpawn
 {
@@ -59,7 +45,6 @@ public sealed record StoryEncounterSpawn
 
     public float Y { get; init; }
 }
-
 
 public sealed record StoryEncounter
 {
@@ -76,7 +61,6 @@ public sealed record StoryEncounter
     public List<StoryEncounterSpawn> Spawns { get; init; } = [];
 }
 
-
 public sealed record StoryLocation
 {
     public required string Map { get; init; }
@@ -88,7 +72,6 @@ public sealed record StoryLocation
     public string Facing { get; init; } = "south";
 }
 
-
 public sealed record StoryEnemyRemoval
 {
     public required string EnemyId { get; init; }
@@ -97,7 +80,6 @@ public sealed record StoryEnemyRemoval
 
     public bool All { get; init; }
 }
-
 
 public sealed record StoryEnemyLocation
 {
@@ -111,13 +93,10 @@ public sealed record StoryEnemyLocation
 
     public float Y { get; init; }
 
-    /// <summary>只在某一号访问里存在；<c>null</c> 表示一直存在。</summary>
     public int? MapVisit { get; init; }
 
-    /// <summary>只可能是 <c>false</c>：不刷新。</summary>
     public bool? Respawn { get; init; }
 }
-
 
 public sealed record StoryPartyBuff
 {
@@ -126,13 +105,6 @@ public sealed record StoryPartyBuff
     public int Strength { get; init; }
 }
 
-/// <summary>
-
-///
-
-/// 这里用同内容的字典——顺序对玩法没有意义，字典也省掉「重复键」那条校验。
-/// 字段名与原版一致，方便对照存档。
-/// </summary>
 public sealed class StoryWorldSnapshot
 {
     public List<StoryEntityState> Entities { get; set; } = [];
@@ -158,15 +130,10 @@ public sealed class StoryWorldSnapshot
     public List<StoryPartyBuff>? PartyBuffs { get; set; }
 }
 
-/// <summary>
-
-/// <see cref="StoryWorldState.Apply"/> 按类型分发。
-/// </summary>
 public abstract record StoryWorldCommand;
 
 public sealed record RemoveEnemyCommand(string EnemyId, string? Map, bool All) : StoryWorldCommand;
 
-/// <summary><c>enemy-location</c>：把敌人摆到某图某点；<see cref="Location"/> 为 <c>null</c> 表示撤销。</summary>
 public sealed record EnemyLocationCommand(
     string EnemyId, StoryLocation? Location, bool VisitScope = false, bool NoRespawn = false)
     : StoryWorldCommand;
@@ -175,16 +142,11 @@ public sealed record ActorAppearanceCommand(string Actor, string Appearance) : S
 
 public sealed record PartyBuffCommand(string Buff, int Strength) : StoryWorldCommand;
 
-/// <summary>
-/// <c>place</c>：把一个物件摆到某图某点。<see cref="MapFromStage"/> 表示地图取舞台当前那张
-
-/// </summary>
 public sealed record PlaceCommand(
     StoryEntityState Entity, bool VisitScope = false, bool MapFromStage = false) : StoryWorldCommand;
 
 public sealed record RemoveCharacterCommand(string CharacterId, string Map, bool All) : StoryWorldCommand;
 
-/// <summary><c>show</c>／<c>hide</c>／<c>remove</c>：按物件 id 改可见性或撤下。</summary>
 public sealed record ToggleEntityCommand(string Kind, string Id) : StoryWorldCommand;
 
 public sealed record ActorVisibilityCommand(string Map, string Actor, string? CharacterId, bool Visible)
@@ -204,16 +166,6 @@ public sealed record EncounterCommand(StoryEncounter Encounter) : StoryWorldComm
 
 public sealed record EncounterResultCommand(string Id, string Result) : StoryWorldCommand;
 
-/// <summary>
-
-///
-/// - <c>registered</c>：剧情位置登记，代表这个角色在这张图上的正式副本；
-/// - <c>npc</c>：任务摆放的普通 NPC；
-/// - <c>story</c>：演出临时创建或迁移到别处的过场实例；
-/// - <c>static</c>：地图自带对象。
-///
-/// 旧内容没有写这个字段；读取时按 id 前缀解码一次。
-/// </summary>
 public static class PlacementAuthority
 {
     public const string Registered = "registered";
@@ -241,8 +193,6 @@ public static class PlacementAuthority
     }
 }
 
-/// <summary>
-
 ///
 /// 它记的是「剧情把世界改成了什么样」：谁被摆到哪、谁被撤下、哪些敌人禁用或换位、
 /// 出口开关、旗标与选择、队伍状态、遭遇战进度、当前转场落点。场景每次进图都从这份状态
@@ -264,26 +214,19 @@ public sealed class StoryWorldState
 
     private int _revision;
 
-    
     public IReadOnlyList<StoryEnemyRemoval> PendingEnemyRemovals => _enemyRemovals.ToArray();
 
-    
     public void ConsumeEnemyRemovals() => _enemyRemovals = [];
 
-    /// <summary>每次剧情世界变化递增；只读投影可以据此复用上一次的结果。</summary>
     public int Revision => _revision;
 
-    
     public IReadOnlyList<StoryEnemyLocation> EnemySpawns(string map) =>
         _enemyLocations.Values.Where(value => value.Map == map).ToArray();
 
-    /// <summary>剧情给某个角色换的外观（<c>actor-appearance</c>）；没换过就是它自己。</summary>
     public string ActorAppearance(string actor) => _appearances.GetValueOrDefault(actor) ?? actor;
 
-    
     public IReadOnlyList<StoryPartyBuff> PendingPartyBuffs => _partyBuffs.ToArray();
 
-    
     public void ConsumePartyBuffs(int count)
     {
         if (count <= 0) return;
@@ -292,7 +235,6 @@ public sealed class StoryWorldState
 
     public StoryLocation? CurrentLocation => _location;
 
-    /// <summary>第几次转场到「另一张图」。只活一次访问的物件与敌人按它作废。</summary>
     public int Visit => _mapVisit;
 
     public bool HasFlag(string id) => _flags.Contains(id);
@@ -301,10 +243,8 @@ public sealed class StoryWorldState
 
     public string? Choice(string id) => _choices.GetValueOrDefault(id);
 
-    /// <summary>选择快照：只复制 choices，避免观察者每次拿都要深拷整个世界。</summary>
     public Dictionary<string, string> ChoiceValues() => new(_choices);
 
-    /// <summary>遭遇状态快照：观察只需要 id、状态与定义 id。</summary>
     public Dictionary<string, (string Status, string? DefinitionId)> EncounterStatuses() =>
         _encounters.ToDictionary(pair => pair.Key, pair => (pair.Value.Status, pair.Value.DefinitionId));
 
@@ -313,25 +253,20 @@ public sealed class StoryWorldState
     public StoryEncounter? Encounter(string id) =>
         _encounters.TryGetValue(id, out var encounter) ? CloneEncounter(encounter) : null;
 
-    /// <summary>正在进行（<c>active</c>）的遭遇战。</summary>
     public IReadOnlyList<StoryEncounter> ActiveEncounters =>
         _encounters.Values.Where(encounter => encounter.Status == "active").Select(CloneEncounter).ToArray();
 
-    
     public static string StoryExitId(string map, MapExit exit) =>
         !string.IsNullOrEmpty(exit.Id)
             ? exit.Id!
             : $"{map}:{exit.Destination}:{exit.X:0.#}:{exit.Y:0.#}:{exit.Width:0.#}:{exit.Height:0.#}";
 
-    /// <summary>出口是否开着（没被剧情关掉过就是开的）。</summary>
     public bool ExitEnabled(string map, MapExit exit) =>
         _exits.GetValueOrDefault(StoryExitId(map, exit), true);
 
-    /// <summary>某图某角色是否在场（<c>remove-character</c>／<c>actor-visibility</c> 写这两条标记）。</summary>
     public bool ActorVisible(string map, string actor, string? characterId) =>
         !_flags.Contains(AbsentActorKey(map, characterId ?? actor));
 
-    /// <summary>某图某敌人是否可用（<c>enemy-availability</c> 写这条标记）。</summary>
     public bool EnemyAvailable(string map, string enemyId) =>
         !_flags.Contains(AbsentEnemyKey(map, enemyId));
 
@@ -341,13 +276,6 @@ public sealed class StoryWorldState
     private static string AbsentEnemyKey(string map, string enemyId) =>
         $"{{\"absent-enemy\",\"{map}\",\"{enemyId}\"}}";
 
-    /// <summary>
-    
-    ///
-    /// 两步：先按登记副本顶掉静态副本并套用剧情覆盖（位置、可见性、撤下），
-    /// 再把「只存在于剧情里」的物件补进来。<paramref name="definitions"/> 是剧情摆放的定义表，
-    /// 给那些地图上本来没有、只在剧情里出现的人物提供外观与碰撞盒。
-    /// </summary>
     public List<MapEntity> ProjectEntities(
         string map, IReadOnlyList<MapEntity> baseEntities,
         IReadOnlyList<MapEntity>? definitions = null, int? visit = null)
@@ -402,7 +330,6 @@ public sealed class StoryWorldState
         return projected.Values.ToList();
     }
 
-    
     public bool Visible(string id, int? visit = null)
     {
         visit ??= _mapVisit;
@@ -411,13 +338,8 @@ public sealed class StoryWorldState
         return value?.Removed != true && value?.Visible != false;
     }
 
-    /// <summary>这个物件是不是剧情在世界里登记过的实例（而不是地图静态摆放）。</summary>
     public bool IsPlaced(string id) => _entities.ContainsKey(id);
 
-    /// <summary>
-    /// 套用一条剧情世界命令。原版在这里抛错的地方照旧抛——一段剧情把世界改坏，
-    /// 宁可当场停下来，也不要把错误状态写进存档。
-    /// </summary>
     public void Apply(StoryWorldCommand command)
     {
         _revision += 1;
@@ -444,7 +366,6 @@ public sealed class StoryWorldState
                         Map = location.Map,
                         X = location.X,
                         Y = location.Y,
-                        // 只活一次访问的落点：落到别的图就记成下一号访问。
                         MapVisit = locate.VisitScope
                             ? _mapVisit + (location.Map != _location?.Map ? 1 : 0)
                             : null,
@@ -476,8 +397,6 @@ public sealed class StoryWorldState
                     !float.IsFinite(entity.X.Value) || !float.IsFinite(entity.Y.Value))
                     throw new InvalidOperationException("剧情角色位置无效");
 
-                // 位置登记是这个角色在这张图上的最终摆放：同一角色先前的过场实例只是摆位过程，
-                // 留在世界里会和登记副本重叠成两个同名 NPC。旧存档里的重复实例由投影再挡一层。
                 if (PlacementAuthority.Of(entity) == PlacementAuthority.Registered &&
                     !string.IsNullOrEmpty(entity.CharacterId))
                 {
@@ -510,8 +429,6 @@ public sealed class StoryWorldState
                     Objective = entity.Objective ?? previous?.Objective,
                 };
 
-                // 任何可见登记都会把角色明确摆出来，撤销这张图上「角色不在场」的旧标记：
-                // 事件常先 remove-character 再在后面的节点里重新登记（event-162 → event-163 的波西娅）。
                 if (entity.Visible != false && !string.IsNullOrEmpty(entity.CharacterId))
                     _flags.Remove(AbsentActorKey(entity.Map!, entity.CharacterId!));
                 return;
@@ -535,9 +452,6 @@ public sealed class StoryWorldState
                     if (!remove.All && !registered) break;
                 }
 
-                // 地图静态摆放不在表里。只要本图这个角色已经没有任何可见的剧情实例，
-                // 就记「本图缺少该角色」：进图投影会同时隐藏静态副本。
-                // 只在还有剧情实例留下时不记，避免 all:false 误伤同图的其他副本。
                 if (!string.IsNullOrEmpty(remove.CharacterId))
                 {
                     var remaining = _entities.Values.Any(entity =>
@@ -600,7 +514,6 @@ public sealed class StoryWorldState
 
                 if (_location?.Map != destination.Map) _mapVisit += 1;
 
-                // 过场物件与临时敌人只活一次访问：换了图就作废。
                 foreach (var (id, entity) in _entities.ToArray())
                     if (entity.MapVisit is not null && entity.MapVisit != _mapVisit)
                         _entities.Remove(id);
@@ -648,7 +561,6 @@ public sealed class StoryWorldState
         else _flags.Add(key);
     }
 
-    /// <summary>把剧情覆盖套到一条静态摆放上（只覆盖写明的字段）。</summary>
     private static MapEntity Merge(MapEntity entity, StoryEntityState? over)
     {
         if (over is null) return entity;
@@ -673,7 +585,6 @@ public sealed class StoryWorldState
         };
     }
 
-    /// <summary>把一条只存在于剧情里的物件变成地图人物：定义给外观／翻转，物件给位置。</summary>
     private static MapEntity MergeFromDefinition(MapEntity? definition, StoryEntityState entity) => new()
     {
         Id = entity.Id,
@@ -707,10 +618,6 @@ public sealed class StoryWorldState
         PartyBuffs = _partyBuffs.ToList(),
     };
 
-    /// <summary>
-    
-    /// 不把半份世界状态装进会话。
-    /// </summary>
     public static StoryWorldSnapshot PrepareRestore(StoryWorldSnapshot state)
     {
         var result = new StoryWorldSnapshot

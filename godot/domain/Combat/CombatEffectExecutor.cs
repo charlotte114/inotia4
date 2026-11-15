@@ -2,27 +2,15 @@ using Inotia4.Domain.World;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>一个角色当前的资源三件套。</summary>
 public readonly record struct Vitals(int Health, int Mana, int MaxMana);
 
-/// <summary>
-/// 一次命中的表现：用哪套特效风格，以及这一下要不要出声。
-/// </summary>
 public readonly record struct HitPresentation(string Style, bool Sound);
 
-/// <summary>
-/// 一份「已学被动」能给出的反应增益：键、档位优先级与增益效果。
-/// 反应结算在 <see cref="SkillReactions"/>；这里是它在内容里被引用的形状。
-/// </summary>
 public sealed record SkillReactionBuff(
     [property: System.Text.Json.Serialization.JsonPropertyName("key")] string Key,
     [property: System.Text.Json.Serialization.JsonPropertyName("rankPriority")] int RankPriority,
     [property: System.Text.Json.Serialization.JsonPropertyName("effect")] BattleBuffEffect Effect);
 
-/// <summary>
-/// 单元效果解释器要用的宿主：读状态、读属性、提交资源变化与世界生命周期。
-/// 资源与世界生命周期经这里提交，公式留在解释器里。
-/// </summary>
 public interface ICombatEffectPort
 {
     CombatConditions Conditions { get; }
@@ -31,33 +19,26 @@ public interface ICombatEffectPort
 
     double Random();
 
-    /// <summary>包一层「同一次结算」的作用域：实现方可以在里面暂停推送或合并通知。</summary>
     T Run<T>(Func<T> work);
 
-    /// <summary>该角色是否还在场（目标离场直接跳过，施法者离场算失败）。</summary>
     bool Available(string id);
 
-    /// <summary>同阵营判定；用阵营判断敌对，而不是逐个比较队伍编号。</summary>
     bool PartySide(string id);
 
-    /// <summary>命中结算用的战斗视图；没有这个角色时返回 <c>null</c>。</summary>
     Fighter? Fighter(string id);
 
     Vec2? Position(string id);
 
     Vitals? Vitals(string id);
 
-    /// <summary>读取一条属性的当前值（含被动、增益与临时修正）。</summary>
     int Attribute(string id, string key);
 
-    /// <summary>数值单元的来源属性从谁身上读：召唤物的私有命令读主人。</summary>
     string ValueSourceId(string id, ICombatUnit unit);
 
     PreparedDamage? Prepare(SkillUnitHit hit);
 
     bool ApplyBuff(string id, string buffId, int strength, BattleBuffEffect effect, string sourceId);
 
-    /// <summary>状态请求里除 <c>kind</c> 与命中门槛之外的部分，由宿主按角色装备与被动填。</summary>
     StateApplicationRequest StateRequest(string sourceId, string targetId, string state);
 
     void StateAccepted(string targetId, string state);
@@ -74,24 +55,17 @@ public interface ICombatEffectPort
 
     SkillReactionBuff? LearnedBuff(string id, string key);
 
-    /// <summary>背后攻击加成（千分率），物理单元用。</summary>
     int RearBonus(string sourceId, string targetId);
 
     void Reactions(SkillUnitHit hit, HitResult result, string kind, Vec2? position);
 
-    /// <summary>一次命中的提交点：扣血、仇恨记账、死亡结算都在宿主里。</summary>
     void Hit(SkillUnitHit hit, HitResult result, HitPresentation presentation);
 
     void DropMana(string id, int damage, Vec2? position, string? kind);
 
-    /// <summary>只画命中提示、不结算（免疫或无敌挡下来的那一下）。</summary>
     void ShowHit(SkillUnitHit hit, HitResult result, HitPresentation presentation);
 }
 
-/// <summary>
-/// 单元效果解释器：一个技能动作里的每个单元按自己的类型分流结算。
-/// 十二种单元各走一条分支；资源与世界生命周期经语义接口提交，公式独立于场景。
-/// </summary>
 public sealed class CombatEffectExecutor(ICombatEffectPort port)
 {
     public SkillUnitOutcome Execute(SkillUnitHit hit)
@@ -111,8 +85,6 @@ public sealed class CombatEffectExecutor(ICombatEffectPort port)
 
             var presentation = new HitPresentation(hit.Skill.Action.HitEffectStyle ?? "weapon", true);
 
-            // 敌对单元有一道整单元的门槛：目标处在收不到伤害的状态时，整单元在这里就失败，
-            // 带伤害的那几种还会先画一次 0 点命中提示，让玩家看见「打下去了但没进血」。
             var hostile = p.PartySide(hit.CasterId) != p.PartySide(hit.TargetId);
             var damaging = unit.Effect is "physical" or "magic";
             if (hostile && !p.Conditions.CanReceiveDamage(hit.TargetId))
@@ -213,7 +185,6 @@ public sealed class CombatEffectExecutor(ICombatEffectPort port)
 
                 case NumericUnit { Effect: "drain" }:
                 {
-                    // GM 调试无敌期间目标 MP 不被吸走，施法者也不因此获得 MP。
                     if (!p.Conditions.LosesMana(hit.TargetId)) return SkillUnitOutcome.Success;
                     var caster = p.Vitals(hit.CasterId);
                     if (caster is { } own)
@@ -280,13 +251,11 @@ public sealed class CombatEffectExecutor(ICombatEffectPort port)
                 }
 
                 default:
-                    // visual 以及任何没有额外参数的单元：只表示「这里发生了」。
                     return SkillUnitOutcome.Success;
             }
         });
     }
 
-    /// <summary>等级对应到档位下标：越界钳到两端，没有档位的单元恒为 0。</summary>
     private static int RankOf(ICombatUnit unit, int level)
     {
         var count = unit switch

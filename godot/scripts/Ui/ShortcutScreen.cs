@@ -8,16 +8,8 @@ using Inotia4.Domain.Ui;
 
 namespace Inotia4.Ui;
 
-/// <summary>
-/// 正在登记的对象与当前组：登记的是技能还是物品、它的 id、以及现在停在第几组。
-/// 进这一屏时页码固定归零，换组钮只改这里的页码，不动角色配置。
-/// </summary>
 public readonly record struct ShortcutEdit(string Kind, string Id, int Page);
 
-/// <summary>
-/// 登记屏要读的东西：快捷栏本体（技能与物品共用十二格）、技能目录（技能图标）、
-/// 菜单素材（左上角关闭钮）与操作区皮肤（圆槽）。物品图标走 <see cref="Bag.Catalog"/>。
-/// </summary>
 public sealed record ShortcutScreenContext(
     ShortcutBar Bar,
     SkillCatalog Skills,
@@ -40,15 +32,12 @@ public sealed record ShortcutScreenContext(
 /// </summary>
 public static class ShortcutScreen
 {
-    /// <summary>这一屏顶部的提示语，写死在代码里，不在内容表里。</summary>
     public const string Prompt = "请选择要设置的快捷键。";
 
-    /// <summary>技能图标 75×75，物品内图小一圈（物品在消耗品位上就是 64×64）。</summary>
     public const float SlotIconSize = 75f;
 
     public const float ItemIconSize = 64f;
 
-    /// <summary>圆槽的命中矩形 80×80，阴影与外圈是 94×94（中心对齐，各向外 7 像素）。</summary>
     public const float SlotHitSize = 80f;
 
     /// <summary>
@@ -66,10 +55,8 @@ public static class ShortcutScreen
         Vector2 ToDesign((float X, float Y) point) =>
             new((point.X - offset.X) / safeScale, (point.Y - offset.Y) / safeScale);
 
-        // 顶部提示：白字，横向居中，纵向落在 110 的位置。
         PanelGfx.Centered(Prompt, 0f, 110f, viewport.X / safeScale, 26, Colors.White, screen);
 
-        // 六个圆槽：输入矩形 80×80，阴影与外圈是游戏 HUD 那两张 94×94（中心对齐），按下态叠加混合。
         var slots = context.Bar.Page(edit.Page);
         for (var slot = 0; slot < ShortcutLayout.SlotCount; slot += 1)
         {
@@ -80,13 +67,11 @@ public static class ShortcutScreen
             SlotFace(context, hit, slots[slot], SlotHitSize);
         }
 
-        // 换组钮：75×75，一按就把整组快捷位换成下一组（原版是 <c>UIShortcutMenu_ButtonScrollExe</c>）。
         var swapPoint = ToDesign(ControlLayouts.SwapPoint(viewport.X, viewport.Y));
         var swapHit = PanelGfx.Hit(swapPoint.X - 37.5f, swapPoint.Y - 37.5f, 75f, 75f, swap, screen);
         PanelGfx.Image(context.Texture, context.Skin("swap"), 0f, 0f, 75f, 75f, swapHit);
         AddPressedLayer(swapHit, context, "swap-pressed", 0f, 0f, 75f, 75f);
 
-        // 待登记的对象：画在一个单独的圆框里，位置见 ControlLayouts.PendingPoint。
         var pending = ToDesign(ControlLayouts.PendingPoint(viewport.X, viewport.Y));
         PanelGfx.Image(context.Texture, context.Skin("slot-shadow"),
             pending.X - 47f, pending.Y - 47f, 94f, 94f, screen);
@@ -104,16 +89,13 @@ public static class ShortcutScreen
         AddPressedLayer(back, context, "close-pressed", 0f, 0f, 67f, 67f);
     }
 
-    /// <summary>技能图标比物品大一圈：物品内图在消耗品位上是 64×64。</summary>
     public static float IconSize(string kind) => kind == ShortcutEntry.ItemKind ? ItemIconSize : SlotIconSize;
 
-    /// <summary>技能图标读技能目录，物品图标读背包的物品表。</summary>
     public static string? Icon(ShortcutScreenContext context, string kind, string id) =>
         kind == ShortcutEntry.SkillKind
             ? context.Skills.Skills.GetValueOrDefault(id)?.Icon
             : context.Bar.Bag.Catalog.Items.GetValueOrDefault(id)?.Icon;
 
-    /// <summary>一格圆槽：阴影、外圈，有内容再叠内图（技能 75、物品 64，都在 80 的命中框里居中）。</summary>
     private static void SlotFace(ShortcutScreenContext context, Control parent, ShortcutEntry? entry, float hitSize)
     {
         PanelGfx.Image(context.Texture, context.Skin("slot-shadow"), -7f, -7f, 94f, 94f, parent);
@@ -126,7 +108,6 @@ public static class ShortcutScreen
         PanelGfx.Image(context.Texture, icon, inset, inset, size, size, parent);
     }
 
-    /// <summary>按下叠层：走叠加混合，平时藏着，按下时亮出来。</summary>
     private static void AddPressedLayer(Button button, ShortcutScreenContext context, string key,
         float x, float y, float width, float height)
     {

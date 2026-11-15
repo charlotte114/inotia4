@@ -7,17 +7,10 @@ using Inotia4.Domain.Character;
 
 namespace Inotia4.Domain;
 
-/// <summary>
-/// 地面掉落库：掉落按图索引、每图 64 件封顶
-/// 淘汰最旧、飞行状态按帧推进、附近 12px 拾取与剧情接管前的全拾。
-/// 存档快照随 <c>SessionState.GroundLoot</c> 走，跨切图与重启保留。
-/// </summary>
 public sealed class GroundLootStore
 {
-    /// <summary>每张地图保留的地面掉落上限；超出时先清最早生成的。</summary>
     private const int MaxGroundDropsPerMap = 64;
 
-    /// <summary>拾取判定以脚点为中心的半格范围。</summary>
     private const int GroundPickupRadiusPx = 12;
 
     public sealed record GroundFlight(float X, float Y, int Direction, int RemainingMs, int DurationMs);
@@ -26,16 +19,13 @@ public sealed class GroundLootStore
         string Id, string Map, float X, float Y, Drops.DropReward Reward,
         long? CreatedAtMs = null, GroundFlight? Flight = null);
 
-    /// <summary>存档快照：下一件掉落的编号加现有掉落清单；奖励的 kind 判别由转换器处理。</summary>
     public sealed record GroundLootState(int NextId, IReadOnlyList<GroundDrop> Drops);
 
     private int _nextId;
     private readonly Dictionary<string, GroundDrop> _drops = new();
 
-    /// <summary>每张地图的掉落 id，按插入序排列——淘汰最旧时靠这个顺序。</summary>
     private readonly Dictionary<string, List<string>> _byMap = new();
 
-    /// <summary>掉落内容/飞行状态的版本号；界面只在它变化时重建，避免每帧克隆整张表。</summary>
     public int Revision { get; private set; }
 
     public GroundLootState CaptureState() => new(_nextId, _drops.Values.Select(Clone).ToList());
@@ -72,7 +62,6 @@ public sealed class GroundLootStore
         return added;
     }
 
-    /// <summary>队伍掉落共用一张背包，但地面总量仍要封顶：每图最多 64 件，超出淘汰最旧的。</summary>
     private void Prune(string map)
     {
         var onMap = OnMap(map);
@@ -145,11 +134,6 @@ public sealed class GroundLootStore
 
     public IReadOnlyList<GroundDrop> ForMap(string map) => OnMap(map).Select(Clone).ToList();
 
-    /// <summary>
-    /// 附近 12px 内的落地掉落：只有一张共享背包，谁走过来都能拾取。
-    /// <paramref name="reject"/> 收到没能收下的掉落（回调返回 false，东西留在地上），
-    /// 界面用它把「捡不起来」的也摆出来。
-    /// </summary>
     public IReadOnlyList<GroundDrop> CollectNearby(string map, float x, float y,
         Func<Drops.DropReward, bool> collect, Action<GroundDrop>? reject = null)
     {
@@ -168,10 +152,6 @@ public sealed class GroundLootStore
         return taken;
     }
 
-    /// <summary>
-    /// 剧情接管前自动拾取本图全部地面掉落：包括飞行中的魔法宝石和尚未走到的物品。
-    /// 回调返回 false 时保留该掉落（例如背包拒收或没有可结算的战斗资源）。
-    /// </summary>
     public IReadOnlyList<GroundDrop> CollectAll(string map, Func<Drops.DropReward, bool> collect)
     {
         var taken = new List<GroundDrop>();
@@ -189,7 +169,6 @@ public sealed class GroundLootStore
 
     private static GroundDrop Clone(GroundDrop drop) => drop with { Reward = CloneReward(drop.Reward) };
 
-    /// <summary>快照要深拷贝：实例与品级快照都是独立一份，改副本不动到地面。</summary>
     private static Drops.DropReward CloneReward(Drops.DropReward reward) => reward switch
     {
         Drops.DropReward.ItemDrop item => item with { Instance = item.Instance?.DeepClone() },
@@ -197,10 +176,6 @@ public sealed class GroundLootStore
     };
 }
 
-/// <summary>
-/// <see cref="Drops.DropReward"/> 的 JSON 转换器：存档里的形状——
-/// 物品是 <c>{kind:"item", item, quantity, instance?, roll?}</c>，金币是 <c>{kind:"money", amount}</c>。
-/// </summary>
 public sealed class DropRewardConverter : JsonConverter<Drops.DropReward>
 {
     public override Drops.DropReward Read(ref Utf8JsonReader reader, Type typeToConvert,

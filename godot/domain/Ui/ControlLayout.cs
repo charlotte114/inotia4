@@ -3,13 +3,8 @@ using System.Text.Json;
 
 namespace Inotia4.Domain.Ui;
 
-/// <summary>
-/// 操作区的默认键位：六个快捷位、换人钮与登记屏的目标位置都相对普攻按钮中心给出，
-/// 再按操作区缩放换算成屏幕坐标。
-/// </summary>
 public static class ControlLayouts
 {
-    /// <summary>六个快捷位的中心相对普攻按钮的偏移（按操作区缩放）。</summary>
     public static readonly (float X, float Y)[] ShortcutOffsets =
     [
         (-342f, 33f), (-242f, 33f), (-142f, 33f),
@@ -18,19 +13,15 @@ public static class ControlLayouts
 
     public static readonly (float X, float Y) SwapOffset = (42f, -210f);
 
-    /// <summary>登记屏里「待登记对象」相对普攻按钮中心的偏移。</summary>
     public static readonly (float X, float Y) PendingOffset = (-382f, -183f);
 
-    /// <summary>普攻按钮的命中尺寸（缩放前）。</summary>
     public const float AttackWidth = 159f;
 
     public const float AttackHeight = 160f;
 
-    /// <summary>操作区缩放：按 960×640 的安全区等比铺开。</summary>
     public static float ActionScale(float width, float height) =>
         Math.Min(width / 960f, height / 640f);
 
-    /// <summary>普攻按钮中心：右下角内缩 104×80（按操作区缩放）。</summary>
     public static (float X, float Y) AttackPoint(float width, float height)
     {
         var scale = ActionScale(width, height);
@@ -52,7 +43,6 @@ public static class ControlLayouts
         return (attack.X + SwapOffset.X * scale, attack.Y + SwapOffset.Y * scale);
     }
 
-    /// <summary>待登记对象的中心：普攻中心先除以缩放回到设计坐标，再加偏移（偏移是设计坐标下的量）。</summary>
     public static (float X, float Y) PendingPoint(float width, float height)
     {
         var scale = ActionScale(width, height);
@@ -61,7 +51,6 @@ public static class ControlLayouts
     }
 }
 
-/// <summary>可改动键位的 id 共九个；move 是虚拟摇杆，其余是普攻、六个快捷位与换人钮。</summary>
 public static class ControlIds
 {
     public static readonly string[] All =
@@ -75,14 +64,12 @@ public sealed record ControlViewport(
     float Width, float Height,
     float InsetLeft, float InsetRight, float InsetTop, float InsetBottom)
 {
-    /// <summary>安全区矩形：视口扣掉四边内缩。</summary>
     public (float Left, float Top, float Width, float Height) Safe => (
         InsetLeft, InsetTop,
         Math.Max(1f, Width - InsetLeft - InsetRight),
         Math.Max(1f, Height - InsetTop - InsetBottom));
 }
 
-/// <summary>一枚控件算出来的落点：中心点、缩放与缩放后的宽高。</summary>
 public sealed record ControlPlacement(float X, float Y, float Scale, float Width, float Height);
 
 /// <summary>
@@ -102,7 +89,6 @@ public static class ControlLayoutResolver
         var fit = sizeScale > 0f && float.IsFinite(sizeScale) ? sizeScale : 1f;
         var layoutScale = Math.Min(safeWidth / 960f, safeHeight / 640f);
         var moveLayoutScale = Math.Min(viewport.Width / 960f, viewport.Height / 640f);
-        // 间距与尺寸同比例放大：只放大图形不放大间距的话，六格会互相压住。
         var actionScale = layoutScale * fit;
         var moveScale = moveLayoutScale * fit;
         var attackX = viewport.Width - viewport.InsetRight - 104f * layoutScale;
@@ -114,8 +100,6 @@ public static class ControlLayoutResolver
                 overrides is not null && overrides.TryGetValue(id, out var point) ? point : null;
             var (px, py) = custom is { } over
                 ? Fit(viewport, left + over.X * safeWidth, top + over.Y * safeHeight, width * scale, height * scale)
-                // 默认落点也过一道 Fit：按键调大后底盘会超出屏幕，
-                // 贴边的那几枚要按放大后的尺寸往里收一点（100% 时本来就贴边，这道是恒等）。
                 : Fit(viewport, x, y, width * scale, height * scale);
             return new ControlPlacement(px, py, scale, width * scale, height * scale);
         }
@@ -140,7 +124,6 @@ public static class ControlLayoutResolver
         return result;
     }
 
-    /// <summary>把点限制在安全区内、图片完整不出去：先按半个宽高算可用范围，再夹住中心点。</summary>
     private static (float X, float Y) Fit(ControlViewport viewport, float x, float y, float width, float height)
     {
         var (left, top, safeWidth, safeHeight) = viewport.Safe;
@@ -151,7 +134,6 @@ public static class ControlLayoutResolver
             Math.Max(top + halfY, Math.Min(top + safeHeight - halfY, y)));
     }
 
-    /// <summary>拖动点先限制在安全区，再换算成 0–1 的相对坐标，换了屏幕尺寸也能落回原位。</summary>
     public static (float X, float Y) Normalize(ControlViewport viewport, string id, float x, float y,
         IReadOnlyDictionary<string, (float X, float Y)>? overrides = null, float sizeScale = 1f)
     {
@@ -162,17 +144,10 @@ public static class ControlLayoutResolver
     }
 }
 
-/// <summary>
-/// 玩家拖过的键位：存安全区里的 0–1 坐标，
-/// 格式版本不符或点位非法时整份弃用。存储通过端口注入——
-/// 应用层接 <c>user://</c> 文件，测试里接内存字典。
-/// </summary>
 public sealed class ControlLayoutPreferences
 {
-    /// <summary>存储格式版本；读到的版本对不上就整份弃用。</summary>
     private const int Format = 1;
 
-    /// <summary>按键大小（整体缩放）的档位范围与步进：70%–140%，每按一次 ±10%。</summary>
     public const float MinSizeScale = 0.7f;
 
     public const float MaxSizeScale = 1.4f;
@@ -199,10 +174,8 @@ public sealed class ControlLayoutPreferences
 
     public IReadOnlyDictionary<string, (float X, float Y)> Snapshot => _positions;
 
-    /// <summary>按键大小倍数：1＝默认，所有控件与间距同比例缩放。</summary>
     public float SizeScale => _sizeScale;
 
-    /// <summary>改一个键位的位置；id 不认识、坐标不是有限数或不在 0–1 内就忽略。</summary>
     public void Set(string id, float x, float y)
     {
         if (Array.IndexOf(ControlIds.All, id) < 0) return;
@@ -226,7 +199,6 @@ public sealed class ControlLayoutPreferences
         Save();
     }
 
-    /// <summary>按一档改大小（编辑器里的 ± 按钮）。</summary>
     public void NudgeSizeScale(int steps) => SetSizeScale(_sizeScale + steps * SizeScaleStep);
 
     public void Reset()
@@ -236,7 +208,6 @@ public sealed class ControlLayoutPreferences
         Save();
     }
 
-    /// <summary>键位变化时回调（界面立即重摆）。返回退订委托。</summary>
     public IDisposable Subscribe(Action listener)
     {
         _listeners.Add(listener);
@@ -259,8 +230,6 @@ public sealed class ControlLayoutPreferences
 
             if (saved.Positions is null) return;
 
-            // 「任一条不合法就整份弃用」，不是逐条挑合法的留下：
-            // 半套键位（比如摇杆留在默认、普攻跑到别处）比全默认更难用，也更容易让人以为存坏了。
             foreach (var (id, point) in saved.Positions)
             {
                 if (Array.IndexOf(ControlIds.All, id) < 0) return;
@@ -291,7 +260,6 @@ public sealed class ControlLayoutPreferences
         }
         catch
         {
-            // 写入失败时当前运行仍使用内存中的键位。
         }
 
         foreach (var listener in _listeners) listener();
@@ -312,5 +280,4 @@ public sealed class ControlLayoutPreferences
     }
 }
 
-/// <summary>存档里的一个键位点：安全区内的 0–1 归一化坐标。</summary>
 public sealed record ControlPointRecord(float X, float Y);

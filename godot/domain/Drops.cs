@@ -16,7 +16,6 @@ namespace Inotia4.Domain;
 /// </summary>
 public static class Drops
 {
-    // ── 类型与常量 ────────────────────────────────────────────────────────
 
     public static readonly string[] ChanceKinds =
     [
@@ -25,7 +24,6 @@ public static class Drops
 
     public static readonly string[] PoolKinds = ["consumable", "upgrade", "crafting", "misc"];
 
-    /// <summary>原版 MONDATABASE.u16@0x1b bit4 的可破坏景物：草丛/罐子/箱子。</summary>
     public static readonly Dictionary<string, string> BreakableEnemyIds = new()
     {
         ["bush"] = "enemy-bush-1",
@@ -39,7 +37,6 @@ public static class Drops
     public static string? BreakableKindOf(string enemyId) =>
         BreakableKindByEnemy.TryGetValue(enemyId, out var kind) ? kind : null;
 
-    /// <summary>宝箱种类：普通、精制、首领。</summary>
     public const string ChestOrdinary = "ordinary";
     public const string ChestImproved = "improved";
     public const string ChestBoss = "boss";
@@ -54,7 +51,6 @@ public static class Drops
     {
         [JsonPropertyName("weight")] public int Weight { get; init; }
 
-        /// <summary>显式 <c>null</c> 表示「这一格什么都没有」；字段缺省与 null 要区分开。</summary>
         [JsonPropertyName("item")] public JsonElement? ItemRaw { get; init; }
 
         [JsonPropertyName("tiers")] public DropTier[]? Tiers { get; init; }
@@ -139,7 +135,6 @@ public static class Drops
 
         [JsonPropertyName("rolls")] public int Rolls { get; init; }
 
-        /// <summary>体验版来源分层：普通/精英/Boss；推导稀有度 profile 与首杀保底。</summary>
         [JsonPropertyName("threat")] public string? Threat { get; init; }
 
         /// <summary>原版 MONDATABASE.u16@0x1b bit4：死亡时不走 CHARSYSTEM_DropItem，任务掉落仍保留。</summary>
@@ -206,7 +201,6 @@ public static class Drops
         [JsonPropertyName("threshold")] public int Threshold { get; init; }
     }
 
-    /// <summary>一次任务掉落判定要用的目标：要什么、要几个、已持有几个。</summary>
     public sealed record QuestDropRequirement(string Item, int Quantity, int Owned);
 
     public sealed class ChestDropRule
@@ -277,12 +271,8 @@ public static class Drops
         [JsonPropertyName("dropLevel")] public int DropLevel { get; init; }
     }
 
-    // ── 掉落产物 ──────────────────────────────────────────────────────────
-
-    /// <summary>一次容器结算的产出：奖励与被引出的宝箱怪。</summary>
     public sealed record ChestOpenResult(IReadOnlyList<DropReward> Rewards, IReadOnlyList<string> Enemies);
 
-    /// <summary>装备奖励携带的品级快照：在奖励表里可序列化，进背包时还原成数值实例。</summary>
     public sealed record DropRoll(
         int Grade, string GradeName, int Attack, int Defense, int OptionCount, int SocketLimit, int Rarity,
         bool Sockets) : EquipmentGradeSeed(Grade, GradeName, Attack, Defense, OptionCount, SocketLimit);
@@ -295,7 +285,6 @@ public static class Drops
         public sealed record MoneyDrop(int Amount) : DropReward;
     }
 
-    /// <summary>掉落加值（万分比）：装备、卷轴、材料、宝箱品质四路各一份。</summary>
     public sealed record DropModifiers(
         int? EquipmentDrop = null, int? ScrollDrop = null, int? MaterialDrop = null, int? ChestQuality = null)
     {
@@ -309,14 +298,9 @@ public static class Drops
         };
     }
 
-    /// <summary>怪物掉落的可选加成（温和保底、Boss 品质下限、队伍掉率乘数）。</summary>
     public sealed record EnemyLootOptions(
         int? EquipmentBonus = null, int? UniqueBonus = null, int? MinRarity = null, int? ItemChance = null);
 
-    // ── 目录解析与校验 ────────────────────────────────────────────────────
-
-    /// <summary>The source files are parsed offline; the game only sees named enemies and items.
-    /// 读入即校验：敌人 id、物品 id、品级档位都查一遍，对不上就当场拒，不留到玩到才炸。</summary>
     public static DropCatalog ParseDrops(JsonElement value, ItemCatalog items, IReadOnlyList<string> enemyIds)
     {
         var catalog = value.Deserialize<DropCatalog>(SaveGameStore.JsonOptions)
@@ -455,8 +439,6 @@ public static class Drops
         return catalog;
     }
 
-    // ── 结算核心 ──────────────────────────────────────────────────────────
-
     private static int Draw(Func<double> random, int max)
     {
         var value = random();
@@ -493,7 +475,6 @@ public static class Drops
 
     private static string? PickEquipment(DropCatalog catalog, int level, Func<double> random, int? maxItemLevel)
     {
-        // 装备池分组缺整张表属于目录结构无效，和其他几处校验同一口径：当场拒，不悄悄当空池。
         var equipment = catalog.Equipment ?? throw new InvalidOperationException("掉落目录版本或结构无效");
         var lowest = level < 10 ? 1 : Math.Max(1, (int)Math.Floor(level * 3.0 / 10));
         var first = lowest + Draw(random, level - lowest + 1);
@@ -533,8 +514,6 @@ public static class Drops
         return options[Draw(random, options.Count)].Item;
     }
 
-    /// <summary>One call per defeated map enemy. A returned item can be empty after a successful pool roll.
-    /// 击杀一只地图敌人调一次；池子抽中了但那一格是空的，也会返回一条空条目。</summary>
     public static IReadOnlyList<DropReward> RollEnemyDrops(DropCatalog catalog, string enemyId, int playerLevel,
         Func<double>? random = null, DropModifiers? modifiers = null)
     {
@@ -543,8 +522,6 @@ public static class Drops
         return RollDropRule(catalog, rule, playerLevel, random, null, modifiers).Rewards;
     }
 
-    /// <summary>One task item at most, using the native inclusive 1..99 roll and strict threshold.
-    /// 一次最多掉一件任务物品：掷 1..99，严格小于阈值才给。</summary>
     public static IReadOnlyList<DropReward> RollQuestDrops(DropCatalog catalog, string enemyId,
         IReadOnlyList<IReadOnlyList<QuestDropRequirement>> quests, Func<double>? random = null)
     {
@@ -563,12 +540,6 @@ public static class Drops
         return [];
     }
 
-    /// <summary>
-    /// 容器（宝箱、可破坏物）按自身等级结算。
-    /// 掉率公式 <c>2×基础×容器等级/(容器等级+玩家等级)</c> 会让高等级玩家开低等级容器时
-    /// 把所有槽位压到接近 0，满级角色在早期地图实际只能开出空箱。体验版把参与容器
-    /// 结算的玩家等级封顶到容器等级；敌人掉落仍保留按等级修正的那条路。
-    /// </summary>
     private static int ContainerScaleLevel(int level, int playerLevel) =>
         level > 0 ? Math.Min(playerLevel, level) : playerLevel;
 
@@ -604,7 +575,6 @@ public static class Drops
                 maxItemLevel: band?.MaxItemLevel, equipmentBonus: equipmentBonus));
     }
 
-    /// <summary>首杀保底只在配置显式打开时生效；关闭时仍由普通 pity 计算加成。</summary>
     public static (int EquipmentBonus, int? MinRarity) FirstBossGuarantee(PityConfig? pity, bool firstDefeat)
     {
         if (!firstDefeat || pity?.BossGuarantee is not { } guarantee || !guarantee.Equipment) return (0, null);
@@ -623,8 +593,6 @@ public static class Drops
         public int? ItemChance = itemChance;
     }
 
-    /// <summary>装备实例的品级快照：随机装备按稀有度抽，固定/unique 用静态品级。
-    /// 非装备（或没有数值表的物品）返回 null，走无快照的普通奖励。</summary>
     private static DropRoll? GradeFor(LootContext? context, string? item, Func<double> random,
         bool sockets, bool staticOnly = false)
     {
@@ -659,7 +627,6 @@ public static class Drops
         for (var repeat = 0; repeat < rule.Rolls; repeat++)
         foreach (var kind in ChanceKinds)
         {
-            // 宝箱怪位于材料槽之后、稀有装备槽之前，保留原表随机抽取次序。
             if (kind == "unique" && spawn is not null &&
                 Success(spawn.Chance, level, playerLevel, random))
                 enemies.Add(spawn.EnemyId);
@@ -709,7 +676,6 @@ public static class Drops
         return new ChestOpenResult(result, enemies);
     }
 
-    /// <summary>章节带：按物品等级找到稀有度缩放与装备等级上限。</summary>
     public static ChapterBand? ChapterBandOf(DropCatalog catalog, int level) =>
         catalog.ChapterBands?.FirstOrDefault(band => level >= band.MinLevel && level <= band.MaxLevel);
 
@@ -730,7 +696,6 @@ public static class Drops
         };
     }
 
-    /// <summary>怪物掉落：先按章节带定稀有度档，再逐槽位判定，命中的槽位按品级生成实例快照。</summary>
     public static ChestOpenResult RollEnemyLoot(DropCatalog catalog, CharacterStatsCatalog stats, string enemyId,
         int playerLevel, int chapterLevel, Func<double>? random = null, DropModifiers? modifiers = null,
         EnemyLootOptions? options = null)
@@ -744,7 +709,6 @@ public static class Drops
                 uniqueBonus: options?.UniqueBonus, itemChance: options?.ItemChance));
     }
 
-    /// <summary>宝箱掉落：有效等级由地图导出时补齐，品质下限只影响装备槽成功后的品级。</summary>
     public static ChestOpenResult RollChestLoot(DropCatalog catalog, CharacterStatsCatalog stats, string kind,
         int level, int playerLevel, Func<double>? random = null, DropModifiers? modifiers = null,
         int? equipmentBonus = null)

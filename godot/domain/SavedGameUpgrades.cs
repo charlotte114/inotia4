@@ -6,29 +6,10 @@ using Inotia4.Domain.Character;
 
 namespace Inotia4.Domain;
 
-/// <summary>
-/// 旧存档升级链：每跨一档只做那一档该做的迁移，然后推进版本号。
-///
-/// 33 → 34 时剧情运行时换了一版，旧舞台快照没有新版演出需要的场景和绑定，丢弃舞台
-/// 让剧情从当前节点继续，其余进度原样保留。——运行时与舞台快照在会话里本来就不存在
-/// （见 <see cref="SessionState"/>），这一步对存档只是版本号推进，世界 JSON 原样透传。
-/// 34 → 35 把同一技能占多格的旧快捷栏收敛成最后一格。
-/// 35 → 36 收紧演员校验：世界场景里重复的同一实例只保留第一份。——同理只推进版本号。
-/// 37 只改变写档方式：舞台外观不再写入，读档时重新解析。旧档里的完整外观仍然可读。
-/// 38 → 39 剧情事件进度进存档（<see cref="SessionState.StoryEvents"/>）；旧档按空名单读回。
-/// 39 → 40 剧情游标进存档（<see cref="SessionState.StoryCursor"/>），读档可从节点续播。
-/// 40 → 41 世界载荷补齐场景快照、进图掷骰结果与剧情音轨（<see cref="WorldSnapshotState"/>）；
-/// 旧档没有这三项，读档按当前内容重新投影（和此前一样）。
-/// 41 → 42 任务奖励回执进会话（<see cref="SessionState.Receipts"/>）；旧档没有这一项，
-/// 读回来是空账——那会儿的「任务完成」弹窗本来就不列奖励，不算丢信息。
-/// 42 → 43 剧情运行表进会话（<see cref="SessionState.Runtime"/>）；旧档没有这一项，
-/// 读回来从序号 0 重新发——遭遇实例 id 有 `encounterExists` 兜底，不会撞号。
-/// </summary>
 public static class SavedGameUpgrades
 {
     private static void Upgrade33(SaveGame game)
     {
-        // 这一档要丢弃旧舞台，但存档里没有舞台字段，无需搬运数据。
         game.Format = 34;
     }
 
@@ -46,7 +27,6 @@ public static class SavedGameUpgrades
 
     private static void Upgrade35(SaveGame game)
     {
-        // 这一档要隐藏场景里的重复演员，但存档里没有场景快照，无需搬运数据。
         game.Format = 36;
     }
 
@@ -57,23 +37,14 @@ public static class SavedGameUpgrades
 
     private static void Upgrade37(SaveGame game)
     {
-        // ResourceLimitsConverter 在读取边界把旧 {} 转为 null，原有具名上限保持不变。
         game.Format = 38;
     }
 
-    /// <summary>
-    /// 38 → 39：剧情事件进度开始随存档往返（<see cref="SessionState.StoryEvents"/>）。
-    /// 旧档没有这份名单，读回来就是空表——和当时「这次运行里没演过」的实际表现一致，不补造。
-    /// </summary>
     private static void Upgrade38(SaveGame game)
     {
         game.Format = 39;
     }
 
-    /// <summary>
-    /// 39 → 40：剧情游标进存档（<see cref="SessionState.StoryCursor"/>）。旧档没有这一项，
-    /// 按「没有演到一半」处理：那会儿本来也不支持续播，读档后世界停在原地等待触发。
-    /// </summary>
     private static void Upgrade39(SaveGame game)
     {
         game.Format = 40;
@@ -88,19 +59,11 @@ public static class SavedGameUpgrades
         game.Format = 41;
     }
 
-    /// <summary>
-    /// 41 → 42：任务奖励回执开始随存档往返（<see cref="SessionState.Receipts"/>）。
-    /// 旧档没有这份账，读回来是空的；此后新结算的奖励照常入账。
-    /// </summary>
     private static void Upgrade41(SaveGame game)
     {
         game.Format = 42;
     }
 
-    /// <summary>
-    /// 42 → 43：剧情运行表开始随存档往返（<see cref="SessionState.Runtime"/>）。
-    /// 旧档没有这一项，读回来是空表，运行序号从 0 重新发。
-    /// </summary>
     private static void Upgrade42(SaveGame game)
     {
         game.Format = SaveGameStore.SaveFormat;
@@ -133,13 +96,11 @@ public static class SavedGameUpgrades
         return upgraded;
     }
 
-    /// <summary>整份存档深拷贝一份，升级都在副本上进行，失败也不污染原档。</summary>
     private static SaveGame Clone(SaveGame game) =>
         System.Text.Json.JsonSerializer.Deserialize<SaveGame>(
             System.Text.Json.JsonSerializer.Serialize(game, SaveGameStore.JsonOptions),
             SaveGameStore.JsonOptions) ?? throw new InvalidOperationException("存档深拷贝失败");
 
-    /// <summary>已删除的道具在旧档里换成可用的消耗品。</summary>
     private static readonly Dictionary<string, string> LegacyBagReplacements = new()
     {
         ["handbag"] = "healing-potion-m",
@@ -209,7 +170,6 @@ public static class SavedGameUpgrades
         return migrated;
     }
 
-    /// <summary>物品 id 在初始化时就定死了，换 id 只能整件 JSON 克隆后改写字段。</summary>
     private static ItemInstance ReplaceInstanceItem(ItemInstance instance, string itemId)
     {
         var node = System.Text.Json.JsonSerializer.SerializeToNode(instance, SaveGameStore.JsonOptions)!;
@@ -217,12 +177,6 @@ public static class SavedGameUpgrades
         return System.Text.Json.JsonSerializer.Deserialize<ItemInstance>(node, SaveGameStore.JsonOptions)!;
     }
 
-    /// <summary>
-    /// 读档准备：升级到当前版本、迁移旧道具，然后校验职业、落点与世界载荷。
-    /// 三道检查依次是：落点在内容里存在且三轴数值合法、进图掷骰结果查重查存在、
-    /// 场景快照结构校验加主角位置一致性，最后是音轨名字校验；坏档在切换场景之前就被拒绝。
-    /// 这里只返回校验产物，会话由场景层装配后走 <see cref="SaveGameStore.RestoreSaveGame"/>。
-    /// </summary>
     public static PreparedSavedGame PrepareSavedGame(SaveGame game,
         Content.StoryClassCatalog storyClasses, Content.WorldIndex world)
     {
@@ -255,8 +209,6 @@ public static class SavedGameUpgrades
         };
     }
 
-    /// <summary>JSON 数字可能是整数或浮点（GetValue&lt;double&gt; 对整数节点会抛），统一按文本解析；
-    /// 解析不出按 NaN 走校验失败。</summary>
     private static double ReadNumber(JsonNode? node)
     {
         if (node is null || node.GetValueKind() != System.Text.Json.JsonValueKind.Number) return double.NaN;
@@ -305,11 +257,6 @@ public static class SavedGameUpgrades
         }
     }
 
-    /// <summary>
-    /// 场景快照：结构交给
-    /// <see cref="SceneSnapshotRules"/>，这里只查「场景说的主角位置是不是存档落点」——
-    /// 两者不一致时铺回去会把人瞬移一下，说明存档已经坏了。
-    /// </summary>
     private static void ValidateScene(JsonNode? node, string mapId, double x, double y, string facing)
     {
         SceneSnapshotRules.Validate(node);
@@ -330,7 +277,6 @@ public static class SavedGameUpgrades
             throw new InvalidOperationException("存档场景与主角位置不一致");
     }
 
-    /// <summary>剧情音轨（<c>world.audio</c>）：两项要么缺省，要么是非空名字。</summary>
     private static void ValidateAudio(JsonNode? node)
     {
         if (node is null) return;
@@ -349,7 +295,6 @@ public sealed class PreparedSavedGame
 {
     public SaveGame Game { get; init; } = null!;
 
-    /// <summary>存档记录的落点地图 id（<c>world.location</c> 里的 map 字段）。</summary>
     public string MapId { get; init; } = string.Empty;
 
     public double X { get; init; }
@@ -358,6 +303,5 @@ public sealed class PreparedSavedGame
 
     public string Facing { get; init; } = string.Empty;
 
-    /// <summary>落点所在地图条目：校验通过的那一份内容记录。</summary>
     public Content.MapEntry Map { get; init; } = null!;
 }

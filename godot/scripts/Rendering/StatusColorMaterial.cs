@@ -16,7 +16,6 @@ namespace Inotia4.Rendering;
 /// </summary>
 public static class StatusColorMaterial
 {
-    /// <summary>按混合方式造一份带颜色矩阵的材质。</summary>
     public static ShaderMaterial Create(string blend)
     {
         var material = new ShaderMaterial { Shader = new Shader { Code = ShaderFor(blend) } };
@@ -24,9 +23,6 @@ public static class StatusColorMaterial
         return material;
     }
 
-    /// <summary>
-    /// 把矩阵写进材质。<paramref name="matrix"/> 为 <c>null</c> 表示回到恒等（不着色）。
-    /// </summary>
     public static void Apply(ShaderMaterial material, float[]? matrix)
     {
         var values = matrix ?? StatusColorRules.Identity();
@@ -36,10 +32,8 @@ public static class StatusColorMaterial
         material.SetShaderParameter("offset", new Vector3(values[4], values[9], values[14]));
     }
 
-    /// <summary>这一层是不是「以黑色为单位元」的混合（叠加／滤色）。</summary>
     public static bool IsBlackBackdrop(string blend) => blend is "add" or "screen";
 
-    /// <summary>混合方式对应的渲染模式。<c>screen</c> 走读屏着色器，不用 render_mode。</summary>
     private static string RenderModeFor(string blend) => blend switch
     {
         "add" => "blend_add",

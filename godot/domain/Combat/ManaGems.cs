@@ -7,14 +7,8 @@ using Inotia4.Domain.World;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>
-/// 魔力宝石的掉落判定与拾取恢复：打中一次掷一次掉落，捡到后按拾取者的蓝上限
-/// 折算成一份恢复量，分给全队还有蓝量缺口的人。
-/// 每次造成伤害的接触各掷一次；持续状态与后续附带效果不再掷。
-/// </summary>
 public static class ManaGems
 {
-    /// <summary>宝石被谁捡到就按谁的蓝上限折算恢复量，再分给全队；捡的人不存在或已倒下就不结算。</summary>
     public static RecoveryResult? RecoverManaPickup(ManaPickupDefinition pickup,
         IReadOnlyList<ManaMember> members, string collectorId)
     {
@@ -82,11 +76,9 @@ public static class ManaGems
         return landing;
     }
 
-    /// <summary>恢复结果：恢复量、真正回了蓝的成员与要出特效的成员。</summary>
     public sealed record RecoveryResult(int Amount, IReadOnlyList<string> Restored, IReadOnlyList<string> Effects);
 }
 
-/// <summary>恢复结算看到的成员视图：问得到身份、血量、蓝量与蓝上限，写得进蓝量。</summary>
 public interface ManaMember
 {
     string Id { get; }
@@ -100,12 +92,8 @@ public interface ManaMember
     void SetMana(int value);
 }
 
-/// <summary>宝石落点：世界坐标与落地朝向序号。</summary>
 public sealed record ManaLanding(float X, float Y, int Direction);
 
-// ── 内容类型（魔力宝石的掉落与拾取）────────────────────────────────────────────
-
-/// <summary>宝石拾取定义（<c>party-mana</c>）。</summary>
 public sealed class ManaPickupDefinition
 {
     [JsonPropertyName("kind")] public string Kind { get; init; } = "party-mana";
@@ -116,7 +104,6 @@ public sealed class ManaPickupDefinition
     [JsonPropertyName("hitDrop")] public ManaHitDropDefinition HitDrop { get; init; } = new();
 }
 
-/// <summary>命中掉落参数：掷骰上限、两种阈值、抖动与四向偏移。</summary>
 public sealed class ManaHitDropDefinition
 {
     [JsonPropertyName("rollMaximum")] public int RollMaximum { get; init; }
@@ -131,7 +118,6 @@ public sealed class ManaHitDropDefinition
     [JsonPropertyName("directions")] public List<ManaDropDirection> Directions { get; init; } = [];
 }
 
-/// <summary>一个掉落方向的偏移与落地动画片段。</summary>
 public sealed class ManaDropDirection
 {
     [JsonPropertyName("name")] public string Name { get; init; } = "";
@@ -143,7 +129,6 @@ public sealed class ManaDropDirection
     [JsonPropertyName("clip")] public EffectClip Clip { get; init; } = new();
 }
 
-/// <summary>物品表里的 <c>pickup</c> 原始 JSON 按需要再解析成宝石定义。</summary>
 public static class ManaPickupReader
 {
     public static ManaPickupDefinition? AsManaPickup(this JsonElement? pickup) =>

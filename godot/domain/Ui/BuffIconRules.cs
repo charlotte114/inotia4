@@ -11,17 +11,13 @@ namespace Inotia4.Domain.Ui;
 /// </summary>
 public static class BuffIconRules
 {
-    /// <summary>剩余时长进入这个帧数开始闪。</summary>
     public const int BlinkWindowFrames = 30;
 
-    /// <summary>闪烁一个明暗周期占几逻辑帧。</summary>
     public const int BlinkPeriodFrames = 4;
 
-    /// <summary>第 <paramref name="index"/> 枚图标的局部坐标（原点为面板左上角）。</summary>
     public static (float X, float Y) Position(float size, float step, float panelBottom, int index) =>
         (-size / 2f - index * step, panelBottom - size);
 
-    /// <summary>剩余时长还剩几逻辑帧（与条件计时同源，向上取整、不为负）。</summary>
     public static double RemainingFrames(double remainingMs, int logicFrameMs) =>
         Math.Max(0, Math.Ceiling(remainingMs / Math.Max(1, logicFrameMs)));
 

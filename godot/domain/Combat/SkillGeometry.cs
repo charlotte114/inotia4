@@ -5,12 +5,8 @@ using Inotia4.Domain.World;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>
-/// 技能的空间规则：固定落点过渡的步进，以及召唤物落点的搜索。
-/// </summary>
 public static class SkillGeometry
 {
-    /// <summary>固定落点的过渡最多前进 <paramref name="switchFrame"/> + 1 次，最后一次强制抵达。</summary>
     public static (Vec2 Position, bool Arrived) PositionTransitionStep(Vec2 start, Vec2 target, int stepPx,
         int completedSteps, int switchFrame) =>
         completedSteps >= switchFrame
@@ -31,7 +27,6 @@ public static class SkillGeometry
         var gap = placement.SearchGapPx;
         var extent = placement.SearchExtentPx;
 
-        // 四个方向按「正前、左、右、后」的次序试：[0,1,3,2] 就是相对起手朝向的转向。
         foreach (var turn in new[] { 0, 1, 3, 2 })
         {
             var direction = (start + turn) % 4;

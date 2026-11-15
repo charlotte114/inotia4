@@ -18,32 +18,24 @@ namespace Inotia4.Application;
 /// </summary>
 public static class ContentRoot
 {
-    /// <summary>随包分发的内容包。导出预设的 include_filter 里要包含它。</summary>
     private const string PackedPath = "res://game_data.zip";
 
-    /// <summary>解包目标。<c>user://</c> 在 Android 上是应用私有目录，可读可写。</summary>
     private const string ExtractedPath = "user://game_data";
 
-    /// <summary>目录就绪标记，内容是内容包的字节数，用来发现「包换了但目录还是旧解包结果」。</summary>
     private const string ReadyMark = ".ready";
 
     private static string? _root;
 
-    /// <summary>根目录是不是「按需解包」出来的（开发时读 public/，不需要解包）。</summary>
     private static bool _lazy;
 
-    /// <summary>内容包句柄与条目表，第一次真要解文件时才开，全程只开一次。</summary>
     private static PackedContent? _pack;
 
     public static string Root => _root ??= Detect();
 
-    /// <summary>按需解包已经解出的文件数（自检用）。</summary>
     public static int ExtractedFiles { get; private set; }
 
-    /// <summary>按需解包累计耗时，微秒（自检用）。</summary>
     public static ulong ExtractMicroseconds { get; private set; }
 
-    /// <summary>上面那段时间里「从包里读」与「写盘」各占多少（拆开才知道慢在哪）。</summary>
     public static ulong ReadMicroseconds { get; private set; }
 
     public static ulong WriteMicroseconds { get; private set; }
@@ -71,7 +63,6 @@ public static class ContentRoot
         var forcePacked = Array.IndexOf(arguments, "--packedcontent") >= 0
                           || Array.IndexOf(arguments, "--unpackcheck") >= 0;
 
-        // 1. 开发时：项目目录，或仓库里同级的 public/。改了内容立刻生效，不用重新打包。
         var projectDirectory = ProjectSettings.GlobalizePath("res://");
         string[] candidates =
         [
@@ -86,13 +77,10 @@ public static class ContentRoot
             throw new DirectoryNotFoundException(
                 "找不到内容目录（需要 content/world.json），也没有内容包 " + PackedPath);
 
-        // 2. 导出后：把目录与版本标记准备好，之后用哪个解哪个。
         var extracted = ProjectSettings.GlobalizePath(ExtractedPath);
         var signature = PackSignature();
         Prepare(extracted, signature);
 
-        // 自建读取器依赖「能对 zip 资产随机定位」（导出预设里已经保证 zip 不压缩）。
-        // 万一某个平台不满足，宁可退回老的全量解包，也不要卡在起不来。
         using (var probe = PackedContent.Open(PackedPath))
         {
             if (probe is null)
@@ -109,10 +97,6 @@ public static class ContentRoot
         return extracted;
     }
 
-    /// <summary>
-    /// 目录与内容包这一版对不上就清空重来。不清的话，包里删掉或改名过的素材
-    /// 会以上一版的旧文件继续被读到（签名只管「包变没变」，不管某个文件是否还在）。
-    /// </summary>
     private static void Prepare(string directory, string signature)
     {
         var mark = Path.Combine(directory, ReadyMark);
@@ -126,8 +110,6 @@ public static class ContentRoot
             }
             catch (IOException)
             {
-                // 删不干净也不致命：标记随后会被覆盖，缺的文件按需补回来，
-                // 只可能残留上一版多出来的旧素材。留一行日志便于排查。
                 GD.PushWarning("[content] 旧解包目录删不干净，可能残留上一版素材：" + directory);
             }
         }
@@ -140,14 +122,12 @@ public static class ContentRoot
     private static bool HasWorld(string directory) =>
         File.Exists(Path.Combine(directory, "content", "world.json"));
 
-    /// <summary>内容包的字节数。包一变这个数就变，用来判断要不要重置目录。</summary>
     private static string PackSignature()
     {
         using var file = Godot.FileAccess.Open(PackedPath, Godot.FileAccess.ModeFlags.Read);
         return file is null ? "" : file.GetLength().ToString();
     }
 
-    /// <summary>从内容包里解出单个文件（父目录顺手建）。</summary>
     private static void ExtractOne(string relative, string destination)
     {
         var startedAt = Time.GetTicksUsec();
@@ -169,19 +149,16 @@ public static class ContentRoot
         File.WriteAllBytes(destination, bytes);
         var finished = Time.GetTicksUsec();
 
-        // 自检用：按需解包累计花了多少（--unpackcheck 会打印），顺便拆开读与写。
         ExtractedFiles++;
         ReadMicroseconds += writeStarted - readStarted;
         WriteMicroseconds += finished - writeStarted;
         ExtractMicroseconds += finished - startedAt;
 
-        // 慢的文件单独点名（只在自检里打，正常玩不留日志）。
         if ((writeStarted - readStarted) / 1000 > 20
             && Array.IndexOf(OS.GetCmdlineUserArgs(), "--unpackcheck") >= 0)
             GD.Print($"[content] 读包慢：{entry} → {(writeStarted - readStarted) / 1000} 毫秒，{bytes.Length} 字节");
     }
 
-    /// <summary>内容包句柄。第一次用到时才开，之后一直留着。</summary>
     private static PackedContent? Pack() => _pack ??= PackedContent.Open(PackedPath);
 
     /// <summary>

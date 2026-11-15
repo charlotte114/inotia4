@@ -8,10 +8,6 @@ using Inotia4.Domain.Party;
 
 namespace Inotia4.Ui;
 
-/// <summary>
-/// 菜单各页「当前选中的队员」要读的那几样。菜单里只记一个选中的成员 id，
-/// 主角角色卡与伙伴按 id 各查一次；这里把每次取到的结果拼成一份。
-/// </summary>
 public sealed record PartyMemberView(
     string Id,
     bool IsPlayer,
@@ -22,40 +18,28 @@ public sealed record PartyMemberView(
     string ClassName,
     string ActorName,
 
-    /// <summary>来源三态：<c>player</c>／<c>story</c>／<c>mercenary</c>。</summary>
     string Source,
 
-    /// <summary>人物页的大立绘：佣兵是职业图。</summary>
     string? PortraitImage,
 
-    /// <summary>队员栏与背包预览用的小图。</summary>
     string? PartyIcon,
 
-    /// <summary>能力点账本；只有主角有，伙伴为 null。</summary>
     IAllocationOwner? Attributes,
 
-    /// <summary>技能配置：主角是会话里那份技能进度，伙伴是名册里的那份。</summary>
     SkillConfiguration? Skills,
 
-    /// <summary>伙伴本体；主角是 null。技能上限与佣兵团技能从它取。</summary>
     CompanionMember? Companion,
 
     int StatPoints)
 {
-    /// <summary>背包页/技能页的 owner 参数：装备分区与 AI 频率都按它存取。</summary>
     public string Owner => Id;
 }
 
-/// <summary>
-/// 菜单成员的取值与头像规则：主角查角色卡与开局 actor，伙伴查名册与人物定义。
-/// </summary>
 public static class PartyMembers
 {
-    /// <summary>队员栏的名单：上阵成员（主角恒在第一位）；没有队伍时只有主角。</summary>
     public static IReadOnlyList<string> ActiveIds(PartyRoster? party) =>
         party is null ? ["player"] : party.ActiveIds;
 
-    /// <summary>按 id 取一份成员视图；成员不存在（刚被放逐）返回 null。</summary>
     public static PartyMemberView? Of(PartyRoster? party, BattleCharacter? hero,
         string playerActorId, WorldIndex world, StoryClassCatalog classes,
         MenuPanelsCatalog panels, string id)
@@ -78,7 +62,6 @@ public static class PartyMembers
         if (member is null) return null;
         var actor = world.Actors.GetValueOrDefault(member.Definition.Actor);
         var info = PortraitInfo(panels, actor?.Portrait ?? "kiyan");
-        // 佣兵的大小图都用职业图。
         var classIcon = panels.Asset($"party-class-{member.ClassId}");
         var isMercenary = member.Source == "mercenary";
         return new PartyMemberView(
@@ -91,7 +74,6 @@ public static class PartyMembers
             null, member.Skills, member, 0);
     }
 
-    /// <summary>队员栏里某位成员的小头像：佣兵用职业图，其余用人物立绘的小图。</summary>
     public static string? IconOf(PartyRoster? party, string playerActorId, WorldIndex world,
         MenuPanelsCatalog panels, string id)
     {
@@ -113,11 +95,6 @@ public static class PartyMembers
         panels.Character.Portraits.GetValueOrDefault("kiyan");
 }
 
-/// <summary>
-/// 人物页与背包页共用的队员栏（UIEquip_CreatePartyControl）：
-/// 104×340 的栏里放三个 104×113 的成员按钮，头像 86×96 落在框内 +(9,9)，
-/// 点哪一格就切到那位成员身上，页面不变，也不改操控的归属。
-/// </summary>
 public static class MenuMemberColumn
 {
     public static void Draw(Control content, Func<string, Texture2D?> texture,

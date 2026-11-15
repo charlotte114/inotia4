@@ -4,24 +4,14 @@ using System.Linq;
 
 namespace Inotia4.Domain.Story;
 
-/// <summary>
-/// 任务日志的只读视图：
-/// 把运行中的任务按内容里的任务组分组、排序，并生成详情正文。
-/// 只负责阅读，不改变任务簿里的任何状态。
-/// </summary>
 public static class QuestJournalView
 {
-    /// <summary>已接取的三个状态。与 <see cref="QuestBook.Accepted"/> 共用同一口径。</summary>
     private static readonly QuestStatus[] AcceptedStatuses = [QuestStatus.Active, QuestStatus.Ready, QuestStatus.Completed];
 
     public sealed record Entry(QuestDefinition Quest, QuestProgress State);
 
     public sealed record Group(QuestGroupDefinition Definition, bool Ready, IReadOnlyList<Entry> Entries);
 
-    /// <summary>
-    /// 运行中的任务组保留同组已交付的步骤，整组离开运行池后不再显示。
-    /// 排序：主线组在前，同级的按组内最先出现的任务在内容表里的位置。
-    /// </summary>
     public static IReadOnlyList<Group> Groups(CampaignContent campaign,
         IReadOnlyDictionary<string, QuestProgress> states, string? focus = null)
     {
@@ -31,7 +21,6 @@ public static class QuestJournalView
 
         var selected = campaign.GroupTable.Select(definition =>
         {
-            // 组内按任务表倒序展示（最新的一段排在最上面）。
             var entries = definition.QuestIds
                 .Select(id => (id, quest: campaign.FindQuest(id), state: states.GetValueOrDefault(id)))
                 .Where(pair => pair.quest is not null && pair.state is not null)
@@ -61,14 +50,8 @@ public static class QuestJournalView
             .ToList();
     }
 
-    /// <summary>任务定义本身要不要出现在玩家眼前：隐藏任务与内部任务都不出现。</summary>
     private static bool IsVisible(QuestDefinition quest) => !quest.Hidden && quest.Completion != "internal";
 
-    /// <summary>
-    /// 详情正文，控制符用 <c>$S</c>（已完成）／<c>$R</c>（进行中）／<c>$G</c>（灰色）／
-    /// <c>$B</c>（复原）／<c>&amp;N</c>（换行）／<c>&amp;C</c>（居中），排版见 <see cref="QuestTextLayout"/>。
-    /// 完成段锁定为灰色；进行中的目标使用当前进度，不改任务结算。
-    /// </summary>
     public static string Text(Group group, Func<string, string> actorName)
     {
         var blocks = group.Entries.Select(entry =>

@@ -8,10 +8,8 @@ namespace Inotia4.Domain.Combat;
 /// </summary>
 public static class CueTargets
 {
-    /// <summary>范围选点结果：范围内收集到的目标，以及被就地定为落点的那个选中目标。</summary>
     public readonly record struct AreaSelection(List<Combatant> Targets, string? SelectedTargetId);
 
-    /// <summary>当前目标即使在候选查询之外也仍然可用。</summary>
     public static AreaSelection ResolveTargetArea(
         Combatant caster,
         Combatant? current,
@@ -49,7 +47,6 @@ public static class CueTargets
         Func<string, int?>? healScore = null,
         IReadOnlyList<HealSlot>? healCandidates = null)
     {
-        // 射程加成按距离单位给，一个单位 8 像素；只放宽搜索范围，不改变已选定的目标。
         if (rangeBonusUnits > 0) targetRangePx += rangeBonusUnits * 8;
 
         var slots = partySlots ?? [];
@@ -58,12 +55,10 @@ public static class CueTargets
         if (target == "none") return [];
         if (target == "party") return PartyBuffTargets.Resolve(caster, slots, (int)MathF.Floor(targetRangePx / 8));
 
-        // 三队伍槽但排除施法者自己：圣徒之牺牲只能保护别的队友。
         if (target == "party-ally")
             return PartyBuffTargets.Resolve(caster, slots, (int)MathF.Floor(targetRangePx / 8))
                 .Where(actor => actor.Id != caster.Id).ToList();
 
-        // 治疗只落一个人：按评分取最低的一位，候选表为空就落回施法者自己。
         if (target == "ally-heal")
         {
             var pool = healCandidates ?? BuildHealSlots(slots, healScore);

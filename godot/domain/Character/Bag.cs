@@ -5,12 +5,10 @@ using Inotia4.Domain.Content;
 
 namespace Inotia4.Domain.Character;
 
-/// <summary>一次物品用途的结果：用掉的是什么、得到什么、该弹什么提示，界面拿它刷新与弹窗。</summary>
 public sealed class ItemResult
 {
     public ItemNotice? Notice { get; set; }
 
-    /// <summary>用途种类，丢弃时是 <c>discard</c>。</summary>
     public required string Kind { get; init; }
 
     public required string Title { get; init; }
@@ -53,7 +51,6 @@ public sealed class Bag
     private int _countsRevision = -1;
     private Dictionary<string, int>? _countsCache;
 
-    /// <summary>没接内容时的空目录，构造出来的背包只当容器用。</summary>
     private static readonly ItemCatalog EmptyCatalog = new();
 
     public Bag(Action? changed = null, ItemCatalog? catalog = null, string classId = "", bool seed = false,
@@ -80,7 +77,6 @@ public sealed class Bag
 
     public string ClassId { get; }
 
-    /// <summary>每次写入递增。界面与面板用它判断「要不要重算」。</summary>
     public int Revision { get; private set; }
 
     public IReadOnlyCollection<string> LearnedRecipes => _recipeBook;
@@ -96,9 +92,6 @@ public sealed class Bag
         [InventoryPouch.Quest] = [],
     };
 
-    // ── 状态进出 ───────────────────────────────────────────────────────────
-
-    /// <summary>显式自检：测试用它确认当前背包自洽。</summary>
     public void VerifyConsistency() => VerifyState(CaptureState());
 
     public BagState CaptureState()
@@ -109,13 +102,11 @@ public sealed class Bag
         return state;
     }
 
-    /// <summary>内部回滚路径专用：跳过校验，免得错误处理本身再抛错、把真正的异常盖掉。</summary>
     public void RestoreUnchecked(BagState state) => WriteState(CloneState(state));
 
     public void RestoreState(BagState state)
     {
         var restored = CloneState(state);
-        // 先验克隆体再覆盖：抛错时现有背包原样保留，不会留下改了一半的状态。
         VerifyState(restored);
         WriteState(restored);
     }
@@ -164,7 +155,6 @@ public sealed class Bag
         foreach (var recipe in restored.Recipes) _recipeBook.Add(recipe);
 
         LastResult = null;
-        // 检查点恢复会让恢复前准备好的穿脱操作失效。
         Revision++;
         _countsCache = null;
     }
@@ -196,7 +186,6 @@ public sealed class Bag
             Quantity = entry.Quantity,
             Enhancement = entry.Enhancement,
             Skill = entry.Skill,
-            // 复制成独立一份：数值与词条都不与背包里的原件共享，改副本不会动到背包。
             Numbers = entry.Numbers?.Clone(),
         };
         copy.Gems.AddRange(entry.Gems);
@@ -262,25 +251,19 @@ public sealed class Bag
                 throw new InvalidOperationException("背包配方引用不存在");
     }
 
-    // ── 格位 ───────────────────────────────────────────────────────────────
-
-    /// <summary>实例所在袋的格位表。实例不存在时没有袋；穿在身上的实例有袋但不在格里。</summary>
     private List<string?>? CellsOf(string id)
     {
         if (!_instances.TryGetValue(id, out var entry)) return null;
         return _pouches[InventoryViews.PouchFor(Catalog.Items.GetValueOrDefault(entry.ItemId))];
     }
 
-    /// <summary>实例在它自己袋里的格位号；不在背包里（未知实例或穿在身上）返回 -1。</summary>
     private int CellOf(string id) => CellsOf(id)?.IndexOf(id) ?? -1;
 
-    /// <summary>去掉袋尾多余的空格：格数只由最大已用格位决定。</summary>
     private static void Trim(List<string?> cells)
     {
         while (cells.Count > 0 && cells[^1] is null) cells.RemoveAt(cells.Count - 1);
     }
 
-    /// <summary>全部与所属分类分别填第一个空位；没有空位就接到末尾。</summary>
     private void Put(string id)
     {
         var cellsOfItem = CellsOf(id) ?? throw new InvalidOperationException("物品不在背包里");
@@ -292,7 +275,6 @@ public sealed class Bag
         }
     }
 
-    /// <summary>物品离开背包时，两套格位都留空，其他物品保持位置。</summary>
     private void ClearCells(string id)
     {
         foreach (var cells in new[] { _all, CellsOf(id) })
@@ -305,7 +287,6 @@ public sealed class Bag
         }
     }
 
-    /// <summary>五个袋依次拼接的紧凑 id 列表，即背包里所有散装物品的次序。</summary>
     private List<string> OrderedIds() =>
         InventoryViews.Pouches
             .SelectMany(pouch => _pouches[pouch].Where(id => id is not null).Select(id => id!))
@@ -317,7 +298,6 @@ public sealed class Bag
     public List<ItemInstance?> AllCells =>
         _all.Select(id => id is null ? null : CloneInstance(_instances[id])).ToList();
 
-    /// <summary>五个袋各自的格位视图：下标是该袋自己的格位号，空格是 <c>null</c>。</summary>
     public Dictionary<InventoryPouch, List<ItemInstance?>> PouchCells
     {
         get
@@ -331,12 +311,8 @@ public sealed class Bag
         }
     }
 
-    // ── 装备 ───────────────────────────────────────────────────────────────
-
-    /// <summary>主角穿着的实例 id，按槽位索引。存档要的就是这一份。</summary>
     public IReadOnlyDictionary<string, string> WornIds => _worn;
 
-    /// <summary>主角穿着的实例本体。面板计算读它。</summary>
     public Dictionary<string, ItemInstance> WornInstances
     {
         get
@@ -388,8 +364,6 @@ public sealed class Bag
         Notify();
     }
 
-    // ── 快捷栏 ─────────────────────────────────────────────────────────────
-
     /// <summary>
     /// 该角色的十二格快捷栏。这一行还不存在时用 <paramref name="defaults"/> 铺开并记下来——
     /// 铺开前后的可见内容完全一样，所以这里不通知订阅者。
@@ -403,7 +377,6 @@ public sealed class Bag
         return [.. row];
     }
 
-    /// <summary>写入整行快捷栏并通知订阅者。</summary>
     public void SetShortcuts(string owner, IReadOnlyList<ShortcutEntry?> row)
     {
         if (row.Count != ShortcutLayout.EntryCount) throw new ArgumentException("快捷栏格数无效");
@@ -412,12 +385,6 @@ public sealed class Bag
         Notify();
     }
 
-    // ── 计数与增删 ─────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// 分类计数按 revision 缓存：背包没变时同一份表直接复用。
-    /// 界面会在一次通知里按物品反复读它，重建整张表是 O(n²) 的根。
-    /// </summary>
     public IReadOnlyDictionary<string, int> Counts
     {
         get
@@ -446,7 +413,6 @@ public sealed class Bag
         if (Catalog.Items.TryGetValue(item, out var definition) && definition.IsPickup)
             throw new InvalidOperationException("该物品在地面拾取时生效");
 
-        // 技能书不指名技能时，进背包那一刻就随机附着一条（生成物品时就定下，不是用的时候才抽）。
         if (skill is null && definition?.Use?.Kind == ItemUseRules.Learn)
             skill = _rules?.RollLearnSkill();
 
@@ -464,7 +430,6 @@ public sealed class Bag
         return entry;
     }
 
-    /// <summary>拾取与任务事务调用；变化通知由调用方负责。</summary>
     public void Add(string item, int quantity = 1, string? skill = null)
     {
         if (quantity <= 0) throw new ArgumentException("物品数量必须为正整数");
@@ -496,7 +461,6 @@ public sealed class Bag
         for (var index = 0; index < quantity; index++) Put(Create(item, skill).Id);
     }
 
-    /// <summary>地面物品的数值在掉落时就定下；捡起来沿用这份结果。</summary>
     public ItemInstance PrepareDrop(string item, DropRoll? drop = null)
     {
         if (!Catalog.Items.ContainsKey(item)) throw new InvalidOperationException("物品定义不存在");
@@ -569,7 +533,6 @@ public sealed class Bag
             _instances.Remove(id);
         }
 
-        // 库存见底就把快捷栏里的这瓶药水一起撤掉，只清物品格，技能格不动。
         if (Count(entry.ItemId) != 0) return;
 
         foreach (var row in _shortcuts.Values)
@@ -584,10 +547,6 @@ public sealed class Bag
         _changed();
     }
 
-    /// <summary>
-    /// 同时整理六个页面：按分类及中文自然名称排序，收拢空位。
-    /// 顺序与空位都没变就不通知更新。
-    /// </summary>
     public void Organize()
     {
         var ranks = new Dictionary<string, int>();
@@ -637,11 +596,6 @@ public sealed class Bag
         _ => InventoryPouch.Quest,
     };
 
-    /// <summary>
-    /// 拖动的唯一落格动作：清空来源格 →
-    /// 移动 → 目标格原有物品被写回来源格。目标格空着就是「搬进那一格、原格留空」，有物品就是「交换」。
-    /// 全部页面的物品可以自由交换；分类页面只接受该分类的物品。
-    /// </summary>
     public bool PlaceInCell(string id, InventoryViewKind view, int cell)
     {
         if (!_instances.TryGetValue(id, out var entry)) return false;
@@ -664,8 +618,6 @@ public sealed class Bag
         return true;
     }
 
-    // ── 穿脱 ───────────────────────────────────────────────────────────────
-
     public List<string> SlotsFor(string id, string? classId = null)
     {
         var targetClass = classId ?? ClassId;
@@ -681,7 +633,6 @@ public sealed class Bag
         return slots;
     }
 
-    /// <summary>这件物品能装备且当前为空的槽位；没有空位时返回 <c>null</c>。</summary>
     public string? EmptyEquipSlot(string id, string owner = "player", string? classId = null, int? level = null)
     {
         var equipment = EquipmentFor(owner);
@@ -689,7 +640,6 @@ public sealed class Bag
             !equipment.ContainsKey(slot) && PlanEquipStep(id, slot, owner, classId, level).Problem is null);
     }
 
-    /// <summary>这件物品实际可装备的槽位；职业、等级或槽位规则不满足的会被过滤掉。</summary>
     public List<string> EquippableSlots(string id, string owner = "player", string? classId = null, int? level = null) =>
         SlotsFor(id, classId)
             .Where(slot => PlanEquipStep(id, slot, owner, classId, level).Problem is null)
@@ -770,7 +720,6 @@ public sealed class Bag
         var oldIds = EquipmentFor(owner).Values.ToHashSet();
         var newIds = next.Values.ToHashSet();
 
-        // 先让新穿上的离开格位、再让换下的回包，换下来的装备就落进新装备腾出的那一格。
         foreach (var id in newIds) ClearCells(id);
         foreach (var id in oldIds)
             if (!newIds.Contains(id)) Put(id);
@@ -779,8 +728,6 @@ public sealed class Bag
         else _companionEquipment[owner] = next;
         Notify();
     }
-
-    // ── 加工 ───────────────────────────────────────────────────────────────
 
     /// <summary>先查这对物品能不能应用，再决定是应用还是交换；耐久与孔数属于应用之后的结果。</summary>
     public bool CanApply(string sourceId, string targetId)
@@ -814,7 +761,6 @@ public sealed class Bag
 
         if (use.Kind == ItemUseRules.Enchant)
         {
-            // 等级上限写 0 与不写同义，都表示这件强化道具不限装备等级。
             if (use.MaxLevel is { } maxLevel && maxLevel != 0 && definition.Level > maxLevel)
                 return ItemNotice.EnchantLevel;
             if (use.RequiresEnhanced && target.Enhancement == 0) return ItemNotice.EnchantFirst;
@@ -835,7 +781,6 @@ public sealed class Bag
         return problem is null ? null : ItemNoticeText.Of(problem.Value);
     }
 
-    /// <summary>合成在原装备实例上写入混沌属性，保留格位、强化、词条和宝石。</summary>
     public void ApplyChaos(string id, EquipmentChaos chaos, int expectedRevision)
     {
         if (Revision != expectedRevision || !_instances.TryGetValue(id, out var entry) || entry.Numbers is null ||
@@ -854,10 +799,6 @@ public sealed class Bag
         Notify();
     }
 
-    /// <summary>
-    /// 宝石孔生成：在原装备实例上多开一格，其余数值、格位、宝石都不动。
-    /// 上限取装备的 <c>socketLimit</c>，与掷骰时判孔数上限是同一个字段。
-    /// </summary>
     public void ApplySocket(string id, int expectedRevision)
     {
         if (Revision != expectedRevision || !_instances.TryGetValue(id, out var entry) || entry.Numbers is null ||
@@ -873,8 +814,6 @@ public sealed class Bag
         Notify();
     }
 
-    // ── 使用 ───────────────────────────────────────────────────────────────
-
     public ItemResult Use(string id, string? target = null, string? skill = null, Func<double>? random = null)
     {
         var roll = random ?? Random.Shared.NextDouble;
@@ -884,8 +823,6 @@ public sealed class Bag
         var definition = Catalog.Get(source.ItemId);
         var use = definition.Use ?? throw new InvalidOperationException("此物品不能直接使用");
 
-        // 两类物品在这里拦下，都不消耗：入口在界面层的（回血、招募、复活），
-        // 以及用途还没实现的（骰子、符文和多数 consume）。
         if (ItemUseRules.HandlingOf(use.Kind) == UseHandling.Ui)
             throw new InvalidOperationException(ItemUseRules.UseInterfaceOnly);
 
@@ -901,7 +838,6 @@ public sealed class Bag
         }
 
         var learnedSkill = source.Skill ?? skill;
-        // 旧档里造的书可能还没附技能（新代码在进背包时就会掷），用的时候补一条。
         if (use.Kind == ItemUseRules.Learn && learnedSkill is null)
         {
             learnedSkill = _rules?.RollLearnSkill();
@@ -945,7 +881,6 @@ public sealed class Bag
 
         switch (use.Kind)
         {
-            // consume 与技能点类的结算由上面的 ApplyUse 完成；神灯只消耗物品，开商店是界面的事。
             case ItemUseRules.Consume:
             case ItemUseRules.ResetSkills:
             case ItemUseRules.Merchant:
@@ -1012,7 +947,6 @@ public sealed class Bag
                 result.Skill = learnedSkill;
                 break;
 
-            // 上面已按 UseHandling 拒绝，走不到这几行；列出来只为让 switch 保持穷尽。
             case ItemUseRules.RecoverHealth:
             case ItemUseRules.Regenerate:
             case ItemUseRules.Recruit:
@@ -1049,7 +983,6 @@ public sealed class Bag
         Notify();
     }
 
-    /// <summary>商店事务校验通过后，把选中的散装实例扣掉。</summary>
     public void Take(string id, int quantity, bool notify = true)
     {
         if (!_instances.TryGetValue(id, out var entry) || CellOf(id) < 0 || quantity < 1 ||

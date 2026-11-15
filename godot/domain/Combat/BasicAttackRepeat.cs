@@ -11,21 +11,12 @@ public sealed class BasicAttackRepeat
 {
     private bool _engaged;
 
-    /// <summary>连打是否还开着；只用于调试与自检。</summary>
     public bool Active => _engaged;
 
-    /// <summary>玩家发起一次普攻时调用；按交互键不算。</summary>
     public void Engage() => _engaged = true;
 
-    /// <summary>停手：摇杆一动（目标被清掉）时调用。</summary>
     public void Release() => _engaged = false;
 
-    /// <summary>
-    /// 每帧问一次：这一帧要不要自动接下一击。
-    /// 目标没了就自己解除，直到下次按攻击键。
-    /// </summary>
-    /// <param name="targetId">当前选中的目标；空表示连打结束。</param>
-    /// <param name="attackState">当前动作阶段，只有站定（idle）才接下一击。</param>
     public bool Next(string? targetId, CombatState attackState)
     {
         if (!_engaged) return false;

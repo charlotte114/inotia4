@@ -6,17 +6,6 @@ using Godot;
 
 namespace Inotia4.Application;
 
-/// <summary>
-/// 内容包的最小 zip 读取器（只读，认 stored 与 deflate）。
-///
-/// **为什么不用引擎的 <see cref="ZipReader"/>**：它按名字查条目的成本是随条目数线性涨的
-/// ——这个包 12,200 条，实测每读一个 205 字节的小图要 120 毫秒（<c>GetFiles()</c> 一次
-/// 就要 150–210 毫秒），一万两千个文件就是二十分钟以上。这里把中央目录一次性解析成字典，
-/// 之后每个文件两次 seek 就够。
-///
-/// 只在主线程用（不是线程安全的）。ZIP64 不支持：这个包 12,200 条、171 MB，
-/// 两样都离上限很远；真到了那边会直接返回 null，让调用方报错，而不是悄悄读错数据。
-/// </summary>
 internal sealed class PackedContent : IDisposable
 {
     private const uint EndOfCentralDirectory = 0x06054b50;
@@ -30,10 +19,8 @@ internal sealed class PackedContent : IDisposable
 
     private PackedContent(Godot.FileAccess file) => _file = file;
 
-    /// <summary>包里的条目数（自检与日志用）。</summary>
     public int Count => _entries.Count;
 
-    /// <summary>打开内容包并解析中央目录；打不开或格式不认识时返回 null。</summary>
     public static PackedContent? Open(string resPath)
     {
         var file = Godot.FileAccess.Open(resPath, Godot.FileAccess.ModeFlags.Read);
@@ -46,7 +33,6 @@ internal sealed class PackedContent : IDisposable
             return null;
         }
 
-        // 目录结尾记录在文件尾部，最多隔着 64 KB 的注释区，从后往前找签名。
         var tailSize = (int)Math.Min(length, 65557);
         file.Seek((ulong)(length - tailSize));
         var tail = file.GetBuffer(tailSize);
@@ -98,7 +84,6 @@ internal sealed class PackedContent : IDisposable
 
     public bool Contains(string name) => _entries.ContainsKey(name);
 
-    /// <summary>读出一个条目；没有这个条目返回 null。方法不认识（非 stored／deflate）也返回 null。</summary>
     public byte[]? Read(string name)
     {
         if (!_entries.TryGetValue(name, out var entry)) return null;

@@ -6,11 +6,6 @@ using System.Text.Json.Serialization;
 
 namespace Inotia4.Domain.Story;
 
-/// <summary>
-/// GM 调试现场表：每条任务在哪个阶段、从哪张图哪一点进去。
-/// 两条通道：内嵌在 <c>campaign.json</c> 的 <c>debugStory</c> 字段，或 GM 模式独立加载的
-/// <c>content/debug/start.json</c>（导出器产物，只有 GM 模式才读）。
-/// </summary>
 public sealed class StoryDebugCatalog
 {
     [JsonPropertyName("schema")] public int? Schema { get; init; }
@@ -66,7 +61,6 @@ public sealed class StoryDebugTask
 
     [JsonPropertyName("scripts")] public string[]? Scripts { get; init; }
 
-    /// <summary>从原版记录里推演出的任务起点现场表；运行时读这个。</summary>
     [JsonPropertyName("start")] public StoryDebugStartTable? Start { get; init; }
 
     [JsonPropertyName("play")] public StoryDebugPlay? Play { get; init; }
@@ -75,7 +69,6 @@ public sealed class StoryDebugTask
 
     [JsonPropertyName("sourceHash")] public string? SourceHash { get; init; }
 
-    /// <summary>证据链摘要（结构自由，面板展示用）。</summary>
     [JsonPropertyName("basis")] public JsonElement? Basis { get; init; }
 }
 
@@ -105,7 +98,6 @@ public sealed class StoryDebugAccept
     [JsonPropertyName("giver")] public string? Giver { get; init; }
 }
 
-/// <summary>进入任务后直接开演的开幕演出；没有演出的任务省略。</summary>
 public sealed class StoryDebugPlay
 {
     [JsonPropertyName("script")] public string Script { get; init; } = string.Empty;
@@ -117,10 +109,6 @@ public sealed class StoryDebugPlay
     [JsonPropertyName("cut")] public string Cut { get; init; } = string.Empty;
 }
 
-/// <summary>
-/// 从原版记录里推演出的任务起点现场表。只存与干净会话不同的部分；
-/// 运行时展开成完整会话状态再走真实恢复校验。
-/// </summary>
 public sealed class StoryDebugStartTable
 {
     [JsonPropertyName("quests")] public StoryDebugStartQuest[]? Quests { get; init; }
@@ -154,10 +142,8 @@ public sealed class StoryDebugStartQuest
 
     [JsonPropertyName("completedCycles")] public int? CompletedCycles { get; init; }
 
-    /// <summary>只存非零目标，其余按任务定义补零。</summary>
     [JsonPropertyName("goals")] public Dictionary<string, int>? Goals { get; init; }
 
-    /// <summary>证据索引，指向导出器台账。</summary>
     [JsonPropertyName("e")] public int? E { get; init; }
 }
 
@@ -353,10 +339,6 @@ public sealed class StoryDebugGap
     [JsonPropertyName("fixHint")] public string? FixHint { get; init; }
 }
 
-/// <summary>
-/// 调试目录的校验与运行时助手：
-/// 形状校验与跨文件校验共用同一套 campaign 口径，报错都带出问题的字段路径与原因。
-/// </summary>
 public static class StoryDebug
 {
     private static readonly string[] QuestStatuses = ["locked", "available", "active", "ready", "completed"];
@@ -365,12 +347,6 @@ public static class StoryDebug
     private static readonly string[] Facings = ["north", "south", "east", "west"];
     private static readonly string[] EncounterStatuses = ["prepared", "active", "won", "lost"];
 
-    // ── 形状校验（debugStory 的检查树） ───────────────────────────────────
-
-    /// <summary>
-    /// 校验调试目录的形状（字段、枚举、结构）：未登记的字段一律拒掉，
-    /// 必填项缺失或类型不对就带路径报错；与 campaign 形状里的 <c>debugStory</c> 检查共用同一套原语。
-    /// </summary>
     public static void CheckShape(JsonElement value, string path)
     {
         CheckFields(value, path, new Dictionary<string, Action<JsonElement, string>>
@@ -618,14 +594,11 @@ public static class StoryDebug
         });
     }
 
-    // ── 形状校验的组合原语 ───────────────────────────────────────────────
-
     private static void Require(bool condition, string path, string message)
     {
         if (!condition) throw new InvalidDataException($"内容无效 {path}: {message}");
     }
 
-    /// <summary>跨文件校验用的断言：只带消息、不带路径。</summary>
     private static void Require(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
@@ -636,7 +609,6 @@ public static class StoryDebug
     private static Action<JsonElement, string> Optional(Action<JsonElement, string> check) =>
         (element, path) =>
         {
-            // JSON 缺键（undefined）才跳过；显式 null 会照常失败。
             if (element.ValueKind != JsonValueKind.Undefined) check(element, path);
         };
 
@@ -723,12 +695,6 @@ public static class StoryDebug
             ? property
             : default;
 
-    // ── Parse：形状校验 + 物化 ─────────────────────────────────────────────────
-
-    /// <summary>
-    /// 解析独立现场表（GM 模式的 <c>content/debug/start.json</c>）：
-    /// 先过形状校验，再物化成类型化目录。
-    /// </summary>
     public static StoryDebugCatalog Parse(JsonElement value)
     {
         CheckShape(value, "debugStory");
@@ -736,12 +702,6 @@ public static class StoryDebug
             ?? throw new System.IO.InvalidDataException("内容无效 debugStory: 现场表无法物化");
     }
 
-    // ── 跨文件校验 ─────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// 对 campaign 的跨文件校验：任务/事件/脚本引用、现场表语义（运行池、目标进度、
-    /// 完成事件、序号）与缺口清单。
-    /// </summary>
     public static void ValidateStoryDebug(CampaignContent campaign, StoryDebugCatalog? catalog)
     {
         if (catalog is null) return;
@@ -970,26 +930,18 @@ public static class StoryDebug
         return (source.GetString()!, number);
     }
 
-    // ── 运行时助手（GM 面板与命令行消费） ───────────────────────────────────────
-
-    /// <summary>任务级调试入口；没有入口的任务抛「这个任务没有调试入口」。</summary>
     public static StoryDebugTask DebugTask(CampaignContent campaign, string quest)
     {
         var task = campaign.DebugStory?.Tasks.FirstOrDefault(candidate => candidate.Quest == quest);
         return task ?? throw new InvalidOperationException("这个任务没有调试入口");
     }
 
-    /// <summary>任务的缺口；没有现场表时，面板与命令行据此说明缺哪条证据。</summary>
     public static StoryDebugGap[] DebugGaps(CampaignContent campaign, string? quest = null) =>
         (campaign.DebugStory?.Gaps ?? []).Where(gap => quest is null || gap.Quest == quest).ToArray();
 
     public static StoryDebugGap? DebugGapFor(CampaignContent campaign, string quest) =>
         DebugGaps(campaign, quest).FirstOrDefault();
 
-    /// <summary>
-    /// 这条任务的证据条数：现场表里带证据索引的条目，加上导出器记在 <c>basis</c> 里的
-    /// 前置事件、推演步骤、选择与战斗。面板与命令行显示「证据 N 条」用。
-    /// </summary>
     public static int StoryDebugEvidenceCount(StoryDebugTask task)
     {
         var start = task.Start;

@@ -6,24 +6,12 @@ using Inotia4.Domain.Story;
 
 namespace Inotia4.Ui;
 
-/// <summary>
-/// 任务弹窗：接任务／任务完成时把标题与正文拍在屏幕中间，按确定收下。
-/// 正文用任务表里的 <c>description</c>，控制码照旧走 <see cref="StoryText"/>。
-///
-/// 尺寸由文字测量算出来，再交给 <see cref="PanelContainer"/> 摆位——不靠
-/// <c>RichTextLabel</c> 自身的最小尺寸：它在隐藏状态下不重新排版，会把上一个
-/// 弹窗的高度缓存下来，表现就是「有时候特别高、底下空一大片」。
-/// 高度上限按 800×480 稿下的弹窗版式折算，超出走滚动区。
-/// </summary>
 public partial class QuestPopup : Control
 {
-    /// <summary>弹窗宽度：800×480 稿下的 450，按 960×640 的视口折算（×1.2）。</summary>
     private const float PanelWidth = 540f;
 
-    /// <summary>高度上限：800×480 稿下的 364（×1.2）。超过就把正文放进滚动区。</summary>
     private const float MaxPanelHeight = 437f;
 
-    /// <summary>内容再少也要容得下标题一行加按钮。</summary>
     private const float MinPanelHeight = 180f;
 
     private const float Padding = 22f;
@@ -32,23 +20,16 @@ public partial class QuestPopup : Control
 
     private const float ButtonHeight = 34f;
 
-    /// <summary>测量用的折行宽度：面板内宽 496，留出滚动条的余量。</summary>
     private const float MeasureWidth = 480f;
 
     private const int TitleSize = 19;
 
     private const int BodySize = 16;
 
-    /// <summary>无头验证时不等按键。</summary>
     public bool AutoConfirm { get; set; }
 
-    /// <summary>
-    /// 物品 id → 显示名。
-    /// 不给就用 id 原样显示——任务奖励里出现「life-potion-xl」就是漏了这一层。
-    /// </summary>
     public Func<string, string>? ItemName { get; set; }
 
-    /// <summary>界面音效：接取与完成各一声。</summary>
     public Action<string>? UiSound { get; set; }
 
     private PanelContainer _panel = null!;
@@ -60,14 +41,10 @@ public partial class QuestPopup : Control
     private string _bodyPlain = string.Empty;
     private TaskCompletionSource<bool>? _confirm;
 
-    /// <summary>自检用：读弹窗正文（奖励行断言要看渲染出来的文本）。</summary>
     public string BodyText => _body.Text;
 
     public override void _Ready()
     {
-        // 铺满视口：面板按视口居中摆（见 Layout），鼠标在这里整片挡掉。
-        // 只设锚点不落偏移的话控件 rect 是 (0,0)+(0,0)，面板会被摆到 (-size/2)，
-        // 整个弹窗跑到屏幕左上角外面，只剩「确定」的角露出来。
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         MouseFilter = MouseFilterEnum.Stop;
 
@@ -110,7 +87,6 @@ public partial class QuestPopup : Control
         _title.AddThemeColorOverride("default_color", new Color(1f, 0.84f, 0.45f));
         _titleBox.AddChild(_title);
 
-        // 正文超出高度上限时自己滚，不把整个窗撑出屏幕。
         _bodyScroll = new ScrollContainer
         {
             Name = "BodyScroll",
@@ -150,10 +126,6 @@ public partial class QuestPopup : Control
         Visible = false;
     }
 
-    /// <summary>
-    /// 键盘确认：空格或回车等于按下「确认」。只用鼠标才能关掉的窗
-    /// 对键盘玩家就是死路——剧情会一直停在这个弹窗上。
-    /// </summary>
     public override void _UnhandledInput(InputEvent @event)
     {
         if (_confirm is null || !Visible) return;
@@ -170,7 +142,6 @@ public partial class QuestPopup : Control
     {
         if (_confirm is null) return;
 
-        // 面板上的按钮与键盘确认两条路都要先出选中音，这一个是唯一收口。
         PanelGfx.Select();
 
         Visible = false;
@@ -179,26 +150,19 @@ public partial class QuestPopup : Control
         pending.TrySetResult(true);
     }
 
-    /// <summary>展示一个任务并等确定。<paramref name="kind"/> 是 start / complete。</summary>
     public Task ShowAsync(QuestDefinition quest, string kind) => ShowAsync(quest, kind, receipt: null);
 
-    /// <summary>交付完成时的重载：把奖励回执列在正文下面。</summary>
     public async Task ShowAsync(QuestDefinition quest, string kind, RewardReceipt? receipt)
     {
         if (AutoConfirm) return;
 
-        // 接取与完成用两个不同的提示音。
         UiSound?.Invoke(kind == "complete" ? "questComplete" : "questStart");
 
-        // 标题是「任务名 + 获得／完成」，正文接任务时是任务描述。
-        // RichTextLabel 的对齐走 BBCode，标题居中。
         var heading = kind == "complete" ? $"$A<{quest.Title}>$B 完成" : $"$A<{quest.Title}>$B 获得";
         var body = kind == "start" ? quest.Description : string.Empty;
 
         if (receipt is not null)
         {
-            // 版式：经验值带冒号，物品显示名字，数量只在 >1 时带 ×N。
-            // 金币在弹窗里本是单独一栏（带货币图标）；这里没有图标宿主，仍按文本行给出数值。
             var lines = new List<string>();
             if (receipt.Experience > 0) lines.Add($"经验值: {receipt.Experience}");
             if (receipt.Money > 0) lines.Add($"金币: {receipt.Money}");
@@ -216,20 +180,14 @@ public partial class QuestPopup : Control
         _title.Text = $"[center]{StoryText.Bbcode(heading)}[/center]";
         _body.Text = StoryText.Bbcode(body);
 
-        // 先亮出来再量：隐藏状态下的 RichTextLabel 不会重排，量到的是上一个窗的高度。
         Visible = true;
         Layout();
-        // 容器这一帧才真正排完，按排完的结果再校一次位置与尺寸。
         Callable.From(Layout).CallDeferred();
 
         _confirm = new TaskCompletionSource<bool>();
         await _confirm.Task;
     }
 
-    /// <summary>
-    /// 按当前文字算出应该多高：标题行高 + 正文行高 + 边距与按钮，封顶到高度上限。
-    /// 正文超过封顶时由滚动区吃掉多余部分。
-    /// </summary>
     private void Layout()
     {
         var titleHeight = Measure(_titlePlain, MeasureWidth, TitleSize);
@@ -245,7 +203,6 @@ public partial class QuestPopup : Control
         _panel.Position = ((GetViewportRect().Size - _panel.Size) / 2f).Floor();
     }
 
-    /// <summary>量一段纯文本按给定宽度折行后的高度。</summary>
     private float Measure(string text, float width, int fontSize)
     {
         var probe = new Label { Text = string.Empty, MouseFilter = MouseFilterEnum.Ignore };

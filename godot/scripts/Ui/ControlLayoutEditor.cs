@@ -7,13 +7,6 @@ using Inotia4.Domain.Ui;
 
 namespace Inotia4.Ui;
 
-/// <summary>
-/// 键位编辑器：把九个可拖的控件画在屏幕上的实际位置，拖动即改键位，松手写入偏好。
-/// 编辑的是独立预览：真正的操作区仍由菜单锁暂停。
-///
-/// 工具条：左上角关闭图（原图按钮）、中间「恢复默认」、右端「按键大小 −/＋」。
-/// 大小是整体缩放（尺寸与间距同比例），不改各控件的落点锚。
-/// </summary>
 public partial class ControlLayoutEditor : Control
 {
     private const float SlotSize = 94f;
@@ -40,14 +33,11 @@ public partial class ControlLayoutEditor : Control
 
     private readonly Dictionary<string, Control> _controls = [];
 
-    /// <summary>正在拖的控件；同时记着拖动点。</summary>
     private string? _dragging;
     private (float X, float Y)? _dragPoint;
 
-    /// <summary>编辑器是否打开。</summary>
     public bool IsOpen { get; private set; }
 
-    /// <summary>九个预览控件当前的中心点（自检用）。</summary>
     public IReadOnlyDictionary<string, Vector2> Positions
     {
         get
@@ -58,10 +48,8 @@ public partial class ControlLayoutEditor : Control
         }
     }
 
-    /// <summary>自检用：某一枚预览当前的缩放倍数。</summary>
     public float DebugScale(string id) => _controls.TryGetValue(id, out var preview) ? preview.Scale.X : 0f;
 
-    /// <summary>自检用：某一枚预览当前的命中半宽（缩放后的实际尺寸，判断有没有互相压住）。</summary>
     public Vector2 DebugSize(string id)
     {
         if (!_controls.TryGetValue(id, out var preview)) return Vector2.Zero;
@@ -69,7 +57,6 @@ public partial class ControlLayoutEditor : Control
                * preview.Scale.X;
     }
 
-    /// <summary>自检用：按一下 +/− 钮（走按钮自己的 Pressed，和玩家点同一条路）。</summary>
     public bool DebugPressSize(int direction)
     {
         var button = direction > 0 ? _sizePlus : _sizeMinus;
@@ -78,13 +65,10 @@ public partial class ControlLayoutEditor : Control
         return true;
     }
 
-    /// <summary>自检用：当前显示的大小档位文字。</summary>
     public string DebugSizeText => _sizeValue.Text;
 
-    /// <summary>关闭时通知宿主。</summary>
     public Action? Closed { get; set; }
 
-    /// <summary>预览要用的快捷栏数据。</summary>
     public Func<IReadOnlyList<HudShortcutSlot>>? Preview { get; set; }
 
     public ControlLayoutEditor Skin(ControlSkinCatalog skin)
@@ -123,7 +107,6 @@ public partial class ControlLayoutEditor : Control
         MouseFilter = MouseFilterEnum.Ignore;
         Visible = false;
 
-        // 工具条另起一层，盖在预览上（放在比预览更高的一层里）。
         _toolbar = new Control { Name = "Toolbar", MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_toolbar);
 
@@ -139,7 +122,6 @@ public partial class ControlLayoutEditor : Control
         PanelGfx.CenteredAt("恢复默认", ToolbarButtonWidth / 2f, ToolbarButtonHeight / 2f,
             ToolbarButtonWidth - 12f, 28, new Color("#f3deb0"), _resetButton);
 
-        // 按键大小：两个 ± 方钮夹一个百分比。只写偏好，重摆由订阅统一走 Layout。
         var sizeColor = new Color("#f3deb0");
         _sizeMinus = PanelGfx.Hit(0f, 12f, SizeButtonSize, SizeButtonSize,
             () => _preferences.NudgeSizeScale(-1), _toolbar);
@@ -168,7 +150,6 @@ public partial class ControlLayoutEditor : Control
         _settingsSubscription = null;
     }
 
-    /// <summary>打开编辑器：重建预览控件、复位拖动状态再摆位。</summary>
     public void Open()
     {
         Cancel();
@@ -200,7 +181,6 @@ public partial class ControlLayoutEditor : Control
         Closed?.Invoke();
     }
 
-    /// <summary>Esc 或流程取消拖动时用：丢掉没提交的拖动并重摆。</summary>
     public void Cancel()
     {
         _dragging = null;
@@ -208,13 +188,6 @@ public partial class ControlLayoutEditor : Control
         Layout();
     }
 
-    // ------------------------------------------------------------- preview
-
-    /// <summary>
-    /// 一个可拖控件的外观：
-    /// move 按当前移动方式画摇杆或十字键，attack／swap 是单张图，
-    /// 六个快捷位是底影＋环＋图标（物品再带数量角标）。
-    /// </summary>
     private void BuildPreview(Control preview, string id, IReadOnlyList<HudShortcutSlot> slots)
     {
         float width = SlotSize, height = SlotSize;
@@ -264,7 +237,6 @@ public partial class ControlLayoutEditor : Control
 
             if (isItem)
             {
-                // 物品数量角标：贴在格子的左上角，数量居中写在角标上。
                 Icon(preview, _skin.Asset("quantity-badge"), 38f, 40f,
                     13f - SlotSize / 2f, 3f - SlotSize / 2f);
                 PanelGfx.CenteredAt(slot.Quantity.ToString(), 32f - SlotSize / 2f, 23f - SlotSize / 2f,
@@ -276,7 +248,6 @@ public partial class ControlLayoutEditor : Control
         preview.SetMeta("height", height);
     }
 
-    /// <summary>一张居中摆放的操作区贴图（局部坐标以控件中心为原点）。</summary>
     private TextureRect Icon(Control parent, string? path, float? width, float? height,
         float centerX, float centerY)
     {
@@ -299,9 +270,6 @@ public partial class ControlLayoutEditor : Control
         return rect;
     }
 
-    // -------------------------------------------------------------- layout
-
-    /// <summary>按当前视口与偏好重摆九个控件与工具条。</summary>
     public void Layout()
     {
         if (!IsInsideTree() || _controls.Count == 0) return;
@@ -324,12 +292,9 @@ public partial class ControlLayoutEditor : Control
         _toolbar.Position = new Vector2(left, top);
         _toolbar.Scale = new Vector2(toolbarScale, toolbarScale);
 
-        // 工具条与预览用同一套坐标，宽度按安全区换算回工具条自身的像素。
         var toolbarWidth = safeWidth / toolbarScale;
         _resetButton.Position = new Vector2(toolbarWidth / 2f - ToolbarButtonWidth / 2f, 12f);
 
-        // 大小控件贴左上角那枚关闭钮的右边：右上角常驻着人物头像与血条，
-        // 摆过去会被压住（头像不属于操作区，编辑期间也不会让位）。
         var minusX = 100f;
         var plusX = minusX + SizeButtonSize + 12f + SizeValueWidth + 12f;
         _sizeMinus.Position = new Vector2(minusX, 12f);
@@ -340,8 +305,6 @@ public partial class ControlLayoutEditor : Control
         _sizeMinus.Disabled = sizeScale <= ControlLayoutPreferences.MinSizeScale + 0.001f;
         _sizePlus.Disabled = sizeScale >= ControlLayoutPreferences.MaxSizeScale - 0.001f;
     }
-
-    // --------------------------------------------------------------- input
 
     public override void _Input(InputEvent @event)
     {
@@ -369,10 +332,6 @@ public partial class ControlLayoutEditor : Control
         }
     }
 
-    /// <summary>
-    /// 自检用：按住在某个控件上、拖到给定屏幕点、松手（等价于玩家拖一次）。
-    /// 起点判定与实际拖动走同一段代码，返回是否真的抓住了 <paramref name="id"/> 这一枚。
-    /// </summary>
     public bool DebugDrag(string id, Vector2 from, Vector2 to)
     {
         BeginDrag(from);
@@ -419,7 +378,6 @@ public partial class ControlLayoutEditor : Control
         _controls[id].Position = new Vector2(placement.X, placement.Y);
     }
 
-    /// <summary>松手：提交拖动点；没有有效拖动点就重摆回原位置。</summary>
     private void EndDrag()
     {
         var id = _dragging;

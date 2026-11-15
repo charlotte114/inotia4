@@ -3,10 +3,6 @@ using System.Collections.Generic;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>
-/// 周期效果结算时能读到的施法者属性：
-/// 攻击力已经合并自身属性修改，但尚未乘伤害增幅。
-/// </summary>
 public sealed class CombatActorAttributes
 {
     public required int PhysicalAttack { get; init; }
@@ -21,11 +17,9 @@ public sealed class CombatActorAttributes
 
     public required int MaxHealth { get; init; }
 
-    /// <summary>怪物与召唤物的基础五维为零。</summary>
     public required PrimaryAttributes PrimaryAttributes { get; init; }
 }
 
-/// <summary>周期效果的来源：职业（决定普通伤害走物理还是魔法）、属性、吸血率与按需取值。</summary>
 public sealed class PeriodicSource
 {
     public required string? ClassId { get; init; }
@@ -37,7 +31,6 @@ public sealed class PeriodicSource
     public required Func<string, int> AttributeValue { get; init; }
 }
 
-/// <summary>一次周期脉冲的上下文。</summary>
 public sealed class PeriodicContext
 {
     public required string BuffId { get; init; }
@@ -49,7 +42,6 @@ public sealed class PeriodicContext
     public required int TargetHealingRate { get; init; }
 }
 
-/// <summary>周期效果产出的命令，由调用方按顺序执行（伤害、治疗、表现）。</summary>
 public abstract class PeriodicCommand
 {
     public required int Amount { get; init; }
@@ -59,7 +51,6 @@ public sealed class DamageTargetCommand : PeriodicCommand
 {
 }
 
-/// <summary>恢复命令带表现时，施放者要为每名实际恢复到的角色各播一次。</summary>
 public abstract class HealCommand : PeriodicCommand
 {
     public string? Effect { get; init; }
@@ -82,12 +73,6 @@ public sealed class PeriodicVisualCommand : PeriodicCommand
     public required string EffectName { get; init; }
 }
 
-/// <summary>
-/// 把增益的周期效果换算成命令。
-///
-/// 返回的命令有固定次序：血咒先给恢复、再打伤害；其余只有一条。
-/// 来源死亡本身不改变公式，来源对象仍由调用方提供。
-/// </summary>
 public static class CombatPeriodic
 {
     public static List<PeriodicCommand> Resolve(BuffPeriodicEffect effect, PeriodicContext context)
@@ -109,8 +94,6 @@ public static class CombatPeriodic
                 var amount = (int)Math.Truncate(
                     baseValue * (double)curse.RatePerThousand * context.StackCount / 1000);
 
-                // 血之盛宴：先取整出血咒基础量，再按倍率整体增幅；
-                // 正倍率时改为固定三个活动队伍槽各恢复整份。
                 if (source.LifeFeastRate > 0)
                     amount = (int)Math.Truncate(amount * (1000.0 + source.LifeFeastRate) / 1000);
 
@@ -183,14 +166,12 @@ public static class CombatPeriodic
         }
     }
 
-    /// <summary>普通伤害取物理、魔法里较大的那一条（术士与祭司走魔法）。</summary>
     public static int NormalDamageForClass(CombatActorAttributes attributes, string? classId) =>
         classId is "warlock" or "priest"
             ? DamageFormula.MagicNormalDamage(attributes.MagicAttack, attributes.MagicDamageRate)
             : DamageFormula.PhysicalNormalDamage(attributes.PhysicalAttack, attributes.PhysicalDamageRate,
                 attributes.StealthDamageRate);
 
-    /// <summary>叠层乘操作数，再执行一次运算；百分比增加和除法也遵守相同顺序。</summary>
     private static CombatOperation StackedOperation(CombatOperation operation, int count) => operation.Kind switch
     {
         "keep" => operation,

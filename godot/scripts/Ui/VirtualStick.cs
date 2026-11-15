@@ -17,13 +17,11 @@ namespace Inotia4.Ui;
 /// </summary>
 public partial class VirtualStick : Control
 {
-    // 经典虚拟摇杆参数
     private const float StickBaseRadius = 105f;
     private const float StickKnobRadius = 35f;
     private const float StickKnobLimit = StickBaseRadius * 0.6f;
     private const float StickDeadZone = 8.75f;
 
-    // 符文十字按键参数（放大 30%）
     private const float DpadBaseRadius = 137f;
     private const float DpadRuneScale = 1.08f;
     private const float DpadRuneAlpha = 0.75f;
@@ -32,7 +30,6 @@ public partial class VirtualStick : Control
     private const float DpadArrowScaleGlow = 1.25f;
     private const float DpadDeadZone = 12f;
 
-    /// <summary>鼠标指针用的假 id（触摸用引擎给的 index，指针编号统一走这一套）。</summary>
     private const int MousePointer = -2;
     private const int NoPointer = -1;
 
@@ -56,14 +53,12 @@ public partial class VirtualStick : Control
     private TextureRect _dpadBase = null!;
     private readonly TextureRect[] _arrows = new TextureRect[4];
 
-    /// <summary>四个箭头的中心相对容器原点的位置（按 <see cref="DpadArrowOffset"/> 对称展开）。</summary>
     private static readonly Vector2[] ArrowCenters =
     [
         new(0f, -DpadArrowOffset), new(0f, DpadArrowOffset),
         new(-DpadArrowOffset, 0f), new(DpadArrowOffset, 0f),
     ];
 
-    /// <summary>每个箭头当前用的贴图键；同 key 只改缩放，不重复设纹理。</summary>
     private readonly string[] _arrowKeys = ["", "", "", ""];
 
     private readonly List<Cardinal> _keyHistory = [];
@@ -72,13 +67,10 @@ public partial class VirtualStick : Control
     private int _pointerId = NoPointer;
     private float _hitRadius = StickBaseRadius;
 
-    /// <summary>长度 0..1 的方向；没按住也没按方向键时是零向量。</summary>
     public Vector2 Axis => _axis;
 
-    /// <summary>没给方向时就叠零向量，世界场景拿它算下一步落点。</summary>
     public Vector2 Direction => _axis;
 
-    /// <summary>当前显示的是不是十字键（自检与调试用）。</summary>
     public bool DpadActive => _dpadBase is not null && _dpadBase.Visible;
 
     public VirtualStick Skin(ControlSkinCatalog skin)
@@ -93,14 +85,12 @@ public partial class VirtualStick : Control
         return this;
     }
 
-    /// <summary>键位偏好：玩家拖过的键位在布局时生效。</summary>
     public VirtualStick Preferences(ControlLayoutPreferences? preferences)
     {
         _preferences = preferences;
         return this;
     }
 
-    /// <summary>移动方式偏好：切换摇杆／十字键，订阅后立刻生效。</summary>
     public VirtualStick Settings(ControlSettings? settings)
     {
         _settings = settings;
@@ -112,11 +102,9 @@ public partial class VirtualStick : Control
         MouseFilter = MouseFilterEnum.Ignore;
         Size = new Vector2(1f, 1f);
 
-        // 1. 经典虚拟摇杆图层：底盘 210×210、摇杆头 70×70（按显示尺寸铺）。
         _stickBase = Image(_skin.Asset("stick-base"), StickBaseRadius * 2f, StickBaseRadius * 2f);
         _stickKnob = Image(_skin.Asset("button"), StickKnobRadius * 2f, StickKnobRadius * 2f);
 
-        // 2. 符文四向十字按键图层：底盘放大 1.08、半透明，四个箭头按原尺寸放大 1.14。
         _dpadBase = Image(_skin.Asset("stick-base"), null, null);
         _dpadBase.Scale = new Vector2(DpadRuneScale, DpadRuneScale);
         _dpadBase.Modulate = new Color(1f, 1f, 1f, DpadRuneAlpha);
@@ -145,10 +133,6 @@ public partial class VirtualStick : Control
         _settingsSubscription = null;
     }
 
-    /// <summary>
-    /// 窗口失焦时清空方向键历史：焦点走丢时收不到 keyup，
-    /// 不清就会一直朝一个方向走。
-    /// </summary>
     public override void _Notification(int what)
     {
         if (what != (int)NotificationApplicationFocusOut) return;
@@ -178,11 +162,9 @@ public partial class VirtualStick : Control
         return rect;
     }
 
-    /// <summary>把一张贴图的中心摆到相对容器原点的某个位置。</summary>
     private static void CenterAt(TextureRect rect, Vector2 center) =>
         rect.Position = center - rect.Size / 2f;
 
-    /// <summary>换移动方式：回中位、切图层、改热区半径。</summary>
     private void ApplyStyle(MoveControlStyle style)
     {
         Reset();
@@ -195,7 +177,6 @@ public partial class VirtualStick : Control
         foreach (var arrow in _arrows) arrow.Visible = isDpad;
     }
 
-    /// <summary>按当前视口与键位偏好摆位。</summary>
     public void Layout()
     {
         if (!IsInsideTree()) return;
@@ -208,15 +189,12 @@ public partial class VirtualStick : Control
         Reset();
     }
 
-    /// <summary>收起时回中位：隐藏之后摇杆头与箭头都要归位，免得下次现身停在旧姿态。</summary>
     public void SetStickVisible(bool visible)
     {
         if (Visible == visible) return;
         Visible = visible;
         if (!visible) Reset();
     }
-
-    // ------------------------------------------------------------------ input
 
     public override void _Input(InputEvent @event)
     {
@@ -262,7 +240,6 @@ public partial class VirtualStick : Control
 
     private void StartPointer(int id, Vector2 point)
     {
-        // 摇杆模式一次只认一根手指；十字键允许换指重按。
         if (_pointerId != NoPointer && _settings?.MoveStyle != MoveControlStyle.Dpad) return;
         _pointerId = id;
         Track(point);
@@ -318,7 +295,6 @@ public partial class VirtualStick : Control
         _ => new Vector2(1f, 0f),
     };
 
-    /// <summary>没有手指按着时，方向键决定轴（取最后按下的那个）。</summary>
     private void SyncKeyAxis()
     {
         if (_keyHistory.Count > 0 && Visible)
@@ -349,8 +325,6 @@ public partial class VirtualStick : Control
         }
         else if (style == MoveControlStyle.FourWay)
         {
-            // 四向移动：摇杆的皮不变，但方向压到上下左右——斜推只走一条轴，
-            // 摇杆头也跟着停在那个正方向上。
             _axis = distance >= StickDeadZone ? SnapCardinal(local) : Vector2.Zero;
             _stickKnob.Position = _axis * StickKnobLimit - _stickKnob.Size / 2f;
         }
@@ -363,17 +337,12 @@ public partial class VirtualStick : Control
         }
     }
 
-    /// <summary>
-    /// 把摇杆的原始方向压成四个正方向之一（<see cref="MoveDirection.Snap"/> 在领域层，
-    /// 这里只做 Vector2 ↔ Vec2 的搬运）。十字键与四向移动共用同一套判定。
-    /// </summary>
     private static Vector2 SnapCardinal(Vector2 local)
     {
         var snapped = MoveDirection.Snap(new Vec2(local.X, local.Y));
         return new Vector2(snapped.X, snapped.Y);
     }
 
-    /// <summary>换箭头贴图与缩放；同 key 只改缩放。</summary>
     private void SetArrow(int index, string key, float scale)
     {
         var arrow = _arrows[index];
@@ -382,7 +351,6 @@ public partial class VirtualStick : Control
             _arrowKeys[index] = key;
             if (_texture(key) is { } source)
             {
-                // 发光图比常图大一圈：换图后尺寸、缩放中心与摆位都要跟着改。
                 arrow.Texture = source;
                 arrow.Size = new Vector2(source.GetWidth(), source.GetHeight());
                 arrow.PivotOffset = arrow.Size / 2f;
@@ -409,7 +377,6 @@ public partial class VirtualStick : Control
             right ? DpadArrowScaleGlow : DpadArrowScaleNorm);
     }
 
-    /// <summary>松手或流程接管输入时回到中位。</summary>
     public void Reset()
     {
         _pointerId = NoPointer;

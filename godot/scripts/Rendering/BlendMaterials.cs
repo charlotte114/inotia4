@@ -34,8 +34,6 @@ public static class BlendMaterials
         "normal" => null,
         "add" => new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
         "multiply" => new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Mul },
-        // Godot 没有内置的 screen 混合：常驻层用读屏着色器按 1-(1-d)(1-s) 算（见 ScreenBlend），
-        // 一次性特效退回加法近似（比读屏错乱好得多，也是本迁移早先用的口径）。
         "screen" when transient => new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
         "screen" => ScreenBlend.Material(),
         "color-dodge" => throw new InvalidOperationException($"颜色混合模式没有 Godot 对应：{blend}"),

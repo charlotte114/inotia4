@@ -23,7 +23,6 @@ public sealed class Session
 
     public string Facing { get; private set; } = "south";
 
-    /// <summary>从开局累计的游戏时间（毫秒），暂停与切图都不重置。</summary>
     public long GameTimeMs { get; private set; }
 
     /// <summary>
@@ -32,30 +31,16 @@ public sealed class Session
     /// </summary>
     public int Visit { get; private set; }
 
-    /// <summary>金币。任务奖励与 <c>money-give</c>/<c>money-take</c> 命令都走这里。</summary>
     public int Money { get; private set; }
 
-    /// <summary>
-    /// 累计经验。经验的真正账本在主角的角色卡上；
-    /// 有角色卡时这里跟着读，没有时才用会话自己的计数。
-    /// </summary>
     public int Experience => Hero?.Player.Experience ?? _experience;
 
     private int _experience;
 
-    /// <summary>
-    /// 背包。开局就该有包，还没建出角色时也是一个空包；
-    /// 这里由场景在开局时挂上，界面与商店都从这里取。
-    /// </summary>
     public Bag? Bag { get; set; }
 
-    /// <summary>限定库存：十八家店共用十六个货位，换图才清。</summary>
     public ShopVisits Shops { get; } = new();
 
-    /// <summary>
-    /// 主角等级。有角色卡就以角色卡上的等级为准；
-    /// 没有挂角色卡的会话（商店单测）才用这里的兜底值。
-    /// </summary>
     public int PlayerLevel
     {
         get => Hero?.Level ?? _playerLevel;
@@ -64,48 +49,28 @@ public sealed class Session
 
     private int _playerLevel = 1;
 
-    /// <summary>
-    /// 主角的角色卡。等级、经验、生命魔法、技能点、五维都从它读。
-    /// 由场景在开局时挂上；没有挂的会话按「没有角色」处理。
-    /// </summary>
     public Character.BattleCharacter? Hero { get; set; }
 
-    /// <summary>
-    /// 队伍名册。有它才有伙伴、佣兵团技能与经验倍率。
-    /// </summary>
     public Party.PartyRoster? Party { get; set; }
 
-    /// <summary>任务簿宿主。存档要整本任务状态。</summary>
     public Story.QuestJournal? Journal
     {
         get => _journal;
         set
         {
             _journal = value;
-            // 旗标与选择由剧情世界保管；任务簿接上会话时就认这一份，
-            // 免得两旁各记一份、读档只回来一半。
             if (value is not null) value.StoryWorld = StoryWorld;
         }
     }
 
     private Story.QuestJournal? _journal;
 
-    /// <summary>
-    /// 剧情运行表的捕获口（运行表由剧情导演持有）：
-    /// 快照时叫它取一份，导演还没接上就写 <c>null</c>。
-    /// </summary>
     public Func<Story.StoryRunSnapshot?>? CaptureStoryRuns { get; set; }
 
-    /// <summary>
-    /// 剧情运行表的恢复口：恢复时把存档里那一份交回去。导演还没建出来时（读档发生在界面装配前）
-    /// 先记在 <see cref="PendingStoryRuns"/> 里，等导演建好再消费一次。
-    /// </summary>
     public Action<Story.StoryRunSnapshot?>? ApplyStoryRuns { get; set; }
 
-    /// <summary>还没交给导演的那份运行表快照（见 <see cref="ApplyStoryRuns"/>）。</summary>
     public Story.StoryRunSnapshot? PendingStoryRuns { get; private set; }
 
-    /// <summary>取走待交的运行表快照（只消费一次）。</summary>
     public Story.StoryRunSnapshot? TakePendingStoryRuns()
     {
         var pending = PendingStoryRuns;
@@ -113,36 +78,18 @@ public sealed class Session
         return pending;
     }
 
-    /// <summary>技能进度。按职业记的技能等级与快捷组页码。</summary>
     public Character.StorySkillProgression? Skills { get; set; }
 
-    /// <summary>
-    /// 地面掉落：随会话走，切图与读档都保留。
-    /// </summary>
     public GroundLootStore GroundLoot { get; } = new();
 
-    /// <summary>掉落保底：计数按成员与宝箱存。</summary>
     public LootPity LootPity { get; } = new();
 
-    /// <summary>
-    /// 宝箱开启记录与宝箱怪：属于一次地图访问，
-    /// 同图重建沿用，换图才清。
-    /// </summary>
     public World.ChestVisits Chests { get; } = new();
 
-    /// <summary>
-    /// 喝空的泉水：同样属于一次地图访问，换图才清。
-    /// </summary>
     public World.SpringVisits Springs { get; } = new();
 
-    /// <summary>
-    /// 用掉的一次性摆放（地上插着的剑拔走之后不再出现）：跨地图访问保留，进存档。
-    /// </summary>
     public World.PropVisits Props { get; } = new();
 
-    /// <summary>
-    /// 恢复药的冷却与持续回复：全队共用一份时钟。
-    /// </summary>
     public RecoveryItems Recovery { get; } = new();
 
     /// <summary>
@@ -152,7 +99,6 @@ public sealed class Session
     /// </summary>
     public Combat.CombatClock CombatClock { get; } = new();
 
-    /// <summary>当前战斗帧。</summary>
     public long CombatTick => CombatClock.Frame;
 
     private Combat.CombatCooldownStore? _cooldowns;
@@ -176,11 +122,6 @@ public sealed class Session
     /// </summary>
     public Combat.FrenzyAnimationMemory FrenzyAnimations { get; } = new();
 
-    /// <summary>
-    /// 按逻辑帧推进战斗时钟。
-    /// 每一帧先让任务物品生成器过一遍（它按帧检查），再交给调用方结算这一帧；
-    /// 回调返回 <c>false</c> 表示当场停住（比如操控权被剧情拿走）。
-    /// </summary>
     public void AdvanceCombatFrames(long deltaMs, Func<long, bool> step)
     {
         CombatClock.Advance(deltaMs, frame =>
@@ -192,26 +133,12 @@ public sealed class Session
         });
     }
 
-    /// <summary>
-    /// 任务物品的地面生成：
-    /// 任务进行中才落地，捡走后按帧数重刷。
-    /// </summary>
     public World.QuestItemGenerators QuestItems { get; } = new();
 
-    /// <summary>
-    /// 剧情世界：剧情把世界改成了什么样——谁在哪、
-    /// 谁被撤下、哪些敌人禁用或换位、出口开关、旗标与选择、遭遇战进度、当前落点。
-    /// 进图时由它投影出地图人物名单。
-    /// </summary>
     public Story.StoryWorldState StoryWorld { get; } = new();
 
-    /// <summary>
-    /// 写档前由场景写入：这一刻正在演的剧情（脚本/节点/事件/挂着的遭遇战）。
-    /// 只用于存档，不进检查点——检查点回退不希望把「演到一半」也一起回滚。
-    /// </summary>
     public Story.StoryCursorState? StoryCursor { get; set; }
 
-    /// <summary>读档恢复出来的剧情游标；场景用 <see cref="ConsumePendingStoryCursor"/> 取走一次。</summary>
     public Story.StoryCursorState? PendingStoryCursor { get; private set; }
 
     /// <summary>取走读档游标（取一次就清空）：续播只该发生一次，换图不该重演。</summary>
@@ -222,33 +149,18 @@ public sealed class Session
         return cursor;
     }
 
-    /// <summary>
-    /// 换图时要按条件摆出来的人物。
-    /// 场景在开局时把内容里的那一份挂上来；没挂就等于这张内容没有进图摆放。
-    /// </summary>
     public IReadOnlyList<Story.ActorPlacement> MapEntryPlacements { get; set; } = [];
 
-    /// <summary>普通地图怪被击败后的复活间隔。</summary>
     public const long DefaultEnemyRespawnMs = 60_000;
 
-    /// <summary>
-    /// 敌人的当前血魔与死亡计时：键是生成点的稳定 id。
-    /// 只记战场外要留住的东西——外观与追敌都在场景里。
-    /// </summary>
     private readonly Dictionary<string, EnemyState> _enemyStates = [];
 
-    /// <summary>读一个敌人的状态；没有记录时返回一份空状态，不必先登记。</summary>
     public EnemyState EnemyVitals(string id) =>
         _enemyStates.TryGetValue(id, out var state) ? state : new EnemyState();
 
-    /// <summary>把当前血魔写回。</summary>
     public void SetEnemyVitals(string id, int health, int mana) =>
         _enemyStates[id] = EnemyVitals(id) with { Health = health, Mana = mana };
 
-    /// <summary>
-    /// 记一次击败：一次性生成点记永久死亡，
-    /// 其余按复活间隔记到期时间。任务事实与奖励由场景的击杀流程走既有通路。
-    /// </summary>
     public void MarkEnemyDefeated(string id, bool respawn, long respawnMs = DefaultEnemyRespawnMs)
     {
         var state = EnemyVitals(id);
@@ -289,18 +201,8 @@ public sealed class Session
         };
     }
 
-    /// <summary>
-    /// 捕捉来源：生成点 id 与它倒下的位置。
-    /// </summary>
     public readonly record struct EnemySource(string Id, string Map, float X, float Y);
 
-    /// <summary>
-    /// 类型 3 任务把低血量的怪变成同格可交互角色，交互之后才记目标次数。
-    ///
-    /// 找的是「进行中任务里，转化目标正是这只怪、且该目标还没计满」的第一条。
-    /// 换出来的角色用 <c>scope:"visit"</c> 落位：不带这一条的话，离图后 NPC 还留在世界里，
-    /// 可捕捉状态却已随进图清掉，交互永远不成立。
-    /// </summary>
     public bool WeakenQuestTarget(string enemyId, EnemySource source)
     {
         var journal = Journal;
@@ -346,7 +248,6 @@ public sealed class Session
                 : matchedChange.ChangedText,
         }, VisitScope: true));
 
-        // 转换不走死亡重置这条路：本次进图仍占用源槽，离图后重新登记。
         _enemyStates[source.Id] = new EnemyState
         {
             Health = 1,
@@ -393,10 +294,6 @@ public sealed class Session
         return true;
     }
 
-    /// <summary>
-    /// 只把玩家挪到同一张图上的新位置：不换图、不开新访问，
-    /// 只把落点写进剧情世界。
-    /// </summary>
     public bool MovePlayer(Story.StoryLocation destination)
     {
         var current = StoryWorld.CurrentLocation;
@@ -410,10 +307,6 @@ public sealed class Session
         return true;
     }
 
-    /// <summary>
-    /// 任务掉落判定要用的目标清单：
-    /// 运行中、按「目标全达成」结算的任务里，所有物品类目标——要什么、要几个、已持有几个。
-    /// </summary>
     public IReadOnlyList<IReadOnlyList<Drops.QuestDropRequirement>> QuestDropRequirements()
     {
         if (Journal is not { } journal || journal.Bag is not { } bag) return [];
@@ -433,19 +326,13 @@ public sealed class Session
         return result;
     }
 
-    /// <summary>开局地图。商店在建柜台时用它兜底。</summary>
     public string StartMap { get; set; } = string.Empty;
 
     private static readonly IReadOnlyDictionary<string, int> NoModifiers =
         new Dictionary<string, int>(0);
 
-    /// <summary>
-    /// 队伍加成来源。优先读挂上的名册，
-    /// 没有名册时退回可挂的口子，都没有就是「没有任何加成」。
-    /// </summary>
     public Func<IReadOnlyDictionary<string, int>>? PartyModifiers { get; set; }
 
-    /// <summary>队伍加成表：买价折扣 <c>buy-discount</c>、售价加成 <c>sell-price</c>（千分比）。</summary>
     public IReadOnlyDictionary<string, int> GroupModifiers() =>
         Party?.GroupModifiers() ?? PartyModifiers?.Invoke() ?? NoModifiers;
 
@@ -464,7 +351,6 @@ public sealed class Session
         Money = int.Max(0, Money + money);   // money 允许是负数（花钱），但不许透支到负
     }
 
-    /// <summary>收钱：金额非法就拒绝。</summary>
     public void GainMoney(int amount)
     {
         if (amount < 0 || Money + (long)amount > int.MaxValue)
@@ -472,18 +358,12 @@ public sealed class Session
         Money += amount;
     }
 
-    /// <summary>花钱：不足或金额非法就拒绝。</summary>
     public void SpendMoney(int amount)
     {
         if (amount < 0 || amount > Money) throw new InvalidOperationException("金币不足");
         Money -= amount;
     }
 
-    /// <summary>
-    /// 一次原子操作：中途抛错就整份回滚到动手之前。
-    /// 治疗师复活、商店批量买卖这类「扣钱 + 改状态」都靠它保证要么全成、要么全不成。
-    /// 回滚用的快照走 <see cref="CaptureState"/>，与存档是同一份粒度。
-    /// </summary>
     public void Transaction(Action operation)
     {
         var before = CaptureState();
@@ -498,7 +378,6 @@ public sealed class Session
         }
     }
 
-    /// <inheritdoc cref="Transaction(Action)"/>
     public T Transaction<T>(Func<T> operation)
     {
         var before = CaptureState();
@@ -519,12 +398,8 @@ public sealed class Session
     {
         var entering = mapId != MapId;
 
-        // 进入另一张地图才算一次新访问，普通地图怪恢复满血；
-        // 永久死亡、任务捕捉与宝箱／遭遇怪不在这份名单里，仍按各自规则保留。
         if (entering && mapEnemySpawns is not null) ResetMapEnemies(mapEnemySpawns);
 
-        // 捕捉换出来的角色只在产生它的那次进图有效：
-        // 目标图或进图号对不上，源怪就该重新按生成点登记。
         foreach (var id in _enemyStates.Keys.ToArray())
         {
             var capture = _enemyStates[id].Capture;
@@ -532,8 +407,6 @@ public sealed class Session
                 _enemyStates.Remove(id);
         }
 
-        // 换图时清掉只属于上一次访问的敌人状态：宝箱怪的随宝箱记录清，
-        // 其余非永久死亡的一并清掉（回图即满血重来）。
         if (entering)
         {
             foreach (var chestSpawn in Chests.Spawns) _enemyStates.Remove(chestSpawn.Id);
@@ -547,8 +420,6 @@ public sealed class Session
         Position = spawn;
         Facing = facing;
 
-        // 换图时按条件摆出「进图人物」：
-        // 条件成立就以只活一次访问的方式登记，离开这张图自动作废。
         if (entering && MapEntryPlacements.Count > 0)
             foreach (var entry in MapEntryPlacements)
             {
@@ -569,16 +440,13 @@ public sealed class Session
                 }, VisitScope: true));
             }
 
-        // 进图在这里开新的一次地图访问：宝箱开启记录与宝箱怪随之重建。
         Chests.EnterMap(mapId);
         Springs.EnterMap(mapId);
-        // 任务物品生成器按「地图 + 访问序号」判定；换图时会把上一次留下的任务物品从地面清掉。
         if (questItemSpawns is not null)
             QuestItems.Enter(mapId, StoryWorld.Visit, questItemSpawns, GroundLoot);
         Shops.EnterMap(mapId);
     }
 
-    /// <summary>新访问重置普通地图怪；永久死亡与一次性生成点保持不变。</summary>
     private void ResetMapEnemies(IReadOnlyList<Content.EnemySpawn> spawns)
     {
         foreach (var spawn in spawns)
@@ -608,10 +476,6 @@ public sealed class Session
     /// </summary>
     public string? ClassId => Hero?.ClassId;
 
-    /// <summary>
-    /// 完整快照——各子系统自己的 <c>CaptureState</c>
-    /// 已经返回新对象，这里只做汇集。任务簿与背包是存档的硬前提，缺了就抛错。
-    /// </summary>
     public SessionState CaptureState()
     {
         var journal = Journal ?? throw new InvalidOperationException("会话没有任务簿，不能快照");
@@ -651,7 +515,6 @@ public sealed class Session
         };
     }
 
-    /// <summary>存档用：GM 调试钉住只是现场状态，写档前剥离。</summary>
     public SessionState CapturePersistentState()
     {
         var state = CaptureState();
@@ -664,7 +527,6 @@ public sealed class Session
                 Quests = questBook.Quests,
                 RunningQuestIds = questBook.RunningQuestIds,
                 FactSequences = questBook.FactSequences,
-                // 调试钉住不进玩家存档，重新打包任务簿时直接不放这一项。
             };
         }
 
@@ -698,8 +560,6 @@ public sealed class Session
         if (state.Props is not null) Props.RestoreState(state.Props);
         if (state.Recovery is not null) Recovery.RestoreState(state.Recovery);
 
-        // 战斗时钟先落地，冷却与恢复都按它的帧号解释。
-        // 旧档没有 combatClock：用恢复时钟的已过毫秒折算出帧号与余数。
         var elapsed = state.ResourceRecovery?.ElapsedMs ?? 0;
         CombatClock.RestoreState(state.CombatClock ?? new Combat.CombatClockState
         {
@@ -710,10 +570,6 @@ public sealed class Session
         FrenzyAnimations.RestoreState(state.FrenzyAnimations is { } frenzy
             ? [.. frenzy.Actors.Select(entry => new KeyValuePair<string, int>(entry.Id, entry.Frames))]
             : []);
-        // 恢复时钟总要落到「整帧」上：毫秒进度只能来自整帧，余数留在战斗时钟里，
-        // 两个时钟不会各走各的。
-        // 没有 resourceRecovery 的旧档：从头开一轮相位，免得 clock 被拨回去以后
-        // 恢复时钟还停在旧帧号上，后面按帧推进时会被一直拒收。
         ResourceRecovery.RestoreState(new Combat.CombatResourceRecoveryState
         {
             ElapsedMs = CombatClock.Frame * Combat.CombatClock.LogicFrameMs,
@@ -727,9 +583,7 @@ public sealed class Session
         if (state.StoryWorld is not null) StoryWorld.RestoreState(state.StoryWorld);
         // 事件进度必须显式覆盖：读档前这份进程内标记可能是别的存档留下的。
         journal.RestoreEvents(state.StoryEvents);
-        // 奖励回执：任务簿已经落到存档那一版，这里按它验「轮次不超前」再填。
         journal.RestoreReceipts(state.Receipts);
-        // 剧情运行表：导演还没接上时先存着，等它建好再交（读档可能早于界面装配）。
         if (ApplyStoryRuns is { } applyRuns)
         {
             applyRuns(state.Runtime);
@@ -748,15 +602,6 @@ public sealed class Session
     }
 }
 
-/// <summary>
-/// 一个敌人的状态：当前血魔与死亡计时。
-/// 死亡在这里拆成「到期毫秒」与「永久」两个字段，读的地方不必再区分两种写法。
-/// </summary>
-/// <summary>
-/// 一次捕捉：把残血的任务怪换成了可交互角色。
-/// <see cref="Visit"/> 是换出来的那次进图号——离图后这份捕捉就作废，
-/// 源怪重新按生成点登记。
-/// </summary>
 public sealed record EnemyCapture(string Map, int Visit);
 
 public sealed record EnemyState
@@ -765,12 +610,9 @@ public sealed record EnemyState
 
     public int? Mana { get; init; }
 
-    /// <summary>复活到期时间（游戏毫秒）；<c>null</c> 表示没有死亡计时。</summary>
     public long? DeadUntilMs { get; init; }
 
-    /// <summary>永久死亡（一次性生成点）：跨图也不复活。</summary>
     public bool DeadPermanently { get; init; }
 
-    /// <summary>这次进图把它换成了 <c>quest-target:</c> 角色；离图即失效。</summary>
     public EnemyCapture? Capture { get; init; }
 }

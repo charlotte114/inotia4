@@ -6,7 +6,6 @@ using Inotia4.Domain.World;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>敌人 AI 的阶段取值：待机、闲逛、追击、出手、回家。</summary>
 public static class EnemyAiState
 {
     public const string Idle = "idle";
@@ -16,7 +15,6 @@ public static class EnemyAiState
     public const string Returning = "returning";
 }
 
-/// <summary>一只敌人的仇恨视图；每个方法都已绑定到这只敌人。</summary>
 public interface IEnemyThreatPort
 {
     string? Select(string? current);
@@ -28,27 +26,18 @@ public interface IEnemyThreatPort
     void Clear();
 }
 
-/// <summary>
-/// 敌人 AI 的世界端口。
-///
-/// 物理系统每步读取下一个路径点；行为决策按逻辑帧执行。
-/// 可选成员用默认实现表达「宿主没提供这一项」。
-/// </summary>
 public interface IEnemyPort : ICombatPort
 {
-    /// <summary>把路径交给物理系统；它每步回调一次取下一个路径点。</summary>
     void FollowPath(Func<Vec2?> nextWaypoint);
 
     Vec2 Home();
 
-    /// <summary>追击／回家时允许停在离目标多远（像素）；没提供表示不启用该档。</summary>
     float? FollowDistancePx => null;
 
     string? FocusTarget() => null;
 
     bool? Counterattack() => null;
 
-    /// <summary>当前生命与上限；用于技能释放条件的血量阈值判定。</summary>
     (int Current, int Maximum)? Health(string id) => null;
 
     /// <summary>
@@ -57,16 +46,12 @@ public interface IEnemyPort : ICombatPort
     /// </summary>
     new Rect NavigationBounds();
 
-    /// <summary>每渲染帧共享的寻路扩展预算；缺省时按单次上限同步推进（测试与无场景调用）。</summary>
     PathBudget? PathBudget => null;
 
-    /// <summary>冻结通行快照；有它时跨帧搜索读同一份地图。</summary>
     IStandability? NavigationSnapshot() => null;
 
     IEnemyThreatPort? Threat => null;
 
-    // 「闲逛时改朝向」的 Face(facing) 直接沿用 ICombatPort 的空实现，
-    // 这里不再重复声明一遍（重复声明只是把同一个空实现遮了一层）。
 }
 
 /// <summary>
@@ -85,7 +70,6 @@ public sealed class EnemyAiSnapshot
     public IReadOnlyDictionary<string, Cooldown> Cooldowns { get; init; } = new Dictionary<string, Cooldown>();
 }
 
-/// <summary>敌人控制器的完整内部状态：阶段、目标、路径、漫游与战斗子状态。</summary>
 public sealed class EnemyControllerState
 {
     public required string State { get; init; }
@@ -118,16 +102,8 @@ public sealed class EnemyControllerState
 
     public CombatSnapshot? Combat { get; init; }
 
-    /// <summary>已用掉「每场一次」的技能标识。</summary>
     public List<string>? SpentOnce { get; init; }
 
-    /// <summary>
-    /// 静止化（读档恢复战斗现场前，把敌人逐字段清零）：
-    /// 状态回 idle、清掉路径与目标、清掉回家与漫游标记、战斗子状态同样回 idle。
-    ///
-    /// 保留的是「跨读档有意义」的记忆：时钟、下次寻路时刻、上次推进时刻、闲置计时，
-    /// 以及 <see cref="SpentOnce"/>——那是「这场已经放过一次」的账，重来会白送一次必杀。
-    /// </summary>
     public EnemyControllerState Stationary() => new()
     {
         State = "idle",
@@ -149,26 +125,17 @@ public sealed class EnemyControllerState
     };
 }
 
-/// <summary>
-/// 敌人行为控制器：决定目标、路径和动作。
-///
-/// 位置推进及碰撞仍由场景物理系统负责。
-/// 技能选择、命令施放与普攻共用战斗控制器；选敌、仇恨、巡逻、回家、
-/// 跨帧寻路及技能释放条件都在这一份里。
-/// </summary>
 public sealed class EnemyController
 {
     private const int LogicFrameMs = CombatClock.LogicFrameMs;
 
     private const long RepathIntervalMs = 180;
 
-    /// <summary>跨帧搜索每次推进的扩展上限；多个 AI 共享渲染帧预算。</summary>
     private const int SearchSlice = 128;
 
     /// <summary>施法前的同步可达性检查；不能沿用跨帧搜索，保持原判定的即时性。</summary>
     private const int HoldSearchCap = 1024;
 
-    /// <summary>闲逛路径很短，一次同步算完。</summary>
     private const int WanderSearchCap = 512;
 
     /// <summary>目标不可达后的重试间隔（常见 RPG 做法：0.5–1 秒）。</summary>
@@ -176,7 +143,6 @@ public sealed class EnemyController
 
     private const float ArrivalDistancePx = .5f;
 
-    /// <summary>释放条件的生命千分比上限；<c>always</c> 不设阈值，直接可放。</summary>
     private static readonly Dictionary<string, int?> ReleaseHealthRate = new()
     {
         ["hp-below-30"] = 30,
@@ -213,7 +179,6 @@ public sealed class EnemyController
     private Vec2? _wanderDestination;
     private readonly HashSet<string> _spentOnce = [];
 
-    /// <summary>正在跨帧推进的搜索；目标变化或恢复检查点时会丢弃。</summary>
     private Search? _search;
 
     private sealed class Search
@@ -247,14 +212,11 @@ public sealed class EnemyController
         _port = port;
         _random = random ?? (() => Random.Shared.NextDouble());
 
-        // 只在「有普攻或有技能或有共享控制器」时才建战斗控制器：
-        // 三样都没有的敌人不会出手，建了也是空转。
         if (basicAttack is not null || _skills.Count > 0 || sharedCombat is not null)
             _combat = sharedCombat ?? new CombatController(id, basicAttack,
                 port.Threat is null ? port : new EnemyCombatPort(port, this));
     }
 
-    /// <summary>战斗控制器；宿主拿去注册到战斗运行时。</summary>
     public CombatController? CombatController => _combat;
 
     private bool MapWide => _behavior.Engagement == "map-wide";
@@ -266,7 +228,6 @@ public sealed class EnemyController
         Cooldowns = _combat?.Snapshot().Cooldowns ?? new Dictionary<string, Cooldown>(),
     };
 
-    /// <summary>只读行为阶段；不需要冷却快照时用这个。</summary>
     public string ActionState() => _state;
 
     public string? CurrentTargetId() => _targetId;
@@ -336,7 +297,6 @@ public sealed class EnemyController
         }
     }
 
-    /// <summary>宿主在同一共有帧依次调用所有角色，再推进共有时间。</summary>
     public void Step()
     {
         if (_disposed || _port.IsPaused()) return;
@@ -365,7 +325,6 @@ public sealed class EnemyController
         _state = EnemyAiState.Chasing;
     }
 
-    /// <summary>仇恨增加只唤醒下一次行动决策，保留当前动作和路径。</summary>
     public void OnThreatAdded()
     {
         if (!_disposed) _threatCombatActive = true;
@@ -476,7 +435,6 @@ public sealed class EnemyController
         (int)Math.Floor(BasicAttackRules.TargetDistance(actor.Position, target.Position) / 8.0) <=
         EnemyEngagement.AwarenessRangeUnits(_behavior, MapWide ? _port.NavigationBounds() : null);
 
-    /// <summary>全图交战只停止当前追近，保留已有仇恨及寻路重试截止时间。</summary>
     private void AwaitTarget()
     {
         if (_combat?.State == CombatState.Approaching) _combat.Cancel();
@@ -600,8 +558,6 @@ public sealed class EnemyController
 
         if (_port.Threat is { } threat)
         {
-            // 每个决策点扫描候选：接战后召唤物中途登场，也能在下一次决策点抢到仇恨。
-            // has 保证同一来源只 notice 一次；被动敌人只在已经打到人时扫描，不主动开战。
             if (_behavior.Aggression == "active" ||
                 (_threatCombatActive && _combat.SelectedTargetId is not null))
             {
@@ -727,7 +683,6 @@ public sealed class EnemyController
             return;
         }
 
-        // 没有可用技能时，再尝试普攻。
         if (_attack is not null && (_port.Threat is not null || distance <= _attack.ApproachDistanceUnits))
         {
             if (HoldImmobileAction(actor, target, _attack.ApproachDistanceUnits)) return;
@@ -819,14 +774,12 @@ public sealed class EnemyController
         var blocked = _path.Count > 0 &&
                       !Pathfinding.CanTraverse(actor.Position, _path[0], point => _port.CanStand(point));
 
-        // 目标换了（或从追击切回回家）就丢弃旧搜索，避免把上一条路线接回来。
         if (_search is not null && _search.TargetId != target?.Id) _search = null;
 
         if (_search is not null) AdvanceSearch(actor);
         else if (_clock >= _nextPathAt && (moved || blocked || stalled || _path.Count == 0))
             BeginSearch(actor, destination, target, range, stalled);
 
-        // 跨帧搜索还没出结果时先朝目标直走，别让敌人站着等路径算完。
         if (follow && _search is not null && _path.Count == 0)
         {
             _port.MoveToward(destination);
@@ -860,7 +813,6 @@ public sealed class EnemyController
                 MathF.Sqrt(Square(point.X - destination.X) + Square(point.Y - destination.Y)) <=
                 MathF.Max(PathGrid.Size, range) && canStand(point);
 
-        // 松的距离下界覆盖双方实体范围和量化余量，保证 A* 不高估剩余路程。
         var radius = target is not null
             ? MathF.Sqrt(Square(actor.Bounds.Width + target.Bounds.Width) +
                          Square(actor.Bounds.Height + target.Bounds.Height)) + range * 8
@@ -915,7 +867,6 @@ public sealed class EnemyController
             return;
         }
 
-        // 搜索期间敌人可能已朝目标直走过一段；从离当前位置最近的点继续，别掉头走回起点。
         var start = 0;
         var nearest = float.PositiveInfinity;
         for (var index = 0; index < result.Path.Count; index += 1)
@@ -933,7 +884,6 @@ public sealed class EnemyController
             _path.Add(search.Destination);
     }
 
-    /// <summary>施法前的即时可达性：同步算完但带上限，不参与跨帧状态。</summary>
     private bool ReachableNow(Combatant actor, Vec2 destination, Combatant target, float range)
     {
         var result = new PathSearch(actor.Position, SearchQuery(actor, destination, target, range)).Step(HoldSearchCap);
@@ -1016,7 +966,6 @@ public sealed class EnemyController
 
         if (move >= 30) return;
 
-        // 闲逛步数取两次 1 至 4 抽样的平均值，向下取整。
         var distance = (int)Math.Floor(
             (1 + Math.Floor(_random() * 4) + 1 + Math.Floor(_random() * 4)) / 2) * PathGrid.Size;
 
@@ -1057,7 +1006,6 @@ public sealed class EnemyController
 
     private static float Square(float value) => value * value;
 
-    /// <summary>寻路查询：边界、可站判定、目标判定与启发量就地拼成一个查询对象。</summary>
     private sealed class EnemyPathQuery(
         Rect bounds,
         Func<Vec2, bool> canStand,

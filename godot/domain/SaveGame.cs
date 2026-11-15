@@ -7,35 +7,22 @@ using System.Text.Json.Serialization;
 
 namespace Inotia4.Domain;
 
-/// <summary>手动存档槽数量：扩容到十个，方便反复测任务时保进度。</summary>
 public static class SaveGameStore
 {
     public const int ManualSaveSlotCount = 10;
 
-    /// <summary>
-    /// 存档格式版本。记录结构或校验口径变了就加一，并在读档侧的升级链里补上从上一版
-    /// 读回的迁移；比 <see cref="LegacySaveFormats"/> 更旧的档才按空槽处理。
-    /// </summary>
     public const int SaveFormat = 43;
 
-    /// <summary>仍然能读回并升级到当前格式的旧版本；新增升级步骤时同步加入这里。</summary>
     public static readonly int[] LegacySaveFormats = [42, 41, 40, 39, 38, 37, 36, 35, 34, 33];
 
     public static bool IsReadableSaveFormat(int format) =>
         format == SaveFormat || LegacySaveFormats.Contains(format);
 
-    /// <summary>界面上的默认叫法；自定义名字在 <see cref="SaveSummary.Name"/>。</summary>
     public static string SaveSlotLabel(SaveSlotRef reference) =>
         reference.IsAuto ? "自动存档" : $"存档槽 {reference.Slot!.Value + 1}";
 
-    /// <summary>存档名字的最大长度（按字符计）。</summary>
     public const int SaveNameMaxLength = 12;
 
-    /// <summary>
-    /// 存档名字只保留中文、英文和数字。<paramref name="value"/> 里其他字符直接去掉，超长截断；
-    /// 全部被过滤掉时返回空串，调用方据此清掉自定义名字、回退到「存档槽 N」。
-    /// 逐字符判断：能留下的字符都在基本平面内，按字还是按码点算都一样。
-    /// </summary>
     public static string SanitizeSaveName(string value)
     {
         var builder = new System.Text.StringBuilder(value.Length);
@@ -55,10 +42,8 @@ public static class SaveGameStore
             : builder.ToString(0, SaveNameMaxLength);
     }
 
-    /// <summary>会话当前的职业：只认角色卡这一档，剧情里临时指定的职业不算。</summary>
     public static string? SessionClassId(Session session) => session.ClassId;
 
-    /// <summary>存档槽里显示的一行摘要。</summary>
     public static SaveSummary SaveSummary(Session session, string mapId, string mapName,
         string storyClassName, string portrait)
     {
@@ -74,7 +59,6 @@ public static class SaveGameStore
         };
     }
 
-    /// <summary>把会话与世界状态收成一份存档。摘要里的写入时刻在这里盖章。</summary>
     public static SaveGame CaptureSaveGame(Session session, JsonNode? world, SaveSummary summary)
     {
         var snapshot = summary.Clone();
@@ -88,14 +72,12 @@ public static class SaveGameStore
         };
     }
 
-    /// <summary>把存档灌回一个同职业的新会话，返回世界状态。</summary>
     public static JsonNode? RestoreSaveGame(Session session, SaveGame game)
     {
         session.RestoreState(game.Session);
         return game.World;
     }
 
-    /// <summary>存档共用的一份 JSON 口径：camelCase 字段，读旧档也走它。</summary>
     public static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -104,9 +86,6 @@ public static class SaveGameStore
     };
 }
 
-/// <summary>
-/// 存档写给谁：手动槽用序号（0..9），唯一的自动槽用 <see cref="SaveSlotRef.Auto"/>。
-/// </summary>
 public readonly record struct SaveSlotRef(int? Slot)
 {
     public static SaveSlotRef Auto { get; } = new((int?)null);
@@ -115,10 +94,6 @@ public readonly record struct SaveSlotRef(int? Slot)
 
     public bool IsAuto => Slot is null;
 
-    /// <summary>
-    /// 解析槽号文本：<c>auto</c> 是自动槽，<c>0</c>–<c>9</c> 是手动槽
-    /// （标题页与 <c>--continue</c> 调试旗标共用这条口径）。
-    /// </summary>
     public static bool TryParse(string value, out SaveSlotRef reference)
     {
         if (value == "auto")
@@ -138,11 +113,6 @@ public readonly record struct SaveSlotRef(int? Slot)
     }
 }
 
-/// <summary>
-/// 存档槽里显示的一行摘要。职业名、地图名和立绘路径在存档时就展开：标题页读档只要
-/// 这份摘要加一张立绘，不必先把整个世界目录和职业目录加载起来。
-/// <c>Name</c> 是玩家改的名字（只允许中文、英文、数字）；<c>SavedAt</c> 是写入时刻。
-/// </summary>
 public sealed class SaveSummary
 {
     public string ClassId { get; set; } = string.Empty;
@@ -167,12 +137,6 @@ public sealed class SaveSummary
     };
 }
 
-/// <summary>
-/// 一份存档：会话状态加世界视图。世界那半是场景快照的原始 JSON，
-/// 对应 <see cref="WorldSnapshotState"/>，
-/// 这里保留原始 JSON 是为了让升级链在类型之外原样搬运（升级只看版本与道具，不改世界载荷），
-/// 读档时由场景层反序列化并按 <see cref="SceneSnapshotRules"/> 校验。
-/// </summary>
 public sealed class SaveGame
 {
     public int Format { get; set; }
@@ -181,7 +145,6 @@ public sealed class SaveGame
     public JsonNode? World { get; set; }
 }
 
-/// <summary>读一个槽的三种结果。</summary>
 public abstract record SlotReading
 {
     public sealed record Empty : SlotReading;
@@ -191,7 +154,6 @@ public abstract record SlotReading
     public sealed record Ok(SaveGame Game) : SlotReading;
 }
 
-/// <summary>只带摘要的读槽结果：存档页显示用，不必把整份存档留在内存里。</summary>
 public abstract record SlotSummaryReading
 {
     public sealed record Empty : SlotSummaryReading;
@@ -201,7 +163,6 @@ public abstract record SlotSummaryReading
     public sealed record Ok(SaveSummary Summary) : SlotSummaryReading;
 }
 
-/// <summary>存档要用的那部分键值存储；测试传内存实现，引擎层用文件实现。</summary>
 public interface ISaveStorage
 {
     string? GetItem(string key);
@@ -209,10 +170,6 @@ public interface ISaveStorage
     void RemoveItem(string key);
 }
 
-/// <summary>
-/// 没有存储后端时（纯域层测试）读起来是空槽，写入直接失败。
-/// 这样域层代码不必到处判「有没有本地存储」。
-/// </summary>
 public sealed class NoSaveStorage : ISaveStorage
 {
     public static readonly NoSaveStorage Instance = new();
@@ -226,10 +183,6 @@ public sealed class NoSaveStorage : ISaveStorage
         throw new InvalidOperationException("当前环境不支持本地存档");
 }
 
-/// <summary>
-/// 手动槽与自动槽的本地持久化。手动键形如 <c>inotia4.story.v1.slot0</c>，自动槽是
-/// <c>inotia4.story.v1.auto</c>，与音频设置 <c>inotia4.audio.v1</c> 同一套命名。
-/// </summary>
 public sealed class SaveSlots
 {
     public const string DefaultPrefix = "inotia4.story.v1";
@@ -237,7 +190,6 @@ public sealed class SaveSlots
     private readonly ISaveStorage _storage;
     private readonly string _prefix;
 
-    /// <summary>按原始字符串缓存的摘要；存档页反复读同一批槽时只解析一次。</summary>
     private readonly Dictionary<string, (string Raw, SlotSummaryReading Reading)> _summaryCache = new();
 
     public SaveSlots(ISaveStorage? storage = null, string prefix = DefaultPrefix)
@@ -255,17 +207,12 @@ public sealed class SaveSlots
         return $"{_prefix}.slot{slot}";
     }
 
-    /// <summary>删除与改名只对手动槽开放；自动槽是固定的一格，界面也不会给出入口。</summary>
     private string ManualKey(SaveSlotRef reference)
     {
         if (reference.IsAuto) throw new InvalidOperationException("自动存档不能删除或改名");
         return Key(reference);
     }
 
-    /// <summary>
-    /// 只读摘要：标题页/存档页显示用。解析结果按原始字符串缓存，存档没变就不重复解析；
-    /// 要整份存档（真正读档）仍用 <see cref="Inspect"/>。
-    /// </summary>
     public SlotSummaryReading Peek(SaveSlotRef reference)
     {
         var key = Key(reference);
@@ -328,10 +275,8 @@ public sealed class SaveSlots
         return new SlotReading.Ok(game);
     }
 
-    /// <summary>写不进去（容量或权限）就抛错，由界面报「保存失败」。</summary>
     public void Write(SaveSlotRef reference, SaveGame game)
     {
-        // 覆盖旧档时沿用那个槽原来的自定义名字：只有玩家改名才会换名字。
         var existing = game.Summary.Name is null ? ExistingName(reference) : null;
         var record = game;
         if (existing is not null)
@@ -359,10 +304,6 @@ public sealed class SaveSlots
         _summaryCache.Remove(key);
     }
 
-    /// <summary>
-    /// 改存档名字。名字按 <see cref="SaveGameStore.SanitizeSaveName"/> 过滤；过滤后为空表示
-    /// 清掉自定义名字。返回实际存下的名字（清空时为 null）；槽里没有有效存档时不改。
-    /// </summary>
     public string? Rename(SaveSlotRef reference, string name)
     {
         ManualKey(reference);
@@ -391,11 +332,9 @@ public sealed class SaveSlots
         return reading is SlotReading.Ok ok ? ok.Game.Summary.Name : null;
     }
 
-    /// <summary>format 是数字且读不懂 → 空槽；不是数字 → 无效版本。</summary>
     private static int? ReadFormat(JsonObject record)
     {
         if (record["format"] is not JsonValue value) return null;
-        // 只认整数版本号：37.9 这类值不截断成 37，按无效版本处理。
         if (!value.TryGetValue<double>(out var number) || !double.IsFinite(number) ||
             number != Math.Truncate(number) || number < int.MinValue || number > int.MaxValue)
             return null;

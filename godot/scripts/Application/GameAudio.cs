@@ -22,10 +22,8 @@ namespace Inotia4.Application;
 /// </summary>
 public sealed class GameAudio
 {
-    /// <summary>一次性音效的固定音量。</summary>
     private const float EffectVolume = .75f;
 
-    /// <summary>循环轨的音量：音乐 0.65、环境音 0.45。</summary>
     private const float MusicVolume = .65f;
 
     private const float AmbienceVolume = .45f;
@@ -67,31 +65,22 @@ public sealed class GameAudio
 
     public AudioSettings Settings { get; }
 
-    /// <summary>当前 BGM 名；没有在放是 <c>null</c>。</summary>
     public string? MusicId { get; private set; }
 
-    /// <summary>当前环境音名；没有在放是 <c>null</c>。</summary>
     public string? AmbienceId { get; private set; }
 
-    // ── 偏好 ───────────────────────────────────────────────────────────────
-
-    /// <summary>切换音乐／音效开关。改完立刻重算对应的那条循环轨。</summary>
     public void SetEnabled(string channel, bool enabled)
     {
         if (!Settings.SetEnabled(channel, enabled)) return;
         ApplyLoop(channel == "music" ? "music" : "ambience");
     }
 
-    // ── 场景切换 ───────────────────────────────────────────────────────────
-
-    /// <summary>进菜单：放菜单音乐、停环境音。</summary>
     public void EnterMenu()
     {
         SetLoop("music", _catalog.MenuMusic);
         SetLoop("ambience", null);
     }
 
-    /// <summary>进剧情：两条循环轨都停（剧情自己会按剧本点音乐）。</summary>
     public void EnterStory()
     {
         SetLoop("music", null);
@@ -109,12 +98,8 @@ public sealed class GameAudio
         if (entry.Ambience is { Length: > 0 }) SetLoop("ambience", entry.Ambience);
     }
 
-    // ── 剧情 ───────────────────────────────────────────────────────────────
-
-    /// <summary>剧情现场的音乐与环境音，存档往返用。</summary>
     public (string? Music, string? Ambience) CaptureStoryAudio() => (MusicId, AmbienceId);
 
-    /// <summary>恢复剧情现场的音轨。名字不在目录里就抛错，免得到读档时才在别处表现出「没声」。</summary>
     public void RestoreStoryAudio(string? music, string? ambience)
     {
         if (music is not null && !_catalog.Music.ContainsKey(music))
@@ -126,7 +111,6 @@ public sealed class GameAudio
         SetLoop("ambience", ambience);
     }
 
-    /// <summary>剧情点播音乐；<c>null</c> 表示停。名字不在音乐目录里就抛错。</summary>
     public void SetStoryMusic(string? sound)
     {
         if (sound is not null && !_catalog.Music.ContainsKey(sound))
@@ -134,19 +118,12 @@ public sealed class GameAudio
         SetLoop("music", sound);
     }
 
-    /// <summary>剧情收尾：两条循环轨归零并停掉全部音效。</summary>
     public void StopStoryAudio()
     {
         RestoreStoryAudio(null, null);
         foreach (var player in _effects) player.Stop();
     }
 
-    // ── 音效 ───────────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// 放一条音效。名字为空、不在目录里、或音效开关关着都静默跳过——
-    /// 点了一个不存在的音效就当没点，不报错也不补一声。
-    /// </summary>
     public void Effect(string? name)
     {
         if (string.IsNullOrEmpty(name) || !Settings.Effects) return;
@@ -162,32 +139,24 @@ public sealed class GameAudio
         player.Play();
     }
 
-    /// <summary>界面音效，按音频目录里的界面键名取文件。</summary>
     public void Ui(string name)
     {
-        // 自检用：记下最近一次界面音效的名字与累计次数（正常玩法不读它们）。
         LastUi = name;
         UiCount += 1;
         Effect(_catalog.Ui.Of(name));
     }
 
-    /// <summary>最近一次界面音效名，空串表示还没播过。<c>--soundcheck</c> 靠它核对「点了有没有声」。</summary>
     public string LastUi { get; private set; } = string.Empty;
 
-    /// <summary>界面音效累计触发次数（自检用）。</summary>
     public int UiCount { get; private set; }
 
-    /// <summary>玩家命中反馈。选音规则在 <see cref="AudioCueRules.PlayerHit"/>。</summary>
     public void PlayerHit(string weaponKind, string hitKind, string? targetEnemy) =>
         Effect(AudioCueRules.PlayerHit(_catalog, weaponKind, hitKind, targetEnemy, Random.Shared.NextDouble));
 
-    /// <summary>盾挡成功。</summary>
     public void ShieldBlock() => Effect(_catalog.Combat.ShieldBlock);
 
-    /// <summary>持续伤害跳一次。</summary>
     public void PeriodicDamage() => Effect(_catalog.Combat.PeriodicDamage);
 
-    /// <summary>升级。音效名不在目录索引里，只能按资源名直接取。</summary>
     public void PlayerLevelUp() => Effect(AudioCueRules.LevelUpEffect);
 
     public void PlayerSkill(string id) => Effect(_catalog.Skills.GetValueOrDefault(id));
@@ -198,35 +167,24 @@ public sealed class GameAudio
     public void MonsterDeath(string id) =>
         Effect(_catalog.Enemies.TryGetValue(id, out var entry) ? entry.Death : null);
 
-    // ── 预加载 ─────────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// 进战斗前把要用的音效解码好：同步解码并记进
-    /// <see cref="_decoded"/>，第一次播放时不再有磁盘 IO。
-    /// </summary>
     public void PrepareCombat(IEnumerable<string?> skillIds, IEnumerable<string?> actionSounds)
     {
         foreach (var name in AudioCueRules.PrepareCombatNames(_catalog, skillIds, actionSounds))
             if (!string.IsNullOrEmpty(name) && _catalog.Effects.TryGetValue(name, out var path)) Decode(path);
     }
 
-    /// <summary>界面音效的预加载。</summary>
     public void PrepareUi()
     {
         foreach (var name in AudioCueRules.PrepareUiNames(_catalog))
             if (!string.IsNullOrEmpty(name) && _catalog.Effects.TryGetValue(name, out var path)) Decode(path);
     }
 
-    /// <summary>剧情 <c>sound</c> 动作引用的音效。</summary>
     public void PrepareStoryEffects(IEnumerable<string?> names)
     {
         foreach (var name in names)
             if (!string.IsNullOrEmpty(name) && _catalog.Effects.TryGetValue(name, out var path)) Decode(path);
     }
 
-    // ── 循环轨 ─────────────────────────────────────────────────────────────
-
-    /// <summary>换一条循环轨。同一个 id 重复设置是空操作（先比 id，一样就直接返回）。</summary>
     private void SetLoop(string channel, string? id)
     {
         if (channel == "music")
@@ -243,10 +201,6 @@ public sealed class GameAudio
         ApplyLoop(channel);
     }
 
-    /// <summary>
-    /// 按当前 id 与开关重放这条轨：先停旧轨并摘掉流，再按开关决定要不要装新的；
-    /// 开关关着时只停不装（重新打开会从头放）。
-    /// </summary>
     private void ApplyLoop(string channel)
     {
         var music = channel == "music";
@@ -275,10 +229,6 @@ public sealed class GameAudio
         else _playingAmbienceKey = id;
     }
 
-    /// <summary>
-    /// 解码一个音频文件。<c>.mp3</c> 走 <see cref="AudioStreamMP3"/>，其余按 WAV 处理。
-    /// 解码结果按路径缓存：同一段素材只读一次盘，循环与非循环各留一份。
-    /// </summary>
     private AudioStream? Decode(string path, bool loop = false)
     {
         // 环境音也可能作为一次性音效播放，两种播放方式不能共用可变的循环标记。
@@ -319,11 +269,6 @@ public sealed class GameAudio
         return stream;
     }
 
-    /// <summary>
-    /// 轮转取一个音效播放器。同一个音效连响两次要能叠在一起听（每次播放都得是新起的一路），
-    /// 这里用固定的一小池轮流复用：池子够大时行为一样（同时叠放互不打断），
-    /// 也避免每次开枪都 new 一个节点。
-    /// </summary>
     private AudioStreamPlayer NextEffectPlayer()
     {
         if (_effects.Count < EffectVoices)
@@ -339,7 +284,6 @@ public sealed class GameAudio
         return player;
     }
 
-    /// <summary>同时可叠放的音效条数。给一个够用的固定值，用完就从头轮转。</summary>
     private const int EffectVoices = 12;
 
     /// <summary>
@@ -360,11 +304,9 @@ public sealed class GameAudio
         players.Add(_music);
         players.Add(_ambience);
 
-        // 1) 停播。
         foreach (var player in players)
             if (GodotObject.IsInstanceValid(player)) player.Stop();
 
-        // 2) 摘掉播放器节点并释放，它们不再持有流。
         foreach (var player in players)
         {
             if (!GodotObject.IsInstanceValid(player)) continue;
@@ -373,7 +315,6 @@ public sealed class GameAudio
             player.Free();
         }
 
-        // 3) 释放解码缓存里的流。
         foreach (var stream in _decoded.Values)
             if (stream is not null && GodotObject.IsInstanceValid(stream)) stream.Dispose();
 
@@ -387,7 +328,6 @@ public sealed class GameAudio
 
     private bool _shutdown;
 
-    /// <summary>当前正在放的循环轨名，调试打印用。</summary>
     public string Describe() =>
         $"音乐 {(_playingMusicKey ?? "（无）")}／环境音 {(_playingAmbienceKey ?? "（无）")}" +
         $"，开关 音乐 {(Settings.Music ? "开" : "关")} 音效 {(Settings.Effects ? "开" : "关")}";

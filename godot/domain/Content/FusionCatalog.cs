@@ -6,7 +6,6 @@ using System.Text.Json.Serialization;
 
 namespace Inotia4.Domain.Content;
 
-/// <summary>融合器配方的一条材料。</summary>
 public sealed class FusionMaterial
 {
     [JsonPropertyName("item")] public string Item { get; init; } = string.Empty;
@@ -14,25 +13,16 @@ public sealed class FusionMaterial
     [JsonPropertyName("quantity")] public int Quantity { get; init; } = 1;
 }
 
-/// <summary>
-/// 融合器的一条配方：材料、产出的物品或要改造的装备。
-///
-/// 产物字段指向「装备」这个占位条目时，表示这条配方不产出新物品，而是改造
-/// 玩家选中的那件装备（混沌改数值、宝石孔多开一格）。内容里用 <see cref="Target"/>
-/// 表达这种情况，<see cref="Product"/> 留空。
-/// </summary>
 public sealed class FusionRecipe
 {
     [JsonPropertyName("id")] public string Id { get; init; } = string.Empty;
 
-    /// <summary>配方编号（176–244）。任务「把配方放进融合器」按它指认。</summary>
     [JsonPropertyName("recipeId")] public int RecipeId { get; init; }
 
     [JsonPropertyName("menu")] public string Menu { get; init; } = string.Empty;
 
     [JsonPropertyName("name")] public string Name { get; init; } = string.Empty;
 
-    /// <summary>非空时表示改造已有装备，取值目前只有 <c>equipment</c>。</summary>
     [JsonPropertyName("target")] public string? Target { get; init; }
 
     [JsonPropertyName("product")] public string? Product { get; init; }
@@ -45,11 +35,9 @@ public sealed class FusionRecipe
 
     [JsonPropertyName("materials")] public FusionMaterial[] Materials { get; init; } = [];
 
-    /// <summary>要不要玩家先选一件装备。</summary>
     [JsonIgnore] public bool NeedsTarget => Target == FusionCatalog.EquipmentTarget;
 }
 
-/// <summary>融合器的一个菜单页（界面上的五个页签之一）。</summary>
 public sealed class FusionMenu
 {
     [JsonPropertyName("id")] public string Id { get; init; } = string.Empty;
@@ -74,7 +62,6 @@ public sealed class FusionCatalog
 
     public const string LegendaryMenu = "legendary";
 
-    /// <summary>产物是「改造选中的装备」而不是新物品。</summary>
     public const string EquipmentTarget = "equipment";
 
     [JsonPropertyName("version")] public int Version { get; init; }
@@ -85,14 +72,12 @@ public sealed class FusionCatalog
 
     [JsonIgnore] private Dictionary<string, FusionRecipe>? _byId;
 
-    /// <summary>按 id 取配方；没有就返回 <c>null</c>。</summary>
     public FusionRecipe? Recipe(string id)
     {
         _byId ??= Recipes.ToDictionary(recipe => recipe.Id);
         return _byId.GetValueOrDefault(id);
     }
 
-    /// <summary>某个菜单页下的配方，保持内容里的次序（界面按这个次序显示）。</summary>
     public IReadOnlyList<FusionRecipe> OfMenu(string menu) =>
         Recipes.Where(recipe => recipe.Menu == menu).ToList();
 

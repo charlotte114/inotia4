@@ -4,51 +4,29 @@ using System.Linq;
 
 namespace Inotia4.Domain.Story;
 
-/// <summary>一次剧情运行的状态。</summary>
 public enum StoryRunStatus
 {
-    /// <summary>正在演，播放器拿着它推进。</summary>
     Running,
 
-    /// <summary>停在遭遇战上等结果。</summary>
     Waiting,
 
-    /// <summary>排队等着演：当前这段还没收尾。</summary>
     Deferred,
 
-    /// <summary>已经演完。</summary>
     Completed,
 }
 
-/// <summary>
-/// 一次剧情运行：哪段剧本、哪个事件、演到哪个节点、什么状态。
-///
-/// 把「这次运行是谁」与「演到哪儿」放在同一个对象里，才做得出这三件事：
-/// 同一事件多实例并存、中断后从节点续播、失败时整批回滚。
-/// 只留一个游标（<c>_script/_node/_indexInNode</c>）的话，既没有身份也没有序号，
-/// 这三件事都做不了。
-/// </summary>
 public sealed class StoryRun
 {
-    /// <summary>运行标识：<c>run-&lt;序号&gt;</c>，同一进程内唯一。</summary>
     public string Id { get; }
 
-    /// <summary>入口脚本；跨脚本跳转后仍记着从哪儿来的。</summary>
     public string Script { get; }
 
-    /// <summary>这条运行对应的事件 id；不是由事件触发的（例如开场）为 <c>null</c>。</summary>
     public string? EventId { get; init; }
 
-    /// <summary>
-    /// 发生实例：事件 id 与进图号拼起来的键。
-    /// 同一段剧本在两张图上各演一次，靠它区分，也用来做「这个实例已经处理过」。
-    /// </summary>
     public string Occurrence { get; }
 
-    /// <summary>实例序号：递增，写进存档便于对拍。</summary>
     public int Sequence { get; init; }
 
-    /// <summary>游标：演到哪个脚本的哪个节点。</summary>
     public string CursorScript { get; private set; }
 
     public string Node { get; private set; }
@@ -73,7 +51,6 @@ public sealed class StoryRun
     }
 }
 
-/// <summary>运行表的存档形态：逐条运行、已完成事件名单、以及发到哪个序号。</summary>
 public sealed class StoryRunSnapshot
 {
     public List<StoryRunEntry> Runs { get; set; } = [];
@@ -83,7 +60,6 @@ public sealed class StoryRunSnapshot
     public int Sequence { get; set; }
 }
 
-/// <summary>运行表里的一行，只存可重建的字段。</summary>
 public sealed class StoryRunEntry
 {
     public string Id { get; set; } = string.Empty;
@@ -103,31 +79,19 @@ public sealed class StoryRunEntry
     public string Status { get; set; } = "running";
 }
 
-/// <summary>
-/// 剧情运行表：登记每一次运行的身份、序号、游标与状态，并据此回答「这个事件现在什么状态」。
-///
-/// 只做登记与查询，不调度——什么时候开始、什么时候收尾仍由 <see cref="StoryDirector"/> 决定。
-/// 这样迁移可以一步一步来：先有身份与状态，再往上加检查点、回滚与续播。
-/// </summary>
 public sealed class StoryRunTable
 {
     private readonly List<StoryRun> _runs = [];
     private readonly List<string> _completed = [];
 
-    /// <summary>已经发出去多少序号；下一条运行从它加一开始。</summary>
     public int Sequence { get; private set; }
 
-    /// <summary>最近一次开始的运行；没有运行过就是 <c>null</c>。</summary>
     public StoryRun? Current => _runs.Count > 0 ? _runs[^1] : null;
 
     public IReadOnlyList<StoryRun> Runs => _runs;
 
     public IReadOnlyList<string> CompletedEvents => _completed;
 
-    /// <summary>
-    /// 开始一次运行。<paramref name="occurrenceKey"/> 是事件 id（没有事件时用脚本 id），
-    /// 与序号拼成实例键；同一实例重复开始是允许的，多实例并存本来就是正常情况。
-    /// </summary>
     public StoryRun Begin(string script, string node, string? eventId, string occurrenceKey)
     {
         Sequence += 1;
@@ -137,23 +101,17 @@ public sealed class StoryRunTable
         return run;
     }
 
-    /// <summary>游标推进到某个节点。</summary>
     public void MoveTo(string script, string node)
     {
         Current?.MoveTo(script, node);
     }
 
-    /// <summary>停在遭遇战上。</summary>
     public void Waiting(bool waiting)
     {
         if (Current is not { Status: StoryRunStatus.Running or StoryRunStatus.Waiting } run) return;
         run.Status = waiting ? StoryRunStatus.Waiting : StoryRunStatus.Running;
     }
 
-    /// <summary>
-    /// 收尾：当前这条运行记完成，带事件 id 的一并记进「已完成事件」。
-    /// 重复调用无副作用：已完成名单按集合语义去重，同一个事件 id 只留一份。
-    /// </summary>
     public void Complete()
     {
         // 只结「正在演」的那条：等遭遇战中途被打断不算演完，事件也不能进已完成名单。
@@ -246,20 +204,13 @@ public sealed class StoryRunTable
     };
 }
 
-/// <summary>
-/// 存档里的剧情游标：读档时从哪个脚本的哪个节点接着演，以及是否还挂着一场遭遇战。
-/// </summary>
 public sealed class StoryCursorState
 {
-    /// <summary>游标所在脚本。</summary>
     public string Script { get; set; } = string.Empty;
 
-    /// <summary>游标所在节点（这一节点会从头重演）。</summary>
     public string Node { get; set; } = string.Empty;
 
-    /// <summary>这条运行对应的事件；开场之类没有事件时为 <c>null</c>。</summary>
     public string? EventId { get; set; }
 
-    /// <summary>挂着的遭遇战实例 id；没有在打就是 <c>null</c>。</summary>
     public string? EncounterId { get; set; }
 }

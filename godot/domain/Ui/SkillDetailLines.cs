@@ -3,9 +3,6 @@ using Inotia4.Domain.Content;
 
 namespace Inotia4.Domain.Ui;
 
-/// <summary>
-/// 学习一门技能的条件：等级门槛、花费、已投入点数，以及是否已经到此为止。
-/// </summary>
 public sealed record SkillLearningRequirements(
     int Level,
     int Cost,
@@ -15,7 +12,6 @@ public sealed record SkillLearningRequirements(
     bool ConditionMet,
     bool PointsAvailable);
 
-/// <summary>下一级预览的一行：标签、原值、新值，以及这一行是不是魔耗。</summary>
 public sealed record SkillPreviewRow(string Label, string From, string To, string Kind)
 {
     public const string ManaKind = "mana";
@@ -25,25 +21,18 @@ public sealed record SkillPreviewRow(string Label, string From, string To, strin
     public bool IsMana => Kind == ManaKind;
 }
 
-/// <summary>
-/// 技能说明区的文字，按固定次序拼：「技能名 (LV n)」→ 介绍 → 详情各行 → 分隔线 → 下一级的条件与预览。
-/// </summary>
 public static class SkillDetailLines
 {
     public const string White = "#ffffff";
 
     public const string Red = "#ff0000";
 
-    /// <summary>详情行的标签后缀：主动技能的前两行（魔耗、冷却）用冒号，其余按 <c>valueSpacing</c> 补一个空格。</summary>
     public static string DetailLabel(SkillDetailEntry detail, int index, string skillKind) =>
         $"{detail.Label}{(skillKind == SkillDefinition.ActiveKind && index < 2 ? ": " : detail.ValueSpacing == true ? " " : "")}";
 
     public static string DetailLabel(SkillDisplayRow row, int index, string skillKind) =>
         $"{row.Label}{(skillKind == SkillDefinition.ActiveKind && index < 2 ? ": " : row.ValueSpacing == true ? " " : "")}";
 
-    /// <summary>
-    /// 说明正文：技能名与等级、介绍，然后按内容里详情的排列次序逐行列出来。
-    /// </summary>
     public static List<DescriptionTextPart> DescriptionParts(SkillDefinition skill, int level, int? companionMaximum = null)
     {
         var rankIndex = Math.Max(0, level - 1);
@@ -71,10 +60,6 @@ public static class SkillDetailLines
         return parts;
     }
 
-    /// <summary>
-    /// 学习那一行：主角看「条件：投入 n 技能点 / 需要技能点数」，伙伴看「学习级别」。
-    /// 条件不满足或点数不够时对应那一段标红，满足时是白色。
-    /// </summary>
     public static List<DescriptionTextPart> LearningParts(string name, int level,
         SkillLearningRequirements? requirements, int? companionLearningLevel = null)
     {
@@ -95,10 +80,6 @@ public static class SkillDetailLines
         return parts;
     }
 
-    /// <summary>
-    /// 下一级预览：只列会变的项，冷却时间不列；满级或超过普通学习上限时整段为空。
-    /// 原值取上一级同一行的文本，行号对不上时退回该行的零值文本。
-    /// </summary>
     public static List<SkillPreviewRow> NextLevelPreview(IReadOnlyList<SkillRank> ranks, int level, string skillKind,
         int maximumLearningLevel, IReadOnlyList<SkillDisplayRow> display)
     {

@@ -4,11 +4,6 @@ using System.Linq;
 
 namespace Inotia4.Domain.Story;
 
-/// <summary>
-/// 任务正文的控制符与排版：
-/// 原始串用两字符色号与换行控制，先整段测量、按字断行，再恢复颜色片段——
-/// 颜色标记不改变换行位置。
-/// </summary>
 public static class QuestTextLayout
 {
     public enum Tone
@@ -41,10 +36,6 @@ public static class QuestTextLayout
 
     private static readonly HashSet<char> Closing = new("，。！？；：、）)]】》」』”’〉〕｝}…,.!?;:".ToCharArray());
 
-    /// <summary>
-    /// 拆控制符：<c>$A/$R/$S/$G/$B</c> 换语气、<c>&amp;N/&amp;P/换行</c> 断行、
-    /// <c>&amp;C</c> 是「灰色锁定」开关——开锁后的文字保持灰色，直到下一个 <c>&amp;C</c>（完成段用的）。
-    /// </summary>
     public static List<Part> Parts(string value)
     {
         var parts = new List<Part>();
@@ -54,7 +45,6 @@ public static class QuestTextLayout
 
         for (var index = 0; index < value.Length;)
         {
-            // 两字符色号优先。
             if (index + 1 < value.Length && value[index] == '$' && "ABRSG".Contains(value[index + 1]))
             {
                 if (!locked)
@@ -107,10 +97,8 @@ public static class QuestTextLayout
         return parts;
     }
 
-    /// <summary>把字符流排成行：逐字加宽，超行时回退到合法断点（行尾不留起始标点、行首不落收尾标点）。</summary>
     public static List<Line> Layout(IReadOnlyList<Part> parts, float width, Func<string, float> measure)
     {
-        // 段落：断行符分段；段内是逐字（字符 + 语气）。
         var paragraphs = new List<List<(char Text, Tone Tone)>> { new() };
         foreach (var part in parts)
         {

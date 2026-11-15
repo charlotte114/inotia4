@@ -4,20 +4,16 @@ using System.Linq;
 
 namespace Inotia4.Domain.Story;
 
-/// <summary>计划里的一名演员：稳定实例引用加指向它的舞台别名。</summary>
 public sealed class PlannedActor
 {
-    /// <summary>稳定实例引用；alias 不在这里。</summary>
     public required ActorRef Ref { get; init; }
 
     public required string RefKey { get; init; }
 
-    /// <summary>本次场景快照里的演员 id；只用于兼容旧数据和调试。</summary>
     public required string ActorId { get; init; }
 
     public required SceneActorSaved Actor { get; init; }
 
-    /// <summary>指向这个演员的舞台别名。</summary>
     public IReadOnlyList<string> Aliases { get; init; } = [];
 }
 
@@ -31,16 +27,13 @@ public sealed class ScenePlan
 
     public IReadOnlyList<PlannedActor> Actors { get; init; } = [];
 
-    /// <summary>可见实例按 <see cref="PlannedActor.RefKey"/> 分组。</summary>
     public IReadOnlyDictionary<string, IReadOnlyList<PlannedActor>> Visible { get; init; } =
         new Dictionary<string, IReadOnlyList<PlannedActor>>();
 
-    /// <summary>别名 → 演员 id。</summary>
     public IReadOnlyDictionary<string, string> Bindings { get; init; } =
         new Dictionary<string, string>();
 }
 
-/// <summary>计划的构建与断言：先按快照排出这一台戏，再检查它没排错。</summary>
 public static class ScenePlans
 {
     public static ScenePlan Plan(
@@ -89,10 +82,6 @@ public static class ScenePlans
         };
     }
 
-    /// <summary>
-    /// 舞台解析的边界断言：
-    /// 可见实例不得重复，每个别名都要指到存在的演员，且一个演员至多被一个别名占用。
-    /// </summary>
     public static void Assert(ScenePlan plan)
     {
         var duplicates = plan.Visible.Where(pair => pair.Value.Count > 1).ToList();
@@ -115,12 +104,10 @@ public static class ScenePlans
     }
 }
 
-/// <summary>一名演员的一处变化。</summary>
 public sealed record SceneActorDelta
 {
     public required ActorRef Ref { get; init; }
 
-    /// <summary><c>appear</c>／<c>update</c>／<c>remove</c>。</summary>
     public required string Kind { get; init; }
 
     public SceneActorSaved? Before { get; init; }
@@ -128,7 +115,6 @@ public sealed record SceneActorDelta
     public SceneActorSaved? After { get; init; }
 }
 
-/// <summary>同一张地图两份舞台状态的类型化差量。</summary>
 public sealed record SceneDelta
 {
     public required string Map { get; init; }
@@ -136,12 +122,6 @@ public sealed record SceneDelta
     public required IReadOnlyList<SceneActorDelta> Changes { get; init; }
 }
 
-/// <summary>
-/// 按 <see cref="ActorRef"/> 比较同一张地图的舞台状态：
-/// 这是新提交层的纯函数基础，不修改任何快照。
-/// 变化判定的口径只比身份、站位、朝向与显隐；
-/// 动作片段与透明度不进差量，由表现层自己平滑。
-/// </summary>
 public static class SceneDiffs
 {
     private static bool Changed(SceneActorSaved before, SceneActorSaved after) =>
@@ -153,7 +133,6 @@ public static class SceneDiffs
 
     public static SceneDelta Diff(SceneSnapshotSaved? before, SceneSnapshotSaved after, string? runId = null)
     {
-        // 基线保插入序：删除项要按基线里的出现顺序产出，不是按字典序。
         var previous = new List<(string Key, SceneActorSaved Actor)>();
         if (before is not null)
         {

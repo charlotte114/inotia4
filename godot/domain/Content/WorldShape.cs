@@ -8,17 +8,6 @@ using static Inotia4.Domain.Content.ContentShape;
 
 namespace Inotia4.Domain.Content;
 
-/// <summary>
-/// <c>world.json</c> 与地图文件的形状校验：世界、地图、人物、动作、特效动作这几张表
-/// 逐项对形状，外加数值与尺幅检查。
-///
-/// 只校验「文件本身长什么样」；引用关系（出口指向哪张图、摆放引用哪个角色）由
-/// <see cref="ContentValidation"/> 负责，两者合起来才是完整的内容校验。
-///
-/// 报错路径比内容文件本身的层级多带一级地图标识（文件里只有 <c>map.entities[0]</c>，
-/// 报出来是 <c>map.shadow-camp.entities[0]</c>）：
-/// 全量校验一次读 416 张图，报错里没有地图名就只能一张张翻。
-/// </summary>
 public static class WorldShape
 {
     internal static readonly string[] Facings = ["north", "south", "east", "west"];
@@ -42,28 +31,21 @@ public static class WorldShape
 
     private static readonly ShapeCheck Box = Object(BoxFields);
 
-    /// <summary>人物的一格动作：帧尺寸、帧数、原点、帧率、镜像与逐层贴图。</summary>
     private static readonly ShapeCheck Clip = Object(Fields(
         ("frameWidth", Positive), ("frameHeight", Positive), ("frames", Positive),
         ("originX", Number), ("originY", Number), ("frameRate", Positive), ("mirrorX", Flag),
         ("layers", ArrayOf(Object(Fields(("key", Text), ("file", AssetPath), ("blend", OneOf(CharacterBlends))))))));
 
-    /// <summary>特效的一层：图集、滤镜运算链与绘制方式。</summary>
     private static readonly ShapeCheck EffectLayer = Object(Fields(
         ("key", Text), ("file", AssetPath),
         ("operations", ArrayOf(OneOf(EffectColors.Operations))),
         ("blend", OneOf([.. DirectBlends, EffectBlends.Backdrop]))));
 
-    /// <summary>特效的一段动作；与人物动作的差别是多了契约版本、且图层带运算链。</summary>
     internal static readonly ShapeCheck EffectClipShape = Object(Fields(
         ("version", Integer), ("frameWidth", Positive), ("frameHeight", Positive), ("frames", Positive),
         ("originX", Number), ("originY", Number), ("frameRate", Positive), ("mirrorX", Flag),
         ("layers", ArrayOf(EffectLayer))));
 
-    /// <summary>
-    /// 人物定义：一个角色资源（商人、宝箱、灯柱、主角都在这张表里）。
-    /// 世界与职业表（`story-classes.json` 的 previewActor／playerActor）共用同一份形状。
-    /// </summary>
     internal static readonly ShapeCheck ActorShape = Object(Fields(
         ("chest", Optional(OneOf("ordinary", "improved"))),
         ("service", Optional(OneOf("soul-healer", "fusion-machine"))),
@@ -74,13 +56,8 @@ public static class WorldShape
         ("effectAnchor", Optional(Object(Fields(("x", Number), ("y", Number))))),
         ("headAnchor", Optional(Object(Fields(("x", Number), ("y", Number)))))));
 
-    /// <summary>剧情条件；<c>all</c>／<c>any</c>／<c>not</c> 递归回自己。</summary>
     internal static readonly ShapeCheck Condition = BuildCondition();
 
-    /// <summary>
-    /// 一处摆放的字段表：身份（id＋条件）加身体（外观、站位、出现判定）。地图文件与
-    /// 剧情目录共用同一份——剧情摆放只是在它前面再拼 <c>map</c>／<c>facing</c>。
-    /// </summary>
     internal static readonly Dictionary<string, ShapeCheck> EntityFields = Merge(
         Fields(("id", Text), ("condition", Optional(Condition))),
         Fields(
@@ -98,20 +75,16 @@ public static class WorldShape
             ("downgrade", Optional(Object(Fields(("atLeast", DiceFace), ("actor", Text))))),
             ("spring", Optional(Flag))));
 
-    /// <summary>地图上的一处摆放。出现判定与降级都在这里，掷骰在运行时。</summary>
     private static readonly ShapeCheck MapEntity = Object(EntityFields);
 
-    /// <summary>敌人刷怪点的字段表；剧情遭遇与任务敌人也在它前面拼字段。</summary>
     internal static readonly Dictionary<string, ShapeCheck> EnemySpawnFields = Fields(
         ("respawn", Optional(NeverRespawn)),
         ("id", Text), ("enemyId", Text), ("x", Number), ("y", Number),
         ("tierLevel", Optional(Count)),
         ("breakableEligible", Optional(Flag)));
 
-    /// <summary>敌人的一处刷怪点；这张表在剧情遭遇里也被复用（那边多 <c>map</c> 等字段）。</summary>
     private static readonly ShapeCheck EnemySpawn = Object(EnemySpawnFields);
 
-    /// <summary>出口：矩形、目标图、落点与两侧朝向。</summary>
     private static readonly ShapeCheck Exit = Object(Merge(Fields(
         ("id", Optional(Text)),
         ("destination", Text),
@@ -154,9 +127,6 @@ public static class WorldShape
         ("portraits", Record(Object(Fields(("file", AssetPath), ("width", Positive), ("height", Positive))))),
         ("props", ArrayOf(Object(Fields(("key", Text), ("file", AssetPath)))))));
 
-    /// <summary>
-    /// 校验 <c>world.json</c>：过一遍形状，再查地图标识重不重复。
-    /// </summary>
     public static void ValidateWorld(JsonNode? root)
     {
         World(new ShapeValue(root), "world");
@@ -164,11 +134,6 @@ public static class WorldShape
         Unique(maps.Select(node => Str(node?["id"]) ?? string.Empty), "world.maps");
     }
 
-    /// <summary>
-    /// 校验一张地图：先过形状，再查数值——格数与行列对得上、
-    /// 水格索引严格递增、尺寸等于「列数×格宽」、标识不重复、刷怪点落在图内。
-    /// 这些错在运行时只会表现成「地形怪怪的」「刷出来的怪在墙里」，很难反查。
-    /// </summary>
     public static void ValidateMap(JsonNode? root, string mapId)
     {
         var path = $"map.{mapId}";
@@ -248,10 +213,6 @@ public static class WorldShape
         return value;
     }
 
-    /// <summary>
-    /// 剧情条件的判别表：按 <c>type</c> 分派到各自的字段表，
-    /// 这里同样先建表再回填递归项——<c>all</c>／<c>any</c>／<c>not</c> 里还要再查一遍自己。
-    /// </summary>
     private static ShapeCheck BuildCondition()
     {
         ShapeCheck condition = null!;
@@ -273,7 +234,6 @@ public static class WorldShape
         return condition;
     }
 
-    /// <summary>世界条件值：字符串、布尔或有限数字。</summary>
     private static readonly ShapeCheck WorldValue = (value, path) =>
         Require(value.Present && value.Node is JsonValue json &&
                 (json.GetValueKind() is JsonValueKind.String or JsonValueKind.True or JsonValueKind.False ||

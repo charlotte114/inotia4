@@ -28,7 +28,6 @@ public static class DodgeComposer
         var propWidth = prop.GetWidth();
         var propHeight = prop.GetHeight();
 
-        // 翻转时原实现把景物镜像后靠右对齐，而不是原地镜像，位置要跟着改。
         var startX = flip ? width - propWidth : 0;
 
         for (var y = 0; y < Math.Min(propHeight, height); y++)
@@ -52,7 +51,6 @@ public static class DodgeComposer
         return ImageTexture.CreateFromImage(composed);
     }
 
-    /// <summary>单通道减淡：背景为零保留零，前景满值直接饱和到 255。</summary>
     private static byte Dodge(byte background, byte foreground)
     {
         if (background == 0) return 0;
@@ -60,7 +58,6 @@ public static class DodgeComposer
         return (byte)Math.Min(255, Math.Floor(background * 255.0 / (255 - foreground)));
     }
 
-    /// <summary>把底图的一段裁到目标图上；超出地图边界的部分留透明。</summary>
     private static void BlitClipped(Image source, Image destination, int left, int top)
     {
         var x0 = Math.Max(0, left);

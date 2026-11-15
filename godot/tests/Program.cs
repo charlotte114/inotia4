@@ -14,11 +14,8 @@ using Inotia4.Domain.Ui;
 using Inotia4.Domain.World;
 using Inotia4.Domain.Tests;
 
-// 领域层自测。刻意不引入测试框架：只用 dotnet run 就能跑，不装库是同一个取舍——
-// 换机器、换 CI 都不用先还原一堆包。
 var run = new Harness();
 
-// --mainline：主线走查，不跑断言，只把主线从头走到走不动为止并打印报告。
 if (args.Contains("--mainline"))
 {
     var contentRoot = FindContentRoot();
@@ -72,22 +69,17 @@ run.Case("矩形跨格时任意一格挡住就不可站", () =>
         "..#",
         "...",
     ]);
-    // 从 (0,16) 起 40×16 的横条会同时盖住第 1 行的两格。
     run.False(grid.CanStandInRect(new Rect(0, 16, 40, 16)));
-    // 只盖住前两格的横条可以站。
     run.True(grid.CanStandInRect(new Rect(0, 16, 30, 16)));
 });
 
 run.Case("斜走被挡住一轴时，另一轴仍然滑出去", () =>
 {
-    // 第 2 列整列是墙：往东南走时横轴被挡，纵轴照常。
     var grid = Grid([
         "..#",
         "..#",
         "..#",
     ]);
-    // 半径按角色半宽（8）算：脚点 24 时右缘贴着第 2 列的墙，再往右就进墙。
-    // 默认的 4 是地形判定的足底半径，不用于身体。
     var moved = MovementSolver.Step(grid, new Vec2(24, 8), new Vec2(4, 4), 8f);
     run.Equal(0f, moved.X, "横轴应被墙挡住");
     run.Equal(4f, moved.Y, "纵轴应照常前进");
@@ -99,7 +91,6 @@ run.Case("斜走被挡住一轴时，另一轴仍然滑出去", () =>
     run.Equal(4f, small.X, "小步走窄足底，脚点能贴到墙边");
     run.Equal(4f, small.Y, "纵轴照常");
 
-    // 一步跨过半格才按整盒判：16 宽的身体在脚点 24 时右缘已贴墙。
     var boxed = MovementSolver.Step(grid, new Vec2(24, 8), new Vec2(10, 4),
         body: new Rect(-8, -8, 16, 16));
     run.Equal(0f, boxed.X, "大步按整盒判，横轴被挡");
@@ -108,7 +99,6 @@ run.Case("斜走被挡住一轴时，另一轴仍然滑出去", () =>
 
 run.Case("一格高的走廊：小步按窄足底能过去，整盒会卡在半像素上", () =>
 {
-    // 上下两行是墙、中间一行可走——序幕森林里路障旁边那条通道就是这种。
     var grid = Grid([
         "#####",
         ".....",
@@ -116,12 +106,9 @@ run.Case("一格高的走廊：小步按窄足底能过去，整盒会卡在半�
     ]);
     var body = new Rect(-8, -8, 16, 16);
 
-    // 脚点差 0.3 像素没对齐格心：16×16 的整盒 16.3..32.3 已经压到下面那行墙，
-    // 而窄足底 20.3..28.3 还在中间这一行。小步走路走的就是后者。
     var through = MovementSolver.Step(grid, new Vec2(40, 24.3f), new Vec2(-8, 0), body: body);
     run.Equal(-8f, through.X, "小步走窄足底，能沿走廊过去");
 
-    // 一步跨过半格就升级成整盒：同样的位置会被那 0.3 像素挡住。
     var blocked = MovementSolver.Step(grid, new Vec2(40, 24.3f), new Vec2(-12, 0), body: body);
     run.Equal(0f, blocked.X, "大步按整盒判，半像素偏移也过不去");
 });
@@ -462,7 +449,6 @@ run.Case("盾挡会落在普攻之前的判定顺序里", () =>
 run.Case("防御换算成减伤比例", () =>
 {
     var resolved = new Fighter { Level = 10, Defense = 220, DefenseRate = 0 }.Resolved();
-    // 1000×220 /(220 + 20×13) = 458，即约 45.8% 减伤。
     run.Equal(458, resolved.PhysicalResistance);
 });
 
@@ -496,7 +482,6 @@ run.Case("角色面板按职业基础五维算出真实数值", () =>
 
     var panel = CharacterPanel.Calculate(catalog, new ItemCatalog(), "dark-knight", 1);
 
-    // 徒手：力量 13×0.5 截断得 6，敏捷 9 折半得 4。
     run.Equal(10, panel.PhysicalAttack);
     run.Equal(640 + 72 * 1 + 80 * 12, panel.MaxHealth);
     run.Equal(12, panel.BaseDefense);
@@ -555,7 +540,6 @@ run.Case("初始装备按公式得出真实面板", () =>
     var items = JsonSerializer.Deserialize<ItemCatalog>(
         File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
 
-    // 开局装备由背包铺开（背包是唯一账本），面板从背包读。
     var bag = new Bag(() => { }, items, "dark-knight", seed: true,
         new EquipmentBagRules(stats, items, "dark-knight"));
     run.Equal(2, bag.WornIds.Count, "黑暗骑士开局是长剑 + 盾");
@@ -609,13 +593,11 @@ run.Case("武器种类决定五维换算系数", () =>
         return CharacterPanel.Calculate(catalog, items, "dark-knight", 1, null, worn);
     }
 
-    // 力量 13：双手 700‰ 得 9、长剑 600‰ 得 7、其余 500‰ 得 6；敏捷 9 一律折半得 4。
     run.Equal(13, With("two").PhysicalAttack);
     run.Equal(11, With("long").PhysicalAttack);
     run.Equal(10, With("staff").PhysicalAttack, "法杖按 500‰ 计力量");
     run.Equal(10, With(null).PhysicalAttack, "徒手同样 500‰");
 
-    // 法杖给智力 600‰、精力 600‰；长剑满额（各 9 与 5），徒手两项都是 0。
     run.Equal(8, With("staff").MagicAttack);
     run.Equal(0, With(null).MagicAttack, "空手没有魔攻");
 });
@@ -646,10 +628,8 @@ run.Case("强化等级按卷轴规则加攻击", () =>
         },
     };
 
-    // 5×1 + (5−3+1)×1 = 8，加基础 7 得 15。
     run.Equal(15, EquipmentPowerCalculator.Power(definition, entry).Attack);
 
-    // 没有卷轴规则时强化不生效——装备不是凭空 +N。
     entry.Numbers.EnhancementRule = null;
     run.Equal(7, EquipmentPowerCalculator.Power(definition, entry).Attack);
 });
@@ -767,7 +747,6 @@ run.Case("条件不成立时走 otherwise", () =>
     var campaign = JsonSerializer.Deserialize<CampaignContent>(json)!;
     var journal = new QuestJournal(campaign);
 
-    // 走真实指令把 q1 推到「已完成」：接取 → 可交付 → 结算。
     journal.Accept("q1", "script");
     journal.Ready("q1");
     journal.Complete("q1");
@@ -793,7 +772,6 @@ run.Case("任务奖励回执：结算入账、同轮不可重复、取最近一�
     var campaign = JsonSerializer.Deserialize<CampaignContent>(json)!;
     var journal = new QuestJournal(campaign);
 
-    // ① 结算一次就入账：回执里的数与奖励一致，按任务能取到最近一条。
     journal.Accept("q1", "script");
     journal.Ready("q1");
     var settlement = journal.Settle("q1");
@@ -805,7 +783,6 @@ run.Case("任务奖励回执：结算入账、同轮不可重复、取最近一�
     run.Equal(50 * Economy.MoneyGainMultiplier, receipt.Money, "金币入回执（作者态 ×10 换算）");
     run.Equal("potion:2", string.Join(":", receipt.Items.Select(item => $"{item.Item}:{item.Quantity}")), "物品入回执");
 
-    // ② 同一轮再结算一次要被拒（提示「任务奖励已结算」）。
     run.True(!journal.HasReceipt("q1", 1), "第二轮还没结算过");
     var threw = false;
     try
@@ -820,7 +797,6 @@ run.Case("任务奖励回执：结算入账、同轮不可重复、取最近一�
     run.True(threw, "同一轮重复结算要抛错");
     run.Equal(1, journal.Receipts.Count, "被拒的那次不能留下回执");
 
-    // ③ 存档往返：抓出来的形状与填回去的读数一致。
     var captured = journal.CaptureReceipts();
     var revived = new QuestJournal(campaign);
     revived.Book.RestoreState(journal.Book.CaptureState());
@@ -830,7 +806,6 @@ run.Case("任务奖励回执：结算入账、同轮不可重复、取最近一�
     run.Equal("potion:2", string.Join(":", again.Items.Select(item => $"{item.Item}:{item.Quantity}")), "往返后物品还在");
     run.True(revived.HasReceipt("q1", 0), "往返后认得这一轮已结算");
 
-    // ④ 校验：轮次超前、重复键、未知任务都要拒。
     var ahead = new List<QuestReceiptState> { new() { Quest = "q1", Cycle = 3, Experience = 1 } };
     var rejected = 0;
     foreach (var bad in new List<QuestReceiptState>[]
@@ -847,7 +822,6 @@ run.Case("任务奖励回执：结算入账、同轮不可重复、取最近一�
     }
 
     run.Equal(4, rejected, "四条坏回执照都不能灌进去");
-    // 失败那几次会把账清空，这里重新灌一份好的确认还能用。
     revived.RestoreReceipts(captured);
     run.Equal(1, revived.Receipts.Count, "校验失败后重灌好数据仍可用");
 });
@@ -879,7 +853,6 @@ run.Case("剧情节点提交点：每节点触发一次，触发时该节点的�
     var campaign = JsonSerializer.Deserialize<CampaignContent>(json)!;
     var director = new StoryDirector(campaign, new QuestJournal(campaign));
 
-    // 每次提交点记下「此刻哪些旗标已经立起来」：a 之后应有 fa，b 之后 fa+fb，c 之后三个都在。
     var seen = new List<string>();
     director.NodeCommitted = () => seen.Add(
         string.Join("", new[] { "fa", "fb", "fc" }
@@ -913,14 +886,12 @@ run.Case("剧情运行表随档：捕获带上、恢复交回、没接线时先�
         Runs = [new StoryRunEntry { Id = "run-7", Script = "event-1", Node = "a", Status = "completed" }],
     };
 
-    // ① 捕获：会话叫一声导演那侧的口，快照就带上了。
     var session = Make();
     session.CaptureStoryRuns = () => runs;
     var state = session.CaptureState();
     run.Equal(7, state.Runtime!.Sequence, "捕获时带上运行序号");
     run.Equal(1, state.Runtime.CompletedEvents.Count, "已完成名单也带上");
 
-    // ② JSON 往返：旧档没有这一项就是空表。
     var json = JsonSerializer.Serialize(state, SaveGameStore.JsonOptions);
     var back = JsonSerializer.Deserialize<SessionState>(json, SaveGameStore.JsonOptions)!;
     run.Equal(7, back.Runtime!.Sequence, "运行序号能原样往返");
@@ -928,7 +899,6 @@ run.Case("剧情运行表随档：捕获带上、恢复交回、没接线时先�
     var legacy = JsonSerializer.Deserialize<SessionState>("""{"Money":0}""", SaveGameStore.JsonOptions)!;
     run.Null(legacy.Runtime, "旧档没有 runtime 字段");
 
-    // ③ 恢复：接线在就直接交回导演那侧。
     StoryRunSnapshot? handed = null;
     var wired = Make();
     wired.ApplyStoryRuns = snapshot => handed = snapshot;
@@ -936,7 +906,6 @@ run.Case("剧情运行表随档：捕获带上、恢复交回、没接线时先�
     run.Equal(7, handed?.Sequence, "接线在：恢复时交回去");
     run.Null(wired.TakePendingStoryRuns(), "交出去了就不该再留着");
 
-    // ④ 恢复：导演还没建出来时先存着，建好后消费一次。
     var unwired = Make();
     unwired.RestoreState(back);
     run.Equal(7, unwired.TakePendingStoryRuns()?.Sequence, "没接线时先存着等导演");
@@ -975,10 +944,8 @@ run.Case("剧情跳过：置位后后续对白整句略过，选项处解除", (
     director.Skip();
     run.Equal(1, notifications, "重复按不重复通知");
 
-    // 跳过不拦剧本推进：后续对白照旧由调用方取到，只是不再显示。
     run.Equal("第二句", StoryType.Text(director.Next().Item, "text"));
 
-    // 选项一露面：跳过解除、面板开着时不给跳；选完恢复。
     director.BeginChoice();
     run.True(!director.Skipping, "选项处解除跳过");
     run.True(!director.CanSkip, "选项面板开着时不允许跳过");
@@ -1130,7 +1097,6 @@ run.Case("遭遇战把胜负分开续走", () =>
     winner.Start("s");
     var step = winner.Next();
     run.Equal(StoryStepKind.Encounter, step.Kind);
-    // 实例 id 带剧本与节点前缀（`剧本:节点:局部 id`），避免同一段剧本重播时撞车。
     run.Equal("s:fight:b1", step.Encounter!.Id);
     run.Equal("b1", step.Encounter.DefinitionId);
     run.Equal(1, step.Encounter.Spawns.Count);
@@ -1212,23 +1178,19 @@ run.Case("NPC 任务槽：可交付独占，其次主线，再次支线，最后
     var journal = new QuestJournal(campaign);
     var tracker = new QuestTracker(campaign, journal);
 
-    // 全都没接时：主线可接优先于支线可接。
     run.Equal("main-1", NpcInteraction.QuestSlot(campaign, journal, "npc-a", "npc-1")!.Id);
     run.Equal("other", NpcInteraction.QuestSlot(campaign, journal, "npc-b", "npc-2")!.Id,
         "other 的发布人是 npc-b，槽要归它");
     run.Null(NpcInteraction.QuestSlot(campaign, journal, "npc-x", null), "没人发布的 NPC 没有任务槽");
 
-    // 接了主线后：可接的支线顶到槽里。
     journal.Accept("main-1");
     run.Equal("side-1", NpcInteraction.QuestSlot(campaign, journal, "npc-a", "npc-1")!.Id);
 
-    // 支线可交付时独占整个槽。
     journal.Accept("side-1");
     journal.Accept("active-1");
     tracker.ReportDefeat("wolf");
     run.Equal("side-1", NpcInteraction.QuestSlot(campaign, journal, "npc-a", "npc-1")!.Id);
 
-    // 交付掉支线后：进行中的任务进槽（内容顺序里 main-1 先 Accept，排第一），说进度话。
     journal.Complete("side-1");
     run.Equal("main-1", NpcInteraction.QuestSlot(campaign, journal, "npc-a", "npc-1")!.Id);
     run.Equal(InteractionPlan.PlanKind.Progress,
@@ -1350,7 +1312,6 @@ run.Case("剧本命令：队伍、操控与穿脱都由角色卡结算", () =>
     executor.Apply(Parse("""{"type":"mana","member":"player","value":3}"""));
     run.Equal(3, hero.Player.Mana);
 
-    // 穿装备：create 走 addEquipped，不带 create 则从背包里找那一件。
     var gear = items.StartingEquipmentOf("dark-knight");
     var mainHand = gear["main-hand"];
     executor.Apply(Parse($$"""{"type":"equip","member":"player","item":"{{mainHand}}","slot":"main-hand","create":true}"""));
@@ -1430,7 +1391,6 @@ run.Case("任务物品集齐后自动变可交付", () =>
     run.Equal("gather", ready[0]);
     run.Equal(QuestStatus.Ready, journal.StatusOf("gather"));
 
-    // 可交付之后不再刷新（结算前背包怎么变都不回退状态）。
     run.Equal(0, tracker.RefreshItemGoals(inventory).Count);
 });
 
@@ -1516,8 +1476,6 @@ run.Case("world 命令解析：place/remove/visibility/travel 全部落到 sink"
     run.True(executor.Skipped.Contains("world:audio-bgm"), "不认识的 kind 记跳过，不静默");
 });
 
-// ── 背包：逐条覆盖背包与物品分类规则 ─────────
-
 static ItemDefinition Def(string name, string category, string? slot = null, bool stackable = true,
     ItemUse? use = null, int level = 1, int sockets = 0, bool enchantable = false, bool locked = false,
     bool twoHanded = false, bool dualWield = false, string? priceKind = null, bool discardable = true,
@@ -1566,7 +1524,6 @@ run.Case("背包按左右手把装备拆成武器与防具，不重不漏", () =
     run.Equal(equipment.Count, weapons.Count + armour.Count, "武器与防具刚好覆盖全部装备");
     run.True(weapons.Count > 0 && armour.Count > 0, "两边都不该为空");
     run.Equal(InventoryPouch.Weapon, InventoryViews.PouchFor(items.Items["basic-longsword"]));
-    // 按左右手位置拆：副手的盾与主手一样归武器袋，身体件才归防具袋。
     run.Equal(InventoryPouch.Weapon, InventoryViews.PouchFor(items.Items["basic-shield"]));
     run.Equal(InventoryPouch.Armor, InventoryViews.PouchFor(items.Items["robe"]));
     run.Equal(InventoryPouch.Consumable, InventoryViews.PouchFor(items.Items["healing-potion-m"]));
@@ -1881,7 +1838,6 @@ run.Case("任务簿：事实按来源序号去重，characterId 优先比对", (
         "第一次说话记一格");
     run.Equal(1, journal.GoalCount("talker", "g"));
 
-    // 同一来源同一序号重复上报要被挡掉。
     journal.Apply(QuestCommand.EmitFact(new QuestFact
     {
         Kind = "talk", Target = "guard",
@@ -1889,7 +1845,6 @@ run.Case("任务簿：事实按来源序号去重，characterId 优先比对", (
     }));
     run.Equal(1, journal.GoalCount("talker", "g"), "旧序号不再计数");
 
-    // 目标写了 characterId 时，actor 对不上就不算。
     journal.Apply(QuestCommand.EmitFact(new QuestFact
     {
         Kind = "talk", Target = "guard", CharacterId = "npc-other",
@@ -1963,7 +1918,6 @@ run.Case("任务簿：清空支线收回交付物，主线不动", () =>
 
     journal.Apply(QuestCommand.ResetSideQuests());
 
-    // 清空同样先写锁定，refresh 再按条件放回可接；关键是运行池和交付物都清干净了。
     run.Equal(QuestStatus.Available, journal.StatusOf("side"), "支线被清回可接状态");
     run.False(journal.RunningQuestIds.Contains("side"), "移出运行池");
     run.Equal(1, journal.Book.State("side")!.Cycle, "周期加一");
@@ -2046,7 +2000,6 @@ run.Case("合成：装备不可合成、材料不足、金币不足各自拒绝�
 
     var bag = new Bag(() => { }, items, "dark-knight",
         rules: new EquipmentBagRules(stats, items, "dark-knight"));
-    // 合成提交现在包在会话事务里（快照要任务簿），给一个空任务簿。
     var session = new Session { Bag = bag, Journal = new QuestJournal(new CampaignContent()) { Bag = bag } };
     var crafting = new EquipmentCrafting(catalog, items, session, bag);
 
@@ -2064,7 +2017,6 @@ run.Case("合成：装备不可合成、材料不足、金币不足各自拒绝�
     run.True(materials, "材料不够要拦");
 
     bag.Add("mithril", 6);
-    // 配方表里没有费用字段：合成一律免费，钱包空着也能合成。
     run.Equal(0, session.Money, "钱包本来就是空的");
     var quote = crafting.Quote("chaos", sword);
     run.Equal(0, quote.Cost, "合成不收费");
@@ -2100,7 +2052,6 @@ run.Case("融合器：药水按配方出货、宝石三合一、宝石孔给装�
     {
         Equipment = new Dictionary<string, EquipmentNumbers>
         {
-            // 孔数上限 1，掷骰只会给 0 或 1 格；容量 3 留给「宝石孔生成」往上加。
             ["sword"] = new() { Attack = 10, MagicPercent = [80, 90], EnhancementUses = [1, 3], SocketLimit = 1 },
         },
     };
@@ -2144,7 +2095,6 @@ run.Case("融合器：药水按配方出货、宝石三合一、宝石孔给装�
     var session = new Session { Bag = bag, Journal = new QuestJournal(new CampaignContent()) { Bag = bag } };
     var bench = new FusionBench(catalog, items, session, bag);
 
-    // ── 药水：三片叶子换一瓶 ──
     var missing = false;
     try { bench.Quote("recipe-potion", null); }
     catch (FusionError error) { missing = error.Notice == CraftingCatalog.Notice.Materials; }
@@ -2155,14 +2105,12 @@ run.Case("融合器：药水按配方出货、宝石三合一、宝石孔给装�
     run.Equal(1, bag.Count("potion-s"), "产出一瓶药水");
     run.Equal(0, bag.Count("leaf"), "材料扣掉");
 
-    // ── 宝石：三颗低级（各自独立的一件）换一颗中级 ──
     bag.Add("gem-1", 3);
     run.Equal(3, bag.Count("gem-1"), "三颗宝石是三条独立记录");
     bench.Commit(bench.Quote("recipe-gem", null));
     run.Equal(0, bag.Count("gem-1"), "三颗全扣");
     run.Equal(1, bag.Count("gem-2"), "合成一颗中级");
 
-    // ── 宝石孔：只能对装备，加一格，开满就拒 ──
     bag.Add("sword");
     var sword = bag.Entries.First(entry => entry.ItemId == "sword").Id;
     var potion = bag.Entries.First(entry => entry.ItemId == "potion-s").Id;
@@ -2236,7 +2184,6 @@ run.Case("融合器批量：材料按次数累计，一次事务出 N 份，改�
     var session = new Session { Bag = bag, Journal = new QuestJournal(new CampaignContent()) { Bag = bag } };
     var bench = new FusionBench(catalog, items, session, bag);
 
-    // 9 片叶子按 3 片一瓶，正好 3 瓶。
     bag.Add("leaf", 9);
     run.Equal(3, bench.MaxBatch("recipe-potion"), "9 片叶子够做 3 次");
     run.Equal(3, bench.Quote("recipe-potion", null, 3).Batch, "报价记住次数");
@@ -2251,7 +2198,6 @@ run.Case("融合器批量：材料按次数累计，一次事务出 N 份，改�
     run.Equal(3, bag.Count("potion-s"), "一次提交出 3 瓶");
     run.Equal(0, bag.Count("leaf"), "材料按 3 次扣光");
 
-    // 改造类（宝石孔）没有批量这回事：报价强行传 5 也只算 1 次。
     bag.Add("sword");
     var sword = bag.Entries.First(entry => entry.ItemId == "sword").Id;
     bag.Add("claw", 8);
@@ -2278,14 +2224,12 @@ run.Case("融合器：传说装备要先学会配方，合成套装开出随机�
                 Equipment = new EquipmentSlotDefinition { Slot = "main-hand", SocketCapacity = 2 },
             },
             ["mithril"] = new() { Name = "秘银", Category = "material", Stackable = true },
-            // 一个「合成套装」道具对应同一档的若干条传说配方（原版表 ITEMMIXLINKBASE）。
             ["combo"] = new()
             {
                 Name = "D级武器合成套装", Category = "consumable", Kind = "goods", Stackable = false,
                 Use = new ItemUse { Kind = ItemUseRules.Recipe, Recipes = ["recipe-a", "recipe-b"] },
             },
         },
-        // 存档校验按这张表认配方簿（真实内容里就是 items.json 顶层的 recipes）。
         Recipes = new Dictionary<string, RecipeDefinition>
         {
             ["recipe-a"] = new() { Name = "安格巴德的剑", Result = "blade-a" },
@@ -2328,14 +2272,12 @@ run.Case("融合器：传说装备要先学会配方，合成套装开出随机�
     var session = new Session { Bag = bag, Journal = new QuestJournal(new CampaignContent()) { Bag = bag } };
     var bench = new FusionBench(catalog, items, session, bag);
 
-    // 一条都没学会：列表是空的，报价也挡住（提示文本 35299）。
     run.Equal(0, bench.Recipes(FusionCatalog.LegendaryMenu).Count, "没学过的配方不列出来");
     var denied = false;
     try { bench.Quote("recipe-a", null); }
     catch (FusionError error) { denied = error.Notice == CraftingCatalog.Notice.NoRecipe; }
     run.True(denied, "没登录的配方报「没有合成配方」");
 
-    // 用一次合成套装：随机开出这套里的一条，物品消耗掉。
     bag.Add("combo");
     var combo = bag.Entries.First(entry => entry.ItemId == "combo").Id;
     var learned = bag.Use(combo, random: () => 0.0).Recipe;
@@ -2345,13 +2287,11 @@ run.Case("融合器：传说装备要先学会配方，合成套装开出随机�
     run.True(bench.Knows("recipe-a"), "学会的那条可以合成");
     run.True(!bench.Knows("recipe-b"), "没学会的仍然不行");
 
-    // 学会之后按普通配方走：材料够就能出本体。
     bag.Add("mithril", 2);
     bench.Commit(bench.Quote("recipe-a", null));
     run.Equal(1, bag.Count("blade-a"), "炼出传说武器");
     run.Equal(0, bag.Count("mithril"), "材料扣掉");
 
-    // 再用一个：这套只剩一条没学，随机落到它就凑齐两条。
     bag.Add("combo");
     var second = bag.Use(bag.Entries.First(entry => entry.ItemId == "combo").Id, random: () => 0.999).Recipe;
     run.Equal("recipe-b", second, "随机值贴近 1 时开最后一条");
@@ -2377,7 +2317,6 @@ run.Case("技能书：进背包随机附着一条技能，别职业的用不了"
         },
     };
 
-    // 技能书一造出来就带一条随机技能，不分职业。
     var rules = new EquipmentBagRules(new CharacterStatsCatalog(), items, "dark-knight", bookRoll: () => 0.0);
     var bag = new Bag(() => { }, items, "dark-knight", rules: rules);
     bag.Add("skillbook");
@@ -2386,7 +2325,6 @@ run.Case("技能书：进背包随机附着一条技能，别职业的用不了"
     run.Equal(2, bag.Entries.Count(), "技能书不堆叠，各带各的技能");
     run.True(bag.Entries.All(entry => entry.Skill is not null), "每条都附着技能");
 
-    // 开出来的是祭司的书：黑暗骑士用不了，书也不消耗（「学习条件不足」）。
     var foreign = new EquipmentBagRules(new CharacterStatsCatalog(), items, "dark-knight", bookRoll: () => 0.999);
     var other = new Bag(() => { }, items, "dark-knight", rules: foreign);
     other.Add("skillbook");
@@ -2434,7 +2372,6 @@ run.Case("融合器配方表：真实 fusion.json 能解析，五类齐全且与
     run.Equal(2, catalog.OfMenu(FusionCatalog.ChaosMenu).Count, "混沌 2 条");
     run.Equal(52, catalog.OfMenu(FusionCatalog.LegendaryMenu).Count, "传说装备 52 条");
 
-    // 12 种「合成套装」道具引用的就是传说页这 52 条，一条不多一条不少（原版表 ITEMMIXLINKBASE）。
     var combos = items.Items.Where(pair => pair.Value.Name.Contains("合成套装")).ToList();
     run.Equal(12, combos.Count, "12 种合成套装");
     var referenced = combos.SelectMany(pair => pair.Value.Use?.Recipes ?? Array.Empty<string>()).ToList();
@@ -2530,7 +2467,6 @@ run.Case("商店估价：买价与卖价逐项对得上基准表", () =>
 
     using var document = JsonDocument.Parse(File.ReadAllText(fixture));
 
-    // 基准里的实例状态：两条词条、档位攻防、+5 强化、魔法占比 80%。
     ItemInstance Worn(string id) => new()
     {
         Id = "owned-1",
@@ -2584,7 +2520,6 @@ run.Case("商店：分类货架按物品种类铺满十六格", () =>
         run.True(offer.Instance.Numbers is not null, "分类货架是装备，必须掷数值");
     }
 
-    // 换分类要重铺；同一个分类重复选择不动（直接返回，货架不抖）。
     var before = shop.Offers[0].Id;
     shop.SelectCategory("dagger");
     run.Equal(before, shop.Offers[0].Id, "同一分类不重铺");
@@ -2615,7 +2550,6 @@ run.Case("商店：限定货位全图共十六格，换图才清空", () =>
     visits.Open("b", capacity => { secondCapacity = capacity; return []; });
     run.Equal(6, secondCapacity, "货位按已占用数递减");
 
-    // 再进同一家店拿到的是同一批货，不会重新上货。
     var again = visits.Open("a", _ => throw new Exception("不该再上货"));
     run.Equal(10, again.Count);
     run.Equal("a-0", again[0].Id);
@@ -2623,7 +2557,6 @@ run.Case("商店：限定货位全图共十六格，换图才清空", () =>
     run.Equal("merchandise-1", visits.Identity());
     run.Equal("merchandise-2", visits.Identity());
 
-    // 同图重进不清空，换图才清空。
     visits.EnterMap("shadow-camp");
     var sameMap = 0;
     visits.Open("c", capacity => { sameMap = capacity; return []; });
@@ -2634,7 +2567,6 @@ run.Case("商店：限定货位全图共十六格，换图才清空", () =>
     visits.Open("d", capacity => { newMap = capacity; return []; });
     run.Equal(16, newMap, "换图后货位复位");
 
-    // 存档往返：货架上的实例要连词条一起带回来。
     var state = visits.CaptureState();
     var restored = new ShopVisits();
     restored.RestoreState(state);
@@ -2656,13 +2588,11 @@ run.Case("商店：货架不超过十六格，全图限购货合计也就十六�
     run.True(crooked.Offers.Count is > 4 and <= 16, "四件常驻 + 随机货，最多十六格");
     run.Equal(4, crooked.Offers.Count(offer => !offer.Limited), "常驻商品四件");
 
-    // 同一张图的第二家店只剩前面没占满的货位：两家店的限购货合计不超过十六。
     var lamp = new Storefront(catalog, items, stats, session, "lamp-dealer-007", "shadow-camp",
         new LcgRandom(7).Next);
     var limited = crooked.Offers.Count(offer => offer.Limited) + lamp.Offers.Count(offer => offer.Limited);
     run.True(limited <= 16, $"全图限购货 {limited} 件不该超过十六");
 
-    // 分类店的货架也截到十六格（铺四十八格、只显示前十六）。
     var weapons = new Storefront(catalog, items, stats, new Session { StartMap = "shadow-camp" },
         "weapons-dealer-f31d78ce", "shadow-camp");
     run.True(weapons.Offers.Count is > 0 and <= 16, $"货架 {weapons.Offers.Count} 件，不超过十六");
@@ -2688,7 +2618,6 @@ run.Case("商店：买价按店家倍率、卖价按回收价，金币一进一�
     run.Equal(price, session.Money, "钱包扣掉");
     run.Equal(2, bag.Count("healing-potion-s"), "两瓶入包");
 
-    // 常驻堆叠商品一次最多一组九十九。
     var tooMany = false;
     try { shop.Buy(potion.Id, 100); }
     catch (InvalidOperationException error) when (error.Message.Contains("购买数量无效")) { tooMany = true; }
@@ -2702,7 +2631,6 @@ run.Case("商店：买价按店家倍率、卖价按回收价，金币一进一�
     run.Equal(price + sale, session.Money, "钱回到钱包");
     run.Equal(1, bag.Count("healing-potion-s"), "背包剩一瓶");
 
-    // 队伍加成走千分比：买价打折、卖价加成。
     session.PartyModifiers = () => new Dictionary<string, int>
     {
         ["buy-discount"] = 100,
@@ -2711,7 +2639,6 @@ run.Case("商店：买价按店家倍率、卖价按回收价，金币一进一�
     run.Equal(price - price / 10, shop.BuyPrice(potion.Id), "一成折扣");
     run.Equal(ShopValues.SaleValue(price) + ShopValues.SaleValue(price) / 5, shop.SellPrice(entry), "两成加成");
 
-    // 珍稀装备限购一件。
     var rare = new Storefront(catalog, items, stats, new Session { StartMap = "shadow-camp" }, "rare-items-dealer-2d609a7f",
         "shadow-camp", new LcgRandom(3).Next);
     var limited = rare.Offers.First();
@@ -2772,7 +2699,6 @@ run.Case("装备档位：按两层权重抽档，静态档取默认索引", () =
     run.Equal(2, stat.Grade, "静态档取默认索引");
     run.Equal(dagger.GradeVariants[2].Attack, stat.Attack);
 
-    // 没有档位表的装备返回空，调用方回退到默认档。
     run.Null(EquipmentGrade.RollGrade(stats, new EquipmentNumbers { GradeVariants = [] }, profile, random.Next));
 });
 
@@ -2909,7 +2835,6 @@ run.Case("背包：版面数值与背包／物品版式基准一致", () =>
     run.Equal(365f, layout.Money.Y);
     run.Equal("67 47", $"{layout.Badge.X} {layout.Badge.Y}");
 
-    // 六个分类按钮的偏移是字面值，不是 57 的整数倍（69/69/69/70 那些）。
     run.Equal("0 70 139 208 277 347", string.Join(" ", ItemLayout.SideButtonOffsets));
     run.Equal(74f, ItemLayout.SlotSize);
     run.Equal(103f, ItemLayout.Money.Stride);
@@ -2917,7 +2842,6 @@ run.Case("背包：版面数值与背包／物品版式基准一致", () =>
     run.Equal("head,neck,ring,accessory,body,back,main-hand,off-hand,hands,feet",
         string.Join(",", BagLayouts.EquipmentSlotOrder));
 
-    // 金额拆档：满档 9999 金 99 银 99 铜，负数与溢出都夹住。
     var rich = MoneyDisplay.SplitMoney(99_999_999);
     run.Equal("9999 99 99", $"{rich.Gold} {rich.Silver} {rich.Copper}");
     var over = MoneyDisplay.SplitMoney(200_000_000);
@@ -2942,7 +2866,6 @@ run.Case("背包：动作菜单按穿着、可穿槽与用途给出", () =>
     var bag = new Bag(() => { }, catalog, "knight", seed: false, new EquipmentBagRules(
         new CharacterStatsCatalog(), catalog, "knight"));
 
-    // 空手：给「装备」，目标槽位是那个空槽。
     bag.Add("blade");
     bag.Add("helm");
     bag.Add("potion");
@@ -2955,13 +2878,11 @@ run.Case("背包：动作菜单按穿着、可穿槽与用途给出", () =>
     run.Equal("main-hand", actions[0].Slot);
     run.False(actions[0].Disabled, "等级够、槽空着，装备是可点的");
 
-    // 穿上之后只剩「卸下」。
     bag.Equip(bladeId, "main-hand", "player", "knight", 1);
     var worn = BagMenu.Build(bag, bag.Get(bladeId)!, "player", "knight", 1, slot => slot);
     run.Equal(1, worn.Count, "穿着的只给卸下一个动作");
     run.Equal(BagActionKind.Unequip, worn[0].Kind);
 
-    // 消耗品：使用 + 丢弃；符文用途未实现 → 使用置灰。
     var potionId = bag.Entries.First(entry => entry.ItemId == "potion").Id;
     var potion = BagMenu.Build(bag, bag.Get(potionId)!, "player", "knight", 1, slot => slot);
     run.Equal("使用", potion[0].Label);
@@ -2985,21 +2906,18 @@ run.Case("背包：说明面板按盖住的那一栏取宽，子件跟着平移"
     run.Equal(442f, full.Width, "设计宽度 442");
     run.Equal(358f, full.Scroll.Width);
 
-    // 盖背包栏时让开右侧分类列：384 宽，滚动区、关闭钮、底部按钮行都收 58。
     var bag = BagLayouts.DescriptionPanel(BagLayouts.BagDescriptionWidth);
     run.Equal(384f, bag.Width);
     run.Equal(300f, bag.Scroll.Width, "滚动区跟着收窄");
     run.Equal(323f, bag.Close.X, "关闭钮贴回右边缘");
     run.Equal(319f, bag.Menu.Width, "按钮行跟着收窄");
 
-    // 分类商店的货架栏 462 比设计宽度还宽，子件要往外撑。
     var shelf = BagLayouts.DescriptionPanel(462f);
     run.Equal(462f, shelf.Width);
     run.Equal(378f, shelf.Scroll.Width);
     run.Equal(401f, shelf.Close.X);
     run.Equal(397f, shelf.Menu.Width);
 
-    // 一栏的左右落点就是左右框的 x。
     run.Equal(85f, full.LeftX);
     run.Equal(496f, full.RightX);
 });
@@ -3044,13 +2962,11 @@ run.Case("商店：弹层框高随行数长，按钮始终 125×55", () =>
     run.Equal(233f, quantity.Count.X, "数量文字左对齐于 +233");
     run.Equal(209f, quantity.Step.Right, "右箭头偏移");
 
-    // 正文不多时框高固定 350，正文在 35～235 的黑底里纵向居中。
     var one = TradeLayouts.Message(1, true);
     run.Equal(350f, one.Height, "一行加金额仍是 350");
     run.Equal(95f, one.Text.Y, "一行时正文起点");
     run.Equal(141f, one.TextPlate.Y, "金额紧接正文");
 
-    // 六行加金额超出正文区，框高跟着长。
     var many = TradeLayouts.Message(6, true);
     run.Equal(365f, many.Height, "六行加金额：250 + 115");
     run.Equal(35f, many.Text.Y, "撑满时正文顶到黑底上沿");
@@ -3220,7 +3136,6 @@ run.Case("角色卡：资源写入口只动自己那一项，负数技能消耗�
     var hero = new BattleCharacter("dark-knight", stats, items);
     var baseline = hero.Player;
 
-    // 扣魔法不校验非负：负数就是「加魔法」。
     run.True(hero.SpendMana(-50), "负消耗通过");
     run.Equal(baseline.MaxMana + 50, hero.Player.Mana);
     hero.SetHealth(baseline.MaxHealth - 50);
@@ -3274,7 +3189,6 @@ run.Case("角色卡：穿脱装备按等级判定，卸下后实例的掷骰原�
     var hero = new BattleCharacter("warrior", stats, items);
     var bag = hero.Bag;
 
-    // 把所有非拾取物品塞进包里，挑一件「同职业可用的双持武器」做用例。
     foreach (var (id, definition) in items.Items)
         if (!definition.IsPickup) bag.Add(id);
 
@@ -3347,7 +3261,6 @@ run.Case("角色卡：固定掷骰可复现，强化改真实攻击，宝石词�
 
     var before = hero.Panel;
     var power = EquipmentPowerCalculator.Power(stats.GetEquipment(weapon.ItemId), weapon);
-    // 随机源取高值：第二次判定（+2）不通过，结果就是确定的 +1。
     bag.Use(scroll.Id, weaponId, null, () => 0.99);
     var enhanced = bag.Get(weaponId)!;
     run.Equal(1, enhanced.Enhancement, "强化到 +1");
@@ -3364,7 +3277,6 @@ run.Case("角色卡：固定掷骰可复现，强化改真实攻击，宝石词�
     });
     run.Equal("与一般的强化卷轴不同。", bag.TargetProblem(mismatch.Id, weaponId), "换一张不同档的卷轴被拒");
 
-    // 界面拿到的是副本：改副本不会影响背包里那一件。
     var view = bag.Get(weaponId)!;
     view.Numbers!.Modifiers.Add(new Modifier { Stat = "strength", Value = 999 });
     run.Equal(enhanced.Numbers.Modifiers.Count, bag.Get(weaponId)!.Numbers!.Modifiers.Count, "副本改动不回写");
@@ -3417,7 +3329,6 @@ run.Case("角色卡：混沌卷轴先判成败、不消耗耐久，普通卷轴�
     });
     var weaponId = bag.WornIds["main-hand"];
 
-    // 混沌卷轴要求「已强化过」：等级为 0 时被领域拒绝。
     run.Equal("至少需要强化+1以上。", bag.TargetProblem(chaos.Id, weaponId), "混沌卷轴要求先强化过");
 
     void AtLevel(int level)
@@ -3429,7 +3340,6 @@ run.Case("角色卡：混沌卷轴先判成败、不消耗耐久，普通卷轴�
         bag.RestoreState(state);
     }
 
-    // 等级 20 时第一次判定阈值是 50000/(10+400)=121，随机取高值必然失败 → 降一级。
     AtLevel(20);
     bag.Use(chaos.Id, weaponId, null, () => 0.999);
     run.Equal(19, bag.Get(weaponId)!.Enhancement, "混沌失败降一级");
@@ -3438,7 +3348,6 @@ run.Case("角色卡：混沌卷轴先判成败、不消耗耐久，普通卷轴�
     bag.Add(chaos.ItemId);
     var second = bag.Entries.First(entry => entry.ItemId == chaos.ItemId && entry.Id != chaos.Id).Id;
 
-    // 等级 1 时第一次成功；第二次阈值 1500/(2+5)=214，随机取低值再升一级（总 +2）。
     AtLevel(1);
     bag.Use(second, weaponId, null, () => 0);
     run.Equal(3, bag.Get(weaponId)!.Enhancement, "混沌成功升两级");
@@ -3615,7 +3524,6 @@ run.Case("伙伴：招募按原生品质权重与属性骰掷数值，技能等�
     run.True(common.Generated.SkillCaps.Count < 15, "只抽到一部分技能");
     run.Equal(2, rare.Generated.GroupSkills.Count, "稀有品质抽两条佣兵团技能");
 
-    // 技能等级按角色等级跨门槛成长，到上限就停。
     var skillId = "dark-strike";
     var thresholds = party.Catalog.Generation.Training[skillId].RequiredLevels;
     var cap = common.Generated.SkillCaps[skillId];
@@ -3641,8 +3549,6 @@ run.Case("伙伴：招募池只收显式标了品质的定义", () =>
 
     var (hero, party) = ReadParty(root, "dark-knight");
 
-    // 拿掉全部黑暗骑士定义，换一只没标品质的：它不进任何招募池，
-    // 掷到该职业+品质时直接报「招募角色数据缺失」，不会被当成普通品质顶上。
     var survivors = party.Catalog.Definitions
         .Where(pair => pair.Value.ClassId != "dark-knight")
         .ToDictionary(pair => pair.Key, pair => pair.Value);
@@ -3862,7 +3768,6 @@ run.Case("技能成长：九十门技能两种身份各有八级，伙伴档位�
         }
     }
 
-    // 伙伴档位确实换了一套数值：黑暗打击的伤害率两档不同。
     var hero = catalog.SkillForGrowth("dark-strike", false);
     var companion = catalog.SkillForGrowth("dark-strike", true);
     run.True(!ReferenceEquals(hero.Ranks, companion.Ranks), "伙伴用的是另一份等级表");
@@ -3882,7 +3787,6 @@ run.Case("技能成长：主角的技能点记在角色卡上，初始化只清�
     var hero = new BattleCharacter("dark-knight", stats, items);
     var progression = new StorySkillProgression(hero, catalog);
 
-    // 升到 3 级给两点技能点，够学一级。
     hero.AddExperience((stats.ExperienceToNext(1) ?? 0) + (stats.ExperienceToNext(2) ?? 0));
     run.Equal(2, progression.Points, "3 级给两点");
 
@@ -3916,7 +3820,6 @@ run.Case("技能成长：物品用途里的技能书、洗点与灵药都由技�
     run.Equal("获得 1 个技能点", progression.ApplyItem(ItemUseRules.SkillPointItem), "卓越灵药给一点技能点");
     run.Equal(1, progression.Points);
 
-    // 洗点药水按内容里的真实 id 走：用途是 reset-skills 的那一支。
     run.Equal("已初始化技能与技能点", progression.ApplyItem("skills-reset-spell"), "洗点药水走技能进度");
 
     run.True(progression.ApplyItem("healing-potion-s") is null, "其它用途不由技能进度结算");
@@ -3988,7 +3891,6 @@ run.Case("商店：数量上限按堆叠与限购、确认后一进一出", () =
     run.Equal(2, bag.Count("healing-potion-s"), "两瓶入包");
     run.True(!trade.Active, "成交后没有选中");
 
-    // 钱不够时确认框置灰，点了有错误信息但不动钱包。
     var lamp = new Storefront(catalog, items, stats, session, "lamp-dealer-007", "silent-cave-depths",
         new LcgRandom(3).Next);
     var second = new ShopTrade(lamp, session);
@@ -4027,7 +3929,6 @@ run.Case("技能页：展示行、说明正文与下一级预览逐字对得上�
         run.True(catalog.Skills.ContainsKey(id), $"技能表缺 {id}");
         var skill = catalog.Skills[id];
 
-        // 每级详情：标签 + 替换过数值的文本，逐行对基准表。
         foreach (var (expectedRank, index) in entry.Value.GetProperty("ranks").EnumerateArray()
                      .Select((value, position) => (value, position)))
         {
@@ -4050,7 +3951,6 @@ run.Case("技能页：展示行、说明正文与下一级预览逐字对得上�
             var expectedLearning = level.GetProperty("learning").GetString()!;
             if (expectedLearning.Length > 0)
             {
-                // 基准里的条件固定是「要 7 点、这一级花 3 点、条件未满足、点数够」。
                 var requirements = new SkillLearningRequirements(value, 3, 0, 7, false, false, true);
                 var learning = DescriptionTextPart.Plain(SkillDetailLines.LearningParts(skill.Name, value, requirements));
                 run.Equal(expectedLearning, learning, $"{id} LV{value} 的学习条件");
@@ -4093,19 +3993,15 @@ run.Case("技能页：职业表与初始技能点口径", () =>
         run.Equal(string.Join(",", skills), string.Join(",", catalog.SkillsOf(id)), $"{id} 的技能表次序");
     }
 
-    // 主角：1 级时技能点是 0；每升一级给 skillPointsPerLevel 点。
-    // 技能进度从角色卡读起，等级靠喂经验抬上去。
     var hero = new BattleCharacter("dark-knight", stats, items);
     var progression = new StorySkillProgression(hero, catalog);
     run.Equal(0, progression.Points, "1 级没有技能点");
 
-    // 初始配置：第一个技能 1 级、其余 0 级。
     var draft = progression.Draft(catalog, "dark-knight");
     var skillIds = catalog.SkillsOf("dark-knight");
     run.Equal(1, draft.LevelOf(skillIds[0]), "初始主动技能是 1 级");
     run.Equal(0, draft.LevelOf(skillIds[1]), "第二个技能从 0 级开始");
 
-    // 升到 3 级之后可以学一级，花掉的是那一级的 pointCost。
     hero.AddExperience((stats.ExperienceToNext(1) ?? 0) + (stats.ExperienceToNext(2) ?? 0));
     run.Equal(3, hero.Level, "喂够经验升到 3 级");
     var rank = progression.LearningRequirements(skillIds[0]);
@@ -4116,8 +4012,6 @@ run.Case("技能页：职业表与初始技能点口径", () =>
     run.Equal(before - catalog.Skills[skillIds[0]].Ranks[1].PointCost, progression.Points, "扣的是 2 级的 pointCost");
     run.True(progression.InvestedPoints() > 0, "投入点数按累计行统计");
 
-    // 初始化：等级回到初始配置，药水给的点与已花掉的都清零；
-    // 点数回到「(等级−1)×每级技能点」，3 级就是 2 点。
     progression.Reset();
     run.Equal(2, progression.Points, "初始化后只剩等级带来的技能点");
     run.Equal(1, progression.Draft(catalog, "dark-knight").LevelOf(skillIds[0]), "初始化后回到初始技能");
@@ -4191,12 +4085,10 @@ run.Case("任务日志：分组、排序与详情正文逐字对得上基准表"
         }
     }
 
-    // 排版：控制符拆段与按字断行，测宽用「每字 10px」，与 node 侧同一条规则。
     var samples = 0;
     foreach (var sample in document.RootElement.GetProperty("textLayout").EnumerateArray())
     {
         var value = sample.GetProperty("value").GetString()!;
-        // C# 按字拆段，基准表按连续同语气合并；比较前把相邻同语气的片段并回去。
         var merged = new List<string>();
         foreach (var part in QuestTextLayout.Parts(value))
         {
@@ -4227,8 +4119,6 @@ run.Case("任务日志：分组、排序与详情正文逐字对得上基准表"
     var runB = runs.GetProperty("B").EnumerateArray().Count();
     Console.WriteLine($"      覆盖 {runA} + {runB} 组任务、{groupsChecked} 段正文、{samples} 段排版");
 });
-
-// ---------- 存档（存档结构与读档校验） ----------
 
 SaveGame MakeGame()
 {
@@ -4298,12 +4188,10 @@ run.Case("读槽三态：空、坏内容、版本不符各按各的口径", () =
     run.True(slots.Peek(0) is SlotSummaryReading.Unreadable notObject &&
         notObject.Reason == "存档内容不是对象");
 
-    // 比可读范围更旧的版本按空槽显示（开发阶段的版本不符槽一律显示 EMPTY）。
     storage.Items["inotia4.story.v1.slot0"] =
         """{"format":32,"summary":{"classId":"dark-knight","mapId":"shadow-camp","level":1},"session":{},"world":{}}""";
     run.True(slots.Peek(0) is SlotSummaryReading.Empty, "format 32 不在可读清单里按空槽显示");
 
-    // 比可读范围更新的版本同样按空槽（当前格式之后就是未来版本）。
     storage.Items["inotia4.story.v1.slot0"] =
         "{\"format\":" + (SaveGameStore.SaveFormat + 1) +
         ",\"summary\":{\"classId\":\"dark-knight\",\"mapId\":\"shadow-camp\",\"level\":1},\"session\":{},\"world\":{}}";
@@ -4334,12 +4222,10 @@ run.Case("写读改擦：覆盖沿用旧名、改名过滤、缓存随写失效"
     slots.Write(0, game);
     run.True(slots.Peek(0) is SlotSummaryReading.Ok first && first.Summary.Name == "骑士甲");
 
-    // 不带名字覆盖：沿用那个槽原来的自定义名字。
     slots.Write(0, MakeGame());
     run.True(slots.Peek(0) is SlotSummaryReading.Ok kept &&
         kept.Summary.Name == "骑士甲", "覆盖旧档时沿用自定义名字");
 
-    // 改名：过滤后为空清掉自定义名字。
     run.Null(slots.Rename(0, "###"));
     run.True(slots.Peek(0) is SlotSummaryReading.Ok cleared && cleared.Summary.Name is null,
         "空名清掉自定义名字");
@@ -4448,7 +4334,6 @@ run.Case("已删除道具迁移：扩容背包换成药水，其余丢弃并清�
     run.Equal(1, stock.Count, "货架上的骰子下架");
     run.Equal("healing-potion-m", stock[0].Instance.ItemId);
 
-    // 没有旧道具时不深拷贝，原样返回同一份存档。
     var clean = MakeGame();
     run.True(ReferenceEquals(clean, SavedGameUpgrades.MigrateLegacyItems(clean)),
         "没有旧道具时原样返回同一份存档");
@@ -4482,12 +4367,10 @@ run.Case("会话状态抓取与恢复：金币、时间、背包、技能、队�
         "背包里的药水进了快照");
     run.True(captured.Party is not null, "名册进了快照");
 
-    // JSON 往返：序列化再读回，字符串应当逐字一致。
     var json = JsonSerializer.Serialize(captured, SaveGameStore.JsonOptions);
     var roundTrip = JsonSerializer.Deserialize<SessionState>(json, SaveGameStore.JsonOptions)!;
     run.Equal(JsonSerializer.Serialize(roundTrip, SaveGameStore.JsonOptions), json, "会话快照 JSON 往返逐字一致");
 
-    // 灌回一个同职业的新会话。
     var (freshHero, freshParty) = ReadParty(root, "dark-knight");
     var freshSkills = new StorySkillProgression(freshHero, ReadSkills(root));
     var fresh = new Session
@@ -4502,7 +4385,6 @@ run.Case("会话状态抓取与恢复：金币、时间、背包、技能、队�
     run.Equal(hero.Bag.Count("healing-potion-m"), freshHero.Bag.Count("healing-potion-m"),
         "药水数量跟着存档走");
 
-    // 恢复后再抓一份，应与最初抓的一致。
     var recaptured = JsonSerializer.Serialize(fresh.CapturePersistentState(), SaveGameStore.JsonOptions);
     run.Equal(json, recaptured, "恢复后再抓一份与最初逐字一致");
 });
@@ -4534,7 +4416,6 @@ run.Case("存档写出与读回：SaveSlots 全链路", () =>
     run.Equal("shadow-camp", restored.Summary.MapId);
     run.Equal("world", restored.World?["note"]?.GetValue<string>(), "世界 JSON 原样透传");
 
-    // 灌回另一个会话，金币跟着走。
     var (freshHero, freshParty) = ReadParty(root, "dark-knight");
     var fresh = new Session
     {
@@ -4561,7 +4442,6 @@ run.Case("场景快照校验：结构完整才收，坏档逐条拒绝", () =>
         ["actors"] = new JsonArray(actors),
     };
 
-    // 正常档与「旧档没有场景」都直接放行。
     SceneSnapshotRules.Validate(Snapshot(Actor()));
     SceneSnapshotRules.Validate(null);
 
@@ -4607,13 +4487,11 @@ run.Case("演员实例查重与引用：来源键有优先级，重复可见演�
         EnemyKey = enemyKey, StageHidden = stageHidden, Removed = removed,
     };
 
-    // ① 实例键按 world → member → enemy → story 取来源。
     run.Equal("world:chest-1", ActorCensus.InstanceKey(Actor("a", worldEntityId: "chest-1", memberId: "m")), "world 优先");
     run.Equal("member:m1", ActorCensus.InstanceKey(Actor("a", memberId: "m1", enemyKey: "e1")), "member 次之");
     run.Equal("enemy:e1", ActorCensus.InstanceKey(Actor("a", enemyKey: "e1")), "enemy 再次");
     run.Equal("story:a", ActorCensus.InstanceKey(Actor("a")), "剧情替身兜底");
 
-    // ② 同一摆放两个可见演员是重复；隐藏的那份不算。
     var duplicates = ActorCensus.DuplicateVisibleActors(
         [Actor("a", worldEntityId: "t1"), Actor("b", worldEntityId: "t1"),
          Actor("ghost", worldEntityId: "t1", visible: false),
@@ -4621,7 +4499,6 @@ run.Case("演员实例查重与引用：来源键有优先级，重复可见演�
          Actor("gone", worldEntityId: "t1", removed: true)]);
     run.True(duplicates.ContainsKey("world:t1") && duplicates["world:t1"].Count == 2, "只数可见的那两个");
 
-    // 两盏火把（不同摆放）不是重复。
     run.Equal(0, ActorCensus.DuplicateVisibleActors(
         [Actor("a", worldEntityId: "t1"), Actor("b", worldEntityId: "t2")]).Count, "不同实例不算重复");
 
@@ -4629,7 +4506,6 @@ run.Case("演员实例查重与引用：来源键有优先级，重复可见演�
             [Actor("a", worldEntityId: "t1"), Actor("b", worldEntityId: "t1")], "剧情舞台"),
         "剧情舞台演员实例重复：world:t1 → a, b", "查重报在边界前缀上");
 
-    // ③ 带作用域的引用：键格式与来源解析的优先级。
     run.Equal("world|m1|e1", ActorRef.Key(new ActorRef.World("m1", "e1")), "world 键带地图");
     run.Equal("combat|m1||e1", ActorRef.Key(new ActorRef.Combat("m1", null, "e1")), "无遭遇的 combat 键留空段");
     run.Equal("story|run-7|s1", ActorRef.Key(new ActorRef.Story("run-7", "s1")), "story 键带运行");
@@ -4646,7 +4522,6 @@ run.Case("演员实例查重与引用：来源键有优先级，重复可见演�
     run.Equal("scene", ((ActorRef.Story)ActorRefs.FromState(Actor("a"),
         new ActorRefContext("m1"))).RunId, "无运行时替身用 scene");
 
-    // ④ 快照校验的末尾也查重：坏档在解析边界被拒。
     var scene = new SceneSnapshotSaved
     {
         Map = "m1",
@@ -4690,7 +4565,6 @@ run.Case("场景计划与差量：别名绑定、可见分组与 appear/update/r
     run.Throws(() => ScenePlans.Assert(ScenePlans.Plan(scene, [("hero", "a"), ("lead", "a")])),
         "场景计划演员重复绑定：hero 与 lead → a", "一个演员至多一个别名");
 
-    // ② 差量：出现／更新／移除；片段与透明度不进差量。
     var before = new SceneSnapshotSaved
     {
         Map = "m1",
@@ -4710,7 +4584,6 @@ run.Case("场景计划与差量：别名绑定、可见分组与 appear/update/r
     run.Equal(5, delta.Changes[0].After!.X, "更新项带现值");
     run.Equal("w9", delta.Changes[2].Before!.WorldEntityId, "移除项按基线顺序产出");
 
-    // 只改动作片段与透明度不算变化（表现层自己平滑）。
     var still = new SceneSnapshotSaved
     {
         Map = "m1",
@@ -4726,7 +4599,6 @@ run.Case("场景计划与差量：别名绑定、可见分组与 appear/update/r
     };
     run.Equal(0, SceneDiffs.Diff(before, still).Changes.Count, "片段与透明度不进差量");
 
-    // 同一份快照里出现两个同键演员才拒（自比是零差量，不是错误）。
     run.Equal(0, SceneDiffs.Diff(before, before).Changes.Count, "基线自比零差量");
     run.Throws(() => SceneDiffs.Diff(before, new SceneSnapshotSaved
     {
@@ -4757,7 +4629,6 @@ run.Case("世界快照：掷骰结果、场景与音轨随存档往返", () =>
             ],
         },
         Audio = new StoryAudioSaved { Music = "bgm-camp" },
-        // 规格票 04：锁定目标与连续受击计数也在世界快照里。
         FocusTargetId = "enemy-7",
         DamageCount = 3,
     };
@@ -4780,7 +4651,6 @@ run.Case("世界快照：掷骰结果、场景与音轨随存档往返", () =>
     run.Equal(3, read.DamageCount ?? -1, "受击计数读回来还是 3");
     run.True(read.HasWorld, "带场景的世界快照算「有世界内容」");
 
-    // 旧档没有这两项：反序列化为 null，恢复时按「没锁人、计数 0」——不必加存档版本号。
     var legacy = JsonSerializer.Deserialize<WorldSnapshotState>(
         "{\"location\":{\"map\":\"m\",\"x\":0,\"y\":0,\"facing\":\"south\"}}", SaveGameStore.JsonOptions)!;
     run.True(legacy.FocusTargetId is null && legacy.DamageCount is null, "旧档两项缺失时为空");
@@ -4848,7 +4718,6 @@ run.Case("读档校验世界载荷：掷骰结果、场景落点与音轨逐项�
     run.Equal(map.Id, SavedGameUpgrades.PrepareSavedGame(Game(Payload()), classes, world).MapId,
         "完整载荷能读回");
 
-    // 40 版及更早的档没有这三项：照样读回，进图时按当前内容重新投影。
     var legacy = Payload(scene: false, audio: false);
     legacy.Remove("generatedEntities");
     run.Equal(map.Id, SavedGameUpgrades.PrepareSavedGame(Game(legacy), classes, world).MapId,
@@ -4919,7 +4788,6 @@ run.Case("剧情事件进度随存档往返：读档后一次性事件不再重�
     run.False(restoredJournal.EventDone("event-stale"), "读档前的旧标记被清掉");
     run.Equal("completed", restoredJournal.EventStatus("event-b"));
 
-    // ② 真正走一遍存档：写完读回来，事件状态还在。
     var (hero, party) = ReadParty(root, "dark-knight");
     var session = new Session { Bag = hero.Bag, Hero = hero, Party = party, Journal = journal };
     var summary = SaveGameStore.SaveSummary(session, "shadow-camp", "黑暗骑士团营地", "黑暗骑士", "p.png");
@@ -4937,7 +4805,6 @@ run.Case("剧情事件进度随存档往返：读档后一次性事件不再重�
     run.True(fresh.Journal!.EventDone("event-b"), "读档后事件仍是播完");
     run.True(fresh.Journal!.EventStarted("event-a"), "读档后事件仍是开演过");
 
-    // ③ 旧档（38 版）没有这一栏：升级到当前格式后按空名单处理，不抛错、也不补造。
     var legacy = JsonNode.Parse(json)!.AsObject();
     legacy["format"] = 38;
     legacy["session"]!.AsObject().Remove("storyEvents");
@@ -4955,13 +4822,10 @@ run.Case("剧情事件进度随存档往返：读档后一次性事件不再重�
     run.False(legacySession.Journal!.EventDone("event-b"), "旧档读回后事件表为空");
 });
 
-// ---------- 存档板与读档校验（存档板与读档准备） ----------
-
 run.Case("手动槽按写入时间倒序，空槽与坏档排后面、按槽号稳定排列", () =>
 {
     var storage = new MemorySaveStorage();
     var slots = new SaveSlots(storage);
-    // 槽 5 最旧、槽 2 最新；槽 0 是坏档，槽 7 空着。
     var old1 = MakeGame(); old1.Summary.SavedAt = 1000;
     var newest = MakeGame(); newest.Summary.SavedAt = 9000;
     var mid = MakeGame(); mid.Summary.SavedAt = 5000;
@@ -4983,7 +4847,6 @@ run.Case("行标题：自动槽固定，手动槽用自定义名或默认；时�
     run.Equal("存档槽 4", SaveBoard.RowTitle(3, new SlotSummaryReading.Ok(unnamed)));
     run.Equal("存档槽 4", SaveBoard.RowTitle(3, new SlotSummaryReading.Empty()));
 
-    // 2026-10-19 21:04 本地时间 → epoch 毫秒 → 再格式化回来。
     var at = new DateTimeOffset(2026, 10, 19, 21, 4, 0, DateTimeOffset.Now.Offset).ToUnixTimeMilliseconds();
     run.Equal("2026-10-19 21:04", SaveBoard.FormatSavedAt(at));
     run.Equal("", SaveBoard.FormatSavedAt(null));
@@ -4998,7 +4861,6 @@ run.Case("存档行：删除叉骑在行框右上角，主命中区让开它", (
     run.Equal(601, SaveBoard.DeleteLeft);
     run.True(SaveBoard.DeleteLeft + SaveBoard.DeleteSize <= SaveBoard.PanelWidth, "叉不越出行框右边");
 
-    // 主命中区从行内缩处起、到叉的左缘为止，两者不重叠。
     var mainWidth = SaveBoard.DeleteLeft - SaveBoard.RowInset;
     run.Equal(584, mainWidth);
     run.True(mainWidth > SaveBoard.RowWidth / 2, "主命中区仍盖住大半行");
@@ -5021,12 +4883,10 @@ run.Case("合成菜单：左栏一列五行、442 宽，位置与尺寸取自控
     run.True(5f * (menus.RowHeight + menus.RowGap) <= menus.Area.Height, "五行装得进 343 的组");
     run.True(menus.RowHeight > menus.TextSize, "行高要放得下字");
 
-    // 整列落在左框里（左框 10,0,462×423）。
     run.True(menus.Area.X >= frame.X && menus.Area.X + menus.Area.Width <= frame.X + frame.Width,
         "列表不越出左框左右");
     run.True(menus.Area.Y + menus.Area.Height <= frame.Height, "列表不越出左框上下");
 
-    // 加工区三块：合成格、材料组、组合钮，互不重叠且都在左框内。
     var slot = CraftingLayouts.Target.Slot;
     var materials = CraftingLayouts.Materials;
     var craft = CraftingLayouts.CraftButton;
@@ -5034,10 +4894,8 @@ run.Case("合成菜单：左栏一列五行、442 宽，位置与尺寸取自控
     run.True(materials.Y + materials.SlotSize <= craft.Y, "材料组在组合钮上方");
     run.True(craft.Y + craft.Height <= frame.Height, "组合钮贴到左框底边以内");
 
-    // 材料组 380 宽正好铺四格：3×步长 + 格宽。
     run.Equal(380f, 3f * materials.Stride + materials.SlotSize);
 
-    // 目标格两侧的切换三角：左右各一，贴住格子、不压材料组（原版符号 UIMix_ButtonUpExe／ButtonDownExe）。
     var prev = CraftingLayouts.TargetPrev;
     var next = CraftingLayouts.TargetNext;
     run.True(prev.X + prev.Width <= slot.X, "左三角在格子左侧");
@@ -5045,7 +4903,6 @@ run.Case("合成菜单：左栏一列五行、442 宽，位置与尺寸取自控
     run.True(prev.Y + prev.Height <= materials.Y, "三角不压材料组");
     run.Equal(prev.Width, next.Width);
 
-    // 批量那一行是本项目加的（原版界面里没有这一行），卡在材料组与组合钮之间，左右与组合钮对齐。
     var batch = CraftingLayouts.Batch;
     run.True(materials.Y + materials.SlotSize <= batch.Y, "批量行不压材料组");
     run.True(batch.Y + batch.Height <= craft.Y, "批量行不压组合钮");
@@ -5056,7 +4913,6 @@ run.Case("合成菜单：左栏一列五行、442 宽，位置与尺寸取自控
 
 run.Case("背包翻页：每页四列四行（一页铺满网格），页码与格位区间夹取正确", () =>
 {
-    // 每页 16 格 = 网格本身的四列四行，一页正好铺满网格区、不需要滚动。
     run.Equal(4, InventoryPaging.Columns);
     run.Equal(4, InventoryPaging.Rows);
     run.Equal(16, InventoryPaging.PageSize);
@@ -5067,31 +4923,26 @@ run.Case("背包翻页：每页四列四行（一页铺满网格），页码与�
     run.Equal(BagLayouts.Create().Grid.Height,
         InventoryPaging.GridHeight(ItemLayout.SlotStride, ItemLayout.SlotSize));
 
-    // 空背包也算一页；17 格正好两页（16 + 1）。
     run.Equal(1, InventoryPaging.PageCount(0));
     run.Equal(1, InventoryPaging.PageCount(16));
     run.Equal(2, InventoryPaging.PageCount(17));
     run.Equal(2, InventoryPaging.PageCount(32));
     run.Equal(3, InventoryPaging.PageCount(33));
 
-    // 页号夹取：换分类格数变少时不会停在越界页。
     run.Equal(0, InventoryPaging.ClampPage(-3, 17));
     run.Equal(1, InventoryPaging.ClampPage(9, 17));
     run.Equal(0, InventoryPaging.ClampPage(0, 0));
 
-    // 区间：第一页 0..16，第二页 16..17。
     run.Equal((0, 16), InventoryPaging.Range(0, 17));
     run.Equal((16, 17), InventoryPaging.Range(1, 17));
     run.Equal((0, 0), InventoryPaging.Range(0, 0));
 
-    // 某一格落在第几页（落格后把视角带过去用）。
     run.Equal(0, InventoryPaging.PageOf(0));
     run.Equal(0, InventoryPaging.PageOf(15));
     run.Equal(1, InventoryPaging.PageOf(16));
     run.Equal(1, InventoryPaging.PageOf(31));
     run.Equal(0, InventoryPaging.PageOf(-5));
 
-    // 页码文案。
     run.Equal("第 1 / 2 页", InventoryPaging.Label(0, 17));
     run.Equal("第 2 / 2 页", InventoryPaging.Label(1, 17));
     run.Equal("第 1 / 1 页", InventoryPaging.Label(7, 0));
@@ -5108,13 +4959,11 @@ run.Case("读档准备：升级+旧道具迁移，职业与落点校验", () =>
         File.ReadAllText(Path.Combine(root, "content", "world.json")))!;
     var firstMap = world.Maps[0];
 
-    // 职业不在表里 → 拒读（第一道校验）。
     var alien = MakeGame();
     alien.Summary.ClassId = "no-such-class";
     alien.World = new JsonObject { ["location"] = new JsonObject { ["map"] = firstMap.Id, ["x"] = 100, ["y"] = 100, ["facing"] = "south" } };
     run.Throws(() => SavedGameUpgrades.PrepareSavedGame(alien, storyClasses, world), "存档记录的职业在当前内容里不存在");
 
-    // 地图不存在、朝向非法 → 拒读。
     var badMap = MakeGame();
     badMap.Summary.ClassId = storyClasses.Classes[0].Id;
     badMap.Summary.MapId = "no-such-map";
@@ -5127,7 +4976,6 @@ run.Case("读档准备：升级+旧道具迁移，职业与落点校验", () =>
     badFacing.World = new JsonObject { ["location"] = new JsonObject { ["map"] = firstMap.Id, ["x"] = 1, ["y"] = 1, ["facing"] = "up" } };
     run.Throws(() => SavedGameUpgrades.PrepareSavedGame(badFacing, storyClasses, world), "存档记录的地图或位置无效");
 
-    // 合法档：位置与地图条目原样带出。
     var good = MakeGame();
     good.Summary.ClassId = storyClasses.Classes[0].Id;
     good.Summary.MapId = firstMap.Id;
@@ -5140,13 +4988,9 @@ run.Case("读档准备：升级+旧道具迁移，职业与落点校验", () =>
     run.Equal(firstMap.Id, prepared.Map.Id);
 });
 
-// ---------- 自动存档 ----------
-
-
 run.Case("自动存档：去抖窗口内的重复触发合并成一份", () =>
 {
     var ports = new FakeAutoSavePorts();
-    // 去抖 1200、最小间隔 2000（这两个值就是线上默认值）。
     var saver = new AutoSaver(ports, debounceMs: 1200, minGapMs: 2000, retryMs: 2000);
 
     saver.Request(AutoSaveReason.MapEntry, 0);
@@ -5169,14 +5013,12 @@ run.Case("自动存档：两次写入至少隔 2000ms，写不出去就安排重
     saver.Update(1200);
     run.Equal(1, ports.Writes);
 
-    // 间隔不够：flush 安排重试而不是立刻写（3100 距上次写入只有 1900ms）。
     saver.Request(AutoSaveReason.Quest, 2000);
     saver.Update(3100);
     run.Equal(1, ports.Writes, "距上次写入不足 2000ms，先不写");
     saver.Update(5100);
     run.Equal(2, ports.Writes, "重试到期补写");
 
-    // 锁着时不写，解锁后补上。
     ports.LockedOn = true;
     saver.Request(AutoSaveReason.StoryEvent, 9000);
     saver.Update(10200);
@@ -5207,7 +5049,6 @@ run.Case("自动存档：停用与空世界都不写，任务接取触发、进�
     questSaver.Update(0);
     journal.Accept("grafton-mission", "script");
     questSaver.Update(100);
-    // request 只记待写；去抖窗口过后落盘。
     questSaver.Update(200);
     run.True(questSaver.IsSuspended == false);
 });
@@ -5223,8 +5064,6 @@ run.Case("自动存档：后台直写跳过去抖与最小间隔", () =>
     saver.FlushForBackground(1300);
     run.Equal(2, ports.Writes, "进程可能被回收，不等间隔直接写");
 });
-
-// ── 掉落 ─────────────────────────────────────────────────────────────────
 
 static JsonObject DropCatalogNode(int version = 2) => new JsonObject
 {
@@ -5312,7 +5151,6 @@ static Drops.DropCatalog ParsedDropCatalog(int version = 2) => Drops.ParseDrops(
     JsonDocument.Parse(DropCatalogNode(version).ToJsonString()).RootElement,
     DropItems(), ["enemy-slime-1", "enemy-bush-1"]);
 
-/// <summary>恒 0 的随机源：所有掷点都取第 0 档。</summary>
 static Func<double> Zero() => () => 0.0;
 
 run.Case("掉落目录：合法结构过校验，缺字段与装备池错误要报错", () =>
@@ -5339,10 +5177,8 @@ run.Case("掉落目录：合法结构过校验，缺字段与装备池错误要�
 run.Case("怪物掉落：0 概率槽位不出货，金币槽按等级公式算金额", () =>
 {
     var catalog = ParsedDropCatalog();
-    // 金币槽 100/10000、等级 5 vs 玩家 5：rate=floor(floor(2*100*5/10)*1)=100，恒 0 随机必中。
     var rewards = Drops.RollEnemyDrops(catalog, "enemy-slime-1", 5, Zero());
     var money = rewards.OfType<Drops.DropReward.MoneyDrop>().Single();
-    // percent=50+draw(51)=50 → 3+floor(4*5*50/500)=5 → MoneyGain(5)=50。
     run.Equal(50, money.Amount);
 });
 
@@ -5364,7 +5200,6 @@ run.Case("任务掉落：阈值用 1..99 的闭区间掷点，已达标不再掉
 run.Case("景物掉落：按容器等级封顶玩家等级，普通槽成功后抽池子", () =>
 {
     var catalog = ParsedDropCatalog();
-    // 草丛 consumable 槽 500：玩家 100 级、容器 1 级 → rate=floor(floor(2*500*1/101)*1)=9 → 恒 0 随机命中。
     var result = Drops.RollBreakableLoot(catalog, new CharacterStatsCatalog(), "bush", 1, 100, Zero());
     var item = result.Rewards.OfType<Drops.DropReward.ItemDrop>().Single();
     run.Equal("slime-jelly", item.Item);
@@ -5373,12 +5208,10 @@ run.Case("景物掉落：按容器等级封顶玩家等级，普通槽成功后�
 run.Case("怪物掉落：装备槽带保底加值必中，品级快照进奖励", () =>
 {
     var catalog = ParsedDropCatalog();
-    // equipment 槽基础 0，保底加值 10000 是明确的必中（必中口径）。
     var result = Drops.RollEnemyLoot(catalog, new CharacterStatsCatalog(), "enemy-slime-1", 5, 5, Zero(),
         options: new Drops.EnemyLootOptions(EquipmentBonus: 10000));
     var item = result.Rewards.OfType<Drops.DropReward.ItemDrop>().Single();
     run.Equal("sword-1", item.Item);
-    // 品级快照：没有 gradeVariants 的目录物品不出快照，奖励仍带物品。
     run.Null(item.Roll);
 });
 
@@ -5420,7 +5253,6 @@ run.Case("地面掉落：拾取半径与飞行排除、每图 64 件封顶、快
     run.Equal(3, store.ForMap("map-1").Count);
     run.Equal(1, store.ForMap("map-2").Count);
 
-    // 飞行中的不掉：addFlying 落点即拾取点，飞行期间 collect 不到。
     store.AddFlying("map-1", (0, 0), (10, 10, 2), "gem-1", 500);
     run.Equal(4, store.ForMap("map-1").Count);
     var near = store.CollectNearby("map-1", 10, 10, _ => true);
@@ -5431,7 +5263,6 @@ run.Case("地面掉落：拾取半径与飞行排除、每图 64 件封顶、快
     run.Equal(1, near.Count, "落地后的宝石可拾");
     run.Equal(1, store.ForMap("map-1").Count, "只剩 30px 外的那枚金币");
 
-    // 封顶：一次塞 66 件，插入序即 id 序，最早的 2 件被淘汰，只留最新 64 件。
     var before = store.CaptureState().NextId;
     store.Add("map-3", 0, 0, Enumerable.Range(0, 66)
         .Select(_ => (Drops.DropReward)new Drops.DropReward.MoneyDrop(1)).ToList());
@@ -5439,7 +5270,6 @@ run.Case("地面掉落：拾取半径与飞行排除、每图 64 件封顶、快
     run.Equal(before + 3, store.ForMap("map-3")
         .Min(drop => int.Parse(drop.Id["ground-".Length..])), "最早的两件被淘汰");
 
-    // 快照往返：掉落与飞行状态都保留。
     store.AddFlying("map-4", (0, 0), (5, 5, 1), "gem-2", 800);
     var state = store.CaptureState();
     var restored = new GroundLootStore();
@@ -5470,9 +5300,6 @@ run.Case("掉落奖励的 JSON：kind 判别形状固定，往返无损", () =>
     run.Equal(30, moneyBack.Amount);
 });
 
-// ── 职业选择 ─────────────────────────────────────────────────────────────
-
-/// <summary>测试里读真实内容：没有内容目录（独立包）时返回 null，用例自行跳过。</summary>
 static string? ContentContentRoot() => FindContentRoot();
 
 run.Case("职业表：六个职业、默认职业、战斗动作与素材齐全", () =>
@@ -5495,7 +5322,6 @@ run.Case("职业表：六个职业、默认职业、战斗动作与素材齐全"
         run.Equal(5, info.Attributes.Length, $"{info.Id} 应当有五行初始值");
         run.Equal(1, info.Player.Level, $"{info.Id} 应当从 1 级开局");
 
-        // 战斗动作：四向待机／行走／攻击，进世界后按朝向切片段。
         foreach (var clip in new[] { "idle", "walk", "attack" })
         foreach (var direction in new[] { "south", "west", "north", "east" })
             run.True(info.PlayerActor.Clips.ContainsKey($"{clip}-{direction}"),
@@ -5549,7 +5375,6 @@ run.Case("职业外观：职业战斗动作覆盖同名片段，剧情姿态保�
     run.Equal(2, hero.Clips.Count);
     run.False(hero.Clips.ContainsKey("attack-east"));
 
-    // 没有职业（读旧档）时原样返回。
     run.True(ReferenceEquals(hero, StoryClassAppearance.Merge(hero, null)));
 });
 
@@ -5572,9 +5397,6 @@ run.Case("职业与数值表对齐：每个职业都有基础五维与初始装�
     }
 });
 
-// ── 宝箱与景物 ───────────────────────────────────────────────────────────
-
-/// <summary>按顺序吐掷点结果的随机源：值域中点，避开 1..99 的桶边界。</summary>
 static Func<double> DiceValues(params int[] values)
 {
     var index = 0;
@@ -5594,19 +5416,16 @@ run.Case("宝箱记录：开箱只记一次、同图重建沿用、换图清空�
     run.Null(visits.Open("shadow-camp", "chest-1", new Vec2(64, 96),
         () => new Drops.ChestOpenResult([], [])), "同一个箱子不能再开一次");
 
-    // 宝箱怪的生成记录：id 里带访问序号、地图与实体，且不刷新。
     run.Equal(1, visits.Spawns.Count);
     run.Equal("chest:1:shadow-camp:chest-1:0", visits.Spawns[0].Id);
     run.Equal("enemy-ancient-mimic-1", visits.Spawns[0].EnemyId);
     run.False(visits.Spawns[0].Respawn, "宝箱怪只活到本次访问结束");
 
-    // 同图重建：开启记录与生成记录都沿用（同一张图的场景重建继续用这份记录）。
     visits.EnterMap("shadow-camp");
     run.Equal(1, visits.Visit, "同图不算新访问");
     run.True(visits.IsOpened("shadow-camp", "chest-1"));
     run.Equal(1, visits.Spawns.Count);
 
-    // 换图才是新访问：开启记录清空，宝箱怪随之消失。
     visits.EnterMap("shadow-forest-west");
     run.Equal(2, visits.Visit);
     run.False(visits.IsOpened("shadow-forest-west", "chest-1"));
@@ -5627,7 +5446,6 @@ run.Case("一次性宝箱：按「地图:实体」跨访问保留，掷点抛错
     run.Null(visits.Open("mansion", "chest-a", Vec2.Zero,
         () => new Drops.ChestOpenResult([], []), oneTime: true), "一次性宝箱只能领一次");
 
-    // 掷点抛错：记录撤回，箱子还能再开（开箱外面的 try/catch 兜着）。
     var broken = new ChestVisits();
     broken.EnterMap("mansion");
     run.Throws(() => broken.Open("mansion", "chest-b", Vec2.Zero,
@@ -5656,7 +5474,6 @@ run.Case("出现判定：1..99 闭区间，优质宝箱没过第二道关就降�
     run.Equal("treasure-box", downgraded!.Actor, "第二道关没过降级成普通宝箱");
     run.Equal("improved-chest-1", downgraded.Id, "降级只换角色，摆放 id 不变");
 
-    // 没有 appear/downgrade 的摆放原样返回。
     var plain = new MapEntity { Id = "merchant-1", Actor = "merchant" };
     run.True(ReferenceEquals(plain, ChestPlacement.RollPlacement(plain, DiceValues(1))));
 });
@@ -5667,12 +5484,10 @@ run.Case("交互距离：24 像素曼哈顿、矩形间隙档、朝向判定", (
     run.True(ChestReach.NearInteractable(from, new Vec2(124, 100)), "24 像素以内算身边");
     run.False(ChestReach.NearInteractable(from, new Vec2(125, 100)), "25 像素就不算了");
 
-    // 矩形间隙档：两个 16×16 脚底方框的间隙之和 ÷ 8 不超过 6。
     run.True(ChestReach.NearInteractive(from, new Vec2(164, 100), blocking: true), "间隙 48 → 刚好够得着");
     run.False(ChestReach.NearInteractive(from, new Vec2(165, 100), blocking: true), "间隙 49 → 够不着");
     run.False(ChestReach.NearInteractive(from, new Vec2(164, 100), blocking: false), "非阻挡对象只有 24 像素");
 
-    // 朝向取间隙较大的那一轴；两轴相等时按东西算，正方向朝东。
     run.True(ChestReach.FacesTarget(from, "east", new Vec2(140, 100)));
     run.False(ChestReach.FacesTarget(from, "north", new Vec2(140, 100)));
     run.True(ChestReach.FacesTarget(from, "south", new Vec2(100, 140)));
@@ -5685,7 +5500,6 @@ run.Case("宝箱掉落：按档位与等级结算，等级越界要报错", () =
     var catalog = ParsedDropCatalog();
     var stats = new CharacterStatsCatalog();
 
-    // 测试目录的普通宝箱只有金币槽（100/10000），等级 5 对玩家 5 → 必中。
     var loot = Drops.RollChestLoot(catalog, stats, "ordinary", 5, 5, Zero());
     run.Equal(1, loot.Rewards.Count);
     run.True(loot.Rewards[0] is Drops.DropReward.MoneyDrop, "普通宝箱这一档只有金币");
@@ -5716,8 +5530,6 @@ run.Case("宝箱记录快照：开启、消耗与宝箱怪随存档往返", () =
     run.Equal("spring:1:shadow-camp:spring-1", back.Spawns[3].Id);
 });
 
-// ── 设置（画面偏好／操作方式／键位） ────────────────────────────────────
-
 run.Case("画面开关默认全开，只有显式写 false 才算关", () =>
 {
     var storage = new MemoryStorage();
@@ -5725,13 +5537,11 @@ run.Case("画面开关默认全开，只有显式写 false 才算关", () =>
     run.True(settings.Fps);
     run.True(settings.CriticalDecorations);
 
-    // 缺字段 / 只写了一半：另一项按默认开。
     storage.Set("display-settings.json", """{"fps":false}""");
     var half = new DisplaySettings(storage.Read, storage.Write);
     run.False(half.Fps);
     run.True(half.CriticalDecorations);
 
-    // 坏 JSON：整份弃用，回到默认。
     storage.Set("display-settings.json", "{oops");
     var broken = new DisplaySettings(storage.Read, storage.Write);
     run.True(broken.Fps && broken.CriticalDecorations);
@@ -5768,12 +5578,9 @@ run.Case("移动方式默认摇杆，改十字键会写盘并只通知一次", (
     run.Equal(MoveControlStyle.Dpad, reloaded.MoveStyle);
     run.True((storage.Read("control-settings.json") ?? string.Empty).Contains("\"moveStyle\":\"dpad\""));
 
-    // 认不出的值按默认摇杆。
     storage.Set("control-settings.json", """{"moveStyle":"wheel"}""");
     run.Equal(MoveControlStyle.Stick, new ControlSettings(storage.Read, storage.Write).MoveStyle);
 
-    // ── 第三档：四向移动 ──
-    // 设置页点一下换下一档：摇杆 → 十字键 → 四向 → 摇杆。
     run.Equal(MoveControlStyle.Dpad, ControlSettings.Next(MoveControlStyle.Stick));
     run.Equal(MoveControlStyle.FourWay, ControlSettings.Next(MoveControlStyle.Dpad));
     run.Equal(MoveControlStyle.Stick, ControlSettings.Next(MoveControlStyle.FourWay));
@@ -5795,7 +5602,6 @@ run.Case("四向移动：任意方向压到上下左右，45° 边界归竖轴",
     run.Equal(new Vec2(0f, 1f), MoveDirection.Snap(new Vec2(0.2f, 1f)), "偏下");
     run.Equal(new Vec2(0f, -1f), MoveDirection.Snap(new Vec2(-0.2f, -1f)), "偏上");
 
-    // 正好 45° 与十字键同口径：归竖轴（跟 Dpad 的角度分区一致，两档手感一致）。
     run.Equal(new Vec2(0f, 1f), MoveDirection.Snap(new Vec2(1f, 1f)), "右下 45° 走竖轴");
     run.Equal(new Vec2(0f, -1f), MoveDirection.Snap(new Vec2(-1f, -1f)), "左上 45° 走竖轴");
 
@@ -5814,7 +5620,6 @@ run.Case("键位解析：默认落点与覆盖项都按公式算", () =>
     run.Near(511f, defaults["move"].Y, 0.01f);
     run.Near(856f + 33f, defaults["slot-5"].X, 0.01f, "第六格按 SHORTCUT_OFFSETS 摆");
 
-    // 覆盖项是安全区里的 0–1 坐标：0.5,0.5 就是屏幕正中。
     var moved = ControlLayoutResolver.Resolve(viewport,
         new Dictionary<string, (float X, float Y)> { ["attack"] = (0.5f, 0.5f) });
     run.Near(480f, moved["attack"].X, 0.01f);
@@ -5825,13 +5630,11 @@ run.Case("键位覆盖项被限制在安全区内，归一化坐标可往返", (
 {
     var viewport = new ControlViewport(960f, 640f, 0f, 0f, 0f, 0f);
 
-    // 拖到屏幕外：图片要完整留在安全区，中心最多到 半宽/半高 处。
     var clamped = ControlLayoutResolver.Resolve(viewport,
         new Dictionary<string, (float X, float Y)> { ["attack"] = (0f, 0f) });
     run.Near(79.5f, clamped["attack"].X, 0.01f);
     run.Near(80f, clamped["attack"].Y, 0.01f);
 
-    // Normalize 反解：同一个点归一化后再解析，落点不变。
     var normalized = ControlLayoutResolver.Normalize(viewport, "attack", 600f, 400f);
     run.Near(600f / 960f, normalized.X, 0.001f);
     run.Near(400f / 640f, normalized.Y, 0.001f);
@@ -5867,7 +5670,6 @@ run.Case("按键大小：只缩放尺寸与间距，锚点不挪（贴边才内�
     var normal = ControlLayoutResolver.Resolve(viewport);
     var bigger = ControlLayoutResolver.Resolve(viewport, null, 1.3f);
 
-    // 普攻按钮是整块的锚：它的大小随档位变，横向中心仍在 960-104 上。
     run.Near(856f, bigger["attack"].X, 0.01f, "放大后普攻横向不挪（右边还留得出余量）");
     run.Near(ControlLayouts.AttackWidth * 1.3f, bigger["attack"].Width, 0.01f, "普攻按 130% 铺开");
     run.Near(ControlLayouts.AttackWidth, normal["attack"].Width, 0.01f, "默认档就是原尺寸");
@@ -5877,7 +5679,6 @@ run.Case("按键大小：只缩放尺寸与间距，锚点不挪（贴边才内�
     run.Near(640f - ControlLayouts.AttackHeight * 1.3f / 2f, bigger["attack"].Y, 0.01f,
         "放大后仍贴底边，不切出去");
 
-    // 六格与换组钮按同一比例离普攻更远：间距不跟着放大的话它们会互相压住。
     run.Near(856f + 33f * 1.3f, bigger["slot-5"].X, 0.01f, "第六格跟着散开");
     run.Near(560f - 123f * 1.3f, bigger["slot-5"].Y, 0.01f);
     run.Near(94f * 1.3f, bigger["slot-5"].Width, 0.01f);
@@ -5886,18 +5687,15 @@ run.Case("按键大小：只缩放尺寸与间距，锚点不挪（贴边才内�
     var smaller = ControlLayoutResolver.Resolve(viewport, null, 0.7f);
     run.Near(856f - 342f * 0.7f, smaller["slot-0"].X, 0.01f, "缩小时格子往普攻收拢");
 
-    // 摇杆锚在左下角：100% 不挪，放大后底盘按半宽贴边内收。
     run.Near(129f, normal["move"].X, 0.01f);
     run.Near(210f * 1.3f / 2f, bigger["move"].X, 0.01f, "摇杆底盘放大后贴着左边");
     run.Near(640f - 210f * 1.3f / 2f, bigger["move"].Y, 0.01f, "底边同理");
     run.Near(210f * 1.3f, bigger["move"].Width, 0.01f, "摇杆底盘放大");
 
-    // 放大后的控件依然整块留在安全区里（拖到左上角时按放大后的半宽夹）。
     var clamped = ControlLayoutResolver.Resolve(viewport,
         new Dictionary<string, (float X, float Y)> { ["attack"] = (0f, 0f) }, 1.3f);
     run.Near(ControlLayouts.AttackWidth * 1.3f / 2f, clamped["attack"].X, 0.01f);
 
-    // 归一化与解析用同一个倍数，往返后落点不变。
     var normalized = ControlLayoutResolver.Normalize(viewport, "slot-0", 700f, 500f, null, 1.3f);
     var round = ControlLayoutResolver.Resolve(viewport,
         new Dictionary<string, (float X, float Y)> { ["slot-0"] = normalized }, 1.3f);
@@ -5917,7 +5715,6 @@ run.Case("按键大小：一档 10%，夹在 70%–140%，存盘可读回", () =
     preferences.NudgeSizeScale(-1);
     run.Near(0.9f, preferences.SizeScale, 0.001f);
 
-    // 连按到上下限就停住，不会越界、也不会一直写盘。
     for (var step = 0; step < 20; step += 1) preferences.NudgeSizeScale(1);
     run.Near(ControlLayoutPreferences.MaxSizeScale, preferences.SizeScale, 0.001f);
     for (var step = 0; step < 40; step += 1) preferences.NudgeSizeScale(-1);
@@ -5926,12 +5723,10 @@ run.Case("按键大小：一档 10%，夹在 70%–140%，存盘可读回", () =
     preferences.SetSizeScale(0.93f);
     run.Near(0.9f, preferences.SizeScale, 0.001f, "非整档的数值对齐到最近的档位");
 
-    // 换一个实例读同一份存储，档位还在。
     preferences.SetSizeScale(1.3f);
     var reloaded = new ControlLayoutPreferences(storage.Read, storage.Write);
     run.Near(1.3f, reloaded.SizeScale, 0.001f);
 
-    // 恢复默认把位置与大小一起复位。
     reloaded.Set("attack", 0.5f, 0.5f);
     reloaded.Reset();
     run.Near(1f, reloaded.SizeScale, 0.001f, "恢复默认连大小一起回 100%");
@@ -5941,14 +5736,12 @@ run.Case("按键大小：一档 10%，夹在 70%–140%，存盘可读回", () =
 run.Case("按键大小：旧档没有这个字段就是 100%，坏值不牵连位置", () =>
 {
     var storage = new MemoryStorage();
-    // 旧版本存的文件只有 version 与 positions。
     storage.Write("control-layout.json",
         "{\"version\":1,\"positions\":{\"attack\":{\"x\":0.5,\"y\":0.5}}}");
     var old = new ControlLayoutPreferences(storage.Read, storage.Write);
     run.Near(1f, old.SizeScale, 0.001f, "旧档按默认大小读");
     run.True(old.Snapshot.ContainsKey("attack"), "位置照旧生效");
 
-    // 手改出越界的档位：夹回范围，不当整份损坏。
     storage.Write("control-layout.json",
         "{\"version\":1,\"sizeScale\":9.5,\"positions\":{\"attack\":{\"x\":0.5,\"y\":0.5}}}");
     var broken = new ControlLayoutPreferences(storage.Read, storage.Write);
@@ -5956,9 +5749,6 @@ run.Case("按键大小：旧档没有这个字段就是 100%，坏值不牵连�
     run.True(broken.Snapshot.ContainsKey("attack"), "位置不受大小字段影响");
 });
 
-// ── 敌人属性与名册 ───────────────────────────────────────────────────────
-
-/// <summary>造一只敌人内容：只填公式用得到的字段。</summary>
 static EnemyDefinition EnemyDef(string id, int? level, int maxHealth, int physicalAttack,
     int defense = 0, int hitBonus = 0, int evasionBonus = 0) => new()
 {
@@ -6068,7 +5858,6 @@ run.Case("档位选择：按主角等级取最高不超出的档", () =>
     run.Equal("c", WorldEnemyRules.SelectMapSpawns(raw, [], 43)[0].Id);
     run.Equal("d", WorldEnemyRules.SelectMapSpawns(raw, [], 100)[0].Id);
 
-    // 任务关键敌人无视档位。
     var quest = WorldEnemyRules.SelectMapSpawns(raw, [], 1,
         new MapSpawnSelectionOptions(new HashSet<string> { "enemy-d" }));
     run.True(quest.Any(spawn => spawn.Id == "d"), "任务敌人要保留");
@@ -6092,7 +5881,6 @@ run.Case("世界名册：档位、可破坏物替换与宝箱怪都在同一份�
         new EnemySpawn { Id = "s3", EnemyId = "enemy-bat-1", X = 30, Y = 30, TierLevel = 40 },
     };
 
-    // 随机数钉死在 0.01：可破坏物槽按规则换成罐子怪。
     var roster = new WorldEnemyRoster(session, "test-map", mapSpawns, [], heroLevel: 1,
         breakableSpawn: "jar", random: () => 0.01);
 
@@ -6146,7 +5934,6 @@ run.Case("敌人死亡状态：一次性生成点永久不回，换图也不清"
     run.False(session.CanSpawnEnemy(once), "永久死亡跨图保留");
     run.True(session.CanSpawnEnemy(normal), "普通怪的死亡计时随换图清掉");
 
-    // 存档形状：死亡计时与永久标记要能原样往返（旧档没有 enemies 字段时按空表）。
     var state = new SessionState
     {
         Enemies = new Dictionary<string, EnemyState>
@@ -6165,8 +5952,6 @@ run.Case("敌人死亡状态：一次性生成点永久不回，换图也不清"
     run.Equal(0, legacy.Enemies.Count, "旧档没有 enemies 字段就按空表");
 });
 
-// ── 剧情世界 ─────────────────────────────────────────────────────────────
-
 run.Case("剧情世界：登记副本顶掉静态副本，过场副本只活一次访问", () =>
 {
     var world = new StoryWorldState();
@@ -6179,7 +5964,6 @@ run.Case("剧情世界：登记副本顶掉静态副本，过场副本只活一�
     world.Apply(new TravelCommand(new StoryLocation { Map = "map-a", X = 0f, Y = 0f }));
     run.Equal(1, world.Visit, "第一次转场就是第 1 次访问");
 
-    // 正式登记（registered）：同一个人物的静态副本要让位，位置以登记为准。
     world.Apply(new PlaceCommand(new StoryEntityState
     {
         Id = "quest-npc-located-char-1", Map = "map-a", Actor = "guard", CharacterId = "char-1",
@@ -6193,7 +5977,6 @@ run.Case("剧情世界：登记副本顶掉静态副本，过场副本只活一�
     run.True(world.IsPlaced("quest-npc-located-char-1"));
     run.False(world.IsPlaced("npc-1"), "静态摆放不算剧情登记");
 
-    // 过场副本（scope=visit）只活到当前这次访问。
     world.Apply(new PlaceCommand(new StoryEntityState
     {
         Id = "story-temp", Map = "map-a", Actor = "guard", CharacterId = "char-3",
@@ -6204,7 +5987,6 @@ run.Case("剧情世界：登记副本顶掉静态副本，过场副本只活一�
     run.False(world.ProjectEntities("map-a", []).Any(entity => entity.Id == "story-temp"),
         "换图后过场副本作废");
 
-    // 提前为下一张图摆的过场副本，进那张图时正好有效（序章先演、再走过去的写法）。
     var ahead = new StoryWorldState();
     ahead.Apply(new TravelCommand(new StoryLocation { Map = "map-a", X = 0f, Y = 0f }));
     ahead.Apply(new PlaceCommand(new StoryEntityState
@@ -6228,7 +6010,6 @@ run.Case("剧情世界：remove-character 与 actor-visibility 挡住静态副�
         new MapEntity { Id = "npc-2", Actor = "merchant", X = 30f, Y = 40f, CharacterId = "char-2" },
     };
 
-    // 撤掉一个角色：本图没有剧情副本时，静态副本也要一起消失。
     world.Apply(new RemoveCharacterCommand("char-1", "map-a", true));
     var afterRemove = world.ProjectEntities("map-a", baseList);
     run.False(afterRemove.Any(entity => entity.CharacterId == "char-1"), "静态副本被挡住");
@@ -6244,14 +6025,12 @@ run.Case("剧情世界：remove-character 与 actor-visibility 挡住静态副�
     run.True(world.ActorVisible("map-a", "guard", "char-1"), "重新登记撤销不在场标记");
     run.True(world.ProjectEntities("map-a", baseList).Any(entity => entity.CharacterId == "char-1"));
 
-    // actor-visibility 只管本图这个人物，不动别人。
     world.Apply(new ActorVisibilityCommand("map-a", "merchant", "char-2", false));
     var hidden = world.ProjectEntities("map-a", baseList);
     run.False(hidden.Any(entity => entity.CharacterId == "char-2"));
     world.Apply(new ActorVisibilityCommand("map-a", "merchant", "char-2", true));
     run.True(world.ProjectEntities("map-a", baseList).Any(entity => entity.CharacterId == "char-2"));
 
-    // show／hide／remove 按物件 id 改可见性。
     run.True(world.Visible("quest-npc-located-char-1"));
     world.Apply(new ToggleEntityCommand("hide", "quest-npc-located-char-1"));
     run.False(world.Visible("quest-npc-located-char-1"));
@@ -6334,7 +6113,6 @@ run.Case("剧情世界：出口、旗标、选择、外观与队伍状态", () =
     world.ConsumePartyBuffs(1);
     run.Equal(0, world.PendingPartyBuffs.Count, "取走之后清空");
 
-    // 每次命令都会推进版本号：名册与投影据此判缓存过期。
     var revision = world.Revision;
     world.Apply(new FlagCommand("another", true));
     run.True(world.Revision > revision);
@@ -6414,7 +6192,6 @@ run.Case("剧情世界：快照 JSON 往返", () =>
     run.Equal(1, reprojected.Count, "重投影只剩快照里登记的那一个");
     run.Equal("quest-npc-located-char-1", reprojected[0].Id);
 
-    // 旧档没有 storyWorld 字段：按「没有剧情改动」处理。
     var legacy = JsonSerializer.Deserialize<SessionState>("""{"Money":0}""", SaveGameStore.JsonOptions)!;
     run.Equal(null, legacy.StoryWorld, "旧档缺 storyWorld 就是空");
 });
@@ -6448,7 +6225,6 @@ run.Case("进图条件摆放：条件成立才摆，且只活一次访问", () =
     session.EnterMap("map-a", new Vec2(0f, 0f), "south");
     run.Equal(null, session.StoryWorld.Entity("entry-1"), "条件不成立就不摆");
 
-    // 条件成立后重新进这张图：人物摆出来，并且记成当前这一号访问。
     session.Journal!.SetFlag("luna-here", true);
     Travel("map-b");
     session.EnterMap("map-b", new Vec2(0f, 0f), "south");
@@ -6459,7 +6235,6 @@ run.Case("进图条件摆放：条件成立才摆，且只活一次访问", () =
     run.Equal(session.StoryWorld.Visit, placed!.MapVisit, "记成当前访问号");
     run.Equal("east", placed.Facing);
 
-    // 离开这张图：只活一次访问的登记随之作废。
     Travel("map-b");
     run.False(session.StoryWorld.ProjectEntities("map-a", []).Any(entity => entity.Id == "entry-1"),
         "换图后进图人物失效");
@@ -6596,7 +6371,6 @@ run.Case("名册：剧情遭遇按实例 id 上场，全灭才算打完", () =>
     roster.Refresh();
     run.Equal(1, roster.CompletedEncounters.Count, "全灭即打完");
 
-    // 结果回填后这场遭遇离开 active，剩下的（若有）随名册撤场。
     session.StoryWorld.Apply(new EncounterResultCommand("s:prep:battle", "won"));
     roster.Refresh();
     run.Equal(0, roster.Spawns.Count, "打完的遭遇不再往场上布怪");
@@ -6645,7 +6419,6 @@ run.Case("名册：被捕捉的生成点不算清场", () =>
     var roster = new WorldEnemyRoster(session, "test-map", [], [], heroLevel: 1, breakableSpawn: null,
         story: new StoryWorldEnemyWorld(session.StoryWorld));
 
-    // 两只都换成可交互目标：源生成点记成永久死亡，但带有 capture。
     run.True(session.WeakenQuestTarget("enemy-bat-1",
         new Session.EnemySource("s:prep:battle:enemy-0", "test-map", 10, 10)), "第一只换成捕捉目标");
     run.True(session.WeakenQuestTarget("enemy-bat-1",
@@ -6709,7 +6482,6 @@ run.Case("普攻解析：真实职业按绑定取规则与四向序列", () =>
     run.Equal(10, attack.Sequence["south"].Length, "攻击素材只有 8 帧，序列要补满 10 个逻辑帧");
     run.Equal(7, attack.Sequence["south"][8], "超出素材的部分重复引用末帧");
 
-    // 548 只怪有绑定，规则全都存在；解析失败要单独报出是哪只。
     var failures = battle.Enemies
         .Where(enemy => enemy.BasicAttack is not null &&
                         (enemy.BasicAttack.ProfileId is not { Length: > 0 } ||
@@ -6740,7 +6512,6 @@ run.Case("魔力宝石掉落与派发收尾：阈值、方向回退、破隐次�
     static ManaLanding? Roll(ManaPickupDefinition pickup, double[] dice, Func<Vec2, bool> reachable) =>
         ManaGems.RollManaGem(pickup, 13, "skill", null, new Vec2(100, 100), reachable, new Dice(dice).Next);
 
-    // 骰值 1+0 < 阈值 10 → 掉落；第一个方向可达。
     var landed = Roll(pickup, [0.0], _ => true);
     run.True(landed is not null, "过阈值线就掉落");
     run.Equal(110, landed!.X, "按方向 a 的偏移落在 (110,100)");
@@ -6750,14 +6521,12 @@ run.Case("魔力宝石掉落与派发收尾：阈值、方向回退、破隐次�
     // 全部不可达时仍然返回最后一次尝试的落点：宝石会落地，只是捡不到。
     run.Equal(90, Roll(pickup, [0.0], _ => false)!.X, "全部不可达也留下落点");
 
-    // 骰值越过阈值线（1+999 ≥ 10）不掉；伤害为零不掉；武器没有阈值不掉。
     run.True(Roll(pickup, [0.999], _ => true) is null, "越过阈值线不掉");
     run.True(ManaGems.RollManaGem(pickup, 0, "skill", null, new Vec2(100, 100), _ => true,
         new Dice([0.0]).Next) is null, "零伤害不掉");
     run.True(ManaGems.RollManaGem(pickup, 13, "weapon", "bow", new Vec2(100, 100), _ => true,
         new Dice([0.0]).Next) is null, "没有阈值不掉");
 
-    // 拾取结算：按收集者上限的比例回蓝，只回没满的成员；全灭时收不了。
     var members = new List<ManaTestMember>
     {
         new("player", 100, 10, 200),
@@ -6774,13 +6543,11 @@ run.Case("魔力宝石掉落与派发收尾：阈值、方向回退、破隐次�
     run.Equal(90, members[1].Mana, "盟友按自己上限夹取");
     run.True(ManaGems.RecoverManaPickup(pickup, [members[2]], "dead") is null, "收集者倒下就收不了");
 
-    // 派发收尾：破隐在主体之后摘状态、触发反应；没隐身就只跑主体。
     var log = new List<string>();
     ActionDispatch.Run(true, new ActionDispatchProbe(log));
     run.Equal("is-stealthed,work,remove-stealth,after-break,sound", string.Join(",", log), "破隐次序");
     log.Clear();
     ActionDispatch.Run(false, new ActionDispatchProbe(log, stealthed: false));
-    // 不破隐的动作短路：连「是否隐身」都不问。
     run.Equal("work,sound", string.Join(",", log), "不破隐就只跑主体与音效");
 });
 
@@ -6789,8 +6556,6 @@ run.Case("攻击附率执行器：六阶段按序掷骰、火附溅射决定下�
     var log = new List<string>();
     var executor = new AttackProcExecutor();
 
-    // 全部命中（骰 0 → 1 < 任意正阈值）、火附收 1 目 → 下一段照常：
-    // 风击伤害+眩晕 → 火附溅射 → 冰击 → 圣击 → 暗击 → 毒击，共六段。
     Dice dice = new(Enumerable.Repeat(0.0, 8).ToArray());
     var result = executor.Execute(1000, new AttackProcTestPort(dice.Next, log, SplashCount: 1));
     run.Equal(AttackProcExecutor.AttackProcStatus.Completed, result.Status);
@@ -6803,8 +6568,6 @@ run.Case("攻击附率执行器：六阶段按序掷骰、火附溅射决定下�
     run.True(log.Contains("buff:darkness-strike-impact"), "暗击带重击");
     run.True(log.Contains("buff:poisoned"), "毒击带中毒");
 
-    // 空溅射重试火附：火附第二次照旧命中、第三次骰出 1.0（骰值 1000）越过阈值才放手，
-    // 之后的冰击到毒击照常走完——共七段（风击 + 三次火附 + 三段 + 毒击）。
     log.Clear();
     var retryDice = new Dice(0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     var retry = executor.Execute(1000, new AttackProcTestPort(retryDice.Next, log, SplashCount: 0));
@@ -6814,13 +6577,11 @@ run.Case("攻击附率执行器：六阶段按序掷骰、火附溅射决定下�
     run.True(log.Contains("buff:attack-stun"), "风击在第一段");
     run.True(log.Contains("buff:poisoned"), "毒击在最后一段");
 
-    // 概率为零的段不消耗骰子（短路在掷骰之前），但段照走。
     log.Clear();
     var zero = executor.Execute(1000, new AttackProcTestPort(() => 0.0, log, ZeroChances: true));
     run.Equal(6, zero.StagesExecuted, "零概率仍走完六段");
     run.Equal(0, log.Count, "零概率不结算");
 
-    // 执行中再入被拒；预算用尽按预算返回。
     var busy = executor.Execute(1000, new AttackProcTestPort(() =>
     {
         var nested = executor.Execute(1000, new AttackProcTestPort(() => 0.0, log, ZeroChances: true));
@@ -6832,7 +6593,6 @@ run.Case("攻击附率执行器：六阶段按序掷骰、火附溅射决定下�
 
 run.Case("魔焰装甲：反射基数、溅射掷骰与目标剔除", () =>
 {
-    // 怪物看物攻，角色看有效防御（防御 ×(1000+防御率)）。
     run.Equal(120, MoltenArmor.ReflectionDamage(new MoltenArmor.DefenseSource("monster", PhysicalAttack: 120, 0, 0), 1000));
     run.Equal(180, MoltenArmor.ReflectionDamage(
         new MoltenArmor.DefenseSource("character", 0, Defense: 150, DefenseRate: 200), 1000));
@@ -6841,12 +6601,10 @@ run.Case("魔焰装甲：反射基数、溅射掷骰与目标剔除", () =>
     run.Equal(0, MoltenArmor.ReflectionDamage(
         new MoltenArmor.DefenseSource("monster", PhysicalAttack: 120, 0, 0), -50), "负千分率按 0 算");
 
-    // 溅射掷骰：1..999 与阈值比；命中给一半（截断），未命中给空。
     run.Equal(60, MoltenArmor.RollSplash(120, 1000, () => 0.0), "阈值拉满必中，溅射取一半");
     run.Equal(null, MoltenArmor.RollSplash(120, 100, () => 0.999), "骰 1000 不小于阈值 100 时未中");
     run.Equal(0, MoltenArmor.RollSplash(0, 1000, () => 0.0), "零伤害也可能成功溅出 0 点");
 
-    // 溅射目标剔除原攻击者。
     var source = new Combatant("defender", "enemy", new Vec2(100, 100), new CollisionBox());
     var attacker = new Combatant("attacker", "player", new Vec2(132, 100), new CollisionBox());
     var bystander = new Combatant("bystander", "player", new Vec2(116, 100), new CollisionBox());
@@ -6862,7 +6620,6 @@ run.Case("扰乱候选：格距门槛、召唤物优先、有效防御严格更�
 
     var self = Actor("self", new Vec2(0, 0), true, false, 100);
 
-    // 敌方不在候选里；格距超 64 格的不算；防御不严格高于自己的不算。
     var enemy = Actor("enemy", new Vec2(8, 0), false, false, 500);
     var far = Actor("far", new Vec2(600, 0), true, false, 500);
     var weaker = Actor("weaker", new Vec2(16, 0), true, false, 90);
@@ -6871,11 +6628,9 @@ run.Case("扰乱候选：格距门槛、召唤物优先、有效防御严格更�
     var pick = Disturbance.Candidate(self, [enemy, far, weaker, stronger]);
     run.Equal("stronger", pick);
 
-    // 自己拥有的召唤物立刻优先，哪怕防御更低。
     var summon = Actor("summon", new Vec2(16, 0), true, true, 10);
     run.Equal("summon", Disturbance.Candidate(self, [stronger, summon]));
 
-    // 相等防御保留先遇到的：候选顺序就是角色注册顺序。
     var first = Actor("first", new Vec2(16, 0), true, false, 140);
     var second = Actor("second", new Vec2(24, 0), true, false, 140);
     run.Equal("first", Disturbance.Candidate(self, [first, second]));
@@ -6900,22 +6655,17 @@ run.Case("佣兵团修正：低血抗性、武器/护甲增幅与概率判定", 
     static string Describe(IReadOnlyList<AttributeModifier> list) =>
         string.Join(" ", list.Select(item => $"{item.Attribute}+{item.Operation.Amount}"));
 
-    // 满血长剑 + 皮甲：只吃武器与护甲两条，低血与其它装备口径都不进。
     var worn = PartyCombat.PartyCombatModifiers(effects, "longsword", "leather", 100, 100);
     run.Equal("physicalDamageRate+30 magicDamageRate+30 physicalDamageRate+25 magicDamageRate+10 magicResistance+50 criticalDamage+60",
         Describe(worn), "长剑与皮甲各自的增幅");
 
-    // 血量落到三成以下时，物理与魔法抗性同时加一份低血抗性。
     var low = PartyCombat.PartyCombatModifiers(effects, "bow", "plate", 30, 100);
-    // 产出次序与代码一致：低血 → 护甲（板甲）/武器（弓）→ 通用三键。
     run.Equal("physicalResistanceBonus+40 magicResistance+40 defenseRate+20 physicalDamageRate+35 magicDamageRate+10 magicResistance+50 criticalDamage+60",
         Describe(low), "低血、弓与板甲");
 
-    // 双手武器与布甲各有一条；值为 0 的效果不产出条目（零值不出条目）。
     var twoHand = PartyCombat.PartyCombatModifiers(new Dictionary<string, int>(), "two-handed", "cloth", 100, 100);
     run.Equal(0, twoHand.Count, "没有佣兵团技能时不产出任何修正");
 
-    // 概率判定：阈值内的骰子算成功，0 阈值恒失败，且只在 chance>0 时才取骰。
     var draws = 0;
     double Draw(double value) { draws += 1; return value; }
     run.True(PartyCombat.PartyProcSucceeds(900, () => Draw(0.0)), "骰 1 < 900");
@@ -6943,7 +6693,6 @@ run.Case("换装配方：装备普攻、双持外观与盾判定；狂气动画�
     var recipe = WardrobeRules.CostumeRecipe(wardrobe, items, equipment, "dark-knight");
     run.True(recipe.Attack is not null, "这组武器有普攻规则");
     var fromWardrobe = recipe.Attack!;
-    // 职业绑定指向 battle.json 的同名规则（长剑的普攻），与换装目录里「长剑:盾」那条对应。
     var fromBattle = battle.BasicAttacks["longsword-slash"];
     run.Equal(fromBattle.CycleFrames, fromWardrobe.CycleFrames, "周期帧一致");
     run.Equal(fromBattle.StrikeFrame, fromWardrobe.StrikeFrame, "出手帧一致");
@@ -6952,19 +6701,16 @@ run.Case("换装配方：装备普攻、双持外观与盾判定；狂气动画�
     run.Equal(4, recipe.FrenzyAttack!.Clips.Count, "狂气动作四向齐全");
     run.True(recipe.FrenzyWaitFrames is null, "有狂气动作时不配等待帧数");
 
-    // 双持职业：副手是主手武器时用副手外观，副手是盾时用主手外观。
     var assassin = new Dictionary<string, string> { ["main-hand"] = "basic-dagger", ["off-hand"] = "basic-dagger" };
     var dual = WardrobeRules.CostumeRecipe(wardrobe, items, assassin, "assassin");
     run.True(dual.DualWieldAttack is not null, "短剑双持有一套双持动作");
     run.Equal(4, dual.DualWieldAttack!.Clips.Count, "双持动作四向齐全");
 
-    // 盾判定只看副手物品类别；没装副手时退回目录的 defaultShield。
     run.True(WardrobeRules.HasOffhandShield(items, equipment), "装了盾");
     run.False(WardrobeRules.HasOffhandShield(items, assassin), "副手是武器不算盾");
     run.False(WardrobeRules.HasOffhandShield(items, new Dictionary<string, string>()), "没装副手且目录默认不带盾");
     run.True(WardrobeRules.HasOffhandShield(items, new Dictionary<string, string>(), defaultShield: true), "默认带盾的角色算有盾");
 
-    // 装备外观缺失要抛错，而不是悄悄退回默认值。
     var threw = false;
     try
     {
@@ -6977,7 +6723,6 @@ run.Case("换装配方：装备普攻、双持外观与盾判定；狂气动画�
 
     run.True(threw, "缺装备外观要报错");
 
-    // 狂气动画记忆：首次用调用方给的初值、之后记住、换装只更新已记过的角色。
     var memory = new FrenzyAnimationMemory();
     run.Equal(9, memory.Select("player", null, 9), "没有动画时用初值");
     run.Equal(7, memory.Select("player", 7, 9), "有动画就用动画帧数");
@@ -7004,7 +6749,6 @@ run.Case("装备词条：攻击附率、减仇恨、副手率与恢复三件", (
         return item;
     }
 
-    // 宝石选项按 optionAttributes 映射到六个属性键；同名词条累加。
     var procs = EquipmentAttributes.AttackProcs(
     [
         With(("fire", 120), ("wind", 90)),
@@ -7018,18 +6762,15 @@ run.Case("装备词条：攻击附率、减仇恨、副手率与恢复三件", (
     run.Equal(20, procs.DarknessStrikeChance);
     run.Equal(40, procs.PoisonStrikeChance);
 
-    // 减仇恨按 aggroReduction 合计（有符号），钳位交给宿主。
     var threat = EquipmentAttributes.ThreatReduction([With(("aggroReduction", -100)), With(("aggroReduction", 250))]);
     run.Equal(150, threat);
 
-    // 副手率：只有双持两职业有基础值，皮甲再 +50。
     run.Equal(0, EquipmentAttributes.BaseOffhandAttackChance("warlock", "dagger", "leather"));
     run.Equal(140, EquipmentAttributes.BaseOffhandAttackChance("assassin", "dagger", "plate"));
     run.Equal(100, EquipmentAttributes.BaseOffhandAttackChance("assassin", "longsword", ""));
     run.Equal(90, EquipmentAttributes.BaseOffhandAttackChance("warrior", "axe", ""));
     run.Equal(190, EquipmentAttributes.BaseOffhandAttackChance("assassin", "dagger", "leather"));
 
-    // 副手掷骰：有资格才掷、率是零也掷（保随机序列），骰值 1..999。
     var draws = 0;
     double Draw(double value) { draws += 1; return value; }
     run.False(EquipmentAttributes.ChooseDualWield("warlock", true, () => Draw(0.0), () => 900), "非双持职业不掷");
@@ -7039,10 +6780,8 @@ run.Case("装备词条：攻击附率、减仇恨、副手率与恢复三件", (
     run.False(EquipmentAttributes.ChooseDualWield("assassin", true, () => Draw(0.999), () => 0), "率为零也掷，但不中");
     run.Equal(2, draws, "有资格时每次取一次骰");
 
-    // 副手替换主武器的贡献并把余下的原始攻减半：(200-80)/2 + 60。
     run.Equal(120, EquipmentAttributes.OffhandPhysicalAttack(200, 80, 60));
 
-    // 恢复三件：吸血与省魔钳到非负，回魔保留原值。
     var recovery = EquipmentAttributes.Recovery(
         [With(("lifeSteal", -30), ("manaRegen", 12), ("spellExpert", 40))]);
     run.Equal(0, recovery.LifeDrainPerThousand, "吸血负值钳到零");
@@ -7062,7 +6801,6 @@ run.Case("特效索引与命中反馈：真实内容按四向片段与五组数�
     var battle = ReadBattle(root);
     run.Equal(158, battle.AttackEffects.Count, "attackEffects 条数与内容一致");
 
-    // 普攻挥击这一条四个方向都在，且片段带层（绘制顺序就是层的顺序）。
     run.True(battle.AttackEffects.TryGetValue("sword-swing", out var swing), "有 sword-swing");
     run.Equal(4, swing!.Clips.Count, "四向齐全");
     var south = battle.EffectClip("sword-swing", "south");
@@ -7071,7 +6809,6 @@ run.Case("特效索引与命中反馈：真实内容按四向片段与五组数�
     run.Equal(38, south.FrameWidth);
     run.True(south.Layers.Length >= 1, "片段至少一层");
 
-    // 没有这个朝向就退回 south；查不到的特效返回空，不抛错。
     run.True(ReferenceEquals(battle.EffectClip("sword-swing", "up"), south), "未知朝向退回 south");
     run.True(battle.EffectClip("sword-swing", "north") is not null, "north 存在");
     run.True(battle.EffectClip("no-such-effect", "south") is null, "缺特效返回空");
@@ -7194,7 +6931,6 @@ run.Case("出手控制器：进入射程按命中帧结算，动作走完回 idl
     port.PendingComplete!();
     run.Equal(CombatState.Idle, controller.State, "动作周期走完回到待机");
 
-    // 再来一轮：命中帧照常出现，周期各自独立。
     port.Contacts.Clear();
     run.Equal("started", controller.RequestTarget());
     for (var index = 1; index <= 9; index += 1) port.PendingFrame!(index);
@@ -7227,7 +6963,6 @@ run.Case("出手控制器：够不着先追近，取消后立刻收手", () =>
     run.Equal(1, port.Moves, "向目标走了一步");
     run.Equal(0, port.Contacts.Count, "接近中不出手");
 
-    // 玩家站进射程：下一次 update 直接进入出手。
     port.Target = port.Target with { Position = new Vec2(110, 100) };
     controller.Update();
     run.Equal(CombatState.Attacking, controller.State);
@@ -7237,13 +6972,11 @@ run.Case("出手控制器：够不着先追近，取消后立刻收手", () =>
     run.True(port.Cancelled, "表现层的动作要跟着取消");
     run.True(controller.SelectedTargetId is null, "取消同时清掉选中目标");
 
-    // 目标消失：选中目标被清掉，不再出手。
     port.Target = null;
     controller.Update();
     run.Equal(CombatState.Idle, controller.State);
 });
 
-/// <summary>出手控制器用例：只关心节奏与命中帧的普攻。</summary>
 static ResolvedBasicAttack FakeAttack(int strikeFrame, BasicAttackStrike[]? strikes = null) => new()
 {
     Definition = new BasicAttackDefinition
@@ -7261,23 +6994,18 @@ static ResolvedBasicAttack FakeAttack(int strikeFrame, BasicAttackStrike[]? stri
     Sequence = new Dictionary<string, int[]>(),
 };
 
-// ── 仇恨账本（仇恨怎么记账） ─────────────────────────
-
 run.Case("仇恨算式：减率、近身与远程权重、治疗与状态", () =>
 {
     run.Equal(75, ThreatLedger.ReduceThreat(100, 250));
     run.Equal(100, ThreatLedger.ReduceThreat(100));
 
-    // 矩形距离超过 30 单位按远程计（80%），近身保持 100%。
     run.Equal(100, ThreatLedger.CalculateDamageThreat(100, 10));
     run.Equal(80, ThreatLedger.CalculateDamageThreat(100, 31));
     run.Equal(0, ThreatLedger.CalculateDamageThreat(0, 10));
 
-    // 治疗：近身权重 20、远程 15，再除以一百万。
     run.Equal(20, ThreatLedger.CalculateHealingThreat(1000, 10));
     run.Equal(15, ThreatLedger.CalculateHealingThreat(1000, 31));
 
-    // 状态：等级 × 200 ÷ 十万。
     run.Equal(100, ThreatLedger.CalculateStateThreat(50));
 });
 
@@ -7288,18 +7016,15 @@ run.Case("仇恨账本：新增、抬分、切换阈值与清空", () =>
     run.Equal(100, ledger.Score("enemy-1", "player"));
 
     ledger.Add("enemy-1", "ally", 105, 4);
-    // 105 没超过当前目标的 110%，保持原目标。
     run.Equal("player", ledger.Select("enemy-1", "player", _ => true));
 
     ledger.Add("enemy-1", "ally", 120, 5);
     run.Equal("ally", ledger.Select("enemy-1", "player", _ => true));
 
-    // 只升不降：已经高于下限时不动，也不刷新更新时间。
     run.False(ledger.RaiseTo("enemy-1", "ally", 50, 9));
     run.True(ledger.RaiseTo("enemy-1", "ally", 400, 10));
     run.Equal(400, ledger.Score("enemy-1", "ally"));
 
-    // 嘲讽把同阵营竞争者压到施法者分数的 80%（500 × 80 ÷ 100）。
     ledger.Add("enemy-1", "taunter", 500, 11);
     ledger.Add("enemy-1", "rival", 900, 12);
     run.True(ledger.ClampCompetitors("enemy-1", "taunter", _ => true));
@@ -7316,12 +7041,10 @@ run.Case("仇恨账本：越距衰减、来源门与快照校验", () =>
     ledger.Add("enemy-1", "player", 100, 1);
     ledger.Add("enemy-1", "near", 3, 1);
 
-    // 越距的一次先减半再扣 10；不到 1 的条目直接删掉。
     ledger.Decay((_, _) => true);
     run.Equal(40, ledger.Score("enemy-1", "player"));
     run.True(ledger.Score("enemy-1", "near") is null);
 
-    // 嘲讽来源门拒绝时不会建条目。
     run.False(ledger.Add("enemy-1", "other", 10, 2, new ThreatAdditionRules(AllowedSourceId: "player")));
     run.True(ledger.Score("enemy-1", "other") is null);
 
@@ -7341,8 +7064,6 @@ run.Case("仇恨账本：越距衰减、来源门与快照校验", () =>
     run.Throws(() => restored.RestoreState(duplicated), "仇恨快照包含重复来源");
 });
 
-// ── 仇恨系统（仇恨怎么判定） ──────────────────
-
 run.Case("仇恨系统：发现只记一次，按存在权重建账", () =>
 {
     var port = new TestThreatPort();
@@ -7351,14 +7072,12 @@ run.Case("仇恨系统：发现只记一次，按存在权重建账", () =>
     var threat = port.System;
 
     threat.Notice("enemy-1", "player");
-    // 存在仇恨 = trunc((等级 + 10) × 权重 ÷ 10) = trunc(20 × 10 ÷ 10)。
     run.Equal(20, port.LedgerScore("enemy-1", "player"));
     run.Equal("player", threat.Select("enemy-1", null));
 
     threat.Notice("enemy-1", "player");
     run.Equal(20, port.LedgerScore("enemy-1", "player"));
 
-    // 倒地来源不再可选。
     port.Add("player", "player", role: CombatThreatRole.Player, active: false);
     run.True(threat.Select("enemy-1", null) is null);
 });
@@ -7376,7 +7095,6 @@ run.Case("仇恨系统：伤害记账与召唤物登场抢仇恨", () =>
     threat.Damage("player", "enemy-1", 100);
     run.Equal(before + 100, port.LedgerScore("enemy-1", "player"));
 
-    // 召唤物被发现时抬到当前最高分的 120%。
     threat.Notice("enemy-1", "summon");
     var summonScore = port.LedgerScore("enemy-1", "summon") ?? 0;
     run.Equal((int)Math.Ceiling((before + 100) * 120 / 100.0), summonScore);
@@ -7399,8 +7117,6 @@ run.Case("仇恨系统：清场与移除角色", () =>
     threat.RemoveActor("player");
     run.False(threat.Has("enemy-1", "player"));
 });
-
-// ── 状态能力与察觉范围 ───────────────────────────────────────────────────
 
 run.Case("状态能力：睡眠与眩晕不能行动，定身只限制移动", () =>
 {
@@ -7426,7 +7142,6 @@ run.Case("察觉范围：普通按自身，全图参战至少覆盖地图对角"
     run.Equal(12, EnemyEngagement.AwarenessRangeUnits(ordinary, null));
 
     var mapWide = new EnemyBehavior { AwarenessRangeUnits = 12, Engagement = "map-wide" };
-    // (640 + 480) ÷ 8 + 2 = 142。
     run.Equal(142, EnemyEngagement.AwarenessRangeUnits(mapWide, new Rect(0, 0, 640, 480)));
 
     var smallMap = new EnemyBehavior { AwarenessRangeUnits = 300, Engagement = "map-wide" };
@@ -7435,8 +7150,6 @@ run.Case("察觉范围：普通按自身，全图参战至少覆盖地图对角"
 
     run.Throws(() => EnemyEngagement.AwarenessRangeUnits(mapWide, null), "全图参战的敌人缺少地图边界");
 });
-
-// ── 敌人 AI（敌人怎么行动） ───────────────────────────────
 
 run.Case("敌人 AI：主动怪靠仇恨发现目标并追近", () =>
 {
@@ -7459,7 +7172,6 @@ run.Case("敌人 AI：主动怪靠仇恨发现目标并追近", () =>
     run.Equal("player", controller.CurrentTargetId());
     run.Equal("chasing", controller.ActionState());
     run.True(port.Threat is not null);
-    // 追近要么先直走、要么已经拿到路径点，两者都算「动起来了」。
     run.True(port.Moves + port.Followed > 0, "主动怪要开始靠近");
 });
 
@@ -7476,7 +7188,6 @@ run.Case("敌人 AI：被动怪挨打之前不理人", () =>
     for (var frame = 0; frame < 10; frame += 1) controller.Step();
     run.True(controller.CurrentTargetId() is null, "没被打过就不该有目标");
 
-    // 挨打：记账之后出现目标。
     ((TestEnemyThreat)port.ThreatPort!).Add("player", 50);
     controller.Step();
     run.Equal("player", controller.CurrentTargetId());
@@ -7518,7 +7229,6 @@ run.Case("敌人 AI：没有仇恨端口时按最近的敌对候选选人", () =
 
 run.Case("敌人 AI：追丢之后回家，到家转待机", () =>
 {
-    // 没有仇恨端口的敌人按「察觉范围」判追丢（追丢判据的最后一条）。
     var port = new TestEnemyPort("enemy-1", new Vec2(8, 0), new Vec2(72, 0))
     {
         HomePoint = new Vec2(0, 0),
@@ -7536,13 +7246,11 @@ run.Case("敌人 AI：追丢之后回家，到家转待机", () =>
     run.Equal("player", controller.CurrentTargetId());
     run.Equal("chasing", controller.ActionState());
 
-    // 目标跑远到察觉范围之外：下一次决策就回家。
     port.Target = port.Target with { Position = new Vec2(4000, 0) };
     controller.Step();
     run.Equal("returning", controller.ActionState());
     run.True(controller.CurrentTargetId() is null);
 
-    // 已经站在家门口：下一次决策直接转待机。
     port.Self = port.Self with { Position = port.HomePoint };
     controller.Step();
     run.Equal("idle", controller.ActionState());
@@ -7553,7 +7261,6 @@ run.Case("敌人 AI：闲逛按待机时长与随机数迈步", () =>
     var port = new TestEnemyPort("enemy-1", new Vec2(0, 0), new Vec2(400, 0))
     {
         TargetId = "player",
-        // 100 → move=1（迈步）、turn=0（转身）；步数取两次 1..4 抽样的平均。
         Random = () => 0.01,
     };
     var behavior = new EnemyBehavior
@@ -7591,8 +7298,6 @@ run.Case("敌人 AI：释放条件按生命千分比与每场一次", () =>
     port.HealthValue = (96, 100);
     run.False(controller.ReleaseAllowed("hp-below-95", false, "skill-a"));
 });
-
-// ── 战斗资源（生命与魔法怎么增减） ───────────────────────
 
 run.Case("资源默认值：成员按等级回血回魔，怪物不回血", () =>
 {
@@ -7637,7 +7342,6 @@ run.Case("恢复脉冲：31 个逻辑帧一次，只给活着的人加", () =>
     run.Equal(31 * 60L, pulses[0].AtMs, "脉冲落在第 31 帧的毫秒位置");
     run.Equal(2, pulses[0].Amounts.Count, "倒地的人不进脉冲");
     run.Equal(99, pulses[0].Amounts[0].HealthAmount);
-    // 紧急恢复多给 3×等级 点生命。
     run.Equal(30, pulses[0].Amounts[1].HealthAmount);
 
     run.False(recovery.PulseDueAtFrame(31), "同一帧不重复触发");
@@ -7655,7 +7359,6 @@ run.Case("恢复脉冲：一次跨多个脉冲仍保留相位", () =>
     run.Equal(93 * 60L, pulses[2].AtMs);
     run.False(recovery.PulseDueAtFrame(93));
 
-    // 时钟倒退是调用方的错，域层直接拒绝。
     run.Throws(() => recovery.AdvanceToFrame(10, actors), "资源恢复帧无效");
 });
 
@@ -7764,7 +7467,6 @@ run.Case("技能动作：连续施放按整次施放取事件，靶子倒下后�
             frame += 1;
         }
 
-        // 靶子在第 3 帧倒下：停在哪一击，动画要跳过多少条。
         var stop = entry.Value.GetProperty("repeatStop");
         var state = new SkillActionRules.SkillRepeatState();
         SkillActionRules.SettleSkillRepeat(action, 3, 1, false, state);
@@ -7801,14 +7503,12 @@ run.Case("技能冷却：绝对截止帧、千分率缩放与快照", () =>
     run.True(port.IsReady("skill-a"));
     run.False(port.Snapshot().ContainsKey("skill-a"), "到点的冷却不进快照");
 
-    // 千分率缩放：500‰ 就是一半，向零截断。
     port.Start("skill-b", 101, 500);
     var b = store.CaptureState().Actors.Single(actor => actor.ActorId == "player")
         .Skills.Single(skill => skill.SkillId == "skill-b");
     run.Equal(50L, b.Deadline.DurationFrames);
     run.Equal(150L, b.Deadline.ReadyFrame);
 
-    // 缩放成 0 帧等于没有冷却，记录直接清掉。
     port.Start("skill-c", 1, 0);
     run.False(store.CaptureState().Actors.Single(actor => actor.ActorId == "player")
         .Skills.Any(skill => skill.SkillId == "skill-c"));
@@ -7874,7 +7574,6 @@ run.Case("会话：战斗时钟、技能冷却与恢复相位随存档往返", (
     run.Equal(1L, session.CombatTick);
     run.Equal(40L, session.CombatClock.FractionalMs);
 
-    // 回调返回 false 时当场停住，剩下的毫秒不计入余数。
     var halting = NewSession(new BattleCharacter("dark-knight", stats, items));
     halting.AdvanceCombatFrames(100, _ => false);
     run.Equal(1L, halting.CombatTick, "第一帧之后被叫停");
@@ -7898,7 +7597,6 @@ run.Case("会话：战斗时钟、技能冷却与恢复相位随存档往返", (
     run.Equal(session.ResourceRecovery.CaptureState().DeadlineTick,
         restored.ResourceRecovery.CaptureState().DeadlineTick, "脉冲相位不变");
 
-    // 旧档没有 combatClock：用恢复时钟的 elapsedMs 折算帧号与余数（读档时的兜底）。
     snapshot.CombatClock = null;
     snapshot.Cooldowns = null;
     snapshot.ResourceRecovery = new CombatResourceRecoveryState { ElapsedMs = 3000, DeadlineTick = 10 };
@@ -7960,7 +7658,6 @@ run.Case("命中结算门：死亡动作排队到最外层，同一目标只执�
     var gate = new CombatHitResolution();
     var order = new List<string>();
 
-    // 不在任何结算里：立刻执行。
     gate.DeferDefeat("enemy-1", () => order.Add("immediate"));
     run.Equal("immediate", string.Join(",", order));
 
@@ -7970,7 +7667,6 @@ run.Case("命中结算门：死亡动作排队到最外层，同一目标只执�
         gate.DeferDefeat("enemy-1", () => order.Add("first"));
         run.True(gate.IsAwaitingDefeat("enemy-1"), "结算中算「待判死」");
 
-        // 同一个目标再登记一次会覆盖前面的回调（按目标 id 记，后者替换前者）。
         gate.DeferDefeat("enemy-1", () => order.Add("second"));
         run.Equal(0, order.Count, "结算没结束前不执行死亡动作");
 
@@ -8069,12 +7765,10 @@ run.Case("状态施加：无来源、概率、免疫、抵抗四个拒绝理由"
     run.Equal("immune", StateApplication.Resolve(
         Request("hostile", "buff", rules: new StateApplicationRules { ImmuneStates = ["stun"] }), () => 0).Reason);
 
-    // 抵抗只对敌对来源生效：掷出 1..999，严格小于阈值才算抗掉。
     run.Equal("resisted", StateApplication.Resolve(Request("hostile", "buff", resistance: 500), () => 0.0).Reason);
     run.Equal(null, StateApplication.Resolve(Request("hostile", "buff", resistance: 500), () => 0.9).Reason);
     run.Equal(null, StateApplication.Resolve(Request("friendly", "buff", resistance: 500), () => 0.0).Reason);
 
-    // 增益附带的施加没有概率门槛；三个折算原样带出。
     var allowed = StateApplication.Resolve(Request("hostile", "buff", rules: new StateApplicationRules
     {
         DurationScale = 0.5,
@@ -8121,22 +7815,18 @@ run.Case("增益容器：强度覆盖、叠层放大操作数与临时属性优�
     run.True(conditions.ApplyBuff("player", "guard", 10, buff));
     run.Equal(110, conditions.Attribute("player", "defense", 10));
 
-    // 同强度再挂一次：层数 +1，运算数乘 2。
     run.True(conditions.ApplyBuff("player", "guard", 10, buff));
     run.Equal(210, conditions.Attribute("player", "defense", 10));
     run.Equal(2, conditions.Snapshot("player").Single().StackCount);
 
-    // 更弱的一份直接被拒，原有的层数与时长都不动。
     run.False(conditions.ApplyBuff("player", "guard", 5, buff));
     run.Equal(210, conditions.Attribute("player", "defense", 10));
 
-    // 临时属性是定值，压过一切修正。
     conditions.SetTemporaryAttribute("player", "defense", 777);
     run.Equal(777, conditions.Attribute("player", "defense", 10));
     conditions.ClearTemporaryAttribute("player", "defense");
     run.Equal(210, conditions.Attribute("player", "defense", 10));
 
-    // 移除增益后回到基础值。
     conditions.RemoveBuff("player", "guard");
     run.Equal(10, conditions.Attribute("player", "defense", 10));
 });
@@ -8149,14 +7839,12 @@ run.Case("增益容器：帧计时状态到期与状态门", () =>
     run.True(conditions.CannotAct("player"));
     run.False(conditions.CanMove("player"));
 
-    // 最后有效步是 2：走满 3 帧还在（年龄 3 时下一帧才删），第 4 帧才消失。
     conditions.Update(180);
     run.True(conditions.HasState("player", "stun"), "第 3 帧还没到期");
     conditions.Update(60);
     run.False(conditions.HasState("player", "stun"));
     run.True(conditions.CanAct("player"));
 
-    // 隐身只挡敌对选取，盟友治疗不受影响。
     conditions.ApplyState("player", "stealthed", 1000);
     run.False(conditions.CanTarget("player"));
     run.True(conditions.CanTarget("player", hostile: false));
@@ -8179,7 +7867,6 @@ run.Case("增益容器：毫秒增益按 tickMs 回调周期效果", () =>
         ticks.Add(((FixedDamageTick)tick.Effect).Amount);
     });
 
-    // 第一跳在第 0 毫秒就算一次，本次推进到 100 毫秒又跳一次。
     run.Equal("5,5", string.Join(",", ticks));
     run.True(conditions.HasBuff("player", "poison"));
 
@@ -8223,7 +7910,6 @@ run.Case("增益容器：快照往返与持续特效的帧龄门槛", () =>
     run.True(restored.HasState("player", "stun"));
     run.Equal(75, restored.BuffLifetimeFrames("player", "dark-strike"));
 
-    // 帧龄 0/1 还不播，年龄到 2 才开始。
     run.Equal(0, restored.BuffLoopFrames("player").Count);
     restored.Update(60);
     run.Equal(0, restored.BuffLoopFrames("player").Count, "年龄 1 还没到门槛");
@@ -8256,7 +7942,6 @@ run.Case("周期效果：固定伤害叠层、血咒双命令与治疗加成", (
         new PeriodicContext { BuffId = "poisoned", StackCount = 2, Source = source, TargetHealingRate = 1000 });
     run.Equal(14, fixedDamage.Single().Amount, "固定伤害按层数乘");
 
-    // 血咒：base = 魔攻 100 + 智力 20 + trunc(精力 10×12/10)=12 → 132，1000‰ 就是整份。
     var curse = CombatPeriodic.Resolve(
         new MagicCurseTick { Kind = "magic-curse", RatePerThousand = 1000, HealEffect = "drain" },
         new PeriodicContext { BuffId = "blood-curse", StackCount = 1, Source = source, TargetHealingRate = 1000 });
@@ -8266,7 +7951,6 @@ run.Case("周期效果：固定伤害叠层、血咒双命令与治疗加成", (
     run.Equal(132, curse[0].Amount);
     run.Equal(132, curse[1].Amount);
 
-    // 治疗：先乘目标治疗加成，光明命令再按精力/10 加一点。
     var healing = CombatPeriodic.Resolve(
         new HealingTick
         {
@@ -8275,7 +7959,6 @@ run.Case("周期效果：固定伤害叠层、血咒双命令与治疗加成", (
         new PeriodicContext { BuffId = "light-command", StackCount = 1, Source = source, TargetHealingRate = 500 });
     run.Equal(101, healing.Single().Amount, "200×50% = 100，再加 精力 10/10 = 1");
 
-    // 普通伤害按职业选物理或魔法：祭司走魔法（魔攻 100，倍率 0 → 100）。
     var normal = CombatPeriodic.Resolve(
         new NormalDamageTick { Kind = "normal-damage", Operation = new CombatOperation { Kind = "keep" } },
         new PeriodicContext { BuffId = "burn", StackCount = 1, Source = source, TargetHealingRate = 1000 });
@@ -8332,7 +8015,6 @@ run.Case("增益容器：挂增益时先取上限快照，再把效果交给资�
     run.Equal(2, port.Captured, "移除时也取一次，好让上限变化能被回填");
 });
 
-
 run.Case("技能施放：真实内容里 54 个动作的每个单元都能落地", () =>
 {
     var root = FindContentRoot();
@@ -8371,7 +8053,6 @@ run.Case("技能施放：真实内容里 54 个动作的每个单元都能落地
         }
     }
 
-    // 数字来自 battle.json 的当前内容：动作 54、单元 109（见 --skillcheck 的统计）。
     run.Equal(54, actions, "主动动作数");
     run.Equal(109, units, "结算单元数");
     run.Equal(units, success + failure + skipped, "每个单元都要给出一个结果");
@@ -8413,7 +8094,6 @@ run.Case("战斗规则：选点／治疗／队伍增益／冲锋／背后瞬移�
 
     static List<Combatant> Actors(JsonElement list) => list.EnumerateArray().Select(Actor).ToList();
 
-    // 范围普攻的选点（当前目标 / 凝视目标 / 评分搜索三条分支）。
     var splash = data.GetProperty("splashSelect");
     var splashSource = Actor(splash.GetProperty("source"));
     var splashPool = Actors(splash.GetProperty("pool"));
@@ -8432,14 +8112,12 @@ run.Case("战斗规则：选点／治疗／队伍增益／冲锋／背后瞬移�
         run.Equal(item.GetProperty("consumedGaze").GetBoolean(), selection.ConsumedGaze, "消耗凝视");
     }
 
-    // 范围收集：次序、免伤目标占名额、16 个上限。
     var splashTargets = data.GetProperty("splashTargets");
     run.Equal(string.Join(",", splashTargets.GetProperty("targets").EnumerateArray().Select(item => item.GetString())),
         string.Join(",", AttackSplash.Targets(Actor(splashTargets.GetProperty("source")),
             Point(splashTargets.GetProperty("center")), Actors(splashTargets.GetProperty("pool")),
             splashTargets.GetProperty("rangeUnits").GetInt32()).Select(actor => actor.Id)));
 
-    // 治疗评分与选人。
     foreach (var item in data.GetProperty("healScore").GetProperty("cases").EnumerateArray())
         run.Equal(item.GetProperty("score").GetInt32(),
             HealTarget.Score(item.GetProperty("health").GetInt32(), item.GetProperty("maxHealth").GetInt32(),
@@ -8453,7 +8131,6 @@ run.Case("战斗规则：选点／治疗／队伍增益／冲锋／背后瞬移�
     run.Equal(heal.GetProperty("target").GetString(),
         HealTarget.Select(Actor(heal.GetProperty("caster")), healSlots, heal.GetProperty("rangeUnits").GetInt32()).Id);
 
-    // 队伍增益：三槽上限与「0 表示不限距离」。
     var party = data.GetProperty("partyBuff");
     var partyCaster = Actor(party.GetProperty("caster"));
     var partySlots = party.GetProperty("slots").EnumerateArray().Select(item => new PartyBuffSlot(
@@ -8465,7 +8142,6 @@ run.Case("战斗规则：选点／治疗／队伍增益／冲锋／背后瞬移�
                 item.GetProperty("rangeUnits").GetInt32()).Select(actor => actor.Id)),
             $"队伍增益 range={item.GetProperty("rangeUnits").GetInt32()}");
 
-    // 冲锋：贴身、可达、被墙围住。
     var chargeBlock = data.GetProperty("charge");
     var definition = chargeBlock.GetProperty("charge");
     var charge = new SkillCharge
@@ -8500,7 +8176,6 @@ run.Case("战斗规则：选点／治疗／队伍增益／冲锋／背后瞬移�
         var spot = RearTeleportRules.Plan(
             new Combatant("caster", "player", Point(item.GetProperty("caster")), new CollisionBox()),
             new Combatant("target", "enemy", Point(item.GetProperty("target")), new CollisionBox(),
-                // 基准脚本的 actor() 给 facing 设了 'south' 默认值：缺键就意味着用了默认值。
                 item.TryGetProperty("facing", out var targetFacing) ? targetFacing.GetString() : "south"),
             point => !blocked.Contains($"{point.X},{point.Y}"),
             point => !blocked.Contains($"{point.X},{point.Y}"),
@@ -8513,7 +8188,6 @@ run.Case("战斗规则：选点／治疗／队伍增益／冲锋／背后瞬移�
             $"瞬移落点 {item.GetProperty("name").GetString()}");
     }
 
-    // 吸蓝、治疗倍率、攻速周期。
     var arithmetic = data.GetProperty("arithmetic");
     foreach (var item in arithmetic.GetProperty("drain").EnumerateArray())
     {
@@ -8533,7 +8207,6 @@ run.Case("战斗规则：选点／治疗／队伍增益／冲锋／背后瞬移�
             CombatTempo.AttackCycleFrames(item.GetProperty("base").GetInt32(),
                 item.GetProperty("rate").GetInt32(), item.GetProperty("strike").GetInt32()));
 
-    // 触发项选人：九种 target 分支与射程加成。
     var cues = data.GetProperty("cueTargets");
     var cueCaster = Actor(cues.GetProperty("caster"));
     var cuePool = Actors(cues.GetProperty("pool"));
@@ -8590,7 +8263,6 @@ run.Case("战斗控制器：技能扣蓝、先占冷却，单元按触发项落�
     run.Equal("player", port.Units[0].TargetId);
     run.Equal("dark-strike", port.Units[0].Skill.Id);
 
-    // 冷却没到点之前不许再放。
     port.PendingComplete?.Invoke();
     run.Equal(CombatState.Idle, controller.State);
     run.Equal("cooldown", controller.Request(skill, "player"));
@@ -8628,7 +8300,6 @@ run.Case("效果解释器：物理单元走命中结算，无敌只挡血量不�
     run.Equal(HitKind.Hit, port.Hits[0].Kind);
     run.Equal(10, port.Hits[0].Damage);
 
-    // GM 无敌只挡 HP 伤害：伤害单元失败，但表现上仍要画一个 0。
     conditions.SetInvincible("enemy", true);
     var blocked = executor.Execute(new SkillUnitHit
     {
@@ -8638,7 +8309,6 @@ run.Case("效果解释器：物理单元走命中结算，无敌只挡血量不�
     run.Equal(1, port.Shown.Count, "挡下来的那一下也要给表现层一个 0 伤害");
     run.Equal(0, port.Shown[0].Damage);
 
-    // 目标离场直接跳过，施法者离场算失败。
     run.Equal(SkillUnitOutcome.Skipped, executor.Execute(new SkillUnitHit
     {
         CasterId = "caster", Skill = skill, CueIndex = 0, TargetId = "gone",
@@ -8789,7 +8459,6 @@ run.Case("增益反应：真实增益上的六种反应对得上基准表", () =
     var checkedCases = 0;
     foreach (var entry in document.RootElement.GetProperty("buffReactions").EnumerateArray())
     {
-        // 基准用「技能#单元下标@档位下标」定位那份增益，这里取同一个。
         var key = entry.GetProperty("buffId").GetString()!;
         var parts = key.Split('#');
         var skill = catalog.Skills[parts[0]];
@@ -8838,7 +8507,6 @@ run.Case("战斗运行时：定时任务按帧到点，同帧按登记次序", (
     runtime.Step(frame);
     run.False(log.Contains("never"), "取消过的任务不执行");
 
-    // 不逐帧推进直接报错（跳帧一律拒绝）。
     var threw = false;
     try { runtime.Step(frame + 2); } catch (InvalidOperationException) { threw = true; }
     run.True(threw, "必须逐逻辑帧推进");
@@ -8868,7 +8536,6 @@ run.Case("战斗运行时：动作逐帧推进、周期末收尾", () =>
         Caster = new Combatant("hero", "player", Vec2.Zero, new CollisionBox()),
         Facing = "south",
         BasicAttack = attack,
-        // 攻速 0 只是让「非固定动画」那条分支算出一个确定的周期；这个用例走固定动画。
         GetAttackSpeedRate = () => 0,
     };
 
@@ -8876,7 +8543,6 @@ run.Case("战斗运行时：动作逐帧推进、周期末收尾", () =>
     var completed = 0;
     runtime.Play(action, new ActionTiming(6, CombatClock.LogicFrameMs), frames.Add, () => completed += 1);
 
-    // 起始帧之后的第 1 帧落一次；
     frame += 1;
     runtime.Step(frame);
     run.Equal("1", string.Join(",", frames), "第 1 帧推进到 1");
@@ -8896,7 +8562,6 @@ run.Case("战斗运行时：动作逐帧推进、周期末收尾", () =>
     run.Equal(1, completed, "周期末收尾一次");
     run.True(runtime.Idle, "收尾后没有在途动作");
 
-    // 派发（frame）只在 startFrame 之后开始；起始帧自己由调用方画。
     run.False(frames.Contains(0), "第 0 帧不由运行时派发");
 });
 
@@ -8931,7 +8596,6 @@ run.Case("战斗运行时：在途攻击逐段推进并在抵达时回调", () =
     run.Equal(1, arrived, "抵达时回调一次");
     run.True(port.Events.OfType<FlightEndEvent>().Any(), "收尾事件");
 
-    // 目标消失：追踪弹自己结束，不回调抵达。
     var live = true;
     var port2 = new FlightRecorder(() => live ? target : null);
     var arrived2 = 0;
@@ -9000,7 +8664,6 @@ run.Case("战斗运行时：原地过渡到点落位，暂停冻结全部内容"
     run.True(ran, "解除暂停后补上");
 });
 
-/// <summary>命令比对统一入口：三种命令对象与基准里的 JSON 都压成同一口径。</summary>
 string CanonicalAny(object value) => value switch
 {
     SkillReactionCommand skill => CanonicalSkill(skill),
@@ -9009,7 +8672,6 @@ string CanonicalAny(object value) => value switch
     _ => throw new Exception($"未处理的命令对象：{value.GetType().Name}"),
 };
 
-/// <summary>把基准里的一个事件对象还原成域层的事件（判别键是 kind）。</summary>
 SkillReactionEvent BuildSkillReactionEvent(JsonElement item)
 {
     string Text(string name, string fallback = "") =>
@@ -9100,7 +8762,6 @@ SkillReactionEvent BuildSkillReactionEvent(JsonElement item)
     };
 }
 
-/// <summary>把基准里的一个增益反应事件还原成域层事件。</summary>
 BuffReactionEvent BuildBuffReactionEvent(JsonElement item)
 {
     string Text(string name, string fallback = "") =>
@@ -9148,7 +8809,6 @@ BuffReactionEvent BuildBuffReactionEvent(JsonElement item)
     };
 }
 
-/// <summary>把一条命令压成可比对的字符串（两侧用同一口径）。</summary>
 string CanonicalSkill(SkillReactionCommand command) => command switch
 {
     ApplyReactionBuffCommand buff => $"apply-buff|{buff.SourceId}|{buff.TargetId}|{buff.Buff.Key}",
@@ -9160,7 +8820,6 @@ string CanonicalSkill(SkillReactionCommand command) => command switch
     _ => throw new Exception($"未处理的反应命令：{command.Kind}"),
 };
 
-/// <summary>增益反应的命令（两种反应对象各一支，共用一个字符串口径）。</summary>
 string CanonicalBuff(BuffReactionCommand command) => command switch
 {
     ApplyBuffReactionCommand buff => $"apply-buff|{buff.SourceId}|{buff.TargetId}|{buff.Buff.Key}",
@@ -9172,7 +8831,6 @@ string CanonicalBuff(BuffReactionCommand command) => command switch
     _ => throw new Exception($"未处理的增益命令：{command.Kind}"),
 };
 
-/// <summary>直接读基准里的命令对象。</summary>
 string CanonicalJson(JsonElement item)
 {
     var kind = item.GetProperty("kind").GetString()!;
@@ -9210,7 +8868,6 @@ run.Case("音频：目录按真实 audio.json 解析，武器与怪物反馈表�
     run.Equal(170, catalog.Effects.Count, "一百七十条音效");
     run.Equal(54, catalog.Skills.Count, "五十四门技能音效");
 
-    // 每条 BGM 与环境音都要能在 effects／music 表里找到路径。
     foreach (var (id, path) in catalog.Music)
         run.True(path.Length > 0, $"{id} 的 BGM 路径为空");
     foreach (var (map, entry) in catalog.Maps)
@@ -9221,14 +8878,12 @@ run.Case("音频：目录按真实 audio.json 解析，武器与怪物反馈表�
             run.True(catalog.Effects.ContainsKey(ambience), $"{map} 引用了不存在的环境音 {ambience}");
     }
 
-    // 十种武器都有反馈表；徒手没有落空声（这一项留空）。
     run.Equal(10, catalog.Combat.Weapons.Count, "十种武器的反馈表");
     run.True(catalog.Combat.Weapons["unarmed"].Miss is null, "徒手没有落空声");
     run.True(catalog.Combat.Weapons["longsword"].Normal.Length == 2, "长剑两种普通命中音");
     run.Equal(8, catalog.Combat.Weapons["longsword"].Normal[0].Weight, "长剑主音权重 8");
     run.Equal(2, catalog.Combat.Weapons["longsword"].Normal[1].Weight, "长剑副音权重 2");
 
-    // 界面音效十一项都要有名字。
     foreach (var key in new[] { "open", "move", "select", "questStart", "questComplete",
                  "heal", "loot", "itemMove", "chestOpen", "enchant", "craft" })
         run.True(catalog.Ui.Of(key).Length > 0, $"界面音效 {key} 为空");
@@ -9244,17 +8899,14 @@ run.Case("音频：命中反馈按固定次序选音（落空→敌人受击→�
     var catalog = JsonSerializer.Deserialize<AudioCatalog>(
         File.ReadAllText(Path.Combine(root, "content", "audio.json")))!;
 
-    // 落空只取该武器的落空声，不看敌人受击声。
     run.Equal("Weapon_Sword_Miss", AudioCueRules.PlayerHit(catalog, "longsword", "miss", null, () => 0));
     run.True(AudioCueRules.PlayerHit(catalog, "unarmed", "miss", null, () => 0) is null, "徒手落空没有声音");
 
-    // 打中的敌人自带受击声时优先用它，暴击也压不过它。
     var struckEnemy = catalog.Enemies.First(pair => pair.Value.Struck is { Length: > 0 });
     run.Equal(struckEnemy.Value.Struck,
         AudioCueRules.PlayerHit(catalog, "longsword", "critical", struckEnemy.Key, () => 0),
         "敌人受击声优先于暴击声");
 
-    // 没有敌人受击声时才轮到暴击／格挡。
     run.Equal("Weapon_Sword_Critical",
         AudioCueRules.PlayerHit(catalog, "longsword", "critical", null, () => 0), "暴击声");
     run.Equal("Weapon_Punch",
@@ -9262,13 +8914,11 @@ run.Case("音频：命中反馈按固定次序选音（落空→敌人受击→�
     run.Equal("Weapon_Punch",
         AudioCueRules.PlayerHit(catalog, "longsword", "weapon-block", null, () => 0), "武器格挡同理");
 
-    // 普通命中按权重抽：长剑 8:2，随机值 0.79 落在主音、0.80 落在副音。
     run.Equal("Weapon_Sword_Attack",
         AudioCueRules.PlayerHit(catalog, "longsword", "hit", null, () => 0.79), "低随机值取主音");
     run.Equal("Weapon_Sword_Attack_voice",
         AudioCueRules.PlayerHit(catalog, "longsword", "hit", null, () => 0.80), "高随机值取副音");
 
-    // 未知武器退回徒手。
     run.Equal("Weapon_Punch",
         AudioCueRules.PlayerHit(catalog, "unknown-kind", "hit", null, () => 0), "未知武器退回徒手");
 
@@ -9294,7 +8944,6 @@ run.Case("音频：战斗预加载清单覆盖升级、盾挡、全部武器与�
     run.True(set.Contains(catalog.Skills["dark-strike"]), "技能音在清单里");
     run.True(set.Contains("extra-sound"), "动作自带音在清单里");
 
-    // 敌人三条都进清单：随便取一只验证。
     var enemy = catalog.Enemies.Values.First(entry => entry.Attack is { Length: > 0 });
     run.True(set.Contains(enemy.Attack!), "敌人出手音在清单里");
 
@@ -9310,7 +8959,6 @@ run.Case("音频：两个开关的读写口径，只有显式 false 才算关", 
     run.True(settings.Music, "默认开音乐");
     run.True(settings.Effects, "默认开音效");
 
-    // 值没变就是空操作，不落盘。
     run.True(!settings.SetEnabled("music", true), "重复设置不算改动");
     run.True(!store.ContainsKey(AudioSettings.StorageKey), "没有改动就不落盘");
 
@@ -9318,12 +8966,10 @@ run.Case("音频：两个开关的读写口径，只有显式 false 才算关", 
     run.True(!settings.Effects);
     run.True(store.ContainsKey(AudioSettings.StorageKey), "改动后落盘");
 
-    // 重新读回来还是关着。
     var reloaded = new AudioSettings(key => store.GetValueOrDefault(key), (key, value) => store[key] = value);
     run.True(reloaded.Music, "音乐仍是开");
     run.True(!reloaded.Effects, "音效仍是关");
 
-    // 缺字段与坏 JSON 都按「开」处理（只有显式写的 false 才算关）。
     store[AudioSettings.StorageKey] = "{}";
     var empty = new AudioSettings(key => store.GetValueOrDefault(key), (key, value) => store[key] = value);
     run.True(empty.Music && empty.Effects, "缺字段按开");
@@ -9354,11 +9000,9 @@ run.Case("特效：真实 world.json 的 19 个剧情特效都能解析，且每
     {
         run.True(entry.Clips.Count > 0, $"{id} 没有片段");
 
-        // 剧情 location-effect 用的是 default 片段；缺它时要能退回第一个。
         var clip = entry.Clip();
         run.True(clip is not null, $"{id} 取不到片段");
 
-        // 层位只有两种：ground 与 above-characters（缺省按后者）。
         run.True(entry.Placement is null or "ground" or "above-characters",
             $"{id} 的层位不认识：{entry.Placement}");
 
@@ -9391,7 +9035,6 @@ run.Case("特效：层绘制方式的判断对得上特效配色基准", () =>
         Version = version, Frames = 1, FrameWidth = 1, FrameHeight = 1, FrameRate = 1, Layers = layers,
     };
 
-    // 四种直接混合方式都能画，且原样带回 blend。
     foreach (var blend in EffectColors.DirectBlends)
     {
         var layer = new EffectLayer { Key = "k", File = "f.png", Blend = blend };
@@ -9401,7 +9044,6 @@ run.Case("特效：层绘制方式的判断对得上特效配色基准", () =>
         run.Equal(blend, draw.Blend, $"{blend} 原样带回");
     }
 
-    // backdrop 层带回整条运算链；没有运算就抛错。
     var backdrop = new EffectLayer
     {
         Key = "k", File = "f.png", Blend = EffectBlends.Backdrop, Operations = ["multiply", "add"],
@@ -9415,7 +9057,6 @@ run.Case("特效：层绘制方式的判断对得上特效配色基准", () =>
     run.Throws(() => EffectColors.LayerDrawOf(empty), "backdrop 层没有可作用的运算");
     run.True(EffectColors.LayerProblem(Clip(1, empty), empty) is not null, "空运算链被判为问题");
 
-    // 契约版本不符、未知运算、未知绘制方式都要报出来。
     run.True(EffectColors.LayerProblem(Clip(2, backdrop), backdrop)?.Contains("契约版本") == true, "版本不符");
     var unknownOp = new EffectLayer { Key = "k", File = "f.png", Blend = EffectBlends.Add, Operations = ["voodoo"] };
     run.True(EffectColors.LayerProblem(Clip(1, unknownOp), unknownOp)?.Contains("颜色运算") == true, "未知运算");
@@ -9435,7 +9076,6 @@ run.Case("特效：角色定义解析出特效与头顶锚点", () =>
     var world = JsonSerializer.Deserialize<WorldIndex>(
         File.ReadAllText(Path.Combine(root, "content", "world.json")))!;
 
-    // 主角的 effectAnchor 是 (0,-4)、headAnchor 是 (0,-22)（内容里写死的那一组）。
     run.True(world.Actors.TryGetValue("kiyan", out var hero), "world.json 里有主角 kiyan");
     run.Equal(0f, hero!.EffectAnchor?.X, "特效锚点 x");
     run.Equal(-4f, hero.EffectAnchor?.Y, "特效锚点 y");
@@ -9501,7 +9141,6 @@ run.Case("派发：普攻按挥击帧与命中帧派发，after-strike 的挥击
         BasicAttack = attack,
     };
 
-    // 默认次序：挥击帧先放挥击，命中帧再结算接触。
     var plain = Attack("", 2, 5);
     dispatcher.Frame(Action(plain), 2, (id, hand) => port.Contact(id, hand));
     run.True(port.Effects.Contains("slash-effect"), "挥击帧放挥击特效");
@@ -9511,7 +9150,6 @@ run.Case("派发：普攻按挥击帧与命中帧派发，after-strike 的挥击
     dispatcher.Frame(Action(plain), 5, (id, hand) => port.Contact(id, hand));
     run.Equal("contact:enemy-1:main-hand", port.Contacts.FirstOrDefault(), "命中帧结算接触");
 
-    // after-strike：挥击要排在接触之后。
     port.Reset();
     var late = Attack("after-strike", 5, 5);
     dispatcher.Frame(Action(late), 5, (id, hand) => port.Log.Add($"contact:{id}:{hand}"));
@@ -9520,7 +9158,6 @@ run.Case("派发：普攻按挥击帧与命中帧派发，after-strike 的挥击
     run.True(contactIndex >= 0, "命中帧结算了接触");
     run.True(swingIndex > contactIndex, $"挥击排在接触之后（实际 contact={contactIndex}、swing={swingIndex}）");
 
-    // 不在挥击帧、也不在命中帧的那一帧什么都不做，只推动作帧。
     port.Reset();
     dispatcher.Frame(Action(plain), 0, (_, _) => port.Log.Add("contact"));
     run.Equal(0, port.Contacts.Count, "普通帧不结算");
@@ -9573,7 +9210,6 @@ run.Case("派发：投射物普攻走飞行，抵达后才结算接触", () =>
     var action = new CombatAction { Caster = caster, Target = target, Facing = "south", BasicAttack = attack };
     dispatcher.Frame(action, 3, (id, hand) => port.Contact(id, hand));
 
-    // 投射物普攻：命中帧只发飞行，接触要等飞行抵达（由 CombatRuntime 推进）。
     run.Equal(0, port.Contacts.Count, "抵达前不结算接触");
 
     // 把运行时推到飞行结束：飞行事件由 runtime 在推步时发出，抵达回调才结算。
@@ -9590,7 +9226,6 @@ run.Case("派发：投射物普攻走飞行，抵达后才结算接触", () =>
 
 run.Case("命中反馈：可见性、数字分组与冲击判定", () =>
 {
-    // 主角打敌人：看得见、数字走敌方组、普通命中放普通冲击、不震屏。
     var hit = new CombatHitFeedback(new HitResult(HitKind.Hit, 42), "weapon",
         Periodic: false, CasterControlled: true, TargetFriendly: false, TargetParty: false,
         InvolvesControlled: true);
@@ -9601,7 +9236,6 @@ run.Case("命中反馈：可见性、数字分组与冲击判定", () =>
     run.True(plan.Flash, "掉血要闪");
     run.False(plan.Shake, "非暴击不震屏");
 
-    // 落空：数字走 miss 组，冲击是落空特效。
     var miss = hit with { Hit = new HitResult(HitKind.Miss, 0) };
     var missPlan = CombatFeedback.Plan(miss);
     run.True(missPlan.Digits);
@@ -9609,24 +9243,20 @@ run.Case("命中反馈：可见性、数字分组与冲击判定", () =>
     run.Equal("miss", missPlan.Impact);
     run.False(missPlan.Flash, "落空不闪");
 
-    // 格挡算「有伤害但不是 hit」，冲击为空。
     var block = hit with { Hit = new HitResult(HitKind.ShieldBlock, 0) };
     var blockPlan = CombatFeedback.Plan(block);
     run.Equal(null, blockPlan.Impact, "格挡不放冲击");
     run.False(blockPlan.Digits, "零伤害不出数字");
 
-    // 暴击：主角出手才放暴击冲击并震屏。
     var critical = hit with { Hit = new HitResult(HitKind.Critical, 90) };
     var criticalPlan = CombatFeedback.Plan(critical);
     run.Equal("critical", criticalPlan.Impact);
     run.True(criticalPlan.Shake, "主角出手的暴击要震屏");
     run.Equal("enemyCritical", criticalPlan.DigitStyle, "暴击数字走敌方暴击组");
 
-    // 不是主角参与的暴击：不画暴击冲击，也不震屏。
     var npcCritical = critical with { CasterControlled = false, InvolvesControlled = false, TargetParty = false };
     run.Equal(null, CombatFeedback.Plan(npcCritical).Impact, "看不到的那一下不放暴击冲击");
 
-    // 我方被暴击：数字走我方暴击组，看得见（目标是我方）。
     var partyHit = new CombatHitFeedback(new HitResult(HitKind.Critical, 30), "weapon",
         Periodic: false, CasterControlled: false, TargetFriendly: true, TargetParty: true,
         InvolvesControlled: false);
@@ -9634,7 +9264,6 @@ run.Case("命中反馈：可见性、数字分组与冲击判定", () =>
     run.Equal("partyCritical", partyPlan.DigitStyle);
     run.True(partyPlan.Digits, "我方挨打要出数字");
 
-    // 持续伤害：有数字但不放冲击、不震屏。
     var periodic = critical with { Periodic = true };
     var periodicPlan = CombatFeedback.Plan(periodic);
     run.True(periodicPlan.Digits);
@@ -9664,7 +9293,6 @@ run.Case("命中反馈：素材选择按固定次序，关掉装饰也先抽一�
         Periodic: false, CasterControlled: true, TargetFriendly: false, TargetParty: false,
         InvolvesControlled: true);
 
-    // 暴击：冲击 + 光环（跟随）+ 爆闪（不跟随），次序就是登记的先后。
     var decorated = CombatFeedback.Select(critical, definition, () => 0.0);
     run.Equal(3, decorated.Impacts.Count, "暴击三处素材");
     run.Equal("impact-critical", decorated.Impacts[0].Name);
@@ -9690,23 +9318,19 @@ run.Case("命中反馈：素材选择按固定次序，关掉装饰也先抽一�
     run.Equal(1, plainBare.Impacts.Count, "关掉装饰只剩冲击");
     run.Equal(withDecorations, calls, "关掉装饰时随机消耗次数不变");
 
-    // 普通命中按池子抽一个。
     var normal = critical with { Hit = new HitResult(HitKind.Hit, 10) };
     var picked = CombatFeedback.Select(normal, definition, () => 0.99);
     run.Equal("impact-b", picked.Impacts[0].Name, "0.99 抽到池子最后一个");
     run.Equal("digit-enemy", picked.DigitEffect);
 
-    // 技能样式固定用技能冲击。
     var skill = normal with { Style = "skill" };
     run.Equal("impact-skill", CombatFeedback.Select(skill, definition, () => 0.0).Impacts[0].Name);
 
-    // 落空用落空特效与落空数字。
     var miss = normal with { Hit = new HitResult(HitKind.Miss, 0) };
     var missed = CombatFeedback.Select(miss, definition, () => 0.0);
     run.Equal("miss-ripple", missed.Impacts[0].Name);
     run.Equal("digit-miss", missed.DigitEffect);
 
-    // 全素材清单覆盖数字、冲击、光环、爆闪与落空（1+1+1+2+1+1+1+1+1 = 10 条）。
     run.Equal(10, definition.AllEffects().Count, "素材清单条数");
 });
 
@@ -9758,15 +9382,12 @@ run.Case("世界物件：objective 从剧本 place 命令进世界状态，并�
     run.Equal("quest-target-1", entity.Objective, "objective 进了世界状态");
     run.Equal("一块巨石", entity.Hint, "hint 也进了世界状态");
 
-    // 没有 objective 的摆放保持 null（商人判定要靠这条）。
     WorldCommands.Apply(Parse("""
         {"type":"world","command":{"kind":"place","entity":{
           "id":"story-object-2","map":"shadow-camp","actor":"merchant","x":0,"y":0}}}
     """), sink, skipped);
     run.Null(world.Entity("story-object-2")?.Objective, "没写 objective 就是 null");
 });
-
-// ── 召唤物受命 AI（召唤物怎么打、怎么算稳定种子） ──
 
 run.Case("稳定种子：同一身份串永远得出同一个值", () =>
 {
@@ -9797,7 +9418,6 @@ run.Case("战术观察：命中入册、主人目标与威胁、1800 毫秒过�
     run.Equal(1, tactics.Threats.Count);
     run.Equal(("wolf", "player"), (tactics.Threats[0].EnemyId, tactics.Threats[0].TargetId));
 
-    // 超过 1800 毫秒没有再接触就出册。
     awareness.Observe(now + 2000, []);
     run.Equal(0, awareness.Tactics("player", ["player"]).EngagedTargetIds.Count, "过期记录被清掉");
     run.False(awareness.InCombat(now + 2000));
@@ -9929,8 +9549,6 @@ run.Case("召唤物存档快照：静止恢复保留主人与冷却，短期记�
     run.Null(restored.CurrentTargetId());
 });
 
-// ── 队伍 AI（伙伴怎么行动，域层先行；伙伴进战斗的世界接线在下几轮） ──
-
 run.Case("反击档位：延迟档要挨满三下才转入战斗", () =>
 {
     run.False(PartyAi.CounterattackReady(CounterattackMode.Off, 5), "未启用永不反击");
@@ -9959,7 +9577,6 @@ run.Case("伙伴跟随：离队长远就走寻路，掉队太久让宿主收拢"
     for (var frame = 0; frame < 10; frame++) controller.Step();
     run.True(world.Followed > 0, "路径交到物理系统手上");
 
-    // 站着不动 1.5 秒（25 逻辑帧）就触发收拢；离队长 100px ≥ 48px 收拢距离。
     for (var frame = 0; frame < 30 && world.Regroups == 0; frame++) controller.Step();
     run.True(world.Regroups > 0, "长时间没有位移要让宿主收拢");
 });
@@ -10021,7 +9638,6 @@ run.Case("治疗师复活：上阵阵亡统一报价，收钱扶起来并交回�
     run.Equal(10 + 2 * (hero.Player.Level + member.Player.Level), quote.Cost, "基础费只收一次");
     run.Equal(2, quote.MemberIds.Count, "上阵的两个人都要算进去");
 
-    // 全队阵亡时治疗师不接活（提示请用复活圣文或回检查点）。
     run.Throws(() => PartyRevival.ReviveAtHealer(session), "全队阵亡");
 
     // 留一个活人：报价只剩主角那份；钱不够照样拒绝，而且不能把人叫起来。
@@ -10094,7 +9710,6 @@ run.Case("检查点：恢复不改掉记录本身，能反复回退到同一刻"
     var first = checkpoint.Restore(session)!.Value;
     run.Equal(80, session.Money, "回退到记录那一刻");
 
-    // 模拟玩法继续消耗，然后再死一次回退。
     session.SpendMoney(70);
     first.World.Location.X = 999f;
     var second = checkpoint.Restore(session)!.Value;
@@ -10130,7 +9745,6 @@ run.Case("会话事务：中途抛错整份回滚", () =>
 
 run.Case("伙伴落点：不叠在主角身上，整盒站在能走到的地方", () =>
 {
-    // 16 格宽的空地；主角站在中间，伙伴的碰撞盒与主角一样大。
     var grid = Grid([
         "................",
         "................",
@@ -10160,7 +9774,6 @@ run.Case("伙伴落点：不叠在主角身上，整盒站在能走到的地方"
 
 run.Case("伙伴落点：被墙围住的空地不算落点，换到走得到的那一侧", () =>
 {
-    // 中间一圈墙围出一块「看着最近、其实走不进去」的空地，外面只剩上下两条道。
     var grid = Grid([
         ".........",
         ".#######.",
@@ -10174,7 +9787,6 @@ run.Case("伙伴落点：被墙围住的空地不算落点，换到走得到的�
     var player = new FakeNavActor("player", box, new Vec2(40, 8), party: false);
     var nav = new NavigationWorld("test", grid, () => [player]);
 
-    // 围栏内（32..96 × 32..64）与玩家不连通，围栏外的空地连通。
     run.False(nav.TerrainRoute(player.Position, new Vec2(64, 48)), "围栏里的空地走不进去");
     run.True(nav.TerrainRoute(player.Position, new Vec2(40, 88)), "围栏下方是连通的");
 
@@ -10203,7 +9815,6 @@ run.Case("整组落位：剧情把人摆在主角身上时，主角挤到旁边�
     var npc = new FakeNavActor("npc", box, new Vec2(32, 64), party: false);
     var nav = new NavigationWorld("test", grid, () => [player, npc]);
 
-    // 剧情把 npc 摆到主角脚下，主角作为 displaceable 让位。
     var placements = new List<NavigationPlacement>
     {
         new(npc, new Vec2(128, 64)),
@@ -10246,7 +9857,6 @@ run.Case("整组落位：不在落位表里的现有角色一律让开，权威�
     run.Equal("bystander", evicted[0].Actor.Key, "让位的是没被登记的那个人");
     run.True(nav.CanPlace(NavigationShape.Of(box), evicted[0].Position, bystander), "让位后的点要站得住");
 
-    // 把让位应用到场上之后，权威落位才真正站得住（查询读的是实时位置）。
     bystander.Position = evicted[0].Position;
     run.True(nav.CanPlace(NavigationShape.Of(box), new Vec2(128, 64), placed), "权威落位保持在原地");
 });
@@ -10261,7 +9871,6 @@ run.Case("整组落位：位置没变的内容实体豁免，队伍单位不豁�
     ]);
 
     var box = new CollisionBox { X = -8, Y = -8, Width = 16, Height = 16 };
-    // 地图上 256×64；(-20, 64) 在边界外，地形不成立。
     var crate = new FakeNavActor("crate", box, new Vec2(-20, 64), party: false);
     var ally = new FakeNavActor("ally", box, new Vec2(-20, 64), party: true);
     var nav = new NavigationWorld("test", grid, () => [crate, ally]);
@@ -10282,14 +9891,12 @@ run.Case("增益着色：颜色矩阵按帧取色，叠加层保持 0→0", () =
         new BuffColor { Red = 0, Green = 50, Blue = 0 },
     };
 
-    // 普通层：颜色矩阵压暗对应通道，再把颜色值加回去（叠加语义）。
     var first = StatusColorRules.Matrix(colors, 0);
     run.Equal(1f - 100f / 255f, first[0], "红通道按颜色压暗");
     run.Equal(100f, first[4], "红的偏移就是颜色值");
     run.Equal(1f, first[6], "绿通道这一帧没被动过");
     run.Equal(0f, first[9], "绿的偏移这一帧是 0");
 
-    // 逻辑帧推进就换下一项颜色。
     var second = StatusColorRules.Matrix(colors, 1);
     run.Equal(1f, second[0], "第二帧红通道不压暗");
     run.Equal(50f, second[9], "第二帧换成绿的偏移");
@@ -10307,7 +9914,6 @@ run.Case("增益着色：颜色矩阵按帧取色，叠加层保持 0→0", () =
     run.Equal((1f - 100f / 255f) * 0.5f, flash[0], "闪白把系数减半");
     run.Equal(100f + 128f * (1f - 100f / 255f), flash[4], "闪白把偏移抬到一半灰");
 
-    // 没有颜色时是恒等矩阵。
     var identity = StatusColorRules.Matrix([], 0);
     run.Equal(1f, identity[0], "空颜色是恒等矩阵");
     run.Equal(0f, identity[4], "恒等矩阵没有偏移");
@@ -10353,11 +9959,9 @@ run.Case("对白逐字：24 毫秒出 2 个字，余数留到下一次", () =>
     var typed = new TypeProgress();
     typed.Reset();
 
-    // 不足一档不出字：23 毫秒还是 0。
     run.Equal(0, typed.Advance(23, 100), "23 毫秒还没到一档");
     run.Equal(0, typed.Revealed);
 
-    // 补 1 毫秒刚好满一档 → 2 个字，余数清干净。
     run.Equal(2, typed.Advance(1, 100), "满 24 毫秒出 2 个字");
     run.Equal(2, typed.Revealed);
 
@@ -10366,17 +9970,14 @@ run.Case("对白逐字：24 毫秒出 2 个字，余数留到下一次", () =>
     run.Equal(8, typed.Revealed);
     run.Equal(0, typed.Advance(11, 100), "余下 11 毫秒不够一档");
 
-    // 到顶就停，不越界。
     typed.Reset();
     run.Equal(4, typed.Advance(1000, 4), "总数封顶");
     run.Equal(4, typed.Revealed);
     run.Equal(0, typed.Advance(1000, 4), "到顶之后不再推进");
 
-    // 空句子不推进（避免除零式的死循环）。
     typed.Reset();
     run.Equal(0, typed.Advance(1000, 0), "空句子不出字");
 
-    // 补全：直接到结尾并清掉余数。
     typed.Reset();
     typed.Advance(23, 100);
     typed.Complete(100);
@@ -10398,10 +9999,8 @@ run.Case("剧情运行表：身份、序号、游标、状态与快照", () =>
     table.MoveTo("event-41", "second");
     run.Equal("second", table.Current?.Node, "游标跟着节点走");
 
-    // 等遭遇战：状态变成 waiting，事件既不是 running 也不算 completed。
     table.Waiting(true);
     run.Equal("waiting", table.StatusOf("event-41"));
-    // 等战斗期间被打断（Active 落下）：不算演完，事件不进已完成名单。
     table.Complete();
     run.Equal("waiting", table.StatusOf("event-41"), "等待中不结账");
 
@@ -10411,13 +10010,11 @@ run.Case("剧情运行表：身份、序号、游标、状态与快照", () =>
     run.Equal("completed", table.StatusOf("event-41"));
     run.Equal("event-41", string.Join(',', table.CompletedEvents));
 
-    // 同一条事件第二次起演：新的一条运行，序号加一，状态回到 running。
     table.Begin("event-41", "start", "event-41", "event-41");
     run.Equal("run-2", table.Current?.Id, "第二次是新的一条运行");
     run.Equal("event-41@2", table.Current?.Occurrence);
     run.Equal("running", table.StatusOf("event-41"), "还在演就是 running，不看已完成名单");
 
-    // 快照往返：序号、游标、状态、已完成名单都要一模一样。
     var snapshot = table.Capture();
     var restored = new StoryRunTable();
     restored.Restore(snapshot);
@@ -10426,7 +10023,6 @@ run.Case("剧情运行表：身份、序号、游标、状态与快照", () =>
     run.Equal("start", restored.Current?.Node, "游标跟着快照走");
     run.Equal("event-41", string.Join(',', restored.CompletedEvents));
 
-    // 坏快照要拒绝：重复标识、非法状态。
     run.Throws(() => restored.Restore(new StoryRunSnapshot
     {
         Runs = [new StoryRunEntry { Id = "run-1", Status = "running" },
@@ -10439,7 +10035,6 @@ run.Case("剧情运行表：身份、序号、游标、状态与快照", () =>
         Sequence = 1,
     }), "剧情运行状态无效");
 
-    // 空快照回到「还没跑过任何剧情」。
     restored.Restore(null);
     run.Equal(0, restored.Sequence);
     run.Equal("idle", restored.StatusOf("event-41"));
@@ -10466,7 +10061,6 @@ run.Case("剧情游标随存档往返：读档从那个节点接着演", () =>
     run.Equal("second", game.Session.StoryCursor?.Node, "节点进了存档");
     run.Equal("event-41:second:battle", game.Session.StoryCursor?.EncounterId, "挂着的遭遇也进了存档");
 
-    // 灌回另一个会话：游标能被场景取走，而且只取一次。
     var (freshHero, freshParty) = ReadParty(root, "dark-knight");
     var fresh = new Session
     {
@@ -10476,7 +10070,6 @@ run.Case("剧情游标随存档往返：读档从那个节点接着演", () =>
     run.Equal("event-41", fresh.ConsumePendingStoryCursor()?.EventId, "读档后取得到游标");
     run.Null(fresh.ConsumePendingStoryCursor(), "续播只发生一次");
 
-    // 39 版旧档没有这一项：升级到当前格式后按「没有演到一半」处理。
     var legacy = JsonNode.Parse(json)!.AsObject();
     legacy["format"] = 39;
     legacy["session"]!.AsObject().Remove("storyCursor");
@@ -10488,7 +10081,6 @@ run.Case("剧情游标随存档往返：读档从那个节点接着演", () =>
 
 run.Case("移动速度折算：水面减半、属性缩放、只在末尾取整", () =>
 {
-    // 主角基准速度 = 每逻辑帧 8 像素，折算成每秒：8 * 1000 / 60 = 133.33
     const double playerSpeed = 8.0 * 1000.0 / 60.0;
 
     run.Equal(133f, MovementSpeedRule.Apply(playerSpeed, 1, 1000, false), "岸上按基准速度");
@@ -10496,7 +10088,6 @@ run.Case("移动速度折算：水面减半、属性缩放、只在末尾取整"
     run.Equal(33f, MovementSpeedRule.Apply(playerSpeed, 1, 500, true), "属性减半再踩水");
     run.Equal(266f, MovementSpeedRule.Apply(playerSpeed, 2, 1000, false), "GM 倍率直接相乘");
 
-    // 中途取整会丢掉半个像素：7.5 × 2 只能得 15，先截断成 7 再乘就只有 14。
     run.Equal(15f, MovementSpeedRule.Apply(7.5, 1, 2000, false), "只在末尾向零截断一次");
     run.Equal(0f, MovementSpeedRule.Apply(playerSpeed, 1, -100, false), "负倍率夹到 0");
     run.Equal(0f, MovementSpeedRule.Apply(0, 1, 1000, true), "零基准仍是零");
@@ -10538,7 +10129,6 @@ run.Case("读档战斗校验：脏档拒绝，正常档静止化", () =>
 
     var catalog = new HashSet<string> { "enemy-sewer-rat-1" };
 
-    // ① 正常档：校验通过，静止化把「在追、在打」压回待机。
     var state = Build();
     CombatSnapshotValidation.Validate(state, catalog, []);
     CombatSnapshotValidation.Stationaryize(state);
@@ -10553,7 +10143,6 @@ run.Case("读档战斗校验：脏档拒绝，正常档静止化", () =>
     run.Equal(0.0, ai.Accumulator, "累加器清零");
     run.Equal("idle", ai.Combat?.State, "战斗子状态回 idle");
     run.Null(ai.Combat?.TargetId, "战斗子状态目标清空");
-    // 跨读档有意义的记忆要留住：时钟、闲置计时、每场一次的账。
     run.Equal(100L, ai.Clock, "时钟保留");
     run.Equal(2L, ai.IdleElapsed, "闲置计时保留");
     run.Equal(1, ai.SpentOnce?.Count ?? 0, "每场一次的记录保留");
@@ -10564,7 +10153,6 @@ run.Case("读档战斗校验：脏档拒绝，正常档静止化", () =>
     run.Null(partyAi.DestinationTarget, "伙伴目标清空");
     run.Equal(0.0, partyAi.Accumulator, "伙伴累加器清零");
 
-    // ② 脏档逐条拒绝。
     void Rejects(Action<WorldSnapshotState> corrupt, string label)
     {
         var broken = Build();
@@ -10583,7 +10171,6 @@ run.Case("读档战斗校验：脏档拒绝，正常档静止化", () =>
     Rejects(broken => broken.Enemies[0].SummonedBy = "enemy-1", "主人指向自己被拒");
     Rejects(broken => broken.Enemies[0].SummonedBy = "ghost-9", "主人不在场上被拒");
 
-    // 召唤链成环：A 的主人 B，B 的主人 A。
     Rejects(broken =>
     {
         broken.Enemies[0].SummonedBy = "enemy-2";
@@ -10602,8 +10189,6 @@ run.Case("读档战斗校验：脏档拒绝，正常档静止化", () =>
     catch (InvalidOperationException) { friendlyKindRejected = true; }
     run.True(friendlyKindRejected, "上阵成员名下的召唤物挂敌方行为被拒");
 
-    // ③ 行为状态：状态名、计时数值、友方召唤的身份三类都要校。
-    // 行为状态是 init-only 的类，改一项要整份重建（域里没有 with）。
     EnemyControllerState Variant(EnemyControllerState source, string? state = null,
         double? accumulator = null, long? clock = null) => new()
     {
@@ -10709,7 +10294,6 @@ run.Case("内容形状校验：世界与地图的字段名、尺幅与标识", (
     WorldShape.ValidateWorld(World());
     WorldShape.ValidateMap(Map(), "m1");
 
-    // 缺字段、字段名敲错、类型不对：三种最常见的坏法都要报在具体路径上。
     run.Throws(() =>
     {
         var world = World();
@@ -10737,7 +10321,6 @@ run.Case("内容形状校验：世界与地图的字段名、尺幅与标识", (
         WorldShape.ValidateWorld(world);
     }, "需要 ordinary/improved", "宝箱档位非法");
 
-    // parseMap 的数值口径：格数、尺寸、水格、标识与站位。
     run.Throws(() =>
     {
         var map = Map();
@@ -10799,7 +10382,6 @@ run.Case("内容形状校验：真实内容的世界与地图全部通过", () =
     var world = JsonNode.Parse(File.ReadAllText(Path.Combine(root, "content", "world.json")))!;
     WorldShape.ValidateWorld(world);
 
-    // 416 张全量由 --validatecontent 覆盖（耗时都在那里）；这里抽前 20 张守导出格式没漂。
     var maps = world["maps"]!.AsArray();
     foreach (var entry in maps.Take(20))
     {
@@ -10817,13 +10399,11 @@ run.Case("内容形状校验：物品、商店、伙伴与职业表的坏档能�
     JsonNode Load(string name) => JsonNode.Parse(
         File.ReadAllText(Path.Combine(root, "content", name)))!;
 
-    // 真实内容先过一遍形状：这四份文件由导出器生成，形状漂了这里先炸。
     CatalogShape.ValidateItems(Load("items.json"));
     CatalogShape.ValidateShopCatalog(Load("shops.json"));
     CatalogShape.ValidateCompanionCatalog(Load("companions.json"));
     CatalogShape.ValidateStoryClassCatalog(Load("story-classes.json"));
 
-    // 物品：缺必填字段、枚举写错、字段名敲错——三种都报在「物品 id + 字段」上。
     var items = Load("items.json");
     var entry = ((JsonObject)items["items"]!).First();
     var itemId = entry.Key;
@@ -10838,7 +10418,6 @@ run.Case("内容形状校验：物品、商店、伙伴与职业表的坏档能�
     ((JsonObject)((JsonObject)items["items"]!).First().Value!)["stackabel"] = true;
     run.Throws(() => CatalogShape.ValidateItems(items), "未定义字段", "物品字段名敲错");
 
-    // 商店：少了店、价格倍率写成 0。
     var shops = Load("shops.json");
     var shopEntries = (JsonObject)shops["shops"]!;
     shopEntries.Remove(shopEntries.First().Key);
@@ -10848,13 +10427,11 @@ run.Case("内容形状校验：物品、商店、伙伴与职业表的坏档能�
     ((JsonObject)((JsonObject)shops["shops"]!).First().Value!)["priceRatePercent"] = 0;
     run.Throws(() => CatalogShape.ValidateShopCatalog(shops), "必须是正整数", "价格倍率写成 0");
 
-    // 伙伴：定义键与 id 不一致（剧情入队按 id 找人，错了就找不到）。
     var companions = Load("companions.json");
     var firstCompanion = ((JsonObject)companions["definitions"]!).First();
     ((JsonObject)firstCompanion.Value!)["id"] = "someone-else";
     run.Throws(() => CatalogShape.ValidateCompanionCatalog(companions), "伙伴标识不一致", "伙伴 id 不一致");
 
-    // 职业表：主角缺头部锚点（头顶血蓝条要挂它）。
     var classes = Load("story-classes.json");
     ((JsonObject)((JsonArray)classes["classes"]!)[0]!["playerActor"]!).Remove("headAnchor");
     run.Throws(() => CatalogShape.ValidateStoryClassCatalog(classes), "头顶状态条需要人物头部锚点", "缺头部锚点");
@@ -10868,14 +10445,12 @@ run.Case("内容形状校验：数值表与界面目录的坏档也能报出来"
     JsonNode Load(string name) => JsonNode.Parse(
         File.ReadAllText(Path.Combine(root, "content", name)))!;
 
-    // 真实内容先过形状与布局断言。
     UiShape.ValidateCharacterStats(Load("character-stats.json"));
     UiShape.ValidateStatusHud(Load("status-hud.json"));
     UiShape.ValidateControlSkin(Load("control-skin.json"));
     UiShape.ValidateStoryInterface(Load("story-interface.json"));
     UiShape.ValidateMenuPanels(Load("menu-panels.json"));
 
-    // 数值表：经验表长度与「只有满级可以为空」。
     var stats = Load("character-stats.json");
     ((JsonArray)stats["experience"]!).RemoveAt(0);
     run.Throws(() => UiShape.ValidateCharacterStats(stats), "经验表必须覆盖全部等级", "经验表少一级");
@@ -10885,7 +10460,6 @@ run.Case("内容形状校验：数值表与界面目录的坏档也能报出来"
     levels[0] = null;
     run.Throws(() => UiShape.ValidateCharacterStats(stats), "仅满级可以没有下一级经验", "非满级缺经验值");
 
-    // 状态皮肤：素材分段、等级色降序、血条不出面板。
     var hud = Load("status-hud.json");
     ((JsonObject)hud["assets"]!).Remove("player-shadow");
     run.Throws(() => UiShape.ValidateStatusHud(hud), "状态素材缺失 player-shadow", "状态素材缺项");
@@ -10899,7 +10473,6 @@ run.Case("内容形状校验：数值表与界面目录的坏档也能报出来"
     ((JsonObject)hud["target"]!["gauge"]!)["x"] = 400;
     run.Throws(() => UiShape.ValidateStatusHud(hud), "血条超出面板", "血条越界");
 
-    // 菜单：装备槽少一个、技能位超出 3×6。
     var menu = Load("menu-panels.json");
     ((JsonArray)menu["equipmentSlots"]!).RemoveAt(0);
     run.Throws(() => UiShape.ValidateMenuPanels(menu), "需要十个独立装备槽", "装备槽少一个");
@@ -10908,12 +10481,10 @@ run.Case("内容形状校验：数值表与界面目录的坏档也能报出来"
     ((JsonObject)((JsonArray)menu["skillPositions"]!)[0]!)["column"] = 3;
     run.Throws(() => UiShape.ValidateMenuPanels(menu), "技能位置超出排列范围", "技能位越界");
 
-    // 操作皮肤：少一个部件。
     var skin = Load("control-skin.json");
     ((JsonObject)skin).Remove("stick-base");
     run.Throws(() => UiShape.ValidateControlSkin(skin), "操作素材缺失 stick-base", "操作素材缺项");
 
-    // 初始面板：当前值超过上限。
     var face = Load("story-interface.json");
     ((JsonObject)face["player"]!)["health"] = 99999;
     run.Throws(() => UiShape.ValidateStoryInterface(face), "当前状态超过上限", "初始血量超过上限");
@@ -10927,11 +10498,9 @@ run.Case("内容形状校验：战斗与换装的坏档能报在具体路径上"
     JsonNode Load(string name) => JsonNode.Parse(
         File.ReadAllText(Path.Combine(root, "content", name)))!;
 
-    // 真实内容先过一遍形状：这两份是剩余目录里最大的，导出器形状漂了这里先炸。
     BattleShape.ValidateBattle(Load("battle.json"));
     WardrobeShape.ValidateWardrobe(Load("wardrobe.json"));
 
-    // 战斗：普攻缺字段、技能分类非法、动作字段敲错、增益帧计时对不上。
     var battle = Load("battle.json");
     var attackId = ((JsonObject)battle["basicAttacks"]!).First().Key;
     ((JsonObject)((JsonObject)battle["basicAttacks"]!)[attackId]!).Remove("cycleFrames");
@@ -10962,7 +10531,6 @@ run.Case("内容形状校验：战斗与换装的坏档能报在具体路径上"
         break;
     }
 
-    // 战斗：怪物等级越界、反馈数字动画缺一档。
     battle = Load("battle.json");
     ((JsonObject)((JsonArray)battle["enemies"]!)[0]!)["level"] = 200;
     run.Throws(() => BattleShape.ValidateBattle(battle), "怪物等级上限为 107", "怪物等级越界");
@@ -10972,7 +10540,6 @@ run.Case("内容形状校验：战斗与换装的坏档能报在具体路径上"
     ((JsonObject)battle["attackEffects"]!).Remove(digitName);
     run.Throws(() => BattleShape.ValidateBattle(battle), $"feedback.{digitName}", "反馈素材缺失");
 
-    // 换装：部件纹理写错、普攻规则缺失、双持出手顺序颠倒、部件透明度越界。
     var wardrobe = Load("wardrobe.json");
     ((JsonObject)((JsonObject)wardrobe["sprites"]!).First().Value!)["texture"] = "wardrobe-parts-9";
     run.Throws(() => WardrobeShape.ValidateWardrobe(wardrobe), "部件纹理不存在", "部件纹理写错");
@@ -10997,7 +10564,6 @@ run.Case("内容形状校验：战斗与换装的坏档能报在具体路径上"
 
 run.Case("数值收尾：空职业表不可穿、名字按数字排、整理保持同序、保底档校验", () =>
 {
-    // ① 空 classes 的装备谁都穿不了（没有「空表全员」这个例外）。
     var catalog = CatalogOf(
         ("plain", Def("素剑", "equipment", "main-hand", stackable: false, classes: [])),
         ("knight", Def("骑士剑", "equipment", "main-hand", stackable: false)));
@@ -11009,7 +10575,6 @@ run.Case("数值收尾：空职业表不可穿、名字按数字排、整理保�
     run.True(bag.EquipProblem(plain, "main-hand") is not null, "空职业表不可穿");
     run.Null(bag.EquipProblem(knight, "main-hand"), "写了职业就能穿");
 
-    // ② 名字里的数字按数值比：「封印石2」在「封印石10」前面。
     var items = new ItemCatalog
     {
         Items = new Dictionary<string, ItemDefinition>
@@ -11023,7 +10588,6 @@ run.Case("数值收尾：空职业表不可穿、名字按数字排、整理保�
         new Dictionary<string, int> { ["stone-10"] = 1, ["stone-2"] = 1, ["amulet"] = 1 }, items.Items);
     run.Equal("stone-2,stone-10,amulet", string.Join(",", ordered), "数字感知排序");
 
-    // ③ 整理是稳定排序：二十件同名装备（rank 全相等）保持原格位次序。
     var stack = CatalogOf(("gem", Def("同石", "material")));
     var gemBag = new Bag(() => { }, stack, "dark-knight");
     gemBag.Add("gem", 1);
@@ -11033,7 +10597,6 @@ run.Case("数值收尾：空职业表不可穿、名字按数字排、整理保�
     run.Equal(string.Join(",", before),
         string.Join(",", gemBag.AllCells.Select(cell => cell?.Id ?? string.Empty)), "同 rank 保持原序");
 
-    // ④ 保底档：版本错与负计数都要拒；旧档缺版本（反序列化成 0）按 1 接受。
     var pity = new LootPity();
     pity.RestoreState(pity.CaptureState());
     run.Throws(() => pity.RestoreState(new LootPity.LootPityState(2, [], [], [])),
@@ -11087,10 +10650,8 @@ run.Case("内容形状校验：剧情目录的坏档与坏图能报在具体路�
     JsonNode Load() => JsonNode.Parse(
         File.ReadAllText(Path.Combine(root, "content", "campaign.json")))!;
 
-    // 真实内容先过一遍：形状 + 结构断言 + 节点图校验。
     CampaignShape.ValidateCampaign(Load());
 
-    // 任务缺必填字段、提示指向不存在的任务。
     var campaign = Load();
     var quest = (JsonObject)((JsonArray)campaign["quests"]!)[0]!;
     quest.Remove("progressText");
@@ -11109,7 +10670,6 @@ run.Case("内容形状校验：剧情目录的坏档与坏图能报在具体路�
         CampaignShape.ValidateCampaign(campaign);
     }, "提示任务不存在", "提示任务不存在");
 
-    // 演出动作类型写错、并行动作重复控制同一个人。
     campaign = Load();
     run.Throws(() =>
     {
@@ -11132,7 +10692,6 @@ run.Case("内容形状校验：剧情目录的坏档与坏图能报在具体路�
         CampaignShape.ValidateCampaign(campaign);
     }, "并行动作重复控制同一个人物或镜头", "并行动作重复控制");
 
-    // 命令引用不存在的任务。
     campaign = Load();
     run.Throws(() =>
     {
@@ -11145,7 +10704,6 @@ run.Case("内容形状校验：剧情目录的坏档与坏图能报在具体路�
         CampaignShape.ValidateCampaign(campaign);
     }, "命令任务不存在 no-such-quest", "命令任务不存在");
 
-    // 节点图：节点重复、入口缺失、分支出口指向不存在的选项值。
     campaign = Load();
     run.Throws(() =>
     {
@@ -11291,7 +10849,6 @@ run.Case("内容关系校验：真实内容全部通过，改坏一处能报出�
     run.True(Break(() => ContentValidation.ValidateCharacterStats(missingStats, items, skills)).Contains("职业缺失"),
         "数值表缺职业会被拒");
 
-    // ②b 后三条各自的改坏一处。
     var goalItem = campaign.Quests.SelectMany(quest => quest.Goals)
         .FirstOrDefault(goal => goal.Kind is "item" or "recruit");
     if (goalItem is not null)
@@ -11357,7 +10914,6 @@ run.Case("内容关系校验：真实内容全部通过，改坏一处能报出�
             .Contains("缺少装备外观"),
         $"拿掉 {equipped.Key} 的外观会被拒");
 
-    // ③ 音频：地图少了音频条目（映射数量对得上，但那张图没有）。
     var lostMap = world.Maps[0].Id;
     var noMapAudio = new AudioCatalog
     {
@@ -11377,7 +10933,6 @@ run.Case("内容关系校验：真实内容全部通过，改坏一处能报出�
             .Contains("地图音频缺失"),
         $"拿掉 {lostMap} 的音频会被拒");
 
-    // ④ 音频：武器反馈用到的音效被删掉。
     var weaponKind = audio.Combat.Weapons.Keys.First(kind => kind != "unarmed");
     var lostSound = audio.Combat.Weapons[weaponKind].Normal[0].Sound;
     var noWeaponCue = new AudioCatalog
@@ -11397,7 +10952,6 @@ run.Case("内容关系校验：真实内容全部通过，改坏一处能报出�
             .Contains("武器反馈音效缺失"),
         $"删掉武器音效 {lostSound} 会被拒");
 
-    // ①d 地图与剧情引用：真实内容全过（416 张图，逐张现读）。
     MapDefinition LoadMapFile(string id)
     {
         var entry = world.Maps.First(map => map.Id == id);
@@ -11410,7 +10964,6 @@ run.Case("内容关系校验：真实内容全部通过，改坏一处能报出�
     catch (InvalidDataException error) { failed = error.Message; }
     run.Equal(string.Empty, failed, "真实内容通过地图与剧情引用校验");
 
-    // ② 逐条改坏：出口指向不存在的地图、摆放引用了不存在的人物、刷怪点标识撞车。
     string BreakMap(string targetId, Action<MapDefinition> mutate) => Break(() => ContentValidation.ValidateMaps(
         world,
         id =>
@@ -11434,7 +10987,6 @@ run.Case("内容关系校验：真实内容全部通过，改坏一处能报出�
     var duplicated = BreakMap(spawnMap, map => map.EnemySpawns[1].Id = map.EnemySpawns[0].Id);
     run.True(duplicated.Contains("敌人出生点标识重复"), $"刷怪点标识重复会被拒（{duplicated}）");
 
-    // ①e 任务／事件地点：只校验落在真实地图内。
     CampaignContent WithPlace(string json) => new()
     {
         Quests =
@@ -11488,7 +11040,6 @@ run.Case("剧情引用与演出校验：真实内容全过，改坏一处能报�
         catch (InvalidDataException error) { return error.Message; }
     }
 
-    // ① 真实内容：剧情提到的每张图都要读进来，再走一遍 693 段剧本。
     var storyMaps = new Dictionary<string, MapDefinition>();
     foreach (var id in StoryValidation.ReferenceMaps(campaign)) storyMaps[id] = LoadMap(id);
 
@@ -11498,11 +11049,9 @@ run.Case("剧情引用与演出校验：真实内容全过，改坏一处能报�
     StoryPerformanceValidation.StoryPerformanceReport? walked = null;
     run.Equal(string.Empty, Fail(() => walked = StoryPerformanceValidation.Validate(campaign, world, audio, storyMaps)),
         "真实内容通过演出校验（含落位与走位）");
-    // 规模兜底：走查退化成「什么都没走」时，上面的「通过」就没有意义。
     run.True(walked is { Nodes: >= 3000, Stages: >= 700, Walks: >= 900 },
         $"走查规模：节点 {walked?.Nodes}、舞台 {walked?.Stages}、走位 {walked?.Walks}");
 
-    // ② 小剧本：只保留一条演出项，逐条改坏。
     var map = storyMaps["shadow-camp"];
     JsonElement Item(string json) => JsonDocument.Parse(json).RootElement.Clone();
 
@@ -11533,10 +11082,8 @@ run.Case("剧情引用与演出校验：真实内容全过，改坏一处能报�
         },
     };
 
-    // 小剧本只引用这一张图：拿全量清单会把别的图上的任务物品算进来。
     var miniMaps = new Dictionary<string, MapDefinition> { ["shadow-camp"] = map };
 
-    // 演出：对白人物、音效、登场顺序、走位可达。
     run.True(Fail(() => StoryPerformanceValidation.Validate(
                 Mini([Item("""{"type":"dialogue","actor":"ghost-actor","text":"喂"}""")]), world, audio, miniMaps))
             .Contains("对白人物缺失 ghost-actor"),
@@ -11552,7 +11099,6 @@ run.Case("剧情引用与演出校验：真实内容全过，改坏一处能报�
             .Contains("人物未出场 ghost"),
         "还没登台就走位会被拒");
 
-    // 走到阻挡格里：地形本身站不住，寻路直接没有解。
     var blockedIndex = Array.IndexOf(map.Blocked, true);
     var blockedX = blockedIndex % map.Columns * map.TileSize + 8f;
     var blockedY = blockedIndex / map.Columns * map.TileSize + 8f;
@@ -11568,7 +11114,6 @@ run.Case("剧情引用与演出校验：真实内容全过，改坏一处能报�
             .Contains("地图缺失 ghost-map"),
         "舞台指向不存在的地图会被拒");
 
-    // 引用：主角、坐标、以及「剧情提到但没加载」的图。
     var ghostHero = Fail(() => StoryValidation.ValidateReferences(
         Mini([stage], startActor: "ghost-actor"), world, battle, miniMaps, items));
     run.True(ghostHero.Contains("主角不存在 ghost-actor"), $"主角不存在会被拒（{ghostHero}）");
@@ -11582,7 +11127,6 @@ run.Case("剧情引用与演出校验：真实内容全过，改坏一处能报�
             .Contains("地图不存在"),
         "剧情图没加载会被拒");
 
-    // 舞台图会进「剧情引用地图」：少加载一张就该报出来，而不是静默跳过。
     var staged = Mini([stage]);
     run.True(StoryValidation.ReferenceMaps(staged).Contains("shadow-camp"), "舞台地图进剧情引用清单");
 });
@@ -11599,7 +11143,6 @@ run.Case("技能音效取舍：自带音效的事件不再叠一次", () =>
 
     ActionDispatchDefinition Dispatch() => new() { BreaksStealth = false };
 
-    // false = 由技能音效出声（SkillSounded 会播）；true = 事件自己出声，别再叠一次。
     run.False(SkillSoundRules.PlaysOwnSound(Action()), "没有事件时由技能音效出声");
     run.False(SkillSoundRules.PlaysOwnSound(Action(new FeedbackEvent { Frame = 5 })),
         "feedback 不带 sound 不挡技能音效");
@@ -11617,7 +11160,6 @@ run.Case("技能音效取舍：自带音效的事件不再叠一次", () =>
     })), "summon 带 dispatch 自带出声");
     run.False(SkillSoundRules.PlaysOwnSound(Action(new UnitsEvent { Frame = 3 })),
         "units 没有 dispatch 不挡技能音效");
-    // 这一条不看 dispatch 里有没有写 sound：有 dispatch 就认为它会出声。
     run.True(SkillSoundRules.PlaysOwnSound(Action(new UnitsEvent
     {
         Frame = 3, Dispatch = new ActionDispatchDefinition { BreaksStealth = false, Sound = null },
@@ -11626,29 +11168,23 @@ run.Case("技能音效取舍：自带音效的事件不再叠一次", () =>
 
 run.Case("对白分页：控制码零宽、按可见字切页、换行由分页承担", () =>
 {
-    // 每个字符 10 像素——只用来验分页规则，不涉及字体。
     float Measure(string text) => text.Length * 10f;
 
-    // ① 控制码零宽：不进可见文本，也不占原文下标。
     var (visible, offsets) = DialoguePager.VisibleIndex("$A红字$B普通");
     run.Equal("红字普通", visible, "控制码不进可见文本");
     run.Equal(2, offsets[0], "首字在原文里的下标跳过 $A");
     run.Equal(8, offsets[^1], "末尾多一项指向原文长度");
 
-    // ② 显式换行不算一个可打字字符（打字机不在换行处停一拍）。
     run.Equal("一二", DialoguePager.TypedIndex("一&N二").Text, "换行不计入逐字进度");
     run.Equal(2, DialoguePager.TypedLength("一&N二"), "逐字长度只数可见字符");
 
-    // ③ 折行按给定宽度。
     var lines = DialoguePager.WrapText("一二三", 25f, Measure);
     run.Equal("一二|三", string.Join("|", lines), "2.5 个字宽只放得下两个字");
 
-    // ④ 按行数切页。
     var pages = DialoguePager.Pages("一二三四五六七", 30f, 1, Measure);
     run.Equal("一二三|四五六|七", string.Join("|", pages.Select(page => page.Text)),
         "三字一行、一行一页");
 
-    // ⑤ 页尾落在换行上时，那个换行由分页承担，不进本页文本。
     var broken = DialoguePager.Pages("一二&N三四", 30f, 1, Measure);
     run.Equal("一二|三四", string.Join("|", broken.Select(page => page.Text)),
         "显式换行断页，符号本身不留在页面里");
@@ -11660,10 +11196,8 @@ run.Case("对白分页：控制码零宽、按可见字切页、换行由分页�
     run.Equal("$A一二三$B|四", string.Join("|", coded.Select(page => page.Text)),
         "页首控制码跟着这一页，页尾色段结束码留在前页");
 
-    // ⑦ 空句也给一页，免得界面层要单独处理。
     run.Equal(1, DialoguePager.Pages("", 30f, 3, Measure).Count, "空句仍给一页");
 
-    // ⑧ 逐字进度换算成控件的可见字数：换行会算一格，要提前放出来。
     var map = DialoguePager.TypedToVisibleMap("一二&N三四");
     run.Equal(5, map.Length, "映射长度 = 可打字字符数 + 1");
     run.Equal(3, map[2], "打完两个字时，那个换行已经显示出来了");
@@ -11672,27 +11206,23 @@ run.Case("对白分页：控制码零宽、按可见字切页、换行由分页�
 
 run.Case("状态图标：左下起往左排、最后 30 帧每 4 帧闪一次，皮肤段能解析", () =>
 {
-    // ① 位置：第一枚左边缘在面板左缘左侧半个图标宽，之后每枚往左一个间距。
     var (x0, y0) = BuffIconRules.Position(24f, 27f, 48f, 0);
     run.Equal(-12f, x0, "第一枚骑在面板左缘上");
     run.Equal(24f, y0, "下边缘齐面板底边");
     run.Equal(-39f, BuffIconRules.Position(24f, 27f, 48f, 1).X, "第二枚再往左 27");
     run.Equal(-66f, BuffIconRules.Position(24f, 27f, 48f, 2).X, "第三枚继续往左");
 
-    // ② 剩余帧数：按逻辑帧向上取整、不为负。
     run.Equal(0.0, BuffIconRules.RemainingFrames(0, 60), "到点算 0 帧");
     run.Equal(1.0, BuffIconRules.RemainingFrames(60, 60), "一整帧");
     run.Equal(2.0, BuffIconRules.RemainingFrames(61, 60), "多一点也要算一帧");
     run.Equal(0.0, BuffIconRules.RemainingFrames(-100, 60), "负数按 0");
 
-    // ③ 闪烁：超过 30 帧不闪；进入窗口后每 4 帧一个周期，奇数周期隐藏。
     run.True(!BuffIconRules.Blinking(31, 4), "还剩 31 帧不闪");
     run.True(!BuffIconRules.Blinking(30, 0), "窗口内第一个周期不隐藏");
     run.True(BuffIconRules.Blinking(30, 4), "第二个周期隐藏");
     run.True(!BuffIconRules.Blinking(30, 8), "第三个周期又不隐藏");
     run.True(BuffIconRules.Blinking(10, 12), "第四周期隐藏");
 
-    // ④ 真实内容：24 边长、27 间距、35 个图标。
     var root = FindContentRoot();
     if (root is null) return;
 
@@ -11706,39 +11236,32 @@ run.Case("状态图标：左下起往左排、最后 30 帧每 4 帧闪一次，
 
 run.Case("地名条底衬：贴着文字收窄、下限 120 上限 480、名条里居中", () =>
 {
-    // ① 宽度 = 文字宽 + 两侧留白，夹在 [120, 480]。
     run.Equal(158f, NameBannerRules.BackdropWidth(126f), "七字地名 126 宽 → 158");
     run.Equal(120f, NameBannerRules.BackdropWidth(0f), "没字也留一条最短的");
     run.Equal(120f, NameBannerRules.BackdropWidth(40f), "两三个字也顶到下限");
     run.Equal(480f, NameBannerRules.BackdropWidth(448f), "刚好到上限");
     run.Equal(480f, NameBannerRules.BackdropWidth(2000f), "超长名字不再加宽");
 
-    // ② 居中：名条 480 宽，左边缘 = (480 − 底衬宽) / 2。
     run.Equal(161f, NameBannerRules.BackdropLeft(126f), "158 宽的底衬居中在 161");
     run.Equal(0f, NameBannerRules.BackdropLeft(2000f), "顶到上限时贴齐左缘");
     run.Equal(180f, NameBannerRules.BackdropLeft(0f), "最短的底衬也居中");
 
-    // ③ 高度比名条矮一截（28 对 34），在名条里垂直居中。
     run.Equal(3f, NameBannerRules.BackdropTop(34f), "28 高在 34 高的名条里上边距 3");
 });
 
 run.Case("选项面板：底边 620、顶边 20，装不下时从列表里扣，居中也不越界", () =>
 {
-    // ① 高度装得下就按内容，装不下就顶到 600（620 − 20）。
     run.Equal(300f, ChoiceGeometry.PanelHeight(300f), "短面板按内容");
     run.Equal(600f, ChoiceGeometry.PanelHeight(600f), "刚好到上限");
     run.Equal(600f, ChoiceGeometry.PanelHeight(900f), "超长也压到上限");
 
-    // ② 底边固定，顶边往上长。
     run.Equal(320f, ChoiceGeometry.Top(300f), "300 高的面板顶边在 320");
     run.Equal(20f, ChoiceGeometry.Top(900f), "顶到上限时顶边就是 20");
 
-    // ③ 列表视口：放得下全放，放不下吃剩余空间，最少一行。
     run.Equal(272f, ChoiceGeometry.ListViewport(400f, 272f, 34f), "八行放得下就全放");
     run.Equal(120f, ChoiceGeometry.ListViewport(120f, 272f, 34f), "剩余空间不够就吃剩余");
     run.Equal(34f, ChoiceGeometry.ListViewport(5f, 272f, 34f), "至少留一行");
 
-    // ④ 居中摆放也夹在 [20, 620 − 高] 之间：面板从不跑出画面。
     run.Equal(170f, ChoiceGeometry.CenteredTop(300f, 640f), "300 高居中在 170");
     run.Equal(20f, ChoiceGeometry.CenteredTop(900f, 640f), "超高时顶边被夹到 20");
     run.Equal(20f, ChoiceGeometry.CenteredTop(640f, 640f), "正好满高时也从 20 起");
@@ -11746,16 +11269,13 @@ run.Case("选项面板：底边 620、顶边 20，装不下时从列表里扣，
 
 run.Case("屏幕即时提示：1.8 秒、三成屏高居中、末四帧按台阶淡出", () =>
 {
-    // ① 寿命 30 个逻辑帧（每帧 60 毫秒）。
     run.Equal(1800, InstantMessages.DurationMs, "30 帧 × 60 毫秒");
 
-    // ② 落点：水平取屏幕中点，纵向取三成（整数除法）。
     var (x, y) = InstantMessages.Point(960f, 640f);
     run.Equal(480f, x, "960 宽的中点");
     run.Equal(192f, y, "640 高的三成");
     run.Equal(240f, InstantMessages.Point(480f, 480f).X, "窄屏也居中");
 
-    // ③ 透明度：整帧数 × 25%，封顶 1；末段 0.75／0.5／0.25。
     run.Equal(1f, InstantMessages.Alpha(1800), "刚出现时全不透明");
     run.Equal(1f, InstantMessages.Alpha(240), "还剩 4 帧仍全不透明");
     run.Equal(0.75f, InstantMessages.Alpha(180), "3 帧 → 0.75");
@@ -11767,33 +11287,27 @@ run.Case("屏幕即时提示：1.8 秒、三成屏高居中、末四帧按台阶
 
 run.Case("拾取飘字：节奏、行距、右缘翻面与稀有度颜色", () =>
 {
-    // ① 节奏与几何常量。
     run.Equal(32, PickupMessageRules.Limit, "等待 + 在演最多 32 条");
     run.Equal(120, PickupMessageRules.SpacingMs, "相邻两条错开 120ms");
     run.Equal(2400, PickupMessageRules.TotalMs, "停 1440 + 飘 960");
 
-    // ② 上飘：停留期不动，之后线性走满 16px。
     run.Equal(0f, PickupMessageRules.LiftAt(0), "刚出现不上飘");
     run.Equal(0f, PickupMessageRules.LiftAt(1440), "停留期结束才开始飘");
     run.Near(8f, PickupMessageRules.LiftAt(1440 + 480), 1e-4f, "上飘半程 8px");
     run.Equal(16f, PickupMessageRules.LiftAt(2400), "到寿飘满 16px");
     run.Equal(16f, PickupMessageRules.LiftAt(9999), "超时不无限飘");
 
-    // ③ 行位：领最低的空行，谁走了谁补位。
     run.Equal(0, PickupMessageRules.RowFor([]), "没人占用用第 0 行");
     run.Equal(2, PickupMessageRules.RowFor([0, 1, 3]), "跳过被占的行");
 
-    // ④ 横坐标：距视野右缘不足 100px 就翻到锚点左侧。
     run.Equal(120f, PickupMessageRules.AnchorX(100f, 0f, 320f, 0f), "常规在锚点右侧 +20");
     run.Equal(161f, PickupMessageRules.AnchorX(260f, 0f, 320f, 0f), "260 距右缘 60 < 100 → 翻到左侧 −99");
     run.Equal(130f, PickupMessageRules.AnchorX(100f, 0f, 320f, 10f), "头顶锚点也计入偏移");
     run.Equal(201f, PickupMessageRules.AnchorX(300f, 0f, 320f, 0f), "300 距右缘 20 → 翻面 201");
 
-    // ⑤ 纵坐标：头顶锚点 + 行距 − 基线 − 上飘。
     run.Equal(-37f, PickupMessageRules.AnchorY(0f, 0f, 0, 0f), "基线 −37");
     run.Equal(-13f, PickupMessageRules.AnchorY(0f, 0f, 2, 0f), "第 2 行往下 24");
 
-    // ⑥ 稀有度颜色：0 号用控件基础色（null），1~4 绿／蓝／黄／紫。
     run.True(PickupMessageRules.ItemNameColor(null) is null, "无稀有度用基础色");
     run.True(PickupMessageRules.ItemNameColor(0) is null, "0 号也用基础色");
     run.Equal("#4eff00", PickupMessageRules.ItemNameColor(1), "1 号绿");
@@ -11809,26 +11323,22 @@ run.Case("键位偏好：任一条不合法就整份弃用", () =>
     string Read(string key) => store.TryGetValue(key, out var text) ? text : string.Empty;
     void Write(string key, string text) => store[key] = text;
 
-    // ① 全部合法：读回来就是存的那些。
     store["control-layout.json"] =
         "{\"version\":1,\"positions\":{\"attack\":{\"x\":0.5,\"y\":0.25},\"swap\":{\"x\":0.7,\"y\":0.1}}}";
     var good = new ControlLayoutPreferences(Read, Write);
     run.Equal(2, good.Snapshot.Count, "两条都读回来");
     run.Near(0.5f, good.Snapshot["attack"].X, 1e-6f, "普攻的横坐标");
 
-    // ② 一条越界：整份弃用，不是「挑好的留下」——半套键位比全默认更难用。
     store["control-layout.json"] =
         "{\"version\":1,\"positions\":{\"attack\":{\"x\":0.5,\"y\":0.25},\"swap\":{\"x\":1.4,\"y\":0.1}}}";
     var outOfRange = new ControlLayoutPreferences(Read, Write);
     run.Equal(0, outOfRange.Snapshot.Count, "越界一条就整份丢");
 
-    // ③ 一条 id 不认识：同样整份弃用。
     store["control-layout.json"] =
         "{\"version\":1,\"positions\":{\"attack\":{\"x\":0.5,\"y\":0.25},\"jump\":{\"x\":0.2,\"y\":0.2}}}";
     var unknownId = new ControlLayoutPreferences(Read, Write);
     run.Equal(0, unknownId.Snapshot.Count, "陌生 id 也整份丢");
 
-    // ④ 版本不符：整份丢。
     store["control-layout.json"] = "{\"version\":2,\"positions\":{\"attack\":{\"x\":0.5,\"y\":0.25}}}";
     var wrongVersion = new ControlLayoutPreferences(Read, Write);
     run.Equal(0, wrongVersion.Snapshot.Count, "版本不符整份丢");
@@ -11836,7 +11346,6 @@ run.Case("键位偏好：任一条不合法就整份弃用", () =>
 
 run.Case("演出镜头：按距离算滚动时长，短距 12 像素／帧、长距按十分之一", () =>
 {
-    // 镜头滚动时长：每帧 60 毫秒、步长 12 像素；超过 120 像素改用 floor(距离/10)。
     run.Equal(0, StoryCamera.DurationMs(0), "原地不动不用滚");
     run.Equal(0, StoryCamera.DurationMs(0.009), "不足 0.01 也算不用滚");
     run.Equal(60, StoryCamera.DurationMs(6), "半帧的活也按一帧算");
@@ -11849,14 +11358,12 @@ run.Case("演出镜头：按距离算滚动时长，短距 12 像素／帧、长
 
 run.Case("头顶双条：槽宽按公式取整，皮肤里的 overhead 段能解析", () =>
 {
-    // ① 槽宽：夹到 [0,max]、向下取整、上限非正为空。
     run.Equal(8f, GaugeRules.Width(5, 10, 16f), "半血填一半");
     run.Equal(16f, GaugeRules.Width(12, 10, 16f), "超过上限按满格算");
     run.Equal(0f, GaugeRules.Width(-3, 10, 16f), "负血量按空槽");
     run.Equal(0f, GaugeRules.Width(5, 0, 16f), "上限为零时整条为空");
     run.Equal(5f, GaugeRules.Width(1, 3, 16f), "5.33 向下取整成 5，贴图交界不落在小数上");
 
-    // ② 真实内容：overhead 四块矩形、两种颜色、两张图都要在。
     var root = FindContentRoot();
     if (root is null) return;
 
@@ -11884,36 +11391,28 @@ run.Case("普攻连打：站定才接下一击，摇杆一动或目标没了就�
     var attacking = CombatState.Attacking;
     var approaching = CombatState.Approaching;
 
-    // ① 没按过攻击键就不连打——交互键不会开这个门。
     run.False(repeat.Next("enemy-1", idle), "没 engage 时不该自动出手");
     run.False(repeat.Active, "没 engage 时门是关的");
 
-    // ② 按过一次之后，站着（idle）且还选着目标就接下一击。
     repeat.Engage();
     run.True(repeat.Next("enemy-1", idle), "站定且目标还在，接下一击");
     run.False(repeat.Next("enemy-1", attacking), "动作没回到 idle 就不接");
 
-    // ③ 追近途中同样不接：等它走到位自己出手。
     run.False(repeat.Next("enemy-1", approaching), "追近途中不接");
 
-    // ④ 目标消失（打死或清掉）就自己解除，之后要重新按攻击键。
     repeat.Release();
     repeat.Engage();
     run.False(repeat.Next(null, idle), "目标没了就不再接");
     run.False(repeat.Next("enemy-1", idle), "目标没了会自己解除，不会自己恢复");
     run.False(repeat.Active, "解除之后门是关的");
 
-    // ⑤ 摇杆一动是显式解除，即便目标还选着。
     repeat.Engage();
     repeat.Release();
     run.False(repeat.Next("enemy-1", idle), "摇杆一动之后不再连打");
 
-    // ⑥ 空字符串与空值同义（世界实体 id 可能从快照里读回空串）。
     repeat.Engage();
     run.False(repeat.Next("", idle), "空串目标按没有目标处理");
 });
-
-// ---------- NPC 功能表（game.dat 的三张表 → content/npc-functions.json） ----------
 
 run.Case("NPC 功能表：51 条功能，npc-39 绑的是拔剑", () =>
 {
@@ -11940,7 +11439,6 @@ run.Case("NPC 功能表：51 条功能，npc-39 绑的是拔剑", () =>
     run.Null(catalog.ActionOf("npc-428"), "融合器不是功能交互");
     run.Null(catalog.ActionOf("npc-9999"), "不存在的 NPC");
 
-    // 一个 NPC 可以挂多个功能（邮件 NPC 是「读取」+「编写」），列表要按表顺序给全。
     run.Equal(2, catalog.FunctionsOf("npc-17").Count, "npc-17 有两条功能");
 });
 
@@ -12008,7 +11506,6 @@ run.Case("招募事实：用徽章招到人，recruit 目标就记数（勇士�
     var root = FindContentRoot();
     if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
 
-    // 极简战役：只有一个 recruit 目标，口径和 quest-168「勇士徽章」一致（目标写物品 id）。
     const string json = """
     {
       "scripts": {},
@@ -12029,7 +11526,6 @@ run.Case("招募事实：用徽章招到人，recruit 目标就记数（勇士�
     var hero = new BattleCharacter("dark-knight", stats, items);
     var journal = new QuestJournal(campaign) { Bag = hero.Bag };
     var tracker = new QuestTracker(campaign, journal);
-    // 世界侧就是这么接的：名册招到人 → 任务簿收一条事实。
     var party = new PartyRoster(hero, stats, items, companions, () => { },
         onRecruited: (itemId, _) => tracker.ReportRecruit(itemId));
 
@@ -12117,8 +11613,6 @@ run.Case("标题页动画：掉到阈值以下把方向置 1，alpha 是 100 减
 run.Case("标题页动画：初相位把六层错开，同一帧里透明度互不相同", () =>
 {
     var animation = new TitleAnimation();
-    // 错开相位的是**初始透明度**（60/50/60/30/50/40），不是计步器：
-    // 计步器只写不读，改它错不开任何东西。
     var start = animation.Layers.Select(layer => layer.Opacity).ToArray();
     run.True(start.Distinct().Count() > 1, "初始透明度应当互不相同");
 
@@ -12149,7 +11643,6 @@ static string DescribeModifier(AttributeModifier modifier)
     return $"{modifier.Attribute}:{operation.Kind}:{value}";
 }
 
-/// <summary>拼一份增益效果体：只给用例关心的字段，其余按内容里的默认值。</summary>
 static BattleBuffEffect MakeBuff(int durationMs, int maxStacks = 1, int tickMs = 0,
     List<BuffPeriodicEffect>? periodic = null, List<AttributeModifier>? modifiers = null,
     List<string>? states = null, BuffSimulationFrames? frames = null, List<BuffLoopEffect>? loops = null) => new()
@@ -12164,7 +11657,6 @@ static BattleBuffEffect MakeBuff(int durationMs, int maxStacks = 1, int tickMs =
     LoopEffects = loops,
 };
 
-/// <summary>技能事件写进基准表的口径：<c>kind</c> 加帧号，units／summon 带上参数。</summary>
 static string DescribeSkillEvent(SkillEvent skillEvent) => skillEvent switch
 {
     UnitsEvent units => $"units:{units.Cues.Count}@{units.Frame}",
@@ -12181,14 +11673,11 @@ static string DescribeSkillEvent(SkillEvent skillEvent) => skillEvent switch
     _ => throw new Exception($"未知事件：{skillEvent.GetType().Name}"),
 };
 
-/// <summary>把基准里的数组拼成逗号串，比较时不用逐项写断言。</summary>
 static string Join(JsonElement array) =>
     string.Join(",", array.EnumerateArray().Select(item => item.ValueKind == JsonValueKind.Number
         ? item.GetRawText()
         : item.GetString()));
 
-
-/// <summary>沿路点累加长度，用来区分「绕行」和「斜穿」。</summary>
 static float PathLength(Vec2 start, IReadOnlyList<Vec2> path)
 {
     var total = 0f;
@@ -12235,7 +11724,6 @@ static string? FindContentRoot()
     return null;
 }
 
-/// <summary>商店用例共用：物品表、数值表与已校验的商店表。</summary>
 static (ShopCatalog Catalog, ItemCatalog Items, CharacterStatsCatalog Stats) ReadShops(string root){
     var items = JsonSerializer.Deserialize<ItemCatalog>(
         File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
@@ -12245,12 +11733,10 @@ static (ShopCatalog Catalog, ItemCatalog Items, CharacterStatsCatalog Stats) Rea
     return (ShopCatalog.Parse(document.RootElement, stats), items, stats);
 }
 
-/// <summary>角色卡用例共用：角色数值表。</summary>
 static CharacterStatsCatalog ReadStats(string root) =>
     JsonSerializer.Deserialize<CharacterStatsCatalog>(
         File.ReadAllText(Path.Combine(root, "content", "character-stats.json")))!;
 
-/// <summary>技能用例共用：已编译展示行的技能表。</summary>
 static SkillCatalog ReadSkills(string root)
 {
     var catalog = JsonSerializer.Deserialize<SkillCatalog>(
@@ -12259,12 +11745,10 @@ static SkillCatalog ReadSkills(string root)
     return catalog;
 }
 
-/// <summary>普攻用例共用：敌人、普攻规则与职业绑定。</summary>
 static BattleContent ReadBattle(string root) =>
     JsonSerializer.Deserialize<BattleContent>(
         File.ReadAllText(Path.Combine(root, "content", "battle.json")), SkillActionJson.Options)!;
 
-/// <summary>伙伴用例共用：一位主角与一支空名册（招募走真实 companions.json）。</summary>
 static (BattleCharacter Hero, PartyRoster Party) ReadParty(string root, string classId)
 {
     var stats = ReadStats(root);
@@ -12276,7 +11760,6 @@ static (BattleCharacter Hero, PartyRoster Party) ReadParty(string root, string c
     return (hero, new PartyRoster(hero, stats, items, companions, () => { }));
 }
 
-/// <summary>造一件只关心格位、不关心数值的货，用来单测货位容量。</summary>
 static ShopOffer FakeOffer(string id) => new()
 {
     Id = id,
@@ -12285,7 +11768,6 @@ static ShopOffer FakeOffer(string id) => new()
     Concealed = false,
 };
 
-/// <summary>剧本遭遇战用例：命令既写进剧情世界，也留痕给断言。</summary>
 sealed class WorldStateSink(StoryWorldState world) : IWorldCommandSink
 {
     public readonly List<StoryWorldCommand> Commands = [];
@@ -12299,7 +11781,6 @@ sealed class WorldStateSink(StoryWorldState world) : IWorldCommandSink
     public void DropItem(string map, float x, float y, string item, int quantity) { }
 }
 
-/// <summary>可复现的掷骰器：与 <see cref="SeededRandom"/> 同一组常数，但直接给 [0,1)。</summary>
 sealed class LcgRandom(uint seed = 12345u)
 {
     private uint _state = seed;
@@ -12310,8 +11791,6 @@ sealed class LcgRandom(uint seed = 12345u)
         return _state / 4294967296.0;
     }
 }
-
-/// 最小的断言与计分器：一个用例抛异常即算失败，其余继续跑。
 
 sealed class Harness
 {
@@ -12355,7 +11834,6 @@ sealed class Harness
             throw new Exception(message ?? $"期望 {expected}，实际 {actual}");
     }
 
-    /// <summary>断言这段动作抛错，而且错误消息里带着预期的那句话。</summary>
     public void Throws(Action action, string expectedMessagePart, string? message = null)
     {
         try
@@ -12393,7 +11871,6 @@ sealed class WorldCommandSpy(
     List<(string, string, string?, bool)> visibilities,
     List<(string, float, float)> travels) : IWorldCommandSink
 {
-    /// <summary>把剧情世界命令记成原来那几张表，用例断言不用改。</summary>
     public void Apply(StoryWorldCommand command)
     {
         switch (command)
@@ -12421,7 +11898,6 @@ sealed class WorldCommandSpy(
     public readonly List<(string Map, float X, float Y, string Item, int Quantity)> drops = [];
 }
 
-/// <summary>存档用例共用：内存键值存储，模拟 localStorage。</summary>
 sealed class MemorySaveStorage : ISaveStorage
 {
     public readonly Dictionary<string, string> Items = new();
@@ -12433,7 +11909,6 @@ sealed class MemorySaveStorage : ISaveStorage
     public void RemoveItem(string key) => Items.Remove(key);
 }
 
-/// <summary>偏好类用例共用：内存键值存储，模拟 localStorage 的读写端口。</summary>
 sealed class MemoryStorage
 {
     private readonly Dictionary<string, string> _items = [];
@@ -12461,14 +11936,12 @@ sealed class FakeAutoSavePorts : IAutoSavePorts
     public bool Locked() => LockedOn;
 }
 
-/// <summary>仇恨系统用例：一张内存里的角色表，账本断言直接读它。</summary>
 sealed class TestThreatPort : ICombatThreatPort
 {
     private readonly Dictionary<string, CombatThreatActor> _actors = [];
     private readonly CombatThreatSystem _system;
     public long Tick { get; set; }
 
-    // 账本只通过系统自己的公开入口读写，断言也用同一个入口拿分数。
     public TestThreatPort() => _system = new CombatThreatSystem(this);
 
     public CombatThreatSystem System => _system;
@@ -12524,7 +11997,6 @@ sealed class TestThreatPort : ICombatThreatPort
     }
 }
 
-/// <summary>敌人 AI 用例：一只敌人自己的仇恨视图（方法已绑定到它）。</summary>
 sealed class TestEnemyThreat : IEnemyThreatPort
 {
     private readonly ThreatLedger _ledger = new();
@@ -12540,7 +12012,6 @@ sealed class TestEnemyThreat : IEnemyThreatPort
     public bool Has(string source) => _ledger.Score("self", source) is not null;
 }
 
-/// <summary>敌人 AI 用例：开阔地、只有一个目标、账本可选。</summary>
 sealed class TestEnemyPort : IEnemyPort
 {
     public TestEnemyPort(string id, Vec2 self, Vec2 target)
@@ -12587,7 +12058,6 @@ sealed class TestEnemyPort : IEnemyPort
         return () => { };
     }
 
-    /// <summary>动作内容派发：测试里只需要普攻的命中回调。</summary>
     public void Frame(CombatAction action, int index, Action<string, string?> contact,
         SkillUnitsReady unitsReady, Action? areaContact = null)
     {
@@ -12604,11 +12074,9 @@ sealed class TestEnemyPort : IEnemyPort
     public void FollowPath(Func<Vec2?> nextWaypoint)
     {
         Followed += 1;
-        // 物理系统会立刻问一次下一个路径点。
         nextWaypoint();
     }
 
-    /// <summary>让正在播的动作走完：时长到点后回调完成，不等引擎的补间。</summary>
     public void FinishPlayback()
     {
         PendingComplete?.Invoke();
@@ -12624,7 +12092,6 @@ sealed class TestEnemyPort : IEnemyPort
     public void Face(string facing) => FacingValue = facing;
 }
 
-/// <summary>出手控制器用例：单角色假端口，只记调用轨迹。</summary>
 sealed class TestCombatPort : ICombatPort
 {
     public Combatant Caster = new("caster", "enemy", new Vec2(0, 0), new CollisionBox());
@@ -12683,7 +12150,6 @@ sealed class TestCombatPort : ICombatPort
         return PendingCancel;
     }
 
-    /// <summary>动作内容派发：普攻走命中回调，技能走触发项结算。</summary>
     public void Frame(CombatAction action, int index, Action<string, string?> contact,
         SkillUnitsReady unitsReady, Action? areaContact = null)
     {
@@ -12706,7 +12172,6 @@ sealed class TestCombatPort : ICombatPort
         Contacts.Add((contact.CasterId, contact.TargetId, contact.Hand ?? "main-hand"));
 }
 
-/// <summary>单元序列用例的假端口：目标表与每格结果都由用例给。</summary>
 sealed class TestSkillUnitPort : ISkillUnitSequencePort
 {
     public required IReadOnlyList<IReadOnlyList<string>> TargetsByCue { get; init; }
@@ -12718,7 +12183,6 @@ sealed class TestSkillUnitPort : ISkillUnitSequencePort
     public SkillUnitOutcome Unit(int cueIndex, string targetId) => UnitResult(cueIndex, targetId);
 }
 
-/// <summary>增益资源端口的替身：只数调用次数，不真的改生命上限。</summary>
 sealed class TestBuffResourcePort : IBuffResourcePort
 {
     public int Captured { get; private set; }
@@ -12741,9 +12205,6 @@ sealed class TestBuffResourcePort : IBuffResourcePort
     }
 }
 
-/// <summary>
-/// 效果解释器的替身：只提供属性表、资源与两次命中记录；其余按最小可运行实现。
-/// </summary>
 sealed class TestEffectPort : ICombatEffectPort
 {
     private readonly HashSet<string> _actors = ["caster", "enemy"];
@@ -12764,7 +12225,6 @@ sealed class TestEffectPort : ICombatEffectPort
 
     public bool Available(string id) => _actors.Contains(id);
 
-    /// <summary>施法者一方是玩家，其余都是敌人。</summary>
     public bool PartySide(string id) => id == "caster";
 
     public Fighter? Fighter(string id) => id switch
@@ -12828,7 +12288,6 @@ sealed class TestEffectPort : ICombatEffectPort
     public void ShowHit(SkillUnitHit hit, HitResult result, HitPresentation presentation) => Shown.Add(result);
 }
 
-/// <summary>技能反应用例的端口：固定种子的骰子 + 可选「学过的增益」。</summary>
 sealed class ReactionPorts : ISkillReactionPorts
 {
     private readonly Mulberry32 _random;
@@ -12847,7 +12306,6 @@ sealed class ReactionPorts : ISkillReactionPorts
         : new SkillReactionBuff(skill, 5004, new BattleBuffEffect { DurationMs = 6000, TickMs = 0 });
 }
 
-/// <summary>可复现的伪随机数（mulberry32）：种子与调用次数都要对上才能比骰子。</summary>
 sealed class Mulberry32
 {
     private uint _state;
@@ -12867,7 +12325,6 @@ sealed class Mulberry32
     }
 }
 
-/// <summary>在途攻击的记录端口。</summary>
 sealed class FlightRecorder : IFlightPort
 {
     private readonly Func<Combatant?> _actor;
@@ -12881,7 +12338,6 @@ sealed class FlightRecorder : IFlightPort
     public void Emit(FlightEvent action) => Events.Add(action);
 }
 
-/// <summary>过渡的记录端口。</summary>
 sealed class TransitionRecorder : ITransitionPort
 {
     private readonly Func<Combatant?> _actor;
@@ -12899,10 +12355,6 @@ sealed class TransitionRecorder : ITransitionPort
     public void Effect(string name, Vec2 position) => Effects.Add(name);
 }
 
-/// <summary>
-/// 动作派发的记录端口：把「派发器要求画什么、结算什么」按顺序记下来，
-/// 用来核对派发次序。飞行与过渡用内存队列模拟，抵达由测试手动触发。
-/// </summary>
 sealed class RecordingActionPort : ICombatActionPort
 {
     private readonly CombatRuntime _runtime;
@@ -12972,14 +12424,12 @@ sealed class RecordingActionPort : ICombatActionPort
 
     public string? Summon(string ownerId, string enemyId, Vec2 position) => $"{enemyId}#1";
 
-    /// <summary>测试用：把接触记进 <see cref="Contacts"/> 与顺序日志。</summary>
     public void Contact(string id, string? hand)
     {
         Contacts.Add(hand is null ? $"contact:{id}" : $"contact:{id}:{hand}");
         Log.Add(hand is null ? $"contact:{id}" : $"contact:{id}:{hand}");
     }
 
-    /// <summary>测试用：清空记录，保留角色表。</summary>
     public void Reset()
     {
         Log.Clear();
@@ -13012,7 +12462,6 @@ file sealed class AttackProcTestPort(Func<double> random, List<string> log,
     }
 }
 
-/// <summary>扰动候选的测试替身：位置、阵营、是否自己的召唤物与有效防御。</summary>
 file sealed record DisturbanceActor(
     Vec2 Position, CollisionBox Bounds, string Id, bool SameCamp, bool OwnSummon, int EffectiveDefense)
     : Disturbance.IActor;
@@ -13029,7 +12478,6 @@ file sealed class Dice(params double[] values)
         return value;
     }
 }
-/// <summary>派发收尾的测试替身：把每一步记下来。</summary>
 file sealed class ActionDispatchProbe(List<string> log, bool stealthed = true) : IActionDispatchPort
 {
     public bool IsStealthed()
@@ -13047,8 +12495,6 @@ file sealed class ActionDispatchProbe(List<string> log, bool stealthed = true) :
     public void Sound() => log.Add("sound");
 }
 
-
-/// <summary>召唤物用例共用：一个可脚本化的小世界（主人、召唤物、若干敌人与一张开阔地图）。</summary>
 sealed class SummonTestWorld
 {
     public const string OwnerId = "player";
@@ -13110,7 +12556,6 @@ sealed class SummonTestWorld
 
     public IReadOnlyList<Combatant> ActorsForPort() => _actors.Keys.Select(id => Actor(id)!).ToList();
 
-    /// <summary>同步主人位置（端口每次读表）。</summary>
     public void Sync() => _actors[OwnerId] = ("player", OwnerPosition);
 
     public Combatant? Actor(string id)
@@ -13121,7 +12566,6 @@ sealed class SummonTestWorld
         return new Combatant(id, entry.Team, position, new CollisionBox(), "south", states);
     }
 
-    /// <summary>召唤物用例的普攻替身：两帧后命中、四格射程。</summary>
     internal static ResolvedBasicAttack SummonFakeAttack() => new()
     {
         Definition = new BasicAttackDefinition
@@ -13139,7 +12583,6 @@ sealed class SummonTestWorld
     };
 }
 
-/// <summary>召唤物看到的世界：开阔地图、可脚本化的战术形势。</summary>
 sealed class TestSummonPort(SummonTestWorld world, string selfId) : IFriendlySummonPort
 {
     public CombatAction? LastAction;
@@ -13186,7 +12629,6 @@ sealed class TestSummonPort(SummonTestWorld world, string selfId) : IFriendlySum
     public void FollowPath(Func<Vec2?> nextWaypoint)
     {
         world.Followed += 1;
-        // 物理系统会立刻问一次下一个路径点。
         nextWaypoint();
     }
 
@@ -13206,7 +12648,6 @@ sealed class TestSummonPort(SummonTestWorld world, string selfId) : IFriendlySum
     public bool AutonomousTarget(string id) => true;
 }
 
-/// <summary>队伍 AI 用例共用：一个可脚本化的小世界（队长、一名伙伴、可选敌人，开阔地图）。</summary>
 sealed class PartyTestWorld
 {
     public const string LeaderId = "player";
@@ -13241,7 +12682,6 @@ sealed class PartyTestWorld
 
     public void AddEnemy(string id, Vec2 position) => _actors[id] = position;
 
-    /// <summary>队伍 AI 用例的普攻替身：两帧后命中、四格射程。</summary>
     internal static ResolvedBasicAttack PartyTestAttack() => new()
     {
         Definition = new BasicAttackDefinition
@@ -13258,7 +12698,6 @@ sealed class PartyTestWorld
         Sequence = new Dictionary<string, int[]>(),
     };
 
-    /// <summary>骰子恒出大点：阈值 100 必过、30 必不过，用例因此确定。</summary>
     internal sealed class FixedRandom : Random
     {
         protected override double Sample() => 0.999;
@@ -13267,7 +12706,6 @@ sealed class PartyTestWorld
     }
 }
 
-/// <summary>伙伴看到的世界：开阔地图、可脚本化的战术状态。</summary>
 sealed class TestPartyPort(PartyTestWorld world, string selfId) : IPartyPort
 {
     public Combatant? Actor(string id)
@@ -13335,7 +12773,6 @@ sealed class TestPartyPort(PartyTestWorld world, string selfId) : IPartyPort
     public Rect NavigationBounds() => new(0f, 0f, 1024f, 1024f);
 }
 
-/// <summary>魔力宝石用例的可写成员：记录被写回的魔力。</summary>
 file sealed class ManaTestMember(string id, int health, int mana, int maxMana) : ManaMember
 {
     public string Id => id;
@@ -13349,7 +12786,6 @@ file sealed class ManaTestMember(string id, int health, int mana, int maxMana) :
     public void SetMana(int value) => Mana = value;
 }
 
-/// <summary>导航用例用的最小实体：形状、位置、开关与阵营都可控。</summary>
 sealed class FakeNavActor(object key, CollisionBox box, Vec2 position, bool party, bool enabled = true,
     bool ghost = false) : INavigationActor
 {

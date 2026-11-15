@@ -21,7 +21,6 @@ public static class ControlViewports
         return new ControlViewport(size.X, size.Y, left, right, top, bottom);
     }
 
-    /// <summary>安全区相对窗口的四边内缩；取不到或窗口没铺满屏幕时全 0。</summary>
     private static (float Left, float Right, float Top, float Bottom) Insets()
     {
         if (DisplayServer.GetName() == "headless") return (0f, 0f, 0f, 0f);
@@ -34,7 +33,6 @@ public static class ControlViewports
         var screenIndex = DisplayServer.WindowGetCurrentScreen();
         var screen = DisplayServer.ScreenGetSize(screenIndex);
 
-        // 窗口没铺满屏幕：刘海/圆角这类内缩无从谈起，与浏览器窗口模式一致按 0 算。
         if (size.X < screen.X - 2 || size.Y < screen.Y - 2) return (0f, 0f, 0f, 0f);
 
         var left = Math.Max(0, safe.Position.X - window.X);

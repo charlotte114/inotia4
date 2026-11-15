@@ -32,24 +32,13 @@ public sealed record CraftingPanelContext(
     Action? Changed = null,
     Action<string>? UiSound = null)
 {
-    /// <summary>菜单面板的图片键 → 路径。</summary>
     public string? Asset(string key) => Panels.Asset(key);
 
-    /// <summary>提示键 → 文案（合成被拒的理由都从这里取）。</summary>
     public string Message(string key) => Panels.Message(key);
 
-    /// <summary>合成台用的背包。融合器与混沌两档共用同一个实例。</summary>
     public Bag Bag => Fusion?.Bag ?? Crafting.Bag;
 }
 
-/// <summary>
-/// 融合器的装备合成页：左栏是加工（目标格、名称与数值、四个材料格、花费、组合按钮），
-/// 右栏是背包与金额，顶部是 NPC 名。
-///
-/// 操作规则：目标只能从背包点选或拖进那一格；点「组合」先出报价、再弹原生提示确认；
-/// 被拒的理由（材料不足、金币不足、已到上限……）走同一块原生提示横带。
-/// 版面数值全部来自 <see cref="CraftingLayouts"/> 与 <see cref="BagLayouts"/>，这一层只负责贴图与命中区。
-/// </summary>
 public partial class CraftingPanel : Control
 {
     private const float DesignWidth = 1024f;
@@ -60,18 +49,14 @@ public partial class CraftingPanel : Control
 
     private static readonly Vector2 ContentSize = new(960f, 431f);
 
-    /// <summary>名称行的默认文字色（暖米白）。</summary>
     private static readonly Color Gold = new("#f3deb0");
 
     private static readonly Color White = new("#ffffff");
 
-    /// <summary>合成页的区域文字色 <c>#e2cb9e</c>（名称行、材料数、等级行都是它）。</summary>
     private static readonly Color AreaColor = new(ShopLayouts.AreaColor);
 
-    /// <summary>材料不够时的数量颜色（<c>#ff0000</c>）。</summary>
     private static readonly Color Short = new("#ff0000");
 
-    /// <summary>两档合成，次序是混沌在前、深渊混沌在后。</summary>
     private static readonly string[] Tiers = [CraftingCatalog.ChaosTier, CraftingCatalog.EpicChaosTier];
 
     private CraftingPanelContext? _context;
@@ -79,7 +64,6 @@ public partial class CraftingPanel : Control
     private Control _canvas = null!;
     private Control _content = null!;
     private Control _top = null!;
-    /// <summary>弹层（原生提示横带）挂在画布上，铺满整屏；重画时单独释放。</summary>
     private Control? _modal;
 
     /// <summary>
@@ -88,11 +72,6 @@ public partial class CraftingPanel : Control
     /// </summary>
     private string _page = FusionCatalog.ChaosMenu;
 
-    /// <summary>
-    /// 当前页签。非混沌页就是所在页本身；混沌合成页则是档位 key（混沌／深渊混沌）——
-    /// 菜单上只有一行「混沌合成」，两档是同一页里的两条配方，规则仍走
-    /// <see cref="EquipmentCrafting"/>（<c>crafting.json</c>）。
-    /// </summary>
     private string _tab = CraftingCatalog.ChaosTier;
 
     /// <summary>
@@ -102,16 +81,10 @@ public partial class CraftingPanel : Control
     /// </summary>
     private LeftView _view = LeftView.Menu;
 
-    /// <summary>融合器配方 id（药水、宝石、宝石孔这三类用）。</summary>
     private string? _recipe;
 
-    /// <summary>
-    /// 批量次数：固定产出类（药水、宝石、传说装备）可以一次连着做多份。
-    /// 改造类（宝石孔）每批只能改一次，这时这个值不参与（见 <see cref="BatchTimes"/>）。
-    /// </summary>
     private int _batch = 1;
 
-    /// <summary>左栏三副面孔：五类菜单／这一类的配方／某一项的加工区。</summary>
     private enum LeftView
     {
         Menu,
@@ -123,22 +96,16 @@ public partial class CraftingPanel : Control
     private InventoryViewKind _filter = InventoryViewKind.All;
     private int _offset;
 
-    /// <summary>当前提示（合成被拒的理由）。有它时原生提示只有一个「确认」。</summary>
     private string? _message;
 
-    /// <summary>待确认的混沌报价。有它时原生提示是「是／否」。</summary>
     private CraftingQuote? _confirmation;
 
-    /// <summary>待确认的融合器报价。</summary>
     private FusionQuote? _fusionConfirmation;
 
-    /// <summary>提交中：用它挡住重复提交与页面上的其它点击。</summary>
     private bool _committing;
 
-    /// <summary>当前页是不是混沌合成（五类里的第四类，含混沌／深渊混沌两档）。</summary>
     private bool IsChaosPage => _page == FusionCatalog.ChaosMenu;
 
-    /// <summary>当前页对应的融合器配方；混沌合成不走融合器配方，返回 <c>null</c>。</summary>
     private FusionRecipe? RecipeOf(CraftingPanelContext context) =>
         IsChaosPage || _recipe is null || context.Fusion is null
             ? null
@@ -153,26 +120,17 @@ public partial class CraftingPanel : Control
         return CraftingCatalog.Notice.Target;
     }
 
-    /// <summary>当前页签要不要玩家先选一件装备。</summary>
     private bool NeedsTargetOf(CraftingPanelContext context) =>
         IsChaosPage || RecipeOf(context) is { NeedsTarget: true };
 
-    /// <summary>
-    /// 这一次要连着做几份。只有固定产出类（有 <c>Product</c>）才认批量；
-    /// 改造类（宝石孔）每批只能改同一件装备一次，恒为 1。
-    /// </summary>
     private int BatchTimes(CraftingPanelContext context) =>
         RecipeOf(context) is { Product: not null } ? Math.Max(1, _batch) : 1;
 
-    /// <summary>当前配方材料够做几次（上限给「＋」和提示文案用）。</summary>
     private int MaxBatchOf(CraftingPanelContext context) =>
         RecipeOf(context) is { Product: not null } recipe && context.Fusion is { } bench
             ? bench.MaxBatch(recipe.Id)
             : 1;
 
-    // ── 拖动 ──────────────────────────────────────────────────────────────
-
-    /// <summary>一个落点：合成目标格，或背包里的一格。</summary>
     private sealed class DropTarget
     {
         public Control Node = null!;
@@ -182,7 +140,6 @@ public partial class CraftingPanel : Control
         public bool Craft;
     }
 
-    /// <summary>一次按住：按住 350 毫秒才变成拖动，移动超过 8 像素就当没按。</summary>
     private sealed class DragState
     {
         public string EntryId = string.Empty;
@@ -209,7 +166,6 @@ public partial class CraftingPanel : Control
 
         _canvas = new Control { Name = "Canvas", MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_canvas);
-        // 手机横向比 3:2 宽时视口会变宽（stretch/aspect=expand），画布要钉在屏幕中央。
         DesignStage.Center(_canvas);
 
         _content = new Control
@@ -221,7 +177,6 @@ public partial class CraftingPanel : Control
         };
         _canvas.AddChild(_content);
 
-        // 顶部那一行（NPC 名、档位页签）按整块画布的坐标摆，和内容块分开一层，重画时各清各的。
         _top = new Control
         {
             Name = "Top",
@@ -249,7 +204,6 @@ public partial class CraftingPanel : Control
 
     public bool IsOpen => Visible;
 
-    /// <summary>提示或确认框开着。</summary>
     public bool ModalOpen =>
         _message is not null || _confirmation is not null || _fusionConfirmation is not null;
 
@@ -259,7 +213,6 @@ public partial class CraftingPanel : Control
         _page = FusionCatalog.PotionMenu;
         _tab = CraftingCatalog.ChaosTier;
         _recipe = null;
-        // 一进来先给左栏那列五类菜单，选完一类才换。
         _view = LeftView.Menu;
         _target = null;
         _batch = 1;
@@ -295,12 +248,6 @@ public partial class CraftingPanel : Control
         Close();
     }
 
-    // ── 动作 ──────────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// 选一类合成：清掉目标与配方（换类时加工区整块重置），并把菜单列表收起来，
-    /// 露出这一类自己的加工区。想换一类按左上角那枚「菜单」钮叫回来。
-    /// </summary>
     public void Choose(string tab)
     {
         _page = tab;
@@ -309,27 +256,20 @@ public partial class CraftingPanel : Control
         _batch = 1;
         _tab = IsChaosPage ? CraftingCatalog.ChaosTier : tab;
 
-        // 只有一条配方的页签（宝石孔）直接选中，省一次点击。
         if (_context?.Fusion is { } bench && !IsChaosPage && bench.Recipes(tab) is { Count: 1 } single)
             _recipe = single[0].Id;
 
-        // 有配方列表的先看列表（混沌合成那页列的是两档），只有一条的直接进加工区。
         _view = NeedsRecipeList() ? LeftView.Recipes : LeftView.Detail;
 
         Cancel();
     }
 
-    /// <summary>
-    /// 这一类要不要先出列表：混沌合成列的是两档，其余页看配方条数——超过一条就列出来让人挑，
-    /// 只有一条（宝石孔）直接进加工区。
-    /// </summary>
     private bool NeedsRecipeList()
     {
         if (IsChaosPage) return Tiers.Count(tier => _context?.Crafting.Catalog.Operations.ContainsKey(tier) == true) > 1;
         return _context?.Fusion is { } bench && bench.Recipes(_tab).Count > 1;
     }
 
-    /// <summary>把菜单列表叫回来（与加工区左上角那枚「菜单」钮同一个动作）。</summary>
     public void OpenMenu()
     {
         if (ModalOpen || _committing) return;
@@ -337,7 +277,6 @@ public partial class CraftingPanel : Control
         Render();
     }
 
-    /// <summary>选混沌的一档（混沌合成页里的两条配方）。</summary>
     public void PickTier(string tier)
     {
         if (ModalOpen || _committing) return;
@@ -347,7 +286,6 @@ public partial class CraftingPanel : Control
         Render();
     }
 
-    /// <summary>选配方（药水、宝石那两类）。</summary>
     public void Pick(string recipeId)
     {
         if (ModalOpen || _committing) return;
@@ -357,10 +295,6 @@ public partial class CraftingPanel : Control
         Render();
     }
 
-    /// <summary>
-    /// 改批量次数（「−／＋」和点中间那个数字都走这里）。夹在 1 与「材料够做几次」之间：
-    /// 材料只够做 2 次时最多就到 2，免得点出一串红字再去猜为什么做不出来。
-    /// </summary>
     public void SetBatch(int times)
     {
         if (ModalOpen || _committing || _context is not { } context) return;
@@ -380,10 +314,6 @@ public partial class CraftingPanel : Control
             .Select(entry => entry.Id)
             .ToList();
 
-    /// <summary>
-    /// 按 −1／+1 切换目标。没选过时按方向取首尾（往上＝最后一件，往下＝第一件），
-    /// 到头回绕（反汇编里这两枚按钮各只做一次 ±1 与越界回绕）。
-    /// </summary>
     public void CycleTarget(int direction)
     {
         if (_context is not { } context || ModalOpen || _committing) return;
@@ -401,7 +331,6 @@ public partial class CraftingPanel : Control
         Render();
     }
 
-    /// <summary>调试用：直接摆到某个批量次数（截图与自检用）。</summary>
     public bool DebugBatch(int times)
     {
         if (_context is not { } context || RecipeOf(context) is not { Product: not null }) return false;
@@ -428,7 +357,6 @@ public partial class CraftingPanel : Control
         Render();
     }
 
-    /// <summary>「组合」：出报价，进确认框；被拒就把理由放进提示。</summary>
     public void Begin()
     {
         if (_context is not { } context) return;
@@ -438,7 +366,6 @@ public partial class CraftingPanel : Control
         {
             if (_view != LeftView.Detail)
             {
-                // 还没选档（两档列表正开着）：这时按「请选择道具」拦一下。
                 _message = context.Message(CraftingCatalog.Notice.Target);
                 Render();
                 return;
@@ -473,9 +400,6 @@ public partial class CraftingPanel : Control
         Render();
     }
 
-    /// <summary>
-    /// 确认合成：提交前先把目标清掉（成功后才不残留旧目标），失败把目标放回去并显示理由。
-    /// </summary>
     public void Confirm()
     {
         if (_context is not { } context) return;
@@ -497,7 +421,6 @@ public partial class CraftingPanel : Control
             else context.Fusion!.Commit(fusion!);
 
             committed = true;
-            // 只有提交成功才出声：被拒的那几次是提示音，不是合成音。
             context.UiSound?.Invoke("craft");
         }
         catch (CraftingError error)
@@ -515,7 +438,6 @@ public partial class CraftingPanel : Control
             _committing = false;
         }
 
-        // 做完一批材料就少了：把次数夹回「现在还够做几次」，免得界面上挂着一个做不出来的 ×5。
         if (committed)
         {
             _batch = Math.Clamp(_batch, 1, Math.Max(1, MaxBatchOf(context)));
@@ -525,7 +447,6 @@ public partial class CraftingPanel : Control
         Render();
     }
 
-    /// <summary>收掉提示与确认框。</summary>
     public void Cancel()
     {
         _message = null;
@@ -534,7 +455,6 @@ public partial class CraftingPanel : Control
         Render();
     }
 
-    /// <summary>调试用：按物品 id 选目标，与点格子走同一条判定。</summary>
     public bool SelectById(string id)
     {
         if (_context?.Bag.Get(id) is null) return false;
@@ -542,7 +462,6 @@ public partial class CraftingPanel : Control
         return _target == id;
     }
 
-    /// <summary>调试用：选背包里第一件能合成的装备（不出报价），核对左栏的名称行与数值行。</summary>
     public bool DebugSelect()
     {
         if (_context is not { } context) return false;
@@ -559,11 +478,9 @@ public partial class CraftingPanel : Control
         return false;
     }
 
-    /// <summary>调试用：选背包里第一件能合成的装备并出报价（截图核对确认框）。</summary>
     public bool DebugQuote()
     {
         if (_context is not { } context) return false;
-        // 还在两档列表上时先当作选了第一档（截图脚本不必先点一次）。
         _view = LeftView.Detail;
 
         foreach (var entry in context.Bag.Entries)
@@ -576,8 +493,6 @@ public partial class CraftingPanel : Control
 
         return false;
     }
-
-    // ── 整页 ──────────────────────────────────────────────────────────────
 
     public void Render()
     {
@@ -594,7 +509,6 @@ public partial class CraftingPanel : Control
 
         _drops.Clear();
 
-        // 目标已经不在背包里（卖掉、用掉）就清掉，免得下次进页选中一件看不见的东西。
         if (_target is not null && context.Bag.Entries.All(entry => entry.Id != _target))
             _target = null;
 
@@ -609,7 +523,6 @@ public partial class CraftingPanel : Control
 
     private void DrawFrames(CraftingPanelContext context)
     {
-        // 两栏都只有图框：面板里看到的是遮罩下的世界画面。
         PanelGfx.Border(context.Texture, context.Asset,
             CraftingLayouts.LeftFrame.X, CraftingLayouts.LeftFrame.Y,
             CraftingLayouts.LeftFrame.Width, CraftingLayouts.LeftFrame.Height, _content);
@@ -619,10 +532,6 @@ public partial class CraftingPanel : Control
 
     }
 
-    /// <summary>
-    /// 顶上那行 NPC 名。原本和名条同一层的是五个横排页签，现在页签改成左栏的竖排菜单列表
-    /// （见 <see cref="DrawMenuList"/>），这一层只剩名字。
-    /// </summary>
     private void DrawHeader(CraftingPanelContext context)
     {
         var tiers = CraftingLayouts.Tiers;
@@ -630,11 +539,6 @@ public partial class CraftingPanel : Control
             Gold, _top);
     }
 
-    /// <summary>
-    /// 左栏那一列「具体合成」：当前种类下的 1–2 项，各占一行，选中那行叠一层暖色。
-    /// 行宽、行高与行间缝见 <see cref="CraftingLayouts.Menus"/>（比满宽行收窄压低，
-    /// 理由写在那边的注释里）。
-    /// </summary>
     private void DrawMenuList(CraftingPanelContext context)
     {
         var menus = CraftingLayouts.Menus;
@@ -670,15 +574,11 @@ public partial class CraftingPanel : Control
             var selected = _page == key;
             var button = PanelGfx.Hit(left, top, menus.RowWidth, menus.RowHeight, () => Choose(key), list);
 
-            // 整行底：反汇编里这一行铺的是图集 19 那枚深色胶囊（第 3 号块），
-            // 不是通用按钮皮——通用皮是浅灰半透明的，铺上去会透着世界画面。
             var plate = PanelGfx.Patch(context.Texture, CraftingMenuRow.Image, menus.RowWidth,
                 menus.RowHeight, button, CraftingMenuRow.Cap);
 
             if (selected && plate is not null)
             {
-                // 选中行叠一层暖色（反汇编里选中态铺的是 RGB(255,130,59)、透明度 30 的填充；
-                // 这里用同一枚胶囊做遮罩、加法混合，形状才跟着圆角走，不会在留白处露出方角）。
                 var addBlend = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
                 var lit = PanelGfx.Patch(context.Texture, CraftingMenuRow.Image, menus.RowWidth,
                     menus.RowHeight, button, CraftingMenuRow.Cap, addBlend);
@@ -690,19 +590,10 @@ public partial class CraftingPanel : Control
         }
     }
 
-    /// <summary>
-    /// 左栏那列「具体合成」：只列**当前种类**下的菜单项——药水合成／宝石强化、宝石孔生成／
-    /// 混沌合成、传说装备。顺序取 <c>fusion.json</c> 的菜单顺序（与内存文本池里那五条菜单文案同序）。
-    /// 混沌合成是**一行**，混沌／深渊混沌两档点进去之后再选。
-    ///
-    /// 传说装备一开始没有配方登录，页签照样列出来——点进去显示「没有合成配方可以使用」。
-    /// </summary>
     private List<(string Key, string Label)> Tabs(CraftingPanelContext context)
     {
         var tabs = new List<(string Key, string Label)>();
 
-        // 建行循环正好建 5 行（`cmp r6,#0x14` 配 `adds r6,#4`，20/4 = 5 次），
-        // 顺序就是内存文本池里那五条菜单文案：药水合成、宝石强化、宝石孔生成、混沌合成、传说装备。
         if (context.Fusion is { } bench)
         {
             foreach (var menu in bench.Catalog.Menus)
@@ -714,7 +605,6 @@ public partial class CraftingPanel : Control
             return tabs;
         }
 
-        // 没有融合器目录时退化成分档列表（正常进融合器不会走到这里）。
         foreach (var tier in Tiers)
             if (context.Crafting.Catalog.Operations.TryGetValue(tier, out var operation))
                 tabs.Add((tier, operation.Name));
@@ -736,7 +626,6 @@ public partial class CraftingPanel : Control
         DrawDetail(context);
     }
 
-    /// <summary>加工区：合成格（产物或选中的装备）、材料组、组合钮。</summary>
     private void DrawDetail(CraftingPanelContext context)
     {
         var recipe = RecipeOf(context);
@@ -766,17 +655,11 @@ public partial class CraftingPanel : Control
         DrawCraftButton(context);
     }
 
-    /// <summary>
-    /// 批量合成那一行：左边「−」、中间「批量 ×N」、右边「＋」。点中间的数字一次跳到材料
-    /// 够做的上限，省得连点十几下。文字在材料不够时标红（与材料格同一口径）。
-    /// </summary>
     private void DrawBatchRow(CraftingPanelContext context, int times)
     {
         var layout = CraftingLayouts.Batch;
         var max = MaxBatchOf(context);
 
-        // 两端用菜单行那枚深色胶囊的小号版（cap 收到 10）：通用按钮皮的 cap 是 80，
-        // 铺到 34 宽会被压成两个小圆点，看不清是按钮。
         static void SmallButton(CraftingPanelContext context, float x, float y, float width,
             float height, string glyph, Color color, Action action, Control parent)
         {
@@ -790,7 +673,6 @@ public partial class CraftingPanel : Control
         SmallButton(context, layout.X + layout.Width - layout.Step, layout.Y, layout.Step,
             layout.Height, "＋", times < max ? Gold : Short, () => SetBatch(times + 1), _content);
 
-        // 中间那块：点一下跳到「材料够做的上限」。
         var middle = PanelGfx.Hit(layout.X + layout.Step, layout.Y,
             layout.Width - layout.Step * 2f, layout.Height, () => SetBatch(max), _content);
         middle.TooltipText = $"材料够做 {max} 次（点这里直接跳到上限）";
@@ -799,11 +681,6 @@ public partial class CraftingPanel : Control
             times > 1 ? Gold : AreaColor, middle);
     }
 
-    /// <summary>
-    /// 混沌合成页里两档的列表：混沌、深渊混沌。菜单上只有「混沌合成」一行，
-    /// 两档是同一页里的两条配方（配方表的档位掩码一共就这两位）。
-    /// 选完一档才露出目标格、材料与「组合」，与药水页「先选配方、再补材料」同一个节奏。
-    /// </summary>
     private void DrawChaosTierList(CraftingPanelContext context)
     {
         var layout = CraftingLayouts.Recipes;
@@ -846,11 +723,6 @@ public partial class CraftingPanel : Control
         }
     }
 
-    /// <summary>
-    /// 加工区左上角那枚「菜单」钮：把五类合成的列表叫回来（菜单列表收起之后靠它再打开）。
-    /// 它落在左框左上角的空白处，
-    /// 不压目标格（目标格从 x=204 起）也不压页眉的名字。
-    /// </summary>
     private void DrawMenuButton(CraftingPanelContext context)
     {
         const float x = 10f, y = 6f, width = 116f, height = 36f;
@@ -860,10 +732,6 @@ public partial class CraftingPanel : Control
         button.TooltipText = "回到合成菜单";
     }
 
-    /// <summary>
-    /// 成品框：固定产出的配方就亮出产物，改造类（混沌、宝石孔）亮出战中的那件装备，
-    /// 什么都没选时摆一个空格。改造类同时是拖放落点，点一下清空。
-    /// </summary>
     private void DrawProductBlock(CraftingPanelContext context, FusionRecipe? recipe, int times = 1)
     {
         var bag = context.Bag;
@@ -889,12 +757,10 @@ public partial class CraftingPanel : Control
             DrawTargetArrows(context);
         }
 
-        // 固定产出类：成品就是配方产物，不参与选装备。
         if (product is not null)
         {
             PanelGfx.Image(context.Texture, product.Icon, 5f, 5f, 64f, 64f, slot);
 
-            // 批量时在格内右下角标「×N」，一眼看出这一次出几份。
             if (times > 1)
                 PanelGfx.Text($"×{times}", target.Slot.Width - 30f, target.Slot.Height - 24f, 16,
                     Gold, slot);
@@ -926,10 +792,6 @@ public partial class CraftingPanel : Control
             target.TextWidth, target.PowerSize, AreaColor, _content);
     }
 
-    /// <summary>
-    /// 目标格两侧的切换三角：在可当目标的
-    /// 道具之间循环，不用回背包点。只有一个候选时压暗，点了也不会有变化。
-    /// </summary>
     private void DrawTargetArrows(CraftingPanelContext context)
     {
         var enabled = TargetCandidates(context).Count > 1;
@@ -949,10 +811,6 @@ public partial class CraftingPanel : Control
         Arrow(CraftingLayouts.TargetNext, true, 1, "下一件可合成的道具");
     }
 
-    /// <summary>
-    /// 配方列表：一行一条，选中那条高亮；材料凑不齐的行把名字压暗，和材料格上的红字同口径。
-    /// 列表占掉原本「目标格＋名称行」那块，材料格与按钮不动。
-    /// </summary>
     private void DrawRecipeList(CraftingPanelContext context)
     {
         var layout = CraftingLayouts.Recipes;
@@ -960,8 +818,6 @@ public partial class CraftingPanel : Control
         var bag = context.Bag;
         var area = layout.Area;
 
-        // 传说装备一条都没学会：这时给一句「没有合成配方可以使用……」。文案来自内容里的条目，
-        // 原文是内存文本池里那条固定提示。
         if (recipes.Count == 0)
         {
             var hint = PanelGfx.Text(context.Message(CraftingCatalog.Notice.NoRecipe).Trim(), 12f,
@@ -999,14 +855,12 @@ public partial class CraftingPanel : Control
 
             var row = PanelGfx.Hit(0f, y, area.Width, layout.RowHeight, () => Pick(recipe.Id), list);
 
-            // 选中那条用亮色，材料不齐的用红色（与材料格上的红字同口径），其余是区域色。
             var color = recipe.Id == _recipe ? Gold : ready ? AreaColor : Short;
             PanelGfx.Text(recipe.Name, 12f, (layout.RowHeight - layout.TextSize) / 2f, layout.TextSize,
                 color, row);
         }
     }
 
-    /// <summary>材料格：数量在格心下方，不够时标红；批量时「需要」按次数累计。</summary>
     private void DrawMaterials(CraftingPanelContext context, (string Item, int Quantity)[] materials,
         int times = 1)
     {
@@ -1025,13 +879,11 @@ public partial class CraftingPanel : Control
                 layout.SlotSize, layout.SlotSize, _content);
             PanelGfx.Image(context.Texture, definition?.Icon, x + layout.Icon.X,
                 layout.Y + layout.Icon.Y, layout.Icon.Size, layout.Icon.Size, _content);
-            // 组高就是格子高，没有多余的竖排空间，数量写在格内下沿。
             PanelGfx.Centered($"{available}/{required}", x, layout.Y + layout.Count.Y, layout.SlotSize,
                 layout.TextSize, available < required ? Short : AreaColor, _content);
         }
     }
 
-    /// <summary>花费：拆成金／银／铜三枚币。</summary>
     private void DrawCost(CraftingPanelContext context, int cost)
     {
         var layout = CraftingLayouts.Cost;
@@ -1047,7 +899,6 @@ public partial class CraftingPanel : Control
         }
     }
 
-    /// <summary>「组合」：那张 229×82 的专用按钮图按原始尺寸盖在 205×62 的命中区上。</summary>
     private void DrawCraftButton(CraftingPanelContext context)
     {
         var box = CraftingLayouts.CraftButton;
@@ -1055,7 +906,6 @@ public partial class CraftingPanel : Control
             box.Height, Begin, _content);
     }
 
-    /// <summary>右栏：背包网格（四列，按侧边分类筛）、分类列、金额。版面直接借背包页的那一套。</summary>
     private void DrawBag(CraftingPanelContext context)
     {
         var bag = context.Bag;
@@ -1070,7 +920,6 @@ public partial class CraftingPanel : Control
             Position = new Vector2(grid.X, grid.Y),
             Size = new Vector2(grid.Width, grid.Height),
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-            // 滚动区不画滚动条，靠滚轮；这里同样不画但滚轮可用。
             VerticalScrollMode = ScrollContainer.ScrollMode.ShowNever,
             ClipContents = true,
         };
@@ -1111,7 +960,6 @@ public partial class CraftingPanel : Control
                 PanelGfx.Image(context.Texture, context.Asset("inventory-selected"), -5f, -5f, 84f, 84f,
                     button);
 
-            // 角标与背包页同口径：可堆叠的右下数量、强化等级左上。
             if (item is { Stackable: true })
             {
                 var badge = new Label
@@ -1140,7 +988,6 @@ public partial class CraftingPanel : Control
 
         DrawSideFilters(context, layout);
 
-        // 钱包：先币后数，单位间距 103，数字在币右侧 44、下移 6，白色。
         var money = layout.Money;
         var wallet = MoneyDisplay.SplitMoney(context.Session.Money);
         var walletUnits = new (string Key, int Amount)[]
@@ -1157,7 +1004,6 @@ public partial class CraftingPanel : Control
         }
     }
 
-    /// <summary>背包栏右侧那六个分类按钮，与背包页、商店页同一列同一套画法。</summary>
     private void DrawSideFilters(CraftingPanelContext context, BagLayout layout)
     {
         var side = layout.SideButtons;
@@ -1189,7 +1035,6 @@ public partial class CraftingPanel : Control
                 side.Y + side.Offsets[^1] + 38f, 21f, 34f, _content);
     }
 
-    /// <summary>原生提示横带：提示只有一个「确认」，确认框是「是／否」，都居中铺满整屏。</summary>
     private void DrawMessage(CraftingPanelContext context)
     {
         var modal = new Control
@@ -1215,7 +1060,6 @@ public partial class CraftingPanel : Control
 
         var message = _message ?? context.Message("craft-confirm");
 
-        // 批量时把次数写在第二行——上面那句「是否以当前的配方来合成？」保持不动。
         if (_message is null && _fusionConfirmation is { Batch: > 1 } pending)
             message = $"{message}\n连续合成 {pending.Batch} 次";
 
@@ -1238,8 +1082,6 @@ public partial class CraftingPanel : Control
         };
         return bag.PouchCells.TryGetValue(pouch, out var cells) ? cells : [];
     }
-
-    // ── 拖动（合成页自己的一份，与背包页的拖动同口径） ─────────────────────
 
     private void BeginDrag(string entryId)
     {
@@ -1294,7 +1136,6 @@ public partial class CraftingPanel : Control
         drag.Ghost = ghost;
     }
 
-    /// <summary>松手：丢进合成格就选目标，丢在背包格子上就换位（合成格优先）。</summary>
     private void EndDrag(Vector2? dropPoint = null)
     {
         var drag = _drag;
@@ -1343,12 +1184,10 @@ public partial class CraftingPanel : Control
         _drag = null;
     }
 
-    /// <summary>调试用：把物品拖进合成格，走与真实拖动同一条落点判定。</summary>
     public bool DebugDrag(string entryId)
     {
         if (_context is null) return false;
 
-        // 合成目标格只在加工区里建出来：菜单列表或混沌两档列表正开着时先切过去。
         if (_view != LeftView.Detail)
         {
             _view = LeftView.Detail;
@@ -1363,28 +1202,22 @@ public partial class CraftingPanel : Control
         return _target == entryId;
     }
 
-    /// <summary>调试用：当前页签清单（键、标题），核对是不是五档。</summary>
     public List<(string Key, string Label)> DebugTabs() =>
         _context is { } context ? Tabs(context) : [];
 
-    /// <summary>调试用：菜单列表是否正开着（左栏那列五类合成）。</summary>
     public bool DebugMenuOpen => _view == LeftView.Menu;
 
-    /// <summary>调试用：某个页签下的配方条数。</summary>
     public int DebugRecipeCount(string tab)
     {
         if (_context?.Fusion is not { } bench) return 0;
-        // 混沌合成页列的是两档，条数按 crafting.json 的档位数算。
         if (tab == FusionCatalog.ChaosMenu)
             return Tiers.Count(tier => _context.Crafting.Catalog.Operations.ContainsKey(tier));
         if (tab is CraftingCatalog.ChaosTier or CraftingCatalog.EpicChaosTier) return 1;
         return bench.Recipes(tab).Count;
     }
 
-    /// <summary>调试用：混沌合成页是不是正列着两档。</summary>
     public bool DebugChaosList => _view == LeftView.Recipes && IsChaosPage;
 
-    /// <summary>调试用：切到某个页签并选中它第一条配方，返回选中的配方 id。</summary>
     public string? DebugPickFirst(string tab)
     {
         Choose(tab);
@@ -1395,13 +1228,10 @@ public partial class CraftingPanel : Control
         return _recipe;
     }
 
-    /// <summary>调试用：当前提示文案（没有就是 <c>null</c>）。</summary>
     public string? DebugMessage => _message;
 
-    /// <summary>调试用：当前选中的目标道具 id。</summary>
     public string? DebugTarget => _target;
 
-    /// <summary>调试用：按方向切一次目标，返回是否切到了新的（没候选时为 false）。</summary>
     public bool DebugCycleTarget(int direction)
     {
         var before = _target;
@@ -1409,7 +1239,6 @@ public partial class CraftingPanel : Control
         return _target is not null && _target != before;
     }
 
-    /// <summary>调试用：当前能当目标的道具件数。</summary>
     public int DebugTargetCount()
     {
         if (_context is not { } context) return 0;

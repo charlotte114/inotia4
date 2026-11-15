@@ -7,32 +7,12 @@ using Inotia4.Domain.Effects;
 
 namespace Inotia4.Rendering;
 
-/// <summary>
-/// 特效渲染器：把一个 <see cref="EffectClip"/> 播成一串动画层，播完自己销毁。
-///
-/// 画法：素材是横向片带，每帧切一张 <see cref="AtlasTexture"/>，按 <c>frameRate</c> 推进；
-/// 层与层的混合方式照 <see cref="EffectColors.LayerDrawOf"/> 的判断，
-/// <c>backdrop</c> 层按最接近的相加／正片叠底画。
-/// 试过用读屏着色器把滤镜链算准，但画在频繁增删的特效精灵上会拖出错乱的
-/// 背景拷贝（暴击冲击实测复现），已撤回（历史台账 #77，文件已删、结论查 git 历史）。
-/// </summary>
 public partial class EffectSprite : Node2D
 {
     private readonly List<AnimatedSprite2D> _layers = [];
 
-    /// <summary>
-    /// 特效条带的采样比例覆盖（0＝自动分档，默认）。
-    ///
-    /// 自动分档只看条带多大：帧宽 ≥ 256 或整条 ≥ 4096 像素的才缩一半——那些才是显存大头
-    /// （hellsword-swing 一条 9280×467，占 99 MB），缩一半看起来几乎无差；而巨力一击
-    /// （帧 160×169，8 MB）这种尖刺白光缩了会钝，不值那几兆。
-    /// 显式给 <c>--texscale</c> 就用给的值，方便对比。
-    ///
-    /// 缩放时帧宽与锚点同步缩、节点反向放大，屏幕尺寸不变。全局值，改了要重建特效节点才生效。
-    /// </summary>
     public static float TextureScale { get; set; }
 
-    /// <summary>这一份片段实际用哪个采样比例（0 表示调用方没指定，由条带大小决定）。</summary>
     public static float ScaleFor(EffectClip clip)
     {
         if (TextureScale > 0f) return TextureScale;
@@ -47,13 +27,8 @@ public partial class EffectSprite : Node2D
 
     private bool _looping;
 
-    /// <summary>播完是否自动销毁。剧情 <c>location-effect</c> 用一次性播放。</summary>
     public bool DestroyOnFinish { get; init; } = true;
 
-    /// <summary>
-    /// 按片段建一个特效节点。<paramref name="x"/>/<paramref name="y"/> 是地图像素坐标，
-    /// 深度按 <c>y + 1</c> 排（站在地面之上）。
-    /// </summary>
     public static EffectSprite? Create(EffectClip clip, TextureLease textures, float x, float y,
         bool loop = false, bool destroyOnFinish = true)
     {
@@ -79,16 +54,11 @@ public partial class EffectSprite : Node2D
             return null;
         }
 
-        // 一次性特效按帧数与帧率算出总时长；循环特效不设上限。
         sprite._lifetimeMs = loop ? 0f : clip.Frames / MathF.Max(1f, clip.FrameRate) * 1000f;
         sprite._looping = loop;
         return sprite;
     }
 
-    /// <summary>
-    /// 把一层建成 <see cref="AnimatedSprite2D"/>：横向片带切帧、按片段锚点定偏移、
-    /// 按混合方式定材质。混合方式只认得出三种，其余按普通画。
-    /// </summary>
     private static AnimatedSprite2D? BuildLayer(EffectClip clip, EffectLayer layer, TextureLease textures, string blend, bool loop)
     {
         if (string.IsNullOrEmpty(layer.File)) return null;
@@ -127,10 +97,6 @@ public partial class EffectSprite : Node2D
             });
         }
 
-        // 锚点是比例：乘帧尺寸得到「节点原点在帧里的位置」，与角色片带同一套口径。
-        // FlipH 只在帧矩形里翻图：镜像时脚点/锚点会从 OriginX 跳到 1-OriginX，特效整体
-        // 横移 (1-2*OriginX)*帧宽（dagger-swing east 的锚点在 0.86，能偏出 30px）。
-        // 翻转时按「镜像后的锚点」重算偏移，等于绕锚点镜像（与 CharacterVisual.ApplyClip 同一口径）。
         var offset = new Vector2(-clip.OriginX * frameWidth, -clip.OriginY * frameHeight);
         if (clip.MirrorX) offset = new Vector2(-(1f - clip.OriginX) * frameWidth, offset.Y);
 
@@ -149,18 +115,10 @@ public partial class EffectSprite : Node2D
         return sprite;
     }
 
-    /// <summary>
-    /// 混合方式到 Godot 材质的映射，与人物图层共用一张表。
-    ///
-    /// 特效精灵一律按「一次性」取材质：<c>screen</c> 层退回加法近似而不读屏。
-    /// 读屏着色器的屏幕拷贝在频繁增删的精灵上不稳（#61／#77 两次实测），
-    /// 错乱的那一份会把精灵整块矩形盖在画面上，表现为身边的人物与物体缺一块。
-    /// </summary>
     private static Material? MaterialFor(string blend) => BlendMaterials.For(blend, transient: true);
 
     public override void _Process(double delta)
     {
-        // 速度 0 就是冻帧：暂停时特效停在当前画面，不要继续吃掉时长。
         if (_speed <= 0f) return;
         if (_looping) return;
 
@@ -175,10 +133,6 @@ public partial class EffectSprite : Node2D
 
     private float _speed = 1f;
 
-    /// <summary>
-    /// 播放速度（1 = 正常，0 = 冻在当前帧）。暂停期间用 0 而不是 <c>Pause()</c>：
-    /// 一次性特效暂停后再 <c>Play()</c> 会从首帧重放。
-    /// </summary>
     public float SpeedScale
     {
         get => _speed;
@@ -190,17 +144,10 @@ public partial class EffectSprite : Node2D
         }
     }
 
-    /// <summary>
-    /// 当前是否还在播（一次性特效播完就停）。
-    /// </summary>
     public bool Playing => !_looping && _elapsedMs < _lifetimeMs;
 
-    /// <summary>层数，自检与测试用。</summary>
     public int LayerCount => _layers.Count;
 
-    /// <summary>
-    /// 从某一帧起播（飞行掉落中途入画时按已飞时长对帧）。
-    /// </summary>
     public EffectSprite StartAt(int frame)
     {
         foreach (var layer in _layers)
@@ -211,33 +158,21 @@ public partial class EffectSprite : Node2D
         return this;
     }
 
-    // ── 按给定帧序列手动播放（伤害数字）──────────────────────────────────
-
     private IReadOnlyList<int>? _sequence;
     private int _sequenceStep;
     private float _sequenceAccumMs;
     private float _delayRemainingMs;
     private float _frameDurationMs;
 
-    /// <summary>序列已经推进到第几步（延迟期间为 0）。数字池满时按它挑进度最大的复用。</summary>
     public int SequenceIndex => _sequenceStep;
 
-    /// <summary>延迟过完了没有（还没出现的数字不参与复用判定）。</summary>
     public bool SequenceStarted => _sequence is not null && _delayRemainingMs <= 0f;
 
-    /// <summary>
-    /// 按「逻辑帧 → 素材帧」的序列播放。每位伤害数字按这套序列走一遍，
-    /// 按片段帧率推进，起步还有一段 <paramref name="delayMs"/> 的延迟。
-    ///
-    /// 这里不用引擎的动画表：序列里有重复帧（第 4 帧按停留帧数重复），
-    /// 逐帧步进比换算成动画索引更直白，也更好核对。
-    /// </summary>
     public static EffectSprite? CreateSequenced(EffectClip clip, TextureLease textures, float x, float y,
         IReadOnlyList<int> sequence, int delayMs)
     {
         if (sequence.Count == 0) return null;
 
-        // 先按普通方式建层（循环模式起步，下面立刻改成手动步进）。
         var sprite = Create(clip, textures, x, y, loop: true);
         if (sprite is null) return null;
 

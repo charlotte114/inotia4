@@ -7,23 +7,15 @@ using Inotia4.Domain.World;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>
-/// 普攻的一次出手：第几个逻辑帧、用哪只手。双持角色一周期里可以有两击。
-/// </summary>
 public sealed record BasicAttackStrike
 {
     [JsonPropertyName("frame")]
     public required int Frame { get; init; }
 
-    /// <summary><c>main-hand</c> 或 <c>offhand</c>。</summary>
     [JsonPropertyName("hand")]
     public required string Hand { get; init; }
 }
 
-/// <summary>
-/// 一名角色的普攻绑定：规则取自哪份配置、四个方向各用哪段素材。
-/// 职业与敌人各带一份。
-/// </summary>
 public sealed class BasicAttackBinding
 {
     [JsonPropertyName("profileId")]
@@ -34,24 +26,16 @@ public sealed class BasicAttackBinding
     public Dictionary<string, string> Clips { get; init; } = [];
 }
 
-/// <summary>
-/// 装配时解析出的普攻：规则、角色动画，以及按方向展开的逻辑帧序列。
-/// 解析一次反复用，出拳时不必再回查内容表。
-/// </summary>
 public sealed class ResolvedBasicAttack : IApproachProfile
 {
     public required BasicAttackDefinition Definition { get; init; }
 
-    /// <summary>有效周期帧数：不小于配置周期，且一定覆盖出手帧。</summary>
     public required int EffectiveCycleFrames { get; init; }
 
-    /// <summary>一次普攻的实际时长。</summary>
     public required int DurationMs { get; init; }
 
-    /// <summary>朝向 → 片段名。</summary>
     public required IReadOnlyDictionary<string, string> Clips { get; init; }
 
-    /// <summary>朝向 → 逻辑帧序列；条目是素材帧号，长度等于有效周期。</summary>
     public required IReadOnlyDictionary<string, int[]> Sequence { get; init; }
 
     public int FrameDurationMs => Definition.FrameDurationMs;
@@ -69,20 +53,11 @@ public sealed class ResolvedBasicAttack : IApproachProfile
     /// <summary>固定动画按完整素材帧播放；否则由当前攻速决定周期。</summary>
     public bool FixedAnimation => Definition.Timing == "fixed-animation";
 
-    /// <summary>出手帧上要派发的那只手；多击按 <see cref="BasicAttackStrike.Frame"/> 各自取。</summary>
     public IReadOnlyList<string> StrikesAt(int index) => BasicAttackRules.StrikesAtFrame(this, index);
 }
 
-/// <summary>
-/// 普攻规则。
-///
-/// 这一层只管「多近能打、打谁、第几帧出手、素材帧怎么取」，不碰伤害数值
-/// （伤害仍由 <see cref="HitResolver"/> 按面板属性结算）也不碰时钟
-/// （逻辑帧由 <see cref="CombatClock"/> 推进、表现层按帧回调画图）。
-/// </summary>
 public static class BasicAttackRules
 {
-    /// <summary>四种朝向的固定顺序，用于遍历四向动画。</summary>
     public static readonly string[] Facings = ["north", "south", "east", "west"];
 
     /// <summary>
@@ -101,25 +76,18 @@ public static class BasicAttackRules
         return sequence;
     }
 
-    /// <summary>
-    /// 素材播完后该画待机的哪一帧。绘制角色时，动作计数达到当前动作的源帧数后就不再画这个动作，
-    /// 而是选出待机动作、按「计数 % 待机源帧数」取一帧待机图画。
-    /// 返回 <c>null</c> 表示计数还在素材范围内，照常画当前动作。
-    /// </summary>
     public static int? IdlePoseFrame(int index, int sourceFrameCount, int idleFrameCount)
     {
         if (idleFrameCount <= 0) return null;
         return index < sourceFrameCount ? null : index % idleFrameCount;
     }
 
-    /// <summary>该逻辑帧上发生哪些普攻事件；表现层按动作的 <c>swingOrder</c> 排序。</summary>
     public static (bool Swing, bool Strike) Events(ResolvedBasicAttack attack, int index)
     {
         if (attack is null) throw new ArgumentNullException(nameof(attack));
         return (attack.SwingFrame == index, StrikesAtFrame(attack, index).Count > 0);
     }
 
-    /// <summary>出手次序独立于动作周期；当前攻速可能使动作在下一次出手前完成。</summary>
     public static IReadOnlyList<string> StrikesAtFrame(ResolvedBasicAttack attack, int index)
     {
         if (attack is null) throw new ArgumentNullException(nameof(attack));
@@ -130,11 +98,6 @@ public static class BasicAttackRules
         return attack.StrikeFrame == index ? ["main-hand"] : [];
     }
 
-    /// <summary>
-    /// 解析一名角色的普攻：规则按绑定取配置，动画按绑定取角色素材，
-    /// 逻辑帧序列按每个方向的源动画帧数展开。控制器、表现层和资源收集共用这一份结果。
-    /// <paramref name="cycleFrames"/> 可覆盖普通攻击周期；固定动画始终使用配置的完整素材帧数。
-    /// </summary>
     public static ResolvedBasicAttack Resolve(
         IReadOnlyDictionary<string, BasicAttackDefinition> catalog,
         ActorDefinition actor,
@@ -175,7 +138,6 @@ public static class BasicAttackRules
         };
     }
 
-    /// <summary>选敌使用的整数近似距离；用于选敌和投射物到达判断。</summary>
     public static int TargetDistance(Vec2 a, Vec2 b)
     {
         var x = Math.Abs((int)a.X - (int)b.X);
@@ -184,10 +146,6 @@ public static class BasicAttackRules
         return x + y - small / 4 - small / 2 + small / 8;
     }
 
-    /// <summary>
-    /// 选敌评分：越近越高；正对着敌人再加 8（正前）或 4（侧前）。
-    /// 0 表示超出半径，不参与选敌。
-    /// </summary>
     public static float TargetScore(Vec2 from, Vec2 to, string facing, float radius)
     {
         var distance = TargetDistance(from, to);
@@ -200,10 +158,6 @@ public static class BasicAttackRules
         return radius - distance + (forward > 0 ? MathF.Abs(forward) > MathF.Abs(side) ? 8f : 4f : 0f);
     }
 
-    /// <summary>
-    /// 双方碰撞盒之间隔了多少个八像素单位，再加上 2 格近身余量。
-    /// 这是「多近能出手」的唯一口径：射程、追近、技能起手都用它。
-    /// </summary>
     public static int AttackDistance(Vec2 a, CollisionBox box, Vec2 b, CollisionBox target)
     {
         var ax = (int)a.X;
@@ -229,7 +183,6 @@ public static class BasicAttackRules
         return MathF.Abs(x) > MathF.Abs(y) ? x < 0f ? "west" : "east" : y < 0f ? "north" : "south";
     }
 
-    /// <summary>投射物使用十六个方向的素材；零度朝右。</summary>
     public static int ProjectileHeading(Vec2 from, Vec2 to)
     {
         var x = to.X - from.X;
@@ -239,7 +192,6 @@ public static class BasicAttackRules
         return x >= 0f ? y >= 0f ? angle : (360 - angle) % 360 : y >= 0f ? 180 - angle : 180 + angle;
     }
 
-    /// <summary>投射物每步走一格；目标可在每一步重新查询（追着移动中的目标打）。</summary>
     public static (Vec2 Position, bool Arrived) ProjectileStep(Vec2 start, Vec2 target, int step)
     {
         if (step <= 0) throw new ArgumentException("投射物步长必须大于零");

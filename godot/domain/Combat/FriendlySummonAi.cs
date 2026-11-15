@@ -6,7 +6,6 @@ using Inotia4.Domain.World;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>召唤物行为状态（五个：待命、跟随、追击、攻击、返回，与敌人的四态是两套）。</summary>
 public static class FriendlySummonAiState
 {
     public const string Idle = "idle";
@@ -16,7 +15,6 @@ public static class FriendlySummonAiState
     public const string Returning = "returning";
 }
 
-/// <summary>玩家侧召唤物的两种战术分工：地狱兵与兽。</summary>
 public static class FriendlySummonRole
 {
     public const string HellSoldier = "hell-soldier";
@@ -31,17 +29,14 @@ public static class FriendlySummonRole
 /// </summary>
 public interface IFriendlySummonPort : IEnemyPort
 {
-    /// <summary>世界只提供已经接战的敌人；点选和接近本身不构成接战。</summary>
     SummonTactics Tactics();
 
-    /// <summary>再次核对整队脱战、安全落点并移动实体，成功时返回 true。</summary>
     bool TryRecall();
 
     /// <summary>自主索敌是否允许以该敌人为目标；展示型场景物件必须返回 false。</summary>
     bool AutonomousTarget(string id);
 }
 
-/// <summary>召唤物 AI 的节奏常数：决策间隔、跟随与拴绳距离、召回延迟等。</summary>
 public static class FriendlySummonAiConstants
 {
     public const int DecisionMs = 180;
@@ -60,7 +55,6 @@ public static class FriendlySummonAiConstants
     public const int SearchNodesPerFrame = 64;
 }
 
-/// <summary>召唤物控制器的存档快照：状态、目标、路径与几份短期目标记忆。</summary>
 public sealed class FriendlySummonState
 {
     public required string OwnerId { get; init; }
@@ -118,7 +112,6 @@ public sealed class FriendlySummonState
 
 public sealed record FriendlyRememberedTarget(string Id, long Until, Vec2 Position);
 
-/// <summary>存档以静止状态恢复；运行中的寻路任务和短期战术记忆不跨读档。</summary>
 public static class FriendlySummonAi
 {
     public static FriendlySummonState StationaryState(FriendlySummonState saved) => new()
@@ -161,10 +154,8 @@ public sealed record FriendlySummonDebugSnapshot(
     bool SearchPending,
     int ExpandedNodes);
 
-/// <summary>一次候选：目标本体、战术优先级（越小越优先）与距离。</summary>
 internal sealed record FriendlyCandidate(Combatant Actor, int Priority, float Distance);
 
-/// <summary>跨帧推进中的一条寻路任务。</summary>
 internal sealed class FriendlySearchWork
 {
     public required PathSearch Task;
@@ -177,11 +168,6 @@ internal sealed class FriendlySearchWork
 
 internal sealed record FriendlyReadyChoice(string TargetId, Vec2 Destination, float Range, IReadOnlyList<Vec2> Path);
 
-/// <summary>
-/// 玩家侧召唤物只决定战术和路径，攻击周期仍由共用战斗控制器执行。
-/// 这里管的是这几条规则：贴着主人跟、只在主人身边一定范围内接战、
-/// 目标丢了回主人身边、离得太远被召回；选谁打按战术分工分优先级。
-/// </summary>
 public sealed class FriendlySummonController
 {
     public const string Kind = "friendly-summon";
@@ -489,7 +475,6 @@ public sealed class FriendlySummonController
         return ownerThreat ? 1 : Threatens(_id) ? 2 : lowAlly ? 3 : ownerTarget ? 4 : focus ? 5 : 6;
     }
 
-    /// <summary>发现口径：八像素量化距离除以 8 后与警戒单位比较，不用欧氏圆。</summary>
     private bool InAwareness(Combatant actor, Combatant target)
     {
         Rect? bounds = _behavior.Engagement == "map-wide" ? _port.NavigationBounds() : null;
@@ -1031,9 +1016,6 @@ public sealed class FriendlySummonController
         Height = bounds.Height,
     };
 
-    /// <summary>
-    /// 寻路查询的装配：通行快照提供边界与可站性，终点判定与启发式来自搜索现场。
-    /// </summary>
     private sealed class SummonPathQuery(
         IStandability standability,
         Func<Vec2, bool> isGoal,

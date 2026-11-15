@@ -36,27 +36,16 @@ public sealed class StoryCommandExecutor
         _session = session;
         _campaign = campaign;
         _worldSink = worldSink;
-        // 收尾提交（StoryCommit）要拿回本节点下发过的 world 命令做落位投影；
-        // 这里转发给真正的接收端并留一份类型化副本，不给场景层加第二份规则。
         _recordingSink = worldSink is null ? null : new RecordingSink(worldSink, _worldLog);
     }
 
-    /// <summary>成功写入世界的命令，形如 <c>quest:accept quest-180</c>。</summary>
     public IReadOnlyList<string> Applied => _applied;
 
-    /// <summary>
-    /// 下发过的剧情世界命令（带类型，顺序同内容）。整局累计，调用方按需取尾部一段；
-    /// 收尾提交时按它把这一节点下发过的世界改动投影回场景。
-    /// </summary>
     public IReadOnlyList<StoryWorldCommand> WorldLog => _worldLog;
 
     /// <summary>因为缺少系统而跳过的命令类型。</summary>
     public IReadOnlyCollection<string> Skipped => _skipped;
 
-    /// <summary>
-    /// 直接下发一条剧情世界命令（导演生成遭遇实例、结算遭遇结果时用）。
-    /// 与 <c>world</c> 命令走同一个接收端，世界状态与场景投影的先后顺序保持一致。
-    /// </summary>
     public void ApplyWorld(StoryWorldCommand command)
     {
         if (_recordingSink is null)
@@ -80,7 +69,6 @@ public sealed class StoryCommandExecutor
 
             case "flag":
                 var flag = StoryType.Text(command, "flag");
-                // 剧本级 flag 不写 value 就当作置真；世界命令里的 flag 另有自己的取值口径。
                 var value = StoryType.Bool(command, "value", true);
                 _journal.SetFlag(flag, value);
                 _applied.Add($"flag:{flag}={value}");
@@ -166,9 +154,6 @@ public sealed class StoryCommandExecutor
         }
     }
 
-    /// <summary>
-    /// item-drop：把物品掉在地面。落点可以指定别的地图（命令里给 <c>map</c> 就落在那里）。
-    /// </summary>
     private void ApplyItemDrop(JsonElement command)
     {
         var item = StoryType.Text(command, "item");
@@ -317,7 +302,6 @@ public sealed class StoryCommandExecutor
         var item = StoryType.Text(command, "item");
         var quantity = (int)StoryType.Float(command, "quantity");
 
-        // allowPartial：有多少收多少（药钱不够也要扣药之类的剧情用途）。
         if (StoryType.Bool(command, "allowPartial"))
         {
             var taken = _inventory!.Count(item) < quantity ? _inventory.Count(item) : quantity;
@@ -328,7 +312,6 @@ public sealed class StoryCommandExecutor
         }
 
         if (_inventory!.Remove(item, quantity)) _applied.Add($"item-take {item}×{quantity}");
-        // 非 allowPartial 时不足就抛「剧情物品不足」，让整批命令回滚。
         else throw new InvalidOperationException($"剧情物品不足：{item}×{quantity}");
     }
 
@@ -337,8 +320,6 @@ public sealed class StoryCommandExecutor
         var amount = (int)StoryType.Float(command, "amount");
         var allowPartial = StoryType.Bool(command, "allowPartial");
 
-        // 非 allowPartial 时金币不足就抛「剧情金币不足」，整批命令回滚；
-        // allowPartial 有多少收多少，收 0 也不算失败。
         if (!allowPartial && _session!.Money < amount)
             throw new InvalidOperationException($"剧情金币不足：需要 {amount}，现有 {_session!.Money}");
 
@@ -365,9 +346,6 @@ public sealed class StoryCommandExecutor
             return;
         }
 
-        // 剧情发起的指令一律走任务簿的计划/提交：接取道具、交付物品、经验与金币都从这里落地。
-        // 一条命令失败会让整批回滚（<see cref="ApplyBatch"/> 恢复基线后原样抛出）；
-        // 这里不再吞 InvalidOperationException——吞掉就是「任务做了一半、世界改了一半」。
             switch (action)
             {
                 case "accept":
@@ -423,9 +401,6 @@ public sealed class StoryCommandExecutor
             }
     }
 
-/// <summary>
-/// 世界命令的记录端：转发给真正的接收端，同时留一份类型化副本给收尾提交用。
-/// </summary>
 internal sealed class RecordingSink(IWorldCommandSink inner, List<StoryWorldCommand> log) : IWorldCommandSink
 {
     public void Apply(StoryWorldCommand command)

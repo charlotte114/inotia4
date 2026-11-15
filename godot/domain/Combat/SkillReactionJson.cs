@@ -4,10 +4,6 @@ using System.Text.Json.Serialization;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>
-/// <see cref="SkillReaction"/> 是二十二支的判别联合，JSON 里靠 <c>kind</c> 分支。
-/// 与技能动作那几个联合一样：认不出的判别值直接抛错，不静默丢一条反应。
-/// </summary>
 public sealed class SkillReactionConverter : JsonConverter<SkillReaction>
 {
     public override SkillReaction Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)

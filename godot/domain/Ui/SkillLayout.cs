@@ -1,12 +1,5 @@
 namespace Inotia4.Domain.Ui;
 
-/// <summary>
-/// 技能页的版面。技能页、技能目录、AI 页与设置页四屏的数值都在这里；
-/// 都是相对内容块 (32,172) 的坐标，与背包页、商店页同一套口径。
-///
-/// 左栏是队伍列与技能网格，右栏是标题带（技能点数）与说明区；三个页签在左右栏之间的
-/// 窄条上竖排（x=486、各自 46×118，间距 118）。
-/// </summary>
 public static class SkillLayouts
 {
     public const float LeftFrameX = 85f;
@@ -23,9 +16,6 @@ public static class SkillLayouts
 
     public static readonly UiRect RightFrame = new(537f, 53f, 409f, 378f);
 
-    // ── 队伍列（左栏最左，三格）────────────────────────────────────────────
-    // 人物页与技能页共用同一列，数值统一放在 PartyColumnLayout。
-
     public const float PartyFrameX = PartyColumnLayout.FrameX;
 
     public const float PartyFrameTop = PartyColumnLayout.FrameTop;
@@ -36,7 +26,6 @@ public static class SkillLayouts
 
     public const float PartyFrameHeight = PartyColumnLayout.FrameHeight;
 
-    /// <summary>可点的是一整格 104×113（比图框矮 1 像素，原版就这样）。</summary>
     public const float PartyHitHeight = PartyColumnLayout.HitHeight;
 
     public const float PartyIconX = PartyColumnLayout.IconX;
@@ -49,8 +38,6 @@ public static class SkillLayouts
 
     public const int PartySlots = PartyColumnLayout.Slots;
 
-    // ── 三个分区页签 ──────────────────────────────────────────────────────
-
     public const float TabX = 486f;
 
     public const float TabTop = 38f;
@@ -61,10 +48,7 @@ public static class SkillLayouts
 
     public const float TabHeight = 118f;
 
-    /// <summary>禁用态整块压到 40%：原版就是把整格的透明度设成 0.4。</summary>
     public const float DisabledAlpha = .4f;
-
-    // ── 右栏标题：技能点数 ────────────────────────────────────────────────
 
     public const float HeaderX = 561f;
 
@@ -73,8 +57,6 @@ public static class SkillLayouts
     public const float HeaderWidth = 350f;
 
     public const int HeaderSize = 19;
-
-    // ── 技能目录的滚动区 ──────────────────────────────────────────────────
 
     public const float ScrollX = 116f;
 
@@ -93,7 +75,6 @@ public static class SkillLayouts
 
     public const float ColumnImageHeight = 17f;
 
-    /// <summary>目录页三列等距 91；AI 页只有前两列，间距 182。</summary>
     public const float CellColumnStride = 91f;
 
     public const float CellTop = 20f;
@@ -128,8 +109,6 @@ public static class SkillLayouts
 
     public const float SelectionHeight = 102f;
 
-    // ── 说明区 ────────────────────────────────────────────────────────────
-
     public const float DescriptionX = 565f;
 
     public const float DescriptionY = 71f;
@@ -146,14 +125,12 @@ public static class SkillLayouts
 
     public const int DescriptionLineSeparation = 5;
 
-    /// <summary>浅蓝点线：每 8 像素一段 5 像素宽、1 像素高的 <c>#8caace</c>。</summary>
     public const float SeparatorStride = 8f;
 
     public const float SeparatorDash = 5f;
 
     public const float SeparatorGap = 5f;
 
-    /// <summary>分隔线之后到「下一级」那一段的间距。</summary>
     public const float SeparatorAdvance = 20f;
 
     public const float PreviewRowHeight = 52f;
@@ -176,9 +153,6 @@ public static class SkillLayouts
 
     public const string EffectValueColor = "#ff0000";
 
-    // ── AI 页 / 设置页 ────────────────────────────────────────────────────
-
-    /// <summary>AI 页两列之间与右列外侧的压暗竖条：37 宽、颜色 111,111,111、30/255。</summary>
     public static readonly UiRect AiBandLeft = new(19f, 39f, 37f, 487f);
 
     public static readonly UiRect AiBandRight = new(201f, 39f, 37f, 397f);
@@ -217,12 +191,8 @@ public static class SkillLayouts
 
     public const float ResetButtonHeight = 63f;
 
-    // ── 说明面板底部的菜单行（学习／快捷键）──────────────────────────────
-
-    /// <summary>菜单行相对右栏左缘与页面顶端的落点，与背包页的说明面板共用同一份数值（见 <see cref="BagLayouts.Description"/>）。</summary>
     public static readonly DescriptionMenu Menu = BagLayouts.Description.Menu;
 
-    /// <summary>按钮命中区 125×55，原图 149×75 落在 (−12,−9)。</summary>
     public const float MenuImageOffsetX = -12f;
 
     public const float MenuImageOffsetY = -9f;
@@ -231,7 +201,6 @@ public static class SkillLayouts
 
     public const float MenuImageHeight = 75f;
 
-    /// <summary>网格内容总高：所有格子里最靠下的那一条底边。</summary>
     public static float ContentHeight(IEnumerable<SkillPosition> positions)
     {
         var height = CellTop + CellSize;
@@ -241,7 +210,6 @@ public static class SkillLayouts
     }
 }
 
-/// <summary>技能格在网格里的行列，来自 <c>menu-panels.json</c> 的 <c>skillPositions</c>。</summary>
 public sealed record SkillPosition(int Column, int Row)
 {
     public static SkillPosition Parse(int column, int row) => new(column, row);

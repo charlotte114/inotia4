@@ -10,28 +10,20 @@ namespace Inotia4.Domain.Ui;
 /// </summary>
 public sealed class TypeProgress
 {
-    /// <summary>一档的毫秒数。</summary>
     public const double IntervalMs = 24.0;
 
-    /// <summary>一档出几个字。</summary>
     public const int CharsPerInterval = 2;
 
     private double _elapsed;
 
-    /// <summary>已经打出来的可见字数。</summary>
     public int Revealed { get; private set; }
 
-    /// <summary>从头开始打。</summary>
     public void Reset()
     {
         _elapsed = 0;
         Revealed = 0;
     }
 
-    /// <summary>
-    /// 推进一段时间，返回这次多露出来的字数（0 表示这一帧还没到一档）。
-    /// <paramref name="total"/> 是这一句的可见字总数：到顶就停，不越界。
-    /// </summary>
     public int Advance(double deltaMs, int total)
     {
         if (deltaMs <= 0 || Revealed >= total) return 0;
@@ -47,7 +39,6 @@ public sealed class TypeProgress
         return added;
     }
 
-    /// <summary>一次性补全：跳到结尾，余数清掉。</summary>
     public void Complete(int total)
     {
         Revealed = total;

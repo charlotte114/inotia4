@@ -49,14 +49,12 @@ public static class StoryPerformanceValidation
         return report;
     }
 
-    /// <summary>走查规模：多少段剧本、多少个节点／舞台／走位被真正校验过。</summary>
     public sealed record StoryPerformanceReport(int Nodes = 0, int Stages = 0, int Walks = 0, int Visits = 0)
     {
         public StoryPerformanceReport Add(int nodes, int stages, int walks, int visits) =>
             new(Nodes + nodes, Stages + stages, Walks + walks, Visits + visits);
     }
 
-    /// <summary>一个剧本的走查状态：台上的人、走位用的地形、已经到过的分支。</summary>
     private sealed class Runner(
         CampaignContent campaign, WorldIndex world, AudioCatalog? audio,
         IReadOnlyDictionary<string, MapDefinition>? maps)
@@ -72,7 +70,6 @@ public static class StoryPerformanceValidation
         private string _script = string.Empty;
         private int _visits;
 
-        /// <summary>本次剧本里真正走到的节点数（同一状态只算一次）。</summary>
         public int Nodes { get; private set; }
 
         public int Stages { get; private set; }
@@ -104,7 +101,6 @@ public static class StoryPerformanceValidation
                 Restore(frame.State);
                 Ensure(++_visits <= MaxVisits, "演出分支校验超过节点限制");
 
-                // 节点按这一帧自己的剧本查：出口可以跨剧本跳（`complete:quest-10/done` 这类）。
                 Nodes += 1;
                 var node = FindNode(frame.Script, frame.Node);
                 Ensure(node is not null, $"剧情节点缺失 {frame.Script}/{frame.Node}");
@@ -151,7 +147,6 @@ public static class StoryPerformanceValidation
                 }
                 else if (node.Exit.Type == "end" && frame.Stack.Count > 0)
                 {
-                    // 返回调用点之后的那一段（调用时把返回点压栈，`end` 时弹回去接着走）。
                     pending.Push(new Frame(frame.Stack[^1].Script, frame.Stack[^1].Node, after,
                         [.. frame.Stack[..^1]]));
                 }
@@ -203,7 +198,6 @@ public static class StoryPerformanceValidation
                 var children = new List<JsonElement>();
                 foreach (var child in raw.EnumerateArray()) Flatten(child, children);
 
-                // 各条分支读同一组起点；所有终点一起校验，不依赖子动作的排列顺序。
                 var before = Snapshot();
                 foreach (var child in children)
                 {
@@ -586,7 +580,6 @@ public static class StoryPerformanceValidation
                 _participants[id] = new StageActor(world, () => _cast.GetValueOrDefault(id));
         }
 
-        /// <summary>分支去重用的状态指纹：同一段剧本从同一份台上状态进同一节点，结果必然相同。</summary>
         private string Identity(Frame frame)
         {
             var builder = new StringBuilder(frame.Script).Append('\u0001').Append(frame.Node).Append('\u0001');
@@ -627,7 +620,6 @@ public static class StoryPerformanceValidation
 
         private sealed record StageState(bool DynamicMap, string Map, List<KeyValuePair<string, Member>> Members);
 
-        /// <summary>台上的一名演员：位置与显示从当前状态读，被更新时自动跟着变。</summary>
         private sealed class Member
         {
             public string Actor = string.Empty;
@@ -643,7 +635,6 @@ public static class StoryPerformanceValidation
             public Member Copy() => (Member)MemberwiseClone();
         }
 
-        /// <summary>参与落位与寻路的舞台演员。</summary>
         private sealed class StageActor(WorldIndex world, Func<Member?> member) : INavigationActor
         {
             public object Key { get; } = new();

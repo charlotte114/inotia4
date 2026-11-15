@@ -11,16 +11,12 @@ namespace Inotia4.Domain.Ui;
 /// </summary>
 public static class InstantMessages
 {
-    /// <summary>一条提示的寿命：30 个逻辑帧。</summary>
     public const int DurationMs = 30 * Combat.CombatClock.LogicFrameMs;
 
-    /// <summary>纵向取屏幕高度的 3/10（原版整数除法）。</summary>
     private const float HeightRatio = 0.3f;
 
-    /// <summary>字号：24 号（按 960×640 的画布坐标算）。</summary>
     public const int FontSize = 24;
 
-    /// <summary>提示文字的落点：水平居中、按左上角对齐。</summary>
     public static (float X, float Y) Point(float width, float height) =>
         (MathF.Floor(width / 2f), MathF.Floor(height * HeightRatio));
 

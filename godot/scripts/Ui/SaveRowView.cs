@@ -5,11 +5,6 @@ using Inotia4.Domain;
 
 namespace Inotia4.Ui;
 
-/// <summary>
-/// 一行存档的画法。标题页与游戏内系统页共用这一个函数，这里只留一份：
-/// 行框图由调用方给（标题页是 title-menu 的 slot.png，游戏内是 story-interface 的 save-slot），
-/// 版面几何来自 <see cref="SaveBoard"/>。
-/// </summary>
 internal static class SaveRowView
 {
     /// <summary>
@@ -28,7 +23,6 @@ internal static class SaveRowView
 
     public static readonly Color SlotTimeTextColor = new(SaveBoard.SlotTimeTextHex);
 
-    /// <summary>右上角那枚删除叉的图（取自存档槽图集右上角的圆钮）。</summary>
     public const string DeleteArt = "assets/ui/title-menu/cancel.png";
 
     /// <summary>贴图缺失时返回 null 而不是抛异常（缺图不该让整页失败）。</summary>
@@ -44,8 +38,6 @@ internal static class SaveRowView
         }
     }
 
-    /// <summary>画一行存档。<paramref name="originX"/> 是行框左缘、<paramref name="top"/> 是行框顶；
-    /// 画进滚动区时坐标相对容器。</summary>
     public static void Draw(Func<string, Texture2D?> texture, string? framePath, string? emptyPath,
         float originX, float top, Row row, Control parent)
     {
@@ -83,14 +75,12 @@ internal static class SaveRowView
                 originX + (SaveBoard.PanelWidth - SaveBoard.EmptyWidth) / 2f,
                 top + (SaveBoard.FrameHeight - SaveBoard.EmptyHeight) / 2f,
                 SaveBoard.EmptyWidth, SaveBoard.EmptyHeight, parent);
-            // 空槽由 EMPTY 图本身表示；只有自动槽还需要名字，手动槽不再重复写「存档槽 N」。
             if (row.Auto)
                 PanelGfx.Text(row.Title, left + 170f, bottom + 58f, 22, SlotTextColor, parent);
         }
 
         if (row.Action is not null)
         {
-            // 主命中区让开右上角那枚删除叉，两者不重叠。
             var width = row.Delete is not null
                 ? SaveBoard.DeleteLeft - left
                 : SaveBoard.RowWidth;
@@ -99,7 +89,6 @@ internal static class SaveRowView
 
         if (row.Delete is not { } delete) return;
 
-        // 删除：存档槽图集右上角那枚 57×57 的叉，骑在行框右上角。
         var art = Safe(texture, DeleteArt);
         var deleteX = originX + SaveBoard.DeleteLeft;
         var deleteTop = top + SaveBoard.DeleteInset;

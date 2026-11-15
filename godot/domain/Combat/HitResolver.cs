@@ -14,30 +14,13 @@ public readonly record struct HitResult(HitKind Kind, int Damage)
     public bool Landed => Kind is HitKind.Hit or HitKind.Critical;
 }
 
-/// <summary>
-/// 命中结算：先判闪避，再判盾挡、武器格挡，最后判暴击，然后才应用伤害加成与目标减伤。
-///
-/// 随机数由调用方注入，测试里可以给定固定序列，结果完全可复现。
-/// </summary>
 public static class HitResolver
 {
-    /// <summary>概率阈值统一在千分制上比较，随机数取 0..999。</summary>
     private static int Roll1000(Func<double> random) =>
         Math.Clamp((int)Math.Floor(random() * 1000), 0, 999);
 
     private static int Div(int a, int b) => (int)Math.Truncate(a / (double)b);
 
-    /// <summary>
-    /// 一次物理命中。
-    ///
-    /// <paramref name="baseDamage"/> 要传**原始**攻击力：伤害增幅在这里乘一次。
-    /// 若把增幅先算进攻击力再传进来，这里会乘第二次（容易踩的重复计算）；
-    /// 本实现统一成「传原始值、只乘一次」。
-    ///
-    /// <paramref name="skillPhysicalAttack"/> 是隐身状态下技能额外吃的那一份物攻读取器：
-    /// 只在施法者隐身且技能带隐身增幅时才加，
-    /// 加的量只乘隐身增幅（不再乘物理增幅与额外增幅）。
-    /// </summary>
     public static HitResult RollPhysical(
         Fighter attacker, Fighter target, Func<double> random,
         int? baseDamage = null, int extraDamageRate = 0, int hitRateAdjustment = 0,
@@ -89,7 +72,6 @@ public static class HitResolver
         return new HitResult(kind, Math.Max(0, damage));
     }
 
-    /// <summary>魔法命中判闪避、盾挡和暴击；减伤读目标的魔抗。</summary>
     public static HitResult RollMagic(
         Fighter attacker, Fighter target, Func<double> random, int baseDamage, int extraDamageRate = 0)
     {

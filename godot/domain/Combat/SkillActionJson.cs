@@ -6,7 +6,7 @@ namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 技能动作里的几个联合类型在 JSON 里靠一个判别字段分支（<c>kind</c> 或 <c>effect</c>）。
-/// 原版是 原版的字符串联合，C# 这边用抽象基类 + 每支一个派生类，
+/// 动作分支在数据里是一组字符串判别值，C# 这边用抽象基类 + 每支一个派生类，
 /// 所以需要这几个转换器把判别字段读出来再派发。
 ///
 /// 认不出的判别值直接抛错——原版内容校验也在这一步就把问题暴露出来，
@@ -14,13 +14,8 @@ namespace Inotia4.Domain.Combat;
 /// </summary>
 public static class SkillActionJson
 {
-    /// <summary>
-    /// 解析技能动作所需的一组选项。内容加载与测试都用同一份，
-    /// 免得「加载器能解析、测试解析不了」这类差异。
-    /// </summary>
     public static readonly JsonSerializerOptions Options = Build();
 
-    /// <summary>把这一组转换器登记到调用方自己的选项里（内容加载器就是这么用的）。</summary>
     public static void Configure(JsonSerializerOptions options)
     {
         options.Converters.Add(new CombatOperationConverter());
@@ -52,7 +47,6 @@ public static class SkillActionJson
     }
 }
 
-/// <summary><c>{"kind":"add","amount":210}</c> → <see cref="CombatOperation"/>。</summary>
 public sealed class CombatOperationConverter : JsonConverter<CombatOperation>
 {
     public override CombatOperation Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
@@ -67,7 +61,6 @@ public sealed class CombatOperationConverter : JsonConverter<CombatOperation>
         throw new NotSupportedException("内容只读，不回写运算");
 }
 
-/// <summary>按 <c>effect</c> 派发 <see cref="ICombatUnit"/> 的十二种分支。</summary>
 public sealed class CombatUnitConverter : JsonConverter<ICombatUnit>
 {
     public override ICombatUnit Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
@@ -93,7 +86,6 @@ public sealed class CombatUnitConverter : JsonConverter<ICombatUnit>
         throw new NotSupportedException("内容只读，不回写结算单元");
 }
 
-/// <summary>按 <c>kind</c> 派发 <see cref="SkillEvent"/> 的十一种分支。</summary>
 public sealed class SkillEventConverter : JsonConverter<SkillEvent>
 {
     public override SkillEvent Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
@@ -122,7 +114,6 @@ public sealed class SkillEventConverter : JsonConverter<SkillEvent>
         throw new NotSupportedException("内容只读，不回写技能事件");
 }
 
-/// <summary>按 <c>kind</c> 派发 <see cref="BuffReaction"/> 的六种分支。</summary>
 public sealed class BuffReactionConverter : JsonConverter<BuffReaction>
 {
     public override BuffReaction Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
@@ -146,7 +137,6 @@ public sealed class BuffReactionConverter : JsonConverter<BuffReaction>
         throw new NotSupportedException("内容只读，不回写增益反应");
 }
 
-/// <summary>按 <c>kind</c> 派发 <see cref="BuffPeriodicEffect"/> 的七种分支。</summary>
 public sealed class BuffPeriodicEffectConverter : JsonConverter<BuffPeriodicEffect>
 {
     public override BuffPeriodicEffect Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
@@ -171,7 +161,6 @@ public sealed class BuffPeriodicEffectConverter : JsonConverter<BuffPeriodicEffe
         throw new NotSupportedException("内容只读，不回写周期效果");
 }
 
-/// <summary>按 <c>kind</c> 派发 <see cref="BuffOnApply"/> 的两种分支。</summary>
 public sealed class BuffOnApplyConverter : JsonConverter<BuffOnApply>
 {
     public override BuffOnApply Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)

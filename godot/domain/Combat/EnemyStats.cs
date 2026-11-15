@@ -2,7 +2,6 @@ using Inotia4.Domain.Content;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>敌人属性的计算选项：等级、关卡等级、精英、模拟队伍人数与主角等级，缺一项就用默认值。</summary>
 public sealed record EnemyStatsOptions(
     int? Level = null,
     int? SceneLevel = null,
@@ -10,10 +9,6 @@ public sealed record EnemyStatsOptions(
     int? PartySize = null,
     int? PlayerLevel = null);
 
-/// <summary>
-/// 一只敌人的完整数值：内容里的属性 + 按等级／队伍人数／精英算出来的派生项。
-/// 字段名与内容里的键名一一对应，方便把一张表读成一只怪。
-/// </summary>
 public sealed record EnemyStats(
     int MaxMana,
     int PhysicalAttack,
@@ -43,7 +38,6 @@ public sealed record EnemyStats(
     int BaseExperience,
     int Experience);
 
-/// <summary>带实例身份的敌人快照：数值 + id／名字 + 当前血魔。</summary>
 public sealed record EnemySnapshot(
     string Id,
     string Name,
@@ -57,28 +51,18 @@ public sealed record EnemySnapshot(
     public int MaxMana => Stats.MaxMana;
 }
 
-/// <summary>
-/// 敌人属性公式：从内容里的基础值依次应用精英加成、队伍人数系数与显示公式。
-/// 所有比率都是千分数，取整一律向零截断（负数只去掉小数，不向下取整）。
-/// </summary>
 public static class EnemyStatsCalculator
 {
-    /// <summary>敌人等级上限：越过这个值就不再有对应公式，直接拒算。</summary>
     public const int MaxEnemyLevel = 107;
 
-    /// <summary>主角等级上限：经验修正公式只认 1–105。</summary>
     private const int MaxPlayerLevel = 105;
 
-    /// <summary>模拟队伍人数：1–3，越界是调用方的错，不做钳位。</summary>
     public static int PartySize(int value)
     {
         if (value is < 1 or > 3) throw new ArgumentOutOfRangeException(nameof(value), "模拟队伍人数需要是 1–3 的整数");
         return value;
     }
 
-    /// <summary>
-    /// 读取内容里的基础值，依次应用精英、队伍与显示公式；不修改内容定义。
-    /// </summary>
     public static EnemyStats Calculate(EnemyDefinition definition, EnemyStatsOptions? options = null)
     {
         options ??= new EnemyStatsOptions();
@@ -92,7 +76,6 @@ public static class EnemyStatsCalculator
 
         var attributes = definition.Attributes;
 
-        // 精英：生命 ×3.6、物理与魔法攻击 ×1.2，先各自截断再乘队伍系数。
         var eliteHealth = elite ? definition.MaxHealth * 360 / 100 : definition.MaxHealth;
         var elitePhysical = elite ? attributes.PhysicalAttack * 120 / 100 : attributes.PhysicalAttack;
         var magicAttack = elite ? attributes.MagicAttack * 120 / 100 : attributes.MagicAttack;
@@ -125,7 +108,6 @@ public static class EnemyStatsCalculator
             attributes.CriticalDamageResistance, attributes.CriticalDamage, attributes.WeaponBlock,
             attributes.ShieldBlock,
             level,
-            // 关卡等级：只有「内容里没写等级」且调用方也没指定等级时才算按关卡带出来的等级。
             options.Level is null && definition.Level is null,
             elite, partySize,
             maxHealth, hitBase, evasionBase, hitRate, evasionRate, physicalResistance,

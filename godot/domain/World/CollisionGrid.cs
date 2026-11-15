@@ -15,7 +15,6 @@ public sealed class CollisionGrid : IStandability
 
     private readonly bool[] _blocked;
 
-    /// <summary>水格掩码；没有水格的图为 <c>null</c>。</summary>
     private readonly bool[]? _water;
 
     public CollisionGrid(MapDefinition map)
@@ -25,7 +24,6 @@ public sealed class CollisionGrid : IStandability
         Rows = map.Rows;
         _blocked = map.Blocked;
 
-        // 把稀疏的水格索引摊成一张与地形同尺寸的掩码，越界的索引直接丢掉。
         if (map.Water is { Length: > 0 } cells)
         {
             _water = new bool[Columns * Rows];
@@ -41,13 +39,10 @@ public sealed class CollisionGrid : IStandability
 
     public int Rows { get; }
 
-    /// <summary>整张地图的世界矩形，寻路的搜索边界就是它。</summary>
     public Rect Bounds => new(0f, 0f, Columns * TileSize, Rows * TileSize);
 
-    /// <summary>按脚点判定能否站（窄足底）。供寻路和走位共用。</summary>
     public bool CanStand(Vec2 point) => CanStandOnTerrain(point.X, point.Y);
 
-    /// <summary>矩形覆盖到的格子是否都存在且可站。</summary>
     public bool CanStandInRect(Rect rect)
     {
         if (TileSize <= 0 || Columns <= 0 || Rows <= 0) return false;
@@ -77,7 +72,6 @@ public sealed class CollisionGrid : IStandability
     public bool CanStandOnTerrain(float x, float y, float radius = 4f) =>
         CanStandInRect(Rect.AroundPoint(x, y, radius));
 
-    /// <summary>某个格子是否挡住；越界也返回 <c>true</c>。</summary>
     public bool IsBlocked(int col, int row)
     {
         if (col < 0 || row < 0 || col >= Columns || row >= Rows) return true;

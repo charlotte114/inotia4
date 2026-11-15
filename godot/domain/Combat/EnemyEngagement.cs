@@ -4,12 +4,6 @@ using Inotia4.Domain.World;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>
-/// 一只敌人能察觉多远的距离。
-///
-/// 发现使用脚点距离，仇恨衰减使用矩形距离；全图范围同时覆盖两种口径。
-/// 单位是「单位」，1 单位 = 8 像素。
-/// </summary>
 public static class EnemyEngagement
 {
     public static int AwarenessRangeUnits(EnemyBehavior behavior, Rect? bounds, int sightBonusUnits = 0)

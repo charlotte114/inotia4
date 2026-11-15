@@ -6,10 +6,6 @@ using Inotia4.Domain.World;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>
-/// 参与动作的一方：身份、阵营、位置、碰撞盒与朝向。
-/// <c>states</c> 那一组状态键由状态系统写入，动作逻辑只读。
-/// </summary>
 public sealed record Combatant(
     string Id,
     string Team,
@@ -18,10 +14,6 @@ public sealed record Combatant(
     string? Facing = null,
     IReadOnlyList<string>? States = null) : IPlacedRect;
 
-/// <summary>
-/// 一次状态快照：动作阶段、选中目标与尚未到点的冷却。
-/// 外部（存档、界面、伙伴 AI）只通过它看控制器，不摸内部字段。
-/// </summary>
 public sealed record CombatSnapshot
 {
     public required string State { get; init; }
@@ -32,12 +24,8 @@ public sealed record CombatSnapshot
         new Dictionary<string, Cooldown>();
 }
 
-/// <summary>已接受的当前动作；目标来自动作本身，而不是界面上保留的选中对象。</summary>
 public sealed record ActiveCombatAction(string State, string? TargetId, SkillPlayback? Skill);
 
-/// <summary>
-/// 一次动作要用的技能：技能表里的动作、等级、法力消耗与四向动画名。
-/// </summary>
 public sealed record SkillPlayback(
     string Id,
     SkillAction Action,
@@ -45,16 +33,10 @@ public sealed record SkillPlayback(
     int? ManaCost = null,
     IReadOnlyDictionary<string, string>? Clips = null);
 
-/// <summary>被「捕获目标」事件记下的一批目标与它们当时的位置。</summary>
 public sealed record CapturedTarget(string Id, Vec2 Position);
 
-/// <summary>
-/// 一次已经接受的动作。普攻用 <see cref="BasicAttack"/>，技能用 <see cref="Skill"/>，
-/// 两者可以同时带着（技能动作里也保留施法者的普攻，供表现层取挥击槽）。
-/// </summary>
 public sealed class CombatAction
 {
-    /// <summary>连射的整击边界状态；只有带 <c>repeat</c> 的技能才有。</summary>
     public SkillActionRules.SkillRepeatState? RepeatState { get; set; }
 
     public List<CapturedTarget>? CapturedTargets { get; set; }
@@ -65,28 +47,17 @@ public sealed class CombatAction
 
     public Combatant? Target { get; set; }
 
-    /// <summary>本次动作的朝向：出手前按目标转过去，或者保持当前朝向。</summary>
     public required string Facing { get; set; }
 
     public SkillPlayback? Skill { get; set; }
 
     public ResolvedBasicAttack? BasicAttack { get; init; }
 
-    /// <summary>
-    /// 动画缺失时的等待帧数：动作表里写了等待帧却没有可播的普攻时，这一动作只占时间，
-    /// 不派发帧内容也不结算命中。
-    /// </summary>
     public int? BasicAttackWait { get; init; }
 
-    /// <summary>普通普攻每个逻辑帧读取当前攻速；1000 为基础值，固定动画及主动技能不消费。
-    /// 由表现层在动作开始时填进来，读的是那一刻的攻速倍率，不是出手时的快照。</summary>
     public Func<int>? GetAttackSpeedRate { get; set; }
 }
 
-/// <summary>
-/// 出手前选定的普攻：要么是一份可播的普攻，要么是「动画缺失」——后者只占一段时间，
-/// 不出手也不结算。
-/// </summary>
 public sealed class BasicAttackSelection
 {
     private BasicAttackSelection(ResolvedBasicAttack? attack, int? waitFrames)
@@ -97,7 +68,6 @@ public sealed class BasicAttackSelection
 
     public ResolvedBasicAttack? Attack { get; }
 
-    /// <summary>动画缺失时的等待帧数；非 <c>null</c> 就是这个分支。</summary>
     public int? WaitFrames { get; }
 
     public static BasicAttackSelection Of(ResolvedBasicAttack attack) => new(attack, null);
@@ -105,7 +75,6 @@ public sealed class BasicAttackSelection
     public static BasicAttackSelection Wait(int durationFrames) => new(null, durationFrames);
 }
 
-/// <summary>一次命中：谁打谁、用哪只手、是不是技能。</summary>
 public sealed record AttackContact(
     string CasterId,
     string TargetId,
@@ -113,7 +82,6 @@ public sealed record AttackContact(
     string? Hand = null,
     ResolvedBasicAttack? BasicAttack = null);
 
-/// <summary>范围普攻的接触：没有单一目标，由场景自己收集。</summary>
 public sealed record BasicAreaContact(string CasterId, ResolvedBasicAttack BasicAttack);
 
 /// <summary>
@@ -133,7 +101,6 @@ public sealed class SkillUnitsArrival
 
 public delegate IReadOnlyList<ResolvedSkillUnit> SkillUnitsReady(SkillUnitsArrival arrival);
 
-/// <summary>「多近能出手、选敌半径多大」的共同形状：普攻规则与技能动作都有。</summary>
 public interface IApproachProfile
 {
     int ApproachDistanceUnits { get; }
@@ -141,78 +108,50 @@ public interface IApproachProfile
     float SearchRadiusPx { get; }
 }
 
-/// <summary>
-/// 游戏规则只依赖实体查询、移动和动作表现；场景提供具体实现。
-/// 这一层接口覆盖一次动作需要的全部外部能力：普攻、技能、法力、状态与单元结算。
-/// 所有成员都有缺省实现，场景只覆写它真有差别的那几个。
-/// </summary>
 public interface ICombatPort
 {
-    /// <summary>这名角色自己的冷却视图；没有冷却账的角色取「永远就绪」的缺省值。</summary>
     IActorCooldownPort Cooldowns => AlwaysReadyCooldownPort.Instance;
 
-    /// <summary>
-    /// 一次技能动作第一次真的有单元落地。已经按「动作自带音效就不出声」筛过一遍，
-    /// 实现方只管播，不用再判断重复。
-    /// </summary>
     void SkillSounded(SkillPlayback skill) { }
 
-    /// <summary>世界被冻结时（演出、菜单暂停等）不推进动作。</summary>
     bool IsPaused() => false;
 
-    /// <summary>手动技能能否接管当前动作；缺省按「是否需要副手盾」判断。</summary>
     bool CanSelectSkill(SkillPlayback skill) => string.IsNullOrEmpty(skill.Action.RequiredOffhand);
 
     Combatant? Actor(string id);
 
     IReadOnlyList<Combatant> Candidates();
 
-    /// <summary>即时生命值仍为正；伤害链尚未清理的零生命角色也返回 false。</summary>
     bool IsAlive(string id) => true;
 
-    /// <summary>三队伍槽（主角与两名佣兵）；缺省表示这个世界里没有队伍。</summary>
     IReadOnlyList<PartyBuffSlot?>? PartySlots() => null;
 
-    /// <summary>该角色当前的射程加成，按距离单位计（狙击一类）；0 表示没有加成。</summary>
     int RangeBonusUnits(string id) => 0;
 
-    /// <summary>治疗选人的评分，越低越优先；<c>null</c> 表示不参与治疗候选。</summary>
     int? HealScore(string id) => null;
 
-    /// <summary>可治疗的角色池（三队伍槽与同阵营召唤物，带各自的评分）；缺省时只用三队伍槽。</summary>
     IReadOnlyList<HealSlot>? HealCandidates() => null;
 
     string Facing();
 
     void MoveToward(Vec2 position);
 
-    /// <summary>
-    /// 自定义接近方式（敌人 AI 会走寻路）。返回 <c>false</c> 表示这一帧走不到，
-    /// 返回 <c>null</c> 表示「已受理、不用再调 <see cref="MoveToward"/>」。
-    /// </summary>
     bool? ApproachTarget(Combatant target, int range) => null;
 
-    /// <summary>接近结束时目标是否还算有效（例如目标没死、没离开场上）。</summary>
     bool CanFinishApproach(string targetId) => true;
 
-    /// <summary>出手前替换普攻（双持、战栗的狂气）；缺省用原来的那份。</summary>
     BasicAttackSelection SelectBasicAttack(ResolvedBasicAttack normal) => BasicAttackSelection.Of(normal);
 
     void Stop();
 
-    /// <summary>足底能否站住；<paramref name="clearanceActorId"/> 指定的角色不参与占位。</summary>
     bool CanStand(Vec2 position, string? clearanceActorId = null);
 
-    /// <summary>强制位移的整盒判定；<c>null</c> 表示没有这个能力（此时拒绝强制位移）。</summary>
     bool? CanPlaceBody(Vec2 position, string? clearanceActorId = null) => null;
 
-    /// <summary>可达性（世界地图是否连通）；<c>null</c> 表示不检查。</summary>
     bool? CanReach(Vec2 position) => null;
 
-    /// <summary>地图边界；背后瞬移的横向搜索要用。</summary>
     Rect? NavigationBounds() => null;
 
-    /// <summary>强制位移落位；<paramref name="clearanceActorId"/> 指定的角色不参与占位。</summary>
     void Relocate(Vec2 position, string? clearanceActorId = null)
     {
     }
@@ -221,11 +160,6 @@ public interface ICombatPort
     {
     }
 
-    /// <summary>
-    /// 开始播放一个动作。表现层拿到 <paramref name="frame"/> 后按逻辑帧逐帧回调
-    /// （每 60 毫秒一帧，命中按帧号触发）。
-    /// 返回取消回调，控制器中断动作时调用。
-    /// </summary>
     Action Play(CombatAction action, Action<int> frame, Action complete);
 
     /// <summary>
@@ -239,42 +173,33 @@ public interface ICombatPort
         SkillUnitsReady unitsReady,
         Action? areaContact = null);
 
-    /// <summary>一次命中：谁打谁、用哪只手、是不是技能。</summary>
     void Contact(AttackContact contact);
 
-    /// <summary>范围普攻的接触（以自身为中心收集敌人）。</summary>
     void AreaContact(BasicAreaContact contact)
     {
     }
 
-    /// <summary>结算一个单元（由效果解释器接管）。</summary>
     SkillUnitOutcome Unit(SkillUnitHit hit) => SkillUnitOutcome.Skipped;
 
-    /// <summary>单元对应的数值公式准备（每批目标准备一次）。</summary>
     PreparedDamage? PrepareUnit(SkillUnitStart start) => null;
 
-    /// <summary>把一次单元序列包进作用域：这一批目标的通知合在一起发，不逐条刷界面。</summary>
     void RunUnitSequence(Action work) => work();
 
-    /// <summary>每个单元的结果回来一次，表现层据此播反馈。</summary>
     void UnitFeedback(SkillUnitHit hit, SkillUnitOutcome outcome, SkillEffectCue cue)
     {
     }
 
-    /// <summary>这门技能这次施放的法力消耗；<c>null</c> 表示沿用技能动作里写的消耗。</summary>
     int? ManaCost(SkillPlayback skill) => skill.ManaCost;
 
     bool CanSpendMana(int cost) => true;
 
     bool SpendMana(int cost) => true;
 
-    /// <summary>清掉这一角色身上的表现层特效（被打断、退场时用）。</summary>
     void ClearEffects()
     {
     }
 }
 
-/// <summary>动作阶段：待机、正在接近、正在出手。</summary>
 public enum CombatState
 {
     Idle,
@@ -282,12 +207,6 @@ public enum CombatState
     Attacking,
 }
 
-/// <summary>
-/// 战斗动作控制器。
-///
-/// 职责边界：只决定「打谁、走到多近、每帧派发什么」，不推进时钟
-/// （<see cref="CombatClock"/> 在场景侧）、不算伤害（<see cref="HitResolver"/>）、不画图（port）。
-/// </summary>
 public sealed class CombatController
 {
     private readonly ICombatPort _port;
@@ -309,7 +228,6 @@ public sealed class CombatController
         public bool Approached;
         public ResolvedBasicAttack? BasicAttack;
 
-        /// <summary>动画缺失时的等待帧数；非 <c>null</c> 就是「只占时间」的那条分支。</summary>
         public int? BasicAttackWait;
     }
 
@@ -320,7 +238,6 @@ public sealed class CombatController
         _port = port;
     }
 
-    /// <summary>普攻规则换了（换武器、攻速变了）就重设；正在进行的动作会被取消。</summary>
     public void SetBasicAttack(ResolvedBasicAttack basic)
     {
         Cancel();
@@ -329,7 +246,6 @@ public sealed class CombatController
 
     public CombatState State => _state;
 
-    /// <summary>快照：当前阶段、选中目标与冷却表；订阅者每次变化都会收到一份新的。</summary>
     public CombatSnapshot Snapshot() => new()
     {
         State = _state switch
@@ -342,19 +258,12 @@ public sealed class CombatController
         Cooldowns = _port.Cooldowns.Snapshot(),
     };
 
-    /// <summary>只读动作阶段；不构造冷却快照，供每帧只判断状态的调用方使用。</summary>
     public CombatState ActionState() => _state;
 
-    /// <summary>只读当前选中的目标；语义与 <c>Snapshot().TargetId</c> 相同。</summary>
     public string? SelectedTargetId => _selectedId;
 
-    /// <summary>
-    /// 正在放主动技能（含技能的自动接近）：动作里带着技能且没有回到待机。
-    /// 摇杆打不断技能，移动输入在这段时间整段跳过。
-    /// </summary>
     public bool IsCastingSkill => _active?.Skill is not null && _state != CombatState.Idle;
 
-    /// <summary>当前动作的目标；没在动作中时为 <c>null</c>。</summary>
     public string? ActiveTargetId => _state == CombatState.Idle ? null : _active?.TargetId;
 
     public ActiveCombatAction? ActiveAction() => _active is null || _state == CombatState.Idle
@@ -362,7 +271,6 @@ public sealed class CombatController
         : new ActiveCombatAction(_state == CombatState.Approaching ? "approaching" : "attacking",
             _active.TargetId, _active.Skill);
 
-    /// <summary>动作恢复只还原目标；冷却截止帧由会话里的冷却存储恢复。</summary>
     public void RestoreState(CombatSnapshot snapshot)
     {
         Cancel(true);
@@ -384,7 +292,6 @@ public sealed class CombatController
         foreach (var listener in _listeners.ToList()) listener(value);
     }
 
-    /// <summary>只选择目标；不会走近或出手。</summary>
     public bool SelectTarget(string targetId)
     {
         var caster = _port.Actor(_casterId);
@@ -398,19 +305,12 @@ public sealed class CombatController
         return true;
     }
 
-    /// <summary>
-    /// 成功的一次反应会改写当前目标，但不打断正在播放的动作。
-    /// </summary>
     public void SetReactionTarget(string targetId)
     {
         _selectedId = targetId;
         Publish();
     }
 
-    /// <summary>
-    /// 方向键移动会清掉当前目标（人物状态里的目标槽归零）：
-    /// 下一次普攻在攻击范围内重新选敌，而不是追回原目标。自动接近不清目标。
-    /// </summary>
     public void ClearSelection()
     {
         if (_selectedId is null) return;
@@ -418,21 +318,17 @@ public sealed class CombatController
         Publish();
     }
 
-    /// <summary>请求一次普攻。</summary>
     public string RequestTarget(string? targetId = null, bool turnToTarget = true) =>
         RequestAction(null, targetId, turnToTarget);
 
-    /// <summary>请求一次动作（技能为空就是普攻）。</summary>
     public string Request(SkillPlayback? skill = null, string? targetId = null, bool turnToTarget = true) =>
         RequestAction(skill, targetId, turnToTarget);
 
-    /// <summary>手动技能可以接管普攻；主动技能之间仍按当前动作完成后再接受输入。</summary>
     public bool CanSelectSkill(SkillPlayback skill) => _port.CanSelectSkill(skill);
 
     public string RequestManualSkill(SkillPlayback skill, string? targetId = null, bool turnToTarget = true) =>
         RequestAction(skill, targetId, turnToTarget, true);
 
-    /// <summary>已经由规则触发的受命动作，沿用其起手资格。</summary>
     public string RequestTriggeredAction(SkillPlayback skill, string? targetId = null, bool turnToTarget = true) =>
         RequestAction(skill, targetId, turnToTarget, false, true);
 
@@ -463,7 +359,6 @@ public sealed class CombatController
             .Where(actor => actor.Team != caster.Team && CanTargetCombatant(caster, actor))
             .ToList();
 
-        // 狙击这类被动的射程加成同时放宽起手搜索与追近距离；单元范围另由 cue 自己的加成处理。
         var rangeBonus = _port.RangeBonusUnits(_casterId);
         Combatant? target = null;
         if (wanted)
@@ -497,7 +392,6 @@ public sealed class CombatController
         return Approach() ?? "started";
     }
 
-    /// <summary>目标离场先清引用；连射在下次发箭时结束，其他技能按自身动作继续。</summary>
     public void TargetRemoved(string targetId)
     {
         var selected = _selectedId == targetId;
@@ -524,7 +418,6 @@ public sealed class CombatController
         Publish();
     }
 
-    /// <summary>每个逻辑帧调一次：清掉失效的目标，再推进「接近」。</summary>
     public void Update()
     {
         if (_port.IsPaused()) return;
@@ -548,17 +441,9 @@ public sealed class CombatController
         Approach();
     }
 
-    /// <summary>
-    /// 技能强制位移按身体整盒落位。没有整盒查询时**拒绝位移**，不退回窄足底——
-    /// 脚点可站但身体压墙的落点会把角色放进墙里。
-    /// </summary>
     private bool CanRelocateTo(Vec2 position, string? clearanceActorId = null) =>
         _port.CanPlaceBody(position, clearanceActorId) ?? false;
 
-    /// <summary>
-    /// 距离还差得远就继续走近；进入射程就停下出手。
-    /// 返回 <c>null</c> 表示已经正常进入出手流程。
-    /// </summary>
     private string? Approach()
     {
         if (_state != CombatState.Approaching || _active is null) return null;
@@ -624,8 +509,6 @@ public sealed class CombatController
         if (skill is not null) _port.Cooldowns.Start(skill.Id, skill.Action.CooldownFrames);
         Publish();
 
-        // 出手前允许场景替换普攻（双持、战栗的狂气）；技能动作里也带上施法者的普攻。
-        // 选成「动画缺失」时这一定不算命中：普攻留空、只记等待帧数。
         var selection = skill is null && _basic is not null
             ? _port.SelectBasicAttack(_basic)
             : _basic is null ? null : BasicAttackSelection.Of(_basic);
@@ -633,9 +516,6 @@ public sealed class CombatController
         _active.BasicAttack = basicAttack;
         _active.BasicAttackWait = selection?.WaitFrames;
 
-        // 刀光方向跟出手朝向走。原先这里有个「连击槽」把三张挥击图当三模板轮着播，
-        // 于是三连打会朝三个方向甩刀光（素材里 east 与 west 本来就同一张图，三张图是
-        // 三个朝向、不是三套模板）。连段只换人物动作，刀光不跟着换方向。
         var action = new CombatAction
         {
             Caster = caster,
@@ -655,7 +535,6 @@ public sealed class CombatController
         return null;
     }
 
-    /// <summary>进入出手：按逻辑帧派发动作内容，直到表现层回调 complete。</summary>
     private void BeginPlayback(CombatAction action, SkillPlayback? skill)
     {
         var generation = ++_generation;
@@ -666,7 +545,6 @@ public sealed class CombatController
         {
             if (generation != _generation || _state != CombatState.Attacking || _port.IsPaused()) return;
 
-            // 补上被跳过的动画通知，每个逻辑帧只结算一次。
             for (var next = lastFrame + 1; next <= index; next += 1)
             {
                 if (generation != _generation) return;
@@ -682,8 +560,6 @@ public sealed class CombatController
                 {
                     if (next == 0 && plan.Close)
                     {
-                        // 贴身冲锋沿着面向冲刺；终点被墙或其他人挡住时，退到这一段里
-                        // 最远的可站点，而不是整段跳过——冲刺应停在障碍/地图边界前。
                         var distance = Math.Max(0, (int)Math.Round(chargeDefinition.LungeDistancePx));
                         var dx = action.Facing == "east" ? 1 : action.Facing == "west" ? -1 : 0;
                         var dy = action.Facing == "south" ? 1 : action.Facing == "north" ? -1 : 0;
@@ -750,7 +626,6 @@ public sealed class CombatController
                     }
                     else
                     {
-                        // 找位失败跳过本次动作分发，动画挥击与余帧继续播放。
                         action.Skill = new SkillPlayback(skill.Id, WithoutUnitsEvents(skill.Action),
                             skill.Level, skill.ManaCost, skill.Clips);
                     }
@@ -777,7 +652,6 @@ public sealed class CombatController
                 void Contact(string targetId, string? hand)
                 {
                     var contactKey = $"{targetId}|{hand ?? "main-hand"}";
-                    // 这一串条件的优先级：多击且已经换代时最先短路，其余各条彼此独立，命中任一条就不结算。
                     if ((action.BasicAttack?.Strikes is { Count: > 0 } && generation != _generation) ||
                         skill is not null || action.BasicAttackWait is not null ||
                         action.BasicAttack?.Definition.Targeting is not null ||
@@ -817,15 +691,12 @@ public sealed class CombatController
                     if (skill is null) return [];
                     if (arrival.Results is not null) return arrival.Results;
 
-                    // 技能音效在「第一次真的有单元落地」这一刻出（挂在单元事件上，
-                    // 前摇不出声）。动作自带音效的事件会自己出声，这时不再叠一次。
                     if (!skillSounded && !SkillSoundRules.PlaysOwnSound(skill.Action))
                     {
                         skillSounded = true;
                         _port.SkillSounded(skill);
                     }
 
-                    // 先登记空结果再执行：执行过程中被重入问到同一个对象时拿到的还是这一份。
                     arrival.Results = [];
                     arrival.Results = CombatUnitExecution.ExecuteSkillUnits(new SkillExecution
                     {
@@ -875,7 +746,6 @@ public sealed class CombatController
         Frame(0);
     }
 
-    /// <summary>背后瞬移找不到落点时，把动作里的 units 事件摘掉（动画与余帧照常播）。</summary>
     private static SkillAction WithoutUnitsEvents(SkillAction action) => new()
     {
         RequiredOffhand = action.RequiredOffhand,
@@ -916,7 +786,6 @@ public sealed class CombatController
         Publish();
     }
 
-    /// <summary>清动作、清目标并清冷却。</summary>
     public void Reset()
     {
         Cancel(true);
@@ -924,23 +793,18 @@ public sealed class CombatController
         Publish();
     }
 
-    /// <summary>清空技能冷却，当前动作和目标继续保持。</summary>
     public void ResetSkillCooldowns()
     {
         _port.Cooldowns.Reset();
         Publish();
     }
 
-    /// <summary>取消当前动作、清掉目标，并释放全部状态订阅。</summary>
     public void Dispose()
     {
         Cancel(true);
         _listeners.Clear();
     }
 
-    /// <summary>
-    /// 隐身只影响敌对选取；盟友和自身仍可获得治疗及增益。
-    /// </summary>
     public static bool CanTargetCombatant(Combatant source, Combatant target) =>
         CombatStateRules.Capabilities(target.States, source.Team != target.Team).CanTarget;
 }

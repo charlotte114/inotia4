@@ -5,47 +5,31 @@ using Inotia4.Domain.Character;
 
 namespace Inotia4.Domain.Story;
 
-/// <summary>任务状态。这个次序就是任务从出现在板上到结算走完的生命周期：锁定 → 可接 → 已接 → 可交付 → 已完成。</summary>
 public enum QuestStatus
 {
     /// <summary>条件没满足（或内部任务），任务板上不该出现。</summary>
     Locked,
 
-    /// <summary>可接取，任务板上可见。</summary>
     Available,
 
-    /// <summary>已接，目标未完成。</summary>
     Active,
 
-    /// <summary>目标已完成，等待交付。</summary>
     Ready,
 
     Completed,
 }
 
-/// <summary>剧本判断世界状态时用到的最小接口。</summary>
 public interface IStoryWorld
 {
     QuestStatus StatusOf(string questId);
 
-    /// <summary>某段事件是否已经播完。</summary>
     bool EventDone(string eventId);
 
-    /// <summary>玩家在某组选项里选过的值；没选过返回 <c>null</c>。</summary>
     string? ChoiceOf(string choiceId);
 
-    /// <summary>剧情旗标。NPC 摆放规则（196 条）全靠它。</summary>
     bool Flag(string name);
 }
 
-/// <summary>
-/// 世界状态与任务簿的持有者：剧情旗标、玩家选择、事件进度留在会话层，
-/// 任务状态机、目标计数与奖励回执都在 <see cref="Book"/> 里。
-///
-/// 任务指令走 <see cref="Apply"/>：先在任务簿里预演出一份 <see cref="QuestPlan"/>，
-/// 再按计划收走／发放物品、把经验与金币记进会话，最后才提交计划——
-/// 中途任何一项对不上就整批不落地，不会留下做了一半的结算。
-/// </summary>
 public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
 {
     private readonly Dictionary<string, bool> _flags = new();
@@ -64,30 +48,18 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
 
     public CampaignContent? Campaign { get; }
 
-    /// <summary>任务簿本体。状态机、目标计数、运行池、事实序号都在里面。</summary>
     public QuestBook Book { get; }
 
-    /// <summary>任务物品与装备判定要读背包；世界场景初始化时接上。</summary>
     public Bag? Bag { get; set; }
 
-    /// <summary>奖励的经验与金币入账到这里。</summary>
     public Session? Session { get; set; }
 
-    /// <summary>职业决定「只有本职业能拿的奖励物品」发不发。</summary>
     public Func<string?>? ClassIdProvider { get; set; }
 
-    /// <summary>最近一次被拒绝的任务指令原因，供日志用。</summary>
     public string? LastRejection { get; private set; }
 
-    /// <summary>遇到不认识的条件时回报一次，剧本侧拿它打日志。</summary>
     public Action<string>? UnknownCondition { get; set; }
 
-    // ── 任务指令 ──────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// 执行一批任务指令：预演 → 物品增减与奖励落地 → 提交。
-    /// 物品不足或这一轮奖励已经发过时在这里抛出，整批都不落地。
-    /// </summary>
     public QuestPlan Apply(params QuestCommand[] commands)
     {
         var plan = Book.Plan(commands);
@@ -121,22 +93,15 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
         return plan;
     }
 
-    /// <summary>按背包重算物品类目标与可接状态。每批指令提交之后都要跑一次。</summary>
     public void Refresh() => Apply(QuestCommand.Refresh());
 
-    /// <summary>
-    /// 接取任务。返回是否接上；内部任务只接受 <c>script</c> 来源。
-    /// 接取时的任务道具发放、<c>talk</c> 类当场转「可交付」都在任务簿里一次做完。
-    /// </summary>
     public bool Accept(string questId, string? source = null)
     {
-        // 接一个本来就处在进行中／可交付的任务是空操作，不报错；这里照做，但把「没发生接取」回报给调用方。
         var before = StatusOf(questId);
         if (before is QuestStatus.Active or QuestStatus.Ready) return false;
         return TryApply([QuestCommand.Accept(questId, source: source)]);
     }
 
-    /// <summary>目标全部达成（剧本直接判定）。</summary>
     public bool Ready(string questId) => TryApply([QuestCommand.ScriptReady(questId)]);
 
     /// <summary>交付结算。只能从「可交付」结算，否则拒绝。</summary>
@@ -152,21 +117,15 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
         return plan.Rewards.FirstOrDefault();
     }
 
-    /// <summary>把任务退回「锁定」并清空计数（下一轮由条件决定是否重新可接）。</summary>
     public bool Reset(string questId) => TryApply([QuestCommand.Reset(questId)]);
 
-    // ── 奖励回执（已发过奖励的账） ────────────────────────────────────────
-
-    /// <summary>结算回执账：按「任务 + 轮次」唯一，保留结算先后。</summary>
     private readonly List<QuestSettlement> _receipts = [];
     private readonly Dictionary<string, int> _receiptIndex = new(StringComparer.Ordinal);
 
     private static string ReceiptKey(string quest, int cycle) => quest + "\0" + cycle;
 
-    /// <summary>已结算的回执（按结算顺序）。</summary>
     public IReadOnlyList<QuestSettlement> Receipts => _receipts;
 
-    /// <summary>这一轮是不是已经结算过：判据是「任务 id + 轮次」已在回执账里。</summary>
     public bool HasReceipt(string questId, int cycle) => _receiptIndex.ContainsKey(ReceiptKey(questId, cycle));
 
     private void RecordReceipt(QuestSettlement settlement)
@@ -177,11 +136,6 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
         _receipts.Add(settlement);
     }
 
-    /// <summary>
-    /// 取回执：给了轮次就取那一轮，没给就取该任务最近的一条。
-    /// 「任务完成」弹窗按它列奖励——剧本里的 <c>quest-popup</c> 与结算不在同一条调用链上，
-    /// 只能从这份账里取。
-    /// </summary>
     public RewardReceipt? RewardReceiptFor(string questId, int? cycle = null)
     {
         if (cycle is { } exact)
@@ -192,7 +146,6 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
         return null;
     }
 
-    /// <summary>存档用：回执账转成可序列化的一串（顺序即结算顺序）。</summary>
     public List<QuestReceiptState> CaptureReceipts() => [.. _receipts.Select(settlement => new QuestReceiptState
     {
         Quest = settlement.Quest,
@@ -243,7 +196,6 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
         }
     }
 
-    /// <summary>记一次事实（说过话／动过手／打倒过／招到过）。</summary>
     public QuestPlan EmitFact(string kind, string target, string source, string? characterId = null,
         int? quantity = null)
     {
@@ -273,8 +225,6 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
         }
     }
 
-    // ── 查询 ──────────────────────────────────────────────────────────────
-
     public QuestStatus StatusOf(string questId) => Book.Status(questId);
 
     public bool Accepted(string questId) => Book.Accepted(questId);
@@ -288,12 +238,6 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
 
     public IReadOnlyList<string> RunningQuestIds => Book.RunningQuestIds;
 
-    /// <summary>
-    /// 进行中任务里指到这个目标的交互目标。
-    ///
-    /// `talk` 与 `interact` 导出后都落在 NPC 的 `actor` 上，对玩家是同一件事：走过去交互。
-    /// 同一个 target 可能同时挂着两条，调用方要按 kind 各记一次事实。
-    /// </summary>
     public List<(string Kind, string Target)> WaitingGoals(string target, string? characterId = null)
     {
         var goals = new List<(string Kind, string Target)>();
@@ -317,22 +261,13 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
         return goals;
     }
 
-    /// <summary>已接任务的 id → 状态，日志与 HUD 用。</summary>
     public IReadOnlyDictionary<string, QuestStatus> Entries =>
         Book.ProgressEntries()
             .Where(pair => pair.Value.Status != QuestStatus.Locked)
             .ToDictionary(pair => pair.Key, pair => pair.Value.Status);
 
-    /// <summary>
-    /// 剧情世界对象。接上以后，剧情旗标与玩家选择都记在它里面——
-    /// 这两个集合本来就住在 <see cref="StoryWorldState"/>，任务簿只是读它们。
-    /// 没有接会话的独立用法（单测、工具）仍用本类自己的字典。
-    /// </summary>
     public StoryWorldState? StoryWorld { get; set; }
 
-    // ── 世界状态 ──────────────────────────────────────────────────────────
-
-    /// <summary>剧情旗标。<c>flag</c> 命令写入，后续分支条件会读它。</summary>
     public bool Flag(string name) => StoryWorld?.HasFlag(name) ?? (_flags.TryGetValue(name, out var value) && value);
 
     public void SetFlag(string name, bool value)
@@ -343,12 +278,10 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
 
     public IReadOnlyDictionary<string, bool> Flags => _flags;
 
-    /// <summary>事件已开演（用来防止同一段剧情反复触发）。</summary>
     public void MarkEventStarted(string eventId) => _eventsStarted.Add(eventId);
 
     public bool EventStarted(string eventId) => _eventsStarted.Contains(eventId);
 
-    /// <summary>事件播完。<c>event</c> 类条件（「某事件完成后」）读这个。</summary>
     public void MarkEventDone(string eventId) => _eventsDone.Add(eventId);
 
     public bool EventDone(string eventId) => _eventsDone.Contains(eventId);
@@ -378,17 +311,12 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
             if (!string.IsNullOrEmpty(id)) _eventsDone.Add(id);
     }
 
-    /// <summary>
-    /// 把某个事件放回「没演过」。只在读档续播接不上时用：宁可让它按触发条件重演一遍，
-    /// 也别留下「已开演」却永远不会继续的死档。
-    /// </summary>
     public void RestartEvent(string eventId)
     {
         _eventsStarted.Remove(eventId);
         _eventsDone.Remove(eventId);
     }
 
-    /// <summary>玩家的选择。<c>choice</c> 类条件读这个。</summary>
     public void RecordChoice(string choiceId, string value)
     {
         if (StoryWorld is not null) StoryWorld.Apply(new ChoiceCommand(choiceId, value));
@@ -398,9 +326,6 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
     public string? ChoiceOf(string choiceId) =>
         StoryWorld?.Choice(choiceId) ?? _choices.GetValueOrDefault(choiceId);
 
-    // ── IStoryConditionContext ────────────────────────────────────────────
-
-    /// <summary>任务的当前状态（<see cref="IStoryConditionContext"/> 用的入口）。</summary>
     QuestStatus IStoryConditionContext.QuestStatus(string id) => Book.Status(id);
 
     public string EventStatus(string id) =>
@@ -410,19 +335,11 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
 
     public string? Choice(string id) => ChoiceOf(id);
 
-    /// <summary>
-    /// 世界键。<c>map</c> 取当前落点所在的地图，
-    /// 其余键没有内容在用，返回 <c>null</c>。
-    /// </summary>
     public object? World(string key) => key == "map" ? StoryWorld?.CurrentLocation?.Map : null;
 
     private readonly Dictionary<string, QuestDefinition?> _slotCache = new();
     private (int Journal, int Bag) _slotStamp = (-1, -1);
 
-    /// <summary>
-    /// 某个 NPC 头顶的任务槽，按「任务簿版本 + 背包版本」缓存：两个版本都没变就直接用上次的答案。
-    /// HUD 每帧都要问一遍，不缓存就得每帧重扫几百个任务。
-    /// </summary>
     public QuestDefinition? SlotFor(string actor, string? characterId)
     {
         if (Campaign is null) return null;
@@ -444,10 +361,8 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
         return cached;
     }
 
-    /// <summary>任务簿用的条件上下文：世界状态来自本对象，物品与职业来自背包／会话。</summary>
     public QuestContext BuildContext() => new()
     {
-        // 任务簿在构造时会先跑一次 refresh，那时 Book 还没赋上；这里用空条件兜住。
         StatusOf = id => Book is null ? QuestStatus.Locked : Book.Status(id),
         CompletedCyclesOf = id => Book is null ? 0 : Book.CompletedCycles(id),
         EventStatusOf = EventStatus,
@@ -482,18 +397,9 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
     };
 }
 
-/// <summary>
-/// 剧情事件进度：哪些事件开演过、哪些播完了。
-///
-/// 这份表跟着会话快照一起进存档与检查点；Godot 版会话没有运行中的剧情对象，单独存一份。
-/// 少了它，读档后一次性事件（<c>repeat: false</c>）能重演，「某事件完成后」这类条件也会
-/// 退化成「这次运行里还没演过」。
-/// </summary>
 public sealed class StoryEventState
 {
-    /// <summary>开演过的事件 id。</summary>
     public List<string> Started { get; set; } = [];
 
-    /// <summary>已经播完的事件 id。</summary>
     public List<string> Done { get; set; } = [];
 }

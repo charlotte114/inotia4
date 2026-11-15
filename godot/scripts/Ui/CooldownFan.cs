@@ -14,7 +14,6 @@ namespace Inotia4.Ui;
 /// </summary>
 public sealed partial class CooldownFan : Control
 {
-    /// <summary>扇形底色：纯黑、不透明度 55%。</summary>
     private static readonly Color Fill = new(0f, 0f, 0f, 0.55f);
 
     /// <summary>前沿线与圆环的暖白色（0xffe6a3）。</summary>
@@ -33,10 +32,6 @@ public sealed partial class CooldownFan : Control
         ZIndex = 1;
     }
 
-    /// <summary>
-    /// 摆一次扇形状态。传 <c>null</c> 或时长非正即「不在冷却」。
-    /// 值没变就不重画——进度与半径的变动都在半个像素以内时跳过，每帧调用不心疼。
-    /// </summary>
     public void Set(float? progress, float radius)
     {
         var active = progress is not null;
@@ -50,13 +45,10 @@ public sealed partial class CooldownFan : Control
         QueueRedraw();
     }
 
-    /// <summary>清除冷却（等价于 <see cref="Set"/> 传 null）。</summary>
     public void Clear() => Set(null, _radius);
 
-    /// <summary>扇形是否正在走；自检用来核对「冷却结束就收起」。</summary>
     public bool Active => _active;
 
-    /// <summary>当前进度（已过去多少）；自检用来核对起点与推进方向。</summary>
     public float Progress => _progress;
 
     public override void _Draw()
@@ -66,7 +58,6 @@ public sealed partial class CooldownFan : Control
         var start = -Mathf.Pi / 2f + _progress * Mathf.Pi * 2f;
         const float end = Mathf.Pi * 1.5f;
 
-        // 剩余比例还满（进度 0）时是整圆；有一点点进度就退化成扇形。
         if (_progress <= 0f)
         {
             DrawCircle(Vector2.Zero, _radius, Fill);
@@ -84,14 +75,12 @@ public sealed partial class CooldownFan : Control
             DrawColoredPolygon(points, Fill);
         }
 
-        // 亮色前沿：只在「正在走」的时候画（进度 0 与 1 两端都省掉）。
         if (_progress > 0f && _progress < 1f)
         {
             DrawLine(Vector2.Zero, new Vector2(Mathf.Cos(start), Mathf.Sin(start)) * _radius,
                 new Color(Edge, 0.9f), 2f, true);
         }
 
-        // 细圆环：让移动端的小图标也能看出还剩多少。
         DrawArc(Vector2.Zero, _radius - 1f, 0f, Mathf.Pi * 2f, ArcSegments,
             new Color(Edge, 0.45f), 1f, true);
     }

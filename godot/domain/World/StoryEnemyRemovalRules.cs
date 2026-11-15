@@ -1,17 +1,9 @@
 namespace Inotia4.Domain.World;
 
-/// <summary>
-/// 剧情移除敌人的选人规则：一批移除命令下来，到底从场上摘掉哪几只怪。
-///
-/// 场景负责真的摘节点、清仇恨与广播；这里只回答「这批命令要移除哪几个场上键」，
-/// 好让这条规则能被对拍钉住——它错一位，剧情就可能多杀或少杀怪。
-/// </summary>
 public static class StoryEnemyRemovalRules
 {
-    /// <summary>一条移除命令：在哪张图（可空＝不限图）、移哪种怪、是否整批移除。</summary>
     public readonly record struct Command(string? Map, string EnemyId, bool All);
 
-    /// <summary>场上的一只怪（只取规则用得到的两个字段）。</summary>
     public readonly record struct Placed(string Key, string EnemyId);
 
     /// <summary>

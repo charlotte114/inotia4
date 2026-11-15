@@ -27,17 +27,12 @@ public static class SaveBoard
 
     public const int FrameHeight = 184;
 
-    /// <summary>
-    /// 十一行（自动 1 + 手动 10）放不进一屏：自动存档固定画在标题下第一格，
-    /// 手动槽从下一格开始放进滚动区。行高与行距保持原版，不缩放。
-    /// </summary>
     public const int AutoTop = 56;
 
     public const int ListTop = AutoTop + RowStep;
 
     public const int ListHeight = 386;
 
-    /// <summary>空槽上画的是原版「EMPTY」图（图组 88 项 3，173×68），不是文字。</summary>
     public const int EmptyWidth = 173;
 
     public const int EmptyHeight = 68;
@@ -45,21 +40,14 @@ public static class SaveBoard
     /// <summary>槽位里立绘的高度：原版槽位立绘约 196×138（<c>UI_TITLESLOT_01</c> 图组 88 的 5/6/7 项）。</summary>
     public const int PortraitHeight = 126;
 
-    /// <summary>槽位文字颜色：原版画存档槽时先算好 RGB(0xe6,0xd9,0xa0)，再拿它画全部文字。</summary>
     public const string SlotTextHex = "#e6d9a0";
 
     public const string SlotTimeTextHex = "#b9ad86";
 
-    /// <summary>
-    /// 行右上角那枚「删除」叉：原版存档槽图集（图组 88）右上角那枚圆钮，实测 55×55，
-    /// 连同投影裁成 57×57（`assets/ui/title-menu/cancel.png`，见
-    /// `inotia4/tools/export_ui_sprites.py`）。它骑在行框右上角，距行框上边、右边各 10 像素。
-    /// </summary>
     public const int DeleteSize = 57;
 
     public const int DeleteInset = 10;
 
-    /// <summary>删除叉左缘相对行框左缘的位置。</summary>
     public const int DeleteLeft = PanelWidth - DeleteSize - DeleteInset;
 
     /// <summary>
@@ -91,7 +79,6 @@ public static class SaveBoard
         return slots;
     }
 
-    /// <summary>行标题：自动槽固定「自动存档」，手动槽用自定义名字，没有就是「存档槽 N」。</summary>
     public static string RowTitle(SaveSlotRef reference, SlotSummaryReading reading)
     {
         var name = reading is SlotSummaryReading.Ok ok ? ok.Summary.Name : null;
@@ -99,15 +86,12 @@ public static class SaveBoard
         return name ?? SaveGameStore.SaveSlotLabel(reference);
     }
 
-    /// <summary>存档时间：<c>2026-10-19 21:04</c>。手工补零，不依赖区域设置。</summary>
     public static string FormatSavedAt(long? savedAt)
     {
         if (savedAt is not { } at) return string.Empty;
-        // 原版存的是 epoch 毫秒，按本地时区显示；这里同样转本地时间。
         var date = DateTimeOffset.FromUnixTimeMilliseconds(at).LocalDateTime;
         return $"{date.Year:0000}-{date.Month:00}-{date.Day:00} {date.Hour:00}:{date.Minute:00}";
     }
 
-    /// <summary>面板左上角在当前画布里的位置。菜单画布 1024 宽 → 178（= 内容区 32 + 960 空间里的 146）。</summary>
     public static (float X, float Y) Origin(float width) => ((float)MathF.Round((width - PanelWidth) / 2f), AutoTop);
 }
