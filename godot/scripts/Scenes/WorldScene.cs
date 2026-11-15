@@ -90,6 +90,12 @@ public partial class WorldScene : Node2D
     private Label _hintHud = null!;
 
     /// <summary>
+    /// 触屏设备（手机／平板）。没有键盘，[E] 交互与 [C][I][K][Q] 面板入口都点不出来，
+    /// 所以文案改说「点此」，那行提示本身也接上点击。
+    /// </summary>
+    private static readonly bool TouchUi = OS.HasFeature("mobile");
+
+    /// <summary>
     /// 左上角的拾取记录（名称 ×数量，金币按总额）：5 秒窗口内连续拾取合并成一行，
     /// 到点整行收起；换图清空。样式与上面几行 HUD 一致（原版没有这行，按需求加的）。
     /// </summary>
@@ -8680,6 +8686,10 @@ public partial class WorldScene : Node2D
                         $"{(_displaySettings.Fps ? $"  {Engine.GetFramesPerSecond()} fps" : string.Empty)}{route}");
         SetHudLine(_questHud, QuestHud());
         SetHudLine(_hintHud, $"{InteractionHud()}{BagHud()}{ShopHud()}");
+        // 有可交互对象时才吃点击，否则让开——不然这行会把左上角的触摸全吞掉。
+        _hintHud.MouseFilter = _nearNpc is not null && !_storyPlaying
+            ? Control.MouseFilterEnum.Stop
+            : Control.MouseFilterEnum.Ignore;
         SetHudLine(_lootHud, LootHud());
         SetHudLine(_lootMissedHud, LootMissedHud());
 
@@ -9080,23 +9090,26 @@ public partial class WorldScene : Node2D
             ? definition.Name
             : npc.ActorId;
 
+        // 手机上这行就是唯一的交互入口（没有 E 键），措辞跟着换，并且可以点。
+        var lead = TouchUi ? "点此" : "[E] ";
+
         // 宝箱走原版的「按攻击键开箱」那条通路，这里换成 E：正面朝着箱子才开得开。
-        if (npc.ChestKind is not null) return $"[E] 开箱：{name}";
+        if (npc.ChestKind is not null) return $"{lead}开箱：{name}";
 
         // 泉水同理：E 键喝一口，喝空之后就不再进候选。
-        if (npc.Spring) return $"[E] 喝泉水：{name}";
+        if (npc.Spring) return $"{lead}喝泉水：{name}";
 
         var slot = _journal.SlotFor(npc.ActorId, npc.CharacterId);
         var marker = slot is null
             ? string.Empty
             : _journal.StatusOf(slot.Id) switch
             {
-                QuestStatus.Available => "（有任务！按 E 接）",
-                QuestStatus.Ready => "（可以交付？按 E 交）",
-                _ => "（按 E 谈进度）",
+                QuestStatus.Available => TouchUi ? "（有任务！点此接）" : "（有任务！按 E 接）",
+                QuestStatus.Ready => TouchUi ? "（可以交付？点此交）" : "（可以交付？按 E 交）",
+                _ => TouchUi ? "（点此谈进度）" : "（按 E 谈进度）",
             };
 
-        return $"[E] 交谈：{name}{marker}";
+        return $"{lead}交谈：{name}{marker}";
     }
 
     /// <summary>当前任务的指引。没有进行中的任务就不占屏幕。</summary>
@@ -16156,6 +16169,13 @@ public partial class WorldScene : Node2D
         hudColumn.AddChild(_questHud);
 
         _hintHud = CreateHudLabel(15, new Color(0.92f, 0.95f, 1f, 0.9f));
+        // 手机上这行是唯一的交互入口：点一下等于按 E。没接目标时让开（MouseFilter 每帧按需切）。
+        _hintHud.GuiInput += @event =>
+        {
+            if (@event is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) return;
+            if (_nearNpc is null || _storyPlaying || !CanControl()) return;
+            TryInteract();
+        };
         hudColumn.AddChild(_hintHud);
 
         _lootHud = CreateHudLabel(15, new Color(1f, 0.85f, 0.48f));
@@ -16218,9 +16238,13 @@ public partial class WorldScene : Node2D
                 () => ControlledId,
                 () => _session.CombatTick,
                 // 点主角面板：锁定当前选中目标，没有就回到跟随被控者（原版 focusSelected）。
+                // 手机上这条改成「长按」：短按留给菜单入口（见下一个参数）。
                 () => { if (CanControl()) FocusSelected(); },
                 // 大面板头像跟着操控者换（原版 portraitFor(controlled)）。
-                () => HudPortraitFor(ControlledId));
+                () => HudPortraitFor(ControlledId),
+                // 短按头像：开人物页。手机没有键盘，[C][I][K][Q] 在触屏上按不到，
+                // 这是唯一能打开菜单的地方；人物页顶部的六个页签再切到背包／技能／队伍／任务／系统。
+                () => { if (CanControl()) ToggleStatus(); });
         layer.AddChild(_statusHud);
 
         // 即时提示（原版 INSTANTMSG_Draw）：水平居中、纵向三成屏高，24 号字，

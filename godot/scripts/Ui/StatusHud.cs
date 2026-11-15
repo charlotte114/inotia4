@@ -44,6 +44,18 @@ public sealed partial class StatusHud : Control
 
     private Action _onFocus = NoFocus;
 
+    /// <summary>
+    /// 短按头像的动作。手机上没有键盘，[C] 人物／[I] 背包／[K] 技能／[Q] 任务这四个入口
+    /// 在触屏上完全够不到；这里把头像当作菜单入口（点开人物页，顶部页签能切到其余五页）。
+    /// 为空时不区分长短按，点一下仍走 <c>onFocus</c>，与桌面原有的「锁定目标」一致。
+    /// </summary>
+    private Action? _onTap;
+
+    /// <summary>短按／长按的分界（毫秒）。长按留给原版的 focusSelected。</summary>
+    private const ulong LongPressMs = 400;
+
+    private ulong _portraitPressedAt;
+
     /// <summary>大面板左下角那排状态图标（原版 <c>playerIcons</c>）：按需增删，槽位顺序即条件顺序。</summary>
     private readonly List<TextureRect> _playerIcons = [];
 
@@ -89,7 +101,8 @@ public sealed partial class StatusHud : Control
         Func<string>? controlledId = null,
         Func<long>? tick = null,
         Action? onFocus = null,
-        Func<string?>? controlledPortrait = null)
+        Func<string?>? controlledPortrait = null,
+        Action? onTap = null)
     {
         _readControlled = readControlled;
         _readMembers = readMembers;
@@ -99,6 +112,7 @@ public sealed partial class StatusHud : Control
         _tick = tick;
         _onFocus = onFocus ?? NoFocus;
         _readControlledPortrait = controlledPortrait;
+        _onTap = onTap;
         // 面板在 _Ready 里才建（Data() 早于 AddChild），这里不能直接改 _playerRoot 的
         // MouseFilter——由 _Ready 建面板时按「有没有给 onFocus」决定。
         return this;
@@ -256,13 +270,34 @@ public sealed partial class StatusHud : Control
         _playerRoot = new Control
         {
             Size = new Vector2(layout.Width, layout.Height),
-            // 接了 onFocus 才吃点击；没接就保持穿透，不挡下面的操作。
-            MouseFilter = ReferenceEquals(_onFocus, NoFocus) ? MouseFilterEnum.Ignore : MouseFilterEnum.Stop,
+            // 接了 onFocus／onTap 才吃点击；都没接就保持穿透，不挡下面的操作。
+            MouseFilter = ReferenceEquals(_onFocus, NoFocus) && _onTap is null
+                ? MouseFilterEnum.Ignore
+                : MouseFilterEnum.Stop,
         };
         _playerRoot.GuiInput += @event =>
         {
-            if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
-                _onFocus();
+            if (@event is not InputEventMouseButton { ButtonIndex: MouseButton.Left } click) return;
+
+            // 没给 onTap：保持原样，按下即锁定目标。
+            if (_onTap is null)
+            {
+                if (click.Pressed) _onFocus();
+                return;
+            }
+
+            // 给了 onTap：短按开菜单、长按才锁定目标。
+            if (click.Pressed)
+            {
+                _portraitPressedAt = Time.GetTicksMsec();
+                return;
+            }
+
+            if (_portraitPressedAt == 0) return;
+            var held = Time.GetTicksMsec() - _portraitPressedAt;
+            _portraitPressedAt = 0;
+            if (held >= LongPressMs) _onFocus();
+            else _onTap();
         };
         AddChild(_playerRoot);
 
