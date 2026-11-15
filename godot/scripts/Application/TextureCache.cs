@@ -16,16 +16,47 @@ public sealed class TextureCache
 {
     private sealed class Entry
     {
+        public string Name = string.Empty;
         public Texture2D? Texture;
         public Image? Image;
         public bool KeepImage;
         public int References;
+
+        /// <summary>这条目的像素估算（RGBA8：宽×高×4），贴图与保留的像素各算一份。</summary>
+        public long Bytes;
     }
 
     private readonly Dictionary<string, Entry> _entries = new();
 
     /// <summary>当前还活着的贴图数。切图后这个数字应该回到基线。</summary>
     public int Count => _entries.Count;
+
+    /// <summary>这些贴图当前占的像素估算（RGBA8，宽×高×4）。手机上这就是显存的大头。</summary>
+    public long Bytes
+    {
+        get
+        {
+            var total = 0L;
+            foreach (var entry in _entries.Values) total += entry.Bytes;
+            return total;
+        }
+    }
+
+    /// <summary>历史最高水位（自检用）：放一轮大招、切几张图之后看这个数，
+    /// 它会记住中途冲上去的那一下——打完再读当前值已经降回来了。</summary>
+    public long PeakBytes { get; private set; }
+
+    /// <summary>自检用：当前占得最多的前几条（路径、尺寸、估算字节）。</summary>
+    public IReadOnlyList<(string Name, int Width, int Height, long Bytes)> Largest(int take)
+    {
+        var list = new List<(string Name, int Width, int Height, long Bytes)>();
+        foreach (var entry in _entries.Values)
+            if (entry.Texture is { } texture)
+                list.Add((entry.Name, texture.GetWidth(), texture.GetHeight(), entry.Bytes));
+
+        list.Sort((left, right) => right.Bytes.CompareTo(left.Bytes));
+        return list.Count <= take ? list : list.GetRange(0, take);
+    }
 
     /// <summary>为逐像素合成而保留的原始像素数；只有需要合成的图才会留。</summary>
     public int ImageCount
@@ -64,8 +95,11 @@ public sealed class TextureCache
 
         var image = entry.Image ?? Decode(relative);
         entry.Texture = ImageTexture.CreateFromImage(image);
+        entry.Bytes += (long)image.GetWidth() * image.GetHeight() * 4;
+        NotePeak();
 
-        // 只有被明确要过像素的图才留着；否则建完贴图就把 CPU 侧还掉，省一半内存。
+        // 只有被明确要过像素的图才留着（那份内存在 Image() 里已经记过账）；
+        // 否则建完贴图就把 CPU 侧还掉，省一半内存。
         if (entry.Image is null) image.Dispose();
 
         return entry.Texture;
@@ -75,11 +109,30 @@ public sealed class TextureCache
     {
         var entry = GetOrCreate(relative);
         entry.KeepImage = true;
-        return entry.Image ??= Decode(relative);
+        if (entry.Image is null)
+        {
+            entry.Image = Decode(relative);
+            entry.Bytes += (long)entry.Image.GetWidth() * entry.Image.GetHeight() * 4;
+            NotePeak();
+        }
+
+        return entry.Image;
     }
 
-    private Entry GetOrCreate(string relative) =>
-        _entries.TryGetValue(relative, out var entry) ? entry : _entries[relative] = new Entry();
+    private void NotePeak()
+    {
+        var current = Bytes;
+        if (current > PeakBytes) PeakBytes = current;
+    }
+
+    private Entry GetOrCreate(string relative)
+    {
+        if (_entries.TryGetValue(relative, out var entry)) return entry;
+
+        entry = new Entry { Name = relative };
+        _entries[relative] = entry;
+        return entry;
+    }
 
     private static Image Decode(string relative)
     {

@@ -2107,6 +2107,14 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--closecheck") >= 0) BeginCloseCheck();
         if (Array.IndexOf(arguments, "--backcheck") >= 0) BeginBackCheck();
         if (Array.IndexOf(arguments, "--unpackcheck") >= 0) BeginUnpackCheck();
+        var texCheck = Array.IndexOf(arguments, "--texcheck");
+        if (texCheck >= 0)
+        {
+            // --texcheck 不给帧数＝进图就报一次然后退出；给帧数＝边跑边看峰值。
+            var frames = 0;
+            if (texCheck + 1 < arguments.Length) int.TryParse(arguments[texCheck + 1], out frames);
+            BeginTexCheck(frames);
+        }
         if (Array.IndexOf(arguments, "--quickcheck") >= 0) BeginQuickCheck();
         if (Array.IndexOf(arguments, "--pagecheck") >= 0) BeginPageCheck();
         if (Array.IndexOf(arguments, "--resumecheck") >= 0) BeginResumeCheck();
@@ -10577,6 +10585,50 @@ public partial class WorldScene : Node2D
 
         GD.Print("[unpackcheck] 通过：只解了用到的那一小部分");
         GetTree().Quit(0);
+    }
+
+    /// <summary>
+    /// 贴图显存探针：进图之后当前常驻了多少、最大的是哪几张。
+    ///
+    /// 手机上的内存大头就是这些 PNG 解码出来的 RGBA8（这个包全部解完约 4.9 GB，
+    /// 单张最大 34 MB）。放几轮大招、切几张图之后再跑一次，才知道要按什么倍数降采样。
+    /// 跑法：<c>--texcheck</c>（配 <c>--map</c> 指定地图，配 <c>--arena</c> 进战斗）。
+    /// </summary>
+    private async void BeginTexCheck(int frames)
+    {
+        // 带帧数时边跑边看：用来量「放一轮大招／切几张图」途中的峰值。
+        if (frames > 0)
+            for (var i = 0; i < frames; i += 1)
+            {
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                if (i % 300 == 299)
+                    GD.Print($"[texcheck] 第 {i + 1} 帧：当前 {_textures.Bytes / 1048576.0:F1} MB，" +
+                             $"峰值 {_textures.PeakBytes / 1048576.0:F1} MB");
+            }
+        else
+        {
+            _hold = true;
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+
+        var megabytes = _textures.Bytes / 1048576.0;
+        GD.Print($"[texcheck] {_map.Id}：贴图 {_textures.Count} 张，" +
+                 $"当前 {megabytes:F1} MB，峰值 {_textures.PeakBytes / 1048576.0:F1} MB，" +
+                 $"保留像素 {_textures.ImageCount} 张");
+
+        var index = 0;
+        foreach (var (name, width, height, bytes) in _textures.Largest(10))
+        {
+            index += 1;
+            GD.Print($"[texcheck] {index,2}. {bytes / 1048576.0,6:F1} MB  {width}×{height}  {name}");
+        }
+
+        // 合成出来的条带（换装、闪避特效）不走 TextureCache，这里单独报一句，
+        // 免得看数字的人以为「账上就这么点」。
+        GD.Print("[texcheck] 注：换装／闪避的合成条带不走这个缓存，未计入");
+
+        // 不带帧数是一次性探针；带了就一直跑下去，峰值会随每 300 帧那行日志继续涨。
+        if (frames <= 0) GetTree().Quit(0);
     }
 
     /// <summary>

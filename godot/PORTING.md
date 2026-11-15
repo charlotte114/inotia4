@@ -165,6 +165,7 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj
 | `--backcheck` | 无头自检：`quit_on_go_back` 是 false → 背包开着时按安卓返回只关背包（不越级开系统页）→ 全关着时按返回开系统页 → 再按一次收掉它 |
 | `--unpackcheck` | 无头自检（自动强制走导出路径）：首启只解出用到的文件、`.ready` 与 `content/world.json` 就位、解出来的字节与 `public/` 源文件一致、读取器每次读取耗时；解出的文件数超过 3000 视为「按需解包没生效」 |
 | `--packedcontent` | 强制从 `game_data.zip` 按需解包，即使本机有 `public/`（调试导出路径用） |
+| `--texcheck [帧数]` | 贴图显存探针：打印当前贴图张数、估算 MB（RGBA8）、历史峰值与最大的十张。不带帧数进图即报并退出；带帧数则边跑边每 300 帧报一次，用来量放技能／切图途中的峰值 |
 | `--movestyle <stick\|dpad\|fourway>` | 把移动方式摆到某一档（会写进偏好），配 `--shot` 核对各自的皮 |
 | `--layouteditor` | 开局直接开键位编辑器（配 `--menupage settings` 与 `--shot` 截版面）；工具条右端有「按键大小 −/＋」，改的是整体缩放，位置存 `control-layout.json` 的 `sizeScale` |
 | `--shotrect x,y,w,h` | 配 `--shot`：只存这一块（屏幕像素），核对按钮或某行字的落点 |
