@@ -50,12 +50,12 @@
 之后的缺口组（4076–4084）与长剑缺口组就在其中，补上即可还原模板 2/3 的人物动作。
 注意：pose id（4067 等）不是段内明文 u16（已全库扫描排除），id 是导出时按记录序号分配的。
 
-复现一行（脚本路径要对）：
+复现一行（路径相对本仓库）：
 
 ```python
-import sys; sys.path.insert(0, r'D:\Desktop\inoita-game-main\inotia4\tools')
+import sys; sys.path.insert(0, r'inotia4\tools')
 import re_pack as R
-R.RES = r'D:\Desktop\inoita-game-main\inotia4\_apk\assets\common\game_res'
+R.RES = r'inotia4\_apk\assets\common\game_res'
 payload, count, start, delta, base, segs = R.segments('i_player')   # 4399 段全解
 ```
 

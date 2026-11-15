@@ -113,7 +113,7 @@ public static class SpringRoll
     /// <summary>
     /// 原版 <c>CHAR_DrinkSpring</c>：在这一档的候选效果里按权重随机一条。
     /// 原版掷的是 0..9999 的定值骰，权重和不足 10000 时会落空走通用提示；
-    /// 这里按权重归一化、不做落空分支，差异记在 <c>work/findings/</c>（与原版一致的处理）。
+    /// 这里按权重归一化、不做落空分支（与原版一致的处理）。
     /// </summary>
     public static SpringEffect RollEffect(SpringCatalog catalog, string spring, Func<double> random)
     {

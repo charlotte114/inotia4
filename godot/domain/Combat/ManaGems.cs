@@ -98,7 +98,7 @@ public interface ManaMember
 /// <summary>宝石落点：世界坐标与朝向序号（对应原版的 landing）。</summary>
 public sealed record ManaLanding(float X, float Y, int Direction);
 
-// ── 内容类型（原版定义在 items.ts 的 ManaPickup）────────────────────────────
+// ── 内容类型（原版 manaPickup：魔力宝石的掉落与拾取）────────────────────────────
 
 /// <summary>宝石拾取定义（<c>party-mana</c>）。</summary>
 public sealed class ManaPickupDefinition

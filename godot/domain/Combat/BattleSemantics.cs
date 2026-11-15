@@ -55,7 +55,7 @@ public static class BattleSemantics
         "ordination-prayer", "magic-insight", "disturbanceThreshold", "flares-of-pain",
         "wrath-of-darkness", "mana-recovery", "dark-sense", "revenge-incarnate",
         // 恢复泉水给的五个属性增益。同表的三条状态增益（无法用药水／药效削弱／无法用技能）
-        // 原版机制未确证，没有收进来，见 work/findings/chest-spawn-and-springs-2026-10-12.md。
+        // 原版机制未确证，没有收进来。
         "story-trap", "spring-mana-recovery", "spring-health-recovery", "spring-mana-cost",
         "spring-power-up", "spring-frenzy",
     ];

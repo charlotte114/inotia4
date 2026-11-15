@@ -1956,7 +1956,7 @@ public partial class WorldScene : Node2D
         // 进图条件摆放（campaign.json 的 mapEntryPlacements，9 条）。
         _session.MapEntryPlacements = _loader.Campaign.EntryPlacements;
 
-        // 自动存档（原版 main.ts 的 startAutoSave）：进图、剧情事件完成、任务接取/完成、
+        // 自动存档（原版 startAutoSave）：进图、剧情事件完成、任务接取/完成、
         // 定时四种时机合并写入唯一的自动槽。手动槽暂无界面入口（系统页还没搬）。
         _autoSaver = new AutoSaver(new AutoSavePorts(this), _journal.Book);
         _autoSaver.Start();
@@ -8960,7 +8960,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 状态 HUD 上某位成员的小头像（原版 <c>world-scene.ts:382</c> 传给状态面板的
+    /// 状态 HUD 上某位成员的小头像（原版 <c>world-scene</c> 传给状态面板的
     /// <c>portraitFor</c>，大面板与队友面板共用这一条）：
     /// 主角固定用皮肤里的 <c>player-portrait</c>；剧情伙伴用人物立绘的 partyIcon；
     /// 佣兵（以及没有立绘的伙伴）用职业图。**不要**换成菜单里那套
@@ -9523,7 +9523,7 @@ public partial class WorldScene : Node2D
             _autoSaver?.FlushForBackground((long)Time.GetTicksMsec());
 
         // 应用被挂起（切到后台、被系统暂停）时新起的音效与循环轨都不该出声。
-        // 原版对应 <c>app.suspended</c>（document.hidden 或竖屏），由 main.ts 的
+        // 对应 <c>app.suspended</c>（document.hidden 或竖屏），由原版 main 的
         // setSuspended 调 <c>sound.pauseAll()</c>／<c>resumeAll()</c>。
         if (what == (int)NotificationApplicationPaused) _audioSuspended = true;
         else if (what == (int)NotificationApplicationResumed) _audioSuspended = false;
@@ -9559,7 +9559,7 @@ public partial class WorldScene : Node2D
         }
     }
 
-    /// <summary>自动存档端口：世界场景自己当「应用」（原版 main.ts 里 startAutoSave 传的那组回调）。</summary>
+    /// <summary>自动存档端口：世界场景自己当「应用」（原版 startAutoSave 传的那组回调）。</summary>
     private sealed class AutoSavePorts(WorldScene scene) : IAutoSavePorts
     {
         public SaveGame? Capture() => scene.CaptureSaveGame();
@@ -12474,7 +12474,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 状态栏大面板的点击（原版 <c>focusSelected</c>，挂在 <c>world-scene.ts:388</c> 的
+    /// 状态栏大面板的点击（<c>focusSelected</c>，挂在原版 <c>world-scene</c> 的
     /// 状态面板 onFocus 上，**不是攻击键**）：有选中目标就锁他，否则回到跟随被控者——
     /// 解除锁定并撤掉被控者的当前动作（<c>cancel(false)</c>：收动作、留特效、清目标）。
     /// </summary>
@@ -12494,7 +12494,7 @@ public partial class WorldScene : Node2D
     /// 队员被敌对单位接战就累加连续受击计数（原版 <c>attackContact</c> 派发前那一步）。
     /// 普攻与技能两条接触路径共用它，保证只有一处口径。
     ///
-    /// 原版这一行在四个早退门之后（<c>world-combat.ts:989-993</c>：全灭／已关闭／
+    /// 这一行在四个早退门之后（原版 <c>world-combat</c> 的：全灭／已关闭／
     /// 任一方已倒下／任一方待结算阵亡），所以这里同口径先过门再计数——
     /// 给已经倒下的人补刀不该再算「被打第 N 下」。
     /// </summary>
@@ -14207,7 +14207,7 @@ public partial class WorldScene : Node2D
             var member = _party?.Get(ControlledId);
             if (ally is null || member is null) return "unavailable";
             // 伙伴只查「学过没有」——原版的 isEquipped 检查只对主角生效
-            // （world-combat.ts:2299 那个 `controlledId==='player'` 的短路），不是漏写。
+            // （原版 <c>world-combat</c> 那个 `controlledId=='player'` 的短路），不是漏写。
             var memberLevel = member.Skills.Draft(catalog, member.ClassId).LevelOf(skillId);
             if (memberLevel < 1) return "not-equipped";
             var memberPlayback = new SkillPlayback(skillId, definition.Action, memberLevel);
@@ -14383,7 +14383,7 @@ public partial class WorldScene : Node2D
         var actor = ActorDefinitionOf(memberId) ?? _player.Definition;
         var equipment = _bag.EquipmentItems(_bag.EquipmentFor(memberId));
         var offhand = equipment.GetValueOrDefault("off-hand");
-        // 副手拿的算不算「一件武器」看物品自己的 dualWield 标记（原版 bag.ts 的
+        // 副手拿的算不算「一件武器」看物品自己的 dualWield 标记（原版 bag 的
         // `rule.dualWield`）：双手剑、弓、法杖同样占 main-hand 槽，却不能拿来双持。
         var offhandIsMainHandWeapon = offhand is not null &&
             _loader.Items.Items.GetValueOrDefault(offhand)?.Equipment is { DualWield: true };
@@ -14898,7 +14898,7 @@ public partial class WorldScene : Node2D
 
     /// <summary>
     /// 一次击杀的经验（原版 <c>calculateEnemy(...).experience</c> 与 <c>party.addExperience</c>）。
-    /// 景物怪不发经验；战功判据照抄 <c>world-combat.ts:1114</c>：
+    /// 景物怪不发经验；战功判据照抄原版 <c>world-combat</c>：
     /// <c>memberOf(casterId) || memberOf(arena[casterId].summonedBy)</c>——
     /// 队伍成员本人，或**它的召唤物**（一层；伙伴不能召唤，实际起作用的是伙伴本人击杀）。
     /// </summary>
@@ -15779,7 +15779,7 @@ public partial class WorldScene : Node2D
             return;
         }
 
-        // 融合器：任务槽没压过来就开合成页（原版 `world-scene.ts:1050`，这一支也在商店判定之前）。
+        // 融合器：任务槽没压过来就开合成页（原版 <c>world-scene</c>，这一支也在商店判定之前）。
         // 有任务可接／可交时仍然先走对话，交给下面那条通路的任务分支。
         if (IsFusionMachine(npc.ActorId) && !TakesQuestSlot(npc))
         {
@@ -16602,11 +16602,11 @@ public partial class WorldScene : Node2D
             _route = null;
             _combatApproach = null;
             _heroFollow = null;
-            // 摇杆一动就停连打（原版 world-scene.ts:1727 的 autoAttack.release）：
+            // 摇杆一动就停连打（原版 world-scene 的 autoAttack.release）：
             // 这一步与下面三道闸无关，出手没落完也照样解除。
             _autoAttack.Release();
 
-            // 原版 world-scene.ts:1715-1733 的三道闸：
+            // 原版 world-scene 的三道闸：
             // ① 技能动作进行中（含技能的自动接近）整段跳过——技能不被摇杆打断；
             // ② 摇杆一动 cancelAttack＋clearTarget＋Conditions.ClearTemporary
             //    （普攻出手没落完时都是空操作，hasPendingBasicStrike 保护，连招不断）；
@@ -17426,7 +17426,7 @@ public partial class WorldScene : Node2D
         // 玩家在剧情之后挂掉不该退回演出开始前。
         CheckpointStoryWorld();
         // 剧情把操作权交回来时，把被剧情障碍或战斗留在原地的佣兵、召唤物收拢到主角身边
-        // （原版 main.ts 的 settle → settleStoryPlayback）。
+        // （原版 main 的 settle → settleStoryPlayback）。
         SettleFriendlyUnitsAroundHero();
         // 剧本收尾：把正式世界的音轨恢复回去（原版 story-presenter 的 baseline.audio）。
         RestoreStoryAudioBaseline();
@@ -18241,7 +18241,7 @@ public partial class WorldScene : Node2D
     {
         // mapFromWorld：舞台用的就是「玩家当前所在的那张图」，`map` 字段在这种情况下只是
         // 原版导出的占位（event-9 写着 shadow-camp 但玩家其实在 shadow-hall）。
-        // 原版 story-presenter.ts:206：`declaration.mapFromWorld ? current?.map ?? world.map.id : declaration.map`。
+        // 原版 story-presenter：`declaration.mapFromWorld ? current?.map ?? world.map.id : declaration.map`。
         // 不认这个标记，剧情会把玩家从礼堂拽到营地的舞台上、收尾再提交过去——于是回不来。
         var declared = StoryType.Text(item, "map");
         var mapId = StoryType.Bool(item, "mapFromWorld") && _map is not null ? _map.Id : declared;

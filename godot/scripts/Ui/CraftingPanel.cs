@@ -43,7 +43,7 @@ public sealed record CraftingPanelContext(
 }
 
 /// <summary>
-/// 融合器的装备合成页，逐条对照原版与 <c>src/ui/crafting-layout.cs</c>
+/// 融合器的装备合成页，逐条对照原版的 <c>crafting-layout</c>
 /// 的同名常量：左栏是加工（目标格、名称与数值、四个材料格、花费、组合按钮），右栏是背包与金额，
 /// 顶部是 NPC 名与两档页签。
 ///

@@ -20,7 +20,7 @@ public sealed record LayerDraw(string Kind, string? Blend, string[] Operations)
 /// </summary>
 public static class EffectColors
 {
-    /// <summary>运行时支持的导出契约版本，与 <c>work/tools/game_content/effects.py</c> 同值。</summary>
+    /// <summary>运行时支持的导出契约版本，与素材导出脚本同值。</summary>
     public const int FormatVersion = 1;
 
     /// <summary>原版滤镜运算名，按 <c>SNASYS_ApplyFrameFilter</c> 的位序排列。</summary>

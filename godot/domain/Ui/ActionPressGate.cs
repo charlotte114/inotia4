@@ -1,6 +1,6 @@
 namespace Inotia4.Domain.Ui;
 
-/// <summary>对应 src/ui/action-press-gate.ts：同一时刻只有一根指针持有动作按钮。</summary>
+/// <summary>动作按钮的按压闸门：同一时刻只有一根指针持有动作按钮。</summary>
 public sealed class ActionPressGate
 {
     private int? _pointer;

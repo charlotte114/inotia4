@@ -197,7 +197,7 @@ public partial class QuestPopup : Control
 
         if (receipt is not null)
         {
-            // 原版 quest-popup-layout.ts：经验值带冒号，物品显示名字，数量只在 >1 时带 ×N。
+            // 原版 quest-popup-layout：经验值带冒号，物品显示名字，数量只在 >1 时带 ×N。
             // 金币在原版是弹窗里单独一栏（带货币图标）；这里没有图标宿主，仍按文本行给出数值。
             var lines = new List<string>();
             if (receipt.Experience > 0) lines.Add($"经验值: {receipt.Experience}");

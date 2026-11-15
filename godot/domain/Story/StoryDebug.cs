@@ -365,7 +365,7 @@ public static class StoryDebug
     private static readonly string[] Facings = ["north", "south", "east", "west"];
     private static readonly string[] EncounterStatuses = ["prepared", "active", "won", "lost"];
 
-    // ── 形状校验（content-validation.ts 的 debugStory 检查树） ─────────────────
+    // ── 形状校验（原版 story-debug 的 debugStory 检查树） ─────────────────
 
     /// <summary>
     /// 校验调试目录的形状（字段、枚举、结构），错误消息与原版逐字一致。
@@ -618,14 +618,14 @@ public static class StoryDebug
         });
     }
 
-    // ── 形状校验的组合原语（对齐 content-validation.ts 的 Check 组合子） ───────
+    // ── 形状校验的组合原语（对齐原版 story-debug 的 Check 组合子） ───────
 
     private static void Require(bool condition, string path, string message)
     {
         if (!condition) throw new InvalidDataException($"内容无效 {path}: {message}");
     }
 
-    /// <summary>跨文件校验用的断言：只带消息、不带路径（对齐原版 story-debug.ts 的 require）。</summary>
+    /// <summary>跨文件校验用的断言：只带消息、不带路径（对齐原版 story-debug 的 require）。</summary>
     private static void Require(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
@@ -736,7 +736,7 @@ public static class StoryDebug
             ?? throw new System.IO.InvalidDataException("内容无效 debugStory: 现场表无法物化");
     }
 
-    // ── 跨文件校验（story-debug.ts 的 validateStoryDebug） ─────────────────────
+    // ── 跨文件校验（原版 story-debug 的 validateStoryDebug） ─────────────────────
 
     /// <summary>
     /// 对 campaign 的跨文件校验：任务/事件/脚本引用、现场表语义（运行池、目标进度、

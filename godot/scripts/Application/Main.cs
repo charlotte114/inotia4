@@ -7,7 +7,7 @@ using Inotia4.Ui;
 namespace Inotia4.Application;
 
 /// <summary>
-/// 根场景切换器（原版 main.ts 的 MODE_SCENES：menu ↔ class-select ↔ game）。
+/// 根场景切换器（原版 MODE_SCENES：menu ↔ class-select ↔ game）。
 ///
 /// 默认落标题页；带调试旗标启动时直接进世界（回归管线不动）。
 /// 标题页点「开始游戏」先进职业选择，选完职业再整体换成世界场景；点某个存档则直接进世界

@@ -14,8 +14,8 @@ using Inotia4.Domain.Ui;
 using Inotia4.Domain.World;
 using Inotia4.Domain.Tests;
 
-// 领域层自测。刻意不引入测试框架：只用 dotnet run 就能跑，和原项目用 node:test
-// 不装库是同一个取舍——换机器、换 CI 都不用先还原一堆包。
+// 领域层自测。刻意不引入测试框架：只用 dotnet run 就能跑，不装库是同一个取舍——
+// 换机器、换 CI 都不用先还原一堆包。
 var run = new Harness();
 
 // --mainline：主线走查，不跑断言，只把主线从头走到走不动为止并打印报告。
@@ -2515,7 +2515,7 @@ run.Case("商店表：真实 shops.json 能解析，装备键序与内容一致"
         }
 });
 
-run.Case("商店估价：与原版 shop.ts 的 itemValue / saleValue 逐项一致", () =>
+run.Case("商店估价：与原版 itemValue / saleValue 逐项一致", () =>
 {
     var root = FindContentRoot();
     if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
@@ -4228,7 +4228,7 @@ run.Case("任务日志：分组、排序与详情正文与原版 quest-journal �
     Console.WriteLine($"      覆盖 {runA} + {runB} 组任务、{groupsChecked} 段正文、{samples} 段排版");
 });
 
-// ---------- 存档（对照 src/domain/save-game.ts + src/application/saved-game.ts） ----------
+// ---------- 存档（对照原版的存档结构与读档校验） ----------
 
 SaveGame MakeGame()
 {
@@ -4955,7 +4955,7 @@ run.Case("剧情事件进度随存档往返：读档后一次性事件不再重�
     run.False(legacySession.Journal!.EventDone("event-b"), "旧档读回后事件表为空");
 });
 
-// ---------- 存档板与读档校验（对照 save-board.ts + prepareSavedGame） ----------
+// ---------- 存档板与读档校验（对照原版的存档板与 prepareSavedGame） ----------
 
 run.Case("手动槽按写入时间倒序，空槽与坏档排后面、按槽号稳定排列", () =>
 {
@@ -5140,7 +5140,7 @@ run.Case("读档准备：升级+旧道具迁移，职业与落点校验", () =>
     run.Equal(firstMap.Id, prepared.Map.Id);
 });
 
-// ---------- 自动存档（对照 src/application/auto-save.ts） ----------
+// ---------- 自动存档（对照原版的 autoSave） ----------
 
 
 run.Case("自动存档：去抖窗口内的重复触发合并成一份", () =>
@@ -7261,7 +7261,7 @@ static ResolvedBasicAttack FakeAttack(int strikeFrame, BasicAttackStrike[]? stri
     Sequence = new Dictionary<string, int[]>(),
 };
 
-// ── 仇恨账本（对照 src/domain/combat-threat.ts） ─────────────────────────
+// ── 仇恨账本（对照原版的仇恨记账） ─────────────────────────
 
 run.Case("仇恨算式：减率、近身与远程权重、治疗与状态", () =>
 {
@@ -7341,7 +7341,7 @@ run.Case("仇恨账本：越距衰减、来源门与快照校验", () =>
     run.Throws(() => restored.RestoreState(duplicated), "仇恨快照包含重复来源");
 });
 
-// ── 仇恨系统（对照 src/domain/combat-threat-system.ts） ──────────────────
+// ── 仇恨系统（对照原版的仇恨判定） ──────────────────
 
 run.Case("仇恨系统：发现只记一次，按存在权重建账", () =>
 {
@@ -7436,7 +7436,7 @@ run.Case("察觉范围：普通按自身，全图参战至少覆盖地图对角"
     run.Throws(() => EnemyEngagement.AwarenessRangeUnits(mapWide, null), "全图参战的敌人缺少地图边界");
 });
 
-// ── 敌人 AI（对照 src/domain/enemy-ai.ts） ───────────────────────────────
+// ── 敌人 AI（对照原版的敌人行为） ───────────────────────────────
 
 run.Case("敌人 AI：主动怪靠仇恨发现目标并追近", () =>
 {
@@ -7592,7 +7592,7 @@ run.Case("敌人 AI：释放条件按生命千分比与每场一次", () =>
     run.False(controller.ReleaseAllowed("hp-below-95", false, "skill-a"));
 });
 
-// ── 战斗资源（对照 src/domain/combat-resources.ts） ───────────────────────
+// ── 战斗资源（对照原版的战斗资源） ───────────────────────
 
 run.Case("资源默认值：成员按等级回血回魔，怪物不回血", () =>
 {
@@ -9766,7 +9766,7 @@ run.Case("世界物件：objective 从剧本 place 命令进世界状态，并�
     run.Null(world.Entity("story-object-2")?.Objective, "没写 objective 就是 null");
 });
 
-// ── 召唤物受命 AI（对照 src/domain/friendly-summon-ai.ts、summon-tactics.ts、stable-seed.ts） ──
+// ── 召唤物受命 AI（对照原版的召唤物行为与战术、稳定种子） ──
 
 run.Case("稳定种子：与原版 stableSeed 逐字同值", () =>
 {
@@ -9929,7 +9929,7 @@ run.Case("召唤物存档快照：静止恢复保留主人与冷却，短期记�
     run.Null(restored.CurrentTargetId());
 });
 
-// ── 队伍 AI（对照 src/domain/party-ai.ts，域层先行；伙伴进战斗的世界接线在下几轮） ──
+// ── 队伍 AI（对照原版的伙伴行为，域层先行；伙伴进战斗的世界接线在下几轮） ──
 
 run.Case("反击档位：延迟档要挨满三下才转入战斗", () =>
 {

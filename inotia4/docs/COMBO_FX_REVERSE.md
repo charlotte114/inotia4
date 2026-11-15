@@ -533,7 +533,7 @@ import capstone
 | 4084 | 18 | `0x00`／`0x40` 混 | 3663–3709 |
 
 **所以缺口不是「包里没有」**，是当年生成 `wardrobe.json` 的那一步没写进去。
-仓库里没有那个生成器（只有消费方：`src/domain/wardrobe.ts`、`godot/domain/Character/Wardrobe.cs`
+仓库里没有那个生成器（只有消费方：`godot/domain/Character/Wardrobe.cs`
 都是读 JSON），所以补这 9 条等于自己把生成器写出来。
 
 ### 11.2 槽宽是 8 字节，不是 11

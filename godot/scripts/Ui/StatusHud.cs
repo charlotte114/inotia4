@@ -28,7 +28,7 @@ public sealed partial class StatusHud : Control
     private Func<string>? _readControlledId;
 
     /// <summary>
-    /// 当前操控者的大头像（原版 <c>world-scene.ts:383</c> 传给 StatusHud 的 <c>portraitFor</c>）：
+    /// 当前操控者的大头像（原版 <c>world-scene</c> 传给状态面板的 <c>portraitFor</c>）：
     /// 主角是皮肤里的 <c>player-portrait</c>，伙伴换成自己的队员小图。没接就一直是皮肤那张。
     /// </summary>
     private Func<string?>? _readControlledPortrait;
@@ -37,7 +37,7 @@ public sealed partial class StatusHud : Control
     private Action<string> _onSelect = _ => { };
 
     /// <summary>
-    /// 主角面板被点（原版 <c>world-scene.ts:388</c> 状态面板的 onFocus → <c>combat.focusSelected()</c>）：
+    /// 主角面板被点（原版 <c>world-scene</c> 状态面板的 onFocus → <c>combat.focusSelected()</c>）：
     /// 有选中目标就锁定他，否则回到跟随被控者。没接时是空操作、面板也不吃点击。
     /// </summary>
     private static readonly Action NoFocus = () => { };
