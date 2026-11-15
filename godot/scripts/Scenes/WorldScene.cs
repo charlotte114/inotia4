@@ -8724,9 +8724,12 @@ public partial class WorldScene : Node2D
 
         // 菜单遮罩与关闭钮：只要有菜单页开着就一起露面（含系统页——它的画布是另一套
         // 缩放坐标，自己画的那个叉会和这里对不上，所以统一由这一个负责）。
+        // 键位编辑器例外：它自己左上角就有一枚关闭钮，这枚再露出来就是画布右上角多一个叉，
+        // 点下去还会把整个菜单连同编辑现场一起关掉。
         var menuOpen = MenuOpen();
+        var editingLayout = _layoutEditor is { IsOpen: true };
         if (_menuBackdrop is not null) _menuBackdrop.Visible = menuOpen;
-        if (_menuClose is not null) _menuClose.Visible = menuOpen;
+        if (_menuClose is not null) _menuClose.Visible = menuOpen && !editingLayout;
 
         if (_autoPress && ++_pressFrames % 8 == 0)
         {
