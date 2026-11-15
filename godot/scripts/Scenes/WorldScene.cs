@@ -10640,7 +10640,7 @@ public partial class WorldScene : Node2D
 
         AddChild(effect);
         GD.Print($"[effectshot] {name}：帧 {clip.FrameWidth}×{clip.FrameHeight}，" +
-                 $"{clip.Frames} 帧，采样比例 {EffectSprite.TextureScale:P0}，" +
+                 $"{clip.Frames} 帧，采样比例 {EffectSprite.ScaleFor(clip):P0}，" +
                  $"当前贴图 {_textures.Bytes / 1048576.0:F1} MB");
 
         // 播到第 2 帧再截（第 1 帧常常还没铺满整个形状）。

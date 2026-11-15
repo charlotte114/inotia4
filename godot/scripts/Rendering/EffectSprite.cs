@@ -23,13 +23,25 @@ public partial class EffectSprite : Node2D
     private readonly List<AnimatedSprite2D> _layers = [];
 
     /// <summary>
-    /// 特效条带的采样比例（1＝原图；--texscale 可改，默认不动）。
+    /// 特效条带的采样比例覆盖（0＝自动分档，默认）。
     ///
-    /// 特效占的是整包里最大的一类贴图（单张 16–34 MB），而屏幕上的尺寸远小于贴图，
-    /// 缩一半就是四分之一的显存。缩放时帧宽与锚点同步缩、节点反向放大，屏幕尺寸不变。
-    /// 全局值，进程内固定：改了要重建特效节点才生效。
+    /// 自动分档只看条带多大：帧宽 ≥ 256 或整条 ≥ 4096 像素的才缩一半——那些才是显存大头
+    /// （hellsword-swing 一条 9280×467，占 99 MB），缩一半看起来几乎无差；而巨力一击
+    /// （帧 160×169，8 MB）这种尖刺白光缩了会钝，不值那几兆。
+    /// 显式给 <c>--texscale</c> 就用给的值，方便对比。
+    ///
+    /// 缩放时帧宽与锚点同步缩、节点反向放大，屏幕尺寸不变。全局值，改了要重建特效节点才生效。
     /// </summary>
-    public static float TextureScale { get; set; } = 1f;
+    public static float TextureScale { get; set; }
+
+    /// <summary>这一份片段实际用哪个采样比例（0 表示调用方没指定，由条带大小决定）。</summary>
+    public static float ScaleFor(EffectClip clip)
+    {
+        if (TextureScale > 0f) return TextureScale;
+
+        var sheetWidth = clip.Frames * clip.FrameWidth;
+        return clip.FrameWidth >= 256 || sheetWidth >= 4096 ? 0.5f : 1f;
+    }
 
     private float _lifetimeMs;
 
@@ -86,7 +98,7 @@ public partial class EffectSprite : Node2D
         // 条带整体缩放（--texscale）：贴图按 scale 缩小，帧矩形跟着缩，节点再放大 1/scale，
         // 于是屏幕上的大小一像素不差，只有采样密度降下来——显存与带宽省的是 scale²。
         // 帧宽必须一起缩：区域是按 content 里的 frameWidth 切的，只缩图会切错。
-        var scale = TextureScale;
+        var scale = ScaleFor(clip);
         var frameWidth = Mathf.Max(1, Mathf.RoundToInt(clip.FrameWidth * scale));
         var frameHeight = Mathf.Max(1, Mathf.RoundToInt(clip.FrameHeight * scale));
         var stretch = (float)clip.FrameWidth / frameWidth;
