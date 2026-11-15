@@ -1,6 +1,3 @@
-# 本机工作区：调试现场图、临时脚本、票与规格（不进 Git）
-.scratch/
-
 # .NET 构建产物
 bin/
 obj/
@@ -40,6 +37,3 @@ inotia4/mod.keystore
 inotia4/tools/*.jar
 
 __pycache__/
-
-# 本机工作笔记（不进仓库）
-.workbuddy/

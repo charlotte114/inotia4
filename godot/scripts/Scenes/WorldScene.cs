@@ -14636,7 +14636,7 @@ public partial class WorldScene : Node2D
     /// 分成两段只为让进度条在 0.78 与 0.84 之间多走一档：实测整段界面装配 220ms，
     /// 没有哪一块占大头（最贵的两块各 45ms 上下，六页菜单合计 40ms），
     /// 全改成懒建只能省 40–60ms，却要把十几处引用改成「用前先建」，收益与回归面不成比例。
-    /// 量法与取舍写在 HANDOVER_LOADING.md 任务 5。
+    /// 量法与取舍见上面几行。
     /// </summary>
     private void SetUpHudPages()
     {
