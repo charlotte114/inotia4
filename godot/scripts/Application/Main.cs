@@ -27,6 +27,8 @@ public partial class Main : Node
 
     public override void _Ready()
     {
+        ApplyRefreshRate();
+
         var args = OS.GetCmdlineUserArgs();
 
         // --validatecontent：把内容全量读一遍再跑关系校验，跑完就退。原版对应的是构建期的
@@ -200,6 +202,84 @@ public partial class Main : Node
     {
         var index = Array.IndexOf(args, name);
         return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
+    }
+
+    /// <summary>
+    /// 让渲染帧率跟着屏幕刷新率走。
+    ///
+    /// Godot 在 Android 上默认把 vsync 间隔钉在 1，而系统给普通应用的显示模式是 60Hz，
+    /// 于是 144Hz 屏上也只出 60 帧（这是默认行为，不是性能不够）。这里做三件事：
+    /// 安卓上关掉 vsync（桌面不动，桌面开着才不撕裂）、请求系统切到高刷模式、
+    /// 再把 <c>Engine.MaxFps</c> 对齐到屏幕报的刷新率——关掉 vsync 又完全不限帧会跑满
+    /// GPU、白烧电，限在刷新率上才是「画面顺、电也够用」。
+    ///
+    /// 屏幕报多少是系统说了算：系统坚持只给 60Hz 显示模式的话，这里读到 60 就还是 60。
+    /// 所以这几行日志要留着——出问题时先看它们。
+    /// </summary>
+    private void ApplyRefreshRate()
+    {
+        if (OS.GetName() == "Android")
+        {
+            DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+            RequestHighRefreshRate();
+        }
+
+        SyncMaxFps();
+
+        // 切换显示模式是异步的，刚请求完读到的多半还是旧值；过一会儿再对一次上限。
+        if (OS.GetName() == "Android")
+            GetTree().CreateTimer(1.5).Timeout += SyncMaxFps;
+    }
+
+    /// <summary>把渲染上限对齐到屏幕当前刷新率（读不到就按 60）。</summary>
+    private static void SyncMaxFps()
+    {
+        var hz = DisplayServer.ScreenGetRefreshRate(DisplayServer.WindowGetCurrentScreen());
+        if (!float.IsFinite(hz) || hz <= 0f) hz = 60f;
+
+        Engine.MaxFps = Mathf.RoundToInt(hz);
+        GD.Print($"[fps] 屏幕 {hz:F0}Hz → 上限 {Engine.MaxFps} 帧（{OS.GetName()}）");
+    }
+
+    /// <summary>
+    /// 让系统把这块屏切到它能给的最高刷新率。
+    ///
+    /// Godot 4.5 在安卓上没有请求显示模式的代码路径（只有 iOS 有
+    /// <c>display/window/ios/allow_high_refresh_rate</c>），所以只能自己调
+    /// Android 的 <c>Window.setFrameRate()</c>（API 30+）：系统会从屏幕支持的
+    /// 模式里挑一个最接近的，144Hz 屏就是 144。
+    ///
+    /// 全程 try/catch：拿不到 AndroidRuntime 单例、或者设备是 API 30 以下，
+    /// 都只是少一次请求，游戏照常跑——绝不能为了这点平滑度在启动时崩掉。
+    /// </summary>
+    private static void RequestHighRefreshRate()
+    {
+        try
+        {
+            var runtime = Engine.GetSingleton("AndroidRuntime");
+            if (runtime is null)
+            {
+                GD.Print("[fps] 没有 AndroidRuntime 单例，跳过高刷请求");
+                return;
+            }
+
+            var activity = runtime.Call("getActivity").AsGodotObject();
+            var window = activity?.Call("getWindow").AsGodotObject();
+            if (window is null)
+            {
+                GD.Print("[fps] 拿不到 Activity/Window，跳过高刷请求");
+                return;
+            }
+
+            // FRAME_RATE_COMPATIBILITY_FIXED_SOURCE = 1：告诉系统「我就要这个帧率，
+            // 别为了省电偷偷降，也别做 frame-rate 插值」。数值给高一点由系统取最近的模式。
+            window.Call("setFrameRate", 144f, 1);
+            GD.Print("[fps] 已请求高刷模式（setFrameRate 144）");
+        }
+        catch (Exception error)
+        {
+            GD.Print($"[fps] 请求高刷失败（不影响游戏）：{error.Message}");
+        }
     }
 
     /// <summary>
