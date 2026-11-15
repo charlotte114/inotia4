@@ -228,7 +228,7 @@ public partial class Main : Node
 
         // 切换显示模式是异步的，刚请求完读到的多半还是旧值；过一会儿再对一次上限。
         if (OS.GetName() == "Android")
-            GetTree().CreateTimer(1.5).Timeout += SyncMaxFps;
+            GetTree().CreateTimer(1.5).Timeout += () => SyncMaxFps();
     }
 
     /// <summary>
@@ -237,30 +237,52 @@ public partial class Main : Node
     ///
     /// 关掉时把 vsync 打开是刻意的：只把 MaxFps 调到 60 而 vsync 仍关着，画面会出现
     /// 60fps 与 144Hz 之间的追帧抖动；交给 vsync 卡住才是稳的 60。
+    ///
+    /// 返回一句能直接给玩家看的结论（设置页会把它弹在屏幕上）：到底读到了多少 Hz。
+    /// 安卓上切显示模式是异步的，所以 1.5 秒后会再对一次上限——不然刚请求完就按旧的 60
+    /// 把 MaxFps 钉死，等于白请求（运行时开关曾经就是这么失效的）。
     /// </summary>
-    public static void ApplyHighRefresh(bool high)
+    public static string ApplyHighRefresh(bool high)
     {
-        if (high)
+        if (!high)
         {
-            if (OS.GetName() == "Android") DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
-            if (OS.GetName() == "Android") RequestHighRefreshRate();
-            SyncMaxFps();
-            return;
+            DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Enabled);
+            Engine.MaxFps = 60;
+            GD.Print("[fps] 高帧率关闭：回到 60 帧（vsync 已开）");
+            return "高帧率已关：上限 60 帧";
         }
 
-        DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Enabled);
-        Engine.MaxFps = 60;
-        GD.Print("[fps] 高帧率关闭：回到 60 帧（vsync 已开）");
+        var request = string.Empty;
+        if (OS.GetName() == "Android")
+        {
+            DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+            request = RequestHighRefreshRate();
+        }
+
+        var hz = SyncMaxFps();
+
+        // 显示模式是异步切的：过一会儿再对一次，对完再把结果告诉玩家。
+        if ((Engine.GetMainLoop() as SceneTree)?.CreateTimer(1.5) is { } timer)
+            timer.Timeout += () =>
+            {
+                var late = SyncMaxFps();
+                GD.Print($"[fps] 1.5 秒后复查：屏幕 {late}Hz");
+            };
+
+        return hz > 60
+            ? $"屏幕 {hz}Hz：上限 {Engine.MaxFps} 帧{request}"
+            : $"屏幕只报到 {hz}Hz：上限 {Engine.MaxFps} 帧（系统可能没放开高刷）{request}";
     }
 
-    /// <summary>把渲染上限对齐到屏幕当前刷新率（读不到就按 60）。</summary>
-    private static void SyncMaxFps()
+    /// <summary>把渲染上限对齐到屏幕当前刷新率（读不到就按 60），返回读到的 Hz。</summary>
+    private static int SyncMaxFps()
     {
         var hz = DisplayServer.ScreenGetRefreshRate(DisplayServer.WindowGetCurrentScreen());
         if (!float.IsFinite(hz) || hz <= 0f) hz = 60f;
 
         Engine.MaxFps = Mathf.RoundToInt(hz);
         GD.Print($"[fps] 屏幕 {hz:F0}Hz → 上限 {Engine.MaxFps} 帧（{OS.GetName()}）");
+        return Engine.MaxFps;
     }
 
     /// <summary>
@@ -274,7 +296,7 @@ public partial class Main : Node
     /// 全程 try/catch：拿不到 AndroidRuntime 单例、或者设备是 API 30 以下，
     /// 都只是少一次请求，游戏照常跑——绝不能为了这点平滑度在启动时崩掉。
     /// </summary>
-    private static void RequestHighRefreshRate()
+    private static string RequestHighRefreshRate()
     {
         try
         {
@@ -282,7 +304,7 @@ public partial class Main : Node
             if (runtime is null)
             {
                 GD.Print("[fps] 没有 AndroidRuntime 单例，跳过高刷请求");
-                return;
+                return "（没有 AndroidRuntime，跳过了高刷请求）";
             }
 
             var activity = runtime.Call("getActivity").AsGodotObject();
@@ -290,17 +312,19 @@ public partial class Main : Node
             if (window is null)
             {
                 GD.Print("[fps] 拿不到 Activity/Window，跳过高刷请求");
-                return;
+                return "（拿不到 Activity/Window，跳过了高刷请求）";
             }
 
             // FRAME_RATE_COMPATIBILITY_FIXED_SOURCE = 1：告诉系统「我就要这个帧率，
             // 别为了省电偷偷降，也别做 frame-rate 插值」。数值给高一点由系统取最近的模式。
             window.Call("setFrameRate", 144f, 1);
             GD.Print("[fps] 已请求高刷模式（setFrameRate 144）");
+            return "";
         }
         catch (Exception error)
         {
             GD.Print($"[fps] 请求高刷失败（不影响游戏）：{error.Message}");
+            return $"（请求高刷失败：{error.Message}）";
         }
     }
 

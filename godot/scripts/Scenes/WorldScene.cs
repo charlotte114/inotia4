@@ -10909,7 +10909,9 @@ public partial class WorldScene : Node2D
             Controls: _controlSettings,
             Audio: _audio?.Settings,
             SetAudio: (channel, enabled) => _audio?.SetEnabled(channel, enabled),
-            OpenControlEditor: OpenControlEditor), page);
+            OpenControlEditor: OpenControlEditor,
+            // 高帧率这类开关改完要把结果说一声（屏幕报到多少 Hz），走同一套即时提示。
+            Notice: ShowHudNotice), page);
     }
 
     /// <summary>

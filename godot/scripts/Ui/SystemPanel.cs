@@ -36,7 +36,9 @@ public sealed record SystemPanelContext(
     /// <summary>切换音频开关后立刻重算循环轨（原版 <c>audio.setEnabled</c>）。</summary>
     Action<string, bool>? SetAudio = null,
     /// <summary>打开键位编辑器（原版 <c>openControlEditor</c>）。</summary>
-    Action? OpenControlEditor = null)
+    Action? OpenControlEditor = null,
+    /// <summary>屏幕即时提示（高帧率这种「改了立刻想知道结果」的项用得上）。</summary>
+    Action<string>? Notice = null)
 {
     public string? Asset(string key) => Panels.Asset(key);
 
@@ -366,11 +368,16 @@ public partial class SystemPanel : Control
 
         // 高帧率（默认开）：开＝跟屏幕刷新率走，关＝锁 60 并开 vsync。只改渲染上限，
         // 游戏逻辑本来就是 60，所以关掉不会「变慢」，只是不再多画。
-        Row(content, context, "高帧率", 620f, display?.HighRefresh != false ? "开启" : "关闭", () =>
+        // 按钮上顺带显示当前上限：ROM 不放开高刷时，这里会明明白白写着 60。
+        var refreshLabel = display?.HighRefresh == false ? "关闭" : $"开启 {Engine.MaxFps}帧";
+        Row(content, context, "高帧率", 620f, refreshLabel, () =>
         {
             if (display is null) return;
             display.SetHighRefresh(!display.HighRefresh);
-            Inotia4.Application.Main.ApplyHighRefresh(display.HighRefresh);
+            // 把「屏幕到底报到多少 Hz」弹出来：ROM 不放开高刷时，玩家至少能看到原因，
+            // 不用连电脑抓日志。
+            var summary = Inotia4.Application.Main.ApplyHighRefresh(display.HighRefresh);
+            context.Notice?.Invoke(summary);
             Render();
         });
 
