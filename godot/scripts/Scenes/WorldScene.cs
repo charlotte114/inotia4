@@ -4719,11 +4719,24 @@ public partial class WorldScene : Node2D
         GD.Print($"[craftcheck] 选中 {_nearNpc.ActorId}（{_nearNpc.CharacterId}）");
 
         // 原版先看任务槽：这个融合器手上刚好有可接的任务，那一下会走对话而不是开合成台。
-        // 这里把那条任务先接掉（只在本进程里），再按一次，验证的就是合成那条分支。
-        if (TakesQuestSlot(_nearNpc) && _journal.SlotFor(_nearNpc.ActorId, _nearNpc.CharacterId) is { } slot)
+        // 但融合器挂的是可重复任务，任务一完成就又变回「可接」——只走对话的话合成台永远开不起来，
+        // 所以现在说完话会接着把合成页打开。这一条先按真实交互验一遍。
+        if (TakesQuestSlot(_nearNpc) && _journal.SlotFor(_nearNpc.ActorId, _nearNpc.CharacterId) is { } offered)
         {
-            GD.Print($"[craftcheck] 该融合器有可接任务 {slot.Id}，先接掉再验合成分支");
-            _journal.Accept(slot.Id, "debug");
+            var autoConfirm = _questPopup?.AutoConfirm ?? false;
+            if (_questPopup is not null) _questPopup.AutoConfirm = true; // 无头没人点那颗确认
+            TryInteract();
+            await ToSignal(GetTree().CreateTimer(0.3), SceneTreeTimer.SignalName.Timeout);
+            if (_questPopup is not null) _questPopup.AutoConfirm = autoConfirm;
+
+            var accepted = _journal.StatusOf(offered.Id) == QuestStatus.Active;
+            var openedAfterTalk = _craftPanel is { IsOpen: true };
+            GD.Print($"[craftcheck] 可接任务 {offered.Id}：接下={accepted}，说完话就开合成台={openedAfterTalk}");
+            if (!accepted) GD.Print("[craftcheck] 问题：点了融合器却没接下任务");
+            if (!openedAfterTalk) GD.Print("[craftcheck] 问题：接下任务后合成台没跟着开");
+
+            _craftPanel?.Close();
+            UpdateInteraction();
         }
 
         TryInteract();
@@ -10388,9 +10401,17 @@ public partial class WorldScene : Node2D
         var systemRect = _menuClose is null ? default : CloseButtonRect();
         GD.Print($"[closecheck] 系统页：共用钮可见={systemShown}（应为 True），落点={systemRect}");
         var sameSpot = systemRect.Position == new Vector2(MenuCloseX, MenuCloseY);
-        _systemPanel.Close();
 
-        var ok = shown && bagOpen && hidden && bagClosed && systemShown && sameSpot;
+        // 真的点一下这枚叉：走的就是玩家的那条路。之前这里直接调 _systemPanel.Close()，
+        // 于是「系统页上点叉毫无反应」一直没被抓住——自检把要验的那段绕过去了。
+        CloseOpenMenuPage();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var systemClosed = _systemPanel is { IsOpen: false };
+        var closeHidden = _menuClose?.Visible == false;
+        GD.Print($"[closecheck] 点叉后：系统页关掉={systemClosed}（应为 True），关闭钮隐藏={closeHidden}（应为 True）");
+
+        var ok = shown && bagOpen && hidden && bagClosed && systemShown && sameSpot &&
+                 systemClosed && closeHidden;
         GD.Print($"[closecheck] 通过={ok}");
         GetTree().Quit(ok ? 0 : 1);
     }
@@ -10425,6 +10446,9 @@ public partial class WorldScene : Node2D
         if (_statusPanel is { IsOpen: true }) { _statusPanel.Close(); return; }
         if (_questPanel is { IsOpen: true }) { _questPanel.Close(); return; }
         if (_partyPanel is { IsOpen: true }) { _partyPanel.Close(); return; }
+        // 系统／存档／设置三页共用一块面板，之前这里漏了它：设置页上点右上角那个叉毫无反应，
+        // 只有 Esc 能出来（Esc 走的是另一条分支）。跟 Close() 一起把确认弹层也收干净。
+        if (_systemPanel is { IsOpen: true }) { _systemPanel.Close(); return; }
         // 融合器与商人页也是「菜单页」，右上角这个叉对它们必须一样管用。
         // 走各自的 Escape：提示／确认框开着时先收那一层，和按 Esc 是同一条次序。
         if (_craftPanel is { IsOpen: true }) { _craftPanel.Escape(); return; }
@@ -15289,6 +15313,21 @@ public partial class WorldScene : Node2D
             return;
         }
 
+        // 剩下的都走对话那一条链（记任务事实 → 功能表 → 任务槽接／交／进度）。
+        await InteractNpcAsync(npc);
+
+        // 融合器：把话说完（接了任务、交了任务、或者只是念了句进度词）再接着开合成页。
+        // 这些融合器挂的是可重复任务，任务一完成就又「可接」，只走对话的话合成台永远开不起来。
+        if (IsFusionMachine(npc.ActorId) && _craftPanel is not { IsOpen: true })
+            OpenCrafting(npc.ActorId);
+    }
+
+    /// <summary>
+    /// 交互里「说话」的那一半：任务事实 → NPC 功能表 → 任务槽对话（接任务／交付／说进度）。
+    /// 从 <see cref="TryInteract"/> 拆出来，是为了让融合器在说完话之后还能接着开合成页。
+    /// </summary>
+    private async Task InteractNpcAsync(MapNpc npc)
+    {
         // 原版 session.interact：进行中任务的 talk／interact 目标按类型各记一次事实。
         // quest-target: 是捕捉换出来的角色，先过「本次进图 + 仍在世界里 + 可见」三道门；
         // 没过就不记账，也不会把目标误推进。
