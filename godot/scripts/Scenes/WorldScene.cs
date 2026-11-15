@@ -40,10 +40,17 @@ public partial class WorldScene : Node2D
     /// <summary>原版地图镜头倍率，视野约 20×13 格。</summary>
     private const float CameraZoom = 3f;
 
-    /// <summary>左侧一键保存钮：直接用原版那张「存档」图标（圆形底 + 向下箭头，75×75）。</summary>
+    /// <summary>
+    /// 左侧那两枚常驻钮（存档 / 设置）的图标尺寸与间距。
+    /// 图标都是原版自带的圆形金边图：存档是向下箭头加托盘，设置是齿轮（98×98，按 75 铺）。
+    /// </summary>
     private const float SaveIconSize = 75f;
 
+    private const float HudIconGap = 14f;
+
     private const string SaveIconPath = "assets/ui/story/save.png";
+
+    private const string SettingsIconPath = "assets/ui/story/tab-system.png";
 
     /// <summary>剧情起点：campaign.json 的 start 节点。</summary>
     private const string StartMapId = "shadow-camp";
@@ -227,8 +234,10 @@ public partial class WorldScene : Node2D
     /// <summary>世界内状态 HUD（原版 <c>statusHud</c>）：大面板 + 队友面板，点击切操控。</summary>
     private StatusHud? _statusHud;
 
-    /// <summary>左侧一键保存钮（触屏补的：走菜单存一次要点三层）。</summary>
+    /// <summary>左侧两枚常驻钮：存档与设置（触屏补的，走菜单要点三层）。</summary>
     private Control? _saveButton;
+
+    private Control? _settingsButton;
 
     /// <summary>主角的托管 AI（原版 <c>heroAi</c>）：操控不在主角身上时，主角自己跟队打怪。</summary>
     private PartyController? _heroAi;
@@ -8752,9 +8761,10 @@ public partial class WorldScene : Node2D
         var editingLayout = _layoutEditor is { IsOpen: true };
         if (_menuBackdrop is not null) _menuBackdrop.Visible = menuOpen;
         if (_menuClose is not null) _menuClose.Visible = menuOpen && !editingLayout;
-        // 左侧保存钮：菜单、演出、阵亡期间收起来——那几种状态下不该让人存档。
-        if (_saveButton is not null)
-            _saveButton.Visible = !menuOpen && !editingLayout && !_storyPlaying && !_defeated;
+        // 左侧那两枚钮：菜单、演出、阵亡期间收起来——那几种状态下不该让人存档／开设置。
+        var hudButtons = !menuOpen && !editingLayout && !_storyPlaying && !_defeated;
+        if (_saveButton is not null) _saveButton.Visible = hudButtons;
+        if (_settingsButton is not null) _settingsButton.Visible = hudButtons;
 
         if (_autoPress && ++_pressFrames % 8 == 0)
         {
@@ -10388,9 +10398,9 @@ public partial class WorldScene : Node2D
     /// 菜单关闭钮自检：非系统页打开时出现、点一下能关掉、系统页时让位（系统页自己画叉）。
     /// </summary>
     /// <summary>
-    /// 左侧一键保存钮的版面自检：要在屏幕左半、纵向四分之一附近，
-    /// 而且那一点上真的能点到它（没被 HUD 文字、摇杆、六格盖住）。
-    /// 只验版面与命中——写盘那一步和菜单里「存档 → 点那一行」是同一条路径。
+    /// 左侧那两枚圆钮（存档 / 设置）的版面自检：贴着左缘、竖排不叠，
+    /// 而且每枚的中心点真的能点到（没被 HUD 文字、摇杆、六格盖住）。
+    /// 只验版面与命中——存的那一步和菜单里「存档 → 点那一行」是同一条路径。
     /// 跑法：<c>--quickcheck</c>。
     /// </summary>
     private async void BeginQuickCheck()
@@ -10398,29 +10408,45 @@ public partial class WorldScene : Node2D
         _hold = true;
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
-        if (_saveButton is null || _hudLayer is null)
+        if (_saveButton is null || _settingsButton is null || _hudLayer is null)
         {
-            GD.Print("[quickcheck] 保存钮没建出来");
+            GD.Print("[quickcheck] 左侧按钮没建出来");
             GetTree().Quit(1);
             return;
         }
 
         var problems = new List<string>();
         var size = GetViewportRect().Size;
-        var rect = new Rect2(_saveButton.Position,
-            Vector2.One * SaveIconSize * _saveButton.Scale.X);
-        GD.Print($"[quickcheck] 保存钮 {rect}（视口 {size}）");
 
-        if (!_saveButton.Visible) problems.Add("按钮不可见");
-        if (rect.Position.X > size.X * 0.3f) problems.Add("没有靠左");
-        if (rect.Position.Y < size.Y * 0.1f || rect.End.Y > size.Y * 0.5f)
-            problems.Add("纵向不在左上那一段空档里");
+        Rect2 RectOf(Control button) =>
+            new(button.Position, Vector2.One * SaveIconSize * button.Scale.X);
 
-        // 中心点必须点得到按钮本身：这一条才说明它没被别的 HUD 压住。
-        var center = rect.Position + rect.Size / 2f;
-        var topmost = TopmostControlAt(_hudLayer, center);
-        GD.Print($"[quickcheck] 中心 {center} 命中的是 {topmost?.Name ?? "（空）"}");
-        if (topmost is not Button) problems.Add("按钮中心点被别的东西挡住了");
+        var save = RectOf(_saveButton);
+        var settings = RectOf(_settingsButton);
+        GD.Print($"[quickcheck] 存档钮 {save}，设置钮 {settings}（视口 {size}）");
+
+        foreach (var (label, button, rect) in new[]
+                 {
+                     ("存档", _saveButton, save), ("设置", _settingsButton, settings),
+                 })
+        {
+            if (!button.Visible) problems.Add($"{label}钮不可见");
+            if (rect.Position.X > size.X * 0.05f) problems.Add($"{label}钮没有贴着左缘");
+            if (rect.Position.Y < size.Y * 0.1f || rect.End.Y > size.Y * 0.6f)
+                problems.Add($"{label}钮纵向不在左侧那条空档里");
+
+            // 中心点必须点得到按钮本身：这一条才说明它没被别的 HUD 压住。
+            var center = rect.Position + rect.Size / 2f;
+            var topmost = TopmostControlAt(_hudLayer, center);
+            GD.Print($"[quickcheck] {label}钮中心 {center} 命中的是 {topmost?.Name ?? "（空）"}");
+            if (topmost is not Button) problems.Add($"{label}钮中心点被别的东西挡住了");
+        }
+
+        // 设置钮要整块落在存档钮下面，不能压着上一枚（也就不能抢它的点击）。
+        if (settings.Position.Y < save.End.Y - 0.5f)
+            problems.Add($"设置钮压在存档钮上（{settings.Position.Y:F0} < {save.End.Y:F0}）");
+        if (settings.Position.X != save.Position.X)
+            problems.Add("两枚钮没有对齐左缘");
 
         if (problems.Count > 0)
         {
@@ -10429,7 +10455,7 @@ public partial class WorldScene : Node2D
             return;
         }
 
-        GD.Print("[quickcheck] 通过：位置靠左、纵向留白、点得到");
+        GD.Print("[quickcheck] 通过：贴着左缘、上下两枚不叠、都点得到");
         GetTree().Quit(0);
     }
 
@@ -15063,25 +15089,50 @@ public partial class WorldScene : Node2D
     private void OnViewportResized()
     {
         if (_map is not null) UpdateCameraLimits();
-        PlaceQuickSave();
+        PlaceHudButtons();
     }
 
     /// <summary>
-    /// 左侧保存钮的落点：贴着左缘、屏幕纵向约四分之一处。
+    /// 左侧两枚圆钮的落点：贴着左缘竖排，第一枚在屏幕纵向四分之一处。
     ///
     /// 左下角是摇杆（中心距底 129、半径 105，放大到 140% 时半径 147），右下角是六格，
     /// 所以左侧只剩中间这一条空档。缩放跟操作区同一个基准（<see cref="ControlLayouts.ActionScale"/>），
-    /// 换屏、换分辨率都不会跟着别的元素错位。
+    /// 换屏、换分辨率都跟别的 HUD 一起走，不会各自错位。
     /// </summary>
-    private void PlaceQuickSave()
+    private void PlaceHudButtons()
     {
-        if (_saveButton is null) return;
+        if (_saveButton is null || _settingsButton is null) return;
         var size = GetViewportRect().Size;
         if (size.X <= 1f || size.Y <= 1f) return;
 
         var scale = MathF.Max(0.6f, ControlLayouts.ActionScale(size.X, size.Y));
-        _saveButton.Position = new Vector2(24f * scale, size.Y * 0.24f);
+        // 贴左缘：图标自己带一圈金边，再往里缩反而像没对齐。
+        var x = 2f * scale;
+        var y = size.Y * 0.24f;
+        var step = (SaveIconSize + HudIconGap) * scale;
+
+        _saveButton.Position = new Vector2(x, y);
         _saveButton.Scale = new Vector2(scale, scale);
+        _settingsButton.Position = new Vector2(x, y + step);
+        _settingsButton.Scale = new Vector2(scale, scale);
+    }
+
+    /// <summary>左侧那排小圆钮：一张原版图标 + 透明命中区，点了就回调。</summary>
+    private Control CreateHudIconButton(string name, string iconPath, Action action)
+    {
+        var root = new Control { Name = name };
+        _hudLayer!.AddChild(root);
+        var hit = PanelGfx.Hit(0f, 0f, SaveIconSize, SaveIconSize, action, root);
+        PanelGfx.Image(path => _heroLease.Texture(path), iconPath,
+            0f, 0f, SaveIconSize, SaveIconSize, hit);
+        return root;
+    }
+
+    /// <summary>左侧齿轮钮：直接开系统页的设置子页（和菜单里点「系统 → 设置」同一个入口）。</summary>
+    private void QuickSettings()
+    {
+        if (_map is null || _storyPlaying || _defeated || MenuOpen()) return;
+        ToggleSystem(SystemPanel.PageSettings);
     }
 
     /// <summary>
@@ -16466,14 +16517,12 @@ public partial class WorldScene : Node2D
         _lootMissedHud = CreateHudLabel(15, new Color(0.92f, 0.59f, 0.53f));
         hudColumn.AddChild(_lootMissedHud);
 
-        // 左侧一键保存：菜单里的路是「系统 → 存档 → 点那一行」，触屏上点三层只为存一次。
-        // 图标用原版那张「存档」（圆形底 + 向下箭头），摆在摇杆上方（见 PlaceQuickSave）。
-        _saveButton = new Control { Name = "QuickSave" };
-        layer.AddChild(_saveButton);
-        var saveHit = PanelGfx.Hit(0f, 0f, SaveIconSize, SaveIconSize, QuickSave, _saveButton);
-        PanelGfx.Image(path => _heroLease.Texture(path), SaveIconPath,
-            0f, 0f, SaveIconSize, SaveIconSize, saveHit);
-        PlaceQuickSave();
+        // 左侧两枚常驻钮：存档在上、设置在下面一枚。菜单里的路是「系统 → 存档 → 点那一行」，
+        // 触屏上点三层只为存一次。图标用原版自带的圆形金边图（向下箭头 / 齿轮），
+        // 贴着左缘竖排，摇杆和六格都够不着那一条（见 PlaceHudButtons）。
+        _saveButton = CreateHudIconButton("QuickSave", SaveIconPath, QuickSave);
+        _settingsButton = CreateHudIconButton("QuickSettings", SettingsIconPath, QuickSettings);
+        PlaceHudButtons();
 
         // 键位／画面／操作方式三份偏好都存 user://（原版是 localStorage）。
         // 摇杆要用到键位与移动方式，所以先建偏好再建控件。
