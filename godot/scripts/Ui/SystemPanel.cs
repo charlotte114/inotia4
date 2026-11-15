@@ -281,8 +281,8 @@ public partial class SystemPanel : Control
     }
 
     /// <summary>
-    /// 设置页（原版 <c>renderSettings</c>）：标题居中于内容块 x=473，行距 90，
-    /// 条目挂在 960×431 的滚动区上，内容高 700（末尾是「操作设置」）。
+    /// 设置页（原版 <c>renderSettings</c>）：行距 90，条目挂在 960×431 的滚动区上，
+    /// 内容高 700（末尾是「操作设置」）。顶部那块标题（原版写「环境设置」）按要求不画了。
     ///
     /// 次序照原版：音乐（80）、音效（170）、帧率显示（260）、暴击光效（350）、全屏（440）、
     /// 移动方式（530）、操作设置（620）。音乐／音效两行在原版带 <c>if(audio)</c> 守卫，
@@ -290,8 +290,6 @@ public partial class SystemPanel : Control
     /// </summary>
     private void RenderSettings(SystemPanelContext context)
     {
-        PanelGfx.CenteredAt("环境设置", 473f, 15f + 14f, 200f, 29, new Color("#e2cb9e"), _content);
-
         var scroll = new ScrollContainer
         {
             Name = "Settings",
