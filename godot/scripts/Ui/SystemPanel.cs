@@ -364,11 +364,13 @@ public partial class SystemPanel : Control
             Render();
         });
 
-        // 操作设置：打开键位编辑器（原版 openControlEditor）
+        // 操作设置：左侧标签 + 打开键位编辑器的按钮（原版 openControlEditor）。
+        // 这一行以前只画了右边那枚按钮，左边空着，跟上面六行对不齐。
+        PanelGfx.Text("操作设置", 260f, 620f + 15f, 25, new Color("#e2cb9e"), content);
         var openEditor = PanelGfx.Hit(485f, 620f, 220f, 66f,
             () => context.OpenControlEditor?.Invoke(), content);
         PanelGfx.ButtonSkin(context.Texture, 220f, 66f, openEditor);
-        PanelGfx.CenteredAt("操作设置", 110f, 33f, 208f, 25, Gold, openEditor);
+        PanelGfx.CenteredAt("编辑键位", 110f, 33f, 208f, 25, Gold, openEditor);
 
         _settingsScrollNode = scroll;
         scroll.ScrollVertical = (int)_settingsScroll;
