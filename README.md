@@ -28,7 +28,7 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj     # 域自测，�
 "<Godot>/Godot_v4.5.1-stable_mono_win64_console.exe" --path godot --headless -- --autoplay --exitcheck
 ```
 
-无头自检的开关清单（`--autoplay`、`--controlcheck`、`--skillplaycheck`、`--storyaudit` 等）见 [godot/PORTING.md](godot/PORTING.md)。
+无头自检的开关清单（`--autoplay`、`--controlcheck`、`--skillplaycheck`、`--storyaudit` 等）见 [godot/ARCHITECTURE.md](godot/ARCHITECTURE.md)。
 
 ## 目录结构
 
@@ -38,7 +38,7 @@ godot/                 Godot 4.5 + C# 工程（唯一开发线）
   scripts/             场景与界面：Scenes、Ui、Application、Rendering、Debug
   tests/               域自测控制台项目，dotnet run 直接跑，不开引擎
   docs/                验收记录
-  PORTING.md           能力现状、自检开关、运行方式
+  ARCHITECTURE.md       能力现状、自检开关、运行方式
 public/                内容与素材（运行时按需读取）
   content/             436 份内容 JSON（campaign 9.5MB、maps、items、battle…）
   assets/              图片与音频

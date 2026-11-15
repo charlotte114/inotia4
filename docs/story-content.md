@@ -3,7 +3,7 @@
 > **说明**：本文的字段定义与玩法规则有效；Godot 侧的消费入口在
 > `godot/domain/`，改内容后跑 `dotnet run --project godot/tests` 校验。
 
-修改 `public/content/campaign.json` 后跑域自测：`dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj`。内容形状、跨文件引用与素材引用的校验都在那里；任务条件、剧情分支或演出行为有变化时，另跑对应的无头自检（清单见 `godot/PORTING.md`）。
+修改 `public/content/campaign.json` 后跑域自测：`dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj`。内容形状、跨文件引用与素材引用的校验都在那里；任务条件、剧情分支或演出行为有变化时，另跑对应的无头自检（清单见 `godot/ARCHITECTURE.md`）。
 
 ## 先定义任务与触发
 
@@ -86,6 +86,6 @@
 
 正式世界可以随时把这份快照写进存档槽，读档时再灌回一个新会话。存档用的就是这份快照加世界视图，所以读档和「返回检查点」走同一条校验路径：`Session.restoreState` 逐项验背包、技能、任务、队伍和奖励记录，内容对不上就停在读档阶段，不让半份状态进世界。存档里的舞台检查点不重复保存可重建的演员外观，位置、朝向、显隐、姿态、镜头和绑定仍然保留；读档恢复舞台时按世界角色、队伍装备和剧情外观覆盖重新解析。
 
-发版前跑全量校验：`--validatecontent`（入口与耗时见 `godot/PORTING.md`）。它一次过完内容形状、跨文件引用、416 张地图的关系校验，以及剧情的引用与演出两层（693 段剧本按出口走一遍，含落位与走位）。
+发版前跑全量校验：`--validatecontent`（入口与耗时见 `godot/ARCHITECTURE.md`）。它一次过完内容形状、跨文件引用、416 张地图的关系校验，以及剧情的引用与演出两层（693 段剧本按出口走一遍，含落位与走位）。
 
 任务、目标、奖励和恢复引用都随存档一起保存。改变存档结构、内容引用或校验口径时，把 `SAVE_FORMAT` 加一，并在升级链里补上迁移和旧档用例（Godot 侧在 `godot/domain/` 的存档类里，配套用例在 `godot/tests`）。升级链覆盖的旧格式正常读取；不在可读范围的槽显示 EMPTY，下一次保存覆盖。当前格式损坏或引用校验失败时显示不可读取。`campaign.contentVersion` 是创作版本信息，不能代替存档格式校验。

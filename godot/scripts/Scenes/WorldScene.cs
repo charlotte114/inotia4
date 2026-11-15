@@ -9447,7 +9447,7 @@ public partial class WorldScene : Node2D
                 else ToggleSystem(page);
                 break;
             default:
-                GD.Print($"[menu] 页签「{page}」还没搬（见 PORTING.md 待迁移清单）");
+                GD.Print($"[menu] 页签「{page}」暂未实现（见 ARCHITECTURE.md 未完成清单）");
                 break;
         }
     }

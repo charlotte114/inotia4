@@ -4,7 +4,7 @@
 
 ## 项目状态
 
-- **唯一开发线：`godot/`（C#）**。现状、运行方式与自检开关清单见 `godot/PORTING.md`。
+- **唯一开发线：`godot/`（C#）**。现状、运行方式与自检开关清单见 `godot/ARCHITECTURE.md`。
 - **行为依据只有两个来源**：`inotia4/` 里的逆向记录（原包字节、反汇编、字段语义），和 `godot/tests` 里的回归用例。**任何「与原版一致」的结论都要写明依据：是逆向记录里的哪一条，或哪份回归用例。**
 - 决策记录在 `docs/adr/`（`0001` 单线与存档兼容、`0002` 项目定位与素材边界）。
 
@@ -58,7 +58,7 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj   # 域自测，当
 - **把警告当错误对待**：新增警告要么改掉，要么说明为什么留。修可空警告要改成真实的空引用闸门（`is null` 提前返回、`?.`、`TryGetValue`），**不要用 `!` 压**。
 - **规则改动必须带用例**：写进 `godot/tests/`，纯 C#、不依赖引擎。348 项全绿才算完成。
 - **内容改动跑域自测即可**：里面含内容形状、跨文件引用与素材引用的校验。
-- **场景与表现改动**跑对应的无头自检（`--autoplay`、`--exitcheck`、`--controlcheck`、`--skillplaycheck` 等，清单见 `godot/PORTING.md`）。
+- **场景与表现改动**跑对应的无头自检（`--autoplay`、`--exitcheck`、`--controlcheck`、`--skillplaycheck` 等，清单见 `godot/ARCHITECTURE.md`）。
 - 全量走查（`--storyaudit`、主线 walkthrough）耗时较长，只在相关改动时跑。
 
 每修复一个独立问题，完成代码/内容修正及必要验证后单独创建 Git 提交，提交说明写清修复行为和验证结果。
@@ -98,7 +98,7 @@ godot/                 唯一开发线（Godot 4.5 + C#）
   scripts/             场景与界面：Scenes、Ui、Application、Rendering、Debug
   tests/               域自测控制台项目（dotnet run 直接跑）
   docs/                验收记录
-  PORTING.md           能力现状、自检开关清单、运行方式
+  ARCHITECTURE.md       能力现状、自检开关清单、运行方式
 public/                内容与素材（运行时按需读取，不是构建输入）
   content/             436 份内容 JSON
   assets/              图片与音频
