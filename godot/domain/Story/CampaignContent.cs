@@ -38,7 +38,7 @@ public sealed class CampaignContent
     private List<QuestGroupDefinition>? _groupTable;
 
     /// <summary>
-    /// 任务组（id／标题／主支线／成员）。原版 <c>campaign.questGroups</c>；
+    /// 任务组（id／标题／主支线／成员）。
     /// 任务日志按它分组与排序，NPC 任务槽与支线清空也在用。
     /// </summary>
     public IReadOnlyList<QuestGroupDefinition> GroupTable
@@ -74,7 +74,7 @@ public sealed class CampaignContent
     private HashSet<string>? _sideQuestIds;
 
     /// <summary>
-    /// 支线任务集合。原版的章节切换会「清空全部支线」（事件命令 <c>0x4a</c），
+    /// 支线任务集合。章节切换时会「清空全部支线」（由剧情里的一道命令触发），
     /// 任务簿的 <c>reset-side-quests</c> 就按这份集合清。
     /// </summary>
     public IReadOnlySet<string> SideQuestIds
@@ -130,7 +130,7 @@ public sealed class CampaignContent
 
     [JsonPropertyName("events")] public JsonElement[] Events { get; init; } = [];
 
-    /// <summary>GM 调试现场表（原版 campaign.debugStory，运行时 GM 模式从独立文件加载）。</summary>
+    /// <summary>GM 调试现场表（campaign 里的 debugStory 字段，运行时 GM 模式从独立文件加载）。</summary>
     [JsonPropertyName("debugStory")] public StoryDebugCatalog? DebugStory { get; init; }
 
     private StoryEventTable? _eventTable;
@@ -140,13 +140,13 @@ public sealed class CampaignContent
 
     [JsonPropertyName("placements")] public JsonElement[] Placements { get; init; } = [];
 
-    /// <summary>进图时按条件摆放的人物（原版 <c>campaign.mapEntryPlacements</c>，9 条）。</summary>
+    /// <summary>进图时按条件摆放的人物（内容里 9 条）。</summary>
     [JsonPropertyName("mapEntryPlacements")] public JsonElement MapEntryPlacements { get; init; }
 
     private ActorPlacement[]? _entryTable;
 
     /// <summary>
-    /// 换图时要按条件摆出来的人物。原版在 <c>session.enterMap</c> 里读它：
+    /// 换图时要按条件摆出来的人物。进图时读它：
     /// 条件成立就以「只活一次访问」的方式登记（酒馆里的露娜、路边的信使这类）。
     /// </summary>
     public IReadOnlyList<ActorPlacement> EntryPlacements
@@ -177,7 +177,7 @@ public sealed class CampaignContent
         }
     }
 
-    /// <summary>把一份摆放数组解析成记录；缺 actor 或 map 的条目丢掉（与原版解析同口径）。</summary>
+    /// <summary>把一份摆放数组解析成记录；缺 actor 或 map 的条目丢掉（缺了这两项就摆不出来）。</summary>
     private static ActorPlacement[] ParsePlacements(JsonElement raw) =>
         raw.ValueKind == JsonValueKind.Array ? ParsePlacements(raw.EnumerateArray()) : [];
 
@@ -329,7 +329,7 @@ public sealed class QuestDescriptionTarget
 }
 
 /// <summary>
-/// 削弱／转化目标（原版的 <c>QuestTargetChange</c>）：
+/// 削弱／转化目标：
 /// 低血量的这只怪会被换成同格可交互的角色，交互后才记目标次数。
 /// </summary>
 public sealed class QuestTargetChange
@@ -390,8 +390,8 @@ public sealed class QuestDefinition
     [JsonPropertyName("hidden")] public bool Hidden { get; init; }
 
     /// <summary>
-    /// 可接取条件。原版在「锁定 ⇄ 可接」之间按它切换（<c>quest-book.refresh</c>），
-    /// 条件没满足的任务不该出现在 NPC 的任务槽里。这里的字段先原样保留，判定见后续。
+    /// 可接取条件：条件满足了任务才从「锁定」转成「可接」，
+    /// 没满足的任务不该出现在 NPC 的任务槽里；求值在任务簿刷新时走 <c>StoryCondition</c>。
     /// </summary>
     [JsonPropertyName("availableWhen")] public JsonElement AvailableWhen { get; init; }
 
@@ -420,7 +420,7 @@ public sealed class QuestDefinition
 
     /// <summary>
     /// 物品类目标的判定方式：<c>all</c>（背包里数够）或 <c>equipped-item-shortcut</c>
-    /// （穿着就算，原版给「装备上某件东西」这类任务用的捷径）。
+    /// （穿着就算，给「装备上某件东西」这类任务用的捷径）。
     /// </summary>
     [JsonPropertyName("itemCompletion")] public string ItemCompletion { get; init; } = "all";
 }
@@ -436,7 +436,7 @@ public sealed class QuestGoal
 
     /// <summary>
     /// 目标与事实都写了它时按它比对（同一个 actor 摆多处，只有一处算数）；
-    /// 否则按 <see cref="Target"/> 比对。原版 <c>quest-book</c> 的 fact 分支就是这条规矩。
+    /// 否则按 <see cref="Target"/> 比对。
     /// </summary>
     [JsonPropertyName("characterId")] public string? CharacterId { get; init; }
 

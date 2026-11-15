@@ -20,7 +20,7 @@ public sealed class SkillUnitHit : SkillUnitStart
     public PreparedDamage? PreparedDamage { get; set; }
 }
 
-/// <summary>一次技能结算请求（原版 <c>SkillExecution</c>）。</summary>
+/// <summary>一次技能结算请求：谁放、放哪门、要跑哪几段特效单元、从哪个点起算、当前选中的目标。</summary>
 public sealed class SkillExecution
 {
     public required string CasterId { get; init; }
@@ -35,8 +35,8 @@ public sealed class SkillExecution
 }
 
 /// <summary>
-/// 结算宿主：既提供战斗世界，也提供控制器自己那点状态（当前目标、改写目标、收尾回调）。
-/// 对应 <c>SkillExecutionPort</c>——它是 <c>CombatPort</c> 的子集加上三个可选钩子。
+/// 结算宿主：既提供战斗世界，也提供控制器自己那点状态——当前目标怎么问、
+/// 目标被改写时怎么通知、每个单元结算完的回调。三者都可选，不接就少做那一步。
 /// </summary>
 public sealed class SkillExecutionPort
 {
@@ -50,8 +50,8 @@ public sealed class SkillExecutionPort
 }
 
 /// <summary>
-/// 主动释放与追加释放共用的目标、预备数值与失败历史
-/// （原版，整文件）。
+/// 主动释放与追加释放共用的那套结算：按特效单元逐个选目标、算好数值再落到人身上，
+/// 途中选过的目标与算出的伤害一路带下去，被跳过的单元不算数。
 /// </summary>
 public static class CombatUnitExecution
 {
@@ -154,7 +154,7 @@ public static class CombatUnitExecution
         }
     }
 
-    /// <summary>把闭包收成一个具名实现：原版是对象字面量，这里需要显式类型。</summary>
+    /// <summary>把闭包收成一个具名实现：这里要求显式接口，不能直接传一组 lambda。</summary>
     private sealed class SequencePort : ISkillUnitSequencePort
     {
         public required Func<int, IReadOnlyList<string>> Targets { get; init; }

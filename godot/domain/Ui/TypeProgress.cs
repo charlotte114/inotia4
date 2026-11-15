@@ -3,17 +3,17 @@ using System;
 namespace Inotia4.Domain.Ui;
 
 /// <summary>
-/// 逐字显示的进度（原版的 <c>tick</c>）：每 24 毫秒出 2 个字，
+/// 逐字显示的进度：每 24 毫秒出 2 个字，
 /// 不足一档的毫秒留到下一次——余数不能攒进这个字里，否则帧率一变打字节奏就飘。
 ///
 /// 计量单位是**可见字数**，控制码零宽不计（调用方把 RichTextLabel 数出来的总数传进来）。
 /// </summary>
 public sealed class TypeProgress
 {
-    /// <summary>一档的毫秒数（原版 <c>TYPE_INTERVAL_MS</c>）。</summary>
+    /// <summary>一档的毫秒数。</summary>
     public const double IntervalMs = 24.0;
 
-    /// <summary>一档出几个字（原版 <c>TYPE_CHARS_PER_INTERVAL</c>）。</summary>
+    /// <summary>一档出几个字。</summary>
     public const int CharsPerInterval = 2;
 
     private double _elapsed;

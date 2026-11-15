@@ -8,7 +8,7 @@ using Inotia4.Domain.World;
 namespace Inotia4.Domain.Story;
 
 /// <summary>
-/// 剧情内容的引用校验（原版）。
+/// 剧情内容的引用校验。
 ///
 /// 它查的是「剧本里写的名字，内容里到底有没有」：舞台点的是哪张图、出场的人是谁、
 /// 遭遇的怪在哪、任务的交付对象是否存在、摆放坐标有没有出界。这些错在运行时表现为
@@ -17,7 +17,7 @@ namespace Inotia4.Domain.Story;
 /// 与 <see cref="ContentValidation"/> 的分工：那边查「目录之间」的引用（商店卖不存在的物品、
 /// 换装缺外观），这边查剧情脚本内部的引用。两者都由 <c>--validatecontent</c> 调用。
 ///
-/// 只接收剧情实际提到的地图（原版 <c>storyReferenceMaps</c>）：演出与摆放只会碰这些图，
+/// 只接收剧情实际提到的地图：演出与摆放只会碰这些图，
 /// 全量 416 张的引用由 <see cref="ContentValidation.ValidateMaps"/> 负责。
 /// </summary>
 public static class StoryValidation
@@ -28,7 +28,7 @@ public static class StoryValidation
     }
 
     /// <summary>
-    /// 剧情内容会碰到的地图（原版 <c>storyReferenceMaps</c>）：起点、剧情摆放、进图摆放、
+    /// 剧情内容会碰到的地图：起点、剧情摆放、进图摆放、
     /// 触发事件、舞台，以及剧本命令里点名要去／要放的图。
     ///
     /// 运行时据此只预载这些图，而不是全部 416 张。
@@ -81,7 +81,7 @@ public static class StoryValidation
     }
 
     /// <summary>
-    /// 逐条核对剧情引用（原版 <c>validateStoryReferences</c>）。
+    /// 逐条核对剧情引用。
     ///
     /// <paramref name="maps"/> 必须已经包含 <see cref="ReferenceMaps"/> 里的每一张图；
     /// 缺图本身就会被当成错误报出来，而不是静默跳过。
@@ -95,7 +95,7 @@ public static class StoryValidation
 
         var placements = Placements(campaign).ToArray();
 
-        // 世界实体：剧情摆放 + 每张图的静态摆放。原版按「id 在本图出现过」判定，
+        // 世界实体：剧情摆放 + 每张图的静态摆放。判定按「id 在本图出现过」，
         // 因为同一扇门的编号可以出现在多张图里，跨图绑定才是错。
         var entities = new HashSet<string>(StringComparer.Ordinal);
         foreach (var placement in placements) entities.Add(placement.Id);
@@ -433,11 +433,11 @@ public static class StoryValidation
         }
     }
 
-    /// <summary>剧情摆放（含进图摆放），原版 <c>[...placements, ...mapEntryPlacements]</c>。</summary>
+    /// <summary>剧情摆放与进图摆放合在一起：两者都可能摆人，校验要一起看。</summary>
     private static IEnumerable<ActorPlacement> Placements(CampaignContent campaign) =>
         campaign.PlacementTable.Concat(campaign.EntryPlacements);
 
-    /// <summary>全部演出项，<c>parallel</c> 摊平（原版 <c>storyActions</c>）。</summary>
+    /// <summary>全部演出项，<c>parallel</c> 摊平成一层。</summary>
     private static IEnumerable<JsonElement> Actions(CampaignContent campaign)
     {
         foreach (var script in campaign.Scripts.Values)
@@ -484,7 +484,7 @@ public static class StoryValidation
         }
     }
 
-    /// <summary>出口的稳定标识（原版 <c>storyExitId</c>）：没写 id 时按目标与矩形拼一个。</summary>
+    /// <summary>出口的稳定标识：没写 id 时按目标与矩形拼一个。</summary>
     public static string StoryExitId(string mapId, MapExit exit) =>
         exit.Id ??
         string.Create(System.Globalization.CultureInfo.InvariantCulture,

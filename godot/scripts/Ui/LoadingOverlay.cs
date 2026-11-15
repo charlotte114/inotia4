@@ -3,9 +3,9 @@ using Godot;
 namespace Inotia4.Ui;
 
 /// <summary>
-/// 加载页。骨架来自原版 formal-ui-scene 里 <c>ui.loadingState</c> 那块模态层：
-/// 全屏底幕、一行说明文字、560 像素宽的金色进度条，可选的「重新加载」与「返回主菜单」按钮。
-/// 坐标与配色沿用原版 960×640 设计稿（文字 (480,476)、进度条 (200,531)、
+/// 加载页：全屏底幕、一行说明文字、560 像素宽的金色进度条，可选的「重新加载」与
+/// 「返回主菜单」按钮。
+/// 坐标与配色照原版的设计稿（文字 (480,476)、进度条 (200,531)、
 /// 轨道 <c>0xeee2cc</c> 30%、填充 <c>0xe2c88d</c>）。
 ///
 /// <para>
@@ -18,10 +18,10 @@ namespace Inotia4.Ui;
 /// </summary>
 public sealed partial class LoadingOverlay : Control
 {
-    /// <summary>轨道外框宽度（原版 560）。</summary>
+    /// <summary>轨道外框宽度（原版设计稿是 560）。</summary>
     private const float TrackWidth = 560f;
 
-    /// <summary>轨道外框高度：原版是 5 像素的裸条，这里加厚到 14 才能装下描边、圆角与高光。</summary>
+    /// <summary>轨道外框高度：原版是一条 5 像素的裸条，这里加厚到 14 才能装下描边、圆角与高光。</summary>
     private const float TrackHeight = 14f;
 
     /// <summary>填充与外框之间留的 2 像素，正好是描边的位置。</summary>
@@ -296,7 +296,7 @@ public sealed partial class LoadingOverlay : Control
         return root;
     }
 
-    /// <summary>轨道外框：深底 + 一圈暗金描边 + 圆角。原版只有一条 30% 透明度的裸矩形。</summary>
+    /// <summary>轨道外框：深底 + 一圈暗金描边 + 圆角。原版只有一条 30% 透明度的裸矩形，没有描边也圆不了角。</summary>
     private static Panel BuildBarFrame()
     {
         var panel = new Panel
@@ -350,7 +350,7 @@ public sealed partial class LoadingOverlay : Control
         return panel;
     }
 
-    /// <summary>显示加载页；<paramref name="progress"/> 是 0..1 的进度（原版 loadingState.progress）。</summary>
+    /// <summary>显示加载页；<paramref name="progress"/> 是 0..1 的进度。</summary>
     public void Show(string label, float progress = 0f)
     {
         // 还在淡出时又被叫出来（切图、--loadingshot）：先把上一段淡出掐掉，否则刚亮出来又被它藏回去。
@@ -362,13 +362,13 @@ public sealed partial class LoadingOverlay : Control
 
         if (!Visible)
         {
-            // 刚亮出来时直接落到目标值：开局本来就该是 0.5（原版从半条起），
+            // 刚亮出来时直接落到目标值：开局本来就该是 0.5（原版从半条起画），
             // 不该先画一条空轨道再从 0 爬上来。
             _displayed = Mathf.Clamp(progress, 0f, 1f);
             _target = _displayed;
             ApplyFillWidth();
             Visible = true;
-            // 亮出来这一下给 0.28 秒淡入，别让整页硬切上来（原版是硬切的，这里属于表现层）。
+            // 亮出来这一下给 0.28 秒淡入，别让整页硬切上来（原版是硬切的，这里属于表现层加的效果）。
             Modulate = new Color(1f, 1f, 1f, 0.35f);
             _intro = CreateTween();
             _intro.TweenProperty(this, "modulate:a", 1f, IntroSeconds);
@@ -386,7 +386,7 @@ public sealed partial class LoadingOverlay : Control
 
     /// <summary>
     /// 把进度定到 <paramref name="progress"/>。这里只写目标值，实际填充宽度由 <see cref="_Process"/>
-    /// 逐帧靠拢——原版是每次拿到新档位就直接改矩形宽度，一档一跳。
+    /// 逐帧靠拢——原版是拿到新档位就直接改矩形宽度，一档一跳；这里让它滑过去。
     /// </summary>
     public void SetProgress(float progress)
     {
@@ -411,7 +411,7 @@ public sealed partial class LoadingOverlay : Control
     public bool Dismissing => _fade is not null || !Visible;
 
     /// <summary>
-    /// 填充宽度按进度走，位置不动（对应原版 <c>v.rect(200,531,560*progress,5,…)</c>）。
+    /// 填充宽度按进度走，位置不动（原版是 (200,531) 处一条 560×5 的矩形，宽度随进度缩放）。
     /// 顶部高光的宽度跟着一起变，否则填充短的时候高光会露到轨道外面。
     /// </summary>
     private void ApplyFillWidth()

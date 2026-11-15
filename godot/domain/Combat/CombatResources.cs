@@ -11,10 +11,10 @@ public readonly record struct ResourceAttributes(
     int ManaCostReductionRate);
 
 /// <summary>
-/// 战斗资源（对应原版，整文件）。
+/// 战斗资源：生命与魔法的自然恢复。
 ///
 /// 两件事：恢复脉冲（每 31 个逻辑帧给在场角色回一次生命与魔力），
-/// 以及法力消耗的千分率换算。数值默认值按原版：成员每脉冲回
+/// 以及法力消耗的千分率换算。数值按原版：成员每脉冲回
 /// <c>trunc((960 + 36×等级) ÷ 10)</c> 点生命与 8 点魔力，怪物不回血只回魔。
 /// </summary>
 public static class CombatResources
@@ -30,7 +30,7 @@ public static class CombatResources
         ManaCostRate: kind == "member" ? 1000 : 0,
         ManaCostReductionRate: 0);
 
-    /// <summary>两个修正均为千分率；整数除法向零截断，保留原版允许的负成本。</summary>
+    /// <summary>两个修正均为千分率；整数除法向零截断，负成本照样成立（那是「回蓝」不是「耗蓝」）。</summary>
     public static int CalculateManaCost(int baseManaCost, int manaCostRate, int manaCostReductionRate)
     {
         var cost = (int)Math.Truncate(baseManaCost * (manaCostRate - manaCostReductionRate) / 1000.0);
@@ -61,13 +61,13 @@ public sealed class CombatResourceRecoveryState
 {
     public required long ElapsedMs { get; init; }
 
-    /// <summary>原版在当前逻辑帧严格大于这个截止帧时恢复资源。</summary>
+    /// <summary>当前逻辑帧严格越过这个截止帧时才恢复资源；相等的那一帧还不算。</summary>
     public required long DeadlineTick { get; init; }
 }
 
 /// <summary>
-/// 活跃游戏时间共用一个恢复时钟（原版 <c>CombatResourceRecovery</c>）；
-/// 地图和角色切换要么沿用同一实例，要么恢复快照。
+/// 活跃游戏时间共用一个恢复时钟：地图和角色切换要么沿用同一实例，要么恢复快照，
+/// 这样换图不会把恢复的相位重置掉。
 /// </summary>
 public sealed class CombatResourceRecovery
 {

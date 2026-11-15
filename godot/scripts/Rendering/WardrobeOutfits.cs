@@ -9,9 +9,9 @@ using Inotia4.Domain.Content;
 namespace Inotia4.Rendering;
 
 /// <summary>
-/// 换装外观的合成与缓存（对应原版的 <c>Wardrobe</c> 类）。
+/// 换装外观的合成与缓存。
 ///
-/// 原版每个用得到换装的角色各有一份 <c>Wardrobe</c>（主角一份、每个伙伴一份、
+/// 原版每个用得到换装的角色各有一份独立的换装缓存（主角一份、每个伙伴一份、
 /// 舞台上每个队员一份），每份各有自己的缓存与「当前显示的那套」，缓存上限三套。
 /// 这里用「渠道」复刻这一点：同一个签名合成的外观全局共用一份纹理，
 /// 但每条渠道各自记着自己的当前外观与 LRU 次序，回收时不会把别处正在显示的收回。
@@ -25,7 +25,7 @@ public sealed class WardrobeOutfits
         public int Holders;
     }
 
-    /// <summary>一条使用渠道（原版的一份 <c>Wardrobe</c>）。</summary>
+    /// <summary>一条使用渠道：各自记着当前显示的外观与自己的缓存次序。</summary>
     public sealed class Channel
     {
         /// <summary>本渠道当前显示的外观。</summary>
@@ -45,7 +45,7 @@ public sealed class WardrobeOutfits
         name.StartsWith("idle-", StringComparison.Ordinal) ||
         name.StartsWith("walk-", StringComparison.Ordinal);
 
-    /// <summary>原版的缓存上限（每份 <c>Wardrobe</c> 各三套）。</summary>
+    /// <summary>每条渠道的缓存上限：三套，超了就丢最旧且没人显示的那套。</summary>
     private const int CacheLimit = 3;
 
     private readonly WardrobeCatalog _catalog;
@@ -81,8 +81,8 @@ public sealed class WardrobeOutfits
     }
 
     /// <summary>
-    /// 按当前装备算一套外观并合成。原版的签名是「角色 id + 姿态表 + 变体表」，
-    /// 命中缓存就直接返回；合成好之后这条渠道就切到这套外观（原版 <c>activate</c>）。
+    /// 按当前装备算一套外观并合成。签名由「角色 id + 姿态表 + 变体表」组成，
+    /// 命中缓存就直接返回；合成好之后这条渠道就切到这套外观。
     /// </summary>
     public Outfit Prepare(ActorDefinition baseActor, IReadOnlyDictionary<string, string> equipment,
         string? classId = null, string? appearanceId = null, Channel? channel = null)
@@ -160,7 +160,6 @@ public sealed class WardrobeOutfits
 
     /// <summary>
     /// 切换当前外观：旧的那套引用减一，新的一套加一；同一套重复激活不重复计数。
-    /// 对应原版 <c>Wardrobe.activate</c>。
     /// </summary>
     public void Activate(Channel channel, Outfit outfit)
     {
@@ -236,7 +235,7 @@ public sealed class WardrobeOutfits
         }
     }
 
-    /// <summary>签名：角色 id + 姿态表 + 变体表（变体按字典序排，原版同口径）。</summary>
+    /// <summary>签名：角色 id + 姿态表 + 变体表（两张表都按字典序排，同样的装备必然得到同样的串）。</summary>
     private static string Signature(string actorId, CostumeRecipe recipe)
     {
         var poses = string.Join(",", recipe.Poses.OrderBy(pair => pair.Key).Select(pair => $"{pair.Key}={pair.Value}"));

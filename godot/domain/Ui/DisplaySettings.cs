@@ -5,11 +5,10 @@ using System.Text.Json.Serialization;
 namespace Inotia4.Domain.Ui;
 
 /// <summary>
-/// 画面开关（原版）：帧率显示与暴击光效。
+/// 画面开关：帧率显示、暴击光效、高帧率与命中震动。
 /// 属于本机偏好，不进存档，也不随存档回退。
 ///
-/// 两项都是「只有显式写 false 才算关」——原版读档时用 <c>saved.fps !== false</c> 判定，
-/// 缺字段或读取失败一律按开启。
+/// 每一项都是「只有显式写 false 才算关」：缺字段、写坏或读不出来一律按开启。
 /// </summary>
 public sealed class DisplaySettings
 {
@@ -32,7 +31,7 @@ public sealed class DisplaySettings
         Load();
     }
 
-    /// <summary>存储键（原版 <c>inotia4.display.v1</c>，Godot 侧落 <c>user://</c> 文件）。</summary>
+    /// <summary>存储键（Godot 侧落在 <c>user://</c> 里的文件名）。</summary>
     public static string StorageKey => "display-settings.json";
 
     /// <summary>帧率显示，默认开启。</summary>
@@ -91,7 +90,7 @@ public sealed class DisplaySettings
         }
         catch
         {
-            // 存储不可读时按默认值（两项都开）。
+            // 存储不可读时按默认值（四项都开）。
             _fps = true;
             _criticalDecorations = true;
             _highRefresh = true;
@@ -117,7 +116,7 @@ public sealed class DisplaySettings
         }
     }
 
-    /// <summary>存储里的形状（原版 <c>DisplayPreferences</c>）。</summary>
+    /// <summary>存储里的形状：四项都可空，缺席就按开启。</summary>
     private sealed class Preferences
     {
         [JsonPropertyName("fps")] public bool? Fps { get; set; }

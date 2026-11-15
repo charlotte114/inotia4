@@ -29,11 +29,11 @@ public sealed class ThreatLedgerState
 public sealed record ThreatAdditionRules(int? SourceReductionRate = null, string? AllowedSourceId = null);
 
 /// <summary>
-/// 仇恨账本（对应原版，整文件）。
+/// 仇恨账本：全部敌方角色共用的一份有序账本。
 ///
-/// 全部敌方角色共用的有序账本；世界负责关系、目标有效性和共用脉冲。
-/// 分数与增量都按 32 位有符号整数运算（原版的 <c>Math.imul</c> 与 <c>| 0</c>），
-/// 溢出回绕的处理也照搬，避免两边的分叉点不同。
+/// 世界负责关系、目标有效性和共用脉冲。
+/// 分数与增量都按 32 位有符号整数运算，溢出回绕也照原样回绕，
+/// 免得同一笔账在两处算出不同的分叉点。
 /// </summary>
 public sealed class ThreatLedger
 {
@@ -286,7 +286,7 @@ public sealed class ThreatLedger
         }
     }
 
-    /// <summary>与末位交换后弹出，保持原版 O(1) 删除的次序语义（次序本身不参与任何判定）。</summary>
+    /// <summary>与末位交换后弹出：删除是 O(1) 的，条目次序本身不参与任何判定。</summary>
     private void RemoveAt(int index)
     {
         var last = _records[^1];
@@ -295,8 +295,9 @@ public sealed class ThreatLedger
     }
 
     /// <summary>
-    /// 原版对每笔金额都要求 32 位有符号整数（JS 只有 double，必须自己拦）。
-    /// C# 的 <see cref="int"/> 本身就是这个范围，所以这里只保留调用点，让算式读起来与原版一致。
+    /// 每笔金额都必须是 32 位有符号整数。
+    /// C# 的 <see cref="int"/> 本身就是这个范围，所以这里只保留调用点，
+    /// 让算式读起来能看出「这一步在防越界」。
     /// </summary>
     private static int Integer(int value, string name)
     {
@@ -322,13 +323,13 @@ public sealed class ThreatLedger
 
     private static int GenerationRate(int value = 1000) => Math.Max(0, Integer(value, "仇恨生成倍率"));
 
-    /// <summary>原版的 <c>Math.trunc(a/b) || 0</c>：向零截断，结果为零时给 0（消掉 -0）。</summary>
+    /// <summary>向零截断的整除：结果为零时给 0（顺带消掉 -0）。</summary>
     private static int Divide(int value, int divisor)
     {
         var quotient = Math.Truncate((double)value / divisor);
         return quotient == 0 ? 0 : (int)quotient;
     }
 
-    /// <summary>原版的 <c>Math.imul</c>：32 位有符号整数乘法，溢出回绕。</summary>
+    /// <summary>32 位有符号整数乘法，溢出回绕。</summary>
     private static int Imul(int left, int right) => unchecked(left * right);
 }

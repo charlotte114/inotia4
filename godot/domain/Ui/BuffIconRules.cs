@@ -3,7 +3,7 @@ using System;
 namespace Inotia4.Domain.Ui;
 
 /// <summary>
-/// 状态图标（原版的 <c>buffIconPosition</c> 与 <c>buffIconBlinking</c>）。
+/// 状态图标：摆放位置与闪烁节奏。
 ///
 /// 图标排在面板左下角、依次向左：第一枚的下边缘齐面板底边，左边缘在面板左缘左侧半个图标宽处
 /// （所以右边缘落在面板左缘右移半个图标宽，图标骑在左缘上），之后每枚再往左挪一个间距。

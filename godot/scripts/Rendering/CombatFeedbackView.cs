@@ -9,10 +9,10 @@ using Inotia4.Scenes;
 namespace Inotia4.Rendering;
 
 /// <summary>
-/// 命中反馈的画面部分。对应原版的 <c>CombatFeedback</c>：
+/// 命中反馈的画面部分：
 /// 把选好的素材（数字、冲击、暴击光环与爆闪）画出来，并按需震屏。
 ///
-/// 分工与原版一致——「打中一下该画什么」由域层 <see cref="CombatFeedback"/> 判定，
+/// 分工是固定的——「打中一下该画什么」由域层 <see cref="CombatFeedback"/> 判定，
 /// 这里只管建节点、推进帧、收尾。反馈由地图持有：动作结束或被打断都不会提前销毁已经出现的数字。
 /// </summary>
 public sealed class CombatFeedbackView(
@@ -21,7 +21,7 @@ public sealed class CombatFeedbackView(
     TextureLease textures,
     Camera2D camera)
 {
-    /// <summary>数字槽位数（原版 <c>Array(32)</c>）：同屏最多 32 位数字，满了复用进度最大的。</summary>
+    /// <summary>数字槽位数：同屏最多 32 位数字，满了复用进度最大的那一槽。</summary>
     private const int DigitSlots = 32;
 
     private readonly EffectSprite?[] _digits = new EffectSprite?[DigitSlots];
@@ -33,7 +33,7 @@ public sealed class CombatFeedbackView(
     /// <summary>已经画出的伤害数字位数（自检用：证明反馈真的落到了画面上）。</summary>
     public int DrawnDigits { get; private set; }
 
-    /// <summary>画一下命中：冲击、数字、震屏，次序照原版 <c>show</c>。</summary>
+    /// <summary>画一下命中：冲击、数字、震屏，先后次序不要换。</summary>
     public void Show(CombatHitFeedback feedback, ActorNode target, CombatFeedbackSelection selection,
         FeedbackPlan plan)
     {
@@ -44,7 +44,7 @@ public sealed class CombatFeedbackView(
 
     /// <summary>
     /// 一处冲击。跟随受击者的挂在它身上（锚点取角色的 <c>effectAnchor</c>），
-    /// 不跟随的按世界坐标压在最上层（原版 <c>attached</c> 的两种落法）。
+    /// 不跟随的按世界坐标压在最上层（跟随与否决定挂在谁身上）。
     /// </summary>
     private void DrawImpact(FeedbackImpact impact, ActorNode target)
     {
@@ -116,7 +116,7 @@ public sealed class CombatFeedbackView(
 
     /// <summary>
     /// 每个数字槽的进度，交给 <see cref="CombatFeedback.ReusableDigit"/> 挑复用对象：
-    /// 空槽与「还没过延迟」的都记 -1（原版也不允许替换尚未开始的项）。
+    /// 空槽与「还没过延迟」的都记 -1（尚未开始的数字不参与替换）。
     /// </summary>
     private int[] Progress()
     {
@@ -129,7 +129,7 @@ public sealed class CombatFeedbackView(
 
     /// <summary>
     /// 暴击震屏：按 <c>shakeOffsets</c> 逐段（每段 60 毫秒）把镜头偏移推一遍，收尾还原。
-    /// 原版动的是相机跟随偏移，这里动 <see cref="Camera2D.Offset"/>，效果等价。
+    /// 直接动 <see cref="Camera2D.Offset"/>，不碰相机跟随逻辑。
     /// </summary>
     public void StartShake()
     {

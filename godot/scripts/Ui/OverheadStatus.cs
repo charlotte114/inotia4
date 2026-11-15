@@ -7,21 +7,21 @@ using Inotia4.Domain.Ui;
 namespace Inotia4.Ui;
 
 /// <summary>
-/// 人物头顶的血蓝双条（原版）。
+/// 人物头顶的血蓝双条。
 ///
-/// 原版把这块挂在角色的 原版 容器里，所以它天然跟着人物走、跟着镜头缩放；
-/// Godot 这边同样挂成角色节点的子节点，位置取内容里的 <c>headAnchor</c>
-/// （相对脚点、y 为负），整块不再需要每帧对世界坐标。
+/// 整块挂在角色节点底下，所以它天然跟着人物走、跟着镜头缩放；
+/// 位置取内容里的 <c>headAnchor</c>（相对脚点、y 为负），
+/// 挂上之后就不再需要每帧对世界坐标。
 ///
 /// 绘制顺序与皮肤一致：队长标记在最下、底框压住它、两条进度色块在最上。
-/// 宽度一律走 <see cref="GaugeRules.Width"/>（原版 <c>gaugeFillWidth</c>）：
+/// 宽度一律走 <see cref="GaugeRules.Width"/>：
 /// 向下取整、空槽整条隐藏。
 /// </summary>
 public sealed partial class OverheadStatus : Node2D
 {
     private StatusOverheadSkin _skin = new();
 
-    /// <summary>整张皮肤的资源表（原版 <c>skin.assets</c>：两张头顶图都从这儿取路径）。</summary>
+    /// <summary>整张皮肤的资源表：两张头顶图都从这儿按图名取路径。</summary>
     private IReadOnlyDictionary<string, string> _assets = new Dictionary<string, string>();
 
     private Sprite2D? _frame;
@@ -32,7 +32,7 @@ public sealed partial class OverheadStatus : Node2D
 
     private ColorRect? _mana;
 
-    /// <summary>数据源：返回 <c>null</c> 表示这个人现在没有可显示的血蓝（原版 <c>hasPlayer</c>）。</summary>
+    /// <summary>数据源：返回 <c>null</c> 表示这个人现在没有可显示的血蓝（已倒下、或不是可观测的演员）。</summary>
     private Func<(int Health, int MaxHealth, int Mana, int MaxMana)?> _read = () => null;
 
     private bool _hasValues;
@@ -62,7 +62,7 @@ public sealed partial class OverheadStatus : Node2D
     {
         _skin = hud.Overhead;
         _assets = hud.Assets;
-        // 顺序照原版 container 的添加顺序：leader 先加（最下），frame 盖住它，两条色块最上。
+        // 后加的画在上面：leader 先加（最下），frame 盖住它，两条色块最上。
         _leader = Part(texture, "overhead-leader", _skin.Leader);
         _frame = Part(texture, "overhead-frame", _skin.Frame);
         _health = Bar("health", _skin.Health);
@@ -93,7 +93,7 @@ public sealed partial class OverheadStatus : Node2D
         return sprite;
     }
 
-    /// <summary>纯色进度条：原版用 <c>scene.add.rectangle</c>，这里用等价的 ColorRect。</summary>
+    /// <summary>纯色进度条：用 ColorRect 贴一块纯色矩形，宽度在刷新时改。</summary>
     private ColorRect Bar(string name, StatusBarSkin rect)
     {
         var bar = new ColorRect
@@ -110,7 +110,7 @@ public sealed partial class OverheadStatus : Node2D
         return bar;
     }
 
-    /// <summary>按当前血蓝重算两条的宽度；数值没变不重画（原版 refresh 也是只在订阅回调里跑）。</summary>
+    /// <summary>按当前血蓝重算两条的宽度；差值不到半个像素就不重设，避免每帧写一遍同样的大小。</summary>
     public void Refresh()
     {
         var values = _read();
@@ -121,7 +121,7 @@ public sealed partial class OverheadStatus : Node2D
         if (MathF.Abs(mana - _manaWidth) >= 0.5f) Apply(_mana, _skin.Mana, mana, ref _manaWidth);
     }
 
-    /// <summary>把一条色块的宽度落下去；空槽整条隐藏（原版 <c>setVisible(width &gt; 0)</c>）。</summary>
+    /// <summary>把一条色块的宽度落下去；空槽（宽不到半像素）整条隐藏。</summary>
     private static void Apply(ColorRect? bar, StatusBarSkin rect, float width, ref float cached)
     {
         if (bar is null) return;
@@ -131,15 +131,14 @@ public sealed partial class OverheadStatus : Node2D
     }
 
     /// <summary>
-    /// 每帧统一对一次显隐与锚点。原版 <c>setVisible</c> 顺带把容器挪到头顶锚点，
-    /// 因为换装会换掉 <c>headAnchor</c>，这里同样每帧跟着锚点走。
+    /// 每帧统一对一次显隐与锚点：换装会换掉 <c>headAnchor</c>，所以锚点不是只在建节点时取一次。
     /// </summary>
     public void Sync(bool shown, AnchorPoint? anchor)
     {
         _shown = shown;
         _anchor = anchor is null ? null : new Vector2(anchor.X, anchor.Y);
         if (_anchor is { } point) Position = point;
-        // 原版：visible && anchor && hasPlayer，三者缺一不画。
+        // 三个条件全要满足：调用方允许显示、有血蓝可读、有头顶锚点。
         Visible = shown && _hasValues && _anchor is not null;
     }
 

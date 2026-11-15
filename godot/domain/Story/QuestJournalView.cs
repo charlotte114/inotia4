@@ -5,7 +5,7 @@ using System.Linq;
 namespace Inotia4.Domain.Story;
 
 /// <summary>
-/// 任务日志的只读视图，对应原版：
+/// 任务日志的只读视图：
 /// 把运行中的任务按内容里的任务组分组、排序，并生成详情正文。
 /// 只负责阅读，不改变任务簿里的任何状态。
 /// </summary>
@@ -31,7 +31,7 @@ public static class QuestJournalView
 
         var selected = campaign.GroupTable.Select(definition =>
         {
-            // 原版 flatMap 后 reverse：组内按任务表倒序展示（最新的一段在最上）。
+            // 组内按任务表倒序展示（最新的一段排在最上面）。
             var entries = definition.QuestIds
                 .Select(id => (id, quest: campaign.FindQuest(id), state: states.GetValueOrDefault(id)))
                 .Where(pair => pair.quest is not null && pair.state is not null)
@@ -65,8 +65,8 @@ public static class QuestJournalView
     private static bool IsVisible(QuestDefinition quest) => !quest.Hidden && quest.Completion != "internal";
 
     /// <summary>
-    /// 详情正文，对应原版 <c>questJournalText</c>：控制符沿用原版的
-    /// <c>$S/$R/$G/$B/&amp;N/&amp;C</c>，排版见 <see cref="QuestTextLayout"/>。
+    /// 详情正文，控制符用 <c>$S</c>（已完成）／<c>$R</c>（进行中）／<c>$G</c>（灰色）／
+    /// <c>$B</c>（复原）／<c>&amp;N</c>（换行）／<c>&amp;C</c>（居中），排版见 <see cref="QuestTextLayout"/>。
     /// 完成段锁定为灰色；进行中的目标使用当前进度，不改任务结算。
     /// </summary>
     public static string Text(Group group, Func<string, string> actorName)

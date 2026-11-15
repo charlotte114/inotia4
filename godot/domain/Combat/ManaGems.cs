@@ -8,12 +8,13 @@ using Inotia4.Domain.World;
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 一次命中的魔力宝石掉落判定与拾取恢复（对照原版，整文件）。
-/// 每次造成伤害的接触掷一次；持续状态与后续附带效果不再掷。
+/// 魔力宝石的掉落判定与拾取恢复：打中一次掷一次掉落，捡到后按拾取者的蓝上限
+/// 折算成一份恢复量，分给全队还有蓝量缺口的人。
+/// 每次造成伤害的接触各掷一次；持续状态与后续附带效果不再掷。
 /// </summary>
 public static class ManaGems
 {
-    /// <summary>宝石拾取的全队恢复（对照 <c>recoverManaPickup</c>）。</summary>
+    /// <summary>宝石被谁捡到就按谁的蓝上限折算恢复量，再分给全队；捡的人不存在或已倒下就不结算。</summary>
     public static RecoveryResult? RecoverManaPickup(ManaPickupDefinition pickup,
         IReadOnlyList<ManaMember> members, string collectorId)
     {
@@ -42,7 +43,11 @@ public static class ManaGems
         return new RecoveryResult(amount, restored, effects);
     }
 
-    /// <summary>一次伤害接触掷一次掉落（对照 <c>rollManaGem</c>）。</summary>
+    /// <summary>
+    /// 一次伤害接触掷一次掉落：先按阈值判出不出，出了再从四个方向里挑一个落点，
+    /// 落点不可以站就顺着方向序号往后试；四向都站不住时仍然返回最后一个落点——
+    /// 宝石照样落地，只是捡不到。
+    /// </summary>
     public static ManaLanding? RollManaGem(ManaPickupDefinition pickup, int damage, string rule,
         string? weaponKind, Vec2 target, Func<Vec2, bool> reachable, Func<double> random)
     {
@@ -81,7 +86,7 @@ public static class ManaGems
     public sealed record RecoveryResult(int Amount, IReadOnlyList<string> Restored, IReadOnlyList<string> Effects);
 }
 
-/// <summary>恢复结算看到的成员视图（原版 <c>ManaMember</c>）。</summary>
+/// <summary>恢复结算看到的成员视图：问得到身份、血量、蓝量与蓝上限，写得进蓝量。</summary>
 public interface ManaMember
 {
     string Id { get; }
@@ -95,10 +100,10 @@ public interface ManaMember
     void SetMana(int value);
 }
 
-/// <summary>宝石落点：世界坐标与朝向序号（对应原版的 landing）。</summary>
+/// <summary>宝石落点：世界坐标与落地朝向序号。</summary>
 public sealed record ManaLanding(float X, float Y, int Direction);
 
-// ── 内容类型（原版 manaPickup：魔力宝石的掉落与拾取）────────────────────────────
+// ── 内容类型（魔力宝石的掉落与拾取）────────────────────────────────────────────
 
 /// <summary>宝石拾取定义（<c>party-mana</c>）。</summary>
 public sealed class ManaPickupDefinition

@@ -3,13 +3,13 @@ using Godot;
 namespace Inotia4.Rendering;
 
 /// <summary>
-/// <c>screen</c> 混合的着色器实现（对应原版 里的 <c>原版.BlendModes.SCREEN</c>）。
+/// <c>screen</c>（滤色）混合的着色器实现。
 ///
 /// Godot 的 <see cref="CanvasItemMaterial"/> 只有 Mix／Add／Sub／Mul，没有 Screen；
-/// 但 原版 那边是硬件混合方程，画面差别是实打实的：屏幕混合按
-/// <c>1 − (1 − 背景)(1 − 源)</c> 算，亮区不会像加法那样一片糊白。
+/// 而屏幕混合按 <c>1 − (1 − 背景)(1 − 源)</c> 算，亮区不会像加法那样一片糊白，
+/// 这个差别在光晕与技能特效上是看得出来的。
 /// 内容里 759 处用了 <c>screen</c>（火把／路灯的光晕层、技能特效用得最多），
-/// 所以这里用一段 <c>canvas_item</c> 着色器读屏实现，而不是继续用加法近似。
+/// 所以这里用一段 <c>canvas_item</c> 着色器读屏实现，而不是拿加法近似。
 ///
 /// 写法要点：
 /// <list type="bullet">
@@ -17,7 +17,7 @@ namespace Inotia4.Rendering;
 /// <item>输出 alpha 恒为 1，让默认混合直接覆盖——但颜色已经按源 alpha 与背景插值过，
 /// 源透明处结果就等于背景，视觉上是原样透出；</item>
 /// <item>同一帧里多处 screen 图层读到的是同一份背景快照，彼此不会叠加进对方的背景——
-/// 原版是逐对象硬件混合，这里会有细微差别，但比加法近似小得多。</item>
+/// 逐对象硬件混合不会有这个问题，这里会有细微差别，但比加法近似小得多。</item>
 /// </list>
 /// </summary>
 public static class ScreenBlend

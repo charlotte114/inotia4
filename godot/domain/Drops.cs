@@ -10,7 +10,7 @@ using Inotia4.Domain.Story;
 namespace Inotia4.Domain;
 
 /// <summary>
-/// 掉落目录与结算，逐条照搬：槽位判定的原版公式、
+/// 掉落目录与结算：槽位判定的公式、
 /// 装备等级窗口、固定掉落权重表、容器（宝箱/景物）等级封顶与章节带稀有度。
 /// 槽位的判定次序就是 <see cref="ChanceKinds"/> 的次序——原表随机抽取次序不能动。
 /// </summary>
@@ -39,7 +39,7 @@ public static class Drops
     public static string? BreakableKindOf(string enemyId) =>
         BreakableKindByEnemy.TryGetValue(enemyId, out var kind) ? kind : null;
 
-    /// <summary>宝箱种类（原版 <c>ChestKind</c>）。</summary>
+    /// <summary>宝箱种类：普通、精制、首领。</summary>
     public const string ChestOrdinary = "ordinary";
     public const string ChestImproved = "improved";
     public const string ChestBoss = "boss";
@@ -295,7 +295,7 @@ public static class Drops
         public sealed record MoneyDrop(int Amount) : DropReward;
     }
 
-    /// <summary>掉落加值（万分比），对应原版 <c>DropModifiers</c>。</summary>
+    /// <summary>掉落加值（万分比）：装备、卷轴、材料、宝箱品质四路各一份。</summary>
     public sealed record DropModifiers(
         int? EquipmentDrop = null, int? ScrollDrop = null, int? MaterialDrop = null, int? ChestQuality = null)
     {
@@ -315,7 +315,8 @@ public static class Drops
 
     // ── 目录解析与校验 ────────────────────────────────────────────────────
 
-    /// <summary>The source files are parsed offline; the game only sees named enemies and items.</summary>
+    /// <summary>The source files are parsed offline; the game only sees named enemies and items.
+    /// 读入即校验：敌人 id、物品 id、品级档位都查一遍，对不上就当场拒，不留到玩到才炸。</summary>
     public static DropCatalog ParseDrops(JsonElement value, ItemCatalog items, IReadOnlyList<string> enemyIds)
     {
         var catalog = value.Deserialize<DropCatalog>(SaveGameStore.JsonOptions)
@@ -492,7 +493,7 @@ public static class Drops
 
     private static string? PickEquipment(DropCatalog catalog, int level, Func<double> random, int? maxItemLevel)
     {
-        // 装备池分组缺整张表属于目录结构无效，和 validateAndGet 那几处同一口径：当场拒，不悄悄当空池。
+        // 装备池分组缺整张表属于目录结构无效，和其他几处校验同一口径：当场拒，不悄悄当空池。
         var equipment = catalog.Equipment ?? throw new InvalidOperationException("掉落目录版本或结构无效");
         var lowest = level < 10 ? 1 : Math.Max(1, (int)Math.Floor(level * 3.0 / 10));
         var first = lowest + Draw(random, level - lowest + 1);
@@ -532,7 +533,8 @@ public static class Drops
         return options[Draw(random, options.Count)].Item;
     }
 
-    /// <summary>One call per defeated map enemy. A returned item can be empty after a successful pool roll.</summary>
+    /// <summary>One call per defeated map enemy. A returned item can be empty after a successful pool roll.
+    /// 击杀一只地图敌人调一次；池子抽中了但那一格是空的，也会返回一条空条目。</summary>
     public static IReadOnlyList<DropReward> RollEnemyDrops(DropCatalog catalog, string enemyId, int playerLevel,
         Func<double>? random = null, DropModifiers? modifiers = null)
     {
@@ -541,7 +543,8 @@ public static class Drops
         return RollDropRule(catalog, rule, playerLevel, random, null, modifiers).Rewards;
     }
 
-    /// <summary>One task item at most, using the native inclusive 1..99 roll and strict threshold.</summary>
+    /// <summary>One task item at most, using the native inclusive 1..99 roll and strict threshold.
+    /// 一次最多掉一件任务物品：掷 1..99，严格小于阈值才给。</summary>
     public static IReadOnlyList<DropReward> RollQuestDrops(DropCatalog catalog, string enemyId,
         IReadOnlyList<IReadOnlyList<QuestDropRequirement>> quests, Func<double>? random = null)
     {
@@ -562,9 +565,9 @@ public static class Drops
 
     /// <summary>
     /// 容器（宝箱、可破坏物）按自身等级结算。
-    /// 原版公式 <c>2×基础×容器等级/(容器等级+玩家等级)</c> 会让高等级玩家开低等级容器时
+    /// 掉率公式 <c>2×基础×容器等级/(容器等级+玩家等级)</c> 会让高等级玩家开低等级容器时
     /// 把所有槽位压到接近 0，满级角色在早期地图实际只能开出空箱。体验版把参与容器
-    /// 结算的玩家等级封顶到容器等级；敌人掉落仍保留原版的等级修正。
+    /// 结算的玩家等级封顶到容器等级；敌人掉落仍保留按等级修正的那条路。
     /// </summary>
     private static int ContainerScaleLevel(int level, int playerLevel) =>
         level > 0 ? Math.Min(playerLevel, level) : playerLevel;
@@ -727,7 +730,7 @@ public static class Drops
         };
     }
 
-    /// <summary>怪物掉落：基础槽位判定与原版一致，槽位成功后按稀有度/章节/品级生成实例快照。</summary>
+    /// <summary>怪物掉落：先按章节带定稀有度档，再逐槽位判定，命中的槽位按品级生成实例快照。</summary>
     public static ChestOpenResult RollEnemyLoot(DropCatalog catalog, CharacterStatsCatalog stats, string enemyId,
         int playerLevel, int chapterLevel, Func<double>? random = null, DropModifiers? modifiers = null,
         EnemyLootOptions? options = null)

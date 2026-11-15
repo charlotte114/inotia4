@@ -6,7 +6,7 @@ using Inotia4.Domain.Content;
 namespace Inotia4.Domain.Character;
 
 /// <summary>
-/// 与原版的 <c>itemRandom</c> 完全一致的确定性随机：FNV-1a 派生种子 + LCG 取值。
+/// 确定性随机：种子由身份串派生，之后按线性同余取值。
 ///
 /// 同一件装备（同职业、同物品、同实例编号）永远掷出同一组词条。
 /// 这不是为了「可预测」，而是因为面板每次重算都会重读实例——如果随机源不稳定，
@@ -22,7 +22,7 @@ public sealed class SeededRandom
             _state = unchecked((_state ^ (uint)character) * 16777619u);
     }
 
-    /// <summary>闭区间取值，与原版 <c>min + floor(x * (max - min + 1))</c> 同口径。</summary>
+    /// <summary>闭区间取值：两端都取得到，下限大于上限直接报错。</summary>
     public int Next(int min, int max)
     {
         if (max < min) throw new ArgumentException($"取值区间无效：{min}..{max}");
@@ -51,12 +51,12 @@ public sealed class EnhancementRule
     [System.Text.Json.Serialization.JsonPropertyName("extra")] public int Extra { get; init; }
 
     /// <summary>
-    /// 「再升一级」判定阈值的加成，只有特级卷轴有（原版 <c>+0x12c</c>，即 300）。
-    /// 缺省表示没有这一档加成——原版 <c>bonusChance?:number</c> 的可选性。
+    /// 「再升一级」判定阈值的加成，只有特级卷轴有，按 300 计。
+    /// 缺省表示没有这一档加成。
     /// </summary>
     [System.Text.Json.Serialization.JsonPropertyName("bonusChance")] public int? BonusChance { get; init; }
 
-    /// <summary>逐字段比较：原版判定「换了一张不同的卷轴」时比的就是这三项。</summary>
+    /// <summary>逐字段比较：判定「换了一张不同的卷轴」时比的就是这三项，不含上面那档加成。</summary>
     public bool SameNumbers(EnhancementRule other) =>
         Step == other.Step && Threshold == other.Threshold && Extra == other.Extra;
 
@@ -88,12 +88,12 @@ public sealed class ItemNumbers
     public EnhancementRule? EnhancementRule { get; set; }
 
     /// <summary>
-    /// 第一张贴上去的强化卷轴。原版用它判「后面贴的必须是同一张（或同级的另一张）」，
+    /// 第一张贴上去的强化卷轴。用它判「后面贴的必须是同一张（或同级的另一张）」，
     /// 混沌卷轴不写这个字段，也不消耗次数。
     /// </summary>
     public string? EnhancementScroll { get; set; }
 
-    /// <summary>混沌合成写入的属性；净化会把它删掉。对应原版 <c>numbers.chaos</c>。</summary>
+    /// <summary>混沌合成写入的属性；净化会把它删掉。</summary>
     public EquipmentChaos? Chaos { get; set; }
 
     [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
@@ -103,7 +103,7 @@ public sealed class ItemNumbers
     public List<Modifier> GemModifiers { get; } = [];
 
     /// <summary>
-    /// 完整复制。原版用 <c>structuredClone</c> 复制实例，数值也是独立的一份——
+    /// 完整复制：数值也是独立的一份，
     /// 所以界面拿到的副本改词条不会影响背包里的那一件。
     /// </summary>
     public ItemNumbers Clone()
@@ -129,7 +129,6 @@ public sealed class ItemNumbers
 
 /// <summary>
 /// 背包里的一件具体物品。<see cref="Id"/> 决定随机词条，换一件就是另一组数值。
-/// 字段与原版的 <c>ItemInstance</c> 一一对应。
 /// </summary>
 public sealed class ItemInstance
 {
@@ -159,7 +158,7 @@ public sealed class ItemInstance
         Quantity = Quantity,
         Enhancement = Enhancement,
         Skill = Skill,
-        // 原版一律 structuredClone：数值也是独立一份，界面改副本不会影响背包。
+        // 数值也换一份新的：界面改副本不会影响背包。
         Numbers = Numbers?.Clone(),
     };
 
@@ -173,13 +172,13 @@ public sealed class ItemInstance
 }
 
 /// <summary>
-/// 掷装备数值。逐条照搬原版的 <c>rollEquipmentNumbers</c>：
+/// 掷装备数值：
 /// 魔法占比掷两次取平均、强化次数掷两次加一、随机词条从池里抽且不重复、开槽先过 80% 再按权重定孔数。
 /// 传了 <paramref name="grade"/> 就用档位覆盖攻防、词条数与孔上限。
 /// </summary>
 public static class EquipmentRoller
 {
-    /// <summary>没有写默认品级时使用的档位，与原版 <c>DEFAULT_EQUIPMENT_GRADE</c> 一致。</summary>
+    /// <summary>内容没写默认品级时使用的档位。</summary>
     public const int DefaultGrade = 2;
 
     /// <summary>开槽的第一次判定阈值，百分比。</summary>
@@ -192,7 +191,7 @@ public static class EquipmentRoller
         EquipmentGradeSeed? grade = null) =>
         Roll(definition, random.Next, withSockets, grade);
 
-    /// <summary>同一次掷骰，随机源换成 <c>(min,max) =&gt; int</c>：商店的货架用的是可注入的掷骰器。</summary>
+    /// <summary>同一次掷骰，随机源换成 <c>(min,max) =&gt; int</c>：商店的货架用的是可注入的掷骰器，好让货品固定。</summary>
     public static ItemNumbers Roll(EquipmentNumbers definition, Func<int, int, int> random,
         bool withSockets = true, EquipmentGradeSeed? grade = null)
     {
@@ -243,7 +242,7 @@ public static class EquipmentRoller
     }
 
     /// <summary>
-    /// 造一件实例。身份串沿用原版格式：<c>battle:职业:物品:实例编号</c>。
+    /// 造一件实例。身份串格式是 <c>battle:职业:物品:实例编号</c>，随机词条的种子就由它派生。
     /// </summary>
     public static ItemInstance Create(
         CharacterStatsCatalog stats, string classId, string itemId, int index, bool withSockets = true)
@@ -283,7 +282,7 @@ public static class EquipmentPowerCalculator
 {
     /// <summary>
     /// 算一件装备的攻击／魔攻／防御。强化加成来自卷轴规则，没卷轴时恒为 0——
-    /// 这一点和原版一致：装备不是凭空 <c>+10</c>，要先有强化用的卷轴。
+    /// 装备不是凭空 <c>+10</c>，要先有强化用的卷轴。
     /// 混沌合成过的装备再乘一次数值百分比，攻击保底 1。
     /// </summary>
     public static EquipmentPower Power(EquipmentNumbers definition, ItemInstance entry)

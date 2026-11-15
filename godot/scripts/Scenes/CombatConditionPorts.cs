@@ -5,20 +5,20 @@ using Inotia4.Domain.Combat;
 namespace Inotia4.Scenes;
 
 /// <summary>
-/// 状态容器要的资源端口（原版 <c>world-combat</c> 传给 <c>CombatConditions</c> 的第一组回调）。
+/// 状态容器要的资源端口：状态层能问角色上限、也能立刻改动当前的生命与魔力。
 /// 容量从角色卡读，<c>OnApply</c> 按增益的 <c>onApply</c> 立刻调整生命与魔力。
 /// </summary>
 public sealed class SceneBuffResourcePort(WorldScene scene) : IBuffResourcePort
 {
     /// <summary>
-    /// 读该角色当前的生命／魔力上限。原版这一步会先经 <c>conditions.attribute</c> 叠被动与增益，
-    /// 再把结果写回角色的战斗上限——现在走同一条 <see cref="WorldScene.ResourceCapacityOf"/>。
+    /// 读该角色当前的生命／魔力上限。上限要先把被动与增益叠上去，
+    /// 再把结果写回角色的战斗上限——走 <see cref="WorldScene.ResourceCapacityOf"/>。
     /// </summary>
     public ResourceCapacities CaptureResourceCapacities(string actorId) =>
         new(scene.ResourceCapacityOf(actorId, "maxHealth"), scene.ResourceCapacityOf(actorId, "maxMana"));
 
     /// <summary>
-    /// 增益挂上时的一次性调整。原版两条：按上限比例回血（只加不减），以及立即给一份魔力。
+    /// 增益挂上时的一次性调整，两种：按上限比例回血（只加不减），以及立即给一份魔力。
     /// </summary>
     public void OnApply(string actorId, BattleBuffEffect effect, ResourceCapacities entry)
     {
@@ -46,7 +46,7 @@ public sealed class SceneBuffResourcePort(WorldScene scene) : IBuffResourcePort
 }
 
 /// <summary>
-/// 无敌开关的宿主（原版 <c>session.isInvincible</c>）。GM 开关用，刻意不进存档。
+/// 无敌开关的宿主。GM 开关用，刻意不进存档。
 /// </summary>
 public sealed class SceneInvincibilityPort(WorldScene scene) : IInvincibilityPort
 {

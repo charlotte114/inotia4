@@ -4,13 +4,13 @@ using System.Linq;
 
 namespace Inotia4.Domain.World;
 
-/// <summary>存档快照，对应原版 <c>SpringVisitsState</c>。</summary>
+/// <summary>存档快照：哪张图、哪些泉水已经喝空。</summary>
 public sealed record SpringVisitsState(string? Map, IReadOnlyList<string> Used);
 
 /// <summary>
-/// 一次地图访问里喝空过的泉水。对应原版的 <c>SpringVisits</c>：
-/// 原版喝过就把这口泉水改成水井外观，重新进图时地图对象会重建，
-/// 所以泉水和宝箱一样按「每次进图重置」记录。
+/// 一次地图访问里喝空过的泉水：喝过一次就记下来，画面上这口泉水换成水井的样子。
+/// 记录按「每次进图重置」走——换图才清空，重新进同一张图时地图对象会重建，
+/// 所以这份记录要跟着沿用，走过的泉水不该重新长满。
 /// </summary>
 public sealed class SpringVisits
 {

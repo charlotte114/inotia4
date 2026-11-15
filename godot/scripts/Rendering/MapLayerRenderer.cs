@@ -7,7 +7,7 @@ using Inotia4.Domain.Content;
 namespace Inotia4.Rendering;
 
 /// <summary>
-/// 静态地图的三层：地面、景物、顶盖。对应原版的。
+/// 静态地图的三层：地面、景物、顶盖。
 ///
 /// 层次关系是固定的：
 /// <list type="bullet">
@@ -102,7 +102,7 @@ public static class MapLayerRenderer
     }
 
     /// <summary>
-    /// 混合方式按共用表来（原版也是走 <c>blendModeOf</c> 那一张）：
+    /// 混合方式按共用表来：
     /// <c>color-dodge</c> 走上面的 CPU 合成，其余交给 <see cref="BlendMaterials"/>。
     /// </summary>
     private static void ApplyBlend(Sprite2D sprite, string blend)

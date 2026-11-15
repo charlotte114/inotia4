@@ -26,7 +26,7 @@ public sealed class ActorDefinition
 
     /// <summary>
     /// 这个角色是可开的宝箱，值就是掉落目录里的宝箱档位（<c>ordinary</c> / <c>improved</c> / <c>boss</c>）。
-    /// <c>null</c> 表示不是宝箱。对应原版 <c>ActorDefinition.chest</c>。
+    /// <c>null</c> 表示不是宝箱。
     /// </summary>
     [JsonPropertyName("chest")] public string? Chest { get; set; }
 
@@ -37,7 +37,7 @@ public sealed class ActorDefinition
 
     /// <summary>
     /// 特效锚点（相对脚点）。剧情 <c>effect</c> 把表情／光效挂在这个点上；
-    /// 缺省是 (0,0)，即脚点本身。对应原版 <c>actor.effectAnchor ?? {x:0,y:0}</c>。
+    /// 缺省是 (0,0)，即脚点本身。
     /// </summary>
     [JsonPropertyName("effectAnchor")] public AnchorPoint? EffectAnchor { get; set; }
 

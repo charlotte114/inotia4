@@ -4,9 +4,9 @@ using System.Text;
 namespace Inotia4.Domain.Story;
 
 /// <summary>
-/// 原版文本控制码的转换。剧情对白、任务说明、物品描述共用同一套标记：
+/// 剧情文本里控制码的转换。剧情对白、任务说明、物品描述共用同一套标记：
 /// <list type="bullet">
-/// <item><c>$A</c>…<c>$Y</c>：切换字色，色表来自原生 <c>X_TEXTCTRL_GetColorFromCode</c>；</item>
+/// <item><c>$A</c>…<c>$Y</c>：切换字色，色表与原生 <c>X_TEXTCTRL_GetColorFromCode</c> 的映射一致；</item>
 /// <item><c>$B</c>：结束当前色段，回到控件基础色（不是换行）；</item>
 /// <item><c>&amp;N</c> / <c>&amp;P</c>：换行；<c>&amp;C</c>：锁定下一个色段，直到再次出现该标记。</item>
 /// </list>

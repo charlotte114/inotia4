@@ -7,7 +7,7 @@ using Inotia4.Domain.Content;
 namespace Inotia4.Domain.Character;
 
 /// <summary>
-/// 背包袋位：原版右侧那几个背包袋里的五个分类袋，对应原版的 <c>INVENTORY_POUCHES</c>。
+/// 背包袋位：右侧那几个背包袋分成五个分类袋，这是它们的固定次序。
 /// 每个袋各记自己的一套格位，物品之间可以留空位；武器与防具从装备里按左右手位置拆出来。
 /// 次序即袋位次序。
 /// </summary>
@@ -32,7 +32,7 @@ public enum InventoryViewKind
 }
 
 /// <summary>
-/// 背包分类的判定与摆放次序，逐条照搬原版。
+/// 背包分类的判定与摆放次序。
 /// 界面与背包事务都读这里，不各写一份分类规则。
 /// </summary>
 public static class InventoryViews
@@ -50,7 +50,7 @@ public static class InventoryViews
 
     public const int Columns = 4;
 
-    /// <summary>物品大类次序，对应原版 <c>ITEM_CATEGORIES</c>。整理时先按它排。</summary>
+    /// <summary>物品大类次序。整理时先按它排，同类再按名字。</summary>
     public static readonly string[] Categories = ["equipment", "consumable", "material", "quest"];
 
     private static readonly Dictionary<InventoryViewKind, string> Labels = new()
@@ -67,9 +67,8 @@ public static class InventoryViews
         CultureInfo.GetCultureInfo("zh-CN").CompareInfo;
 
     /// <summary>
-    /// 数字感知的中文比较，对应原版 <c>Intl.Collator(&apos;zh-CN&apos;, {'{'}numeric:true{'}'})</c>：
-    /// 文字段按 zh-CN 大小写不敏感比，数字段按数值比（「封印石2」在「封印石10」前面）。
-    /// .NET 的 <c>CompareOptions</c> 没有数值排序开关，这里手工把名字拆成文字段与数字段交替比较。
+    /// 面向玩家的中文分组用自然序，所以名字里的数字要按数值比而不是按字符比
+    /// （「封印石2」排在「封印石10」前面），文字段按 zh-CN 大小写不敏感比。
     /// </summary>
     private static int CompareNames(string left, string right)
     {
@@ -120,7 +119,7 @@ public static class InventoryViews
         item.Equipment?.Slot is "main-hand" or "off-hand";
 
     /// <summary>
-    /// 原版 <c>matchesFilter</c>：按分类页筛物品。商店卖东西时用它把背包筛成一类
+    /// 按分类页筛物品。商店卖东西时用它把背包筛成一类
     /// （和背包页读袋位不同，这里按物品定义直接判，不看格位）。
     /// </summary>
     public static bool Matches(ItemDefinition? item, InventoryViewKind view)
@@ -222,7 +221,7 @@ public static class InventoryViews
 
 /// <summary>
 /// 界面要画的一格：物品格或可接收拖动的空格，格号属于当前页面。
-/// 与原版 <c>InventorySlot</c> 的两个变体一致。
+/// 两个变体：有物品的格与空格。
 /// </summary>
 public sealed class InventorySlot<T> where T : class
 {

@@ -12,11 +12,11 @@ namespace Inotia4.Ui;
 ///
 /// 用真按钮而不是自绘列表：这样键盘焦点、鼠标悬停、按下反馈都由 Godot 处理，
 /// 手柄与触屏也能直接用。选项多、描述长的时候不撑出屏幕——描述与列表各自带视口，
-/// 超出的部分滚动（原版 用同一套上限）。
+/// 超出的部分滚动，上限与菜单其他面板保持一致。
 /// </summary>
 public partial class ChoiceBox : Control
 {
-    /// <summary>描述视口的最大高度（原版 <c>descriptionView=44</c>，按界面 1.2 倍取整）。</summary>
+    /// <summary>描述视口的最大高度（原版视口 44 高，按界面 1.2 倍取整）。</summary>
     private const float DescriptionMaxHeight = 53f;
 
     /// <summary>无头验证时直接取第一项。</summary>
@@ -62,7 +62,7 @@ public partial class ChoiceBox : Control
         _prompt.AddThemeFontSizeOverride("normal_font_size", 17);
         column.AddChild(_prompt);
 
-        // 描述：原版在提示语下面单独一块，视口只有 44 高，超出滚动。
+        // 描述：在提示语下面单独一块，视口最高 53，超出滚动。
         _descriptionScroll = new ScrollContainer
         {
             Name = "DescriptionScroll",
@@ -100,7 +100,7 @@ public partial class ChoiceBox : Control
 
     /// <summary>
     /// 显示一组选项并等玩家选一个，返回选项的值。
-    /// <paramref name="description"/> 是选项上方那段说明（原版 <c>choice(action.prompt, options, action.description)</c>）。
+    /// <paramref name="description"/> 是选项上方那段说明，可以不给。
     /// </summary>
     public async Task<string> AskAsync(string prompt, IReadOnlyList<(string Label, string Value)> options,
         string description = "")
@@ -130,7 +130,7 @@ public partial class ChoiceBox : Control
             button.AddThemeFontSizeOverride("font_size", 16);
 
             var picked = value;
-            // 原版选项按钮也是 v.button：按下先发 select，再交回选项（formal-ui-scene 的 choice 行）。
+            // 选项按钮按下先发一声选中音效，再把选择交回去。
             button.Pressed += () =>
             {
                 PanelGfx.Select();
@@ -153,7 +153,7 @@ public partial class ChoiceBox : Control
     /// <summary>
     /// 量完内容再把两个视口收紧，并把面板夹进画面的上下边界：
     /// 描述最多 53 高、选项列表按「面板最高 600（顶边 20、底边 620）」扣掉其余部分，
-    /// 其余滚动（原版的 <c>topLimit</c>／<c>bottom</c>）。
+    /// 其余滚动。
     /// 必须在按钮与文字都进树之后再量，否则拿到的是 0。
     /// </summary>
     private void FitViewport()
@@ -172,7 +172,7 @@ public partial class ChoiceBox : Control
         _optionsScroll.CustomMinimumSize = new Vector2(420f, listHeight);
 
         // 超界就把多出来的部分从选项列表里扣掉——面板整体不许越过底边与顶边，
-        // 最少留一行，其余靠滚动看。原版是让面板顶到上限后在列表里扣同一笔。
+        // 最少留一行，其余靠滚动看。
         var overflow = _panel.GetCombinedMinimumSize().Y - ChoiceGeometry.MaxPanelHeight;
         if (overflow > 0f)
             _optionsScroll.CustomMinimumSize = new Vector2(420f,
@@ -216,7 +216,7 @@ public partial class ChoiceBox : Control
 
     /// <summary>
     /// 按内容尺寸重新居中：选项数量不一，固定尺寸会留一大片空白。
-    /// 顶边夹在 [20, 620-高] 之间，面板再长也不会跑出画面（原版 <c>topLimit</c>／<c>bottom</c>）。
+    /// 顶边夹在 [20, 620-高] 之间，面板再长也不会跑出画面。
     /// </summary>
     private void Recenter()
     {

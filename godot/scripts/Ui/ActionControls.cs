@@ -8,10 +8,10 @@ using Inotia4.Domain.Ui;
 
 namespace Inotia4.Ui;
 
-/// <summary>一格快捷位上要画什么、能不能点。对应原版 <c>ShortcutSlot</c>：
+
 /// 技能与物品共用同一套格子，由世界场景按类型算好。</summary>
 /// <param name="Cooldown">这一格的冷却；技能取战斗控制器的冷却表，物品取恢复时钟。
-/// 冷却在走的时候格子上画扇形，图标不再额外压暗（原版 <c>paintFan</c> 与 <c>paint</c> 的分工）。</param>
+
 public sealed record HudShortcutSlot(
     ShortcutEntry? Entry, string? Icon, int Quantity, bool Enabled,
     Inotia4.Domain.Combat.Cooldown? Cooldown = null)
@@ -25,11 +25,11 @@ public sealed record HudShortcutSlot(
             : null;
 }
 
-/// <summary>操作区三个动作的回调。对应原版 <c>ActionControlsHandlers</c>：
-/// attack 是普攻，item 是快捷物品，swap 是换快捷页（原版 <c>nextShortcutPage</c>）。</summary>
+
+
 public sealed record ActionControlsHandlers(Action Attack, Action<string> Item, Action Swap)
 {
-    /// <summary>点技能格起手（原版 <c>skill: key =&gt; combat?.attack(key)</c>）；缺省表示施法系统未接。</summary>
+    
     public Action<string>? Skill { get; init; }
 }
 
@@ -41,8 +41,8 @@ public sealed record ActionControlsHandlers(Action Attack, Action<string> Item, 
 /// 偏好存档在 <see cref="ControlLayoutPreferences"/>。
 ///
 /// 冷却：技能取战斗控制器的冷却表，回血类物品取会话的恢复时钟，两者都画同一块扇形
-/// （<see cref="CooldownFan"/>，几何照原版 <c>paintFan</c>）。冷却期间图标不再叠加压暗，
-/// 只有「蓝不够／没数量」这类不可用原因才压到 0.4——与原版 <c>paint</c> 的分工一致。
+
+
 /// </summary>
 public partial class ActionControls : Control
 {

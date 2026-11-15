@@ -15,7 +15,7 @@ public static class RearTeleportRules
 
     private const int Gap = 8;
 
-    /// <summary>原版 <c>DIRECTIONS</c> 的顺序：南、西、北、东。</summary>
+    /// <summary>四向的固定顺序：南、西、北、东。顺序变了落点就跟着变。</summary>
     private static readonly string[] Directions = ["south", "west", "north", "east"];
 
     public static Vec2? Plan(

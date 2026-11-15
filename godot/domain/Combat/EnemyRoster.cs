@@ -1,7 +1,7 @@
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 地图上一个敌人实例（原版的 <c>PlacedEnemy</c>）：
+/// 地图上一个敌人实例：
 /// <see cref="Key"/> 是生成点的稳定 id（同图重建靠它认回同一个敌人）。
 /// </summary>
 public sealed class PlacedEnemy
@@ -31,11 +31,11 @@ public sealed class PlacedEnemy
     };
 }
 
-/// <summary>名册快照（原版 <c>EnemyRoster.captureState</c>）：成员、实例序号与模拟队伍人数。</summary>
+/// <summary>名册快照：成员、实例序号与模拟队伍人数。</summary>
 public sealed record EnemyRosterState(IReadOnlyList<PlacedEnemy> Enemies, int Sequence, int PartySize);
 
 /// <summary>
-/// 管理地图敌人及召唤物的实例状态（原版的 <c>EnemyRoster</c>）。
+/// 管理地图敌人及召唤物的实例状态。
 /// 只存身份与血魔，不含外观；外观由场景按 <see cref="PlacedEnemy.Key"/> 对齐。
 /// </summary>
 public class EnemyRoster
@@ -177,7 +177,7 @@ public class EnemyRoster
         Notify();
     }
 
-    /// <summary>把血量夹到 0..上限（原版 <c>boundedHealth</c>）。</summary>
+    /// <summary>把血量夹到 0..上限。</summary>
     public static int BoundedHealth(int value, int maxHealth) => Math.Max(0, Math.Min(value, maxHealth));
 
     private sealed class Unsubscribe(EnemyRoster owner, Action listener) : IDisposable

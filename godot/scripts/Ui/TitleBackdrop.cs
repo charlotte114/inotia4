@@ -6,7 +6,7 @@ using Inotia4.Domain.Ui;
 namespace Inotia4.Ui;
 
 /// <summary>
-/// 标题页的动态背景（原版 <c>STATE_ProcessTitle</c> 那套叠层，见
+/// 标题页的动态背景（原版标题页那套叠层，依据见
 /// <c>inotia4/docs/SO_REVERSE.md</c> §19）。
 ///
 /// 原版的画法是「两层 1024×1024 图集 + 六层各自振荡的烟雾」：
@@ -118,7 +118,7 @@ public partial class TitleBackdrop : Control
 
     /// <summary>
     /// 烟雾画到画面上时最多盖到多实（1 = 贴着贴图原样盖上去）。
-    /// 原版 <c>(100 − 透明度)/100</c> 直接当 alpha；留一点余量，六层撞一起时不压成一片灰。
+    /// 原版直接拿「(100 − 透明度)/100」当 alpha；这里留一点余量，六层撞一起时不压成一片灰。
     /// </summary>
     private const float MaxAlpha = .95f;
 

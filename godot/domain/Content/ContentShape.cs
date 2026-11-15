@@ -9,8 +9,8 @@ namespace Inotia4.Domain.Content;
 
 /// <summary>
 /// 一条待校验的值：<see cref="Present"/> 是「键在不在」——JSON 里「缺键」与「显式 null」
-/// 必须分开，原版的 <c>optional</c>（缺键跳过）与 <c>nullable</c>（null 跳过）就是靠这个区分的，
-/// 而 <c>JsonObject[key]</c> 两种都返回 null。
+/// 必须分开，「缺键就跳过」与「null 就跳过」两档检查就靠这个区分，
+/// 而 <c>JsonObject[key]</c> 两种都返回 null，拿不到这个区别。
 /// </summary>
 public readonly struct ShapeValue
 {
@@ -20,7 +20,7 @@ public readonly struct ShapeValue
         Present = true;
     }
 
-    /// <summary>键不存在（原版的 <c>undefined</c>）。数组元素不会出现这种值。</summary>
+    /// <summary>键不存在。数组元素不会出现这种值。</summary>
     public static ShapeValue Missing => default;
 
     public JsonNode? Node { get; }
@@ -32,19 +32,18 @@ public readonly struct ShapeValue
 public delegate void ShapeCheck(ShapeValue value, string path);
 
 /// <summary>
-/// 内容文件的形状校验原语，逐条对照原版的 
-/// <c>text</c>／<c>object</c>／<c>array</c>／<c>oneOf</c> 那一套。
+/// 内容文件的形状校验原语：文字、数字、布尔、数组、固定字段对象、按判别字段派发的联合类型，
+/// 以及「可省略」「可为 null」两档修饰。所有内容文件共用这一套。
 ///
 /// 为什么单独做一层：Godot 侧的内容是直接反序列化成模型的，字段名写错、必填字段缺失都会被
 /// 「默认值」静默吞掉——地图少一个 <c>width</c> 就变成 0×0，人物的 <c>clips</c> 拼错就只剩空动作。
-/// 原版在构建期用这层 schema 把这类错误挡在内容目录外；这一层搬过来，<c>--validatecontent</c>
-/// 才有同一道闸。
+/// 这一层在加载期把这类错误挡在内容目录外，<c>--validatecontent</c> 才有同一道闸。
 ///
 /// 校验对象是**原始 JSON**（<see cref="JsonNode"/>），不是模型：模型已经丢掉「缺键」这个信息了。
 /// </summary>
 public static class ContentShape
 {
-    /// <summary>不合法时的统一口径，与原版 <c>requireValue</c> 的文案一致。</summary>
+    /// <summary>不合法时的统一口径：抛带路径的 <see cref="InvalidDataException"/>，文案与其它校验点保持一致。</summary>
     public static void Require(bool condition, string path, string message)
     {
         if (!condition) throw new InvalidDataException($"内容无效 {path}: {message}");
@@ -78,7 +77,7 @@ public static class ContentShape
         Require(number > 0, path, "必须是正整数");
     };
 
-    /// <summary>骰面：正整数且不超过 99（原版是从 1 掷到 99 的整型判定）。</summary>
+    /// <summary>骰面：正整数且不超过 99（判定是从 1 掷到 99 的整型比较）。</summary>
     public static readonly ShapeCheck DiceFace = (value, path) =>
     {
         Count(value, path);
@@ -109,13 +108,13 @@ public static class ContentShape
                 !text.Split('/').Contains(".."), path, "需要游戏内部资源路径");
     };
 
-    /// <summary>缺键就跳过（原版 <c>optional</c>）；显式 null 仍需通过检查。</summary>
+    /// <summary>缺键就跳过；显式 null 仍需通过检查。</summary>
     public static ShapeCheck Optional(ShapeCheck check) => (value, path) =>
     {
         if (value.Present) check(value, path);
     };
 
-    /// <summary>显式 null 就跳过（原版 <c>nullable</c>）；缺键仍要报错，与原版一致。</summary>
+    /// <summary>显式 null 就跳过；缺键仍要报错（缺键说明内容根本没写这个字段）。</summary>
     public static ShapeCheck Nullable(ShapeCheck check) => (value, path) =>
     {
         if (value.Present && value.Node is null) return;
@@ -128,7 +127,7 @@ public static class ContentShape
             path, $"需要 {string.Join('/', values)}");
     };
 
-    /// <summary>按判别字段派发的联合类型（原版 <c>variant</c>）。</summary>
+    /// <summary>按判别字段派发的联合类型：先看判别键落在哪一档，再用那一档的字段表校验。</summary>
     public static ShapeCheck Variant(string key, IReadOnlyDictionary<string, ShapeCheck> variants) => (value, path) =>
     {
         Require(IsObject(value), path, "需要对象");
@@ -155,7 +154,7 @@ public static class ContentShape
     };
 
     /// <summary>
-    /// 固定字段的对象：**多一个键也报错**（原版同样如此）——内容里最常见的错法就是把
+    /// 固定字段的对象：**多一个键也报错**——内容里最常见的错法就是把
     /// <c>width</c> 敲成 <c>widht</c>，不查未知键的话它会静默变成 0。
     /// </summary>
     public static ShapeCheck Object(IReadOnlyDictionary<string, ShapeCheck> fields) => (value, path) =>
@@ -181,7 +180,7 @@ public static class ContentShape
         return table;
     }
 
-    /// <summary>字段表合并（原版的 <c>{...base, extra}</c>）；同名后者覆盖前者。</summary>
+    /// <summary>字段表合并：几张表并成一张，同名时后面的覆盖前面的。</summary>
     public static Dictionary<string, ShapeCheck> Merge(params IReadOnlyDictionary<string, ShapeCheck>[] tables)
     {
         var merged = new Dictionary<string, ShapeCheck>(StringComparer.Ordinal);
@@ -191,7 +190,7 @@ public static class ContentShape
         return merged;
     }
 
-    /// <summary>标识唯一（原版 <c>unique</c>）。</summary>
+    /// <summary>标识唯一：同一张表里出现两次同名就报错。</summary>
     public static void Unique(IEnumerable<string> ids, string path)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);

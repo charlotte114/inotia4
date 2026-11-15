@@ -5,8 +5,8 @@ using Inotia4.Domain;
 
 /// <summary>
 /// 存档的文件后端：把 <see cref="ISaveStorage"/> 的键值读写落到 <c>user://</c> 目录。
-/// 原版用 localStorage（键形如 <c>inotia4.story.v1.slot0</c>）；桌面与 Android 没有那个
-/// API，对应物是用户数据目录下的一个小文件。键里只出现 <c>[a-z0-9.]</c>，直接当文件名。
+/// 键形如 <c>inotia4.story.v1.slot0</c>；桌面与 Android 上没有浏览器的本地存储，
+/// 对应物是用户数据目录下的一个小文件。键里只出现 <c>[a-z0-9.]</c>，直接当文件名。
 /// </summary>
 public sealed class FileSaveStorage : ISaveStorage
 {

@@ -1,7 +1,7 @@
 namespace Inotia4.Domain.Ui;
 
 /// <summary>
-/// 人物页的版面，逐条照 的 <c>renderStatus</c>。
+/// 人物页的版面。
 ///
 /// 左框只有图框，四角 41×41 画在框外 2 像素处，立绘 252×271 在 (95,10)；
 /// 右上是属性栏（总览宽 224、加点时 409），右下是战斗数值栏（722 起、224 宽）。
@@ -25,7 +25,7 @@ public static class StatusLayouts
         ("character-se", 455f, 392f),
     ];
 
-    /// <summary>等级／职业／姓名三行：x=458 右对齐（原版 <c>+0x1ca</c>），上沿分别 95／120／152。</summary>
+    /// <summary>等级／职业／姓名三行：x=458 右对齐（按原版字号偏移算出的落点），上沿分别 95／120／152。</summary>
     public const float TextRight = 458f;
 
     public const float LevelY = 95f;
@@ -151,12 +151,12 @@ public static class StatusLayouts
     public const int PointsSize = 20;
 
     /// <summary>
-    /// 写回被拒绝时那行原因，画在内容块下沿（原版把它放在加点确认框里，
-    /// 那个框已按用户要求去掉，见 `Ui/StatusPanel.cs` 的 `CommitAllocation`）。
+    /// 写回被拒绝时那行原因，画在内容块下沿。
+    /// 它本来该出现在加点确认框里，那个框已按用户要求去掉，见 `Ui/StatusPanel.cs` 的 `CommitAllocation`。
     /// </summary>
     public const float PointsErrorY = 437f;
 
-    /// <summary>长按加点：按住 400 毫秒开始，之后每 90 毫秒一点（原版 <c>startAllocationHold</c>）。</summary>
+    /// <summary>长按加点：按住 400 毫秒开始，之后每 90 毫秒一点。</summary>
     public const double HoldDelaySeconds = .4;
 
     public const double HoldRepeatSeconds = .09;

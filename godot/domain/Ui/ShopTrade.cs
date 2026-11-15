@@ -11,7 +11,7 @@ public enum TradeKind
 }
 
 /// <summary>
-/// 交易停在哪一步。原版是 <c>Selection.step</c>：先弹物品说明，再点「购买／出售」进数量或确认；
+/// 交易停在哪一步：先弹物品说明，再点「购买／出售」进数量或确认；
 /// 不可出售的物品直接落到提示框。
 /// </summary>
 public enum TradeStep
@@ -23,8 +23,7 @@ public enum TradeStep
 }
 
 /// <summary>
-/// 商店面板里那一次选中与它的四步流程，逐条照搬原版的 
-/// <c>select</c> / <c>beginTrade</c> / <c>maximum</c> / <c>cancel</c>。
+/// 商店面板里那一次选中与它的四步流程：选货、开交易、算上限、取消。
 ///
 /// 放在域层是为了能直接断言「哪件货进哪一步、能买几件、什么时候置灰」——
 /// 界面那一层只负责把这里的状态画出来。
@@ -50,14 +49,14 @@ public sealed class ShopTrade
 
     public int Quantity { get; private set; } = 1;
 
-    /// <summary>上一次交易失败的原因（原版 <c>selection.error</c>），显示在确认框第二行。</summary>
+    /// <summary>上一次交易失败的原因，显示在确认框第二行。</summary>
     public string? Error { get; private set; }
 
     /// <summary>有选中就存在，不管停在哪一步；关闭键据此逐级退回。</summary>
     public bool Active => Id is not null;
 
     /// <summary>
-    /// 说明面板画在主画布上——原版它是主界面上的一个控件，只有数量框与确认框才占弹层画布。
+    /// 说明面板画在主画布上：它是主界面的一部分，只有数量框与确认框才占弹层画布。
     /// 所以停在说明步时不算「弹层打开」，主画布照常收输入。
     /// </summary>
     public bool ModalOpen => Active && Step != TradeStep.Description;
@@ -79,7 +78,7 @@ public sealed class ShopTrade
     public bool Concealed => Kind == TradeKind.Buy && Offer is { Concealed: true };
 
     /// <summary>
-    /// 原版点货架格买、点背包格卖都先弹物品说明面板；只有不可出售才跳过它直接提示。
+    /// 点货架格买、点背包格卖都先弹物品说明面板；只有不可出售才跳过它直接提示。
     /// </summary>
     public bool Select(TradeKind kind, string id)
     {
@@ -97,8 +96,7 @@ public sealed class ShopTrade
     }
 
     /// <summary>
-    /// 说明面板底部那枚按钮：可一次买多件的进数量框，其余直接确认
-    /// （原版 <c>UIStore_ButtonBuyExe</c> 同此）。
+    /// 说明面板底部那枚按钮：可一次买多件的进数量框，其余直接确认。
     /// </summary>
     public void BeginTrade()
     {
@@ -155,7 +153,7 @@ public sealed class ShopTrade
 
     /// <summary>
     /// 确认框的「确定」。成功返回 <c>null</c>，失败返回原因（同时留在 <see cref="Error"/> 上）。
-    /// 原版在调用前先把选中清空：成功时由会话通知重画货架与钱包，只有失败才需要本地重画。
+    /// 调用前先把选中清空：成功时由会话通知重画货架与钱包，只有失败才需要本地重画。
     /// </summary>
     public string? Confirm()
     {

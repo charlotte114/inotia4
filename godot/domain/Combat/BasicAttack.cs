@@ -9,7 +9,6 @@ namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 普攻的一次出手：第几个逻辑帧、用哪只手。双持角色一周期里可以有两击。
-/// 对应原版 <c>ResolvedBasicAttack['strikes']</c> 的元素。
 /// </summary>
 public sealed record BasicAttackStrike
 {
@@ -23,7 +22,7 @@ public sealed record BasicAttackStrike
 
 /// <summary>
 /// 一名角色的普攻绑定：规则取自哪份配置、四个方向各用哪段素材。
-/// 对应原版的 <c>BasicAttackBinding</c>（职业与敌人都带一份）。
+/// 职业与敌人各带一份。
 /// </summary>
 public sealed class BasicAttackBinding
 {
@@ -37,7 +36,7 @@ public sealed class BasicAttackBinding
 
 /// <summary>
 /// 装配时解析出的普攻：规则、角色动画，以及按方向展开的逻辑帧序列。
-/// 对应原版的 <c>ResolvedBasicAttack</c>。
+/// 解析一次反复用，出拳时不必再回查内容表。
 /// </summary>
 public sealed class ResolvedBasicAttack : IApproachProfile
 {
@@ -75,7 +74,7 @@ public sealed class ResolvedBasicAttack : IApproachProfile
 }
 
 /// <summary>
-/// 普攻规则（原版，整文件）。
+/// 普攻规则。
 ///
 /// 这一层只管「多近能打、打谁、第几帧出手、素材帧怎么取」，不碰伤害数值
 /// （伤害仍由 <see cref="HitResolver"/> 按面板属性结算）也不碰时钟
@@ -103,8 +102,8 @@ public static class BasicAttackRules
     }
 
     /// <summary>
-    /// 素材播完后该画待机的哪一帧。原版 <c>CHAR_Draw @0x173e84</c> 在动作计数达到当前动作的
-    /// 源帧数时不再画这个动作，而是选出待机动作、按 <c>计数 % 待机源帧数</c> 取帧绘制。
+    /// 素材播完后该画待机的哪一帧。绘制角色时，动作计数达到当前动作的源帧数后就不再画这个动作，
+    /// 而是选出待机动作、按「计数 % 待机源帧数」取一帧待机图画。
     /// 返回 <c>null</c> 表示计数还在素材范围内，照常画当前动作。
     /// </summary>
     public static int? IdlePoseFrame(int index, int sourceFrameCount, int idleFrameCount)
@@ -222,7 +221,7 @@ public static class BasicAttackRules
         return (int)MathF.Floor(dx / 8f) + (int)MathF.Floor(dy / 8f) + 2;
     }
 
-    /// <summary>朝向目标：横向差更大就东西向，否则南北向（与原版同一取舍）。</summary>
+    /// <summary>朝向目标：横向差更大就朝东西向，否则朝南北向。</summary>
     public static string FaceTarget(Vec2 from, Vec2 to)
     {
         var x = to.X - from.X;
@@ -240,7 +239,7 @@ public static class BasicAttackRules
         return x >= 0f ? y >= 0f ? angle : (360 - angle) % 360 : y >= 0f ? 180 - angle : 180 + angle;
     }
 
-    /// <summary>原版投射物前进一步；目标可在每一步重新查询。</summary>
+    /// <summary>投射物每步走一格；目标可在每一步重新查询（追着移动中的目标打）。</summary>
     public static (Vec2 Position, bool Arrived) ProjectileStep(Vec2 start, Vec2 target, int step)
     {
         if (step <= 0) throw new ArgumentException("投射物步长必须大于零");

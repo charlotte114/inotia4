@@ -69,7 +69,7 @@ public interface ICombatThreatPort
 }
 
 /// <summary>
-/// 仇恨系统（对应原版，整文件）。
+/// 仇恨系统：决定敌人打谁。
 ///
 /// 协调已结算效果与敌方账本；动作选择时机、HP 写入、状态节点和时钟由宿主负责。
 /// </summary>
@@ -239,7 +239,7 @@ public sealed class CombatThreatSystem
         });
     }
 
-    /// <summary>原版的 <c>CombatThreatSystemState</c> 就是账本快照本身，没有再包一层。</summary>
+    /// <summary>存档里存的就是账本快照本身，没有再包一层。</summary>
     public ThreatLedgerState CaptureState() => _ledger.CaptureState();
 
     public void RestoreState(ThreatLedgerState state) => _ledger.RestoreState(state);

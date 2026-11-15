@@ -8,26 +8,25 @@ using Inotia4.Domain.Story;
 namespace Inotia4.Domain.Content;
 
 /// <summary>
-/// 内容关系校验（原版 里不依赖 shape 解析的那批）。
+/// 内容关系校验：只管「引用的东西在不在」，不管字段形状。
 ///
-/// 原版的 <c>shape()</c> 同时干两件事：校验字段形状、把值转成目录对象。Godot 用反序列化
-/// 顶替了解析那半，但「引用的 id 存不存在」这类关系**反序列化管不了**——写错一个技能名、
-/// 商店卖一件不存在的物品，都会静默变成空引用，直到玩家点开那个面板才炸。
+/// 形状由反序列化保证：该是数字的是数字、该是数组的是数组。但「引用的 id 存不存在」
+/// 反序列化管不了——写错一个技能名、商店卖一件不存在的物品，都会静默变成空引用，
+/// 直到玩家点开那个面板才炸。
 ///
-/// 所以这里只做关系校验：原版 <c>parseWardrobe</c>、<c>parseBattle</c> 那类「顺便解析」的
-/// 不重复实现，只搬 <c>validate*</c> 函数体。
-/// 校验失败一律抛 <see cref="InvalidDataException"/>，与原版 <c>requireValue</c> 的 Error 对应。
+/// 所以这里只做关系校验：解析阶段顺带做的那些检查不在这里重复实现。
+/// 校验失败一律抛 <see cref="InvalidDataException"/>，消息里带出问题的位置与原因。
 /// </summary>
 public static class ContentValidation
 {
-    /// <summary>原版 <c>requireValue(condition, path, message)</c>。</summary>
+    /// <summary>校验闸门：条件不成立就抛，消息带上出问题的位置与原因。</summary>
     private static void Require(bool condition, string path, string message)
     {
         if (!condition) throw new InvalidDataException($"内容无效 {path}: {message}");
     }
 
     /// <summary>
-    /// 物品技能候选与职业技能表逐项对齐（原版 <c>validateItemSkills</c>）。
+    /// 物品技能候选与职业技能表逐项对齐。
     ///
     /// 两份表分别来自 items.json 与 battle.json，顺序也必须一致——技能树的候选顺序决定
     /// 玩家点出来的技能顺序，错一位就是「点了火球学到冰箭」。
@@ -45,7 +44,7 @@ public static class ContentValidation
     }
 
     /// <summary>
-    /// 商店引用的物品与地图（原版 <c>validateShops</c>）。
+    /// 商店引用的物品与地图：掌柜得是真实人物，货得真实存在。
     ///
     /// 固定商品还要求「不是拾取物」——那类条目是地上的掉落物，放进柜台会卖出一个
     /// 打开就报错的空物品。
@@ -81,7 +80,7 @@ public static class ContentValidation
     }
 
     /// <summary>
-    /// 角色数值表与物品表互为镜像（原版 <c>validateCharacterStats</c>）：
+    /// 角色数值表与物品表互为镜像：
     /// 每件装备/宝石/卷轴都要有对应数值，反过来每条数值也要有对应物品。
     /// </summary>
     public static void ValidateCharacterStats(CharacterStatsCatalog stats, ItemCatalog items, SkillCatalog skills)
@@ -120,13 +119,13 @@ public static class ContentValidation
     }
 
     /// <summary>
-    /// 剧情物品引用（原版 <c>validateStoryItems</c>）：任务目标、接取／交付物品、奖励物品与职业，
+    /// 剧情物品引用：任务目标、接取／交付物品、奖励物品与职业，
     /// 以及剧本命令里给／收／丢／穿的物品，都得落在物品表里。
     ///
     /// 这类错不会崩：写错一个 id，玩家交任务时就是悄悄少给一件东西，或者「给物品」那条命令
     /// 变成空操作。505 个任务、几千条命令，靠眼睛对不出来。
     ///
-    /// 原版还校验 <c>campaign.enemyPlacements[].rewardItem</c>；Godot 的战役模型没解析这张表
+    /// 敌人摆放自带的奖励物品也该查；Godot 的战役模型没有解析那张表
     /// （敌人由世界索引的刷怪点驱动），这一条暂时没有对象。
     /// </summary>
     public static void ValidateStoryItems(CampaignContent campaign, ItemCatalog items)
@@ -166,7 +165,7 @@ public static class ContentValidation
     }
 
     /// <summary>
-    /// 伙伴表（原版 <c>validateCompanions</c>）：外观能在世界里走（有碰撞盒）、职业与四向动作齐、
+    /// 伙伴表：外观能在世界里走（有碰撞盒）、职业与四向动作齐、
     /// 技能动作齐、成长表满级、品质合法、固定技能与职业一致；训练表与职业绑定、等级递增；
     /// 徽章品质概率合计 100；佣兵团技能池四项齐全、属性骰两档各五项；
     /// 最后是剧情脚本里 <c>party-join</c>／<c>party-leave</c> 引用的伙伴必须登记成剧情伙伴。
@@ -245,11 +244,10 @@ public static class ContentValidation
     }
 
     /// <summary>
-    /// 对白立绘覆盖（原版 <c>validateStoryPortraits</c>）：人物定义里挂了 <c>portrait</c> 键的，
+    /// 对白立绘覆盖：人物定义里挂了 <c>portrait</c> 键的，
     /// 那个键必须在界面资源表里有图。
     ///
-    /// 原版是拿 <c>world.portraits</c> 的键去查 <c>storyInterface.portraits</c>（触屏版要覆盖全部立绘）；
-    /// Godot 的对白直接按人物定义上的键查界面资源表，所以这里逐个人物查——口径更贴近实际取图那一行。
+    /// 触屏版要给每个出场人物都备一张立绘，所以这里逐个人物查——对白取图时按的也是这个键。
     /// 缺图不会崩：那一句只是没立绘，玩家看到的是「这个人怎么没有脸」。
     /// </summary>
     public static void ValidateStoryPortraits(WorldIndex world, StoryInterfaceAssets face)
@@ -260,7 +258,7 @@ public static class ContentValidation
     }
 
     /// <summary>
-    /// 菜单里的职业资料（原版 <c>validateMenuClasses</c>）：职业数一致，每个职业都有预览立绘那一条，
+    /// 菜单里的职业资料：职业数一致，每个职业都有预览立绘那一条，
     /// 且技能数与技能格数（15）对得上——缺了它，技能页会把 15 个格子画满空框。
     /// </summary>
     public static void ValidateMenuClasses(MenuPanelsCatalog menu, SkillCatalog skills)
@@ -272,11 +270,11 @@ public static class ContentValidation
                 character.Id, "缺少职业菜单资料或技能排列不匹配");
     }
 
-    /// <summary>四向动作名（原版的 <c>['north','south','east','west']</c>）。</summary>
+    /// <summary>四向动作名：北、南、东、西。</summary>
     private static readonly string[] Facings = ["north", "south", "east", "west"];
 
     /// <summary>
-    /// 换装目录（原版 <c>validateWardrobe</c>）：
+    /// 换装目录：穿在身上的每一件都得有外观，动作里用到的样式都得备齐。
     ///
     /// ① 每件能穿的装备都要有外观配方，否则穿上身还是原来那身；
     /// ② 动作里最深的那一格决定每个部件需要几种样式，外观点到的样式不能少于它，否则出手时缺件；
@@ -342,7 +340,7 @@ public static class ContentValidation
     }
 
     /// <summary>
-    /// 音频目录覆盖（原版 <c>validateContentRelations</c> 里音频那半）：
+    /// 音频目录覆盖：
     /// 每张图、每只怪、每种武器都要能落到实际音效，技能与界面音效同理。
     ///
     /// 少一条不会崩——播的时候静默跳过，玩家只会觉得「这里怎么没声音」。
@@ -432,14 +430,14 @@ public static class ContentValidation
     }
 
     /// <summary>
-    /// 地图与剧情之间的引用（原版 <c>validateContentRelations</c> 的地图／剧情那半）：
+    /// 地图与剧情之间的引用：
     ///
     /// ① 每张图的出口目标、摆放的人物、景物贴图、刷怪点都要能对上真实目录，刷怪点标识全局唯一；
     /// ② 有宝箱的地图要写掉落等级（0..255），否则开出来的东西没有档位；
     /// ③ 剧情起点、剧情摆放、交互后剧本与触发事件引用的地图／人物／剧本都要存在。
     ///
     /// 这些错通常表现为「走到出口没反应」「这个人不在」「宝箱里没有东西」，
-    /// 而且只有玩到那张图才发现。原版同样只在构建期跑（要读全部 416 张图）。
+    /// 而且只有玩到那张图才发现。这套检查只在构建期跑一次（要读全部 416 张图）。
     /// </summary>
     public static void ValidateMaps(WorldIndex world, Func<string, MapDefinition> loadMap,
         BattleContent battle, CampaignContent campaign)
@@ -502,9 +500,9 @@ public static class ContentValidation
     }
 
     /// <summary>
-    /// 任务与事件的地点（原版的 <c>checkPlace</c>／<c>checkSpot</c>）。
+    /// 任务与事件的地点。
     ///
-    /// 这些坐标是导出层按原版证据算出来的，运行时用来指路与放触发区域：指到不存在的图、
+    /// 这些坐标是导出层按逆向证据算出来的，运行时用来指路与放触发区域：指到不存在的图、
     /// 或者指到图外，结果就是「任务指引指向一片空白」或「走到那儿什么都不发生」。
     /// 只校验它落在真实地图内，不重新推导坐标。
     /// </summary>
@@ -560,14 +558,14 @@ public static class ContentValidation
         }
     }
 
-    /// <summary>地点坐标必须是真数（原版 <c>Number.isFinite</c>）：缺字段、写字符串都不算。</summary>
+    /// <summary>地点坐标必须是真数：缺字段、写字符串、NaN 与无穷都不算。</summary>
     private static float? Number(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number &&
         value.TryGetSingle(out var number) && float.IsFinite(number)
             ? number
             : null;
 
-    /// <summary>界面音效的键（原版 <c>AudioCatalog['ui']</c> 的联合类型）。</summary>
+    /// <summary>界面音效的键：运行时播放时用的名字，少一条就是那一下没声。</summary>
     private static readonly string[] UiSoundNames =
         ["open", "move", "select", "questStart", "questComplete", "heal", "loot", "itemMove", "chestOpen",
          "enchant", "craft"];

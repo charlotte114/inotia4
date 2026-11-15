@@ -15,19 +15,21 @@ using Inotia4.Domain.World;
 namespace Inotia4.Scenes;
 
 /// <summary>
-/// 独立演出舞台，对应原版 <c>StoryStageScene</c>。
+/// 独立演出舞台：剧情里一条 stage 命令就有自己的一张地图、自己的演员，
+/// 演完再把结果交回正式世界。
 ///
-/// 原版的铁律是**舞台与正式世界分离**：
+/// 铁律是**舞台与正式世界分离**：
 /// <list type="bullet">
-/// <item>舞台有自己的地图（<c>showStage</c> 现画），切图只切舞台，正式世界的地图、
+/// <item>舞台有自己的地图（由 <see cref="ShowStageMap"/> 现画），切图只切舞台，正式世界的地图、
 /// 会话状态、玩家位置纹丝不动；</item>
-/// <item>舞台画出来后用不透明画面盖住正式世界（原版 <c>setWorldCovered(true)</c>），
-/// 世界只停更新不重建；</item>
+/// <item>舞台画出来后盖住正式世界：舞台在自己的图层上按高 ZIndex 画，
+/// 正式世界那边只停更新、不重建；</item>
 /// <item>舞台里的玩家是独立的演出演员，走位、对白都只动他——
-/// 演出结束时由世界把最终位置用 <c>travel</c> 提交（原版 story-commit）。</item>
+/// 演出结束时由世界把最终位置写成一次 <c>travel</c> 命令。</item>
 /// </list>
-/// 之前把 stage 直接 <c>LoadMap</c> 进正式世界，出口、触发器、会话全被剧情搅乱——
-/// 这就是「卓拉德隐身」「伯爵卡墙」「对话框冻死」三个 bug 的共同根源。
+/// 之前把 stage 的地图直接 <see cref="ContentLoader.LoadMap"/> 进正式世界，
+/// 出口、触发器、会话全被剧情搅乱——这就是「卓拉德隐身」「伯爵卡墙」
+/// 「对话框冻死」三个 bug 的共同根源。
 /// </summary>
 public partial class StoryStage : Node2D
 {
@@ -65,11 +67,11 @@ public partial class StoryStage : Node2D
 
     /// <summary>
     /// 舞台命令的 <c>retainPlayerPosition</c>：这一幕从主角真实站位起步。
-    /// 只影响收尾要不要写 travel（原版 story-commit），不改变舞台内部的走位。
+    /// 只影响收尾要不要写 travel，不改变舞台内部的走位。
     /// </summary>
     public bool RetainPlayerPosition { get; set; }
 
-    /// <summary>舞台点名的演员（原版 <c>stage.cast</c>），收尾撤同图地图副本要用。</summary>
+    /// <summary>舞台点名的演员（<c>cast</c> 字段），收尾撤同图地图副本要用。</summary>
     private readonly List<StoryCommitCastMember> _cast = [];
 
     /// <summary>解析 stage 命令里的 <c>cast</c>；没有该字段时清空，避免上一幕的名单残留。</summary>
@@ -88,7 +90,7 @@ public partial class StoryStage : Node2D
                 memberId.Length == 0 ? null : memberId,
                 characterId.Length == 0 ? null : characterId));
 
-            // 点名了队员的演员：上台时画这名队员自己的换装外观（原版 showStage 的换装段）。
+            // 点名了队员的演员：上台时画这名队员自己的换装外观。
             var alias = StoryType.Text(member, "id");
             if (alias.Length > 0 && memberId.Length > 0) _castMembers[alias] = memberId;
         }
@@ -98,22 +100,20 @@ public partial class StoryStage : Node2D
     private readonly Dictionary<string, string> _castMembers = [];
 
     /// <summary>
-    /// 剧情别名 → 舞台演员实例键（原版 <c>bindings</c>）。
+    /// 剧情别名 → 舞台上那名演员的实例键。
     /// <c>world-object</c> 每次 place 都是一个新实例（键是 <c>entity:&lt;id&gt;</c>），
     /// 剧本里的 <c>face</c>／<c>pose</c> 按别名找它。
     /// </summary>
     private readonly Dictionary<string, string> _aliases = [];
 
-    /// <summary>世界物件在舞台上的实例键（原版 <c>entity:&lt;实体 id&gt;</c>）。</summary>
+    /// <summary>世界物件在舞台上的实例键。</summary>
     public static string EntityKey(string entityId) => $"entity:{entityId}";
 
     /// <summary>
-    /// 收尾提交的输入（原版 <c>StoryStageSnapshot</c> 里提交规则用到的部分），
-    /// 外加演出期摆上舞台的世界实体。
+    /// 收尾提交的输入：这一幕的舞台状态，外加演出期摆上舞台的世界实体。
     ///
-    /// 坐标取演员在舞台上的**当前**位置，而不是 place 命令里的初始值——承接演出最终姿态
-    /// 正是收尾投影要做的事。原版由表现层累积 <c>getWorldChanges()</c>；这里用舞台的
-    /// place 登记表，范围同样限定在「本次演出摆过的人」。
+    /// 坐标取演员在舞台上的**当前**位置，而不是 place 命令里的初始值——演出最后站到哪儿，
+    /// 收尾就提交到哪儿。范围限定在「本次演出摆过的人」：只登记过 place 的实体才会进这份快照。
     /// </summary>
     public (StoryCommitStage? Stage, List<StoryEntityState> Changes) CommitSnapshot()
     {
@@ -124,7 +124,7 @@ public partial class StoryStage : Node2D
         foreach (var (entityId, place) in _placed)
         {
             if (place.Map != StageMapId) continue;
-            // 按实体实例找（原版：舞台上的演员 id 就是 entity:<实体 id>）。
+            // 按实体实例找（舞台上的演员键就是 entity:<实体 id>）。
             if (!_actors.TryGetValue(EntityKey(entityId), out var actor) ||
                 !GodotObject.IsInstanceValid(actor)) continue;
 
@@ -171,9 +171,8 @@ public partial class StoryStage : Node2D
     }
 
     /// <summary>
-    /// 换主角外观（原版剧情舞台用同一套换装外观）：演出里的玩家与正式世界长得一样。
-    /// 已经上台的玩家要跟着换——原版 <c>refresh-appearance</c> 之后整幕重画，
-    /// 玩家用的是世界侧算好的那套外观。
+    /// 换主角外观：演出里的玩家与正式世界长得一样。
+    /// 已经上台的玩家要跟着换——换完外观整幕重画，玩家用的是世界侧算好的那套外观。
     /// </summary>
     public void SetHeroAppearance(ActorDefinition hero)
     {
@@ -198,17 +197,17 @@ public partial class StoryStage : Node2D
         rebuilt.Modulate = modulate;
     }
 
-    // ── 舞台地图（原版 showStage） ────────────────────────────────────────
+    // ── 舞台地图（一幕的地图由这里现画） ────────────────────────────────
 
     /// <summary>
     /// 画舞台地图。只动舞台自己的图层，正式世界不碰——
-    /// 原版 <c>showStage</c> 里地图数据、三层渲染、NavigationWorld 全部属于舞台场景。
+    /// 地图数据、三层渲染、寻路世界全部属于舞台。
     /// </summary>
     public void ShowStageMap(string mapId, Vec2 playerPosition, string facing)
     {
         ReleaseMap();
 
-        // stage 命令里的坐标就是玩家的演出出发点（原版 scene 的 baseline）；
+        // stage 命令里的坐标就是玩家的演出出发点；
         // 后续 appear player / walk player 会覆盖它。
         PlayerExit = (playerPosition, facing);
 
@@ -226,7 +225,7 @@ public partial class StoryStage : Node2D
         StageMapId = mapId;
         CameraFocus = EnsurePlayerActor();
 
-        // 换幕后重放这批 place 里属于新地图的（原版由世界状态投影完成）。
+        // 换幕后重放这批 place 里属于新地图的。
         foreach (var place in _placed.Values.Where(p => p.Map == mapId))
             PlaceFromWorld(place);
     }
@@ -235,23 +234,23 @@ public partial class StoryStage : Node2D
     public bool Active => StageMapId is not null;
 
     /// <summary>
-    /// 收尾：释放舞台的一切，返回演出提交信息（原版收尾 travel 的依据）。
+    /// 收尾：释放舞台的一切，返回演出提交信息（收尾写 travel 的依据）。
     /// 玩家最终位置取舞台玩家演员的落点。
     /// </summary>
     public (string MapId, Vec2 Position, string Facing) Release()
     {
         var result = (StageMapId ?? string.Empty, PlayerExit.Position, PlayerExit.Facing);
         ReleaseMap();
-        // 地图效果随舞台相机一起消失（原版不随切图复位，只在剧情结束时清掉）。
+        // 地图效果随舞台相机一起消失（不随切图复位，只在剧情结束时清掉）。
         MapEffectTone.Reset();
         Material = null;
         return result;
     }
 
     /// <summary>
-    /// 地图效果开关。原版 <c>0x32</c>／<c>0x33</c> 写 <c>MAP_nBaseEffect</c>，
-    /// 打开后世界层每帧走 <c>GRP_AddColorTone(2,0)</c>。这里用舞台根节点的材质表达同一件事：
-    /// 整棵舞台（地图三层 + 演员）一起被重新着色，与「把世界层包进去」等价。
+    /// 地图效果开关。原版这一档改的是地图的基础色调，打开后世界层每帧叠一次
+    /// <c>GRP_AddColorTone</c>（该符号见 <c>inotia4/data/sym_by_module.txt</c>）。这里用舞台根节点的材质
+    /// 表达同一件事：整棵舞台（地图三层 + 演员）一起被重新着色，与「把世界层包进去」等价。
     /// </summary>
     public void SetMapEffect(bool enabled)
     {
@@ -302,7 +301,7 @@ public partial class StoryStage : Node2D
         StageMapId = null;
     }
 
-    // ── 演员管理（原版 drawStoryCharacters：一律现建，不借正式世界的人） ──
+    // ── 演员管理（一律现建，不借正式世界的人） ─────────────────────────
 
     /// <summary>舞台玩家。正式世界的玩家在演出期间是隐藏的。</summary>
     private ActorNode? _playerActor;
@@ -328,7 +327,7 @@ public partial class StoryStage : Node2D
         // 别名优先：world-object 的 target 指向它刚 place 的那个实例。
         if (_aliases.TryGetValue(target, out var bound))
         {
-            // 别名绑的实例不在台上（原版：物件所在的图不是这张舞台图时就不画）：
+            // 别名绑的实例不在台上（物件所在的图不是这张舞台图时就不画）：
             // 按别名找不到对象就跳过，不要凭空造一个。
             if (_actors.TryGetValue(bound, out var boundActor) && GodotObject.IsInstanceValid(boundActor))
                 return boundActor;
@@ -371,12 +370,12 @@ public partial class StoryStage : Node2D
         _aliases.TryGetValue(alias, out var key) ? ActorFor(key) : null;
 
     /// <summary>
-    /// 把一个剧情别名绑到某个舞台演员实例（原版 <c>bind</c>）：
+    /// 把一个剧情别名绑到某个舞台演员实例：
     /// 之后按这个别名的 <c>face</c>／<c>pose</c> 操作的都是这个实例。
     ///
     /// 一名演员只能被一个别名占用。两个别名指向同一实例时，后者的走位／显隐会作用到
-    /// 前者的演员身上（原版在这里直接抛「剧情演员重复绑定」）。这里不让绑定生效并留一条
-    /// 日志——内容是死的，让整幕停在一个错字上不值得，但错必须能被看见。
+    /// 前者的演员身上。这里不让绑定生效并留一条日志——内容是死的，
+    /// 让整幕停在一个错字上不值得，但错必须能被看见。
     /// </summary>
     public void BindAlias(string alias, string instanceKey)
     {
@@ -393,7 +392,7 @@ public partial class StoryStage : Node2D
     }
 
     /// <summary>
-    /// world-object：只改舞台快照，不写世界状态（原版的 同名分支）。
+    /// world-object：只改舞台快照，不写世界状态。
     ///
     /// 正式世界的物件由节点命令里的 <c>world:place</c> 登记；这里的 <c>world-object</c>
     /// 是演出期间在舞台上摆／撤的物件，收尾时按舞台快照提交回去。
@@ -418,7 +417,7 @@ public partial class StoryStage : Node2D
                 var map = StoryType.Text(entity, "map");
                 var characterId = StoryType.Text(entity, "characterId");
 
-                // mapFromStage：落点取当前舞台那张图（原版 mapFromStage 的语义）。
+                // mapFromStage：落点取当前舞台那张图。
                 if (StoryType.Bool(body, "mapFromStage")) map = StageMapId ?? map;
 
                 var place = new WorldPlace(
@@ -442,7 +441,7 @@ public partial class StoryStage : Node2D
                 if (StoryType.Bool(body, "mapFromStage")) map = StageMapId ?? map;
                 var all = StoryType.Bool(body, "all");
 
-                // 按 characterId 找台上的物件并撤掉（原版：匹配后隐藏并标记移除）。
+                // 按 characterId 找台上的物件并撤掉：匹配后隐藏并标记移除。
                 var matched = 0;
                 foreach (var actor in _actors.Values.ToList())
                 {
@@ -465,7 +464,7 @@ public partial class StoryStage : Node2D
     }
 
     /// <summary>
-    /// 某个角色当前该用哪套外观。对应原版 <c>storyWorld.actorAppearance(actor)</c>：
+    /// 某个角色当前该用哪套外观。对应 <see cref="StoryWorld.ActorAppearance"/>：
     /// <c>actor-appearance</c> 命令改过就用新的，否则就是它自己。
     /// </summary>
     public Func<string, string>? AppearanceSource { get; set; }
@@ -473,9 +472,9 @@ public partial class StoryStage : Node2D
     private string AppearanceOf(string actor) => AppearanceSource?.Invoke(actor) ?? actor;
 
     /// <summary>
-    /// 舞台上这名演员该用哪份角色定义。三种来源（原版 <c>showStage</c> 的同一顺序）：
+    /// 舞台上这名演员该用哪份角色定义。三种来源，按这个顺序取：
     /// ① 主角用换装合成后的外观；
-    /// ② cast 点名了队员的演员用那名队员自己的换装外观（原版 <c>wardrobe.prepare</c>）；
+    /// ② cast 点名了队员的演员用那名队员自己的换装外观；
     /// ③ 其余演员用世界角色表里的本体素材。
     /// </summary>
     private ActorDefinition? DefinitionFor(string target)
@@ -491,14 +490,14 @@ public partial class StoryStage : Node2D
     }
 
     /// <summary>
-    /// 队员在舞台上的换装外观（原版 <c>showStage</c> 里对每个队员各 prepare 一套）。
+    /// 队员在舞台上的换装外观（每个上台的队员各备一套）。
     /// 由世界侧提供：那边才有背包装备与队伍名册。
     /// </summary>
     public Func<string, ActorDefinition?>? MemberAppearanceSource { get; set; }
 
     /// <summary>
-    /// 外观刷新（原版 <c>refresh-appearance</c>）：把舞台上的演员按当前外观重建，
-    /// 位置与朝向保留。原版是丢弃旧舞台快照后重放，这里等价地重建受影响的演员。
+    /// 外观刷新：把舞台上的演员按当前外观重建，位置与朝向保留。
+    /// 等价于丢掉旧舞台快照后整幕重放一遍，只是只重建外观真变了的那几个人。
     /// </summary>
     public void RefreshAppearance()
     {
@@ -530,19 +529,19 @@ public partial class StoryStage : Node2D
         }
     }
 
-    // ── world 命令（原版世界状态投影） ────────────────────────────────────
+    // ── world 命令（把世界状态投影到舞台） ────────────────────────────────
 
     /// <summary>
     /// world:place：登记 + 若舞台正好在这张图上就立即摆。
     /// 剧本的 place 都在 stage 演出项**之前**执行（进节点时），所以先登记、
-    /// 舞台画出来那一刻再统一落位——这就是原版「先写世界状态，再由舞台投影」的次序。
+    /// 舞台画出来那一刻再统一落位——先写世界状态、再由舞台投影。
     /// </summary>
     public void PlaceFromWorld(in WorldPlace place)
     {
         _placed[place.EntityId] = place;
         if (StageMapId != place.Map) return;
 
-        // 每个实体一个实例（原版：场景里的演员 id 是 entity:<实体 id>）：
+        // 每个实体一个实例（实例键是 entity:<实体 id>）：
         // 同一个 actor 被 place 多次时是多个物件，不是同一个节点换位置。
         var key = EntityKey(place.EntityId);
         if (!_actors.TryGetValue(key, out var actor) || !GodotObject.IsInstanceValid(actor))
@@ -658,7 +657,7 @@ public partial class StoryStage : Node2D
     }
 
     /// <summary>
-    /// 台上落位（原版舞台那层 <c>placeAll</c> 的 correction 段）：目标点压在另一位演员身上时
+    /// 台上落位：目标点压在另一位演员身上时
     /// 就近让开一位。只看演员之间——内容给出的坐标通常贴墙或紧邻景物，地形那关不在这里补，
     /// 免得好端端的站位被「贴墙也算非法」挪走。
     /// </summary>
@@ -691,7 +690,7 @@ public partial class StoryStage : Node2D
     private IEnumerable<INavigationActor> DistinctActors() =>
         _actors.Values.Distinct().Where(GodotObject.IsInstanceValid).Select(node => new StageNavigationActor(node));
 
-    /// <summary>舞台演员的占位包装（原版舞台自己那套 NavigationWorld 里的实体）。</summary>
+    /// <summary>舞台演员的占位包装：寻路世界眼里的一名实体。</summary>
     private sealed class StageNavigationActor(ActorNode node) : INavigationActor
     {
         public object Key => node;
@@ -709,7 +708,7 @@ public partial class StoryStage : Node2D
         public bool StrictTerrain => false;
     }
 
-    /// <summary>两个碰撞盒在同一脚点口径下是否重叠（与原版 <c>overlapsAt</c> 同口径）。</summary>
+    /// <summary>两个碰撞盒在同一脚点口径下是否重叠。</summary>
     private static bool Overlaps(Vec2 a, CollisionBox boxA, Vec2 b, CollisionBox? boxB)
     {
         if (boxB is not { } other) return false;
@@ -796,12 +795,11 @@ public partial class StoryStage : Node2D
         CameraFocus = Resolve(target);
     }
 
-    // ── 剧情特效（原版 effect／location-effect）──────────────────────────
+    // ── 剧情特效（挂在演员身上的／放在地图坐标上的）────────────────────────
 
     /// <summary>
-    /// 挂在演员身上的特效（表情、光效）。对应原版 <c>effect</c> 分支：
-    /// 锚点取角色的 <c>effectAnchor</c>，演员不在画面上时什么都不做
-    /// （原版那条注释：角色隐藏时别让感叹号单独浮在地图上）。
+    /// 挂在演员身上的特效（表情、光效）：锚点取角色的 <c>effectAnchor</c>。
+    /// 演员不在画面上时什么都不做——角色隐藏时别让感叹号单独浮在地图上。
     /// </summary>
     public void Effect(JsonElement item)
     {
@@ -824,7 +822,7 @@ public partial class StoryStage : Node2D
     }
 
     /// <summary>
-    /// 放在地图坐标上的特效（原版 <c>location-effect</c>）：按 <c>placement</c> 决定画在
+    /// 放在地图坐标上的特效：按 <c>placement</c> 决定画在
     /// 角色之下还是之上。坐标是地图像素，与演员同一套世界坐标。
     /// </summary>
     public void LocationEffect(JsonElement item)
@@ -931,8 +929,8 @@ public partial class StoryStage : Node2D
         var actor = Resolve(target);
         if (actor is null) return;
 
-        // 原版只对「没登记进移动世界」的角色直接落点（`movement.actor(visual).enabled()`）；
-        // 隐藏但仍在舞台上的角色照常寻路，只是看不见——不能拿 Visible 当停用。
+        // 只有「没登记进移动世界」的角色才直接落点——隐藏但仍在舞台上的角色照常寻路，
+        // 只是看不见，所以不能拿 Visible 当停用。
         if (Instant || _grid is null)
         {
             actor.Position = new Vector2(destination.X, destination.Y);
@@ -949,8 +947,7 @@ public partial class StoryStage : Node2D
             // 走位协程必须安静退出，否则下一步访问就是 ObjectDisposedException。
             if (!GodotObject.IsInstanceValid(actor)) return;
 
-            // 跳过：不再等走到，直接落到终点（原版 settle 里的 movement.place(visual, destination)）。
-            // 落点照写、过程省略——看不见的角色走位也只影响位置。
+            // 跳过：不再等走到，直接落到终点。落点照写、过程省略——看不见的角色走位也只影响位置。
             if (token.IsCancellationRequested)
             {
                 actor.Position = new Vector2(destination.X, destination.Y);

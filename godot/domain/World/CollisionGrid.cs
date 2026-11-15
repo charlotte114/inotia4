@@ -5,7 +5,7 @@ namespace Inotia4.Domain.World;
 /// <summary>
 /// 地形通行查询。只回答「这块矩形能不能站」，不认识画面也不认识引擎。
 ///
-/// 判定方式直接照搬 原版的：
+/// 判定方式很直接：
 /// 把矩形换算成覆盖到的格子逐个检查，界外一律算挡住。
 /// 浮点误差用 <see cref="Epsilon"/> 抹掉，否则贴着格子右边界时会被判到下一格。
 /// </summary>
@@ -15,7 +15,7 @@ public sealed class CollisionGrid : IStandability
 
     private readonly bool[] _blocked;
 
-    /// <summary>水格掩码；没有水格的图为 <c>null</c>（原版 <c>NavigationWorld.water</c>）。</summary>
+    /// <summary>水格掩码；没有水格的图为 <c>null</c>。</summary>
     private readonly bool[]? _water;
 
     public CollisionGrid(MapDefinition map)
@@ -25,7 +25,7 @@ public sealed class CollisionGrid : IStandability
         Rows = map.Rows;
         _blocked = map.Blocked;
 
-        // 原版把稀疏的水格索引摊成一张与地形同尺寸的掩码，越界的索引直接丢掉。
+        // 把稀疏的水格索引摊成一张与地形同尺寸的掩码，越界的索引直接丢掉。
         if (map.Water is { Length: > 0 } cells)
         {
             _water = new bool[Columns * Rows];
@@ -72,7 +72,7 @@ public sealed class CollisionGrid : IStandability
 
     /// <summary>
     /// 以脚点为心、边长为半径两倍的方形足底判定。
-    /// 原版走路用窄足底（半径 4 像素），比整个碰撞盒宽松，所以能贴着墙走。
+    /// 走路用窄足底（半径 4 像素），比整个碰撞盒宽松，所以能贴着墙走。
     /// </summary>
     public bool CanStandOnTerrain(float x, float y, float radius = 4f) =>
         CanStandInRect(Rect.AroundPoint(x, y, radius));
@@ -86,7 +86,7 @@ public sealed class CollisionGrid : IStandability
     }
 
     /// <summary>
-    /// 脚点所在格是不是水（原版 <c>NavigationWorld.isWater</c>）：越界与没有水格的图都算岸上。
+    /// 脚点所在格是不是水：越界与没有水格的图都算岸上。
     /// 只影响移速，不影响通行——水格能不能站由 <c>blocked</c> 决定。
     /// </summary>
     public bool IsWater(Vec2 point)

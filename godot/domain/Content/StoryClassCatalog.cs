@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 namespace Inotia4.Domain.Content;
 
 /// <summary>
-/// 职业表，对应 <c>public/content/story-classes.json</c>（原版）。
+/// 职业表，对应 <c>public/content/story-classes.json</c>。
 ///
 /// 这张表有两个用处：
 /// <list type="bullet">
@@ -43,7 +43,7 @@ public sealed class StoryClassCatalog
     public StoryClassInfo? Default => Class(DefaultClass) ?? Classes.FirstOrDefault();
 }
 
-/// <summary>职业选择场景用到的版面素材，对应原版 <c>StoryClassCatalog.assets</c>。</summary>
+/// <summary>职业选择场景用到的版面素材，对应内容里的 <c>assets</c> 那一段。</summary>
 public sealed class StoryClassAssets
 {
     /// <summary>选中那一格上叠的加亮框（叠加混合）。</summary>
@@ -83,18 +83,18 @@ public sealed class StoryClassInfo
     [JsonPropertyName("icon")] public string Icon { get; init; } = string.Empty;
 
     /// <summary>
-    /// 五行的名字（力量／敏捷／体力／智力／精力），次序与 <c>PRIMARY_STATS</c> 一致。
+    /// 五行的名字（力量／敏捷／体力／智力／精力），次序与原版的五维属性表一致。
     /// 内容里的 <c>value</c> 是职业初始值，界面不读——数值一律由 <c>character-stats.json</c> 算。
     /// </summary>
     [JsonPropertyName("attributes")] public StoryClassAttribute[] Attributes { get; init; } = [];
 
-    /// <summary>选择格上方站着的预览（只有一段待机）。原版 <c>previewActor</c>。</summary>
+    /// <summary>选择格上方站着的预览（只有一段待机）。</summary>
     [JsonPropertyName("previewActor")] public ActorDefinition PreviewActor { get; init; } = new();
 
-    /// <summary>进世界后主角的战斗动作（四向待机／行走／攻击）。原版 <c>playerActor</c>。</summary>
+    /// <summary>进世界后主角的战斗动作（四向待机／行走／攻击）。</summary>
     [JsonPropertyName("playerActor")] public ActorDefinition PlayerActor { get; init; } = new();
 
-    /// <summary>该职业的开局状态。原版 <c>StoryClass.player</c>。</summary>
+    /// <summary>该职业的开局状态。</summary>
     [JsonPropertyName("player")] public StoryClassPlayerState Player { get; init; } = new();
 }
 
@@ -106,7 +106,7 @@ public sealed class StoryClassAttribute
     [JsonPropertyName("value")] public int Value { get; init; }
 }
 
-/// <summary>职业开局的血、魔法与经验，对应原版 <c>StoryPlayerState</c> 里这张表带的字段。</summary>
+/// <summary>职业开局的血、魔法与经验，就是这张表里随职业一起给出的那几项。</summary>
 public sealed class StoryClassPlayerState
 {
     [JsonPropertyName("level")] public int Level { get; init; } = 1;

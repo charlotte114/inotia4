@@ -5,12 +5,12 @@ namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 派发的收尾动作。<paramref name="work"/> 是主体，<paramref name="after"/> 是「命中之后再播」的那一步
-/// （挥击排在命中之后时用它）。对应原版 <c>ActionDispatchRunner</c>。
+/// （挥击排在命中之后时用它）。
 /// </summary>
 public delegate void ActionDispatchRunner(ActionDispatchDefinition definition, Action work, Action? after = null);
 
 /// <summary>
-/// 动作派发要的外部能力。对应原版 <c>CombatActionPort</c>。
+/// 动作派发要的外部能力：取角色、放特效、出声、结算伤害。
 /// 表现层只需要实现这些回调，派发次序由 <see cref="CombatActionDispatcher"/> 负责。
 /// </summary>
 public interface ICombatActionPort
@@ -57,7 +57,7 @@ public interface ICombatActionPort
 }
 
 /// <summary>
-/// 在逻辑帧中派发动作。逐条照搬。
+/// 在逻辑帧中派发动作：只决定「这一帧该放什么、该结算什么」。
 ///
 /// 它只决定「这一帧该放什么、该结算什么」，具体画法与伤害由
 /// <see cref="ICombatActionPort"/> 的实现接手；投射物抵达由
@@ -107,8 +107,8 @@ public sealed class CombatActionDispatcher(ICombatActionPort port)
 
     /// <summary>
     /// 推进一帧。普攻与技能走两条分支：
-    /// 普攻按 <c>basicAttackEvents</c> 的挥击／命中帧派发，技能按
-    /// <c>skillPlaybackEvents</c> 的十一种事件派发。
+    /// 普攻按挥击帧／命中帧派发，技能按
+    /// 十一种播放事件派发。
     /// </summary>
     public void Frame(
         CombatAction action,
@@ -150,8 +150,8 @@ public sealed class CombatActionDispatcher(ICombatActionPort port)
                 // east 与 west 本来就是同一张图，三张图是三个朝向、不是三套模板。
                 var variant = facing;
                 // 刀光落在攻击方向的那一格（目标头顶），不是施法者脚下——面朝下连打时
-                // 三段刀光都在角色下方，若挂在施法者脚上，横向的那段会伸到角色右旁
-                //（用户实测原版表现）。没有目标时退回施法者位置。
+                // 三段刀光都在角色下方，若挂在施法者脚上，横向的那段会伸到角色右旁（实测如此）。
+                // 没有目标时退回施法者位置。
                 var position = target?.Position ?? caster.Position;
                 foreach (var name in definition.Swings)
                     port.Effect(name, variant, position, definition.SwingPlacement ?? "world", caster.Id);
@@ -243,7 +243,7 @@ public sealed class CombatActionDispatcher(ICombatActionPort port)
                      action.RepeatState))
         {
             // 第二次调用读的是被上一事件改写过的重复状态：停在新的边界之后，
-            // 本帧原本要播的起手事件就不再成立，必须跟着丢掉（原版同一处 .includes 判等）。
+            // 本帧原本要播的起手事件就不再成立，必须跟着丢掉（判据是「第二次算出来还含这一条」）。
             if (action.RepeatState is not null &&
                 !SkillActionRules.SkillPlaybackEvents(skill.Action, index, skill.Level ?? 1,
                     action.RepeatState).Contains(skillEvent)) continue;
@@ -262,7 +262,7 @@ public sealed class CombatActionDispatcher(ICombatActionPort port)
                     void Work()
                     {
                         // 抵达回调：过渡给的是落点（非空），原地出手给 null。
-                        // 同一个抵达对象只结算一次——原版在 executeAt 里用 executed 标志挡住重复回调。
+                        // 同一个抵达对象只结算一次——用 executed 标志挡住重复回调。
                         Action<Vec2?> ExecuteAt(string? selectedTargetId)
                         {
                             var executed = false;
@@ -382,8 +382,7 @@ public sealed class CombatActionDispatcher(ICombatActionPort port)
 
     /// <summary>
     /// 把「捕获目标」事件记下的目标包成一个临时 <see cref="Combatant"/>：
-    /// 过渡只读它的 id 与位置，不需要队伍、碰撞盒这些真实属性。
-    /// 原版这里也是 <c>{...target, id, position}</c> 的浅拷贝。
+    /// 过渡只读它的 id 与位置，不需要队伍、碰撞盒这些真实属性（所以只填这两项）。
     /// </summary>
     private static Combatant CapturedCombatant(string id, Vec2 position) =>
         new(id, "captured", position, new CollisionBox());

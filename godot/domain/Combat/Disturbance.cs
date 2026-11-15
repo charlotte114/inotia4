@@ -4,7 +4,7 @@ using Inotia4.Domain.World;
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 扰乱被动的候选选取（原版，整文件）。
+/// 扰乱被动的候选选取：替防御者挑一个「替它挨打」的对象。
 /// </summary>
 public static class Disturbance
 {
@@ -22,7 +22,7 @@ public static class Disturbance
     }
 
     /// <summary>
-    /// 原版扰乱候选：遍历活动同阵营对象（排除自己），先过矩形格距这一关（格距 +2 ≤ 64），
+    /// 扰乱候选：遍历活动同阵营对象（排除自己），先过矩形格距这一关（格距 +2 ≤ 64），
     /// 遇到自己拥有的召唤物立刻选它；否则保留有效防御**严格高于**自己且最高者，相等保留先遇到的。
     /// </summary>
     public static string? Candidate(IActor self, IReadOnlyList<IActor> actors, int rangeUnits = 64)

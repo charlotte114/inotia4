@@ -10,17 +10,17 @@ using static Inotia4.Domain.Content.ContentShape;
 namespace Inotia4.Domain.Content;
 
 /// <summary>
-/// <c>campaign.json</c> 的形状校验，逐条对照原版的 
-/// <c>campaign</c> 表与它引用的 <c>storyCondition</c>／<c>entity</c>／<c>storyCommand</c>／
-/// <c>worldCommand</c>／<c>nodeExit</c>／<c>presentation</c>／<c>storyPlace</c> 几张表，
-/// 外加 <c>parseCampaign</c> 的结构断言与 <c>validateStoryGraph</c> 的图校验。
+/// <c>campaign.json</c> 的形状校验：剧情脚本的节点图、任务与任务组、剧情事件、
+/// 地图摆放与地图进入时的摆放、剧情敌人，以及它们各自引用的条件、世界命令、
+/// 演出动作这几套递归结构。
 ///
 /// 剧情内容是三棵递归树（条件、命令、演出）加一张节点图；写错的表现是「走到那一步
 /// 没反应」「条件永远不成立」「剧本演到一半没有下一节点」——运行时多半静默跳过，
-/// 反查不到字段。原版在构建期全部拒掉，这里补上同一道闸。
+/// 反查不到字段。所以这里在加载期一次全拒，把错误挡在内容目录外面。
 ///
-/// 内嵌调试目录（<c>debugStory</c>）与原版同口径：形状在 Campaign 表里校验，
-/// 跨文件引用在 <see cref="ValidateCampaign"/> 末尾交 <c>StoryDebug.ValidateStoryDebug</c>。
+/// 内嵌调试目录（<c>debugStory</c>）走同一条闸：形状在 Campaign 那张字段表里校验，
+/// 跨文件引用（现场表提到的任务、事件、摆放是否真存在）在
+/// <see cref="ValidateCampaign"/> 末尾交 <see cref="Inotia4.Domain.Story.StoryDebug"/> 接手。
 /// 正式内容不带这个字段，GM 模式从独立文件 <c>content/debug/start.json</c> 加载。
 ///
 /// 条件、摆放与刷怪点的形状与地图文件同源（<see cref="WorldShape"/> 的
@@ -35,14 +35,14 @@ public static class CampaignShape
     private static readonly string[] EquipmentSlots =
         ["head", "hands", "back", "body", "feet", "main-hand", "off-hand", "neck", "ring", "accessory"];
 
-    /// <summary>剧情姿态名（原版 <c>STORY_POSE_NAMES</c>）。</summary>
+    /// <summary>演出姿态名：<c>pose</c> 动作除了 <c>idle</c>／<c>attack</c> 之外还接受这些。</summary>
     private static readonly string[] PoseNames =
     [
         "stand", "fall-down", "heavy-blow", "recovery", "lie-down", "lie-side",
         "sway", "cry", "look-around", "pick-up", "give", "demon-lord-attack", "demon-lord-skill", "skill-2",
     ];
 
-    /// <summary>触发来源（原版 <c>STORY_TRIGGER_SOURCES</c>）。</summary>
+    /// <summary>剧情事件的触发来源：<c>start</c> 开局、<c>map-entry</c> 进图、<c>region</c> 踩格子等。</summary>
     private static readonly string[] TriggerSources =
     [
         "start", "map-entry", "region", "interaction", "quest", "inventory", "choice", "battle", "near", "event",
@@ -50,14 +50,14 @@ public static class CampaignShape
 
     private static readonly ShapeCheck Facing = OneOf(Facings);
 
-    /// <summary>内嵌调试目录（原版 campaign 形状里的 debugStory:optional(debugStory)）。</summary>
+    /// <summary>内嵌调试目录：可省略，写了就按 GM 现场表的形状过一遍。</summary>
     private static readonly ShapeCheck DebugStory = (value, path) =>
         Inotia4.Domain.Story.StoryDebug.CheckShape(
             System.Text.Json.JsonSerializer.SerializeToElement(value.Node), path);
 
     private static readonly ShapeCheck Strings = ArrayOf(Text);
 
-    /// <summary>非负数（原版 <c>nonnegative</c>）：与整数的区别是允许小数。</summary>
+    /// <summary>非负数：与整数的区别是允许小数。</summary>
     private static readonly ShapeCheck NonNegative = (value, path) =>
     {
         Number(value, path);
@@ -105,7 +105,7 @@ public static class CampaignShape
         ("worldEntityId", Optional(Text)), ("inheritPosition", Optional(Flag)), ("unpositioned", Optional(Flag)),
         ("x", Number), ("y", Number), ("facing", Facing), ("visible", Flag)));
 
-    /// <summary>世界命令（<c>worldCommand</c>）。见下方 <see cref="WorldCommand"/> 的构造。</summary>
+    /// <summary>世界命令：改写地图上的实体（摆放、显隐、移除、敌人落点等）。见下方 <see cref="WorldCommand"/> 的构造。</summary>
     private static readonly ShapeCheck WorldCommand = BuildWorldCommand();
 
     private static readonly Dictionary<string, ShapeCheck> PerformanceChecks = BuildPerformanceChecks();
@@ -224,7 +224,7 @@ public static class CampaignShape
         ["unavailable"] = Object(Fields(("type", OneOf("unavailable")), ("reason", Text))),
     });
 
-    /// <summary>剧情摆放：地图摆放的身体前面再拼 <c>map</c> 与朝向。</summary>
+    /// <summary>剧情摆放：地图摆放的身体前面再拼所属地图与初始朝向。</summary>
     private static readonly ShapeCheck Placement = Object(Merge(
         WorldShape.EntityFields,
         Fields(("map", Text), ("facing", Optional(Facing)))));
@@ -304,8 +304,8 @@ public static class CampaignShape
             ("id", Text), ("map", Text), ("condition", WorldShape.Condition))))))));
 
     /// <summary>
-    /// 校验 <c>campaign.json</c>：先过形状，再做 <c>parseCampaign</c> 的结构断言与
-    /// <c>validateStoryGraph</c> 的图校验（节点唯一、出口可达、选项与分支一致、每个节点
+    /// 校验 <c>campaign.json</c>：先过形状，再做结构断言（任务分组、标识唯一、
+    /// 条件引用的来源），最后查节点图（节点唯一、出口可达、选项与分支一致、每个节点
     /// 都能走到结束／延期／战斗等待）。
     /// </summary>
     public static void ValidateCampaign(JsonNode? root)
@@ -314,8 +314,8 @@ public static class CampaignShape
         if (root is not JsonObject campaign) return;
         CheckCampaign(campaign);
         CheckStoryGraph(campaign);
-        // 内嵌调试目录：形状已在 Campaign 表里过掉，这里补原版 parseCampaign 末尾的
-        // validateStoryDebug（跨文件引用校验）。正式内容不带 debugStory，走不到这段。
+        // 内嵌调试目录：形状已在 Campaign 表里过掉，这里补跨文件引用校验
+        // （现场表提到的任务、事件、场景是否真存在）。正式内容不带 debugStory，走不到这段。
         if (campaign["debugStory"] is not null)
         {
             var content = System.Text.Json.JsonSerializer.Deserialize<Story.CampaignContent>(root)
@@ -326,7 +326,7 @@ public static class CampaignShape
         }
     }
 
-    // ------------------------------------------------------------ parseCampaign 断言
+    // ------------------------------------------------------------ 结构断言
 
     private static void CheckCampaign(JsonObject campaign)
     {
@@ -511,7 +511,7 @@ public static class CampaignShape
         foreach (var id in questIds) Visit(id);
     }
 
-    /// <summary>强依赖（原版 <c>mandatory</c>）：quest 状态落到推进档才算前置，all 取并集、any 取交集。</summary>
+    /// <summary>强依赖：quest 状态落到已接／进行／可交付／已完成／已结算才算前置，all 取并集、any 取交集。</summary>
     private static HashSet<string> Mandatory(JsonObject? condition)
     {
         var result = new HashSet<string>(StringComparer.Ordinal);
@@ -538,7 +538,7 @@ public static class CampaignShape
         return result;
     }
 
-    /// <summary>条件引用（原版 <c>storyConditionReferences</c>）：递归收任务／事件／选择／标记／世界键。</summary>
+    /// <summary>条件引用：递归收条件里提到的任务／事件／选择／标记／世界键。</summary>
     private static (HashSet<string> quests, HashSet<string> events, HashSet<string> choices,
         HashSet<string> flags, HashSet<string> world) CollectReferences(JsonObject condition)
     {
@@ -588,10 +588,10 @@ public static class CampaignShape
     private static bool IsFalse(JsonNode? node) =>
         node is JsonValue value && value.GetValueKind() == JsonValueKind.False;
 
-    // ------------------------------------------------------------ validateStoryGraph
+    // ------------------------------------------------------------ 节点图校验
 
     /// <summary>
-    /// 节点图的结构校验（原版 <c>validateStoryGraph</c>）：节点唯一、入口存在、出口目标存在、
+    /// 节点图的结构校验：节点唯一、入口存在、出口目标存在、
     /// 选择表现与分支出口一一对应、事件引用的脚本存在；最后是终止性——每个节点都要能
     /// 到达结束／延期／战斗等待，封死的循环剧情推不进。
     /// </summary>
@@ -696,7 +696,7 @@ public static class CampaignShape
             Require(terminating.Contains(id), $"剧情节点 {id}", "无法退出循环或等待战斗");
     }
 
-    /// <summary>出口指向的节点（原版 <c>storyExitTargets</c>）。</summary>
+    /// <summary>出口指向的节点：按出口类型展开成 <c>script</c>／<c>node</c> 引用。</summary>
     private static IEnumerable<JsonObject?> ExitTargets(JsonObject? exit)
     {
         if (exit is null) yield break;
@@ -882,7 +882,7 @@ public static class CampaignShape
         };
     }
 
-    /// <summary>并行动作的控制对象（原版 <c>performanceTargets</c>）：查重用。</summary>
+    /// <summary>并行动作各自控制谁：同一人物或同一镜头被两条动作同时控制就报错。</summary>
     private static List<string> Targets(JsonObject? action)
     {
         var result = new List<string>();

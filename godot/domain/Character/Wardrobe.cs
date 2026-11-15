@@ -6,7 +6,7 @@ using Inotia4.Domain.Content;
 
 namespace Inotia4.Domain.Character;
 
-/// <summary>外观图集里的一块（原版 <c>CostumePiece</c>）。</summary>
+/// <summary>外观图集里的一块：贴图文件、图内矩形与锚点。</summary>
 public sealed class CostumePiece
 {
     [JsonPropertyName("texture")] public string Texture { get; init; } = string.Empty;
@@ -24,7 +24,7 @@ public sealed class CostumePiece
     [JsonPropertyName("anchorY")] public float AnchorY { get; init; }
 }
 
-/// <summary>一帧里的一块身体部件（原版 <c>CostumePart</c>）。</summary>
+/// <summary>一帧里的一块身体部件：挂到哪个部位、用哪一块图、相对偏移与变换。</summary>
 public sealed class CostumePart
 {
     [JsonPropertyName("part")] public string Part { get; init; } = string.Empty;
@@ -44,7 +44,7 @@ public sealed class CostumePart
     [JsonPropertyName("alpha")] public float Alpha { get; init; }
 }
 
-/// <summary>一个姿态：横向镜像、帧率与逐帧的部件表（原版 <c>CostumePose</c>）。</summary>
+/// <summary>一个姿态：横向镜像、帧率与逐帧的部件表。</summary>
 public sealed class CostumePose
 {
     [JsonPropertyName("mirrorX")] public bool MirrorX { get; init; }
@@ -54,7 +54,7 @@ public sealed class CostumePose
     [JsonPropertyName("frames")] public List<List<CostumePart>> Frames { get; init; } = [];
 }
 
-/// <summary>伙伴外观：固定部件不随装备变化，其余部件按变体表覆盖（原版 <c>companions[]</c>）。</summary>
+/// <summary>伙伴外观：固定部件不随装备变化，其余部件按变体表覆盖。</summary>
 public sealed class WardrobeCompanion
 {
     [JsonPropertyName("variants")] public Dictionary<string, string> Variants { get; init; } = [];
@@ -62,7 +62,7 @@ public sealed class WardrobeCompanion
     [JsonPropertyName("fixedParts")] public List<string> FixedParts { get; init; } = [];
 }
 
-/// <summary>某职业在某组武器下的姿态与动作覆盖（原版 <c>skillStances</c>）。</summary>
+/// <summary>某职业在某组武器下的姿态与动作覆盖。</summary>
 public sealed class WardrobeSkillStance
 {
     [JsonPropertyName("poses")] public Dictionary<string, string> Poses { get; init; } = [];
@@ -79,12 +79,12 @@ public sealed class WardrobeEquipmentAppearance
 }
 
 /// <summary>
-/// 换装目录（原版的 <c>WardrobeCatalog</c>）。
+/// 换装目录。
 /// 它也持有「每对武器 → 普攻规则」的配方，所以战斗侧要用它取当前装备的普攻。
 /// </summary>
 public sealed class WardrobeCatalog
 {
-    /// <summary>这名角色原始外观本身带盾（原版 <c>defaultShield</c>）。</summary>
+    /// <summary>这名角色原始外观本身带盾，手上没装备副手时也算有盾。</summary>
     [JsonPropertyName("defaultShield")] public bool DefaultShield { get; init; }
 
     [JsonPropertyName("companions")] public Dictionary<string, WardrobeCompanion>? Companions { get; init; }
@@ -121,7 +121,7 @@ public sealed class WardrobeCatalog
     [JsonPropertyName("stances")] public Dictionary<string, Dictionary<string, string>> Stances { get; init; } = [];
 }
 
-/// <summary>图集文件（原版 <c>textures[]</c>）。</summary>
+/// <summary>图集文件：键与相对路径。</summary>
 public sealed class WardrobeTexture
 {
     [JsonPropertyName("key")] public string Key { get; init; } = string.Empty;
@@ -130,8 +130,8 @@ public sealed class WardrobeTexture
 }
 
 /// <summary>
-/// 带四向片段的普攻规则（原版 <c>dualWieldAttacks</c>／<c>frenzyAttacks</c> 的
-/// <c>BasicAttackDefinition &amp; {clips}</c> 交集类型）。普通普攻的片段名是写死的四向。
+/// 带四向片段的普攻规则：在普攻定义之外再给一组「动作名 → 片段」。
+/// 普通普攻的片段名是写死的四向，所以只有双持与狂气这两套规则需要额外指定。
 /// </summary>
 public sealed class WardrobeAttack : BasicAttackDefinition
 {
@@ -139,7 +139,7 @@ public sealed class WardrobeAttack : BasicAttackDefinition
 }
 
 /// <summary>
-/// 换装配方的产物（原版 <c>costumeRecipe</c> 的返回值）。战斗侧只用后半段的攻击配方，
+/// 换装的产物：变体表、姿态表、动作覆盖，加上这组武器的普攻配方。战斗侧只用后半段，
 /// 外观侧用前面的变体与姿态——两边读的是同一份目录，所以保持同一个函数。
 /// </summary>
 public sealed class CostumeRecipe
@@ -161,7 +161,7 @@ public sealed class CostumeRecipe
 }
 
 /// <summary>
-/// 换装规则的纯函数部分（对照原版整文件）。
+/// 换装规则的纯函数部分：从目录与当前装备算出变体、姿态与普攻配方。
 /// </summary>
 public static class WardrobeRules
 {
@@ -169,7 +169,7 @@ public static class WardrobeRules
 
     public static string PoseFile(string id) => $"content/{PoseRelativeFile(id)}";
 
-    /// <summary>只认真实副手物品的盾牌类别；<c>defaultShield</c> 表示这名角色的原始外观本身带盾。</summary>
+    /// <summary>只认真实副手物品的盾牌类别；没装备副手时才看「原始外观本身带盾」这一项。</summary>
     public static bool HasOffhandShield(ItemCatalog items,
         IReadOnlyDictionary<string, string> equipment, bool defaultShield = false)
     {
@@ -180,7 +180,7 @@ public static class WardrobeRules
 
     /// <summary>
     /// 按当前装备算一套外观与攻击配方。缺装备外观或这组武器没有姿态时直接抛错——
-    /// 原版同样把这两条当内容错误，而不是悄悄退回默认值。
+    /// 这两条都当内容错误处理，而不是悄悄退回默认值。
     /// </summary>
     public static CostumeRecipe CostumeRecipe(WardrobeCatalog catalog, ItemCatalog items,
         IReadOnlyDictionary<string, string> equipment, string? classId = null, string? appearanceId = null)

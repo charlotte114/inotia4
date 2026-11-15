@@ -2,7 +2,8 @@ using System.Text.Json.Serialization;
 
 namespace Inotia4.Domain.Content;
 
-/// <summary>状态 HUD 皮肤（原版 <c>status-hud.json</c> → <c>StatusHudSkin</c>）。</summary>
+/// <summary>状态 HUD 的皮肤表：读 <c>public/content/status-hud.json</c>，
+/// 世界内状态面板、头顶双条、顶部目标窗都从这里取图与坐标。</summary>
 public sealed class StatusHudSkin
 {
     [JsonPropertyName("assets")] public Dictionary<string, string> Assets { get; init; } = new();
@@ -14,16 +15,17 @@ public sealed class StatusHudSkin
     /// <summary>顶部正中那块目标窗：怪物名 + 一条血槽。</summary>
     [JsonPropertyName("target")] public StatusTargetSkin Target { get; init; } = new();
 
-    /// <summary>人物头顶的双条（原版 <c>OverheadStatus</c> 用的那一小段皮肤）。</summary>
+    /// <summary>人物头顶的双条（血槽与蓝槽）：世界里的佣兵与敌人头上挂的那一小段皮肤。</summary>
     [JsonPropertyName("overhead")] public StatusOverheadSkin Overhead { get; init; } = new();
 
-    /// <summary>面板左下角那一排状态图标（原版 <c>buffIcons</c>）：边长、间距与 id→贴图表。</summary>
+    /// <summary>面板左下角那一排状态图标：边长、间距与 id→贴图表。</summary>
     [JsonPropertyName("buffIcons")] public StatusBuffIconSkin BuffIcons { get; init; } = new();
 
     /// <summary>目标名按「等级差」取色，从大到小第一条命中的生效。</summary>
     [JsonPropertyName("levelColors")] public StatusLevelColorSkin[] LevelColors { get; init; } = [];
 
-    /// <summary>低等级名色（原版字段；实际取色回退到白色，见 <c>StatusTargetRules.NameColor</c>）。</summary>
+    /// <summary>最低等级的怪名颜色字段：内容里有这一项，但取色时会回退到白色，
+    /// 见 <see cref="StatusTargetRules.NameColor"/>。</summary>
     [JsonPropertyName("lowestLevelColor")] public string LowestLevelColor { get; init; } = "#ffffff";
 }
 
@@ -64,7 +66,7 @@ public class StatusPanelSkin
 
     [JsonPropertyName("height")] public float Height { get; init; }
 
-    /// <summary>图幅四周的透明留白（右缘对齐以可见边框为准，原版 layout() 的 inset）。</summary>
+    /// <summary>图幅四周的透明留白：图里画的边框比文件尺寸小一圈，右缘对齐要按可见边框算，不看图片边缘。</summary>
     [JsonPropertyName("inset")] public StatusInsetSkin Inset { get; init; } = new();
 
     [JsonPropertyName("portrait")] public StatusRectSkin Portrait { get; init; } = new();
@@ -105,7 +107,7 @@ public class StatusRectSkin
 }
 
 /// <summary>
-/// 头顶双条（原版 <c>OverheadStatus</c>）：<c>frame</c> 是底框、<c>leader</c> 是队长标记，
+/// 头顶双条（血槽与蓝槽）：<c>frame</c> 是底框、<c>leader</c> 是队长标记，
 /// <c>health</c>/<c>mana</c> 是两条纯色进度条。坐标都相对人物头顶锚点，
 /// 所以整块可以直接挂成角色节点的子节点，跟着人物走、跟着镜头缩放。
 /// </summary>

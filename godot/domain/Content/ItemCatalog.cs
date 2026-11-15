@@ -5,8 +5,7 @@ using System.Text.Json.Serialization;
 namespace Inotia4.Domain.Content;
 
 /// <summary>
-/// 物品表，对应 <c>public/content/items.json</c>，与原版的 
-/// <c>ItemCatalog</c> 同形。
+/// 物品表：读 <c>public/content/items.json</c>，键是物品 id。
 ///
 /// 字段按「背包事务要用」的范围解析：装备槽位与职业限制、堆叠与丢弃、用途与奖励、
 /// 初始装备与初始随身物品、快捷栏默认物品、职业技能、配方。图标与图鉴文本留给界面层。
@@ -64,7 +63,7 @@ public sealed class ItemDefinition
 {
     [JsonPropertyName("name")] public string Name { get; init; } = string.Empty;
 
-    /// <summary>落在地面上的小图与锚点（原版 <c>groundSprite</c>）。</summary>
+    /// <summary>落在地面上的小图与锚点。</summary>
     [JsonPropertyName("groundSprite")] public GroundItemSprite? GroundSprite { get; init; }
 
     /// <summary>物品种类，例如 <c>longsword</c> / <c>shield</c> / <c>consumable</c>。
@@ -80,7 +79,7 @@ public sealed class ItemDefinition
     /// <summary>佩戴等级要求。</summary>
     [JsonPropertyName("level")] public int Level { get; init; } = 1;
 
-    /// <summary>是否可堆叠。缺省按可堆叠处理，与原版 <c>stackable ?? true</c> 同口径。</summary>
+    /// <summary>是否可堆叠。缺省按可堆叠处理。</summary>
     [JsonPropertyName("stackable")] public bool Stackable { get; init; } = true;
 
     [JsonPropertyName("discardable")] public bool Discardable { get; init; }
@@ -96,7 +95,7 @@ public sealed class ItemDefinition
     /// <summary>能否登记到快捷栏。</summary>
     [JsonPropertyName("shortcut")] public bool Shortcut { get; init; }
 
-    /// <summary>原版固定金币价；装备的价值由掷出的数值决定，这个字段只是底价。</summary>
+    /// <summary>固定金币价；装备的价值由掷出的数值决定，这个字段只是底价。</summary>
     [JsonPropertyName("basePrice")] public int BasePrice { get; init; }
 
     [JsonPropertyName("storeListed")] public bool StoreListed { get; init; }
@@ -146,19 +145,19 @@ public sealed class EquipmentSlotDefinition
     [JsonPropertyName("description")] public EquipmentDescription? Description { get; init; }
 
     /// <summary>
-    /// 这件装备能否给该职业穿。原版 <c>rule.classes.includes(classId)</c> 没有「空表全员」的
-    /// 例外——<c>classes</c> 为空就是谁都不能穿（原版内容也不存在这种装备）。
+    /// 这件装备能否给该职业穿。<c>classes</c> 为空就是谁都不能穿，没有「空表全员」的
+    /// 例外（正式内容里也不存在这种装备）。
     /// </summary>
     public bool Allows(string classId) => Classes.Length > 0 && System.Array.IndexOf(Classes, classId) >= 0;
 }
 
 /// <summary>
 /// 装备在说明面板里的附加信息，对应 <c>items.json</c> 的 <c>equipment.description</c>。
-/// 三样都可选：不给就按 <see cref="ShowEnhancementUses"/> 的默认口径判。
+/// 三样都可选：不给就按 <see cref="Inotia4.Domain.Ui.ItemDetailLines"/> 的默认口径判。
 /// </summary>
 public sealed class EquipmentDescription
 {
-    /// <summary>是否显示「强化耐久度」。缺省时武器与防具必显示，见 <c>ItemDescriptionLines</c>。</summary>
+    /// <summary>是否显示「强化耐久度」。缺省时武器与防具必显示，见 <see cref="Inotia4.Domain.Ui.ItemDetailLines"/>。</summary>
     [JsonPropertyName("showEnhancementUses")] public bool? ShowEnhancementUses { get; init; }
 
     /// <summary>攻速一行，内容里已经是整句（例如「攻击速度 快」）。</summary>
@@ -176,7 +175,7 @@ public sealed class ItemReward
     [JsonPropertyName("quantity")] public int Quantity { get; init; }
 }
 
-/// <summary>一次性回复。原版 <c>ITEMRECOVERBASE</c> 的 bit3 把两种算法分开。</summary>
+/// <summary>一次性回复。回复量按点数或按百分比算，两种算法二选一。</summary>
 public sealed class ItemRecovery
 {
     /// <summary><c>amount</c> 或 <c>rate</c>。</summary>
@@ -203,7 +202,7 @@ public sealed class ItemRegeneration
     [JsonPropertyName("manaRecoveryPerPulse")] public int ManaRecoveryPerPulse { get; init; }
 }
 
-/// <summary>物品用途，对应原版的 <c>ItemUse</c>。</summary>
+/// <summary>物品用途。</summary>
 public sealed class ItemUse
 {
     /// <summary>十六种之一，见 <see cref="ItemUseRules.Kinds"/>。</summary>
@@ -247,7 +246,7 @@ public sealed class RecipeDefinition
     [JsonPropertyName("materials")] public ItemReward[] Materials { get; init; } = [];
 }
 
-/// <summary>地面小图：贴图路径、原生尺寸与绘制锚点（原版 <c>GroundItemSprite</c>）。</summary>
+/// <summary>地面小图：贴图路径、原生尺寸与绘制锚点。</summary>
 public sealed class GroundItemSprite
 {
     [JsonPropertyName("file")] public string File { get; init; } = string.Empty;

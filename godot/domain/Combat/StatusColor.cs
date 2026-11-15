@@ -1,9 +1,9 @@
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 增益着色与受击闪白的颜色规则（对应原版）。
+/// 增益着色与受击闪白的颜色规则。
 ///
-/// 原版用 颜色矩阵滤镜给人物图层染色：矩阵是 4×5 行主序，
+/// 给人物图层染色用的是颜色矩阵滤镜：矩阵是 4×5 行主序，
 /// 每行五个数依次是「红／绿／蓝三个通道的系数、alpha 系数、偏移」。
 /// 第 0 行决定输出的红、第 1 行绿、第 2 行蓝，第 3 行是 alpha（恒等）。
 /// </summary>
@@ -12,8 +12,8 @@ public static class StatusColorRules
     /// <summary>
     /// 按逻辑帧取当前颜色并展开成颜色矩阵。
     ///
-    /// <paramref name="logicalFrame"/> 决定用第几项颜色（原版按帧循环）；
-    /// <paramref name="hitFlash"/> 是受击闪白（原版 <c>GRP_SetGamma(50)</c> 再叠着色）；
+    /// <paramref name="logicalFrame"/> 决定用第几项颜色（增益色按帧轮播）；
+    /// <paramref name="hitFlash"/> 是受击闪白：先把亮度抬一档（原版 GRP_SetGamma(50)）再叠着色；
     /// <paramref name="blackBackdrop"/> 表示这一层是叠加／滤色混合——那两种混合以黑色为单位元，
     /// 矩阵必须保持 0 → 0，否则整块黑色背景会被抬成灰白色。
     /// </summary>

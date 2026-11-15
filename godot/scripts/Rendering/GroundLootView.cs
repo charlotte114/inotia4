@@ -9,14 +9,13 @@ namespace Inotia4.Rendering;
 
 /// <summary>
 /// 地面掉落视图：每件掉落一张地面小图（金币是专门的图），随存档的掉落库差量重建。
-/// 对应原版的 <c>GroundLootView</c>。
 ///
 /// 飞行中的掉落（魔力宝石被打出来那段）播 <c>pickup.hitDrop</c> 的方向片段，
 /// 按已飞时长对到起始帧；特效由场景层的 <see cref="EffectSprite"/> 建，视图只管差量增删。
 /// </summary>
 public partial class GroundLootView : Node2D
 {
-    /// <summary>金币的地面小图（原版 <c>MONEY_SPRITE</c>）。</summary>
+    /// <summary>金币的地面小图：金钱没有物品定义，贴图与锚点在这里写死。</summary>
     private static readonly GroundItemSprite MoneySprite = new()
     {
         File = "assets/ui/items/money-ground.png",
@@ -71,14 +70,14 @@ public partial class GroundLootView : Node2D
 
         foreach (var drop in drops)
         {
-            // 形态没变（都在飞或都落地）的保持不动；换了形态就先销毁再重画（原版同口径）。
+            // 形态没变（都在飞或都落地）的保持不动；换了形态就先销毁再重画。
             var old = _visuals.GetValueOrDefault(drop.Id);
             if (old is not null && _flying.Contains(drop.Id) == (drop.Flight is not null)) continue;
             old?.QueueFree();
             _visuals.Remove(drop.Id);
             _flying.Remove(drop.Id);
 
-            // 飞行中：播拾取打击片段（原版 createFlight），按已飞时长对起始帧。
+            // 飞行中：播拾取打击片段，按已飞时长对起始帧。
             if (drop.Flight is { } flight && drop.Reward is Drops.DropReward.ItemDrop flyingItem &&
                 _items.Items.GetValueOrDefault(flyingItem.Item)?.Pickup.AsManaPickup() is { } pickup &&
                 flight.Direction >= 0 && flight.Direction < pickup.HitDrop.Directions.Count)
@@ -102,7 +101,7 @@ public partial class GroundLootView : Node2D
             if (sprite is null) continue;
             if (_texture(sprite.File) is not { } source) continue;
 
-            // 原版 setDisplayOrigin(anchorX, anchorY)：锚点是贴图内的像素坐标。
+            // 锚点是贴图内的像素坐标：往左上挪这么多，落点才落在图上那个位置。
             var visual = new Sprite2D
             {
                 Name = drop.Id,
@@ -119,7 +118,7 @@ public partial class GroundLootView : Node2D
         }
     }
 
-    /// <summary>接管期间冻结飞行动画（原版 <c>setPaused</c>）：落地小图不受影响。</summary>
+    /// <summary>接管期间冻结飞行动画：落地小图不受影响。</summary>
     public void SetPaused(bool paused)
     {
         foreach (var (id, visual) in _visuals)

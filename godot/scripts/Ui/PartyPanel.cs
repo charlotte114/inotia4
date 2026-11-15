@@ -8,11 +8,11 @@ using Inotia4.Domain.Party;
 namespace Inotia4.Ui;
 
 /// <summary>
-/// 队伍页要用的外部依赖。原版 <c>PartyPanel</c> 从 <c>StoryUIContext</c> 拿这一大串：
+/// 队伍页要用的外部依赖，一次给齐：
 /// 名册、世界目录（人名与立绘）、两张职业表（人物能力走 storyClasses、技能目录走 battleCatalog）、
 /// 主角的技能配置、菜单素材表与纹理回调。
-/// <see cref="Inspect"/> 对应原版 <c>(id, page) =&gt; this.selectMember(id, page)</c>：
-/// 「更换装备」「技能与自动战斗设置」两个按钮跳到背包／技能页。
+/// <see cref="Inspect"/> 是「跳到另一页看这个人」的出口：
+/// 「更换装备」「技能与自动战斗设置」两个按钮按下时带着成员 id 与目标页名调它。
 /// </summary>
 public sealed record PartyPanelContext(
     PartyRoster Party,
@@ -31,14 +31,14 @@ public sealed record PartyPanelContext(
 }
 
 /// <summary>
-/// 队伍页。逐条照搬：
+/// 队伍页的版面：
 /// 左侧是主角与剧情伙伴的固定列（52×65 一格）与两页九宫格佣兵名册（127×114 一格），
 /// 右侧 409 宽的详情栏带人物能力／装备／技能目录三个页签；佣兵另有「移出队伍／加入队伍／放逐」
 /// 三枚按钮与放逐确认、技能详情、佣兵团技能三种弹层。
 ///
-/// 版面数值（页切换钮、格距、按钮落点）与原版逐像素一致；画在 960×431 的内容块上。
-/// 原版靠鸭子类型把主角角色卡与伙伴当同一类成员读（都有 level／panel／player），
-/// 这里用 <see cref="MemberView"/> 把两边各取一次。
+/// 版面数值（页切换钮、格距、按钮落点）按原版逐像素对齐，画在 960×431 的内容块上。
+/// 主角角色卡与伙伴的面板字段同名（都有等级、面板、生命魔法投影），
+/// 这里用 <see cref="MemberView"/> 把两边各取一次拼齐。
 /// </summary>
 public partial class PartyPanel : Control
 {
@@ -52,16 +52,16 @@ public partial class PartyPanel : Control
 
     private static readonly Color Gold = new("#f3deb0");
 
-    /// <summary>错误与「阵亡」提示的淡红色（原版 #e6a191）。</summary>
+    /// <summary>错误与「阵亡」提示的淡红色（原版取色 #e6a191）。</summary>
     private static readonly Color ErrorText = new("#e6a191");
 
-    /// <summary>选中队员列那一格的高亮（原版 0xffda88）。</summary>
+    /// <summary>选中队员列那一格的高亮（原版取色 0xffda88）。</summary>
     private static readonly Color Selection = new("ffda88");
 
-    /// <summary>详情栏确认弹层的底色（原版 frame 的 0x15100b、96%）。</summary>
+    /// <summary>详情栏确认弹层的底色（原版取色 0x15100b，不透明度 96%）。</summary>
     private static readonly Color ModalBack = new(0x15 / 255f, 0x10 / 255f, 0x0b / 255f, .96f);
 
-    /// <summary>详情页签的三档（原版 <c>DetailTab</c>）。</summary>
+    /// <summary>详情页签的三档：人物能力、装备、技能目录。</summary>
     private static readonly string[] Tabs = ["info", "equipment", "skills"];
 
     /// <summary>一位成员在页面上要读的那几样。主角与伙伴的面板字段同名，这里各取一次拼齐。</summary>
@@ -74,7 +74,7 @@ public partial class PartyPanel : Control
         string ActorId,
         CompanionMember? Companion);
 
-    /// <summary>弹层（原版 <c>PartyModal</c>：放逐确认／技能详情／佣兵团技能）。</summary>
+    /// <summary>弹层：放逐确认／技能详情／佣兵团技能三种，同一时刻只开一个。</summary>
     private sealed class PartyModal
     {
         public string Kind = string.Empty;
@@ -89,25 +89,25 @@ public partial class PartyPanel : Control
     private Control _canvas = null!;
     private Control _content = null!;
 
-    /// <summary>整屏 65% 黑遮罩（原版的 backdrop，菜单开着时一律显示）。</summary>
+    /// <summary>整屏 65% 黑遮罩（菜单开着时一律显示）。</summary>
     /// <summary>顶部页签栏，单独一层便于每次重画清掉。</summary>
     private Control _tabs = null!;
 
     private Control? _modal;
 
-    /// <summary>佣兵名册的两页（原版 <c>this.page</c>，0／1）。</summary>
+    /// <summary>佣兵名册的两页（0／1）：一页九格，翻页只换读取的名册区间。</summary>
     private int _page;
 
     private string? _selected;
 
-    /// <summary>详情栏当前页签（原版 <c>this.tab</c>）。</summary>
+    /// <summary>详情栏当前页签。</summary>
     private string _tab = "info";
 
     private PartyModal? _modalState;
 
     private string _error = string.Empty;
 
-    /// <summary>技能目录滚动区的偏移，重绘后恢复（原版 <c>skillsOffset</c>）。</summary>
+    /// <summary>技能目录滚动区的偏移，重绘后恢复（每次重绘都会重建节点，滚动位置得自己记）。</summary>
     private int _gridScroll;
 
     public override void _Ready()
@@ -156,7 +156,7 @@ public partial class PartyPanel : Control
 
     public bool IsOpen => Visible;
 
-    /// <summary>本页在菜单里的页名（原版 <c>this.page==='party'</c>）。</summary>
+    /// <summary>本页在菜单里的页名，切页与页签栏按它对齐。</summary>
     public const string Page = "party";
 
     public void Open(PartyPanelContext context)
@@ -173,7 +173,7 @@ public partial class PartyPanel : Control
         _modalState = null;
     }
 
-    /// <summary>Esc 的次序照原版：弹层开着先关它（等于「取消」），没有弹层时由场景关页。</summary>
+    /// <summary>Esc 的处理次序：弹层开着先关弹层（等于「取消」并吃掉这次按键），没有弹层时交回场景关页。</summary>
     public bool Escape()
     {
         if (_modalState is null) return false;
@@ -182,7 +182,7 @@ public partial class PartyPanel : Control
         return true;
     }
 
-    /// <summary>选中一位成员：名册里的自动翻到所在页（原版 <c>select(id)</c>）。招募成功后背包页会调它。</summary>
+    /// <summary>选中一位成员：名册里的顺手翻到它所在的页，其他状态（错误提示、滚动、弹层）一律清空。招募成功后背包页会调它。</summary>
     public void Select(string id)
     {
         if (_context is null) return;
@@ -208,7 +208,7 @@ public partial class PartyPanel : Control
 
         var snapshot = context.Party.Snapshot();
 
-        // 主角与剧情伙伴不占佣兵名册的格子，单独排在左列（原版 story 数组）。
+        // 主角与剧情伙伴不占佣兵名册的格子，单独排在左列。
         var story = new List<string> { "player" };
         foreach (var member in snapshot.Members)
             if (member.Source == "story") story.Add(member.Id);
@@ -271,7 +271,7 @@ public partial class PartyPanel : Control
         }
     }
 
-    /// <summary>2 像素的描边框（原版 <c>setStrokeStyle(2, 0xffda88)</c>）：四条细色条。</summary>
+    /// <summary>2 像素的描边框：四条细色条拼出一个空心矩形。</summary>
     private static void DrawStroke(Control parent, float width, float height, float thick, Color color)
     {
         PanelGfx.Fill(0f, 0f, width, thick, color, parent);
@@ -324,9 +324,9 @@ public partial class PartyPanel : Control
         var id = _selected;
         var member = id is null ? null : MemberOf(id);
 
-        // 原版佣兵页只调 UI_DrawBorderRect 不铺底：面板里露出的是遮罩下的世界画面。
+        // 佣兵页只画边框不铺底（UI_DrawBorderRect）：面板里露出的是遮罩下的世界画面。
         PanelGfx.Border(context.Texture, context.Asset, 482f, 0f, 409f, 431f, _content);
-        // 压暗的圆角带（原版画在 (x+34, y+136, 341, 101)、强度 50）。
+        // 压暗的圆角带，画在 (x+34, y+136, 341, 101)、强度 50。
         PanelGfx.RoundBand(context.Texture, context.Asset, 516f, 136f, 341f, 101f, 50, _content);
 
         for (var index = 0; index < Tabs.Length; index += 1)
@@ -393,9 +393,8 @@ public partial class PartyPanel : Control
     }
 
     /// <summary>
-    /// 「加入」「踢出」「放逐」三枚按钮：底图 225×78 压在 197×52 的命中区上（原版 menuButton）。
-    /// 底图本身已经把字印在图上（原版对应 <c>v.button('', …, {bare:true})</c>，bare 不画文字），
-    /// 所以这里只贴图、不再叠标签——叠上去会和图上原有的字压成两层。
+    /// 「加入」「踢出」「放逐」三枚按钮：底图 225×78 压在 197×52 的命中区上。
+    /// 底图本身已经把字印在图上，所以这里只贴图、不再叠标签——叠上去会和图上原有的字压成两层。
     /// </summary>
     private void MenuButton(PartyPanelContext context, string image, float x,
         Action action, bool disabled)
@@ -429,7 +428,7 @@ public partial class PartyPanel : Control
         DrawGauges(context, member.Player);
     }
 
-    /// <summary>生命／魔法／经验三条槽（原版 renderInfo 里的三行）。</summary>
+    /// <summary>生命／魔法／经验三条槽：标签在左、槽图居中、百分比右对齐。</summary>
     private void DrawGauges(PartyPanelContext context, PlayerVitals resources)
     {
         var labels = context.Panels.Character.Labels;
@@ -456,7 +455,7 @@ public partial class PartyPanel : Control
             var width = 223f * ratio;
             if (width > 0f)
             {
-                // 原版 setCrop 只露左边 ratio 那一截；这里用裁剪容器得到同样的效果。
+                // 槽图整张贴进去，只露左边 ratio 那一截；这里用裁剪容器得到同样的效果。
                 var clip = new Control
                 {
                     Position = new Vector2(575f, y + 12f),
@@ -480,7 +479,7 @@ public partial class PartyPanel : Control
         var bag = context.Party.Bag;
         var equipment = bag.EquipmentFor(id);
 
-        // 原版这里先试 3 倍的待机动画预览（createCharacter），纹理没就绪时退回立绘；
+        // 这里本该先试 3 倍的待机动画预览，纹理没就绪时退回立绘；
         // Godot 版还没有角色动画预览，直接画立绘（见 PORTING.md 差异节）。
         PanelGfx.Image(context.Texture, PortraitOf(id), 623f, 124f, 127f, 114f, _content);
 
@@ -518,7 +517,7 @@ public partial class PartyPanel : Control
 
         var scroll = NewScroll("Skills", 503f, 18f, 374f, 342f, _content);
 
-        // 内容高：原版 scroll.setHeight(554)。
+        // 内容高定死 554：技能格按行排下去，行数固定时足够放下，不必每帧重量。
         var content = new Control
         {
             CustomMinimumSize = new Vector2(374f, 554f),
@@ -570,7 +569,7 @@ public partial class PartyPanel : Control
             }
         }
 
-        // 佣兵才有佣兵团技能：两枚格子排在第三列下方（原版画在滚动内容里）。
+        // 佣兵才有佣兵团技能：两枚格子排在第三列下方，跟着技能目录一起滚。
         if (companion is { Source: "mercenary" })
         {
             PanelGfx.Centered("佣兵团", 309f - 80f, 0f, 160f, 17, Gold, content);
@@ -616,7 +615,7 @@ public partial class PartyPanel : Control
             return;
         }
 
-        // 弹层 718×415 居中（原版 placeModal(718,415)）。
+        // 弹层 718×415 居中。
         var host = NewModal(718f, 415f);
 
         // 弹层开着时整页按钮不该还能点。
@@ -687,7 +686,7 @@ public partial class PartyPanel : Control
 
         var scroll = NewScroll("GroupSkill", 35f, 124f, 648f, 197f, host);
 
-        // 原版 setHeight(effect.y + effect.height)：说明行画在描述行下面 18 像素处。
+        // 说明行接在描述行下面：内容高按「描述高 + 18 像素间隔 + 说明高」算。
         var content = new Control { MouseFilter = MouseFilterEnum.Ignore };
         scroll.AddChild(content);
         var description = WrappedText(skill.Description, 0f, 0f, 632f, 22, Gold, content);
@@ -702,7 +701,7 @@ public partial class PartyPanel : Control
     private void DrawSkillModal(PartyPanelContext context, PartyModal modal, Control host)
     {
         var member = MemberOf(modal.Id)!;
-        // 成员读成长档（companion: true）；主角读本体（原版 memberSkillGrowth(id)）。
+        // 成员读成长档（带伙伴成长块）；主角读本体。
         var skill = context.Catalog.SkillForGrowth(modal.Skill, modal.Id != "player");
         var configuration = modal.Id == "player" ? context.PlayerSkills : member.Companion!.Skills;
         var level = configuration.Draft(context.Catalog, member.ClassId).LevelOf(skill.Id);
@@ -719,7 +718,7 @@ public partial class PartyPanel : Control
 
         var scroll = NewScroll("SkillDetail", 35f, 124f, 648f, 197f, host);
 
-        // 行序照原版：描述一行；已习得时按等级列出详情（原版 skillDetailEntries）。
+        // 行序：先描述一行；已习得时按当前等级列出这一档的逐条详情。
         var rows = new List<(string Text, int Size, int Gap)> { (skill.Description, 22, 15) };
         if (level > 0 && level <= skill.Ranks.Count)
             foreach (var entry in SkillDisplay.Entries(skill, skill.Ranks[level - 1]))
@@ -751,7 +750,7 @@ public partial class PartyPanel : Control
 
     // ── 小工具 ────────────────────────────────────────────────────────────
 
-    /// <summary>可滚动的区域（原版 <c>v.scroll</c>）：裁剪、无横滚、滚动条隐形。</summary>
+    /// <summary>可滚动的区域：裁剪、无横滚、滚动条隐形。</summary>
     private static ScrollContainer NewScroll(string name, float x, float y, float width, float height,
         Control parent)
     {
@@ -779,7 +778,7 @@ public partial class PartyPanel : Control
         bar.AddThemeStyleboxOverride("grabber_pressed", PanelGfx.EmptyStyle());
     }
 
-    /// <summary>限宽换行的正文行（原版 <c>v.text(value,x,y,width,...)</c> 带宽度时的行为）。</summary>
+    /// <summary>限宽换行的正文行：给宽度就按词换行，高度随内容长。</summary>
     private static Label WrappedText(string value, float x, float y, float width, int size,
         Color color, Control parent)
     {
@@ -798,7 +797,7 @@ public partial class PartyPanel : Control
     }
 
     /// <summary>
-    /// 成员对象：<c>player</c> 是主角角色卡，其余查名册（原版 <c>member(id)</c>）。
+    /// 成员对象：<c>player</c> 是主角角色卡，其余查名册。
     /// 两边读的面板字段同名，这里各自取一次拼成 <see cref="MemberView"/>。
     /// </summary>
     private MemberView? MemberOf(string id)
@@ -818,7 +817,7 @@ public partial class PartyPanel : Control
                 member.Source, member.Definition.Actor, member);
     }
 
-    /// <summary>成员名：主角用开局 actor 的名字，佣兵用定义名（原版 <c>name(id)</c>）。</summary>
+    /// <summary>成员名：主角用开局 actor 的名字，佣兵用定义名。</summary>
     private string NameOf(string id)
     {
         if (_context is not { } context) return id;
@@ -828,7 +827,7 @@ public partial class PartyPanel : Control
     }
 
     /// <summary>
-    /// 头像的取法（原版 <c>portrait(id)</c>）：佣兵用职业图；
+    /// 头像的取法：佣兵用职业图；
     /// 主角与剧情伙伴用人物立绘的小图，立绘缺失退回职业图。
     /// </summary>
     private string? PortraitOf(string id)

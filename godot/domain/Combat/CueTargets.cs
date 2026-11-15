@@ -3,13 +3,12 @@ using Inotia4.Domain.World;
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 技能触发项（cue）的选人：从 的 <c>resolveCueTargets</c>
-/// 与 <c>resolveTargetArea</c> 逐条搬过来。原版把这两个函数放在控制器文件里，
-/// 这里单独成文件，方便判断「选人」这一层不依赖控制器状态。
+/// 技能触发项（cue）的选人：按触发项写的目标类型，从场上角色里挑出实际受影响的那些人。
+/// 这一层只读施法者、当前目标与候选表，不碰控制器状态，所以单独成文件。
 /// </summary>
 public static class CueTargets
 {
-    /// <summary>范围选点结果：收集到的目标与被就地改写成的选中目标。</summary>
+    /// <summary>范围选点结果：范围内收集到的目标，以及被就地定为落点的那个选中目标。</summary>
     public readonly record struct AreaSelection(List<Combatant> Targets, string? SelectedTargetId);
 
     /// <summary>当前目标即使在候选查询之外也仍然可用。</summary>
@@ -50,7 +49,7 @@ public static class CueTargets
         Func<string, int?>? healScore = null,
         IReadOnlyList<HealSlot>? healCandidates = null)
     {
-        // 射程加成按原版距离单位给，一个单位 8 像素；只放宽搜索范围，不改变已选定的目标。
+        // 射程加成按距离单位给，一个单位 8 像素；只放宽搜索范围，不改变已选定的目标。
         if (rangeBonusUnits > 0) targetRangePx += rangeBonusUnits * 8;
 
         var slots = partySlots ?? [];
@@ -64,7 +63,7 @@ public static class CueTargets
             return PartyBuffTargets.Resolve(caster, slots, (int)MathF.Floor(targetRangePx / 8))
                 .Where(actor => actor.Id != caster.Id).ToList();
 
-        // 治疗只落一个人：按原版评分取最低，取不到就落回施法者自己。
+        // 治疗只落一个人：按评分取最低的一位，候选表为空就落回施法者自己。
         if (target == "ally-heal")
         {
             var pool = healCandidates ?? BuildHealSlots(slots, healScore);

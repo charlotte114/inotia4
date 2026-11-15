@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 攻击附率执行器（原版，整文件）。
+/// 攻击附率执行器。
 ///
 /// 六个阶段按固定次序掷骰：风击（眩晕）→ 火附（溅射）→ 冰击（减速）→
 /// 圣击（破防）→ 暗击（重击）→ 毒击（中毒）。骰子按次序消耗，挪一步后面的判定
@@ -45,7 +45,7 @@ public sealed class AttackProcExecutor
 
         void ApplyBuff(string key);
 
-        /// <summary>先收齐全部目标再返回数量，拒绝伤害的目标也算（原版同口径）。</summary>
+        /// <summary>先收齐全部目标再返回数量，拒绝伤害的目标也算。</summary>
         int FireSplash(int amount);
 
         Func<double>? Random { get; }
@@ -82,7 +82,7 @@ public sealed class AttackProcExecutor
                     var count = port.FireSplash((int)Math.Truncate((double)normalDamage * stage.DamageRate / 1000));
                     if (count is < 0 or > 16)
                         throw new ArgumentOutOfRangeException(nameof(port), "火附溅射目标数必须在 0 到 16 之间");
-                    // 收集到的数量决定下一段；空溅射会重试火附（原版同口径）。
+                    // 收集到的数量决定下一段；空溅射会重试火附。
                     index = count + 1;
                 }
                 else

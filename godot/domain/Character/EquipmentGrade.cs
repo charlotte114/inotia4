@@ -6,9 +6,8 @@ using Inotia4.Domain.Content;
 namespace Inotia4.Domain.Character;
 
 /// <summary>
-/// 稀有度档位与品级抽样。原版地面随机装备走 <c>GenerateGrade(0)</c>：先按稀有度权重选档，
-/// 再在该档的品级里按 <c>ITEMGRADEBASE</c> 的档内权重抽；两层权重都来自原版表。
-/// 对应原版。
+/// 稀有度档位与品级抽样。地面随机装备先按稀有度权重选档，
+/// 再在该档的品级里按档内权重抽；两层权重都取自游戏数据表。
 /// </summary>
 public sealed class GradeProfile
 {
@@ -58,7 +57,7 @@ public static class EquipmentGrade
     }
 
     /// <summary>
-    /// 按原版顺序抽稀有度与品级。返回 <c>null</c> 表示这件物品没有可用的品级档，
+    /// 按既定的先稀有度、再品级的顺序抽。返回 <c>null</c> 表示这件物品没有可用的品级档，
     /// 调用方回退到物品的 <c>defaultGrade</c>。
     /// </summary>
     public static RolledGrade? RollGrade(CharacterStatsCatalog stats, EquipmentNumbers equipment,
@@ -106,7 +105,7 @@ public static class EquipmentGrade
             variant.OptionCount, variant.SocketLimit);
     }
 
-    /// <summary>原版 <c>Math.floor(value * max)</c>；越界就拒绝，避免静默取到第 0 档。</summary>
+    /// <summary>按比例缩放后向下取整的抽样；越界就拒绝，避免静默取到第 0 档。</summary>
     private static int Draw(Func<double> random, int max)
     {
         var value = random();

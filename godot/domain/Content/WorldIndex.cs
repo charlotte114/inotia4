@@ -66,7 +66,7 @@ public sealed class StoryEffectEntry
     }
 }
 
-/// <summary>一层特效的绘制方式。对应原版 <c>EffectBlend</c>。</summary>
+/// <summary>一层特效的绘制方式：普通混合、加法、乘算等。</summary>
 public static class EffectBlends
 {
     public const string Normal = "normal";

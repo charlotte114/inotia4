@@ -7,27 +7,25 @@ using Inotia4.Domain.Audio;
 namespace Inotia4.Application;
 
 /// <summary>
-/// 音频播放层。对应原版的 <c>GameAudio</c>：
-/// 音乐与环境音各占一条循环轨，音效按需解码、播放后即弃；两条开关各自管一条轨。
+/// 音频播放层：音乐与环境音各占一条循环轨，音效按需解码、播放后即弃；两条开关各自管一条轨。
 ///
-/// 与原版（原版 SoundManager + 加载队列）的差别只在实现：
+/// 解码与播放上的几处取舍：
 /// <list type="bullet">
-/// <item>Godot 的 <c>AudioStreamMP3</c> 直接从磁盘读，没有「解码进缓存」这一步，
-///   所以原版那套 <c>cache.audio</c>／<c>retainedMusic</c>／<c>failedUntil</c> 缓存策略在这里没有对象，
+/// <item>Godot 的 <see cref="AudioStreamMP3"/> 直接从磁盘读，没有「解码进缓存」这一步，
+///   所以按路径缓存、暂留音乐、失败冷却这类播放策略在这里没有对象，
 ///   取而代之的是「每条音轨一个 <see cref="AudioStreamPlayer"/>」；</item>
-/// <item>原版的「加载完成再补播」在这里退化成「解码失败就不播」——磁盘读取是同步的，
+/// <item>没有「加载完成再补播」这一步：磁盘读取是同步的，解码失败就不播，
 ///   不存在等待窗口，补播队列因此没有必要；</item>
-/// <item>原版用 <c>queueMicrotask</c> 把同一轮的多次请求合成一批；Godot 侧没有加载器，
-///   这里直接同步解码，行为等价（同一个音效连点两次就是响两次，与原版一致）。</item>
+/// <item>同一轮的多次请求直接各自同步解码，不合并成一批（同一个音效连点两次就是响两次）。</item>
 /// </list>
 /// 路径一律相对 <c>public/</c>，与贴图走同一个 <see cref="ContentRoot"/>。
 /// </summary>
 public sealed class GameAudio
 {
-    /// <summary>原版 <c>effect()</c> 的固定音量。</summary>
+    /// <summary>一次性音效的固定音量。</summary>
     private const float EffectVolume = .75f;
 
-    /// <summary>原版 <c>applyLoop</c> 的音量：音乐 0.65、环境音 0.45。</summary>
+    /// <summary>循环轨的音量：音乐 0.65、环境音 0.45。</summary>
     private const float MusicVolume = .65f;
 
     private const float AmbienceVolume = .45f;
@@ -69,15 +67,15 @@ public sealed class GameAudio
 
     public AudioSettings Settings { get; }
 
-    /// <summary>当前 BGM 名；没有在放是 <c>null</c>。原版 <c>musicId</c>。</summary>
+    /// <summary>当前 BGM 名；没有在放是 <c>null</c>。</summary>
     public string? MusicId { get; private set; }
 
-    /// <summary>当前环境音名；没有在放是 <c>null</c>。原版 <c>ambienceId</c>。</summary>
+    /// <summary>当前环境音名；没有在放是 <c>null</c>。</summary>
     public string? AmbienceId { get; private set; }
 
     // ── 偏好 ───────────────────────────────────────────────────────────────
 
-    /// <summary>切换音乐／音效开关。原版改完立刻重算对应的那条循环轨。</summary>
+    /// <summary>切换音乐／音效开关。改完立刻重算对应的那条循环轨。</summary>
     public void SetEnabled(string channel, bool enabled)
     {
         if (!Settings.SetEnabled(channel, enabled)) return;
@@ -86,14 +84,14 @@ public sealed class GameAudio
 
     // ── 场景切换 ───────────────────────────────────────────────────────────
 
-    /// <summary>进菜单：放菜单音乐、停环境音。对应 <c>enterMenu</c>。</summary>
+    /// <summary>进菜单：放菜单音乐、停环境音。</summary>
     public void EnterMenu()
     {
         SetLoop("music", _catalog.MenuMusic);
         SetLoop("ambience", null);
     }
 
-    /// <summary>进剧情：两条循环轨都停（剧情自己会按剧本点音乐）。对应 <c>enterStory</c>。</summary>
+    /// <summary>进剧情：两条循环轨都停（剧情自己会按剧本点音乐）。</summary>
     public void EnterStory()
     {
         SetLoop("music", null);
@@ -101,8 +99,8 @@ public sealed class GameAudio
     }
 
     /// <summary>
-    /// 进地图。原版地图记录里两个字节都用 255 表示「不更换」，导出时变成 <c>null</c>，
-    /// 所以 <c>null</c> 只能表示保留、不能表示停止——这里照做。
+    /// 进地图。地图记录里的音乐与环境音各自可以缺省，缺省表示「这一项不更换」，
+    /// 所以 <c>null</c> 只能表示保留、不能表示停止。
     /// </summary>
     public void EnterMap(string mapId)
     {
@@ -113,10 +111,10 @@ public sealed class GameAudio
 
     // ── 剧情 ───────────────────────────────────────────────────────────────
 
-    /// <summary>剧情现场的音乐与环境音，存档往返用。对应 <c>captureStoryAudio</c>。</summary>
+    /// <summary>剧情现场的音乐与环境音，存档往返用。</summary>
     public (string? Music, string? Ambience) CaptureStoryAudio() => (MusicId, AmbienceId);
 
-    /// <summary>恢复剧情现场的音轨。名字不存在时抛错（原版也是抛）。</summary>
+    /// <summary>恢复剧情现场的音轨。名字不在目录里就抛错，免得到读档时才在别处表现出「没声」。</summary>
     public void RestoreStoryAudio(string? music, string? ambience)
     {
         if (music is not null && !_catalog.Music.ContainsKey(music))
@@ -128,7 +126,7 @@ public sealed class GameAudio
         SetLoop("ambience", ambience);
     }
 
-    /// <summary>剧情点播音乐；<c>null</c> 表示停。对应 <c>setStoryMusic</c>。</summary>
+    /// <summary>剧情点播音乐；<c>null</c> 表示停。名字不在音乐目录里就抛错。</summary>
     public void SetStoryMusic(string? sound)
     {
         if (sound is not null && !_catalog.Music.ContainsKey(sound))
@@ -136,7 +134,7 @@ public sealed class GameAudio
         SetLoop("music", sound);
     }
 
-    /// <summary>剧情收尾：两条循环轨归零并停掉全部音效。对应 <c>stopStoryAudio</c>。</summary>
+    /// <summary>剧情收尾：两条循环轨归零并停掉全部音效。</summary>
     public void StopStoryAudio()
     {
         RestoreStoryAudio(null, null);
@@ -147,7 +145,7 @@ public sealed class GameAudio
 
     /// <summary>
     /// 放一条音效。名字为空、不在目录里、或音效开关关着都静默跳过——
-    /// 原版 <c>effect()</c> 第一行就是这个判断。
+    /// 点了一个不存在的音效就当没点，不报错也不补一声。
     /// </summary>
     public void Effect(string? name)
     {
@@ -164,7 +162,7 @@ public sealed class GameAudio
         player.Play();
     }
 
-    /// <summary>界面音效，按原版的键名。对应 <c>ui(name)</c>。</summary>
+    /// <summary>界面音效，按音频目录里的界面键名取文件。</summary>
     public void Ui(string name)
     {
         // 自检用：记下最近一次界面音效的名字与累计次数（正常玩法不读它们）。
@@ -203,7 +201,7 @@ public sealed class GameAudio
     // ── 预加载 ─────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// 进战斗前把要用的音效解码好。原版是分批异步加载；这里同步解码并记进
+    /// 进战斗前把要用的音效解码好：同步解码并记进
     /// <see cref="_decoded"/>，第一次播放时不再有磁盘 IO。
     /// </summary>
     public void PrepareCombat(IEnumerable<string?> skillIds, IEnumerable<string?> actionSounds)
@@ -212,14 +210,14 @@ public sealed class GameAudio
             if (!string.IsNullOrEmpty(name) && _catalog.Effects.TryGetValue(name, out var path)) Decode(path);
     }
 
-    /// <summary>界面音效的预加载。对应 <c>prepareUi</c>。</summary>
+    /// <summary>界面音效的预加载。</summary>
     public void PrepareUi()
     {
         foreach (var name in AudioCueRules.PrepareUiNames(_catalog))
             if (!string.IsNullOrEmpty(name) && _catalog.Effects.TryGetValue(name, out var path)) Decode(path);
     }
 
-    /// <summary>剧情 <c>sound</c> 动作引用的音效。对应 <c>prepareStoryEffects</c>。</summary>
+    /// <summary>剧情 <c>sound</c> 动作引用的音效。</summary>
     public void PrepareStoryEffects(IEnumerable<string?> names)
     {
         foreach (var name in names)
@@ -228,7 +226,7 @@ public sealed class GameAudio
 
     // ── 循环轨 ─────────────────────────────────────────────────────────────
 
-    /// <summary>换一条循环轨。同一个 id 重复设置是空操作（原版 <c>setLoop</c> 首行）。</summary>
+    /// <summary>换一条循环轨。同一个 id 重复设置是空操作（先比 id，一样就直接返回）。</summary>
     private void SetLoop(string channel, string? id)
     {
         if (channel == "music")
@@ -246,8 +244,8 @@ public sealed class GameAudio
     }
 
     /// <summary>
-    /// 按当前 id 与开关重放这条轨。原版先停旧的、再按开关决定要不要装新的；
-    /// 开关关着时只停不装（音轨位置留在原地，重新打开会从头放，与原版一致）。
+    /// 按当前 id 与开关重放这条轨：先停旧轨并摘掉流，再按开关决定要不要装新的；
+    /// 开关关着时只停不装（重新打开会从头放）。
     /// </summary>
     private void ApplyLoop(string channel)
     {
@@ -279,7 +277,7 @@ public sealed class GameAudio
 
     /// <summary>
     /// 解码一个音频文件。<c>.mp3</c> 走 <see cref="AudioStreamMP3"/>，其余按 WAV 处理。
-    /// 解码结果按路径缓存——原版也有同样的缓存（原版的 audio cache）。
+    /// 解码结果按路径缓存：同一段素材只读一次盘，循环与非循环各留一份。
     /// </summary>
     private AudioStream? Decode(string path, bool loop = false)
     {
@@ -322,7 +320,7 @@ public sealed class GameAudio
     }
 
     /// <summary>
-    /// 轮转取一个音效播放器。原版每次 <c>sound.play(key)</c> 都是一个新实例（可叠加），
+    /// 轮转取一个音效播放器。同一个音效连响两次要能叠在一起听（每次播放都得是新起的一路），
     /// 这里用固定的一小池轮流复用：池子够大时行为一样（同时叠放互不打断），
     /// 也避免每次开枪都 new 一个节点。
     /// </summary>
@@ -341,7 +339,7 @@ public sealed class GameAudio
         return player;
     }
 
-    /// <summary>同时可叠放的音效条数。原版没有上限，这里取一个够用的固定值。</summary>
+    /// <summary>同时可叠放的音效条数。给一个够用的固定值，用完就从头轮转。</summary>
     private const int EffectVoices = 12;
 
     /// <summary>

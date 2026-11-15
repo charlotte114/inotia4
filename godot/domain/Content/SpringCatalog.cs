@@ -8,7 +8,6 @@ namespace Inotia4.Domain.Content;
 
 /// <summary>
 /// 一档泉水。等级达到 <see cref="UnlockLevel"/> 才有机会随机到它，所以等级越高水越杂。
-/// 对应原版的 <c>SpringDefinition</c>。
 /// </summary>
 public sealed class SpringDefinition
 {
@@ -20,7 +19,7 @@ public sealed class SpringDefinition
 }
 
 /// <summary>
-/// 一条泉水效果。同一档内按 <see cref="Weight"/> 随机，<see cref="Text"/> 是原版喝完那句提示。
+/// 一条泉水效果。同一档内按 <see cref="Weight"/> 随机，<see cref="Text"/> 是喝完那句提示。
 /// </summary>
 public sealed class SpringEffect
 {
@@ -36,7 +35,7 @@ public sealed class SpringEffect
     /// <summary><c>heal</c> 的回血百分比。</summary>
     [JsonPropertyName("percent")] public int? Percent { get; init; }
 
-    /// <summary><c>buff</c> 要施加的状态，取自 <c>BATTLE_BUFF_KEYS</c>。</summary>
+    /// <summary><c>buff</c> 要施加的状态，取自战斗状态名单。</summary>
     [JsonPropertyName("buff")] public string? Buff { get; init; }
 
     /// <summary>原版机制未确证的状态只留行号，不产生效果。</summary>
@@ -51,7 +50,7 @@ public sealed class SpringEffect
 
 /// <summary>
 /// 恢复泉水目录（<c>public/content/springs.json</c>，5 档 20 条效果）。
-/// 规则来自 <c>CHAR_MakeSpring</c>（0x18c648）与 <c>CHAR_DrinkSpring</c>（0x18c6b4）。
+/// 规则来自原版 <c>CHAR_MakeSpring</c>（生成泉水）与 <c>CHAR_DrinkSpring</c>（喝下结算）。
 /// </summary>
 public sealed class SpringCatalog
 {
@@ -64,7 +63,7 @@ public sealed class SpringCatalog
 
     [JsonPropertyName("effects")] public SpringEffect[] Effects { get; init; } = [];
 
-    /// <summary>读入并校验，口径照搬原版 <c>parseSprings</c>：缺字段就在加载时报错。</summary>
+    /// <summary>读入即校验：档位缺 id／名字或解锁等级非正、效果挂到不存在的档位或缺权重文案，都在加载时报错。</summary>
     public static SpringCatalog Parse(JsonElement value)
     {
         if (value.ValueKind != JsonValueKind.Object) throw new InvalidOperationException("泉水内容格式不正确");
@@ -94,12 +93,12 @@ public sealed class SpringCatalog
 }
 
 /// <summary>
-/// 泉水的两次掷骰。对应原版 <c>rollSpring</c> 与 <c>rollSpringEffect</c>。
+/// 泉水的两次掷骰：先按等级决定能喝到哪一档，再在那一档里挑一条效果。
 /// </summary>
 public static class SpringRoll
 {
     /// <summary>
-    /// 原版 <c>CHAR_MakeSpring</c>：按角色等级决定这次最高能到哪一档，
+    /// 原版 <c>CHAR_MakeSpring</c> 的选档：按角色等级决定这次最高能到哪一档，
     /// 再在「能喝到的档位」里均匀随机一个。
     /// </summary>
     public static SpringDefinition Roll(SpringCatalog catalog, int level, Func<double> random)
@@ -111,9 +110,9 @@ public static class SpringRoll
     }
 
     /// <summary>
-    /// 原版 <c>CHAR_DrinkSpring</c>：在这一档的候选效果里按权重随机一条。
-    /// 原版掷的是 0..9999 的定值骰，权重和不足 10000 时会落空走通用提示；
-    /// 这里按权重归一化、不做落空分支（与原版一致的处理）。
+    /// 原版 <c>CHAR_DrinkSpring</c> 的结算：在这一档的候选效果里按权重随机一条。
+    /// 原版掷的是定值骰，权重和不够时会落空、改走通用提示；
+    /// 这里按权重归一化，不会落空。
     /// </summary>
     public static SpringEffect RollEffect(SpringCatalog catalog, string spring, Func<double> random)
     {

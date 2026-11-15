@@ -8,21 +8,19 @@ using static Inotia4.Domain.Content.ContentShape;
 namespace Inotia4.Domain.Content;
 
 /// <summary>
-/// 数值表与几份界面目录的形状校验，对照原版的 
-/// <c>characterStats</c>／<c>menuPanels</c>／<c>statusHud</c>／<c>controlSkin</c>／
-/// <c>storyInterface</c>。
+/// 数值表与几份界面目录的形状校验：<c>character-stats.json</c>、<c>menu-panels.json</c>、
+/// <c>status-hud.json</c>、<c>control-skin.json</c>、<c>story-interface.json</c>。
 ///
 /// 这几份文件的错法都很安静：数值表少一列装备、菜单少一个装备槽、状态皮肤少一张素材，
-/// 表现为「某个格子空着」「血条画歪」，不会抛异常。原版靠 schema 加布局断言在构建期发现，
-/// 这里补同一层。
+/// 表现为「某个格子空着」「血条画歪」，不会抛异常。所以在构建期补一层 schema 与布局断言。
 ///
-/// 素材清单只校验「结构」与「关键条数」，没有逐项抄原版那几张长名单
-/// （菜单素材、小地图素材）：那些键名与导出器一一对应，抄一份到 C# 反而会与导出器脱节；
-/// 缺键的表现是界面空白，验收时看得见。状态条与操作控件两份清单较短且是布局契约，照抄。
+/// 素材清单只校验「结构」与「关键条数」，没有逐项列全菜单素材与小地图素材：
+/// 那些键名与导出器一一对应，抄一份到 C# 反而会与导出器脱节；
+/// 缺键的表现是界面空白，验收时看得见。状态条与操作控件两份清单较短且是布局契约，照列。
 /// </summary>
 public static class UiShape
 {
-    /// <summary>状态面板的素材分段（原版 <c>STATUS_PARTS</c>）。</summary>
+    /// <summary>状态面板必须齐备的素材分段：缺一张，对应那块面板就画不出来。</summary>
     private static readonly string[] StatusParts =
     [
         "player-shadow", "player-frame", "player-portrait",
@@ -32,7 +30,7 @@ public static class UiShape
         "target-start", "target-fill", "target-end", "overhead-frame", "overhead-leader",
     ];
 
-    /// <summary>触屏控件素材（原版 <c>CONTROL_PARTS</c>）。</summary>
+    /// <summary>触屏控件必须齐备的素材分段：摇杆底盘、按钮与方向键的常态／按下态。</summary>
     private static readonly string[] ControlParts =
     [
         "stick-base", "button", "button-pressed", "slot-shadow", "slot-ring",
@@ -83,8 +81,8 @@ public static class UiShape
                 "characterStats.experience", "仅满级可以没有下一级经验");
         }
 
-        // 装备数值的结构断言（原版 parseCharacterStats 90-104）：词条范围、品级档位与
-        // 生成区间在这里收口——坏数值不拦住，掷装备词条时才会炸。
+        // 装备数值的结构断言：词条范围、品级档位与生成区间在这里收口——
+        // 坏数值不拦住，掷装备词条时才会炸。
         if (stats["equipment"] is JsonObject equipment)
             foreach (var (_, numbers) in equipment)
             {

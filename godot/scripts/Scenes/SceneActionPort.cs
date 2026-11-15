@@ -10,8 +10,8 @@ using Inotia4.Rendering;
 namespace Inotia4.Scenes;
 
 /// <summary>
-/// 世界场景作为动作派发的落点。对应原版 <c>world-combat.dispatcherFor</c> 传给
-/// <c>CombatActionDispatcher</c> 的那个 port：派发器只决定「这一帧放什么、结算什么」，
+/// 世界场景作为动作派发的落点，也就是 <see cref="ICombatActionPort"/> 在这里的实现：
+/// 派发器只决定「这一帧放什么、结算什么」，
 /// 画特效、播动作、找召唤落点这些都在这里落地。
 ///
 /// 派发器不持有时钟：投射物与过渡由 <see cref="CombatRuntime"/> 推进，
@@ -36,7 +36,7 @@ public sealed class SceneActionPort(WorldScene scene) : ICombatActionPort
     }
 
     /// <summary>
-    /// 把动作推到第几帧。原版 <c>pose</c> 就是 <c>presenter.projectFrame</c>：按逻辑帧号
+    /// 把动作推到第几帧：按逻辑帧号
     /// 选素材帧（不是让引擎按素材帧率自己播）。普攻取四向攻击片段，技能取
     /// <c>skill-&lt;id&gt;-&lt;朝向&gt;</c>；片段不存在就保持当前画面。
     /// </summary>

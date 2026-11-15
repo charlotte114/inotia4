@@ -2,7 +2,7 @@ using Inotia4.Domain.Content;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>敌人属性的计算选项（原版 <c>EnemyStatsOptions</c>）。</summary>
+/// <summary>敌人属性的计算选项：等级、关卡等级、精英、模拟队伍人数与主角等级，缺一项就用默认值。</summary>
 public sealed record EnemyStatsOptions(
     int? Level = null,
     int? SceneLevel = null,
@@ -12,7 +12,7 @@ public sealed record EnemyStatsOptions(
 
 /// <summary>
 /// 一只敌人的完整数值：内容里的属性 + 按等级／队伍人数／精英算出来的派生项。
-/// 对应原版的 <c>EnemyStats</c>（字段名逐个对齐）。
+/// 字段名与内容里的键名一一对应，方便把一张表读成一只怪。
 /// </summary>
 public sealed record EnemyStats(
     int MaxMana,
@@ -43,7 +43,7 @@ public sealed record EnemyStats(
     int BaseExperience,
     int Experience);
 
-/// <summary>带实例身份的敌人快照（原版 <c>EnemySnapshot</c>：数值 + id/name + 当前血魔）。</summary>
+/// <summary>带实例身份的敌人快照：数值 + id／名字 + 当前血魔。</summary>
 public sealed record EnemySnapshot(
     string Id,
     string Name,
@@ -58,18 +58,18 @@ public sealed record EnemySnapshot(
 }
 
 /// <summary>
-/// 敌人属性公式（原版的 <c>calculateEnemy</c> 与
-/// <c>enemyPartySize</c>）。所有比率都是千分数，取整一律向零截断，与 JS 的 <c>Math.trunc</c> 一致。
+/// 敌人属性公式：从内容里的基础值依次应用精英加成、队伍人数系数与显示公式。
+/// 所有比率都是千分数，取整一律向零截断（负数只去掉小数，不向下取整）。
 /// </summary>
 public static class EnemyStatsCalculator
 {
-    /// <summary>敌人等级上限（原版 <c>MAX_ENEMY_LEVEL</c>）。</summary>
+    /// <summary>敌人等级上限：越过这个值就不再有对应公式，直接拒算。</summary>
     public const int MaxEnemyLevel = 107;
 
     /// <summary>主角等级上限：经验修正公式只认 1–105。</summary>
     private const int MaxPlayerLevel = 105;
 
-    /// <summary>模拟队伍人数：1–3（原版 <c>enemyPartySize</c>）。</summary>
+    /// <summary>模拟队伍人数：1–3，越界是调用方的错，不做钳位。</summary>
     public static int PartySize(int value)
     {
         if (value is < 1 or > 3) throw new ArgumentOutOfRangeException(nameof(value), "模拟队伍人数需要是 1–3 的整数");

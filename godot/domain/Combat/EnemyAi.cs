@@ -6,7 +6,7 @@ using Inotia4.Domain.World;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>敌人 AI 的四个阶段。原版 <c>EnemySnapshot['state']</c> 的字符串取值。</summary>
+/// <summary>敌人 AI 的阶段取值：待机、闲逛、追击、出手、回家。</summary>
 public static class EnemyAiState
 {
     public const string Idle = "idle";
@@ -29,10 +29,10 @@ public interface IEnemyThreatPort
 }
 
 /// <summary>
-/// 敌人 AI 的世界端口（对应原版 <c>EnemyPort</c>）。
+/// 敌人 AI 的世界端口。
 ///
-/// 物理系统每步读取下一个路径点；行为决策仍按原版逻辑帧执行。
-/// 可选成员用默认实现表达「宿主没提供」——与原版的可选属性同义。
+/// 物理系统每步读取下一个路径点；行为决策按逻辑帧执行。
+/// 可选成员用默认实现表达「宿主没提供这一项」。
 /// </summary>
 public interface IEnemyPort : ICombatPort
 {
@@ -48,7 +48,7 @@ public interface IEnemyPort : ICombatPort
 
     bool? Counterattack() => null;
 
-    /// <summary>当前生命与上限；用于原版释放条件的 HP 阈值判定。</summary>
+    /// <summary>当前生命与上限；用于技能释放条件的血量阈值判定。</summary>
     (int Current, int Maximum)? Health(string id) => null;
 
     /// <summary>
@@ -70,10 +70,10 @@ public interface IEnemyPort : ICombatPort
 }
 
 /// <summary>
-/// 敌人一次状态快照，随存档往返。
+/// 敌人一次行为快照，随存档往返：阶段、目标与冷却。
 ///
-/// 原版里 与 各有一个同名 <c>EnemySnapshot</c>，
-/// C# 同一命名空间里不能重名；名册那一份（数值 + 血魔）已先占用该名字，
+/// 名册里另有一份同名的敌人数值快照（等级、血魔那一份），
+/// C# 同一命名空间里不能重名；那一份已先占用该名字，
 /// 这里按来源文件加 <c>Ai</c> 后缀区分。
 /// </summary>
 public sealed class EnemyAiSnapshot
@@ -85,7 +85,7 @@ public sealed class EnemyAiSnapshot
     public IReadOnlyDictionary<string, Cooldown> Cooldowns { get; init; } = new Dictionary<string, Cooldown>();
 }
 
-/// <summary>敌人控制器的完整内部状态（原版 <c>EnemyControllerState</c>）。</summary>
+/// <summary>敌人控制器的完整内部状态：阶段、目标、路径、漫游与战斗子状态。</summary>
 public sealed class EnemyControllerState
 {
     public required string State { get; init; }
@@ -122,7 +122,7 @@ public sealed class EnemyControllerState
     public List<string>? SpentOnce { get; init; }
 
     /// <summary>
-    /// 静止化（原版 <c>prepareCombatRestore</c> 里对敌人那段逐字段清零）：
+    /// 静止化（读档恢复战斗现场前，把敌人逐字段清零）：
     /// 状态回 idle、清掉路径与目标、清掉回家与漫游标记、战斗子状态同样回 idle。
     ///
     /// 保留的是「跨读档有意义」的记忆：时钟、下次寻路时刻、上次推进时刻、闲置计时，
@@ -150,11 +150,11 @@ public sealed class EnemyControllerState
 }
 
 /// <summary>
-/// 敌人行为控制器（对应原版，整文件）。
+/// 敌人行为控制器：决定目标、路径和动作。
 ///
-/// 只决定目标、路径和动作；位置推进及碰撞仍由场景物理系统负责。
+/// 位置推进及碰撞仍由场景物理系统负责。
 /// 技能选择、命令施放与普攻共用战斗控制器；选敌、仇恨、巡逻、回家、
-/// 跨帧寻路及技能释放条件按原版处理。
+/// 跨帧寻路及技能释放条件都在这一份里。
 /// </summary>
 public sealed class EnemyController
 {
@@ -176,7 +176,7 @@ public sealed class EnemyController
 
     private const float ArrivalDistancePx = .5f;
 
-    /// <summary>原版释放条件的生命千分比上限；<c>always</c> 不设阈值，直接可放。</summary>
+    /// <summary>释放条件的生命千分比上限；<c>always</c> 不设阈值，直接可放。</summary>
     private static readonly Dictionary<string, int?> ReleaseHealthRate = new()
     {
         ["hp-below-30"] = 30,
@@ -247,13 +247,14 @@ public sealed class EnemyController
         _port = port;
         _random = random ?? (() => Random.Shared.NextDouble());
 
-        // 原版的 CombatController 只在「有普攻或有技能或有共享控制器」时创建。
+        // 只在「有普攻或有技能或有共享控制器」时才建战斗控制器：
+        // 三样都没有的敌人不会出手，建了也是空转。
         if (basicAttack is not null || _skills.Count > 0 || sharedCombat is not null)
             _combat = sharedCombat ?? new CombatController(id, basicAttack,
                 port.Threat is null ? port : new EnemyCombatPort(port, this));
     }
 
-    /// <summary>原版 <c>combatController</c>：宿主拿去注册到战斗运行时。</summary>
+    /// <summary>战斗控制器；宿主拿去注册到战斗运行时。</summary>
     public CombatController? CombatController => _combat;
 
     private bool MapWide => _behavior.Engagement == "map-wide";
@@ -456,7 +457,8 @@ public sealed class EnemyController
     }
 
     /// <summary>
-    /// 原版释放条件：MONSKILLBASE 第 1 字节的 MONAIINFOBASE 行，以及每场只放一次的门。
+    /// 这门技能现在能不能放：先看「每场只放一次」这笔账，再按血量门槛判定——
+    /// 门槛来自怪物 AI 表登记的那一档生命千分比。
     /// </summary>
     public bool ReleaseAllowed(string? releaseCondition, bool once, string skillId)
     {
@@ -1055,7 +1057,7 @@ public sealed class EnemyController
 
     private static float Square(float value) => value * value;
 
-    /// <summary>原版在 里就地拼的 <c>PathQuery</c>。</summary>
+    /// <summary>寻路查询：边界、可站判定、目标判定与启发量就地拼成一个查询对象。</summary>
     private sealed class EnemyPathQuery(
         Rect bounds,
         Func<Vec2, bool> canStand,

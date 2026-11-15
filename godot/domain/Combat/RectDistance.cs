@@ -4,7 +4,7 @@ using Inotia4.Domain.World;
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 带碰撞盒的实体：脚点加上相对角色的矩形。原版 <c>PlacedRect</c>。
+/// 带碰撞盒的实体：脚点加上相对角色的矩形。位置与矩形一起才能算出两个实体之间的格距。
 /// </summary>
 public interface IPlacedRect
 {
@@ -14,12 +14,12 @@ public interface IPlacedRect
 }
 
 /// <summary>
-/// 矩形格距（原版，整文件）。
-/// 两轴间隙各自整除 8 后相加，重叠时为 0；返回值是原版格距，不是像素。
+/// 矩形之间的格距。
+/// 两轴间隙各自整除 8 后相加，重叠时为 0；返回值是格距，不是像素。
 /// </summary>
 public static class RectDistance
 {
-    /// <summary>原版一个格距对应的像素数。</summary>
+    /// <summary>一个格距对应的像素数。</summary>
     public const int PixelsPerDistanceUnit = 8;
 
     public static int Between(IPlacedRect a, IPlacedRect b)
@@ -38,6 +38,6 @@ public static class RectDistance
     private static float AxisGap(float aMin, float aMax, float bMin, float bMax) =>
         MathF.Max(0f, MathF.Max(aMin - bMax, bMin - aMax));
 
-    /// <summary>原版 <c>Math.floor</c>：向负无穷取整。</summary>
+    /// <summary>向负无穷取整：负数也往下舍，不会向零截断。</summary>
     private static int Floor(float value) => (int)MathF.Floor(value);
 }

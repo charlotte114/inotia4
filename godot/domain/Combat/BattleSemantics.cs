@@ -2,14 +2,13 @@ namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 战斗规则与内容共用的那几组概念键：属性、状态、增益。
-/// 对应原版的三个 <c>as const</c> 数组。
 ///
-/// 原版是字符串联合类型，编译期就挡住写错的键；C# 这边是字符串，所以另给一份名单，
-/// 让内容加载与调试断言能查出来。次序与原版一致——它出现在报错信息和面板行里。
+/// 这些键是内容文件与规则代码之间的约定名，写错一个就成了不起作用的空条目，
+/// 所以另给一份名单，让内容加载与调试断言能查出来。次序有讲究——它出现在报错信息和面板行里。
 /// </summary>
 public static class BattleSemantics
 {
-    /// <summary>战斗属性键（<c>BATTLE_STAT_KEYS</c>）。</summary>
+    /// <summary>战斗属性键：暴击、命中、防御、抗性这一路的加成名。</summary>
     public static readonly string[] StatKeys =
     [
         "criticalRate", "criticalResistance", "criticalDamageResistance", "criticalDamage",
@@ -30,11 +29,11 @@ public static class BattleSemantics
         "frenzyAttackChance", "defenseCooldownResetChance", "deepBreathDurationBonus",
     ];
 
-    /// <summary>状态键（<c>BATTLE_STATE_KEYS</c>）。</summary>
+    /// <summary>状态键：睡眠、眩晕、定身、潜行这类会卡住或改写行动的状态。</summary>
     public static readonly string[] StateKeys =
         ["sleep", "stun", "immobilized", "stealthed", "ambush", "damage-immune", "taunted"];
 
-    /// <summary>增益键（<c>BATTLE_BUFF_KEYS</c>）。</summary>
+    /// <summary>增益键：技能给自己或队伍挂上的持续效果。</summary>
     public static readonly string[] BuffKeys =
     [
         "dark-strike", "phantom-clash", "curse-of-screams", "demon-s-shield",
@@ -55,19 +54,19 @@ public static class BattleSemantics
         "ordination-prayer", "magic-insight", "disturbanceThreshold", "flares-of-pain",
         "wrath-of-darkness", "mana-recovery", "dark-sense", "revenge-incarnate",
         // 恢复泉水给的五个属性增益。同表的三条状态增益（无法用药水／药效削弱／无法用技能）
-        // 原版机制未确证，没有收进来。
+        // 机制未确证，没有收进来。
         "story-trap", "spring-mana-recovery", "spring-health-recovery", "spring-mana-cost",
         "spring-power-up", "spring-frenzy",
     ];
 
     /// <summary>
-    /// 由已学等级提供子增益的那几个被动（<c>LEARNED_REACTION_SKILLS</c>）。
-    /// 双向：<see cref="AcceptedLearnedBuffSkillIds"/> 只列其中会被 <c>onAccepted</c> 引用的三个。
+    /// 由已学等级提供子增益的那几个被动。
+    /// 双向：<see cref="AcceptedLearnedBuffSkillIds"/> 只列其中会被「已接受增益」那一路引用的三个。
     /// </summary>
     public static readonly string[] LearnedReactionSkillIds =
         ["bard-of-destruction", "deep-breath", "sniping", "blood-revenge"];
 
-    /// <summary>会被增益的 <c>onAccepted</c> 引用的三个；血之复仇走自伤单元的 <c>alsoAppliesLearnedBuff</c>。</summary>
+    /// <summary>会被「已接受增益」那一路引用的三个；血之复仇走自伤单元的另一条路。</summary>
     public static readonly string[] AcceptedLearnedBuffSkillIds =
         ["bard-of-destruction", "deep-breath", "sniping"];
 

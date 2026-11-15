@@ -13,15 +13,15 @@ public readonly record struct CraftingTierRow(
     float X, float Y, float Width, float Height, float Stride, UiPoint Name, int NameSize);
 
 /// <summary>
-/// 左栏那列菜单：原版是 442 宽、竖排五行，行高 = 字高 + 41，五行共 305，装在
+/// 左栏那列菜单：442 宽、竖排五行，行高 = 字高 + 41，五行共 305，装在
 /// 442×343 的组里（<c>UIMix_CreateMainControl</c> @0x856A0，见 SO_REVERSE §17.11）。
-/// 行与行之间不留缝——原版是紧挨着排的。
+/// 行与行之间不留缝。
 /// </summary>
 public readonly record struct CraftingMenuList(
     UiRect Area, float RowWidth, float RowHeight, float RowGap, int TextSize);
 
 /// <summary>
-/// 菜单行的整行底：原版不是通用按钮皮，而是图集 19（<c>UI_007.png</c>）里那枚深色胶囊。
+/// 菜单行的整行底：不是通用按钮皮，而是图集 19（<c>UI_007.png</c>）里那枚深色胶囊。
 /// <c>UIMix_ButtonMenuListDraw</c>（0x84FDC）先 <c>IMGSYS_GetGroup(0x13)</c> 取图集、
 /// 再 <c>IMGSYS_GetLoc(0x13, 3)</c> 取第 3 号块、<c>GRPX_DrawPart</c> 铺满整行，最后在
 /// 行中央写字。图集 19 的块表基址是 0x178B30，块 3 = (86,188,288,82)（SO_REVERSE §17.12），
@@ -51,7 +51,7 @@ public readonly record struct CraftingBatchRow(
     float X, float Y, float Width, float Height, float Step, int TextSize);
 
 /// <summary>
-/// 原生提示横带的版面，对应原版的 <c>drawNativeMessage</c>。
+/// 原生提示横带的版面（系统提示那条横贯全屏的字带）。
 /// 横带横向铺满整屏，纵向是文字高度加 150；上下各贴一排 240 宽的花纹，
 /// 按钮 94×50 贴在横带底边上方 82 像素处。
 /// </summary>
@@ -63,9 +63,9 @@ public readonly record struct NativeMessageLayout(
 
 /// <summary>
 /// 合成台（融合器）的版面，**照 <c>UIMix_CreateMainControl</c>(0x856A0) 的控件树**，
-/// 坐标已换算成内容块坐标（原版左面板的原点在内容块 x=10，见 SO_REVERSE §17.11）：
+/// 坐标已换算成内容块坐标（左面板的原点在内容块 x=10，见 SO_REVERSE §17.11）：
 ///
-/// - 左面板 462×423（原版是这么高，不是 431；「组合」钮 360+62 正好贴到底边）；
+/// - 左面板 462×423（组尺寸就是这么高，不是 431；「组合」钮 360+62 正好贴到底边）；
 /// - 菜单列表 (10,55) 442×343，五行、行高 = 字高 + 41；
 /// - 配方列表 (39,90) 321 宽、行高 56（<c>UIMix_CreateRecipeGroupControl</c>）；
 /// - 合成格 (213,62) 74×74，下面名称行与「等级／攻防」行；
@@ -76,7 +76,7 @@ public readonly record struct NativeMessageLayout(
 public static class CraftingLayouts
 {
     /// <summary>
-    /// 左栏外框与右栏外框。原版内部那个组的尺寸是 462×423，两个框本身都画 462/395 × 431
+    /// 左栏外框与右栏外框。内部那个组的尺寸是 462×423，两个框本身都画 462/395 × 431
     /// ——423 与 431 差的 8 像素正好是框线厚度，「组合」钮 360+62=422 也就停在框线内侧。
     /// </summary>
     public static readonly UiRect LeftFrame = new(10f, 0f, 462f, 431f);
@@ -84,7 +84,7 @@ public static class CraftingLayouts
     public static readonly UiRect BagFrame = new(484f, 0f, 395f, 431f);
 
     /// <summary>
-    /// 菜单列表：原版 442 宽、五行、行高 = 字高 + 41（`add.w r7,r0,#0x29`）。
+    /// 菜单列表：442 宽、五行、行高 = 字高 + 41（菜单行高的加法在反汇编里是 `#0x29`）。
     /// 这里按 20 号字取字高 20 → 行高 61，五行共 305，装在 343 高的组里，行间不留缝。
     /// </summary>
     public static readonly CraftingMenuList Menus =
@@ -92,7 +92,7 @@ public static class CraftingLayouts
             TextSize: 20);
 
     /// <summary>
-    /// 顶上那行 NPC 名。画在正文层、内容区正中（原版 `(512, 25)` 居中、28 号字）。
+    /// 顶上那行 NPC 名。画在正文层、内容区正中（(512, 25) 居中、28 号字）。
     /// </summary>
     public static readonly CraftingTierRow Tiers =
         new(X: 10f, Y: 8f, Width: 442f, Height: 40f, Stride: 0f,
@@ -106,7 +106,7 @@ public static class CraftingLayouts
         new(Area: new UiRect(49f, 90f, 321f, 224f), RowHeight: 56f, TextSize: 20);
 
     /// <summary>
-    /// 目标格两侧的切换三角。原版 <c>UIMix_ButtonUpExe</c>（0x84F9C）与
+    /// 目标格两侧的切换三角。<c>UIMix_ButtonUpExe</c>（0x84F9C）与
     /// <c>UIMix_ButtonDownExe</c>（0x84FBC）只做「序号 +1 回绕 / −1 回绕」，也就是在
     /// 可当目标的道具之间切换，不用回背包点；按钮建在加工区左组 (102,62) 的 x=0 与 x=244，
     /// 各 51×58。图标是图集 15（<c>UI_003.png</c>）块 36 那枚金色 chevron，右按钮水平镜像。
@@ -133,12 +133,12 @@ public static class CraftingLayouts
         new(X: 70f, Y: 239f, Stride: 102f, SlotSize: 74f, Icon: new SlotInset(5f, 5f, 64f),
             Count: new UiPoint(37f, 52f), TextSize: 16);
 
-    /// <summary>花费一行：合成免费，`costPerLevel` 全 0，这一行不会画。位置沿用原版。</summary>
+    /// <summary>花费一行：合成免费，`costPerLevel` 全 0，这一行不会画。位置沿用原来的版面。</summary>
     public static readonly CraftingCostRow Cost =
         new(X: 82f, Y: 306f, Stride: 103f, CoinWidth: 44f, CoinHeight: 40f,
             Digit: new UiPoint(44f, 6f), TextSize: 20);
 
-    /// <summary>「组合」按钮：205×62，原版那张带花纹的专用按钮图是 229×82。</summary>
+    /// <summary>「组合」按钮：205×62，那张带花纹的专用按钮图是 229×82。</summary>
     public static readonly UiRect CraftButton = new(149f, 360f, 205f, 62f);
 
     /// <summary>
@@ -153,6 +153,6 @@ public static class CraftingLayouts
         Width: 1024f, Height: 640f, Center: 512f, TextWidth: 410f, TextSize: 24,
         BandExtra: 150f, EdgeOffset: 29f, EdgeWidth: 240f, EdgeHeight: 38f,
         ButtonWidth: 94f, ButtonHeight: 50f, ButtonFromBottom: 82f,
-        // 原版 `center-47`（确认）、`center-194`（是）、`center+100`（否）。
+        // 三个按钮的横坐标：确认取中心 −47、是取中心 −194、否取中心 +100。
         OkLeft: 47f, YesLeft: 194f, NoLeft: -100f, ButtonTextGap: 0f);
 }

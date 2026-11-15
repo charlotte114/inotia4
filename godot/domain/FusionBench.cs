@@ -9,10 +9,10 @@ namespace Inotia4.Domain;
 /// <summary>
 /// 融合器的四类合成：药水、宝石、宝石孔、传说装备。
 ///
-/// 原版融合器有五个菜单页（<c>memorytext</c> 35290–35294）：药水合成、宝石强化、
+/// 融合器有五类合成，界面上排成五个菜单页（文本表 35290–35294）：药水合成、宝石强化、
 /// 宝石孔生成、混沌合成、传说装备。混沌那两类另有一套数值重掷规则，走
 /// <see cref="EquipmentCrafting"/>；传说装备要先学会配方才出现在列表里，见
-/// <see cref="Recipes"/>。流程与原版一致：先核对 → 出报价 → 确认时复核 → 一次性提交。
+/// <see cref="Recipes"/>。流程分四步：先核对、再出报价、确认时复核一次、最后一次性提交。
 /// </summary>
 public sealed class FusionBench(FusionCatalog catalog, ItemCatalog items, Session session, Bag bag)
 {
@@ -21,8 +21,8 @@ public sealed class FusionBench(FusionCatalog catalog, ItemCatalog items, Sessio
     public Bag Bag => bag;
 
     /// <summary>
-    /// 某个菜单页在界面上列得出来的配方。传说装备要先学会才出得来（原版
-    /// <c>MIXSYSTEM_MakeRecipeList</c> 按配方簿的位图过滤），其余三类一开始就有。
+    /// 某个菜单页在界面上列得出来的配方。传说装备要先学会才出得来——
+    /// 已登录的配方记在背包的配方簿里，列表按它过滤（原生 <c>MIXSYSTEM_MakeRecipeList</c>）；其余四类一开始就有。
     /// </summary>
     public IReadOnlyList<FusionRecipe> Recipes(string menu) =>
         menu == FusionCatalog.LegendaryMenu

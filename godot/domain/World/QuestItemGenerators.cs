@@ -6,7 +6,7 @@ using Inotia4.Domain.Content;
 namespace Inotia4.Domain.World;
 
 /// <summary>
-/// 一个生成器的现场状态（原版 <c>ItemGeneratorState</c>）。
+/// 一个生成器的现场状态：等多少帧、出过什么、是不是已经耗尽。
 /// <see cref="DropId"/> 有值时表示这件物品已经落地：捡走之前不再生成第二件。
 /// </summary>
 public sealed class QuestItemGenerator
@@ -20,7 +20,7 @@ public sealed class QuestItemGenerator
     public bool Exhausted { get; set; }
 }
 
-/// <summary>存档快照，对应原版 <c>QuestItemGenerationState</c>。</summary>
+/// <summary>存档快照：哪张图、第几次访问、下次检查的帧号，以及每个生成点的状态。</summary>
 public sealed class QuestItemGenerationState
 {
     public string? Map { get; set; }
@@ -33,7 +33,7 @@ public sealed class QuestItemGenerationState
 }
 
 /// <summary>
-/// 任务物品的地面生成。对应原版：
+/// 任务物品的地面生成：
 /// 159 个任务物品生成点（内容里 263 条）只在对应任务「进行中」时落地，
 /// 捡走后按 <c>respawnFrames</c> 重刷，0 表示一次性。
 ///
@@ -93,7 +93,7 @@ public sealed class QuestItemGenerators
     }
 
     /// <summary>
-    /// 按逻辑帧推进（原版 <c>advance</c>）：每 150 帧检查一次，任务在进行中且这一格没有落地物品
+    /// 按逻辑帧推进：每 150 帧检查一次，任务在进行中且这一格没有落地物品
     /// 才放一件到地上。
     /// </summary>
     public void Advance(long frame, Func<string, bool> isActive, GroundLootStore ground)
@@ -117,7 +117,7 @@ public sealed class QuestItemGenerators
     }
 
     /// <summary>
-    /// 这些掉落被捡走了（原版 <c>collected</c>）：一次性生成点就此作废，
+    /// 这些掉落被捡走了：一次性生成点就此作废，
     /// 其余按 <c>respawnFrames</c> 从现在起重新计时。
     /// </summary>
     public void Collected(IReadOnlyCollection<string> dropIds, long frame)
@@ -160,7 +160,7 @@ public sealed class QuestItemGenerators
     };
 
     /// <summary>
-    /// 读档恢复。原版的校验一条不落：访问序号与检查帧要非负、生成器 id 不重复、
+    /// 读档恢复。校验一条不落：访问序号与检查帧要非负、生成器 id 不重复、
     /// 落地物品必须真在那张图的地面上。
     /// </summary>
     public void RestoreState(QuestItemGenerationState state, GroundLootStore? ground = null)

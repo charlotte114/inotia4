@@ -6,8 +6,7 @@ using Inotia4.Domain.World;
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 技能的空间规则：固定落点过渡的步进与召唤落点搜索。
-/// 逐条对应原版。
+/// 技能的空间规则：固定落点过渡的步进，以及召唤物落点的搜索。
 /// </summary>
 public static class SkillGeometry
 {
@@ -19,7 +18,7 @@ public static class SkillGeometry
             : BasicAttackRules.ProjectileStep(start, target, stepPx);
 
     /// <summary>
-    /// 原版搜索带几何；按八像素网格挑第一个可站位置。
+    /// 召唤落点按八像素网格逐个试，挑第一个能站人的位置。
     /// 找不到就返回 <c>null</c>：落点必须由调用方另找一个合法位置，不再拿主人坐标冒充落点。
     /// </summary>
     public static Vec2? PlanSummonSpot(Vec2 position, CollisionBox box, string facing, SummonPlacement placement,
@@ -32,7 +31,7 @@ public static class SkillGeometry
         var gap = placement.SearchGapPx;
         var extent = placement.SearchExtentPx;
 
-        // 四个方向按「正前、左、右、后」的次序试：原版的 [0,1,3,2] 就是相对起手的转向。
+        // 四个方向按「正前、左、右、后」的次序试：[0,1,3,2] 就是相对起手朝向的转向。
         foreach (var turn in new[] { 0, 1, 3, 2 })
         {
             var direction = (start + turn) % 4;

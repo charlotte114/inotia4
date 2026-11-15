@@ -8,12 +8,11 @@ using static Inotia4.Domain.Content.ContentShape;
 namespace Inotia4.Domain.Content;
 
 /// <summary>
-/// <c>wardrobe.json</c> 的形状校验，逐条对照原版的 
-/// <c>wardrobe</c> 表，外加 <c>parseWardrobe</c> 里的结构断言。
+/// <c>wardrobe.json</c> 的形状校验，外加贴图／部件／动作三层引用断言。
 ///
 /// 换装表是「部件错一处、满屏缺零件」的那类：部件纹理写错一笔，穿任何装备都少一块；
 /// 动作里引用了不存在的服装样式，出手就缺件；范围普攻的帧数与人物片段对不上，
-/// 动作放到一半僵住。这些原版在构建期就有断言，这里补上同一道闸。
+/// 动作放到一半僵住。这些在加载时就得拦住，别等玩到那一段才看见。
 /// </summary>
 public static class WardrobeShape
 {
@@ -74,7 +73,7 @@ public static class WardrobeShape
         ("skillStances", Record(Record(SkillStance)))));
 
     /// <summary>
-    /// 校验 <c>wardrobe.json</c>：先过形状，再做 <c>parseWardrobe</c> 的结构断言——
+    /// 校验 <c>wardrobe.json</c>：先过形状，再做结构断言——
     /// 部件纹理、服装样式、动作引用逐条对得上；每个武器组合都要有普攻规则；
     /// 双持的出手顺序、范围普攻的帧数、部件的缩放与透明度都在这里卡住。
     /// </summary>

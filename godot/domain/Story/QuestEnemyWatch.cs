@@ -6,11 +6,11 @@ using Inotia4.Domain.World;
 namespace Inotia4.Domain.Story;
 
 /// <summary>
-/// 汇总当前进行中任务需要的敌人（原版）：
+/// 汇总当前进行中任务需要的敌人：
 /// <list type="bullet">
 /// <item>击杀目标；</item>
 /// <item>削弱／转化目标（<c>targetChanges</c>）；</item>
-/// <item>任务物品在 <c>drops.questItems</c> 里的所有掉落来源。</item>
+/// <item>任务物品在掉落目录 <c>questItems</c> 里的所有掉落来源。</item>
 /// </list>
 /// 按任务簿版本缓存；版本未变时直接返回同一份集合。
 /// </summary>

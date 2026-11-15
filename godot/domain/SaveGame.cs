@@ -7,7 +7,7 @@ using System.Text.Json.Serialization;
 
 namespace Inotia4.Domain;
 
-/// <summary>手动存档槽数量：原版三个，体验版扩到十个，方便反复测任务时保进度。</summary>
+/// <summary>手动存档槽数量：扩容到十个，方便反复测任务时保进度。</summary>
 public static class SaveGameStore
 {
     public const int ManualSaveSlotCount = 10;
@@ -34,7 +34,7 @@ public static class SaveGameStore
     /// <summary>
     /// 存档名字只保留中文、英文和数字。<paramref name="value"/> 里其他字符直接去掉，超长截断；
     /// 全部被过滤掉时返回空串，调用方据此清掉自定义名字、回退到「存档槽 N」。
-    /// 原版按 code point 过滤，范围都在基本平面内，逐字符判断等价。
+    /// 逐字符判断：能留下的字符都在基本平面内，按字还是按码点算都一样。
     /// </summary>
     public static string SanitizeSaveName(string value)
     {
@@ -55,10 +55,10 @@ public static class SaveGameStore
             : builder.ToString(0, SaveNameMaxLength);
     }
 
-    /// <summary>会话当前的职业：会话只有角色卡一档（原版还有剧情会话的职业设定一档）。</summary>
+    /// <summary>会话当前的职业：只认角色卡这一档，剧情里临时指定的职业不算。</summary>
     public static string? SessionClassId(Session session) => session.ClassId;
 
-    /// <summary>存档槽里显示的一行摘要。对应原版 <c>SaveSummary</c>。</summary>
+    /// <summary>存档槽里显示的一行摘要。</summary>
     public static SaveSummary SaveSummary(Session session, string mapId, string mapName,
         string storyClassName, string portrait)
     {
@@ -74,7 +74,7 @@ public static class SaveGameStore
         };
     }
 
-    /// <summary>把会话与世界状态收成一份存档。对应原版 <c>captureSaveGame</c>。</summary>
+    /// <summary>把会话与世界状态收成一份存档。摘要里的写入时刻在这里盖章。</summary>
     public static SaveGame CaptureSaveGame(Session session, JsonNode? world, SaveSummary summary)
     {
         var snapshot = summary.Clone();
@@ -88,14 +88,14 @@ public static class SaveGameStore
         };
     }
 
-    /// <summary>把存档灌回一个同职业的新会话，返回世界状态。对应原版 <c>restoreSaveGame</c>。</summary>
+    /// <summary>把存档灌回一个同职业的新会话，返回世界状态。</summary>
     public static JsonNode? RestoreSaveGame(Session session, SaveGame game)
     {
         session.RestoreState(game.Session);
         return game.World;
     }
 
-    /// <summary>Godot 版存档共用的一份 JSON 口径：camelCase 字段，与原版 <c>JSON.stringify</c> 同形。</summary>
+    /// <summary>存档共用的一份 JSON 口径：camelCase 字段，读旧档也走它。</summary>
     public static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -106,7 +106,6 @@ public static class SaveGameStore
 
 /// <summary>
 /// 存档写给谁：手动槽用序号（0..9），唯一的自动槽用 <see cref="SaveSlotRef.Auto"/>。
-/// 对应原版 <c>SaveSlotRef = number | 'auto'</c>。
 /// </summary>
 public readonly record struct SaveSlotRef(int? Slot)
 {
@@ -118,7 +117,7 @@ public readonly record struct SaveSlotRef(int? Slot)
 
     /// <summary>
     /// 解析槽号文本：<c>auto</c> 是自动槽，<c>0</c>–<c>9</c> 是手动槽
-    /// （原版标题页与 <c>--continue</c> 调试旗标共用这条口径）。
+    /// （标题页与 <c>--continue</c> 调试旗标共用这条口径）。
     /// </summary>
     public static bool TryParse(string value, out SaveSlotRef reference)
     {
@@ -169,8 +168,8 @@ public sealed class SaveSummary
 }
 
 /// <summary>
-/// 一份存档：会话状态加世界视图。原版的 <c>World</c> 是场景快照
-/// （<c>StoryWorldViewSnapshot</c>）；Godot 版对应 <see cref="WorldSnapshotState"/>，
+/// 一份存档：会话状态加世界视图。世界那半是场景快照的原始 JSON，
+/// 对应 <see cref="WorldSnapshotState"/>，
 /// 这里保留原始 JSON 是为了让升级链在类型之外原样搬运（升级只看版本与道具，不改世界载荷），
 /// 读档时由场景层反序列化并按 <see cref="SceneSnapshotRules"/> 校验。
 /// </summary>
@@ -182,7 +181,7 @@ public sealed class SaveGame
     public JsonNode? World { get; set; }
 }
 
-/// <summary>读一个槽的三种结果。对应原版 <c>SlotReading</c>。</summary>
+/// <summary>读一个槽的三种结果。</summary>
 public abstract record SlotReading
 {
     public sealed record Empty : SlotReading;
@@ -212,7 +211,7 @@ public interface ISaveStorage
 
 /// <summary>
 /// 没有存储后端时（纯域层测试）读起来是空槽，写入直接失败。
-/// 对应原版的 <c>noStorage</c> 兜底。
+/// 这样域层代码不必到处判「有没有本地存储」。
 /// </summary>
 public sealed class NoSaveStorage : ISaveStorage
 {
@@ -230,7 +229,6 @@ public sealed class NoSaveStorage : ISaveStorage
 /// <summary>
 /// 手动槽与自动槽的本地持久化。手动键形如 <c>inotia4.story.v1.slot0</c>，自动槽是
 /// <c>inotia4.story.v1.auto</c>，与音频设置 <c>inotia4.audio.v1</c> 同一套命名。
-/// 对应原版 <c>SaveSlots</c>。
 /// </summary>
 public sealed class SaveSlots
 {
@@ -393,18 +391,18 @@ public sealed class SaveSlots
         return reading is SlotReading.Ok ok ? ok.Game.Summary.Name : null;
     }
 
-    /// <summary>format 是数字且不可读 → 空槽；不是数字 → 无效版本。与原版同口径。</summary>
+    /// <summary>format 是数字且读不懂 → 空槽；不是数字 → 无效版本。</summary>
     private static int? ReadFormat(JsonObject record)
     {
         if (record["format"] is not JsonValue value) return null;
-        // 原版只认整数版本号：37.9 这类值不截断成 37，按无效版本处理。
+        // 只认整数版本号：37.9 这类值不截断成 37，按无效版本处理。
         if (!value.TryGetValue<double>(out var number) || !double.IsFinite(number) ||
             number != Math.Truncate(number) || number < int.MinValue || number > int.MaxValue)
             return null;
         return (int)number;
     }
 
-    /// <summary>摘要校验照原版：classId / mapId 必须是字符串，level 必须是有限数字。</summary>
+    /// <summary>摘要校验：classId / mapId 必须是字符串，level 必须是有限数字。</summary>
     private static bool ReadSummary(JsonObject record, out SaveSummary summary)
     {
         summary = new SaveSummary();

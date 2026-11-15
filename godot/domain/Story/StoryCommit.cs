@@ -6,7 +6,7 @@ using Inotia4.Domain.Content;
 namespace Inotia4.Domain.Story;
 
 /// <summary>
-/// 舞台快照里的一个演员（原版 <c>SceneActorState</c> 里提交规则用到的部分）。
+/// 舞台快照里的一个演员：身份、落点与朝向。
 ///
 /// <see cref="Id"/> 以 <c>entity:</c> 开头表示这个演员顶替了某个世界实体的旧身份，
 /// 后半段就是那个实体的 id——收尾时要把旧 id 撤掉，否则同一张图上会留下两份。
@@ -25,7 +25,7 @@ public sealed record StoryCommitActor(
 public sealed record StoryCommitCastMember(string? MemberId, string? CharacterId);
 
 /// <summary>
-/// 舞台快照（原版 <c>StoryStageSnapshot</c> 里收尾提交要用到的那部分）。
+/// 舞台快照：收尾提交时要把演员的最终位置交回正式世界。
 /// 场景快照的其余字段（镜头、帘幕、音轨、随机物件）不参与命令合成。
 /// </summary>
 public sealed record StoryCommitStage(
@@ -49,7 +49,7 @@ public sealed record StoryCommitResult(
     string? CompletionFlag);
 
 /// <summary>
-/// 收尾提交规则（原版的 <c>storyCommitCommands</c>）。
+/// 收尾提交规则：剧本演完时把最终姿态与位置落到正式世界。
 ///
 /// 节点命令里已经有一条 <c>place</c> 的对象，演出期间可能被挪动过。收尾要做四件事：
 /// <list type="number">

@@ -61,7 +61,7 @@ public interface IInvincibilityPort
 
 /// <summary>
 /// 增益挂载／移除时给资源系统的一次回调：先取一份上限快照，再按增益的
-/// <c>onApply</c> 调整生命（原版 <c>BuffResourcePort</c>）。
+/// <c>onApply</c> 调整生命（状态生效时改一次血量上限或回复）。
 /// </summary>
 public interface IBuffResourcePort
 {

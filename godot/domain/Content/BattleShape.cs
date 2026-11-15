@@ -9,9 +9,8 @@ using static Inotia4.Domain.Content.ContentShape;
 namespace Inotia4.Domain.Content;
 
 /// <summary>
-/// <c>battle.json</c> 的形状校验，逐条对照原版的 
-/// <c>battle</c>／<c>classes</c>／<c>skills</c>／<c>basicAttacks</c>／<c>enemies</c>／
-/// <c>attackEffects</c>／<c>feedback</c> 这几张表，外加 <c>parseBattle</c> 里的纯结构断言。
+/// <c>battle.json</c> 的形状校验：整体表、职业、技能、普攻规则、敌人、攻击特效与命中反馈
+/// 这几张表逐项对形状，再补结构断言（标识唯一、等级上限、展示模板与每级数值对得上）。
 ///
 /// 为什么值得单独做：战斗内容写错的后果都在「数值怪怪的」这一层——普攻规则少一个
 /// <c>swingFrame</c> 就永远不挥刀、职业的 <c>basicAttack</c> 绑错档位就是另一套出手节奏、
@@ -22,10 +21,10 @@ namespace Inotia4.Domain.Content;
 /// </summary>
 public static class BattleShape
 {
-    /// <summary>怪物等级上限（原版 <c>MAX_ENEMY_LEVEL</c>）。</summary>
+    /// <summary>怪物等级上限：敌人内容里的等级超过它，升级曲线就没法算了。</summary>
     public const int MaxEnemyLevel = 107;
 
-    /// <summary>战斗结果特效（原版 <c>COMBAT_OUTCOME_EFFECTS</c>）：升级、击杀消散这些必定会播。</summary>
+    /// <summary>战斗结果特效：升级、击杀消散这些必定会播，内容里少一条就是「打赢了没表现」。</summary>
     private static readonly string[] OutcomeEffects =
         ["energy-column", "enemy-vanish", "level-up-aura", "level-up-light", "level-up-burst"];
 
@@ -147,7 +146,7 @@ public static class BattleShape
         ("highlight", Flag),
         ("zeroText", Text)));
 
-    /// <summary>技能成长字段（原版 <c>skillGrowthFields</c>）：主动技能与随行技能共用。</summary>
+    /// <summary>技能成长字段：主动技能与伙伴成长档共用同一套（等级、动作、被动单元、逐级反应）。</summary>
     private static readonly Dictionary<string, ShapeCheck> GrowthFields = Fields(
         ("requiredInvestedSkillPoints", Optional(Integer)),
         ("ranks", ArrayOf(SkillRank)),
@@ -196,7 +195,7 @@ public static class BattleShape
         ("attackEffects", Record(AttackEffect))));
 
     /// <summary>
-    /// 校验 <c>battle.json</c>：先过形状，再做 <c>parseBattle</c> 里那几项结构断言——
+    /// 校验 <c>battle.json</c>：先过形状，再做结构断言——
     /// 标识唯一、怪物等级上限、技能展示模板与等级数值对得上、反馈素材齐全。
     /// </summary>
     public static void ValidateBattle(JsonNode? root)
@@ -289,7 +288,7 @@ public static class BattleShape
                 {
                     var name = Str(node);
                     if (string.IsNullOrEmpty(name)) continue;
-                    // 原版先查特效存在（feedbackEffects 那一轮），再查每一档的片段。
+                    // 先查这档特效本身在不在，再逐条查它下面每个数字变体的片段。
                     Require(effects[name] is not null, $"feedback.{name}", "反馈素材缺失");
                     foreach (var variant in variants) RequireEffect(effects, name, variant);
                 }
@@ -336,7 +335,7 @@ public static class BattleShape
 
     private static Dictionary<string, ShapeCheck> BuildBasicAttackFields()
     {
-        // 普攻的伤害单元只允许物理或魔法、且只写一份等级公式（原版 basicAttackDamage）。
+        // 普攻的伤害单元只允许物理或魔法，且只写一份等级公式（普攻没有逐级成长）。
         ShapeCheck damage = (value, path) =>
         {
             BattleActionShape.CombatUnit(value, path);

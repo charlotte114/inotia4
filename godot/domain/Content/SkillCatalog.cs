@@ -4,13 +4,11 @@ using Inotia4.Domain.Character;
 namespace Inotia4.Domain.Content;
 
 /// <summary>
-/// <c>battle.json</c> 里的技能表与职业表，对应原版的 
-/// <c>BattleCatalog.skills</c> / <c>BattleCatalog.classes</c>。
+/// <c>battle.json</c> 里的技能表与职业表：技能按 id 索引，职业各自带一份技能清单。
 ///
 /// 每门技能的 <c>ranks[].details</c> 是作者态的「标签 + 值」，展示文本要在读取时按
-/// <see cref="SkillDisplay"/> 编译成「模板 + 每级数值」（原版 <c>compileSkillDisplay</c>
-/// 也是建目录时跑一次）。所以解析完必须调一次 <see cref="Prepare"/>，否则技能页
-/// 拿不到 <c>display</c> 与 <c>displayValues</c>。
+/// <see cref="SkillDisplay"/> 编译成「模板 + 每级数值」（建目录时跑一次，不是每次开界面重算）。
+/// 所以解析完必须调一次 <see cref="Prepare"/>，否则技能页拿不到编译好的展示行与每级数值。
 /// </summary>
 public sealed class SkillCatalog
 {
@@ -39,8 +37,9 @@ public sealed class SkillCatalog
     }
 
     /// <summary>
-    /// 编译全部技能的展示行。原版在 <c>parseBattleCatalog</c> 里逐条 <c>compileSkillDisplay</c>，
-    /// 内容对不上就抛错；这里照同样的口径，把问题在加载时暴露出来，而不是等界面画到一半。
+    /// 编译全部技能的展示行：模板从详情标签拼出来，每级数值逐级算好。
+    /// 内容对不上（模板里的占位与详情行数不符、数值取不到）就在加载时抛错，
+    /// 让问题暴露在这里，而不是等界面画到一半。
     /// </summary>
     public void Prepare()
     {
@@ -59,7 +58,7 @@ public sealed class SkillCatalog
                     companion.Ranks[index].DisplayValues = companionValues[index];
             }
 
-            // 动作的派生字段也在建目录时算一次（原版 build 期跑 compileSkillAction）：
+            // 动作的派生字段也在建目录时算一次：
             // 是否要站位、特效与音效清单、逐帧事件索引。
             if (skill.Action is { } action) Combat.SkillActionCompiler.Compile(action);
             if (skill.FollowUpAction is { } followUpAction) Combat.SkillActionCompiler.Compile(followUpAction);
@@ -68,15 +67,13 @@ public sealed class SkillCatalog
         }
     }
 
-    /// <summary>职业的技能表，对应原版 <c>catalog.classes.find(...).skills</c>。</summary>
+    /// <summary>这个职业的技能清单（按「主动1、主动2、被动」的次序）。</summary>
     public IReadOnlyList<string> SkillsOf(string? classId) => Class(classId)?.SkillIds ?? [];
 
     /// <summary>
-    /// 伙伴技能是有成长配置的（<c>skill.companion</c> 覆盖部分字段）。原版
-    /// <c>skillForGrowth</c> 对主角原样返回；伙伴那条按
-    /// <c>{...skill, followUpAction:undefined, passiveUnits:undefined, reactionsByRank:undefined, ...companion}</c>
-    /// 展开：等级、动作、后续动作、被动单元与逐级反应表都取伙伴档，主角档的对应值不沿用。
-    /// 内容校验要求伙伴块必须写 <c>action</c>（可为 <c>null</c>），所以缺成长块时明确拒绝。
+    /// 取一份用于成长计算的技能。主角取原样；伙伴按 <c>skill.companion</c> 换一份：
+    /// 等级、动作、后续动作、被动单元与逐级反应表都取伙伴档，主角档的对应值不沿用。
+    /// 内容校验要求伙伴块必须写 <c>action</c>（可为 <c>null</c>），所以缺伙伴块时明确拒绝。
     /// </summary>
     public SkillDefinition SkillForGrowth(string id, bool companion)
     {
@@ -116,26 +113,26 @@ public sealed class SkillDefinition
     [JsonPropertyName("ranks")] public List<SkillRank> Ranks { get; init; } = [];
 
     /// <summary>
-    /// 技能动作（时间轴事件、结算单元、过渡）。被动技能为 <c>null</c>
-    /// （原版 <c>action: SkillAction | null</c>）。加载后由 <see cref="SkillCatalog.Prepare"/> 编译派生字段。
+    /// 技能动作（时间轴事件、结算单元、过渡）。被动技能为 <c>null</c>。
+    /// 加载后由 <see cref="SkillCatalog.Prepare"/> 编译派生字段。
     /// </summary>
     [JsonPropertyName("action")] public Combat.SkillAction? Action { get; init; }
 
     /// <summary>
-    /// 私有追击用的动作（原版 <c>followUpAction</c>）：地狱之落雷的那一份，
-    /// 由神之定义／地狱之落雷的反应触发，不消耗蓝量与冷却。
+    /// 私有追击用的动作：由某些技能的反应触发，演出同一份动作定义，
+    /// 但不消耗蓝量与冷却。
     /// </summary>
     [JsonPropertyName("followUpAction")] public Combat.SkillAction? FollowUpAction { get; init; }
 
     /// <summary>
     /// 逐级反应表：每一级一份「命中之后追加什么」的规则（可能为空档）。
-    /// 原版 <c>reactionsByRank</c>；伙伴成长档有自己的一份配置。
+    /// 伙伴成长档有自己的一份配置。
     /// </summary>
     [JsonPropertyName("reactionsByRank")]
     public List<List<Combat.SkillReaction>?>? ReactionsByRank { get; init; }
 
     /// <summary>
-    /// 被动单元：按等级给一条常驻属性修正。原版 <c>passiveUnits</c>；
+    /// 被动单元：按等级给一条常驻属性修正。
     /// 伙伴成长档有自己的一份配置（见 <see cref="WithGrowth"/>）。
     /// </summary>
     [JsonPropertyName("passiveUnits")] public List<PassiveUnit>? PassiveUnits { get; init; }
@@ -151,9 +148,9 @@ public sealed class SkillDefinition
     public bool IsActive => Kind == ActiveKind;
 
     /// <summary>
-    /// 按成长块换一份技能，对应原版 <c>skillForGrowth</c> 的伙伴分支：
-    /// <c>{...skill, followUpAction:undefined, passiveUnits:undefined, reactionsByRank:undefined, ...skill.companion}</c>。
-    /// 后续动作、被动单元与逐级反应表采用伙伴配置，不沿用主角的数值。
+    /// 按成长块换一份技能，供伙伴分支使用：
+    /// 等级、动作、后续动作、被动单元与逐级反应表一律取成长块，主角档的对应值整段丢弃。
+    /// 内容没给的值（例如技能点门槛）才回落到主角的定义。
     /// </summary>
     public SkillDefinition WithGrowth(SkillGrowthDefinition growth) => new()
     {
@@ -174,7 +171,7 @@ public sealed class SkillDefinition
         Display = growth.Display,
     };
 
-    /// <summary>说明段按原版 <c>skill.descriptionParts ?? [{text: description}]</c> 取。</summary>
+    /// <summary>说明段：写了分段就用分段，没写就整段描述当成唯一一段。</summary>
     public IReadOnlyList<DescriptionTextPart> Parts() =>
         DescriptionParts is { Count: > 0 } parts ? parts : [DescriptionTextPart.Of(Description)];
 }
@@ -188,7 +185,7 @@ public sealed class SkillGrowthDefinition
 
     [JsonPropertyName("ranks")] public List<SkillRank> Ranks { get; init; } = [];
 
-    /// <summary>技能动作。被动技能为 <c>null</c>（原版用 <c>action: SkillAction | null</c>）。</summary>
+    /// <summary>技能动作。被动技能为 <c>null</c>（形态就是「没有可播的动作」）。</summary>
     [JsonPropertyName("action")] public Combat.SkillAction? Action { get; init; }
 
     [JsonPropertyName("followUpAction")] public Combat.SkillAction? FollowUpAction { get; init; }

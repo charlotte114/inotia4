@@ -5,7 +5,7 @@ using Inotia4.Domain.World;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>私有追击要的外部能力（对照原版的 CombatFollowUpPort）。</summary>
+/// <summary>私有追击要的外部能力：技能目录、已学配置、随机源与飞行表现。</summary>
 public interface ICombatFollowUpPort
 {
     SkillCatalog Catalog { get; }
@@ -21,7 +21,7 @@ public interface ICombatFollowUpPort
 
     Combatant? Actor(string id);
 
-    /// <summary>施法者自身的逐帧雷击（原版走派发器的 casterStrikes）。</summary>
+    /// <summary>施法者自身的逐帧雷击（落下那一串小雷）。</summary>
     void CasterStrikes(string casterId, CasterStrikes strikes);
 
     /// <summary>过渡用的飞行表现端口。</summary>
@@ -31,8 +31,9 @@ public interface ICombatFollowUpPort
 }
 
 /// <summary>
-/// 私有追击沿原版顺序抽样；其延迟与主动作分开持有，不再消耗蓝量和冷却。
-/// 地狱之落雷走 <c>followUpAction</c>（等级恒 1），神之定义走 <c>action</c> 并按已学等级。
+/// 私有追击：技能命中之后按概率再追加一次独立动作。
+/// 它的延迟与主动作分开持有，也不再消耗蓝量和冷却。
+/// 地狱之落雷走技能定义里的追击动作（等级恒为 1），神之定义走主动作并按已学等级。
 /// </summary>
 public static class CombatFollowUps
 {
@@ -43,7 +44,7 @@ public static class CombatFollowUps
 
         var companion = casterId != "player";
         int chance = 0;
-        // 原版用 find 取第一条同类反应；重复登记时仍以先出现的那条为准。
+        // 取第一条同类反应；重复登记时仍以先出现的那条为准。
         foreach (var reaction in SkillReactions.LearnedReactions(port.Catalog, loadout.ClassId, loadout.Skills, companion))
         {
             if (reaction is LightningOfHellReaction lightning && kind == "lightning-of-hell")

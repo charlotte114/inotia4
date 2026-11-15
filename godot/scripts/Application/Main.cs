@@ -7,7 +7,7 @@ using Inotia4.Ui;
 namespace Inotia4.Application;
 
 /// <summary>
-/// 根场景切换器（原版 MODE_SCENES：menu ↔ class-select ↔ game）。
+/// 根场景切换器：标题页 ↔ 职业选择 ↔ 世界，同一时刻只有一屏。
 ///
 /// 默认落标题页；带调试旗标启动时直接进世界（回归管线不动）。
 /// 标题页点「开始游戏」先进职业选择，选完职业再整体换成世界场景；点某个存档则直接进世界
@@ -22,7 +22,7 @@ public partial class Main : Node
     private int _shotCountdown = -1;
     private string _shotName = "title";
 
-    /// <summary>新游戏落在哪个手动槽：职业选完才开局，所以先记在这里（原版 <c>app.saveSlot</c>）。</summary>
+    /// <summary>新游戏落在哪个手动槽：职业选完才开局，所以先记在这里。</summary>
     private int? _pendingSlot;
 
     public override void _Ready()
@@ -31,8 +31,8 @@ public partial class Main : Node
 
         var args = OS.GetCmdlineUserArgs();
 
-        // --validatecontent：把内容全量读一遍再跑关系校验，跑完就退。原版对应的是构建期的
-        // 构建期的全量校验会跑，运行时按需加载几个大包，不该为校验买单。
+        // --validatecontent：把内容全量读一遍再跑关系校验，跑完就退。平时不进世界时不做这件事：
+        // 全量校验要读几份大目录，运行时按需加载，不该为校验买单。
         if (Array.IndexOf(args, "--validatecontent") >= 0)
         {
             RunContentValidation();
@@ -101,7 +101,7 @@ public partial class Main : Node
         ShowTitle();
     }
 
-    /// <summary>回到标题页（原版 returnToMenu）。</summary>
+    /// <summary>回到标题页：先放掉世界与职业选择，再重建标题页。</summary>
     public void ShowTitle()
     {
         if (_world is not null)
@@ -124,7 +124,7 @@ public partial class Main : Node
     }
 
     /// <summary>
-    /// 标题页的开局请求（原版 <c>enterGame(slot)</c>）：读档直接进世界；
+    /// 标题页的开局请求：读档直接进世界；
     /// 新游戏先进职业选择，选完才装配会话。
     /// </summary>
     private void OnTitleStart(SaveSlotRef? resume, int? newSlot)
@@ -141,7 +141,7 @@ public partial class Main : Node
         ShowClassSelect(newSlot, null, autoPlay: ArgValue(OS.GetCmdlineUserArgs(), "--titleplay") == "new");
     }
 
-    /// <summary>职业选择场景（原版 <c>MODE_SCENES['class-select']</c>）。</summary>
+    /// <summary>职业选择场景：选完回调 <see cref="StartChosen"/> 进世界，关闭钮回标题页。</summary>
     private void ShowClassSelect(int? newSlot, string? presetClass, bool autoPlay = false)
     {
         if (_title is not null)
@@ -165,7 +165,7 @@ public partial class Main : Node
     private void StartChosen(string classId) => StartWorld(null, _pendingSlot, classId);
 
     /// <summary>进入世界：<paramref name="resume"/> 是读档开局，<paramref name="newSlot"/>
-    /// 是新游戏落在哪个手动槽（原版 <c>app.saveSlot = slot</c>），<paramref name="classId"/>
+    /// 是新游戏落在哪个手动槽，<paramref name="classId"/>
     /// 是职业选择的结果（读档时留空，职业从存档里读）。</summary>
     private void StartWorld(SaveSlotRef? resume, int? newSlot, string? classId)
     {
@@ -357,7 +357,7 @@ public partial class Main : Node
         if (_shotCountdown > 0 && --_shotCountdown == 0) SaveShot();
     }
 
-    /// <summary>标题页／职业选择页截图（与 WorldScene 的 <c>SaveShot</c> 同款，落 <c>.shots/&lt;名&gt;.png</c>）。</summary>
+    /// <summary>标题页／职业选择页截图（与世界场景同款，落 <c>.shots/&lt;名&gt;.png</c>）。</summary>
     private void SaveShot()
     {
         var directory = ProjectSettings.GlobalizePath("res://.shots");

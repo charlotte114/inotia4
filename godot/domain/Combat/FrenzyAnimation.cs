@@ -7,7 +7,7 @@ namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 每名角色首次触发狂气后记住那次用到的动画长度；换装会更新已找到的长度，
-/// 缺少动画时保留上一次的长度（对照原版整文件）。
+/// 缺少动画时保留上一次的长度。
 /// </summary>
 public sealed class FrenzyAnimationMemory
 {
@@ -40,8 +40,8 @@ public sealed class FrenzyAnimationMemory
 }
 
 /// <summary>
-/// 狂气动画记忆的存档形状。原版就是一个二元组数组 <c>[string, number][]</c>，
-/// 所以这里写成裸数组 <c>[[角色, 帧数], …]</c>，不多包一层对象。
+/// 狂气动画记忆的存档形状：就是一组「角色 → 帧数」的二元组，
+/// 所以写成裸数组 <c>[[角色, 帧数], …]</c>，不多包一层对象——旧档才读得回来。
 /// </summary>
 [JsonConverter(typeof(FrenzyAnimationStateConverter))]
 public sealed class FrenzyAnimationState
@@ -56,7 +56,7 @@ public sealed class FrenzyAnimationEntry
     public required int Frames { get; init; }
 }
 
-/// <summary>读写成原版那个二元组数组形状。</summary>
+/// <summary>读写成那个二元组数组形状。</summary>
 public sealed class FrenzyAnimationStateConverter : JsonConverter<FrenzyAnimationState>
 {
     public override FrenzyAnimationState Read(ref Utf8JsonReader reader, Type typeToConvert,

@@ -1,8 +1,8 @@
 namespace Inotia4.Domain.Ui;
 
 /// <summary>
-/// 任务页的版面常量，对应原版的 <c>render</c>：
-/// 两栏都只调 <c>UI_DrawBorderRect</c>（无填充），列表与详情各是一个滚动区。
+/// 任务页的版面常量：两栏各画一个只有描边、没有填充的框（用 <c>UI_DrawBorderRect</c>），
+/// 列表与详情各是一个滚动区。
 /// 坐标都相对 960×431 的内容块（(32,172) 起）。
 /// </summary>
 public static class QuestLayouts

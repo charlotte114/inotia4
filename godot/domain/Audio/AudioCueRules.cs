@@ -4,16 +4,16 @@ using System.Collections.Generic;
 namespace Inotia4.Domain.Audio;
 
 /// <summary>
-/// 命中反馈该放哪条音效。对应原版的 <c>playerHit</c>：
+/// 一次打中之后该放哪条音效，五个分支依次判定：
 /// 落空 → 该武器的落空声；打中的敌人自带受击声 → 用它；暴击 → 暴击声；
 /// 被格挡 → 格挡声；其余按权重从普通命中里抽一条。
 ///
-/// 抽取顺序是规则的一部分（先看敌人受击声，再看暴击），所以这里单独成一处、
+/// 顺序是规则的一部分（先看敌人受击声，再看暴击），所以这里单独成一处、
 /// 由调用方把随机值传进来，方便逐条验。
 /// </summary>
 public static class AudioCueRules
 {
-    /// <summary>原版 <c>playerHit(weaponKind, kind, targetEnemy)</c> 的选音结果；没有可放的返回 <c>null</c>。</summary>
+    /// <summary>按武器种类、命中类型与被打的敌人选一条音效；一条可放的都没有时返回 <c>null</c>。</summary>
     public static string? PlayerHit(AudioCatalog catalog, string weaponKind, string hitKind, string? targetEnemy,
         Func<double> random)
     {
@@ -52,9 +52,8 @@ public static class AudioCueRules
     }
 
     /// <summary>
-    /// 战斗前要预加载的音效名。对应原版 <c>prepareCombat</c>：
-    /// 升级音、盾挡、持续伤害、全部武器的四种反馈、全部敌人的三条、参战技能，
-    /// 再加上技能动作自带的那些分支音效。
+    /// 战斗前要预加载的音效名：升级音、盾挡、持续伤害、全部武器的四种反馈、
+    /// 全部敌人的三条（出手／死亡／受击），再加上参战技能与技能动作自带的那些分支音效。
     /// </summary>
     public static List<string?> PrepareCombatNames(AudioCatalog catalog,
         IEnumerable<string?> skillIds, IEnumerable<string?> actionSounds)
@@ -88,7 +87,7 @@ public static class AudioCueRules
         return names;
     }
 
-    /// <summary>界面音效的预加载清单。对应原版 <c>prepareUi</c>。</summary>
+    /// <summary>界面音效的预加载清单：开、移动、选择、任务开始／完成、治疗、拾取、移物、开箱、附魔、合成。</summary>
     public static List<string?> PrepareUiNames(AudioCatalog catalog) =>
     [
         catalog.Ui.Open, catalog.Ui.Move, catalog.Ui.Select, catalog.Ui.QuestStart,
@@ -98,7 +97,6 @@ public static class AudioCueRules
 
     /// <summary>
     /// 升级音效不在目录结构的任何索引里，只能按资源名直接引用。
-    /// 对应原版 <c>LEVEL_UP_EFFECT</c>。
     /// </summary>
     public const string LevelUpEffect = "Common_LevelUp";
 }

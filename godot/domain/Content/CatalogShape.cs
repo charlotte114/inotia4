@@ -7,39 +7,38 @@ using static Inotia4.Domain.Content.ContentShape;
 namespace Inotia4.Domain.Content;
 
 /// <summary>
-/// 物品、商店、伙伴与职业表的形状校验，逐条对照原版
-/// 的 <c>itemCatalog</c>／<c>shops</c>／<c>companionCatalog</c>／<c>storyClasses</c> 四张表。
+/// 物品、商店、伙伴与职业表的形状校验，对应四份内容文件：物品、商店、伙伴、职业。
 ///
 /// 这四份内容里「写错一个字段」的后果都离得很远：物品少写 <c>stackable</c> 只是堆叠行为变了、
 /// 商店的 <c>stockRules</c> 里 <c>kind</c> 拼错就整条规则静默失效、伙伴的 <c>source</c> 写错
-/// 会让剧情入队找不到人。原版在构建期就拒掉，这里补齐同一道闸。
+/// 会让剧情入队找不到人。这些错都该在加载时就拒掉，别等玩到一半才发现。
 ///
-/// 只校验形状（字段白名单、必填、类型、枚举取值）与 <c>parse*</c> 里那几项纯结构断言；
+/// 只校验形状（字段白名单、必填、类型、枚举取值）与那几项纯结构断言；
 /// 跨目录的引用（物品↔技能、商店↔人物、伙伴↔职业）仍由 <see cref="ContentValidation"/> 负责。
 ///
-/// 写法：把每层对象先建成局部变量再拼字段表，比自己嵌五层括号好核对——原版是链式表达式，
-/// 照抄成 C# 嵌套时括号一多就容易数错。
+/// 写法：把每层对象先建成局部变量再拼字段表，比自己嵌五层括号好核对——嵌套一深，
+/// 括号一多就容易数错。
 /// </summary>
 public static class CatalogShape
 {
-    /// <summary>物品分类（原版 <c>ITEM_CATEGORIES</c>）。</summary>
+    /// <summary>物品分类（四个取值：装备、消耗品、材料、任务品）。</summary>
     private static readonly string[] ItemCategories = ["equipment", "consumable", "material", "quest"];
 
-    /// <summary>装备槽（原版 <c>EQUIPMENT_SLOTS</c>）。</summary>
+    /// <summary>装备槽（十处：头、手、背、身、脚、主手、副手、颈、戒指、饰品）。</summary>
     private static readonly string[] EquipmentSlots =
         ["head", "hands", "back", "body", "feet", "main-hand", "off-hand", "neck", "ring", "accessory"];
 
-    /// <summary>物品用途（原版 <c>ITEM_USES</c>）。</summary>
+    /// <summary>物品用途（回复、饮用、附魔、镶孔、净化、打包、开箱、解封、学习等）。</summary>
     private static readonly string[] ItemUses =
     [
         "recover-health", "consume", "enchant", "socket", "purify", "pack", "box", "unseal", "learn",
         "regenerate", "reset-skills", "recruit", "merchant", "revive", "recipe", "dungeon",
     ];
 
-    /// <summary>定价方式（原版 <c>priceKind</c> 的联合）。</summary>
+    /// <summary>定价方式（武器、防具、饰品、固定价四种）。</summary>
     private static readonly string[] PriceKinds = ["weapon", "armor", "accessory", "fixed"];
 
-    /// <summary>十位十六进制颜色（原版 <c>descriptionParts</c> 的 <c>color</c>）。</summary>
+    /// <summary>十位十六进制颜色（<c>#rrggbb</c> 七字符，用在描述分段上）。</summary>
     private static readonly ShapeCheck Rgb = (value, path) =>
     {
         Text(value, path);
@@ -192,7 +191,7 @@ public static class CatalogShape
         ("assets", StoryClassAssetSet),
         ("classes", ArrayOf(StoryClassEntry))));
 
-    /// <summary>校验 <c>items.json</c>：形状加 <c>parseItemCatalog</c> 里那几项纯结构断言。</summary>
+    /// <summary>校验 <c>items.json</c>：形状加上几项纯结构断言（初始装备、初始背包、快捷物品）。</summary>
     public static void ValidateItems(JsonNode? root)
     {
         ItemCatalogShape(new ShapeValue(root), "items");
@@ -216,7 +215,7 @@ public static class CatalogShape
         }
     }
 
-    /// <summary>校验 <c>shops.json</c>：形状加 <c>parseShops</c> 的条数与档位断言。</summary>
+    /// <summary>校验 <c>shops.json</c>：形状加上商店条数与品质档位的断言。</summary>
     public static void ValidateShopCatalog(JsonNode? root)
     {
         ShopCatalogShape(new ShapeValue(root), "shops");
@@ -233,7 +232,7 @@ public static class CatalogShape
             Require(grades.Count == 15 && ordinary.Count == 5 && rare.Count == 5, "shops", "品质规则不完整");
     }
 
-    /// <summary>校验 <c>companions.json</c>：形状，<c>parseCompanions</c> 只多一层标识一致性。</summary>
+    /// <summary>校验 <c>companions.json</c>：形状，另加一条标识一致性（键必须等于内部 id）。</summary>
     public static void ValidateCompanionCatalog(JsonNode? root)
     {
         CompanionCatalogShape(new ShapeValue(root), "companions");
@@ -242,7 +241,7 @@ public static class CatalogShape
             Require(Str(definition?["id"]) == id, id, "伙伴标识不一致");
     }
 
-    /// <summary>校验 <c>story-classes.json</c>：形状加 <c>parseStoryClasses</c> 的六职业与锚点断言。</summary>
+    /// <summary>校验 <c>story-classes.json</c>：形状加上六职业互异与默认职业、锚点的断言。</summary>
     public static void ValidateStoryClassCatalog(JsonNode? root)
     {
         StoryClassCatalogShape(new ShapeValue(root), "storyClasses");

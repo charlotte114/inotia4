@@ -5,7 +5,8 @@ using Inotia4.Domain.World;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>伙伴的自动技能分类（原版 <c>PartySkillKind</c>）。</summary>
+/// <summary>伙伴自动技能的类别（<c>chance</c> / <c>combat-chance</c> / <c>heal</c> /
+/// <c>ally-combat</c> / <c>emergency-heal</c>），决定它按哪种条件决定要不要放。</summary>
 public static class PartySkillKind
 {
     public const string Chance = "chance";
@@ -15,7 +16,8 @@ public static class PartySkillKind
     public const string EmergencyHeal = "emergency-heal";
 }
 
-/// <summary>伙伴 AI 的世界端口（对应原版 <c>PartyPort</c>，扩展 <c>CombatPort</c>）。</summary>
+/// <summary>伙伴 AI 向世界索取的东西：队长是谁、当前目标是谁、队伍有没有开战、
+/// 反击档位、该成员挨了几下、地图边界、技能表与生命值。</summary>
 public interface IPartyPort : ICombatPort
 {
     Combatant? Leader();
@@ -33,7 +35,8 @@ public interface IPartyPort : ICombatPort
     /// <summary>该成员当前承受的连续受击次数，供延迟档判定。</summary>
     int DamageCount();
 
-    /// <summary>地图边界（原版 PartyPort 必给的 navigationBounds；收窄基类的可空版本）。</summary>
+    /// <summary>地图边界：寻路不会把人带出这张图。基类把这一项写成可空，
+    /// 伙伴 AI 每帧都要用它收边，所以这里收窄成一定有值。</summary>
     new Rect NavigationBounds();
 
     /// <summary>每渲染帧共享的寻路扩展预算；缺省时按单次上限同步搜索（测试与无场景调用）。</summary>
@@ -57,7 +60,8 @@ public interface IPartyPort : ICombatPort
     int AttackRange();
 }
 
-/// <summary>伙伴控制器的跨帧状态（原版 <c>PartyControllerState</c>）。</summary>
+/// <summary>伙伴控制器要跨帧记住的东西：正在反击谁、逻辑帧累计、寻路节流时间、
+/// 当前路线，以及这条路线是走向哪个目标、走到多远。</summary>
 public sealed class PartyControllerState
 {
     public string? Retaliation { get; set; }
@@ -107,14 +111,14 @@ public static class PartyAiConstants
     /// <summary>离队长还有这么远才值得收拢；贴身的轻微卡顿继续走寻路恢复。</summary>
     public const int PartyRegroupDistancePx = 48;
 
-    /// <summary>原版自动反击档位：0 未启用、1 延迟、2 启用。</summary>
+    /// <summary>自动反击档位的三种取值：0 关掉、1 挨够了才还手、2 挨打就还手。</summary>
     public static readonly int[] CounterattackModes = [0, 1, 2];
 
-    /// <summary>延迟档在原版里要等到连续受击满三次才转入战斗。</summary>
+    /// <summary>延迟档要连着挨满三下，才转成真正的战斗状态去还手。</summary>
     public const int DelayedCounterattackHits = 3;
 }
 
-/// <summary>自动反击档位（原版 <c>CounterattackMode</c>：0 未启用、1 延迟、2 启用）。</summary>
+/// <summary>自动反击档位：0 关掉、1 挨够了才还手、2 挨打就还手。</summary>
 public enum CounterattackMode
 {
     Off = 0,
@@ -142,8 +146,8 @@ public static class PartyAi
 }
 
 /// <summary>
-/// 伙伴的意图与跟随（原版的 <c>PartyController</c>，整文件照搬）。
-/// 意图独立于怪物的警戒与闲逛；出手节奏仍由共用的战斗控制器执行。
+/// 伙伴的跟随与出手判断：跟着队长走、选谁当目标、什么时候放哪门自动技能。
+/// 这套判断独立于怪物的警戒与闲逛；真正动手的节奏仍由共用的战斗控制器执行。
 /// </summary>
 public sealed class PartyController
 {

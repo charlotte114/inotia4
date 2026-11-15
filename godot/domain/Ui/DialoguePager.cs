@@ -5,7 +5,7 @@ using System.Text;
 namespace Inotia4.Domain.Ui;
 
 /// <summary>
-/// 一页对白（原版 <c>DialoguePage</c>）：要显示的那段**原文**，以及这一页在原文里结束的位置。
+/// 一页对白：要显示的那段**原文**，以及这一页在原文里结束的位置。
 /// <para>
 /// 存原文而不是剥掉控制码的文本——逐字显示与翻页都按原文下标记账，页首的控制码
 /// 决定这一页首段的字色，必须跟着这一页走。
@@ -20,8 +20,7 @@ public sealed record DialoguePage(string Text, int End)
 }
 
 /// <summary>
-/// 对白分页与逐字进度（原版 + 的 <c>visibleIndex</c>
-/// 与 <c>typedIndex</c>）。
+/// 对白分页与逐字进度：前者按可见字符切页，后者按同一套下标累计打了几个字。
 /// <para>
 /// 分页按**可见字符**计量：<c>$A</c>..<c>$Y</c>／<c>$B</c>／<c>&amp;C</c> 这些控制码零宽，既不占行宽
 /// 也不占字符预算，页面边界也不会落在控制码中间。<c>&amp;N</c>／<c>&amp;P</c> 是显式换行，
@@ -111,7 +110,7 @@ public static class DialoguePager
     public static int TypedLength(string? value) => TypedIndex(value).Text.Length;
 
     /// <summary>
-    /// 按字宽折行，显式换行原样保留（原版 <c>wrapText</c>）。
+    /// 按字宽折行，显式换行原样保留。
     /// 返回的每一行都不含换行符本身。
     /// </summary>
     public static List<string> WrapText(string text, float width, Func<string, float> measure)
@@ -129,7 +128,7 @@ public static class DialoguePager
             }
 
             line.Append(character);
-            // 只有一个字符时不再比较：放不下也得先占一行（原版 `line && ...`）。
+            // 只有一个字符时不再比较：放不下也得先占一行，否则会空转。
             if (line.Length > 1 && measure(line.ToString()) > width)
             {
                 line.Length -= 1;
@@ -144,7 +143,7 @@ public static class DialoguePager
     }
 
     /// <summary>
-    /// 把一整句对白切成若干页（原版 <c>dialoguePages</c>）。
+    /// 把一整句对白切成若干页：一页塞满到行数上限，页首的换行由分页本身承担。
     /// </summary>
     /// <param name="value">带控制码的原文。</param>
     /// <param name="width">正文可用宽度（像素）。</param>
@@ -262,7 +261,7 @@ public static class DialoguePager
     }
 
     /// <summary>
-    /// 色码字母表（原版 <c>TEXT_COLOR_CODES</c> 的键）。只用来判断"这是不是一个控制码"，
+    /// 色码字母表：<c>$A</c> 到 <c>$Y</c> 都是合法字色码。这里只用来判断"这是不是一个控制码"，
     /// 具体颜色由 <c>StoryText</c> 负责。
     /// </summary>
     private static bool IsColorCode(char code) => code is >= 'A' and <= 'Y';

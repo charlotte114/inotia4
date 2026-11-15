@@ -5,7 +5,7 @@ using System.Linq;
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 召唤物战术观察（对照原版整文件）。
+/// 召唤物战术观察。
 ///
 /// 它只记录真实交战信号：一次命中、一次敌对动作、一只敌人正在追队伍。
 /// 选中、接近、旧仇恨都不算开战；召唤物 AI 的选敌与召回都读这份账。
@@ -82,7 +82,7 @@ public sealed record SummonCombatObservation(
     ActiveCombatAction? Action = null,
     string? ChasingTargetId = null);
 
-/// <summary>召唤物看到的战术形势（原版 <c>FriendlySummonTactics</c>）。</summary>
+/// <summary>召唤物看到的战术形势：哪些敌人在交战、主人当前的目标、威胁表与队伍成员。</summary>
 public sealed record SummonTactics(
     IReadOnlyList<string> EngagedTargetIds,
     string? OwnerTargetId,

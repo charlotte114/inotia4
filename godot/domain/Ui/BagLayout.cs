@@ -13,7 +13,7 @@ public readonly record struct DescriptionPanelLayout(
 
     public float RightX { get; init; }
 
-    /// <summary>按它盖住的那一栏取宽，子件跟着左右平移。对应原版 <c>descriptionPanel(width)</c>。</summary>
+    /// <summary>按它盖住的那一栏取宽，子件跟着左右平移：右边框与关闭钮往左收，滚动区跟着变窄。</summary>
     public DescriptionPanelLayout WithWidth(float width)
     {
         var shrink = Width - width;
@@ -63,16 +63,16 @@ public readonly record struct BagLayout(
 
 /// <summary>
 /// 背包面板的参考像素布局，原点取内容区左上角（与装备框 x=85、背包框 x=496 同一坐标系）。
-/// 逐条照搬：数值来自原版反汇编，注释里的地址原样保留。
+/// 数值来自原版反汇编，注释里引用的地址原样保留以便回查。
 /// </summary>
 public static class BagLayouts
 {
-    /// <summary>说明面板里正文与标题的颜色：原版说明面板的文字是白色。</summary>
+    /// <summary>说明面板里正文与标题的颜色：说明面板的文字是白色。</summary>
     public const string DescriptionText = "#ffffff";
 
     /// <summary>
-    /// 装备槽在界面上的次序。原版按表 <c>0xbbad6</c> 把界面位置映射到装备编号
-    /// <c>[0,7,8,9,3,2,5,6,1,4]</c>，所以界面次序不是装备编号次序——首行是头/项链/戒指/饰品，
+    /// 装备槽在界面上的次序：界面位置与装备编号不是同一个次序，中间隔着一张映射表
+    /// <c>[0,7,8,9,3,2,5,6,1,4]</c>——首行是头/项链/戒指/饰品，
     /// 第二行是身体/披风，第三行是主手/副手，末行是手部/脚部。
     /// </summary>
     public static readonly string[] EquipmentSlotOrder =
@@ -85,16 +85,16 @@ public static class BagLayouts
     private const float DescriptionMenuButtonStride = 126f;
 
     /// <summary>
-    /// 说明面板：物品说明与商品说明共用同一份矩形与子件，都是原版 <c>UIDesc_*</c> 那一套。
+    /// 说明面板：物品说明与商品说明共用同一份矩形与子件。
     /// 子件按宽度 442 排；实际宽度由调用方按它盖住的那一栏定，见 <see cref="DescriptionPanel"/>。
     /// </summary>
     public static readonly DescriptionPanelLayout Description =
         new(Y: 0f, Width: 442f, Height: 431f,
-            // 黑色底色的内缩量取原版（内缩 10），不透明度按观感从 60% 提到 85%。
+            // 黑色底色的内缩量取反汇编里的 10，不透明度按观感从 60% 提到 85%。
             Inset: 10f, Background: 0x000000u, BackgroundAlpha: .85f,
             Title: new DescriptionTitle(X: 20f, Y: 22f, Right: 82f, Size: 24f),
             Scroll: new UiRect(20f, 60f, 358f, 258f),
-            // 右上角那枚圆钮比面板顶边高 6 像素，是原版那种骑在右上角的做法。
+            // 右上角那枚圆钮比面板顶边高 6 像素，是骑在右上角、半悬在框外的做法。
             Close: new UiRect(381f, -6f, 67f, 67f),
             Menu: new DescriptionMenu(X: 15f, Y: 362f, Width: 377f, Height: 55f,
                 ButtonWidth: 125f, ButtonHeight: 55f, ButtonStride: DescriptionMenuButtonStride,
@@ -105,7 +105,7 @@ public static class BagLayouts
         };
 
     /// <summary>
-    /// 说明面板按它盖住的那一栏取宽：原版建面板时给的宽度就是栏宽，之后只改 x 与 y。
+    /// 说明面板按它盖住的那一栏取宽：建面板时给的宽度就是栏宽，之后只改 x 与 y。
     /// 面板比 442 宽时同样要跟（分类商店的货架栏 462），所以按差值双向调整。
     /// </summary>
     public static DescriptionPanelLayout DescriptionPanel(float width) => Description.WithWidth(width);
@@ -128,7 +128,7 @@ public static class BagLayouts
         var money = ItemLayout.Money;
         return new BagLayout(
             LeftFrame: new UiRect(85f, 0f, 409f, 431f),
-            // 人物预览：内容区绝对坐标（原版局部 129,110 加左框基址 85）。
+            // 人物预览：内容区绝对坐标（局部 129,110 再加左框基址 85）。
             Preview: new UiRect(85f + 129f, 110f, 157f, 157f),
             Level: new LevelRow(131f, 368f, 323f),
             BagFrame: bagFrame,

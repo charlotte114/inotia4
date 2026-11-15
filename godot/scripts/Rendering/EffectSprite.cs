@@ -9,12 +9,10 @@ namespace Inotia4.Rendering;
 
 /// <summary>
 /// 特效渲染器：把一个 <see cref="EffectClip"/> 播成一串动画层，播完自己销毁。
-/// 对应原版的 <c>createEffect</c>／<c>setEffectClip</c>。
 ///
-/// 与原版（原版 图集 + 动画管理器）的差别只在画法：这里的素材是横向片带，
-/// 每帧切一张 <see cref="AtlasTexture"/>，按 <c>frameRate</c> 推进；
+/// 画法：素材是横向片带，每帧切一张 <see cref="AtlasTexture"/>，按 <c>frameRate</c> 推进；
 /// 层与层的混合方式照 <see cref="EffectColors.LayerDrawOf"/> 的判断，
-/// <c>backdrop</c> 层按最接近的相加／正片叠底画（与 TS 同口径，findings/56）。
+/// <c>backdrop</c> 层按最接近的相加／正片叠底画。
 /// 试过用读屏着色器把滤镜链算准，但画在频繁增删的特效精灵上会拖出错乱的
 /// 背景拷贝（暴击冲击实测复现），已撤回（历史台账 #77，文件已删、结论查 git 历史）。
 /// </summary>
@@ -54,7 +52,7 @@ public partial class EffectSprite : Node2D
 
     /// <summary>
     /// 按片段建一个特效节点。<paramref name="x"/>/<paramref name="y"/> 是地图像素坐标，
-    /// 深度按 <c>y + 1</c> 排（原版 <c>setDepth(y + 1)</c>）。
+    /// 深度按 <c>y + 1</c> 排（站在地面之上）。
     /// </summary>
     public static EffectSprite? Create(EffectClip clip, TextureLease textures, float x, float y,
         bool loop = false, bool destroyOnFinish = true)
@@ -132,7 +130,7 @@ public partial class EffectSprite : Node2D
         // 锚点是比例：乘帧尺寸得到「节点原点在帧里的位置」，与角色片带同一套口径。
         // FlipH 只在帧矩形里翻图：镜像时脚点/锚点会从 OriginX 跳到 1-OriginX，特效整体
         // 横移 (1-2*OriginX)*帧宽（dagger-swing east 的锚点在 0.86，能偏出 30px）。
-        // 翻转时按「镜像后的锚点」重算偏移，与原版绕锚点镜像等价（见 CharacterVisual.ApplyClip）。
+        // 翻转时按「镜像后的锚点」重算偏移，等于绕锚点镜像（与 CharacterVisual.ApplyClip 同一口径）。
         var offset = new Vector2(-clip.OriginX * frameWidth, -clip.OriginY * frameHeight);
         if (clip.MirrorX) offset = new Vector2(-(1f - clip.OriginX) * frameWidth, offset.Y);
 
@@ -152,8 +150,7 @@ public partial class EffectSprite : Node2D
     }
 
     /// <summary>
-    /// 混合方式到 Godot 材质的映射，与人物图层共用一张表
-    /// （原版也是人物、景物与特效共用）。
+    /// 混合方式到 Godot 材质的映射，与人物图层共用一张表。
     ///
     /// 特效精灵一律按「一次性」取材质：<c>screen</c> 层退回加法近似而不读屏。
     /// 读屏着色器的屏幕拷贝在频繁增删的精灵上不稳（#61／#77 两次实测），
@@ -202,7 +199,7 @@ public partial class EffectSprite : Node2D
     public int LayerCount => _layers.Count;
 
     /// <summary>
-    /// 从某一帧起播（飞行掉落中途入画时按已飞时长对帧，原版 <c>play({startFrame})</c>）。
+    /// 从某一帧起播（飞行掉落中途入画时按已飞时长对帧）。
     /// </summary>
     public EffectSprite StartAt(int frame)
     {
@@ -229,9 +226,8 @@ public partial class EffectSprite : Node2D
     public bool SequenceStarted => _sequence is not null && _delayRemainingMs <= 0f;
 
     /// <summary>
-    /// 按「逻辑帧 → 素材帧」的序列播放。原版给每一位伤害数字建一条动画
-    /// （<c>frames: sequence.map(frame =&gt; ({key, frame}))</c>），按片段帧率推进，
-    /// 起步还有一段 <paramref name="delayMs"/> 的延迟。
+    /// 按「逻辑帧 → 素材帧」的序列播放。每位伤害数字按这套序列走一遍，
+    /// 按片段帧率推进，起步还有一段 <paramref name="delayMs"/> 的延迟。
     ///
     /// 这里不用引擎的动画表：序列里有重复帧（第 4 帧按停留帧数重复），
     /// 逐帧步进比换算成动画索引更直白，也更好核对。

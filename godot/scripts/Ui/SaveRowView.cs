@@ -6,8 +6,7 @@ using Inotia4.Domain;
 namespace Inotia4.Ui;
 
 /// <summary>
-/// 一行存档的画法，逐条照搬原版的 <c>drawSaveBoardRow</c>。
-/// 原版标题页（menu-scene）与游戏内系统页（story-ui）共用这一个函数，这里同样只留一份：
+/// 一行存档的画法。标题页与游戏内系统页共用这一个函数，这里只留一份：
 /// 行框图由调用方给（标题页是 title-menu 的 slot.png，游戏内是 story-interface 的 save-slot），
 /// 版面几何来自 <see cref="SaveBoard"/>。
 /// </summary>
@@ -15,7 +14,7 @@ internal static class SaveRowView
 {
     /// <summary>
     /// 一行存档的读数、动作与「能不能删除」。
-    /// 原版行内原本还有「改名」「删除」两枚文字按钮并排在右下角；改名按用户要求去掉了，
+    /// 行内原本还有「改名」「删除」两枚文字按钮并排在右下角；改名按用户要求去掉了，
     /// 删除改成右上角那枚叉（<see cref="DeleteArt"/>），所以这里只剩一个布尔。
     /// </summary>
     public sealed record Row(
@@ -29,10 +28,10 @@ internal static class SaveRowView
 
     public static readonly Color SlotTimeTextColor = new(SaveBoard.SlotTimeTextHex);
 
-    /// <summary>右上角那枚删除叉的图（原版存档槽图集 88 的右上角圆钮）。</summary>
+    /// <summary>右上角那枚删除叉的图（取自存档槽图集右上角的圆钮）。</summary>
     public const string DeleteArt = "assets/ui/title-menu/cancel.png";
 
-    /// <summary>贴图缺失时返回 null 而不是抛异常（原版的 textures.get 对缺图不炸，这里同口径）。</summary>
+    /// <summary>贴图缺失时返回 null 而不是抛异常（缺图不该让整页失败）。</summary>
     private static Texture2D? Safe(Func<string, Texture2D?> texture, string path)
     {
         try
@@ -59,7 +58,7 @@ internal static class SaveRowView
         {
             var summary = ok.Summary;
             // 立绘只给高度，宽度按原图比例：人物页立绘是竖幅的胸像。
-            // 旧档引用的图没了也只是少一张画，不该让整页失败（原版 openSlots 的口径）。
+            // 旧档引用的图没了也只是少一张画，不该让整页失败。
             var portraitPath = summary.Portrait;
             if (portraitPath is { Length: > 0 } && Safe(texture, portraitPath) is { } portrait)
             {
@@ -100,7 +99,7 @@ internal static class SaveRowView
 
         if (row.Delete is not { } delete) return;
 
-        // 删除：原版存档槽图集右上角那枚 57×57 的叉，骑在行框右上角。
+        // 删除：存档槽图集右上角那枚 57×57 的叉，骑在行框右上角。
         var art = Safe(texture, DeleteArt);
         var deleteX = originX + SaveBoard.DeleteLeft;
         var deleteTop = top + SaveBoard.DeleteInset;

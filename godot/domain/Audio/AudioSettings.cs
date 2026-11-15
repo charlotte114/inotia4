@@ -5,12 +5,11 @@ using System.Text.Json.Serialization;
 namespace Inotia4.Domain.Audio;
 
 /// <summary>
-/// 音频偏好：音乐与音效两个开关。对应原版的
-/// <c>AudioPreferences</c> 与 <c>preferences()</c>／<c>setEnabled()</c>。
+/// 音频偏好：音乐与音效两个开关。本机偏好，不进存档——
+/// 与画面设置一样落 <c>user://</c> 下的一个文件。
 ///
-/// 与原版同口径：只有显式写 <c>false</c> 才算关，缺字段或读取失败一律按开启；
-/// 属于本机偏好，不进存档（原版存 <c>localStorage['inotia4.audio.v1']</c>，
-/// Godot 侧与画面设置一样落 <c>user://</c> 的一个文件）。
+/// 只有显式写 <c>false</c> 才算关，缺字段或读取失败一律按开启：
+/// 旧版存档里没有这一项时，玩家不该莫名其妙地被静音。
 /// </summary>
 public sealed class AudioSettings
 {
@@ -27,14 +26,14 @@ public sealed class AudioSettings
         Load();
     }
 
-    /// <summary>存储键（原版 <c>inotia4.audio.v1</c>；Godot 侧落 <c>user://</c> 文件）。</summary>
+    /// <summary>存储键（<c>user://</c> 下的文件名）。</summary>
     public static string StorageKey => "audio-settings.json";
 
     public bool Music => _music;
 
     public bool Effects => _effects;
 
-    /// <summary>按通道读；原版 <c>settings[channel]</c>。</summary>
+    /// <summary>按通道读：<c>music</c> 或 <c>effects</c>。</summary>
     public bool Enabled(string channel) => channel switch
     {
         "music" => _music,
@@ -43,7 +42,7 @@ public sealed class AudioSettings
     };
 
     /// <summary>
-    /// 写开关。与原版一样「值没变就直接返回」，不重复落盘、也不重播循环音。
+    /// 写开关。值没变就直接返回，不重复落盘、也不重播循环音。
     /// 返回是否真的改了。
     /// </summary>
     public bool SetEnabled(string channel, bool enabled)
@@ -89,7 +88,7 @@ public sealed class AudioSettings
         }
     }
 
-    /// <summary>存储里的形状（原版 <c>AudioPreferences</c>）。</summary>
+    /// <summary>存储里的形状。</summary>
     private sealed class Preferences
     {
         [JsonPropertyName("music")] public bool? Music { get; set; }

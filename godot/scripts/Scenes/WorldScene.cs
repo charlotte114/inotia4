@@ -34,7 +34,7 @@ namespace Inotia4.Scenes;
 /// </summary>
 public partial class WorldScene : Node2D
 {
-    /// <summary>与原版的 <c>PLAYER_MOVE_SPEED</c> 一致：每逻辑帧 8 像素，60 帧即 133.3 像素／秒。</summary>
+    /// <summary>主角移动速度：每逻辑帧 8 像素，60 帧即 133.3 像素／秒。</summary>
     private const float PlayerSpeed = 8f * 1000f / 60f;
 
     /// <summary>原版地图镜头倍率，视野约 20×13 格。</summary>
@@ -56,7 +56,7 @@ public partial class WorldScene : Node2D
     private const string StartMapId = "shadow-camp";
 
     /// <summary>
-    /// 没有职业选择结果时的兜底职业（原版内容里的 <c>defaultClass</c> 也是它）。
+    /// 没有职业选择结果时的兜底职业（内容里的 defaultClass 就是它）。
     /// 正常路径下职业来自职业选择场景，读档时来自存档。
     /// </summary>
     private const string FallbackClassId = "dark-knight";
@@ -66,7 +66,7 @@ public partial class WorldScene : Node2D
 
     private static readonly Vec2 StartPosition = new(120f, 312f);
 
-    /// <summary>脚点判定半径，与原版的 <c>PLAYER_RADIUS</c> 一致。</summary>
+    /// <summary>脚点判定半径：地形判定只看这一小块足底。</summary>
     private const float FootRadius = 8f;
 
     /// <summary>从出口进来后，要离开落点这么远，出口才重新生效。</summary>
@@ -86,12 +86,12 @@ public partial class WorldScene : Node2D
     private Node2D _mapRoot = null!;
     private ActorNode _player = null!;
 
-    /// <summary>主角头顶的血蓝条（原版 world-scene 的 <c>overheadStatus</c>）：只建一次，随主角节点走。</summary>
+    /// <summary>主角头顶的血蓝条：只建一次，随主角节点走。</summary>
     private OverheadStatus? _overhead;
     private Camera2D _camera = null!;
 
     /// <summary>
-    /// 正在滚动的镜头（原版 <c>camera.pan</c>）。非空时按直线匀速插值，不再直接跟焦；
+    /// 正在滚动的镜头。非空时按直线匀速插值，不再直接跟焦；
     /// 滚完或被打断（跳过、恢复操控、换图）就清空，画面立刻回到跟焦。
     /// </summary>
     private CameraPan? _cameraPan;
@@ -120,7 +120,7 @@ public partial class WorldScene : Node2D
     private Inotia4.Rendering.GroundLootView _groundLootView = null!;
     private int _groundLootRevision = -1;
 
-    /// <summary>收集者头顶的拾取飘字（原版）；随地图销毁，换图即清。</summary>
+    /// <summary>收集者头顶的拾取飘字；随地图销毁，换图即清。</summary>
     private Inotia4.Rendering.PickupMessages _pickupMessages = null!;
     private ActionControls _actionControls = null!;
     private ControlLayoutPreferences? _controlLayout;
@@ -131,22 +131,22 @@ public partial class WorldScene : Node2D
     /// <summary>操作方式偏好（移动方式）。</summary>
     private ControlSettings _controlSettings = null!;
 
-    /// <summary>音频：目录、两条循环轨与音效池。对应原版 <c>app.audio</c>。</summary>
+    /// <summary>音频：目录、两条循环轨与音效池。对应。</summary>
     private GameAudio? _audio;
 
     /// <summary>
     /// world 命令的场景落点。演出项 <c>world-object</c> 内嵌的 command 也走这一份
-    /// （原版两者调的是同一个 <c>StoryWorldPort</c>）。
+    /// （两者调的是同一套剧情世界接口）。
     /// </summary>
     private SceneWorldCommands WorldSink => _worldSink ??= new SceneWorldCommands(this);
 
     private SceneWorldCommands? _worldSink;
 
-    /// <summary>键位编辑器（原版 <c>ControlLayoutEditor</c>）。</summary>
+    /// <summary>键位编辑器。</summary>
     private ControlLayoutEditor? _layoutEditor;
     private Label _hudNotice = null!;
 
-    /// <summary>提示还剩多少毫秒；归零收起（原版 <c>InstantMessage.remainingMs</c>）。</summary>
+    /// <summary>提示还剩多少毫秒；归零收起。</summary>
     private long _hudNoticeRemainingMs;
     private BagPanel? _bagPanel;
     private ShopPanel? _shopPanel;
@@ -154,20 +154,20 @@ public partial class WorldScene : Node2D
     private SkillPanel? _skillPanel;
     private StatusPanel? _statusPanel;
 
-    /// <summary>队伍页：名册、上阵与放逐（原版 <c>PartyPanel</c>）。</summary>
+    /// <summary>队伍页：名册、上阵与放逐。</summary>
     private PartyPanel? _partyPanel;
 
     /// <summary>
-    /// 本图的敌人名册（原版 <c>new WorldEnemyRoster</c>）：档位选择、可破坏物替换、
+    /// 本图的敌人名册：档位选择、可破坏物替换、
     /// 任务关键敌人与宝箱怪都在这里对齐。换图重建，同图重建沿用会话里的血魔。
     /// </summary>
     private WorldEnemyRoster? _mapRoster;
 
-    /// <summary>任务关键敌人来源（原版 <c>QuestEnemyWatch</c>）：进行中任务的击杀／物品目标。</summary>
+    /// <summary>任务关键敌人来源：进行中任务的击杀／物品目标。</summary>
     private QuestEnemyWatch? _questEnemyWatch;
 
     /// <summary>
-    /// 菜单当前选中的队员（原版 <c>selectedMemberId</c>）：人物页、背包页与队伍页跳转共用，
+    /// 菜单当前选中的队员：人物页、背包页与队伍页跳转共用，
     /// 队员栏切人只换面板读谁，不改操控。
     /// </summary>
     private string _menuMemberId = "player";
@@ -176,53 +176,53 @@ public partial class WorldScene : Node2D
     private StorySkillProgression? _skills;
 
     /// <summary>
-    /// 主角的角色卡（原版 <c>session.hero</c>）：等级、经验、生命魔法、技能点、五维与背包。
+    /// 主角的角色卡：等级、经验、生命魔法、技能点、五维与背包。
     /// 面板、技能点、加点、装备规则都从它读，不再各存一份。
     /// </summary>
     private BattleCharacter? _hero;
 
-    /// <summary>队伍名册（原版 <c>session.party</c>）：十八格佣兵、两个上阵位、佣兵团技能。</summary>
+    /// <summary>队伍名册：十八格佣兵、两个上阵位、佣兵团技能。</summary>
     private PartyRoster? _party;
 
-    /// <summary>上阵伙伴的世界实体（原版 <c>MapAlly</c>）。战斗结算下一轮接入；
+    /// <summary>上阵伙伴的世界实体。战斗结算下一轮接入；
     /// 当前伙伴只跟随与收拢，敌人还不会把他们当目标。</summary>
     private readonly List<PartyAlly> _allies = [];
 
-    /// <summary>上阵名单签名（原版 <c>partySignature</c>）：变了才重建伙伴实体。</summary>
+    /// <summary>上阵名单签名：变了才重建伙伴实体。</summary>
     private string _partySignature = string.Empty;
 
     private sealed record PartyAlly(PartyAllyNode Node, string MemberId, PartyController Ai, PartyWorldPort Port,
         OverheadStatus Overhead)
     {
-        /// <summary>倒下标记（原版 <c>fallen</c> 集合）：隐藏视觉、不参与步进。</summary>
+        /// <summary>倒下标记：隐藏视觉、不参与步进。</summary>
         public bool Fallen;
     }
 
-    /// <summary>已经倒下、正在走死亡收尾的成员（原版 <c>fallen</c>）：主角与伙伴共用一张表。</summary>
+    /// <summary>已经倒下、正在走死亡收尾的成员：主角与伙伴共用一张表。</summary>
     private readonly HashSet<string> _fallen = [];
 
-    /// <summary>死亡淡出的补间（原版 <c>deathTweens</c>）：淡出没放完就不判全灭。</summary>
+    /// <summary>死亡淡出的补间：淡出没放完就不判全灭。</summary>
     private readonly Dictionary<string, Tween> _deathTweens = [];
 
-    /// <summary>倒下收尾的定时任务（原版 <c>partyDefeatWork</c>）：复活时按 id 取消。</summary>
+    /// <summary>倒下收尾的定时任务：复活时按 id 取消。</summary>
     private readonly Dictionary<string, Action> _partyDefeatWork = [];
 
-    /// <summary>全队倒下时最后一个人躺下的位置（原版 <c>wipeoutPosition</c>）：复活从这里摊开。</summary>
+    /// <summary>全队倒下时最后一个人躺下的位置：复活从这里摊开。</summary>
     private Vec2? _wipeoutPosition;
 
-    /// <summary>全队已阵亡（原版 <c>defeated</c>）：战斗停摆、等战败面板的出口。</summary>
+    /// <summary>全队已阵亡：战斗停摆、等战败面板的出口。</summary>
     private bool _defeated;
 
-    /// <summary>等剧本收尾再弹战败面板（原版 <c>handleCombatDefeat</c> 的承诺链）。</summary>
+    /// <summary>等剧本收尾再弹战败面板。</summary>
     private bool _defeatPending;
 
-    /// <summary>死亡淡出当前是不是被冻住了（原版 <c>deathVisualsPaused</c>）。</summary>
+    /// <summary>死亡淡出当前是不是被冻住了。</summary>
     private bool _deathVisualsPaused;
 
-    /// <summary>最近的检查点（原版 <c>app.checkpoint</c>）：战败面板「返回检查点」用它。</summary>
+    /// <summary>最近的检查点：战败面板「返回检查点」用它。</summary>
     private readonly SessionCheckpoint<WorldSnapshotState> _checkpoint = new();
 
-    /// <summary>进图时记的那份只是占位，等战斗就绪再补记（原版 <c>checkpointPending</c>）。</summary>
+    /// <summary>进图时记的那份只是占位，等战斗就绪再补记。</summary>
     private bool _checkpointPending;
 
     /// <summary>这一局记过几次检查点；自检用来确认剧情节点真的把回退点往前推了。</summary>
@@ -231,7 +231,7 @@ public partial class WorldScene : Node2D
     /// <summary>全队阵亡面板。</summary>
     private DefeatPanel? _defeatPanel;
 
-    /// <summary>世界内状态 HUD（原版 <c>statusHud</c>）：大面板 + 队友面板，点击切操控。</summary>
+    /// <summary>世界内状态 HUD：大面板 + 队友面板，点击切操控。</summary>
     private StatusHud? _statusHud;
 
     /// <summary>左侧两枚常驻钮：存档与设置（触屏补的，走菜单要点三层）。</summary>
@@ -239,13 +239,13 @@ public partial class WorldScene : Node2D
 
     private Control? _settingsButton;
 
-    /// <summary>主角的托管 AI（原版 <c>heroAi</c>）：操控不在主角身上时，主角自己跟队打怪。</summary>
+    /// <summary>主角的托管 AI：操控不在主角身上时，主角自己跟队打怪。</summary>
     private PartyController? _heroAi;
 
-    /// <summary>主角托管 AI 的跟随路径（原版 PartyPort.followPath 的回写）。</summary>
+    /// <summary>主角托管 AI 的跟随路径。</summary>
     private Func<Vec2?>? _heroFollow;
 
-    /// <summary>当前操控的成员（原版 <c>controlledId</c>）：没有队伍时恒是主角。</summary>
+    /// <summary>当前操控的成员：没有队伍时恒是主角。</summary>
     private string ControlledId => _party?.ControlledId ?? PlayerCombatId;
 
     /// <summary>当前操控成员的世界节点；操控者切给伙伴时镜头与输入都跟着它。</summary>
@@ -253,7 +253,7 @@ public partial class WorldScene : Node2D
         ControlledId == PlayerCombatId ? _player : FindAllyNode(ControlledId) ?? _player;
 
     /// <summary>
-    /// 切换操控（原版 <c>switchControl</c>）：队伍换被控者后停掉旧被控者的走位与动作、
+    /// 切换操控：队伍换被控者后停掉旧被控者的走位与动作、
     /// 取消全部成员 AI（下一逻辑帧各自重判），输入与镜头随之跟到新被控者身上。
     /// </summary>
     public bool SwitchControl(string id)
@@ -275,8 +275,8 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 同步上阵伙伴的世界实体（原版 <c>syncAllies</c> 的同步化版本）。
-    /// 落点以主角为锚点（原版 partyLanding 的整盒判定，用召唤落点同款环形扩散近似）；
+    /// 同步上阵伙伴的世界实体。
+    /// 落点以主角为锚点；
     /// 剧情招募与队伍页换人后按签名重建。
     /// </summary>
     private void SyncAllies()
@@ -305,7 +305,7 @@ public partial class WorldScene : Node2D
             var baseActor = _loader.World.Actors.GetValueOrDefault(companion.Definition.Actor);
             if (baseActor?.Collision is null) continue;
 
-            // 换装外观（原版 wardrobe.prepare）：底稿是伙伴的本体素材，
+            // 换装外观：底稿是伙伴的本体素材，
             // 职业只通过配方里的技能姿态覆盖同名片段——所以不合并职业的人物片段。
             var outfit = _outfits is null || _bag is null
                 ? null
@@ -315,34 +315,34 @@ public partial class WorldScene : Node2D
 
             var node = new PartyAllyNode { Name = $"ally-{memberId}", MemberId = memberId };
             node.Setup(appearance, _textures);
-            // 头顶血蓝条（原版 MapAlly.overhead）：挂成角色节点的子节点，跟着人物走。
+            // 头顶血蓝条：挂成角色节点的子节点，跟着人物走。
             var overhead = new OverheadStatus { Name = $"overhead-{memberId}" }
                 .Build(_loader.StatusHud, path => _heroLease.Texture(path))
                 .Data(() => OverheadVitals(memberId));
             node.AddChild(overhead);
             _entities.AddChild(node);
 
-            // 上阵落点以主角为锚点（原版 partyLanding → choosePartyLanding）；
+            // 上阵落点以主角为锚点；
             // 整张图都没有空位时退到主角脚点。
             var landing = PartyLanding(appearance.Collision, node) ?? _position;
             node.TeleportTo(new Vector2(landing.X, landing.Y));
 
             var port = new PartyWorldPort(this, node, memberId);
-            // 普攻按他自己的装备取（原版 equipmentAttack(actor, id)）：换武器就换动作与特效，
+            // 普攻按他自己的装备取：换武器就换动作与特效，
             // 双持、狂气也照这条走；装备组合解析不出来才退回职业绑定，绝不让伙伴不能普攻。
             var attack = ResolveMemberAttack(memberId, companion.ClassId, appearance);
             if (attack is not null) _memberAttacks[memberId] = attack;
             var ai = new PartyController(memberId, port, new CombatController(memberId, attack, port));
             port.Ai = ai;
-            // 登记进常驻运行时：被控时手动普攻/技能走同一份 Request 入口（原版 partyControllers）。
+            // 登记进常驻运行时：被控时手动普攻/技能走同一份 Request 入口。
             CombatRuntime.RegisterActor(memberId, ai.CombatController);
             _allies.Add(new PartyAlly(node, memberId, ai, port, overhead));
-            // 上场时就已经是零生命（读档/整队倒下后的成员）：按原版 markAlreadyFallen 收起来。
+            // 上场时就已经是零生命（读档/整队倒下后的成员）：按 收起来。
             if (!companion.Alive) MarkAllyFallen(node);
         }
     }
 
-    /// <summary>伙伴倒下的静态呈现（原版 <c>markAlreadyFallen</c>）：停走、隐身。</summary>
+    /// <summary>伙伴倒下的静态呈现：停走、隐身。</summary>
     private void MarkAllyFallen(PartyAllyNode node)
     {
         node.HaltMotion();
@@ -426,9 +426,9 @@ public partial class WorldScene : Node2D
         _memberAttacks.GetValueOrDefault(memberId);
 
     /// <summary>
-    /// 伙伴普攻解析（原版 <c>equipmentAttack(actor, id)</c>）：按**他自己的装备**取这组武器的规则，
+    /// 伙伴普攻解析：按**他自己的装备**取这组武器的规则，
     /// 所以匕首、双手剑、法杖、弓各有各的动作与特效，双持与狂气也能落到伙伴身上。
-    /// 装备组合没有普攻规则（或外观缺失）时退回职业绑定——原版直接抛，这里留一条退路，
+    /// 装备组合没有普攻规则（或外观缺失）时退回职业绑定——原版遇到这种情形直接抛错，这里留一条退路，
     /// 免得一个内容缺口让整支队伍停止出手。
     /// </summary>
     private ResolvedBasicAttack? ResolveMemberAttack(string memberId, string classId, ActorDefinition actor)
@@ -458,9 +458,9 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 伙伴的自动施法技能表（原版 <c>partySkillsFor</c>）：
+    /// 伙伴的自动施法技能表：
     /// 职业技能表 × 成员配置的等级 × 伙伴成长块动作；蓝耗按当前属性修正。
-    /// 主角同一条路：技能配置在会话里（原版 skillConfiguration 的 player 分支）。
+    /// 主角同一条路：技能配置在会话里。
     /// </summary>
     public IReadOnlyList<EnemyPlayableSkill> PartySkillsFor(string memberId)
     {
@@ -471,25 +471,25 @@ public partial class WorldScene : Node2D
         var classDef = _battle.Classes.FirstOrDefault(@class => @class.Id == classId);
         if (classDef is null) return [];
 
-        // 技能等级：主角读会话技能配置，伙伴读自己的成长配置（原版 configuration().draft）。
+        // 技能等级：主角读会话技能配置，伙伴读自己的成长配置。
         var loadout = isPlayer
             ? _skills?.Draft(_loader.Skills, _classId)
             : member!.Skills.Draft(_loader.Skills, member.ClassId);
         if (loadout is null) return [];
 
-        // 频率按当前蓝量与配置走（原版 syncAiSkills：每帧 step 前刷新，蓝不够的降为 0）。
+        // 频率按当前蓝量与配置走。
         var mana = isPlayer ? _hero?.Player.Mana ?? 0 : member!.Player.Mana;
         var frequencies = _party?.AiFrequency(memberId) ?? [];
         var skills = new List<EnemyPlayableSkill>();
         foreach (var skillId in classDef.SkillIds)
         {
-            // 技能定义走伙伴成长块（原版 skillForMember 的 companion 分支）；
-            // 主角原样取（原版 skillForGrowth 的 hero 分支）。
+            // 技能定义走伙伴成长块；
+            // 主角原样取。
             var skill = _loader.Skills.SkillForGrowth(skillId, companion: !isPlayer);
             var level = loadout.LevelOf(skillId);
             if (skill.Action is not { } action || level == 0) continue;
 
-            // 蓝耗：等级对应的基准 × 蓝耗率修正（原版 skillManaCost 那条链）。
+            // 蓝耗：等级对应的基准 × 蓝耗率修正。
             var rank = skill.Ranks.FirstOrDefault(entry => entry.Level == level);
             int? manaCost = rank is null
                 ? null
@@ -510,7 +510,7 @@ public partial class WorldScene : Node2D
         return skills;
     }
 
-    /// <summary>收拢：把伙伴放到主角身边最近的合法落点（原版 catchUpFollower）。</summary>
+    /// <summary>收拢：把伙伴放到主角身边最近的合法落点。</summary>
     private void CatchUpFollower(PartyAllyNode node)
     {
         if (_party is not { } party || !party.Alive(node.MemberId)) return;
@@ -520,7 +520,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 本图的通行查询（原版 <c>movement.navigation</c>）。随地图重建：地形是图的属性，
+    /// 本图的通行查询。随地图重建：地形是图的属性，
     /// 实体列表每次查询现读，所以换图只要换掉这一份。
     /// </summary>
     private NavigationWorld? _navigation;
@@ -529,7 +529,7 @@ public partial class WorldScene : Node2D
         _map?.Id ?? "world", _grid, EnumerateNavigationActors);
 
     /// <summary>
-    /// 场上所有占位实体（原版 <c>NavigationWorld</c> 的 actors）：主角、伙伴、敌人、NPC。
+    /// 场上所有占位实体：主角、伙伴、敌人、NPC。
     /// 每帧现读状态，位置和开关都是查询那一刻的。
     /// </summary>
     private IEnumerable<INavigationActor> EnumerateNavigationActors()
@@ -556,7 +556,7 @@ public partial class WorldScene : Node2D
             yield return new SceneNavigationActor(captured,
                 () => captured.Definition.Collision,
                 () => new Vec2(captured.Position.X, captured.Position.Y),
-                // 友好召唤物与伙伴同属 party（原版 friendly ? 'party' : 'hostile'）。
+                // 友好召唤物与伙伴同属 party。
                 () => !captured.Dead && captured.Visible, party: captured.SummonedBy is not null);
         }
 
@@ -571,7 +571,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 给上阵队员选落点（原版 <c>partyLanding</c>）：以主角脚点为锚点，
+    /// 给上阵队员选落点：以主角脚点为锚点，
     /// 与当前操控者是谁无关。
     /// </summary>
     private Vec2? PartyLanding(CollisionBox box, PartyAllyNode moving) =>
@@ -580,7 +580,7 @@ public partial class WorldScene : Node2D
 
     /// <summary>
     /// 剧情正常交还操作权后，把被剧情障碍或战斗留在远处的佣兵、友方召唤物收拢到主角身边
-    /// （原版的 <c>settleFriendlyUnitsAroundHero</c>）。
+    ///。
     ///
     /// 只动「离得远」或「当前站位站不住」的单位：正在出手、正在追敌、待结算阵亡的一概不碰。
     /// 取消演出、换图、回滚和开菜单本来就走各自的快照／落位路径，这里不重复移动。
@@ -589,7 +589,7 @@ public partial class WorldScene : Node2D
     {
         if (_map is null || _player is null) return;
         if (_loadingWorld || _storyPlaying || _defeated || _defeatPanel is { IsOpen: true }) return;
-        // 锁定了攻击目标就不收拢（原版 settleFriendlyUnitsAroundHero 开头的 focusTargetId 早退）：
+        // 锁定了攻击目标就不收拢：
         // 正在打的这一场没结束，伙伴不该被拉回主角身边。
         if (_focusTargetId is not null) return;
         if (!CanControl() || _pendingDefeats.Count > 0) return;
@@ -612,7 +612,7 @@ public partial class WorldScene : Node2D
         foreach (var enemy in _enemies.ToList())
         {
             if (!GodotObject.IsInstanceValid(enemy) || enemy.Dead || !enemy.Visible) continue;
-            // 只收主人一方的召唤物（原版 memberOf(summonedBy)：主角与队伍成员都算）。
+            // 只收主人一方的召唤物。
             if (enemy.SummonedBy is not { } owner || !PartySideOf(owner)) continue;
             if (_pendingDefeats.Contains(enemy.CombatId)) continue;
             // 寿命到点的召唤物正在走消失流程，不要把它拽回来。
@@ -635,7 +635,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 这个单位要不要收拢（原版 <c>shouldSettleFriendly</c>）：离主角超过 64 像素，
+    /// 这个单位要不要收拢：离主角超过 64 像素，
     /// 或者脚下的地形／占位已经不成立（被剧情障碍堵住、被新立起来的实体压住）。
     /// </summary>
     private bool ShouldSettleFriendly(Vec2 position, CollisionBox box, object key)
@@ -646,7 +646,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 落点修正（原版 <c>placeAll</c> 的 correction 段）：目标点站不住时就近换一个。
+    /// 落点修正：目标点站不住时就近换一个。
     /// 内容实体按窄足底口径找点；队伍单位还要整盒成立，口径与它们的移动一致。
     /// 附近找不到可站点时保留原点——落位是软约束，不该因为一个角色挡路中断剧情。
     /// </summary>
@@ -670,9 +670,9 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 有人被摆到主角脚下时，主角就近让开（原版 <c>placeAll</c> 的 evictionsFor）。
+    /// 有人被摆到主角脚下时，主角就近让开。
     ///
-    /// 原版把主角列在 <c>displaceable</c> 里：内容给出的位置是权威的，玩家的走动或转场落点
+    /// 主角在可位移名单里：内容给出的位置是权威的，玩家的走动或转场落点
     /// 不该把它顶掉，也不该让整组落位失败。伙伴与友方召唤物不参与——它们本就贴着主角站，
     /// 站位由队伍 AI 收拢（<see cref="NavigationIgnore"/> 的 <c>Party</c> 用来跳过它们）。
     /// </summary>
@@ -690,14 +690,14 @@ public partial class WorldScene : Node2D
         return true;
     }
 
-    /// <summary>两个碰撞盒在世界坐标上是否重叠（与原版 <c>overlapsAt</c> 同一口径）。</summary>
+    /// <summary>两个碰撞盒在世界坐标上是否重叠（与 同一口径）。</summary>
     private static bool OverlapsBoxes(Vec2 a, CollisionBox boxA, Vec2 b, CollisionBox boxB) =>
         a.X + boxA.X < b.X + boxB.X + boxB.Width - 1e-4f &&
         a.X + boxA.X + boxA.Width > b.X + boxB.X + 1e-4f &&
         a.Y + boxA.Y < b.Y + boxB.Y + boxB.Height - 1e-4f &&
         a.Y + boxA.Y + boxA.Height > b.Y + boxB.Y + 1e-4f;
 
-    /// <summary>占位实体的场景包装（原版 <c>NavigationActor</c> 的 Godot 侧实现）。</summary>
+    /// <summary>占位实体的场景包装。</summary>
     private sealed class SceneNavigationActor(
         object key, Func<CollisionBox?> shape, Func<Vec2> position, Func<bool> enabled,
         bool party, bool ghost = false) : INavigationActor
@@ -724,7 +724,7 @@ public partial class WorldScene : Node2D
             node.Definition.Collision, node.Facing, Conditions.ActiveStates(node.MemberId));
 
     /// <summary>
-    /// 一名成员倒下（原版 <c>world-combat.memberDefeated</c>）：
+    /// 一名成员倒下：
     /// 记倒、收动作、清状态、从所有目标表里摘掉、撤掉他召唤的东西，播死亡淡出；
     /// 淡出结束（<c>party-defeat:&lt;id&gt;</c> 定时任务）时若全队都没了就叫 <see cref="PlayerDefeated"/>，
     /// 否则把操控权交给还站着的人。主角与伙伴共用这一条管线。
@@ -761,7 +761,7 @@ public partial class WorldScene : Node2D
             ally.Node.HaltMotion();
         }
 
-        // 所有控制器都不该再盯着这个 id（原版 partyControllers 逐个 targetRemoved）。
+        // 所有控制器都不该再盯着这个 id。
         foreach (var member in ActivePartySlots())
             ControlOf(member)?.TargetRemoved(id);
 
@@ -802,7 +802,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 全队倒下（原版 <c>playerDefeated</c>）：定住战斗、停住所有动作，交给战败管线。
+    /// 全队倒下：定住战斗、停住所有动作，交给战败管线。
     /// </summary>
     private void PlayerDefeated()
     {
@@ -822,7 +822,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 死亡淡出跟着战斗一起冻（原版 <c>deathVisualsPaused</c>）：暂停期间新倒下的人
+    /// 死亡淡出跟着战斗一起冻：暂停期间新倒下的人
     /// 也要立刻停在首帧，不能等下一次暂停状态切换。
     /// </summary>
     private void SyncDeathVisualPause(bool paused)
@@ -841,7 +841,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 隐身表现（原版的 <c>setCharacterStealth</c>）：
+    /// 隐身表现：
     /// 带「stealthed」状态的人物半透明。原版每个逻辑帧按当前状态同步一次，这里照做。
     /// </summary>
     private void SyncStealthVisuals()
@@ -860,7 +860,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 增益着色（原版 <c>statusColors.paint</c>）：按当前增益的颜色给人物染色，
+    /// 增益着色：按当前增益的颜色给人物染色，
     /// 每个逻辑帧换一项颜色（原版按帧循环这一串颜色）。
     /// </summary>
     private void SyncStatusColors()
@@ -887,7 +887,7 @@ public partial class WorldScene : Node2D
         return FindEnemy(id);
     }
 
-    /// <summary>停下所有怪的动作（原版 <c>stopEnemies</c>）。</summary>
+    /// <summary>停下所有怪的动作。</summary>
     private void StopEnemies()
     {
         foreach (var enemy in _enemies)
@@ -900,7 +900,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 死亡淡出（原版 <c>memberDefeated</c> 的补间部分）：有 <c>die-&lt;朝向&gt;</c> 片段就先把它放完，
+    /// 死亡淡出：有 <c>die-&lt;朝向&gt;</c> 片段就先把它放完，
     /// 再在 10 个逻辑帧里把 alpha 收到 0。主角按原版不走死亡动作，直接淡出。
     /// 返回用到的片段（没有片段时 <c>null</c>），定时任务按它的长度排收尾。
     /// </summary>
@@ -940,9 +940,9 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 倒下的人被扶起来（原版 <c>reviveMember</c>）：撤掉死亡收尾、清状态、
+    /// 倒下的人被扶起来：撤掉死亡收尾、清状态、
     /// 落到 <paramref name="origin"/> 附近最近的合法位置，恢复可见并回到待机。
-    /// 生命必须已经由会话补上（原版同样是「health 为 0 就直接返回」）。
+    /// 生命必须已经由会话补上；已经为 0 的角色在这里直接返回。
     /// </summary>
     private void ReviveMember(string id, Vec2? origin = null)
     {
@@ -961,7 +961,7 @@ public partial class WorldScene : Node2D
         if (id == PlayerCombatId) _heroAi?.Reset();
         else if (_allies.FirstOrDefault(ally => ally.MemberId == id) is { } ally) ally.Fallen = false;
 
-        // 复活落点照原版 reviveMember：先找整盒落点，再退到脚点口径。
+        // 复活落点照：先找整盒落点，再退到脚点口径。
         var from = origin ?? _position;
         var shape = NavigationShape.Of(node.Definition.Collision);
         var ignore = new NavigationIgnore(node);
@@ -973,12 +973,12 @@ public partial class WorldScene : Node2D
         node.SetFacing("south");
         node.EndAttack();
 
-        // 复活表现（原版 outcomes.recover）：脚下一道能量柱。
+        // 复活表现：脚下一道能量柱。
         _outcomes?.Recover(node);
     }
 
     /// <summary>
-    /// 用复活道具把倒下的队员扶起来（原版 <c>combat.revive(id,item)</c>）：
+    /// 用复活道具把倒下的队员扶起来：
     /// 会话那边扣道具、补血补魔，场景这边逐个做起身表现。
     /// </summary>
     private ItemResult RevivePartyMember(string id, string item)
@@ -1019,7 +1019,7 @@ public partial class WorldScene : Node2D
         _audio?.Ui("heal");
     }
 
-    /// <summary>治疗师复活：收钱把人扶起来，再按同样的表现收尾（原版 <c>reviveAtHealer</c>）。</summary>
+    /// <summary>治疗师复活：收钱把人扶起来，再按同样的表现收尾。</summary>
     public void RevivePartyAtHealer()
     {
         var origin = new Vec2(_player.Position.X, _player.Position.Y);
@@ -1030,7 +1030,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 全队阵亡后该走哪条路（原版 <c>handleCombatDefeat</c>）：剧本正等着这场遭遇的结果就先交「败北」，
+    /// 全队阵亡后该走哪条路：剧本正等着这场遭遇的结果就先交「败北」，
     /// 让剧本自己收尾（可能把人救回来、也可能直接演到结束），演完再决定要不要弹战败面板。
     /// </summary>
     private void HandleCombatDefeat()
@@ -1066,7 +1066,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 弹出战败面板（原版 <c>showCombatDefeat</c>）：两条出口——用一张复活圣文原地复活全队，
+    /// 弹出战败面板：两条出口——用一张复活圣文原地复活全队，
     /// 或退回最近的检查点。
     /// </summary>
     private void ShowCombatDefeat()
@@ -1075,7 +1075,7 @@ public partial class WorldScene : Node2D
         _defeatPanel.Open();
     }
 
-    /// <summary>背包里还有几张复活圣文（原版 <c>showCombatDefeat</c> 里的 <c>prayer</c>）。</summary>
+    /// <summary>背包里还有几张复活圣文。</summary>
     private int PrayerCountInBag() =>
         _bag?.Entries.Where(entry => entry.ItemId == "resurrection-prayer").Sum(entry => entry.Quantity) ?? 0;
 
@@ -1090,7 +1090,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 战败面板的「返回检查点」（原版 <c>showCombatDefeat</c> 的 <c>restore</c>）：
+    /// 战败面板的「返回检查点」：
     /// 整份会话退回检查点，再按检查点的落点重建这张图。
     /// </summary>
     private async Task RestoreCheckpointAsync()
@@ -1128,7 +1128,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 操控权换人（原版 <c>syncControlled</c>）：收掉所有人的自动动作，
+    /// 操控权换人：收掉所有人的自动动作，
     /// 让下一帧按新的操控者重新接管。
     /// </summary>
     private void SyncControlled()
@@ -1154,7 +1154,7 @@ public partial class WorldScene : Node2D
         node.Visual.Play("idle-" + node.Facing);
     }
 
-    /// <summary>把已经倒下的人按存档标成倒下（原版 <c>markAlreadyFallen</c>）。</summary>
+    /// <summary>把已经倒下的人按存档标成倒下。</summary>
     private void MarkAlreadyFallen(string id)
     {
         if (ActorNodeOf(id) is not { } node) return;
@@ -1163,7 +1163,7 @@ public partial class WorldScene : Node2D
         node.Visible = false;
     }
 
-    /// <summary>撤掉一只召唤物（原版 <c>removeEnemy</c> 里 summonedBy 相同的那一支）。</summary>
+    /// <summary>撤掉一只召唤物。</summary>
     private void RemoveSummon(EnemyNode enemy)
     {
         foreach (var child in _enemies.Where(entry => entry.SummonedBy == enemy.CombatId).ToList())
@@ -1177,7 +1177,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 成员的当前生命（原版 <c>memberOf(id).player.health</c>）：主角读角色卡，伙伴读成员卡。
+    /// 成员的当前生命：主角读角色卡，伙伴读成员卡。
     /// </summary>
     private int MemberHealth(string id) =>
         id == PlayerCombatId ? _playerHealth : (_party?.Get(id)?.Player.Health ?? 0);
@@ -1186,7 +1186,7 @@ public partial class WorldScene : Node2D
     private int MemberLevel(string id) =>
         id == PlayerCombatId ? _hero?.Player.Level ?? 1 : _party?.Get(id)?.Player.Level ?? 1;
 
-    /// <summary>清掉战斗期的临时上限覆盖（原版 <c>clearCombatResourceLimits</c>）。</summary>
+    /// <summary>清掉战斗期的临时上限覆盖。</summary>
     private void ClearMemberLimits(string id)
     {
         if (id == PlayerCombatId) _hero?.ClearCombatResourceLimits();
@@ -1200,7 +1200,7 @@ public partial class WorldScene : Node2D
     private PartyController? ControlOf(string id) =>
         id == PlayerCombatId ? _heroAi : _allies.FirstOrDefault(ally => ally.MemberId == id)?.Ai;
 
-    /// <summary>停住一个人的走位（原版 <c>movement.stop</c>）：伙伴与怪有移动意图，主角只有待机动作。</summary>
+    /// <summary>停住一个人的走位：伙伴与怪有移动意图，主角只有待机动作。</summary>
     private static void HaltActor(ActorNode node)
     {
         switch (node)
@@ -1220,13 +1220,13 @@ public partial class WorldScene : Node2D
 
 
     /// <summary>
-    /// 一名伙伴看到的战斗世界（原版 <c>createPartyController</c> 的 <c>PartyPort</c>）。
+    /// 一名伙伴看到的战斗世界。
     /// 本轮只接跟随与收拢：技能表恒空（自动施法下一轮）、没有指挥目标；
     /// 敌人也还不会把伙伴当目标（伙伴不在战斗候选里）。
     /// </summary>
     private sealed class PartyWorldPort(WorldScene scene, PartyAllyNode node, string memberId) : IPartyPort
     {
-        /// <summary>收拢时要整控制器取消（原版 catchUpFollower 里的 ally.ai.cancel()）。</summary>
+        /// <summary>收拢时要整控制器取消。</summary>
         public PartyController? Ai;
 
         /// <summary>调试计数：跟随请求与停车次数。</summary>
@@ -1244,7 +1244,7 @@ public partial class WorldScene : Node2D
         public bool IsPaused() => scene.CombatRuntime.Paused;
 
         /// <summary>
-        /// 出手前换普攻（原版 <c>selectBasicAttack(id, actor, normal)</c>）：伙伴与主角同一条，
+        /// 出手前换普攻：伙伴与主角同一条，
         /// 双持与战栗的狂气在这里决定这一次打哪个动作——不是只有主角才有第二套动作。
         /// </summary>
         public BasicAttackSelection SelectBasicAttack(ResolvedBasicAttack normal) =>
@@ -1273,7 +1273,7 @@ public partial class WorldScene : Node2D
 
         public Action Play(CombatAction action, Action<int> frame, Action complete)
         {
-            // 先落朝向（原版 port.play 的 setFacing），再交给通用动作播放器。
+            // 先落朝向，再交给通用动作播放器。
             node.SetFacing(action.Facing);
             return scene.PlayCombatAction(action, frame, complete);
         }
@@ -1284,7 +1284,7 @@ public partial class WorldScene : Node2D
 
         /// <summary>
         /// 一次命中回调：带技能 id 的命中已由单元执行器结算，只做接战通知；
-        /// 不带的是普攻，走完整结算链（原版 <c>attackContact</c> 的分流，与主角同一条）。
+        /// 不带的是普攻，走完整结算链。
         /// </summary>
         public void Contact(AttackContact contact)
         {
@@ -1298,10 +1298,10 @@ public partial class WorldScene : Node2D
                 contact.BasicAttack ?? scene.MemberAttackOf(memberId));
         }
 
-        /// <summary>一个技能单元落到一个目标身上的结算（原版成员与主角共用 <c>skillUnit</c>）。</summary>
+        /// <summary>一个技能单元落到一个目标身上的结算（成员与主角共用同一条路径）。</summary>
         public SkillUnitOutcome Unit(SkillUnitHit hit) => scene.SkillUnit(hit);
 
-        /// <summary>单元数值公式准备（原版 <c>prepareSkillUnit</c>）。</summary>
+        /// <summary>单元数值公式准备。</summary>
         public PreparedDamage? PrepareUnit(SkillUnitStart start) => scene.PrepareSkillUnit(start);
 
         public void FollowPath(Func<Vec2?> nextWaypoint)
@@ -1339,7 +1339,7 @@ public partial class WorldScene : Node2D
         public bool CanSpendMana(int cost) =>
             scene.Conditions.IsInvincible(memberId) || (scene._party?.Get(memberId)?.Player.Mana ?? 0) >= cost;
 
-        /// <summary>真扣蓝（原版 port.canSpendMana 后的 member.spendMana）。</summary>
+        /// <summary>真扣蓝。</summary>
         public bool SpendMana(int cost) =>
             scene.Conditions.IsInvincible(memberId) || (scene._party?.Get(memberId)?.SpendMana(cost) ?? false);
 
@@ -1365,7 +1365,7 @@ public partial class WorldScene : Node2D
 
         public int AttackRange() => 4;
 
-        /// <summary>伙伴施法同样出声（原版 <c>memberOf(caster)</c> 覆盖全部队伍成员）。</summary>
+        /// <summary>伙伴施法同样出声。</summary>
         public void SkillSounded(SkillPlayback skill) => scene.NoticeSkillSound(skill);
     }
 
@@ -1425,7 +1425,7 @@ public partial class WorldScene : Node2D
 
         public string? FocusTarget() => scene._focusTargetId;
 
-        /// <summary>整队是否在战斗：锁定目标也算（原版 awareness.inCombat 的调用方带上 focusTargetId）。</summary>
+        /// <summary>整队是否在战斗：锁定目标也算。</summary>
         public bool InCombat() =>
             scene._focusTargetId is not null || scene.SummonAwareness.InCombat(scene.SummonNow);
 
@@ -1436,7 +1436,7 @@ public partial class WorldScene : Node2D
 
         public void FollowPath(Func<Vec2?> nextWaypoint) => scene._heroFollow = nextWaypoint;
 
-        /// <summary>跟随队长长时间没进展：把主角收到被控者身边（原版 catchUpFollower）。</summary>
+        /// <summary>跟随队长长时间没进展：把主角收到被控者身边。</summary>
         public void Regroup()
         {
             scene._heroFollow = null;
@@ -1467,31 +1467,31 @@ public partial class WorldScene : Node2D
 
     private readonly Session _session = new();
 
-    /// <summary>存档槽（原版 <c>app.saves</c>）：手动槽与唯一的自动槽都落 <c>user://saves/</c>。</summary>
+    /// <summary>存档槽：手动槽与唯一的自动槽都落 <c>user://saves/</c>。</summary>
     private SaveSlots _saveSlots = null!;
 
-    /// <summary>自动存档（原版的 <c>autoSaver</c>）：四种触发合并低频写入。</summary>
+    /// <summary>自动存档：四种触发合并低频写入。</summary>
     private AutoSaver _autoSaver = null!;
 
-    /// <summary>系统页与存读档（原版 <c>story-ui</c> 的 system／save／load 三页）。</summary>
+    /// <summary>系统页与存读档。</summary>
     private SystemPanel _systemPanel = null!;
 
-    /// <summary>最近一次手动保存落在哪个槽（原版 <c>app.saveSlot</c>）；自动槽不算。</summary>
+    /// <summary>最近一次手动保存落在哪个槽；自动槽不算。</summary>
     private SaveSlotRef? _currentSaveSlot;
 
-    /// <summary>标题页带来的读档开局（原版菜单入口的 <c>resumeSlot</c>）；由 <see cref="Main"/> 挂上。</summary>
+    /// <summary>标题页带来的读档开局（菜单入口的 resumeSlot）；由 <see cref="Main"/> 挂上。</summary>
     public SaveSlotRef? TitleResume { get; set; }
 
-    /// <summary>标题页「开始游戏」点在哪个空槽（原版 <c>app.saveSlot = slot</c>）。</summary>
+    /// <summary>标题页「开始游戏」点在哪个空槽。</summary>
     public int? TitleNewSlot { get; set; }
 
     /// <summary>
-    /// 职业选择场景的结果（原版 <c>startStory(classId)</c>）。读档开局时留空——
+    /// 职业选择场景的结果。读档开局时留空——
     /// 那种情况下职业由存档决定。
     /// </summary>
     public string? TitleClassId { get; set; }
 
-    /// <summary>返回标题页（原版 <c>returnToMenu</c>）；由 <see cref="Main"/> 挂上，没挂时系统页按钮如实提示。</summary>
+    /// <summary>返回标题页；由 <see cref="Main"/> 挂上，没挂时系统页按钮如实提示。</summary>
     public Action? TitleRequest { get; set; }
 
     // ── 人物数值 ──────────────────────────────────────────────────────────
@@ -1501,9 +1501,9 @@ public partial class WorldScene : Node2D
     private Vec2 _position => _session.Position;
 
     /// <summary>
-    /// 判定与交互用的位置（原版 <c>controlledPosition</c>）：操控者切给伙伴时，
+    /// 判定与交互用的位置：操控者切给伙伴时，
     /// 交互、拾取、开箱、出口、触发的判定都跟着伙伴走。
-    /// 会话位置始终是主角的——存档与检查点口径不变（原版 checkpoint.capture 读主角），
+    /// 会话位置始终是主角的——存档与检查点口径不变，
     /// 所以伙伴移动不写 <see cref="_session"/>。
     /// </summary>
     private Vec2 ControlPosition
@@ -1515,7 +1515,7 @@ public partial class WorldScene : Node2D
         }
     }
 
-    /// <summary>操控是否在伙伴身上（原版 controlledId !== 'player'）。</summary>
+    /// <summary>操控是否在伙伴身上。</summary>
     private bool ControllingAlly => ControlledId != PlayerCombatId;
 
     private WalkRoute? _route;
@@ -1529,12 +1529,12 @@ public partial class WorldScene : Node2D
     private Tween? _fadeTween;
 
     /// <summary>
-    /// 开场黑幕还盖着（原版 <c>initialCurtain</c>）。剧本一旦自己发 fade 就交给它，
+    /// 开场黑幕还盖着。剧本一旦自己发 fade 就交给它，
     /// 收尾时如果没人接手，这里负责把黑幕撤掉，免得演完还是一片黑。
     /// </summary>
     private bool _initialCurtain;
 
-    /// <summary>加载页（原版 formal-ui 的 loadingState 模态层）；切图与读档时盖在黑场之上。</summary>
+    /// <summary>加载页；切图与读档时盖在黑场之上。</summary>
     private Inotia4.Ui.LoadingOverlay? _loading;
 
     /// <summary>
@@ -1555,7 +1555,7 @@ public partial class WorldScene : Node2D
     /// <summary>加载期间引擎画过的帧数。大于零表示加载页确实被画出来了，不是一直卡着。</summary>
     private long _loadFrames;
 
-    /// <summary>正在换图（原版 <c>loadingWorld</c>）：加载排进下一帧之后、落地之前，出口与再切图一律挡住。</summary>
+    /// <summary>正在换图：加载排进下一帧之后、落地之前，出口与再切图一律挡住。</summary>
     private bool _loadingWorld;
 
     private Node2D _entities = null!;
@@ -1571,12 +1571,12 @@ public partial class WorldScene : Node2D
     private QuestPopup _questPopup = null!;
 
     /// <summary>
-    /// 菜单页右上角的关闭钮（原版 <c>renderNow</c> 里每页都画的那一个）。
+    /// 菜单页右上角的关闭钮。
     /// 系统页自己画（它还带三个子页），这个只补背包、技能、状态、任务、队伍五页。
     /// </summary>
     private Control? _menuClose;
 
-    /// <summary>菜单遮罩：原版 <c>story-ui</c> 的 <c>backdrop</c>（全屏黑 0.65，depth 99）。</summary>
+    /// <summary>菜单遮罩：<c>backdrop</c>（全屏黑 0.65，depth 99）。</summary>
     private ColorRect? _menuBackdrop;
 
     /// <summary>菜单关闭钮的落点：右对齐 960 逻辑宽，右边距 13、上边距 24。</summary>
@@ -1584,11 +1584,11 @@ public partial class WorldScene : Node2D
 
     private const float MenuCloseY = 24f;
 
-    /// <summary>关闭钮贴图（原版 <c>content.assets.close</c>，与系统页同一张）。</summary>
+    /// <summary>关闭钮贴图。</summary>
     private string? CloseAsset => _loader.Interface.Assets.GetValueOrDefault("close");
     private CanvasLayer _hudLayer = null!;
 
-    /// <summary>屏幕顶部中间的地名／对象名条（原版）。</summary>
+    /// <summary>屏幕顶部中间的地名／对象名条。</summary>
     private Inotia4.Ui.NameBanner? _nameBanner;
 
     /// <summary>本图摆出来的 NPC。交互目标与剧情演员借用都从这里找。</summary>
@@ -1605,11 +1605,11 @@ public partial class WorldScene : Node2D
 
     /// <summary>
     /// 本段演出的跳过信号。按下跳过时取消：正在等的计时与走位立刻结束，
-    /// 但这一段剧本照常往下演（原版 <c>playback.skipSignal</c>，与取消整段播放分开）。
+    /// 但这一段剧本照常往下演。
     /// </summary>
     private CancellationTokenSource? _storySkip;
 
-    /// <summary>右上角的「跳过」按钮（原版 <c>formal-ui-scene</c> 的 skip 钮）。</summary>
+    /// <summary>右上角的「跳过」按钮。</summary>
     private SkipButton _skipButton = null!;
 
     /// <summary>
@@ -1619,20 +1619,20 @@ public partial class WorldScene : Node2D
     private bool _loadedFromSave;
 
     /// <summary>
-    /// 读档建图这一趟不要写自动档：原版 <c>resumeStory</c> 进场只装载、不再写一遍，
+    /// 读档建图这一趟不要写自动档： 进场只装载、不再写一遍，
     /// 否则刚读出来的状态会立刻覆盖自动槽。
     /// </summary>
     private bool _skipMapEntryAutoSave;
 
     /// <summary>
-    /// 刚被击败、还没匹配到剧本的敌人 id。原版 <c>session.subscribeDefeats</c> 在这里
+    /// 刚被击败、还没匹配到剧本的敌人 id。 在这里
     /// 上报 <c>battle</c> / <c>defeat:&lt;敌人&gt;</c>；演出中先记下，等收尾后照常触发，
     /// 与原版把这次 occurrence 排队的语义一致。
     /// </summary>
     private readonly List<string> _pendingDefeats = [];
 
     /// <summary>
-    /// region／near 触发的在场占用（原版 <c>occupiedRegions</c>）：触发时就占住，
+    /// region／near 触发的在场占用：触发时就占住，
     /// 人不在区域／身边的那一帧放下占用——repeat 事件「走开再回来还能重开」靠它。
     /// </summary>
     private readonly HashSet<string> _triggerOccupancy = [];
@@ -1648,10 +1648,10 @@ public partial class WorldScene : Node2D
     internal int _debugTriggerFires;
 
     /// <summary>
-    /// 演出期间命中、但还没轮到的触发（原版 <c>story-runtime</c> 的 <c>pendingOccurrences</c> 与队列）。
+    /// 演出期间命中、但还没轮到的触发。
     /// 演出中玩家动不了，轮询模型一旦整段跳过，这期间的触发就永久丢掉：要么等到「走开再回来」，
     /// 要么条件边沿已经错过。这里改成先记下 id，收尾后按当时的世界状态重判一次
-    /// （人走了就作废，等价原版 <c>validOccurrence</c> 返回 false 时 break）。
+    /// （人走了就作废，等价 返回 false 时 break）。
     /// </summary>
     private readonly HashSet<string> _deferredTriggers = [];
 
@@ -1703,7 +1703,7 @@ public partial class WorldScene : Node2D
     private string? _storyOwnerScript;
 
     /// <summary>
-    /// 触发这段演出的事件 id（原版 <c>commit.eventId</c>）。只有事件触发器起的剧本有值；
+    /// 触发这段演出的事件 id。只有事件触发器起的剧本有值；
     /// 收尾时若运行状态是 completed，它会作为一条 flag 写进任务簿。
     /// </summary>
     private string? _storyEventId;
@@ -1724,49 +1724,49 @@ public partial class WorldScene : Node2D
     private readonly List<EnemyNode> _enemies = [];
     private readonly Random _random = new();
 
-    /// <summary>玩家的战斗身份。原版世界战斗里主角固定叫 <c>player</c>。</summary>
-    /// <summary>主角的战斗身份（原版就写作 <c>player</c>）。</summary>
+    /// <summary>玩家的战斗身份。世界战斗里主角固定叫 player。</summary>
+    /// <summary>主角的战斗身份（固定写作 player）。</summary>
     internal const string PlayerCombatId = "player";
 
     /// <summary>
-    /// 战斗逻辑帧时钟挂在会话上（原版 <c>session.combatClock</c>）：世界战斗固定 60 毫秒一帧，
+    /// 战斗逻辑帧时钟挂在会话上：世界战斗固定 60 毫秒一帧，
     /// 动作与命中都按它推进，冷却与资源恢复相位也按它的帧号解释。
     /// </summary>
     private CombatClock _combatClock => _session.CombatClock;
 
     /// <summary>
-    /// 敌人 AI 共享的寻路预算（原版 <c>PathBudget(PATH_BUDGET_PER_RENDER_FRAME)</c>）。
+    /// 敌人 AI 共享的寻路预算。
     /// 每渲染帧复位一次，几十只怪一起算路时不会叠成尖峰。
     /// </summary>
     private readonly PathBudget _pathBudget = new(PathBudgetPerRenderFrame);
 
     private const int PathBudgetPerRenderFrame = 512;
 
-    /// <summary>仇恨账本（原版 world-combat 里的 <c>threat</c>）。敌人选敌与仇恨衰减都走它。</summary>
+    /// <summary>仇恨账本（-combat 里的 <c>threat</c>）。敌人选敌与仇恨衰减都走它。</summary>
     private CombatThreatSystem? _threat;
 
-    /// <summary>召唤物的战术观察（原版 <c>summonAwareness</c>）；每次进图重建。</summary>
+    /// <summary>召唤物的战术观察；每次进图重建。</summary>
     private SummonCombatAwareness? _summonAwareness;
 
-    /// <summary>战术观察的现在时刻：逻辑帧 × 60 毫秒（原版 combatTick × LOGIC_FRAME_MS）。</summary>
+    /// <summary>战术观察的现在时刻：逻辑帧 × 60 毫秒。</summary>
     private long SummonNow => _combatClock.Frame * CombatClock.LogicFrameMs;
 
     private SummonCombatAwareness SummonAwareness => _summonAwareness ??= new SummonCombatAwareness(SummonNow);
 
-    /// <summary>命中结算门（原版 <c>world-combat</c> 的 <c>hitResolution</c>）：死亡动作排到最外层结算之后。</summary>
+    /// <summary>命中结算门：死亡动作排到最外层结算之后。</summary>
     private readonly CombatHitResolution _hits = new();
 
-    /// <summary>资源恢复脉冲的时钟（原版 <c>session.resourceRecovery</c>）：31 个逻辑帧一次。</summary>
+    /// <summary>资源恢复脉冲的时钟：31 个逻辑帧一次。</summary>
     private CombatResourceRecovery _recovery => _session.ResourceRecovery;
 
     /// <summary>
-    /// 战斗运行时（原版 <c>world-combat.runtime</c>）：动作帧、定时任务、在途攻击共用一个时钟。
+    /// 战斗运行时：动作帧、定时任务、在途攻击共用一个时钟。
     /// 时钟就是逻辑帧号，所以它按帧推进而不是按毫秒。
     /// </summary>
     private CombatRuntime? _combatRuntime;
 
     /// <summary>
-    /// 状态与增益容器（原版 <c>world-combat.conditions</c>）。场景里只有一份，
+    /// 状态与增益容器。场景里只有一份，
     /// 战斗与面板都读它。资源容量与无敌的读写走会话。
     /// </summary>
     private CombatConditions? _conditions;
@@ -1775,7 +1775,7 @@ public partial class WorldScene : Node2D
 
     /// <summary>
     /// 建状态容器。两个端口都只是转发：资源容量读角色卡，无敌状态记在场景里
-    /// （原版 <c>session.isInvincible</c>，GM 开关用，不进存档）。
+    ///。
     /// </summary>
     private CombatConditions Conditions => _conditions ??= new CombatConditions(
         new SceneBuffResourcePort(this), new SceneInvincibilityPort(this));
@@ -1785,7 +1785,7 @@ public partial class WorldScene : Node2D
     private Fighter _playerFighter = null!;
 
     /// <summary>
-    /// 主角当前生命。唯一的账在角色卡上（原版 <c>session.hero.player.health</c>），
+    /// 主角当前生命。唯一的账在角色卡上，
     /// 场景不再另存一份：受击、回复、升级回满、复活都写回角色卡。
     /// </summary>
     private int _playerHealth => _hero?.Player.Health ?? 0;
@@ -1802,7 +1802,7 @@ public partial class WorldScene : Node2D
     private int _spawnedActors;
 
     /// <summary>
-    /// 本次进图掷出来的摆放（原版 <c>baseEntities</c>）：出现判定的结果、降级后的外观、
+    /// 本次进图掷出来的摆放：出现判定的结果、降级后的外观、
     /// 泉水档位。进存档时整份带走，读档时原样接收，宝箱与泉水不会每次读档都换一批。
     /// </summary>
     private readonly List<MapEntity> _baseEntities = [];
@@ -1833,11 +1833,11 @@ public partial class WorldScene : Node2D
 
     /// <summary>地图上的一个 NPC 摆放。characterId 区分同一 actor 的多个摆放。</summary>
     /// <param name="OneTime">
-    /// 是不是剧情摆放的一次性实体（原版 <c>session.storyWorld.isPlaced(entity.id)</c>）。
+    /// 是不是剧情摆放的一次性实体。
     /// 一次性的宝箱开启后跨地图访问都保持已开启。
     /// </param>
     /// <summary>
-    /// 把一份成员卡包成恢复规则要的读写口（原版直接把 <c>player</c> 与 <c>setHealth</c> 传进去）。
+    /// 把一份成员卡包成恢复规则要的读写口（原创实现直接把玩家 id 与写血量的入口传进去）。
     /// </summary>
     private sealed class RecoveryTarget(
         string id, Func<PlayerVitals> read, Action<int> setHealth, Action<int> setMana) : IRecoveryMember
@@ -1861,12 +1861,12 @@ public partial class WorldScene : Node2D
         ActorNode Node, string EntityId, string ActorId, string? CharacterId, ActorDefinition Definition,
         bool OneTime = false, string? Objective = null, string? Hint = null, bool Spring = false)
     {
-        /// <summary>这个摆放是不是可开的宝箱（原版 <c>actor.chest</c>），值是宝箱档位。</summary>
+        /// <summary>这个摆放是不是可开的宝箱，值是宝箱档位。</summary>
         public string? ChestKind => Definition.Chest;
     }
 
     /// <summary>
-    /// 本图摆出来的一个角色（原版 <c>characters</c> 里的一项）：节点、摆放身份与可交互包装。
+    /// 本图摆出来的一个角色：节点、摆放身份与可交互包装。
     /// 不可见的角色也在表里——存档快照要记「它现在不画」，读档才知道该不该露出来。
     /// </summary>
     private sealed record MapActorRecord(
@@ -1956,7 +1956,7 @@ public partial class WorldScene : Node2D
         // 进图条件摆放（campaign.json 的 mapEntryPlacements，9 条）。
         _session.MapEntryPlacements = _loader.Campaign.EntryPlacements;
 
-        // 自动存档（原版 startAutoSave）：进图、剧情事件完成、任务接取/完成、
+        // 自动存档：进图、剧情事件完成、任务接取/完成、
         // 定时四种时机合并写入唯一的自动槽。手动槽暂无界面入口（系统页还没搬）。
         _autoSaver = new AutoSaver(new AutoSavePorts(this), _journal.Book);
         _autoSaver.Start();
@@ -1975,32 +1975,32 @@ public partial class WorldScene : Node2D
         if (!_loader.World.Actors.TryGetValue(startActor, out var heroActor))
             throw new InvalidOperationException($"world.json 里找不到主角 {startActor}");
 
-        // 主角外观 = 主角定义 + 本局职业的战斗动作（原版 newStorySession 的合并）。
+        // 主角外观 = 主角定义 + 本局职业的战斗动作。
         // 职业只提供 idle/walk/attack，剧情姿态（躺倒、哭、张望）仍来自主角定义。
         var hero = StoryClassAppearance.Merge(heroActor, _loader.StoryClasses.Class(_classId));
 
         // 主角只建一次，切图时把它挪到新地图的排序节点下面，动画状态不用重建。
         _player = new ActorNode { Name = "Player" };
         _player.Setup(hero, _heroLease);
-        // 主角头顶血蓝条（原版 new OverheadStatus(...)，挂在主角容器上、初始不显示）。
+        // 主角头顶血蓝条。
         _overhead = new OverheadStatus { Name = "Overhead" }
             .Build(_loader.StatusHud, path => _heroLease.Texture(path))
             .Data(() => OverheadVitals(PlayerCombatId));
         _player.AddChild(_overhead);
 
-        // 换装外观：底稿是这份合并后的定义，真正的外观按当前装备合成（原版 wardrobe.prepare）。
+        // 换装外观：底稿是这份合并后的定义，真正的外观按当前装备合成。
         _heroBase = hero;
         _outfits = new Inotia4.Rendering.WardrobeOutfits(_loader.Wardrobe, _loader.Items, _heroLease);
         ApplyPlayerOutfit();
 
-        // 舞台是独立演出层（原版 StoryStageScene）：有自己的地图与玩家演员，
+        // 舞台是独立演出层：有自己的地图与玩家演员，
         // 正式世界在演出期间被盖住、状态不动，收尾才把最终位置提交回来。
         _stage = new StoryStage { Name = "Stage" };
         AddChild(_stage);
         _stage.Setup(_loader, _textures, hero);
-        // 外观替换：角色 id → 当前该用的素材（原版 storyWorld.actorAppearance）。
+        // 外观替换：角色 id → 当前该用的素材。
         _stage.AppearanceSource = actor => _session.StoryWorld.ActorAppearance(actor);
-        // 舞台上点名的队员画他自己的换装外观（原版 showStage 里每个队员各 prepare 一套）。
+        // 舞台上点名的队员画他自己的换装外观。
         _stage.MemberAppearanceSource = StageMemberAppearance;
 
         _camera = new Camera2D
@@ -2023,7 +2023,7 @@ public partial class WorldScene : Node2D
         await LoadStageAsync("正在摆放面板…", 0.84f);
         SetUpHudPages();
 
-        // 原版这一段的标签与进度（0.94）就是「正在布置地图…」。
+        // 这一段的标签与进度（0.94）就是「正在布置地图…」。
         await LoadStageAsync("正在布置地图…", 0.9f);
 
         // 调试用：--map <id> 直接进指定地图，落点取地图中心最近的可站位置。
@@ -2216,7 +2216,7 @@ public partial class WorldScene : Node2D
                 _bagPanel?.SelectById(_bag.WornInstances.Values.First().Id, "right");
 
             // --bagstep discard：直接摆到丢弃操作面板，优先挑一件数量大于一的，
-            // 这样「−／＋／全部」那一行也会画出来（原版 story-ui.debugUse(entry,'discard')）。
+            // 这样「−／＋／全部」那一行也会画出来。
             if (Array.IndexOf(arguments, "--bagstep") >= 0)
             {
                 var target = _bag.Entries.FirstOrDefault(entry => entry.Quantity > 1) ?? _bag.Entries.FirstOrDefault();
@@ -2584,7 +2584,7 @@ public partial class WorldScene : Node2D
     /// 走一段加载：更新加载页，然后让出一帧让引擎把它画出来。
     ///
     /// 让出这一帧不是礼貌——就绪整段在主线程上跑，中间不交还控制权的话加载页一次都画不出来，
-    /// 玩家看到的就是「点了开始游戏之后画面不动」。原版这里等的是异步素材加载，同样逐段报进度。
+    /// 玩家看到的就是「点了开始游戏之后画面不动」。素材还在加载，所以逐段报进度。
     /// </summary>
     private async Task LoadStageAsync(string label, float progress)
     {
@@ -2838,7 +2838,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 无头验证演出期间的触发排队（原版 <c>story-runtime</c> 的 defer）：演出中踩进区域、
+    /// 无头验证演出期间的触发排队：演出中踩进区域、
     /// 或演出中条件才成立的触发不会丢——先记进待办，收尾后按当时的世界状态补演一次，
     /// 且只补一次（占用／边沿照常记账，不会自循环）。
     ///
@@ -2914,7 +2914,7 @@ public partial class WorldScene : Node2D
         if (select.Length == 0) problems.Add("audio.json 的 ui.select 没解析出来");
 
         // ② 画一行存档：主行是「存档／读取」，右上角那枚叉是「删除」。
-        //    这两处正是玩家最常用的存档操作，按钮路径与系统页、标题页完全同一份（SaveRowView）。
+        // 这两处正是玩家最常用的存档操作，按钮路径与系统页、标题页完全同一份（SaveRowView）。
         var host = new Control { Name = "SoundCheckHost" };
         AddChild(host);
         var fired = new List<string>();
@@ -2943,7 +2943,7 @@ public partial class WorldScene : Node2D
 
         host.QueueFree();
 
-        // ③ 背包落格（原版 dropOnCell）：真的搬成了才响 itemMove，落回原格不算。
+        // ③ 背包落格：真的搬成了才响 itemMove，落回原格不算。
         ToggleBag();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         var drinks = _bag.PouchCells[InventoryPouch.Consumable];
@@ -2979,9 +2979,9 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 无头验证头顶血蓝条（原版 <c>OverheadStatus</c>）：主角与上场伙伴各有一条、
+    /// 无头验证头顶血蓝条：主角与上场伙伴各有一条、
     /// 落在人物头顶锚点，宽度随血量走（向下取整、空槽不画），
-    /// 菜单打开时主角那条跟世界 HUD 一起收起（原版 backgroundVisible 取 canControl）。
+    /// 菜单打开时主角那条跟世界 HUD 一起收起。
     /// </summary>
     private async void BeginOverheadCheck()
     {
@@ -3156,7 +3156,7 @@ public partial class WorldScene : Node2D
         SettleFriendlyUnitsAroundHero();
         var after = DistanceToPlayer(ally);
 
-        // 第二遍：已经站好的不该再被挪动（原版 shouldSettleFriendly 的负例）。
+        // 第二遍：已经站好的不该再被挪动。
         var settledPosition = ally.Node.Position;
         SettleFriendlyUnitsAroundHero();
         var stillThere = ally.Node.Position.DistanceTo(settledPosition) < 0.5f;
@@ -3364,7 +3364,7 @@ public partial class WorldScene : Node2D
             var enemyHealth = _enemies.Where(enemy => !enemy.Dead)
                 .Sum(enemy => VitalsOf(enemy.CombatId)?.Health ?? 0);
             if (health < allyHealthBefore) allyHurt = true;
-            // 伙伴对任何一只怪造成过伤害都算（原版 dealtDamage 集合就是干这个的）。
+            // 伙伴对任何一只怪造成过伤害都算。
             if (enemyHealth < enemyHealthBefore || target.Dead || _dealtDamage.Contains(ally.MemberId)) enemyHurt = true;
             if (frame % 300 == 0)
             {
@@ -3392,7 +3392,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 无头验证世界快照往返（原版 captureState/restoreState）：招募伙伴、制造可核对的
+    /// 无头验证世界快照往返：招募伙伴、制造可核对的
     /// 世界状态（伙伴反击记仇、条件、敌人朝向），内存里捕获存档，扰动世界后整图恢复，
     /// 逐项比对。全程不落盘，不碰真实存档槽。
     /// </summary>
@@ -3545,7 +3545,7 @@ public partial class WorldScene : Node2D
         {
             if (enemyAfter.Facing != "west") problems.Add($"怪的朝向没有恢复（现为 {enemyAfter.Facing}）");
 
-            // 读档后静止（原版 prepareCombatRestore 的改写段）：重建的怪不该带着存档那一刻的
+            // 读档后静止：重建的怪不该带着存档那一刻的
             // 追击路径或攻击阶段起身，否则玩家还没看清画面它就已经在跑了。
             // 严判在领域层（CombatSnapshotValidation 的用例）；这里只查接线有没有漏。
             if (enemyAfter.Ai?.CaptureState() is { } ai)
@@ -3655,7 +3655,7 @@ public partial class WorldScene : Node2D
     /// <summary>
     /// 触发器 repeat 自检（event-74：leap-gate-district 的 repeat 区域事件，条件是
     /// quest-57 进行中）。第一次踩进区域触发、自动播完收尾；原地不动不能重播；
-    /// 走出区域（占用放下）再走回来，同一段戏要能第二次起演——对应原版
+    /// 走出区域（占用放下）再走回来，同一段戏要能第二次起演——对应 
     /// occupiedRegions 加 handled(!repeat && completed) 的组合。
     /// </summary>
     private async void BeginTriggerCheck()
@@ -3839,7 +3839,7 @@ public partial class WorldScene : Node2D
             var shortSize = panel.Size;
             GD.Print($"[popupcheck] 完成窗 size={shortSize}（长描述窗 {longSize}）");
 
-            // 同宽、各自按内容高、长窗封顶到 437（原版 364×1.2）。
+            // 同宽、各自按内容高、长窗封顶到 437。
             var sized = MathF.Abs(shortSize.X - longSize.X) < 1f &&
                         MathF.Abs(longSize.X - 540f) < 1f &&
                         longSize.Y <= 437f && longSize.Y >= 180f &&
@@ -4013,7 +4013,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 操控伙伴后的判定来源自检（原版 <c>controlledPosition</c>）：交互/拾取/触发跟着被控者走，
+    /// 操控伙伴后的判定来源自检：交互/拾取/触发跟着被控者走，
     /// 会话位置保持主角。用例：主角挪出事件区、伙伴瞬移进 event-74 的 repeat 区域
     /// （条件 quest-57 进行中）→ 剧情要能起演；再把金币掉在伙伴脚边 → 共享钱包收到。
     /// 判定若还读主角坐标，两条都会失败。
@@ -4066,7 +4066,7 @@ public partial class WorldScene : Node2D
         _journal.Apply(QuestCommand.Accept("quest-57", source: "debug"));
 
         // 注意：剧情收尾会触发 SyncAllies 的每帧签名轮询重建伙伴实体
-        // （原版 syncAllies 轮询同义），所以每个用例前都重新解析节点，
+        //，所以每个用例前都重新解析节点，
         // 并且把不经过剧情的拾取用例放在触发用例之前。
         // ① 金币掉在伙伴脚边：拾取判定必须读伙伴的位置（主角在角落捡不到）。
         var allyNode = FindAllyNode(ControlledId);
@@ -4183,7 +4183,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 恢复脉冲自检：参与者是整支上阵队伍（原版 recoverResources 里
+    /// 恢复脉冲自检：参与者是整支上阵队伍（ 里
     /// <c>[...activeParty, ...arena]</c>）。以前只把主角与怪塞进去，队友脱战后不回血回蓝。
     /// 这里把主角与伙伴各自压到低血低蓝，推进时钟跨过一个脉冲，看两边是否都往上走；
     /// 再把伙伴打成 0 血，确认脉冲不会替他把血加回来。
@@ -4244,7 +4244,7 @@ public partial class WorldScene : Node2D
         GD.Print($"[recoverycheck] 主角 {heroBefore} → {heroAfter}，伙伴 {allyBefore} → {allyAfter}" +
                  $"（魔力 {allyManaBefore} → {allyManaAfter}）");
 
-        // 倒下的成员不该被脉冲救活（原版 alive 的判据含 health>0）。
+        // 倒下的成员不该被脉冲救活。
         member.SetHealth(0);
         _session.Advance(3000);
         RecoverResources();
@@ -4449,7 +4449,7 @@ public partial class WorldScene : Node2D
         }
         GD.Print($"[switchcheck] 操控切给 {ally.MemberId}，主角 ({_position.X:F0},{_position.Y:F0})");
 
-        // 大面板头像必须跟着操控者换（原版 portraitFor(controlled)）：切到伙伴后
+        // 大面板头像必须跟着操控者换：切到伙伴后
         // 还挂着主角那张，玩家看到的就是「头像跟当前操控的角色不匹配」。
         _statusHud?.Refresh();
         var expectedPortrait = HudPortraitFor(ControlledId);
@@ -4821,7 +4821,7 @@ public partial class WorldScene : Node2D
             GD.Print($"[craftcheck] 批量后：生命之叶 {_bag.Count("leaf-of-life")} 份、" +
                      $"恢复药水（小）{_bag.Count("healing-potion-s")} 瓶");
 
-            // 目标格两侧的三角：切到混沌页，在可合成装备之间循环（原版 ButtonUp/DownExe）。
+            // 目标格两侧的三角：切到混沌页，在可合成装备之间循环。
             // 塞两把：一把是初始就有的、另一把保证「下一个」真的换人。
             _bag.Add("dagger", 2);
             panel.Choose(FusionCatalog.ChaosMenu);
@@ -5041,7 +5041,7 @@ public partial class WorldScene : Node2D
         loadouts.Add(new KeyValuePair<string, SkillLoadout>(_classId, levels));
         _skills.RestoreState(new SkillConfigurationState { Loadouts = loadouts, Pages = state.Pages });
 
-        // 装配进快捷栏：每组前五格排技能、第六格是消耗品位（原版 HUD 的排法）。
+        // 装配进快捷栏：每组前五格排技能、第六格是消耗品位。
         // 栏位装不下全部技能时能装几个装几个——冒烟只求「能起手」。
         var bar = _skills.Bar();
         foreach (var skillId in active)
@@ -5119,7 +5119,7 @@ public partial class WorldScene : Node2D
                 continue;
             }
 
-            // 释放条件里有血量门槛的，把它压到阈值以下（原版 hp-below-X 就是在低血时才放）。
+            // 释放条件里有血量门槛的，把它压到阈值以下。
             var lowest = (definition.Skills ?? [])
                 .Select(skill => skill.ReleaseCondition)
                 .Where(condition => condition is { Length: > 0 })
@@ -5135,7 +5135,7 @@ public partial class WorldScene : Node2D
                 {
                     await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
                     // 「放出来了」= 技能已被受理并起手。Approaching 也算：那说明技能已选中、
-                    // 正带着它接近目标（原版 request 成功后就是这个状态）——它已经在放了，
+                    // 正带着它接近目标——它已经在放了，
                     // 只是动作还没走到出手帧。只看 Attacking 会把这种正常情况误判成「没放」。
                     var state = foe.Ai?.CombatController?.ActionState() ?? CombatState.Idle;
                     var casting = foe.Ai?.CombatController?.IsCastingSkill == true;
@@ -5255,14 +5255,14 @@ public partial class WorldScene : Node2D
     /// 派发器在命中帧结算。判据是「怪物真的掉血」「派发器真的推过帧」「动作回到 idle」。
     ///
     /// 这条链路此前是场景里手写的 420 毫秒冷却 + 直接结算，没有动作帧、没有挥击特效；
-    /// 现在走的是与原版同样的 <c>CombatController</c> + <c>CombatActionDispatcher</c>。
+    /// 现在走的是同一套 <see cref="CombatController"/> + <see cref="CombatActionDispatcher"/>。
     /// </summary>
     /// <summary>
-    /// <c>--defeatcheck</c>：全队阵亡管线自检（原版 <c>memberDefeated → playerDefeated → 战败面板</c>）。
+    /// <c>--defeatcheck</c>：全队阵亡管线自检。
     /// 依次验：倒下收尾会弹面板、复活圣文能把队伍拉起来、返回检查点能退回记录那一刻。
     /// </summary>
     /// <summary>
-    /// 无头验证用神灯（原版 <c>CHAR_UseItemEx</c> 用途 0x3e 分支）：等开局剧情演完，
+    /// 无头验证用神灯：等开局剧情演完，
     /// 塞神灯进包、走背包面板的真实「使用」通路，断言「物品消耗、神灯商人 NPC 真的
     /// 立在主角身边、再按一次交互能开神灯商店」。npc-7 不在地图上，只能召出来。
     /// </summary>
@@ -5384,7 +5384,7 @@ public partial class WorldScene : Node2D
         ok &= !_defeated;
         ok &= _defeatPanel.IsOpen == false;
         ok &= PrayerCountInBag() == prayersBefore - 1;
-        // 复活表现（原版 outcomes.recover）：能量柱挂在角色身上。
+        // 复活表现：能量柱挂在角色身上。
         ok &= (_outcomes?.ActiveEffects ?? 0) > 0;
         GD.Print($"[defeatcheck] 复活圣文：生命 {_playerHealth}，剩余 {PrayerCountInBag()} 张（原 {prayersBefore}），" +
                  $"恢复特效 {_outcomes?.ActiveEffects ?? 0} 个");
@@ -5674,7 +5674,7 @@ public partial class WorldScene : Node2D
 
     /// <summary>
     /// 自检：连打时「换动作」的那条路——学了「战栗的狂气」之后，掷中的那几击要换成
-    /// <c>frenzy-*</c> 动作（原版 <c>selectBasicAttack</c> 的狂气分支）。
+    /// <c>frenzy-*</c> 动作。
     /// 要狂战士＋双手武器：<c>--classselect warrior --classstart --frenzycheck</c>。
     /// </summary>
     private async void BeginFrenzyCheck()
@@ -5965,9 +5965,9 @@ public partial class WorldScene : Node2D
         var mapName = _map.Name;
         var problems = new List<string>();
 
-        // ① 位置与尺寸（原版 960×640 稿：居中 480 宽、高 34、顶边 24）。
-        //    检查的是「中心落在视口正中」而不是写死的 x=240——手机 expand 后视口会变宽，
-        //    写死 240 会让名条停在偏左的位置（2400×1080 实测落在 34% 处）。
+        // ① 位置与尺寸。
+        // 检查的是「中心落在视口正中」而不是写死的 x=240——手机 expand 后视口会变宽，
+        // 写死 240 会让名条停在偏左的位置（2400×1080 实测落在 34% 处）。
         var viewportWidth = GetViewportRect().Size.X;
         var bannerCenter = banner.Position.X + banner.Size.X * 0.5f;
         if (banner.Size != new Vector2(480f, 34f) ||
@@ -6107,7 +6107,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 奖励回执自检（<c>--receiptcheck</c>，对应原版 <c>session.receipts</c>）：
+    /// 奖励回执自检（<c>--receiptcheck</c>，对应）：
     /// 结算一笔 → 存档往返 → 回执仍在且数一致 → 同轮不会重复记账 →
     /// 「任务完成」弹窗拿这份回执能列出奖励行。
     ///
@@ -6182,7 +6182,7 @@ public partial class WorldScene : Node2D
         if (!duplicateRejected && _journal.Receipts.Count != before)
             problems.Add("同一轮结算了两次，回执账多记账");
 
-        // ③ 完成弹窗真的拿得到奖励行（原版 story-director 的 `rewardReceiptFor(quest.id)`）。
+        // ③ 完成弹窗真的拿得到奖励行。
         _questPopup.AutoConfirm = false;
         _ = _questPopup.ShowAsync(quest, "complete", _journal.RewardReceiptFor(quest.Id));
         for (var frame = 0; frame < 4; frame++)
@@ -6204,7 +6204,7 @@ public partial class WorldScene : Node2D
     /// 并且落位与逐帧移动的逻辑位置照旧准确——插帧只借给画面，不参与任何判定。
     ///
     /// 为什么不断言「画面落后了多少」：2D 这边 C# 与 GDScript 都没有读取插帧后坐标的接口
-    /// （<c>get_global_transform_interpolated</c> 只有 3D 有），插值发生在渲染服务器内部。
+    /// （插值发生在渲染服务器内部，取到的是这一帧该画的位置）。
     /// 所以这里只守「配置别被改回去」和「逻辑位置没被影响」，平滑本身靠人眼看一次。
     /// </summary>
     private async void BeginInterpCheck()
@@ -6235,7 +6235,7 @@ public partial class WorldScene : Node2D
             problems.Add("瞬移之后主角节点丢了插帧模式");
 
         // ② 逐帧移动：走 10 步，节点位置与会话位置必须一致——插帧只在画面上补中间帧，
-        //    不能让逻辑读到「画到一半」的坐标。
+        // 不能让逻辑读到「画到一半」的坐标。
         for (var step = 0; step < 10; step += 1) StepPlayerMotion(new Vec2(1f, 0f), 1f / 60f);
         var nodePosition = _player.Position;
         var drift = new Vec2(nodePosition.X - _position.X, nodePosition.Y - _position.Y).Length;
@@ -6254,7 +6254,7 @@ public partial class WorldScene : Node2D
     /// <summary>
     /// 冷却扇形自检（<c>--cooldowncheck</c>）：
     /// ① 真实链路——给被控者挂一条技能冷却，看界面是否画出扇形、起点是不是满的、
-    ///    冷却期间图标是否**没有**被压暗（原版口径）、格子是否点不动，冷却走完是否收起；
+    /// 冷却期间图标是否**没有**被压暗（原版口径）、格子是否点不动，冷却走完是否收起；
     /// ② 合成一组格子，核对「不可用且不在冷却」才压到 0.4。
     /// </summary>
     /// <summary>把快捷栏第一格技能的冷却摆到一半，留给 <c>--shot</c> 截图核对扇形形状。</summary>
@@ -6432,7 +6432,7 @@ public partial class WorldScene : Node2D
                  $"派发 {dispatched} 帧、接触 {contacts} 次、画出数字 {digits} 位，" +
                  $"目标生命 {healthBefore} → {target.Health}（-{dealt}）");
 
-        // 属性链（原版 actorAttribute）：攻速按 1000 基础叠被动，射程加成读攻击距离键，
+        // 属性链：攻速按 1000 基础叠被动，射程加成读攻击距离键，
         // 上限走「面板基础 + 被动」并写回角色卡的战斗期覆盖。
         var attackSpeed = Conditions.Attribute(PlayerCombatId, "attackSpeedRate", 1000, PassivesOf(PlayerCombatId));
         var rangeBonus = AttributeOf(PlayerCombatId, "attackRangeBonusUnits");
@@ -6444,7 +6444,7 @@ public partial class WorldScene : Node2D
                  $"毒 {procs.PoisonStrikeChance}");
         ok &= attackSpeed >= 1000 && maxHealth > 0;
 
-        // —— 攻击中推杆不移动（原版 attackState!=='idle' return；出手未落完时摇杆打断无效）。
+        // —— 攻击中推杆不移动。
         if (_playerCombat is { } swingController)
         {
             target.Position = new Vector2(_position.X + 14f, _position.Y);
@@ -6758,7 +6758,7 @@ public partial class WorldScene : Node2D
 
     /// <summary>
     /// 转向自检（<c>--turncheck</c>）：走→走之间换动作要接上「当前停在哪一帧、这一帧走了多少」。
-    /// 原版 <c>setCharacterClip</c> 把 <c>startFrame</c> 与 <c>anims.accumulator</c> 一起带过去；
+    /// 把 <c>startFrame</c> 与 <c>anims.accumulator</c> 一起带过去；
     /// 不接就会看到走路循环在转身那一瞬间跳回第 0 帧重播。待机→行走仍然从第 0 帧起。
     /// </summary>
     private void RunTurnCheck()
@@ -6908,7 +6908,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 增益着色自检（原版 <c>statusColors.paint</c>）：
+    /// 增益着色自检：
     /// 给一只多层怪上了颜色，确认每层都挂了颜色矩阵、叠加层用的是保 0→0 的那一套，
     /// 再验闪白与「没有颜色就回到普通材质」。
     /// </summary>
@@ -6964,7 +6964,7 @@ public partial class WorldScene : Node2D
         ok &= visual.Layers.All(layer => layer.Material is not ShaderMaterial ||
                                          ScreenBlend.IsScreen(layer.Material));
 
-        // 闪白：系数减半、偏移抬高（原版 GRP_SetGamma(50)）。
+        // 闪白：系数减半、偏移抬高。
         visual.PaintStatus(colors, 0);
         visual.FlashStatus();
         if (visual.Layers[0].Material is ShaderMaterial flashed)
@@ -6983,7 +6983,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 换装外观自检（原版 <c>wardrobe.prepare</c>）：
+    /// 换装外观自检：
     /// 按当前装备合成一套外观，确认片段数量、帧数与锚点都对，
     /// 并把待机那条片带存成图片，用来肉眼核对合成的几何。
     /// </summary>
@@ -7070,7 +7070,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 剧情舞台队员的换装外观自检（原版 <c>showStage</c> 的换装段）：
+    /// 剧情舞台队员的换装外观自检：
     /// 让一名剧情佣兵入队、在 cast 里点名他，确认舞台上的他画的是换装合成后的外观
     /// （片段图层没有文件、贴图在合成登记表里），而不是本体素材。
     /// </summary>
@@ -7084,7 +7084,7 @@ public partial class WorldScene : Node2D
             return;
         }
 
-        // 剧情佣兵入队（原版 joinStory：id 是 story- 前缀 + 定义 id）。
+        // 剧情佣兵入队。
         var member = _party.JoinStory("mercenary-olaf");
         var memberId = member.Id;
 
@@ -7169,7 +7169,7 @@ public partial class WorldScene : Node2D
         var bound = _stage.ActorForAlias("story-boulder-test");
         ok &= bound is not null && ReferenceEquals(bound, instances[2]);
 
-        // 物件没有写进正式世界（原版 world-object 只改舞台快照）。
+        // 物件没有写进正式世界。
         var inWorld = _session.StoryWorld.Entity("story-object-test-0") is not null;
         ok &= !inWorld;
 
@@ -7349,7 +7349,7 @@ public partial class WorldScene : Node2D
 
         _controlSettings.SetMoveStyle(MoveControlStyle.Stick);
 
-        // 键盘：W 按下时摇杆的轴应当朝上，松开回零（原版 MoveStick 自己吃方向键）。
+        // 键盘：W 按下时摇杆的轴应当朝上，松开回零。
         _stick.SetStickVisible(true);
         _stick._Input(new InputEventKey { Keycode = Key.W, PhysicalKeycode = Key.W, Pressed = true });
         var up = _stick.Axis;
@@ -7537,7 +7537,7 @@ public partial class WorldScene : Node2D
             active.Position = home;
         }
 
-        // 普攻节奏（原版 basicAttacks 的周期与命中帧）：把一只主动怪贴到玩家身边，
+        // 普攻节奏：把一只主动怪贴到玩家身边，
         // 推进 90 个战斗逻辑帧（约 5.4 秒），玩家必须挨至少一次带数值的命中。
         // 命中派发在 strikeFrame 上、动作周期结束回 idle，都由域层的控制器保证。
         var striker = _enemies.FirstOrDefault(enemy =>
@@ -7568,7 +7568,7 @@ public partial class WorldScene : Node2D
         ok &= recovered > 0;
         GD.Print($"[enemycheck] 资源脉冲：{healthBeforePulse} → {_playerHealth}（+{recovered}）");
 
-        // 仇恨接战（原版 enemy-ai 的 notice → select）：被动怪挨打之前不理人，
+        // 仇恨接战：被动怪挨打之前不理人，
         // 账本里记上一笔之后就把主角当成目标。这一条验的是「仇恨表真的接上了」，
         // 前面的主动怪那条验的是「会靠过来」。
         var passive = _enemies.FirstOrDefault(enemy =>
@@ -7616,7 +7616,7 @@ public partial class WorldScene : Node2D
         ok &= earned;
         GD.Print($"[enemycheck] 击杀经验：{levelBefore} 级 {expBefore} → {levelAfter} 级 {expAfter}");
 
-        // 倒下表现（原版 CombatOutcomes.vanish）：消失特效已经挂到场上，尸体还在淡出里。
+        // 倒下表现：消失特效已经挂到场上，尸体还在淡出里。
         var vanishEffects = _outcomes?.ActiveEffects ?? 0;
         var fading = _outcomes?.PendingDeaths ?? 0;
         ok &= vanishEffects > 0 && fading > 0;
@@ -8613,7 +8613,7 @@ public partial class WorldScene : Node2D
         if (enabled)
         {
             UpdateExitLock();
-            // 剧情按名移除的敌人在这里落地（原版 applyStoryEnemyRemovals）：不算击杀，不发奖励。
+            // 剧情按名移除的敌人在这里落地：不算击杀，不发奖励。
             // 要先于名册对齐：移除按 enemyId 匹配，落后一步就会把这一帧刚立起来的
             // 遭遇实例当成「地图上的同名怪」撤掉。
             ApplyStoryEnemyRemovals();
@@ -8625,10 +8625,10 @@ public partial class WorldScene : Node2D
             // 现在资源恢复脉冲也挂在同一个循环上（回血回蓝、仇恨衰减），
             // 所以没有敌人的地图同样要推进，否则在营地里就永远不会回血。
             UpdateCombat(seconds);
-            // 位移在物理步上推进（原版 movement-world 每个物理步读一次路径点），
+            // 位移在物理步上推进，
             // 与逻辑帧上的决策分开：追近的敌人不会因为掉帧而少走一段。
             if (_enemies.Count > 0) MoveEnemies(seconds);
-            // 伙伴的位移同在物理步上（原版 movement 以 party 层注册，同一套物理步）。
+            // 伙伴的位移同在物理步上。
             foreach (var ally in _allies)
                 if (ally.MemberId != ControlledId && Conditions.CanMove(ally.MemberId))
                     ally.Node.StepMotion(MovementSpeed(ally.MemberId, PlayerSpeed) * seconds);
@@ -8707,7 +8707,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 把镜头滚到当前目标（原版 <c>camera.pan</c>），返回需要等的毫秒数；0 表示已经就位。
+    /// 把镜头滚到当前目标，返回需要等的毫秒数；0 表示已经就位。
     /// 跳过、自动演示与「本来就在那儿」都直接落位，不浪费时间。原版的 pan 是线性匀速，
     /// 时长由距离决定，所以近距离一眨眼、远距离慢慢推过去。
     /// </summary>
@@ -8754,7 +8754,7 @@ public partial class WorldScene : Node2D
         }
     }
 
-    /// <summary>镜头立刻到位（原版 <c>centerOn</c>，对应 <c>motion: "cut"</c>）：掐掉正在滚的那一段。</summary>
+    /// <summary>镜头立刻到位：掐掉正在滚的那一段。</summary>
     private void SnapCamera()
     {
         _cameraPan = null;
@@ -8774,21 +8774,21 @@ public partial class WorldScene : Node2D
         // 自动存档的每帧驱动：去抖/重试到期落盘、任务簿轮询、定时间隔触发（原版用 setTimeout/setInterval）。
         _autoSaver?.Update((long)Time.GetTicksMsec());
 
-        // 上阵名单每帧对签名：剧情招募／队伍页换人后立即重建伙伴实体（原版 syncAllies 的轮询）。
+        // 上阵名单每帧对签名：剧情招募／队伍页换人后立即重建伙伴实体。
         SyncAllies();
 
         // 进图那份占位检查点：等战斗就绪、能操控时补记（原版每帧的那道 checkpointPending）。
         MaybeCapturePendingCheckpoint();
-        // 状态 HUD 每帧调和（原版 statusHud 的 refresh 挂会话订阅；这里直接按帧，数值没变不重画）。
+        // 状态 HUD 每帧调和。
         _statusHud?.Refresh();
         // 头顶血蓝条：同样的每帧调和，外加显隐与头顶锚点。
         RefreshOverheadStatus();
 
         // 演出期间 CanControl 为假，物理步里的触发器轮询整段让位——但触发不能就这么丢。
         // 先把此刻本该派发的候选记进待办，等这段演完再按当时的世界状态重判补演
-        // （原版 story-runtime 的 defer：演出中 dispatch 进队列，drain 时才逐个处理）。
+        //。
         if (_storyPlaying) CollectDeferredTriggers();
-        // 顶部目标窗：只在能操作时显示，数值没变不重画（原版 setTarget 的签名缓存）。
+        // 顶部目标窗：只在能操作时显示，数值没变不重画。
         _statusHud?.SetTarget(CanControl() ? CurrentTargetStatus() : null);
         // 名条：贴到可交互对象就报对象名，没有对象才在进图时报一次地名（原版每帧 sync）。
         SyncNameBanner();
@@ -8884,7 +8884,7 @@ public partial class WorldScene : Node2D
         ProjectMemberEquipment();
 
         // 走到掉落上就捡；掉落库有变化时重建地面视图。
-        // 飞行掉的宝石按帧推进倒计时（原版 store.advance），落地推 revision 让下面重画。
+        // 飞行掉的宝石按帧推进倒计时，落地推 revision 让下面重画。
         if (CanControl()) _session.GroundLoot.Advance(_map.Id, (int)(delta * 1000.0));
         if (CanControl()) CollectGroundLoot();
         SyncGroundLoot();
@@ -8894,7 +8894,7 @@ public partial class WorldScene : Node2D
         _pickupMessages.Tick((long)Time.GetTicksMsec(), (int)(delta * 1000.0));
         _groundLootView.SetPaused(!CanControl());
 
-        // 即时提示到点淡出（原版 INSTANTMSG_Draw 的台阶透明度）。
+        // 即时提示到点淡出。
         TickHudNotice((float)(delta * 1000.0));
     }
 
@@ -8905,7 +8905,7 @@ public partial class WorldScene : Node2D
         !IsAnyPanelOpen() && !_storyPlaying && !_dialogue.Visible && !_choice.Visible && !_questPopup.Visible;
 
     /// <summary>
-    /// 头顶双条要的那四个数（原版 <c>OverheadStatus</c> 的 <c>read()</c>：主角读会话角色卡、
+    /// 头顶双条要的那四个数（<c>read()</c>：主角读会话角色卡、
     /// 队友读名册里那位成员）。<c>null</c> 表示这一位现在没有可显示的数值。
     /// </summary>
     private (int Health, int MaxHealth, int Mana, int MaxMana)? OverheadVitals(string id)
@@ -8917,7 +8917,7 @@ public partial class WorldScene : Node2D
     /// <summary>
     /// 每帧给所有头顶双条对一次数值、显隐与锚点。显隐照原版的两种口径：
     /// 主角跟世界 HUD 走（能操作、或在编辑操控布局），队友跟「不在演出中」走
-    /// —— 原版队友条只由 <c>setPerformanceActive</c> 收放，菜单和对话时照样露着。
+    /// —— 队友条只由演出开关收放，菜单和对话时照样露着。
     /// </summary>
     private void RefreshOverheadStatus()
     {
@@ -8937,7 +8937,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 名条每帧同步（原版 <c>updateHud</c> 里 <c>nameBanner.sync(backgroundVisible, name)</c>）。
+    /// 名条每帧同步。
     ///
     /// 名字取「摆放名优先、否则人物名」：内容里 2619 个摆放没有一个写 `name` 覆盖，
     /// 所以实际永远是人物定义里的中文名；Godot 的 <c>MapEntity</c> 因此也没建模这个字段。
@@ -8951,7 +8951,7 @@ public partial class WorldScene : Node2D
             _nearNpc is { } near && near.Definition.Name.Length > 0 ? near.Definition.Name : null);
     }
 
-    /// <summary>当前操控成员的瞬时数值（原版 <c>controlledState</c>：大面板读它）。</summary>
+    /// <summary>当前操控成员的瞬时数值。</summary>
     private StatusMemberValues ReadControlledValues()
     {
         var view = MemberViewOrPlayer(ControlledId);
@@ -8960,8 +8960,8 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 状态 HUD 上某位成员的小头像（原版 <c>world-scene</c> 传给状态面板的
-    /// <c>portraitFor</c>，大面板与队友面板共用这一条）：
+    /// 状态 HUD 上某位成员的小头像（ 传给状态面板的
+    /// 取头像的那一条，大面板与队友面板共用）：
     /// 主角固定用皮肤里的 <c>player-portrait</c>；剧情伙伴用人物立绘的 partyIcon；
     /// 佣兵（以及没有立绘的伙伴）用职业图。**不要**换成菜单里那套
     /// <see cref="PartyMembers.IconOf"/>——那一套找不到人物立绘时回退到主角头像，
@@ -8978,7 +8978,7 @@ public partial class WorldScene : Node2D
         return _loader.MenuPanels.Asset($"party-class-{member.ClassId}");
     }
 
-    /// <summary>队友面板的名单：上阵成员里除当前操控者之外的每一位（原版 memberPanelIds）。</summary>
+    /// <summary>队友面板的名单：上阵成员里除当前操控者之外的每一位。</summary>
     private IReadOnlyList<(string Id, StatusMemberValues Values, bool Living, string? Portrait)> ReadOtherMembers()
     {
         var list = new List<(string, StatusMemberValues, bool, string?)>();
@@ -8992,7 +8992,7 @@ public partial class WorldScene : Node2D
                 new StatusMemberValues(view.Level, view.Player.Health, view.Player.MaxHealth,
                     view.Player.Mana, view.Player.MaxMana, view.Player.Experience, view.Player.NextLevelExperience),
                 _party?.Alive(id) ?? view.Player.Health > 0,
-                // 头像与「谁是当前操控者」用同一条规则（原版 portraitFor），
+                // 头像与「谁是当前操控者」用同一条规则，
                 // 不能拿菜单那套 memberArt 顶上——两者在「剧情伙伴没配立绘」时结果不同。
                 HudPortraitFor(id)));
         }
@@ -9001,14 +9001,14 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>点一格快捷位的物品：找到背包里第一件该物品的实例后走同一份 <c>bag.use</c>。
-    /// 用不了（不满足使用条件）时把原因即时弹在屏幕下方（原版 <c>ui.showInstant</c>）。</summary>
+    /// 用不了（不满足使用条件）时把原因即时弹在屏幕下方。</summary>
     private void UseShortcutItem(string itemId)
     {
         if (!CanControl()) return;
         var entry = _bag.Entries.FirstOrDefault(value => value.ItemId == itemId);
         if (entry is null) return;
 
-        // 恢复药要按全队结算（原版 world-scene 的 useRecoveryItem 分支）。
+        // 恢复药要按全队结算。
         if (_bag.Catalog.Get(entry.ItemId).Use?.Kind is ItemUseRules.RecoverHealth or ItemUseRules.Regenerate)
         {
             var recovery = UseRecoveryItem(entry.Id);
@@ -9029,7 +9029,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 用一件恢复类物品（原版 <c>world-combat.useRecoveryItem</c>）：按上阵名单收集成员、
+    /// 用一件恢复类物品：按上阵名单收集成员、
     /// 带上睡眠与佣兵团加成，交给会话里那份全队时钟结算；成功才播音效。
     /// </summary>
     private RecoveryResult UseRecoveryItem(string entryId, string? userId = null)
@@ -9060,7 +9060,7 @@ public partial class WorldScene : Node2D
         var result = _session.Recovery.Use(_bag, entryId, members, controlled, modifiers, _random.NextDouble);
         if (!result.Used) return result;
 
-        // 每个被治到的人各播一次「恢复」表现（原版 useRecoveryItem 的 outcomes.recover 循环）。
+        // 每个被治到的人各播一次「恢复」表现。
         foreach (var memberId in result.Effects)
             if (ActorNodeOf(memberId) is { } healed) _outcomes?.Recover(healed);
 
@@ -9079,7 +9079,7 @@ public partial class WorldScene : Node2D
         _ => "现在无法使用恢复药",
     };
 
-    /// <summary>换组钮：整组切换当前操控成员的快捷页（原版 <c>nextShortcutPage</c>）。</summary>
+    /// <summary>换组钮：整组切换当前操控成员的快捷页。</summary>
     private void SwapShortcutPage()
     {
         if (!CanControl()) return;
@@ -9089,7 +9089,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 按当前操控成员重画操作区六格。对应原版 <c>refreshShortcutPage</c>：栏位数据带缓存
+    /// 按当前操控成员重画操作区六格。对应：栏位数据带缓存
     /// （背包/技能没变就不重建），技能格的 <c>enabled</c> 在战斗施法系统迁入前恒为 false。
     /// </summary>
     private void RefreshShortcutPage()
@@ -9110,7 +9110,7 @@ public partial class WorldScene : Node2D
             ? _skills!.Bar()
             : ShortcutBar.For(_bag, member.Owner, configuration.ActiveSkills(_loader.Skills, classId));
         var entries = bar.Page(page);
-        // 技能冷却挂在被控者身上（原版 combat.cooldowns）；恢复类物品共用会话的恢复时钟。
+        // 技能冷却挂在被控者身上；恢复类物品共用会话的恢复时钟。
         var cooldowns = _session.Cooldowns.ForActor(ControlledId).Snapshot();
         var (recoveryRemaining, recoveryDuration, _) = _session.Recovery.Cooldown();
         for (var index = 0; index < slots.Length; index += 1)
@@ -9122,7 +9122,7 @@ public partial class WorldScene : Node2D
             }
             else if (entry.Kind == ShortcutEntry.SkillKind)
             {
-                // 可用性与原版同一口径：起手资格过关、够蓝，才允许点。
+                // 可用性判定：起手资格过关、够蓝，才允许点。
                 var cost = SkillManaCostFor(entry.Id);
                 slots[index] = new(entry, _loader.Skills.Skills.GetValueOrDefault(entry.Id)?.Icon, 0,
                     SkillSlotAvailable(entry.Id) && PlayerMana >= cost)
@@ -9134,7 +9134,7 @@ public partial class WorldScene : Node2D
             {
                 var quantity = _bag.Count(entry.Id);
                 var definition = _loader.Items.Items.GetValueOrDefault(entry.Id);
-                // 只有回血类共享恢复冷却（原版 `item.use.kind === 'recover-health'`），蓝药不算。
+                // 只有回血类共享恢复冷却，蓝药不算。
                 var cooldown = definition?.Use?.Kind == ItemUseRules.RecoverHealth &&
                                recoveryRemaining > 0 && recoveryDuration > 0
                     ? new Cooldown(recoveryRemaining, recoveryDuration)
@@ -9149,7 +9149,7 @@ public partial class WorldScene : Node2D
         _actionControls.SetShortcutPage(slots);
     }
 
-    /// <summary>这门技能对主角的当前法力消耗（原版 <c>skillManaCost</c>：基础值经两条减耗属性）。</summary>
+    /// <summary>这门技能对主角的当前法力消耗。</summary>
     public int SkillManaCostFor(string skillId)
     {
         var definition = _loader.Skills.Skills.GetValueOrDefault(skillId);
@@ -9162,7 +9162,7 @@ public partial class WorldScene : Node2D
         return int.MaxValue;
     }
 
-    /// <summary>点技能格起手（原版 <c>skill: key =&gt; combat?.attack(key)</c>）。失败按原因给即时提示。</summary>
+    /// <summary>点技能格起手。失败按原因给即时提示。</summary>
     private void CastShortcutSkill(string skillId)
     {
         if (!CanControl()) return;
@@ -9179,7 +9179,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 屏幕即时提示（原版 <c>app.ui.showInstant</c>）：活 30 个逻辑帧，末段台阶淡出，
+    /// 屏幕即时提示：活 30 个逻辑帧，末段台阶淡出，
     /// 位置与透明度规则见 <see cref="InstantMessages"/>。
     /// </summary>
     private void ShowHudNotice(string message)
@@ -9191,7 +9191,7 @@ public partial class WorldScene : Node2D
         _hudNotice.Visible = true;
     }
 
-    /// <summary>把提示条摆到「水平居中、纵向三成屏高」的落点上（原版 <c>instantMessagePoint</c>）。</summary>
+    /// <summary>把提示条摆到「水平居中、纵向三成屏高」的落点上。</summary>
     private void PlaceHudNotice()
     {
         var size = GetViewportRect().Size;
@@ -9285,7 +9285,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 摘要与快照的唯一捕获口：手动保存与自动存档共用（原版 <c>captureSaveRecord</c>）。
+    /// 摘要与快照的唯一捕获口：手动保存与自动存档共用。
     /// 世界还没就绪（换图、未进图）时返回 null。
     /// </summary>
     private SaveGame? CaptureSaveGame()
@@ -9298,7 +9298,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 世界战斗快照（原版 <c>world-combat.captureState</c>）：条件、仇恨、成员位置与 AI、
+    /// 世界战斗快照：条件、仇恨、成员位置与 AI、
     /// 场上敌人（含召唤物寿命与 AI）。成员生命/装备在会话持久态里，这里不重复。
     /// </summary>
     private JsonNode? CaptureWorldState()
@@ -9316,7 +9316,7 @@ public partial class WorldScene : Node2D
             Threat = _threat?.CaptureState(),
             Party = [],
             Enemies = [],
-            // 锁定目标与受击计数进世界快照（原版 WorldCombatState.focusTargetId／damageCount）。
+            // 锁定目标与受击计数进世界快照。
             FocusTargetId = _focusTargetId,
             DamageCount = _damageCount,
         };
@@ -9376,7 +9376,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 场景快照（原版 <c>captureStoryScene</c>）：主角一行加上地图上的每个角色，
+    /// 场景快照：主角一行加上地图上的每个角色，
     /// 记位置、朝向、显隐与透明度。外观不写——读档按角色 id 从内容加剧情外观覆盖重建。
     /// </summary>
     private SceneSnapshotSaved CaptureSceneSnapshot()
@@ -9440,7 +9440,7 @@ public partial class WorldScene : Node2D
             // 上一份现场演到一半的运行不能带进来：续播靠存档里的游标，不靠内存里的旧状态。
             _story.Reset();
 
-            // 菜单都关掉再动会话：恢复途中的面板还攥着旧状态（原版 install 前先 stopCurrent）。
+            // 菜单都关掉再动会话：恢复途中的面板还攥着旧状态。
             if (_bagPanel is { IsOpen: true }) _bagPanel.Close();
             if (_shopPanel is { IsOpen: true }) _shopPanel.Close();
             if (_craftPanel is { IsOpen: true }) _craftPanel.Close();
@@ -9453,7 +9453,7 @@ public partial class WorldScene : Node2D
             SaveGameStore.RestoreSaveGame(_session, prepared.Game);
             ResetCombatRuntimeForRestore();
             _currentSaveSlot = reference.IsAuto ? _currentSaveSlot : reference;
-            // 世界快照（原版 install 里的 world-combat.restoreState）：建图完成后铺回去。
+            // 世界快照：建图完成后铺回去。
             _pendingWorldRestore = ReadWorldSnapshot(prepared.Game);
             // 开局读档（--continue／标题页）在 _Ready 里同步进图，回归链路依赖它立刻就绪；
             // 游戏内系统页读档走加载页，下一帧再建图（原版两路都在 ui.loading 的遮盖下）。
@@ -9474,7 +9474,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 读世界快照（原版 <c>world-combat.restoreState</c> 入口处的 <c>prepareCombatRestore</c>）：
+    /// 读世界快照：
     /// 反序列化之后先校验，脏档、内容改版后的旧档、手改过的存档在这里就被拒，
     /// 而不是等铺到一半下标越界、或者 AI 去追一个不存在的目标。
     /// 返回 <c>null</c> 表示这份存档没有可恢复的世界内容。
@@ -9492,13 +9492,13 @@ public partial class WorldScene : Node2D
 
     /// <summary>
     /// 存档摘要的唯一捕获口：职业名与立绘在存档时就展开，标题页读档不必再加载职业目录
-    /// （原版 <c>saveSummaryOf</c>）。立绘先存素材键，读档页用同一张 <c>MenuPanels</c> 表取回纹理。
+    ///。立绘先存素材键，读档页用同一张 <c>MenuPanels</c> 表取回纹理。
     /// </summary>
     private SaveSummary SaveSummaryOf()
     {
         var classId = _classId;
         var storyClass = _loader.StoryClasses.Class(classId);
-        // 摘要里存的是解析后的立绘路径（原版 playerPortrait()：portraits[actor.portrait] ?? portraits.kiyan），
+        // 摘要里存的是解析后的立绘路径，
         // 标题页与读档页拿路径直接画，不必再加载人物目录。
         var portraits = _loader.MenuPanels.Character.Portraits;
         var portraitKey = _loader.World.Actors.TryGetValue(_loader.Campaign.Start.Actor, out var actor)
@@ -9509,7 +9509,7 @@ public partial class WorldScene : Node2D
         return SaveGameStore.SaveSummary(_session, _map.Id, _map.Name, storyClass?.Name ?? classId, portrait);
     }
 
-    /// <summary>演出或任何菜单页开着都算锁定：自动存档等解锁后再写（原版 <c>app.locked || director.busy</c>）。</summary>
+    /// <summary>演出或任何菜单页开着都算锁定：自动存档等解锁后再写。</summary>
     private bool IsAnyPanelOpen() =>
         _bagPanel is { IsOpen: true } || _shopPanel is { IsOpen: true } ||
         _craftPanel is { IsOpen: true } || _skillPanel is { IsOpen: true } ||
@@ -9518,13 +9518,13 @@ public partial class WorldScene : Node2D
 
     public override void _Notification(int what)
     {
-        // 页面即将隐藏、进程可能被系统回收时同步写一次自动存档（原版 flushForBackground）。
+        // 页面即将隐藏、进程可能被系统回收时同步写一次自动存档。
         if (what == (int)NotificationWMCloseRequest || what == (int)NotificationApplicationPaused)
             _autoSaver?.FlushForBackground((long)Time.GetTicksMsec());
 
         // 应用被挂起（切到后台、被系统暂停）时新起的音效与循环轨都不该出声。
-        // 对应 <c>app.suspended</c>（document.hidden 或竖屏），由原版 main 的
-        // setSuspended 调 <c>sound.pauseAll()</c>／<c>resumeAll()</c>。
+        // 对应 <c>app.suspended</c>（document.hidden 或竖屏），由 的
+        
         if (what == (int)NotificationApplicationPaused) _audioSuspended = true;
         else if (what == (int)NotificationApplicationResumed) _audioSuspended = false;
 
@@ -9533,12 +9533,12 @@ public partial class WorldScene : Node2D
         if (what == (int)NotificationWMGoBackRequest) HandleBackRequest();
     }
 
-    /// <summary>应用是否被挂起（原版 <c>app.suspended</c>）。音频据此不出声。</summary>
+    /// <summary>应用是否被挂起。音频据此不出声。</summary>
     private bool IsAudioSuspended() => _audioSuspended;
 
     private bool _audioSuspended;
 
-    /// <summary>进剧情前记下的正式世界音轨；剧本收尾时恢复。原版 story-presenter 的 baseline.audio。</summary>
+    /// <summary>进剧情前记下的正式世界音轨；剧本收尾时恢复。-presenter 的 baseline.audio。</summary>
     private (string? Music, string? Ambience)? _storyAudioBaseline;
 
     /// <summary>
@@ -9559,7 +9559,7 @@ public partial class WorldScene : Node2D
         }
     }
 
-    /// <summary>自动存档端口：世界场景自己当「应用」（原版 startAutoSave 传的那组回调）。</summary>
+    /// <summary>自动存档端口：世界场景自己当「应用」。</summary>
     private sealed class AutoSavePorts(WorldScene scene) : IAutoSavePorts
     {
         public SaveGame? Capture() => scene.CaptureSaveGame();
@@ -9596,7 +9596,7 @@ public partial class WorldScene : Node2D
 
         if (@event is InputEventKey { Pressed: true, Echo: false } key)
         {
-            // 键位编辑器开着时只认取消键：Esc 丢掉没提交的拖动并重摆（原版 cancelInput）。
+            // 键位编辑器开着时只认取消键：Esc 丢掉没提交的拖动并重摆。
             if (_layoutEditor is { IsOpen: true })
             {
                 if (key.Keycode == Key.Escape) _layoutEditor.Cancel();
@@ -9726,7 +9726,7 @@ public partial class WorldScene : Node2D
         var target = GetGlobalMousePosition();
         if (!_grid.CanStandOnTerrain(target.X, target.Y)) return;   // 点到墙里就当作没点
 
-        // 谁被操控谁走过去（原版 movement.drive(controlled) 的点击寻路同源）。
+        // 谁被操控谁走过去。
         _route = new WalkRoute(_grid, ControlPosition, new Vec2(target.X, target.Y),
             MovementSpeed(ControlledId, PlayerSpeed));
     }
@@ -9766,7 +9766,7 @@ public partial class WorldScene : Node2D
         _mapRoot = new Node2D { Name = "Map" };
         AddChild(_mapRoot);
 
-        // 进图先记剧情落点（原版 prepareSceneVisit 的第一件事）：换图会开新的一次访问，
+        // 进图先记剧情落点：换图会开新的一次访问，
         // 只活一次访问的过场人物与临时敌人随之作废——所以必须早于人物投影。
         _session.StoryWorld.Apply(new TravelCommand(new StoryLocation
         {
@@ -9780,7 +9780,7 @@ public partial class WorldScene : Node2D
         // 否则投影看到的还是上一张图的宝箱开启记录与访问序号。
         _session.EnterMap(mapId, spawn, facing, _map.EnemySpawns, _map.QuestItemSpawns);
 
-        // 进图换 BGM／环境音。原版 audio.enterMap 在场景转场时调；地图记录里两项都为 null
+        // 进图换 BGM／环境音。.enterMap 在场景转场时调；地图记录里两项都为 null
         // 表示「保留当前」，所以只在该图有配置时才换。
         _audio?.EnterMap(mapId);
 
@@ -9788,7 +9788,7 @@ public partial class WorldScene : Node2D
         _entities = entities;
         SpawnMapActors(entities);
 
-        // 地面掉落画在人物层下面（原版 layer depth 0.3）；随掉落库 revision 差量重建。
+        // 地面掉落画在人物层下面；随掉落库 revision 差量重建。
         _groundLootView = new Inotia4.Rendering.GroundLootView { Name = "GroundLoot", ZIndex = -1 }
             .TextureOf(path => _mapLease.Texture(path))
             .Items(_loader.Items)
@@ -9825,7 +9825,7 @@ public partial class WorldScene : Node2D
         _feedbackView = new Inotia4.Rendering.CombatFeedbackView(
             entities, () => BattleContent, _mapLease, _camera);
 
-        // 恢复／消失／升级表现（原版 CombatOutcomes）：同样由地图持有，换图时随图层一起重来。
+        // 恢复／消失／升级表现：同样由地图持有，换图时随图层一起重来。
         _outcomes?.Clear();
         _outcomes = new Inotia4.Rendering.CombatOutcomeView(
             entities, () => BattleContent, _mapLease);
@@ -9833,7 +9833,7 @@ public partial class WorldScene : Node2D
         if (_player.GetParent() is null) entities.AddChild(_player);
         else _player.Reparent(entities);
         // 伙伴实体随地图层重建：先取消各自的动作与运行时登记——旧节点马上随图层释放，
-        // 挂着的播放回调下一帧会摸到已释放的节点（原版 destroyAlly 的 ai.dispose() 同义）。
+        // 挂着的播放回调下一帧会摸到已释放的节点。
         foreach (var ally in _allies)
         {
             ally.Ai.Cancel();
@@ -9843,7 +9843,7 @@ public partial class WorldScene : Node2D
         _partySignature = string.Empty;
 
         // 换图/重建等于新建一份世界战斗：上一张图的倒下记录、死亡收尾与战败状态全部作废。
-        // 还没死的成员会按会话里的生命重新走一遍生死账（原版 world-combat 整体重建也是这样）。
+        // 还没死的成员会按会话里的生命重新走一遍生死账。
         _fallen.Clear();
         foreach (var tween in _deathTweens.Values) tween.Kill();
         _deathTweens.Clear();
@@ -9888,15 +9888,15 @@ public partial class WorldScene : Node2D
         _playerCombat?.Cancel();
         _player.EndAttack();
         _enemies.Clear();
-        // 换图/重建就是换了一批角色，账本里旧身份一律作废（原版 world-combat 清场时 threat.clear()）。
+        // 换图/重建就是换了一批角色，账本里旧身份一律作废。
         _threat?.Clear();
-        // 战术观察跟着换图重建（原版 world-combat.restore 里 new SummonCombatAwareness）。
+        // 战术观察跟着换图重建。
         _summonAwareness = new SummonCombatAwareness(SummonNow);
         // 同图重建沿用本次访问的名册（血魔与死亡计时记在会话里，按生成点 id 对齐）；
-        // 原版 world-enemies 的 WorldEnemyRoster 就是这样重建的。
+        // -enemies 的 WorldEnemyRoster 就是这样重建的。
         RebuildMapEnemies();
         if (_arena) SpawnArena();
-        // 主角控制器与托管 AI 随图就绪（原版 world-combat 建好了 heroAi 才开始跑帧）。
+        // 主角控制器与托管 AI 随图就绪。
         EnsurePlayerCombat();
         ApplyWorldRestore();
 
@@ -9905,7 +9905,7 @@ public partial class WorldScene : Node2D
         if (!_checkpoint.Available)
         {
             CaptureCheckpoint();
-            // 这一刻战斗系统可能还没完全就绪（原版同样只当占位），等可操控了再补记一次。
+            // 这一刻战斗系统可能还没完全就绪，先当占位记下，等可操控了再补记一次。
             _checkpointPending = true;
         }
 
@@ -9962,7 +9962,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 记一份检查点（原版 <c>captureCheckpoint</c>）：会话进度 + 落点 + 世界战斗状态。
+    /// 记一份检查点：会话进度 + 落点 + 世界战斗状态。
     /// 调试现场不是玩家进度，不覆盖。
     /// </summary>
     private void CaptureCheckpoint()
@@ -9984,7 +9984,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 剧情提交时刷新检查点（原版 <c>checkpointStoryWorld</c>）：全队已经没人站着就不记，
+    /// 剧情提交时刷新检查点：全队已经没人站着就不记，
     /// 免得把「已经倒下」的现场当成可回退的进度。
     /// </summary>
     public void CheckpointStoryWorld()
@@ -10003,7 +10003,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 世界这会儿适合记检查点吗（原版 <c>world-combat.canCheckpoint</c> 的简化版）：
+    /// 世界这会儿适合记检查点吗：
     /// 没倒下、没有待结算的阵亡、在场的人都不在出招中、队伍里至少有一位活着。
     /// 原版还要求场上敌人全部 idle／wandering——那一条在 Godot 侧会随 AI 帧抖动，
     /// 严格照搬会让检查点迟迟记不下来，这里只在「玩家这一侧」判。
@@ -10019,7 +10019,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 进图时记的那份检查点只是占位：那一刻战斗可能还没就绪（原版 <c>checkpointPending</c>）。
+    /// 进图时记的那份检查点只是占位：那一刻战斗可能还没就绪。
     /// 等世界真的可操控、也没在演出时补记一次，之后才让死亡回退停在这里。
     /// </summary>
     private void MaybeCapturePendingCheckpoint()
@@ -10043,7 +10043,7 @@ public partial class WorldScene : Node2D
         _pendingWorldRestore = null;
         if (state is null) return;
 
-        // 读档/回检查点时所有战斗单位先在原地待机（原版 prepareCombatRestore 的改写段）：
+        // 读档/回检查点时所有战斗单位先在原地待机：
         // 快照里的路径与目标属于存档那一刻，照着铺回去，玩家还没看清画面怪就已经在跑。
         CombatSnapshotValidation.Stationaryize(state);
 
@@ -10051,11 +10051,11 @@ public partial class WorldScene : Node2D
         // AI 恢复都按「场上键」找人，晚一步就找不到它们了。
         RestoreSummons(state.Enemies);
 
-        // 条件与仇恨（原版 conditions.restoreState／threat.restoreState 整份替换）。
+        // 条件与仇恨。
         if (state.Conditions is { } conditions) Conditions.RestoreState(conditions);
         if (state.Threat is { } threat) ThreatSystem.RestoreState(threat);
 
-        // 锁定目标与受击计数（原版 restoreState 里 focusTargetId=state.focusTargetId、damageCount=??0；
+        // 锁定目标与受击计数（ 里 focusTargetId=state.focusTargetId、damageCount=??0；
         // 直接赋值，不走 FocusEnemy 的撤寻路副作用）。
         _focusTargetId = state.FocusTargetId;
         _damageCount = state.DamageCount ?? 0;
@@ -10074,7 +10074,7 @@ public partial class WorldScene : Node2D
             ally.Node.SetFacing(saved.Facing);
             // 存档里的 AI 记忆可能整段缺失（旧档）：没有就保持新建时的初始状态。
             if (saved.Ai is { } aiState) ally.Ai.RestoreState(aiState);
-            // 存档里已经倒下的成员直接收起（原版 markAlreadyFallen）；活着的不用动。
+            // 存档里已经倒下的成员直接收起；活着的不用动。
             if (saved.Fallen || _party is not { } party || !party.Alive(saved.Id))
             {
                 ally.Fallen = true;
@@ -10102,7 +10102,7 @@ public partial class WorldScene : Node2D
             }
         }
 
-        // 召唤分组（原版 WorldCombatState.summonGroups）：按场上召唤物的主人重建。
+        // 召唤分组：按场上召唤物的主人重建。
         // 不重建的话主人离场撤不掉这些召唤物，`activeSummonsOf` 也会误报没人有召唤。
         _summonsByOwner.Clear();
         foreach (var enemy in _enemies)
@@ -10112,10 +10112,10 @@ public partial class WorldScene : Node2D
             if (!list.Contains(enemy.CombatId)) list.Add(enemy.CombatId);
         }
 
-        // 场景快照（原版 restoreScenePositions）：剧情摆过的人物的位置、朝向与显隐按存档铺回去。
+        // 场景快照：剧情摆过的人物的位置、朝向与显隐按存档铺回去。
         RestoreSceneActors(state.Scene);
 
-        // 剧情音轨（原版 restoreStoryAudio(world.audio)）：读档后接着放存档那一刻的曲子。
+        // 剧情音轨：读档后接着放存档那一刻的曲子。
         // 目录里已经没有那条音乐时只警告、不中断——和剧情基线恢复同一口径。
         if (state.Audio is { } audio)
         {
@@ -10131,7 +10131,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 把场景快照里的人物摆回存档那一刻（原版 <c>restoreScenePositions</c>）：
+    /// 把场景快照里的人物摆回存档那一刻：
     /// 位置、朝向、显隐、透明度逐项铺，撤下的（<c>removed</c>）与没有落点的跳过。
     /// 主角不在这里——它的落点由 <c>LoadMap</c> 按存档位置摆好。
     ///
@@ -10143,7 +10143,7 @@ public partial class WorldScene : Node2D
     {
         if (scene is null || _map is null || scene.Map != _map.Id) return;
 
-        // 实例查重（原版 story-scene 在舞台解析边界的 assertUniqueActorInstances）：
+        // 实例查重：
         // 同一个摆放出现两个可见演员，说明世界状态已经错了；铺回去只会把重复画进画面。
         ActorCensus.AssertUnique(scene.Actors, "剧情舞台");
 
@@ -10157,14 +10157,14 @@ public partial class WorldScene : Node2D
             record.Node.SetFacing(actor.Facing);
             if (actor.Alpha is { } alpha) record.Node.Modulate = new Color(1f, 1f, 1f, (float)alpha);
             record.Node.Visible = actor.Visible;
-            // 建图时因为不可见而没进交互表的（原版 characters 里一直在），这里补回去；
+            // 建图时因为不可见而没进交互表的，这里补回去；
             // 可见性由 UpdateInteraction 每帧再查一次，补进去不会让不画的人可交互。
             if (actor.Visible && !_npcs.Contains(record.Npc)) _npcs.Add(record.Npc);
         }
     }
 
     /// <summary>
-    /// 按快照重建召唤物（原版 <c>WorldCombatState.roster</c> 里逐只带 <c>enemyId</c>／坐标／
+    /// 按快照重建召唤物（ 里逐只带 <c>enemyId</c>／坐标／
     /// <c>summonedBy</c>）：地图名册只会铺出地图自带的刷怪点，召唤物不在其中，
     /// 不重建就会在读档后凭空消失，主人身上那份「已有召唤」的记录也跟着错。
     /// </summary>
@@ -10203,7 +10203,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 玩家侧的换图入口（原版 changeMap/gmTravel：先 <c>ui.loading('正在前往新的地方…')</c>
+    /// 玩家侧的换图入口（/gmTravel：先 <c>ui.loading('正在前往新的地方…')</c>
     /// 再重启场景）。先让加载页画出来，下一帧再做同步的建图——贴图解码就在那一帧里，
     /// 加载页因此至少能停留一帧；真正的逐段进度原版来自异步素材加载，这里没有，记为差异。
     /// </summary>
@@ -10229,7 +10229,7 @@ public partial class WorldScene : Node2D
     // ── 战斗 ──────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// 本局职业的来路，按优先级：读档开局取存档里记的职业（原版 <c>prepareSavedGame</c>
+    /// 本局职业的来路，按优先级：读档开局取存档里记的职业（
     /// 用存档的职业装会话）→ 职业选择场景的结果 → 内容里的默认职业。
     /// </summary>
     private string ResolveClassId()
@@ -10282,24 +10282,24 @@ public partial class WorldScene : Node2D
     /// </summary>
     private void SetUpCharacter()
     {
-        // 角色卡（原版 BattleCharacter）：等级、经验、生命魔法、技能点、五维，以及它自己的背包。
+        // 角色卡：等级、经验、生命魔法、技能点、五维，以及它自己的背包。
         // 背包里铺开初始随身消耗品与职业初始装备，面板从背包读，不再有另一份装备表。
         _hero = new BattleCharacter(_classId, _loader.Stats, _loader.Items);
         if (_session.PlayerLevel > 1) _hero.AddExperience(LevelUpExperience(_session.PlayerLevel));
         _bag = _hero.Bag;
 
-        // 原版 Session 在构造时就拿着背包与开局地图；商店与合成都从这里取。
+        // 在构造时就拿着背包与开局地图；商店与合成都从这里取。
         _session.Bag = _bag;
         _session.StartMap = _loader.Campaign.Start.Map;
         _session.Hero = _hero;
 
-        // 队伍名册（原版 session.party）：十八格佣兵、两个上阵位、佣兵团技能。
+        // 队伍名册：十八格佣兵、两个上阵位、佣兵团技能。
         // 招募中途失败要把整份会话（背包、名册、金币）回滚，所以把事务入口一起交给它。
         _party = new PartyRoster(_hero, _loader.Stats, _loader.Items, _loader.Companions,
             () => { }, onRecruited: ReportRecruit, transaction: action => action());
         _session.Party = _party;
 
-        // 技能进度直接读角色卡：技能点、等级、背包都在那一份上（原版 StorySkillProgression(hero, catalog)）。
+        // 技能进度直接读角色卡：技能点、等级、背包都在那一份上。
         _skills = new StorySkillProgression(_hero, _loader.Skills);
         _hero.SkillUseHandler = (item, skill) => _skills.ApplyItem(item, skill);
         _session.Skills = _skills;
@@ -10308,7 +10308,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 招募成功的事实上报。原版的 <c>recruit</c> 目标按**物品 id** 计数——用「教团勇士徽章」
+    /// 招募成功的事实上报。招募目标按**物品 id** 计数——用「教团勇士徽章」
     /// 召到一个勇士就算完成，不看招到的是谁。以前这条线是断的：名册把人加进来了，
     /// 任务簿却没收到事实，「勇士徽章」这条主线会永远停在半路。
     /// </summary>
@@ -10350,7 +10350,7 @@ public partial class WorldScene : Node2D
             return;
         }
 
-        // 快捷栏按当前选中的成员（原版 shortcutBar()）：主角由技能进度持有（页码跟着走），
+        // 快捷栏按当前选中的成员：主角由技能进度持有（页码跟着走），
         // 伙伴现算一行；主动技能列表取这位成员的技能配置。
         var member = MemberViewOrPlayer(_menuMemberId);
         var bar = member.IsPlayer
@@ -10377,14 +10377,14 @@ public partial class WorldScene : Node2D
             Party: _party,
             ReviveTarget: () => _party?.ControlledId ?? "player",
             UseRecovery: entryId => UseRecoveryItem(entryId, _menuMemberId),
-            // 招募成功跳队伍页并选中新人（原版 confirmOperation 的 page='party'）。
+            // 招募成功跳队伍页并选中新人。
             Recruited: id =>
             {
                 _bagPanel?.Close();
                 ShowMenuPage(PartyPanel.Page);
                 _partyPanel?.Select(id);
             },
-            // 用神灯：关背包页、在主角身边召唤神灯商人 NPC（原版 CHAR_UseItemEx 的
+            // 用神灯：关背包页、在主角身边召唤神灯商人 NPC（ 的
             // 0x3e 分支：CHARSYSTEM_Produce(2, 7) + CHAR_AppearFromCharacter——npc-7
             // 绑定功能 6「神灯商店」，玩家走近交互才开店）。
             MerchantSummoned: () =>
@@ -10769,7 +10769,7 @@ public partial class WorldScene : Node2D
         GetTree().Quit(0);
     }
 
-    /// <summary>有没有菜单页开着（原版 <c>story-ui.open</c>：决定菜单遮罩显不显示）。</summary>
+    /// <summary>有没有菜单页开着。</summary>
     private bool MenuOpen() =>
         _bagPanel is { IsOpen: true } || _skillPanel is { IsOpen: true } ||
         _statusPanel is { IsOpen: true } || _questPanel is { IsOpen: true } ||
@@ -10845,7 +10845,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 菜单页签的切换（原版 <c>show(page)</c>）。搬进来的页各有各的面板，
+    /// 菜单页签的切换。搬进来的页各有各的面板，
     /// 所以这里是「先把别的页关掉，再开目标页」；还没搬的页先只打印一行。
     /// </summary>
     private void ShowMenuPage(string page)
@@ -10915,10 +10915,10 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 打开键位编辑器（原版 <c>openControlEditor</c>）：取消未完成的拖动，
+    /// 打开键位编辑器：取消未完成的拖动，
     /// 把当前快捷栏喂给预览，再显示这一层。
     ///
-    /// 编辑期间菜单本体不画（原版 `renderNow` 的 `if(ui.controlLayoutEditing){sync();return;}`），
+    /// 编辑期间菜单本体不画，
     /// 所以这里把系统页整块藏起来，免得底下的按钮还能点到。
     /// </summary>
     private void OpenControlEditor()
@@ -10928,7 +10928,7 @@ public partial class WorldScene : Node2D
         _layoutEditor.Open();
     }
 
-    /// <summary>关闭编辑器后回到设置页并重画（原版 <c>closeControlEditor</c>）。</summary>
+    /// <summary>关闭编辑器后回到设置页并重画。</summary>
     private void CloseControlEditor()
     {
         _systemPanel.SetSuppressed(false);
@@ -10956,7 +10956,7 @@ public partial class WorldScene : Node2D
 
     /// <summary>
     /// 开／收人物页（菜单的第一个页签，这里先用 C）。
-    /// 面板读当前选中的队员（原版 <c>selectedMemberId</c>）；主角的加点确认后调
+    /// 面板读当前选中的队员；主角的加点确认后调
     /// <see cref="RefreshCharacterFromBag"/> 重算战斗数值，与原版「commit 之后面板跟着变」一致。
     /// </summary>
     private void ToggleStatus()
@@ -10992,7 +10992,7 @@ public partial class WorldScene : Node2D
             CombatModifiers: PartyPassives));
     }
 
-    /// <summary>按 id 取菜单成员视图；成员刚失效（被放逐）就回主角（原版 renderNow 的回退）。</summary>
+    /// <summary>按 id 取菜单成员视图；成员刚失效（被放逐）就回主角。</summary>
     private PartyMemberView MemberViewOrPlayer(string id)
     {
         var view = PartyMembers.Of(_party, _hero, _loader.Campaign.Start.Actor,
@@ -11004,7 +11004,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 队员栏切人（原版 <c>selectMember(id, page)</c>）：只换面板读谁，页面不变；
+    /// 队员栏切人：只换面板读谁，页面不变；
     /// 谁开着就重开谁，重建一遍上下文。
     /// </summary>
     private void SelectMenuMember(string id)
@@ -11024,7 +11024,7 @@ public partial class WorldScene : Node2D
 
     /// <summary>
     /// 开／收技能页（菜单的第三个页签，这里先用 K 直接开）。
-    /// 面板读当前选中的队员（原版 <c>selectedMemberId</c>）：技能目录读他的技能配置，
+    /// 面板读当前选中的队员：技能目录读他的技能配置，
     /// AI 频率与反击档位按他读写；「学习」与「技能点初始化」只对主角。
     /// </summary>
     private void ToggleSkills()
@@ -11074,7 +11074,7 @@ public partial class WorldScene : Node2D
             _loader.MenuPanels, _loader.Interface.Assets,
             path => _heroLease.Texture(path),
             // 「更换装备」「技能与自动战斗设置」：跳到背包／技能页并选中这位成员
-            // （原版 selectMember(id, page)）。技能页还没认 selectedMemberId，先记下 id。
+            //。技能页还没认 selectedMemberId，先记下 id。
             Inspect: (id, page) =>
             {
                 _menuMemberId = id;
@@ -11084,7 +11084,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 这个 NPC 的原版任务槽当前是否压过商店功能（待交付或可接）。对应原版 <c>takesQuestSlot</c>：
+    /// 这个 NPC 的原版任务槽当前是否压过商店功能（待交付或可接）。对应：
     /// 槽位存在且状态是「可接／可交」时，先走任务，不开店。
     /// </summary>
     private bool TakesQuestSlot(MapNpc npc)
@@ -11094,12 +11094,12 @@ public partial class WorldScene : Node2D
                _journal.StatusOf(quest.Id) is QuestStatus.Available or QuestStatus.Ready;
     }
 
-    /// <summary>这个角色是不是融合器（原版按 actor 的 <c>service</c> 字段判，不看 id）。</summary>
+    /// <summary>这个角色是不是融合器（按 actor 的 service 字段判，不看 id）。</summary>
     private bool IsFusionMachine(string actorId) =>
         _loader.World.Actors.TryGetValue(actorId, out var actor) && actor.Service == "fusion-machine";
 
     /// <summary>
-    /// 用神灯：在主角身边召唤神灯商人 NPC（原版 <c>CHAR_UseItemEx</c> 用途 0x3e 的分支：
+    /// 用神灯：在主角身边召唤神灯商人 NPC（ 用途 0x3e 的分支：
     /// <c>CHARSYSTEM_Produce(2, 7)</c> 造出 npc-7、<c>CHAR_AppearFromCharacter</c> 让他
     /// 在主角旁边现身）。npc-7 绑定功能 6「神灯商店」，玩家走近交互才开店——
     /// 原版没有任何一张地图摆放他，只能靠这条路召出来。
@@ -11133,7 +11133,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 开一家店。原版 <c>openShop(shopId, mapId)</c>：店面按当前地图定级，
+    /// 开一家店。：店面按当前地图定级，
     /// 十六个货位全图共用（换图才清），所以这里只把当前地图 id 传进去。
     /// </summary>
     private void OpenShop(string shopId)
@@ -11161,7 +11161,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 开融合器的合成页。原版 <c>openCrafting(actorId)</c>：只对 <c>service === 'fusion-machine'</c>
+    /// 开融合器的合成页。：只对 <c>service === 'fusion-machine'</c>
     /// 的 NPC 生效，页面标题就是那个 NPC 的名字。
     /// </summary>
     private void OpenCrafting(string actorId)
@@ -11251,11 +11251,11 @@ public partial class WorldScene : Node2D
 
     private void UpdateCombat(float seconds)
     {
-        // 寻路预算每渲染帧复位一次（原版 world-combat.update 的第一行）。
+        // 寻路预算每渲染帧复位一次。
         _pathBudget.Reset();
 
         var held = Input.IsKeyPressed(Key.Space) || Input.IsKeyPressed(Key.J);
-        // 按下这一下既发起攻击，也开启连打（原版 startBasicAttack：engage + attack）；
+        // 按下这一下既发起攻击，也开启连打；
         // 之后站着不动就会自动接下一击，摇杆一动再解除。
         if (held && !_attackHeld)
         {
@@ -11268,12 +11268,12 @@ public partial class WorldScene : Node2D
         // 敌人的出手决策、动作帧、命中派发都排在逻辑帧上，和渲染帧率解耦。
         // 卡顿时最多补 4 帧，避免一次掉帧把伤害结算叠成一串；注意时钟本身也只走
         // 这 4 帧——运行时要求「帧号逐个加一」，时钟跳远了两边的拍子就对不上。
-        // 时钟、任务物品生成与冷却都在会话里（原版 session.advanceCombatFrames）。
+        // 时钟、任务物品生成与冷却都在会话里。
         var deltaMs = Math.Min((long)(seconds * 1000f), 4L * CombatClock.LogicFrameMs);
         _session.AdvanceCombatFrames(deltaMs, frame =>
         {
             Conditions.Update(CombatClock.LogicFrameMs, ApplyPeriodicTick);
-            // 锁定的目标不可瞄准（隐身等）就撒手（原版 advanceCombatFrames 回调里 focusTargetId 的那一清）。
+            // 锁定的目标不可瞄准（隐身等）就撒手。
             if (_focusTargetId is { } focus && !Conditions.CanTarget(focus)) _focusTargetId = null;
             // 状态到期可能改变容量；让角色卡恢复到当前仍生效的上限。
             foreach (var id in ActivePartySlots())
@@ -11282,9 +11282,9 @@ public partial class WorldScene : Node2D
                 ResourceCapacityOf(id, "maxMana");
             }
             // 原版在同一个共有帧里依次调用所有角色的 step()，各自推进自己的决策时钟。
-            // 召唤物的决策要用别的动作做完之后的观察，所以拆成两批（原版 updateEnemies）：
+            // 召唤物的决策要用别的动作做完之后的观察，所以拆成两批：
             // 先普通敌人，再记录一轮交战观察，最后才轮到召唤物。
-            // 伙伴更早：原版 advanceCombatFrames 里先跑成员生死账，再跑 party AI 的 step。
+            // 伙伴更早： 里先跑成员生死账，再跑 party AI 的 step。
             foreach (var ally in _allies.ToList())
             {
                 var alive = _party?.Alive(ally.MemberId) ?? true;
@@ -11300,11 +11300,11 @@ public partial class WorldScene : Node2D
             else _allies.FirstOrDefault(ally => ally.MemberId == ControlledId)?.Ai.CombatController.Update();
             foreach (var ally in _allies)
             {
-                // 被控的伙伴不跑 AI（原版 id===controlledId continue）：他此刻是玩家的手。
+                // 被控的伙伴不跑 AI：他此刻是玩家的手。
                 if (ally.MemberId == ControlledId) continue;
                 if (_party?.Alive(ally.MemberId) ?? true) ally.Ai.Step();
             }
-            // 主角的托管 AI：操控不在主角身上且主角还活着（原版 heroAi?.step()）。
+            // 主角的托管 AI：操控不在主角身上且主角还活着。
             if (ControlledId != PlayerCombatId && _playerHealth > 0) _heroAi?.Step();
             foreach (var enemy in _enemies.ToList())
             {
@@ -11312,7 +11312,7 @@ public partial class WorldScene : Node2D
                 if (enemy.SummonAi is null) enemy.Ai?.Step();
             }
 
-            // 全队都打出过伤害后受击计数清零（原版 partyFullyEngaged → damageCount=0）。
+            // 全队都打出过伤害后受击计数清零。
             if (PartyFullyEngaged()) _damageCount = 0;
 
             ObserveSummonCombat();
@@ -11323,7 +11323,7 @@ public partial class WorldScene : Node2D
                 enemy.SummonAi?.Step();
             }
 
-            // 召唤物寿命（原版 summonRemainingMs 每帧递减，到点就地消失，不走死亡结算）。
+            // 召唤物寿命。
             foreach (var enemy in _enemies.ToList())
             {
                 if (enemy.Dead || enemy.SummonRemainingMs is not { } remaining) continue;
@@ -11342,7 +11342,7 @@ public partial class WorldScene : Node2D
                 enemy.QueueFree();
             }
 
-            // 战斗运行时（原版 world-combat.runtime）按同一个逻辑帧推进：
+            // 战斗运行时按同一个逻辑帧推进：
             // 主角与敌人的动作帧、定时任务、在途攻击共用这一条时钟。
             _combatRuntime?.Step(frame);
             // 这一帧跑完还该不该继续补帧：原版在这里读「倒下 / 关闭 / 操控权被拿走」，
@@ -11355,7 +11355,7 @@ public partial class WorldScene : Node2D
         // 交回剧本的一次结算，不属于战斗循环本身。
 
         // 资源恢复脉冲：每 31 个逻辑帧（1.86 秒）给在场角色回一次生命与魔力，
-        // 顺便让仇恨账本衰减一次（原版 recoverResources 里 threat.decay() 就挂在这里）。
+        // 顺便让仇恨账本衰减一次。
         RecoverResources();
 
         // 练习场是调试用的擂台：倒下就地重置，不走正式地图的战败管线。
@@ -11366,7 +11366,7 @@ public partial class WorldScene : Node2D
     /// 读档之后重建战斗运行时。原版读档是「新建一份 world-combat」，运行时的帧游标
     /// 就从会话时钟重新起算；Godot 版场景是常驻的，旧游标还停在读档前那一帧，
     /// 而运行时要求帧号逐个加一（时钟被恢复成存档帧号后会直接对不上、抛「战斗推进帧无效」）。
-    /// 在途动作也一并丢掉——原版 prepareCombatRestore 会把每个角色清回 idle。
+    /// 在途动作也一并丢掉—— 会把每个角色清回 idle。
     /// </summary>
     private void ResetCombatRuntimeForRestore()
     {
@@ -11413,7 +11413,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 剧本遭遇战的胜负（原版 world-scene 每帧查 <c>combat.completedStoryEncounters</c>）。
+    /// 剧本遭遇战的胜负（-scene 每帧查 <c>combat.completedStoryEncounters</c>）。
     ///
     /// 胜：本图这场遭遇的每个生成点都躺下了；负：主角生命归零。
     /// 只有遭遇就在当前这张图时才判定——别的图上的遭遇要等剧情把人送过去。
@@ -11474,7 +11474,7 @@ public partial class WorldScene : Node2D
 
 
     /// <summary>
-    /// 一次普攻输入。对应原版 <c>world-combat.attack()</c> 的无参分支：
+    /// 一次普攻输入。对应无参分支：
     /// 交给控制器判断能不能出手、打谁、要不要先追近，再由运行时按逻辑帧推进动作。
     /// 冷却不再是场景里的固定毫秒数——节奏由普攻规则的有效周期帧数与攻速决定。
     /// </summary>
@@ -11498,12 +11498,12 @@ public partial class WorldScene : Node2D
     {
         if (!CanControl()) return;
         EnsurePlayerCombat();
-        // 普攻打给当前操控者（原版 this.combat 就是 controlledId 的控制器）。
+        // 普攻打给当前操控者。
         CombatRuntime.Request(ControlledId);
     }
 
     /// <summary>
-    /// 物理步推进所有敌人的移动意图（原版 <c>movement-world</c> 每物理步读下一个路径点）。
+    /// 物理步推进所有敌人的移动意图。
     ///
     /// 决策在逻辑帧上（<see cref="EnemyController.Step"/>），位移在物理步上——
     /// 两者的节奏不同：逻辑帧 60 毫秒，物理步按引擎当前帧率。
@@ -11538,7 +11538,7 @@ public partial class WorldScene : Node2D
         }
 
         var direction = new Vec2(delta.X / distance, delta.Y / distance);
-        // 怪物同样过一遍速度公式（原版 movementSpeed(enemy.key, behavior.moveSpeedPxPerSecond)）：
+        // 怪物同样过一遍速度公式：
         // 飞行怪（waterImmune）在水上不减速，走地怪会减速；减速到 0 就原地不动。
         var speed = MovementSpeed(enemy.CombatId, enemy.EnemyInfo.Behavior.MoveSpeedPxPerSecond);
         // 最后一步不越过目标点：原版按「剩余距离与速度取小」算这一步的位移。
@@ -11563,7 +11563,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 命中种类转成原版 <c>PhysicalHit['kind']</c> 的字符串。音频表按这套名字分支：
+    /// 命中种类转成字符串。音频表按这套名字分支：
     /// <c>miss</c>／<c>hit</c>／<c>critical</c> 之外（盾挡、武器格挡）一律算「被格挡」。
     /// </summary>
     private static string HitKindName(HitKind kind) => kind switch
@@ -11576,25 +11576,25 @@ public partial class WorldScene : Node2D
         _ => "hit",
     };
 
-    /// <summary>敌人的一次命中结算（原版 <c>world-combat</c> 的 contact → settleHit 的敌人侧）。</summary>
+    /// <summary>敌人的一次命中结算。</summary>
     private void SettleEnemyContact(EnemyNode enemy, string targetId, string hand) =>
         SettleBasicAttackContact(enemy.CombatId, targetId, hand, enemy.Attack);
 
     /// <summary>
-    /// 一次命中的提交（原版 <c>settleHit</c>）：扣血、排死亡、记仇恨、命中反馈。
+    /// 一次命中的提交：扣血、排死亡、记仇恨、命中反馈。
     /// 反应链里溅射／附率／反射的后续伤害也走这里，递归深度由 <see cref="CombatHitResolution"/> 管。
     /// </summary>
     private void SettleHit(string casterId, string targetId, HitResult hit,
         string style = "weapon", bool periodic = false, bool sound = true)
     {
         RecordSummonContact(casterId, targetId);
-        // 被打到的怪立刻知道（原版 settleHit 里 targetEnemy.controller?.onContact）。
+        // 被打到的怪立刻知道。
         if (FindEnemy(targetId) is { } hitEnemy && !hitEnemy.Dead)
         {
             hitEnemy.Ai?.OnContact(casterId, targetId);
             hitEnemy.SummonAi?.OnContact(new AttackContact(casterId, targetId));
         }
-        // 被打到的伙伴也立刻知道（原版 settleHit 里 combatActor(allies,...)?.ai.onContact，
+        // 被打到的伙伴也立刻知道（ 里 combatActor(allies,...)?.ai.onContact，
         // 反击记仇与转战斗都从这里进）。
         if (_allies.FirstOrDefault(ally => ally.MemberId == targetId) is { } hitAlly)
             hitAlly.Ai.OnContact(new AttackContact(casterId, targetId));
@@ -11611,15 +11611,15 @@ public partial class WorldScene : Node2D
                 if (player is null) return;
                 var wasAlive = player.Value.Health > 0;
                 SetPlayerHealth(player.Value.Health - hit.Damage);
-                // 主角倒下：和伙伴走同一条倒下管线（原版 OnHeroChanged 的 deferDefeat）。
+                // 主角倒下：和伙伴走同一条倒下管线。
                 if (wasAlive && _playerHealth == 0)
                     _hits.DeferDefeat(targetId, () => { if (_playerHealth == 0) MemberDefeated(PlayerCombatId); });
             }
             else if (_party?.Get(targetId) is { } hitMember)
             {
-                // 队伍成员挨打（原版 settleHit 的 member 分支）：直接改成员卡上的生命。
+                // 队伍成员挨打：直接改成员卡上的生命。
                 hitMember.SetHealth(hitMember.Player.Health - hit.Damage);
-                // 伙伴也要在这一击结算完就地倒下，不能等下一帧的生死账（原版同样 deferDefeat）。
+                // 伙伴也要在这一击结算完就地倒下，不能等下一帧的生死账。
                 if (hitMember.Player.Health == 0 && !_fallen.Contains(targetId))
                     _hits.DeferDefeat(targetId, () => { if (MemberHealth(targetId) == 0) MemberDefeated(targetId); });
             }
@@ -11627,7 +11627,7 @@ public partial class WorldScene : Node2D
             {
                 var target = FindEnemy(targetId);
                 if (target is null || target.Dead) return;
-                // 捕捉接管了这一击：源怪已撤下，不再走击杀结算（原版 settleHit 在此直接返回）。
+                // 捕捉接管了这一击：源怪已撤下，不再走击杀结算。
                 if (DamageEnemy(target, hit.Damage)) return;
                 _hits.DeferDefeat(targetId, () =>
                 {
@@ -11642,7 +11642,7 @@ public partial class WorldScene : Node2D
             }
         }
 
-        // 音效（原版 showHit 的 sound 分支）：我方成员出手按武器种类出声，盾挡另有专门一声；
+        // 音效：我方成员出手按武器种类出声，盾挡另有专门一声；
         // 怪物出手在伤害为正时出声。
         if (sound)
         {
@@ -11720,7 +11720,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 一次命中之后的有序反应链（原版 <c>resolveHitReactions</c> →
+    /// 一次命中之后的有序反应链（ →
     /// <see cref="CombatReactionPipeline.Resolve"/>）。
     /// 每一步的先后都不能挪：骰子按次序消耗。
     /// </summary>
@@ -11729,9 +11729,9 @@ public partial class WorldScene : Node2D
         CombatReactionPipeline.Resolve(contact, hit, damageKind, actionId,
             new WorldReactionPort(this), targetPosition);
 
-    // ── 命中反应链的宿主实现（原版 world-combat 的 react／applyActorBuff 等）──────
+    // ── 命中反应链的宿主实现──────
 
-    /// <summary>整包攻击属性（原版 <c>actorAttributes</c>）：物攻与魔攻未乘伤害增幅，附率与普攻基数都以它为基础。</summary>
+    /// <summary>整包攻击属性：物攻与魔攻未乘伤害增幅，附率与普攻基数都以它为基础。</summary>
     private (int PhysicalAttack, int MagicAttack, int PhysicalDamageRate, int MagicDamageRate,
         int StealthDamageRate, int MaxHealth, PrimaryAttributes Primary)? ActorAttributesOf(string id)
     {
@@ -11758,7 +11758,7 @@ public partial class WorldScene : Node2D
             panel?.Attributes ?? new PrimaryAttributes());
     }
 
-    /// <summary>伤害定义的来源键（原版 <c>ActionDamageSource</c> 的字段）：按名字取施法者的那一项。</summary>
+    /// <summary>伤害定义的来源键：按名字取施法者的那一项。</summary>
     private static int DamageSourceValue(
         (int PhysicalAttack, int MagicAttack, int PhysicalDamageRate, int MagicDamageRate,
             int StealthDamageRate, int MaxHealth, PrimaryAttributes Primary) attributes, string source) =>
@@ -11774,7 +11774,7 @@ public partial class WorldScene : Node2D
         };
 
     /// <summary>
-    /// 背后渗透（原版 <c>rearPenetrationBonus</c>）：目标当前没在打攻击者才生效。
+    /// 背后渗透：目标当前没在打攻击者才生效。
     /// 目标是谁由各自的控制器答：主角看选中的目标，敌人看 AI 的当前目标。
     /// </summary>
     private int RearPenetrationBonus(string attackerId, string targetId)
@@ -11784,7 +11784,7 @@ public partial class WorldScene : Node2D
         return CurrentTargetOf(targetId) == attackerId ? 0 : rate;
     }
 
-    /// <summary>这一角色当前在打谁（原版 <c>currentTargetOf</c>）。</summary>
+    /// <summary>这一角色当前在打谁。</summary>
     private string? CurrentTargetOf(string id)
     {
         if (id == PlayerCombatId) return _playerCombat?.SelectedTargetId;
@@ -11792,7 +11792,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 一条技能反应（原版 <c>react</c>）：血之盛宴走专门的执行序，其余按已学等级解析出
+    /// 一条技能反应：血之盛宴走专门的执行序，其余按已学等级解析出
     /// 命令再逐条施加。四种物理事件自带阈值，不需要查已学表。
     /// </summary>
     private void React(SkillReactionEvent reaction)
@@ -11826,7 +11826,7 @@ public partial class WorldScene : Node2D
         foreach (var command in commands) Apply(command);
     }
 
-    /// <summary>一条增益反应（原版 <c>reactToBuff</c>）：角色身上已有增益的触发项解析出命令。</summary>
+    /// <summary>一条增益反应：角色身上已有增益的触发项解析出命令。</summary>
     private void ReactToBuff(BuffReactionEvent reaction)
     {
         foreach (var command in BuffReactions.Resolve(Conditions.BuffReactions(reaction.OwnerId), reaction))
@@ -11847,7 +11847,7 @@ public partial class WorldScene : Node2D
                     break;
 
                 case RedistributeThreatCommand redistribute:
-                    // 仇恨转移（原版 threat.redistribute）：把来源的仇恨记账挪到目标名下。
+                    // 仇恨转移：把来源的仇恨记账挪到目标名下。
                     _threat?.RedistributeAfterPhysicalHit(redistribute.SourceId, redistribute.TargetId,
                         redistribute.Damage);
                     break;
@@ -11860,8 +11860,8 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 反应直接施加的一个状态（原版 <c>applyReactionState</c>）：时长按施法者属性取，
-    /// 走帧状态档（原版 <c>frameStateDurationProfile</c>：正常 15/10、被目标缩时再折半）。
+    /// 反应直接施加的一个状态：时长按施法者属性取，
+    /// 走帧状态档。
     /// </summary>
     private void ApplyReactionState(string attributeOwner, string targetId, string state, string durationAttribute)
     {
@@ -11879,7 +11879,7 @@ public partial class WorldScene : Node2D
         ApplyStateConsequences(targetId, [state]);
     }
 
-    /// <summary>把反应命令落到世界上（原版 <c>react</c> 的 <c>apply</c> 闭包）。</summary>
+    /// <summary>把反应命令落到世界上。</summary>
     private void ApplyReactionCommand(SkillReactionCommand command, string ownerId)
     {
         switch (command)
@@ -11912,7 +11912,7 @@ public partial class WorldScene : Node2D
         }
     }
 
-    /// <summary>反应画出的一个特效：挂在目标身上（原版 <c>showEffects(…, placement:'attached')</c>）。</summary>
+    /// <summary>反应画出的一个特效：挂在目标身上。</summary>
     private void ShowAttachedEffect(string effect, string targetId)
     {
         var node = ResolveActorNode(targetId);
@@ -11930,7 +11930,7 @@ public partial class WorldScene : Node2D
     private IReadOnlyList<string> ActivePartySlots() => _party?.ActiveIds ?? [PlayerCombatId];
 
     /// <summary>
-    /// 给一名角色叠一层增益（原版 <c>applyActorBuff</c>）：主人侧寿命换算、深呼吸的增量帧、
+    /// 给一名角色叠一层增益：主人侧寿命换算、深呼吸的增量帧、
     /// 状态准入判定、接受后的子增益与状态后果都在这一步。目标离场或明确不接受增益时直接拒绝。
     /// </summary>
     private bool ApplyActorBuff(string targetId, string key, int priority, BattleBuffEffect effect, string sourceId)
@@ -11940,7 +11940,7 @@ public partial class WorldScene : Node2D
 
         var applied = effect;
         // 有主人侧寿命换算的 Buff（亲和精灵）在施放时用施法者的属性定上限，之后不再重算：
-        // 直接在上限帧上乘 (1000+主人比例)/1000，只取整一次（原版 ownerRateFrames）。
+        // 直接在上限帧上乘 (1000+主人比例)/1000，只取整一次。
         if (effect.DurationRateFromOwner is { } rate)
         {
             var frames = (int)Math.Truncate(rate.BaseFrames * (1000.0 + AttributeOf(sourceId, rate.Attribute)) / 1000);
@@ -11971,7 +11971,7 @@ public partial class WorldScene : Node2D
         ApplyAcceptedBuffEffects(sourceId, targetId, applied);
         // 施加提示（applicationEffect）要挂在施法者的表现层上， Buff 施加的漂浮图标还没迁。
 
-        // 主角的上限可能被增益改掉（生命上限类），按原版 syncCombatResourceLimits 立即同步。
+        // 主角的上限可能被增益改掉（生命上限类），按 立即同步。
         if (targetId == PlayerCombatId || _party?.Get(targetId) is not null)
         {
             ResourceCapacityOf(targetId, "maxHealth");
@@ -11984,7 +11984,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 被接受之后才执行的动作（原版 <c>applyAcceptedEffects</c>）：目前只有魔甲一条，
+    /// 被接受之后才执行的动作：目前只有魔甲一条，
     /// 给施法者自己建破灭之魔甲；两对父子增益复制父的总寿命上限，狙击用自己的公式上限。
     /// </summary>
     private void ApplyAcceptedBuffEffects(string sourceId, string targetId, BattleBuffEffect effect)
@@ -12009,7 +12009,7 @@ public partial class WorldScene : Node2D
 
     /// <summary>
     /// 把寿命上限改写成给定帧数，时长跟着换算（(帧数+1)×60 毫秒），其余字段照抄
-    /// （原版 <c>withLifetimeFrames</c>）。
+    ///。
     /// </summary>
     private static BattleBuffEffect WithLifetimeFrames(BattleBuffEffect effect, int lastActiveFrame) =>
         effect.Copy(
@@ -12022,7 +12022,7 @@ public partial class WorldScene : Node2D
             });
 
     /// <summary>
-    /// 一次状态施加的宿主填充（原版 <c>stateApplicationRequest</c>）：
+    /// 一次状态施加的宿主填充：
     /// 来源关系、目标的固有规则、装备免疫与实时抵抗，全在这里读齐。
     /// </summary>
     private StateApplicationRequest StateApplicationRequestOf(string sourceId, string targetId, string state)
@@ -12057,7 +12057,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 状态落上去的世界后果（原版 <c>applyStateConsequences</c> 的世界侧部分）：
+    /// 状态落上去的世界后果：
     /// 动不了的状态会打断当前动作，让控制器下一次决策重新开始。
     /// </summary>
     private void ApplyStateConsequences(string targetId, IReadOnlyList<string> states)
@@ -12078,7 +12078,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 「已学到的那一级」的增益定义（原版 <c>learnedReactionBuff</c>）：
+    /// 「已学到的那一级」的增益定义：
     /// 破甲／复仇化身／破坏诗人／深呼吸／狙击／血之复仇这六项读反应表里
     /// 「已学到的那一级」，从里面挑出同名反应带的子增益；口哨走动作单元里的增益项。
     /// </summary>
@@ -12117,13 +12117,13 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 私有追击（原版 <c>combatFollowUp</c>，域层 <see cref="CombatFollowUps"/>）：
+    /// 私有追击：
     /// 掷骰与延迟排期都在域层；这里只把世界翻给它。
     /// </summary>
     private void CombatFollowUp(string kind, string casterId, string targetId) =>
         CombatFollowUps.Run(kind, casterId, targetId, new WorldFollowUpPort(this));
 
-    /// <summary>派发收尾要的世界（原版 <c>runActionDispatch</c> 的端口字面量）。</summary>
+    /// <summary>派发收尾要的世界。</summary>
     private sealed class ActionDispatchPort(WorldScene scene, string casterId, Action work,
         ActionDispatchDefinition definition) : IActionDispatchPort
     {
@@ -12157,7 +12157,7 @@ public partial class WorldScene : Node2D
         }
     }
 
-    /// <summary>私有追击要的世界（原版 <c>followUpPort</c> 字面量）。</summary>
+    /// <summary>私有追击要的世界。</summary>
     private sealed class WorldFollowUpPort(WorldScene scene) : ICombatFollowUpPort
     {
         public SkillCatalog Catalog => scene._loader.Skills;
@@ -12200,7 +12200,7 @@ public partial class WorldScene : Node2D
         public void Effect(string name, Vec2 position) => scene.SpawnAttackEffect(name, "default", position, null);
     }
 
-    /// <summary>追击的单元结算（原版 <c>runSkillUnitSequence</c>）：直接走单元执行链。</summary>
+    /// <summary>追击的单元结算：直接走单元执行链。</summary>
     private void RunFollowUpUnits(string casterId, string? targetId, string skillId, int level,
         SkillAction action, Vec2? origin)
     {
@@ -12220,7 +12220,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 召唤物命中的主人侧反应（原版 <c>summonOwnerReactions</c>）。
+    /// 召唤物命中的主人侧反应。
     /// 召唤物还进不了世界，这里按原版守卫直接返回——有召唤物时它自己就会进到这层。
     /// </summary>
     private void SummonOwnerReactions(AttackContact contact, HitResult hit, string damageKind)
@@ -12229,7 +12229,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 扰乱（原版 <c>disturbanceReaction</c>）：受击方抽一次已学的扰乱阈值，
+    /// 扰乱：受击方抽一次已学的扰乱阈值，
     /// 抽中后从同阵营候选里挑一个去嘲讽攻击者。
     /// </summary>
     private void DisturbanceReaction(string attackerId, string defenderId)
@@ -12273,7 +12273,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 血之复仇（原版 <c>partyRevengeReactions</c>）：每个学过它的队伍槽各判一次自己的已学等级；
+    /// 血之复仇：每个学过它的队伍槽各判一次自己的已学等级；
     /// 来源就是该队员自己，所以不经过被攻击者。
     /// </summary>
     private void PartyRevengeReactions(string attackerId, string damageKind, string outcome)
@@ -12289,7 +12289,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 魔焰装甲的反射（原版 <c>moltenReflection</c>）：按防御方的物攻或有效防御算反射量，
+    /// 魔焰装甲的反射：按防御方的物攻或有效防御算反射量，
     /// 再按火附率掷一次溅射，最后给防御方记一条「反射完成」。
     /// </summary>
     private void MoltenReflection(AttackContact contact, int ratePerThousand)
@@ -12322,7 +12322,7 @@ public partial class WorldScene : Node2D
         React(new MoltenReflectionCompletedEvent { OwnerId = defenderId, OpponentId = attackerId });
     }
 
-    /// <summary>反射伤害的提交（原版 <c>moltenDirectDamage</c>；被打断控制的 AI 反应那几行待召唤与伙伴轮）。</summary>
+    /// <summary>反射伤害的提交。</summary>
     private void MoltenDirectDamage(string casterId, string targetId, int damage)
     {
         if (damage <= 0 || !Conditions.CanLoseHealth(targetId)) return;
@@ -12330,7 +12330,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 圣徒之牺牲的伤害转嫁（原版 <c>holySacrificeTransfer</c>）：物理多一条
+    /// 圣徒之牺牲的伤害转嫁：物理多一条
     /// 「乘积至少 1000」门槛；两类都要求转移量严格小于主伤害。
     /// </summary>
     private void HolySacrificeTransfer(AttackContact contact, HitResult hit, string damageKind)
@@ -12359,7 +12359,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 攻击附率（原版 <c>attackProc</c>）：六阶段按固定次序掷骰，伤害与增益都在同一条
+    /// 攻击附率：六阶段按固定次序掷骰，伤害与增益都在同一条
     /// 同步链里提交。基数按职业取物理或魔法那一档。
     /// </summary>
     private void AttackProc(AttackContact contact, HitResult hit, Vec2? targetPosition = null)
@@ -12377,14 +12377,14 @@ public partial class WorldScene : Node2D
         _attackProcs.Execute(baseDamage, new AttackProcPort(this, contact));
     }
 
-    /// <summary>附率伤害的提交（原版 <c>attackProcDamage</c>）。</summary>
+    /// <summary>附率伤害的提交。</summary>
     private void AttackProcDamage(string casterId, string targetId, int amount)
     {
         if (amount <= 0 || FindCombatant(targetId) is null || !Conditions.CanLoseHealth(targetId)) return;
         SettleHit(casterId, targetId, new HitResult(HitKind.Hit, amount));
     }
 
-    /// <summary>同图攻击溅射的中心（原版 <c>attackSplashCenter</c>）：当前目标可及就用它。</summary>
+    /// <summary>同图攻击溅射的中心：当前目标可及就用它。</summary>
     private Vec2 AttackSplashCenter(Combatant source, IReadOnlyList<Combatant> candidates, int rangeUnits)
     {
         var selection = AttackSplash.SelectCenter(source, candidates, rangeUnits,
@@ -12394,11 +12394,11 @@ public partial class WorldScene : Node2D
         return selection.Center;
     }
 
-    /// <summary>装备攒出的吸血千分率（原版 <c>equipmentRecovery</c> 的第一项）。</summary>
+    /// <summary>装备攒出的吸血千分率。</summary>
     private int EquipmentLifeDrainPerThousand(string id) =>
         EquipmentAttributes.Recovery(EquippedInstances(id)).LifeDrainPerThousand;
 
-    /// <summary>主手是不是双手武器（原版 <c>isTwoHanded</c>）。</summary>
+    /// <summary>主手是不是双手武器。</summary>
     private bool IsTwoHanded(string id)
     {
         if (id != PlayerCombatId || _hero is null) return false;
@@ -12409,7 +12409,7 @@ public partial class WorldScene : Node2D
 
     private readonly AttackProcExecutor _attackProcs = new();
 
-    /// <summary>附率执行器看到的宿主回调（原版 <c>attackProc</c> 里那个内联端口）。</summary>
+    /// <summary>附率执行器看到的宿主回调。</summary>
     private sealed class AttackProcPort(WorldScene scene, AttackContact contact)
         : AttackProcExecutor.IAttackProcPort
     {
@@ -12440,28 +12440,28 @@ public partial class WorldScene : Node2D
         }
     }
 
-    // ── 技能单元结算（原版 world-combat 的 skillUnit／prepareSkillUnit 等）──────
+    // ── 技能单元结算──────
 
     private CombatEffectExecutor? _effectExecutor;
     private SceneEffectPort? _effectPort;
 
-    /// <summary>打出过正数伤害的角色（治疗选人按它放大评分；原版 dealtDamage）。</summary>
+    /// <summary>打出过正数伤害的角色（治疗选人按它放大评分；）。</summary>
     private readonly HashSet<string> _dealtDamage = [];
 
     /// <summary>
-    /// 当前锁定的攻击目标（原版 world-combat.focusTargetId）：按下攻击时锁到当前选中目标，
-    /// 目标消失／不可瞄准／团灭与复活收尾时清空；进世界快照（原版 WorldCombatState.focusTargetId）。
+    /// 当前锁定的攻击目标：按下攻击时锁到当前选中目标，
+    /// 目标消失／不可瞄准／团灭与复活收尾时清空；进世界快照。
     /// </summary>
     private string? _focusTargetId;
 
     /// <summary>
-    /// 连续受击计数（原版 damageCount，即 PLAYER_nDamageCount）：队员被非队伍单位命中时累加，
+    /// 连续受击计数：队员被非队伍单位命中时累加，
     /// 在场上阵成员全部打出过伤害后清零；延迟档自动反击据此转入战斗。进世界快照。
     /// </summary>
     private int _damageCount;
 
     /// <summary>
-    /// 锁定/解除攻击目标（原版 <c>world-combat.focusTarget</c>）：待击倒名单里的目标不收；
+    /// 锁定/解除攻击目标：待击倒名单里的目标不收；
     /// 锁定或解除都撤掉旧寻路（被控者除外，他此刻是玩家的手）。
     /// </summary>
     private void FocusEnemy(string? key)
@@ -12474,7 +12474,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 状态栏大面板的点击（<c>focusSelected</c>，挂在原版 <c>world-scene</c> 的
+    /// 状态栏大面板的点击（锁定目标或回到跟随被控者），挂在
     /// 状态面板 onFocus 上，**不是攻击键**）：有选中目标就锁他，否则回到跟随被控者——
     /// 解除锁定并撤掉被控者的当前动作（<c>cancel(false)</c>：收动作、留特效、清目标）。
     /// </summary>
@@ -12491,10 +12491,10 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 队员被敌对单位接战就累加连续受击计数（原版 <c>attackContact</c> 派发前那一步）。
+    /// 队员被敌对单位接战就累加连续受击计数。
     /// 普攻与技能两条接触路径共用它，保证只有一处口径。
     ///
-    /// 这一行在四个早退门之后（原版 <c>world-combat</c> 的：全灭／已关闭／
+    /// 这一行在四个早退门之后（：全灭／已关闭／
     /// 任一方已倒下／任一方待结算阵亡），所以这里同口径先过门再计数——
     /// 给已经倒下的人补刀不该再算「被打第 N 下」。
     /// </summary>
@@ -12506,14 +12506,14 @@ public partial class WorldScene : Node2D
         if (IsPartyMember(targetId) && !IsPartyMember(casterId)) _damageCount++;
     }
 
-    /// <summary>目标从场上消失就撒手（原版 removeEnemy／destroyEnemy 里 focusTargetId===key 的那一清）。</summary>
+    /// <summary>目标从场上消失就撒手。</summary>
     private void ForgetFocusedEnemy(string key)
     {
         if (_focusTargetId == key) _focusTargetId = null;
     }
 
     /// <summary>
-    /// 一名队员是否属于「队伍」账（原版 memberOf）：主角与上阵伙伴都算，
+    /// 一名队员是否属于「队伍」账：主角与上阵伙伴都算，
     /// 受击计数与锁定目标的方向判定都用它。
     /// </summary>
     private bool IsPartyMember(string id) => id == PlayerCombatId || _party?.Get(id) is not null;
@@ -12522,10 +12522,10 @@ public partial class WorldScene : Node2D
         id == PlayerCombatId ? _playerHealth > 0 : _party?.Alive(id) ?? true;
 
     /// <summary>
-    /// 原版 PARTY_IsCombatAll：在场上阵成员（含主角）全部打出过伤害。
+    /// ：在场上阵成员（含主角）全部打出过伤害。
     /// 满足时受击计数清零——全队都还手了，「被打几下才反击」的延迟档就该归位。
     ///
-    /// 名单取「主角 + 上阵伙伴」，与原版 <c>activeParty</c> 同义（<c>_allies</c> 是场上实体，
+    /// 名单取「主角 + 上阵伙伴」，与 同义（<c>_allies</c> 是场上实体，
     /// 可能有正在离场的人）。`_dealtDamage` 在换图重建时清空——原版每张图新建一份
     /// <c>world-combat</c>，dealtDamage 跟着归零。
     /// </summary>
@@ -12535,7 +12535,7 @@ public partial class WorldScene : Node2D
         return alive.Count > 0 && alive.All(id => _dealtDamage.Contains(id));
     }
 
-    /// <summary>一个技能单元落到一个目标身上的结算（原版 <c>skillUnit</c>）。</summary>
+    /// <summary>一个技能单元落到一个目标身上的结算。</summary>
     public SkillUnitOutcome SkillUnit(SkillUnitHit hit)
     {
         RecordSummonContact(hit.CasterId, hit.TargetId);
@@ -12543,7 +12543,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 单元数值公式准备（原版 <c>prepareSkillUnit</c>）：五维取主人（召唤物 ownerValues）
+    /// 单元数值公式准备：五维取主人（召唤物 ownerValues）
     /// 或施法者的面板；敌人没有五维概念，按原版给全零。
     /// </summary>
     public PreparedDamage? PrepareSkillUnit(SkillUnitStart start)
@@ -12563,7 +12563,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 数值单元的来源属性从谁身上读（原版 <c>unitValueSourceId</c>）：
+    /// 数值单元的来源属性从谁身上读：
     /// 召唤物的私有命令动作标了 ownerValues 就读主人，其余读自己。
     /// </summary>
     private string ValueSourceIdOf(string casterId, ICombatUnit unit)
@@ -12572,7 +12572,7 @@ public partial class WorldScene : Node2D
         return FindEnemy(casterId)?.SummonedBy ?? casterId;
     }
 
-    /// <summary>受命动作（原版 <c>commandOwnedSummons</c>）：枚举自己拥有的活动召唤，逐个下发。</summary>
+    /// <summary>受命动作：枚举自己拥有的活动召唤，逐个下发。</summary>
     private SkillUnitOutcome CommandOwnedSummons(SkillUnitHit hit)
     {
         if (hit.CasterId != PlayerCombatId) return SkillUnitOutcome.Success;
@@ -12604,7 +12604,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 从技能单元里召唤一只生物（原版 <c>summonFromUnit</c>）：按主人等级派生属性，
+    /// 从技能单元里召唤一只生物：按主人等级派生属性，
     /// 有主人侧换算规则的寿命在施放时按主人属性算，否则用本等级帧寿命。
     /// </summary>
     private SkillUnitOutcome SummonFromUnit(SkillUnitHit hit, SummonCombatUnit unit, int rank)
@@ -12655,7 +12655,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 魔力宝石掉落（原版 <c>dropMana</c>）：每次伤害接触掷一次，落点要能站住且走得到。
+    /// 魔力宝石掉落：每次伤害接触掷一次，落点要能站住且走得到。
     /// </summary>
     private void DropMana(string casterId, int damage, Vec2? position, string? kind)
     {
@@ -12679,7 +12679,7 @@ public partial class WorldScene : Node2D
             (int)(direction.Clip.Frames * 1000f / direction.Clip.FrameRate));
     }
 
-    /// <summary>治疗选人评分（原版 <c>healScoreFor</c>）：生命百分比，打出过伤害的按 13/10 放大。</summary>
+    /// <summary>治疗选人评分：生命百分比，打出过伤害的按 13/10 放大。</summary>
     public int? HealScoreFor(string id)
     {
         var vitals = VitalsOf(id);
@@ -12688,7 +12688,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 固定三队伍槽的接收者（原版 <c>partyBuffSlots</c>）：上阵名单（主角在前）逐槽给，
+    /// 固定三队伍槽的接收者：上阵名单（主角在前）逐槽给，
     /// 伙伴与主角同等待遇；召唤物不进这份名单（它们只进治疗候选，原版同）。
     /// </summary>
     public IReadOnlyList<PartyBuffSlot?> PartyBuffSlots()
@@ -12703,16 +12703,16 @@ public partial class WorldScene : Node2D
         return slots;
     }
 
-    /// <summary>治疗候选（原版 <c>healCandidates</c>）：三队伍槽在前，之后是同阵营召唤物。</summary>
+    /// <summary>治疗候选：三队伍槽在前，之后是同阵营召唤物。</summary>
     public IReadOnlyList<HealSlot> HealCandidatesFor()
     {
         var slots = new List<HealSlot>();
-        // 队伍槽在前：主角与伙伴（伙伴没上场时不给槽位，原版 combatant(id) 为空即跳过）。
+        // 队伍槽在前：主角与伙伴（伙伴没上场时不给槽位，(id) 为空即跳过）。
         foreach (var slot in PartyBuffSlots())
             if (slot is { } entry) slots.Add(new HealSlot(entry.Actor, entry.Active, entry.HasDisplay, HealScoreFor(entry.Actor.Id)));
         foreach (var enemy in _enemies)
         {
-            // 只收主人一方的召唤物（原版 memberOf(summonedBy)：主角与队伍成员都算）。
+            // 只收主人一方的召唤物。
             if (enemy.SummonedBy is not { } owner || !PartySideOf(owner)) continue;
             if (enemy.Dead && !_hits.IsAwaitingDefeat(enemy.CombatId)) continue;
             slots.Add(new HealSlot(EnemyCombatant(enemy), !enemy.Dead, true, HealScoreFor(enemy.CombatId)));
@@ -12721,7 +12721,7 @@ public partial class WorldScene : Node2D
         return slots;
     }
 
-    /// <summary>同阵营判定（原版 <c>partySide</c>）：主角一方含成员与其召唤物，其余是敌方。</summary>
+    /// <summary>同阵营判定：主角一方含成员与其召唤物，其余是敌方。</summary>
     public bool PartySideOf(string id)
     {
         if (id == PlayerCombatId) return true;
@@ -12730,7 +12730,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 效果解释器看到的战斗世界（原版 <c>skillUnit</c> 里那个端口字面量，25 个成员逐条对照）。
+    /// 效果解释器看到的战斗世界。
     /// </summary>
     private sealed class SceneEffectPort(WorldScene scene) : ICombatEffectPort
     {
@@ -12804,7 +12804,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 反应链看到的战斗世界（原版 <c>resolveHitReactions</c> 里那个端口字面量）。
+    /// 反应链看到的战斗世界。
     /// </summary>
     private sealed class WorldReactionPort(WorldScene scene) : IHitReactionPort
     {
@@ -12858,10 +12858,10 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 一次资源恢复脉冲（原版 <c>world-combat.recoverResources</c>）。
+    /// 一次资源恢复脉冲。
     ///
     /// 参与者是「上阵队员（含主角）＋ 在场敌人」，每人各算一份恢复属性：队员读各自的装备与
-    /// 增益（原版 <c>actorAttribute</c>），敌人读战斗档。以前只把主角和怪塞进来、且一律用
+    /// 增益，敌人读战斗档。以前只把主角和怪塞进来、且一律用
     /// 默认表，队友脱战后不回血回蓝。每个脉冲之后让仇恨账本衰减一次——原版
     /// <c>threat.decay()</c> 就挂在这里。
     /// </summary>
@@ -12871,7 +12871,7 @@ public partial class WorldScene : Node2D
 
         var actors = new List<ResourceRecoveryActor>();
         // 再生药水这类持续回复按「每脉冲额外恢复」生效，只加在队伍成员身上
-        // （原版 recoverResources 的 bonus 只看 member，怪物不加）。
+        //。
         var regeneration = _session.Recovery.ActiveRegeneration;
         var bonusHealth = regeneration?.HealthRecoveryPerPulse ?? 0;
         var bonusMana = regeneration?.ManaRecoveryPerPulse ?? 0;
@@ -12920,7 +12920,7 @@ public partial class WorldScene : Node2D
         }
     }
 
-    /// <summary>把一只怪的血量抬到某个值，并回写名册（原版 <c>roster.setEnemyHealth</c>）。</summary>
+    /// <summary>把一只怪的血量抬到某个值，并回写名册。</summary>
     private void RestoreEnemyHealth(EnemyNode enemy, int health)
     {
         enemy.RestoreHealth(health);
@@ -12931,7 +12931,7 @@ public partial class WorldScene : Node2D
     /// <summary>
     /// 对一只怪造成伤害并把结果回写名册，供同图重建沿用。
     ///
-    /// 伤害先交给剧情（原版 <c>settleHit</c> 的顺序）：跨过 30% 或致死一击时可能被换成捕捉目标。
+    /// 伤害先交给剧情：跨过 30% 或致死一击时可能被换成捕捉目标。
     /// 返回 true 表示这一槽已经变成同格 NPC，源怪也已撤下——调用方不该再走击杀结算，
     /// 否则多段伤害会接着打死只剩 1 点血的它，播死亡表现并结算击杀奖励。
     /// </summary>
@@ -13000,7 +13000,7 @@ public partial class WorldScene : Node2D
     private void AttachEnemyCombat(EnemyNode enemy)
     {
         var attack = TryResolveEnemyAttack(enemy.EnemyInfo);
-        // 玩家侧召唤物走受命 AI（原版 buildEnemy：placed.summonedBy && memberOf(placed.summonedBy)）。
+        // 玩家侧召唤物走受命 AI。
         if (enemy.SummonedBy is { } owner && (owner == PlayerCombatId || _party?.Get(owner) is not null))
         {
             enemy.AttachSummonAi(enemy.EnemyInfo.Behavior, attack,
@@ -13031,9 +13031,9 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 一只敌人看到的世界（原版 <c>world-combat.buildEnemy</c> 里那份 <c>EnemyPort</c>）。
+    /// 一只敌人看到的世界。
     ///
-    /// 候选里有主角与同图的其他敌人：原版 <c>candidates()</c> 给的就是全部战斗角色，
+    /// 候选里有主角与同图的其他敌人： 给的就是全部战斗角色，
     /// 同阵营的在 AI 里按 team 过滤掉。队伍成员与召唤物在世界里还没有独立实体，等那一轮再接。
     /// </summary>
     private class EnemyPort(WorldScene scene, EnemyNode enemy) : IEnemyPort
@@ -13073,7 +13073,7 @@ public partial class WorldScene : Node2D
 
         /// <summary>
         /// 一次命中回调：带技能 id 的命中已由单元执行器结算，只做接战通知；
-        /// 不带的是普攻，走完整结算链（原版 <c>attackContact</c> 的分流）。
+        /// 不带的是普攻，走完整结算链。
         /// </summary>
         public void Contact(AttackContact contact)
         {
@@ -13086,20 +13086,20 @@ public partial class WorldScene : Node2D
             scene.SettleEnemyContact(enemy, contact.TargetId, contact.Hand ?? "main-hand");
         }
 
-        /// <summary>一个技能单元落到一个目标身上的结算（原版敌人与主角共用 <c>skillUnit</c>）。</summary>
+        /// <summary>一个技能单元落到一个目标身上的结算（敌人与主角共用同一条路径）。</summary>
         public SkillUnitOutcome Unit(SkillUnitHit hit) => scene.SkillUnit(hit);
 
-        /// <summary>单元数值公式准备（原版 <c>prepareSkillUnit</c>）。</summary>
+        /// <summary>单元数值公式准备。</summary>
         public PreparedDamage? PrepareUnit(SkillUnitStart start) => scene.PrepareSkillUnit(start);
 
-        /// <summary>一次单元序列包进同一个命中结算作用域（原版 <c>runUnitSequence</c>）。</summary>
+        /// <summary>一次单元序列包进同一个命中结算作用域。</summary>
         public void RunUnitSequence(Action work) => scene.RunInHitResolution(work);
 
-        /// <summary>每个单元的结果回来一次（原版 <c>showUnitFeedback</c>）。</summary>
+        /// <summary>每个单元的结果回来一次。</summary>
         public void UnitFeedback(SkillUnitHit hit, SkillUnitOutcome outcome, SkillEffectCue cue) =>
             scene.ShowUnitFeedback(hit, outcome, cue);
 
-        /// <summary>追近期间目标必须仍在仇恨账本上，否则收手（原版 <c>canFinishApproach</c>）。</summary>
+        /// <summary>追近期间目标必须仍在仇恨账本上，否则收手。</summary>
         public bool CanFinishApproach(string targetId) =>
             scene.PartySideOf(enemy.CombatId) || scene.ThreatHas(enemy.CombatId, targetId);
 
@@ -13136,7 +13136,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 玩家侧召唤物看到的世界（原版 <c>world-combat.buildEnemy</c> 里
+    /// 玩家侧召唤物看到的世界（ 里
     /// <c>new FriendlySummonController(...)</c> 传入的那份端口）。
     /// 基类 <see cref="EnemyPort"/> 提供战斗与移动；这里只补战术四件：
     /// 战术形势、冻结通行快照、召回、自主索敌准入。
@@ -13170,7 +13170,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 仇恨系统看到的世界（原版 world-combat 的 <c>CombatThreatPort</c>）。
+    /// 仇恨系统看到的世界。
     ///
     /// 属性类的生成率／减率要战斗属性系统，未迁时按原版默认值：1000 与 0。
     /// 嘲讽来源要状态系统，未迁时恒为「没有限制」，因此 applyTaunt 也不会被调用。
@@ -13191,7 +13191,7 @@ public partial class WorldScene : Node2D
 
         /// <summary>
         /// 嘲讽时用于补齐存在仇恨的「普攻伤害」。物理／魔法增幅率在面板里，这里取 0
-        /// （原版 physicalNormalDamage 在增幅为 0 时就是面板物攻本身）。
+        ///。
         /// </summary>
         public (int Physical, int Magic) NormalDamage(string sourceId) =>
             scene.FindFighter(sourceId) is { } fighter
@@ -13215,13 +13215,13 @@ public partial class WorldScene : Node2D
 
     private bool ThreatHas(string ownerId, string sourceId) => ThreatSystem.Has(ownerId, sourceId);
 
-    // ── 召唤物战术观察与召回（原版 world-combat 的 recordSummonContact／observeSummonCombat／tryRecallSummon）──
+    // ── 召唤物战术观察与召回──
 
     /// <summary>战斗角色与战术观察共用 party/hostile 阵营，不再按主角身份二次改写。</summary>
     private static Combatant CombatWorldActor(Combatant actor) =>
         actor;
 
-    /// <summary>一次真实交战：命中、技能单元或提交伤害（原版 recordSummonContact）。</summary>
+    /// <summary>一次真实交战：命中、技能单元或提交伤害。</summary>
     private void RecordSummonContact(string sourceId, string targetId)
     {
         var source = FindCombatant(sourceId);
@@ -13233,7 +13233,7 @@ public partial class WorldScene : Node2D
             SummonAwareness.Contact(mappedSource, mappedTarget, SummonNow);
     }
 
-    /// <summary>每逻辑帧收集一次交战观察（原版 observeSummonCombat）。</summary>
+    /// <summary>每逻辑帧收集一次交战观察。</summary>
     private void ObserveSummonCombat()
     {
         // 直接按队伍和敌人两份名单收集，避免每逻辑帧先拼一份全员数组再 filter/map。
@@ -13241,7 +13241,7 @@ public partial class WorldScene : Node2D
         if (_playerHealth > 0)
             observations.Add(new SummonCombatObservation(CombatWorldActor(PlayerCombatant()),
                 _playerCombat?.ActiveAction()));
-        // 队伍成员也在观察名单里（原版 activeParty 循环）：他们的动作让召唤物认战场形势。
+        // 队伍成员也在观察名单里：他们的动作让召唤物认战场形势。
         foreach (var ally in _allies)
         {
             if (_party is not null && !_party.Alive(ally.MemberId)) continue;
@@ -13267,7 +13267,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 再次核对整队脱战、安全落点并移动实体（原版 tryRecallSummon）。
+    /// 再次核对整队脱战、安全落点并移动实体。
     /// 原版的落点复查把主人排除在占位之外（canPlace 的 placements）；这个移植里
     /// 身体互不占位（CanStand 只看地形），所以直接用整盒地形判定。
     /// </summary>
@@ -13345,10 +13345,10 @@ public partial class WorldScene : Node2D
     private EnemyNode? FindEnemy(string combatId) =>
         _enemies.FirstOrDefault(enemy => enemy.CombatId == combatId);
 
-    // ── 顶部目标窗（原版 status-hud 的 targetContainer）────────────────────
+    // ── 顶部目标窗────────────────────
 
     /// <summary>
-    /// 顶部目标窗该显示谁（原版 <c>world-combat.targetStatus</c>）：
+    /// 顶部目标窗该显示谁：
     /// 操控者选中的敌人 → 队友控制器正盯着的 → 最近交战的。
     /// 都找不到就返回空，目标窗整块收起。
     /// </summary>
@@ -13361,7 +13361,7 @@ public partial class WorldScene : Node2D
         return enemy is null ? null : TargetStatusOf(enemy, _mapRoster, _hero?.Level ?? 1);
     }
 
-    /// <summary>按战斗身份找场上还活着的敌人（原版 <c>targetOnMap</c>：待结算死亡的不算）。</summary>
+    /// <summary>按战斗身份找场上还活着的敌人。</summary>
     private EnemyNode? TargetOnMap(string? combatId) =>
         combatId is { Length: > 0 } id ? _enemies.FirstOrDefault(enemy =>
             enemy.CombatId == id && !enemy.Dead) : null;
@@ -13431,11 +13431,11 @@ public partial class WorldScene : Node2D
             ? null : Conditions.FighterView(id, enemy.Fighter);
     }
 
-    // ── 状态容器要的读写口（原版 world-combat 的同名成员）────────────────
+    // ── 状态容器要的读写口────────────────
 
     /// <summary>
     /// 该角色当前的生命与魔力上限。主角读角色卡（含战斗期覆盖值），敌人读名册里的实例。
-    /// 原版 <c>readResourceCapacity</c> 会先叠被动，那一层还没接（见 PORTING.md）。
+    /// 会先叠被动，那一层还没接（见 PORTING.md）。
     /// </summary>
     public (int Health, int Mana, int MaxMana, int MaxHealth)? VitalsOf(string id)
     {
@@ -13446,7 +13446,7 @@ public partial class WorldScene : Node2D
             return (player.Value.Health, player.Value.Mana, player.Value.MaxMana, player.Value.MaxHealth);
         }
 
-        // 队伍成员（原版 vitals 的 member 分支）：生命与蓝直接读成员卡。
+        // 队伍成员：生命与蓝直接读成员卡。
         if (_party?.Get(id) is { } member)
             return (member.Player.Health, member.Player.Mana, member.Player.MaxMana, member.Player.MaxHealth);
 
@@ -13458,16 +13458,16 @@ public partial class WorldScene : Node2D
         return snapshot is null ? null : (snapshot.Health, snapshot.Mana, snapshot.MaxMana, snapshot.MaxHealth);
     }
 
-    // ── 属性求值（原版 world-combat.actorAttribute，整条链）────────────────
+    // ── 属性求值────────────────
 
-    /// <summary>攻击附率六键（原版 <c>attackProcAttribute</c> 的名单）。</summary>
+    /// <summary>攻击附率六键。</summary>
     private static readonly string[] AttackProcKeys =
     [
         "windStrikeChance", "fireSplashChance", "frostStrikeChance",
         "divineStrikeChance", "darknessStrikeChance", "poisonStrikeChance",
     ];
 
-    /// <summary>求值结果不许为负的键（原版 <c>actorAttribute</c> 结尾那份名单）。</summary>
+    /// <summary>求值结果不许为负的键。</summary>
     private static readonly string[] NonNegativeKeys =
     [
         .. AttackProcKeys,
@@ -13482,7 +13482,7 @@ public partial class WorldScene : Node2D
 
     /// <summary>
     /// 一条属性的当前值：容器里的临时修正优先，否则算基础值（面板／敌人战斗档／
-    /// 默认表／装备词条），最后叠被动与增益。原版 <c>actorAttribute</c> 的分支次序照搬。
+    /// 默认表／装备词条），最后叠被动与增益。分支次序照搬。
     /// </summary>
     public int AttributeOf(string id, string key)
     {
@@ -13541,7 +13541,7 @@ public partial class WorldScene : Node2D
         }
         else
         {
-            // 原版 base[key] 取不到就是 0；治疗强度与移速是两个例外，缺省 1000（不缩放）。
+            // [key] 取不到就是 0；治疗强度与移速是两个例外，缺省 1000（不缩放）。
             original = key switch
             {
                 "defense" => panel?.BaseDefense ?? fighter?.Defense ?? 0,
@@ -13557,7 +13557,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 移动速度（原版 <c>world-combat.movementSpeed</c>）：基准速度 × GM 倍率 × <c>moveSpeed</c>
+    /// 移动速度：基准速度 × GM 倍率 × <c>moveSpeed</c>
     /// 属性 × 水格减半，全部乘完只向零截断一次。
     ///
     /// 三处都容易漏：GM 倍率只给被操控者与上阵队员；<c>moveSpeed</c> 属性含装备词条与增益，
@@ -13565,7 +13565,7 @@ public partial class WorldScene : Node2D
     /// </summary>
     private float MovementSpeed(string actorId, float baseSpeed)
     {
-        // GM 倍率整个模块还没迁（报告 P2 第 15 条）；原版这里取 `gmSpeedMultiplier ?? 1`。
+        // GM 倍率整个模块还没迁（报告 P2 第 15 条）；没有配置就按 1 倍速。
         const float gmMultiplier = 1f;
 
         var party = actorId == ControlledId || ActivePartySlots().Contains(actorId);
@@ -13580,7 +13580,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 战斗档里与面板同名的那些键。原版直接对对象下标；这里按名单逐个映射，
+    /// 战斗档里与面板同名的那些键。这里按名单逐个映射，不直接对对象下标取值，
     /// 名单之外的键一律 0——与「面板没有这个字段」同一个结果。
     /// </summary>
     private static int FighterValue(Fighter? fighter, string key) => fighter is null ? 0 : key switch
@@ -13626,7 +13626,7 @@ public partial class WorldScene : Node2D
     private IReadOnlyList<AttributeModifier> PassivesOf(string id) => PartyPassives(id);
 
     /// <summary>
-    /// 队伍成员的常驻修正（原版 <c>partyPassives</c>）：职业被动在前、佣兵团技能在后。
+    /// 队伍成员的常驻修正：职业被动在前、佣兵团技能在后。
     /// 不在队伍里的角色（敌人）没有任何常驻修正，直接给空表。
     /// </summary>
     private IReadOnlyList<AttributeModifier> PartyPassives(string id)
@@ -13641,7 +13641,7 @@ public partial class WorldScene : Node2D
         var health = isPlayer ? _playerHealth : member!.Player.Health;
         if (configuration is null || classId is null || panel is null) return [];
 
-        // 武器看主手物品的类别，护甲看身体那件的类别（原版同样直接从装备读，不看面板）。
+        // 武器看主手物品的类别，护甲看身体那件的类别，直接从装备读，不看面板。
         var equipped = _bag.EquipmentItems(_bag.EquipmentFor(id));
         var weapon = equipped.TryGetValue("main-hand", out var main)
             ? _loader.Items.Items.GetValueOrDefault(main)?.Kind ?? "unarmed"
@@ -13667,7 +13667,7 @@ public partial class WorldScene : Node2D
 
     /// <summary>
     /// 生命／魔力上限：容器会缓存「同一组基础值 + 被动」的结果，到点才重算；
-    /// 重算出的主角上限写回角色卡的战斗期覆盖（原版 <c>setCombatResourceCapacity</c>）。
+    /// 重算出的主角上限写回角色卡的战斗期覆盖。
     /// </summary>
     public int ResourceCapacityOf(string id, string key)
     {
@@ -13690,7 +13690,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 上限的基础值：主角读面板，敌人读名册实例（原版 <c>resourceCapacityInputs</c> 的取法）。
+    /// 上限的基础值：主角读面板，敌人读名册实例。
     /// </summary>
     private (int MaxHealth, int MaxMana) BaseResourceCapacity(string id)
     {
@@ -13708,7 +13708,7 @@ public partial class WorldScene : Node2D
             : (snapshot.MaxHealth, snapshot.MaxMana);
     }
 
-    /// <summary>回血：主角写角色卡，敌人写名册实例（原版 <c>restoreHealth</c> 的两条分支）。</summary>
+    /// <summary>回血：主角写角色卡，敌人写名册实例。</summary>
     public void RestoreHealth(string id, int amount)
     {
         if (amount <= 0) return;
@@ -13734,7 +13734,7 @@ public partial class WorldScene : Node2D
         _mapRoster!.SetEnemyHealth(key, Math.Min(snapshot.MaxHealth, snapshot.Health + amount), enemy.EnemyInfo);
     }
 
-    /// <summary>回蓝：数值夹在 0 与上限之间（原版 <c>setMana</c> 的写法）。</summary>
+    /// <summary>回蓝：数值夹在 0 与上限之间。</summary>
     public void RestoreMana(string id, int amount)
     {
         if (amount <= 0) return;
@@ -13773,7 +13773,7 @@ public partial class WorldScene : Node2D
     public Combatant? FindCombatant(string id)
     {
         if (id == PlayerCombatId) return PlayerCombatant();
-        // 队伍成员（原版 combatant(id)）：零生命的成员不给出去——敌人不能把
+        // 队伍成员：零生命的成员不给出去——敌人不能把
         // 已经倒下的伙伴当目标（治疗选人走 partyBuffSlots，不看这里）。
         if (FindAllyNode(id) is { } ally)
             return _party is not null && _party.Alive(id) ? AllyCombatant(ally) : null;
@@ -13781,14 +13781,14 @@ public partial class WorldScene : Node2D
         return enemy is null || enemy.Dead ? null : EnemyCombatant(enemy);
     }
 
-    /// <summary>按成员 id 找伙伴节点（原版 <c>combatActor(this.allies,id,actor=>actor.id)</c>）。</summary>
+    /// <summary>按成员 id 找伙伴节点。</summary>
     private PartyAllyNode? FindAllyNode(string memberId) =>
         _allies.FirstOrDefault(ally => ally.MemberId == memberId) is { } ally &&
         GodotObject.IsInstanceValid(ally.Node)
             ? ally.Node
             : null;
 
-    /// <summary>原版 <c>candidates()</c>：队伍成员（主角在前）加场上全部敌人。</summary>
+    /// <summary>：队伍成员（主角在前）加场上全部敌人。</summary>
     public IReadOnlyList<Combatant> AllCombatants()
     {
         var list = new List<Combatant> { PlayerCombatant() };
@@ -13799,7 +13799,7 @@ public partial class WorldScene : Node2D
         return list;
     }
 
-    // ── 动作派发要的落点（原版 world-combat 的同名成员）────────────────────
+    // ── 动作派发要的落点────────────────────
 
     /// <summary>战斗内容（敌人、普攻、特效索引）。派发器要按名字查特效片段。</summary>
     public BattleContent BattleContent => _battle ??= _loader.Battle;
@@ -13809,7 +13809,7 @@ public partial class WorldScene : Node2D
 
     /// <summary>
     /// 把一个战斗角色的动画推到动作的第几个逻辑帧。找不到这个片段就保持不动——
-    /// 原版 <c>projectFrame</c> 也是「有就画、没有就算了」。
+    /// 也是「有就画、没有就算了」。
     /// </summary>
     public void PoseCombatFrame(CombatAction action, int index)
     {
@@ -13838,7 +13838,7 @@ public partial class WorldScene : Node2D
         return enemy is { Dead: false } ? enemy : null;
     }
 
-    /// <summary>这个战斗角色是否还算活：主角与队伍成员看生命，敌人看是否已倒下（原版 isActorAlive）。</summary>
+    /// <summary>这个战斗角色是否还算活：主角与队伍成员看生命，敌人看是否已倒下。</summary>
     public bool IsCombatantAlive(string id)
     {
         if (id == PlayerCombatId) return _playerHealth > 0;
@@ -13913,7 +13913,7 @@ public partial class WorldScene : Node2D
             {
                 if (!_flights.TryGetValue(step.Id, out var moving)) break;
 
-                // 定向弹道每步按新角度换片段（原版 renderFlight 的 setEffectClip）：箭矢转向、
+                // 定向弹道每步按新角度换片段：箭矢转向、
                 // 追踪目标时朝向要跟着变。节点自己播完销毁了就直接跳过。
                 if (moving.Directional && moving.Heading != step.Heading)
                 {
@@ -13944,7 +13944,7 @@ public partial class WorldScene : Node2D
     private readonly Dictionary<int, FlightVisual> _flights = [];
 
     /// <summary>
-    /// 在途特效：照原版 <c>renderFlight</c> 取片段——定向弹道用 <c>heading-&lt;角度&gt;</c>，
+    /// 在途特效：照 取片段——定向弹道用 <c>heading-&lt;角度&gt;</c>，
     /// 其余用 <c>default</c>。
     ///
     /// 之前把角度折成四向（south/east/…）再取，可弓箭与魔法弹的素材只有
@@ -13969,7 +13969,7 @@ public partial class WorldScene : Node2D
         return sprite;
     }
 
-    /// <summary>整屏填充（原版 <c>screen</c> 事件）：一层按透明度压上来的颜色。</summary>
+    /// <summary>整屏填充：一层按透明度压上来的颜色。</summary>
     public void FlashScreen(float transparency)
     {
         if (transparency <= 0f) return;
@@ -13981,7 +13981,7 @@ public partial class WorldScene : Node2D
         _fadeTween.TweenProperty(_fade, "modulate:a", 0f, .18f);
     }
 
-    /// <summary>派发通知（原版 <c>notify</c>）：调试与自检观察派发次序用。</summary>
+    /// <summary>派发通知：调试与自检观察派发次序用。</summary>
     public void NotifyCombat(string name, IReadOnlyDictionary<string, object?> data)
     {
         if (!_combatNotices) return;
@@ -13997,7 +13997,7 @@ public partial class WorldScene : Node2D
             position.X + bounds.X, position.Y + bounds.Y, bounds.Width, bounds.Height));
 
     /// <summary>
-    /// 从主人位置找最近的整盒可站点。原版 <c>nearestSummonSpot</c> 也是按八像素栅格搜索；
+    /// 从主人位置找最近的整盒可站点。 也是按八像素栅格搜索；
     /// 这里用同一套网格做环形扩散，找到第一个可站的就返回。
     /// </summary>
     public Vec2? NearestSummonSpot(Vec2 position, CollisionBox bounds, Vec2? preferred = null)
@@ -14017,7 +14017,7 @@ public partial class WorldScene : Node2D
         return null;
     }
 
-    /// <summary>开始一轮召唤（原版 <c>beginSummons</c>）：清掉该主人上一次的召唤物名单。</summary>
+    /// <summary>开始一轮召唤：清掉该主人上一次的召唤物名单。</summary>
     public void BeginSummons(string ownerId) => _summonsByOwner[ownerId] = [];
 
     private readonly Dictionary<string, List<string>> _summonsByOwner = [];
@@ -14025,7 +14025,7 @@ public partial class WorldScene : Node2D
     /// <summary>
     /// 召唤一只生物：按敌人 id 立一个战斗实体，返回它的战斗身份。
     /// 原版把它挂到主人的召唤组里，主人离场时一起撤；这里记在同一张表里。
-    /// <paramref name="stats"/> 是按主人等级派生的属性覆盖（原版 <c>summonOwnerStats</c>）。
+    /// <paramref name="stats"/> 是按主人等级派生的属性覆盖。
     /// </summary>
     public string? SummonCreature(string ownerId, string enemyId, Vec2 position, SummonStats? stats = null)
     {
@@ -14052,7 +14052,7 @@ public partial class WorldScene : Node2D
         return id;
     }
 
-    /// <summary>直接写一名角色的当前魔力（原版 <c>setMana</c> 的分支：吸蓝、传送等都走这里）。</summary>
+    /// <summary>直接写一名角色的当前魔力。</summary>
     public void SetManaAbsolute(string id, int value)
     {
         if (id == PlayerCombatId)
@@ -14074,7 +14074,7 @@ public partial class WorldScene : Node2D
 
     private int _summonSerial;
 
-    // ── 主角的动作控制器（原版 world-combat.createPartyController 的主角那一路）──────
+    // ── 主角的动作控制器──────
 
     /// <summary>主角的战斗控制器；第一次出手时装配，之后常驻。</summary>
     private CombatController? _playerCombat;
@@ -14083,7 +14083,7 @@ public partial class WorldScene : Node2D
     private Inotia4.Rendering.CombatFeedbackView? _feedbackView;
 
     /// <summary>
-    /// 换装外观的合成器（原版 <c>Wardrobe</c>）：按当前装备把人物动作合成成新的外观。
+    /// 换装外观的合成器：按当前装备把人物动作合成成新的外观。
     /// </summary>
     private Inotia4.Rendering.WardrobeOutfits? _outfits;
 
@@ -14096,7 +14096,7 @@ public partial class WorldScene : Node2D
     /// <summary>主角当前这套外观（同一套不重复重建画面）。</summary>
     private Inotia4.Rendering.WardrobeOutfits.Outfit? _playerOutfit;
 
-    /// <summary>恢复／消失／升级表现（原版 <c>CombatOutcomes</c>）；每次进图重建。</summary>
+    /// <summary>恢复／消失／升级表现；每次进图重建。</summary>
     private Inotia4.Rendering.CombatOutcomeView? _outcomes;
 
     /// <summary>派发器的场景落点（画特效、播姿态、找召唤点）。</summary>
@@ -14104,14 +14104,14 @@ public partial class WorldScene : Node2D
 
     private CombatActionDispatcher? _dispatcher;
 
-    /// <summary>剧情演出期间冻结，动作也不推进（原版 <c>runtime.paused</c> 的一个来由）。</summary>
+    /// <summary>剧情演出期间冻结，动作也不推进。</summary>
     public bool StoryPlaying => _storyPlaying;
 
     public string PlayerFacing => _player.Facing;
 
     public Rect MapBounds => _grid.Bounds;
 
-    /// <summary>主角的战斗动作是否还在播（原版 <c>attackState !== 'idle'</c>）。</summary>
+    /// <summary>主角的战斗动作是否还在播。</summary>
     public CombatState PlayerActionState => _playerCombat?.ActionState() ?? CombatState.Idle;
 
     /// <summary>主角的普攻规则；命中反馈按它的 <c>hitEffectStyle</c> 取素材。</summary>
@@ -14129,17 +14129,17 @@ public partial class WorldScene : Node2D
         var port = new PlayerCombatPort(this);
         _playerCombat = new CombatController(PlayerCombatId, _playerAttack, port);
         CombatRuntime.RegisterActor(PlayerCombatId, _playerCombat);
-        // 主角的托管 AI 与手动操控共用同一份控制器（原版 heroAi = PartyController('player', port, combat)）：
+        // 主角的托管 AI 与手动操控共用同一份控制器：
         // 被控时它是主角的手，没被控时逻辑帧上由 Step 托管。
         _heroAi ??= new PartyController(PlayerCombatId, new HeroPartyPort(this), _playerCombat);
     }
 
-    // ── 技能施放（原版 world-combat.attack(key) 与冷却账本）──────────────────
+    // ── 技能施放──────────────────
 
     /// <summary>
     /// 一次技能动作第一次有单元落地（原版在动作帧回调里调 <c>audio.playerSkill</c>）。
     /// 只给主角与伙伴的控制器接线：敌人的技能音效走 <c>MonsterAttack</c>，
-    /// 召唤物的控制器不转发这一条（原版 <c>memberOf(caster)</c> 对召唤物为空）。
+    /// 召唤物的控制器不转发这一条。
     /// </summary>
     public void NoticeSkillSound(SkillPlayback skill) => _audio?.PlayerSkill(skill.Id);
 
@@ -14152,24 +14152,24 @@ public partial class WorldScene : Node2D
     /// <summary>主角当前生命。</summary>
     public int PlayerHealth => _playerHealth;
 
-    /// <summary>主角有没有自己召唤的、还活着的召唤物（原版 <c>activeSummonsOf</c>）。</summary>
+    /// <summary>主角有没有自己召唤的、还活着的召唤物。</summary>
     public bool ActiveSummonsOf(string ownerId) =>
         _summonsByOwner.TryGetValue(ownerId, out var list) &&
         list.Any(id => FindEnemy(id) is { Dead: false });
 
     /// <summary>
-    /// 主角副手是不是真装了盾（原版 <c>hasOffhandShield</c>）：只看副手物品的类别，
+    /// 主角副手是不是真装了盾：只看副手物品的类别，
     /// 没装时退回换装目录的 <c>defaultShield</c>（主角的原始外观本身带盾）。
     /// </summary>
     public bool PlayerHasOffhandShield =>
         WardrobeRules.HasOffhandShield(_loader.Items,
             _bag.EquipmentItems(_bag.EquipmentFor(PlayerCombatId)), _loader.Wardrobe.DefaultShield);
 
-    /// <summary>主角花掉一笔法力；不够就原样拒绝（原版 <c>spendMana</c>）。</summary>
+    /// <summary>主角花掉一笔法力；不够就原样拒绝。</summary>
     public bool SpendPlayerMana(int cost) => _hero is { } hero && hero.SpendMana(cost);
 
     /// <summary>
-    /// 全场的技能冷却账本（原版 <c>session.cooldowns</c> 的 CombatCooldownStore）。
+    /// 全场的技能冷却账本。
     /// 它读会话时钟，所以归会话所有：读档回来这一场技能还该在冷却里。
     /// </summary>
     private CombatCooldownStore _cooldowns => _session.Cooldowns;
@@ -14177,7 +14177,7 @@ public partial class WorldScene : Node2D
     /// <summary>一名角色的技能冷却视图。</summary>
     public IActorCooldownPort CooldownsFor(string id) => _cooldowns.ForActor(id);
 
-    /// <summary>这门技能对主角是否可用（原版 <c>skillSlotAvailable</c>：起手资格 + 冷却）。</summary>
+    /// <summary>这门技能对主角是否可用。</summary>
     public bool SkillSlotAvailable(string skillId)
     {
         if (_playerCombat is null || _skills is null) return false;
@@ -14189,7 +14189,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 主角放一门技能（原版 <c>attack(key)</c> 的技能分支）：要已装配、有动作、够蓝，
+    /// 主角放一门技能：要已装配、有动作、够蓝，
     /// 然后交给控制器起手。返回失败原因；<c>null</c> 表示已受理。
     /// </summary>
     public string? PlayerCastSkill(string skillId)
@@ -14200,14 +14200,14 @@ public partial class WorldScene : Node2D
             ? catalog.SkillForGrowth(skillId, ControlledId != PlayerCombatId) : null;
         if (definition?.Action is null) return "no-skill";
 
-        // 被控者不是主角：走他的技能配置与控制器（原版 combat.attack(key) 同一份入口）。
+        // 被控者不是主角：走他的技能配置与控制器。
         if (ControlledId != PlayerCombatId)
         {
             var ally = _allies.FirstOrDefault(entry => entry.MemberId == ControlledId);
             var member = _party?.Get(ControlledId);
             if (ally is null || member is null) return "unavailable";
             // 伙伴只查「学过没有」——原版的 isEquipped 检查只对主角生效
-            // （原版 <c>world-combat</c> 那个 `controlledId=='player'` 的短路），不是漏写。
+            //，不是漏写。
             var memberLevel = member.Skills.Draft(catalog, member.ClassId).LevelOf(skillId);
             if (memberLevel < 1) return "not-equipped";
             var memberPlayback = new SkillPlayback(skillId, definition.Action, memberLevel);
@@ -14242,18 +14242,18 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 技能命中的接战通知（原版 <c>attackContact</c> 的技能分支）：伤害已由单元执行器结算，
+    /// 技能命中的接战通知：伤害已由单元执行器结算，
     /// 这里只让被打的一方转身——用同一份仇恨账本判定是否还手。
     /// </summary>
     public void NotifySkillContact(AttackContact contact)
     {
-        // 技能命中的接战同样计数（原版 attackContact 在技能分支之前累加）。
+        // 技能命中的接战同样计数。
         CountPartyHit(contact.CasterId, contact.TargetId);
         var target = FindEnemy(contact.TargetId);
         target?.Ai?.OnContact(contact.CasterId, contact.TargetId);
     }
 
-    /// <summary>范围普攻的接触（原版 <c>basicAreaContact</c>）：以自身为中心收集敌人逐个结算。</summary>
+    /// <summary>范围普攻的接触：以自身为中心收集敌人逐个结算。</summary>
     public void SettleAreaContact(BasicAreaContact contact)
     {
         _hits.Run(() =>
@@ -14276,7 +14276,7 @@ public partial class WorldScene : Node2D
         });
     }
 
-    /// <summary>把一段工作包进命中结算作用域（原版 <c>runUnitSequence</c>）。</summary>
+    /// <summary>把一段工作包进命中结算作用域。</summary>
     public void RunInHitResolution(Action work) => _hits.Run(() =>
     {
         work();
@@ -14284,7 +14284,7 @@ public partial class WorldScene : Node2D
     });
 
     /// <summary>
-    /// 一个单元的结果回来一次（原版 <c>showUnitFeedback</c>）：跳过的不画，
+    /// 一个单元的结果回来一次：跳过的不画，
     /// 失败的只有标了 always 才画；特效按 recipient 分给施法者或受击者。
     /// </summary>
     public void ShowUnitFeedback(SkillUnitHit hit, SkillUnitOutcome outcome, SkillEffectCue cue)
@@ -14319,7 +14319,7 @@ public partial class WorldScene : Node2D
         }
     }
 
-    // ── 装备普攻与双持／狂气选择（原版 equipmentAttack／selectBasicAttack）────────
+    // ── 装备普攻与双持／狂气选择────────
 
     /// <summary>
     /// 某个角色当前装备的普攻：按换装配方取这组武器的规则，片段名是写死的四向攻击
@@ -14362,18 +14362,18 @@ public partial class WorldScene : Node2D
         }
     }
 
-    /// <summary>把一份「带四向片段的普攻规则」装成可播的普攻（原版 resolveBasicAttack 的调用口径）。</summary>
+    /// <summary>把一份「带四向片段的普攻规则」装成可播的普攻。</summary>
     private ResolvedBasicAttack ResolveWardrobeAttack(WardrobeAttack attack, string profileId,
         ActorDefinition actor) =>
         BasicAttackRules.Resolve(new Dictionary<string, BasicAttackDefinition> { [profileId] = attack },
             actor, new BasicAttackBinding { ProfileId = profileId, Clips = attack.Clips });
 
-    /// <summary>主角的普攻选择（原版端口里 <c>selectBasicAttack</c> 的 player 分支）。</summary>
+    /// <summary>主角的普攻选择（端口里 selectBasicAttack 的 player 分支）。</summary>
     public BasicAttackSelection SelectPlayerBasicAttack(ResolvedBasicAttack normal) =>
         SelectBasicAttack(PlayerCombatId, _classId, normal);
 
     /// <summary>
-    /// 出手前选普攻（原版 <c>selectBasicAttack(id, actor, normal)</c>）：先判双持——掷中就换副手动作；
+    /// 出手前选普攻：先判双持——掷中就换副手动作；
     /// 再看狂气——掷中就换狂气动作，动画缺失时退成「只等这么多帧」。
     /// 两条概率都不中就用传进来的普通普攻。主角与伙伴共用这一份。
     /// </summary>
@@ -14383,7 +14383,7 @@ public partial class WorldScene : Node2D
         var actor = ActorDefinitionOf(memberId) ?? _player.Definition;
         var equipment = _bag.EquipmentItems(_bag.EquipmentFor(memberId));
         var offhand = equipment.GetValueOrDefault("off-hand");
-        // 副手拿的算不算「一件武器」看物品自己的 dualWield 标记（原版 bag 的
+        // 副手拿的算不算「一件武器」看物品自己的 dualWield 标记（ 的
         // `rule.dualWield`）：双手剑、弓、法杖同样占 main-hand 槽，却不能拿来双持。
         var offhandIsMainHandWeapon = offhand is not null &&
             _loader.Items.Items.GetValueOrDefault(offhand)?.Equipment is { DualWield: true };
@@ -14412,7 +14412,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 换装之后刷新战斗侧（原版 <c>updateEquipment</c>）：狂气动画记忆跟着换、普攻按新装备重算、
+    /// 换装之后刷新战斗侧：狂气动画记忆跟着换、普攻按新装备重算、
     /// 控制器撤掉当前动作再换上新普攻。装备没变时不做任何事。
     /// </summary>
     public void UpdateEquipment()
@@ -14482,7 +14482,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 队员在剧情舞台上的换装外观（原版 <c>showStage</c> 里对每个队员各 prepare 一套）：
+    /// 队员在剧情舞台上的换装外观：
     /// 底稿是这名队员的本体素材，装备与职业取他自己那份。
     /// </summary>
     private Inotia4.Domain.Content.ActorDefinition? StageMemberAppearance(string memberId)
@@ -14494,7 +14494,7 @@ public partial class WorldScene : Node2D
         var baseActor = _loader.World.Actors.GetValueOrDefault(member.Definition.Actor);
         if (baseActor is null) return null;
 
-        // 底稿是本体素材（原版 showStage 传的就是 member.definition.actor）：
+        // 底稿是本体素材：
         // 职业只通过配方里的技能姿态覆盖同名片段，人物片段仍归本体。
         var outfit = _outfits.Prepare(baseActor, _bag.EquipmentItems(_bag.EquipmentFor(memberId)),
             member.ClassId, baseActor.Id, _outfits.ChannelFor($"stage:{memberId}"));
@@ -14502,7 +14502,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 按当前装备合成主角外观（原版 <c>wardrobe.prepare</c> + <c>activate</c>）：
+    /// 按当前装备合成主角外观：
     /// 换装后人物的动作来自合成出来的外观，正剧舞台上的玩家也跟着换。
     /// </summary>
     private void ApplyPlayerOutfit()
@@ -14523,7 +14523,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 开始播一个动作（主角与敌人共用）。原版 <c>playAction</c>：先落朝向，再把动作交给
+    /// 开始播一个动作（主角与敌人共用）。：先落朝向，再把动作交给
     /// <c>runtime.play</c> 按逻辑帧推进；这里同样由运行时排帧，场景只接收回调。
     /// </summary>
     public Action PlayCombatAction(CombatAction action, Action<int> frame, Action complete)
@@ -14580,7 +14580,7 @@ public partial class WorldScene : Node2D
 
         _hits.Run(() =>
         {
-            // 命中的表现反馈（原版 skillFeedback）：震屏、震动与一条音效。
+            // 命中的表现反馈：震屏、震动与一条音效。
             // 音效只给玩家阵营的施法者——与原版口径一致，否则切走后怪物技能会静音。
             void Feedback(FeedbackEvent feedback)
             {
@@ -14588,7 +14588,7 @@ public partial class WorldScene : Node2D
                 if (feedback.Sound is { } sound && PartySideOf(action.Caster.Id)) _audio?.Effect(sound);
             }
 
-            // 派发收尾（原版 runActionDispatch）：破隐在主体之后摘状态并触发反应，音效最后放。
+            // 派发收尾：破隐在主体之后摘状态并触发反应，音效最后放。
             void Dispatch(ActionDispatchDefinition definition, Action work, Action? afterDispatch)
             {
                 _hits.Run(() =>
@@ -14610,7 +14610,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 主角的一次命中：交给普攻接触的完整结算链（原版 <c>attackContact</c>）。
+    /// 主角的一次命中：交给普攻接触的完整结算链。
     /// </summary>
     public void SettlePlayerContact(string targetId, string? hand)
     {
@@ -14632,7 +14632,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 一次普攻接触的完整结算（原版 <c>attackContact</c> 的主体）：
+    /// 一次普攻接触的完整结算：
     /// 基数按普攻的伤害定义与施法者属性算 → 背后渗透 → 物理／魔法各自掷骰 →
     /// 命中反应链 → 提交伤害。魔力宝石掉落在掉落那一轮接。
     /// </summary>
@@ -14643,15 +14643,15 @@ public partial class WorldScene : Node2D
         _hits.Run(() =>
         {
             RecordSummonContact(casterId, targetId);
-            // 连续受击计数在派发之前累加（原版 attackContact）：第 3 次受击当帧就能满足延迟档门槛。
+            // 连续受击计数在派发之前累加：第 3 次受击当帧就能满足延迟档门槛。
             CountPartyHit(casterId, targetId);
-            // 被打到的怪立刻知道（原版 attackContact 里 controller?.onContact）。
+            // 被打到的怪立刻知道。
             if (FindEnemy(targetId) is { } hitEnemy && !hitEnemy.Dead)
             {
                 hitEnemy.Ai?.OnContact(casterId, targetId);
                 hitEnemy.SummonAi?.OnContact(new AttackContact(casterId, targetId, Hand: hand));
             }
-            // 被打到的伙伴也立刻知道（原版 attackContact 的 allies 分支）。
+            // 被打到的伙伴也立刻知道。
             if (_allies.FirstOrDefault(ally => ally.MemberId == targetId) is { } hitAlly)
                 hitAlly.Ai.OnContact(new AttackContact(casterId, targetId, Hand: hand));
 
@@ -14708,7 +14708,7 @@ public partial class WorldScene : Node2D
     /// <summary>派发器给主角派过多少次接触（只给自检看）。</summary>
     private int _playerContacts;
 
-    /// <summary>主角的追近目标（原版 <c>movement.toward</c>：每帧朝它直线走一步）。</summary>
+    /// <summary>主角的追近目标。</summary>
     private Vec2? _combatApproach;
 
     public void ApproachCombatTarget(Vec2 target)
@@ -14748,7 +14748,7 @@ public partial class WorldScene : Node2D
         return null;
     }
 
-    /// <summary>追近：朝目标直线走一步（原版 <c>movement.toward</c>，不寻路）。</summary>
+    /// <summary>追近：朝目标直线走一步。</summary>
     private void FollowCombatApproach(Vec2 target, float seconds)
     {
         var delta = target - _position;
@@ -14782,7 +14782,7 @@ public partial class WorldScene : Node2D
                 Role = CombatThreatRole.Player,
             };
 
-        // 队伍成员（原版 threatActor 的 member 分支）：team party、role member、
+        // 队伍成员：team party、role member、
         // tracksThreat 关——伙伴不记仇恨，敌人按视距与接触选他们。
         var ally = FindAllyNode(id);
         if (ally is not null && _party?.Get(id) is { } member)
@@ -14802,9 +14802,9 @@ public partial class WorldScene : Node2D
         var enemy = FindEnemy(id);
         if (enemy is null) return null;
 
-        // 玩家侧召唤物归到主人一侧（原版 threatActor：friendly → team 'party'、role 'summon'、
+        // 玩家侧召唤物归到主人一侧（：friendly → team 'party'、role 'summon'、
         // tracksThreat 关——召唤物不记仇恨，只按战术观察选敌）。主人的判定按成员表，
-        // 伙伴带出来的召唤物同样算友方（原版 memberOf(summonedBy) 主角与成员都成立）。
+        // 伙伴带出来的召唤物同样算友方。
         var friendly = enemy.SummonedBy is { } owner &&
                        (owner == PlayerCombatId || _party?.Get(owner) is not null);
         return new CombatThreatActor
@@ -14827,7 +14827,7 @@ public partial class WorldScene : Node2D
     {
         var list = new List<CombatThreatActor>();
         if (FindThreatActor(PlayerCombatId) is { } player) list.Add(player);
-        // 伙伴在主角之后（原版 actors: [...activeParty, ...arena] 的次序）。
+        // 伙伴在主角之后。
         foreach (var ally in _allies)
             if (FindThreatActor(ally.MemberId) is { } member) list.Add(member);
         foreach (var enemy in _enemies.ToArray())
@@ -14837,7 +14837,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 一只怪倒下。对应原版 <c>world-combat</c> 的 deferDefeat 分支：
+    /// 一只怪倒下。对应deferDefeat 分支：
     /// 记死亡、任务事实、掉落，最后按击杀者发经验。
     /// <paramref name="killerId"/> 为 <c>null</c> 表示不是玩家打死的（自检代打就是这样）。
     /// </summary>
@@ -14847,7 +14847,7 @@ public partial class WorldScene : Node2D
         _enemies.Remove(enemy);
         _threat?.RemoveActor(enemy.CombatId);
         ForgetFocusedEnemy(enemy.CombatId);
-        // 全场控制器把这只怪从目标与记忆里摘掉（原版 destroyEnemy 的 targetRemoved 广播）。
+        // 全场控制器把这只怪从目标与记忆里摘掉。
         foreach (var other in _enemies)
         {
             other.Ai?.TargetRemoved(enemy.CombatId);
@@ -14858,7 +14858,7 @@ public partial class WorldScene : Node2D
         _audio?.MonsterDeath(enemy.EnemyInfo.Id);
         GD.Print($"[arena] 击倒 {enemy.EnemyInfo.Name}");
 
-        // 原版 session.subscribeDefeats → director.notify('battle', 'defeat:<敌人>')。
+        // .subscribeDefeats → director.notify('battle', 'defeat:<敌人>')。
         // 只有确实存在未播过的对应剧本才记，避免普通怪击杀把这张表越堆越大。
         var defeatKey = $"defeat:{enemy.EnemyInfo.Id}";
         if (_loader.Campaign.EventTable.Triggers.Any(trigger =>
@@ -14866,7 +14866,7 @@ public partial class WorldScene : Node2D
             _pendingDefeats.Add(enemy.EnemyInfo.Id);
 
         // 名册里的怪要记死亡：一次性生成点记永久死亡，其余按 60 秒复活计时
-        // （原版 session.enemyDefeated 的记状态部分；任务事实与奖励仍走下面既有的通路）。
+        //。
         var spawn = enemy.SpawnKey is { Length: > 0 } key ? _mapRoster?.Source(key) : null;
         if (enemy.SpawnKey is { Length: > 0 } spawnKey)
         {
@@ -14878,7 +14878,7 @@ public partial class WorldScene : Node2D
         foreach (var questId in _tracker.ReportDefeat(enemy.EnemyInfo.Id))
             GD.Print($"[quest] {questId} 目标完成，可以回去交付了");
 
-        // 击杀掉落结算（原版 world-combat 的 defeat 分支）：景物怪、普通怪、任务掉落各走各的。
+        // 击杀掉落结算：景物怪、普通怪、任务掉落各走各的。
         SettleDefeatDrops(enemy);
 
         // 经验：只有队伍成员（含其召唤物）打死才算，景物怪不算。数值按原版
@@ -14897,8 +14897,8 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 一次击杀的经验（原版 <c>calculateEnemy(...).experience</c> 与 <c>party.addExperience</c>）。
-    /// 景物怪不发经验；战功判据照抄原版 <c>world-combat</c>：
+    /// 一次击杀的经验。
+    /// 景物怪不发经验；战功判据照抄：
     /// <c>memberOf(casterId) || memberOf(arena[casterId].summonedBy)</c>——
     /// 队伍成员本人，或**它的召唤物**（一层；伙伴不能召唤，实际起作用的是伙伴本人击杀）。
     /// </summary>
@@ -14911,7 +14911,7 @@ public partial class WorldScene : Node2D
         if (Drops.BreakableKindOf(enemy.EnemyInfo.Id) is not null) return;
 
         var heroLevel = _hero?.Level ?? 1;
-        // 等级与精英标记取这个实例自己的（原版 before.level / before.elite），
+        // 等级与精英标记取这个实例自己的，
         // 不是内容里的默认值——档位选怪时同一只怪在不同等级档上经验不同。
         var placed = enemy.SpawnKey is { Length: > 0 } key
             ? _mapRoster?.EnemySnapshot(key, enemy.EnemyInfo, heroLevel)
@@ -14931,7 +14931,7 @@ public partial class WorldScene : Node2D
         var before = _hero?.Level ?? heroLevel;
         _party.AddExperience(reward);
 
-        // 升级表现（原版 defeat 分支里的那一小段）：升了级的上阵成员各播一次，
+        // 升级表现：升了级的上阵成员各播一次，
         // 主角额外刷面板与回满（经验清零、生命魔力回满、面板按新等级重算）。
         foreach (var id in ActivePartySlots())
         {
@@ -14954,7 +14954,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 一次击杀的掉落结算，对照原版的 击败分支：
+    /// 一次击杀的掉落结算：击败分支的槽位次序与权重。
     /// 景物怪按容器等级只掷一次；普通怪按名册存活成员逐个结算（连击落点 0/5/−5），
     /// Boss 首杀走保底，成员保底计数按等级窗口记账；任务掉落共享、每次最多一件。
     /// </summary>
@@ -14973,7 +14973,7 @@ public partial class WorldScene : Node2D
                 modifiers: GroupDropModifiers());
             SpawnLootOnMap(_map.Id, position.X, position.Y, rolled.Rewards);
 
-            // 景物里可能开出一只怪（原版 session.chests.spawnBreakableEnemies）：记进本次访问的
+            // 景物里可能开出一只怪：记进本次访问的
             // 生成记录，再按记录把怪放上地图；同图重建时由记录重建。
             if (rolled.Enemies.Count > 0)
             {
@@ -15025,7 +15025,7 @@ public partial class WorldScene : Node2D
             Drops.RollQuestDrops(_loader.Drops, enemyId, _session.QuestDropRequirements()));
     }
 
-    /// <summary>佣兵团技能的掉率加成（原版 <c>party.groupModifiers()</c> 直接当 modifiers 用）。</summary>
+    /// <summary>佣兵团技能的掉率加成。</summary>
     private Drops.DropModifiers? GroupDropModifiers()
     {
         var group = _party?.GroupModifiers();
@@ -15037,12 +15037,12 @@ public partial class WorldScene : Node2D
             ChestQuality: group.GetValueOrDefault("chest-quality"));
     }
 
-    /// <summary>在当前位置落一批奖励（原版 <c>spawnLoot</c>）。</summary>
+    /// <summary>在当前位置落一批奖励。</summary>
     private void SpawnLoot(float x, float y, IReadOnlyList<Drops.DropReward> rewards) =>
         SpawnLootOnMap(_map.Id, x, y, rewards);
 
     /// <summary>
-    /// 落一批奖励到某张图：非堆叠物品在掉落时就地定数值（原版 <c>bag.prepareDrop</c>），
+    /// 落一批奖励到某张图：非堆叠物品在掉落时就地定数值，
     /// 落点嵌墙或出界就就近挪到可站格。
     /// </summary>
     private void SpawnLootOnMap(string mapId, float x, float y, IReadOnlyList<Drops.DropReward> rewards)
@@ -15085,7 +15085,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 拾取一枚魔力宝石（原版 <c>collectMana</c>）：按收集者的魔力上限给全队回蓝。
+    /// 拾取一枚魔力宝石：按收集者的魔力上限给全队回蓝。
     /// 操控者倒下的那一帧仍可能走到宝石上，所以收集者按「操控者 → 上阵顺序」取第一个活人；
     /// 全灭时返回 <c>false</c>，宝石留在原地。
     /// </summary>
@@ -15117,7 +15117,7 @@ public partial class WorldScene : Node2D
         var result = ManaGems.RecoverManaPickup(pickup, members, collectorId);
         if (result is null) return false;
 
-        // 每个回了蓝的成员各播一次「恢复」表现（原版 collectMana 的 outcomes.recover 循环）。
+        // 每个回了蓝的成员各播一次「恢复」表现。
         foreach (var memberId in result.Effects)
             if (ActorNodeOf(memberId) is { } restored) _outcomes?.Recover(restored);
 
@@ -15186,7 +15186,7 @@ public partial class WorldScene : Node2D
 
     /// <summary>
     /// 拾取只有一张共享背包：谁被操控，谁走到掉落上就捡进同一份背包。
-    /// 每帧查一次；附近 12px 内的落地掉落会被收走（原版 <c>collectGroundLoot</c>）。
+    /// 每帧查一次；附近 12px 内的落地掉落会被收走。
     /// </summary>
     private void CollectGroundLoot()
     {
@@ -15228,8 +15228,8 @@ public partial class WorldScene : Node2D
 
         _lootHudUntilMs = Time.GetTicksMsec() + 5000;
 
-        // 头顶飘字（原版 pickupMessages.enqueue）：金币总飘；物品只飘「非拾取型」的——
-        // 魔力宝石那类拾取型物品走各自的结算，原版同样不给它们飘字。
+        // 头顶飘字：金币总飘；物品只飘「非拾取型」的——
+        // 魔力宝石那类拾取型物品走各自的结算，不给它们飘字。
         var rewards = new List<Drops.DropReward>();
         foreach (var drop in picked)
             if (drop.Reward is Drops.DropReward.MoneyDrop ||
@@ -15340,7 +15340,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 一次命中的画面反馈（原版 <c>world-combat.showHit</c> 的表现部分）。
+    /// 一次命中的画面反馈。
     ///
     /// 「该画什么」由域层的 <see cref="CombatFeedback"/> 判：可见性、数字分组、冲击类型、是否震屏；
     /// 这里只把结果交给 <see cref="CombatFeedbackView"/> 画出来。
@@ -15367,7 +15367,7 @@ public partial class WorldScene : Node2D
                 _displaySettings?.CriticalDecorations ?? true),
             plan);
 
-        // 受击闪白（原版 <c>statusColors.flash</c>）：亮一帧。
+        // 受击闪白：亮一帧。
         if (plan.Flash) target.Visual.FlashStatus();
     }
 
@@ -15507,13 +15507,13 @@ public partial class WorldScene : Node2D
 
     /// <summary>
     /// 把这张图上的角色摆出来。三步照原版：
-    /// ① 静态摆放掷出现判定（<c>rollPlacement</c>），被当前有效剧情摆放顶掉的先剔掉；
+    /// ① 静态摆放掷出现判定，被当前有效剧情摆放顶掉的先剔掉；
     /// ② 加上当前条件成立的剧情摆放（<c>campaign.placements</c>）；
     /// ③ 交给剧情世界投影（<c>storyWorld.projectEntities</c>）——谁在哪、谁被撤下、
-    ///    只活一次访问的过场副本是否过期，全由那份状态说了算。
+    /// 只活一次访问的过场副本是否过期，全由那份状态说了算。
     ///
     /// 读档/回检查点时第 ① ② 步不重掷：存档里的 <c>generatedEntities</c> 就是那一刻的结果
-    /// （原版 <c>scene.restart</c> 传的 <c>generatedEntities</c>），整份原样接收。
+    ///，整份原样接收。
     /// </summary>
     private void SpawnMapActors(Node2D entities)
     {
@@ -15535,10 +15535,10 @@ public partial class WorldScene : Node2D
         {
             foreach (var raw in _map.Entities)
             {
-                // 本图有同一个人物的有效剧情摆放时，静态副本让位（原版 replacesMapEntity）。
+                // 本图有同一个人物的有效剧情摆放时，静态副本让位。
                 if (activeAuthored.Any(placement => ReplacesMapEntity(placement, raw))) continue;
 
-                // 出现判定（原版 generateMapEntities → rollPlacement）：每次进图重掷一次 1..99，
+                // 出现判定：每次进图重掷一次 1..99，
                 // 没出现就不摆；优质宝箱没过第二道关就降级成普通宝箱。
                 var rolled = ChestPlacement.RollPlacement(raw, _random.NextDouble);
                 if (rolled is not null) candidates.Add(rolled);
@@ -15557,13 +15557,13 @@ public partial class WorldScene : Node2D
                 });
             }
 
-            // 泉水按主角等级换成本次能喝到的那一档（原版 generateMapEntities 末尾的 `entity.spring` 分支）。
-            // 掷骰发生在静态与剧情摆放合并之后，与原版同一步。
+            // 泉水按主角等级换成本次能喝到的那一档。
+            // 掷骰发生在静态与剧情摆放合并之后，顺序不能反过来。
             for (var index = 0; index < candidates.Count; index++)
                 candidates[index] = RollSpringActor(candidates[index]);
         }
 
-        // 这次落地的整份摆放就是存档要带走的那份（原版 baseEntities）。
+        // 这次落地的整份摆放就是存档要带走的那份。
         _baseEntities.AddRange(candidates);
 
         // 剧情摆放的定义表给「只存在于剧情里」的物件提供外观与翻转（原版传 campaign.placements）。
@@ -15584,7 +15584,7 @@ public partial class WorldScene : Node2D
         foreach (var entity in projected)
         {
             // 剧情可以给角色换外观（actor-appearance），名字指向的角色才是要画的那个；
-            // 本次访问里喝空的泉水画成水井（原版 scene-visit 的 `springs.empty` 分支）。
+            // 本次访问里喝空的泉水画成水井。
             var appearance = entity.Spring && _session.Springs.IsEmpty(_map.Id, entity.Id)
                 ? _loader.Springs.Empty
                 : _session.StoryWorld.ActorAppearance(entity.Actor);
@@ -15603,7 +15603,7 @@ public partial class WorldScene : Node2D
             actor.TeleportTo(new Vector2(entity.X, entity.Y));
             _spawnedActors++;
 
-            // 开过的一次性宝箱照原版留着节点但不画、不参与交互（原版 visible=false）。
+            // 开过的一次性宝箱照原版留着节点但不画、不参与交互。
             var oneTime = _session.StoryWorld.IsPlaced(entity.Id);
             var npc = new MapNpc(actor, entity.Id, entity.Actor, entity.CharacterId, definition, oneTime,
                 entity.Objective, entity.Hint, entity.Spring);
@@ -15620,7 +15620,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 读档/回检查点时该用的摆放（原版 <c>options.generatedEntities</c>）。
+    /// 读档/回检查点时该用的摆放。
     /// 只有「待恢复的快照就是当前这张图」才算数，否则照常重掷。
     /// </summary>
     private IReadOnlyList<MapEntity>? PendingGeneratedEntities()
@@ -15630,18 +15630,18 @@ public partial class WorldScene : Node2D
         return _map is not null && state.Location.Map == _map.Id ? entities : null;
     }
 
-    /// <summary>剧情摆放当前是否成立：世界没把它撤下，且条件成立（原版 <c>session.visible</c>）。</summary>
+    /// <summary>剧情摆放当前是否成立：世界没把它撤下，且条件成立。</summary>
     private bool IsAuthoredActive(ActorPlacement placement) =>
         _session.StoryWorld.Visible(placement.Id) && _story.Evaluate(placement.Condition);
 
-    /// <summary>剧情摆放是否顶掉同一个人物的静态副本（原版 <c>replacesMapEntity</c>）。</summary>
+    /// <summary>剧情摆放是否顶掉同一个人物的静态副本。</summary>
     private static bool ReplacesMapEntity(ActorPlacement authored, MapEntity entity) =>
         !string.IsNullOrEmpty(authored.CharacterId) && !string.IsNullOrEmpty(entity.CharacterId)
             ? authored.CharacterId == entity.CharacterId
             : authored.Actor == entity.Actor;
 
     /// <summary>
-    /// 这个人物该不该画（原版 里那条 visible 组合判定）：
+    /// 这个人物该不该画：
     /// 剧情可见性、本图在场标记，以及「开过的一次性宝箱不再出现」。
     /// </summary>
     private bool IsEntityVisible(MapEntity entity, ActorDefinition definition, bool oneTime) =>
@@ -15654,18 +15654,18 @@ public partial class WorldScene : Node2D
     // ── NPC 交互 ──────────────────────────────────────────────────────────
 
     /// <summary>
-    /// 挑出身边的交互对象：原版 <c>PLAYER_DoCheckNearNPC</c> 用曼哈顿距离 24 像素，最近的一个胜出；
+    /// 挑出身边的交互对象： 用曼哈顿距离 24 像素，最近的一个胜出；
     /// 有任务槽的 NPC 优先于普通闲话对象（任务目标与交付人可能摆在同一点，
     /// 目标没记满前必须选得中目标）。
     ///
-    /// 距离档照原版 <c>nearInteractive</c> 的两级判定：宝箱只认 24 像素；
+    /// 距离档照两级判定：宝箱只认 24 像素；
     /// 其余对象在 24 像素外还有一道「脚底矩形间隙 ≤ 6 个 8 像素单位」的兜底，
     /// 让路障、栅栏这类大体积机关贴着边缘也够得着。原版这一档的开关是
     /// <c>!!actor.collision</c>——内容里 693 个角色只有 7 个灯柱／出口标记／桥没有碰撞盒，
     /// 它们本来也进不了候选，所以这里恒按「有碰撞盒」处理。
     /// </summary>
     /// <summary>
-    /// 除了任务槽之外，这个物件还有没有别的可交互理由。对应原版「交互候选」那套判定：
+    /// 除了任务槽之外，这个物件还有没有别的可交互理由。对应 「交互候选」那套判定：
     /// 带提示、带交互目标、是宝箱／泉水、是商店摊位、有 NPC 功能（拔剑、旅馆、复活），
     /// 是融合器，或者写了描述（描述就是那句闲聊台词）。任务目标物本身也算——交互即推进。
     ///
@@ -15725,7 +15725,7 @@ public partial class WorldScene : Node2D
             if (!npc.Node.Visible) continue;
             if (npc.ChestKind is not null &&
                 _session.Chests.IsOpened(_map.Id, npc.EntityId, npc.OneTime)) continue;
-            // 喝空的泉水变成水井：没有 NPC 功能，原版同样把它从候选里剔掉。
+            // 喝空的泉水变成水井：没有 NPC 功能，也从候选里剔掉。
             if (npc.Spring && _session.Springs.IsEmpty(_map.Id, npc.EntityId)) continue;
             // 拔走的剑：实体已经不在图上，别再让它占着交互位。
             if (_session.Props.IsConsumed(_map.Id, npc.EntityId)) continue;
@@ -15768,7 +15768,7 @@ public partial class WorldScene : Node2D
             return;
         }
 
-        // 泉水：和宝箱同一条「按攻击键」通路，同样要求正面朝着它（原版 interact() 开头的朝向判定）。
+        // 泉水：和宝箱同一条「按攻击键」通路，同样要求正面朝着它。
         if (npc.Spring)
         {
             var facing = ControlledNode().Facing;
@@ -15779,7 +15779,7 @@ public partial class WorldScene : Node2D
             return;
         }
 
-        // 融合器：任务槽没压过来就开合成页（原版 <c>world-scene</c>，这一支也在商店判定之前）。
+        // 融合器：任务槽没压过来就开合成页。
         // 有任务可接／可交时仍然先走对话，交给下面那条通路的任务分支。
         if (IsFusionMachine(npc.ActorId) && !TakesQuestSlot(npc))
         {
@@ -15811,7 +15811,7 @@ public partial class WorldScene : Node2D
     /// </summary>
     private async Task InteractNpcAsync(MapNpc npc)
     {
-        // 原版 session.interact：进行中任务的 talk／interact 目标按类型各记一次事实。
+        // .interact：进行中任务的 talk／interact 目标按类型各记一次事实。
         // quest-target: 是捕捉换出来的角色，先过「本次进图 + 仍在世界里 + 可见」三道门；
         // 没过就不记账，也不会把目标误推进。
         var readyBefore = _journal.Entries
@@ -15826,7 +15826,7 @@ public partial class WorldScene : Node2D
 
         // NPC 功能表：原版交互按 NPCFUNCBASE 的功能编号分派，和剧情数据无关。
         // 拔剑、旅馆休息、复活同伴都只有这一条入口——只看 world.json 里的名字是点不出反应的。
-        // 任务槽仍然优先（原版 NPCSYSTEM_MakeFunctionList 命中任务槽就直接返回）。
+        // 任务槽仍然优先。
         if (!TakesQuestSlot(npc) && _loader.NpcFunctions.ActionOf(npc.CharacterId) is { } function)
         {
             await RunNpcFunction(npc, function, actor?.Name ?? npc.ActorId);
@@ -15887,7 +15887,7 @@ public partial class WorldScene : Node2D
         }
     }
 
-    // ── NPC 功能（原版 NPCFUNCBASE 分派）────────────────────────────────
+    // ── NPC 功能────────────────────────────────
 
     /// <summary>
     /// 按功能编号跑一次交互。原版在 <c>NPCSYSTEM_MakeFunctionList</c> 排出功能列表后逐条分派；
@@ -15988,7 +15988,7 @@ public partial class WorldScene : Node2D
     // ── 宝箱 ──────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// 开箱，对照原版的 <c>openChest</c>：距离要够得着（矩形间隙档），
+    /// 开箱：距离要够得着（矩形间隙档），
     /// 掉落按地图的宝箱等级掷一次（<c>chestLevel</c> → <c>lootLevel</c> → 1 级），
     /// 保底加成按「宝箱档位」记账，开箱怪随记录一起出场，箱子 600 毫秒淡出后隐藏。
     /// 一次性宝箱（剧情摆放）开过之后跨地图访问都不再出现。
@@ -16017,7 +16017,7 @@ public partial class WorldScene : Node2D
 
         _audio?.Ui("chestOpen");
 
-        // 开过的箱子当场退出交互（原版 disableInteractive + movement.setEnabled(false)）。
+        // 开过的箱子当场退出交互。
         _npcs.Remove(chest);
         _nearNpc = null;
 
@@ -16036,7 +16036,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 进图时给泉水掷档位（原版 <c>generateMapEntities</c> 的 <c>entity.spring</c> 分支）：
+    /// 进图时给泉水掷档位：
     /// 按主角等级在「能喝到的档位」里挑一个，换掉内容里写的那个角色。
     /// </summary>
     private MapEntity RollSpringActor(MapEntity entity)
@@ -16048,7 +16048,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 喝泉水（原版 <c>CHAR_DrinkSpring</c>）：按这一档的效果表随机给一种奖励，显示同一条原版提示，
+    /// 喝泉水：按这一档的效果表随机给一种奖励，显示同一条原版提示，
     /// 再把这口泉水换成水井外观、记进本次地图访问。
     /// </summary>
     private void DrinkSpring(MapNpc spring)
@@ -16104,7 +16104,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 泉水喝过就空了。原版 <c>CHAR_DrinkSpring</c> 的公共尾把泉水对象改写成水井（npc 38）再重算外观：
+    /// 泉水喝过就空了。公共尾把泉水对象改写成水井（npc 38）再重算外观：
     /// 水井用的是没有液体的那张图，而且它没有 NPC 功能，所以再交互不会有效果也不提示。
     /// </summary>
     private void DrainSpringActor(MapNpc spring)
@@ -16116,7 +16116,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 喝泉水给的状态（原版 <c>world-combat.applySpringBuff</c>）：直接建 buff、优先级 0、来源是自己。
+    /// 喝泉水给的状态：直接建 buff、优先级 0、来源是自己。
     /// </summary>
     private bool ApplySpringBuff(string key)
     {
@@ -16126,7 +16126,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 重建本图的名册（原版 <c>new WorldEnemyRoster(session, map, questSpawns, heroLevel, …)</c>）：
+    /// 重建本图的名册：
     /// 档位选择、可破坏物替换、任务关键敌人都在域层算好，这里只把名册里的成员逐个立成战斗实体。
     /// 同图重建时血魔与死亡计时从会话里按生成点 id 取回。
     /// </summary>
@@ -16172,7 +16172,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 让场上敌人与名册对齐（原版 <c>roster.refresh()</c>）：撤掉离场的、补上新来的。
+    /// 让场上敌人与名册对齐：撤掉离场的、补上新来的。
     /// 宝箱开启、景物怪被砸开、任务推进都会让名册多出成员，走这里统一上场。
     /// </summary>
     private void SyncMapEnemies(string? source = null)
@@ -16192,7 +16192,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 剧情按名移除敌人（原版 <c>applyStoryEnemyRemovals</c>）：命令里给地图就只在本图生效，
+    /// 剧情按名移除敌人：命令里给地图就只在本图生效，
     /// <c>all</c> 决定撤一个还是全部同名。撤下的怪记成永久死亡，不发经验、不掉落。
     /// </summary>
     private void ApplyStoryEnemyRemovals()
@@ -16245,7 +16245,7 @@ public partial class WorldScene : Node2D
                 placed.Elite ?? false, placed.Level));
         var home = PlaceOnMap(placed.Key, placed.X, placed.Y);
         enemy.TeleportTo(new Vector2(home.X, home.Y));
-        // 出生点：原版 <c>home()</c> 读名册里的登记坐标，追丢之后回到这里。
+        // 出生点： 读名册里的登记坐标，追丢之后回到这里。
         enemy.Home = home;
         AttachEnemyCombat(enemy);
         if (placed.Health is { } health) enemy.RestoreHealth(health);
@@ -16314,7 +16314,7 @@ public partial class WorldScene : Node2D
     public bool StageActive => _stage.Active;
 
     /// <summary>
-    /// 套用一条剧情世界命令：先改剧情世界状态（原版 <c>storyWorld.apply</c>），
+    /// 套用一条剧情世界命令：先改剧情世界状态，
     /// 再更新当前看得见的那部分。场景只是这份状态的一次投影，换图与读档都会重新投影。
     /// </summary>
     public void ApplyStoryCommand(StoryWorldCommand command)
@@ -16370,7 +16370,7 @@ public partial class WorldScene : Node2D
 
         if (!_stage.Active && entity.Map == _map.Id)
         {
-            // 次序照原版 placeAll：先按内容坐标把人摆上去，被它压住的现有角色（主角）就近让开，
+            // 次序照：先按内容坐标把人摆上去，被它压住的现有角色（主角）就近让开，
             // 最后才修正它自己——主角让位之后，这个位置往往已经成立了。
             var target = new Vec2(entity.X ?? 0f, entity.Y ?? 0f);
             ActorNode node;
@@ -16378,7 +16378,7 @@ public partial class WorldScene : Node2D
             var existing = _npcs.FirstOrDefault(npc => npc.EntityId == entity.Id);
             if (existing is not null)
             {
-                // 同一物件再次登记是覆盖：就地挪过去，不再多摆一个（原版 place 的语义）。
+                // 同一物件再次登记是覆盖：就地挪过去，不再多摆一个。
                 node = existing.Node;
                 node.TeleportTo(new Vector2(target.X, target.Y));
                 if (entity.Facing is { Length: > 0 } facing) node.SetFacing(facing);
@@ -16411,7 +16411,7 @@ public partial class WorldScene : Node2D
                 node = actor;
             }
 
-            // ① 被压住的若是主角，他就近让开（原版 evictionsFor：内容给的位置是权威的）。
+            // ① 被压住的若是主角，他就近让开。
             EvictPlayerFrom(target, definition.Collision, definition.Id);
 
             // ② 自己站不住（压在别的 NPC 或地形上）时就近修正；挪过之后再挤一次主角。
@@ -16516,13 +16516,13 @@ public partial class WorldScene : Node2D
         if (!_grid.CanStandOnTerrain(position.X, position.Y))
             position = FindStandable(_grid, position);
         else
-            // 落点上站着人（地图人物、剧情摆过来的道具）时就近让开——原版 placeAll 把主角列在
+            // 落点上站着人（地图人物、剧情摆过来的道具）时就近让开—— 把主角列在
             // displaceable 里，被权威落位压住的是他。伙伴不参与（它们本就贴着主角站）。
             position = SettleLanding(NavigationShape.Of(_player.Definition.Collision), position,
                 new NavigationIgnore(PlayerCombatId));
 
         _session.Moved(position, facing);
-        // 传送也要写进剧情落点（原版 world-scene 里 `session.movePlayer` 就在这一步）。
+        // 传送也要写进剧情落点。
         _session.MovePlayer(new StoryLocation
         {
             Map = _map.Id,
@@ -16537,7 +16537,7 @@ public partial class WorldScene : Node2D
     // ── 移动 ──────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// 挪某个角色一步（原版 <c>movement.step(visual)</c>）：碰撞按**它自己**的盒子判，
+    /// 挪某个角色一步：碰撞按**它自己**的盒子判，
     /// 位移写回**它自己**的节点。
     ///
     /// 这里必须显式指定给谁走，不能「谁被操控就挪谁」——操控切到伙伴时，主角的托管 AI
@@ -16576,13 +16576,13 @@ public partial class WorldScene : Node2D
     private bool MovePlayer(Vec2 step) => MoveActor(_player, step, asHero: true);
 
     /// <summary>
-    /// 主角的物理步移动（原版 movement-world 的玩家那份）：手动优先，其次战斗接近，
+    /// 主角的物理步移动：手动优先，其次战斗接近，
     /// 再是点击走位，最后是托管 AI 的跟随路径（<see cref="_heroFollow"/>）。
     /// </summary>
     private void StepPlayerMotion(Vec2 axis, float seconds)
     {
         if (!Conditions.CanMove(PlayerCombatId)) return;
-        // 倒下的人没有走位权（原版 movement.setEnabled(visual,false)）：死亡淡出期间节点还在，
+        // 倒下的人没有走位权：死亡淡出期间节点还在，
         // 不挡住的话输入仍会把「尸体」推着走。
         if (_fallen.Contains(PlayerCombatId) || _defeated) return;
         // 演出期间世界冻结：点地寻路、战斗追近、托管跟随一律停手。
@@ -16602,16 +16602,16 @@ public partial class WorldScene : Node2D
             _route = null;
             _combatApproach = null;
             _heroFollow = null;
-            // 摇杆一动就停连打（原版 world-scene 的 autoAttack.release）：
+            // 摇杆一动就停连打：
             // 这一步与下面三道闸无关，出手没落完也照样解除。
             _autoAttack.Release();
 
-            // 原版 world-scene 的三道闸：
+            // -scene 的三道闸：
             // ① 技能动作进行中（含技能的自动接近）整段跳过——技能不被摇杆打断；
             // ② 摇杆一动 cancelAttack＋clearTarget＋Conditions.ClearTemporary
-            //    （普攻出手没落完时都是空操作，hasPendingBasicStrike 保护，连招不断）；
+            // （普攻出手没落完时都是空操作，hasPendingBasicStrike 保护，连招不断）；
             // ③ 动作没回到 idle 之前方向输入不移动（attackState!=='idle' return）——
-            //    挥砍间隙没有待落出手时，推杆可以直接打断剩余动作。
+            // 挥砍间隙没有待落出手时，推杆可以直接打断剩余动作。
             if (CombatRuntime.IsCastingSkill(ControlledId)) return;
             if (!CombatRuntime.HasPendingBasicStrike(ControlledId))
             {
@@ -16634,7 +16634,7 @@ public partial class WorldScene : Node2D
         }
         else if (_combatApproach is { } chase)
         {
-            // 战斗追近（原版 movement.toward）：直线走，不走 A*。
+            // 战斗追近：直线走，不走 A*。
             _route = null;
             FollowCombatApproach(chase, seconds);
         }
@@ -16644,7 +16644,7 @@ public partial class WorldScene : Node2D
         }
         else if (_heroFollow?.Invoke() is { } waypoint)
         {
-            // 托管 AI 的跟随路径（原版 movement.followPath）：走同一条碰撞与落账管线，
+            // 托管 AI 的跟随路径：走同一条碰撞与落账管线，
             // 但挪的是**主角**——操控在伙伴身上时，被控者由 StepControlledMember 负责。
             var toTarget = waypoint - _position;
             var distance = toTarget.Length;
@@ -16677,7 +16677,7 @@ public partial class WorldScene : Node2D
         {
             if (axis.X != 0f || axis.Y != 0f)
             {
-                // 手动推伙伴：与主角同一套闸门（原版 controlled 成员走同一段移动逻辑）——
+                // 手动推伙伴：与主角同一套闸门——
                 // 技能中整段跳过；摇杆一动 cancelAttack＋清目标；动作没回 idle 不移动。
                 var blocked = CombatRuntime.IsCastingSkill(ControlledId);
                 if (!blocked)
@@ -16705,7 +16705,7 @@ public partial class WorldScene : Node2D
             }
             else if (_route is not null)
             {
-                // 点地的寻路目标同样跟着操控者走（原版 movement.route 作用在 controlled 上）。
+                // 点地的寻路目标同样跟着操控者走。
                 FollowRoute(seconds * 1000f, seconds);
             }
             else
@@ -16719,7 +16719,7 @@ public partial class WorldScene : Node2D
 
     private void FollowRoute(float deltaMs, float seconds)
     {
-        // 点击寻路推的是当前操控者（原版 movement.drive(controlled)）。
+        // 点击寻路推的是当前操控者。
         var waypoint = _route!.Next(ControlPosition, deltaMs);
 
         if (_route.State != WalkState.Walking)
@@ -16773,7 +16773,7 @@ public partial class WorldScene : Node2D
 
         foreach (var exit in _map.Exits)
         {
-            // 剧情可以把出口关掉（原版 exitEnabled）：关着的那格踩上去也不走。
+            // 剧情可以把出口关掉：关着的那格踩上去也不走。
             if (_loadingWorld || !_session.StoryWorld.ExitEnabled(_map.Id, exit)) continue;
             if (!OverlapsFoot(ControlPosition, exit)) continue;
 
@@ -16871,7 +16871,7 @@ public partial class WorldScene : Node2D
             .Settings(_controlSettings);
         layer.AddChild(_stick);
 
-        // 操作区 HUD：普攻大钮、六格快捷位、换组钮（原版 ActionControls）。
+        // 操作区 HUD：普攻大钮、六格快捷位、换组钮。
         _actionControls = new ActionControls { Name = "ActionControls" }
             .Skin(_loader.ControlSkin)
             .TextureOf(path => _heroLease.Texture(path))
@@ -16895,7 +16895,7 @@ public partial class WorldScene : Node2D
             .Preferences(_controlLayout);
         layer.AddChild(_actionControls);
 
-        // 状态 HUD（原版 statusHud）：左上大面板读当前操控者，队友面板点击切换操控。
+        // 状态 HUD：左上大面板读当前操控者，队友面板点击切换操控。
         _statusHud = new StatusHud { Name = "StatusHud" }
             .Skin(_loader.StatusHud, path => _heroLease.Texture(path))
             .Data(
@@ -16905,21 +16905,21 @@ public partial class WorldScene : Node2D
                 {
                     if (CanControl()) SwitchControl(id);
                 },
-                // 状态图标（原版 buffIcons）：大面板只收增益，队友面板收全部有图的条目。
+                // 状态图标：大面板只收增益，队友面板收全部有图的条目。
                 id => Conditions.Snapshot(id),
                 () => ControlledId,
                 () => _session.CombatTick,
-                // 点主角面板：锁定当前选中目标，没有就回到跟随被控者（原版 focusSelected）。
+                // 点主角面板：锁定当前选中目标，没有就回到跟随被控者。
                 // 手机上这条改成「长按」：短按留给菜单入口（见下一个参数）。
                 () => { if (CanControl()) FocusSelected(); },
-                // 大面板头像跟着操控者换（原版 portraitFor(controlled)）。
+                // 大面板头像跟着操控者换。
                 () => HudPortraitFor(ControlledId),
                 // 短按头像：开人物页。手机没有键盘，[C][I][K][Q] 在触屏上按不到，
                 // 这是唯一能打开菜单的地方；人物页顶部的六个页签再切到背包／技能／队伍／任务／系统。
                 () => { if (CanControl()) ToggleStatus(); });
         layer.AddChild(_statusHud);
 
-        // 即时提示（原版 INSTANTMSG_Draw）：水平居中、纵向三成屏高，24 号字，
+        // 即时提示：水平居中、纵向三成屏高，24 号字，
         // 最后四帧按 75／50／25 台阶淡出。锚点放在左上角，落点每帧按视口算。
         _hudNotice = new Label
         {
@@ -16952,7 +16952,7 @@ public partial class WorldScene : Node2D
     {
         var layer = _hudLayer ?? throw new InvalidOperationException("界面层还没建");
 
-        // 顶部中间的地名／对象名条（原版 name-banner）：压在 HUD 文字之上、菜单遮罩之下，
+        // 顶部中间的地名／对象名条：压在 HUD 文字之上、菜单遮罩之下，
         // 所以排在 _fade 与 _menuBackdrop 之前。地图名在 LoadMap 里灌进去。
         _nameBanner = new Inotia4.Ui.NameBanner();
         layer.AddChild(_nameBanner);
@@ -16967,7 +16967,7 @@ public partial class WorldScene : Node2D
         _fade.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         layer.AddChild(_fade);
 
-        // 菜单遮罩：原版 story-ui 打开时压一层全屏黑 0.65（backdrop，depth 99），
+        // 菜单遮罩：-ui 打开时压一层全屏黑 0.65（backdrop，depth 99），
         // 世界与状态栏随之变暗。少了这层，右上角的关闭钮会叠在亮着的角色头像上。
         // 放在加载页之前：对话框、弹窗、跳过钮都在它上面，菜单打开时不受影响。
         _menuBackdrop = new ColorRect
@@ -17064,11 +17064,11 @@ public partial class WorldScene : Node2D
         var menuCloseHit = PanelGfx.Hit(MenuCloseX, MenuCloseY, 51f, 51f, CloseOpenMenuPage, _menuClose);
         PanelGfx.Image(path => _heroLease.Texture(path), CloseAsset, 0f, 0f, 51f, 51f, menuCloseHit);
 
-        // 系统页与存读档：原版 story-ui 的 system／save／load 三页共用这一组弹层。
+        // 系统页与存读档：-ui 的 system／save／load 三页共用这一组弹层。
         _systemPanel = new SystemPanel { Name = "System" };
         layer.AddChild(_systemPanel);
 
-        // 键位编辑器：盖在菜单之上的一层预览（原版 ControlLayoutEditor，深度高于菜单）。
+        // 键位编辑器：盖在菜单之上的一层预览。
         _layoutEditor = new ControlLayoutEditor { Name = "ControlLayoutEditor" }
             .Skin(_loader.ControlSkin)
             .TextureOf(path => _heroLease.Texture(path))
@@ -17083,7 +17083,7 @@ public partial class WorldScene : Node2D
         _story = new StoryDirector(_loader.Campaign, _journal, _bag, _session, new SceneWorldCommands(this),
             id => _session.StoryWorld.Encounter(id) is not null)
         {
-            // 节点级检查点（原版 story-director 的 commit → world.checkpoint）：
+            // 节点级检查点：
             // 每演完一个节点就把「死亡回退点」推到那里，剧情里挂掉不用退回进图那一刻。
             NodeCommitted = CheckpointStoryWorld,
         };
@@ -17132,7 +17132,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 方向输入的唯一来源是摇杆（原版 <c>const axis = this.stick?.axis</c>）：
+    /// 方向输入的唯一来源是摇杆：
     /// 键盘 WASD／方向键在 <see cref="VirtualStick"/> 里换成同一份轴，不在这里各读一遍。
     /// </summary>
     private Vec2 CombineAxes()
@@ -17179,7 +17179,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 开场黑幕（原版 <c>story-presenter.begin</c> 的 <c>initialCurtain</c>）：
+    /// 开场黑幕：
     /// 剧本入口节点的第一个 <c>stage</c> 落在别的图上时，先把整屏压黑，
     /// 让地图重建、演员铺位都发生在黑幕后面；之后剧本自己的 <c>fade</c> 接管（黑幕会被它覆盖）。
     /// 同图演出不压——那本来就是「就地开始演」，压黑反而多一次闪。
@@ -17230,7 +17230,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 遭遇战打完，接着演结果分支（原版 <c>storyRuntime.encounterResult</c> 恢复 waitEncounter 的运行）。
+    /// 遭遇战打完，接着演结果分支。
     /// 导演已经进了结果节点，这里只把「从当前节点往下演」再跑一遍。
     /// </summary>
     private async void ContinueStory()
@@ -17251,11 +17251,11 @@ public partial class WorldScene : Node2D
     /// <summary>
     /// 从导演当前所在的节点往下演到「剧本结束」或「停在遭遇战」。
     ///
-    /// 停在 <c>waitEncounter</c> 时**不**记事件完成：原版那一段的运行状态是 waiting，
+    /// 停在 <c>waitEncounter</c> 时**不**记事件完成：那一段的运行状态是 waiting，
     /// 结果回来后续播，最后才在 <c>end</c> 上落账。
     /// </summary>
     /// <summary>
-    /// 跳过钮能不能露面。逐项对应原版 <c>showSkip</c> 的条件：演出中、就绪、未挂起、
+    /// 跳过钮能不能露面。逐项对应条件：演出中、就绪、未挂起、
     /// 没有立绘／遮罩、不在加载、没战败、没有选项面板、没有任务弹窗、导演允许跳过。
     /// Godot 版没有立绘与遮罩层，其余照搬；自动演出本来就不等按键，也不出这个钮。
     /// </summary>
@@ -17265,7 +17265,7 @@ public partial class WorldScene : Node2D
 
     /// <summary>
     /// 按下跳过：当前这句立刻翻过去，正在等的计时／走位松开。后续台词由
-    /// <see cref="StoryDirector.Skipping"/> 直接略过（原版 <c>skip()</c> 的
+    /// <see cref="StoryDirector.Skipping"/> 直接略过（
     /// <c>ui.skipDialogue()</c> 与 <c>skipRequest.abort()</c>）。
     /// </summary>
     private void OnStorySkipped()
@@ -17275,7 +17275,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 演出接管时挂起队伍动作（原版 <c>world-combat.suspendPartyActions</c>）：
+    /// 演出接管时挂起队伍动作：
     /// 取消伙伴的战斗控制器、清掉临时状态、停住移动。剧情会自己摆这些人，
     /// 留着上一条追敌路径或半截出手，收尾时他们会从剧本摆好的位置上被拽走。
     ///
@@ -17300,18 +17300,18 @@ public partial class WorldScene : Node2D
         _storyPlaying = true;
         _dialogue.AutoAdvance = _autoStory;
 
-        // 队伍动作挂起：演出期间这些人由剧本摆，不能带着旧路径进来（原版 suspendPartyActions）。
+        // 队伍动作挂起：演出期间这些人由剧本摆，不能带着旧路径进来。
         SuspendPartyActions();
 
         // 本段演出的跳过通道。跳过只松开当前这一句与正在进行的等待，
-        // 剧本照常往下演；取消整段播放是另一条路径（原版 signal/skipSignal 之分）。
+        // 剧本照常往下演；取消整段播放是另一条路径。
         _story.Skipped += OnStorySkipped;
         _storySkip?.Dispose();
         _storySkip = new CancellationTokenSource();
 
-        // 进剧情：先记下正式世界的音轨，再把两条循环轨停掉（原版 audio.enterStory）。
+        // 进剧情：先记下正式世界的音轨，再把两条循环轨停掉。
         // 剧情自己按剧本点音乐与音效；收尾时把这一份恢复回去
-        // （原版 story-presenter 的 snapshot.audio 就是干这个的）。
+        //。
         _storyAudioBaseline ??= _audio?.CaptureStoryAudio();
         _audio?.EnterStory();
 
@@ -17359,7 +17359,7 @@ public partial class WorldScene : Node2D
             {
                 var plan = step.Encounter!;
 
-                // 无头与自动演出没有战斗输入，按原版 headless-story 的做法直接判胜；
+                // 无头与自动演出没有战斗输入，按-story 的做法直接判胜；
                 // 没有刷怪点的遭遇也没有可打的东西，同样按胜利走（否则永远凑不齐清场条件）。
                 // 判胜会写 encounter-result，名册随即撤下这场遭遇的怪。
                 if (!_suppressEncounterAutoWin &&
@@ -17426,9 +17426,9 @@ public partial class WorldScene : Node2D
         // 玩家在剧情之后挂掉不该退回演出开始前。
         CheckpointStoryWorld();
         // 剧情把操作权交回来时，把被剧情障碍或战斗留在原地的佣兵、召唤物收拢到主角身边
-        // （原版 main 的 settle → settleStoryPlayback）。
+        //。
         SettleFriendlyUnitsAroundHero();
-        // 剧本收尾：把正式世界的音轨恢复回去（原版 story-presenter 的 baseline.audio）。
+        // 剧本收尾：把正式世界的音轨恢复回去。
         RestoreStoryAudioBaseline();
         _autoSaver.Request(AutoSaveReason.StoryEvent, (long)Time.GetTicksMsec());
 
@@ -17508,7 +17508,7 @@ public partial class WorldScene : Node2D
         var newer = peek is not null && peek.Session.GameTimeMs >= _nodeCheckStartTime;
 
         // 运行表随档：整份会话走一遍 JSON 再灌回来，序号与已完成名单都要跟着回来
-        // （原版 runtime.runs 就是这样往返的；不接这条线，读档后实例序号会从 1 重发）。
+        //。
         var runsBefore = _story.CaptureRuns();
         var json = JsonSerializer.Serialize(_session.CaptureState(), SaveGameStore.JsonOptions);
         var reloaded = JsonSerializer.Deserialize<SessionState>(json, SaveGameStore.JsonOptions)!;
@@ -17565,7 +17565,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 无头验证整组落位（原版 <c>evictionsFor</c>／<c>canSettleAll</c>）：
+    /// 无头验证整组落位：
     /// ① 剧情把人摆到主角脚下时，那个位置成立、主角被挤到旁边；
     /// ② 内容给的坐标本身站不住（地图外）时就近修正，人不会嵌在墙里；
     /// ③ 舞台上的两名演员被摆到同一点时，后摆的那位让开。
@@ -17684,7 +17684,7 @@ public partial class WorldScene : Node2D
     private static bool Overlaps(Vec2 a, Vec2 b, CollisionBox box) => OverlapsBoxes(a, box, b, box);
 
     /// <summary>
-    /// 无头验证状态图标（原版 <c>buffIcons</c>）：只画皮肤表里有图的条目、大面板只收增益、
+    /// 无头验证状态图标：只画皮肤表里有图的条目、大面板只收增益、
     /// 第一枚骑在面板左缘、之后每枚往左一个间距，条件清掉后全部收起。
     /// 跑法：<c>--map shadow-camp --buffcheck</c>。
     /// </summary>
@@ -17750,7 +17750,7 @@ public partial class WorldScene : Node2D
         GD.Print($"[buffcheck] 两个增益 + 一个状态：大面板 {visible} 枚（应为 2）");
         if (visible != 2) problems.Add($"状态不该画到大面板上（可见 {visible} 枚）");
 
-        // ④ 队友面板口径不同：状态也画（原版 paintIcons 不过滤 kind）。
+        // ④ 队友面板口径不同：状态也画。
         var memberProblem = string.Empty;
         var definitionId = _loader.Companions.Definitions
             .FirstOrDefault(pair => pair.Value.SourceOrDefault == "story").Key;
@@ -17814,7 +17814,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 无头验证演出镜头与开场黑幕（原版 <c>cameraDuration</c> 与 <c>initialCurtain</c>）：
+    /// 无头验证演出镜头与开场黑幕：
     /// ① 远处的镜头点是匀速滚过去的——时长按距离算，途中位置落在两端之间；
     /// ② <c>motion: "cut"</c> 立刻到位，不留滚动；
     /// ③ 跨图剧本开场压黑幕（盖住地图重建），同图剧本不压，收尾能把黑幕撤掉。
@@ -17882,7 +17882,7 @@ public partial class WorldScene : Node2D
 
     /// <summary>
     /// 无头验证对白立绘：取图路径的三种情况（行内 portrait／行内 null／回退人物定义），
-    /// 以及摆位的左右两侧与底边（原版 606、高 516、主人左对齐、其他人右对齐）。
+    /// 以及摆位的左右两侧与底边。
     /// </summary>
     private async void BeginPortraitCheck()
     {
@@ -17950,7 +17950,7 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 这一句该画哪张立绘（原版 <c>ui.drawPortrait</c>）：行里**写了** <c>portrait</c> 就用它
+    /// 这一句该画哪张立绘：行里**写了** <c>portrait</c> 就用它
     /// （写成 <c>null</c> 表示这一句故意不要立绘），没写这个字段才回退到人物定义里的
     /// <c>portrait</c> 键，最后到界面资源表里查路径。查不到就是没有立绘。
     /// </summary>
@@ -17985,7 +17985,7 @@ public partial class WorldScene : Node2D
         switch (StoryType.Of(item))
         {
             case "dialogue":
-                // 原版 dialogue()：跳过期间这一句整句不显示、也不等按键。
+                // ()：跳过期间这一句整句不显示、也不等按键。
                 if (_story.Skipping) return;
                 var speakerActor = StoryType.Text(item, "actor");
                 await _dialogue.ShowAsync(
@@ -18027,13 +18027,13 @@ public partial class WorldScene : Node2D
                     foreach (var option in list.EnumerateArray())
                         options.Add((StoryType.Text(option, "label"), StoryType.Text(option, "value")));
 
-                // 选项一露面，跳过就解除（原版 choice() 里 skipping=false）：跳过停在选项处，
+                // 选项一露面，跳过就解除：跳过停在选项处，
                 // 选完之后的台词照常逐句显示。面板开着期间按钮不出现。
                 _story.BeginChoice();
                 string picked;
                 try
                 {
-                    // 原版 choice(action.prompt, action.options, action.description)：
+                    // (action.prompt, action.options, action.description)：
                     // 第三项是选项上方那段说明，内容里没写就为空、面板不占这一块。
                     picked = await _choice.AskAsync(StoryType.Text(item, "prompt"), options,
                         StoryType.Text(item, "description"));
@@ -18081,7 +18081,7 @@ public partial class WorldScene : Node2D
 
             case "camera":
                 _stage.Focus(item);
-                // 原版 cut 是 centerOn（立刻到位），pan 才按距离滚过去；滚动期间剧本等它走完。
+                // 是 centerOn（立刻到位），pan 才按距离滚过去；滚动期间剧本等它走完。
                 if (StoryType.Text(item, "motion") == "cut") SnapCamera();
                 else await WaitCameraAsync(PanCamera());
                 return;
@@ -18104,11 +18104,11 @@ public partial class WorldScene : Node2D
                     return;
                 }
 
-                // 任务弹窗等玩家确认（原版 confirming）：这期间跳过按钮不出现。
+                // 任务弹窗等玩家确认：这期间跳过按钮不出现。
                 _story.BeginConfirm();
                 try
                 {
-                    // 原版 story-director 只给完成弹窗带回执（`kind==='complete'` 时查会话的
+                    // -director 只给完成弹窗带回执（`kind==='complete'` 时查会话的
                     // 奖励账，取该任务最近一轮）；接取弹窗没有回执，正文就是任务描述。
                     // 原版在完成弹窗取不到回执时直接抛错「任务尚未结算」——这里只记一条警告：
                     // 内容写错不该把整段演出打断，弹窗照常出，只是没有奖励行。
@@ -18157,7 +18157,7 @@ public partial class WorldScene : Node2D
                 return;
             }
 
-            // 地图效果开关（原版 0x32／0x33 写 MAP_nBaseEffect）：按 BT.601 亮度重新着色。
+            // 地图效果开关：按 BT.601 亮度重新着色。
             case "map-effect":
                 _stage.SetMapEffect(StoryType.Bool(item, "enabled"));
                 return;
@@ -18172,7 +18172,7 @@ public partial class WorldScene : Node2D
                 _stage.LocationEffect(item);
                 return;
 
-            // 世界物件：把物件按内嵌的 world 命令摆上舞台。对应原版 world-object 分支
+            // 世界物件：把物件按内嵌的 world 命令摆上舞台。对应 world-object 分支
             // （它就是把 command 当成一条 world:place 执行，然后由舞台投影出来）。
             case "world-object":
             {
@@ -18191,7 +18191,7 @@ public partial class WorldScene : Node2D
             }
 
             case "refresh-appearance":
-                // 外观刷新（原版 refresh-appearance）：换过素材的演员按当前外观重建，
+                // 外观刷新：换过素材的演员按当前外观重建，
                 // 位置与朝向保留。
                 _stage.RefreshAppearance();
                 return;
@@ -18229,7 +18229,7 @@ public partial class WorldScene : Node2D
         _fadeTween.TweenProperty(_fade, "modulate:a", opacity, duration);
 
         // 用可跳过计时等这段时间，不挂补间的 finished：上一条补间被 Kill 掉时不会发信号，
-        // 挂着等会把整段剧本卡死。补间只负责画面，节奏由计时保证（原版 fade 也是可跳过的等待）。
+        // 挂着等会把整段剧本卡死。补间只负责画面，节奏由计时保证。
         await StoryClock.WaitAsync(this, duration, _storySkip?.Token ?? default);
     }
 
@@ -18241,7 +18241,7 @@ public partial class WorldScene : Node2D
     {
         // mapFromWorld：舞台用的就是「玩家当前所在的那张图」，`map` 字段在这种情况下只是
         // 原版导出的占位（event-9 写着 shadow-camp 但玩家其实在 shadow-hall）。
-        // 原版 story-presenter：`declaration.mapFromWorld ? current?.map ?? world.map.id : declaration.map`。
+        // -presenter：`declaration.mapFromWorld ? current?.map ?? world.map.id : declaration.map`。
         // 不认这个标记，剧情会把玩家从礼堂拽到营地的舞台上、收尾再提交过去——于是回不来。
         var declared = StoryType.Text(item, "map");
         var mapId = StoryType.Bool(item, "mapFromWorld") && _map is not null ? _map.Id : declared;
@@ -18252,23 +18252,23 @@ public partial class WorldScene : Node2D
             _stage.ShowStageMap(mapId, new Vec2(x, y), StoryType.Text(item, "facing", "south"));
         }
 
-        // 剧本的 mapFromStage 先问舞台（原版 run.stage?.map）：序幕的遭遇战都发生在
+        // 剧本的 mapFromStage 先问舞台：序幕的遭遇战都发生在
         // 舞台上，而正式世界还停在上一张图。
         if (mapId.Length > 0) _story.StageMap = mapId;
 
         // 收尾提交要用这两个字段：`retainPlayerPosition` 决定要不要写 travel，
-        // `cast` 决定哪些归队的 NPC 要撤掉同图地图副本（原版 story-commit）。
+        // `cast` 决定哪些归队的 NPC 要撤掉同图地图副本。
         _stage.RetainPlayerPosition = StoryType.Bool(item, "retainPlayerPosition");
         _stage.SetCast(item);
 
-        // 原版 setWorldCovered(true)：舞台画出来后正式世界被盖住。
+        // (true)：舞台画出来后正式世界被盖住。
         // 玩家由舞台里的演出演员顶替，收尾时才按最终位置提交回来。
         HideWorld();
         UpdateCameraLimits();
     }
 
     /// <summary>
-    /// 剧本收尾（原版 <c>story-commit</c>）：把舞台演出的最终姿态提交回正式世界。
+    /// 剧本收尾：把舞台演出的最终姿态提交回正式世界。
     ///
     /// 四件事按原版顺序做：隐式落位、同图最后一次落位投影、撤旧身份与队伍成员的地图副本、
     /// 补 travel 与事件旗标。只执行收尾阶段才产生的那部分命令——节点命令在演出期间已经执行过，
@@ -18348,7 +18348,7 @@ public partial class WorldScene : Node2D
     {
         _mapRoot.Visible = false;
         _player.Visible = false;
-        // 恢复／消失／升级表现也跟着藏（原版 setPerformanceActive 的 outcomes.setVisible）。
+        // 恢复／消失／升级表现也跟着藏。
         _outcomes?.SetVisible(false);
     }
 
@@ -18392,7 +18392,7 @@ public partial class WorldScene : Node2D
 
             if (trigger.Source is "region" or "near")
             {
-                // 原版 occupiedRegions：人不在区域／身边的那一帧放下占用；
+                // ：人不在区域／身边的那一帧放下占用；
                 // repeat 事件「走开再回来还能重开」正是靠这个释放时机。
                 if (!place)
                 {
@@ -18468,7 +18468,7 @@ public partial class WorldScene : Node2D
 
     /// <summary>
     /// 收尾后处理演出期间攒下的候选：按**现在**的世界状态重判一遍再起演。
-    /// 玩家已经走开、条件已经变回去的，直接作废（原版 <c>validOccurrence</c> 为假时 break 的等价）。
+    /// 玩家已经走开、条件已经变回去的，直接作废。
     /// 返回是否起了新的一段——一次只起一段，剩下的留给下一帧。
     /// </summary>
     private bool DrainDeferredTriggers()
@@ -18523,7 +18523,7 @@ public partial class WorldScene : Node2D
 
             case "near":
             {
-                // 原版 PLAYER_DoCheckNearNPC：走到那个角色身边就起演。判定对象是**角色本身**
+                // ：走到那个角色身边就起演。判定对象是**角色本身**
                 // （跟着它现在站哪儿），不是事件表里记的摆放坐标——剧情会把同一个角色搬到别处。
                 // 相邻口径与交互候选同一套：脚底曼哈顿 24 像素，撞不开的大件再用矩形间隙兜底。
                 foreach (var npc in _npcs)
@@ -18604,7 +18604,7 @@ public partial class WorldScene : Node2D
 
 /// <summary>
 /// 把剧本的 world 命令落到场景上：先写剧情世界状态，再更新看得见的那部分。
-/// 对应原版 <c>StoryWorldPort.prepare</c>：舞台开着就落舞台，没开才落正式世界。
+/// 对应：舞台开着就落舞台，没开才落正式世界。
 /// </summary>
 public sealed class SceneWorldCommands(Inotia4.Scenes.WorldScene scene) : IWorldCommandSink
 {

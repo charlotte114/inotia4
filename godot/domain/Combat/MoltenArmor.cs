@@ -6,7 +6,7 @@ using Inotia4.Domain.World;
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 魔焰装甲的反射与溅射（原版，整文件）。
+/// 魔焰装甲：挨打时按比例把伤害反射回去，还有机会向周围溅射反射量的一半。
 /// </summary>
 public static class MoltenArmor
 {
@@ -22,7 +22,9 @@ public static class MoltenArmor
     }
 
     /// <summary>
-    /// 掷一次溅射：零阈值照样消耗原版的 1..999 骰；零伤害也可能成功（溅出 0 点）。
+    /// 掷一次溅射：先掷 1..999 的骰，小于阈值才溅出反射量的一半。
+    /// 阈值为 0 时骰子照样掷（随机序列照样往前走），只是永远不中；
+    /// 反射本身是 0 时仍可能判定成功，溅出去的是 0 点。
     /// </summary>
     public static int? RollSplash(int reflection, int chanceThreshold, Func<double> random) =>
         1 + (int)Math.Floor(random() * 999) < chanceThreshold ? (int)Math.Truncate(reflection / 2.0) : null;

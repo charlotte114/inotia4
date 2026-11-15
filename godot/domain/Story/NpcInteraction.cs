@@ -5,9 +5,9 @@ using Inotia4.Domain.Character;
 namespace Inotia4.Domain.Story;
 
 /// <summary>
-/// NPC 交互的任务槽与结算，对应原版 <c>session.npcQuestSlot</c> + <c>director.talk/settle</c>。
+/// NPC 交互的任务槽与结算。
 ///
-/// 原版 NPC 交互只执行任务槽 0（<c>NPCSYSTEM_MakeFunctionList</c> 命中即返回）：
+/// 一次对话只执行任务槽 0（交互入口命中即返回）：
 /// 待交付独占 → 主线可接 → 第一条可接支线 → 进行中。不提供任务选择列表。
 /// </summary>
 public static class NpcInteraction
@@ -67,7 +67,7 @@ public static class NpcInteraction
 
     /// <summary>
     /// 交互一次会发生什么。视图层照着执行：有脚本就演脚本，没脚本才用弹窗兜底
-    /// （原版注释说得明白：有交付脚本时由脚本里的 quest-popup 负责提示，避免同一个窗弹两次）。
+    /// （有交付脚本时由脚本里的任务弹窗负责提示，避免同一个窗弹两次）。
     /// </summary>
     public static InteractionPlan Interact(
         CampaignContent campaign, QuestJournal journal, string actor, string? characterId,
@@ -90,7 +90,7 @@ public static class NpcInteraction
 
     /// <summary>
     /// 交付结算：收走 <c>handoverItems</c>（不足时返回 <c>null</c>，不结算），
-    /// 发放经验/金钱/物品并给出回执。与任务簿的 <c>settle</c> 同一笔账——
+    /// 发放经验/金钱/物品并给出回执。与任务簿的结算同一笔账——
     /// 物品、经验、金币都由任务簿的计划落地，这里只把回执取出来给界面。
     /// </summary>
     public static RewardReceipt? Settle(CampaignContent campaign, QuestJournal journal, string questId)

@@ -7,6 +7,7 @@ namespace Inotia4.Domain.Story;
 /// <summary>
 /// 剧情事件触发器。<c>campaign.json</c> 的 <c>events</c> 一共 593 条，决定「什么时候开演哪段剧本」：
 /// <list type="bullet">
+/// <item><c>start</c>：开局那段（1 条）；</item>
 /// <item><c>region</c>：走到某张图的矩形区域里（178 条，是最主要的触发方式）；</item>
 /// <item><c>quest</c>：任务到了某个状态（192 条），在任何地方都会触发；</item>
 /// <item><c>near</c>：靠近某个世界物件（92 条）；</item>
@@ -28,7 +29,7 @@ public sealed class StoryEventTable
         }
     }
 
-    /// <summary>按内容顺序排列的触发器。原版按序检查，先到先触发。</summary>
+    /// <summary>按内容顺序排列的触发器：检查时按这个顺序走，先满足先触发。</summary>
     public IReadOnlyList<StoryEventTrigger> Triggers => _triggers;
 
     private static StoryEventTrigger? Parse(JsonElement element)
@@ -119,19 +120,19 @@ public sealed class StoryEventTrigger
     public Rect? Region { get; set; }
 
     /// <summary>
-    /// near 事件要「靠近谁」：角色（世界物件）的 actor id，原版 <c>event.near</c>。
+    /// near 事件要「靠近谁」：角色（世界物件）的 actor id。
     /// 判定是走到这个角色的身边，不是走到它当年被摆放的坐标附近——角色可能被剧情搬走。
     /// </summary>
     public string Near { get; init; } = string.Empty;
 
     /// <summary>
-    /// near 事件要求的角色身份（原版 <c>event.nearCharacterId</c>）：同一个 actor 在不同剧情里
+    /// near 事件要求的角色身份：同一个 actor 在不同剧情里
     /// 换成不同的人，靠它区分。缺席表示只认 actor。
     /// </summary>
     public string? NearCharacterId { get; init; }
 
     /// <summary>
-    /// 事件绑定的世界实体（原版 <c>event.entity</c>）。内容里目前一条也没写，
+    /// 事件绑定的世界实体。内容里目前一条也没写，
     /// 但引用校验要对它做存在性检查，所以照样解析，不丢字段。
     /// </summary>
     public string Entity { get; init; } = string.Empty;
@@ -162,7 +163,7 @@ public sealed class ActorPlacement
     /// <summary>摆放时的朝向（进图条件摆放会写）；没写就是 <c>south</c>。</summary>
     public string? Facing { get; init; }
 
-    /// <summary>和这个人交互完之后要演的剧本（原版 <c>entity.afterInteractScript</c>）。</summary>
+    /// <summary>和这个人交互完之后要演的剧本。</summary>
     public string? AfterInteractScript { get; init; }
 
     /// <summary><c>flag</c> 或 <c>always</c>。空表示无条件。</summary>

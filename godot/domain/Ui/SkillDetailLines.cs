@@ -4,7 +4,7 @@ using Inotia4.Domain.Content;
 namespace Inotia4.Domain.Ui;
 
 /// <summary>
-/// 学习一门技能的条件，对应原版 <c>StorySkillProgression.learningRequirements</c> 的返回值。
+/// 学习一门技能的条件：等级门槛、花费、已投入点数，以及是否已经到此为止。
 /// </summary>
 public sealed record SkillLearningRequirements(
     int Level,
@@ -26,8 +26,7 @@ public sealed record SkillPreviewRow(string Label, string From, string To, strin
 }
 
 /// <summary>
-/// 技能说明区的文字，逐条照搬：
-/// 「技能名 (LV n)」→ 介绍 → 详情各行 → 分隔线 → 下一级的条件与预览。
+/// 技能说明区的文字，按固定次序拼：「技能名 (LV n)」→ 介绍 → 详情各行 → 分隔线 → 下一级的条件与预览。
 /// </summary>
 public static class SkillDetailLines
 {
@@ -35,7 +34,7 @@ public static class SkillDetailLines
 
     public const string Red = "#ff0000";
 
-    /// <summary>详情行的标签后缀：主动技能的前两行（魔耗、冷却）用冒号，其余按 <c>valueSpacing</c> 补空格。</summary>
+    /// <summary>详情行的标签后缀：主动技能的前两行（魔耗、冷却）用冒号，其余按 <c>valueSpacing</c> 补一个空格。</summary>
     public static string DetailLabel(SkillDetailEntry detail, int index, string skillKind) =>
         $"{detail.Label}{(skillKind == SkillDefinition.ActiveKind && index < 2 ? ": " : detail.ValueSpacing == true ? " " : "")}";
 
@@ -43,7 +42,7 @@ public static class SkillDetailLines
         $"{row.Label}{(skillKind == SkillDefinition.ActiveKind && index < 2 ? ": " : row.ValueSpacing == true ? " " : "")}";
 
     /// <summary>
-    /// 说明正文：技能名与等级、介绍，然后按原版次序列出每一行详情。
+    /// 说明正文：技能名与等级、介绍，然后按内容里详情的排列次序逐行列出来。
     /// </summary>
     public static List<DescriptionTextPart> DescriptionParts(SkillDefinition skill, int level, int? companionMaximum = null)
     {
@@ -74,7 +73,7 @@ public static class SkillDetailLines
 
     /// <summary>
     /// 学习那一行：主角看「条件：投入 n 技能点 / 需要技能点数」，伙伴看「学习级别」。
-    /// 条件不满足或点数不够时整行标红（原版就是这样逐段给色）。
+    /// 条件不满足或点数不够时对应那一段标红，满足时是白色。
     /// </summary>
     public static List<DescriptionTextPart> LearningParts(string name, int level,
         SkillLearningRequirements? requirements, int? companionLearningLevel = null)

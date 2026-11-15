@@ -1,8 +1,7 @@
 namespace Inotia4.Domain.Ui;
 
 /// <summary>
-/// 技能页的版面。数值全部来自 的 <c>renderSkills</c> 与
-/// <c>renderSkillDirectory</c>／<c>renderSkillAi</c>／<c>renderSkillSettings</c>；
+/// 技能页的版面。技能页、技能目录、AI 页与设置页四屏的数值都在这里；
 /// 都是相对内容块 (32,172) 的坐标，与背包页、商店页同一套口径。
 ///
 /// 左栏是队伍列与技能网格，右栏是标题带（技能点数）与说明区；三个页签在左右栏之间的
@@ -62,7 +61,7 @@ public static class SkillLayouts
 
     public const float TabHeight = 118f;
 
-    /// <summary>禁用态整块压到 40%（原版 <c>disabled</c> 就是 <c>setAlpha(.4)</c>）。</summary>
+    /// <summary>禁用态整块压到 40%：原版就是把整格的透明度设成 0.4。</summary>
     public const float DisabledAlpha = .4f;
 
     // ── 右栏标题：技能点数 ────────────────────────────────────────────────
@@ -220,7 +219,7 @@ public static class SkillLayouts
 
     // ── 说明面板底部的菜单行（学习／快捷键）──────────────────────────────
 
-    /// <summary>菜单行相对右栏左缘与页面顶端的落点，与背包页共用同一份 <c>DESCRIPTION_PANEL.menu</c>。</summary>
+    /// <summary>菜单行相对右栏左缘与页面顶端的落点，与背包页的说明面板共用同一份数值（见 <see cref="BagLayouts.Description"/>）。</summary>
     public static readonly DescriptionMenu Menu = BagLayouts.Description.Menu;
 
     /// <summary>按钮命中区 125×55，原图 149×75 落在 (−12,−9)。</summary>
@@ -232,7 +231,7 @@ public static class SkillLayouts
 
     public const float MenuImageHeight = 75f;
 
-    /// <summary>网格内容总高：最后一格的底边（原版 <c>Math.max(...positions.map(...))</c>）。</summary>
+    /// <summary>网格内容总高：所有格子里最靠下的那一条底边。</summary>
     public static float ContentHeight(IEnumerable<SkillPosition> positions)
     {
         var height = CellTop + CellSize;

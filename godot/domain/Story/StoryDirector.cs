@@ -74,11 +74,9 @@ public sealed class StoryDirector
     private readonly Dictionary<string, Dictionary<string, StoryNode>> _index = new();
     private readonly HashSet<string> _unknownConditions = new();
 
-    /// <summary>
-    /// 这个遭遇实例 id 是否已经被登记过。原版靠运行实例 id 保证唯一；Godot 版没有运行表，
-    /// 同一段剧本被两个触发器各跑一次时得自己避让（否则剧情世界会报「遭遇实例已经存在」）。
-    /// 没接这条查询时（域测试里）退回原版形状的 id。
-    /// </summary>
+    /// <summary>这个遭遇实例 id 是否已经被登记过。同一段剧本被两个触发器各跑一次时得自己避让，
+    /// 否则剧情世界会报「遭遇实例已经存在」。没有运行实例表可查时（域测试里），
+    /// 第一场直接用基础 id，之后的按序号往后排。</summary>
     private readonly Func<string, bool>? _encounterExists;
 
     private StoryScript? _script;
@@ -86,8 +84,8 @@ public sealed class StoryDirector
     private int _indexInNode;
 
     /// <summary>
-    /// 运行表（原版的 <c>runs</c>）：每次播放登记身份、序号与游标。
-    /// 只登记不调度——本步先把「这次运行是谁、演到哪、什么状态」立住，
+    /// 运行表：每次播放登记身份、序号与游标。
+    /// 只登记不调度——先把「这次运行是谁、演到哪、什么状态」立住，
     /// 检查点、回滚与续播都建在它上面。
     /// </summary>
     private readonly StoryRunTable _runs = new();
@@ -104,14 +102,14 @@ public sealed class StoryDirector
     private string? _pendingEncounterId;
 
     /// <summary>
-    /// 玩家按过跳过：后续对白整句略过、表现等待只结束当前这一次
-    /// （原版 <c>StoryDirector.skipping</c> 与 <c>skipRequest</c>）。
+    /// 玩家按过跳过：后续对白整句略过、表现等待只结束当前这一次。
+    /// 跳过只对这一段播放有效，演完或重新开演就复位。
     /// </summary>
     private bool _skipping;
 
     /// <summary>
-    /// 选项或确认面板正开着。原版 <c>choosing</c>／<c>confirming</c> 期间
-    /// <c>canSkip</c> 为假，跳过按钮不出现。
+    /// 选项或确认面板正开着。这期间不给跳过，跳过按钮不出现，
+    /// 否则玩家会把还没选的面板一起跳掉。
     /// </summary>
     private bool _modal;
 
@@ -132,12 +130,12 @@ public sealed class StoryDirector
 
     /// <summary>
     /// 节点提交点：每到「这一节点的演出播完、命令也跑完」时触发一次。
-    /// 世界场景挂它来刷新死亡回退的检查点（原版 <c>story-director.commit()</c> 之后那次
-    /// <c>world.checkpoint()</c>）。域测试里没人接，等于空操作。
+    /// 世界场景挂它来刷新死亡回退的检查点——不然玩家在剧情里挂掉只能退回进图那一刻。
+    /// 域测试里没人接，等于空操作。
     /// </summary>
     public Action? NodeCommitted { get; set; }
 
-    /// <summary>运行表现状（原版 <c>runtime.runs</c> 那几项），交给会话写进存档与检查点。</summary>
+    /// <summary>运行表现状：进行中与已完成的几条，连同各自的游标，交给会话写进存档与检查点。</summary>
     public StoryRunSnapshot CaptureRuns() => _runs.Capture();
 
     /// <summary>
@@ -158,10 +156,10 @@ public sealed class StoryDirector
         }
     }
 
-    /// <summary>运行表：身份、序号、游标与状态（原版 <c>runtime.snapshot().runs</c> 的等价物）。</summary>
+    /// <summary>运行表：身份、序号、游标与状态。</summary>
     public StoryRunTable Runs => _runs;
 
-    /// <summary>事件状态（原版 <c>eventStatus</c>）：running / waiting / completed / idle。</summary>
+    /// <summary>事件状态：running（正在演）／waiting（等遭遇战）／completed（演完）／idle（没在演）。</summary>
     public string EventStatusOf(string eventId) => _runs.StatusOf(eventId);
 
     /// <summary>
@@ -186,7 +184,7 @@ public sealed class StoryDirector
 
     /// <summary>
     /// 写档用：这一刻演到哪个脚本的哪个节点、挂着哪场遭遇战。没在演就是 <c>null</c>。
-    /// 原版把它放在运行时快照里，读档据此从那个节点接着演。
+    /// 读档据此从那个节点接着演。
     /// </summary>
     public StoryCursorState? CaptureCursor()
     {
@@ -215,7 +213,7 @@ public sealed class StoryDirector
         _chosen = null;
         _pendingEncounter = null;
         _pendingEncounterId = null;
-        // 读档是新的一次播放：跳过、选项锁定都不带过来（原版 restore 后 skipping=false）。
+        // 读档是新的一次播放：跳过与选项锁定都不带过来。
         _skipping = false;
         _modal = false;
 
@@ -239,14 +237,14 @@ public sealed class StoryDirector
     public string? NodeId => _node?.Id;
 
     /// <summary>
-    /// 当前所在地图（原版 <c>StoryRuntimePort.currentMap()</c>）。没有舞台的遭遇战
-    /// 用 <c>mapFromStage</c> 时靠它落到玩家脚下的这张图。由场景在换图后写入。
+    /// 当前所在地图。没有舞台的遭遇战用 <c>mapFromStage</c> 时，
+    /// 靠它落到玩家脚下的这张图。由场景在换图后写入。
     /// </summary>
     public string? CurrentMap { get; set; }
 
     /// <summary>
-    /// 舞台当前那张图（原版 <c>run.stage?.map</c>）。带 <c>mapFromStage</c> 的遭遇战
-    /// 先问舞台、再问世界：序幕的遭遇战发生在舞台上，正式世界还停在上一张图。
+    /// 舞台当前那张图。带 <c>mapFromStage</c> 的遭遇战先问舞台、再问世界：
+    /// 序幕的遭遇战发生在舞台上，正式世界还停在上一张图。
     /// 由场景在舞台切换时写入，剧本收尾清空。
     /// </summary>
     public string? StageMap { get; set; }
@@ -258,8 +256,7 @@ public sealed class StoryDirector
     public IReadOnlyList<string> CommandLog => _executor.Applied;
 
     /// <summary>
-    /// 下发过的剧情世界命令（带类型，整局累计）。收尾提交要按它做落位投影，
-    /// 对应原版 <c>StoryNodeCommit.commands</c>。
+    /// 下发过的剧情世界命令（带类型，整局累计）。收尾提交要按它做落位投影。
     /// </summary>
     public IReadOnlyList<StoryWorldCommand> WorldLog => _executor.WorldLog;
 
@@ -275,8 +272,7 @@ public sealed class StoryDirector
         _pendingEncounter = null;
         _pendingEncounterId = null;
         _runs.Waiting(false);
-        // 每段剧本都是新的一次播放：上一段按过的跳过不能带过来
-        // （原版 resetPlayback 在每次 run/trigger 开头复位）。
+        // 每段剧本都是新的一次播放：上一段按过的跳过不能带过来。
         _skipping = false;
         _modal = false;
         Enter(scriptId, null);
@@ -284,12 +280,12 @@ public sealed class StoryDirector
         _runs.Begin(scriptId, NodeId ?? string.Empty, eventId, eventId ?? scriptId);
     }
 
-    /// <summary>正在跳过：对白的调用方据此不再逐句显示（原版 <c>skipping</c>）。</summary>
+    /// <summary>正在跳过：对白的调用方据此不再逐句显示。</summary>
     public bool Skipping => _skipping;
 
     /// <summary>
-    /// 现在允许不允许跳过。原版 <c>canSkip</c> 还要求 <c>busy</c>——那一条由场景的
-    /// 「剧本演出中」把关（遭遇等待时 <c>_storyPlaying</c> 已为假）。
+    /// 现在允许不允许跳过。除了没在演，面板开着时也不许——那一条由场景的
+    /// 「剧本演出中」把关（遭遇等待时已经不算演出中）。
     /// </summary>
     public bool CanSkip => Active && !_modal;
 
@@ -298,8 +294,7 @@ public sealed class StoryDirector
 
     /// <summary>
     /// 跳过。置位后调用方的后续对白直接略过，正在等的那一句与走位由 <see cref="Skipped"/>
-    /// 立刻松开（原版 <c>skip()</c> 同时 abort 表现层的 skipSignal）。
-    /// 重复按不重复触发。
+    /// 立刻松开。重复按不重复触发。
     /// </summary>
     public void Skip()
     {
@@ -309,7 +304,7 @@ public sealed class StoryDirector
     }
 
     /// <summary>
-    /// 选项面板登场。原版 <c>choice()</c> 在这里把 <c>skipping</c> 复位、竖起 <c>choosing</c>：
+    /// 选项面板登场：这里把跳过复位、竖起面板锁。
     /// 跳过停在选项处，选完之后的台词照常逐句显示。
     /// </summary>
     public void BeginChoice()
@@ -320,7 +315,7 @@ public sealed class StoryDirector
 
     public void EndChoice() => _modal = false;
 
-    /// <summary>任务／确认弹窗登场（原版 <c>confirming</c>）。这期间不给跳过。</summary>
+    /// <summary>任务／确认弹窗登场。这期间不给跳过。</summary>
     public void BeginConfirm() => _modal = true;
 
     public void EndConfirm() => _modal = false;
@@ -334,8 +329,8 @@ public sealed class StoryDirector
     /// <summary>
     /// 剧本战斗有了结果。胜走 <c>outcomes.won</c>，败走 <c>outcomes.lost</c>。
     ///
-    /// 先把结果写回剧情世界（原版 <c>encounter-result</c> 命令：遭遇状态从 <c>active</c>
-    /// 变 <c>won</c>／<c>lost</c>，名册据此撤下还没死的敌人），再进结果节点。
+    /// 先把结果写回剧情世界：遭遇状态从 <c>active</c> 变 <c>won</c>／<c>lost</c>，
+    /// 敌人名册据此撤下还没死的那些，再进结果节点。
     /// 返回是否真的接上了下一段——内容没配这一支时按「剧本结束」处理，不静默重开。
     /// </summary>
     public bool ResolveEncounter(bool won)
@@ -377,13 +372,12 @@ public sealed class StoryDirector
                 return StoryStep.Presentation(_node.Presentation[_indexInNode++]);
 
             // world 命令已在进节点时执行过（演出前语义），这里只跑其余命令。
-            // 整批事务（原版 Session.applyStoryCommands 的口径）：任何一条真失败
-            // 都回滚本批并原样抛出——失败时保留原状态与原游标，不会改一半。
+            // 整批事务：任何一条真失败都回滚本批并原样抛出——
+            // 失败时保留原状态与原游标，不会改一半。
             _executor.ApplyBatch(_node.Commands.Where(command => StoryType.Of(command) != "world"));
 
-            // 节点提交点（原版 <c>story-director.commit()</c> 末尾那次 <c>world.checkpoint()</c>）：
-            // 这一节点的演出已经播完、命令也都落地了，世界场景据此刷新「死亡回退」的检查点——
-            // 不然玩家在剧情里挂掉只能退回进图那一刻，整段进度白走。
+            // 节点提交点：这一节点的演出已经播完、命令也都落地了，世界场景据此刷新
+            // 「死亡回退」的检查点——不然玩家在剧情里挂掉只能退回进图那一刻，整段进度白走。
             NodeCommitted?.Invoke();
 
             if (++hops > MaxNodeHops)
@@ -450,9 +444,9 @@ public sealed class StoryDirector
 
                 case "waitEncounter":
                 {
-                    // 原版 story-runtime 的 waitEncounter 分支：登记一个 active 遭遇到剧情世界，
-                    // 自己转成「等待」；敌人由世界名册按 activeEncounters 布到场上。
-                    // 打完由视图层回填结果（ResolveEncounter），剧本才继续。
+                    // 登记一个 active 遭遇到剧情世界，自己转成「等待」状态；
+                    // 敌人由世界名册按 activeEncounters 布到场上。
+                    // 打完由视图层回填结果（<see cref="ResolveEncounter"/>），剧本才继续。
                     var plan = BuildEncounter(exit.Encounter);
                     _executor.ApplyWorld(new EncounterCommand(new StoryEncounter
                     {
@@ -485,7 +479,7 @@ public sealed class StoryDirector
     }
 
     /// <summary>
-    /// 判定分支条件。原版的条件求值只有一份，剧本出口、任务可见性、NPC 摆放共用它
+    /// 判定分支条件。条件求值只有这一份，剧本出口、任务可见性、NPC 摆放共用它
     /// （见 <see cref="StoryCondition"/>）。遇到不认识的就当不成立并记下来——
     /// 宁可走「否则」分支也不要假装条件成立把剧情带错。
     /// </summary>
@@ -493,7 +487,7 @@ public sealed class StoryDirector
         StoryCondition.Evaluate(condition, Journal, name => _unknownConditions.Add(name));
 
     /// <summary>
-    /// 伤害跨过 30% 生命值（或致死一击）时的剧情门（原版 <c>story-director.healthChanged</c>）。
+    /// 伤害跨过 30% 生命值（或致死一击）时的剧情门。
     ///
     /// 先尝试把任务怪换成捕捉目标；换不成再看有没有 <c>health-below-30:&lt;敌人&gt;</c> 的战斗事件。
     /// 被接管时调用方不该再把它当普通击杀处理。
@@ -555,8 +549,8 @@ public sealed class StoryDirector
     /// <summary>
     /// 把内容里的 <c>encounter</c> 变成这次的实例：补上实例 id、解析 <c>mapFromStage</c>。
     ///
-    /// 原版写成 <c>`${run.id}:${node.id}:${encounter.id}`</c>；Godot 版没有运行实例表，
-    /// 用剧本 id 代替 run id——同一段剧本重播时实例 id 依旧唯一，且同一个 id 不会跨剧本撞车。
+    /// 实例 id 由「剧本 id : 节点 id : 遭遇定义 id」拼成，重播时同一位置得到同一个 id，
+    /// 不同剧本之间也不会撞车。
     /// </summary>
     private EncounterPlan BuildEncounter(JsonElement raw, string? reuseId = null)
     {
@@ -564,13 +558,13 @@ public sealed class StoryDirector
         var definitionId = plan.Id;
         var map = plan.Map;
         var fromStage = StoryType.Bool(raw, "mapFromStage");
-        // 原版 story-runtime：`encounter.map = nextRun.stage?.map ?? currentMap ?? 原值`——
+        // 有 mapFromStage 时地图按「舞台 → 世界 → 内容原值」的顺序取：
         // 舞台优先于世界，序幕的遭遇战都发生在舞台上。
         if (fromStage) map = StageMap ?? CurrentMap ?? map;
 
         return new EncounterPlan
         {
-            // 原版先 `definitionId ??= id` 再改名：内容没写 id 时两者相同。
+            // 内容没写 id 时定义 id 为空串，实例 id 仍由「剧本 : 节点 : 定义 id」拼出来，照样唯一。
             // 续播时复用存档里的实例 id：世界那边记着的就是它，重新发号会对不上。
             Id = reuseId ?? UniqueEncounterId($"{ScriptId}:{_node?.Id}:{definitionId}"),
             DefinitionId = definitionId,
@@ -581,7 +575,7 @@ public sealed class StoryDirector
 
     /// <summary>
     /// 同一段剧本被重跑时（两个触发器共用一个脚本，或读了旧档再触发）给实例 id 加序号，
-    /// 与 <c>StoryWorldState</c> 的「实例已经存在」校验共存。第一场仍用不带序号的那个 id。
+    /// 与 <see cref="StoryWorldState"/> 的「实例已经存在」校验共存。第一场仍用不带序号的那个 id。
     /// </summary>
     private string UniqueEncounterId(string baseId)
     {
@@ -604,8 +598,8 @@ public sealed class StoryDirector
         var node = FindNode(script, wanted)
                    ?? throw new KeyNotFoundException($"剧本 {scriptId} 里没有节点 {wanted}");
 
-        // world 命令（place/移除/可见性/travel）在演出**之前**生效——
-        // 原版是 prepare → begin 的顺序：先把人摆到位，appear/walk 才有对象和坐标。
+        // world 命令（place/移除/可见性/travel）在演出**之前**生效：
+        // 先把人摆到位，appear/walk 才有对象和坐标。
         // 这类命令也不参与「演完再执行」的批次，否则演员永远站在默认位置上。
         // 摆位同样走整批事务：一条失败整批不落地，不会摆出一半人马。
         _executor.ApplyBatch(node.Commands.Where(command => StoryType.Of(command) == "world"));

@@ -6,8 +6,8 @@ using Inotia4.Domain.Combat;
 namespace Inotia4.Domain.Character;
 
 /// <summary>
-/// 五维的键名与次序，对应原版的 <c>PRIMARY_STATS</c>。
-/// 属性行、加点、能力点余额都按这个次序走。
+/// 五维的键名与次序：力量、敏捷、体力、智力、精神。
+/// 属性行、加点、能力点余额都按这个次序走，界面上的五列据此对齐。
 /// </summary>
 public static class PrimaryStats
 {
@@ -26,8 +26,8 @@ public static class PrimaryStats
     public static bool IsPrimary(string stat) => Array.IndexOf(All, stat) >= 0;
 }
 
-/// <summary>五维的加减与按名字读写。原版这几个操作直接写对象字段，这里因为五维是只读记录，
-/// 统一走这几个小工具。</summary>
+/// <summary>五维的加减与按名字读写。五维在本仓库是只读记录，改一项只能生成新的一份，
+/// 所以这里统一给几个小工具收口。</summary>
 public static class PrimaryAttributeMath
 {
     public static PrimaryAttributes Zero() => new();
@@ -70,8 +70,7 @@ public static class PrimaryAttributeMath
 
 /// <summary>
 /// 能力点的持有者：角色的当前五维、可用点数，以及「确认加点」「初始化」两个动作。
-/// 原版这些成员在 <c>BattleCharacter</c> 上；Godot 侧角色卡还没整块搬，
-/// 由 <see cref="PlayerAttributes"/> 先顶上这一半，界面只认这个接口。
+/// 界面只认这个接口，加点面板因此不必知道角色数据存在哪里。
 /// </summary>
 public interface IAllocationOwner
 {
@@ -84,16 +83,16 @@ public interface IAllocationOwner
     /// <summary>已经确认分配出去的五维（不含职业基础）。界面按它显示橙色的 +N。</summary>
     PrimaryAttributes Allocated { get; }
 
-    /// <summary>把 <paramref name="delta"/> 加到已分配上；点数不够就抛错（原版同）。</summary>
+    /// <summary>把 <paramref name="delta"/> 加到已分配上；点数不够就抛错。</summary>
     void CommitAllocation(PrimaryAttributes delta);
 
-    /// <summary>初始化：清空全部已分配点数（原版免费返还）。</summary>
+    /// <summary>初始化：清空全部已分配点数，把点数全部还回来，不收费。</summary>
     void ResetAttributes();
 }
 
 /// <summary>
-/// 一次加点会话。对应原版：
-/// 只有这一轮新加的点能撤回，已确认的属于角色本身。
+/// 一次加点会话：玩家在面板上加点、撤点，最后按确认才落到角色身上。
+/// 只有这一轮新加的点能撤回，已经确认的属于角色本身。
 /// </summary>
 public sealed class AttributeAllocation
 {
@@ -116,7 +115,8 @@ public sealed class AttributeAllocation
 
     public int PendingOf(string stat) => _additions.GetValueOrDefault(stat);
 
-    /// <summary>加减一点。<paramref name="delta"/> 只能是 +1／−1，上下限与原版同口径。</summary>
+    /// <summary>加减一点。<paramref name="delta"/> 只能是 +1／−1：一次只能点一下，
+    /// 不能点成负的，也不能超过剩余点数。</summary>
     public void Change(string stat, int delta)
     {
         if (!PrimaryStats.IsPrimary(stat) || delta is not (1 or -1))

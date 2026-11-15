@@ -13,9 +13,9 @@ namespace Inotia4.Ui;
 internal static class PanelGfx
 {
     /// <summary>
-    /// 按钮被点选时播的界面音效（原版 <c>UI_EVENTS.select</c> → <c>audio.ui('select')</c>）。
-    /// 原版挂在 原版的全局事件总线上，所以每个 <c>v.button(...)</c> 都会响；
-    /// 这里所有按钮都经 <see cref="Hit"/> 建，于是接在这一个入口上，语义等价。
+    /// 按钮被点选时播的界面音效。
+    /// 这里所有按钮都经 <see cref="Hit"/> 建，于是「点了就有声」只在这一个入口接，
+    /// 不用每处自己记得播。
     /// </summary>
     public static Action<string>? UiSound { get; set; }
 
@@ -74,17 +74,16 @@ internal static class PanelGfx
     }
 
     /// <summary>
-    /// 按一下按钮的那一声（原版 <c>UI_EVENTS.select</c>）。原版挂在全局事件总线上：
-    /// 所有经 <c>v.button</c> 造的按钮——菜单页、存档行、选项、阵亡面板、任务确认、跳过钮——
-    /// 点击或键盘确认时都先 emit 一次，再由 统一播 <c>select</c>。
-    /// Godot 没有事件总线，这里留一个静态入口当那条总线：<see cref="Hit"/> 内部走它，
+    /// 按一下按钮的那一声。
+    /// 菜单页、存档行、选项、阵亡面板、任务确认、跳过钮，点击或键盘确认时都先响这一声，
+    /// 再执行动作。Godot 没有事件总线，这里留一个静态入口当那条总线：<see cref="Hit"/> 内部走它，
     /// 自己 new Button 的地方也调它，保证「点了就有声」只有一个来源。
     /// </summary>
     public static void Select() => UiSound?.Invoke("select");
 
-    /// <summary>透明的命中区。原版的按钮都是「一张图 + 一个矩形命中区」，这里同构。</summary>
-    /// <param name="hitRadius">给了就改成圆形命中区（原版 <c>原版.Geom.Circle.Contains</c>）：
-    /// 圆形按钮四角不该能点，操作区那六格原版半径 40 也不等于外框一半 47。</param>
+    /// <summary>透明的命中区。</summary>
+    /// <param name="hitRadius">给了就改成圆形命中区：
+    /// 圆形按钮四角不该能点，操作区那六格的半径 40 也不等于外框一半 47。</param>
     public static Button Hit(float x, float y, float width, float height, Action action,
         Control parent, bool disabled = false, float? hitRadius = null)
     {
@@ -97,7 +96,7 @@ internal static class PanelGfx
         button.MouseDefaultCursorShape = Control.CursorShape.PointingHand;
         foreach (var state in new[] { "normal", "hover", "pressed", "disabled", "focus" })
             button.AddThemeStyleboxOverride(state, EmptyStyle());
-        // 原版 widget 在按下时先发 UI_EVENTS.select 再执行动作；顺序保持一致。
+        // 按下时先响一声再执行动作；顺序保持一致，动作里再播自己的音效时不会盖住这一声。
         button.Pressed += () =>
         {
             Select();
@@ -121,7 +120,7 @@ internal static class PanelGfx
         return label;
     }
 
-    /// <summary>在给定宽度里居中一行字。原版用 <c>setOrigin(.5)</c>，这里用等宽标签。</summary>
+    /// <summary>在给定宽度里居中一行字，用等宽标签而不是改原点。</summary>
     public static Label Centered(string value, float x, float y, float width, int size, Color color,
         Control parent)
     {
@@ -140,7 +139,7 @@ internal static class PanelGfx
     }
 
     /// <summary>
-    /// 以 <paramref name="cx"/>、<paramref name="cy"/> 为中心画一行字。原版 <c>setOrigin(.5)</c>：
+    /// 以 <paramref name="cx"/>、<paramref name="cy"/> 为中心画一行字：
     /// 中心点对齐，宽度只用来断行。商店的商人名与分类名都是这么摆的。
     /// </summary>
     public static Label CenteredAt(string value, float cx, float cy, float width, int size, Color color,
@@ -161,7 +160,7 @@ internal static class PanelGfx
     }
 
     /// <summary>
-    /// 图框：四边各 24 像素宽、四角 24 见方。原版 <c>UI_DrawBorderRect</c> 只画框不铺底，
+    /// 图框：四边各 24 像素宽、四角 24 见方（原生 <c>UI_DrawBorderRect</c>）。只画框不铺底，
     /// 面板里看到的是黑色遮罩下的世界画面，所以调用方不要在这之上再刷一层填充色。
     /// </summary>
     public static void Border(Func<string, Texture2D?> texture, Func<string, string?> asset,
@@ -187,7 +186,7 @@ internal static class PanelGfx
     }
 
     /// <summary>
-    /// 右对齐到 <paramref name="rightX"/> 的一行字。原版用 <c>setOrigin(1,0)</c>：
+    /// 右对齐到 <paramref name="rightX"/> 的一行字：
     /// 这里给一个宽度为 <paramref name="boxWidth"/> 的标签并把文字靠右，右缘就落在 <paramref name="rightX"/>。
     /// </summary>
     public static Label Right(string value, float rightX, float y, int size, Color color, Control parent,
@@ -200,8 +199,7 @@ internal static class PanelGfx
     }
 
     /// <summary>
-    /// 压暗的圆角带，对应原版的 <c>drawRoundBand</c>
-    /// （原生 <c>UI_FillRoundRect @0x1434d4</c>）：四角是四块 15×15 圆角件，
+    /// 压暗的圆角带（原生 <c>UI_FillRoundRect</c>）：四角是四块 15×15 圆角件，
     /// 中间用 RGB(111,111,111) 铺满九宫格的五条；强度同时是填充与四角的不透明度。
     /// 人物属性行与队伍页的条带用强度 50。
     /// </summary>
@@ -235,7 +233,7 @@ internal static class PanelGfx
 
     /// <summary>
     /// 实心边框：四角 24×27／24×26，上下两条 27／26 高的边。只有「标题带」用它
-    /// （背包页的等级行、技能页右上的技能点数带），对应原版。
+    /// （背包页的等级行、技能页右上的技能点数带）。
     /// </summary>
     public static void SolidBorder(Func<string, Texture2D?> texture, Func<string, string?> asset,
         float x, float y, float width, float height, Control parent)
@@ -251,8 +249,8 @@ internal static class PanelGfx
 
     /// <summary>
     /// 通用按钮皮：三段式（左右各 <see cref="CommonButton.Cap"/> 宽不拉伸、中间延展），
-    /// 按下时叠一张同形的亮图并改用叠加混合。对应原版 <c>UiSurface.buttonSkin</c>。
-    /// <paramref name="selected"/> 对应原版 <c>options.selected</c>：亮图常亮，用作「当前这一档」。
+    /// 按下时叠一张同形的亮图并改用叠加混合。
+    /// <paramref name="selected"/> 让亮图常亮，用作「当前这一档」。
     /// 返回值是那层亮图，调用方需要自己控制显隐时拿它。
     /// </summary>
     public static Control? ButtonSkin(Func<string, Texture2D?> texture, float width, float height, Button button,
@@ -260,7 +258,7 @@ internal static class PanelGfx
     {
         Skin(texture, CommonButton.Image, width, height, button);
 
-        // 原版按下层走 glBlendFunc(SRC_ALPHA, ONE)（叠加混合）。Godot 的材质不会
+        // 按下层走叠加混合（源 alpha、目标加一）。Godot 的材质不会
         // 从父节点继承，所以必须把材质直接放到画皮节点上，挂在空壳上不生效。
         var addBlend = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
         var pressed = new Control
@@ -295,10 +293,10 @@ internal static class PanelGfx
         var span = width / scale;
         var top = (height - sourceHeight * scale) / 2f;
 
-        // 原版 WebGL 用 原版的 nineslice 一次画完，没有拼接缝；拆成三张
+        // 九宫格一次画完就没有拼接缝；拆成三张
         // TextureRect 的话相邻边界各自光栅化，浮点缩放下会露出 1px 的暗缝
         // （选中态的亮图上特别明显）。NinePatchRect 同样一次绘制， margins
-        // 以纹理像素给出，整个节点按 scale 缩放，几何与原版一致。
+        // 以纹理像素给出，整个节点按 scale 缩放，几何就能对得上。
         var root = new Control
         {
             MouseFilter = Control.MouseFilterEnum.Ignore,
@@ -324,7 +322,7 @@ internal static class PanelGfx
     }
 
     /// <summary>
-    /// 弹层的底与图框（原版 <c>UIInputItemCount_Draw</c> 与 <c>UIPopupMsg_…</c> 同一种画法）：
+    /// 弹层的底与图框（数量输入框与消息弹窗共用同一种画法）：
     /// 先画四角与四条边，再铺一块内缩 35 的不透明黑底。坐标相对框左上角，翅角会画到框外，
     /// 所以调用方给的容器要按框原点对齐。
     /// </summary>
@@ -358,7 +356,6 @@ internal static class PanelGfx
 
     /// <summary>
     /// 原生提示：居中的黑色横带、上下各排一排 240 宽的花纹、底部一枚原生按钮。
-    /// 逐条照搬原版的 <c>drawNativeMessage</c>——
     /// 横带横向铺满整屏（这里就是 1024 宽的设计画布），纵向是文字高度加 150。
     /// 按钮图自带「确认／是／否」的字，所以不再叠文字。
     /// </summary>
@@ -367,7 +364,7 @@ internal static class PanelGfx
     {
         var layout = CraftingLayouts.Message;
 
-        // 半透明米色整屏压一层（原版 0xaa966e、13%）。
+        // 半透明米色整屏压一层（0xaa966e、13%）。
         Fill(0f, 0f, layout.Width, layout.Height,
             new Color(0xaa / 255f, 0x96 / 255f, 0x6e / 255f, .13f), parent);
 
@@ -377,7 +374,7 @@ internal static class PanelGfx
 
         Fill(0f, top, layout.Width, bandHeight, new Color(0f, 0f, 0f, 1f), parent);
 
-        // 花纹素材 240 宽，横向平铺到整屏；下排是上排的镜像（原版 setOrigin(0,1) + flipY）。
+        // 花纹素材 240 宽，横向平铺到整屏；下排是上排的镜像（上下翻转）。
         for (var x = 0f; x < layout.Width; x += layout.EdgeWidth)
         {
             Image(texture, asset("message-edge"), x, top - layout.EdgeOffset, layout.EdgeWidth,
@@ -418,7 +415,7 @@ internal static class PanelGfx
 
     /// <summary>
     /// 原生按钮：命中区给多大就是多大，图是原图、按原始尺寸居中盖上去，
-    /// 按下时叠同一张图的 <c>-pressed</c> 版（原版 <c>native:true</c> 与 <c>pressedAdd</c>）。
+    /// 按下时叠同一张图的 <c>-pressed</c> 版（叠加混合，所以亮而不是换一张）。
     /// </summary>
     public static void NativeImageButton(Func<string, Texture2D?> texture, Func<string, string?> asset,
         string key, float x, float y, float width, float height, Action action, Control parent)
@@ -439,7 +436,7 @@ internal static class PanelGfx
         button.MouseExited += () => pressed.Visible = false;
     }
 
-    /// <summary>原图按原始尺寸居中放进命中区（原版 native 分支的 <c>floor((w−图宽)/2)</c>）。</summary>
+    /// <summary>原图按原始尺寸居中放进命中区，落点向下取整。</summary>
     private static void NativeFace(Func<string, Texture2D?> texture, string? path, Control parent,
         float width, float height)
     {
@@ -448,7 +445,7 @@ internal static class PanelGfx
             MathF.Floor((height - source.GetHeight()) / 2f), source.GetWidth(), source.GetHeight(), parent);
     }
 
-    /// <summary>量一段文字按给定宽度折行后的高度。原版用 <c>text.height</c>，这里问字体。</summary>
+    /// <summary>量一段文字按给定宽度折行后的高度：问字体要，不自己数字符。</summary>
     private static float MeasureText(Control parent, string text, float width, int fontSize)
     {
         var probe = new Label { Text = string.Empty, MouseFilter = Control.MouseFilterEnum.Ignore };

@@ -12,7 +12,7 @@ namespace Inotia4.Ui;
 /// <summary>
 /// 商店页要用的外部依赖。<see cref="Asset"/> 取的是 <c>shops.json</c> 那批商店图（货架格、分类页签、
 /// 币图、编号按钮），<see cref="Frame"/> 取的是 <c>menu-panels.json</c> 那批通用图框与圆钮——
-/// 原版也是这样分两处：商店面板构造时收 <c>shops.assets</c>，图框走 <c>menuPanels.assets</c>。
+/// 两批图分开存：商店自己的贴图跟着商店内容走，图框与圆钮是全菜单共用的。
 /// </summary>
 public sealed record ShopPanelContext(
     Storefront Store,
@@ -36,11 +36,10 @@ public sealed record ShopPanelContext(
 }
 
 /// <summary>
-/// 商店页，逐条对照原版与：
-/// 左栏是商人货架（分类店多一条 88 宽的分类列），右栏是玩家背包与余额，
+/// 商店页：左栏是商人货架（分类店多一条 88 宽的分类列），右栏是玩家背包与余额，
 /// 点货架格买、点背包格卖，都先弹物品说明面板，再由底部按钮进数量框或确认框。
 ///
-/// 与原版一样，说明面板画在主画布上（只占一层），数量框与确认框才另起一层居中的弹层画布。
+/// 说明面板画在主画布上（只占一层），数量框与确认框才另起一层居中的弹层画布。
 /// 版面数值全部来自 <see cref="ShopLayouts"/> 与 <see cref="TradeLayouts"/>，这一层只负责贴图与命中区。
 /// </summary>
 public partial class ShopPanel : Control
@@ -57,10 +56,10 @@ public partial class ShopPanel : Control
 
     private static readonly Color White = new("#ffffff");
 
-    /// <summary>商店页区域文字色 <c>AREA_COLOR</c>。</summary>
+    /// <summary>商店页区域文字色。</summary>
     private static readonly Color AreaColor = new(ShopLayouts.AreaColor);
 
-    /// <summary>确认框里那行提示文字的颜色（原版 <c>#e9a08a</c>）。</summary>
+    /// <summary>确认框里那行提示文字的颜色（偏橘的浅红，比正文显眼但不刺眼）。</summary>
     private static readonly Color Notice = new("#e9a08a");
 
     private ShopPanelContext? _context;
@@ -201,7 +200,7 @@ public partial class ShopPanel : Control
 
     private void DrawFrames(ShopPanelContext context, ShopLayout layout, bool classified)
     {
-        // 两栏都只有图框：原版只调 `UI_DrawBorderRect`，面板里看到的是遮罩下的世界画面。
+        // 两栏都只画图框，不铺底色：面板里看到的是遮罩下的世界画面，只描一圈边。
         PanelGfx.Border(context.Texture, context.Frame,
             layout.LeftFrame.X, layout.LeftFrame.Y, layout.LeftFrame.Width, layout.LeftFrame.Height, _content);
         PanelGfx.Border(context.Texture, context.Frame,
@@ -304,7 +303,7 @@ public partial class ShopPanel : Control
             var y = index / grid.Columns * grid.Stride;
             PanelGfx.Image(context.Texture, context.Asset("slot"), x, y, slot.Size, slot.Size, list);
 
-            // 网格向下铺满整个滚动区，空格也画格子——与原版一样逐格贴。
+            // 网格向下铺满整个滚动区，空格也画格子——货架看起来才是齐齐的格子，而不是越往下越稀。
             if (index >= entries.Count) continue;
 
             var entry = entries[index];
@@ -351,7 +350,7 @@ public partial class ShopPanel : Control
     }
 
     /// <summary>
-    /// 背包栏右侧那 6 个按钮，与背包页是同一列、同一套画法。原版用它们切换背包分类，
+    /// 背包栏右侧那 6 个按钮，与背包页是同一列、同一套画法。它们切换背包分类，
     /// 所以卖东西时看到的就是筛出来的那一类。
     /// </summary>
     private void DrawSideButtons(ShopPanelContext context, ShopLayout layout)
@@ -389,7 +388,7 @@ public partial class ShopPanel : Control
     /// <summary>
     /// 物品说明面板：图标、名称、类型与等级、说明文字，装备再补适用职业，底部一枚「购买／出售」、
     /// 右上角一枚关闭。面板盖住点选来源的对面那一栏，宽度就跟那一栏一样：
-    /// **买入落背包栏、卖出落货架栏**（<c>UIDesc_SetItemDescControlRect</c> 的 mode 1／mode 0）。
+    /// **买入落背包栏、卖出落货架栏**：说明面板总是盖住操作目标那一栏的对面，方便对照。
     /// </summary>
     private void DrawDescription(ShopPanelContext context, ShopLayout layout, ShopTrade trade)
     {
@@ -466,7 +465,7 @@ public partial class ShopPanel : Control
         body.AddThemeFontSizeOverride("normal_font_size", 22);
         body.AddThemeColorOverride("default_color", White);
         body.AddThemeConstantOverride("line_separation", 5);
-        // 原版的滚动区不画滚动条（靠滚轮拖），这里把自带的竖条涂成空：滚轮照旧可用。
+        // 滚动区不画滚动条（靠滚轮或拖动），这里把自带的竖条涂成空：滚轮照旧可用。
         var bar = body.GetVScrollBar();
         foreach (var state in new[] { "scroll", "grabber", "grabber_highlight", "grabber_pressed" })
             bar.AddThemeStyleboxOverride(state, PanelGfx.EmptyStyle());
@@ -579,7 +578,7 @@ public partial class ShopPanel : Control
     }
 
     /// <summary>
-    /// 确认框：与原版一样只有文字、金额和按钮——框内铺黑底，金额带文本底板，
+    /// 确认框：只有文字、金额和按钮——框内铺黑底，金额带文本底板，
     /// 有取消时两枚并排（确定在左、取消在右），没有取消时确定居中。高度按内容算。
     /// </summary>
     private void DrawBox(ShopPanelContext context, IEnumerable<string?> lines, Action confirm,
@@ -630,7 +629,7 @@ public partial class ShopPanel : Control
         TextButton(context, yes, "确定", box.Button.Width, box.Button.Height);
     }
 
-    /// <summary>弹层画布：按内容尺寸在整块设计画布上居中（原版 <c>centerModal</c> 对齐 surface）。</summary>
+    /// <summary>弹层画布：按内容尺寸在整块设计画布上居中，与主画布同一个原点。</summary>
     private Control NewModal(float width, float height)
     {
         var modal = new Control
@@ -645,7 +644,7 @@ public partial class ShopPanel : Control
 
     // ── 小工具 ────────────────────────────────────────────────────────────
 
-    /// <summary>滚动区：不画滚动条（原版也没有，靠滚轮与拖动），返回滚动区与它的内容容器。</summary>
+    /// <summary>滚动区：不画滚动条（靠滚轮与拖动），返回滚动区与它的内容容器。</summary>
     private (ScrollContainer Scroll, Control Content) NewScroll(UiRect rect, float contentHeight, Control parent)
     {
         var scroll = new ScrollContainer
@@ -687,7 +686,7 @@ public partial class ShopPanel : Control
         }
     }
 
-    /// <summary>文字按钮：三段式按钮皮 + 居中的金色字（原版 <c>v.button(label, …)</c> 的默认画法）。</summary>
+    /// <summary>文字按钮：三段式按钮皮 + 居中的金色字，字太宽时按框宽收小。</summary>
     private void TextButton(ShopPanelContext context, Button button, string label, float width, float height)
     {
         PanelGfx.ButtonSkin(context.Texture, width, height, button);

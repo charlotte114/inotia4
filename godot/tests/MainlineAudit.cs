@@ -40,7 +40,7 @@ internal sealed class MainlineAudit
         // 走查用主角自己的背包：任务物品、招募徽章、交付物都落在同一份账上。
         var hero = new BattleCharacter("dark-knight", stats, items);
         _bag = hero.Bag;
-        // 走查用真实任务簿：可见条件、运行池、物品目标都按原版规则走。
+        // 走查用真实任务簿：可见条件、运行池、物品目标都按游戏里的那套规则走。
         _journal = new QuestJournal(campaign) { Bag = _bag, Session = _session };
         // 剧本命令是按批执行的，执行前会拍一份会话快照好回滚；快照要求会话挂上任务簿与背包。
         _session.Bag = _bag;

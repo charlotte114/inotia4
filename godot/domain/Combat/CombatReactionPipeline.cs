@@ -4,7 +4,7 @@ using Inotia4.Domain.World;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>命中种类 → 原版字符串（<c>miss</c>／<c>hit</c>／<c>critical</c>／<c>weapon-block</c>／<c>shield-block</c>）。</summary>
+/// <summary>命中种类 → 内容与存档里用的字符串（<c>miss</c>／<c>hit</c>／<c>critical</c>／<c>weapon-block</c>／<c>shield-block</c>）。</summary>
 public static class HitKindNames
 {
     public static string Of(HitKind kind) => kind switch
@@ -18,7 +18,7 @@ public static class HitKindNames
 }
 
 /// <summary>
-/// 反应链需要宿主提供的东西（原版 <c>HitReactionPort</c>）。
+/// 反应链需要宿主提供的东西。
 /// 一半是查属性，一半是「这条支路交给谁去做」——追击、反伤、转移、召唤物主人链。
 /// </summary>
 public interface IHitReactionPort
@@ -58,7 +58,7 @@ public interface IHitReactionPort
 }
 
 /// <summary>
-/// 一次命中之后的有序反应链（原版 整文件）。
+/// 一次命中之后的有序反应链。
 ///
 /// 每一步的先后都不能挪：骰子是按次序消耗的，挪一步后面的判定就会拿到不同的随机数。
 /// 外层命中事务要等整条链跑完才提交死亡检查。
@@ -108,7 +108,7 @@ public static class CombatReactionPipeline
         if (hit.Kind == HitKind.Critical && (actionId == "divine-strike" || actionId == "hammer-of-wrath"))
             port.GodOfJusticeReaction(contact.CasterId, contact.TargetId);
 
-        // 召唤物命中的主人链在原版成功函数里，位于受击方扰乱之前；主伤害在整条链之后才提交。
+        // 召唤物命中的主人链在成功链里，位于受击方扰乱之前；主伤害在整条链之后才提交。
         port.SummonOwnerReactions(contact, hit, damageKind);
 
         // 扰乱：成功命中之后由受击方抽一次，抽中交给候选去嘲讽攻击者。
@@ -120,7 +120,7 @@ public static class CombatReactionPipeline
 
         if (damageKind == "physical" && hit.Kind == HitKind.WeaponBlock)
         {
-            // 原版先处理生存本能的眩晕，再处理绝命格挡的反制减益。
+            // 先处理生存本能的眩晕，再处理绝命格挡的反制减益。
             port.ReactToBuff(new WeaponBlockStunEvent
             {
                 OwnerId = contact.TargetId,
@@ -152,7 +152,7 @@ public static class CombatReactionPipeline
             });
         }
 
-        // 原版把剑之灵魂与吸血之剑的恢复放在残影之前，所以残影的骰子在这里才消耗。
+        // 剑之灵魂与吸血之剑的恢复排在残影之前，所以残影的骰子在这里才消耗。
         port.React(new AttackSuccessEvent
         {
             OwnerId = contact.CasterId,
@@ -267,13 +267,13 @@ public static class CombatReactionPipeline
             HasMoltenArmor = port.ActorAttribute(contact.CasterId, "moltenReflectionPerThousand") > 0,
         });
 
-        // 圣徒之牺牲：原版在灼热反伤之后、黑暗之怒与灵魂之刃回蓝之前切走转移量。
+        // 圣徒之牺牲：在灼热反伤之后、黑暗之怒与灵魂之刃回蓝之前切走转移量。
         port.HolySacrificeTransfer(contact, hit, damageKind);
 
         if (damageKind == "physical")
             port.React(new PhysicalHitReceivedEvent { OwnerId = contact.TargetId });
 
-        // 灵魂之刃的回魔在原版位于黑暗之怒之后、正伤门与属性攻击之前。
+        // 灵魂之刃的回魔位于黑暗之怒之后、正伤门与属性攻击之前。
         port.ReactToBuff(new PhysicalSuccessEvent
         {
             OwnerId = contact.CasterId,

@@ -4,16 +4,16 @@ using System.Linq;
 
 namespace Inotia4.Domain.Story;
 
-/// <summary>一次剧情运行的状态（原版的 <c>StoryRun.status</c>）。</summary>
+/// <summary>一次剧情运行的状态。</summary>
 public enum StoryRunStatus
 {
     /// <summary>正在演，播放器拿着它推进。</summary>
     Running,
 
-    /// <summary>停在遭遇战上等结果（原版 <c>waiting</c>）。</summary>
+    /// <summary>停在遭遇战上等结果。</summary>
     Waiting,
 
-    /// <summary>排队等着演（原版 <c>deferred</c>）：当前这段还没收尾。</summary>
+    /// <summary>排队等着演：当前这段还没收尾。</summary>
     Deferred,
 
     /// <summary>已经演完。</summary>
@@ -23,28 +23,29 @@ public enum StoryRunStatus
 /// <summary>
 /// 一次剧情运行：哪段剧本、哪个事件、演到哪个节点、什么状态。
 ///
-/// 原版把这个对象放在运行时里，靠它做「同一事件多实例」「中断后从节点续播」「失败整批回滚」。
-/// Godot 版此前只有一个游标（<c>_script/_node/_indexInNode</c>），既没有身份也没有序号，
-/// 所以这三件事都做不了。
+/// 把「这次运行是谁」与「演到哪儿」放在同一个对象里，才做得出这三件事：
+/// 同一事件多实例并存、中断后从节点续播、失败时整批回滚。
+/// 只留一个游标（<c>_script/_node/_indexInNode</c>）的话，既没有身份也没有序号，
+/// 这三件事都做不了。
 /// </summary>
 public sealed class StoryRun
 {
-    /// <summary>运行标识（原版 <c>run.id</c>）：<c>run-&lt;序号&gt;</c>，同一进程内唯一。</summary>
+    /// <summary>运行标识：<c>run-&lt;序号&gt;</c>，同一进程内唯一。</summary>
     public string Id { get; }
 
-    /// <summary>入口脚本（原版 <c>run.script</c>）；跨脚本跳转后仍记着从哪儿来的。</summary>
+    /// <summary>入口脚本；跨脚本跳转后仍记着从哪儿来的。</summary>
     public string Script { get; }
 
     /// <summary>这条运行对应的事件 id；不是由事件触发的（例如开场）为 <c>null</c>。</summary>
     public string? EventId { get; init; }
 
     /// <summary>
-    /// 发生实例（原版 <c>occurrence.id</c>）：事件 id 与进图号拼起来的键。
+    /// 发生实例：事件 id 与进图号拼起来的键。
     /// 同一段剧本在两张图上各演一次，靠它区分，也用来做「这个实例已经处理过」。
     /// </summary>
     public string Occurrence { get; }
 
-    /// <summary>实例序号（原版 <c>occurrence.sequence</c>）：递增，写进存档便于对拍。</summary>
+    /// <summary>实例序号：递增，写进存档便于对拍。</summary>
     public int Sequence { get; init; }
 
     /// <summary>游标：演到哪个脚本的哪个节点。</summary>
@@ -72,7 +73,7 @@ public sealed class StoryRun
     }
 }
 
-/// <summary>运行表的存档形态（原版 <c>StoryRuntimeSnapshot</c> 里与运行有关的那几项）。</summary>
+/// <summary>运行表的存档形态：逐条运行、已完成事件名单、以及发到哪个序号。</summary>
 public sealed class StoryRunSnapshot
 {
     public List<StoryRunEntry> Runs { get; set; } = [];
@@ -125,7 +126,7 @@ public sealed class StoryRunTable
 
     /// <summary>
     /// 开始一次运行。<paramref name="occurrenceKey"/> 是事件 id（没有事件时用脚本 id），
-    /// 与序号拼成实例键；同一实例重复开始是允许的（原版允许多实例并存）。
+    /// 与序号拼成实例键；同一实例重复开始是允许的，多实例并存本来就是正常情况。
     /// </summary>
     public StoryRun Begin(string script, string node, string? eventId, string occurrenceKey)
     {
@@ -151,7 +152,7 @@ public sealed class StoryRunTable
 
     /// <summary>
     /// 收尾：当前这条运行记完成，带事件 id 的一并记进「已完成事件」。
-    /// 重复调用无副作用（原版 completedEvents 是数组，这里按集合语义去重）。
+    /// 重复调用无副作用：已完成名单按集合语义去重，同一个事件 id 只留一份。
     /// </summary>
     public void Complete()
     {
@@ -162,7 +163,7 @@ public sealed class StoryRunTable
     }
 
     /// <summary>
-    /// 事件状态（原版 <c>eventStatus</c>）：有活着的运行时按它的状态回答，否则看已完成名单。
+    /// 事件状态：有活着的运行时按它的状态回答，否则看已完成名单。
     /// 与 <see cref="IStoryWorld.EventDone"/> 的区别在于「正在演」与「等战斗」不再混成一个值。
     /// </summary>
     public string StatusOf(string eventId)
@@ -198,7 +199,7 @@ public sealed class StoryRunTable
         ],
     };
 
-    /// <summary>按快照重建。序号必须是非负整数，每行的标识不能重复——照原版 <c>prepareRestore</c> 的口径。</summary>
+    /// <summary>按快照重建。序号必须是非负整数，每行的标识不能重复，否则整份拒读。</summary>
     public void Restore(StoryRunSnapshot? snapshot)
     {
         _runs.Clear();
@@ -247,7 +248,6 @@ public sealed class StoryRunTable
 
 /// <summary>
 /// 存档里的剧情游标：读档时从哪个脚本的哪个节点接着演，以及是否还挂着一场遭遇战。
-/// 原版对应运行时快照里的 <c>runs[].cursor</c> 与 <c>runs[].waiting</c>。
 /// </summary>
 public sealed class StoryCursorState
 {

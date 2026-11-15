@@ -14,7 +14,7 @@ namespace Inotia4.Ui;
 /// <item><c>screen</c>：全屏叙述，黑底居中，用于开场、旁白；</item>
 /// <item>其它（默认）：底部对话框，带说话人名字。</item>
 /// </list>
-/// 点击或空格继续——原版是「按一下出一句」，不做自动播放，免得还没读完就跳走。
+/// 点击或空格继续——一次输入走一句，不做自动播放，免得还没读完就跳走。
 /// </summary>
 public partial class DialogueBox : Control
 {
@@ -22,16 +22,16 @@ public partial class DialogueBox : Control
     private const int ScreenTextSize = 28;
     private const int SpeakerSize = 15;
 
-    /// <summary>立绘高度（原版 <c>v.image(file, x, 606, undefined, 516)</c>：只给高，宽按原图比例）。</summary>
+    /// <summary>立绘高度：只给高度，宽度按原图比例算。</summary>
     private const float PortraitHeight = 516f;
 
-    /// <summary>立绘底边（原版 606）：压在对话框下缘之上一点。</summary>
+    /// <summary>立绘底边所在的纵向位置，压在对话框下缘之上一点。</summary>
     private const float PortraitBottom = 606f;
 
-    /// <summary>左右安全边（原版 <c>dialogueSafeEdges()</c> 的那条边）。</summary>
+    /// <summary>左右安全边：正文与立绘都不越过这条边。</summary>
     private const float SideEdge = 56f;
 
-    /// <summary>有立绘时正文让出的宽度：原版 <c>usable - 482</c> 与 <c>usable - 60</c> 之差。</summary>
+    /// <summary>有立绘时正文让出的宽度：约等于立绘那一侧的占位。</summary>
     private const float PortraitGutter = 422f;
 
     /// <summary>无头验证时自动翻页：不等输入，也不等动画。</summary>
@@ -39,12 +39,12 @@ public partial class DialogueBox : Control
 
     private Panel _panel = null!;
 
-    /// <summary>对白立绘。主人的画在左边、其他人的画在右边（原版 <c>actor === playerActor</c>）。</summary>
+    /// <summary>对白立绘。主角自己说话时画在左边，其他人画在右边。</summary>
     private TextureRect _portrait = null!;
 
     private Func<string, Texture2D?>? _texture;
 
-    /// <summary>这一句有没有立绘；有的话正文要让出 482 宽的一侧。</summary>
+    /// <summary>这一句有没有立绘；有的话正文要让开它占的那一侧。</summary>
     private bool _hasPortrait;
 
     /// <summary>立绘在左（主角自己说话）还是在右。</summary>
@@ -67,12 +67,12 @@ public partial class DialogueBox : Control
 
     private bool _currentScreen;
 
-    /// <summary>当前这句切出来的页（原版 <c>dialoguePages</c>）。</summary>
+    /// <summary>当前这句切出来的页。</summary>
     private List<DialoguePage> _pages = [];
 
     private int _pageIndex;
 
-    /// <summary>本页可打字的字符数；换行不算（原版 typedLength）。</summary>
+    /// <summary>本页可打字的字符数；换行不算。</summary>
     private int _pageTypedLength;
 
     /// <summary>「已打出多少字」→「控件该显示多少个字符」的对照，换行占控件一格。</summary>
@@ -80,7 +80,7 @@ public partial class DialogueBox : Control
 
     public override void _Ready()
     {
-        // 原版是「点画面任意处翻页」。这里整块都不吃鼠标（Panel/RichTextLabel 默认是
+        // 目标行为是「点画面任意处翻页」。这里整块都不吃鼠标（Panel/RichTextLabel 默认是
         // MouseFilter.Stop，点在框上事件就到不了 _UnhandledInput，翻不了页），
         // 所以框本身只负责画，翻页统一由 _UnhandledInput 收。
         MouseFilter = MouseFilterEnum.Ignore;
@@ -90,7 +90,7 @@ public partial class DialogueBox : Control
         _panel.AddThemeStyleboxOverride("panel", CreateStyle());
         AddChild(_panel);
 
-        // 立绘压在背景板之上、正文之下（原版先画黑条与边框，再画立绘，最后画正文）。
+        // 立绘压在背景板之上、正文之下：先画黑条与边框，再画立绘，最后画正文。
         _portrait = new TextureRect
         {
             Name = "Portrait",
@@ -160,7 +160,7 @@ public partial class DialogueBox : Control
     /// <summary>自检用：立绘落在屏幕上的矩形（TopLevel，所以是视口坐标）。</summary>
     internal Rect2 PortraitBounds => _portrait.GetGlobalRect();
 
-    /// <summary>注入贴图取值函数（立绘按路径取图；取不到就不画，原版也是 <c>portraits[key] ?? undefined</c>）。</summary>
+    /// <summary>注入贴图取值函数（立绘按路径取图；取不到就不画，当作这一句没有立绘）。</summary>
     public DialogueBox Texture(Func<string, Texture2D?> texture)
     {
         _texture = texture;
@@ -168,13 +168,13 @@ public partial class DialogueBox : Control
     }
 
     /// <summary>
-    /// 显示一句台词并等玩家翻页。长句按对话框的实际宽高切页（原版 <c>dialoguePages</c>）：
+    /// 显示一句台词并等玩家翻页。长句按对话框的实际宽高切页（见 <see cref="DialoguePager"/>）：
     /// 按键先把当前页打完，再按翻到下一页，翻完最后一页这一句才结束。
     /// </summary>
     public async Task ShowAsync(string speaker, string text, bool screen = false,
         string? portraitPath = null, bool portraitLeft = false)
     {
-        // 全屏叙述不画立绘（原版只在 <c>presentation !== 'screen'</c> 的那条分支里画）。
+        // 全屏叙述不画立绘：只有底部对话框那种呈现方式才带立绘。
         SetPortrait(screen ? null : portraitPath, portraitLeft);
         ApplyLayout(screen);
 
@@ -247,7 +247,7 @@ public partial class DialogueBox : Control
 
         // 正文区可能还没分配好（首帧极少数情况）：退回按版面常量估的值。
         var width = _text.Size.X > 8f ? _text.Size.X - 4f : (screen ? 836f : 808f);
-        // 全屏叙述用的是 FitContent，高度随文字变化，不能拿来算行数——原版固定 4 行。
+        // 全屏叙述用的是 FitContent，高度随文字变化，不能拿来算行数——固定按 4 行排。
         var lines = screen
             ? 4
             : Mathf.Max(1, Mathf.FloorToInt(_text.Size.Y / lineHeight));
@@ -282,7 +282,7 @@ public partial class DialogueBox : Control
     }
 
     /// <summary>
-    /// 逐字显示（原版 <c>GameUI.tick</c>）：每 24 毫秒出 2 个字，余数留到下一次。
+    /// 逐字显示：每 24 毫秒出 2 个字，余数留到下一次。
     /// 控制码和显式换行不占进度，所以数的是 RichTextLabel 的可见字数。
     /// </summary>
     public override void _Process(double delta)
@@ -323,8 +323,8 @@ public partial class DialogueBox : Control
     }
 
     /// <summary>
-    /// 跳过：当前这一句立刻翻过去。原版 <c>GameUI.skipDialogue()</c> 把 pending 一次
-    /// resolve，对白的分页循环因此直接跳出；后续对白显不显示由导演的跳过状态决定。
+    /// 跳过：当前这一句立刻翻过去。等待翻页的那次等待直接完成，
+    /// 对白的分页循环因此跳出；后续对白显不显示由导演的跳过状态决定。
     /// </summary>
     public void Skip()
     {
@@ -349,7 +349,7 @@ public partial class DialogueBox : Control
         if (!advance) return;
 
         GetViewport().SetInputAsHandled();
-        // 还在逐字显示：这一下只把本页补全（原版 advance 的第一次按键）。
+        // 还在逐字显示：这一下只把本页补全，翻页留给下一次按键。
         if (CompleteTyping()) return;
 
         // 还有下一页：翻过去重新逐字，不结束这一句。
@@ -407,14 +407,14 @@ public partial class DialogueBox : Control
         _column.Alignment = screen ? BoxContainer.AlignmentMode.Center : BoxContainer.AlignmentMode.Begin;
         _text.AddThemeFontSizeOverride("normal_font_size", screen ? ScreenTextSize : BoxTextSize);
 
-        // 全屏叙述：正文按内容收缩、由 VBox 在整屏里居中（原版把这几行画在 y=320 上下居中）。
+        // 全屏叙述：正文按内容收缩、由 VBox 在整屏里居中。
         // 底部对话框则让正文撑满剩余高度，从框顶往下排。
         _text.FitContent = screen;
         _text.SizeFlagsVertical = screen ? SizeFlags.ShrinkCenter : SizeFlags.ExpandFill;
 
         if (screen)
         {
-            // 原版 textBox：x = 安全边 + 60、宽 = 可用宽 - 120。
+            // 全屏叙述的正文区：左右各让开安全边再加一点内缩。
             SetAnchorsPreset(LayoutPreset.FullRect);
             OffsetLeft = 60f;
             OffsetRight = -60f;
@@ -423,7 +423,7 @@ public partial class DialogueBox : Control
             return;
         }
 
-        // 有立绘时正文让开它占的那一侧（原版 textBox：有立绘时宽度少 482、主角在左时再右移 452）。
+        // 有立绘时正文让开它占的那一侧：主角的立绘在左，正文就整体右移。
         var gutter = _hasPortrait ? PortraitGutter : 0f;
         SetAnchorsPreset(LayoutPreset.BottomWide);
         OffsetLeft = SideEdge + (_portraitLeft ? gutter : 0f);

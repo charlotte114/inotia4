@@ -8,9 +8,9 @@ using Inotia4.Domain.Character;
 namespace Inotia4.Domain;
 
 /// <summary>
-/// 地面掉落库，逐条照搬：掉落按图索引、每图 64 件封顶
+/// 地面掉落库：掉落按图索引、每图 64 件封顶
 /// 淘汰最旧、飞行状态按帧推进、附近 12px 拾取与剧情接管前的全拾。
-/// 存档快照随 <c>SessionState.groundLoot</c> 走，跨切图与重启保留。
+/// 存档快照随 <c>SessionState.GroundLoot</c> 走，跨切图与重启保留。
 /// </summary>
 public sealed class GroundLootStore
 {
@@ -26,13 +26,13 @@ public sealed class GroundLootStore
         string Id, string Map, float X, float Y, Drops.DropReward Reward,
         long? CreatedAtMs = null, GroundFlight? Flight = null);
 
-    /// <summary>存档快照。原版 <c>{nextId, drops}</c>；DropReward 的 kind 判别由转换器处理。</summary>
+    /// <summary>存档快照：下一件掉落的编号加现有掉落清单；奖励的 kind 判别由转换器处理。</summary>
     public sealed record GroundLootState(int NextId, IReadOnlyList<GroundDrop> Drops);
 
     private int _nextId;
     private readonly Dictionary<string, GroundDrop> _drops = new();
 
-    /// <summary>每张地图的掉落 id，按插入序排列——原版用 <c>Set</c>，淘汰最旧时靠这个顺序。</summary>
+    /// <summary>每张地图的掉落 id，按插入序排列——淘汰最旧时靠这个顺序。</summary>
     private readonly Dictionary<string, List<string>> _byMap = new();
 
     /// <summary>掉落内容/飞行状态的版本号；界面只在它变化时重建，避免每帧克隆整张表。</summary>
@@ -189,7 +189,7 @@ public sealed class GroundLootStore
 
     private static GroundDrop Clone(GroundDrop drop) => drop with { Reward = CloneReward(drop.Reward) };
 
-    /// <summary>原版快照走 structuredClone：实例与品级快照都是独立一份，改副本不动到地面。</summary>
+    /// <summary>快照要深拷贝：实例与品级快照都是独立一份，改副本不动到地面。</summary>
     private static Drops.DropReward CloneReward(Drops.DropReward reward) => reward switch
     {
         Drops.DropReward.ItemDrop item => item with { Instance = item.Instance?.DeepClone() },
@@ -198,7 +198,7 @@ public sealed class GroundLootStore
 }
 
 /// <summary>
-/// <see cref="Drops.DropReward"/> 的 JSON 转换器：形状与原版一致——
+/// <see cref="Drops.DropReward"/> 的 JSON 转换器：存档里的形状——
 /// 物品是 <c>{kind:"item", item, quantity, instance?, roll?}</c>，金币是 <c>{kind:"money", amount}</c>。
 /// </summary>
 public sealed class DropRewardConverter : JsonConverter<Drops.DropReward>

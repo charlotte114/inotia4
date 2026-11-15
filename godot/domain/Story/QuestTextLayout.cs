@@ -5,8 +5,7 @@ using System.Linq;
 namespace Inotia4.Domain.Story;
 
 /// <summary>
-/// 任务正文的控制符与排版，对应原版与
-/// 的 <c>layoutQuestText</c>：
+/// 任务正文的控制符与排版：
 /// 原始串用两字符色号与换行控制，先整段测量、按字断行，再恢复颜色片段——
 /// 颜色标记不改变换行位置。
 /// </summary>
@@ -21,7 +20,7 @@ public static class QuestTextLayout
         Muted,
     }
 
-    /// <summary>各语气的显示色（任务窗口的基础色为白色，见原版的 draw 侧）。</summary>
+    /// <summary>各语气的显示色；任务窗口的底色是白色，所以基础语气用白色。</summary>
     public static string ColorOf(Tone tone) => tone switch
     {
         Tone.Title => "#bf0000",

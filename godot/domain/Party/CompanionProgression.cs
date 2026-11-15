@@ -6,7 +6,7 @@ using Inotia4.Domain.Content;
 namespace Inotia4.Domain.Party;
 
 /// <summary>
-/// 佣兵团技能的作用。原版 <c>CompanionGroupEffect</c> 的二十四项，名字与内容里的键一致。
+/// 佣兵团技能的作用。一共二十四项，名字与内容里的键一致。
 /// </summary>
 public static class CompanionGroupEffects
 {
@@ -21,7 +21,7 @@ public static class CompanionGroupEffects
     ];
 }
 
-/// <summary>一条佣兵团技能：名字、说明、图标与数值。对应原版 <c>CompanionGroupSkill</c>。</summary>
+/// <summary>一条佣兵团技能：名字、说明、图标与数值。</summary>
 public sealed class CompanionGroupSkill
 {
     [JsonPropertyName("id")] public string Id { get; init; } = string.Empty;
@@ -36,7 +36,7 @@ public sealed class CompanionGroupSkill
 
     [JsonPropertyName("value")] public int Value { get; init; }
 
-    /// <summary><c>drop-ten-thousandth</c>／<c>milliseconds</c>／<c>percent</c>／<c>flag</c>／<c>per-thousand</c>。</summary>
+    /// <summary>数值的单位：<c>drop-ten-thousandth</c>／<c>milliseconds</c>／<c>percent</c>／<c>flag</c>／<c>per-thousand</c>。</summary>
     [JsonPropertyName("unit")] public string Unit { get; init; } = string.Empty;
 }
 
@@ -80,8 +80,7 @@ public sealed class CompanionStatDice
 }
 
 /// <summary>
-/// 伙伴的生成规则。对应原版的
-/// <c>CompanionGenerationRules</c>，字段名与 <c>public/content/companions.json</c> 一致。
+/// 伙伴的生成规则。字段名与 <c>public/content/companions.json</c> 一致。
 /// </summary>
 public sealed class CompanionGenerationRules
 {
@@ -101,7 +100,7 @@ public sealed class CompanionGenerationRules
     [JsonPropertyName("groupPools")] public Dictionary<string, string[]> GroupPools { get; init; } = new();
 }
 
-/// <summary>招募掷定出来的伙伴数值。对应原版 <c>GeneratedCompanion</c>。</summary>
+/// <summary>招募掷定出来的伙伴数值：等级、五维、每门技能的成长上限与佣兵团技能。</summary>
 public sealed class GeneratedCompanion
 {
     public int Level { get; set; } = 1;
@@ -130,9 +129,9 @@ public sealed class GeneratedCompanion
 }
 
 /// <summary>
-/// 招募掷骰与伙伴技能成长。逐条照搬。
+/// 招募掷骰与伙伴技能成长。
 ///
-/// 掷骰全部走调用方给的 <c>random</c>（原版 <c>random:() =&gt; number</c>），
+/// 掷骰全部走调用方给的 <c>random</c>（返回 [0,1) 的一个数），
 /// 所以同一串随机值在任何机器上都得到同一只伙伴——测试靠这一点钉住数值。
 /// </summary>
 public static class CompanionProgression
@@ -141,7 +140,7 @@ public static class CompanionProgression
     public static readonly string[] MercenaryClassOrder =
         ["dark-knight", "assassin", "warlock", "priest", "ranger", "warrior"];
 
-    /// <summary>原版 <c>randomInteger</c>：随机值必须落在 [0,1)，越界直接拒绝。</summary>
+    /// <summary>在 [minimum, maximum] 里取一个整数：随机值必须落在 [0,1)，越界直接拒绝。</summary>
     public static int RandomInteger(Func<double> random, int minimum, int maximum)
     {
         var value = random();
@@ -150,7 +149,7 @@ public static class CompanionProgression
         return minimum + (int)Math.Floor(value * (maximum - minimum + 1));
     }
 
-    /// <summary>原版 <c>weightedIndex</c>：先掷 0..99，再按权重依次扣减。</summary>
+    /// <summary>按权重取一项：先掷 0..99，再按权重依次扣减，扣成负数的那一项胜出。</summary>
     public static int WeightedIndex(Func<double> random, IReadOnlyList<int> weights)
     {
         var roll = RandomInteger(random, 0, 99);
@@ -174,7 +173,7 @@ public static class CompanionProgression
     }
 
     /// <summary>
-    /// 掷定一只伙伴。原版 <c>generateCompanion</c>：等级在「主角等级 −3 … 主角等级」里取，
+    /// 掷定一只伙伴：等级在「主角等级 −3 … 主角等级」里取，
     /// 普通与训练两档按技能位分组抽技能、再按品质抽佣兵团技能，最后掷五维。
     /// </summary>
     public static GeneratedCompanion Generate(CompanionGenerationRules rules,
@@ -258,7 +257,7 @@ public static class CompanionProgression
 
 /// <summary>
 /// 佣兵的技能等级：靠角色等级自然成长，不花主角的技能点。
-/// 对应原版 <c>CompanionSkillProgression</c>——它继承 <see cref="SkillConfiguration"/>，
+/// 继承 <see cref="SkillConfiguration"/>，
 /// 只重写「当前等级该有几级」与「写入时只接受成长算出来的值」两条。
 /// </summary>
 public sealed class CompanionSkillProgression : SkillConfiguration
@@ -301,8 +300,8 @@ public sealed class CompanionSkillProgression : SkillConfiguration
     }
 
     /// <summary>
-    /// 写入时只接受「成长算出来的那一份」：多给或改了任何一项都拒绝。
-    /// 原版对伙伴的这句拒绝语就是「佣兵技能随角色等级成长」。
+    /// 写入时只接受「成长算出来的那一份」：多给或改了任何一项都拒绝，
+    /// 拒绝时的提示就是「佣兵技能随角色等级成长」。
     /// </summary>
     public override void Save(SkillCatalog catalog, string classId, SkillLoadout draft)
     {

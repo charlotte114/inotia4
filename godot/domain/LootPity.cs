@@ -7,7 +7,6 @@ namespace Inotia4.Domain;
 /// <summary>
 /// 温和保底：连续没有出装备/稀有以上时，下一次的概率逐步提高，直到上限。
 /// 不做「固定次数必出」，也不改变槽位的基础概率；计数按成员、按存档保存。
-/// 逐条照搬。
 /// </summary>
 public sealed class LootPity
 {
@@ -94,9 +93,9 @@ public sealed class LootPity
         _bossDefeats.OrderBy(id => id, StringComparer.Ordinal).ToList());
 
     /// <summary>
-    /// 读回保底状态并逐项复核（原版 <c>restoreState</c>）：版本必须是 1、三张表都要在、
+    /// 读回保底状态并逐项复核：版本必须是 1、三张表都要在、
     /// 计数必须是非负整数。旧档里没有 version 字段（反序列化成 0），按 1 接受——
-    /// 原版从第一版起就写 version，Godot 早期存档没有这个字段，不认会把现有档全部拒掉。
+    /// 早期存档没有这个字段，不认会把现有档全部拒掉。
     /// </summary>
     public void RestoreState(LootPityState? state)
     {

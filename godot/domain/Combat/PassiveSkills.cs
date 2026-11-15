@@ -7,9 +7,9 @@ using Inotia4.Domain.Content;
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 被动技能产出的常驻属性修正。对应原版（整文件）。
+/// 被动技能产出的常驻属性修正。
 ///
-/// 原版 <c>PassiveModifier</c> 与 <c>AttributeModifier</c> 是同一个形状（属性 + 一次运算），
+/// 被动修正与 <see cref="AttributeModifier"/> 是同一个形状（属性 + 一次运算），
 /// 这里直接复用后者，免得两套结构各自演化。
 /// </summary>
 public static class PassiveSkills
@@ -17,7 +17,7 @@ public static class PassiveSkills
     private static readonly string[] ShortOrLongSwords = ["dagger", "shortsword", "longsword"];
 
     /// <summary>
-    /// 原版被动属性按职业技能顺序写入；装备条件读取当前主手类别。
+    /// 被动属性按职业技能表的顺序累加；装备条件读取当前主手类别。
     /// <paramref name="companion"/> 为真时走伙伴成长档（伙伴没有被动单元，因此结果为空）。
     /// </summary>
     public static List<AttributeModifier> PassiveModifiers(SkillCatalog catalog, string classId,

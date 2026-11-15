@@ -5,7 +5,7 @@ using Inotia4.Domain.Content;
 
 namespace Inotia4.Domain.Character;
 
-/// <summary>角色卡的存档快照，对应原版 <c>BattleCharacterState</c>。</summary>
+/// <summary>角色卡的存档快照：等级、已分配五维、生命魔法、经验与技能点。</summary>
 public sealed class BattleCharacterState
 {
     public int Level { get; set; } = 1;
@@ -40,21 +40,19 @@ public sealed class BattleCharacterState
     };
 }
 
-/// <summary>角色当前的「等级 + 生命/魔法/经验」投影，对应原版 <c>BattleCharacter.player</c>。</summary>
+/// <summary>角色当前的「等级 + 生命/魔法/经验」投影，给界面读的只读一份。</summary>
 public readonly record struct PlayerVitals(
     int Level, int Health, int MaxHealth, int Mana, int MaxMana, int Experience, int NextLevelExperience);
 
 /// <summary>
 /// 主角的角色卡：等级、已分配五维、生命魔法、经验、技能点，以及背包。
-/// 逐项照搬原版的 <c>BattleCharacter</c>。
 ///
-/// 面板按「背包版本 + 等级 + 面板版本」缓存（原版 <c>panelCache</c>）：战斗每个逻辑帧会多次读面板，
-/// 只在装备、等级或加点变化时重算。背包规则（掷数值、穿脱等级判定、强化、宝石词条）也由这里注入，
-/// 对应原版构造 <c>Bag</c> 时传进去的那个 <c>BagRules</c> 对象。
+/// 面板按「背包版本 + 等级 + 面板版本」缓存：战斗每个逻辑帧会多次读面板，
+/// 只在装备、等级或加点变化时重算。背包规则（掷数值、穿脱等级判定、强化、宝石词条）也由这里注入。
 /// </summary>
 public sealed class BattleCharacter : IAllocationOwner
 {
-    /// <summary>强化判定区间上界：原版取 <c>MATH_GetRandom(1, 998)</c>，小于阈值即成功。</summary>
+    /// <summary>强化判定掷 1..998（原版 MATH_GetRandom）：小于阈值即成功。</summary>
     private const int EnhancementRollMax = 998;
 
     private const int MaxEnhancementLevel = 30;
@@ -130,7 +128,7 @@ public sealed class BattleCharacter : IAllocationOwner
         }
     }
 
-    /// <summary>加点预览以当前装备面板为基础，与原版 AttributeAllocation 相同。</summary>
+    /// <summary>加点预览以当前装备面板为基础：穿脱装备会挪动预览的起点。</summary>
     PrimaryAttributes IAllocationOwner.Attributes => Panel.Attributes;
 
     /// <summary>还能分配的点数：(等级−1)×每级能力点 − 已分配的。</summary>
@@ -289,7 +287,7 @@ public sealed class BattleCharacter : IAllocationOwner
         if (amount < 0) throw new ArgumentException("经验奖励无效");
         if (_currentLevel >= _catalog.MaxLevel || amount == 0) return 0;
 
-        // 原版的 experience 是 JS 数字，加多少都不会溢出；这里用 long 累加再收回 int，
+        // 经验值本身没有上限，加多少都不该溢出；这里用 long 累加再收回 int，
         // 否则一次给到 int.MaxValue 会绕成负数、停在中途而不是直接满级。
         var pending = _experience + (long)amount;
         var gained = 0;
@@ -417,11 +415,11 @@ public sealed class BattleCharacter : IAllocationOwner
         Mentality = values.GetValueOrDefault(PrimaryStats.Mentality),
     };
 
-    // ── 背包规则（原版构造 Bag 时传进去的那个 BagRules）────────────────────
+    // ── 背包规则（注入给 Bag 的那一份）─────────────────────────────────────
 
     /// <summary>
-    /// 原版 <c>BattleCharacter</c> 里注入给背包的那一段规则：掷数值、穿脱等级判定、
-    /// 强化卷轴结算、宝石与技能书的副作用。逐条照搬。
+    /// 注入给背包的规则：掷数值、穿脱等级判定、
+    /// 强化卷轴结算、宝石与技能书的副作用。
     /// </summary>
     private sealed class CharacterBagRules(BattleCharacter hero) : BagRules
     {
@@ -430,7 +428,7 @@ public sealed class BattleCharacter : IAllocationOwner
         private ItemCatalog Items => hero._items;
 
         /// <summary>
-        /// 掷数值。身份串与原版 <c>initializeItem</c> 一致：<c>battle:职业:物品:实例编号</c>，
+        /// 掷数值。身份串是 <c>battle:职业:物品:实例编号</c>，
         /// 所以同一件装备（同职业、同物品、同编号）永远同一组词条。
         /// </summary>
         public override void Initialize(ItemInstance entry, DropRoll? drop = null)
@@ -466,7 +464,7 @@ public sealed class BattleCharacter : IAllocationOwner
         }
 
         /// <summary>
-        /// 加工前的物品级限制：孔满、耐久、强化上限、卷轴不配套。对应原版 <c>targetProblem</c>。
+        /// 加工前的物品级限制：孔满、耐久、强化上限、卷轴不配套。
         /// </summary>
         public override ItemNotice? TargetProblem(ItemInstance source, ItemInstance target)
         {
@@ -489,7 +487,7 @@ public sealed class BattleCharacter : IAllocationOwner
 
             if (!use.RequiresEnhanced && numbers.EnhancementScroll is { } scroll && scroll != source.ItemId)
             {
-                // 原版只把顶级与特级配成一对可互换的同类卷轴（19↔946 武器、24↔947 防具），
+                // 只有顶级与特级配成一对可互换的同类卷轴（19↔946 武器、24↔947 防具），
                 // 其余必须沿用同一张。
                 var original = Items.Items.TryGetValue(scroll, out var originalItem) ? originalItem.Use : null;
                 var sameTierPair = original is not null && original.MaxLevel is null &&
@@ -506,7 +504,6 @@ public sealed class BattleCharacter : IAllocationOwner
 
         /// <summary>
         /// 应用的副作用：记强化规则与卷轴身份、把宝石词条并进装备、技能书效果交给技能进度。
-        /// 对应原版 <c>applyUse</c>。
         /// </summary>
         public override string? ApplyUse(ItemInstance source, ItemInstance? target, string? skill)
         {
@@ -529,11 +526,11 @@ public sealed class BattleCharacter : IAllocationOwner
             return hero.SkillUseHandler?.Invoke(source.ItemId, skill);
         }
 
-        /// <summary>技能书进背包就掷一条随机技能（原版 CreateItem → MakeSkillBook）。</summary>
+        /// <summary>技能书进背包就掷一条随机技能：全部职业的可训练技能一起等概率抽（造物品时走 ITEMSYSTEM_MakeSkillBook）。</summary>
         public override string? RollLearnSkill() => RollLearnSkill(Items, Random.Shared.NextDouble);
 
         /// <summary>
-        /// 强化结算，对应原版 <c>enchant</c>：
+        /// 强化结算：
         /// 混沌卷轴先判成败（失败降一级且不再往下走）；第二次判定通过则再升一级（总 +2）。
         /// </summary>
         public override EnchantOutcome? Enchant(ItemInstance source, ItemInstance target, Func<double> random)
@@ -559,7 +556,7 @@ public sealed class BattleCharacter : IAllocationOwner
     }
 
     /// <summary>
-    /// 原版的一次强化判定：<c>MATH_GetRandom(1, 998)</c> 小于阈值即成功（<c>0x1a7244</c>–<c>0x1a7258</c>）。
+    /// 一次强化判定：掷 1..998（原版 MATH_GetRandom），小于阈值即成功。
     /// </summary>
     internal static bool EnhancementSucceeds(Func<double> random, double threshold)
     {
@@ -568,6 +565,6 @@ public sealed class BattleCharacter : IAllocationOwner
         return 1 + Math.Floor(value * EnhancementRollMax) < Math.Truncate(threshold);
     }
 
-    /// <summary>技能书与洗点药水的副作用入口。原版由会话注入 <c>setSkillUseHandler</c>。</summary>
+    /// <summary>技能书与洗点药水的副作用入口：由会话注入，参数是「物品 id、选中的技能」，返回给玩家看的话。</summary>
     public Func<string, string?, string?>? SkillUseHandler { get; set; }
 }

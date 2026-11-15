@@ -10,8 +10,8 @@ using Inotia4.Domain.Ui;
 namespace Inotia4.Ui;
 
 /// <summary>
-/// 人物页要用的外部依赖。<see cref="Member"/> 是当前选中的队员（原版 <c>selectedMemberId</c>
-/// 决定面板读谁，主角与伙伴同样处理）；<see cref="PanelFor"/> 只服务主角——按「已分配的五维」
+/// 人物页要用的外部依赖。<see cref="Member"/> 是当前选中的队员（面板永远只读选中的那位，
+/// 主角与伙伴同样处理）；<see cref="PanelFor"/> 只服务主角——按「已分配的五维」
 /// 现算人物面板，加点时要用预览值算合计。非主角传 <c>_ =&gt; member.Panel</c>。
 /// </summary>
 public sealed record StatusPanelContext(
@@ -33,25 +33,25 @@ public sealed record StatusPanelContext(
 {
     public string? Asset(string key) => Panels.Asset(key);
 
-    /// <summary>当前是否主角：能力点账本与加点只有主角有（原版 <c>hero</c> 为 undefined 的那一路）。</summary>
+    /// <summary>当前是否主角：能力点账本与加点只有主角有（伙伴没有这一路）。</summary>
     public bool IsPlayer => Member.IsPlayer;
 
-    /// <summary>能力点账本；非主角是 null，加点圆钮按原版 <c>disabled:!hero</c> 压掉。</summary>
+    /// <summary>能力点账本；非主角是 null，加点圆钮随之禁用（灰掉、点了也不响应）。</summary>
     public IAllocationOwner? HeroAttributes => Member.Attributes;
 
-    /// <summary>下一级所需经验；表走完（满级）是 0，原版据此显示「已满级」。</summary>
+    /// <summary>下一级所需经验；表走完（满级）是 0，界面据此显示「已满级」。</summary>
     public int NextLevelExperience => Stats.ExperienceToNext(Member.Level) ?? 0;
 }
 
 /// <summary>
-/// 人物页。版面照 的 <c>renderStatus</c>：
+/// 人物页。版面：
 /// 左框是立绘与队员栏，右上属性栏（总览 224 宽／加点 409 宽）列五行，
 /// 右下是战斗数值栏，底部左侧一行「能力点: n」。
 ///
 /// 两种视图：总览显示战斗数值栏，加点显示加减按钮与「能力初始化」。
-/// 加减只改这一轮的增量，点右上那枚勾钮才写回角色（原版 <c>AttributeAllocation</c>）。
-/// 原版在勾完之后还有一个「确定按当前分配增加能力？」的确认框；按用户要求（2026-11-12）
-/// 去掉了这一步——勾钮点了就直接分配，见 <see cref="CommitAllocation"/>。
+/// 加减只改这一轮的增量，点右上那枚勾钮才写回角色（见 <see cref="AttributeAllocation"/>）。
+/// 勾完之后这里直接生效，没有二次确认框：按用户要求（2026-11-12）
+/// 去掉了这一步，见 <see cref="CommitAllocation"/>。
 /// </summary>
 public partial class StatusPanel : Control
 {
@@ -65,7 +65,7 @@ public partial class StatusPanel : Control
 
     private static readonly Color Gold = new("#f3deb0");
 
-    /// <summary>等级／职业／姓名与能力点这几行用原版的米色。</summary>
+    /// <summary>等级／职业／姓名与能力点这几行用的是米色。</summary>
     private static readonly Color AreaText = new("#e2cb9e");
 
     /// <summary>加点视图右侧那串「+N」的橙色。</summary>
@@ -79,13 +79,13 @@ public partial class StatusPanel : Control
     private Control _canvas = null!;
     private Control _content = null!;
 
-    /// <summary>顶部页签栏（原版画在 surface 上、内容块之外），单独一层便于每次重画清掉。</summary>
+    /// <summary>顶部页签栏（画在面板底框上、内容块之外），单独一层便于每次重画清掉。</summary>
     private Control _tabs = null!;
 
-    /// <summary>是否停在加点视图（原版 <c>this.adjusting</c>）。</summary>
+    /// <summary>是否停在加点视图。</summary>
     private bool _adjusting;
 
-    /// <summary>这一轮加点（原版 <c>this.allocation</c>）。</summary>
+    /// <summary>这一轮加点。</summary>
     private AttributeAllocation? _allocation;
 
     /// <summary>加点被拒的原因（角色拒绝写回时才有），画在内容块下沿。</summary>
@@ -148,7 +148,7 @@ public partial class StatusPanel : Control
 
     public bool IsOpen => Visible;
 
-    /// <summary>本页在菜单里的页名（原版 <c>this.page==='status'</c>）。</summary>
+    /// <summary>本页在菜单里的页名。</summary>
     public const string Page = "status";
 
     public void Open(StatusPanelContext context)
@@ -182,7 +182,7 @@ public partial class StatusPanel : Control
         DrawCombat(context);
         DrawPoints(context);
 
-        // 写回被角色拒绝时的原因：加点视图里没有弹层，画在内容块下沿（原版放在确认框里）。
+        // 写回被角色拒绝时的原因：加点视图里没有弹层，画在内容块下沿。
         if (_allocationError.Length > 0)
             PanelGfx.Text(_allocationError, 85f, StatusLayouts.PointsErrorY, 18, ErrorText, _content);
     }
@@ -194,7 +194,7 @@ public partial class StatusPanel : Control
         var frame = StatusLayouts.LeftFrame;
         PanelGfx.Border(context.Texture, context.Asset, frame.X, frame.Y, frame.Width, frame.Height, _content);
 
-        // 四角 41×41 画在框外 2 像素处（原版 Scene_Draw_POPUP_SC_CHARACTER_INFO）。
+        // 四角 41×41 画在框外 2 像素处。
         foreach (var (key, x, y) in StatusLayouts.Corners)
             PanelGfx.Image(context.Texture, context.Asset(key), x, y,
                 StatusLayouts.PortraitSize, StatusLayouts.PortraitSize, _content);
@@ -214,14 +214,14 @@ public partial class StatusPanel : Control
                 width, height, _content);
         }
 
-        // 队员栏：点哪一格就切到那位成员身上，页面不变（原版 selectMember）；
+        // 队员栏：点哪一格就切到那位成员身上，页面不变；
         // 加点视图里还挂着没写回的点数时先按「勾」同一条路写回，再切人。
         MenuMemberColumn.Draw(_content, context.Texture, context.Asset, context.MemberIds,
             context.MemberIconOf, context.Member.Id,
             id => RequestMember(context, id));
     }
 
-    /// <summary>队员栏的切人入口：加点视图先按「勾」写回（原版这里是一次确认框）。</summary>
+    /// <summary>队员栏的切人入口：加点视图先按「勾」写回，写回不成就不切人。</summary>
     private void RequestMember(StatusPanelContext context, string id)
     {
         if (context.SelectMember is null) return;
@@ -277,7 +277,7 @@ public partial class StatusPanel : Control
             var width = StatusLayouts.GaugeFill.Width * ratio;
             if (width <= 0f) continue;
 
-            // 原版 setCrop 只露左边 width 那一截；这里用裁剪容器得到同样的效果（不拉伸）。
+            // 槽条按比例只露左边一截：用裁剪容器把填充图裁掉多余部分（不拉伸）。
             var clip = new Control
             {
                 Position = new Vector2(StatusLayouts.GaugeFill.X, top + StatusLayouts.GaugeFill.Y),
@@ -348,8 +348,8 @@ public partial class StatusPanel : Control
         }
 
         // 右上那枚圆钮：总览是「查看属性加点」（图在 661），加点视图是「勾」（846）——
-        // 点了就把这一轮的五维直接写回角色（原版后面还有一步确认框，已按用户要求去掉）。
-        // 原版 disabled:!hero：只有主角能进加点视图。
+        // 点了就把这一轮的五维直接写回角色，不再弹二次确认。
+        // 只有主角能进加点视图：非主角这一枚灰掉、不响应。
         var buttonX = adjusting ? StatusLayouts.AdjustButtonWideX : StatusLayouts.AdjustButtonNarrowX;
         var image = adjusting ? "confirm" : "character-adjust";
         var toggle = PanelGfx.Hit(buttonX, 0f, StatusLayouts.AdjustButtonSize, StatusLayouts.AdjustButtonSize,
@@ -358,7 +358,7 @@ public partial class StatusPanel : Control
             0f, 0f, StatusLayouts.AdjustButtonSize, StatusLayouts.AdjustButtonSize, toggle);
     }
 
-    /// <summary>加减按钮：51×58，加号那枚把同图左右翻转（原版 <c>setFlipX(true)</c>）。</summary>
+    /// <summary>加减按钮：51×58，加号那枚把同图左右翻转。</summary>
     private void DrawStepper(StatusPanelContext context, string stat, int delta, int index)
     {
         var x = delta < 0 ? StatusLayouts.StepMinusX : StatusLayouts.StepPlusX;
@@ -417,7 +417,7 @@ public partial class StatusPanel : Control
 
         // 主角总览按「已分配五维」现算；伙伴直接读它自己的面板（缓存含装备与成长）。
         // 再叠 memberCombatModifiers（技能被动与佣兵团加成）——只改显示派生字段，
-        // 战斗仍从基础值重新叠加（原版 effectiveCharacterPanel 的口径）。
+        // 战斗仍从基础值重新叠加，显示只是先叠一层给人看。
         var panel = context.IsPlayer
             ? context.PanelFor(context.HeroAttributes!.Allocated)
             : context.Member.Panel;
@@ -437,7 +437,7 @@ public partial class StatusPanel : Control
 
     private void DrawPoints(StatusPanelContext context)
     {
-        // 原版 statPoints 读 hero（非主角是 0），「能力点: 0」照画。
+        // 非主角没有能力点，「能力点: 0」照画。
         var points = _allocation?.RemainingPoints ?? context.Member.StatPoints;
         var x = _adjusting ? StatusLayouts.PointsAdjustX : StatusLayouts.PointsX;
         PanelGfx.Text($"{context.Panels.Character.Labels.StatPoints} {points}", x, StatusLayouts.PointsY,
@@ -446,7 +446,7 @@ public partial class StatusPanel : Control
 
     // ── 交互 ──────────────────────────────────────────────────────────────
 
-    /// <summary>原版 <c>toggleAllocation</c>：总览进加点视图；加点里再点就是「勾」——直接分配。</summary>
+    /// <summary>总览进加点视图；加点里再点就是「勾」——直接分配。</summary>
     private void ToggleAllocation()
     {
         if (_adjusting)
@@ -458,7 +458,7 @@ public partial class StatusPanel : Control
         }
 
         if (_context is not { } context) return;
-        // 原版 selectedMemberId!=='player' 直接 return（按钮本身也已禁用）。
+        // 只有选中的是主角才进得去加点视图（按钮本身也已禁用）。
         if (!context.IsPlayer || context.HeroAttributes is null) return;
 
         _allocation = new AttributeAllocation(context.HeroAttributes);
@@ -468,8 +468,8 @@ public partial class StatusPanel : Control
     }
 
     /// <summary>
-    /// 勾＝分配：把这一轮增量写回角色并退出加点视图。原版这之后还有一步
-    /// 「确定按当前分配增加能力？」的确认框，按用户要求（2026-11-12）去掉，点了就生效。
+    /// 勾＝分配：把这一轮增量写回角色并退出加点视图。没有二次确认框，
+    /// 按用户要求（2026-11-12）去掉，点了就生效。
     /// 返回 false 表示角色拒绝写回：增量留在原处、原因画在内容块下沿，调用方别继续切人／重开。
     /// </summary>
     private bool CommitAllocation()
@@ -511,7 +511,7 @@ public partial class StatusPanel : Control
         context.SelectMember(context.Member.Id);
     }
 
-    /// <summary>丢掉这一轮的增量并回到总览（原版 <c>discardAllocation</c>）。</summary>
+    /// <summary>丢掉这一轮的增量并回到总览。</summary>
     private void DiscardAllocation()
     {
         _hold = null;
@@ -525,7 +525,7 @@ public partial class StatusPanel : Control
     private void ResetAttributes()
     {
         if (_context is not { } context) return;
-        if (!context.IsPlayer || context.HeroAttributes is null) return;   // 原版对非主角直接 return
+        if (!context.IsPlayer || context.HeroAttributes is null) return;   // 非主角没有可重置的账本
         context.HeroAttributes.ResetAttributes();
         _allocation = new AttributeAllocation(context.HeroAttributes);
         _allocationError = string.Empty;

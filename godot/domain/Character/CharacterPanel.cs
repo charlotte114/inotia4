@@ -6,7 +6,7 @@ using Inotia4.Domain.Content;
 namespace Inotia4.Domain.Character;
 
 /// <summary>
-/// 人物面板。逐项照搬原版的 <c>calculateCharacter</c>。
+/// 人物面板：把职业、等级、装备与被动合成一页可显示的数值。
 ///
 /// 关键口径（这几条写错了数值就会整体偏掉）：
 /// <list type="bullet">
@@ -18,7 +18,7 @@ namespace Inotia4.Domain.Character;
 /// </summary>
 public sealed class CharacterPanel
 {
-    // 原版常量。千分比满额同时是各加成式的分母。
+    // 千分比满额同时是各加成式的分母。
     private const int PerMille = 1000;
 
     /// <summary>武器类型给力量的加成率（千分比）。</summary>
@@ -291,7 +291,7 @@ public sealed class CharacterPanel
     }.Resolved();
 
     /// <summary>
-    /// 把常驻被动叠到人物状态页上，对应原版 <c>effectiveCharacterPanel</c>。
+    /// 把常驻被动叠到人物状态页上。
     /// 只改显示用的派生字段：<see cref="BaseDefense"/> 与 <see cref="BaseMagicResistance"/>
     /// 保持原始值，战斗仍从基础值重新叠加，避免同一份被动算两次。
     /// </summary>

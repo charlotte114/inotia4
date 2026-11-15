@@ -3,7 +3,7 @@ using Inotia4.Domain.Ui;
 
 namespace Inotia4.Domain.Character;
 
-/// <summary>一位成员的技能等级表。对应原版 <c>SkillLoadout</c>。</summary>
+/// <summary>一位成员的技能等级表：技能 id → 已学等级。</summary>
 public sealed class SkillLoadout
 {
     public Dictionary<string, int> Levels { get; init; } = new();
@@ -13,7 +13,7 @@ public sealed class SkillLoadout
     public int LevelOf(string id) => Levels.GetValueOrDefault(id);
 }
 
-/// <summary>技能配置的存档快照，对应原版 <c>SkillConfigurationState</c>。</summary>
+/// <summary>技能配置的存档快照：每个职业各带一份等级表与快捷组页码。</summary>
 public sealed class SkillConfigurationState
 {
     /// <summary>职业 → 技能等级表。</summary>
@@ -33,8 +33,8 @@ public sealed class SkillConfigurationState
 }
 
 /// <summary>
-/// 队员的技能配置：等级、按职业记的快捷组页码，以及「已学会的主动技能」。
-/// 逐条照搬；快捷栏本身不在这里
+/// 队员的技能配置：每个职业一份技能等级表，外加记在职业上的快捷组页码。
+/// 快捷栏本身不在这里
 /// （它每组六格、技能与物品共用，存在 <see cref="ShortcutBar"/>）。
 /// </summary>
 public class SkillConfiguration
@@ -100,7 +100,7 @@ public class SkillConfiguration
             if (current.GetValueOrDefault(id) != level) throw new ArgumentException("技能等级只能通过学习改变");
         }
 
-        // 原版以职业技能表为准逐项比对：缺键是 undefined，连 0 级也不相等，因此同样拒绝。
+        // 再以职业技能表为准逐项比对：表里有、草稿里缺的技能同样算「私自改等级」，一并拒绝。
         foreach (var id in character.SkillIds)
         {
             if (!draft.Levels.TryGetValue(id, out var level) ||
@@ -140,11 +140,11 @@ public class SkillConfiguration
 }
 
 /// <summary>
-/// 正式游戏的已学技能与快捷栏，菜单与战斗读同一份状态。对应原版。
+/// 正式游戏的已学技能与快捷栏，菜单与战斗读同一份状态。
 ///
-/// 原版的 <c>hero</c> 是一个 <c>BattleCharacter</c>，技能点数由
-/// 「(等级−1)×每级技能点 ＋ 药水加的 − 已花掉的」算出来；等级、背包都在角色卡上，
-/// 所以这里直接持有角色卡，不再自己记点数与等级——两处各记一份就会分叉。
+/// 技能点不单独记：它由角色卡上的「(等级−1)×每级技能点 ＋ 药水加的 − 已花掉的」推出来；
+/// 等级、背包也都在角色卡上，所以这里直接持有那张卡，不再自己记一份——
+/// 两处各记一份就会分叉。
 /// </summary>
 public sealed class StorySkillProgression : SkillConfiguration
 {
@@ -158,16 +158,16 @@ public sealed class StorySkillProgression : SkillConfiguration
         _catalog = catalog;
     }
 
-    /// <summary>初始化技能点的次数（原版 <c>resetRevision</c>）。</summary>
+    /// <summary>技能点被重置（洗点）的次数，每次重置加一。</summary>
     public int ResetVersion { get; private set; }
 
-    /// <summary>主角的职业 id；没有角色卡时为空串（原版 <c>this.hero?.classId</c>）。</summary>
+    /// <summary>主角的职业 id；没有角色卡时为空串。</summary>
     public string ClassId => _hero?.ClassId ?? string.Empty;
 
     /// <summary>主角的背包——快捷栏就存在这里（每组六格、两组，技能与物品共用）。</summary>
     public Bag Bag => RequireHero().Bag;
 
-    /// <summary>可用技能点。原版直接读 <c>this.hero?.skillPoints ?? 0</c>。</summary>
+    /// <summary>可用技能点：直接取角色卡上的余量，没有角色卡时为 0。</summary>
     public int Points => _hero?.SkillPoints ?? 0;
 
     private BattleCharacter RequireHero() =>
@@ -178,7 +178,7 @@ public sealed class StorySkillProgression : SkillConfiguration
 
     /// <summary>
     /// 主角的初始配置：第一个技能是职业的初始主动技能（1 级），其余从 0 级开始——
-    /// 原版在这里会校验「首个技能必须是主动技能」，对不上直接报错。
+    /// 首个技能不是主动技能就当场报错，因为这职业根本没有可用的起手技能。
     /// </summary>
     public override SkillLoadout Draft(SkillCatalog catalog, string classId)
     {
@@ -194,7 +194,7 @@ public sealed class StorySkillProgression : SkillConfiguration
         return new SkillLoadout { Levels = levels };
     }
 
-    /// <summary>等级只能通过学习改变；职业必须与角色卡一致（原版 <c>classId !== this.hero?.classId</c>）。</summary>
+    /// <summary>等级只能通过学习改变；职业还必须与角色卡一致，写别人的职业一律拒绝。</summary>
     public override void Save(SkillCatalog catalog, string classId, SkillLoadout draft)
     {
         var character = catalog.Class(classId);
@@ -320,7 +320,8 @@ public sealed class StorySkillProgression : SkillConfiguration
 
     /// <summary>
     /// 初始化技能点：清等级与技能点，快捷栏退回默认（初始技能在第一格、其它格清空）。
-    /// 原版顺序：重置次数 +1 → 删等级表 → 页码归零 → 快捷栏退回默认 → 角色卡清零点数。
+    /// 顺序是固定的：重置次数 +1 → 删等级表 → 页码归零 → 快捷栏退回默认 → 角色卡清零点数。
+    /// 顺序反了会出错：快捷栏要先按新的等级表重排，最后才清点数。
     /// </summary>
     public void Reset()
     {
@@ -341,7 +342,7 @@ public sealed class StorySkillProgression : SkillConfiguration
 
     /// <summary>
     /// 物品用途里属于技能进度的三种：技能书学一级、洗点、卓越灵药给一点技能点。
-    /// 对应原版 <c>applyItem</c>；其余用途返回 <c>null</c>，由背包自己结算。
+    /// 其余用途返回 <c>null</c>，由背包自己结算。
     /// </summary>
     public string? ApplyItem(string itemId, string? skillId = null)
     {

@@ -27,26 +27,26 @@ public sealed class CharacterStatsCatalog
 
     /// <summary>
     /// 十五档品质：每档的稀有度与档内权重。地面掉落按它抽样，
-    /// 商店则直接用档位索引（见 <c>ShopCatalog.Grades</c>，那张表另带防具称呼）。
+    /// 商店则直接用档位索引（见 <see cref="ShopCatalog.Grades"/>，那张表另带防具称呼）。
     /// </summary>
     [JsonPropertyName("grades")] public GradeDefinition[] Grades { get; init; } = [];
 
     /// <summary>
     /// 词条说明表：词条键 → 中文名与「是不是千分比」。
-    /// 说明面板按它把 <c>{stat:'hitBonus',value:35}</c> 写成「命中率: 3.5%」。
+    /// 说明面板按它把 <c>hitBonus</c> 的 35 写成「命中率: 3.5%」。
     /// </summary>
     [JsonPropertyName("modifiers")] public Dictionary<string, ModifierDescriptor> Modifiers { get; init; } = new();
 
     /// <summary>
     /// 宝石表：宝石物品 id → 若干组「可选词条」，掷骰时先抽一组、再在组里抽一条。
-    /// 对应原版 <c>CharacterStatsCatalog.gems: Record&lt;string, ModifierRange[][]&gt;</c>。
+    /// 外层一维是组、内层是组里的候选。
     /// </summary>
     [JsonPropertyName("gems")]
     public Dictionary<string, ModifierRange[][]> Gems { get; init; } = new();
 
     /// <summary>
     /// 强化卷轴规则：卷轴物品 id → 装备种类（<c>longsword</c> / <c>plate</c> …）→ 每级加值规则。
-    /// 原版用它判「这张卷轴能不能贴这件装备」以及每级加多少。
+    /// 判定口径是「这张卷轴对这件装备种类有没有登记」——没登记就是不适用，每级加多少也照这条规则。
     /// </summary>
     [JsonPropertyName("enchantments")]
     public Dictionary<string, Dictionary<string, EnhancementRule>> Enchantments { get; init; } = new();

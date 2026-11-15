@@ -22,7 +22,7 @@ public sealed class MenuPanelsCatalog
 
     /// <summary>
     /// 提示键 → 文案。合成被拒的理由（<c>craft-target</c> 之类）与装备操作的提示都从这里取，
-    /// 与原版 <c>menuPanels.itemMessages[notice]</c> 同一条查表。
+    /// 整个界面的提示语只有这一张表，不散落在各处。
     /// </summary>
     [JsonPropertyName("itemMessages")] public Dictionary<string, string> ItemMessages { get; init; } = new();
 
@@ -110,7 +110,7 @@ public sealed class CharacterPanelInfo
 
     [JsonPropertyName("portraits")] public Dictionary<string, CharacterPortraitInfo> Portraits { get; init; } = new();
 
-    /// <summary>右下那一列战斗数值的名字，次序与 <c>CharacterValues.CombatValues</c> 一一对应。</summary>
+    /// <summary>右下那一列战斗数值的名字，次序与界面取值的顺序一一对应，改次序要两边一起改。</summary>
     [JsonPropertyName("combatLabels")] public string[] CombatLabels { get; init; } = [];
 }
 

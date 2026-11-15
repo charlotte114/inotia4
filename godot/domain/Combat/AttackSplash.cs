@@ -3,8 +3,8 @@ using Inotia4.Domain.World;
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 范围普攻／目标区域技能的选点与收集
-/// （原版，整文件）。
+/// 范围普攻／目标区域技能的选点与收集：
+/// 先定一个落点（已有目标或凝视目标优先，都没有才按评分搜一次），再把落点周围射程内的敌人收进来。
 /// </summary>
 public static class AttackSplash
 {

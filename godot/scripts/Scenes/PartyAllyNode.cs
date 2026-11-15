@@ -6,13 +6,13 @@ using Inotia4.Domain.World;
 namespace Inotia4.Scenes;
 
 /// <summary>
-/// 一名上阵伙伴的世界实体（原版 world-combat 的 <c>MapAlly</c> 视觉与移动部分）：
+/// 一名上阵伙伴的世界实体（原版里那份伙伴实体的视觉与移动部分）：
 /// 在普通人物之上加了跟随移动意图——路径点由队伍 AI 给出，物理步消费。
 /// 战斗结算（受击、伤害链）下一轮接入。
 /// </summary>
 public partial class PartyAllyNode : ActorNode
 {
-    /// <summary>成员 id（原版 MapAlly.id，与名册里的伙伴 id 一致）。</summary>
+    /// <summary>成员 id，与名册里的伙伴 id 一致。</summary>
     public string MemberId { get; set; } = string.Empty;
 
     private Vec2? _moveTarget;
@@ -25,14 +25,14 @@ public partial class PartyAllyNode : ActorNode
         _moveTarget = null;
     }
 
-    /// <summary>直接朝一点走（原版 <c>movement.toward</c>）。</summary>
+    /// <summary>直接朝一点走：每步按剩余距离推进，到点就停。</summary>
     public void MoveToward(Vec2 target)
     {
         _moveTarget = target;
         _waypoints = null;
     }
 
-    /// <summary>停下（原版 <c>movement.stop</c>）：清掉当前的移动意图。</summary>
+    /// <summary>停下：清掉当前的移动意图。</summary>
     public void HaltMotion()
     {
         _moveTarget = null;
@@ -42,7 +42,7 @@ public partial class PartyAllyNode : ActorNode
     /// <summary>物理步要走的下一站；没有移动意图时返回 <c>null</c>。</summary>
     public Vec2? NextMotionTarget() => _waypoints is not null ? _waypoints() : _moveTarget;
 
-    /// <summary>物理步推进位移与动画。伙伴移动速度与主角相同（原版 PLAYER_MOVE_SPEED）。</summary>
+    /// <summary>物理步推进位移与动画。伙伴的移动速度由调用方给，与主角同一档。</summary>
     public void StepMotion(float speed)
     {
         var target = NextMotionTarget();

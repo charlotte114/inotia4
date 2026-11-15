@@ -10,9 +10,9 @@ using Inotia4.Domain.Ui;
 namespace Inotia4.Ui;
 
 /// <summary>
-/// 合成页要用的外部依赖。原版 <c>CraftingPanel</c> 构造时收 <c>EquipmentCrafting</c>、
-/// <c>menuPanels</c>、<c>changed</c>、<c>sound</c> 与 <c>shops.grades</c>——说明标题前的
-/// 「太古的」「死亡」这类前缀靠那十五档品质表，所以这里把整份 <see cref="ShopCatalog"/> 传进来。
+/// 合成页要用的外部依赖：合成规则、物品与属性表、品质表、面板文案、会话与主角身份。
+/// 标题前的「太古的」「死亡」这类前缀靠品质分档表取，所以整份 <see cref="ShopCatalog"/>
+/// 也要传进来。
 /// </summary>
 public sealed record CraftingPanelContext(
     EquipmentCrafting Crafting,
@@ -43,11 +43,10 @@ public sealed record CraftingPanelContext(
 }
 
 /// <summary>
-/// 融合器的装备合成页，逐条对照原版的 <c>crafting-layout</c>
-/// 的同名常量：左栏是加工（目标格、名称与数值、四个材料格、花费、组合按钮），右栏是背包与金额，
-/// 顶部是 NPC 名与两档页签。
+/// 融合器的装备合成页：左栏是加工（目标格、名称与数值、四个材料格、花费、组合按钮），
+/// 右栏是背包与金额，顶部是 NPC 名。
 ///
-/// 与原版一样：目标只能从背包点选或拖进那一格；点「组合」先出报价、再弹原生提示确认；
+/// 操作规则：目标只能从背包点选或拖进那一格；点「组合」先出报价、再弹原生提示确认；
 /// 被拒的理由（材料不足、金币不足、已到上限……）走同一块原生提示横带。
 /// 版面数值全部来自 <see cref="CraftingLayouts"/> 与 <see cref="BagLayouts"/>，这一层只负责贴图与命中区。
 /// </summary>
@@ -61,7 +60,7 @@ public partial class CraftingPanel : Control
 
     private static readonly Vector2 ContentSize = new(960f, 431f);
 
-    /// <summary>原版默认文字色 <c>GOLD</c>。</summary>
+    /// <summary>名称行的默认文字色（暖米白）。</summary>
     private static readonly Color Gold = new("#f3deb0");
 
     private static readonly Color White = new("#ffffff");
@@ -69,10 +68,10 @@ public partial class CraftingPanel : Control
     /// <summary>合成页的区域文字色 <c>#e2cb9e</c>（名称行、材料数、等级行都是它）。</summary>
     private static readonly Color AreaColor = new(ShopLayouts.AreaColor);
 
-    /// <summary>材料不够时的数量颜色（原版 <c>#ff0000</c>）。</summary>
+    /// <summary>材料不够时的数量颜色（<c>#ff0000</c>）。</summary>
     private static readonly Color Short = new("#ff0000");
 
-    /// <summary>两档合成，次序与原版 <c>(['chaos','epic-chaos'])</c> 一致。</summary>
+    /// <summary>两档合成，次序是混沌在前、深渊混沌在后。</summary>
     private static readonly string[] Tiers = [CraftingCatalog.ChaosTier, CraftingCatalog.EpicChaosTier];
 
     private CraftingPanelContext? _context;
@@ -83,19 +82,23 @@ public partial class CraftingPanel : Control
     /// <summary>弹层（原生提示横带）挂在画布上，铺满整屏；重画时单独释放。</summary>
     private Control? _modal;
 
-    /// <summary>当前菜单页：五类之一，取 <c>fusion.json</c> 的菜单 id（原版文本池 35290–35294 的顺序）。</summary>
+    /// <summary>
+    /// 当前菜单页：五类之一，取 <c>fusion.json</c> 的菜单 id。五类的先后与内存文本池里那五条
+    /// 菜单文案一致（药水合成、宝石强化、宝石孔生成、混沌合成、传说装备，见 SO_REVERSE §17）。
+    /// </summary>
     private string _page = FusionCatalog.ChaosMenu;
 
     /// <summary>
     /// 当前页签。非混沌页就是所在页本身；混沌合成页则是档位 key（混沌／深渊混沌）——
-    /// 原版只有一行「混沌合成」，两档是同一页里的两条配方，规则仍走
+    /// 菜单上只有一行「混沌合成」，两档是同一页里的两条配方，规则仍走
     /// <see cref="EquipmentCrafting"/>（<c>crafting.json</c>）。
     /// </summary>
     private string _tab = CraftingCatalog.ChaosTier;
 
     /// <summary>
-    /// 左栏当前是哪一副面孔。原版这三套控件叠在同一块区域、靠显隐切换（见 SO_REVERSE §17.11）：
-    /// 先看五类菜单，选一类看这一类的配方，选中一条才看加工区。
+    /// 左栏当前是哪一副面孔。三套控件叠在同一块区域、靠显隐切换（依据：反汇编读出的控件树，
+    /// 见 SO_REVERSE §17.11）：先看五类菜单，选一类看这一类的配方，
+    /// 选中一条才看加工区。
     /// </summary>
     private LeftView _view = LeftView.Menu;
 
@@ -129,10 +132,10 @@ public partial class CraftingPanel : Control
     /// <summary>待确认的融合器报价。</summary>
     private FusionQuote? _fusionConfirmation;
 
-    /// <summary>提交中：原版用它挡住重入。</summary>
+    /// <summary>提交中：用它挡住重复提交与页面上的其它点击。</summary>
     private bool _committing;
 
-    /// <summary>当前页是不是混沌合成（原版五类里的第四类，含混沌／深渊混沌两档）。</summary>
+    /// <summary>当前页是不是混沌合成（五类里的第四类，含混沌／深渊混沌两档）。</summary>
     private bool IsChaosPage => _page == FusionCatalog.ChaosMenu;
 
     /// <summary>当前页对应的融合器配方；混沌合成不走融合器配方，返回 <c>null</c>。</summary>
@@ -179,7 +182,7 @@ public partial class CraftingPanel : Control
         public bool Craft;
     }
 
-    /// <summary>一次按住：原版 350 毫秒长按才变拖动，动超过 8 像素就当点击。</summary>
+    /// <summary>一次按住：按住 350 毫秒才变成拖动，移动超过 8 像素就当没按。</summary>
     private sealed class DragState
     {
         public string EntryId = string.Empty;
@@ -246,7 +249,7 @@ public partial class CraftingPanel : Control
 
     public bool IsOpen => Visible;
 
-    /// <summary>提示或确认框开着（对应原版 <c>modalOpen</c>）。</summary>
+    /// <summary>提示或确认框开着。</summary>
     public bool ModalOpen =>
         _message is not null || _confirmation is not null || _fusionConfirmation is not null;
 
@@ -280,7 +283,7 @@ public partial class CraftingPanel : Control
         CancelDrag();
     }
 
-    /// <summary>关闭键：有提示／确认框就先收它，否则交给场景关页（原版 Esc 的同一条次序）。</summary>
+    /// <summary>关闭键：有提示／确认框就先收它，否则关掉整页（Esc 走同一条次序）。</summary>
     public void Escape()
     {
         if (ModalOpen)
@@ -292,11 +295,10 @@ public partial class CraftingPanel : Control
         Close();
     }
 
-    // ── 动作（原版同名方法） ───────────────────────────────────────────────
+    // ── 动作 ──────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// 选一类合成：清掉目标与配方（原版 <c>UIMix_ButtonMenuListExe</c> 里就是
-    /// <c>UIMix_SetType(type)</c> 之后连带 reset 加工区），并把菜单列表收起来，
+    /// 选一类合成：清掉目标与配方（换类时加工区整块重置），并把菜单列表收起来，
     /// 露出这一类自己的加工区。想换一类按左上角那枚「菜单」钮叫回来。
     /// </summary>
     public void Choose(string tab)
@@ -327,7 +329,7 @@ public partial class CraftingPanel : Control
         return _context?.Fusion is { } bench && bench.Recipes(_tab).Count > 1;
     }
 
-    /// <summary>把菜单列表叫回来（原版 <c>UIMix_ButtonRecipeListOpenExe</c> 的效果）。</summary>
+    /// <summary>把菜单列表叫回来（与加工区左上角那枚「菜单」钮同一个动作）。</summary>
     public void OpenMenu()
     {
         if (ModalOpen || _committing) return;
@@ -368,9 +370,9 @@ public partial class CraftingPanel : Control
     }
 
     /// <summary>
-    /// 现在能当目标的道具（背包里的顺序）。目标格两侧那两枚三角就在这份名单里循环——
-    /// 原版 <c>UIMix_ButtonUpExe</c>/<c>DownExe</c> 只做序号 ±1 回绕，真正的「能不能用」
-    /// 仍由各处 <see cref="TargetProblemOf"/> 判，这里先筛掉不能用的，免得转过一圈全是提示。
+    /// 现在能当目标的道具（背包里的顺序）。目标格两侧那两枚三角就在这份名单里循环：
+    /// 三角本身只做序号 ±1 回绕，真正的「能不能用」仍由 <see cref="TargetProblemOf"/> 判，
+    /// 这里先筛掉不能用的，免得转过一圈全是提示。
     /// </summary>
     private List<string> TargetCandidates(CraftingPanelContext context) =>
         context.Bag.Entries
@@ -380,7 +382,7 @@ public partial class CraftingPanel : Control
 
     /// <summary>
     /// 按 −1／+1 切换目标。没选过时按方向取首尾（往上＝最后一件，往下＝第一件），
-    /// 到头回绕——与反汇编里的 <c>index = index % count + 1</c>、`−1 回绕` 同义。
+    /// 到头回绕（反汇编里这两枚按钮各只做一次 ±1 与越界回绕）。
     /// </summary>
     public void CycleTarget(int direction)
     {
@@ -436,7 +438,7 @@ public partial class CraftingPanel : Control
         {
             if (_view != LeftView.Detail)
             {
-                // 还没选档（两档列表正开着）：原版这时按「请选择道具」拦一下。
+                // 还没选档（两档列表正开着）：这时按「请选择道具」拦一下。
                 _message = context.Message(CraftingCatalog.Notice.Target);
                 Render();
                 return;
@@ -495,7 +497,7 @@ public partial class CraftingPanel : Control
             else context.Fusion!.Commit(fusion!);
 
             committed = true;
-            // 原版合成面板把 `audio.ui('craft')` 挂在提交成功的回调上。
+            // 只有提交成功才出声：被拒的那几次是提示音，不是合成音。
             context.UiSound?.Invoke("craft");
         }
         catch (CraftingError error)
@@ -592,7 +594,7 @@ public partial class CraftingPanel : Control
 
         _drops.Clear();
 
-        // 目标已经不在背包里（卖掉、用掉）就清掉，原版同样在重画入口做这一步。
+        // 目标已经不在背包里（卖掉、用掉）就清掉，免得下次进页选中一件看不见的东西。
         if (_target is not null && context.Bag.Entries.All(entry => entry.Id != _target))
             _target = null;
 
@@ -630,7 +632,7 @@ public partial class CraftingPanel : Control
 
     /// <summary>
     /// 左栏那一列「具体合成」：当前种类下的 1–2 项，各占一行，选中那行叠一层暖色。
-    /// 行宽、行高与行间缝见 <see cref="CraftingLayouts.Menus"/>（比原版的满宽行收窄压低，
+    /// 行宽、行高与行间缝见 <see cref="CraftingLayouts.Menus"/>（比满宽行收窄压低，
     /// 理由写在那边的注释里）。
     /// </summary>
     private void DrawMenuList(CraftingPanelContext context)
@@ -668,15 +670,15 @@ public partial class CraftingPanel : Control
             var selected = _page == key;
             var button = PanelGfx.Hit(left, top, menus.RowWidth, menus.RowHeight, () => Choose(key), list);
 
-            // 整行底：原版是图集 19 那枚深色胶囊（UIMix_ButtonMenuListDraw 的 0x13/3 号块），
+            // 整行底：反汇编里这一行铺的是图集 19 那枚深色胶囊（第 3 号块），
             // 不是通用按钮皮——通用皮是浅灰半透明的，铺上去会透着世界画面。
             var plate = PanelGfx.Patch(context.Texture, CraftingMenuRow.Image, menus.RowWidth,
                 menus.RowHeight, button, CraftingMenuRow.Cap);
 
             if (selected && plate is not null)
             {
-                // 选中行叠一层暖色（原版那层是 RGB(255,130,59) alpha 30 的填充；这里用同一枚
-                // 胶囊做遮罩、加法混合，形状才跟着圆角走，不会在留白处露出方角）。
+                // 选中行叠一层暖色（反汇编里选中态铺的是 RGB(255,130,59)、透明度 30 的填充；
+                // 这里用同一枚胶囊做遮罩、加法混合，形状才跟着圆角走，不会在留白处露出方角）。
                 var addBlend = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
                 var lit = PanelGfx.Patch(context.Texture, CraftingMenuRow.Image, menus.RowWidth,
                     menus.RowHeight, button, CraftingMenuRow.Cap, addBlend);
@@ -690,17 +692,17 @@ public partial class CraftingPanel : Control
 
     /// <summary>
     /// 左栏那列「具体合成」：只列**当前种类**下的菜单项——药水合成／宝石强化、宝石孔生成／
-    /// 混沌合成、传说装备。顺序取 <c>fusion.json</c> 的菜单顺序（原版文本池 35290–35294）。
-    /// 混沌合成是**一行**，混沌／深渊混沌两档点击去之后再选。
+    /// 混沌合成、传说装备。顺序取 <c>fusion.json</c> 的菜单顺序（与内存文本池里那五条菜单文案同序）。
+    /// 混沌合成是**一行**，混沌／深渊混沌两档点进去之后再选。
     ///
-    /// 传说装备一开始没有配方登录，页签照样列出来——点进去显示原版那句「没有合成配方可以使用」。
+    /// 传说装备一开始没有配方登录，页签照样列出来——点进去显示「没有合成配方可以使用」。
     /// </summary>
     private List<(string Key, string Label)> Tabs(CraftingPanelContext context)
     {
         var tabs = new List<(string Key, string Label)>();
 
-        // 原版 UIMix_CreateMainControl 的建行循环正好建 5 行（cmp r6,#0x14 配 adds r6,#4），
-        // 顺序就是文本池 35290–35294：药水合成、宝石强化、宝石孔生成、混沌合成、传说装备。
+        // 建行循环正好建 5 行（`cmp r6,#0x14` 配 `adds r6,#4`，20/4 = 5 次），
+        // 顺序就是内存文本池里那五条菜单文案：药水合成、宝石强化、宝石孔生成、混沌合成、传说装备。
         if (context.Fusion is { } bench)
         {
             foreach (var menu in bench.Catalog.Menus)
@@ -798,8 +800,8 @@ public partial class CraftingPanel : Control
     }
 
     /// <summary>
-    /// 混沌合成页里两档的列表：混沌、深渊混沌。原版只有「混沌合成」一行菜单，
-    /// 两档是同一页里的两条配方（`RECIPEBASE` 的 +11 掩码 bit1 一共就这两条）。
+    /// 混沌合成页里两档的列表：混沌、深渊混沌。菜单上只有「混沌合成」一行，
+    /// 两档是同一页里的两条配方（配方表的档位掩码一共就这两位）。
     /// 选完一档才露出目标格、材料与「组合」，与药水页「先选配方、再补材料」同一个节奏。
     /// </summary>
     private void DrawChaosTierList(CraftingPanelContext context)
@@ -845,8 +847,8 @@ public partial class CraftingPanel : Control
     }
 
     /// <summary>
-    /// 加工区左上角那枚「菜单」钮：把五类合成的列表叫回来（原版菜单列表收起之后
-    /// 由 <c>UIMix_ButtonRecipeListOpenExe</c> 再打开）。它落在左框左上角的空白处，
+    /// 加工区左上角那枚「菜单」钮：把五类合成的列表叫回来（菜单列表收起之后靠它再打开）。
+    /// 它落在左框左上角的空白处，
     /// 不压目标格（目标格从 x=204 起）也不压页眉的名字。
     /// </summary>
     private void DrawMenuButton(CraftingPanelContext context)
@@ -925,7 +927,7 @@ public partial class CraftingPanel : Control
     }
 
     /// <summary>
-    /// 目标格两侧的切换三角（原版 <c>UIMix_ButtonUpExe</c>/<c>DownExe</c>）：在可当目标的
+    /// 目标格两侧的切换三角：在可当目标的
     /// 道具之间循环，不用回背包点。只有一个候选时压暗，点了也不会有变化。
     /// </summary>
     private void DrawTargetArrows(CraftingPanelContext context)
@@ -958,7 +960,8 @@ public partial class CraftingPanel : Control
         var bag = context.Bag;
         var area = layout.Area;
 
-        // 传说装备一条都没学会：原版这时给一句「没有合成配方可以使用……」（文本 35299）。
+        // 传说装备一条都没学会：这时给一句「没有合成配方可以使用……」。文案来自内容里的条目，
+        // 原文是内存文本池里那条固定提示。
         if (recipes.Count == 0)
         {
             var hint = PanelGfx.Text(context.Message(CraftingCatalog.Notice.NoRecipe).Trim(), 12f,
@@ -1044,7 +1047,7 @@ public partial class CraftingPanel : Control
         }
     }
 
-    /// <summary>「组合」：原版那张 229×82 的专用按钮图按原始尺寸盖在 205×62 的命中区上。</summary>
+    /// <summary>「组合」：那张 229×82 的专用按钮图按原始尺寸盖在 205×62 的命中区上。</summary>
     private void DrawCraftButton(CraftingPanelContext context)
     {
         var box = CraftingLayouts.CraftButton;
@@ -1067,7 +1070,7 @@ public partial class CraftingPanel : Control
             Position = new Vector2(grid.X, grid.Y),
             Size = new Vector2(grid.Width, grid.Height),
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-            // 原版的滚动区不画滚动条，靠滚轮；这里同样不画但滚轮可用。
+            // 滚动区不画滚动条，靠滚轮；这里同样不画但滚轮可用。
             VerticalScrollMode = ScrollContainer.ScrollMode.ShowNever,
             ClipContents = true,
         };
@@ -1199,7 +1202,7 @@ public partial class CraftingPanel : Control
         _canvas.AddChild(modal);
         _modal = modal;
 
-        // 弹层开着时整页按钮不该还能点（原版是 `surface.enabled` 里排除 modalOpen）。
+        // 弹层开着时整页按钮不该还能点（所以底下先铺一层挡板）。
         // 挡板先加、横带后加，横带自己的按钮仍然在上层、照常可点。
         var shield = new Control
         {
@@ -1212,7 +1215,7 @@ public partial class CraftingPanel : Control
 
         var message = _message ?? context.Message("craft-confirm");
 
-        // 批量时把次数写在第二行——原版那句「是否以当前的配方来合成？」一个字不改。
+        // 批量时把次数写在第二行——上面那句「是否以当前的配方来合成？」保持不动。
         if (_message is null && _fusionConfirmation is { Batch: > 1 } pending)
             message = $"{message}\n连续合成 {pending.Batch} 次";
 
@@ -1236,7 +1239,7 @@ public partial class CraftingPanel : Control
         return bag.PouchCells.TryGetValue(pouch, out var cells) ? cells : [];
     }
 
-    // ── 拖动（原版 startDrag / endDrag 的合成页那一份） ─────────────────────
+    // ── 拖动（合成页自己的一份，与背包页的拖动同口径） ─────────────────────
 
     private void BeginDrag(string entryId)
     {
@@ -1291,7 +1294,7 @@ public partial class CraftingPanel : Control
         drag.Ghost = ghost;
     }
 
-    /// <summary>松手：丢进合成格就选目标，丢在格子上就换位（原版 <c>target.craft</c> 优先）。</summary>
+    /// <summary>松手：丢进合成格就选目标，丢在背包格子上就换位（合成格优先）。</summary>
     private void EndDrag(Vector2? dropPoint = null)
     {
         var drag = _drag;
@@ -1364,7 +1367,7 @@ public partial class CraftingPanel : Control
     public List<(string Key, string Label)> DebugTabs() =>
         _context is { } context ? Tabs(context) : [];
 
-    /// <summary>调试用：菜单列表是否正开着（原版左栏那列五类合成）。</summary>
+    /// <summary>调试用：菜单列表是否正开着（左栏那列五类合成）。</summary>
     public bool DebugMenuOpen => _view == LeftView.Menu;
 
     /// <summary>调试用：某个页签下的配方条数。</summary>

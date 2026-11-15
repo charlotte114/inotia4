@@ -6,7 +6,7 @@ using Inotia4.Domain.Content;
 namespace Inotia4.Domain.Party;
 
 /// <summary>
-/// 角色常驻修正的组装输入（原版 <c>MemberCombatModifierInput</c>）。
+/// 角色常驻修正的组装输入：职业、装备、当前血量、佣兵团技能这些影响数值的东西。
 /// </summary>
 public sealed class MemberCombatModifierInput
 {
@@ -34,7 +34,7 @@ public sealed class MemberCombatModifierInput
 }
 
 /// <summary>
-/// 队伍战斗修正（对照原版，整文件）：
+/// 队伍战斗修正：
 /// 佣兵团的群体技能按武器、护甲与当前血量折算成属性修正，再与职业被动一起进求值链。
 /// </summary>
 public static class PartyCombat
@@ -55,7 +55,7 @@ public static class PartyCombat
 
         void Add(string attribute, int? value)
         {
-            // 原版是 `if(value)`：0 与缺省不加，负值照样加入。
+            // 0 与缺省都不加，负值照样加入（负加成要能生效）。
             if (value is null or 0) return;
             result.Add(new AttributeModifier
             {

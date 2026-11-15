@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace Inotia4.Domain.Story;
 
-/// <summary>计划里的一名演员：稳定实例引用加指向它的舞台别名（原版 <c>PlannedActor</c>）。</summary>
+/// <summary>计划里的一名演员：稳定实例引用加指向它的舞台别名。</summary>
 public sealed class PlannedActor
 {
     /// <summary>稳定实例引用；alias 不在这里。</summary>
@@ -22,7 +22,7 @@ public sealed class PlannedActor
 }
 
 /// <summary>
-/// 从当前快照派生的只读演出计划（原版的 <c>planScene</c>）：
+/// 从当前快照派生的只读演出计划：
 /// 不修改快照，也不写回世界。可见实例按引用键分组，每份状态必须只有一个可见演员。
 /// </summary>
 public sealed class ScenePlan
@@ -40,7 +40,7 @@ public sealed class ScenePlan
         new Dictionary<string, string>();
 }
 
-/// <summary>计划的构建与断言（原版 <c>planScene</c>／<c>assertScenePlan</c>）。</summary>
+/// <summary>计划的构建与断言：先按快照排出这一台戏，再检查它没排错。</summary>
 public static class ScenePlans
 {
     public static ScenePlan Plan(
@@ -90,7 +90,7 @@ public static class ScenePlans
     }
 
     /// <summary>
-    /// 舞台解析的边界断言（原版 <c>assertScenePlan</c>）：
+    /// 舞台解析的边界断言：
     /// 可见实例不得重复，每个别名都要指到存在的演员，且一个演员至多被一个别名占用。
     /// </summary>
     public static void Assert(ScenePlan plan)
@@ -115,7 +115,7 @@ public static class ScenePlans
     }
 }
 
-/// <summary>一名演员的一处变化（原版 <c>SceneActorDelta</c>）。</summary>
+/// <summary>一名演员的一处变化。</summary>
 public sealed record SceneActorDelta
 {
     public required ActorRef Ref { get; init; }
@@ -128,7 +128,7 @@ public sealed record SceneActorDelta
     public SceneActorSaved? After { get; init; }
 }
 
-/// <summary>同一张地图两份舞台状态的类型化差量（原版 <c>SceneDelta</c>）。</summary>
+/// <summary>同一张地图两份舞台状态的类型化差量。</summary>
 public sealed record SceneDelta
 {
     public required string Map { get; init; }
@@ -137,9 +137,9 @@ public sealed record SceneDelta
 }
 
 /// <summary>
-/// 按 <see cref="ActorRef"/> 比较同一张地图的舞台状态（原版的 
-/// <c>diffSceneActors</c>）：这是新提交层的纯函数基础，不修改任何快照。
-/// 变化判定的口径与原版一致——只比身份、站位、朝向与显隐；
+/// 按 <see cref="ActorRef"/> 比较同一张地图的舞台状态：
+/// 这是新提交层的纯函数基础，不修改任何快照。
+/// 变化判定的口径只比身份、站位、朝向与显隐；
 /// 动作片段与透明度不进差量，由表现层自己平滑。
 /// </summary>
 public static class SceneDiffs
@@ -153,7 +153,7 @@ public static class SceneDiffs
 
     public static SceneDelta Diff(SceneSnapshotSaved? before, SceneSnapshotSaved after, string? runId = null)
     {
-        // 基线保插入序：删除项要按基线里的出现顺序产出（原版 Map 的次序语义）。
+        // 基线保插入序：删除项要按基线里的出现顺序产出，不是按字典序。
         var previous = new List<(string Key, SceneActorSaved Actor)>();
         if (before is not null)
         {

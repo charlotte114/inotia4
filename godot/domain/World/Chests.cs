@@ -7,17 +7,17 @@ namespace Inotia4.Domain.World;
 
 /// <summary>
 /// 宝箱、泉水与可破坏物引出的敌人。
-/// 对应原版 <c>EnemySpawn</c> 里这三个来源会用到的那几个字段：固定 id、敌人 id、落点，
+/// 只用到生成所需的几个字段：固定 id、敌人 id、落点，
 /// 以及恒为 <c>false</c> 的 <see cref="Respawn"/>——这些怪只活到本次地图访问结束。
 /// </summary>
 /// <param name="Id">生成记录 id（<c>chest:访问序号:地图:实体:序号</c> 等）。</param>
 /// <param name="EnemyId">battle.json 里的敌人 id。</param>
 /// <param name="X">脚底世界横坐标。</param>
 /// <param name="Y">脚底世界纵坐标。</param>
-/// <param name="Respawn">原版这三个来源一律写 <c>false</c>：被击败后不再刷新。</param>
+/// <param name="Respawn">这三个来源一律写 <c>false</c>：被击败后不再刷新。</param>
 public sealed record ChestEnemySpawn(string Id, string EnemyId, float X, float Y, bool Respawn = false);
 
-/// <summary>存档快照，对应原版 <c>ChestVisitsState</c>。</summary>
+/// <summary>存档快照：哪张图、第几次访问、开过哪些箱、消耗过哪些一次性宝箱、引出过哪些敌人。</summary>
 public sealed record ChestVisitsState(
     string? Map,
     int Visit,
@@ -26,8 +26,7 @@ public sealed record ChestVisitsState(
     IReadOnlyList<ChestEnemySpawn> Enemies);
 
 /// <summary>
-/// 开启记录与宝箱怪，属于**一次地图访问**。
-/// 对应原版的 <c>ChestVisits</c>：
+/// 开启记录与宝箱怪，属于**一次地图访问**：
 /// 同图场景重建继续使用这份记录（走过的地方不应该重新长出一个已经开过的箱子）。
 /// </summary>
 public sealed class ChestVisits
@@ -111,7 +110,7 @@ public sealed class ChestVisits
     }
 
     /// <summary>
-    /// 开箱：先记「已开」，再掷掉落；掷的过程中抛错就撤回记录（原版 try/catch 同一口径）。
+    /// 开箱：先记「已开」，再掷掉落；掷的过程中抛错就撤回记录（免得箱子标记开了却没给东西）。
     /// 返回值里的 <c>Enemies</c> 同时被记进本次访问的生成记录。
     /// </summary>
     public Drops.ChestOpenResult? Open(string map, string entity, Vec2 position,
@@ -144,13 +143,12 @@ public sealed class ChestVisits
         }
     }
 
-    /// <summary>开箱淡出的时长（毫秒），对应原版 <c>CHEST_OPEN_MS</c>。</summary>
+    /// <summary>开箱淡出的时长（毫秒）。</summary>
     public const int OpenMs = 600;
 }
 
 /// <summary>
-/// 原版 <c>MAP_AddNPCItemLocation</c> 对宝箱的判定：每次进图重掷一次。
-/// 对应原版的 <c>rollPlacement</c>。
+/// 宝箱的出现判定：每次进图重掷一次。
 ///
 /// 普通宝箱掷 1..99，不超过 29 才出现（约 29%）；优质宝箱先过同一道关，再过一道
 /// 「1..99 达到 60」的关——过了才是优质宝箱，没过就降级成普通宝箱，所以优质宝箱
@@ -171,10 +169,10 @@ public static class ChestPlacement
     }
 }
 
-/// <summary>距离与朝向判定，对应原版的后半段（原版反汇编出来的常量）。</summary>
+/// <summary>距离与朝向判定：够不够得着按反汇编里的那几条距离常量算。</summary>
 public static class ChestReach
 {
-    /// <summary>原版实体范围矩形 16×16、锚在脚底。</summary>
+    /// <summary>实体范围矩形 16×16、锚在脚底。</summary>
     private const float FootBoxSize = 16f;
 
     /// <summary><c>UTIL_GetRectDistance</c> 把两轴间隙之和右移 3 位，所以距离单位是 8 像素。</summary>
@@ -186,12 +184,12 @@ public static class ChestReach
     /// <summary>身边 24 像素：两个脚底坐标的曼哈顿距离不超过它才算身边。</summary>
     public const float NearObjectDistance = 24f;
 
-    /// <summary>原版 <c>PLAYER_DoCheckNearNPC</c> 的距离判定。</summary>
+    /// <summary>近距离交互：两个脚底坐标的曼哈顿距离在 24 像素以内（<c>PLAYER_DoCheckNearNPC</c> 的判定）。</summary>
     public static bool NearInteractable(Vec2 from, Vec2 target) =>
         MathF.Abs(from.X - target.X) + MathF.Abs(from.Y - target.Y) <= NearObjectDistance;
 
     /// <summary>
-    /// 身边的可交互对象。原版先按脚底曼哈顿 24 像素挑；目标自身带实体范围、把玩家挡在
+    /// 身边的可交互对象。先按脚底曼哈顿 24 像素挑；目标自身带实体范围、把玩家挡在
     /// 24 像素外时，再用按键链路的矩形间隙档兜底。路障、栅栏这类机关体积大，
     /// 玩家只能贴着占位边缘站，靠这一档才够得着交互。
     /// </summary>
@@ -199,7 +197,7 @@ public static class ChestReach
         NearInteractable(from, target) || (blocking && CanReach(from, target));
 
     /// <summary>
-    /// 原版 <c>CHAR_GetDistance</c> = <c>UTIL_GetRectDistance</c>：
+    /// 够不够得着：<c>CHAR_GetDistance</c> 走 <c>UTIL_GetRectDistance</c>，
     /// 两个 16×16 脚底矩形的两轴间隙之和 ÷ 8，要求不超过 6。
     /// </summary>
     public static bool CanReach(Vec2 from, Vec2 target)
@@ -210,9 +208,8 @@ public static class ChestReach
     }
 
     /// <summary>
-    /// 原版 <c>GAMESTATE_PressKeyPlay</c> 在按攻击键时还要求玩家正面朝着目标：
-    /// <c>CHAR_GetDirectionForCharacter</c> 给出目标所在的方向码（取间隙较大的那一轴），
-    /// 必须等于玩家当前朝向，否则这一下是普攻。
+    /// 按交互键还要求玩家正面朝着目标：<c>CHAR_GetDirectionForCharacter</c> 给出目标所在的
+    /// 方向码（取间隙较大的那一轴），必须等于玩家当前朝向，否则这一下是普攻。
     /// </summary>
     public static bool FacesTarget(Vec2 from, string facing, Vec2 target)
     {

@@ -5,10 +5,10 @@ using System.Text.Json.Serialization;
 
 namespace Inotia4.Domain.Ui;
 
-/// <summary>移动控制样式（原版 <c>MoveControlStyle</c>）：虚拟摇杆或符文四向十字键。</summary>
+/// <summary>移动控制样式：虚拟摇杆或符文四向十字键。</summary>
 public enum MoveControlStyle
 {
-    /// <summary>原版虚拟摇杆，自由 360°。</summary>
+    /// <summary>虚拟摇杆，自由 360°。</summary>
     Stick,
 
     /// <summary>符文四向十字按键，严格四向互斥。</summary>
@@ -22,7 +22,7 @@ public enum MoveControlStyle
 }
 
 /// <summary>
-/// 操作方式偏好（原版）：目前只有移动方式一项。
+/// 操作方式偏好：目前只有移动方式一项。
 /// 本机偏好，不进存档；改动会通知订阅者（摇杆与键位编辑器据此换皮）。
 /// </summary>
 public sealed class ControlSettings
@@ -41,13 +41,13 @@ public sealed class ControlSettings
         Load();
     }
 
-    /// <summary>存储键（原版 <c>inotia4.control.style.v1</c>）。</summary>
+    /// <summary>本机偏好的存储文件名：偏好只落本地，不随存档走。</summary>
     public static string StorageKey => "control-settings.json";
 
     /// <summary>当前移动控制样式，默认摇杆。</summary>
     public MoveControlStyle MoveStyle => _moveStyle;
 
-    /// <summary>改样式；值没变就直接返回（原版 <c>if(settings.moveStyle===style)return</c>）。</summary>
+    /// <summary>改样式；值没变就直接返回，不重写文件也不通知订阅者。</summary>
     public void SetMoveStyle(MoveControlStyle style)
     {
         if (_moveStyle == style) return;

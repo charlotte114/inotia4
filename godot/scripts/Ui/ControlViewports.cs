@@ -5,12 +5,12 @@ using Inotia4.Domain.Ui;
 namespace Inotia4.Ui;
 
 /// <summary>
-/// 操作区计算用的视口（原版 <c>controlViewport</c>）：窗口尺寸加四周的安全区内缩。
+/// 操作区计算用的视口：窗口尺寸加四周的安全区内缩。
 ///
-/// 原版从 CSS 的 <c>env(safe-area-inset-*)</c> 取内缩（浏览器刘海屏）；Godot 侧用
-/// <see cref="DisplayServer.GetDisplaySafeArea"/> 减去屏幕范围得到同一组数字。
+/// 内缩取的是系统给的安全区（刘海屏、圆角、手势条那圈不可遮挡的边）；Godot 侧用
+/// <see cref="DisplayServer.GetDisplaySafeArea"/> 减去屏幕范围得到这组数字。
 /// 只有窗口铺满整块屏幕（全屏／移动端）时内缩才有意义——桌面窗口居中时，
-/// 「屏幕到窗口的距离」不是安全区，按 0 处理（浏览器里同样是 0）。
+/// 「屏幕到窗口的距离」不是安全区，按 0 处理。
 /// </summary>
 public static class ControlViewports
 {

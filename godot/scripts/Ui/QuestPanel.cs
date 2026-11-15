@@ -46,7 +46,7 @@ public partial class QuestPanel : Control
 
     private Control _content = null!;
 
-    /// <summary>顶部页签栏（原版画在 surface 上、内容块之外），单独一层便于每次重画清掉。</summary>
+    /// <summary>顶部页签栏（画在内容块之外），单独一层便于每次重画清掉。</summary>
     private Control _tabs = null!;
 
     private string? _selectedGroup;
@@ -109,7 +109,7 @@ public partial class QuestPanel : Control
 
     public bool IsOpen => Visible;
 
-    /// <summary>本页在菜单里的页名（原版 <c>this.page==='quests'</c>）。</summary>
+    /// <summary>本页在菜单里的页名。</summary>
     public const string Page = "quests";
 
     public void Open(QuestPanelContext context)
@@ -144,7 +144,7 @@ public partial class QuestPanel : Control
         PanelGfx.Clear(_tabs);
         MenuTabBar.Draw(_tabs, context.StoryAssets, context.Texture, Page, context.ShowPage);
 
-        // 分组按任务簿的版本缓存：任务没变就不重算（原版按 questBook.version）。
+        // 分组按任务簿的版本缓存：任务没变就不重算。
         var groups = _groups?.Version == context.Book.Version
             ? _groups!.Value.Groups
             : QuestJournalView.Groups(context.Campaign, context.Book.ProgressEntries());
@@ -158,7 +158,8 @@ public partial class QuestPanel : Control
             _detailScroll = 0;
         }
 
-        // 原版任务页两栏都只调 UI_DrawBorderRect（无任何填充），露出黑色遮罩下的世界画面。
+        // 任务页两栏只描边框、不填底色（底下的黑色遮罩与世界画面照样透出来），
+        // 反汇编里这两处也只调了画边框的那一个函数。
         PanelGfx.Border(context.Texture, context.Asset,
             QuestLayouts.ListFrameX, QuestLayouts.ListFrameY,
             QuestLayouts.ListFrameWidth, QuestLayouts.ListFrameHeight, _content);
@@ -234,7 +235,7 @@ public partial class QuestPanel : Control
         {
             if ((int)value == _listScroll) return;
             _listScroll = (int)value;
-            // 原版 onScroll：滚动列表只暂时收起详情，不改变选中项，也不整页重画。
+            // 滚动列表只暂时收起详情，不改变选中项，也不整页重画。
             _detailVisible = false;
             if (_detail is { }) _detail.Visible = false;
         };
@@ -278,7 +279,7 @@ public partial class QuestPanel : Control
         };
         _detail.AddChild(content);
 
-        // 逐行画色段：run.x 是该段起点的测量偏移（原版 layoutQuestText 的 x）。
+        // 逐行画色段：run.x 是该段起点的测量偏移。
         for (var index = 0; index < lines.Count; index += 1)
         {
             var line = lines[index];
@@ -305,7 +306,7 @@ public partial class QuestPanel : Control
         context.Changed?.Invoke();
     }
 
-    /// <summary>按住时的叠层：原图 quest-row-pressed，与原版按钮的 <c>pressed</c> 参数同义。</summary>
+    /// <summary>按住时的叠层：原图 quest-row-pressed，按下时叠在行底上。</summary>
     private static void AddPressedLayer(Button button, QuestPanelContext context,
         float x, float y, float width, float height)
     {

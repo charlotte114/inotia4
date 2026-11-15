@@ -1,19 +1,20 @@
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 一个治疗候选槽（原版 <c>HealSlot</c>）。
+/// 一个治疗候选槽。
 /// <c>Active</c>：仍在场上，HP 归零但还在等判定的也算；
 /// <c>HasDisplay</c>：有显示形态才参与候选；
-/// <c>Score</c>：原版评分，越低越优先，缺省表示这个槽不参与治疗候选。
+/// <c>Score</c>：治疗优先级评分，越低越优先，缺省表示这个槽不参与治疗候选。
 /// </summary>
 public sealed record HealSlot(Combatant Actor, bool Active, bool HasDisplay, int? Score);
 
 /// <summary>
-/// 治疗选人（原版，整文件）。
+/// 治疗选人：在同阵营的存活角色里挑血最少该先救的那个。
 /// </summary>
 public static class HealTarget
 {
-    /// <summary>原版治疗选人评分：生命百分比，打出过伤害的角色按 13/10 放大。</summary>
+    /// <summary>治疗优先级评分：生命百分比，打出过伤害的角色按 13/10 放大，
+    /// 于是同样血量下前排比后排更优先被治。</summary>
     public static int Score(int health, int maxHealth, bool hasDealtDamage)
     {
         if (maxHealth == 0) return 0;

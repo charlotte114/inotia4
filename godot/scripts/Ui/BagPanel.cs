@@ -11,7 +11,7 @@ using Inotia4.Domain.Ui;
 namespace Inotia4.Ui;
 
 /// <summary>
-/// 背包面板要用的外部依赖。<see cref="Member"/> 是当前选中的队员（原版 <c>selectedMemberId</c>）：
+/// 背包面板要用的外部依赖。<see cref="Member"/> 是当前选中的队员：
 /// 装备槽、穿脱与判定都按这位成员的 owner 走。<see cref="Shops"/> 只为那张「带防具称呼」的
 /// 十五档表，说明正文的标题前缀按它拼（「太古的」「死亡」这些）。<see cref="Bar"/> 是当前成员的
 /// 快捷栏（技能与物品共用那十二格），<see cref="Skills"/> 与 <see cref="ControlSkin"/> 只给登记屏用。
@@ -38,14 +38,14 @@ public sealed record BagPanelContext(
     Action<string>? UiSound = null,
     PartyRoster? Party = null,
     Func<string>? ReviveTarget = null,
-    /// <summary>用神灯成功（原版 <c>confirmOperation</c> 的 merchant 分支：场景接着召唤神灯商人）。</summary>
+    /// <summary>用神灯成功（场景侧要接着召唤神灯商人）。</summary>
     Action<string>? Recruited = null,
     Func<string, RecoveryResult>? UseRecovery = null,
     Action? MerchantSummoned = null)
 {
     public string? Asset(string key) => Panels.Asset(key);
 
-    /// <summary>装备分区与穿脱判定的 owner（原版 <c>selectedMemberId</c>）。</summary>
+    /// <summary>装备分区与穿脱判定的 owner（当前选中的那位队员）。</summary>
     public string Owner => Member.Id;
 
     public bool IsPlayer => Member.IsPlayer;
@@ -59,16 +59,16 @@ public sealed record BagPanelContext(
 
 
 /// <summary>
-/// 背包页。版面按 的参考像素逐一摆放：左栏装十个装备槽与人物预览，
+/// 背包页。左栏装十个装备槽与人物预览，
 /// 右栏是四列网格 + 六格分类列 + 金额，点物品在对面那一栏盖出说明面板。
 ///
-/// 与原版（原版 + 图集）的差别只在「怎么画」：这里用 Godot 的 TextureRect／Label／Button
-/// 按同一批 UI 素材（<c>menu-panels.json</c> 的 assets）逐块贴，没有图集，也没有 原版的容器树。
+/// 与原版的差别只在「怎么画」：这里用 Godot 的 TextureRect／Label／Button
+/// 按同一批 UI 素材（<c>menu-panels.json</c> 的 assets）逐块贴，没有图集，也没有原版那套容器树。
 /// 布局数值、绘制次序、按钮落点都与原版一致，所以两种实现的画面应当是同一个版面。
 /// </summary>
 public partial class BagPanel : Control
 {
-    /// <summary>原版 1024×640 的画布：内容块 (32,172) 起、960×431。</summary>
+    /// <summary>原版那个 1024×640 的画布：内容块 (32,172) 起、960×431。</summary>
     private const float DesignWidth = 1024f;
 
     private const float DesignHeight = 640f;
@@ -77,7 +77,7 @@ public partial class BagPanel : Control
 
     private static readonly Vector2 ContentSize = new(960f, 431f);
 
-    /// <summary>原版默认文字色 <c>GOLD</c>。</summary>
+    /// <summary>菜单默认的金色文字（GOLD）。</summary>
     private static readonly Color Gold = new("#f3deb0");
 
     private static readonly Color White = new("#ffffff");
@@ -90,10 +90,10 @@ public partial class BagPanel : Control
     private Control _content = null!;
     private Control _overlay = null!;
 
-    /// <summary>登记屏画在整块 1024×640 画布上（原版那是另一个 surface，深度 150），所以单独一层。</summary>
+    /// <summary>登记屏画在整块 1024×640 画布上（原版是另一层界面，盖在菜单之上），所以单独一层。</summary>
     private Control _screen = null!;
 
-    /// <summary>顶部页签栏（原版画在 surface 上、内容块之外），单独一层便于每次重画清掉。</summary>
+    /// <summary>顶部页签栏（画在内容块之外），单独一层便于每次重画清掉。</summary>
     private Control _tabs = null!;
 
     /// <summary>整屏遮罩。只建一次：先前每次重画都往画布上再叠一层全屏黑。</summary>
@@ -117,20 +117,20 @@ public partial class BagPanel : Control
     /// <summary>正在确认的丢弃操作：物品 id 与当前选中的数量。</summary>
     private (string Id, int Quantity)? _discard;
 
-    /// <summary>正在确认学习的技能书（原版 <c>modalUse</c> 的「是否学习该技能？」，文本 35441）。</summary>
+    /// <summary>正在确认学习的技能书（「是否学习该技能？」，文本 35441）。</summary>
     private string? _learnConfirm;
 
     /// <summary>
-    /// 正在登记的对象与当前组。非空时整页让位给登记屏（原版 <c>shortcutEdit</c>：
-    /// 菜单整块隐藏，只留压暗的画面 + 六个圆槽）。
+    /// 正在登记的对象与当前组。非空时整页让位给登记屏：
+    /// 菜单整块隐藏，只留压暗的画面 + 六个圆槽。
     /// </summary>
     private ShortcutEdit? _shortcutEdit;
 
     // ── 拖动 ──────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// 一个落点。原版的 <c>drops</c> 表：背包格子（页面 + 格号）、
-    /// 装备槽（槽位名），测试时按控件当前全局矩形判命中——滚到哪儿、缩放到多少都自动跟着。
+    /// 一个落点：背包格子（页面 + 格号）或装备槽（槽位名）。
+    /// 测试时按控件当前全局矩形判命中——滚到哪儿、缩放到多少都自动跟着。
     /// </summary>
     private sealed class DropTarget
     {
@@ -141,7 +141,7 @@ public partial class BagPanel : Control
         public int? Cell;
     }
 
-    /// <summary>一次按住：原版 350 毫秒长按才变拖动，动超过 8 像素就当点击。</summary>
+    /// <summary>一次按住：按住 350 毫秒才变成拖动，这之前动超过 8 像素就当点击。</summary>
     private sealed class DragState
     {
         public string EntryId = string.Empty;
@@ -154,7 +154,7 @@ public partial class BagPanel : Control
     private readonly List<DropTarget> _drops = [];
     private DragState? _drag;
 
-    /// <summary>长按判定阈值（秒）与抖动容差（设计像素），与原版 350ms / 8 一致。</summary>
+    /// <summary>长按判定阈值（秒）与抖动容差（设计像素），取 350 毫秒与 8 像素。</summary>
     private const float DragHoldSeconds = .35f;
 
     private const float DragSlop = 8f;
@@ -173,7 +173,7 @@ public partial class BagPanel : Control
         // 手机横向比 3:2 宽时视口会变宽（stretch/aspect=expand），画布要钉在屏幕中央。
         DesignStage.Center(_canvas);
 
-        // 页签栏（原版 surface 层）：内容块之上、弹层之下，每次重画清掉重建。
+        // 页签栏：在内容块之上、弹层之下，每次重画清掉重建。
         _tabs = new Control
         {
             Name = "Tabs",
@@ -191,7 +191,7 @@ public partial class BagPanel : Control
         };
         _canvas.AddChild(_content);
 
-        // 说明面板画在内容块之上：原版给它单独一层（深度 300），否则会被面板自己的黑底压住。
+        // 说明面板画在内容块之上，而且得单独一层：否则会被面板自己的黑底压住。
         _overlay = new Control
         {
             Name = "Overlay",
@@ -201,7 +201,7 @@ public partial class BagPanel : Control
         };
         _canvas.AddChild(_overlay);
 
-        // 登记屏（原版 shortcutScreen，深度 150）：与页内内容并列，但只在登记时出现。
+        // 登记屏：与页内内容并列，但只在登记时出现。
         _screen = new Control
         {
             Name = "Screen",
@@ -230,7 +230,7 @@ public partial class BagPanel : Control
     public bool IsOpen => Visible;
 
     /// <summary>
-    /// 上一次重画有没有画出左侧角色栏。原版只有在说明／结果面板确实盖住左栏时才省掉它；
+    /// 上一次重画有没有画出左侧角色栏。只有在说明／结果面板确实盖住左栏时才省掉它；
     /// 用消耗品（结果明细为空、东西也用完了）时左栏必须照常画，否则角色和装备槽整块消失。
     /// 调试入口 <c>--baguse</c> 用它做断言。
     /// </summary>
@@ -239,7 +239,7 @@ public partial class BagPanel : Control
     /// <summary>调试用：上一次 <see cref="DebugUse"/> 是不是把那一件用光了（同一实例已从背包消失）。</summary>
     public bool DebugUsedUp { get; private set; }
 
-    /// <summary>本页在菜单里的页名（原版 <c>this.page==='bag'</c>），页签栏据此点亮自己。</summary>
+    /// <summary>本页在菜单里的页名（<c>bag</c>），页签栏据此点亮自己。</summary>
     public const string Page = "bag";
 
     public void Open(BagPanelContext context)
@@ -258,7 +258,7 @@ public partial class BagPanel : Control
     }
 
     /// <summary>
-    /// 调试入口：直接对某件物品执行「使用」（原版 <c>debugUse(entry, 'use')</c>）。
+    /// 调试入口：直接对某件物品执行「使用」。
     /// 朝向按点背包格的口径摆到左栏，这样结果面板／说明面板的去留与真实操作一致。
     /// <paramref name="addIfMissing"/> 只在自检时用：背包里没有就先补一件。
     /// </summary>
@@ -296,7 +296,7 @@ public partial class BagPanel : Control
         CancelDrag();
     }
 
-    /// <summary>整页重画。原版也是每次状态变化整页重建，这里照同样的口径。</summary>
+    /// <summary>整页重画。状态一变就整页重建，不做局部刷新。</summary>
     public void Render()
     {
         if (_context is not { } context) return;
@@ -308,14 +308,14 @@ public partial class BagPanel : Control
         Clear(_tabs);
         _drops.Clear();
 
-        // 登记屏是独立的一屏：原版这时把菜单整块隐藏，只留压暗的画面与那一排圆槽。
+        // 登记屏是独立的一屏：这时把菜单整块隐藏，只留压暗的画面与那一排圆槽。
         if (_shortcutEdit is not null)
         {
             DrawShortcutScreen(context);
             return;
         }
 
-        // 顶部六个页签画在整块 1024 画布上（原版 surface），先于页内容。
+        // 顶部六个页签画在整块 1024 画布上，先于页内容。
         MenuTabBar.Draw(_tabs, context.StoryAssets, context.Texture, Page, context.ShowPage);
 
         DrawLeftColumn(context);
@@ -324,7 +324,7 @@ public partial class BagPanel : Control
         DrawOperation(context);
     }
 
-    /// <summary>Esc 先退登记屏，没有再关页——与原版 <c>goBack</c> 的次序一致。</summary>
+    /// <summary>Esc 先退登记屏，没有再关页。</summary>
     public bool Escape()
     {
         if (_shortcutEdit is null) return false;
@@ -336,8 +336,8 @@ public partial class BagPanel : Control
     // ── 快捷键登记屏 ──────────────────────────────────────────────────────
 
     /// <summary>
-    /// 登记屏。原版两处入口（技能说明面板、物品详情）调的是同一个
-    /// <c>openShortcutScreen</c>，绘制也共用一份 <see cref="ShortcutScreen"/>。
+    /// 登记屏。技能说明面板与物品详情两处入口都进这一屏，
+    /// 绘制也共用一份 <see cref="ShortcutScreen"/>。
     /// </summary>
     private void DrawShortcutScreen(BagPanelContext context)
     {
@@ -359,12 +359,12 @@ public partial class BagPanel : Control
             });
     }
 
-    /// <summary>点一格就落格，已占用即覆盖；物品沿用原版行为，点击只重新落格。</summary>
+    /// <summary>点一格就落格，已占用即覆盖；物品点击只是重新落格，不取消。</summary>
     private void AssignShortcut(int slot)
     {
         if (_context is not { } context || _shortcutEdit is not { } edit) return;
 
-        // 技能槽再点一次就是取消；物品沿用原版行为，点击只重新落格。
+        // 技能槽再点一次就是取消；物品点击只是重新落格。
         var current = context.Bar.Page(edit.Page)[slot];
         var same = edit.Kind == ShortcutEntry.SkillKind &&
                    current is { Kind: ShortcutEntry.SkillKind } &&
@@ -383,7 +383,7 @@ public partial class BagPanel : Control
         var slots = context.Panels.EquipmentSlots;
         var equipment = context.Bag.EquipmentFor(context.Owner);
 
-        // 原版 renderBag 的两个判据：
+        // 左栏要不要让位给说明面板，看两个判据：
         //   showingResult = 结果明细非空（消耗品的结果没有明细，不能算结果面板）
         //   describing    = 没有结果面板、且选中的那件东西还在背包里
         // 只用「有没有 itemResult」当判据会把用完即消失的消耗品算成结果面板：
@@ -393,7 +393,7 @@ public partial class BagPanel : Control
         // 说明面板盖住点选来源的对面栏：停在左栏时右栏照常画，停在右栏时左栏照常画。
         var covered = (describing || showingResult) && _descSide == "left";
         if (covered) return;
-        // 原版同一支里的收尾：没有可描述的东西就把残留的选中清掉，免得下次进来还挂着。
+        // 这一支的收尾：没有可描述的东西就把残留的选中清掉，免得下次进来还挂着。
         if (!describing) _selectedItem = null;
 
         var frame = layout.LeftFrame;
@@ -407,12 +407,12 @@ public partial class BagPanel : Control
         foreach (var (key, x, y) in new (string, float, float)[] { ("character-nw", 83f, -2f), ("character-ne", 455f, -2f), ("character-sw", 83f, 392f), ("character-se", 455f, 392f) })
             Image(context.Asset(key), x, y, 41f, 41f, _content, context);
 
-        // 队员栏（原版背包页与人物页共用 drawPartyColumn）：点哪格切哪位成员。
+        // 队员栏：背包页与人物页共用同一列，点哪格切哪位成员。
         MenuMemberColumn.Draw(_content, context.Texture, context.Asset, context.MemberIds,
             context.MemberIconOf, context.Owner, context.SelectMember);
 
         // 预览洞里：直接放队员头像（与左侧队员栏同一张 partyIcon，主角是立绘头像、
-        // 佣兵是职业图）。原版这里先试按成员合成的待机动画，Godot 版没有动画预览
+        // 佣兵是职业图）。原版是先按成员合成的待机动画，Godot 版没有动画预览
         // 这一层（见 PORTING.md 差异）；按用户要求改用头像，不再放职业立绘。
         // 头像源图 86×96，放进 157×157 的洞里保持比例居中、上下留边不拉伸。
         if ((context.IsPlayer
@@ -448,7 +448,7 @@ public partial class BagPanel : Control
                 Select(entryId, "right");
             }, _content);
 
-            // 装备槽只是落点：原版也从格子里起拖，不从身上的槽位起拖。
+            // 装备槽只是落点：从格子里起拖，不从身上的槽位起拖。
             _drops.Add(new DropTarget { Node = button, EntryId = entryId, Slot = slot.Id });
 
             if (entry is not null) SlotMarkers(entry, item, x, y, _content);
@@ -483,7 +483,7 @@ public partial class BagPanel : Control
     }
 
     /// <summary>
-    /// 分类列上方那一排：只剩「整理」（分类列正上方、与「全部」水平居中，原版落点不动）。
+    /// 分类列上方那一排：只剩「整理」（分类列正上方、与「全部」水平居中，落点沿用金额行的位置）。
     /// 翻页已经搬到网格下方原来放金额的那一行（见 <see cref="DrawPager"/>）。
     /// </summary>
     private void DrawOrganize(BagPanelContext context, BagLayout layout)
@@ -597,7 +597,7 @@ public partial class BagPanel : Control
         var pages = InventoryPaging.PageCount(filled);
         var slotCount = filled;
 
-        // 说明面板盖住背包栏时，底下这一行也一起让位（原版金额行同样被盖住）。
+        // 说明面板盖住背包栏时，底下这一行也一起让位。
         if (panelCoversBag) return;
 
         const float arrowWidth = 32f, arrowHeight = 28f;
@@ -731,7 +731,7 @@ public partial class BagPanel : Control
         }
     }
 
-    /// <summary>一枚翻页箭头：只贴原版那张图，按需缩放到给定尺寸；到头时压暗且不接点击。</summary>
+    /// <summary>一枚翻页箭头：只贴那张箭头图，按需缩放到给定尺寸；到头时压暗且不接点击。</summary>
     private void PageArrow(BagPanelContext context, float x, float y, float width, float height,
         string key, bool enabled, Action action, string label)
     {
@@ -827,12 +827,12 @@ public partial class BagPanel : Control
     // ── 说明面板 ─────────────────────────────────────────────────────────
 
     /// <summary>
-    /// 结果面板有没有内容可显示。原版 <c>renderBag</c> 的 <c>showingResult</c> 只看明细条数，
+    /// 结果面板有没有内容可显示。判据只看明细条数，
     /// 不是「有没有 itemResult」：消耗品的操作结果没有奖励、技能、职业或配方，明细是空的。
     /// </summary>
     private bool HasResultDetails(BagPanelContext context) => ResultLines(context).Count > 0;
 
-    /// <summary>结果明细：奖励、技能、职业、配方。对应原版 <c>itemResultDetails</c>。</summary>
+    /// <summary>结果明细：奖励、技能、职业、配方这四类各占的行。</summary>
     private List<string> ResultLines(BagPanelContext context) =>
         _itemResult is { } result
             ? ItemDetailLines.ResultDetails(result, context.Items,
@@ -879,7 +879,7 @@ public partial class BagPanel : Control
             Text(body.Title, left + panel.Title.X, top + panel.Title.Y, (int)panel.Title.Size,
                 body.Color is null ? White : new Color(body.Color), _overlay);
 
-            // 正文是一个整体：原版把整段话按 358 宽断行后再一行行画，行距 5。
+            // 正文是一个整体：整段话按 358 宽断行后再一行行画，行距 5。
             BodyText(string.Join("\n", body.Rows.Select(row => BuildBbcode(row).TrimEnd('\n'))
                 .Where(text => text.Length > 0)), panel, left, top);
 
@@ -914,7 +914,7 @@ public partial class BagPanel : Control
             var x = rowX + index * panel.Menu.ButtonStride;
             var button = Hit(x, rowY, panel.Menu.ButtonWidth, panel.Menu.ButtonHeight,
                 () => Run(context, action, entry), _overlay, action.Disabled);
-            // 按钮图本身就把「使用／快捷键／粉碎」印在图里（原版也只贴图，label 只当无障碍标签）。
+            // 按钮图本身就把「使用／快捷键／粉碎」印在图里（所以只贴图，label 只当无障碍标签）。
             Image(context.Asset(ActionImage(action.Kind)), -12f, -9f, 149f, 75f, button, context);
         }
     }
@@ -925,14 +925,14 @@ public partial class BagPanel : Control
         BagActionKind.Equip => "item-equip",
         BagActionKind.Use => "item-use",
         BagActionKind.Discard => "item-discard",
-        // 快捷键那两枚借技能页的同一批图（原版 bagMenu 也是这么取的）。
+        // 快捷键那两枚借技能页的同一批图（两页的按钮图是同一套）。
         BagActionKind.Shortcut => "skill-shortcut",
         BagActionKind.ClearShortcut => "skill-shortcut-cancel",
         _ => "item-use",
     };
 
     /// <summary>
-    /// 「使用」的分流，对应原版 <c>confirmOperation</c>：招募走队伍名册（成功后跳到队伍页并选中新人），
+    /// 「使用」的分流：招募走队伍名册（成功后跳到队伍页并选中新人），
     /// 复活走队伍的复活流程，其余交给背包自己结算。技能书与洗点药水的效果由背包注入的
     /// <see cref="BattleCharacter.SkillUseHandler"/> 交给技能进度。
     /// </summary>
@@ -945,14 +945,13 @@ public partial class BagPanel : Control
             var party = context.Party
                         ?? throw new InvalidOperationException("当前会话没有队伍，无法招募");
             var (member, result) = party.Recruit(entry.Id);
-            // 原版招募成功就跳到队伍页并选中新人（confirmOperation 里的 page='party'）；
-            // 失败时 Recruit 直接抛异常，走不到这里。
+            // 招募成功就跳到队伍页并选中新人；失败时 Recruit 直接抛异常，走不到这里。
             context.Recruited?.Invoke(member.Id);
             return result;
         }
 
         // 恢复药要按全队结算（区间式回复全队同一数值、冷却按逻辑帧），
-        // 所以在战斗侧算完再把结论拿回来（原版 <c>world-combat.useRecoveryItem</c>）。
+        // 所以在战斗侧算完再把结论拿回来。
         if (use?.Kind is ItemUseRules.RecoverHealth or ItemUseRules.Regenerate)
         {
             var recovery = context.UseRecovery
@@ -989,7 +988,7 @@ public partial class BagPanel : Control
         return context.Bag.Use(entry.Id);
     }
 
-    /// <summary>恢复药没生效时给玩家看的话（原版直接拿 <c>reason</c> 判断，界面上是提示）。</summary>
+    /// <summary>恢复药没生效时给玩家看的话（战斗侧给的是原因代号，界面上翻成人话）。</summary>
     private static string RecoveryProblem(string? reason) => reason switch
     {
         "blocked" => "现在不能使用恢复药",
@@ -1025,7 +1024,7 @@ public partial class BagPanel : Control
                     Render();
                     return;
                 case BagActionKind.Shortcut:
-                    // 原版 openShortcutScreen 开头先 cancelDrag()：进这一屏前把身上的拖动收掉。
+                    // 进登记屏前先把身上的拖动收掉，免得拖着的图标浮在登记屏上。
                     CancelDrag();
                     _shortcutEdit = new ShortcutEdit(ShortcutEntry.ItemKind, entry.ItemId, 0);
                     Render();
@@ -1046,7 +1045,7 @@ public partial class BagPanel : Control
     }
 
     /// <summary>
-    /// 丢弃操作面板：与商店的数量框是同一个原版弹层（<c>tradeLayout.quantity</c>，450×350，
+    /// 丢弃操作面板：与商店的数量框是同一个弹层（450×350，
     /// 19 号外框 + 内缩 35 的黑底），标题、物品名、说明、确定行都在黑底里，
     /// 数量多于一件时给「−／＋／全部」一行，底部照旧确定在左、取消在右。
     /// </summary>
@@ -1068,7 +1067,7 @@ public partial class BagPanel : Control
         var inner = box.Plate;
         PanelGfx.Text("丢弃物品", inner.X, inner.Y + 5f, 26, Gold, modal);
 
-        // 正文：名字 25 号、说明 22 号、确定行 22 号，照原版三行 <c>line()</c> 的次序。
+        // 正文：名字 25 号、说明 22 号、确定行 22 号，三行依次往下排。
         var body = new RichTextLabel
         {
             BbcodeEnabled = true,
@@ -1083,7 +1082,7 @@ public partial class BagPanel : Control
         };
         body.AddThemeFontSizeOverride("normal_font_size", 22);
         body.AddThemeColorOverride("default_color", White);
-        // 原版每行之间隔 13 像素（`line()` 里 y += 文字高 + 13），22 号字折成行距 10。
+        // 每行之间留出下边距：22 号字折成 10 像素行距。
         body.AddThemeConstantOverride("line_separation", 10);
         foreach (var state in new[] { "scroll", "grabber", "grabber_highlight", "grabber_pressed" })
             body.GetVScrollBar().AddThemeStyleboxOverride(state, PanelGfx.EmptyStyle());
@@ -1147,7 +1146,7 @@ public partial class BagPanel : Control
     }
 
     /// <summary>
-    /// 技能书的确认框（原版文本 35441「是否学习该技能？」）。书里附着哪条技能在
+    /// 技能书的确认框（文本 35441「是否学习该技能？」）。书里附着哪条技能在
     /// 进背包时就掷定了，这里报出来；确认才结算，学不了（职业不符、已到最高级）
     /// 会在结算时抛错、书不消耗。
     /// </summary>
@@ -1203,7 +1202,7 @@ public partial class BagPanel : Control
             catch (Exception error)
             {
                 // 学不了（书是别的职业的、技能还没到普通上限、已满级）也要给一句话，
-                // 对应原版 35442「学习条件不足。」——书留在包里，选中状态不变。
+                // 对应文本 35442「学习条件不足。」——书留在包里，选中状态不变。
                 _itemResult = new ItemResult
                 {
                     Kind = ItemUseRules.Learn,
@@ -1226,7 +1225,7 @@ public partial class BagPanel : Control
         TextButton(context, cancel, "取消", box.Button.Width, box.Button.Height);
     }
 
-    /// <summary>弹层画布：按内容尺寸在 1024×640 设计画布上居中（原版 <c>centerModal</c>）。</summary>
+    /// <summary>弹层画布：按内容尺寸在 1024×640 设计画布上居中。</summary>
     private Control NewModal(float width, float height)
     {
         var modal = new Control
@@ -1263,8 +1262,8 @@ public partial class BagPanel : Control
     // ── 拖动：格子换位 / 拖到装备槽穿上 / 拖到另一件物品上用掉 ──────────────
 
     /// <summary>
-    /// 按下格子：先记一笔，长按 350 毫秒才真的变成拖动（原版 <c>startDrag</c> 的
-    /// <c>time.delayedCall(350)</c>）。这之前动超过 8 像素就取消，保证「点一下」还是点选。
+    /// 按下格子：先记一笔，按住 350 毫秒才真的变成拖动。
+    /// 这之前动超过 8 像素就取消，保证「点一下」还是点选。
     /// </summary>
     private void BeginDrag(string entryId)
     {
@@ -1313,11 +1312,11 @@ public partial class BagPanel : Control
         else CancelDrag();
     }
 
-    /// <summary>长按到位：收掉选中与说明面板（原版同样先重画），再挂上跟手的图标。</summary>
+    /// <summary>长按到位：收掉选中与说明面板（先重画），再挂上跟手的图标。</summary>
     /// <summary>
-    /// 把一件物品搬到某一格（原版 <c>dropOnCell</c>）：空格就是搬过去、有物品就是交换，
-    /// 只改这一页的排列。**真的动成了**才发那一声 <c>itemMove</c>——原版同样看
-    /// <c>placeInCell</c> 的返回值，落回自己那一格不算移动，也就不出声。
+    /// 把一件物品搬到某一格：空格就是搬过去、有物品就是交换，
+    /// 只改这一页的排列。**真的动成了**才发那一声 <c>itemMove</c>——
+    /// 看落格的返回值，落回自己那一格不算移动，也就不出声。
     /// </summary>
     private bool MoveToCell(InventoryViewKind view, int cell, string entryId)
     {
@@ -1365,7 +1364,7 @@ public partial class BagPanel : Control
     }
 
     /// <summary>
-    /// 松手：按原版 <c>endDrag</c> 的次序找落点——先看是不是丢在另一件物品上（能用的就用掉），
+    /// 松手：按次序找落点——先看是不是丢在另一件物品上（能用的就用掉），
     /// 再看格子（搬过去／交换），最后看装备槽（能穿才穿）。
     /// </summary>
     private void EndDrag(Vector2? dropPoint = null)
@@ -1442,7 +1441,7 @@ public partial class BagPanel : Control
         try
         {
             _itemResult = context.Bag.Use(source, target);
-            // 原版 applyItem：没抛异常就出声。键名是 enchant，但它覆盖所有物品使用，不只是附魔。
+            // 物品使用成功就出声。键名是 enchant，但它覆盖所有物品使用，不只是附魔。
             context.UiSound?.Invoke("enchant");
         }
         catch (Exception error)
@@ -1454,7 +1453,7 @@ public partial class BagPanel : Control
         Render();
     }
 
-    /// <summary>换装：与原版 <c>changeEquipment</c> 一样，成功后清掉选中，失败只报不崩。</summary>
+    /// <summary>换装：成功后清掉选中，失败只报不崩。</summary>
     private void ChangeEquipment(BagPanelContext context, string entryId, string slot)
     {
         try
@@ -1512,7 +1511,7 @@ public partial class BagPanel : Control
     }
 
     /// <summary>
-    /// 调试用：直接开丢弃操作面板，对应原版 <c>story-ui.debugUse(entry, 'discard')</c>。
+    /// 调试用：直接开丢弃操作面板。
     /// </summary>
     public bool BeginDiscard(string id)
     {
@@ -1597,8 +1596,7 @@ public partial class BagPanel : Control
     }
 
     /// <summary>
-    /// 调试用：进物品侧的快捷键登记屏，与点说明面板上的「快捷键」同一条路径
-    /// （原版 <c>bagMenu</c> 的 <c>run: openShortcutScreen('item', id)</c>）。
+    /// 调试用：进物品侧的快捷键登记屏，与点说明面板上的「快捷键」同一条路径。
     /// </summary>
     public bool DebugShortcut(string id)
     {
@@ -1628,7 +1626,6 @@ public partial class BagPanel : Control
 
     /// <summary>
     /// 每个页面直接读自己的格位：<c>all</c> 页读全表，分类页读各自的袋。
-    /// 与原版 <c>inventoryView({all, ...pouches}, filter)</c> 同一口径。
     /// </summary>
     private static IReadOnlyList<ItemInstance?> CellsOf(Bag bag, InventoryViewKind view)
     {
@@ -1670,7 +1667,7 @@ public partial class BagPanel : Control
 
     /// <summary>
     /// 说明正文。整段塞进一个 RichTextLabel，落点与尺寸取面板的滚动区（358×258）：
-    /// 原版也是「先按 358 宽断行，再按一整块滚动」。行距 5 与原版 <c>lineSpacing:5</c> 一致。
+    /// 先按 358 宽断行，再按一整块滚动。行距是 5 像素。
     /// </summary>
     private void BodyText(string bbcode, DescriptionPanelLayout panel, float left, float top)
     {
@@ -1689,7 +1686,7 @@ public partial class BagPanel : Control
         body.AddThemeFontSizeOverride("normal_font_size", 22);
         body.AddThemeColorOverride("default_color", White);
         body.AddThemeConstantOverride("line_separation", 5);
-        // 原版的滚动区不画滚动条（靠滚轮拖），这里把自带的竖条涂成空：滚轮照旧可用。
+        // 滚动区不画滚动条（靠滚轮拖），这里把自带的竖条涂成空：滚轮照旧可用。
         var bar = body.GetVScrollBar();
         foreach (var state in new[] { "scroll", "grabber", "grabber_highlight", "grabber_pressed" })
             bar.AddThemeStyleboxOverride(state, PanelGfx.EmptyStyle());

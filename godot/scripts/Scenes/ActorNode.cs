@@ -17,7 +17,7 @@ public partial class ActorNode : Node2D
     public ActorDefinition Definition { get; private set; } = new();
 
     /// <summary>
-    /// 人物画面：一个动作片段有多层贴图时逐层画（原版 <c>CharacterVisual</c> 的容器与图层）。
+    /// 人物画面：一个动作片段有多层贴图时逐层画，每层一个子贴图。
     /// </summary>
     public CharacterVisual Visual { get; private set; } = null!;
 
@@ -61,7 +61,7 @@ public partial class ActorNode : Node2D
     }
 
     /// <summary>
-    /// 换外观（原版 <c>updateMemberAppearance</c>）：重建人物画面，位置与朝向不动。
+    /// 换外观：重建人物画面，位置与朝向不动。
     /// 换装后主角的动作来自合成外观，这里把旧的画面换掉。
     /// </summary>
     public void SetAppearance(ActorDefinition definition)
@@ -94,7 +94,7 @@ public partial class ActorNode : Node2D
     private ulong _busyUntilMs;
 
     /// <summary>
-    /// 开始一次按逻辑帧驱动的普攻（原版 `CHAR_Draw` 的取帧方式）。
+    /// 开始一次按逻辑帧驱动的普攻。原版取帧方式（<c>CHAR_Draw</c>）。
     ///
     /// 引擎自己的动画播放器按素材帧率走，与战斗的逻辑帧（60 毫秒）不同步；
     /// 出手帧、命中帧都按逻辑帧号判定，所以动作期间要接过取帧权：先暂停自动播放，
@@ -114,7 +114,7 @@ public partial class ActorNode : Node2D
 
     /// <summary>
     /// 画动作的第 <paramref name="index"/> 个逻辑帧。
-    /// 素材比逻辑周期短时，超出部分按原版规则改画待机的取模帧（`idlePoseFrame`）。
+    /// 素材比逻辑周期短时，超出部分改画待机的取模帧，免得动作停在最后一帧。
     /// </summary>
     public void DrawAttackFrame(ResolvedBasicAttack attack, string facing, int index)
     {

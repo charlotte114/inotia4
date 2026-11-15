@@ -5,8 +5,8 @@ using Inotia4.Domain.Content;
 namespace Inotia4.Ui;
 
 /// <summary>
-/// 剧情跳过按钮。原版 <c>formal-ui-scene</c> 在右上角摆一枚 136×62 的图钮
-/// （<c>control-skin.json</c> 的 <c>skip</c>／<c>skip-pressed</c>，按下图走叠加混合），
+/// 剧情跳过按钮。右上角一枚 136×62 的图钮
+/// （素材取自 <c>control-skin.json</c> 的 <c>skip</c>／<c>skip-pressed</c>，按下图走叠加混合），
 /// 点一下让这段对白整段走完。
 /// </summary>
 public partial class SkipButton : Control
@@ -61,7 +61,7 @@ public partial class SkipButton : Control
         _hit.MouseExited += () => { if (_highlight is not null) _highlight.Visible = false; };
         _hit.Pressed += () =>
         {
-            // 原版跳过钮也是 v.button：按下先发 select，再交给导演跳过。
+            // 按下先发界面选中音，再交给导演跳过。
             PanelGfx.Select();
             Pressed?.Invoke();
         };

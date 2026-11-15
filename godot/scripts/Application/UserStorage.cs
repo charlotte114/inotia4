@@ -3,8 +3,8 @@ using Godot;
 namespace Inotia4.Application;
 
 /// <summary>
-/// <c>user://</c> 下的文本读写。原版这些偏好都放 <c>localStorage</c>，
-/// Godot 侧统一落成 <c>user://</c> 的一个文件（键即文件名）。
+/// <c>user://</c> 下的文本读写：各种本机偏好都落成一个文件（键即文件名），
+/// 不进存档，换存档也不会互相覆盖。
 /// </summary>
 public static class UserStorage
 {

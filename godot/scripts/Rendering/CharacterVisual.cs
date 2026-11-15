@@ -12,14 +12,14 @@ namespace Inotia4.Rendering;
 /// 地图上的人：一个动作片段可能有多层贴图（身体 + 发光 + 残影），
 /// 逐层建一个精灵，按同一帧号同步推进。
 ///
-/// 对应原版：原版每个角色是一个容器，
-/// 容器里每层一个 Sprite；<c>replaceLayers</c> 换动作时整批重建图层，
-/// <c>showIdlePose</c> 逐层改帧、把多出来的层藏起来，
-/// <c>setCharacterClip</c> 决定这一组动作是播一次还是循环。
+/// 按当前增益颜色给各层染色。
+/// 受击闪白：亮一帧，下一帧恢复。
+/// 动作类动画播一次，行走与待机循环：
+/// 走→走之间切换时保留当前帧与帧内进度（转向时把起始帧与累计进度
 ///
 /// Godot 这边每层的贴图是横向片带（每帧切一张 <see cref="AtlasTexture"/>），
 /// 所以一层就是一个 <see cref="AnimatedSprite2D"/>，层内动画统一叫 <c>default</c>；
-/// 动作名由 <see cref="Animation"/> 记着（原版的 <c>clipName</c>）。
+
 /// </summary>
 public partial class CharacterVisual : Node2D
 {
@@ -40,13 +40,13 @@ public partial class CharacterVisual : Node2D
     /// <summary>各层自己的普通混合材质（不着色时用；建一次，不逐帧重建）。</summary>
     private readonly List<Material?> _layerPlainMaterials = [];
 
-    /// <summary>当前的增益颜色（原版 <c>StatusColorRenderer</c> 记的那一份）。</summary>
+    
     private IReadOnlyList<BuffColor>? _statusColors;
 
     /// <summary>上一次着色用的逻辑帧。</summary>
     private int _statusFrame;
 
-    /// <summary>是否正在闪白（原版 <c>flashes</c> 那个集合）。</summary>
+    
     private bool _statusFlash;
 
     /// <summary>闪白生效的那一帧：下一帧就恢复。</summary>
@@ -80,7 +80,7 @@ public partial class CharacterVisual : Node2D
 
     private bool _stealthed;
 
-    /// <summary>一次播完的动作结束（原版 <c>animationcomplete</c>）。</summary>
+    
     public event Action? AnimationFinished;
 
     /// <summary>按内容建出人物画面，起手播指定动作。</summary>
@@ -92,12 +92,12 @@ public partial class CharacterVisual : Node2D
         Play(initialAnimation);
     }
 
-    /// <summary>当前动作名（原版 <c>clipName</c>）。</summary>
+    
     public string Animation => _animation;
 
     /// <summary>
-    /// 播一个动作：整批重建图层并从头播（原版 <c>replaceLayers</c> + <c>setCharacterClip</c>）。
-    /// 走→走之间切换保留当前帧号与帧内进度（原版按 <c>walk-</c> 前缀保留）。
+    
+    
     /// </summary>
     public void Play(string name)
     {
@@ -107,7 +107,7 @@ public partial class CharacterVisual : Node2D
 
     /// <summary>
     /// 换一个动作，不改播放状态。战斗逐帧取画面时用这条：换片之后画面由逻辑帧接管，
-    /// 不能再让引擎自己的节奏推进（原版 <c>setCharacterClip</c> 换片后交给动画播放）。
+    
     /// </summary>
     public void SetAnimation(string name)
     {
@@ -203,7 +203,7 @@ public partial class CharacterVisual : Node2D
     }
 
     /// <summary>
-    /// 隐身：所有层半透明（原版的 <c>setCharacterStealth</c>，
+    
     /// 半透明只作用在人物图层上，不影响死亡淡出与头顶状态）。
     /// </summary>
     public void SetStealth(bool stealthed)
@@ -258,7 +258,7 @@ public partial class CharacterVisual : Node2D
                 _layerPlainMaterials.Add(BlendMaterials.For(layer.Blend));
             }
 
-            // 一次播完的信号只看第一层（原版也是 <c>layers[0]</c>）。
+            
             if (_layers.Count > 0) _layers[0].AnimationFinished += OnLayerFinished;
         }
 
@@ -275,13 +275,13 @@ public partial class CharacterVisual : Node2D
             layer.FlipH = flip;
         }
 
-        // 换了图层就把颜色规则重新挂一遍（原版 <c>StatusColorRenderer.paint</c> 的注释：
+        
         // 动画换贴图后要为新图层重新挂上同一颜色规则）。
         ApplyStatusMaterials();
     }
 
     /// <summary>
-    /// 按当前增益颜色给各层染色（原版 <c>statusColors.paint</c>）。
+    
     /// 没有颜色也没在闪白时，各层回到自己的普通混合材质。
     /// </summary>
     public void PaintStatus(IReadOnlyList<BuffColor>? colors, int logicalFrame)
@@ -292,7 +292,7 @@ public partial class CharacterVisual : Node2D
     }
 
     /// <summary>
-    /// 受击闪白（原版 <c>StatusColorRenderer.flash</c>）：亮一帧，下一帧恢复。
+    
     /// </summary>
     public void FlashStatus()
     {
@@ -408,7 +408,7 @@ public partial class CharacterVisual : Node2D
     }
 
     /// <summary>
-    /// 动作类动画播一次，行走与待机循环（原版 <c>setCharacterClip</c> 的 <c>single</c>）：
+    
     /// <c>attack-</c>／<c>skill-</c>／<c>die-</c> 前缀与剧情姿态都是一次性的。
     /// </summary>
     private bool LoopFor(string name)
@@ -421,8 +421,8 @@ public partial class CharacterVisual : Node2D
     }
 
     /// <summary>
-    /// 走→走之间切换时保留当前帧与帧内进度（原版 <c>setCharacterClip</c>：转向时把
-    /// <c>startFrame</c> 与 <c>anims.accumulator</c> 一起接到新动作上）。
+    
+    
     ///
     /// 循环是引擎自己在推的，<see cref="_frame"/>／<see cref="_progress"/> 只在被显式赋值时
     /// 更新，所以这里必须先读画面此刻停在哪一帧——否则转身会跳回字段里那个旧帧号，

@@ -7,7 +7,7 @@ using System.Text.Json.Serialization;
 namespace Inotia4.Domain.Story;
 
 /// <summary>
-/// GM 调试现场表（原版 + <c>parseStoryDebugCatalog</c>）。
+/// GM 调试现场表：每条任务在哪个阶段、从哪张图哪一点进去。
 /// 两条通道：内嵌在 <c>campaign.json</c> 的 <c>debugStory</c> 字段，或 GM 模式独立加载的
 /// <c>content/debug/start.json</c>（导出器产物，只有 GM 模式才读）。
 /// </summary>
@@ -66,7 +66,7 @@ public sealed class StoryDebugTask
 
     [JsonPropertyName("scripts")] public string[]? Scripts { get; init; }
 
-    /// <summary>原版证据推演出的任务起点现场表；运行时读这个。</summary>
+    /// <summary>从原版记录里推演出的任务起点现场表；运行时读这个。</summary>
     [JsonPropertyName("start")] public StoryDebugStartTable? Start { get; init; }
 
     [JsonPropertyName("play")] public StoryDebugPlay? Play { get; init; }
@@ -118,7 +118,7 @@ public sealed class StoryDebugPlay
 }
 
 /// <summary>
-/// 原版证据推演出的任务起点现场表。只存与干净会话不同的部分；
+/// 从原版记录里推演出的任务起点现场表。只存与干净会话不同的部分；
 /// 运行时展开成完整会话状态再走真实恢复校验。
 /// </summary>
 public sealed class StoryDebugStartTable
@@ -354,8 +354,8 @@ public sealed class StoryDebugGap
 }
 
 /// <summary>
-/// 调试目录的校验与运行时助手，逐条照搬：
-/// 形状校验的错误消息与原版逐字一致，跨文件校验读同一份 campaign 口径。
+/// 调试目录的校验与运行时助手：
+/// 形状校验与跨文件校验共用同一套 campaign 口径，报错都带出问题的字段路径与原因。
 /// </summary>
 public static class StoryDebug
 {
@@ -365,11 +365,11 @@ public static class StoryDebug
     private static readonly string[] Facings = ["north", "south", "east", "west"];
     private static readonly string[] EncounterStatuses = ["prepared", "active", "won", "lost"];
 
-    // ── 形状校验（原版 story-debug 的 debugStory 检查树） ─────────────────
+    // ── 形状校验（debugStory 的检查树） ───────────────────────────────────
 
     /// <summary>
-    /// 校验调试目录的形状（字段、枚举、结构），错误消息与原版逐字一致。
-    /// 对齐原版 <c>parseStoryDebugCatalog</c> 与 campaign 形状里的 <c>debugStory</c> 检查。
+    /// 校验调试目录的形状（字段、枚举、结构）：未登记的字段一律拒掉，
+    /// 必填项缺失或类型不对就带路径报错；与 campaign 形状里的 <c>debugStory</c> 检查共用同一套原语。
     /// </summary>
     public static void CheckShape(JsonElement value, string path)
     {
@@ -618,14 +618,14 @@ public static class StoryDebug
         });
     }
 
-    // ── 形状校验的组合原语（对齐原版 story-debug 的 Check 组合子） ───────
+    // ── 形状校验的组合原语 ───────────────────────────────────────────────
 
     private static void Require(bool condition, string path, string message)
     {
         if (!condition) throw new InvalidDataException($"内容无效 {path}: {message}");
     }
 
-    /// <summary>跨文件校验用的断言：只带消息、不带路径（对齐原版 story-debug 的 require）。</summary>
+    /// <summary>跨文件校验用的断言：只带消息、不带路径。</summary>
     private static void Require(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
@@ -636,7 +636,7 @@ public static class StoryDebug
     private static Action<JsonElement, string> Optional(Action<JsonElement, string> check) =>
         (element, path) =>
         {
-            // JSON 缺键（undefined）才跳过；显式 null 会照常失败，与原版 optional 语义一致。
+            // JSON 缺键（undefined）才跳过；显式 null 会照常失败。
             if (element.ValueKind != JsonValueKind.Undefined) check(element, path);
         };
 
@@ -727,7 +727,7 @@ public static class StoryDebug
 
     /// <summary>
     /// 解析独立现场表（GM 模式的 <c>content/debug/start.json</c>）：
-    /// 先过形状校验（错误消息与原版逐字一致），再物化成类型化目录。
+    /// 先过形状校验，再物化成类型化目录。
     /// </summary>
     public static StoryDebugCatalog Parse(JsonElement value)
     {
@@ -736,11 +736,11 @@ public static class StoryDebug
             ?? throw new System.IO.InvalidDataException("内容无效 debugStory: 现场表无法物化");
     }
 
-    // ── 跨文件校验（原版 story-debug 的 validateStoryDebug） ─────────────────────
+    // ── 跨文件校验 ─────────────────────────────────────────────────────────
 
     /// <summary>
     /// 对 campaign 的跨文件校验：任务/事件/脚本引用、现场表语义（运行池、目标进度、
-    /// 完成事件、序号）与缺口清单。错误消息与原版逐字一致。
+    /// 完成事件、序号）与缺口清单。
     /// </summary>
     public static void ValidateStoryDebug(CampaignContent campaign, StoryDebugCatalog? catalog)
     {

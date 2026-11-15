@@ -12,7 +12,6 @@ public readonly record struct DescriptionSkill(string Name, string ClassName);
 
 /// <summary>
 /// 说明正文的一行：要么是一句纯文本，要么是一串带色片段。
-/// 对应原版的 <c>ItemDescriptionRow = string | {parts}</c>。
 /// </summary>
 public sealed class ItemDescriptionRow
 {
@@ -38,8 +37,7 @@ public sealed class ItemDescriptionBody
 }
 
 /// <summary>
-/// 物品说明正文的生成器。逐条照搬原版的 
-/// <c>itemDescriptionBody</c> 与 <c>equipmentAttributeLines</c>：商品、背包物品和穿戴装备
+/// 物品说明正文的生成器。商品、背包物品和穿戴装备
 /// 用同一份顺序——类型／等级／适合职业／强化耐久／孔数／攻速／攻防／职业加成／词条／技能／说明。
 /// </summary>
 public static class ItemDetailLines
@@ -59,7 +57,7 @@ public static class ItemDetailLines
     private const string ConcealedColor = "#808080";
 
     /// <summary>
-    /// 原版 <c>UIDesc_AddOption</c> 按词条来源选色，并使用原有的冒号及十分之一百分比。
+    /// 按词条来源选色，并使用原有的冒号及十分之一百分比。
     /// </summary>
     private static List<DescriptionTextPart> EquipmentAttributeLines(
         CharacterStatsCatalog catalog, ItemInstance entry, bool standaloneGem = false)
@@ -89,7 +87,7 @@ public static class ItemDetailLines
     }
 
     /// <summary>
-    /// 生成说明正文。参数与原版一一对应：<paramref name="numbers"/> 是物品的数值定义
+    /// 生成说明正文：<paramref name="numbers"/> 是物品的数值定义
     /// （装备才有），<paramref name="grades"/> 是商店那张带防具称呼的十五档表。
     /// </summary>
     public static ItemDescriptionBody Build(
@@ -213,8 +211,7 @@ public static class ItemDetailLines
     }
 
     /// <summary>
-    /// 操作结果里的具体获得物，对应原版：
-    /// 奖励清单、技能、职业、配方与所需材料。
+    /// 操作结果里的具体获得物：奖励清单、技能、职业、配方与所需材料。
     /// </summary>
     public static List<string> ResultDetails(
         ItemResult? result, ItemCatalog catalog,

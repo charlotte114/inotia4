@@ -9,9 +9,8 @@ using Inotia4.Domain.Party;
 namespace Inotia4.Ui;
 
 /// <summary>
-/// 菜单各页「当前选中的队员」要读的那几样。原版 <c>story-ui</c> 用一个
-/// <c>selectedMemberId</c> 加上 <c>member()／actor()／memberArt()</c> 三个取值函数把
-/// 主角角色卡与伙伴当同一类对象读；这里把每次取的结果拼成一份。
+/// 菜单各页「当前选中的队员」要读的那几样。菜单里只记一个选中的成员 id，
+/// 主角角色卡与伙伴按 id 各查一次；这里把每次取到的结果拼成一份。
 /// </summary>
 public sealed record PartyMemberView(
     string Id,
@@ -23,19 +22,19 @@ public sealed record PartyMemberView(
     string ClassName,
     string ActorName,
 
-    /// <summary>来源：<c>player</c>／<c>story</c>／<c>mercenary</c>（原版 companion.source 的三态）。</summary>
+    /// <summary>来源三态：<c>player</c>／<c>story</c>／<c>mercenary</c>。</summary>
     string Source,
 
-    /// <summary>人物页的大立绘（原版 <c>memberArt().image</c>）：佣兵是职业图。</summary>
+    /// <summary>人物页的大立绘：佣兵是职业图。</summary>
     string? PortraitImage,
 
-    /// <summary>队员栏与背包预览用的小图（原版 <c>memberArt().partyIcon</c>）。</summary>
+    /// <summary>队员栏与背包预览用的小图。</summary>
     string? PartyIcon,
 
-    /// <summary>能力点账本；只有主角有（原版 <c>hero</code> 为 undefined 的那一路）。</summary>
+    /// <summary>能力点账本；只有主角有，伙伴为 null。</summary>
     IAllocationOwner? Attributes,
 
-    /// <summary>技能配置（原版 <c>configuration()</c>）：主角是 <c>session.skills</c>。</summary>
+    /// <summary>技能配置：主角是会话里那份技能进度，伙伴是名册里的那份。</summary>
     SkillConfiguration? Skills,
 
     /// <summary>伙伴本体；主角是 null。技能上限与佣兵团技能从它取。</summary>
@@ -48,8 +47,7 @@ public sealed record PartyMemberView(
 }
 
 /// <summary>
-/// 菜单成员的取值与头像规则，逐条照搬原版的 
-/// <c>member()／actor()／memberArt()／memberPartyIcon()</c>。
+/// 菜单成员的取值与头像规则：主角查角色卡与开局 actor，伙伴查名册与人物定义。
 /// </summary>
 public static class PartyMembers
 {
@@ -80,7 +78,7 @@ public static class PartyMembers
         if (member is null) return null;
         var actor = world.Actors.GetValueOrDefault(member.Definition.Actor);
         var info = PortraitInfo(panels, actor?.Portrait ?? "kiyan");
-        // 佣兵的大小图都用职业图（原版 memberArt 的 mercenary 分支）。
+        // 佣兵的大小图都用职业图。
         var classIcon = panels.Asset($"party-class-{member.ClassId}");
         var isMercenary = member.Source == "mercenary";
         return new PartyMemberView(
@@ -93,7 +91,7 @@ public static class PartyMembers
             null, member.Skills, member, 0);
     }
 
-    /// <summary>队员栏里某位成员的小头像（原版 <c>memberPartyIcon</c>）。</summary>
+    /// <summary>队员栏里某位成员的小头像：佣兵用职业图，其余用人物立绘的小图。</summary>
     public static string? IconOf(PartyRoster? party, string playerActorId, WorldIndex world,
         MenuPanelsCatalog panels, string id)
     {
@@ -116,9 +114,9 @@ public static class PartyMembers
 }
 
 /// <summary>
-/// 人物页与背包页共用的队员栏（原版 <c>drawPartyColumn</c>，`UIEquip_CreatePartyControl`）：
+/// 人物页与背包页共用的队员栏（UIEquip_CreatePartyControl）：
 /// 104×340 的栏里放三个 104×113 的成员按钮，头像 86×96 落在框内 +(9,9)，
-/// 点哪一格就切到那位成员身上，页面不变（不改操控，对应原版 <c>selectMember</c>）。
+/// 点哪一格就切到那位成员身上，页面不变，也不改操控的归属。
 /// </summary>
 public static class MenuMemberColumn
 {

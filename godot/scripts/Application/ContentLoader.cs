@@ -89,7 +89,7 @@ public sealed class ContentLoader
 
 	/// <summary>
 	/// 换装目录：每对武器的人物动作与普攻配方、装备外观、伙伴外观。
-	/// 战斗侧按它取「当前装备的普攻」（原版 <c>app.wardrobe</c>）。
+	/// 战斗侧按它取「当前装备的普攻」。
 	/// </summary>
 	public WardrobeCatalog Wardrobe => _wardrobe ??= Read<WardrobeCatalog>("content/wardrobe.json");
 
@@ -100,7 +100,7 @@ public sealed class ContentLoader
 	public CampaignContent Campaign => _campaign ??= Read<CampaignContent>("content/campaign.json");
 
 	/// <summary>
-	/// GM 调试现场表（原版 <c>content.storyDebug()</c> 的独立产物通道）：
+	/// GM 调试现场表（独立于剧情内容的一套产物）：
 	/// <c>content/debug/start.json</c>，只有 GM 模式才该读。形状校验与跨文件
 	/// 引用校验都在 <see cref="Inotia4.Domain.Story.StoryDebug.Parse"/> 一并完成。
 	/// </summary>
@@ -129,7 +129,7 @@ public sealed class ContentLoader
 
 	/// <summary>
 	/// 技能表与职业表（与 <see cref="BattleContent"/> 同一个文件里的 <c>skills</c>／<c>classes</c>）。
-	/// 解析后立刻编译每门技能的展示行——原版也是建目录时跑一次 <c>compileSkillDisplay</c>，
+	/// 解析后立刻编译每门技能的展示行——建目录时跑一次就够，
 	/// 内容对不上就在这一步报出来，而不是等界面画到一半。
 	/// </summary>
 	public SkillCatalog Skills
@@ -178,7 +178,7 @@ public sealed class ContentLoader
 
 	/// <summary>
 	/// 融合器配方表（69 条，五个菜单）。与 <see cref="Crafting"/> 是两份内容：
-	/// 那份是混沌两档的数值规则，这份是原版配方表的完整内容化结果。
+	/// 那份是混沌两档的数值规则，这份是配方表的完整内容化结果。
 	/// </summary>
 	public FusionCatalog Fusion
 	{
@@ -229,7 +229,7 @@ public sealed class ContentLoader
 
 	/// <summary>
 	/// 掉落目录（敌人/宝箱/景物/任务掉落与池子），读入即做全量校验——
-	/// 校验过的目录才能参与结算，与原版 <c>parseDrops</c> 同一口径。
+	/// 校验过的目录才能参与结算。
 	/// </summary>
 	public Drops.DropCatalog Drops
 	{
@@ -254,7 +254,7 @@ public sealed class ContentLoader
 	private Drops.DropCatalog? _drops;
 
 	/// <summary>
-	/// 泉水目录（5 档 20 条效果）。读入即校验，口径照搬原版 <c>parseSprings</c>——
+	/// 泉水目录（5 档 20 条效果）。读入即校验——
 	/// 进图时按主角等级换外观、喝的时候按权重掷效果都要它。
 	/// </summary>
 	public SpringCatalog Springs
@@ -279,7 +279,7 @@ public sealed class ContentLoader
 	/// <summary>操作区皮肤（快捷位圆环、槽阴影、换组按钮）。技能页的快捷键登记屏要用。</summary>
 	public ControlSkinCatalog ControlSkin => _controlSkin ??= Read<ControlSkinCatalog>("content/control-skin.json");
 
-	/// <summary>状态 HUD 皮肤（原版 <c>app.statusHud</c>）：主角大面板 + 队友面板的框与槽。</summary>
+	/// <summary>状态 HUD 皮肤：主角大面板 + 队友面板的框与槽。</summary>
 	public StatusHudSkin StatusHud => _statusHud ??= Read<StatusHudSkin>("content/status-hud.json");
 
 	/// <summary>剧情界面图（金币图标、对话框边、小地图）。</summary>
@@ -319,8 +319,8 @@ public sealed class ContentLoader
 	///
 	/// 为什么不在加载时自动跑：这些校验都是「跨文件对不上」的检查，必须同时持有
 	/// 物品、技能、商店、数值表、伙伴、剧情与菜单几份目录；战斗包 4.6MB、剧情包 9.5MB，
-	/// 按需加载正是为了不让跑图买单（见各属性上的注释）。原版同样只在构建工具里跑
-	/// （构建期的内容校验脚本），不是运行时。
+	/// 按需加载正是为了不让跑图买单（见各属性上的注释）。这些检查也只在构建工具里跑，
+	/// 不是运行时的事。
 	///
 	/// 所以这里做成一个显式入口：<c>--validatecontent</c> 启动一次、跑完就退，
 	/// 内容和校验器改动后用它兜底。失败会抛出校验器给出的第一条原因。
@@ -342,10 +342,10 @@ public sealed class ContentLoader
 		var audio = Audio;
 		var battle = Battle;
 
-		// 顺序照原版 validate-content.mjs：先单目录内部（技能候选、商店、数值表镜像、换装），
+		// 顺序：先单目录内部（技能候选、商店、数值表镜像、换装），
 		// 再跨目录（剧情物品、伙伴、菜单职业、立绘覆盖、音频覆盖）。
 		// 形状校验排在最前：字段名写错、必填项缺失会让后面的关系校验读到一堆默认值，
-		// 报出来的错会指错地方（原版同样是先 parse 再 validate）。
+		// 报出来的错会指错地方（要先 parse 再 validate）。
 		WorldShape.ValidateWorld(ReadRaw("content/world.json"));
 		CatalogShape.ValidateItems(ReadRaw("content/items.json"));
 		CatalogShape.ValidateShopCatalog(ReadRaw("content/shops.json"));
@@ -370,7 +370,7 @@ public sealed class ContentLoader
 		ContentValidation.ValidateAudio(audio, items, world, battle, skills, wardrobe);
 		// 地图逐张现读、不进缓存：全量校验要看 416 张图的出口、摆放与刷怪点，
 		// 而这些数据此后再也不会用到（每张图 13 KB 上下，逐张读把峰值内存压在这一张上）。
-		// 这里读的同时过一遍形状校验（原版 parseMap），错字段名与缺字段当场报出来。
+		// 这里读的同时过一遍形状校验，错字段名与缺字段当场报出来。
 		ContentValidation.ValidateMaps(world, ReadMapForValidation, battle, campaign);
 
 		// 剧情引用：只加载剧情真正提到的图（269 张）。与上面逐张现读的 ValidateMaps 分开，
@@ -381,7 +381,7 @@ public sealed class ContentLoader
 		StoryValidation.ValidateReferences(campaign, world, battle, storyMaps, items);
 
 		// 演出：把 693 段剧本按出口走一遍，核对登场顺序、动作片段、特效与音效，
-		// 并用同一份地图做落位与走位检查（原版把地图设为可选，这里总是给）。
+		// 并用同一份地图做落位与走位检查（这里总是给地图，不设成可选）。
 		var performance = StoryPerformanceValidation.Validate(campaign, world, audio, storyMaps);
 
 		return new ContentValidationReport(

@@ -6,10 +6,9 @@ using Inotia4.Domain.Content;
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 一门技能在某一级携带的一条「命中之后追加什么」的规则。
-/// 对应原版的 <c>SkillReaction</c> 联合类型（二十一种）。
+/// 一门技能在某一级携带的一条「命中之后追加什么」的规则，共二十一种。
 ///
-/// 原版是字符串判别联合；这里同样一支一个类型，判别键是 <see cref="Kind"/>。
+/// 每一种追加效果各占一个类型，靠 <see cref="Kind"/> 区分是哪种。
 /// 结算见 <see cref="SkillReactions.Resolve"/>。
 /// </summary>
 public abstract class SkillReaction
@@ -31,7 +30,7 @@ public sealed class SoulSwordReaction : SkillReaction
     [System.Text.Json.Serialization.JsonPropertyName("chanceThreshold")]
     public required int ChanceThreshold { get; init; }
 
-    /// <summary>子增益来自这一门已学被动（原版固定 <c>dark-strike</c>）。</summary>
+    /// <summary>子增益取自这一门已学被动（内容里挂的是 <c>dark-strike</c>）。</summary>
     [System.Text.Json.Serialization.JsonPropertyName("buffFromLearnedSkill")]
     public required string BuffFromLearnedSkill { get; init; }
 
@@ -259,8 +258,8 @@ public sealed class GodOfJusticeReaction : SkillReaction
 }
 
 /// <summary>
-/// 一次命中链上的一个反应阶段。原版在「提交主伤害之前」按攻击顺序依次发出这些阶段，
-/// 每个阶段只结算属于它的反应。对应 <c>SkillReactionEvent</c>。
+/// 一次命中链上的一个反应阶段。这些阶段在「提交主伤害之前」按攻击顺序依次发出，
+/// 每个阶段只结算属于它的反应。
 /// </summary>
 public abstract class SkillReactionEvent
 {
@@ -426,7 +425,7 @@ public sealed class SkillAttackSuccessEvent : AttackReactionEvent
     public override string Kind => "skill-attack-success";
 }
 
-/// <summary>反应结算产出的一条命令。施加与排期都归宿主（原版 <c>SkillReactionCommand</c>）。</summary>
+/// <summary>反应结算产出的一条命令。真正施加到人身上、以及排到后续帧执行，都由宿主负责。</summary>
 public abstract class SkillReactionCommand
 {
     public abstract string Kind { get; }
@@ -508,15 +507,15 @@ public interface ISkillReactionPorts
 }
 
 /// <summary>
-/// 反应结算（原版 整文件）。
+/// 反应结算：把「命中链走到哪个阶段、概率抽中了没有」翻成一串命令。
 ///
-/// 这一层不查已学等级、不施加增益、也不排增益到期；它只把「哪个阶段、抽中了没有」
-/// 翻译成一串命令，施加与排期归宿主。
+/// 这一层不查已学等级、不施加增益、也不排增益到期；
+/// 它只出命令，施加与排期归宿主。
 /// </summary>
 public static class SkillReactions
 {
     /// <summary>
-    /// 学过的技能带来的反应表（原版 <c>learnedSkillReactions</c>）：
+    /// 学过的技能带来的反应表：
     /// 按职业技能表顺序遍历，取「等级那一档」的反应，等级超出时用最后一档。
     /// </summary>
     public static IReadOnlyList<SkillReaction> LearnedReactions(
@@ -539,7 +538,7 @@ public static class SkillReactions
     }
 
     /// <summary>
-    /// 一门技能在任意等级上会用到的全部特效名（原版 <c>skillReactionEffects</c>）。
+    /// 一门技能在任意等级上会用到的全部特效名。
     /// 资源清单要在建目录时就收齐，所以逐档遍历而不是只看当前等级。
     /// </summary>
     public static IReadOnlyList<string> Effects(SkillDefinition skill)
@@ -589,7 +588,7 @@ public static class SkillReactions
         return names;
     }
 
-    /// <summary>概率门槛：1000 以内、且严格小于阈值才算抽中（原版 <c>succeeds</c>）。</summary>
+    /// <summary>概率门槛：先掷 1..999 的骰，严格小于阈值才算抽中；阈值为 0 一律不中。</summary>
     public static bool Succeeds(int threshold, Func<double> random) =>
         threshold > 0 && Math.Floor(random() * 999) + 1 < threshold;
 
@@ -598,7 +597,7 @@ public static class SkillReactions
         attack.Outcome != "miss" && !(attack.DamageKind == "magic" && attack.Outcome == "shield-block");
 
     /// <summary>
-    /// 嗜血反应（原版 <c>executeBloodThirstReaction</c>）：先恢复生命并播特效，
+    /// 嗜血反应：先恢复生命并播特效，
     /// 再读当前的回魔属性决定要不要回魔——顺序不能反，属性可能被刚才那段改变。
     /// </summary>
     public static void ExecuteBloodThirst(
@@ -625,7 +624,7 @@ public static class SkillReactions
         apply(new PlayReactionEffectCommand { TargetId = action.OwnerId, Effect = "mana-recovery" });
     }
 
-    /// <summary>只结算这一阶段；施加命令与增益排期归宿主（原版 <c>resolveSkillReactions</c>）。</summary>
+    /// <summary>只结算这一阶段，产出一串命令；施加命令与增益排期归宿主。</summary>
     public static IReadOnlyList<SkillReactionCommand> Resolve(
         IReadOnlyList<SkillReaction> reactions, SkillReactionEvent action, ISkillReactionPorts ports)
     {
@@ -748,7 +747,7 @@ public static class SkillReactions
                 foreach (var reaction in reactions)
                     if (reaction is FlareReaction item) flares.Add(item);
 
-                // 原版这一段无条件抽样：没学残影时阈值是 0，骰子照样消耗，
+                // 这一段无条件抽样：没学残影时阈值是 0，骰子照样消耗，
                 // 后面的反伤扩散、痛苦火焰与黑暗之怒才会拿到同一序号。
                 if (flares.Count == 0)
                 {

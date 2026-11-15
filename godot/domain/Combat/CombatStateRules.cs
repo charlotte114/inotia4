@@ -1,7 +1,7 @@
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 一组状态键能做什么、不能做什么。原版的 <c>CombatStateCapabilities</c>。
+/// 一组状态键能做什么、不能做什么。
 /// </summary>
 public readonly record struct CombatStateCapabilities(
     bool CanMove,
@@ -11,10 +11,10 @@ public readonly record struct CombatStateCapabilities(
     bool CanAutoApproach);
 
 /// <summary>
-/// 状态能力求值（对应原版，整文件）。
+/// 状态能力求值。
 ///
 /// 状态系统本身还没迁：世界里没有任何东西会往 <see cref="Combatant.States"/> 里写键，
-/// 所以实际运行中这里恒为「什么都能做」。公式先照原版写好，等状态系统接上即可生效。
+/// 所以实际运行中这里恒为「什么都能做」。公式先写好，等状态系统接上即可生效。
 /// </summary>
 public static class CombatStateRules
 {

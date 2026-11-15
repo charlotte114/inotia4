@@ -39,7 +39,7 @@ public sealed class NpcFunction
 {
     [JsonPropertyName("index")] public int Index { get; init; }
 
-    /// <summary>名称的文本 id（<c>memorytext</c> 的键），保留下来方便回查原文。</summary>
+    /// <summary>名称的文本 id（文案表里的键），保留下来方便回查原文。</summary>
     [JsonPropertyName("textId")] public int TextId { get; init; }
 
     /// <summary>功能名，原版直接把它当交互提示用（「休息」「试图拔出插在地上的剑！」）。</summary>

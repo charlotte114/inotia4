@@ -12,7 +12,7 @@ public sealed record DropRoll(bool Sockets = true, EquipmentGradeSeed? Grade = n
 public sealed record EnchantOutcome(int Level, string Message, ItemNotice? Notice = null);
 
 /// <summary>
-/// 背包要向外借的规则。对应原版的 <c>BagRules</c>：背包本身不懂面板、等级与强化卷轴，
+/// 背包要向外借的规则：背包本身不懂面板、等级与强化卷轴，
 /// 这些都由会话注入，背包只负责把物品挪来挪去。
 ///
 /// 默认实现全部返回「没有意见」：<see cref="Initialize"/> 不掷数值、
@@ -35,8 +35,9 @@ public abstract class BagRules
     public virtual string? ApplyUse(ItemInstance source, ItemInstance? target, string? skill) => null;
 
     /// <summary>
-    /// 技能书进背包时随机附着一条可训练的技能。原版 <c>ITEMSYSTEM_CreateItem</c> 对技能书
-    /// 一律走 <c>ITEMSYSTEM_MakeSkillBook</c>：在全部可训练技能里等概率挑一条，**不分职业**，
+    /// 技能书进背包时随机附着一条可训练的技能。造物品时技能书一律走这一条路
+    /// （原版 ITEMSYSTEM_CreateItem → ITEMSYSTEM_MakeSkillBook，见 SO_REVERSE.md）：
+    /// 在全部可训练技能里等概率挑一条，**不分职业**，
     /// 所以开出的书可能是别的职业的（用不了，只能卖掉）。返回 <c>null</c> 表示没有池。
     /// </summary>
     public virtual string? RollLearnSkill() => null;
@@ -64,7 +65,7 @@ public abstract class BagRules
 
 /// <summary>
 /// 真正接上内容的规则：装备数值按「职业 + 物品 + 实例编号」掷定，
-/// 穿脱按人物等级判定。对应原版的 <c>BattleCharacter</c> 里注入给背包的那一段。
+/// 穿脱按人物等级判定。
 ///
 /// 面板数值、技能书效果与强化卷轴规则还没搬，因此 <see cref="TargetProblem"/>、
 /// <see cref="ApplyUse"/>、<see cref="Enchant"/> 保持默认——见 PORTING.md 的欠账清单。
@@ -88,13 +89,12 @@ public sealed class EquipmentBagRules : BagRules
     }
 
     /// <summary>
-    /// 技能书开出来的技能：全部职业的可训练技能一起等概率抽。池的次序跟内容里
-    /// <c>classSkills</c> 的键序走。
+    /// 技能书开出来的技能：全部职业的可训练技能一起等概率抽。池的次序按内容里的职业技能表来。
     /// </summary>
     public override string? RollLearnSkill() => RollLearnSkill(_items, _bookRoll);
 
     /// <summary>
-    /// 掷数值。身份串与原版 <c>initializeItem</c> 一致：<c>battle:职业:物品:实例编号</c>，
+    /// 掷数值。身份串是 <c>battle:职业:物品:实例编号</c>，
     /// 所以同一件装备（同职业、同物品、同编号）永远同一组词条。
     /// </summary>
     public override void Initialize(ItemInstance entry, DropRoll? drop = null)

@@ -5,8 +5,7 @@ using Inotia4.Domain.Story;
 namespace Inotia4.Domain.World;
 
 /// <summary>
-/// 一个世界刷怪点（原版的 <c>WorldSpawn</c>＝
-/// <c>EnemySpawn | CampaignEnemyPlacement</c>）。地图自带的、剧情摆的、宝箱怪都归成这一种。
+/// 一个世界刷怪点：地图自带的、剧情摆的、宝箱怪都归成这一种。
 /// </summary>
 public sealed record WorldSpawn(
     string Id,
@@ -27,17 +26,17 @@ public sealed record WorldSpawn(
         spawn.Id, spawn.EnemyId, spawn.X, spawn.Y, Respawn: spawn.Respawn);
 }
 
-/// <summary>任务关键敌人的只读快照（原版 <c>QuestEnemySnapshot</c>）。</summary>
+/// <summary>任务关键敌人的只读快照：版本号 + 敌人 id 集合。</summary>
 public sealed record QuestEnemySnapshot(int Revision, IReadOnlySet<string> Ids);
 
-/// <summary>任务关键敌人的来源（原版 <c>QuestEnemyProvider</c>）。</summary>
+/// <summary>任务关键敌人的来源；名册每次重算都要问它一遍。</summary>
 public interface IQuestEnemyProvider
 {
     QuestEnemySnapshot Snapshot();
 }
 
 /// <summary>
-/// 名册要用到的剧情世界投影（原版直接读 <c>session.storyWorld</c> 的同几个方法）。
+/// 名册要用到的剧情世界投影：版本号、按图禁用、物件可见性、剧情指定的落点与遭遇战。
 ///
 /// 默认读取当前会话的剧情世界；测试也可以显式提供一份独立投影。
 /// </summary>
@@ -56,7 +55,7 @@ public interface IStoryEnemyWorld
     IReadOnlyList<WorldSpawn> EnemySpawns(string mapId);
 
     /// <summary>
-    /// 剧情正在进行的遭遇战（原版 <c>storyWorld.activeEncounters</c>）。
+    /// 剧情正在进行的遭遇战。
     /// 名册把它们的刷怪点铺到对应地图上——遭遇战就是地图上多出这几只怪。
     /// </summary>
     IReadOnlyList<StoryEncounter> ActiveEncounters { get; }
@@ -79,7 +78,7 @@ public sealed class EmptyStoryEnemyWorld : IStoryEnemyWorld
 }
 
 /// <summary>
-/// 真正的剧情世界投影（原版 <c>WorldEnemyRoster</c> 直接读 <c>session.storyWorld</c> 的同几个方法）。
+/// 真正的剧情世界投影：把会话里的剧情世界包成名册要的那几项只读问答。
 /// 名册只读这几项：版本号、按图禁用、物件可见性、剧情指定的敌人落点。
 /// </summary>
 public sealed class StoryWorldEnemyWorld(StoryWorldState world) : IStoryEnemyWorld
@@ -98,12 +97,12 @@ public sealed class StoryWorldEnemyWorld(StoryWorldState world) : IStoryEnemyWor
     public IReadOnlyList<StoryEncounter> ActiveEncounters => world.ActiveEncounters;
 }
 
-/// <summary>一次档位选择可用的外部判断（原版 <c>MapSpawnSelectionOptions</c>）。</summary>
+/// <summary>一次档位选择可用的外部判断：哪些敌人算任务关键、某个刷怪点当前可不可生成。</summary>
 public sealed record MapSpawnSelectionOptions(
     IReadOnlySet<string>? QuestEnemies = null,
     Func<WorldSpawn, bool>? Spawnable = null);
 
-/// <summary>档位选择与名册（原版）。</summary>
+/// <summary>档位选择：按主角等级把一张图的刷怪点收成一档，任务关键敌人不受档位限制。</summary>
 public static class WorldEnemyRules
 {
     /// <summary>本图出现过的档位等级，升序。</summary>
@@ -167,10 +166,10 @@ public static class WorldEnemyRules
 }
 
 /// <summary>
-/// 一张图上的敌人名册（原版 <c>WorldEnemyRoster</c>）：稳定生成点 id、可破坏物替换、
+/// 一张图上的敌人名册：稳定生成点 id、可破坏物替换、
 /// 任务关键敌人、剧本遭遇战，以及与场景实例的对齐（<see cref="Refresh"/> 给出该加谁、该撤谁）。
 ///
-/// 与原版的差异：<c>session.enterMap</c> 由场景在造名册之前调用（原版在构造函数里调）。
+/// 进图这一步由场景在造名册之前完成，名册构造时只读会话里已有的状态。
 /// </summary>
 public sealed class WorldEnemyRoster : EnemyRoster
 {
@@ -265,8 +264,8 @@ public sealed class WorldEnemyRoster : EnemyRoster
     }
 
     /// <summary>
-    /// 已经打完的遭遇战（原版 <c>completedEncounters()</c>）：本图、状态 active、
-    /// 有刷怪点，且每个生成点都死了（被剧情接走的捕捉不算击杀）。
+    /// 已经打完的遭遇战：本图、有刷怪点，
+    /// 且每个生成点都死了（被剧情接走的捕捉不算击杀）。
     /// </summary>
     public IReadOnlyList<StoryEncounter> CompletedEncounters =>
         _story.ActiveEncounters
@@ -274,12 +273,12 @@ public sealed class WorldEnemyRoster : EnemyRoster
             .Where(encounter => encounter.Spawns.All(spawn =>
             {
                 var state = _session.EnemyVitals(EncounterSpawnId(encounter.Id, spawn.Id));
-                // 原版：死了且不是被剧情接走（capture）。换成可交互目标的生成点不算清场。
+                // 死了且不是被剧情接走（capture）才算清场；换成可交互目标的生成点不算清场。
                 return (state.DeadPermanently || state.DeadUntilMs is not null) && state.Capture is null;
             }))
             .ToArray();
 
-    /// <summary>一场遭遇里某个刷怪点的稳定 id（原版 <c>encounterSpawnId</c>）。</summary>
+    /// <summary>一场遭遇里某个刷怪点的稳定 id：遭遇 id 加生成点 id，同图两场同名敌人也各记各的。</summary>
     public static string EncounterSpawnId(string encounter, string spawn) => $"{encounter}:{spawn}";
 
     /// <summary>某个生成点当前对应的刷怪点；死亡结算要靠它拿到真实敌人身份。</summary>
@@ -358,7 +357,7 @@ public sealed class WorldEnemyRoster : EnemyRoster
         return (added, removed);
     }
 
-    /// <summary>血魔改动同步写回会话（原版覆写 setEnemyHealth／setEnemyMana 的用意）。</summary>
+    /// <summary>血魔改动同步写回会话，名册重建或重进这张图时数值不会丢。</summary>
     public void SetEnemyVitals(string key, int health, int mana) => _session.SetEnemyVitals(key, health, mana);
 
     public override void SetEnemyHealth(string key, int value, EnemyDefinition definition)

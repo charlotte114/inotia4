@@ -12,7 +12,7 @@ namespace Inotia4.Ui;
 /// 输入被流程接管（菜单开着、剧情演出中）时整条暂停，恢复后接着往下走。
 ///
 /// 位置与尺寸照原版：宽 <c>min(480, 视口宽 × 0.6)</c>、高 34、水平居中、顶边 24。
-/// 居中靠锚点（<see cref="LayoutPreset.CenterTop"/>）跟着视口走，不用原版那个按画布尺寸重排的 <c>layout()</c>。
+
 ///
 /// 唯一的偏差是底衬（那层黑色影子）：原版恒为 480×34 铺满名条，短名字也压掉半屏，
 /// 会和左上角的 HUD 文字叠在一起；这里按文字宽度收窄（见 <see cref="NameBannerRules"/>），
@@ -48,7 +48,7 @@ public sealed partial class NameBanner : Control
     private Label _label = null!;
     private bool _built;
     private string _mapName = string.Empty;
-    /// <summary>还没报过地名；报过或被对象名顶掉之后为假（原版 <c>mapPending</c>）。</summary>
+    
     private bool _mapPending = true;
     /// <summary>现在显示的是哪种：<c>"map"</c>、<c>"target"</c>，或空。</summary>
     private string? _kind;
@@ -75,7 +75,7 @@ public sealed partial class NameBanner : Control
     /// <summary>横幅上的文字；没显示时是空串。</summary>
     public string Text => _built ? _label.Text : string.Empty;
 
-    /// <summary>这一帧是否真的画在屏幕上（原版 <c>hud.setVisible(container, enabled &amp;&amp; kind !== null)</c>）。</summary>
+    
     public bool Showing => Visible && _kind is not null;
 
     /// <summary>当前不透明度；自检里用来核对淡入淡出确实在走。</summary>
@@ -108,7 +108,7 @@ public sealed partial class NameBanner : Control
     }
 
     /// <summary>
-    /// 每帧同步（原版 <c>nameBanner.sync(backgroundVisible, name)</c>）：
+    
     /// 有对象名就显示对象名，走开收起；都没有才去报地名，且只报一次。
     /// </summary>
     public void Sync(bool enabled, string? targetName)
@@ -251,7 +251,7 @@ public sealed partial class NameBanner : Control
         LayoutBackdrop(FitText());
     }
 
-    /// <summary>名字太长按宽度等比缩小（原版 <c>fitText</c>）：不换行、不裁字。返回缩放后的文字宽度。</summary>
+    
     private float FitText()
     {
         _label.Scale = Vector2.One;

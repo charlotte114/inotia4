@@ -4,23 +4,23 @@ using Godot;
 namespace Inotia4.Rendering;
 
 /// <summary>
-/// 混合方式到 Godot 材质的映射（原版的 <c>blendModeOf</c>）。
+/// 混合方式到 Godot 材质的映射。
 ///
-/// 原版把人物图层、场景物件与特效都交给同一张表：
-/// <c>normal</c>／<c>multiply</c>／<c>screen</c>／<c>add</c> 各对应一个 原版 混合模式，
-/// <c>color-dodge</c> 没有对应，原版直接报错（它走各自的合成路径）。
+/// 人物图层、场景物件与特效共用这几档混合方式：
+/// <c>normal</c>／<c>multiply</c>／<c>screen</c>／<c>add</c> 各有对应，
+/// <c>color-dodge</c> 没有，直接报错（内容里出现它就该当成素材问题查）。
 ///
 /// Godot 的 <see cref="CanvasItemMaterial"/> 有 <c>Add</c> 与 <c>Mul</c>，但没有 <c>Screen</c>。
 /// 常驻图层（人物、景物）的 <c>screen</c> 走 <see cref="ScreenBlend"/> 那支读屏着色器，
-/// 公式与原版硬件混合一致；<b>一次性特效</b>不读屏、按叠加近似——见 <see cref="For"/> 的说明。
+/// 公式与正常的滤色混合一致；<b>一次性特效</b>不读屏、按叠加近似——见 <see cref="For"/> 的说明。
 ///
-/// <c>color-dodge</c> 仍然按原版报错：不能悄悄画成普通混合。
+/// <c>color-dodge</c> 一律报错：不能悄悄画成普通混合，把问题藏起来。
 /// </summary>
 public static class BlendMaterials
 {
     /// <summary>
     /// 按混合名取材质。<c>normal</c> 返回 <c>null</c>（走默认画法），
-    /// <c>color-dodge</c> 直接抛错（原版 <c>blendModeOf</c> 的口径）。
+    /// <c>color-dodge</c> 直接抛错。
     ///
     /// <paramref name="transient"/> 表示这个精灵是「出现几帧就销毁」的一次性特效
     /// （挥击弧光、命中冲击、伤害数字）。这类精灵<b>不能</b>挂读屏着色器：

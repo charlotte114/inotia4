@@ -10,8 +10,8 @@ using Inotia4.Domain.Ui;
 namespace Inotia4.Ui;
 
 /// <summary>
-/// 标题页（原版）：主页／存档槽／环境设置三页共用
-/// 一块 1200×640 的设计画布（原版 UiSurface(1200,640)），按窗口等比缩放居中。
+/// 标题页：主页／存档槽／环境设置三页共用
+/// 一块 1200×640 的设计画布，按窗口等比缩放居中。
 ///
 /// 存档槽页与游戏内系统页同一套行画法（<see cref="SaveRowView"/>）与同一份
 /// <see cref="SaveBoard"/> 几何；行框用的是 title-menu 的图。
@@ -19,7 +19,7 @@ namespace Inotia4.Ui;
 /// 与原版的差异：主页只留「开始游戏」——「环境设置」「挑战模式」两个入口与右下角的
 /// 版本号、同人作品标识按需求去掉（设置页保留，调试用 <c>--titlepage settings</c> 仍可进）；
 /// 版本号的点击切 GM 调试未搬；设置页只有「全屏」有真实支撑（音频／暴击光效／移动方式的
-/// 系统还没迁），其余条目缺席。点「开始游戏」进职业选择场景（原版 class-select），
+/// 系统还没迁），其余条目缺席。点「开始游戏」进职业选择场景，
 /// 选完职业才装配会话。
 /// </summary>
 public partial class TitleScene : Control
@@ -42,13 +42,13 @@ public partial class TitleScene : Control
     /// </summary>
     private GameAudio? _audio;
 
-    /// <summary>音频开关（原版 <c>audio.settings</c>）：设置页那两行改的就是它，改完立刻重算循环轨。</summary>
+    /// <summary>音频开关：设置页那两行改的就是它，改完立刻重算循环轨。</summary>
     private AudioSettings _audioSettings = null!;
 
-    /// <summary>画面开关（原版 <c>displaySettings</c>）：标题页与游戏内共用同一份文件。</summary>
+    /// <summary>画面开关：标题页与游戏内共用同一份文件。</summary>
     private readonly DisplaySettings _display = new(UserStorage.Read, UserStorage.Write);
 
-    /// <summary>操作方式偏好（原版 <c>controlSettings</c>）。</summary>
+    /// <summary>操作方式偏好（手柄、四向、摇杆这些）。</summary>
     private readonly ControlSettings _controls = new(UserStorage.Read, UserStorage.Write);
 
     /// <summary>点「开始游戏」或某个存档后的开局请求：(读档槽, 新游戏槽)。由宿主（Main）挂接。</summary>
@@ -80,7 +80,7 @@ public partial class TitleScene : Control
         var loader = new ContentLoader();
         _panels = loader.MenuPanels;
 
-        // 主菜单背景音乐（原版 `audio.enterMenu()`：audio.menuMusic）。
+        // 主菜单背景音乐：进标题页就换成菜单曲。
         _audioSettings = new AudioSettings(UserStorage.Read, UserStorage.Write);
         _audio = new GameAudio(this, loader.Audio, _audioSettings, () => false);
         _audio.PrepareUi();
@@ -98,7 +98,7 @@ public partial class TitleScene : Control
         backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(backdrop);
 
-        // 设计画布：1200×640，按窗口内缩 12 后等比缩放居中（原版 UiSurface.layout）。
+        // 设计画布：1200×640，按窗口内缩 12 后等比缩放居中。
         var viewport = GetViewportRect().Size;
         var factor = Math.Min((viewport.X - SurfacePadding * 2f) / DesignWidth,
             (viewport.Y - SurfacePadding * 2f) / DesignHeight);
@@ -164,7 +164,7 @@ public partial class TitleScene : Control
 
         if (_deleteConfirm is { } deleteSlot)
         {
-            // 弹层挡板先加：底下的存档页在确认期间不接受输入（原版 modal.enabled 的 guard）。
+            // 弹层挡板先加：底下的存档页在确认期间不接受输入。
             Shield();
             PanelGfx.NativeMessage(Tex, key => _panels.Asset(key),
                 "删除后无法恢复，确定删除这个存档？",
@@ -229,7 +229,7 @@ public partial class TitleScene : Control
             var slot = slots[index];
             var reading = _saves.Peek(slot);
             var reference = new SaveSlotRef(slot);
-            // 空槽点下去是「在这格开始新游戏」（原版 enterGame(slot)）。
+            // 空槽点下去是「在这格开始新游戏」。
             var action = reading switch
             {
                 SlotSummaryReading.Ok => (Action?)(() => Resume(reference)),
@@ -421,7 +421,7 @@ public partial class TitleScene : Control
 
     private void Centered(string text, float x, float y, float width, int size)
     {
-        // 原版 view.text(...).setOrigin(.5,0)：横向居中、顶对齐。
+        // 原版 view.text(...).setOrigin(.5,0)：横向居中、顶对齐。（这里用居中对齐的 Label 摆同一位置。）
         var label = new Label
         {
             Text = text,

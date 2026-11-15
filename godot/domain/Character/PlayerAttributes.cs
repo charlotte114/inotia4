@@ -8,8 +8,6 @@ namespace Inotia4.Domain.Character;
 
 /// <summary>
 /// 主角的能力点账本：职业基础五维 + 玩家分配，以及 <c>(等级−1)×每级能力点 − 已分配</c> 的余额。
-/// 对应原版 里 <c>BattleCharacter</c> 的 <c>allocated</c> /
-/// <c>statPoints</c> / <c>commitAllocation</c> / <c>resetAttributes</c> 这几项。
 ///
 /// 整块角色卡（血量、经验、技能点的自持计数）还没搬，所以等级仍由会话给（<see cref="Func{TResult}"/>），
 /// 面板由 <see cref="CharacterPanel.Calculate"/> 现算——同一个算式，只是不缓存。
@@ -68,7 +66,7 @@ public sealed class PlayerAttributes : IAllocationOwner
     public void ResetAttributes() =>
         _allocation = PrimaryStats.All.ToDictionary(stat => stat, _ => 0);
 
-    /// <summary>存档用：读出／写回已分配的五个数（原版 <c>captureState/restoreState</c> 的那一段）。</summary>
+    /// <summary>存档用：读出／写回已分配的五个数。</summary>
     public Dictionary<string, int> CaptureAllocation() => new(_allocation);
 
     public void RestoreAllocation(IReadOnlyDictionary<string, int> values)

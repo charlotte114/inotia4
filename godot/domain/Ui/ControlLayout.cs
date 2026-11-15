@@ -4,8 +4,8 @@ using System.Text.Json;
 namespace Inotia4.Domain.Ui;
 
 /// <summary>
-/// 操作区的默认键位。对应原版的 <c>SHORTCUT_OFFSETS</c>／
-/// <c>SWAP_OFFSET</c>／<c>PENDING_OFFSET</c> 与 <c>resolveControlLayout</c>。
+/// 操作区的默认键位：六个快捷位、换人钮与登记屏的目标位置都相对普攻按钮中心给出，
+/// 再按操作区缩放换算成屏幕坐标。
 /// </summary>
 public static class ControlLayouts
 {
@@ -52,7 +52,7 @@ public static class ControlLayouts
         return (attack.X + SwapOffset.X * scale, attack.Y + SwapOffset.Y * scale);
     }
 
-    /// <summary>待登记对象的中心：普攻中心除以缩放后加偏移（原版 <c>controlPlacement</c> 的 anchor）。</summary>
+    /// <summary>待登记对象的中心：普攻中心先除以缩放回到设计坐标，再加偏移（偏移是设计坐标下的量）。</summary>
     public static (float X, float Y) PendingPoint(float width, float height)
     {
         var scale = ActionScale(width, height);
@@ -61,7 +61,7 @@ public static class ControlLayouts
     }
 }
 
-/// <summary>可改动键位的 id（原版 <c>CONTROL_IDS</c>）；move 是虚拟摇杆。</summary>
+/// <summary>可改动键位的 id 共九个；move 是虚拟摇杆，其余是普攻、六个快捷位与换人钮。</summary>
 public static class ControlIds
 {
     public static readonly string[] All =
@@ -70,7 +70,7 @@ public static class ControlIds
     ];
 }
 
-/// <summary>计算键位用的视口：尺寸与四周的安全区内缩（原版 <c>ControlViewport</c>）。</summary>
+/// <summary>计算键位用的视口：尺寸与四周的安全区内缩（刘海、圆角那一圈不可压）。</summary>
 public sealed record ControlViewport(
     float Width, float Height,
     float InsetLeft, float InsetRight, float InsetTop, float InsetBottom)
@@ -82,11 +82,11 @@ public sealed record ControlViewport(
         Math.Max(1f, Height - InsetTop - InsetBottom));
 }
 
-/// <summary>一枚控件算出来的落点（原版 <c>ControlPlacement</c>）：中心点、缩放与缩放后的宽高。</summary>
+/// <summary>一枚控件算出来的落点：中心点、缩放与缩放后的宽高。</summary>
 public sealed record ControlPlacement(float X, float Y, float Scale, float Width, float Height);
 
 /// <summary>
-/// 完整的键位解析（原版 <c>resolveControlLayout</c>）：默认位置加玩家改过的覆盖项。
+/// 完整的键位解析：默认位置加玩家改过的覆盖项。
 /// 覆盖项是安全区里的 0–1 归一化坐标；先限制图片完整留在安全区，再落点。
 ///
 /// <paramref name="sizeScale"/> 是玩家在键位编辑器里调的「按键大小」：
@@ -140,7 +140,7 @@ public static class ControlLayoutResolver
         return result;
     }
 
-    /// <summary>把点限制在安全区内、图片完整不出去（原版 <c>constrain</c>＋<c>fitPoint</c>）。</summary>
+    /// <summary>把点限制在安全区内、图片完整不出去：先按半个宽高算可用范围，再夹住中心点。</summary>
     private static (float X, float Y) Fit(ControlViewport viewport, float x, float y, float width, float height)
     {
         var (left, top, safeWidth, safeHeight) = viewport.Safe;
@@ -151,7 +151,7 @@ public static class ControlLayoutResolver
             Math.Max(top + halfY, Math.Min(top + safeHeight - halfY, y)));
     }
 
-    /// <summary>拖动点先限制在安全区，再转为可跨尺寸保存的 0–1 坐标（原版 <c>normalizeControlPosition</c>）。</summary>
+    /// <summary>拖动点先限制在安全区，再换算成 0–1 的相对坐标，换了屏幕尺寸也能落回原位。</summary>
     public static (float X, float Y) Normalize(ControlViewport viewport, string id, float x, float y,
         IReadOnlyDictionary<string, (float X, float Y)>? overrides = null, float sizeScale = 1f)
     {
@@ -163,13 +163,13 @@ public static class ControlLayoutResolver
 }
 
 /// <summary>
-/// 玩家拖过的键位（原版 <c>ControlLayoutPreferences</c>）：存安全区里的 0–1 坐标，
-/// 格式版本不符或点位非法时整份弃用。存储通过端口注入——原版是 <c>localStorage</c>，
-/// Godot 侧由应用层接 <c>user://</c> 文件。
+/// 玩家拖过的键位：存安全区里的 0–1 坐标，
+/// 格式版本不符或点位非法时整份弃用。存储通过端口注入——
+/// 应用层接 <c>user://</c> 文件，测试里接内存字典。
 /// </summary>
 public sealed class ControlLayoutPreferences
 {
-    /// <summary>存储格式版本；与原版 <c>FORMAT=1</c> 一致。</summary>
+    /// <summary>存储格式版本；读到的版本对不上就整份弃用。</summary>
     private const int Format = 1;
 
     /// <summary>按键大小（整体缩放）的档位范围与步进：70%–140%，每按一次 ±10%。</summary>
@@ -202,7 +202,7 @@ public sealed class ControlLayoutPreferences
     /// <summary>按键大小倍数：1＝默认，所有控件与间距同比例缩放。</summary>
     public float SizeScale => _sizeScale;
 
-    /// <summary>改一个键位的位置；id 不认识或坐标不在 0–1 内就忽略（原版 <c>validPoint</c>）。</summary>
+    /// <summary>改一个键位的位置；id 不认识、坐标不是有限数或不在 0–1 内就忽略。</summary>
     public void Set(string id, float x, float y)
     {
         if (Array.IndexOf(ControlIds.All, id) < 0) return;
@@ -259,7 +259,7 @@ public sealed class ControlLayoutPreferences
 
             if (saved.Positions is null) return;
 
-            // 原版是「任一条不合法就整份弃用」，不是逐条挑合法的留下：
+            // 「任一条不合法就整份弃用」，不是逐条挑合法的留下：
             // 半套键位（比如摇杆留在默认、普攻跑到别处）比全默认更难用，也更容易让人以为存坏了。
             foreach (var (id, point) in saved.Positions)
             {
@@ -312,5 +312,5 @@ public sealed class ControlLayoutPreferences
     }
 }
 
-/// <summary>存档里的一个键位点。原版存成 <c>{x,y}</c>，0–1 归一化。</summary>
+/// <summary>存档里的一个键位点：安全区内的 0–1 归一化坐标。</summary>
 public sealed record ControlPointRecord(float X, float Y);

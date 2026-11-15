@@ -10,7 +10,7 @@ using Inotia4.Domain.World;
 namespace Inotia4.Domain.Story;
 
 /// <summary>
-/// 演出校验（原版）：把 693 段剧本
+/// 演出校验：把 693 段剧本
 /// 按节点出口走一遍，沿途核对每一次登台／走位／特效／音效／对白引用的东西是否真的存在，
 /// 并且（给了地图时）检查演员落位是否嵌墙、走位是否走得通。
 ///
@@ -19,7 +19,7 @@ namespace Inotia4.Domain.Story;
 /// 而那正是运行时最哑的一种失败：人不见了，什么都不报。
 ///
 /// 这里不播动画、不推进时间，只维护「此刻台上都有谁、各自在哪」。
-/// 遇到 <c>parallel</c> 时按原版语义分别校验各条分支，再让它们同时落位——
+/// 遇到 <c>parallel</c> 时分别校验各条分支，再让它们同时落位——
 /// 分支之间不能互相借演员，否则会漏掉「只有另一条分支才有人」的错误。
 /// </summary>
 public static class StoryPerformanceValidation
@@ -32,7 +32,7 @@ public static class StoryPerformanceValidation
 
     /// <summary>
     /// 校验全部剧本。<paramref name="maps"/> 为空时只做引用检查，不做落位与走位
-    /// （原版同样把地图设成可选的：没有地图就没有地形可比）。
+    /// （没有地图就没有地形可比，所以地图是可选的）。
     /// </summary>
     public static StoryPerformanceReport Validate(
         CampaignContent campaign, WorldIndex world, AudioCatalog? audio,
@@ -151,7 +151,7 @@ public static class StoryPerformanceValidation
                 }
                 else if (node.Exit.Type == "end" && frame.Stack.Count > 0)
                 {
-                    // 返回调用点之后的那一段（原版把 `then` 压栈，`end` 时弹回去接着走）。
+                    // 返回调用点之后的那一段（调用时把返回点压栈，`end` 时弹回去接着走）。
                     pending.Push(new Frame(frame.Stack[^1].Script, frame.Stack[^1].Node, after,
                         [.. frame.Stack[..^1]]));
                 }
@@ -611,7 +611,7 @@ public static class StoryPerformanceValidation
             if (!condition) throw new InvalidDataException($"剧情 {_script}: {message}");
         }
 
-        /// <summary>内容里的数必须是有限数（原版 <c>Number.isFinite</c>）：缺字段、写字符串都不算。</summary>
+        /// <summary>内容里的数必须是有限数：缺字段、写字符串都不算。</summary>
         private static bool IsFinite(JsonElement element, string name) =>
             element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number &&
             value.TryGetSingle(out var number) && float.IsFinite(number);
@@ -643,7 +643,7 @@ public static class StoryPerformanceValidation
             public Member Copy() => (Member)MemberwiseClone();
         }
 
-        /// <summary>参与落位与寻路的舞台演员（原版 <c>NavigationActor</c>）。</summary>
+        /// <summary>参与落位与寻路的舞台演员。</summary>
         private sealed class StageActor(WorldIndex world, Func<Member?> member) : INavigationActor
         {
             public object Key { get; } = new();

@@ -6,7 +6,7 @@ using Inotia4.Domain.Content;
 namespace Inotia4.Domain.Party;
 
 /// <summary>
-/// 一个可招募伙伴的定义。对应原版 <c>CompanionDefinition</c>，字段名与
+/// 一个可招募伙伴的定义。字段名与
 /// <c>public/content/companions.json</c> 的 <c>definitions</c> 一致。
 /// </summary>
 public sealed class CompanionDefinition
@@ -21,7 +21,7 @@ public sealed class CompanionDefinition
 
     [JsonPropertyName("elite")] public bool Elite { get; init; }
 
-    /// <summary><c>mercenary</c>／<c>story</c>；缺省按佣兵处理（原版 <c>source ?? 'mercenary'</c>）。</summary>
+    /// <summary><c>mercenary</c>／<c>story</c>；缺省按佣兵处理。</summary>
     [JsonPropertyName("source")] public string? Source { get; init; }
 
     [JsonPropertyName("quality")] public int? Quality { get; init; }
@@ -38,7 +38,7 @@ public sealed class CompanionDefinition
 }
 
 /// <summary>
-/// 伙伴表。对应原版 <c>CompanionCatalog</c>：
+/// 伙伴表：
 /// 定义、逐级成长五维（1–105 级）、生成规则、佣兵团技能、自动施法类别。
 /// </summary>
 public sealed class CompanionCatalog
@@ -66,7 +66,7 @@ public sealed class CompanionAutoSkill
     [JsonPropertyName("kind")] public string Kind { get; init; } = string.Empty;
 }
 
-/// <summary>一位伙伴的只读快照，界面与战斗读它。对应原版 <c>CompanionSnapshot</c>。</summary>
+/// <summary>一位伙伴的只读快照，界面与战斗读它；改队伍走成员对象，这里只读。</summary>
 public sealed class CompanionSnapshot
 {
     public required string Id { get; init; }
@@ -107,7 +107,7 @@ public sealed class CompanionSnapshot
     public int NextLevelExperience { get; init; }
 }
 
-/// <summary>一位伙伴的存档快照。对应原版 <c>CompanionState</c>。</summary>
+/// <summary>一位伙伴的存档快照。</summary>
 public sealed class CompanionState
 {
     public required string Id { get; set; }
@@ -153,7 +153,7 @@ public sealed class CompanionState
     };
 }
 
-/// <summary>整支队伍的存档快照。对应原版 <c>PartyState</c>。</summary>
+/// <summary>整支队伍的存档快照。</summary>
 public sealed class PartyState
 {
     public List<CompanionState> Members { get; set; } = [];
@@ -191,9 +191,8 @@ public sealed class PartyState
 
 /// <summary>
 /// 一位伙伴：等级、生命魔法、经验、技能成长、佣兵团技能与背包里的装备。
-/// 逐条照搬原版的 <c>CompanionMember</c>。
 ///
-/// 面板按「背包版本 + 等级」缓存（原版 <c>panelCache</c>）：战斗每个逻辑帧会多次读面板
+/// 面板按「背包版本 + 等级」缓存：战斗每个逻辑帧会多次读面板
 /// （技能频率、HP/MP 上限），只在等级或背包实例变化时重算。
 /// </summary>
 public sealed class CompanionMember
@@ -392,7 +391,7 @@ public sealed class CompanionMember
         var levels = 0;
         while (_currentLevel < _stats.MaxLevel)
         {
-            // 原版是 ?? Infinity：经验表缺项就升不动（表完整时不会发生，脏内容兜底）。
+            // 经验表缺项就当升不动（表完整时不会发生，脏内容兜底）。
             var needed = _stats.ExperienceToNext(_currentLevel);
             if (needed is null) break;
             if (_currentExperience < needed) break;
@@ -482,11 +481,10 @@ public sealed class CompanionMember
 }
 
 /// <summary>
-/// 主角一人、最多两名上阵伙伴、再加十八格佣兵名册。逐条照搬原版的 
-/// <c>PartyRoster</c>。
+/// 主角一人、最多两名上阵伙伴、再加十八格佣兵名册。
 ///
 /// 「上阵」只改操控归属与站位，候补成员照样吃经验、照样提供佣兵团技能——
-/// 这一点原版就是这么写的，别按「没上阵就没效果」去改。
+/// 别按「没上阵就没效果」去改。
 /// </summary>
 public sealed class PartyRoster
 {
@@ -504,8 +502,8 @@ public sealed class PartyRoster
     private readonly Action<string, string>? _onRecruited;
 
     /// <summary>
-    /// 招募要在会话事务里跑：原版 <c>PartyRoster</c> 收一个 <c>transaction</c>，
-    /// 中途失败时把整份会话（背包、名册、金币）回滚。没有事务时直接执行。
+    /// 招募要在会话事务里跑：中途失败时把整份会话（背包、名册、金币）回滚。
+    /// 没有事务时直接执行。
     /// </summary>
     private readonly Action<Action>? _transaction;
 
@@ -659,7 +657,7 @@ public sealed class PartyRoster
 
     /// <summary>
     /// 用招募徽章招一名佣兵。掷骰全走 <paramref name="random"/>，失败时背包与名册都不动
-    /// （原版把它包在会话事务里）。
+    /// （调用方传进来的会话事务会把整笔回滚）。
     /// </summary>
     public (CompanionMember Member, ItemResult Result) Recruit(string itemInstanceId, Func<double>? random = null)
     {
@@ -695,8 +693,7 @@ public sealed class PartyRoster
         }
 
         var quality = CompanionProgression.WeightedIndex(random, weights);
-        // 招募池只收**显式标了品质**的定义（原版 recruitMember 的
-        // definition.quality===quality）：没标品质的定义不进任何池，而不是按普通品质
+        // 招募池只收**显式标了品质**的定义：没标品质的定义不进任何池，而不是按普通品质
         // 顶上——万一内容漏标，宁可报「招募角色数据缺失」也不要混进普通池。
         var pool = Catalog.Definitions.Values
             .Where(definition => definition.SourceOrDefault == "mercenary" &&
@@ -998,7 +995,7 @@ public sealed class PartyRoster
     }
 
     /// <summary>
-    /// 全队给经验。候补也吃，但「已上阵且等级高于主角」的不吃（原版就是这样卡住等级差）。
+    /// 全队给经验。候补也吃，但「已上阵且等级高于主角」的不吃——这样等级差不会越拉越大。
     /// 经验倍率来自佣兵团技能 <c>experience</c>。
     /// </summary>
     public void AddExperience(int amount)
@@ -1015,7 +1012,7 @@ public sealed class PartyRoster
     }
 
     /// <summary>
-    /// 佣兵团技能的合并结果：同一效果后写覆盖前写（原版就是直接赋值），
+    /// 佣兵团技能的合并结果：同一效果后写覆盖前写（直接赋值，不累加），
     /// 候补成员也计入——所以放逐最后一名带某项技能的佣兵后该项就消失。
     /// </summary>
     public Dictionary<string, int> GroupModifiers()
@@ -1066,7 +1063,7 @@ public sealed class PartyRoster
     }
 }
 
-/// <summary>整支队伍的只读快照。对应原版 <c>PartySnapshot</c>。</summary>
+/// <summary>整支队伍的只读快照：上阵与候补、名册、当前操控者与各成员的状态。</summary>
 public sealed class PartySnapshot
 {
     public required List<string> Active { get; init; }

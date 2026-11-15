@@ -5,24 +5,24 @@ using Godot;
 namespace Inotia4.Ui;
 
 /// <summary>
-/// 全队阵亡面板（原版 <c>formal-ui-scene</c> 里 <c>defeat</c> 那一段 + <c>GameUI.showDefeat</c>）。
+/// 全队阵亡面板。
 ///
 /// 两段式：先给两个出口（复活圣文 / 返回检查点），选一项后换成确认页。
 /// 流程状态（选了什么、忙不忙、错在哪）留在面板里，动作本身交给场景：
-/// 对应原版 <c>DefeatActions</c> 的三个回调。
+/// 面板只持有读数量、复活、回退这三个回调。
 /// </summary>
 public partial class DefeatPanel : Control
 {
     /// <summary>无头验证时不等人点，直接走「返回检查点」。</summary>
     public bool AutoConfirm { get; set; }
 
-    /// <summary>背包里还有几张复活圣文（原版 <c>actions.prayerCount</c>）。</summary>
+    /// <summary>背包里还有几张复活圣文。</summary>
     public Func<int>? PrayerCount { get; set; }
 
-    /// <summary>用一张复活圣文原地复活全队（原版 <c>actions.revive</c>）。</summary>
+    /// <summary>用一张复活圣文原地复活全队。</summary>
     public Func<bool>? Revive { get; set; }
 
-    /// <summary>退回最近的检查点（原版 <c>actions.restore</c>）。</summary>
+    /// <summary>退回最近的检查点。</summary>
     public Func<Task>? Restore { get; set; }
 
     public bool IsOpen { get; private set; }
@@ -57,7 +57,7 @@ public partial class DefeatPanel : Control
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         MouseFilter = MouseFilterEnum.Stop;
 
-        // 原版把背景压到 65% 黑（`ui.defeated` 那一档），世界还看得见。
+        // 背景压到 65% 黑，世界还看得见。
         _backdrop = new ColorRect
         {
             Name = "Backdrop",
@@ -67,7 +67,7 @@ public partial class DefeatPanel : Control
         _backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(_backdrop);
 
-        // 面板按 960×640 的设计尺寸居中：原版那个框是 (142,142) 上的 676×356。
+        // 面板按 960×640 的设计尺寸居中：框本体 676×356。
         _panel = new PanelContainer { Name = "Panel", CustomMinimumSize = new Vector2(676f, 356f) };
         _panel.AddThemeStyleboxOverride("panel", CreateStyle());
         AddChild(_panel);
@@ -140,7 +140,7 @@ public partial class DefeatPanel : Control
         if (what == NotificationResized) Recenter();
     }
 
-    /// <summary>弹出面板（原版 <c>showDefeat</c>：已经开着就不再重开）。</summary>
+    /// <summary>弹出面板（已经开着就不再重开）。</summary>
     public void Open()
     {
         if (IsOpen) return;
@@ -161,7 +161,7 @@ public partial class DefeatPanel : Control
         }
     }
 
-    /// <summary>收起面板（原版 <c>closeDefeat</c>）。</summary>
+    /// <summary>收起面板。</summary>
     public void Close()
     {
         if (!IsOpen) return;
@@ -175,7 +175,7 @@ public partial class DefeatPanel : Control
     public void Select(bool prayer)
     {
         if (!IsOpen || _busy) return;
-        // 原版：没有复活圣文时按钮就是灰的，点了也不进确认页。
+        // 没有复活圣文时按钮就是灰的，点了也不进确认页。
         if (prayer && (PrayerCount?.Invoke() ?? 0) < 1) return;
 
         _confirming = true;
@@ -228,7 +228,7 @@ public partial class DefeatPanel : Control
         Close();
     }
 
-    /// <summary>复活/恢复失败时的外部回填（原版 <c>flow.error</c>）。</summary>
+    /// <summary>复活/恢复失败时的外部回填。</summary>
     public void ReportError(string message)
     {
         _error = message;
@@ -287,7 +287,7 @@ public partial class DefeatPanel : Control
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
         };
         button.AddThemeFontSizeOverride("font_size", 20);
-        // 原版阵亡面板的四个按钮同样是 v.button：按下先发 select，再跑自己的动作。
+        // 阵亡面板的四个按钮行为一致：按下先发选中音，再跑自己的动作。
         // 信号按连接顺序触发，挂在这里就覆盖了全部按钮，不用每处重写。
         button.Pressed += PanelGfx.Select;
         return button;

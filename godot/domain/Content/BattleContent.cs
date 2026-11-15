@@ -21,12 +21,12 @@ public sealed class BattleContent
 
     /// <summary>
     /// 特效索引：特效名 → 四个方向的片段。技能与普攻里的 <c>effect</c> 字段按它取素材。
-    /// 对应原版 <c>BattleCatalog.attackEffects</c>（158 条）。
+    /// 内容里共 158 条。
     /// </summary>
     [JsonPropertyName("attackEffects")]
     public Dictionary<string, EffectDirections> AttackEffects { get; init; } = new();
 
-    /// <summary>命中反馈素材（数字、冲击、暴击光环等）。对应原版 <c>battleCatalog.feedback</c>。</summary>
+    /// <summary>命中反馈素材（数字、冲击、暴击光环等）。</summary>
     [JsonPropertyName("feedback")] public CombatFeedbackDefinition? Feedback { get; init; }
 
     /// <summary>
@@ -36,15 +36,14 @@ public sealed class BattleContent
     [JsonPropertyName("skills")] public Dictionary<string, SkillDefinition> Skills { get; init; } = new();
 
     /// <summary>
-    /// 攻击附率附带的增益（眩晕／减速／破防／重击／中毒，14 条）。
-    /// 对应原版 <c>battleCatalog.statusAttackBuffs</c>。
+    /// 攻击附带的增益（眩晕／减速／破防／重击／中毒，14 条）。
     /// </summary>
     [JsonPropertyName("statusAttackBuffs")]
     public Dictionary<string, BattleBuffEffect>? StatusAttackBuffs { get; init; }
 
     /// <summary>
     /// 取一个特效在指定朝向上的片段；没有这个朝向时退回 <c>south</c>，
-    /// 两者都没有返回 <c>null</c>（原版也是按方向取、取不到就不画）。
+    /// 两者都没有返回 <c>null</c>（按方向取、取不到就不画）。
     /// </summary>
     public EffectClip? EffectClip(string effect, string facing)
     {
@@ -54,7 +53,7 @@ public sealed class BattleContent
     }
 }
 
-/// <summary>一个特效的四向片段（原版 <c>attackEffects[name].clips</c>）。</summary>
+/// <summary>一个特效的四向片段。</summary>
 public sealed class EffectDirections
 {
     [JsonPropertyName("clips")] public Dictionary<string, EffectClip> Clips { get; init; } = new();
@@ -63,7 +62,7 @@ public sealed class EffectDirections
 }
 
 /// <summary>
-/// 一份普攻规则（原版 <c>BasicAttackDefinition</c>，见）。
+/// 一份普攻规则。
 ///
 /// 伤害（<see cref="Damage"/>）与派发（<see cref="Dispatch"/>）按原始 JSON 留着不动：
 /// 伤害公式属于战斗结算那一轮，现在仍由 <see cref="HitResolver"/> 按面板属性算。
@@ -72,9 +71,8 @@ public sealed class EffectDirections
 public class BasicAttackDefinition
 {
     /// <summary>
-    /// 伤害定义（原版 <c>damage: NumericCombatUnit &amp; {effect}</c>）：基数来源、五维权重与
-    /// 每级公式。普攻的基数由 <see cref="DamageFormula"/> 按施法者属性算出，
-    /// <c>effect</c> 决定走物理还是魔法结算、以及掉哪种魔力宝石那一类反应。
+    /// 伤害定义：基数来源、五维权重与每级公式。普攻的基数由 <see cref="DamageFormula"/>
+    /// 按施法者属性算出，<c>effect</c> 决定走物理还是魔法结算、以及掉哪种魔力宝石那一类反应。
     /// </summary>
     [JsonPropertyName("damage")] public NumericUnit Damage { get; init; } = new();
 
@@ -127,7 +125,7 @@ public class BasicAttackDefinition
     /// <summary>命中特效名；每击按 <c>impacts</c> 随机池播一条。</summary>
     [JsonPropertyName("impacts")] public string[] Impacts { get; init; } = [];
 
-    /// <summary>每次接触全部播放的目标效果（原版 <c>targetEffects</c>）。</summary>
+    /// <summary>每次接触全部播放的目标效果。</summary>
     [JsonPropertyName("targetEffects")] public List<SkillVisualEffect>? TargetEffects { get; init; }
 
     /// <summary>近身过渡（冲锋一类）；<c>null</c> 表示原地出手。</summary>
@@ -136,13 +134,12 @@ public class BasicAttackDefinition
     /// <summary>投射物定义；<c>null</c> 表示近战。</summary>
     [JsonPropertyName("projectile")] public BasicAttackProjectile? Projectile { get; init; }
 
-    /// <summary>挥击是否在命中派发之后播（原版 <c>swingOrder === 'after-strike'</c>）。</summary>
+    /// <summary>挥击是否在命中派发之后播（<c>swingOrder</c> 写成 <c>after-strike</c> 时成立）。</summary>
     public bool SwingAfterStrike => SwingOrder == "after-strike";
 }
 
 /// <summary>
 /// 普攻的投射物：飞行特效、步长与步时、从施法者出发的偏移。
-/// 对应原版 <c>BasicAttackDefinition.projectile</c>。
 /// </summary>
 public sealed class BasicAttackProjectile
 {
@@ -157,7 +154,7 @@ public sealed class BasicAttackProjectile
     [JsonPropertyName("offsetY")] public float OffsetY { get; init; }
 }
 
-/// <summary>范围普攻的选敌参数（原版 <c>targeting</c>）。</summary>
+/// <summary>范围普攻的选敌参数。</summary>
 public sealed class BasicAttackTargeting
 {
     [JsonPropertyName("target")] public string Target { get; init; } = "area";
@@ -169,8 +166,7 @@ public sealed class BasicAttackTargeting
 }
 
 /// <summary>
-/// 一个职业的战斗定义见 <see cref="BattleClassDefinition"/>（与技能目录共用同一份 JSON 形状）；
-/// 这里只补上战斗表现要用的外观与普攻绑定。
+/// 一只怪的完整定义：身份、等级、属性、外观、行为、普攻绑定、技能与固有规则。
 /// </summary>
 public sealed class EnemyDefinition
 {
@@ -193,36 +189,36 @@ public sealed class EnemyDefinition
     [JsonPropertyName("basicAttack")] public BasicAttackBinding? BasicAttack { get; init; }
 
     /// <summary>
-    /// 明确不接受增益的单位（原版 <c>acceptsBuffs</c>，全场只有三只）；
+    /// 明确不接受增益的单位（全场只有三只）；
     /// 缺省按接受处理。
     /// </summary>
     [JsonPropertyName("acceptsBuffs")] public bool? AcceptsBuffs { get; init; }
 
     /// <summary>
-    /// 涉水豁免（原版 <c>waterImmune</c>）：飞行、浮空这类单位站到水格上不减速。
-    /// 内容里 59 只带这项，全是蝙蝠、蚊子、飞书一类的飞行怪。
+    /// 涉水豁免：飞行、浮空这类单位站到水格上不减速。
+    /// 内容里带这项的全是蝙蝠、蚊子、飞书一类的飞行怪。
     /// </summary>
     [JsonPropertyName("waterImmune")] public bool? WaterImmune { get; init; }
 
     /// <summary>
-    /// 倒下怎么演（原版 <c>defeatPresentation</c>）：<c>vanish</c> 是停帧 + 消失特效 + 阶梯淡出，
+    /// 倒下怎么演：<c>vanish</c> 是停帧 + 消失特效 + 阶梯淡出，
     /// 缺省（树丛、罐子、箱子三只）直接撤下，不留尸体动画。
     /// </summary>
     [JsonPropertyName("defeatPresentation")] public string? DefeatPresentation { get; init; }
 
     /// <summary>
-    /// 固有状态规则（免疫全部状态／免疫某些状态／时长折算）。原版 <c>stateRules</c>，
+    /// 固有状态规则（免疫全部状态／免疫某些状态／时长折算）。
     /// 141 只怪带这项；缺省按没有特殊规则处理。
     /// </summary>
     [JsonPropertyName("stateRules")] public StateApplicationRules? StateRules { get; init; }
 
     /// <summary>
-    /// 这只怪会的技能（原版 <c>skills</c>）：有 <c>action</c> 的才能放，没有的只是图鉴条目。
+    /// 这只怪会的技能：有 <c>action</c> 的才能放，没有的只是图鉴条目。
     /// </summary>
     [JsonPropertyName("skills")] public List<EnemyPlayableSkill>? Skills { get; init; }
 
     /// <summary>
-    /// 召唤物主人的受命动作（原版 <c>commandAction</c>）：有它的召唤物才能被「行动」命令驱动。
+    /// 召唤物主人的受命动作：有它的召唤物才能被「行动」命令驱动。
     /// </summary>
     [JsonPropertyName("commandAction")] public EnemyPlayableSkill? CommandAction { get; init; }
 
@@ -262,7 +258,7 @@ public sealed class EnemyDefinition
 }
 
 /// <summary>
-/// 一只怪能放的一门技能（原版 <c>EnemyPlayableSkill</c>）。等级、法力与出手频率都在这一层；
+/// 一只怪能放的一门技能。等级、法力与出手频率都在这一层；
 /// <c>skills</c> 里没有 <c>action</c> 的条目只是图鉴说明，这里不收。
 /// </summary>
 public sealed class EnemyPlayableSkill
@@ -278,7 +274,7 @@ public sealed class EnemyPlayableSkill
     /// <summary><c>hp-below-30</c> 这类血量门槛；缺省恒可放。</summary>
     [JsonPropertyName("releaseCondition")] public string? ReleaseCondition { get; init; }
 
-    /// <summary>每场战斗只释放一次（原版 MONSKILLBASE 第 4 字节的语义）。</summary>
+    /// <summary>每场战斗只释放一次。</summary>
     [JsonPropertyName("once")] public bool? Once { get; init; }
 
     [JsonPropertyName("id")] public required string Id { get; init; }
@@ -287,7 +283,7 @@ public sealed class EnemyPlayableSkill
 
     [JsonPropertyName("action")] public Combat.SkillAction? Action { get; init; }
 
-    /// <summary>伙伴召唤物的受命动作换成这一份（原版 <c>companionAction</c>）。</summary>
+    /// <summary>伙伴召唤物的受命动作换成这一份。</summary>
     [JsonPropertyName("companionAction")] public Combat.SkillAction? CompanionAction { get; init; }
 
     /// <summary>四向施法片段；缺朝向退回 south。</summary>

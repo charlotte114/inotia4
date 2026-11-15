@@ -51,7 +51,7 @@ public sealed class CraftingCatalog
     public const string EpicChaosTier = "epic-chaos";
 
     /// <summary>
-    /// 解析并校验合成目录。原版 <c>parseCrafting</c> 要求恰好两档、每档四样材料、
+    /// 解析并校验合成目录：恰好两档、每档四样材料，
     /// 数值上下限分别是 0–150 与 0–200；对不上就是内容坏了，直接拒绝。
     /// </summary>
     public static CraftingCatalog Parse(JsonElement value)

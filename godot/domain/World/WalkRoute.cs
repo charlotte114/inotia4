@@ -8,7 +8,7 @@ public enum WalkState
 }
 
 /// <summary>
-/// 走到指定脚点的路线。对应原版。
+/// 走到指定脚点的路线。
 ///
 /// 两个要点：
 /// <list type="bullet">

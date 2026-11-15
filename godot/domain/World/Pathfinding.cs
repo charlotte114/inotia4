@@ -48,7 +48,7 @@ public sealed class PathResult
 }
 
 /// <summary>
-/// 八邻接 A*，带节点预算。和原版 逐条对应：
+/// 八邻接 A*，带节点预算：
 /// 每步只展开有限个节点，预算用完返回 <see cref="PathStatus.Pending"/>，
 /// 调用方下一帧接着推进——**不能把预算耗尽当成无路**。
 /// </summary>
@@ -260,7 +260,7 @@ public sealed class PathSearch
 
     private static bool IsWholeNumber(float value) => MathF.Abs(value - MathF.Round(value)) < 1e-6f;
 
-    /// <summary>和 JavaScript 的 <c>Math.round</c> 一致：正数遇半进一，不用银行家舍入。</summary>
+    /// <summary>取整规则：正数遇半进一（四舍五入），不用银行家舍入。</summary>
     private static int RoundHalfUp(float value) => (int)MathF.Floor(value + 0.5f);
 }
 

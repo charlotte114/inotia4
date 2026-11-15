@@ -5,7 +5,7 @@ namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 技能动作的视觉特效：作用对象 + 摆放层 + 特效名。
-/// 对应原版的 <c>SkillVisualEffect</c>。
+/// 一条技能可以带十几处这样的特效，每个都指明放在谁身上、画在哪一层。
 /// </summary>
 public sealed class SkillVisualEffect
 {
@@ -33,7 +33,7 @@ public sealed class SkillEffectCue
     /// <summary><c>search</c> 或 <c>reuse-previous</c>；相邻单元可以复用上一次的目标搜索。</summary>
     [JsonPropertyName("targetSelection")] public string? TargetSelection { get; init; }
 
-    /// <summary>原版只有 <c>always</c> 一种。</summary>
+    /// <summary>只有 <c>always</c> 一种，写了别的值内容校验会拦下。</summary>
     [JsonPropertyName("unitFeedbackPolicy")] public string? UnitFeedbackPolicy { get; init; }
 
     [JsonPropertyName("sound")] public string? Sound { get; init; }
@@ -62,7 +62,7 @@ public sealed class ActionDispatchDefinition
 }
 
 /// <summary>
-/// 技能动作里的一个执行事件。同一帧可以有多项，列表顺序就是原版的执行顺序。
+/// 技能动作里的一个执行事件。同一帧可以有多项，列表顺序就是执行顺序（先结算的先生效）。
 /// 对应 <c>SkillEvent</c> 联合类型的十一个分支。
 /// </summary>
 public abstract class SkillEvent
@@ -230,8 +230,7 @@ public sealed class CasterStrikes
 }
 
 /// <summary>
-/// 发射帧归零重播；次数按技能等级取值。
-/// 对应 <c>SkillAction['repeat']</c>。
+/// 发射帧归零重播；次数按技能等级取值（连射类动作靠它打出多段）。
 /// </summary>
 public sealed class SkillRepeat
 {
@@ -282,7 +281,7 @@ public sealed class RearTeleport
 /// <summary>一次技能动作：素材动画 + 按逻辑帧排列的执行事件。</summary>
 public sealed class SkillAction : IApproachProfile
 {
-    /// <summary>起手要求副手有盾（发现于 <c>shield-bash</c>）。</summary>
+    /// <summary>起手要求副手有盾：盾击类动作没有盾就放不出来。</summary>
     [JsonPropertyName("requiredOffhand")] public string? RequiredOffhand { get; init; }
 
     [JsonPropertyName("hitEffectStyle")] public string? HitEffectStyle { get; init; }
@@ -336,8 +335,7 @@ public sealed class SkillAction : IApproachProfile
 }
 
 /// <summary>
-/// 一个结算单元。原版是 <c>CombatUnit</c> 联合类型，这里用接口表示：
-/// 数值单元复用 <see cref="NumericUnit"/>（与普攻共用同一份公式形状），其余各有自己的类型。
+/// 一个结算单元，按 <c>effect</c> 分十几种：伤害、治疗、状态、增益、召唤、改属性、嘲讽、纯表现。
 /// </summary>
 public interface ICombatUnit
 {
@@ -398,10 +396,10 @@ public sealed class SummonCombatUnit : ICombatUnit
 
     [JsonPropertyName("ranks")] public List<SummonUnitRank> Ranks { get; init; } = [];
 
-    /// <summary>原版 <c>CHAR_GetAttrFromSummonMonster</c>：按主人等级派生这几项。</summary>
+    /// <summary>召唤物属性按主人等级派生，见 <c>CHAR_GetAttrFromSummonMonster</c>。</summary>
     [JsonPropertyName("ownerDerived")] public SummonOwnerDerivation? OwnerDerived { get; init; }
 
-    /// <summary>原版 <c>CHAR_Act_Summon</c>：寿命 = trunc((主人属性×每点＋基础)/1000)，再按 15/10 换算成帧。</summary>
+    /// <summary>寿命 = trunc((主人属性×每点＋基础)/1000)，再按 15/10 换算成帧（见 <c>CHAR_Act_Summon</c>）。</summary>
     [JsonPropertyName("lifetimeFromOwner")] public SummonLifetime? LifetimeFromOwner { get; init; }
 
     [JsonPropertyName("appearanceEffects")] public List<SkillVisualEffect>? AppearanceEffects { get; init; }
@@ -479,7 +477,7 @@ public sealed class ClearAttributeUnit : ICombatUnit
 }
 
 /// <summary>
-/// 一份增益的效果体。对应 <c>BattleBuffEffect</c>：时长、逐帧模拟、修正、状态与周期效果。
+/// 一份增益的效果体：时长、逐帧模拟、修正、状态与周期效果。
 /// 本轮只解出数据，施加与结算属于条件系统那一轮。
 /// </summary>
 public sealed class BattleBuffEffect
@@ -510,13 +508,13 @@ public sealed class BattleBuffEffect
 
     [JsonPropertyName("invalidatesAttributes")] public List<string>? InvalidatesAttributes { get; init; }
 
-    /// <summary>每过若干逻辑帧把同一次运算再叠一份；原版用于逐段恢复这类斜坡。</summary>
+    /// <summary>每过若干逻辑帧把同一次运算再叠一份；逐段恢复这类斜坡就靠它一层层加回去。</summary>
     [JsonPropertyName("attributeRamps")] public List<BuffAttributeRamp>? AttributeRamps { get; init; }
 
     /// <summary>寿命上限按施法者的这一属性放大：上限帧 ×(1000+属性值)/1000 后截断。</summary>
     [JsonPropertyName("durationRateFromOwner")] public BuffDurationRateFromOwner? DurationRateFromOwner { get; init; }
 
-    /// <summary>施放时把施法者这一属性按原版 15/10 换算成帧后加进寿命上限。</summary>
+    /// <summary>施放时把施法者这一属性按 15/10 换算成帧后加进寿命上限。</summary>
     [JsonPropertyName("durationFramesFromOwner")] public BuffDurationFramesFromOwner? DurationFramesFromOwner { get; init; }
 
     [JsonPropertyName("states")] public List<string> States { get; init; } = [];
@@ -527,7 +525,7 @@ public sealed class BattleBuffEffect
 
     /// <summary>
     /// 浅拷贝：列表引用照抄（内容来自解析好的表，当作不可变），
-    /// 时长与寿命帧可覆盖。原版 <c>withLifetimeFrames</c> 的展开复制就是这件事。
+    /// 时长与寿命帧可覆盖——同一份增益按不同等级施放时只换这两个数。
     /// </summary>
     public BattleBuffEffect Copy(int? durationMs = null, BuffSimulationFrames? simulationFrames = null) => new()
     {
@@ -700,7 +698,7 @@ public sealed class VisualTick : BuffPeriodicEffect
 
 /// <summary>
 /// 当前生效的增益可以创建独立子增益、恢复资源，或改变本次命中的仇恨分配。
-/// 对应 <c>BuffReaction</c>；结算在，本轮只解数据。
+/// 结算在后续轮次，这里只解数据。
 /// </summary>
 public abstract class BuffReaction
 {

@@ -8,14 +8,14 @@ using Inotia4.Rendering;
 namespace Inotia4.Ui;
 
 /// <summary>
-/// 职业选择场景，对应原版的 <c>StoryClassScene</c>。
+/// 职业选择场景：进游戏前从六个职业里挑一个。
 ///
-/// 一块 960×640 的设计画布（原版 <c>UiSurface(960,640)</c>，内缩 8 后按窗口等比缩放居中）：
+/// 一块 960×640 的设计画布（画布内缩 8，再按窗口等比缩放居中）：
 /// 背景 800×640 贴在 x=80，顶部一条印好「选择职业」的标题条，六格职业图标围成弧形，
 /// 中下方是「开始游戏」，底部左说明、右五行数值，预览人物站在说明面板上方。
 ///
 /// 点关闭或按 Esc 回标题页；点「开始游戏」把选中的职业 id 交给宿主（<see cref="ClassChosen"/>），
-/// 由它用这份职业装配会话——原版同一条路（<c>startStory(classId)</c> → <c>newStorySession</c>）。
+/// 由它用这份职业装配会话。
 /// </summary>
 public partial class ClassSelectScene : Control
 {
@@ -30,7 +30,7 @@ public partial class ClassSelectScene : Control
     private static readonly Color BodyColor = Colors.White;
     private static readonly Color AttributeNameColor = new("#989898");
 
-    /// <summary>六格图标的落点，次序与内容里的职业次序一致（原版 <c>positions</c>）。</summary>
+    /// <summary>六格图标的落点，次序与内容里的职业次序一致。</summary>
     private static readonly (float X, float Y)[] IconPositions =
     [
         (37f, 118f), (70f, 251f), (198f, 313f),
@@ -74,7 +74,7 @@ public partial class ClassSelectScene : Control
         _lease = _textures.Lease();
         _catalog = new ContentLoader().StoryClasses;
 
-        // 原版这一屏是纯黑底加一张 800×640 的背景图。
+        // 这一屏是纯黑底加一张 800×640 的背景图。
         var backdrop = new ColorRect
         {
             Color = Colors.Black,
@@ -113,7 +113,7 @@ public partial class ClassSelectScene : Control
 
         Choose(initial);
 
-        // 无头回归：进页即开局（原版没有这条，等价于玩家点了「开始游戏」）。
+        // 无头回归：进页即开局（只给自检用，等价于玩家点了「开始游戏」）。
         // 空串表示「用默认职业」。
         if (AutoPlayClass is not null)
         {
@@ -131,7 +131,7 @@ public partial class ClassSelectScene : Control
         Start();
     }
 
-    /// <summary>按当前选中的职业重画整屏（原版 <c>choose()</c> 是一次全量重画）。</summary>
+    /// <summary>按当前选中的职业重画整屏（换个职业就全量重画一次，不做局部更新）。</summary>
     private void Choose(StoryClassInfo entry)
     {
         _selected = entry;
@@ -209,7 +209,7 @@ public partial class ClassSelectScene : Control
                 TextAlign.Right, 60f);
         }
 
-        // 预览人物：站在说明面板上方的正中，放大三倍（原版 setScale(3)）。
+        // 预览人物：站在说明面板上方的正中，放大三倍。
         if (entry.PreviewActor.Clips.Count > 0)
         {
             var visual = new CharacterVisual();
@@ -248,8 +248,8 @@ public partial class ClassSelectScene : Control
     private enum TextAlign { Left, Center, Right }
 
     /// <summary>
-    /// 一行字。给宽度时按 <paramref name="align"/> 在宽度内对齐——原版用
-    /// <c>setOrigin(.5,0)</c> 与 <c>setOrigin(1,0)</c> 表达居中和右对齐，这里换成等宽标签。
+    /// 一行字。给宽度时按 <paramref name="align"/> 在宽度内对齐（用等宽标签的范围与
+    /// 对齐方式表达居中、右对齐）。
     /// </summary>
     private static Label Text(string value, float x, float y, int size, Color color, Control parent,
         TextAlign align = TextAlign.Left, float width = 0f)
@@ -270,7 +270,7 @@ public partial class ClassSelectScene : Control
 
     /// <summary>
     /// 图片按钮：命中区就是给的矩形，图按矩形拉伸；给 <paramref name="pressedArt"/> 时
-    /// 按下叠同一张图的按下版（原版 <c>view.button(..., {image, pressed})</c>）。
+    /// 按下叠同一张图的按下版。
     /// </summary>
     private Button ImageButton(string label, float x, float y, float width, float height,
         string art, string? pressedArt, Action action, Control parent)

@@ -1,7 +1,7 @@
 namespace Inotia4.Domain;
 
 /// <summary>
-/// 金币换算，对应原版。体验版把作者态的金币统一放大 10 倍，
+/// 金币换算。体验版把作者态（标注值）的金币统一放大 10 倍，
 /// 掉落与任务奖励都走这里，别在别处再乘一次。
 /// </summary>
 public static class Economy

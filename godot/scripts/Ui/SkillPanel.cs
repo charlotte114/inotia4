@@ -10,11 +10,11 @@ using Inotia4.Domain.Ui;
 namespace Inotia4.Ui;
 
 /// <summary>
-/// 技能页要用的外部状态。<see cref="Member"/> 是当前选中的队员（原版 <c>selectedMemberId</c>，
-/// 与人物页／背包页共用）：技能目录读他的技能配置、AI 频率与反击档位按他读写。
+/// 技能页要用的外部状态。<see cref="Member"/> 是当前选中的队员，
+/// 与人物页／背包页共用同一份选中：技能目录读他的技能配置、AI 频率与反击档位按他读写。
 /// <see cref="HeroProgression"/> 是主角的技能进度——学习、技能点数与「技能点初始化」只对主角，
 /// 非主角时说明区显示的是「学习级别」（下一级所需角色等级），也没有「学习」按钮。
-/// <see cref="Party"/> 供「AI 设置」「设置」两页读写名册，没有名册时这两页按原版禁用。
+/// <see cref="Party"/> 供「AI 设置」「设置」两页读写名册，没有名册时这两页禁用。
 /// </summary>
 public sealed record SkillPanelContext(
     PartyMemberView Member,
@@ -38,13 +38,13 @@ public sealed record SkillPanelContext(
 
     public bool HasParty => Party is not null;
 
-    /// <summary>当前选中的成员 id（原版 <c>selectedMemberId</c>）。</summary>
+    /// <summary>当前选中的成员 id。</summary>
     public string MemberId => Member.Id;
 
     public bool IsPlayer => Member.IsPlayer;
 
     /// <summary>
-    /// 当前成员的技能配置（原版 <c>configuration()</c>）：主角是 <c>session.skills</c>，
+    /// 当前成员的技能配置：主角读会话上的 <see cref="Inotia4.Domain.Character.StorySkillProgression"/>，
     /// 伙伴是它自己的成长表。
     /// </summary>
     public SkillConfiguration Skills => Member.IsPlayer
@@ -52,7 +52,7 @@ public sealed record SkillPanelContext(
         : Member.Skills!;
 
     /// <summary>
-    /// 当前成员的快捷栏（原版 <c>shortcutBar()</c> 按成员取）：主角走技能进度（页码持久），
+    /// 当前成员的快捷栏，按成员取：主角走技能进度（页码持久），
     /// 伙伴在背包里按 owner 取一份（同样落盘持久）。
     /// </summary>
     public ShortcutBar Bar() => Member.IsPlayer
@@ -62,12 +62,12 @@ public sealed record SkillPanelContext(
 }
 
 /// <summary>
-/// 技能页。版面照 的 <c>renderSkills</c> 系列：
+/// 技能页。版面分三块：
 /// 左栏是队伍列与三列技能格（可滚动），右栏是技能点数标题带与说明区，
 /// 两栏之间竖排三个分区页签；说明区底部是「学习」「快捷键」两枚菜单按钮。
 ///
-/// 与原版（原版 图集 + 容器树）的差别只在画法：这里用 Godot 控件贴同一批 PNG。
-/// 坐标、绘制次序、按钮落点、文字的取色全部照原版。
+/// 坐标、绘制次序、按钮落点、文字的取色都照版面表走；差别只在画法——
+/// 这里用 Godot 控件贴同一批 PNG。
 /// </summary>
 public partial class SkillPanel : Control
 {
@@ -94,15 +94,15 @@ public partial class SkillPanel : Control
 
     private Control _overlay = null!;
 
-    /// <summary>登记屏画在整块 1024×640 画布上（原版那是另一个 surface），所以单独一层。</summary>
+    /// <summary>登记屏画在整块 1024×640 画布上，所以单独一层。</summary>
     private Control _screen = null!;
 
-    /// <summary>顶部页签栏（原版画在 surface 上、内容块之外），单独一层便于每次重画清掉。</summary>
+    /// <summary>顶部页签栏画在整块画布上、内容块之外，单独一层便于每次重画清掉。</summary>
     private Control _tabs = null!;
 
     private string _section = "directory";
 
-    /// <summary>当前选中的技能 id；为空时退回本职业第一个技能（原版 <c>this.skill ??= character.skills[0]</c>）。</summary>
+    /// <summary>当前选中的技能 id；为空或不在本职业技能表里时退回第一个。</summary>
     private string? _skill;
 
     private int _gridScroll;
@@ -110,12 +110,12 @@ public partial class SkillPanel : Control
     private int _descriptionScroll;
 
     /// <summary>
-    /// 正在登记的对象与当前组。非空时整页让位给登记屏（原版 <c>shortcutEdit</c>：
-    /// 菜单整块隐藏，露出背后压暗的画面 + 六个圆槽 + 换组钮）。
+    /// 正在登记的对象与当前组。非空时整页让位给登记屏：
+    /// 菜单整块隐藏，露出背后压暗的画面 + 六个圆槽 + 换组钮。
     /// </summary>
     private ShortcutEdit? _shortcutEdit;
 
-    /// <summary>「技能点初始化」的确认弹窗开着（原版 <c>this.skillReset</c>）。</summary>
+    /// <summary>「技能点初始化」的确认弹窗开着。</summary>
     private bool _skillResetConfirm;
 
     public override void _Ready()
@@ -181,7 +181,7 @@ public partial class SkillPanel : Control
 
     public bool IsOpen => Visible;
 
-    /// <summary>本页在菜单里的页名（原版 <c>this.page==='skills'</c>）。</summary>
+    /// <summary>本页在菜单里的页名。</summary>
     public const string Page = "skills";
 
     public void Open(SkillPanelContext context)
@@ -212,14 +212,14 @@ public partial class SkillPanel : Control
         PanelGfx.Clear(_screen);
         PanelGfx.Clear(_tabs);
 
-        // 登记屏是独立的一屏：原版这时把菜单整块隐藏，只留游戏画面、黑遮罩与那一排圆槽。
+        // 登记屏是独立的一屏：这时菜单整块隐藏，只留游戏画面、黑遮罩与那一排圆槽。
         if (_shortcutEdit is not null)
         {
             DrawShortcutScreen(context);
             return;
         }
 
-        // 顶部六个页签画在整块 1024 画布上（原版 surface），先于页内容。
+        // 顶部六个页签画在整块 1024 画布上，先于页内容。
         if (context.StoryAssets is { } assets) MenuTabBar.Draw(_tabs, assets, context.Texture, Page, context.ShowPage);
 
         DrawFrames(context);
@@ -234,8 +234,8 @@ public partial class SkillPanel : Control
     }
 
     /// <summary>
-    /// 「技能点初始化」的确认弹窗。原版是一个横贯全屏的原生提示（是／否），
-    /// 确认后调 <c>session.skills.reset()</c>：等级表清空、页码归零、快捷栏退回默认、点数清零。
+    /// 「技能点初始化」的确认弹窗：横贯全屏的原生提示（是／否），
+    /// 确认后把主角的技能等级表清空、页码归零、快捷栏退回默认、点数清零。
     /// </summary>
     private void DrawSkillResetConfirm(SkillPanelContext context)
     {
@@ -303,8 +303,7 @@ public partial class SkillPanel : Control
     // ── 左栏的队伍列（三格，有队伍时按上阵名单铺开）───────────────────────
 
     /// <summary>
-    /// 队员栏。原版人物页／背包页／技能页共用 <c>drawPartyColumn</c>（104 宽三格）：
-    /// 上阵名单按序占格，点哪一格就切到那位成员身上，页面不变（不改操控，原版 <c>selectMember</c>）。
+    /// 队员栏：上阵名单按序占格，点哪一格就切到那位成员身上，页面不变（不改操控）。
     /// </summary>
     private void DrawPartyColumn(SkillPanelContext context)
     {
@@ -364,7 +363,7 @@ public partial class SkillPanel : Control
             var x = bleed + position.Column * SkillLayouts.CellColumnStride;
             var y = bleed + SkillLayouts.CellTop + position.Row * SkillLayouts.CellRowStride;
 
-            // 次序照原版：外圈 → 图标 → 未学习遮罩／等级角标 → 选中环。
+            // 次序：外圈 → 图标 → 未学习遮罩／等级角标 → 选中环。
             PanelGfx.Image(context.Texture, context.Asset("skill-slot"),
                 x + SkillLayouts.SlotRingInset, y + SkillLayouts.SlotRingInset,
                 SkillLayouts.SlotRingSize, SkillLayouts.SlotRingSize, content);
@@ -406,9 +405,9 @@ public partial class SkillPanel : Control
     // ── AI 设置：两列主动技能 + 每格的自动施法频率 ─────────────────────────
 
     /// <summary>
-    /// AI 设置页。版面照 <c>renderSkillAi</c>：滚动区 (116,24) 364×367、
+    /// AI 设置页。版面：滚动区 (116,24) 364×367、
     /// 两列标题 72×17、两列之间与右列外侧的压暗竖条、格子按 182 步进、右侧是频率按钮。
-    /// 频率 0／1／2 对应「不使用／一般／高」，点一次 +1 再回绕（原版 <c>(frequency+1)%3</c>）。
+    /// 频率 0／1／2 对应「不使用／一般／高」，点一次 +1，到 2 之后回到 0。
     /// </summary>
     private void DrawAi(SkillPanelContext context)
     {
@@ -434,7 +433,7 @@ public partial class SkillPanel : Control
         HideScrollBar(scroll);
         _content.AddChild(scroll);
 
-        // 原版这一页只画前两个列标题（第三张是被动技能的，只在目录页出现）。
+        // 这一页只画前两个列标题（第三张是被动技能的，只在目录页出现）。
         var height = Math.Max(SkillLayouts.CellTop + 5f * SkillLayouts.CellRowStride + SkillLayouts.CellSize,
             SkillLayouts.CellTop + 2f * 178f + SkillLayouts.CellSize) + bleed * 2f;
         var content = new Control
@@ -505,7 +504,7 @@ public partial class SkillPanel : Control
     // ── 设置：自动反击三档 + 技能点初始化 ─────────────────────────────────
 
     /// <summary>
-    /// 设置页。版面照 <c>renderSkillSettings</c>：标题居中于 x=289、三枚档位钮从 x=147 起
+    /// 设置页。版面：标题居中于 x=289、三枚档位钮从 x=147 起
     /// 每档步进 102，当前档不透明、其余 0.55；「技能点初始化」只对主角出现。
     /// </summary>
     private void DrawSettings(SkillPanelContext context)
@@ -534,12 +533,12 @@ public partial class SkillPanel : Control
             button.Modulate = new Color(1f, 1f, 1f, mode == level ? 1f : .55f);
         }
 
-        if (!context.IsPlayer) return;   // 原版 selectedMemberId!=='player' 没有「技能点初始化」
+        if (!context.IsPlayer) return;   // 不是主角就没有「技能点初始化」这一项
         PanelGfx.Hit(SkillLayouts.ResetButtonX, SkillLayouts.ResetButtonY,
             SkillLayouts.ResetButtonWidth, SkillLayouts.ResetButtonHeight,
             () =>
             {
-                // 原版这里先开一个确认弹窗（this.skillReset=true）；确认后才真正初始化。
+                // 这里只先开确认弹窗；确认后才真正初始化，取消就什么都不动。
                 _skillResetConfirm = true;
                 Render();
             }, _content);
@@ -547,7 +546,7 @@ public partial class SkillPanel : Control
             20, Gold, _content);
     }
 
-    /// <summary>三档频率／反击的按钮图，次序与原版 <c>SKILL_LEVEL_ASSETS</c> 一致。</summary>
+    /// 三档频率／反击的按钮图，次序即档位号：不使用、一般、高。
     private static readonly string[] SkillLevelAssets = ["skill-level-none", "skill-level-normal", "skill-level-high"];
 
     // ── 页签、标题带 ──────────────────────────────────────────────────────
@@ -574,7 +573,7 @@ public partial class SkillPanel : Control
 
     private void DrawHeader(SkillPanelContext context)
     {
-        // 标题带三分支（原版 763 行）：主角显示技能点，剧情伙伴「伙伴技能」、佣兵「佣兵技能」。
+        // 标题带三分支：主角显示技能点，剧情伙伴「伙伴技能」、佣兵「佣兵技能」。
         var label = context.IsPlayer
             ? $"{context.Panels.Character.Labels.SkillPoints} {context.HeroProgression?.Points ?? 0}"
             : context.Member.Source == "story" ? "伙伴技能" : "佣兵技能";
@@ -591,14 +590,14 @@ public partial class SkillPanel : Control
         var skillIds = context.Catalog.SkillsOf(context.Member.ClassId);
         if (skillIds.Count == 0) return;
 
-        // 成员读成长档（companion: true）；主角读本体（原版 skillForGrowth + memberSkillGrowth）。
+        // 成员读成长档（companion: true）；主角读本体。
         var skill = context.Catalog.SkillForGrowth(SelectedSkill(context)!, !context.IsPlayer);
         var level = configuration.Draft(context.Catalog, context.Member.ClassId).LevelOf(skill.Id);
-        // 伙伴的等级上限取它自己的 skillCaps（原版 companion.snapshot().skillCaps[id]）。
+        // 伙伴的等级上限取它自己成长档里的技能上限。
         var maximum = context.IsPlayer
             ? skill.NormalMaxLevel
             : context.Member.Companion?.Snapshot().SkillCaps.GetValueOrDefault(skill.Id) ?? 0;
-        // AI 页未掌握的格子只保留选中状态，右侧说明区清空（原版 UISkill_AIMainExe 调 UIDesc_SetOff）。
+        // AI 页未掌握的格子只保留选中状态，右侧说明区清空。
         if (_section == "ai" && level == 0) return;
         var height = _section == "ai" ? SkillLayouts.DescriptionAiHeight : SkillLayouts.DescriptionHeight;
 
@@ -623,7 +622,7 @@ public partial class SkillPanel : Control
         column.AddThemeConstantOverride("separation", 0);
         scroll.AddChild(column);
 
-        // 伙伴的描述只写到它自己的上限为止（原版 skillDescriptionParts 的 companion maximum）。
+        // 伙伴的描述只写到它自己的上限为止，别把没学会的等级也写进去。
         AppendRich(column, SkillDetailLines.DescriptionParts(skill, level,
             context.IsPlayer ? null : maximum));
 
@@ -639,7 +638,7 @@ public partial class SkillPanel : Control
             column.AddChild(separator);
             DrawSeparator(separator);
 
-            // 原版两路：主角显示「条件／需要技能点数」，伙伴显示「学习级别： LV n」（下一级所需角色等级）。
+            // 两条路：主角显示「条件／需要技能点数」，伙伴显示「学习级别： LV n」（下一级所需角色等级）。
             AppendRich(column, SkillDetailLines.LearningParts(skill.Name, level,
                 context.IsPlayer ? context.HeroProgression?.LearningRequirements(skill.Id) : null,
                 context.IsPlayer ? null
@@ -716,7 +715,7 @@ public partial class SkillPanel : Control
     {
         var actions = new List<(string Image, bool Disabled, Action Run)>();
 
-        // 「学习」只对主角出现（原版 if(progression)，伙伴的等级随角色等级自动成长）。
+        // 「学习」只对主角出现；伙伴的等级随角色等级自动成长，不用手动学。
         if (context.IsPlayer && context.HeroProgression is { } progression)
         {
             var problem = progression.LearningProblem(skill.Id);
@@ -787,13 +786,12 @@ public partial class SkillPanel : Control
     // ── 快捷键登记屏 ──────────────────────────────────────────────────────
 
     /// <summary>
-    /// 登记快捷键这一屏（原版 <c>renderShortcutScreen</c>／<c>UIShortcutMenu</c>）：
+    /// 登记快捷键这一屏：
     /// 菜单整块让位，露出压暗的画面；顶部一行提示，右侧一排出与游戏 HUD 同位的六个圆槽
     /// 与换组钮，待登记的对象画在屏幕中间偏右的圆框里，左上角一枚圆形关闭钮。
     ///
-    /// 画法与背包页那处入口共用 <see cref="ShortcutScreen"/>（原版两处也调同一个
-    /// <c>openShortcutScreen</c>）；槽位读 <see cref="ControlLayouts"/> 的默认键位，
-    /// 因为 Godot 侧还没有操作区 HUD，这一排只在这一屏出现，位置与原版默认布局一致。
+    /// 画法与背包页那处入口共用 <see cref="ShortcutScreen"/>；槽位读 <see cref="ControlLayouts"/> 的默认键位，
+    /// 因为 Godot 侧还没有操作区 HUD，这一排只在这一屏出现，位置与默认布局一致。
     /// </summary>
     private void DrawShortcutScreen(SkillPanelContext context)
     {
@@ -833,7 +831,7 @@ public partial class SkillPanel : Control
 
     // ── 小工具 ────────────────────────────────────────────────────────────
 
-    /// <summary>当前选中的技能：选中项不在本职业技能表里时退回第一个（原版每帧都这么校正）。</summary>
+    /// <summary>当前选中的技能：选中项不在本职业技能表里时退回第一个，保证说明区总有东西可画。</summary>
     private string? SelectedSkill(SkillPanelContext context)
     {
         var ids = context.Catalog.SkillsOf(context.Member.ClassId);

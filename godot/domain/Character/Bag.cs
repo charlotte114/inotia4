@@ -5,7 +5,7 @@ using Inotia4.Domain.Content;
 
 namespace Inotia4.Domain.Character;
 
-/// <summary>一次物品用途的结果，界面拿它弹窗与刷新，对应原版的 <c>ItemResult</c>。</summary>
+/// <summary>一次物品用途的结果：用掉的是什么、得到什么、该弹什么提示，界面拿它刷新与弹窗。</summary>
 public sealed class ItemResult
 {
     public ItemNotice? Notice { get; set; }
@@ -31,10 +31,11 @@ public sealed class ItemResult
 }
 
 /// <summary>
-/// 背包：散装物品、格位、穿在身上的装备、伙伴装备、快捷栏与配方本，
-/// 逐条照搬原版的 <c>Bag</c>。
+/// 背包：散装物品、格位、穿在身上的装备、伙伴装备、快捷栏与配方本。
 ///
 /// 三套状态必须同步维护：物品实例表、五个分类袋的格位、全部页面的格位。
+/// 举一个具体的耦合：一件物品同时存在于「实例表」和「它那一袋的第 N 格」，
+/// 丢弃时两处都要清，只在一边删就会留下指向空实例的格位。
 /// <see cref="VerifyConsistency"/> 是这套手工纪律的唯一机器检查。
 /// </summary>
 public sealed class Bag
@@ -195,7 +196,7 @@ public sealed class Bag
             Quantity = entry.Quantity,
             Enhancement = entry.Enhancement,
             Skill = entry.Skill,
-            // 原版快照走 structuredClone：数值与词条都是独立一份，改副本不会动到背包。
+            // 复制成独立一份：数值与词条都不与背包里的原件共享，改副本不会动到背包。
             Numbers = entry.Numbers?.Clone(),
         };
         copy.Gems.AddRange(entry.Gems);
@@ -445,7 +446,7 @@ public sealed class Bag
         if (Catalog.Items.TryGetValue(item, out var definition) && definition.IsPickup)
             throw new InvalidOperationException("该物品在地面拾取时生效");
 
-        // 技能书不指名技能时，进背包那一刻就随机附着一条（原版 CreateItem → MakeSkillBook）。
+        // 技能书不指名技能时，进背包那一刻就随机附着一条（生成物品时就定下，不是用的时候才抽）。
         if (skill is null && definition?.Use?.Kind == ItemUseRules.Learn)
             skill = _rules?.RollLearnSkill();
 
@@ -599,7 +600,7 @@ public sealed class Bag
             var cells = target == InventoryViewKind.All ? _all : _pouches[PouchOf(target)];
             var current = cells.Where(id => id is not null).Select(id => id!).ToList();
 
-            // 原版是 Array.prototype.sort 的稳定排序：比较器打平时保持原格位次序。
+            // 排序必须是稳定的：比较器打平时保持原格位次序。
             // List.Sort 不保证稳定，带上原下标做最后一层平局判定补回同一语义。
             var indexed = current.Select((id, index) => (Id: id, Index: index)).ToList();
             indexed.Sort((left, right) =>
@@ -637,7 +638,7 @@ public sealed class Bag
     };
 
     /// <summary>
-    /// 拖动的唯一落格动作，对应原版 <c>UIEquip_InvenItemControlEventProc</c>：清空来源格 →
+    /// 拖动的唯一落格动作：清空来源格 →
     /// 移动 → 目标格原有物品被写回来源格。目标格空着就是「搬进那一格、原格留空」，有物品就是「交换」。
     /// 全部页面的物品可以自由交换；分类页面只接受该分类的物品。
     /// </summary>
@@ -781,7 +782,7 @@ public sealed class Bag
 
     // ── 加工 ───────────────────────────────────────────────────────────────
 
-    /// <summary>原版先检查这对物品能否应用，再决定应用或交换；耐久与孔数属于应用结果。</summary>
+    /// <summary>先查这对物品能不能应用，再决定是应用还是交换；耐久与孔数属于应用之后的结果。</summary>
     public bool CanApply(string sourceId, string targetId)
     {
         if (!_instances.TryGetValue(sourceId, out var source) || CellOf(sourceId) < 0 ||
@@ -813,7 +814,7 @@ public sealed class Bag
 
         if (use.Kind == ItemUseRules.Enchant)
         {
-            // 原版是 `use.maxLevel && definition.level > use.maxLevel`：0 与缺省一样表示不限等级。
+            // 等级上限写 0 与不写同义，都表示这件强化道具不限装备等级。
             if (use.MaxLevel is { } maxLevel && maxLevel != 0 && definition.Level > maxLevel)
                 return ItemNotice.EnchantLevel;
             if (use.RequiresEnhanced && target.Enhancement == 0) return ItemNotice.EnchantFirst;

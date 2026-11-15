@@ -4,7 +4,7 @@ using Inotia4.Domain.Content;
 namespace Inotia4.Domain;
 
 /// <summary>
-/// 物品用途的结算归属，对应原版的 <c>USE_HANDLING</c>。
+/// 物品用途的结算归属：这一种用途由谁真正完成，背包、界面，还是压根还没做。
 /// </summary>
 public enum UseHandling
 {
@@ -43,7 +43,7 @@ public static class ItemUseRules
     public const string Recipe = "recipe";
     public const string Dungeon = "dungeon";
 
-    /// <summary>十六种用途，次序与原版 <c>ITEM_USES</c> 一致。</summary>
+    /// <summary>十六种用途，次序固定，改动要与 <c>Bag.Use</c> 的分派同步。</summary>
     public static readonly string[] Kinds =
     [
         RecoverHealth, Consume, Enchant, Socket, Purify, Pack, Box, Unseal, Learn, Regenerate,
@@ -80,7 +80,7 @@ public static class ItemUseRules
         [Revive] = UseHandling.Ui,
         // 消耗由背包完成，界面在它返回后接着开商店，所以不算界面层独有。
         [Merchant] = UseHandling.Bag,
-        // 兜底 kind，另有一层物品级把关：只有 IMPLEMENTED_CONSUMABLES 里的能过。
+        // 兜底 kind，另有一层物品级把关：只有 <see cref="ImplementedConsumables"/> 里列出的物品能过。
         [Consume] = UseHandling.Bag,
         [Dungeon] = UseHandling.Pending,
         [Enchant] = UseHandling.Bag,

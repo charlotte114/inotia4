@@ -4,21 +4,20 @@ using Godot;
 namespace Inotia4.Ui;
 
 /// <summary>
-/// 快捷位的冷却扇形。对应原版的 <c>paintFan</c>：
-/// 剩余时间画成一块深色扇形，随时间顺时针收掉，剩 0 时整块消失。
+/// 快捷位的冷却扇形：剩余时间画成一块深色扇形，随时间顺时针收掉，剩 0 时整块消失。
 ///
 /// 半径跟图标走（技能 75／物品 64 的一半，由调用方给），所以技能格与物品格的扇形
-/// 不会一样大。几何方向照原版：起始角 <c>-π/2 + 进度·2π</c>，终点固定 <c>1.5π</c>
-/// （12 点方向），也就是扇形一直贴住 12 点、从另一侧往里收。
+/// 不会一样大。几何：起始角从 12 点方向（-π/2）随进度顺时针转过整圈，收尾角固定
+/// 在 1.5π 也是 12 点方向，所以扇形一直贴住 12 点、从另一侧往里收。
 ///
 /// 绘制坐标以控件原点为中心：父节点（槽位根）的原点本身就是圆心，所以这里直接绕 (0,0) 画。
 /// </summary>
 public sealed partial class CooldownFan : Control
 {
-    /// <summary>扇形底色：原版 <c>fillStyle(0x000000, .55)</c>。</summary>
+    /// <summary>扇形底色：纯黑、不透明度 55%。</summary>
     private static readonly Color Fill = new(0f, 0f, 0f, 0.55f);
 
-    /// <summary>前沿线与圆环的暖白色：原版 <c>0xffe6a3</c>。</summary>
+    /// <summary>前沿线与圆环的暖白色（0xffe6a3）。</summary>
     private static readonly Color Edge = new(0xff / 255f, 0xe6 / 255f, 0xa3 / 255f);
 
     private const int ArcSegments = 48;
@@ -36,7 +35,7 @@ public sealed partial class CooldownFan : Control
 
     /// <summary>
     /// 摆一次扇形状态。传 <c>null</c> 或时长非正即「不在冷却」。
-    /// 值没变就不重画——原版 <c>fanState</c> 缓存同一个意思，每帧调用不心疼。
+    /// 值没变就不重画——进度与半径的变动都在半个像素以内时跳过，每帧调用不心疼。
     /// </summary>
     public void Set(float? progress, float radius)
     {
@@ -85,7 +84,7 @@ public sealed partial class CooldownFan : Control
             DrawColoredPolygon(points, Fill);
         }
 
-        // 亮色前沿：只在「正在走」的时候画（原版 0<progress<1 才画，两端都省掉）。
+        // 亮色前沿：只在「正在走」的时候画（进度 0 与 1 两端都省掉）。
         if (_progress > 0f && _progress < 1f)
         {
             DrawLine(Vector2.Zero, new Vector2(Mathf.Cos(start), Mathf.Sin(start)) * _radius,

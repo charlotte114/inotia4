@@ -4,8 +4,8 @@ using System.Collections.Generic;
 namespace Inotia4.Domain.Ui;
 
 /// <summary>
-/// 标题页背景的一层振荡（原版 <c>STATE_ProcessTitle</c> 里那六组结构之一，
-/// 见 <c>inotia4/docs/SO_REVERSE.md</c> §19）。
+/// 标题页背景的一层振荡，六组结构里的一组（整份依据记在
+/// <c>inotia4/docs/SO_REVERSE.md</c> §19，六组的常量见 <see cref="TitleAnimation"/>）。
 ///
 /// 每组是一个小状态机：<c>int 透明度</c>（0..100 的整数刻度，不是浮点）、
 /// <c>int 计步器</c>（0..359）、<c>u8 方向</c>（0 或 1）。
@@ -17,7 +17,7 @@ namespace Inotia4.Domain.Ui;
 /// </summary>
 public sealed class TitleLayer
 {
-    /// <summary>透明度的满值。原版到处拿 0x64 做比较与取补。</summary>
+    /// <summary>透明度的满值：各处拿它当上限做比较与取补。</summary>
     public const int Full = 100;
 
     /// <summary>计步器到顶就归零的周期（原版 0x168）。</summary>
@@ -29,7 +29,7 @@ public sealed class TitleLayer
     /// <summary>计步器，0..359。</summary>
     public int Step { get; private set; }
 
-    /// <summary>方向字节（原版 <c>+0x50</c>..<c>+0x55</c>）：0 或 1，决定用哪个增量。</summary>
+    /// <summary>方向字节：0 或 1，决定这一步用哪个增量。</summary>
     public int Direction { get; private set; }
 
     /// <summary>低于这个值就把方向置 1（原版各组的 0x3B / 0x31 / 0x1D / 0x27）。</summary>
@@ -60,7 +60,7 @@ public sealed class TitleLayer
         AlwaysRise = alwaysRise;
     }
 
-    /// <summary>推进一帧。原版每个绘制循环调一次。</summary>
+    /// <summary>推进一帧。</summary>
     public void Advance()
     {
         Step = (Step + 1) % StepPeriod;
@@ -82,18 +82,18 @@ public sealed class TitleLayer
     }
 
     /// <summary>
-    /// 交给绘制的 alpha：<c>(100 - 透明度) / 100</c>。原版是
-    /// <c>rsb r3, r3, #0x64</c> 之后塞进 <c>GRPX_DrawPart</c> 的 alpha 参数。
+    /// 交给绘制的 alpha：<c>(100 - 透明度) / 100</c>。原版的透明度是反着用的，
+    /// 撞到 100 时补数为 0，画面最暗，所以这里要取补数才等于绘制时的 alpha。
     /// </summary>
     public float Alpha => (Full - Opacity) / (float)Full;
 }
 
 /// <summary>
-/// 标题页那六层振荡（<c>inotia4/docs/SO_REVERSE.md</c> §19.2）。
+/// 标题页那六层振荡（依据见 <c>inotia4/docs/SO_REVERSE.md</c> §19.2）。
 ///
-/// 六块的常量全部来自反汇编的置数段与各块的 <c>ldrb</c>/<c>strb</c> 偏移。
+/// 六块的常量全部来自反汇编的置数段与各块的读写偏移（<c>ldrb</c>／<c>strb</c>）。
 /// 注意 A、C 两块与其余四块的语义不同：A/C 的两种增量都是正的（只涨不落），
-/// B/D/E/F 才是 ±1——这个区别是从各自的 <c>mvneq/movne</c> 立即数读出来的，
+/// B/D/E/F 才是 ±1——这个区别是从各自的立即数读出来的，
 /// 直接当成「涨 2 落 1」会把锯齿做成来回摆。
 /// </summary>
 public sealed class TitleAnimation

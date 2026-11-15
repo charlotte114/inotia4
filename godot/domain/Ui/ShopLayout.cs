@@ -27,8 +27,8 @@ public readonly record struct ShopBagGrid(
 public readonly record struct ShopSlot(float Size, float Stride, SlotInset Icon, SlotInset Selection);
 
 /// <summary>
-/// 商店面板的参考像素布局，原点取左右两栏外框的左上角。逐条照搬
-///：数值来自原版反汇编，注释里的地址原样保留。
+/// 商店面板的参考像素布局，原点取左右两栏外框的左上角。
+/// 数值全部来自原版反汇编，注释里的地址原样保留。
 /// </summary>
 public readonly record struct ShopLayout(
     UiRect LeftFrame,
@@ -164,7 +164,7 @@ public readonly record struct TradeMessageLayout(
 /// </summary>
 public static class TradeLayouts
 {
-    /// <summary>原版文本底板的宽度：数量框 323、确认框 377。</summary>
+    /// <summary>文本底板的宽度：数量框 323、确认框 377。</summary>
     private const float QuantityPlateWidth = 323f;
 
     private const float MessagePlateWidth = 377f;
@@ -198,18 +198,18 @@ public static class TradeLayouts
         Button: new TradeButtonRow(125f, 55f, 275f, 45f, 280f));
 
     /// <summary>
-    /// 确认框：原版对「确定／取消」这一类固定按 <c>max(文本高, 235) + 115</c> 算框高——
+    /// 确认框的框高固定按 <c>max(文本高, 235) + 115</c> 算——
     /// 235 是给正文留的高度、115 是按钮行到框底。正文不多的确认框与数量框一样是 450×350。
     ///
     /// 自上而下是问题行、可选的提示行、可选的金额：正文在黑底上半区（35 到 235）里纵向居中，
-    /// 金额紧接正文、带原版 377 宽的文本底板并与底板左端对齐。
+    /// 金额紧接正文、带 377 宽的文本底板并与底板左端对齐。
     /// </summary>
     public static TradeMessageLayout Message(int lines, bool hasMoney)
     {
         const float width = 450f;
         var block = Math.Max(1, lines) * MessageStep + (hasMoney ? MessageGap + PlateHeight : 0f);
         var height = Math.Max(235f, block) + 115f;
-        // 原版 Math.round：半数往正无穷取整。
+        // 半数往正无穷取整，与界面上量出来的落点一致。
         var textY = (float)Math.Floor(PopupFrame.Inset + Math.Max(0f, 235f - PopupFrame.Inset - block) / 2f + .5f);
         var plateY = textY + block - (hasMoney ? PlateHeight : 0f);
         var plateX = (float)Math.Floor((width - MessagePlateWidth) / 2f + .5f);

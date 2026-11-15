@@ -4,14 +4,14 @@ using Inotia4.Domain.Character;
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 装备对属性的直接贡献（对照原版、
-/// 与，三个整文件）。
+/// 装备对属性的直接贡献：攻击附率、减仇恨、副手出手率与副手攻击、
+/// 状态免疫、吸血／回魔／省魔三类词条。
 ///
 /// 它们都只读「已生成的实例 + 宝石词条」，合并后的钳位由宿主负责。
 /// </summary>
 public static class EquipmentAttributes
 {
-    /// <summary>宝石选项 → 属性键的映射（原版 <c>optionAttributes</c>）。</summary>
+    /// <summary>宝石选项 → 属性键的映射。</summary>
     private static readonly Dictionary<string, string> OptionAttributes = new()
     {
         ["fire"] = "fireSplashChance",
@@ -114,8 +114,8 @@ public static class EquipmentAttributes
 
     /// <summary>
     /// 有资格的攻击在读取当前副手率**之前**就掷骰，哪怕率是零也要消耗这次随机
-    /// （原版注释强调这是为了随机序列稳定）。没资格时**连骰子都不取**——
-    /// 所以随机与率都按回调传进来，取骰时机与原版一致。
+    /// （掷点序列因此稳定，同一场战斗里后续的随机不会因为率变零而错位）。没资格时**连骰子都不取**——
+    /// 所以随机与率都按回调传进来，由调用方在正确的时机取。
     /// </summary>
     public static bool ChooseDualWield(string classId, bool hasOffhandWeapon,
         Func<double> random, Func<int> chance)
@@ -131,7 +131,7 @@ public static class EquipmentAttributes
 
     /// <summary>
     /// 装备攒出的状态免疫值：睡抗（<c>sleepResistance</c>）与晕抗（<c>stunResistance</c>）两档，
-    /// 其余状态没有对应词条（对照原版，整文件）。
+    /// 其余状态没有对应词条，一律按 0 抗性处理。
     /// </summary>
     public static int StateImmunity(IReadOnlyList<ItemInstance> equipped, string state)
     {
@@ -156,7 +156,7 @@ public static class EquipmentAttributes
         return value;
     }
 
-    /// <summary>装备攒出的三项恢复相关词条（对照原版，整文件）。</summary>
+    /// <summary>装备攒出的三项恢复相关词条。</summary>
     public readonly record struct RecoveryModifiers(
         int LifeDrainPerThousand,
         int ManaRecoveryPerPulse,
@@ -164,7 +164,7 @@ public static class EquipmentAttributes
 
     /// <summary>
     /// 吸血（<c>lifeSteal</c>）、回魔（<c>manaRegen</c>）与省魔（<c>spellExpert</c>）三条词条的合计；
-    /// 吸血与省魔钳到非负，回魔保留原值（原版同口径）。
+    /// 吸血与省魔钳到非负，回魔保留原值：回魔允许为负，那是「消耗更多」的词条。
     /// </summary>
     public static RecoveryModifiers Recovery(IReadOnlyList<ItemInstance> equipped)
     {

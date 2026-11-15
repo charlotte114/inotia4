@@ -15,8 +15,7 @@ public readonly record struct HitResult(HitKind Kind, int Damage)
 }
 
 /// <summary>
-/// 命中结算。逐行照搬原版：
-/// 先判闪避，再判盾挡、武器格挡，最后判暴击，然后才应用伤害加成与目标减伤。
+/// 命中结算：先判闪避，再判盾挡、武器格挡，最后判暴击，然后才应用伤害加成与目标减伤。
 ///
 /// 随机数由调用方注入，测试里可以给定固定序列，结果完全可复现。
 /// </summary>
@@ -32,11 +31,11 @@ public static class HitResolver
     /// 一次物理命中。
     ///
     /// <paramref name="baseDamage"/> 要传**原始**攻击力：伤害增幅在这里乘一次。
-    /// 原版把增幅预先算进了 <c>fighter().physicalAttack</c>，再由这里乘第二次（容易踩的重复计算）；
+    /// 若把增幅先算进攻击力再传进来，这里会乘第二次（容易踩的重复计算）；
     /// 本实现统一成「传原始值、只乘一次」。
     ///
     /// <paramref name="skillPhysicalAttack"/> 是隐身状态下技能额外吃的那一份物攻读取器：
-    /// 原版只在施法者隐身且单元带 <c>usesSkillDamageBuff</c> 时才加，
+    /// 只在施法者隐身且技能带隐身增幅时才加，
     /// 加的量只乘隐身增幅（不再乘物理增幅与额外增幅）。
     /// </summary>
     public static HitResult RollPhysical(

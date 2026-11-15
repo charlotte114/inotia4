@@ -9,14 +9,13 @@ namespace Inotia4.Domain;
 
 /// <summary>
 /// 存档里的场景快照：这张图上都有谁、各自在哪、看不看得见。
-/// 对应原版的 <c>SceneSnapshot</c>。
 ///
 /// 只存「换图后重投影不出来」的那部分：地图静态摆放本来就会重建，但剧情摆过的位置、
 /// 显隐与朝向只有这一刻是真的，读档要照它铺回去。
 ///
-/// 与原版的两处差异（都在 <see cref="SceneSnapshotRules"/> 里有注释）：
-/// ① 不写 <c>visit</c>——名册在 <c>world.enemies</c>、宝箱掷骰在 <c>generatedEntities</c>；
-/// ② 不写 <c>appearance</c>——外观由内容与 <c>session.storyWorld</c> 的外观覆盖重新解析。
+/// 与存档格式的两处差异（都在 <see cref="SceneSnapshotRules"/> 里有注释）：
+/// ① 不写 <c>visit</c>——敌人名册存在 <c>world.enemies</c>、宝箱掷骰结果存在 <c>generatedEntities</c>；
+/// ② 不写 <c>appearance</c>——外观由内容和剧情世界里的外观覆盖重新解析出来。
 /// </summary>
 public sealed class SceneSnapshotSaved
 {
@@ -26,7 +25,7 @@ public sealed class SceneSnapshotSaved
 }
 
 /// <summary>
-/// 场景里的一个人物（原版 <c>SceneActorState</c>）。主角的 <c>id</c> 固定是 <c>player</c>，
+/// 场景里的一个人物。主角的 <c>id</c> 固定是 <c>player</c>，
 /// 地图人物是 <c>entity:&lt;摆放 id&gt;</c>，队员是 <c>member:&lt;成员 id&gt;</c>。
 /// </summary>
 public sealed class SceneActorSaved
@@ -81,7 +80,7 @@ public sealed class SceneActorSaved
     [JsonPropertyName("alpha")] public double? Alpha { get; set; }
 }
 
-/// <summary>存档里的剧情音轨（原版 <c>world.audio</c>）：读档后接着放同一首。</summary>
+/// <summary>存档里的剧情音轨：读档后接着放同一首曲子、同一层环境音。</summary>
 public sealed class StoryAudioSaved
 {
     [JsonPropertyName("music")] public string? Music { get; set; }
@@ -90,8 +89,7 @@ public sealed class StoryAudioSaved
 }
 
 /// <summary>
-/// 场景快照的读档校验，逐条对照原版 <c>validateSceneSnapshot</c>：
-/// 存档里的人物必须能重新建出节点与纹理，坏档在切换场景之前就被拒绝，
+/// 场景快照的读档校验：存档里的人物必须能重新建出节点与纹理，坏档在切换场景之前就被拒绝，
 /// 而不是铺到一半下标越界、或者画出一个人物却找不到它的动作片段。
 /// </summary>
 public static class SceneSnapshotRules
@@ -111,8 +109,8 @@ public static class SceneSnapshotRules
         if (Text(snapshot["map"]) is not { Length: > 0 }) throw Fail("缺少地图或对象列表");
         if (snapshot["actors"] is not JsonArray actors) throw Fail("缺少地图或对象列表");
 
-        // visit（原版剧情地图访问快照）Godot 版不写也不读：名册在 world.enemies，
-        // 宝箱掷骰在 generatedEntities。真出现也不校验——它不影响这里铺回去的任何东西。
+        // 剧情地图的访问快照（visit）这里不写也不读：敌人名册在 world.enemies，
+        // 宝箱掷骰结果在 generatedEntities。真出现也不校验——它不影响这里铺回去的任何东西。
         var ids = new HashSet<string>();
         for (var index = 0; index < actors.Count; index++)
         {
@@ -167,12 +165,11 @@ public static class SceneSnapshotRules
                     throw Fail($"{at}.clip 必须以朝向结尾（当前 {actor["clip"]?.ToJsonString()}）");
             }
 
-            // appearance：原版会把它整份写进存档；Godot 版一律不写（37 版之后舞台也不写外观），
+            // appearance：原版存档里有一整份外观；这里一律不写（37 版之后舞台也不写外观），
             // 读档按 actor id 从内容加剧情外观覆盖重建，所以这里不校验它。
         }
 
-        // 实例查重（原版 validateSceneSnapshot 末尾的 assertUniqueActorInstances）：
-        // 同一个摆放／队员／敌人出现两个可见演员，读档会画出两份——坏档在这里拒，
+        // 实例查重：同一个摆放／队员／敌人出现两个可见演员，读档会画出两份——坏档在这里拒，
         // 而不是铺完才发现画面上多一个人。
         var parsed = node.Deserialize<SceneSnapshotSaved>(SaveGameStore.JsonOptions)
             ?? throw Fail("剧情场景快照无法物化");

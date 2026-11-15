@@ -7,14 +7,14 @@ using Inotia4.Domain.Content;
 namespace Inotia4.Domain;
 
 /// <summary>
-/// 商店的价格口径，对应原版的 <c>itemValue</c> / <c>saleValue</c>。
+/// 商店的价格口径：一件东西值多少钱、卖回给店家能拿回多少。
 ///
 /// 装备的价值按「掷定后的攻防」算，不是按定义里的基础值——同一件装备洗出好词条就更值钱，
 /// 这也是商店报价与说明面板必须共用同一份数值的原因。
 /// </summary>
 public static class ShopValues
 {
-    /// <summary>向下取整并夹到 0，与原版 <c>whole</c> 一致。</summary>
+    /// <summary>向下取整并夹到 0：价格不会是负数。</summary>
     public static int Whole(double value) => Math.Max(0, (int)Math.Truncate(value));
 
     /// <summary>
@@ -80,13 +80,13 @@ public sealed class ShopVisitsState
 {
     public string? MapId { get; init; } = null;
 
-    /// <summary>原版是 <c>entries()</c> 数组对（<c>[shopId, offers]</c>）；KeyValuePair 序列化成同形状。</summary>
+    /// <summary>存档里每个店的货架照原样存成「店 id → 货位」的数组对，序列化后是同一个形状。</summary>
     public List<KeyValuePair<string, List<ShopOffer>>> Stock { get; init; } = [];
 }
 
 /// <summary>
 /// 限定库存：换图之前，十八家店共用十六个货位。
-/// 对应原版的 <c>ShopVisits</c>——先进店的先占位，后来者能开几个算几个。
+/// 先进店的先占位，后来者能开几个算几个。
 /// </summary>
 public sealed class ShopVisits
 {
@@ -139,7 +139,7 @@ public sealed class ShopVisits
 }
 
 /// <summary>
-/// 一个柜台。对应原版的 <c>Storefront</c>：构造函数里就把货上齐，
+/// 一个柜台：构造函数里就把货上齐，
 /// 分类店按分类重铺，其余按固定商品 + 随机规则铺，最后只留四十八个货位、界面显示前十六个。
 /// </summary>
 public sealed class Storefront
@@ -271,7 +271,7 @@ public sealed class Storefront
 
     /// <summary>
     /// 上架一件商品。装备要按档掷数值：档位同时改攻防、词条数与孔上限，
-    /// 所以先把选中档写进 definition（<c>defaultGrade</c>），再掷骰，最后把攻防写回实例。
+    /// 所以先把选中档写进装备数值定义，再掷骰，最后把攻防写回实例。
     /// </summary>
     private ShopOffer CreateOffer(string item, bool limited, int? grade = null, bool concealed = false,
         bool withSockets = true)
@@ -284,8 +284,8 @@ public sealed class Storefront
             var selectedGrade = grade ?? (limited && template.RandomGrade ? Grade("ordinary") : template.DefaultGrade);
             var variant = template.Variants![selectedGrade];
 
-            // 选中的品级要写进 definition 本身：商店模板的变体只带 gradeName，不带 defaultGrade，
-            // 而 Roll 是按 defaultGrade 写实例品级的。不写的话它会用主模板的原生品级，
+            // 选中的品级要写进这份数值定义本身：商店模板的变体只带品级名、不带品级号，
+            // 而掷骰是按定义里的品级号写实例品级的。不写的话它会用主模板的原生品级，
             // 然后这里再覆盖一次——品级因此有两个写入点，改一处不影响另一处，也没有报错。
             var definition = _stats.GetEquipment(item) with
             {
@@ -328,7 +328,7 @@ public sealed class Storefront
         return CreateOffer(candidates[Roll(0, candidates.Count - 1)], true, grade, concealed);
     }
 
-    /// <summary>珍稀装备固定第 10 档，且不开孔（原版自定义装备的孔要靠镶嵌卷轴）。</summary>
+    /// <summary>珍稀装备固定第 10 档，且不开孔：自定义装备的孔要靠镶嵌卷轴自己开。</summary>
     private ShopOffer? UniqueOffer(int level, bool concealed = false)
     {
         var candidates = _catalog.Equipment
@@ -357,7 +357,7 @@ public sealed class Storefront
     }
 
     /// <summary>
-    /// 随机货架：按 <c>generic → equipment → consumable → upgrade → crafting → misc</c> 的顺序
+    /// 随机货架：按通用、装备、消耗品、强化、合成、杂货的次序
     /// 逐类掷概率，命中就在该类池子里抽；最后再掷一次珍稀装备。
     /// </summary>
     private ShopOffer? RandomOffer(ShopStockRule rule)

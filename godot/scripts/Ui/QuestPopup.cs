@@ -12,15 +12,15 @@ namespace Inotia4.Ui;
 ///
 /// 尺寸由文字测量算出来，再交给 <see cref="PanelContainer"/> 摆位——不靠
 /// <c>RichTextLabel</c> 自身的最小尺寸：它在隐藏状态下不重新排版，会把上一个
-/// 弹窗的高度cache 下来，表现就是「有时候特别高、底下空一大片」。
-/// 高度上限按原版 <c>questPopupLayout</c> 的 364（800×480 稿）折算，超出走滚动区。
+/// 弹窗的高度缓存下来，表现就是「有时候特别高、底下空一大片」。
+/// 高度上限按 800×480 稿下的弹窗版式折算，超出走滚动区。
 /// </summary>
 public partial class QuestPopup : Control
 {
-    /// <summary>原版弹窗宽 450，按 960×640 的视口折算（×1.2）。</summary>
+    /// <summary>弹窗宽度：800×480 稿下的 450，按 960×640 的视口折算（×1.2）。</summary>
     private const float PanelWidth = 540f;
 
-    /// <summary>原版高度上限 364（×1.2）。超过就把正文放进滚动区。</summary>
+    /// <summary>高度上限：800×480 稿下的 364（×1.2）。超过就把正文放进滚动区。</summary>
     private const float MaxPanelHeight = 437f;
 
     /// <summary>内容再少也要容得下标题一行加按钮。</summary>
@@ -43,12 +43,12 @@ public partial class QuestPopup : Control
     public bool AutoConfirm { get; set; }
 
     /// <summary>
-    /// 物品 id → 显示名（原版 <c>questPopupContent</c> 的 <c>itemName</c> 参数）。
+    /// 物品 id → 显示名。
     /// 不给就用 id 原样显示——任务奖励里出现「life-potion-xl」就是漏了这一层。
     /// </summary>
     public Func<string, string>? ItemName { get; set; }
 
-    /// <summary>界面音效（原版 <c>ui.onQuestPopup</c>：接取与完成各一声）。</summary>
+    /// <summary>界面音效：接取与完成各一声。</summary>
     public Action<string>? UiSound { get; set; }
 
     private PanelContainer _panel = null!;
@@ -110,7 +110,7 @@ public partial class QuestPopup : Control
         _title.AddThemeColorOverride("default_color", new Color(1f, 0.84f, 0.45f));
         _titleBox.AddChild(_title);
 
-        // 正文超出面板（原版的高度上限）时自己滚，不把整个窗撑出屏幕。
+        // 正文超出高度上限时自己滚，不把整个窗撑出屏幕。
         _bodyScroll = new ScrollContainer
         {
             Name = "BodyScroll",
@@ -151,14 +151,14 @@ public partial class QuestPopup : Control
     }
 
     /// <summary>
-    /// 原版 <c>quest-popup.key</c>：空格或回车等于按下「确认」。只用鼠标才能关掉的窗
+    /// 键盘确认：空格或回车等于按下「确认」。只用鼠标才能关掉的窗
     /// 对键盘玩家就是死路——剧情会一直停在这个弹窗上。
     /// </summary>
     public override void _UnhandledInput(InputEvent @event)
     {
         if (_confirm is null || !Visible) return;
 
-        // 只认键盘：鼠标走按钮自己那条路（与原文一致），否则「点一下翻台词」的同一个
+        // 只认键盘：鼠标走按钮自己那条路，否则「点一下翻台词」的同一个
         // 事件会连带把刚弹出来的窗一起收掉。
         if (@event is not InputEventKey { Pressed: true, Keycode: Key.Space or Key.Enter or Key.Z }) return;
 
@@ -170,7 +170,7 @@ public partial class QuestPopup : Control
     {
         if (_confirm is null) return;
 
-        // 原版确认按钮（v.button）与键盘确认两处都先 emit UI_EVENTS.select；这一个是唯一收口。
+        // 面板上的按钮与键盘确认两条路都要先出选中音，这一个是唯一收口。
         PanelGfx.Select();
 
         Visible = false;
@@ -187,18 +187,18 @@ public partial class QuestPopup : Control
     {
         if (AutoConfirm) return;
 
-        // 原版 `ui.onQuestPopup`：接取与完成用两个不同的提示音。
+        // 接取与完成用两个不同的提示音。
         UiSound?.Invoke(kind == "complete" ? "questComplete" : "questStart");
 
-        // 原版 questPopupContent：标题是 `$A<任务名>$B 获得/完成`，正文接任务时是描述。
+        // 标题是「任务名 + 获得／完成」，正文接任务时是任务描述。
         // RichTextLabel 的对齐走 BBCode，标题居中。
         var heading = kind == "complete" ? $"$A<{quest.Title}>$B 完成" : $"$A<{quest.Title}>$B 获得";
         var body = kind == "start" ? quest.Description : string.Empty;
 
         if (receipt is not null)
         {
-            // 原版 quest-popup-layout：经验值带冒号，物品显示名字，数量只在 >1 时带 ×N。
-            // 金币在原版是弹窗里单独一栏（带货币图标）；这里没有图标宿主，仍按文本行给出数值。
+            // 版式：经验值带冒号，物品显示名字，数量只在 >1 时带 ×N。
+            // 金币在弹窗里本是单独一栏（带货币图标）；这里没有图标宿主，仍按文本行给出数值。
             var lines = new List<string>();
             if (receipt.Experience > 0) lines.Add($"经验值: {receipt.Experience}");
             if (receipt.Money > 0) lines.Add($"金币: {receipt.Money}");
@@ -227,7 +227,7 @@ public partial class QuestPopup : Control
     }
 
     /// <summary>
-    /// 按当前文字算出应该多高：标题行高 + 正文行高 + 边距与按钮，封顶到原版的高度上限。
+    /// 按当前文字算出应该多高：标题行高 + 正文行高 + 边距与按钮，封顶到高度上限。
     /// 正文超过封顶时由滚动区吃掉多余部分。
     /// </summary>
     private void Layout()
@@ -245,7 +245,7 @@ public partial class QuestPopup : Control
         _panel.Position = ((GetViewportRect().Size - _panel.Size) / 2f).Floor();
     }
 
-    /// <summary>量一段纯文本按给定宽度折行后的高度。原版用的是 <c>measureQuestText</c>。</summary>
+    /// <summary>量一段纯文本按给定宽度折行后的高度。</summary>
     private float Measure(string text, float width, int fontSize)
     {
         var probe = new Label { Text = string.Empty, MouseFilter = MouseFilterEnum.Ignore };

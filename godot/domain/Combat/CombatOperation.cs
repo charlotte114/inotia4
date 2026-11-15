@@ -1,7 +1,7 @@
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 一条数值运算。原版所有加成都是「对某个数做一次确定运算」，
+/// 一条数值运算。所有加成都是「对某个数做一次确定运算」，
 /// 顺序和取整方式都是规则的一部分——所以这里不做归一化，见到什么执行什么。
 /// </summary>
 public sealed class CombatOperation
@@ -28,7 +28,7 @@ public sealed class CombatOperation
 public static class CombatOperations
 {
     /// <summary>
-    /// 整数除法一律向零截断，和原版的整数运算一致。
+    /// 整数除法一律向零截断，与整数运算的口径一致。
     /// 用 <see cref="Math.Truncate(double)"/> 而不是默认的浮点除法再取整，
     /// 是为了让负数也按同一规则截断。
     /// </summary>
@@ -61,8 +61,7 @@ public static class CombatOperations
 }
 
 /// <summary>
-/// 一条常驻修正：对哪个属性、做什么运算。对应原版 <c>AttributeModifier</c>
-/// 。被动技能与常驻 Buff 都产出这个形状。
+/// 一条常驻修正：对哪个属性、做什么运算。被动技能与常驻 Buff 都产出这个形状。
 /// </summary>
 public sealed class AttributeModifier
 {
@@ -72,7 +71,7 @@ public sealed class AttributeModifier
     [System.Text.Json.Serialization.JsonPropertyName("operation")]
     public required CombatOperation Operation { get; init; }
 
-    /// <summary>原版 <c>applyAttributeModifiers</c>：按次序叠加同一属性的修正。</summary>
+    /// <summary>按次序叠加同一属性的修正：先来的先算，后一条在前一条的结果上继续。</summary>
     public static int Apply(string attribute, int baseValue, IReadOnlyList<AttributeModifier> modifiers)
     {
         var value = baseValue;

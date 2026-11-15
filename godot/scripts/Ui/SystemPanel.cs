@@ -8,34 +8,34 @@ using Inotia4.Domain.Ui;
 
 namespace Inotia4.Ui;
 
-/// <summary>系统／存档页要用的外部依赖。存与读都由场景层完成：捕获口只有一个
-/// （原版 <c>captureSaveRecord</c>），读档是「准备→恢复→进图」一条龙（原版 <c>resumeSlot</c>）。</summary>
+/// <summary>系统／存档页要用的外部依赖。存与读都由场景层完成：要写进存档的摘要与快照只从一个口子取，
+/// 读档则是一次走完「准备→恢复→进图」，中途不回面板。</summary>
 public sealed record SystemPanelContext(
     SaveSlots Slots,
     MenuPanelsCatalog Panels,
     IReadOnlyDictionary<string, string> StoryAssets,
     Func<string, Texture2D?> Texture,
-    /// <summary>摘要与快照的唯一捕获口；返回 null 表示当前不能存（原版 <c>captured.ok===false</c>）。</summary>
+    /// <summary>摘要与快照的唯一捕获口；返回 null 表示当前不能存，据此给出「无法存档」的提示。</summary>
     Func<SaveGame?> Capture,
     /// <summary>读一个槽：场景层校验、恢复会话并进图。成功返回 null，失败返回提示文本。</summary>
     Func<SaveSlotRef, string?> Load,
-    /// <summary>手动保存成功（原版记 <c>app.saveSlot</c>）。</summary>
+    /// <summary>手动保存成功（场景层据此把这一槽记为「当前档」）。</summary>
     Action<SaveSlotRef>? Saved = null,
-    /// <summary>删除了某个手动槽且它正是当前槽（原版清 <c>app.saveSlot</c>）。</summary>
+    /// <summary>删除了某个手动槽且它正是当前槽（场景层据此清掉「当前档」记录）。</summary>
     Action<SaveSlotRef>? Deleted = null,
     Action<string>? ShowPage = null,
     Action? CloseRequested = null,
-    /// <summary>返回主菜单（原版 <c>returnToMenu</c>）；标题页没接时是 null，按钮退化为提示。</summary>
+    /// <summary>返回主菜单；标题页没接时是 null，按钮退化为提示。</summary>
     Action? ExitToTitle = null,
-    /// <summary>画面开关（帧率显示、暴击光效）；原版 <c>displaySettings</c>。</summary>
+    /// <summary>画面开关（帧率显示、暴击光效）。</summary>
     DisplaySettings? Display = null,
-    /// <summary>操作方式偏好（移动方式）；原版 <c>controlSettings</c>。</summary>
+    /// <summary>操作方式偏好（移动方式）。</summary>
     ControlSettings? Controls = null,
-    /// <summary>音频偏好（音乐／音效两个开关）；原版 <c>audio.settings</c>。</summary>
+    /// <summary>音频偏好（音乐／音效两个开关）。</summary>
     AudioSettings? Audio = null,
-    /// <summary>切换音频开关后立刻重算循环轨（原版 <c>audio.setEnabled</c>）。</summary>
+    /// <summary>切换音频开关后立刻重算循环轨。</summary>
     Action<string, bool>? SetAudio = null,
-    /// <summary>打开键位编辑器（原版 <c>openControlEditor</c>）。</summary>
+    /// <summary>打开键位编辑器。</summary>
     Action? OpenControlEditor = null,
     /// <summary>屏幕即时提示（高帧率这种「改了立刻想知道结果」的项用得上）。</summary>
     Action<string>? Notice = null)
@@ -46,10 +46,10 @@ public sealed record SystemPanelContext(
 }
 
 /// <summary>
-/// 系统页与其下的存档槽／读取存档页，对照原版的 
-/// <c>renderSystem</c>／<c>renderSaveSlots</c>／<c>saveRow</c> 与一系列确认弹层。
-/// 存档槽版面照（几何与行绘制搬进了
-/// <see cref="SaveBoard"/>）：面板 668×530 居中、行框 668×184，面板不画底图，
+/// 系统页，以及它下面的存档槽页、读取存档页：一页四个入口按钮，另外两页各是一张
+/// 自动存档行在上、手动槽滚动区在下的列表；覆盖、读取、删除三种不可逆操作各弹一次确认框。
+/// 存档槽版面（几何与行绘制）搬进了
+/// <see cref="SaveBoard"/>：面板 668×530 居中、行框 668×184，面板不画底图，
 /// 界面的样子全来自三张行框图。
 /// </summary>
 public partial class SystemPanel : Control
@@ -62,7 +62,7 @@ public partial class SystemPanel : Control
 
     private static readonly Vector2 ContentSize = new(960f, 431f);
 
-    /// <summary>存档结果提示，原版取文本表 35331／35332／35342 条。</summary>
+    /// <summary>存档结果提示的三句文案，内容与原版提示文字一致。</summary>
     private const string SaveDone = "保存成功";
 
     private const string SaveFailed = "保存失败";
@@ -79,23 +79,23 @@ public partial class SystemPanel : Control
 
     private Control _modal = null!;
 
-    /// <summary>当前页：system／save／load（原版 <c>this.page</c>）。</summary>
+    /// <summary>当前页：system／save／load。</summary>
     private string _page = "system";
 
-    /// <summary>三种不可逆操作各自停在哪个槽上（原版 loadConfirm／saveConfirm／deleteConfirm）。</summary>
+    /// <summary>三种不可逆操作各自停在哪个槽上。</summary>
     private SaveSlotRef? _loadConfirm;
 
     private SaveSlotRef? _saveConfirm;
 
     private SaveSlotRef? _deleteConfirm;
 
-    /// <summary>提示条与提示弹层（原版 notice／itemNotice）。</summary>
+    /// <summary>提示条与提示弹层的文案。</summary>
     private string? _notice;
 
-    /// <summary>滚动偏移：重画时恢复（原版 scrollOffsets 的 'slots' 项）。</summary>
+    /// <summary>存档槽页的滚动偏移：重画后滚回原处，不跳回顶部。</summary>
     private int _slotsScroll;
 
-    /// <summary>设置页的滚动偏移（原版 <c>settingsScroll</c>，只在游戏内菜单里有）。</summary>
+    /// <summary>设置页的滚动偏移（只在游戏内菜单里有）。</summary>
     private float _settingsScroll;
 
     /// <summary>设置页的滚动容器（调试滚动要拿到它才能越过「布局前一帧」）。</summary>
@@ -124,7 +124,7 @@ public partial class SystemPanel : Control
         };
         _canvas.AddChild(_content);
 
-        // 弹层另起一层、盖在内容上（原版 beginModal + modal.clear()）。
+        // 弹层另起一层、盖在内容上，每次开弹层前先清空这一层。
         // 这一层自己必须忽略鼠标：它整块盖住 1024×640，默认的 STOP 会把页签、内容块上的
         // 所有按钮都挡在下面（点哪都没反应）；要挡点击时由 BeginModal 加的 Shield 负责。
         _modal = new Control
@@ -160,19 +160,19 @@ public partial class SystemPanel : Control
     public Vector2 CanvasPointToViewport(Vector2 point) => _tabs.GetGlobalTransformWithCanvas() * point;
 
     /// <summary>
-    /// 暂时不画这块面板，但保持「开着」的状态（原版编辑键位时菜单本体不画）。
+    /// 暂时不画这块面板，但保持「开着」的状态（编辑键位时菜单本体让位给编辑器）。
     /// 藏的是内部画布而不是节点本身——节点的 <see cref="IsOpen"/> 还要供流程判断用。
     /// </summary>
     public void SetSuppressed(bool suppressed) => _canvas.Visible = !suppressed;
 
-    /// <summary>本组页在菜单里的页名（原版 <c>this.page==='system'|'save'|'load'</c>）。</summary>
+    /// <summary>本组页在菜单里的页名（「系统」页签下的三种页）。</summary>
     public const string PageSystem = "system";
 
     public const string PageSave = "save";
 
     public const string PageLoad = "load";
 
-    /// <summary>设置页（原版 <c>this.page==='settings'</c>）：系统页签下的子页。</summary>
+    /// <summary>设置页：系统页签下的子页，页签上高亮的仍是「系统」。</summary>
     public const string PageSettings = "settings";
 
     public void Open(SystemPanelContext context, string page)
@@ -187,7 +187,7 @@ public partial class SystemPanel : Control
         Render();
     }
 
-    /// <summary>页签切换入口（原版 <c>show(page)</c>）。</summary>
+    /// <summary>本面板的子页切换入口：换页时收起所有确认态与提示，再重画。</summary>
     public void ShowPage(string page)
     {
         _page = page;
@@ -199,9 +199,9 @@ public partial class SystemPanel : Control
 
     /// <summary>
     /// 顶部页签：系统页签留在本面板里换子页，其余页签交给场景层切页
-    /// （原版 <c>renderNow</c> 的页签调的是全局 <c>show(page)</c>，不是面板自己的子页切换）。
+    /// （页签是全局的一排，不属于本面板，点「任务」这类页签不该改本面板的子页状态）。
     ///
-    /// 之前把本面板的 <see cref="ShowPage"/> 直接传给页签：点「任务」会把 <c>_page</c>
+    /// 之前把本面板的 <see cref="ShowPage"/> 直接传给了页签，于是点「任务」也会把 <c>_page</c>
     /// 设成 <c>quests</c>，<see cref="Render"/> 落到 else 分支又画出存档槽——
     /// 看起来就是「点别的页签反而回到存档界面」。
     /// </summary>
@@ -242,7 +242,7 @@ public partial class SystemPanel : Control
         PanelGfx.Clear(_content);
         PanelGfx.Clear(_modal);
 
-        // 页签在系统页与设置页画（原版 renderNow 只排除 shop／crafting／save／load）；
+        // 页签只在系统页与设置页画（存档页与读档页不画这一排）；
         // 设置页算系统页签的一份子页，所以高亮的是「系统」那一格。
         if (_page is PageSystem or PageSettings)
         {
@@ -260,7 +260,7 @@ public partial class SystemPanel : Control
     /// <summary>系统页：保存／读取／设置／返回主菜单，一列按钮，间距按条数收缩。</summary>
     private void RenderSystem(SystemPanelContext context)
     {
-        // 原版还有「调试」（GM 打开才出现）；Godot 版还没有 GM 面板，缺席。
+        // 调试入口（GM 打开才出现）还没有做，这里只有四个正式入口。
         var actions = new List<(string Label, Action Action)>
         {
             ("保存游戏", () => ShowPage(PageSave)),
@@ -283,12 +283,12 @@ public partial class SystemPanel : Control
     }
 
     /// <summary>
-    /// 设置页（原版 <c>renderSettings</c>）：行距 90，条目挂在 960×431 的滚动区上，
-    /// 内容高 700（末尾是「操作设置」）。顶部那块标题（原版写「环境设置」）按要求不画了。
+    /// 设置页：行距 90，条目挂在 960×431 的滚动区上，最后一行是「操作设置」。
+    /// 顶部那块「环境设置」标题按要求不画了。
     ///
-    /// 次序照原版：音乐（80）、音效（170）、帧率显示（260）、暴击光效（350）、全屏（440）、
-    /// 移动方式（530）、操作设置（620）。音乐／音效两行在原版带 <c>if(audio)</c> 守卫，
-    /// 这里同样在音频层缺席时整行不画。
+    /// 行的次序：音乐（80）、音效（170）、帧率显示（260）、暴击光效（350）、全屏（440）、
+    /// 移动方式（530）、高帧率（620）、震动（710），操作设置（800）收尾。
+    /// 音乐／音效两行只在音频层接上时才画，没接就整行不出现。
     /// </summary>
     private void RenderSettings(SystemPanelContext context)
     {
@@ -312,7 +312,7 @@ public partial class SystemPanel : Control
         var controls = context.Controls;
         var audio = context.Audio;
 
-        // 音乐／音效：原版这两行读 audio.settings，点一下就翻转并立刻重算循环轨。
+        // 音乐／音效：点一下就翻转开关，并立刻重算正在放的循环轨。
         if (audio is not null)
         {
             Row(content, context, "音乐", 80f, audio.Music ? "开启" : "关闭", () =>
@@ -346,7 +346,7 @@ public partial class SystemPanel : Control
                 Render();
             });
 
-        // 全屏：桌面窗口能力，走 DisplayServer；原版浏览器用的是 Fullscreen API。
+        // 全屏：桌面窗口能力，走 DisplayServer；原版是网页版，用的是浏览器的全屏接口。
         var mode = DisplayServer.WindowGetMode();
         var fullscreen = mode is DisplayServer.WindowMode.ExclusiveFullscreen or DisplayServer.WindowMode.Fullscreen;
         Row(content, context, "全屏", 440f, fullscreen ? "开启" : "关闭", () =>
@@ -389,7 +389,7 @@ public partial class SystemPanel : Control
             Render();
         });
 
-        // 操作设置：左侧标签 + 打开键位编辑器的按钮（原版 openControlEditor）。
+        // 操作设置：左侧标签 + 打开键位编辑器的按钮。
         // 这一行以前只画了右边那枚按钮，左边空着，跟上面六行对不齐。
         PanelGfx.Text("操作设置", 260f, 800f + 15f, 25, new Color("#e2cb9e"), content);
         var openEditor = PanelGfx.Hit(485f, 800f, 220f, 66f,
@@ -434,8 +434,8 @@ public partial class SystemPanel : Control
     {
         var loading = _page == PageLoad;
 
-        // 存档板按 1024×640 的整块画布摆（原版 renderSaveSlots 画在 surface 上：
-        // 标题居中于 x=512、y=16，板面 668 宽居中、从 y=56 起，往下到 608）。
+        // 存档板按 1024×640 的整块画布摆（标题居中于 x=512、y=16，板面 668 宽居中、
+        // 从 y=56 起，往下到 608）。
         // 内容块在 (32,172)，直接用它的坐标会把整块板往下推 172、往右推 32；
         // 这里套一个反向偏移的容器，让这一页继续按画布坐标算。
         var page = new Control
@@ -480,11 +480,11 @@ public partial class SystemPanel : Control
         }
 
         scroll.ScrollVertical = _slotsScroll;
-        // 重画不丢滚动位置：滚到哪记到哪（原版 captureScroll / scrollOffsets 同一口径）。
+        // 重画不丢滚动位置：滚到哪记到哪，下一次重画从这里还原。
         scroll.GetVScrollBar().ValueChanged += value => _slotsScroll = (int)value;
     }
 
-    /// <summary>一行存档的读数、动作与删除入口；自动槽在存档页没有动作（原版 saveRow）。</summary>
+    /// <summary>一行存档的读数、动作与删除入口；自动槽在存档页没有动作。</summary>
     private SaveRowView.Row RowOf(SystemPanelContext context, SaveSlotRef reference, bool loading)
     {
         var reading = context.Slots.Peek(reference);
@@ -497,7 +497,7 @@ public partial class SystemPanel : Control
         else if (auto) action = null;
         else action = () => RequestSave(context, reference);
 
-        // 删除走行右上角那枚叉（原版存档槽图集 88 的右上角圆钮）。自动槽没有，空槽也没有。
+        // 删除走行右上角那枚叉（原版存档槽图集里的右上角圆钮）。自动槽没有，空槽也没有。
         var delete = reading switch
         {
             SlotSummaryReading.Ok when !auto => (Action?)(() => RequestDelete(context, reference)),
@@ -508,7 +508,7 @@ public partial class SystemPanel : Control
         return new SaveRowView.Row(reading, action, title, auto, delete);
     }
 
-    /// <summary>画一行存档。行画法在 <see cref="SaveRowView"/>（原版 drawSaveBoardRow 两处共用）。</summary>
+    /// <summary>画一行存档。行画法在 <see cref="SaveRowView"/>，标题页与游戏内系统页共用这一份。</summary>
     private void DrawRow(SystemPanelContext context, float originX, float top, SaveRowView.Row row,
         Control? parent = null)
     {
@@ -526,7 +526,7 @@ public partial class SystemPanel : Control
         Render();
     }
 
-    /// <summary>点一个手动槽：空槽直接存，已有存档先问一次再覆盖（原版对不可逆操作用是／否确认）。</summary>
+    /// <summary>点一个手动槽：空槽直接存，已有存档先问一次再覆盖（不可逆操作都要先确认）。</summary>
     private void RequestSave(SystemPanelContext context, SaveSlotRef reference)
     {
         if (reference.IsAuto) return;
@@ -588,7 +588,7 @@ public partial class SystemPanel : Control
         Render();
     }
 
-    /// <summary>确认弹层与提示（原版 renderNow 末尾那一串 if）。</summary>
+    /// <summary>确认弹层与提示：提示、读档确认、覆盖确认、删除确认，各自有就弹一层。</summary>
     private void RenderModals(SystemPanelContext context)
     {
         if (_notice is not null)
@@ -629,7 +629,7 @@ public partial class SystemPanel : Control
         }
     }
 
-    /// <summary>弹层底：挡板先加，横带后加（原版 beginModal）。</summary>
+    /// <summary>弹层底：加一块挡板吃掉落在外面的点击，弹层内容再叠在它上面。</summary>
     private void BeginModal()
     {
         var shield = new Control
@@ -641,7 +641,7 @@ public partial class SystemPanel : Control
         _modal.AddChild(shield);
     }
 
-    /// <summary>读档：交给场景层，成功面板随场景收尾，失败把提示摆出来（原版 loadFromSlot 的 catch）。</summary>
+    /// <summary>读档：交给场景层；成功时面板随场景收尾，失败把返回的提示摆出来。</summary>
     private void LoadFromSlot(SystemPanelContext context, SaveSlotRef reference)
     {
         var error = context.Load(reference);

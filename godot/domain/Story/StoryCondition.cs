@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace Inotia4.Domain.Story;
 
 /// <summary>
-/// 条件判定要读的世界状态。对应原版的 <c>StoryConditionContext</c>：
+/// 条件判定要读的世界状态：
 /// 任务、事件、选择、旗标、世界键五类，任务簿与剧本出口共用同一份。
 /// </summary>
 public interface IStoryConditionContext
@@ -27,12 +27,12 @@ public interface IStoryConditionContext
 }
 
 /// <summary>
-/// 剧情条件求值。原版 554 个分支条件、97 条任务可见条件都走这里。
+/// 剧情条件求值。内容里的每个分支条件、每条任务可见条件都走这里。
 /// 遇到不认识的条件**判为不成立并记下来**——宁可走「否则」分支，也不要把剧情带错。
 /// </summary>
 public static class StoryCondition
 {
-    /// <summary>空条件（字段缺失或 <c>null</c>）恒成立，与原版 <c>evaluateStoryCondition</c> 一致。</summary>
+    /// <summary>空条件（字段缺失或 <c>null</c>）恒成立：没写条件就当无条件通过。</summary>
     public static bool IsEmpty(JsonElement condition) =>
         condition.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null;
 
@@ -43,7 +43,7 @@ public static class StoryCondition
         switch (StoryType.Of(condition))
         {
             case "always":
-                // 原版直接返回 condition.value：缺省是 undefined，按假处理。
+                // always 类型直接读 value：缺省按不成立处理。
                 return condition.TryGetProperty("value", out var always) &&
                        always.ValueKind == JsonValueKind.True;
 
@@ -97,7 +97,7 @@ public static class StoryCondition
             {
                 var key = StoryType.Text(condition, "key");
                 var actual = context.World(key);
-                // 原版与 condition.value 比较：没有 value 时只有「世界值也不存在」才相等。
+                // 与条件里的 value 比较：没有 value 时只有「世界值也不存在」才相等。
                 if (!condition.TryGetProperty("value", out var wanted)) return actual is null;
 
                 return wanted.ValueKind switch
@@ -116,7 +116,7 @@ public static class StoryCondition
         }
     }
 
-    /// <summary>条件里引用到的任务 id，任务定义校验用（原版 <c>storyConditionReferences</c>）。</summary>
+    /// <summary>条件里引用到的任务 id，任务定义校验用。</summary>
     public static void CollectQuestRefs(JsonElement condition, ISet<string> quests)
     {
         if (IsEmpty(condition)) return;

@@ -29,7 +29,7 @@ public sealed class PrimaryAttributes
 
 /// <summary>
 /// 一条伤害公式的某一级：固定加值 + 一次运算。
-/// 等级超出范围时取最近的一级（原版就是钳在两端）。
+/// 等级超出范围时取最近的一级（两头都钳住）。
 /// </summary>
 public sealed class DamageRank
 {
@@ -91,7 +91,7 @@ public sealed class NumericUnit : ICombatUnit
 public sealed record PreparedDamage(string Source, int WeightedAddition, int FixedAddition, CombatOperation Operation);
 
 /// <summary>
-/// 伤害公式。逐条对应原版与。
+/// 伤害公式：把内容里的伤害定义算成一个数值。
 ///
 /// 分两步是刻意的：技能可能在多个目标上复用同一条公式，但基础值来自不同的施法者属性，
 /// 所以先「准备」出与施法者无关的部分，再逐目标「结算」。
@@ -115,7 +115,7 @@ public static class DamageFormula
             MagicNormalDamage(magicAttack, magicDamageRate));
 
     /// <summary>
-    /// 按职业取普攻基数：术士与牧师走魔法，其余走物理（原版 <c>normalDamageForClass</c>）。
+    /// 按职业取普攻基数：术士与牧师走魔法，其余走物理。
     /// </summary>
     public static int NormalDamageForClass(int physicalAttack, int physicalDamageRate, int stealthDamageRate,
         int magicAttack, int magicDamageRate, string? classId) =>
@@ -138,7 +138,7 @@ public static class DamageFormula
         return new PreparedDamage(
             unit.Source,
             (int)Math.Truncate(weightedSum / 10.0),
-            // 治疗不吃固定加值：原版的治疗量完全由权重和运算决定。
+            // 治疗不吃固定加值：治疗量完全由权重和运算决定。
             unit.Effect == "heal" ? 0 : formula.FixedAddition,
             formula.ToOperation());
     }

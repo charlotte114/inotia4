@@ -5,12 +5,12 @@ using System.Text.Json.Serialization;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>快照里的一条冷却：剩余毫秒与本次时长。对应原版 <c>Cooldown</c>。</summary>
+/// <summary>快照里的一条冷却：剩余毫秒与本次时长（界面上画那个转圈的进度用）。</summary>
 public sealed record Cooldown(long RemainingMs, long DurationMs);
 
 /// <summary>
-/// 一名角色的技能冷却视图（原版 <c>ActorCooldownPort</c>）。
-/// 战斗控制器只认这个接口，拿到的是「自己那一份」。
+/// 一名角色的技能冷却视图。
+/// 战斗控制器只认这个接口，拿到的是「自己那一份」，不会读到别人的冷却。
 /// </summary>
 public interface IActorCooldownPort
 {
@@ -25,7 +25,7 @@ public interface IActorCooldownPort
 
 /// <summary>
 /// 一份「永远就绪」的冷却视图：给没有冷却账的角色（敌人、测试替身）当缺省值用。
-/// 原版这类角色同样只是没有 <c>cooldowns</c> 记录，读出来永远是空表。
+/// 这类角色本来就没有冷却记录，读出来永远是空表。
 /// </summary>
 public sealed class AlwaysReadyCooldownPort : IActorCooldownPort
 {
@@ -44,7 +44,7 @@ public sealed class AlwaysReadyCooldownPort : IActorCooldownPort
     public Dictionary<string, Cooldown> Snapshot() => [];
 }
 
-/// <summary>一条冷却的绝对截止帧（原版 <c>CooldownDeadline</c>）。</summary>
+/// <summary>一条冷却的绝对截止帧：第几帧就绪、这一轮总共多少帧。</summary>
 public sealed class CooldownDeadline
 {
     [JsonPropertyName("readyFrame")] public required long ReadyFrame { get; init; }
@@ -68,9 +68,10 @@ public sealed class SkillCooldownEntry
 }
 
 /// <summary>
-/// 冷却快照。原版是 <c>{actors: [[actorId, [[skillId, {readyFrame, durationFrames}]]]]}</c>——
-/// 一层嵌套数组。这里在内存里用具名对象，读写存档时由
-/// <see cref="CombatCooldownStateConverter"/> 还原成同一个形状，跨引擎读档才对得上。
+/// 冷却快照的存档形状：一层「角色 → 技能 → 截止帧」的嵌套。
+/// 存档里存成 <c>{"actors":[[角色, [[技能, {"readyFrame":n,"durationFrames":n}]]]]}</c> 这样的
+/// 嵌套数组，内存里则用具名对象，读写时由
+/// <see cref="CombatCooldownStateConverter"/> 在两副形状之间转换，旧档读回来才对得上。
 /// </summary>
 [JsonConverter(typeof(CombatCooldownStateConverter))]
 public sealed class CombatCooldownState
@@ -79,9 +80,8 @@ public sealed class CombatCooldownState
 }
 
 /// <summary>
-/// 冷却快照的 JSON 口径（原版 <c>CombatCooldownState</c>）。
-/// <c>{"actors":[[角色, [[技能, {"readyFrame":n,"durationFrames":n}]]]]}</c>；
-/// 不认识的键跳过、空表省略，与 <c>JSON.stringify</c> 的产物一致。
+/// 冷却快照的存档读写口径：就读上面那副嵌套数组的形状。
+/// 不认识的键跳过、空表省略——省下来的字节不多，但要保证同一份存档在几次读写之后还是同一串字节。
 /// </summary>
 public sealed class CombatCooldownStateConverter : JsonConverter<CombatCooldownState>
 {
@@ -186,7 +186,7 @@ public sealed class CombatCooldownStateConverter : JsonConverter<CombatCooldownS
 
 /// <summary>
 /// 保存角色技能的绝对截止帧；时钟推进及角色生命周期由宿主负责。
-/// 逐条对应原版的 <c>CombatCooldownStore</c>。
+/// 一名角色一条记录，记录里是「技能 id → 截止帧」。
 /// </summary>
 public sealed class CombatCooldownStore
 {

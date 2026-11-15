@@ -1,6 +1,6 @@
 namespace Inotia4.Domain.Ui;
 
-/// <summary>一个界面矩形，原点取内容区左上角。对应原版各处 <c>{x,y,width,height}</c> 字面量。</summary>
+/// <summary>一个界面矩形，原点取内容区左上角。各处摆放的 <c>{x,y,width,height}</c> 字面量都是这个形状。</summary>
 public readonly record struct UiRect(float X, float Y, float Width, float Height);
 
 /// <summary>格子里图标的内缩量与选中框的外扩量。</summary>
@@ -16,7 +16,7 @@ public readonly record struct MoneyLayout(
 
 /// <summary>
 /// 背包与商店共用的物品格、货币排版与右栏按钮几何。
-/// 逐条照搬。
+/// 界面画到哪一格、点哪一块，全按这里的字面值来，不另算。
 /// </summary>
 public static class ItemLayout
 {

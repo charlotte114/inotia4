@@ -7,7 +7,7 @@ using System.Text.Json.Serialization;
 namespace Inotia4.Domain.Content;
 
 /// <summary>
-/// 商店内容，对应 <c>public/content/shops.json</c> 与原版的 <c>ShopCatalog</c>。
+/// 商店内容，对应 <c>public/content/shops.json</c>。
 ///
 /// 十八家店共用一张表：货架规则、品级与稀有度权重、按图定级的随机池、以及 662 条装备模板。
 /// 模板的 <c>variants</c> 就是装备档位（十五档），商店按档报价、按档给词条数。
@@ -28,7 +28,7 @@ public sealed class ShopCatalog
 
     [JsonPropertyName("profiles")] public Dictionary<string, ShopProfile> Profiles { get; init; } = new();
 
-    /// <summary>装备模板。<c>Dictionary</c> 的枚举顺序就是 JSON 键序——随机货架取前 64 条，顺序参与结果。</summary>
+    /// <summary>装备模板。枚举顺序就是 JSON 键序——随机货架取前 64 条，顺序参与结果。</summary>
     [JsonPropertyName("equipment")] public Dictionary<string, ShopEquipmentTemplate> Equipment { get; init; } = new();
 
     [JsonPropertyName("grades")] public ShopGrade[] Grades { get; init; } = [];
@@ -36,7 +36,7 @@ public sealed class ShopCatalog
     [JsonPropertyName("rarityWeights")] public ShopRarityWeights RarityWeights { get; init; } = new();
 
     /// <summary>
-    /// 解析并校验商店表。逐条对应原版 <c>parseShops</c>：十八家店、神灯商人在册、
+    /// 解析并校验商店表，缺一样就在加载时报错：十八家店、神灯商人在册、
     /// 十五档品质、价格倍率 1～300、分类与分类图存在、装备模板齐十五档与 128 级隐匿报价。
     /// </summary>
     public static ShopCatalog Parse(JsonElement value, CharacterStatsCatalog? stats = null)
@@ -99,7 +99,7 @@ public sealed class ShopCatalog
         return catalog;
     }
 
-    /// <summary>生产内容包把模板拆到独立文件时，档位从角色数值表派生（原版 <c>parseShopEquipment</c>）。</summary>
+    /// <summary>生产内容包把模板拆到独立文件时，档位从角色数值表派生；派生不出十五档就报错，不猜默认值。</summary>
     private static ShopGradeVariant[] DeriveVariants(string id, CharacterStatsCatalog? stats)
     {
         var variants = stats?.Equipment.GetValueOrDefault(id)?.GradeVariants;
@@ -133,7 +133,7 @@ public sealed class ShopDefinition
 }
 
 /// <summary>
-/// 一条上货规则。原版是三种互斥形状的联合类型，这里用可空字段收在一起，
+/// 一条上货规则。三种互斥形状（按等级铺货、随机货架、珍稀装备）用可空字段收在一起，
 /// 由 <see cref="Kind"/> 区分；只有对应种类会用到的字段才有值。
 /// </summary>
 public sealed class ShopStockRule
@@ -193,7 +193,7 @@ public sealed class ShopTier
 /// <summary>一套随机池：六个类别各自的物品池、命中概率（万分比）与珍稀概率曲线。</summary>
 public sealed class ShopProfile
 {
-    /// <summary>原版 <c>randomOffer</c> 的固定尝试顺序，顺序会改变掷骰次数。</summary>
+    /// <summary>随机货架的固定尝试顺序，顺序会改变掷骰次数，所以顺序是规则的一部分。</summary>
     public static readonly string[] PoolCategories =
         ["generic", "equipment", "consumable", "upgrade", "crafting", "misc"];
 

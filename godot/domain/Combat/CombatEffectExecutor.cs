@@ -6,12 +6,12 @@ namespace Inotia4.Domain.Combat;
 public readonly record struct Vitals(int Health, int Mana, int MaxMana);
 
 /// <summary>
-/// 命中表现：特效风格与是否出声。原版 <c>{style, sound}</c> 的小对象。
+/// 一次命中的表现：用哪套特效风格，以及这一下要不要出声。
 /// </summary>
 public readonly record struct HitPresentation(string Style, bool Sound);
 
 /// <summary>
-/// 一份「已学被动」对应的反应增益（原版 <c>SkillReactionBuff</c> 的形状）。
+/// 一份「已学被动」能给出的反应增益：键、档位优先级与增益效果。
 /// 反应结算在 <see cref="SkillReactions"/>；这里是它在内容里被引用的形状。
 /// </summary>
 public sealed record SkillReactionBuff(
@@ -20,7 +20,7 @@ public sealed record SkillReactionBuff(
     [property: System.Text.Json.Serialization.JsonPropertyName("effect")] BattleBuffEffect Effect);
 
 /// <summary>
-/// 单元效果解释器的宿主（原版 <c>CombatEffectPort</c>）。
+/// 单元效果解释器要用的宿主：读状态、读属性、提交资源变化与世界生命周期。
 /// 资源与世界生命周期经这里提交，公式留在解释器里。
 /// </summary>
 public interface ICombatEffectPort
@@ -89,7 +89,7 @@ public interface ICombatEffectPort
 }
 
 /// <summary>
-/// 单元效果解释器（原版，整文件）。
+/// 单元效果解释器：一个技能动作里的每个单元按自己的类型分流结算。
 /// 十二种单元各走一条分支；资源与世界生命周期经语义接口提交，公式独立于场景。
 /// </summary>
 public sealed class CombatEffectExecutor(ICombatEffectPort port)
@@ -111,7 +111,8 @@ public sealed class CombatEffectExecutor(ICombatEffectPort port)
 
             var presentation = new HitPresentation(hit.Skill.Action.HitEffectStyle ?? "weapon", true);
 
-            // 原版状态 14 的整单元门槛：敌对单元在进入效果分支前全部失败。
+            // 敌对单元有一道整单元的门槛：目标处在收不到伤害的状态时，整单元在这里就失败，
+            // 带伤害的那几种还会先画一次 0 点命中提示，让玩家看见「打下去了但没进血」。
             var hostile = p.PartySide(hit.CasterId) != p.PartySide(hit.TargetId);
             var damaging = unit.Effect is "physical" or "magic";
             if (hostile && !p.Conditions.CanReceiveDamage(hit.TargetId))

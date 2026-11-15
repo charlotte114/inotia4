@@ -4,20 +4,20 @@ using Inotia4.Domain.Story;
 namespace Inotia4.Rendering;
 
 /// <summary>
-/// 剧情的地图效果（原版命令 <c>0x32</c>／<c>0x33</c> 写 <c>MAP_nBaseEffect</c>）：
-/// 打开之后每帧把世界层包进 <c>GRP_AddColorTone(2,0)</c>，按 BT.601 亮度重新着色。
+/// 剧情的地图效果（<c>map-effect</c> 演出动作打开的那个开关）：
+/// 打开之后每帧把世界层重新着色一遍，按 BT.601 亮度把画面压成一组灰蓝色调。
 ///
-/// 原版是逐像素式 <c>L = (77R + 151G + 28B) &gt;&gt; 8</c>、<c>R' = B' = 230L &gt;&gt; 8</c>、
-/// <c>G' = 220L &gt;&gt; 8</c>； 的 <c>mapEffectTone</c>
-/// 把它展开成 4×5 颜色矩阵。这里用同一个矩阵写成 <see cref="CanvasItemMaterial"/> 的着色器，
-/// 所以两种实现的画面是同一条式子算出来的，不是「看起来差不多」。
+/// 做法是逐像素先求亮度 <c>L = (77R + 151G + 28B) &gt;&gt; 8</c>，再令
+/// <c>R' = B' = 230L &gt;&gt; 8</c>、<c>G' = 220L &gt;&gt; 8</c>；把这组式子展开成 4×5 颜色矩阵后，
+/// 用 <see cref="CanvasItemMaterial"/> 的着色器实现，<see cref="Enabled"/> 为真时挂上。
+/// 矩阵与逐像素式子逐项等价，画面是同一条式子算出来的，不是「看起来差不多」。
 ///
-/// 原版这个开关**不随切图复位**，只在剧情结束时随舞台一起消失；这里的开关状态由
+/// 这个开关**不随切图复位**，只在剧情结束时随舞台一起消失；这里的开关状态由
 /// <see cref="Enabled"/> 持有，舞台释放时一并丢掉。
 /// </summary>
 public static class MapEffectTone
 {
-    /// <summary>开关是否打开（原版 <c>MAP_nBaseEffect</c>）。</summary>
+    /// <summary>开关是否打开。</summary>
     public static bool Enabled { get; private set; }
 
     /// <summary>把开关记下来。返回是否需要重新挂材质。</summary>
@@ -28,11 +28,11 @@ public static class MapEffectTone
         return true;
     }
 
-    /// <summary>舞台释放时清掉（原版随舞台相机一起消失）。</summary>
+    /// <summary>舞台释放时清掉（这个开关只在一次剧情演出里有效）。</summary>
     public static void Reset() => Enabled = false;
 
     /// <summary>
-    /// 4×5 行主序的颜色矩阵，逐项来自 <c>mapEffectTone</c>：
+    /// 4×5 行主序的颜色矩阵，逐项来自上面那组亮度和系数：
     /// 三行系数都是同一组（R'=B'=230L、G'=220L 的展开），第四行是恒等 alpha。
     /// </summary>
     private static readonly float[] Matrix =

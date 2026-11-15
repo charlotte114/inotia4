@@ -11,7 +11,7 @@ public static class MovementSolver
 {
     public const float DefaultFootRadius = 4f;
 
-    /// <summary>原版 <c>constrain</c> 把位移切成的步长（像素）：一步跨太远会漏掉中间的墙。</summary>
+    /// <summary>位移被切成的单步长度（像素）：一步跨太远会漏掉中间的墙。</summary>
     private const float ConstrainStep = 3f;
 
     /// <summary>
@@ -19,12 +19,11 @@ public static class MovementSolver
     ///
     /// 分轴判定：一轴被挡时另一轴照常走，斜着贴墙会滑过去，而不是整体停住。
     ///
-    /// 判定口径照原版 <c>arcade-movement.update</c>：
-    /// 单步位移超过半个碰撞盒才查整盒（<c>constrainMotion</c>），否则走
-    /// <paramref name="footRadius"/> 的窄足底（<c>constrainTerrain</c>）。原版
-    /// 把这条不对称写明了——「行走、寻路和普通摆放继续走
-    /// 窄足底口径，别为了统一把它扩散到移动上」。一律按整盒判的后果是：一格宽的
-    /// 通道必须把 16×16 的身体精确对齐到格心才过得去，摇杆推过去就永远差一点。
+    /// 判定用哪把尺子取决于这一步多大：单步位移超过半个碰撞盒才按整盒判定，
+    /// 否则只按 <paramref name="footRadius"/> 的窄足底判定。这条不对称是有意的——
+    /// 行走、寻路和普通摆放一直走窄足底口径，别为了统一把它扩散成整盒。
+    /// 一律按整盒判的后果是：一格宽的通道必须把 16×16 的身体精确对齐到格心才过得去，
+    /// 摇杆推过去就永远差一点。
     /// </summary>
     public static Vec2 Step(CollisionGrid grid, Vec2 position, Vec2 delta,
         float footRadius = DefaultFootRadius, Rect? body = null)
@@ -37,7 +36,7 @@ public static class MovementSolver
             ? grid.CanStandInRect(new Rect(x + box.X, y + box.Y, box.Width, box.Height))
             : grid.CanStandOnTerrain(x, y, footRadius);
 
-        // 原版 constrain：切成 ≤3 像素的小步逐段推进，每段仍是先横后纵。
+        // 切成 ≤3 像素的小步逐段推进，每段仍是先横后纵。
         // 单步一次判定会让高速位移直接跨过一整格墙。
         var steps = Math.Max(1,
             (int)MathF.Ceiling(MathF.Max(MathF.Abs(delta.X), MathF.Abs(delta.Y)) / ConstrainStep));

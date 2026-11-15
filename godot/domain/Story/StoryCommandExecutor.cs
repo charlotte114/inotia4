@@ -6,13 +6,13 @@ namespace Inotia4.Domain.Story;
 
 /// <summary>
 /// 剧本命令的执行器。节点演完后依次执行，然后才走出口——
-/// 顺序不能反：<c>scene-4</c> 里「接取任务」之后紧跟着的分支就依赖刚写进去的状态。
+/// 顺序不能反：有的节点里「接取任务」之后紧跟着的分支就依赖刚写进去的状态。
 ///
 /// 已实现：任务状态、旗标、物品给收（背包）、金钱给收（会话）。
 /// 队伍、换装、世界可见性会记进 <see cref="Skipped"/>，等对应系统接上再补，
 /// 不会假装执行成功——否则任务链会静默断在某个没人发现的点上。
 ///
-/// 批量入口 <see cref="ApplyBatch"/> 按原版 <c>Session.applyStoryCommands</c> 的事务口径执行：
+/// 批量入口 <see cref="ApplyBatch"/> 按事务口径执行：
 /// 先拍基线、逐条应用，任何一条真失败就整批回滚并原样抛出。
 /// </summary>
 public sealed class StoryCommandExecutor
@@ -46,7 +46,7 @@ public sealed class StoryCommandExecutor
 
     /// <summary>
     /// 下发过的剧情世界命令（带类型，顺序同内容）。整局累计，调用方按需取尾部一段；
-    /// 它是原版 <c>StoryNodeCommit.commands</c> 在移植实现里的对应物。
+    /// 收尾提交时按它把这一节点下发过的世界改动投影回场景。
     /// </summary>
     public IReadOnlyList<StoryWorldCommand> WorldLog => _worldLog;
 
@@ -80,7 +80,7 @@ public sealed class StoryCommandExecutor
 
             case "flag":
                 var flag = StoryType.Text(command, "flag");
-                // 原版剧本级 flag 是 `value ?? true`；世界级 `{kind:"flag"}` 才按真值判真假。
+                // 剧本级 flag 不写 value 就当作置真；世界命令里的 flag 另有自己的取值口径。
                 var value = StoryType.Bool(command, "value", true);
                 _journal.SetFlag(flag, value);
                 _applied.Add($"flag:{flag}={value}");
@@ -138,7 +138,7 @@ public sealed class StoryCommandExecutor
     }
 
     /// <summary>
-    /// 整批执行一批剧本命令（原版 <c>Session.applyStoryCommands</c> 的事务口径）：
+    /// 整批执行一批剧本命令，口径是「要么全成、要么全不成」：
     /// 先拍基线（任务簿、剧情世界、背包、会话），逐条 <see cref="Apply"/>；
     /// 任何一条真失败——物品/金币不足、任务状态非法——就把这些子系统恢复到基线，
     /// 再原样抛出。绝不出现「命令执行一半」的世界。
@@ -167,7 +167,7 @@ public sealed class StoryCommandExecutor
     }
 
     /// <summary>
-    /// item-drop：把物品掉在地面。落点可为别的图（原版按 <c>map</c> 字段给）。
+    /// item-drop：把物品掉在地面。落点可以指定别的地图（命令里给 <c>map</c> 就落在那里）。
     /// </summary>
     private void ApplyItemDrop(JsonElement command)
     {
@@ -182,9 +182,9 @@ public sealed class StoryCommandExecutor
 
     /// <summary>
     /// 演员类命令：队伍加入/离队、切换操控、改生命魔法、穿脱装备。
-    /// 逐条照搬原版的 <c>applyActorCommand</c>。
-    /// 缺角色卡或名册时记进跳过清单——原版在这种情况下会抛「剧情队伍能力尚未装配」，
-    /// 这里沿用同一口径：只丢这一条，免得一段剧情因为一个系统没接整段停演。
+    /// 每条各查自己的前提：切操控要求该成员已上阵且没倒下，穿装备要求物品在背包里，
+    /// 改生命魔法要求数值合法或写 <c>full</c>。
+    /// 缺角色卡或名册时记进跳过清单——只丢这一条，免得一段剧情因为一个系统没接整段停演。
     /// </summary>
     private void ApplyActorCommand(JsonElement command, string type)
     {
@@ -328,7 +328,7 @@ public sealed class StoryCommandExecutor
         }
 
         if (_inventory!.Remove(item, quantity)) _applied.Add($"item-take {item}×{quantity}");
-        // 原版：非 allowPartial 的不足会抛「剧情物品不足」，让整批命令回滚。
+        // 非 allowPartial 时不足就抛「剧情物品不足」，让整批命令回滚。
         else throw new InvalidOperationException($"剧情物品不足：{item}×{quantity}");
     }
 
@@ -337,7 +337,7 @@ public sealed class StoryCommandExecutor
         var amount = (int)StoryType.Float(command, "amount");
         var allowPartial = StoryType.Bool(command, "allowPartial");
 
-        // 原版：非 allowPartial 的金币不足会抛「剧情金币不足」，整批命令回滚；
+        // 非 allowPartial 时金币不足就抛「剧情金币不足」，整批命令回滚；
         // allowPartial 有多少收多少，收 0 也不算失败。
         if (!allowPartial && _session!.Money < amount)
             throw new InvalidOperationException($"剧情金币不足：需要 {amount}，现有 {_session!.Money}");
@@ -365,8 +365,8 @@ public sealed class StoryCommandExecutor
             return;
         }
 
-        // 剧情发起的指令一律走任务簿的计划/提交：接取道具、交付物品、经验与金币都按原版落地。
-        // 原版一条命令失败会让整批回滚（<see cref="ApplyBatch"/> 恢复基线后原样抛出）；
+        // 剧情发起的指令一律走任务簿的计划/提交：接取道具、交付物品、经验与金币都从这里落地。
+        // 一条命令失败会让整批回滚（<see cref="ApplyBatch"/> 恢复基线后原样抛出）；
         // 这里不再吞 InvalidOperationException——吞掉就是「任务做了一半、世界改了一半」。
             switch (action)
             {

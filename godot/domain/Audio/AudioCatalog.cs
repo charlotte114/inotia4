@@ -3,8 +3,8 @@ using System.Text.Json.Serialization;
 namespace Inotia4.Domain.Audio;
 
 /// <summary>
-/// 音频目录，对应 <c>public/content/audio.json</c> 与原版
-/// 的 <c>AudioCatalog</c>。字段名与内容一一对应，一个都不省——预加载与播放全靠它索引。
+/// 音频目录，对应 <c>public/content/audio.json</c>。
+/// 字段名与内容一一对应，一个都不省——预加载与播放全靠它索引。
 /// </summary>
 public sealed class AudioCatalog
 {
@@ -16,7 +16,7 @@ public sealed class AudioCatalog
     /// <summary>音效名 → 路径。BGM 与环境音也在这张表里（环境音按音效播放）。</summary>
     [JsonPropertyName("effects")] public Dictionary<string, string> Effects { get; init; } = new();
 
-    /// <summary>菜单音乐。原版 <c>menuMusic</c>。</summary>
+    /// <summary>菜单音乐。</summary>
     [JsonPropertyName("menuMusic")] public string MenuMusic { get; init; } = string.Empty;
 
     /// <summary>地图 → 该图的 BGM 与环境音；<c>null</c> 表示「保留当前，不更换」。</summary>
@@ -85,7 +85,7 @@ public sealed class AudioWeaponCue
     [JsonPropertyName("weight")] public int Weight { get; init; }
 }
 
-/// <summary>界面音效。键名与原版 <c>AudioCatalog['ui']</c> 的联合类型一致。</summary>
+/// <summary>界面音效。每个键对应一种界面动作，播放时按动作名取。</summary>
 public sealed class AudioUiEntry
 {
     [JsonPropertyName("open")] public string Open { get; init; } = string.Empty;
@@ -110,7 +110,7 @@ public sealed class AudioUiEntry
 
     [JsonPropertyName("craft")] public string Craft { get; init; } = string.Empty;
 
-    /// <summary>按原版的键名取；不认识的键返回空串（原版也是 <c>undefined</c>，播放时静默跳过）。</summary>
+    /// <summary>按动作名取；不认识的键返回空串，播放时静默跳过。</summary>
     public string Of(string name) => name switch
     {
         "open" => Open,

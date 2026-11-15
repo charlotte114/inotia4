@@ -8,8 +8,7 @@ using Inotia4.Domain.Ui;
 namespace Inotia4.Ui;
 
 /// <summary>
-/// 键位编辑器，逐条对照原版：
-/// 把九个可拖的控件画在屏幕上的实际位置，拖动即改键位，松手写入偏好。
+/// 键位编辑器：把九个可拖的控件画在屏幕上的实际位置，拖动即改键位，松手写入偏好。
 /// 编辑的是独立预览：真正的操作区仍由菜单锁暂停。
 ///
 /// 工具条：左上角关闭图（原图按钮）、中间「恢复默认」、右端「按键大小 −/＋」。
@@ -41,14 +40,14 @@ public partial class ControlLayoutEditor : Control
 
     private readonly Dictionary<string, Control> _controls = [];
 
-    /// <summary>正在拖的控件；同时记着拖动点（原版 <c>drags</c>）。</summary>
+    /// <summary>正在拖的控件；同时记着拖动点。</summary>
     private string? _dragging;
     private (float X, float Y)? _dragPoint;
 
-    /// <summary>编辑器是否打开（原版 <c>active</c>）。</summary>
+    /// <summary>编辑器是否打开。</summary>
     public bool IsOpen { get; private set; }
 
-    /// <summary>九个预览控件当前的中心点（自检用；原版没有这个出口）。</summary>
+    /// <summary>九个预览控件当前的中心点（自检用）。</summary>
     public IReadOnlyDictionary<string, Vector2> Positions
     {
         get
@@ -82,10 +81,10 @@ public partial class ControlLayoutEditor : Control
     /// <summary>自检用：当前显示的大小档位文字。</summary>
     public string DebugSizeText => _sizeValue.Text;
 
-    /// <summary>关闭时通知宿主（原版构造函数的 <c>close</c> 回调）。</summary>
+    /// <summary>关闭时通知宿主。</summary>
     public Action? Closed { get; set; }
 
-    /// <summary>预览要用的快捷栏数据（原版 <c>captureControlPreview()</c>）。</summary>
+    /// <summary>预览要用的快捷栏数据。</summary>
     public Func<IReadOnlyList<HudShortcutSlot>>? Preview { get; set; }
 
     public ControlLayoutEditor Skin(ControlSkinCatalog skin)
@@ -124,7 +123,7 @@ public partial class ControlLayoutEditor : Control
         MouseFilter = MouseFilterEnum.Ignore;
         Visible = false;
 
-        // 工具条另起一层，盖在预览上（原版 toolbar 深度 390 高于 canvas 的 350）。
+        // 工具条另起一层，盖在预览上（放在比预览更高的一层里）。
         _toolbar = new Control { Name = "Toolbar", MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_toolbar);
 
@@ -169,7 +168,7 @@ public partial class ControlLayoutEditor : Control
         _settingsSubscription = null;
     }
 
-    /// <summary>打开编辑器：重建预览控件、复位拖动状态再摆位（原版 <c>open(slots)</c>）。</summary>
+    /// <summary>打开编辑器：重建预览控件、复位拖动状态再摆位。</summary>
     public void Open()
     {
         Cancel();
@@ -212,7 +211,7 @@ public partial class ControlLayoutEditor : Control
     // ------------------------------------------------------------- preview
 
     /// <summary>
-    /// 一个可拖控件的外观（原版 <c>open</c> 里的那段 if／else）：
+    /// 一个可拖控件的外观：
     /// move 按当前移动方式画摇杆或十字键，attack／swap 是单张图，
     /// 六个快捷位是底影＋环＋图标（物品再带数量角标）。
     /// </summary>
@@ -265,7 +264,7 @@ public partial class ControlLayoutEditor : Control
 
             if (isItem)
             {
-                // 原版：角标贴在格子的左上角（13,3），数量居中写在（32,23）。
+                // 物品数量角标：贴在格子的左上角，数量居中写在角标上。
                 Icon(preview, _skin.Asset("quantity-badge"), 38f, 40f,
                     13f - SlotSize / 2f, 3f - SlotSize / 2f);
                 PanelGfx.CenteredAt(slot.Quantity.ToString(), 32f - SlotSize / 2f, 23f - SlotSize / 2f,
@@ -302,7 +301,7 @@ public partial class ControlLayoutEditor : Control
 
     // -------------------------------------------------------------- layout
 
-    /// <summary>按当前视口与偏好重摆九个控件与工具条（原版 <c>layout()</c>）。</summary>
+    /// <summary>按当前视口与偏好重摆九个控件与工具条。</summary>
     public void Layout()
     {
         if (!IsInsideTree() || _controls.Count == 0) return;
@@ -420,7 +419,7 @@ public partial class ControlLayoutEditor : Control
         _controls[id].Position = new Vector2(placement.X, placement.Y);
     }
 
-    /// <summary>松手：提交拖动点；没有有效拖动点就重摆回原位置（原版 dragend）。</summary>
+    /// <summary>松手：提交拖动点；没有有效拖动点就重摆回原位置。</summary>
     private void EndDrag()
     {
         var id = _dragging;

@@ -18,7 +18,7 @@ public sealed record ResolvedSkillUnit(int CueIndex, string TargetId, SkillUnitO
 
 /// <summary>
 /// 一次技能结算的宿主：谁提供目标、怎么结算、结算完做什么。
-/// 对应原版的 <c>SkillUnitSequencePort</c>，后两个钩子可省略。
+/// 后两个钩子可省略。
 /// </summary>
 public interface ISkillUnitSequencePort
 {
@@ -39,7 +39,7 @@ public interface ISkillUnitSequencePort
 }
 
 /// <summary>
-/// 按「单元 → 目标」两层展开一次技能结算。对应 <c>resolveSkillUnitSequence</c>。
+/// 按「单元 → 目标」两层展开一次技能结算。
 ///
 /// 同一目标在一个单元里失败之后，后续单元直接跳过它——但设置／清除属性的单元不受这条限制
 /// （它们不是命中判定）。一次结算最多处理 16 个目标，重复命中的目标同样占名额。

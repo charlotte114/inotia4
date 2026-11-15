@@ -9,14 +9,14 @@ using static Inotia4.Domain.Content.ContentShape;
 namespace Inotia4.Domain.Content;
 
 /// <summary>
-/// <c>world.json</c> 与地图文件的形状校验，逐条对照原版
-/// 的 <c>world</c>／<c>map</c>／<c>actor</c>／<c>clip</c>／<c>effectClip</c> 这几张表，
-/// 外加 <c>parseWorld</c>／<c>parseMap</c> 里那几项数值与尺幅检查。
+/// <c>world.json</c> 与地图文件的形状校验：世界、地图、人物、动作、特效动作这几张表
+/// 逐项对形状，外加数值与尺幅检查。
 ///
 /// 只校验「文件本身长什么样」；引用关系（出口指向哪张图、摆放引用哪个角色）由
-/// <see cref="ContentValidation"/> 负责，两者合起来才是原版 <c>validate-content.mjs</c> 的全套。
+/// <see cref="ContentValidation"/> 负责，两者合起来才是完整的内容校验。
 ///
-/// 路径前缀比原版多带一级地图标识（原版是 <c>map.entities[0]</c>，这里是 <c>map.shadow-camp.entities[0]</c>）：
+/// 报错路径比内容文件本身的层级多带一级地图标识（文件里只有 <c>map.entities[0]</c>，
+/// 报出来是 <c>map.shadow-camp.entities[0]</c>）：
 /// 全量校验一次读 416 张图，报错里没有地图名就只能一张张翻。
 /// </summary>
 public static class WorldShape
@@ -48,7 +48,7 @@ public static class WorldShape
         ("originX", Number), ("originY", Number), ("frameRate", Positive), ("mirrorX", Flag),
         ("layers", ArrayOf(Object(Fields(("key", Text), ("file", AssetPath), ("blend", OneOf(CharacterBlends))))))));
 
-    /// <summary>特效的一层：图集、原版滤镜运算链与绘制方式。</summary>
+    /// <summary>特效的一层：图集、滤镜运算链与绘制方式。</summary>
     private static readonly ShapeCheck EffectLayer = Object(Fields(
         ("key", Text), ("file", AssetPath),
         ("operations", ArrayOf(OneOf(EffectColors.Operations))),
@@ -155,7 +155,7 @@ public static class WorldShape
         ("props", ArrayOf(Object(Fields(("key", Text), ("file", AssetPath)))))));
 
     /// <summary>
-    /// 校验 <c>world.json</c>：形状加「地图标识不重复」（原版 <c>parseWorld</c> 的唯一检查）。
+    /// 校验 <c>world.json</c>：过一遍形状，再查地图标识重不重复。
     /// </summary>
     public static void ValidateWorld(JsonNode? root)
     {
@@ -165,7 +165,7 @@ public static class WorldShape
     }
 
     /// <summary>
-    /// 校验一张地图：先过形状，再做 <c>parseMap</c> 里那几项数值检查——格数与行列对得上、
+    /// 校验一张地图：先过形状，再查数值——格数与行列对得上、
     /// 水格索引严格递增、尺寸等于「列数×格宽」、标识不重复、刷怪点落在图内。
     /// 这些错在运行时只会表现成「地形怪怪的」「刷出来的怪在墙里」，很难反查。
     /// </summary>
@@ -249,7 +249,7 @@ public static class WorldShape
     }
 
     /// <summary>
-    /// 剧情条件的判别表。原版用一张 <c>Record&lt;string,Check&gt;</c> 按 <c>type</c> 派发，
+    /// 剧情条件的判别表：按 <c>type</c> 分派到各自的字段表，
     /// 这里同样先建表再回填递归项——<c>all</c>／<c>any</c>／<c>not</c> 里还要再查一遍自己。
     /// </summary>
     private static ShapeCheck BuildCondition()
@@ -281,7 +281,7 @@ public static class WorldShape
             path, "世界条件值无效");
 
     /// <summary>
-    /// 刷怪点与任务敌人都不能刷新：原版要求写成 <c>false</c> 或不写。
+    /// 刷怪点与任务敌人都不能刷新：只接受写成 <c>false</c> 或不写。
     ///
     /// 写成方法而不是静态字段：它在上面的 <see cref="EnemySpawnFields"/> 里当值用，
     /// 静态字段按书写顺序初始化，声明在后面时那一刻还是 null——方法没有这个先后问题。

@@ -27,7 +27,7 @@ public sealed class CombatClock
 
     public long Frame { get; private set; }
 
-    /// <summary>不足一帧的毫秒数（原版 <c>fractionalMs</c>）。</summary>
+    /// <summary>不足一帧的毫秒数：攒够一帧才推进一次。</summary>
     public long FractionalMs => _remainder;
 
     public void Advance(long deltaMs) => Advance(deltaMs, null);

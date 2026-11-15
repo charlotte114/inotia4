@@ -6,7 +6,7 @@ namespace Inotia4.Domain.Combat;
 public readonly record struct ChargePlan(Vec2 Destination, bool Close);
 
 /// <summary>
-/// 冲锋落点搜索（原版，整文件）。
+/// 冲锋落点搜索。
 /// 场景提供物理世界的占用查询，规则只处理网格路径。
 /// </summary>
 public static class TargetCharge
@@ -31,7 +31,7 @@ public static class TargetCharge
 
         for (var visited = 0; open.Count > 0 && visited < MaxPathSearchSteps; visited += 1)
         {
-            // 原版每次取「已走步数 + 曼哈顿距离」最小的一格；排序稳定，同分先来的先展开。
+            // 每次取「已走步数 + 曼哈顿距离」最小的一格；排序稳定，同分先来的先展开。
             open = open.OrderBy(step => step.Cost + Distance(step.Point, goal)).ToList();
             var current = open[0];
             open.RemoveAt(0);

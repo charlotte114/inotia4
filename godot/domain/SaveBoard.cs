@@ -4,8 +4,8 @@ using System.Collections.Generic;
 namespace Inotia4.Domain;
 
 /// <summary>
-/// 存档槽版面与行数据的纯逻辑，逐条照搬。
-/// 原版 <c>Scene_Init_POPUP_SC_SAVESLOT @0x1eae4c</c> 的实测几何：
+/// 存档槽版面与行数据的纯逻辑。
+/// 几何量自原版存档槽界面（<c>Scene_Init_POPUP_SC_SAVESLOT</c>，反汇编在 0x1eae4c）：
 /// 面板 668×530 居中、三个槽按钮 634×150、行距 166、面板内缩 17；行框是 668×184 的图
 /// （图组 88 项 0），画在槽按钮左上角 −17，所以 184 高的图里可见的框正好落在 150 高的
 /// 按钮上，相邻两行不重叠。面板本身没有底图——界面的样子全来自三张行框图。
@@ -45,7 +45,7 @@ public static class SaveBoard
     /// <summary>槽位里立绘的高度：原版槽位立绘约 196×138（<c>UI_TITLESLOT_01</c> 图组 88 的 5/6/7 项）。</summary>
     public const int PortraitHeight = 126;
 
-    /// <summary>槽位文字颜色：原版 <c>UIMainMenu_DrawSaveSlotButtons</c> 先算 RGB(0xe6,0xd9,0xa0) 再画全部文字。</summary>
+    /// <summary>槽位文字颜色：原版画存档槽时先算好 RGB(0xe6,0xd9,0xa0)，再拿它画全部文字。</summary>
     public const string SlotTextHex = "#e6d9a0";
 
     public const string SlotTimeTextHex = "#b9ad86";
@@ -65,8 +65,8 @@ public static class SaveBoard
     /// <summary>
     /// 手动槽的展示顺序：有存档的按写入时间倒序，最新的排在最前；空槽和损坏档
     /// 没有可比较的时间，排在已有存档之后并按槽号稳定排列。槽号本身不变，操作仍落在原槽。
-    /// 照搬 <c>newestFirstSlots</c>：排序比较器会反复问同一个槽；每个槽只读一次，
-    /// 避免一次排序做近 20 次 JSON.parse。
+    /// 排序比较器会反复问同一个槽，所以每个槽只读一次；
+    /// 否则一次排序要重复解析近二十次存档摘要。
     /// </summary>
     public static int[] NewestFirstSlots(Func<int, SlotSummaryReading> read)
     {
@@ -103,7 +103,7 @@ public static class SaveBoard
     public static string FormatSavedAt(long? savedAt)
     {
         if (savedAt is not { } at) return string.Empty;
-        // 原版存的是 epoch 毫秒，new Date(...) 走本地时区；这里同样转本地时间。
+        // 原版存的是 epoch 毫秒，按本地时区显示；这里同样转本地时间。
         var date = DateTimeOffset.FromUnixTimeMilliseconds(at).LocalDateTime;
         return $"{date.Year:0000}-{date.Month:00}-{date.Day:00} {date.Hour:00}:{date.Minute:00}";
     }

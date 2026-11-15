@@ -13,7 +13,8 @@ public enum AutoSaveReason
     Timer,
 }
 
-/// <summary>自动存档要用的端口。原版是 <c>AutoSavePorts</c>，领域层不引用引擎，端口由场景实现。</summary>
+/// <summary>自动存档向世界索取的东西：当前世界能不能存、存到哪、什么时候不该存。
+/// 领域层不引用引擎，这一层由场景实现。</summary>
 public interface IAutoSavePorts
 {
     /// <summary>世界还没就绪（换图、未进图）时返回 null，这一次就不写。</summary>
@@ -36,8 +37,8 @@ public interface IAutoSavePorts
 /// 只记一次待写，去抖窗口结束后写一份；两次写入之间至少隔 <see cref="DefaultMinGapMs"/>，
 /// 避免写风暴。
 ///
-/// 原版用 setTimeout/setInterval 计时；这里把时间改成调用方喂进来的
-/// 毫秒数（<see cref="Update"/> 每帧调用一次），行为等价，还能脱离引擎测试。
+/// 这里不用引擎的定时器：时间由调用方把当前毫秒数喂进来
+/// （<see cref="Update"/> 每帧调用一次），效果一样，还能脱离引擎测试。
 /// </summary>
 public sealed class AutoSaver
 {
@@ -53,14 +54,15 @@ public sealed class AutoSaver
 
     private long _lastWrite = long.MinValue;
 
-    /// <summary>唯一挂起的定时器：request 挂去抖、retry 挂重试，二者互斥（与原版同一字段口径）。</summary>
+    /// <summary>唯一挂起的定时器：去抖与重试共用这一个位置，二者互斥——
+    /// 谁先排上谁生效，不会同时存在两次待写。</summary>
     private long? _pendingAt;
     private bool _waiting;
     private bool _suspended;
     private int _intervalMs;
     private long _nextTimerAt = long.MinValue;
 
-    /// <summary>任务状态基线：<see cref="WatchQuests"/> 拍快照，之后按版本号增量比较。</summary>
+    /// <summary>任务状态基线：先拍一份快照，之后按版本号增量比较。</summary>
     private readonly QuestBook? _watchedQuests;
     private int _questVersion = int.MinValue;
     private Dictionary<string, QuestStatus> _questStatuses = new();
@@ -141,8 +143,10 @@ public sealed class AutoSaver
     /// <summary>
     /// 任务接取/完成时触发自动存档。任务状态也可能由导演的交互路径直接改，
     /// 不只走剧情提交，所以盯整本任务簿；纯目标进度推进（版本没动）不触发。
-    /// 原版 <c>watchQuests</c> 订阅会话；Godot 版会话没有订阅，改为每帧由
-    /// <see cref="Update"/> 调用这里，按任务簿版本号增量比较。
+    /// 任务的接取与完成也可能由导演的交互路径直接改，不只走剧情提交，所以盯整本任务簿；
+    /// 纯目标进度推进（版本没动）不触发。
+    /// 会话本身不对外发订阅通知，所以改成每帧由 <see cref="Update"/> 调这里，
+    /// 按任务簿版本号增量比较，只在状态真的变了才排队写。
     /// </summary>
     public void PollQuests(long nowMs)
     {
@@ -151,7 +155,7 @@ public sealed class AutoSaver
         if (book.Version == _questVersion) return;
         if (_questVersion == int.MinValue)
         {
-            // 第一次调用只建基线（原版在订阅之前拍快照，订阅后的第一次变化才比较）。
+            // 第一次调用只建基线：先记下此刻的任务状态，之后的变化才有得比。
             _questVersion = book.Version;
             _questStatuses = Snapshot(book);
             return;

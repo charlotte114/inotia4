@@ -6,7 +6,7 @@ namespace Inotia4.Domain.Content;
 /// 单件装备的数值定义，对应 <c>character-stats.json</c> 的 <c>equipment[id]</c>。
 /// 与 <c>items.json</c> 分开存放：前者是「数值」，后者是「身份与可装备性」。
 ///
-/// 档位变体（<c>gradeVariants</c>）按原版 15 档解析：攻击／防御随品级变化，
+/// 档位变体（<c>gradeVariants</c>）按十五档解析：攻击／防御随品级变化，
 /// 词条数与孔上限也随品级变化。掉落与商店都从这里取档。
 /// </summary>
 public sealed record EquipmentNumbers
@@ -66,7 +66,7 @@ public sealed class ModifierRange
 }
 
 /// <summary>
-/// 一档装备。对应原版 <c>EquipmentGradeVariant</c>：档位既改攻防，也改词条条数与孔上限。
+/// 一档装备：档位既改攻防，也改词条条数与孔上限。
 /// </summary>
 public sealed class EquipmentGradeVariant
 {

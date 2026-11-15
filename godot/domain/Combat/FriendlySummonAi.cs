@@ -6,7 +6,7 @@ using Inotia4.Domain.World;
 
 namespace Inotia4.Domain.Combat;
 
-/// <summary>召唤物行为状态（原版 <c>SummonState</c>，独立于敌人的四态）。</summary>
+/// <summary>召唤物行为状态（五个：待命、跟随、追击、攻击、返回，与敌人的四态是两套）。</summary>
 public static class FriendlySummonAiState
 {
     public const string Idle = "idle";
@@ -16,7 +16,7 @@ public static class FriendlySummonAiState
     public const string Returning = "returning";
 }
 
-/// <summary>玩家侧召唤物的两种战术分工（原版 <c>FriendlySummonRole</c>）。</summary>
+/// <summary>玩家侧召唤物的两种战术分工：地狱兵与兽。</summary>
 public static class FriendlySummonRole
 {
     public const string HellSoldier = "hell-soldier";
@@ -24,10 +24,9 @@ public static class FriendlySummonRole
 }
 
 /// <summary>
-/// 召唤物 AI 的世界端口（对应原版 <c>FriendlySummonPort</c>，扩展 <c>EnemyPort</c>）。
+/// 召唤物 AI 的世界端口（在敌人端口之上再加三件事：战术、召回、自主索敌许可）。
 ///
-/// 原版还把 <c>navigationSnapshot</c> 收窄成带 <c>start</c>／<c>terrainFree</c> 的形状；
-/// 控制器从头到尾只读 <c>bounds</c> 与 <c>canStand</c>，C# 侧沿用
+/// 控制器从头到尾只需要「可达范围」与「这一点能不能站」，C# 侧沿用
 /// <see cref="IEnemyPort.NavigationSnapshot"/> 的 <see cref="IStandability"/> 即可，不多定义字段。
 /// </summary>
 public interface IFriendlySummonPort : IEnemyPort
@@ -42,7 +41,7 @@ public interface IFriendlySummonPort : IEnemyPort
     bool AutonomousTarget(string id);
 }
 
-/// <summary>召唤物 AI 的节奏常数（原版 <c>FRIENDLY_SUMMON_AI</c>）。</summary>
+/// <summary>召唤物 AI 的节奏常数：决策间隔、跟随与拴绳距离、召回延迟等。</summary>
 public static class FriendlySummonAiConstants
 {
     public const int DecisionMs = 180;
@@ -61,7 +60,7 @@ public static class FriendlySummonAiConstants
     public const int SearchNodesPerFrame = 64;
 }
 
-/// <summary>召唤物控制器的存档快照（原版 <c>FriendlySummonState</c>）。</summary>
+/// <summary>召唤物控制器的存档快照：状态、目标、路径与几份短期目标记忆。</summary>
 public sealed class FriendlySummonState
 {
     public required string OwnerId { get; init; }
@@ -180,7 +179,8 @@ internal sealed record FriendlyReadyChoice(string TargetId, Vec2 Destination, fl
 
 /// <summary>
 /// 玩家侧召唤物只决定战术和路径，攻击周期仍由共用战斗控制器执行。
-/// 对照原版的 <c>FriendlySummonController</c>，整文件逐段搬。
+/// 这里管的是这几条规则：贴着主人跟、只在主人身边一定范围内接战、
+/// 目标丢了回主人身边、离得太远被召回；选谁打按战术分工分优先级。
 /// </summary>
 public sealed class FriendlySummonController
 {
@@ -489,7 +489,7 @@ public sealed class FriendlySummonController
         return ownerThreat ? 1 : Threatens(_id) ? 2 : lowAlly ? 3 : ownerTarget ? 4 : focus ? 5 : 6;
     }
 
-    /// <summary>原版发现口径：八像素量化距离除以 8 后与警戒单位比较，不用欧氏圆。</summary>
+    /// <summary>发现口径：八像素量化距离除以 8 后与警戒单位比较，不用欧氏圆。</summary>
     private bool InAwareness(Combatant actor, Combatant target)
     {
         Rect? bounds = _behavior.Engagement == "map-wide" ? _port.NavigationBounds() : null;
@@ -505,8 +505,8 @@ public sealed class FriendlySummonController
         foreach (var target in _port.Candidates())
         {
             var engaged = admitted.Contains(target.Id);
-            // 原版 CHAR_LookAroundEnemy：主动型角色按自身警戒范围发现敌人，不要求战斗已经发生。
-            // 展示型场景物仍由世界侧 autonomousTarget 排除。
+            // 主动型角色按自身警戒范围发现敌人，不要求战斗已经发生（<c>CHAR_LookAroundEnemy</c>）。
+            // 展示型场景物仍由世界侧的「能不能自主索敌」一道拦掉。
             var noticed = active && !engaged && _port.AutonomousTarget(target.Id) && InAwareness(actor, target);
             if ((!engaged && !noticed) || ValidTarget(actor, owner, target.Id) is null) continue;
             var committed = target.Id == tactics.OwnerTargetId || target.Id == tactics.FocusTargetId ||
@@ -1049,8 +1049,8 @@ public sealed class FriendlySummonController
     }
 
     /// <summary>
-    /// 共用战斗控制器时的包装：原版在字面量里覆盖 <c>approachTarget: () =&gt; false</c>，
-    /// 这里逐成员转发，只有接近一项恒为「这一帧走不到」。
+    /// 共用战斗控制器时的包装：除了接近一项恒为「这一帧走不到」，其余逐成员转发。
+    /// （召唤物自己算路径，不能让战斗控制器再自作主张往目标身上贴。）
     /// </summary>
     private sealed class NoAutoApproachPort(ICombatPort inner) : ICombatPort
     {

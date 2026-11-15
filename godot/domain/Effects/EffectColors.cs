@@ -3,8 +3,7 @@ using Inotia4.Domain.Content;
 namespace Inotia4.Domain.Effects;
 
 /// <summary>
-/// 一层的绘制方式：按某种混合方式直接画，还是按整条原版滤镜链读背景合成。
-/// 对应原版的 <c>LayerDraw</c>。
+/// 一层的绘制方式：按某种混合方式直接画，还是按整条滤镜链读背景合成。
 /// </summary>
 public sealed record LayerDraw(string Kind, string? Blend, string[] Operations)
 {
@@ -13,9 +12,8 @@ public sealed record LayerDraw(string Kind, string? Blend, string[] Operations)
 
 /// <summary>
 /// 特效颜色与混合的公共判断：每层该按哪种方式画、哪些运算必须读背景。
-/// 逐条照搬。
 ///
-/// 原版给一帧挂一串滤镜，滤镜按顺序作用在「背景通道」和「源通道」上，透明度是链末的最后一步。
+/// 一帧可以挂一串滤镜：运算按顺序作用在「背景通道」和「源通道」上，透明度是链末的最后一步。
 /// 这里不碰引擎，渲染器与内容校验共用同一份判断。
 /// </summary>
 public static class EffectColors
@@ -23,7 +21,7 @@ public static class EffectColors
     /// <summary>运行时支持的导出契约版本，与素材导出脚本同值。</summary>
     public const int FormatVersion = 1;
 
-    /// <summary>原版滤镜运算名，按 <c>SNASYS_ApplyFrameFilter</c> 的位序排列。</summary>
+    /// <summary>滤镜运算名，按 <c>SNASYS_ApplyFrameFilter</c> 的位序排列。</summary>
     public static readonly string[] Operations =
         ["multiply", "add", "screen", "hard-light", "color-dodge", "overlay"];
 
@@ -33,13 +31,13 @@ public static class EffectColors
     /// <summary>
     /// <c>backdrop</c> 层在没有背景合成路径时用的混合方式。
     ///
-    /// 原版这两个运算按背景截顶或按背景分支，离线折不出精确的两层编码；读背景的合成
+    /// 这两个运算的结果取决于背景：一个按背景截顶、一个按背景分支，离线折不出精确的编码；读背景的合成
     /// 还没接通，所以先按最接近的相加画，颜色偏亮的部分记为差异。
     /// </summary>
     public static string BackdropApproximation(string[] operations) =>
         operations.Contains("multiply") ? EffectBlends.Multiply : EffectBlends.Add;
 
-    /// <summary>一层的绘制方式；<c>backdrop</c> 层带上它的整条原版滤镜链。</summary>
+    /// <summary>一层的绘制方式；<c>backdrop</c> 层带上它的整条滤镜链。</summary>
     public static LayerDraw LayerDrawOf(EffectLayer layer)
     {
         if (layer.Blend != EffectBlends.Backdrop)

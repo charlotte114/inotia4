@@ -15,9 +15,9 @@ public sealed class FusionMaterial
 }
 
 /// <summary>
-/// 融合器的一条配方，对应原版 <c>RECIPEBASE</c> 的一行。
+/// 融合器的一条配方：材料、产出的物品或要改造的装备。
 ///
-/// 原版产物字段指向「装备」这个占位条目时，表示这条配方不产出新物品，而是改造
+/// 产物字段指向「装备」这个占位条目时，表示这条配方不产出新物品，而是改造
 /// 玩家选中的那件装备（混沌改数值、宝石孔多开一格）。内容里用 <see cref="Target"/>
 /// 表达这种情况，<see cref="Product"/> 留空。
 /// </summary>
@@ -25,7 +25,7 @@ public sealed class FusionRecipe
 {
     [JsonPropertyName("id")] public string Id { get; init; } = string.Empty;
 
-    /// <summary>原版配方编号（176–244）。任务「把配方放进融合器」按它指认。</summary>
+    /// <summary>配方编号（176–244）。任务「把配方放进融合器」按它指认。</summary>
     [JsonPropertyName("recipeId")] public int RecipeId { get; init; }
 
     [JsonPropertyName("menu")] public string Menu { get; init; } = string.Empty;
@@ -38,8 +38,8 @@ public sealed class FusionRecipe
     [JsonPropertyName("product")] public string? Product { get; init; }
 
     /// <summary>
-    /// 每级装备要花的金币：费用＝装备等级 × 这个数。原版的收费公式没反出来
-    /// （SO_REVERSE.md §17.8），项目已决定合成一律免费，内容里因此是 0。
+    /// 每级装备要花的金币：费用＝装备等级 × 这个数。原版的收费公式还没逆出来
+    /// （见 <c>inotia4/docs/SO_REVERSE.md</c> §17.8），项目已决定合成一律免费，内容里因此是 0。
     /// </summary>
     [JsonPropertyName("costPerLevel")] public int CostPerLevel { get; init; }
 
@@ -49,7 +49,7 @@ public sealed class FusionRecipe
     [JsonIgnore] public bool NeedsTarget => Target == FusionCatalog.EquipmentTarget;
 }
 
-/// <summary>融合器的一个菜单页（原版界面上的五个页签之一）。</summary>
+/// <summary>融合器的一个菜单页（界面上的五个页签之一）。</summary>
 public sealed class FusionMenu
 {
     [JsonPropertyName("id")] public string Id { get; init; } = string.Empty;
@@ -58,9 +58,8 @@ public sealed class FusionMenu
 }
 
 /// <summary>
-/// 融合器配方表，对应 <c>fusion.json</c>：原版 <c>RECIPEBASE</c>（配方）＋
-/// <c>MIXTUREBASE</c>（材料）两张表的内容化结果，由
-/// <c>inotia4/tools/export_fusion_recipes.py</c> 生成，共 69 条、五个菜单。
+/// 融合器配方表，对应 <c>fusion.json</c>：由 <c>inotia4/tools/export_fusion_recipes.py</c>
+/// 从原包的配方表与材料表导出，共 69 条、五个菜单。
 /// 逆向依据见 <c>inotia4/docs/SO_REVERSE.md</c> §17。
 /// </summary>
 public sealed class FusionCatalog
@@ -93,7 +92,7 @@ public sealed class FusionCatalog
         return _byId.GetValueOrDefault(id);
     }
 
-    /// <summary>某个菜单页下的配方，保持内容里的次序（原版就是按表序显示）。</summary>
+    /// <summary>某个菜单页下的配方，保持内容里的次序（界面按这个次序显示）。</summary>
     public IReadOnlyList<FusionRecipe> OfMenu(string menu) =>
         Recipes.Where(recipe => recipe.Menu == menu).ToList();
 

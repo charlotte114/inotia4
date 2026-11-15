@@ -6,7 +6,6 @@ namespace Inotia4.Domain.Combat;
 
 /// <summary>
 /// 技能动作上的纯函数：动画名、目标需求、逐帧事件、连续施放序列与事件收集。
-/// 逐条对应原版。
 ///
 /// 这里的顺序都是规则的一部分：特效名去重但不排序（资源清单按首次出现次序生成），
 /// 同一帧的事件按内容里列出的先后执行。
@@ -184,7 +183,7 @@ public static class SkillActionRules
     }
 
     /// <summary>
-    /// 这一逻辑帧要执行的事件，按原版顺序排列。
+    /// 这一逻辑帧要执行的事件，按内容里的先后排列。
     ///
     /// 事件按帧号去重由战斗控制器负责：它从上一个已执行帧往后逐帧补发，
     /// 同一帧只通知一次，所以动画回调跳帧也不会把事件放两遍。
@@ -212,7 +211,7 @@ public static class SkillActionRules
         return filtered;
     }
 
-    /// <summary>把原版发射后的帧号归零展开为连续序列；最后一次归零后完整播放收尾。</summary>
+    /// <summary>把发射后的帧号归零展开为连续序列；最后一次归零后完整播放收尾。</summary>
     public static int[] SkillSequence(SkillAction action, int level, int clipFrames)
     {
         var repeat = action.Repeat;
@@ -230,7 +229,7 @@ public static class SkillActionRules
         public int? StoppedAtFrame { get; set; }
     }
 
-    /// <summary>目标倒下时在整击边界记下停止帧（原版 <c>settleSkillRepeat</c>）。</summary>
+    /// <summary>目标倒下时在整击边界记下停止帧。</summary>
     public static void SettleSkillRepeat(SkillAction action, int frame, int level, bool targetAlive,
         SkillRepeatState state)
     {
@@ -314,7 +313,6 @@ public static class SkillActionRules
 
     /// <summary>
     /// 一份增益（连同它能创建的每一个子增益）引用到的全部特效名。
-    /// 对应原版的 <c>buffEffectNames</c>。
     /// </summary>
     public static List<string> BuffEffectNames(BattleBuffEffect effect)
     {
@@ -335,12 +333,12 @@ public static class SkillActionRules
 }
 
 /// <summary>
-/// 构建期把技能动作编译成运行时 IR，对应原版。
+/// 构建期把技能动作预编译成运行时结构。
 ///
 /// 不改变 events／combatUnits／transition 的结构，只把运行时每次都要算的东西预先写进
 /// 派生字段；源 JSON 没有这些字段时，<see cref="SkillActionRules"/> 仍走原计算。
 ///
-/// 原版在构建期产出一份新对象；这里目录只建一次，所以就地写入那几个派生字段
+/// 内容目录只建一次，所以就地写入那几个派生字段
 /// （重复调用是幂等的，值不会变）。
 /// </summary>
 public static class SkillActionCompiler

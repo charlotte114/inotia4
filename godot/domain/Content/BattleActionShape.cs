@@ -10,25 +10,24 @@ namespace Inotia4.Domain.Content;
 
 /// <summary>
 /// 战斗动作的形状校验：技能动作（事件表与结算单元）、增益效果、状态规则、各类反应。
-/// 逐条对照原版的 <c>skillAction</c>／
-/// <c>combatUnit</c>／<c>skillEvent</c>／<c>buffEffect</c>／<c>buffReaction</c>／
-/// <c>skillReaction</c>／<c>stateRules</c> 这几张表。
+/// 逐项覆盖 <c>battle.json</c> 里的那几类结构：技能动作、结算单元、技能事件、增益效果、
+/// 增益反应、技能反应、状态规则。
 ///
 /// 这几张表是内容里最容易写错、又最难从表现反查的部分：<c>tickMs</c> 与
 /// <c>simulationFrames</c> 对不上，增益就早一拍或晚一拍；<c>ranks</c> 少一级，高等级技能
 /// 静默没效果；<c>stateDurationProfiles</c> 少了 <c>simulationFrames</c>，状态寿命根本没人算。
-/// 这些原版在构建期就有断言，这里补上同一道闸。
+/// 这些错都要在加载时就拦住，别等打起来才发现数字不对。
 /// </summary>
 internal static class BattleActionShape
 {
-    /// <summary>五项基础属性（原版 <c>PRIMARY_STATS</c>）：结算公式里的权重表按它写。</summary>
+    /// <summary>五项基础属性：结算公式里的属性权重表按它写，键名与内容一致。</summary>
     private static readonly string[] PrimaryStats =
         ["strength", "dexterity", "vitality", "intelligence", "mentality"];
 
-    /// <summary>伤害来源（原版 <c>combatUnit</c> 的 <c>source</c> 联合）。</summary>
+    /// <summary>伤害来源：结算单元按它决定伤害从哪一项属性折算。</summary>
     private static readonly string[] DamageSources = ["physicalAttack", "magicAttack", "maxHealth", "bestNormalDamage", "none"];
 
-    /// <summary>施法目标（原版 <c>target</c> 联合）。</summary>
+    /// <summary>施法目标：这一项作用在谁身上。</summary>
     private static readonly string[] TargetKinds =
     [
         "self", "current", "area", "target-area", "ally", "ally-heal", "party", "party-ally", "enemy", "none",
@@ -59,7 +58,7 @@ internal static class BattleActionShape
 
     private static void BuffReactionRef(ShapeValue value, string path) => BuffReaction(value, path);
 
-    /// <summary>数值运算（原版 <c>combatOperation</c>）：攻击、防御、恢复全走这一套。</summary>
+    /// <summary>数值运算：攻击、防御、恢复全走这一套。</summary>
     internal static readonly ShapeCheck CombatOperation = BuildCombatOperation();
 
     /// <summary>贴图特效的一处出现位置。</summary>
@@ -105,7 +104,7 @@ internal static class BattleActionShape
     /// <summary>状态的一段帧龄表：只记最后一个活跃帧。</summary>
     private static readonly ShapeCheck StateFrameDuration = Object(Fields(("lastActiveFrame", Integer)));
 
-    /// <summary>状态持续期的四种缩短方案（原版 <c>stateDurationProfile</c>）。</summary>
+    /// <summary>状态持续期的四种缩短方案：正常、被目标缩短、被增益缩短、两者都缩短。</summary>
     private static readonly ShapeCheck StateDurationProfile = Object(Fields(
         ("normal", StateFrameDuration),
         ("targetShortened", Optional(StateFrameDuration)),
@@ -321,7 +320,7 @@ internal static class BattleActionShape
     }
 
     /// <summary>
-    /// 帧计时的一致性：原版 <c>buffEffect</c> 在字段之后再查这几条——有逐段属性斜坡、
+    /// 帧计时的一致性：字段通过之后再查这几条——有逐段属性斜坡、
     /// 按主人比例放大的寿命或独立状态帧龄时，必须声明 <c>simulationFrames</c>；
     /// 声明了就必须与 <c>durationMs</c>／<c>tickMs</c> 对得上。
     /// 写错不会崩，只会「增益早一拍结束」这种查不出来源的现象。

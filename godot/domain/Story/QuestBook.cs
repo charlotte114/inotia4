@@ -6,9 +6,9 @@ using System.Text.Json;
 namespace Inotia4.Domain.Story;
 
 /// <summary>
-/// 一条任务的进度。对应原版 <c>QuestProgress</c>：状态、周期、完成过的周期数、每个目标的计数。
+/// 一条任务的进度：状态、周期、完成过的周期数、每个目标的计数。
 ///
-/// 条目一旦建成就不可变（原版用 <c>Object.freeze</c>，这里靠 <c>init</c> 写只读）：
+/// 条目一旦建成就不可变（靠 <c>init</c> 写只读）：
 /// 改状态一律换一个新对象，所以未改动的条目可以在计划之间、在预演沙盒与真实任务簿之间
 /// 按引用共享，不必克隆。
 /// </summary>
@@ -30,7 +30,7 @@ public sealed record QuestProgress
     public int GoalCount(string goalId) => Goals.TryGetValue(goalId, out var value) ? value : 0;
 }
 
-/// <summary>任务簿的可序列化快照（原版 <c>QuestBookState</c>，版本 5）。</summary>
+/// <summary>任务簿的可序列化快照（版本 5）。</summary>
 public sealed class QuestBookState
 {
     public const int CurrentVersion = 5;
@@ -115,7 +115,7 @@ public enum QuestCommandKind
     Refresh,
 }
 
-/// <summary>一条任务指令。对应原版 <c>QuestCommand</c> 联合类型。</summary>
+/// <summary>一条任务指令。</summary>
 public sealed class QuestCommand
 {
     public required QuestCommandKind Kind { get; init; }
@@ -175,7 +175,7 @@ public sealed record RewardItem(string Item, int Quantity);
 public sealed record QuestSettlement(string Quest, int Cycle, RewardReceipt Reward);
 
 /// <summary>
-/// 一份预演结果。原版注释：<c>plan</c> 不改背包，由调用方同步提交整批。
+/// 一份预演结果：计划本身不改背包，由调用方同步提交整批。
 /// 物品增减与奖励都在计划里算好，提交时按 <see cref="ItemGrants"/> / <see cref="ItemRemovals"/> 落地。
 /// </summary>
 public sealed class QuestPlan
@@ -209,11 +209,11 @@ public sealed class QuestPlan
 }
 
 /// <summary>
-/// 任务簿，逐条照搬原版。
+/// 任务簿。
 ///
 /// 它只管任务本身：状态机、目标计数、运行池、事实序号、周期。物品增减、经验与金币在
-/// <see cref="QuestPlan"/> 里算好但**不落地**，由调用方按计划同步执行；这就是原版
-/// 「计划不碰背包、整批一次提交」的写法。
+/// <see cref="QuestPlan"/> 里算好但**不落地**，由调用方按计划同步执行——计划不碰背包，
+/// 整批一次提交。
 /// </summary>
 public sealed class QuestBook
 {
@@ -287,7 +287,7 @@ public sealed class QuestBook
 
     public IReadOnlyList<KeyValuePair<string, int>> FactSequenceEntries() => [.. _factSequences];
 
-    /// <summary>没记录过的任务按「锁定」处理，与原版 <c>status()</c> 一致。</summary>
+    /// <summary>没记录过的任务按「锁定」处理。</summary>
     public QuestStatus Status(string id) => _states.TryGetValue(id, out var state) ? state.Status : QuestStatus.Locked;
 
     public bool Pinned(string id) => _debugPins.Contains(id);
@@ -455,7 +455,7 @@ public sealed class QuestBook
                         {
                             if (goals.GetValueOrDefault(goal.Id) >= goal.Quantity) continue;
 
-                            // 装备判定捷径：身上带着就算这条满足，并停止后续检查（原版同样 break）。
+                            // 装备判定捷径：身上带着就算这条满足，并停止后续检查。
                             if (goal.Kind == "item" && quest.ItemCompletion == "equipped-item-shortcut" &&
                                 (context.EquippedItemCount?.Invoke(goal.Target) ?? 0) > 0)
                                 break;
@@ -597,7 +597,7 @@ public sealed class QuestBook
 
                 case QuestCommandKind.ResetSideQuests:
                 {
-                    // 原版按运行池清支线；移除后重看当前槽，处理搬来的尾项。
+                    // 按运行池清支线；移除后重看当前槽，处理搬来的尾项。
                     for (var index = 0; index < runningIds.Count;)
                     {
                         var id = runningIds[index];
@@ -657,8 +657,8 @@ public sealed class QuestBook
 
             switch (command.Kind)
             {
-                // 原版写的是绝对状态，只跳过「已经就是目标状态」，不拒绝回头路：
-                // 已交付的任务被重新接取时，原版照常清空计数、重新进运行池并再发接取物品。
+                // 接取写的是绝对状态，只跳过「已经就是目标状态」，不拒绝回头路：
+                // 已交付的任务被重新接取时，照常清空计数、重新进运行池并再发接取物品。
                 case QuestCommandKind.Accept:
                 {
                     var quest = currentQuest;
@@ -686,7 +686,7 @@ public sealed class QuestBook
 
                     foreach (var item in quest.OnAcceptItems) Grant(item.Item, item.Quantity);
 
-                    // 原版新建运行池条目后立即调用 IsComplete；对话任务直接满足。
+                    // 新建运行池条目后立即判一次是否已达成；对话任务直接满足。
                     if (quest.Completion == "talk") Write(quest.Id, status: QuestStatus.Ready);
                     break;
                 }
@@ -704,7 +704,7 @@ public sealed class QuestBook
                     if (state.Status == QuestStatus.Ready) break;
                     if (quest.Completion == "all") throw new InvalidOperationException("常规任务通过目标进度达成");
 
-                    // 原版状态 2 分支只在任务不在运行池时新建一条计数记录，已有的计数保持不变。
+                    // 任务不在运行池时新建一条计数记录；已有的计数保持不变。
                     var started = state.Status is not (QuestStatus.Active or QuestStatus.Ready);
                     var goals = started ? InitialProgress(quest).Goals : state.Goals;
                     if (started && !runningIds.Contains(quest.Id)) runningIds.Add(quest.Id);
@@ -987,7 +987,7 @@ public sealed class QuestBook
 }
 
 /// <summary>
-/// 任务条件上下文，对应原版 <c>QuestContext</c>：世界状态 + 背包物品数 + 职业。
+/// 任务条件上下文：世界状态 + 背包物品数 + 职业。
 /// 全部用委托注入，任务簿在预演时会把「任务状态」这一项换成本地视图。
 /// </summary>
 public sealed class QuestContext : IStoryConditionContext

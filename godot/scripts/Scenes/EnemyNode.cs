@@ -11,7 +11,7 @@ namespace Inotia4.Scenes;
 /// 一个可战斗的敌人：在普通人物之上加了生命值。数值来自 battle.json，
 /// 命中结算交给领域层的 <see cref="HitResolver"/>。
 ///
-/// 原版不给敌人画头顶血条：要看的血在屏幕正中的目标窗里（见 <c>StatusHud</c> 的 target）。
+/// 原版不给敌人画头顶血条：要看的血在屏幕正中的目标窗里（见 <see cref="Inotia4.Ui.StatusHud"/> 的目标区）。
 /// </summary>
 public partial class EnemyNode : ActorNode
 {
@@ -34,8 +34,8 @@ public partial class EnemyNode : ActorNode
     }
 
     /// <summary>
-    /// 把召唤物按主人等级派生的属性盖到战斗数值上（原版 <c>CHAR_GetAttrFromSummonMonster</c>
-    /// 的落点）：未列出的项沿用召唤物自己的数据。
+    /// 把召唤物按主人等级派生的属性盖到战斗数值上（<c>CHAR_GetAttrFromSummonMonster</c> 的落点）：
+    /// 未列出的项沿用召唤物自己的数据。
     /// </summary>
     public void ApplySummonStats(SummonStats stats)
     {
@@ -66,7 +66,7 @@ public partial class EnemyNode : ActorNode
     }
 
     /// <summary>
-    /// 这只召唤物当初按主人等级派生出的那组属性（原版 <c>summonOwnerStats</c> 的结果）。
+    /// 这只召唤物当初按主人等级派生出的那组属性。
     /// 读档重建时原样盖回去：主人的等级与装备此刻可能已经变了，重算出来的数值就不对了。
     /// </summary>
     public SummonStats? SummonAttributes { get; private set; }
@@ -87,25 +87,23 @@ public partial class EnemyNode : ActorNode
     public ResolvedBasicAttack? Attack { get; private set; }
 
     /// <summary>
-    /// 出手控制器（原版 <c>EnemyController</c> 里的 <c>combat</c>）。
-    /// 接近与出手节奏都在域层，场景只提供移动、播放与命中结算。
+    /// 出手控制器：管接近与出手节奏，具体节奏在域层，场景只提供移动、播放与命中结算。
     /// 玩家侧召唤物用 <see cref="SummonAi"/>，普通敌人用 <see cref="Ai"/>；两者的战斗控制器共用一个属性出口。
     /// </summary>
     public CombatController? Combat => Ai?.CombatController ?? SummonAi?.CombatController;
 
     /// <summary>
-    /// 行为控制器（原版 <c>EnemyController</c>）：选敌、仇恨、巡逻、回家与跨帧寻路都在域层，
+    /// 行为控制器：选敌、仇恨、巡逻、回家与跨帧寻路都在域层，
     /// 场景只负责「把路径变成位移」和「把命中变成伤害」。
     /// </summary>
     public EnemyController? Ai { get; private set; }
 
     /// <summary>
-    /// 玩家侧召唤物的受命 AI（原版 <c>controller: FriendlySummonController</c>——
-    /// 原版两种控制器共用一个 <c>controller</c> 字段，C# 侧类型不同，分两个属性存放）。
+    /// 玩家侧召唤物的受命 AI（两种控制器的类型不同，所以分两个属性存放）。
     /// </summary>
     public FriendlySummonController? SummonAi { get; private set; }
 
-    /// <summary>出生点（原版 <c>port.home()</c>）：追丢之后要回到这里。</summary>
+    /// <summary>出生点：追丢之后要回到这里。</summary>
     public Vec2 Home { get; set; }
 
     /// <summary>接上行为控制器；普攻为空时这只怪永远不出手（景物怪就是这种）。</summary>
@@ -115,7 +113,7 @@ public partial class EnemyNode : ActorNode
         Ai = new EnemyController(CombatId, behavior, attack, port, skills: EnemyInfo.Skills);
     }
 
-    /// <summary>接上玩家侧召唤物的受命 AI（原版 <c>new FriendlySummonController(...)</c>）。</summary>
+    /// <summary>接上玩家侧召唤物的受命 AI。</summary>
     public void AttachSummonAi(EnemyBehavior behavior, ResolvedBasicAttack? attack, IFriendlySummonPort port,
         string ownerId, string role)
     {
@@ -133,14 +131,14 @@ public partial class EnemyNode : ActorNode
         _moveTarget = null;
     }
 
-    /// <summary>直接朝一点走（原版 <c>movement.toward</c>）。</summary>
+    /// <summary>直接朝一点走。</summary>
     public void MoveToward(Vec2 target)
     {
         _moveTarget = target;
         _waypoints = null;
     }
 
-    /// <summary>停下（原版 <c>movement.stop</c>）：清掉当前的移动意图。</summary>
+    /// <summary>停下：清掉当前的移动意图。</summary>
     public void HaltMotion()
     {
         _moveTarget = null;
@@ -151,7 +149,7 @@ public partial class EnemyNode : ActorNode
     public Vec2? NextMotionTarget() => _waypoints is not null ? _waypoints() : _moveTarget;
 
     /// <summary>
-    /// 物理步更新动画。原版对 <c>canTurn: false</c> 的敌人（炮台一类）不改朝向，
+    /// 物理步更新动画。不能转向的敌人（炮台一类）不改朝向，
     /// 所以这里走完之后把朝向还原成走之前的那一面。
     /// </summary>
     public void StepMotion(Vec2 axis, bool moving, bool canTurn)
@@ -166,7 +164,7 @@ public partial class EnemyNode : ActorNode
         if (moving && Definition.HasClip(wanted) && Visual.Animation != wanted) Visual.Play(wanted);
     }
 
-    /// <summary>按会话里记的当前血量恢复（原版名册 <c>restoreEnemy</c> 带血量回来）。</summary>
+    /// <summary>按会话里记的当前血量恢复。</summary>
     public void RestoreHealth(int health)
     {
         Health = Math.Clamp(health, 0, Fighter.MaxHealth);
@@ -180,7 +178,7 @@ public partial class EnemyNode : ActorNode
 
         var applied = Math.Min(damage, Health);
         Health -= applied;
-        // 受击闪白由颜色矩阵那一套负责（原版 <c>statusColors.flash</c>），这里不再另做闪红。
+        // 受击闪白由颜色矩阵那一套负责，这里不再另做闪红。
         return applied;
     }
 }

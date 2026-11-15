@@ -13,13 +13,13 @@ public sealed class MapDefinition
     [JsonPropertyName("name")] public string Name { get; set; } = string.Empty;
 
     /// <summary>
-    /// 本图的掉落结算等级：敌人与宝箱的章节带按它找（原版 <c>map.lootLevel</c>）；
+    /// 本图的掉落结算等级：敌人与宝箱的章节带按它找；
     /// 0 表示没有有效等级，结算回退到敌人/玩家自己的等级。
     /// </summary>
     [JsonPropertyName("lootLevel")] public int LootLevel { get; set; }
 
     /// <summary>
-    /// 宝箱专用等级（原版 <c>map.chestLevel</c>）：没写时按 <see cref="LootLevel"/> 取值，
+    /// 宝箱专用等级：没写时按 <see cref="LootLevel"/> 取值，
     /// 再没有就按 1 级结算。
     /// </summary>
     [JsonPropertyName("chestLevel")] public int? ChestLevel { get; set; }
@@ -38,7 +38,7 @@ public sealed class MapDefinition
     [JsonPropertyName("blocked")] public bool[] Blocked { get; set; } = Array.Empty<bool>();
 
     /// <summary>
-    /// 水格的行优先索引（原版 <c>WorldMap.water</c>，这里是稀疏表）。
+    /// 水格的行优先索引（这里是稀疏表）。
     /// 站在水格上移速减半，涉水豁免的飞行单位不受影响（见 <see cref="World.CollisionGrid.IsWater"/>）。
     /// </summary>
     [JsonPropertyName("water")] public int[]? Water { get; set; }
@@ -56,23 +56,23 @@ public sealed class MapDefinition
     [JsonPropertyName("exits")] public MapExit[] Exits { get; set; } = Array.Empty<MapExit>();
 
     /// <summary>
-    /// 地图自带的敌人刷怪点（原版 <c>map.enemySpawns</c>）。全库 248 张图共 2553 个点，
+    /// 地图自带的敌人刷怪点。全库 248 张图共 2553 个点，
     /// 其中 271 个写了 <see cref="EnemySpawn.TierLevel"/>（同一张图按主角等级分档）。
     /// </summary>
     [JsonPropertyName("enemySpawns")] public EnemySpawn[] EnemySpawns { get; set; } = Array.Empty<EnemySpawn>();
 
     /// <summary>
-    /// 本图可破坏物替换出来的怪物类别（原版 <c>map.breakableSpawn</c>）：
+    /// 本图可破坏物替换出来的怪物类别：
     /// <c>bush</c>（树丛换出的怪）／<c>jar</c>（罐子换出的怪），没写就是 <c>box</c>。
     /// </summary>
     [JsonPropertyName("breakableSpawn")] public string? BreakableSpawn { get; set; }
 
-    /// <summary>任务物品的地面生成点（原版 <c>map.questItemSpawns</c>）：任务进行中才落地，捡走后按帧数重刷。</summary>
+    /// <summary>任务物品的地面生成点：任务进行中才落地，捡走后按帧数重刷。</summary>
     [JsonPropertyName("questItemSpawns")] public QuestItemSpawn[] QuestItemSpawns { get; set; } = Array.Empty<QuestItemSpawn>();
 }
 
 /// <summary>
-/// 一个任务物品生成点（原版的 <c>QuestItemSpawn</c>）。
+/// 一个任务物品生成点。
 /// <see cref="RespawnFrames"/> 为 0 表示一次性：捡走就不再出现。
 /// </summary>
 public sealed class QuestItemSpawn
@@ -93,7 +93,7 @@ public sealed class QuestItemSpawn
 }
 
 /// <summary>
-/// 一个刷怪点（原版的 <c>EnemySpawn</c>）。<see cref="Id"/> 是稳定身份，
+/// 一个刷怪点。<see cref="Id"/> 是稳定身份，
 /// 名册、存档里的血魔与死亡计时都按它记。
 /// </summary>
 public sealed class EnemySpawn
@@ -113,7 +113,7 @@ public sealed class EnemySpawn
     [JsonPropertyName("breakableEligible")] public bool BreakableEligible { get; set; }
 
     /// <summary>
-    /// 只可能是 <c>false</c>：击败后不再刷新（原版把它写进 <c>deadUntil:'permanent'</c>）。
+    /// 只可能是 <c>false</c>：击败后不再刷新（写 <c>false</c> 就是永久死亡）。
     /// 省略表示按常规间隔刷新。
     /// </summary>
     [JsonPropertyName("respawn")] public bool? Respawn { get; set; }
@@ -125,7 +125,7 @@ public sealed class EnemySpawn
 /// </summary>
 public sealed class MapFeature
 {
-    /// <summary>景物素材的键，去 <c>world.json</c> 的 props 里查文件路径。</summary>
+    /// <summary>景物素材的键，去 <c>world.json</c> 的 props 那一段里查文件路径。</summary>
     [JsonPropertyName("texture")] public string Texture { get; set; } = string.Empty;
 
     [JsonPropertyName("x")] public float X { get; set; }
@@ -149,7 +149,7 @@ public sealed class MapEntity
 {
     [JsonPropertyName("id")] public string Id { get; set; } = string.Empty;
 
-    /// <summary>对应 <c>world.json</c> actors 里的键。</summary>
+    /// <summary>对应 <c>world.json</c> 里 actors 那一段的键。</summary>
     [JsonPropertyName("actor")] public string Actor { get; set; } = string.Empty;
 
     [JsonPropertyName("x")] public float X { get; set; }
@@ -162,7 +162,7 @@ public sealed class MapEntity
 
     /// <summary>
     /// 出现判定：每次进图掷原生 1..99，不超过 <see cref="EntityAppearRule.AtMost"/> 才生成。
-    /// 见 <see cref="World.ChestPlacement.RollPlacement"/>（原版 <c>MAP_AddNPCItemLocation</c>）。
+    /// 见 <see cref="World.ChestPlacement.RollPlacement"/>（原版 <c>MAP_AddNPCItemLocation</c> 的类型 4）。
     /// </summary>
     [JsonPropertyName("appear")] public EntityAppearRule? Appear { get; set; }
 
@@ -170,12 +170,12 @@ public sealed class MapEntity
     [JsonPropertyName("downgrade")] public EntityDowngradeRule? Downgrade { get; set; }
 
     /// <summary>
-    /// 这个对象是谁放下的（原版 <c>authority</c>）：<c>registered</c>／<c>npc</c>／<c>story</c>／<c>static</c>。
+    /// 这个对象是谁放下的：<c>registered</c>／<c>npc</c>／<c>story</c>／<c>static</c>。
     /// 内容里几乎不写，读取时按 id 前缀解码（见 <see cref="Story.PlacementAuthority"/>）。
     /// </summary>
     [JsonPropertyName("authority")] public string? Authority { get; set; }
 
-    /// <summary>剧情给这个物件的提示文字（原版 <c>hint</c>）；没写就是没有。</summary>
+    /// <summary>剧情给这个物件的提示文字；没写就是没有。</summary>
     [JsonPropertyName("hint")] public string? Hint { get; set; }
 
     /// <summary>
@@ -193,7 +193,7 @@ public sealed class MapEntity
 
     /// <summary>
     /// 泉水：进图时按主角等级把 <see cref="Actor"/> 换成掷出来的那一档
-    /// （原版 <c>generateMapEntities</c> 的 <c>entity.spring</c> 分支）。
+    /// （掷法与出现判定同一套）。
     /// </summary>
     [JsonPropertyName("spring")] public bool Spring { get; set; }
 
@@ -235,7 +235,7 @@ public sealed class EntityDowngradeRule
 public sealed class MapExit
 {
     /// <summary>
-    /// 出口的稳定身份（原版 <c>exit.id</c>，可以没有）。剧情用 <c>exit</c> 命令按它开关出口；
+    /// 出口的稳定身份（可以没有）。剧情用 <c>exit</c> 命令按它开关出口；
     /// 没写时按目标与格子位置合成（见 <see cref="Story.StoryWorldState.StoryExitId"/>）。
     /// </summary>
     [JsonPropertyName("id")] public string? Id { get; set; }

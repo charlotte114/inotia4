@@ -1,13 +1,13 @@
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 一个队伍槽（原版 <c>PartyBuffSlot</c>）。<c>Active</c>：仍参与战斗，
+/// 一个队伍槽。<c>Active</c>：仍参与战斗，
 /// 同一动作链内等待死亡结算的成员仍算 active；<c>HasDisplay</c>：有显示形态。
 /// </summary>
 public sealed record PartyBuffSlot(Combatant Actor, bool Active, bool HasDisplay);
 
 /// <summary>
-/// 队伍增益的选人（原版与）。
+/// 队伍增益的选人：只看上阵的三个槽，跳过空槽、已倒下（无显示）、敌方与超出射程的。
 /// </summary>
 public static class PartyBuffTargets
 {

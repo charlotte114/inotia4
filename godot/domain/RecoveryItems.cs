@@ -7,7 +7,7 @@ using Inotia4.Domain.Combat;
 namespace Inotia4.Domain;
 
 /// <summary>
-/// 能被恢复药影响的一名队员（原版 <c>RecoveryMember</c>：读四个数值、写两个）。
+/// 能被恢复药影响的一名队员：读四个数值（当前与上限的生命、魔力）、写两个。
 /// 场景用它包住 <see cref="BattleCharacter"/>，规则层不认角色卡类型。
 /// </summary>
 public interface IRecoveryMember
@@ -28,7 +28,7 @@ public interface IRecoveryMember
 }
 
 /// <summary>
-/// 用药时能压住或加成这次回复的现场条件（原版 <c>RecoveryModifiers</c>）。
+/// 用药时能压住或加成这次回复的现场条件：睡眠、药水中毒、虚弱、佣兵团加成与冷却缩减。
 /// </summary>
 public readonly record struct RecoveryModifiers(
     bool Sleeping = false,
@@ -38,8 +38,8 @@ public readonly record struct RecoveryModifiers(
     int CooldownReductionMs = 0);
 
 /// <summary>
-/// 一次用药的结论。原版是「<c>{used:false,reason}</c> 或 <c>{used:true,amount,healed,effects}</c>」的联合，
-/// 这里合成一个记录：<see cref="Used"/> 为假时只有 <see cref="Reason"/> 有意义。
+/// 一次用药的结论：用掉没有、没用的理由、生效的回复量、真正回了血的队员、要播恢复效果的队员。
+/// <see cref="Used"/> 为假时只有 <see cref="Reason"/> 有意义。
 /// </summary>
 public sealed record RecoveryResult(
     bool Used, string? Reason, int Amount, IReadOnlyList<string> Healed, IReadOnlyList<string> Effects)
@@ -48,24 +48,24 @@ public sealed record RecoveryResult(
 }
 
 /// <summary>
-/// 持续回复的剩余时间与每脉冲加成（原版 <c>RegenerationState</c>）。
+/// 持续回复的剩余时间与每脉冲加成。
 /// 数值来自物品自身的用时数据，加在既有的资源回复脉冲上。
 /// </summary>
 public sealed record RegenerationState(long RemainingMs, int HealthRecoveryPerPulse, int ManaRecoveryPerPulse);
 
-/// <summary>存档快照，对应原版 <c>RecoveryItemsState</c>。</summary>
+/// <summary>存档快照：已累计的时长、下一次可用的刻、冷却总长与持续回复状态。</summary>
 public sealed record RecoveryItemsState(
     long ElapsedMs, long NextTick, long DurationMs, RegenerationState? Regeneration);
 
 /// <summary>
-/// 恢复药与全队共用的一个时钟。对应原版：
-/// 冷却按逻辑帧计（原版 <c>LOGIC_FRAME_MS</c> 60 毫秒），持续回复按毫秒倒计时。
+/// 恢复药与全队共用的一个时钟：
+/// 冷却按逻辑帧计（一帧 60 毫秒），持续回复按毫秒倒计时。
 /// </summary>
 public sealed class RecoveryItems
 {
     private const long LogicFrameMs = CombatClock.LogicFrameMs;
 
-    /// <summary>原版用 <c>1 - Number.EPSILON</c> 夹随机数；C# 的 <c>double.Epsilon</c> 是次正规数，含义不同。</summary>
+    /// <summary>夹随机数用的「1 减一个极小的正数」；C# 的 <c>double.Epsilon</c> 是次正规数，含义与它不同，不能直接用。</summary>
     private const double OneMinusEpsilon = 1 - 2.220446049250313080847e-16;
 
     private long _elapsedMs;
@@ -87,7 +87,7 @@ public sealed class RecoveryItems
         _regeneration = state.Regeneration;
     }
 
-    /// <summary>只有真正在玩的时间会推进它（原版由 <c>session.advanceGameTime</c> 调）。</summary>
+    /// <summary>只有真正在玩的时间会推进它（暂停、读档都不算）。</summary>
     public void Advance(long deltaMs)
     {
         if (deltaMs <= 0) return;
@@ -98,12 +98,12 @@ public sealed class RecoveryItems
 
     private long Tick => _elapsedMs / LogicFrameMs;
 
-    /// <summary>快捷栏要显示的冷却（原版 <c>recovery.cooldown</c>）。</summary>
+    /// <summary>快捷栏要显示的冷却：剩余毫秒、总长、是否还在冷却。</summary>
     public (long RemainingMs, long DurationMs, bool Cooling) Cooldown() =>
         (Math.Max(0, (_nextTick - Tick) * LogicFrameMs), _durationMs, Tick <= _nextTick);
 
     /// <summary>
-    /// 用一件恢复类物品（原版 <c>RecoveryItems.use</c>）。
+    /// 用一件恢复类物品。
     /// <paramref name="random"/> 只在区间式回复里抽一次，全队共用同一个数值。
     /// </summary>
     public RecoveryResult Use(

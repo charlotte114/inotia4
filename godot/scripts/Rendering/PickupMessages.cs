@@ -11,10 +11,10 @@ namespace Inotia4.Rendering;
 /// <summary>
 /// 拾取飘字：每次拾取在收集者头顶飘一行——物品名按稀有度着色，金币拆金／银／铜三档带图标。
 /// 行与行错开 120ms、跟随收集者走、原地停 1.44s 后上飘 0.96s 再移除。
-/// 对应原版；节奏与几何规则在 <see cref="PickupMessageRules"/>。
+/// 节奏与几何规则在 <see cref="PickupMessageRules"/>。
 ///
 /// 挂在世界根节点下（跟地面掉落同一层）：坐标是世界像素，随镜头缩放；
-/// 文字本体再按 1/镜头缩放 收缩，屏上观感与原版 20px 字一致。
+/// 文字本体再按 1/镜头缩放 收缩，屏上观感与既定的 20px 字一致。
 /// </summary>
 public partial class PickupMessages : Node2D
 {
@@ -66,7 +66,7 @@ public partial class PickupMessages : Node2D
     }
 
     /// <summary>
-    /// 入队一批拾取（原版 <c>enqueue</c>）：等待 + 在演超过上限就丢弃多余的；
+    /// 入队一批拾取：等待 + 在演超过上限就丢弃多余的；
     /// 只对「纯金币或非拾取型物品」调用（拾取型如魔力宝石走各自的结算，不飘字）。
     /// </summary>
     public void Enqueue(IReadOnlyList<Drops.DropReward> rewards, string recipientId)
@@ -84,7 +84,7 @@ public partial class PickupMessages : Node2D
     /// <summary>等待条数（自检用）。</summary>
     public int PendingCount => _pending.Count;
 
-    /// <summary>演出／读档等接管期间冻结：计时停走、画面藏起（原版 <c>setPaused</c>）。</summary>
+    /// <summary>演出／读档等接管期间冻结：计时停走、画面藏起。</summary>
     public void SetPaused(bool paused)
     {
         if (_paused == paused) return;
@@ -92,7 +92,7 @@ public partial class PickupMessages : Node2D
         foreach (var entry in _active) entry.Root.Visible = !paused;
     }
 
-    /// <summary>换图清空（原版随场景销毁）。</summary>
+    /// <summary>换图清空：等待与在演一并丢弃。</summary>
     public void Clear()
     {
         _pending.Clear();
@@ -129,7 +129,7 @@ public partial class PickupMessages : Node2D
             }
             if (_anchor(entry.RecipientId) is not { } anchor)
             {
-                // 人没了（换图）随原版把这条收掉。
+                // 人没了（换图）就把这条收掉。
                 entry.Root.QueueFree();
                 _active.RemoveAt(i);
                 continue;
@@ -163,7 +163,7 @@ public partial class PickupMessages : Node2D
         _active.Add(new Active { Root = root, RecipientId = recipientId, Row = PickupMessageRules.RowFor(occupied) });
     }
 
-    /// <summary>金币拆三档：数字白色，右边跟一 枚面额图标，档与档之间留 36px（原版同款排布）。</summary>
+    /// <summary>金币拆三档：数字白色，右边跟一枚面额图标，档与档之间留 36px。</summary>
     private void LayoutMoney(Node2D body, int amount)
     {
         var parts = MoneyDisplay.SplitMoney(amount);

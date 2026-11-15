@@ -1,9 +1,9 @@
 namespace Inotia4.Domain.Combat;
 
 /// <summary>
-/// 读档时的战斗快照校验与静止化（原版的 <c>prepareCombatRestore</c>）。
+/// 读档时的战斗快照校验与静止化。
 ///
-/// 原版在读档铺回世界之前做两件事，缺一件都会出问题：
+/// 读档铺回世界之前要做两件事，缺一件都会出问题：
 /// <list type="number">
 /// <item>校验结构。脏档、内容改版后的旧档、手改过的存档都会在这里被拒，
 /// 而不是等到深处某个下标越界、或者 AI 追一个不存在的目标时再崩。</item>
@@ -11,9 +11,9 @@ namespace Inotia4.Domain.Combat;
 /// 照着铺回去，读档瞬间怪就会带着旧路径跑起来，玩家还没看清画面就已经被围。</item>
 /// </list>
 ///
-/// 与 Godot 形态的对应：原版校验 <c>roster.enemies</c>（名册，含召唤物），
+/// 与 Godot 形态的对应：敌人与召唤物在原版是同一份名册，召唤物也记在里面；
 /// Godot 的召唤物只存在世界快照里，所以校验对象是 <c>state.Enemies</c>。
-/// 原版的 <c>summonGroups</c> 分组在 Godot 侧是从 <c>summonedBy</c> 现推的，没有单独一份要对。
+/// 召唤物的分组也不单独存：从 <c>summonedBy</c> 现推即可，没有另一份要对。
 /// </summary>
 public static class CombatSnapshotValidation
 {
@@ -24,8 +24,8 @@ public static class CombatSnapshotValidation
     /// 调用方负责把它变成「读档失败」的提示——宁可拒绝读档，也别把半份脏状态铺进世界。
     /// </summary>
     /// <param name="state">刚反序列化出来的世界快照。</param>
-    /// <param name="enemyIds">内容目录里的敌人 id（原版 <c>catalog.enemies</c>）。</param>
-    /// <param name="partyIds">当前上阵的成员 id（原版 <c>party.activeIds</c>）。</param>
+    /// <param name="enemyIds">内容目录里的敌人 id。</param>
+    /// <param name="partyIds">当前上阵的成员 id。</param>
     /// <param name="playerId">主角的战斗身份。</param>
     public static void Validate(WorldSnapshotState state, IReadOnlySet<string> enemyIds,
         IReadOnlyCollection<string> partyIds, string playerId = "player")
@@ -73,17 +73,16 @@ public static class CombatSnapshotValidation
     }
 
     /// <summary>
-    /// 敌人／召唤物的行为状态（原版 <c>prepareCombatRestore</c> 里 <c>saved.ai</c> 那一段）：
-    /// 敌方 AI 的状态名、路径数组与五个计时数值都必须在域内；友方召唤还必须「主人对得上、
-    /// 分工与种类对得上」。这两条不校的话，手改过的档会带着 <c>NaN</c> 计时或错位的主人
-    /// 一路跑下去——症状是敌人不追人、召唤物原地不动，很难倒查。
+    /// 敌人／召唤物的行为状态：敌方 AI 的状态名、路径数组与五个计时数值都必须在域内；
+    /// 友方召唤还必须「主人对得上、分工与种类对得上」。这两条不校的话，手改过的档会带着
+    /// <c>NaN</c> 计时或错位的主人一路跑下去——症状是敌人不追人、召唤物原地不动，很难倒查。
     /// </summary>
     private static void ValidateEnemyAi(IReadOnlyList<WorldEnemySaved> enemies, HashSet<string> members)
     {
         foreach (var saved in enemies)
         {
-            // 召主是「主角或某个上阵成员」才算友方（原版 members 含 player，party 也含 player，
-            // 两边是同一个集合；Godot 的 partyIds 不含主角，所以这里直接用 members）。
+            // 召主是「主角或某个上阵成员」才算友方（两边的名册都含主角，是同一个集合；
+            // Godot 的 partyIds 不含主角，所以这里直接用 members）。
             var friendly = saved.SummonedBy is { Length: > 0 } owner && members.Contains(owner);
 
             if (saved.EnemyAi is null && saved.SummonAi is null)
@@ -101,7 +100,7 @@ public static class CombatSnapshotValidation
                 if (!friendly)
                     throw new InvalidOperationException($"友方召唤行为类型无效：{saved.Id} 不是友方召唤却带了召唤行为");
 
-                // 原版按种类推分工：地狱兵 → hell-soldier，兽伴 → beast，其余种类不接受召唤行为。
+                // 按种类推分工：地狱兵 → hell-soldier，兽伴 → beast，其余种类不接受召唤行为。
                 var role = saved.EnemyId switch
                 {
                     "enemy-hell-s-pawn-1" => FriendlySummonRole.HellSoldier,
@@ -136,7 +135,7 @@ public static class CombatSnapshotValidation
 
     /// <summary>
     /// 召唤主人引用：必须指向场上的另一条记录或一名上阵成员，且沿主人链走下去不能绕回自己。
-    /// 原版逐条走一遍 <c>summonedBy</c> 判环，理由相同——环会让「撤掉主人的召唤物」死循环。
+    /// 判环的理由是「撤掉主人的召唤物」会顺着主人链递归，环会让它死循环。
     /// </summary>
     private static void ValidateSummonOwners(IReadOnlyList<WorldEnemySaved> enemies, HashSet<string> members)
     {
@@ -165,12 +164,12 @@ public static class CombatSnapshotValidation
     }
 
     /// <summary>
-    /// 静止化（原版 <c>prepareCombatRestore</c> 的改写部分）：把「正在追、正在打」的现场
+    /// 静止化：把「正在追、正在打」的现场
     /// 全部压回待机，只留跨读档有意义的记忆。幂等，读档与检查点回退都可以过一遍。
     /// </summary>
     public static void Stationaryize(WorldSnapshotState state)
     {
-        // 原版 prepareCombatRestore 末尾：锁定的目标不在场上（成员或敌人）就静默丢掉，
+        // 末尾这一步：锁定的目标不在场上（成员或敌人）就静默丢掉，
         // 不拒整份快照——旧档、内容改版后的档都可能带着一个已经不存在的目标。
         if (state.FocusTargetId is { Length: > 0 } focus &&
             state.Party.All(saved => saved.Id != focus) && state.Enemies.All(saved => saved.Id != focus))
@@ -179,8 +178,7 @@ public static class CombatSnapshotValidation
         foreach (var saved in state.Party)
         {
             if (saved?.Ai is not { } ai) continue;
-            // 原版：`saved.ai.path=[];destination=undefined;destinationTarget=undefined;accumulator=0`。
-            // 这几项都是可变属性，就地清掉即可。
+            // 清掉路径、目的地、目的地目标与累计计时：这几项都是可变属性，就地清掉即可。
             ai.Path.Clear();
             ai.Destination = null;
             ai.DestinationTarget = null;

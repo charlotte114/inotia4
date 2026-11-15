@@ -5,7 +5,7 @@ using System.Linq;
 namespace Inotia4.Domain.Story;
 
 /// <summary>
-/// 任务目标的记账入口。原版的进度不是「谁想到就改一下数字」，而是统一的一类**事实**：
+/// 任务目标的记账入口。进度不是「谁想到就改一下数字」，而是统一的一类**事实**：
 /// 说过话（<c>talk</c>）、动过手（<c>interact</c>）、打倒了一个（<c>defeat</c>）、
 /// 招到了一个人（<c>recruit</c>）。事实带着来源与单调递增的序号交给任务簿，
 /// 由它去对每个进行中任务的同类型目标加数——重复上报的旧事实会被序号挡掉。
@@ -41,7 +41,7 @@ public sealed class QuestTracker
     public List<string> ReportTalk(string target, string? characterId = null) =>
         Emit("talk", target, "talk", characterId);
 
-    /// <summary>招募到伙伴（目标写的是物品 id，原版同样按物品收人）。</summary>
+    /// <summary>招募到伙伴（目标写的是物品 id，收人也按物品算）。</summary>
     public List<string> ReportRecruit(string item) =>
         Emit("recruit", item, "recruit");
 
