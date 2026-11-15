@@ -105,6 +105,37 @@ public sealed class TextureCache
         return entry.Texture;
     }
 
+    /// <summary>
+    /// 按比例缩过的贴图（只给特效条带用）。
+    ///
+    /// 特效条带是整包里最占显存的一类（单张 16–34 MB），而它们在屏幕上占的像素远小于
+    /// 贴图尺寸。缩放版单独缓存（键里带比例），不跟原图抢同一个条目——同一张图可能
+    /// 既被特效用、又被别处按原尺寸要。比例 1 直接走原路径。
+    /// </summary>
+    internal Texture2D Texture(string relative, float scale)
+    {
+        if (scale >= 0.999f) return Texture(relative);
+
+        var key = ScaledKey(relative, scale);
+        var entry = GetOrCreate(key);
+        if (entry.Texture is not null) return entry.Texture;
+
+        var image = Decode(relative);
+        var width = Math.Max(1, (int)MathF.Round(image.GetWidth() * scale));
+        var height = Math.Max(1, (int)MathF.Round(image.GetHeight() * scale));
+        image.Resize(width, height, Godot.Image.Interpolation.Lanczos);
+
+        entry.Texture = ImageTexture.CreateFromImage(image);
+        entry.Bytes += (long)width * height * 4;
+        NotePeak();
+        image.Dispose();
+        return entry.Texture;
+    }
+
+    /// <summary>缩放版的缓存键：同一张图的不同比例各占一条（租约与缓存都按它记账）。</summary>
+    internal static string ScaledKey(string relative, float scale) =>
+        relative + "@" + scale.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+
     internal Image Image(string relative)
     {
         var entry = GetOrCreate(relative);
@@ -167,6 +198,15 @@ public sealed class TextureLease : IDisposable
     {
         Hold(relative);
         return _cache.Texture(relative);
+    }
+
+    /// <summary>按比例缩过的贴图（特效条带用）。租约按缩放后的键记账，释放才对得上。</summary>
+    public Texture2D Texture(string relative, float scale)
+    {
+        if (scale >= 0.999f) return Texture(relative);
+
+        Hold(TextureCache.ScaledKey(relative, scale));
+        return _cache.Texture(relative, scale);
     }
 
     public Image Image(string relative)

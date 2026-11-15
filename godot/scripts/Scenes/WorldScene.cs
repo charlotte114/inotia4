@@ -2028,6 +2028,18 @@ public partial class WorldScene : Node2D
 
         // 调试用：--map <id> 直接进指定地图，落点取地图中心最近的可站位置。
         var arguments = OS.GetCmdlineUserArgs();
+
+        // --texscale <k>：特效条带按 k 倍采样（1＝原图）。屏幕尺寸不变，只降采样密度，
+        // 显存省 k²。用来看「缩到几倍还能接受」，配 --attackshot / --texcheck 对比。
+        var scaleIndex = Array.IndexOf(arguments, "--texscale");
+        if (scaleIndex >= 0 && scaleIndex + 1 < arguments.Length &&
+            float.TryParse(arguments[scaleIndex + 1], System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var textureScale))
+        {
+            EffectSprite.TextureScale = Math.Clamp(textureScale, 0.25f, 1f);
+            GD.Print($"[effect] 特效条带采样比例 {EffectSprite.TextureScale:P0}");
+        }
+
         var facing = "south";
         var faceIndex = Array.IndexOf(arguments, "--face");
         if (faceIndex >= 0 && faceIndex + 1 < arguments.Length) facing = arguments[faceIndex + 1];
@@ -2115,6 +2127,9 @@ public partial class WorldScene : Node2D
             if (texCheck + 1 < arguments.Length) int.TryParse(arguments[texCheck + 1], out frames);
             BeginTexCheck(frames);
         }
+        var effectShot = Array.IndexOf(arguments, "--effectshot");
+        if (effectShot >= 0)
+            BeginEffectShot(effectShot + 1 < arguments.Length ? arguments[effectShot + 1] : "hellsword-swing");
         if (Array.IndexOf(arguments, "--quickcheck") >= 0) BeginQuickCheck();
         if (Array.IndexOf(arguments, "--pagecheck") >= 0) BeginPageCheck();
         if (Array.IndexOf(arguments, "--resumecheck") >= 0) BeginResumeCheck();
@@ -10585,6 +10600,53 @@ public partial class WorldScene : Node2D
 
         GD.Print("[unpackcheck] 通过：只解了用到的那一小部分");
         GetTree().Quit(0);
+    }
+
+    /// <summary>
+    /// 单个特效的截图自检（用来比较 <c>--texscale</c> 各档的锐度）。
+    ///
+    /// 直接按名字取一份特效片段摆在主角身上循环播，等加载页收掉再截图——
+    /// 加载页会把整个画面压暗，压着它截看不出采样密度的差别。
+    /// 跑法：<c>--effectshot hellsword-swing --texscale 0.5</c>，出图在 <c>godot/.shots/world.png</c>。
+    /// </summary>
+    private async void BeginEffectShot(string name)
+    {
+        // 加载页收掉之前整个世界是压暗的，等它走完（最多等 10 秒）。
+        for (var frame = 0; frame < 600 && !_worldReady; frame += 1)
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        if (!_loader.Battle.AttackEffects.TryGetValue(name, out var directions) ||
+            directions.Clips.Count == 0)
+        {
+            GD.Print($"[effectshot] 内容里没有特效 {name}（或它没有片段）");
+            GetTree().Quit(1);
+            return;
+        }
+
+        // 方向片段优先取正南，没有就取第一个。
+        var clip = directions.Clips.TryGetValue("south", out var south)
+            ? south
+            : directions.Clips.Values.First();
+
+        var effect = EffectSprite.Create(clip, _heroLease, _position.X, _position.Y,
+            loop: true, destroyOnFinish: false);
+        if (effect is null)
+        {
+            GD.Print($"[effectshot] 特效 {name} 建不出来");
+            GetTree().Quit(1);
+            return;
+        }
+
+        AddChild(effect);
+        GD.Print($"[effectshot] {name}：帧 {clip.FrameWidth}×{clip.FrameHeight}，" +
+                 $"{clip.Frames} 帧，采样比例 {EffectSprite.TextureScale:P0}，" +
+                 $"当前贴图 {_textures.Bytes / 1048576.0:F1} MB");
+
+        // 播到第 2 帧再截（第 1 帧常常还没铺满整个形状）。
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        SaveShot();
     }
 
     /// <summary>

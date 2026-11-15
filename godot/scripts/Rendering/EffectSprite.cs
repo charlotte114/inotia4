@@ -22,6 +22,15 @@ public partial class EffectSprite : Node2D
 {
     private readonly List<AnimatedSprite2D> _layers = [];
 
+    /// <summary>
+    /// 特效条带的采样比例（1＝原图；--texscale 可改，默认不动）。
+    ///
+    /// 特效占的是整包里最大的一类贴图（单张 16–34 MB），而屏幕上的尺寸远小于贴图，
+    /// 缩一半就是四分之一的显存。缩放时帧宽与锚点同步缩、节点反向放大，屏幕尺寸不变。
+    /// 全局值，进程内固定：改了要重建特效节点才生效。
+    /// </summary>
+    public static float TextureScale { get; set; } = 1f;
+
     private float _lifetimeMs;
 
     private float _elapsedMs;
@@ -74,10 +83,18 @@ public partial class EffectSprite : Node2D
     {
         if (string.IsNullOrEmpty(layer.File)) return null;
 
+        // 条带整体缩放（--texscale）：贴图按 scale 缩小，帧矩形跟着缩，节点再放大 1/scale，
+        // 于是屏幕上的大小一像素不差，只有采样密度降下来——显存与带宽省的是 scale²。
+        // 帧宽必须一起缩：区域是按 content 里的 frameWidth 切的，只缩图会切错。
+        var scale = TextureScale;
+        var frameWidth = Mathf.Max(1, Mathf.RoundToInt(clip.FrameWidth * scale));
+        var frameHeight = Mathf.Max(1, Mathf.RoundToInt(clip.FrameHeight * scale));
+        var stretch = (float)clip.FrameWidth / frameWidth;
+
         Texture2D sheet;
         try
         {
-            sheet = textures.Texture(layer.File);
+            sheet = textures.Texture(layer.File, scale);
         }
         catch (Exception error)
         {
@@ -96,7 +113,7 @@ public partial class EffectSprite : Node2D
             frames.AddFrame("default", new AtlasTexture
             {
                 Atlas = sheet,
-                Region = new Rect2(index * clip.FrameWidth, 0, clip.FrameWidth, clip.FrameHeight),
+                Region = new Rect2(index * frameWidth, 0, frameWidth, frameHeight),
             });
         }
 
@@ -104,8 +121,8 @@ public partial class EffectSprite : Node2D
         // FlipH 只在帧矩形里翻图：镜像时脚点/锚点会从 OriginX 跳到 1-OriginX，特效整体
         // 横移 (1-2*OriginX)*帧宽（dagger-swing east 的锚点在 0.86，能偏出 30px）。
         // 翻转时按「镜像后的锚点」重算偏移，与原版绕锚点镜像等价（见 CharacterVisual.ApplyClip）。
-        var offset = new Vector2(-clip.OriginX * clip.FrameWidth, -clip.OriginY * clip.FrameHeight);
-        if (clip.MirrorX) offset = new Vector2(-(1f - clip.OriginX) * clip.FrameWidth, offset.Y);
+        var offset = new Vector2(-clip.OriginX * frameWidth, -clip.OriginY * frameHeight);
+        if (clip.MirrorX) offset = new Vector2(-(1f - clip.OriginX) * frameWidth, offset.Y);
 
         var sprite = new AnimatedSprite2D
         {
@@ -113,6 +130,7 @@ public partial class EffectSprite : Node2D
             Animation = "default",
             Centered = false,
             Offset = offset,
+            Scale = new Vector2(stretch, stretch),
             FlipH = clip.MirrorX,
             Material = MaterialFor(blend),
         };
