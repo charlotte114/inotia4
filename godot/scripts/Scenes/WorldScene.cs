@@ -2105,6 +2105,8 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--nearcheck") >= 0) BeginNearCheck();
         if (Array.IndexOf(arguments, "--speedcheck") >= 0) BeginSpeedCheck();
         if (Array.IndexOf(arguments, "--closecheck") >= 0) BeginCloseCheck();
+        if (Array.IndexOf(arguments, "--backcheck") >= 0) BeginBackCheck();
+        if (Array.IndexOf(arguments, "--unpackcheck") >= 0) BeginUnpackCheck();
         if (Array.IndexOf(arguments, "--quickcheck") >= 0) BeginQuickCheck();
         if (Array.IndexOf(arguments, "--pagecheck") >= 0) BeginPageCheck();
         if (Array.IndexOf(arguments, "--resumecheck") >= 0) BeginResumeCheck();
@@ -9484,6 +9486,10 @@ public partial class WorldScene : Node2D
         // setSuspended 调 <c>sound.pauseAll()</c>／<c>resumeAll()</c>。
         if (what == (int)NotificationApplicationPaused) _audioSuspended = true;
         else if (what == (int)NotificationApplicationResumed) _audioSuspended = false;
+
+        // 安卓返回键：工程里已经把 quit_on_go_back 关掉（否则引擎会直接结束进程），
+        // 所以这条通知现在真的会到这里来，交给和 Esc／右上角那个叉同一套次序。
+        if (what == (int)NotificationWMGoBackRequest) HandleBackRequest();
     }
 
     /// <summary>应用是否被挂起（原版 <c>app.suspended</c>）。音频据此不出声。</summary>
@@ -10500,6 +10506,137 @@ public partial class WorldScene : Node2D
         GetTree().Quit(ok ? 0 : 1);
     }
 
+    /// <summary>
+    /// 按需解包的自检：强制走「导出后」那条路（不用 public/），看首启到底往磁盘写了多少。
+    ///
+    /// 验三件事：目录里有版本标记、content/world.json 被解出来（游戏能起来本身就说明读到了）、
+    /// 解出的文件数远小于整包的 12200 —— 后者是这条改动的全部意义，多了就说明还在整包解。
+    /// 跑法：<c>--unpackcheck</c>（这个参数本身就会强制走内容包）。
+    /// </summary>
+    private async void BeginUnpackCheck()
+    {
+        _hold = true;
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        var problems = new List<string>();
+        var root = ProjectSettings.GlobalizePath("user://game_data");
+        var mark = System.IO.Path.Combine(root, ".ready");
+        var world = System.IO.Path.Combine(root, "content", "world.json");
+
+        GD.Print($"[unpackcheck] 目录 {root}");
+        if (!System.IO.File.Exists(mark)) problems.Add("没有版本标记 .ready");
+        if (!System.IO.File.Exists(world)) problems.Add("content/world.json 没解出来");
+
+        var files = System.IO.Directory.Exists(root)
+            ? System.IO.Directory.GetFiles(root, "*", System.IO.SearchOption.AllDirectories).Length
+            : 0;
+        GD.Print($"[unpackcheck] 已解出 {files} 个文件（整包 12200，按需的话应该少一个量级）");
+        GD.Print($"[unpackcheck] 解包累计 {ContentRoot.ExtractedFiles} 次、" +
+                 $"{ContentRoot.ExtractMicroseconds / 1000.0:F0} 毫秒" +
+                 $"（读包 {ContentRoot.ReadMicroseconds / 1000.0:F0}，写盘 {ContentRoot.WriteMicroseconds / 1000.0:F0}）");
+
+        // 顺手量一下读取器本身：同一个 205 字节的小文件连读 10 次。
+        // 引擎自带的 ZipReader 这里每次要 120 毫秒（按条目数线性扫），现在应该是零点几毫秒。
+        if (Inotia4.Application.PackedContent.Open("res://game_data.zip") is { } pack)
+        {
+            var t0 = Time.GetTicksUsec();
+            for (var i = 0; i < 10; i += 1) pack.Read("assets/ui/status/overhead-frame.png");
+            var t1 = Time.GetTicksUsec();
+            GD.Print($"[unpackcheck] 读取器：10 次小文件共 {(t1 - t0) / 1000} 毫秒（每次 {(t1 - t0) / 10000.0:F2} 毫秒）");
+            pack.Dispose();
+        }
+
+        // 解出来的字节要和源文件一模一样：json 走 deflate 分支、png 走 stored 分支，
+        // 两条路各挑一个来比，能盖住自建解析最容易错的两种情形。
+        var devRoot = System.IO.Path.GetFullPath(
+            System.IO.Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", "public"));
+        foreach (var relative in new[]
+                 {
+                     "content/world.json", "content/items.json",
+                     "assets/ui/status/overhead-frame.png",
+                 })
+        {
+            var here = System.IO.Path.Combine(root, relative.Replace('/', System.IO.Path.DirectorySeparatorChar));
+            var there = System.IO.Path.Combine(devRoot, relative.Replace('/', System.IO.Path.DirectorySeparatorChar));
+            if (!System.IO.File.Exists(here) || !System.IO.File.Exists(there)) continue;
+
+            var same = System.IO.File.ReadAllBytes(here)
+                .AsSpan().SequenceEqual(System.IO.File.ReadAllBytes(there));
+            GD.Print($"[unpackcheck] 字节比对 {relative}：{(same ? "一致" : "不一致")}");
+            if (!same) problems.Add($"{relative} 解出来跟源文件不一致");
+        }
+        if (files <= 0) problems.Add("一个文件都没解出来");
+        if (files > 3000) problems.Add($"解出 {files} 个文件，按需解包没生效（像整包解）");
+
+        if (problems.Count > 0)
+        {
+            foreach (var problem in problems) GD.Print($"[unpackcheck] 问题：{problem}");
+            GetTree().Quit(1);
+            return;
+        }
+
+        GD.Print("[unpackcheck] 通过：只解了用到的那一小部分");
+        GetTree().Quit(0);
+    }
+
+    /// <summary>
+    /// 安卓返回键的接线自检。验四件事：
+    /// 1) 工程里 quit_on_go_back 是 false —— 留着默认的 true，引擎会在通知之前就结束进程；
+    /// 2) 背包开着时按返回只关背包（一层），不越级去开系统页；
+    /// 3) 什么都没开时按返回开系统页（当暂停菜单用），不是退进程；
+    /// 4) 系统页开着时再按返回把它收掉。
+    /// 跑法：<c>--backcheck</c>。
+    /// </summary>
+    private async void BeginBackCheck()
+    {
+        _hold = true;
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        var problems = new List<string>();
+
+        // 1) 工程设置。读不到时按 true 算——那正是「返回键直接退出」的老行为。
+        var quitOnBack = ProjectSettings.GetSetting("application/config/quit_on_go_back", true).AsBool();
+        GD.Print($"[backcheck] quit_on_go_back={quitOnBack}（应为 False）");
+        if (quitOnBack) problems.Add("quit_on_go_back 还是 true：返回键会直接结束进程");
+
+        // 2) 背包开着 → 只关背包。
+        ToggleBag();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var bagOpen = _bagPanel?.IsOpen == true;
+        _Notification((int)NotificationWMGoBackRequest);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var bagClosed = _bagPanel?.IsOpen != true;
+        var noSystem = _systemPanel?.IsOpen != true;
+        GD.Print($"[backcheck] 背包开着={bagOpen} → 按返回后 背包关掉={bagClosed}（True）、系统页没冒出来={noSystem}（True）");
+        if (!bagOpen) problems.Add("背包没打开，用例没成立");
+        if (!bagClosed) problems.Add("返回键没关掉背包");
+        if (!noSystem) problems.Add("返回键越过背包直接开了系统页");
+
+        // 3) 什么都没开 → 开系统页。
+        _Notification((int)NotificationWMGoBackRequest);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var systemOpen = _systemPanel?.IsOpen == true;
+        GD.Print($"[backcheck] 全关着时按返回 → 系统页打开={systemOpen}（应为 True）");
+        if (!systemOpen) problems.Add("什么都没有时按返回没开系统页");
+
+        // 4) 系统页开着 → 收掉它。
+        _Notification((int)NotificationWMGoBackRequest);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var systemClosed = _systemPanel?.IsOpen != true;
+        GD.Print($"[backcheck] 系统页开着时再按返回 → 关掉={systemClosed}（应为 True）");
+        if (!systemClosed) problems.Add("系统页没被返回键关掉");
+
+        if (problems.Count > 0)
+        {
+            foreach (var problem in problems) GD.Print($"[backcheck] 问题：{problem}");
+            GetTree().Quit(1);
+            return;
+        }
+
+        GD.Print("[backcheck] 通过：工程设定对、逐层退、退到底开系统页");
+        GetTree().Quit(0);
+    }
+
     /// <summary>有没有菜单页开着（原版 <c>story-ui.open</c>：决定菜单遮罩显不显示）。</summary>
     private bool MenuOpen() =>
         _bagPanel is { IsOpen: true } || _skillPanel is { IsOpen: true } ||
@@ -10523,20 +10660,56 @@ public partial class WorldScene : Node2D
     /// 关闭当前开着的菜单页（原版右上角那个叉）。
     /// 只关一层：队伍页里可能叠着详情、背包里可能叠着结果面板，各自的 Close 会一并收掉。
     /// </summary>
-    private void CloseOpenMenuPage()
+    private void CloseOpenMenuPage() => TryCloseMenuPage();
+
+    /// <summary>
+    /// 关掉最上面那一层菜单页，返回「有没有真关掉什么」。
+    /// 返回键要知道这个：关掉一层就结束，一层都没有才轮到开系统页。
+    /// </summary>
+    private bool TryCloseMenuPage()
     {
-        if (_bagPanel is { IsOpen: true }) { _bagPanel.Close(); return; }
-        if (_skillPanel is { IsOpen: true }) { _skillPanel.Close(); return; }
-        if (_statusPanel is { IsOpen: true }) { _statusPanel.Close(); return; }
-        if (_questPanel is { IsOpen: true }) { _questPanel.Close(); return; }
-        if (_partyPanel is { IsOpen: true }) { _partyPanel.Close(); return; }
+        if (_bagPanel is { IsOpen: true }) { _bagPanel.Close(); return true; }
+        if (_skillPanel is { IsOpen: true }) { _skillPanel.Close(); return true; }
+        if (_statusPanel is { IsOpen: true }) { _statusPanel.Close(); return true; }
+        if (_questPanel is { IsOpen: true }) { _questPanel.Close(); return true; }
+        if (_partyPanel is { IsOpen: true }) { _partyPanel.Close(); return true; }
         // 系统／存档／设置三页共用一块面板，之前这里漏了它：设置页上点右上角那个叉毫无反应，
         // 只有 Esc 能出来（Esc 走的是另一条分支）。跟 Close() 一起把确认弹层也收干净。
-        if (_systemPanel is { IsOpen: true }) { _systemPanel.Close(); return; }
+        if (_systemPanel is { IsOpen: true }) { _systemPanel.Close(); return true; }
         // 融合器与商人页也是「菜单页」，右上角这个叉对它们必须一样管用。
         // 走各自的 Escape：提示／确认框开着时先收那一层，和按 Esc 是同一条次序。
-        if (_craftPanel is { IsOpen: true }) { _craftPanel.Escape(); return; }
-        if (_shopPanel is { IsOpen: true }) { _shopPanel.Escape(); }
+        if (_craftPanel is { IsOpen: true }) { _craftPanel.Escape(); return true; }
+        if (_shopPanel is { IsOpen: true }) { _shopPanel.Escape(); return true; }
+        return false;
+    }
+
+    /// <summary>
+    /// 安卓返回键（引擎的 <c>WM_GO_BACK_REQUEST</c>）。一层一层退，退到底就停在原地。
+    ///
+    /// 次序与 Esc、右上角那个叉一致：键位编辑器 → 任意菜单页（只退一层）→ 都没开就开系统页。
+    /// 退到底**不**退出进程：安卓上一次误触就没了现场，比多点一次菜单难受得多；
+    /// 真要离开，系统页里有「返回主菜单」。开系统页前顺手 flush 一次自动存档——
+    /// 玩家按返回常常就是要切出去，下一次未必还能活着回来。
+    ///
+    /// 演出中不响应，和 Esc 的规矩一致；全灭面板开着也不响应（那是结算现场，不该被键盖掉）。
+    /// </summary>
+    private void HandleBackRequest()
+    {
+        if (!_worldReady) return;
+
+        if (_layoutEditor is { IsOpen: true })
+        {
+            _layoutEditor.Cancel();
+            return;
+        }
+
+        if (_storyPlaying) return;
+        if (_defeated || _defeatPanel is { IsOpen: true }) return;
+
+        if (TryCloseMenuPage()) return;
+
+        _autoSaver?.FlushForBackground((long)Time.GetTicksMsec());
+        ToggleSystem(SystemPanel.PageSystem);
     }
 
     /// <summary>
