@@ -12,7 +12,8 @@ namespace Inotia4.Ui;
 /// 把九个可拖的控件画在屏幕上的实际位置，拖动即改键位，松手写入偏好。
 /// 编辑的是独立预览：真正的操作区仍由菜单锁暂停。
 ///
-/// 工具条两项：左上角关闭图（原图按钮）与「恢复默认」（清掉全部覆盖项）。
+/// 工具条：左上角关闭图（原图按钮）、中间「恢复默认」、右端「按键大小 −/＋」。
+/// 大小是整体缩放（尺寸与间距同比例），不改各控件的落点锚。
 /// </summary>
 public partial class ControlLayoutEditor : Control
 {
@@ -21,6 +22,8 @@ public partial class ControlLayoutEditor : Control
     private const float ItemIconSize = 64f;
     private const float ToolbarButtonWidth = 220f;
     private const float ToolbarButtonHeight = 66f;
+    private const float SizeButtonSize = 66f;
+    private const float SizeValueWidth = 110f;
 
     private ControlSkinCatalog _skin = null!;
     private Func<string, Texture2D?> _texture = null!;
@@ -30,6 +33,9 @@ public partial class ControlLayoutEditor : Control
 
     private Control _toolbar = null!;
     private Button _resetButton = null!;
+    private Button _sizeMinus = null!;
+    private Button _sizePlus = null!;
+    private Label _sizeValue = null!;
     private IDisposable? _preferencesSubscription;
     private IDisposable? _settingsSubscription;
 
@@ -52,6 +58,29 @@ public partial class ControlLayoutEditor : Control
             return positions;
         }
     }
+
+    /// <summary>自检用：某一枚预览当前的缩放倍数。</summary>
+    public float DebugScale(string id) => _controls.TryGetValue(id, out var preview) ? preview.Scale.X : 0f;
+
+    /// <summary>自检用：某一枚预览当前的命中半宽（缩放后的实际尺寸，判断有没有互相压住）。</summary>
+    public Vector2 DebugSize(string id)
+    {
+        if (!_controls.TryGetValue(id, out var preview)) return Vector2.Zero;
+        return new Vector2((float)preview.GetMeta("width", 94f), (float)preview.GetMeta("height", 94f))
+               * preview.Scale.X;
+    }
+
+    /// <summary>自检用：按一下 +/− 钮（走按钮自己的 Pressed，和玩家点同一条路）。</summary>
+    public bool DebugPressSize(int direction)
+    {
+        var button = direction > 0 ? _sizePlus : _sizeMinus;
+        if (button.Disabled) return false;
+        button.EmitSignal(BaseButton.SignalName.Pressed);
+        return true;
+    }
+
+    /// <summary>自检用：当前显示的大小档位文字。</summary>
+    public string DebugSizeText => _sizeValue.Text;
 
     /// <summary>关闭时通知宿主（原版构造函数的 <c>close</c> 回调）。</summary>
     public Action? Closed { get; set; }
@@ -110,6 +139,23 @@ public partial class ControlLayoutEditor : Control
         PanelGfx.ButtonSkin(_texture, ToolbarButtonWidth, ToolbarButtonHeight, _resetButton);
         PanelGfx.CenteredAt("恢复默认", ToolbarButtonWidth / 2f, ToolbarButtonHeight / 2f,
             ToolbarButtonWidth - 12f, 28, new Color("#f3deb0"), _resetButton);
+
+        // 按键大小：两个 ± 方钮夹一个百分比。只写偏好，重摆由订阅统一走 Layout。
+        var sizeColor = new Color("#f3deb0");
+        _sizeMinus = PanelGfx.Hit(0f, 12f, SizeButtonSize, SizeButtonSize,
+            () => _preferences.NudgeSizeScale(-1), _toolbar);
+        PanelGfx.ButtonSkin(_texture, SizeButtonSize, SizeButtonSize, _sizeMinus);
+        PanelGfx.CenteredAt("-", SizeButtonSize / 2f, SizeButtonSize / 2f,
+            SizeButtonSize - 12f, 32, sizeColor, _sizeMinus);
+
+        _sizePlus = PanelGfx.Hit(0f, 12f, SizeButtonSize, SizeButtonSize,
+            () => _preferences.NudgeSizeScale(1), _toolbar);
+        PanelGfx.ButtonSkin(_texture, SizeButtonSize, SizeButtonSize, _sizePlus);
+        PanelGfx.CenteredAt("+", SizeButtonSize / 2f, SizeButtonSize / 2f,
+            SizeButtonSize - 12f, 32, sizeColor, _sizePlus);
+
+        _sizeValue = PanelGfx.CenteredAt("100%", SizeValueWidth / 2f, 12f + SizeButtonSize / 2f,
+            SizeValueWidth, 28, sizeColor, _toolbar);
 
         _preferencesSubscription = _preferences.Subscribe(Layout);
         _settingsSubscription = _settings.Subscribe(_ => Layout());
@@ -262,7 +308,8 @@ public partial class ControlLayoutEditor : Control
         if (!IsInsideTree() || _controls.Count == 0) return;
 
         var viewport = ControlViewports.Current(this);
-        var placements = ControlLayoutResolver.Resolve(viewport, _preferences.Snapshot);
+        var sizeScale = _preferences.SizeScale;
+        var placements = ControlLayoutResolver.Resolve(viewport, _preferences.Snapshot, sizeScale);
         foreach (var (id, preview) in _controls)
         {
             if (_dragging == id) continue;
@@ -271,14 +318,28 @@ public partial class ControlLayoutEditor : Control
             preview.Scale = new Vector2(placement.Scale, placement.Scale);
         }
 
-        var actionScale = placements["attack"].Scale;
-        var (left, top, _, _) = viewport.Safe;
+        // 工具条自己不吃「按键大小」：调大按键不该把关闭钮和工具条一起撑大，
+        // 它只跟屏幕适配走（与 resolver 里的 layoutScale 同一条口径）。
+        var toolbarScale = ControlLayouts.ActionScale(viewport.Safe.Width, viewport.Safe.Height);
+        var (left, top, safeWidth, _) = viewport.Safe;
         _toolbar.Position = new Vector2(left, top);
-        _toolbar.Scale = new Vector2(actionScale, actionScale);
+        _toolbar.Scale = new Vector2(toolbarScale, toolbarScale);
 
         // 工具条与预览用同一套坐标，宽度按安全区换算回工具条自身的像素。
-        var safeWidth = viewport.Safe.Width;
-        _resetButton.Position = new Vector2(safeWidth / actionScale / 2f - ToolbarButtonWidth / 2f, 12f);
+        var toolbarWidth = safeWidth / toolbarScale;
+        _resetButton.Position = new Vector2(toolbarWidth / 2f - ToolbarButtonWidth / 2f, 12f);
+
+        // 大小控件贴左上角那枚关闭钮的右边：右上角常驻着人物头像与血条，
+        // 摆过去会被压住（头像不属于操作区，编辑期间也不会让位）。
+        var minusX = 100f;
+        var plusX = minusX + SizeButtonSize + 12f + SizeValueWidth + 12f;
+        _sizeMinus.Position = new Vector2(minusX, 12f);
+        _sizeValue.Position = new Vector2(minusX + SizeButtonSize + 12f, 28f);
+        _sizePlus.Position = new Vector2(plusX, 12f);
+
+        _sizeValue.Text = $"{MathF.Round(sizeScale * 100f)}%";
+        _sizeMinus.Disabled = sizeScale <= ControlLayoutPreferences.MinSizeScale + 0.001f;
+        _sizePlus.Disabled = sizeScale >= ControlLayoutPreferences.MaxSizeScale - 0.001f;
     }
 
     // --------------------------------------------------------------- input
@@ -350,11 +411,12 @@ public partial class ControlLayoutEditor : Control
 
         var viewport = ControlViewports.Current(this);
         var positions = _preferences.Snapshot;
-        var normalized = ControlLayoutResolver.Normalize(viewport, id, point.X, point.Y, positions);
+        var sizeScale = _preferences.SizeScale;
+        var normalized = ControlLayoutResolver.Normalize(viewport, id, point.X, point.Y, positions, sizeScale);
         _dragPoint = normalized;
 
         var overrides = new Dictionary<string, (float X, float Y)>(positions) { [id] = normalized };
-        var placement = ControlLayoutResolver.Resolve(viewport, overrides)[id];
+        var placement = ControlLayoutResolver.Resolve(viewport, overrides, sizeScale)[id];
         _controls[id].Position = new Vector2(placement.X, placement.Y);
     }
 

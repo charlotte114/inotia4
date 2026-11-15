@@ -5861,6 +5861,101 @@ run.Case("键位偏好：非法点被忽略，重置清空覆盖项", () =>
     run.Equal(2, notified);
 });
 
+run.Case("按键大小：只缩放尺寸与间距，锚点不挪（贴边才内收）", () =>
+{
+    var viewport = new ControlViewport(960f, 640f, 0f, 0f, 0f, 0f);
+    var normal = ControlLayoutResolver.Resolve(viewport);
+    var bigger = ControlLayoutResolver.Resolve(viewport, null, 1.3f);
+
+    // 普攻按钮是整块的锚：它的大小随档位变，横向中心仍在 960-104 上。
+    run.Near(856f, bigger["attack"].X, 0.01f, "放大后普攻横向不挪（右边还留得出余量）");
+    run.Near(ControlLayouts.AttackWidth * 1.3f, bigger["attack"].Width, 0.01f, "普攻按 130% 铺开");
+    run.Near(ControlLayouts.AttackWidth, normal["attack"].Width, 0.01f, "默认档就是原尺寸");
+
+    // 竖直方向 100% 时本来就贴底（560+80=640），放大后要按放大后的半高往里收，不能被切掉。
+    run.Near(560f, normal["attack"].Y, 0.01f, "默认档正好贴底边");
+    run.Near(640f - ControlLayouts.AttackHeight * 1.3f / 2f, bigger["attack"].Y, 0.01f,
+        "放大后仍贴底边，不切出去");
+
+    // 六格与换组钮按同一比例离普攻更远：间距不跟着放大的话它们会互相压住。
+    run.Near(856f + 33f * 1.3f, bigger["slot-5"].X, 0.01f, "第六格跟着散开");
+    run.Near(560f - 123f * 1.3f, bigger["slot-5"].Y, 0.01f);
+    run.Near(94f * 1.3f, bigger["slot-5"].Width, 0.01f);
+    run.True(100f * 1.3f >= 94f * 1.3f, "相邻两格的间距大于格子边长，六格不会叠住");
+
+    var smaller = ControlLayoutResolver.Resolve(viewport, null, 0.7f);
+    run.Near(856f - 342f * 0.7f, smaller["slot-0"].X, 0.01f, "缩小时格子往普攻收拢");
+
+    // 摇杆锚在左下角：100% 不挪，放大后底盘按半宽贴边内收。
+    run.Near(129f, normal["move"].X, 0.01f);
+    run.Near(210f * 1.3f / 2f, bigger["move"].X, 0.01f, "摇杆底盘放大后贴着左边");
+    run.Near(640f - 210f * 1.3f / 2f, bigger["move"].Y, 0.01f, "底边同理");
+    run.Near(210f * 1.3f, bigger["move"].Width, 0.01f, "摇杆底盘放大");
+
+    // 放大后的控件依然整块留在安全区里（拖到左上角时按放大后的半宽夹）。
+    var clamped = ControlLayoutResolver.Resolve(viewport,
+        new Dictionary<string, (float X, float Y)> { ["attack"] = (0f, 0f) }, 1.3f);
+    run.Near(ControlLayouts.AttackWidth * 1.3f / 2f, clamped["attack"].X, 0.01f);
+
+    // 归一化与解析用同一个倍数，往返后落点不变。
+    var normalized = ControlLayoutResolver.Normalize(viewport, "slot-0", 700f, 500f, null, 1.3f);
+    var round = ControlLayoutResolver.Resolve(viewport,
+        new Dictionary<string, (float X, float Y)> { ["slot-0"] = normalized }, 1.3f);
+    run.Near(700f, round["slot-0"].X, 0.01f);
+    run.Near(500f, round["slot-0"].Y, 0.01f);
+});
+
+run.Case("按键大小：一档 10%，夹在 70%–140%，存盘可读回", () =>
+{
+    var storage = new MemoryStorage();
+    var preferences = new ControlLayoutPreferences(storage.Read, storage.Write);
+    run.Near(1f, preferences.SizeScale, 0.001f, "默认 100%");
+
+    preferences.NudgeSizeScale(1);
+    run.Near(1.1f, preferences.SizeScale, 0.001f);
+    preferences.NudgeSizeScale(-1);
+    preferences.NudgeSizeScale(-1);
+    run.Near(0.9f, preferences.SizeScale, 0.001f);
+
+    // 连按到上下限就停住，不会越界、也不会一直写盘。
+    for (var step = 0; step < 20; step += 1) preferences.NudgeSizeScale(1);
+    run.Near(ControlLayoutPreferences.MaxSizeScale, preferences.SizeScale, 0.001f);
+    for (var step = 0; step < 40; step += 1) preferences.NudgeSizeScale(-1);
+    run.Near(ControlLayoutPreferences.MinSizeScale, preferences.SizeScale, 0.001f);
+
+    preferences.SetSizeScale(0.93f);
+    run.Near(0.9f, preferences.SizeScale, 0.001f, "非整档的数值对齐到最近的档位");
+
+    // 换一个实例读同一份存储，档位还在。
+    preferences.SetSizeScale(1.3f);
+    var reloaded = new ControlLayoutPreferences(storage.Read, storage.Write);
+    run.Near(1.3f, reloaded.SizeScale, 0.001f);
+
+    // 恢复默认把位置与大小一起复位。
+    reloaded.Set("attack", 0.5f, 0.5f);
+    reloaded.Reset();
+    run.Near(1f, reloaded.SizeScale, 0.001f, "恢复默认连大小一起回 100%");
+    run.Equal(0, reloaded.Snapshot.Count);
+});
+
+run.Case("按键大小：旧档没有这个字段就是 100%，坏值不牵连位置", () =>
+{
+    var storage = new MemoryStorage();
+    // 旧版本存的文件只有 version 与 positions。
+    storage.Write("control-layout.json",
+        "{\"version\":1,\"positions\":{\"attack\":{\"x\":0.5,\"y\":0.5}}}");
+    var old = new ControlLayoutPreferences(storage.Read, storage.Write);
+    run.Near(1f, old.SizeScale, 0.001f, "旧档按默认大小读");
+    run.True(old.Snapshot.ContainsKey("attack"), "位置照旧生效");
+
+    // 手改出越界的档位：夹回范围，不当整份损坏。
+    storage.Write("control-layout.json",
+        "{\"version\":1,\"sizeScale\":9.5,\"positions\":{\"attack\":{\"x\":0.5,\"y\":0.5}}}");
+    var broken = new ControlLayoutPreferences(storage.Read, storage.Write);
+    run.Near(ControlLayoutPreferences.MaxSizeScale, broken.SizeScale, 0.001f);
+    run.True(broken.Snapshot.ContainsKey("attack"), "位置不受大小字段影响");
+});
+
 // ── 敌人属性与名册 ───────────────────────────────────────────────────────
 
 /// <summary>造一只敌人内容：只填公式用得到的字段。</summary>

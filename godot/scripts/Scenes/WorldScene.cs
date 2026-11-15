@@ -2295,6 +2295,9 @@ public partial class WorldScene : Node2D
         // --layouteditor：开局直接开键位编辑器（配 --shot 截版面）。
         if (Array.IndexOf(arguments, "--layouteditor") >= 0) OpenControlEditor();
 
+        // --sizescheck：改按键大小的无头自检（尺寸、间距、贴边内收、上下限）。
+        if (Array.IndexOf(arguments, "--sizescheck") >= 0) BeginSizeCheck();
+
         // --partytab <页签>：队伍页切到 info／equipment／skills；
         // --partydismiss：开出放逐确认弹层（照 --status 的模式，配 --shot 核版面）。
         var partyTabIndex = Array.IndexOf(arguments, "--partytab");
@@ -3867,6 +3870,103 @@ public partial class WorldScene : Node2D
             GD.Print($"[storyblockcheck] 未通过：{string.Join("；", problems)}");
             GetTree().Quit(1);
         }
+    }
+
+    /// <summary>
+    /// 按键大小自检：进键位编辑器按 +/−，预览要整体放大、贴边的自己往里收、
+    /// 六格之间不互相压住、档位写进偏好，恢复默认再一起回 100%。
+    /// 跑法：<c>--sizescheck</c>。
+    /// </summary>
+    private async void BeginSizeCheck()
+    {
+        _hold = true;
+        if (_layoutEditor is null || _controlLayout is null)
+        {
+            GD.Print("[sizescheck] 键位编辑器没建好");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var problems = new List<string>();
+        var original = _controlLayout.SizeScale;
+        // 从 100% 起跑：本机可能已经挑过档位，自检不该吃上一次的现场。
+        _controlLayout.Reset();
+        OpenControlEditor();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        var (left, top, safeWidth, safeHeight) = ControlViewports.Current(_layoutEditor).Safe;
+
+        // 相邻两格的水平中心距：格子按行摆，横向间距不会被安全区上下夹掉，量它最稳。
+        float Gap(IReadOnlyDictionary<string, Vector2> points) =>
+            points["slot-1"].X - points["slot-0"].X;
+
+        var basePositions = _layoutEditor.Positions;
+        var baseSize = _layoutEditor.DebugSize("attack");
+        if (Mathf.Abs(_layoutEditor.DebugScale("attack") - 1f) > 0.01f)
+            problems.Add($"100% 时普攻缩放是 {_layoutEditor.DebugScale("attack"):F2}，应为 1");
+
+        // ① 连按三次 +：130%，尺寸与间距一起放大，文字跟上。
+        for (var step = 0; step < 3; step += 1)
+            if (!_layoutEditor.DebugPressSize(1)) problems.Add($"第 {step + 1} 次按 + 没反应");
+
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        var bigger = _layoutEditor.Positions;
+        var bigSize = _layoutEditor.DebugSize("attack");
+        GD.Print($"[sizescheck] 130%：普攻 {baseSize.X:F0}×{baseSize.Y:F0} → {bigSize.X:F0}×{bigSize.Y:F0}，" +
+                 $"六格间距 {Gap(basePositions):F0} → {Gap(bigger):F0}");
+
+        if (Mathf.Abs(_controlLayout.SizeScale - 1.3f) > 0.001f)
+            problems.Add($"档位是 {_controlLayout.SizeScale:F2}，应为 1.3");
+        if (_layoutEditor.DebugSizeText != "130%")
+            problems.Add($"按钮旁写的是「{_layoutEditor.DebugSizeText}」，应为「130%」");
+        if (Mathf.Abs(bigSize.X - baseSize.X * 1.3f) > 0.6f)
+            problems.Add("普攻没有按 130% 放大");
+        if (Gap(bigger) < Gap(basePositions) * 1.29f)
+            problems.Add("格子间距没有跟着尺寸一起放大");
+        // 间距必须大于一格的边长，否则放大后底影和环会互相压住。
+        var bigSlot = _layoutEditor.DebugSize("slot-0").X;
+        if (Gap(bigger) < bigSlot - 0.5f)
+            problems.Add($"间距 {Gap(bigger):F0} 小于格子边长 {bigSlot:F0}，六格会叠在一起");
+
+        // ② 放大后每一枚都要整块留在安全区里（摇杆底盘、底排格子最容易出界）。
+        foreach (var (id, center) in bigger)
+        {
+            var half = _layoutEditor.DebugSize(id) / 2f;
+            if (center.X - half.X < left - 0.5f || center.X + half.X > left + safeWidth + 0.5f ||
+                center.Y - half.Y < top - 0.5f || center.Y + half.Y > top + safeHeight + 0.5f)
+                problems.Add($"{id} 放大后出了安全区（中心 {center.X:F0},{center.Y:F0}，尺寸 {half.X * 2f:F0}）");
+        }
+
+        // ③ 缩到下限就按不动了。
+        for (var step = 0; step < 6; step += 1) _layoutEditor.DebugPressSize(-1);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (_layoutEditor.DebugSizeText != "70%")
+            problems.Add($"连按 6 次 − 后是「{_layoutEditor.DebugSizeText}」，应为「70%」");
+        if (_layoutEditor.DebugPressSize(-1)) problems.Add("已经到 70% 还能继续缩小");
+
+        // ④ 恢复默认：大小与位置一起回到 100% 的初始版面。
+        _controlLayout.Reset();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (Mathf.Abs(_layoutEditor.DebugScale("attack") - 1f) > 0.01f)
+            problems.Add("恢复默认没把按键大小调回 100%");
+        foreach (var (id, center) in basePositions)
+            if (_layoutEditor.Positions[id].DistanceTo(center) > 0.5f)
+                problems.Add($"{id} 恢复默认后没回到原位");
+
+        // 别把开发机上的档位弄丢。
+        _controlLayout.SetSizeScale(original);
+        _layoutEditor.Close();
+
+        if (problems.Count > 0)
+        {
+            foreach (var problem in problems) GD.Print($"[sizescheck] 问题：{problem}");
+            GetTree().Quit(1);
+            return;
+        }
+
+        GD.Print("[sizescheck] 通过：档位缩放、间距联动、贴边内收、上下限与恢复默认");
+        GetTree().Quit(0);
     }
 
     /// <summary>

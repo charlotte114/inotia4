@@ -200,7 +200,8 @@ public partial class VirtualStick : Control
     {
         if (!IsInsideTree()) return;
         var viewport = ControlViewports.Current(this);
-        var placement = ControlLayoutResolver.Resolve(viewport, _preferences?.Snapshot)["move"];
+        var placement = ControlLayoutResolver.Resolve(viewport, _preferences?.Snapshot,
+            _preferences?.SizeScale ?? 1f)["move"];
         Size = new Vector2(viewport.Width, viewport.Height);
         Position = new Vector2(placement.X, placement.Y);
         Scale = new Vector2(placement.Scale, placement.Scale);

@@ -88,17 +88,25 @@ public sealed record ControlPlacement(float X, float Y, float Scale, float Width
 /// <summary>
 /// 完整的键位解析（原版 <c>resolveControlLayout</c>）：默认位置加玩家改过的覆盖项。
 /// 覆盖项是安全区里的 0–1 归一化坐标；先限制图片完整留在安全区，再落点。
+///
+/// <paramref name="sizeScale"/> 是玩家在键位编辑器里调的「按键大小」：
+/// 只放大每个控件的尺寸和它们之间的间距，右下角那个锚点本身不挪——
+/// 否则调大按键会连带把普攻按钮从角落里往外顶。
 /// </summary>
 public static class ControlLayoutResolver
 {
     public static IReadOnlyDictionary<string, ControlPlacement> Resolve(ControlViewport viewport,
-        IReadOnlyDictionary<string, (float X, float Y)>? overrides = null)
+        IReadOnlyDictionary<string, (float X, float Y)>? overrides = null, float sizeScale = 1f)
     {
         var (left, top, safeWidth, safeHeight) = viewport.Safe;
-        var actionScale = Math.Min(safeWidth / 960f, safeHeight / 640f);
-        var moveScale = Math.Min(viewport.Width / 960f, viewport.Height / 640f);
-        var attackX = viewport.Width - viewport.InsetRight - 104f * actionScale;
-        var attackY = viewport.Height - viewport.InsetBottom - 80f * actionScale;
+        var fit = sizeScale > 0f && float.IsFinite(sizeScale) ? sizeScale : 1f;
+        var layoutScale = Math.Min(safeWidth / 960f, safeHeight / 640f);
+        var moveLayoutScale = Math.Min(viewport.Width / 960f, viewport.Height / 640f);
+        // 间距与尺寸同比例放大：只放大图形不放大间距的话，六格会互相压住。
+        var actionScale = layoutScale * fit;
+        var moveScale = moveLayoutScale * fit;
+        var attackX = viewport.Width - viewport.InsetRight - 104f * layoutScale;
+        var attackY = viewport.Height - viewport.InsetBottom - 80f * layoutScale;
 
         ControlPlacement Place(string id, float x, float y, float scale, float width, float height)
         {
@@ -106,14 +114,16 @@ public static class ControlLayoutResolver
                 overrides is not null && overrides.TryGetValue(id, out var point) ? point : null;
             var (px, py) = custom is { } over
                 ? Fit(viewport, left + over.X * safeWidth, top + over.Y * safeHeight, width * scale, height * scale)
-                : (x, y);
+                // 默认落点也过一道 Fit：按键调大后底盘会超出屏幕，
+                // 贴边的那几枚要按放大后的尺寸往里收一点（100% 时本来就贴边，这道是恒等）。
+                : Fit(viewport, x, y, width * scale, height * scale);
             return new ControlPlacement(px, py, scale, width * scale, height * scale);
         }
 
         var result = new Dictionary<string, ControlPlacement>
         {
             ["move"] = Place("move",
-                left + 129f * moveScale, viewport.Height - viewport.InsetBottom - 129f * moveScale,
+                left + 129f * moveLayoutScale, viewport.Height - viewport.InsetBottom - 129f * moveLayoutScale,
                 moveScale, 210f, 210f),
             ["attack"] = Place("attack", attackX, attackY, actionScale,
                 ControlLayouts.AttackWidth, ControlLayouts.AttackHeight),
@@ -143,10 +153,10 @@ public static class ControlLayoutResolver
 
     /// <summary>拖动点先限制在安全区，再转为可跨尺寸保存的 0–1 坐标（原版 <c>normalizeControlPosition</c>）。</summary>
     public static (float X, float Y) Normalize(ControlViewport viewport, string id, float x, float y,
-        IReadOnlyDictionary<string, (float X, float Y)>? overrides = null)
+        IReadOnlyDictionary<string, (float X, float Y)>? overrides = null, float sizeScale = 1f)
     {
         var (left, top, safeWidth, safeHeight) = viewport.Safe;
-        var size = Resolve(viewport, overrides)[id];
+        var size = Resolve(viewport, overrides, sizeScale)[id];
         var (px, py) = Fit(viewport, x, y, size.Width, size.Height);
         return ((px - left) / safeWidth, (py - top) / safeHeight);
     }
@@ -162,12 +172,21 @@ public sealed class ControlLayoutPreferences
     /// <summary>存储格式版本；与原版 <c>FORMAT=1</c> 一致。</summary>
     private const int Format = 1;
 
+    /// <summary>按键大小（整体缩放）的档位范围与步进：70%–140%，每按一次 ±10%。</summary>
+    public const float MinSizeScale = 0.7f;
+
+    public const float MaxSizeScale = 1.4f;
+
+    public const float SizeScaleStep = 0.1f;
+
     private readonly Func<string, string?> _read;
     private readonly Action<string, string> _write;
 
     private readonly Dictionary<string, (float X, float Y)> _positions = [];
 
     private readonly List<Action> _listeners = [];
+
+    private float _sizeScale = 1f;
 
     public ControlLayoutPreferences(Func<string, string?> read, Action<string, string> write)
     {
@@ -180,6 +199,9 @@ public sealed class ControlLayoutPreferences
 
     public IReadOnlyDictionary<string, (float X, float Y)> Snapshot => _positions;
 
+    /// <summary>按键大小倍数：1＝默认，所有控件与间距同比例缩放。</summary>
+    public float SizeScale => _sizeScale;
+
     /// <summary>改一个键位的位置；id 不认识或坐标不在 0–1 内就忽略（原版 <c>validPoint</c>）。</summary>
     public void Set(string id, float x, float y)
     {
@@ -189,9 +211,28 @@ public sealed class ControlLayoutPreferences
         Save();
     }
 
+    /// <summary>
+    /// 改按键大小：先夹到档位范围、再对齐到 10% 的整数档。
+    /// 与当前值相同就什么都不做——拖动条反复撞到上下限时不该一直写盘。
+    /// </summary>
+    public void SetSizeScale(float scale)
+    {
+        if (!float.IsFinite(scale)) return;
+        var clamped = Math.Clamp(scale, MinSizeScale, MaxSizeScale);
+        var stepped = MathF.Round(clamped / SizeScaleStep) * SizeScaleStep;
+        stepped = Math.Clamp(stepped, MinSizeScale, MaxSizeScale);
+        if (MathF.Abs(stepped - _sizeScale) < 0.0001f) return;
+        _sizeScale = stepped;
+        Save();
+    }
+
+    /// <summary>按一档改大小（编辑器里的 ± 按钮）。</summary>
+    public void NudgeSizeScale(int steps) => SetSizeScale(_sizeScale + steps * SizeScaleStep);
+
     public void Reset()
     {
         _positions.Clear();
+        _sizeScale = 1f;
         Save();
     }
 
@@ -209,7 +250,14 @@ public sealed class ControlLayoutPreferences
             var raw = _read(StorageKey);
             if (string.IsNullOrEmpty(raw)) return;
             var saved = JsonSerializer.Deserialize<SavedLayout>(raw, SaveGameStore.JsonOptions);
-            if (saved is null || saved.Version != Format || saved.Positions is null) return;
+            if (saved is null || saved.Version != Format) return;
+
+            // 尺寸是后加的字段：旧档里没有它就是默认 1，单独夹范围，不和位置一起弃用——
+            // 位置那份坏掉也不该连带把按键大小退回默认。
+            if (float.IsFinite(saved.SizeScale))
+                _sizeScale = Math.Clamp(saved.SizeScale, MinSizeScale, MaxSizeScale);
+
+            if (saved.Positions is null) return;
 
             // 原版是「任一条不合法就整份弃用」，不是逐条挑合法的留下：
             // 半套键位（比如摇杆留在默认、普攻跑到别处）比全默认更难用，也更容易让人以为存坏了。
@@ -227,6 +275,7 @@ public sealed class ControlLayoutPreferences
         {
             // 存储不可读时使用默认布局。
             _positions.Clear();
+            _sizeScale = 1f;
         }
     }
 
@@ -237,7 +286,8 @@ public sealed class ControlLayoutPreferences
             var positions = _positions.ToDictionary(
                 pair => pair.Key, pair => new ControlPointRecord(pair.Value.X, pair.Value.Y));
             _write(StorageKey, JsonSerializer.Serialize(
-                new SavedLayout { Version = Format, Positions = positions }, SaveGameStore.JsonOptions));
+                new SavedLayout { Version = Format, SizeScale = _sizeScale, Positions = positions },
+                SaveGameStore.JsonOptions));
         }
         catch
         {
@@ -255,6 +305,8 @@ public sealed class ControlLayoutPreferences
     private sealed class SavedLayout
     {
         public int Version { get; set; }
+
+        public float SizeScale { get; set; } = 1f;
 
         public Dictionary<string, ControlPointRecord>? Positions { get; set; }
     }

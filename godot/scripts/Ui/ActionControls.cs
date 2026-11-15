@@ -320,7 +320,8 @@ public partial class ActionControls : Control
     {
         var size = GetViewportRect().Size;
         var placements = ControlLayoutResolver.Resolve(
-            new ControlViewport(size.X, size.Y, 0f, 0f, 0f, 0f), _preferences?.Snapshot);
+            new ControlViewport(size.X, size.Y, 0f, 0f, 0f, 0f), _preferences?.Snapshot,
+            _preferences?.SizeScale ?? 1f);
 
         void Place(HudControl control, string id)
         {

@@ -157,8 +157,9 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj
 | `--encountercheck` | 直接登记一场两怪的剧本遭遇：怪按实例前缀上场、全灭才算打完、结果写回后撤场（退出码 0 表示全过，配 `--map <有刷怪点的图>`） |
 | `--encounterplay <剧本>` | 跑一段真实的 `waitEncounter` 剧本：自动翻页但**不**自动判胜，剧情停在遭遇战 → 自检代打清场 → 续播结果分支（配 `--map shadow-forest-west --encounterplay event-11`） |
 | `--settingscheck` | 无头自检：开设置页 → 画面开关／移动方式／键位各写一次并重读 → 键盘 W 的轴 → 键位编辑器开合与拖一次普攻（退出码 0 表示全过） |
+| `--sizescheck` | 无头自检：进键位编辑器连按 ±，核对档位（70%–140%，一档 10%）缩放尺寸与间距、贴边控件按放大后的尺寸往里收、上下限按不动、恢复默认一起回 100% |
 | `--movestyle <stick\|dpad\|fourway>` | 把移动方式摆到某一档（会写进偏好），配 `--shot` 核对各自的皮 |
-| `--layouteditor` | 开局直接开键位编辑器（配 `--menupage settings` 与 `--shot` 截版面） |
+| `--layouteditor` | 开局直接开键位编辑器（配 `--menupage settings` 与 `--shot` 截版面）；工具条右端有「按键大小 −/＋」，改的是整体缩放，位置存 `control-layout.json` 的 `sizeScale` |
 | `--shotrect x,y,w,h` | 配 `--shot`：只存这一块（屏幕像素），核对按钮或某行字的落点 |
 | `--shot <帧数>` | 截图前等多少帧（默认 150）；剧情中途或演完再截时用 |
 | `--hold` | 配 `--autoplay`：剧本演完不退出，留在世界里配 `--shot` 截「剧情之后」的画面 |
