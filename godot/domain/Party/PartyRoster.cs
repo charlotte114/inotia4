@@ -717,6 +717,20 @@ public sealed class PartyRoster
         return revived;
     }
 
+    /// <summary>
+    /// 复活道具该作用在谁身上。主角倒下时控制权会交给还站着的队员，
+    /// 若直接拿控制者当目标，卷轴就会对活人使用而被拒——玩家眼看着卷轴却救不了倒下的主角。
+    /// 规则：优先救调用方选中的倒下队员，其次是任意一名倒下的上阵队员；
+    /// 没人倒下时回退到首选，由 <see cref="Revive"/> 照常拒绝。
+    /// 复活圣文不挑目标（要求全队阵亡、复活全部），传谁都一样。
+    /// </summary>
+    public string ReviveTarget(string preferred)
+    {
+        var fallen = ActiveIds.Where(id => !Alive(id)).ToList();
+        if (fallen.Count == 0) return preferred;
+        return fallen.Contains(preferred) ? preferred : fallen[0];
+    }
+
     public ItemResult Revive(string id, string itemInstanceId)
     {
         var entry = Bag.Get(itemInstanceId);

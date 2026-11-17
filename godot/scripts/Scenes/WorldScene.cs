@@ -8614,6 +8614,14 @@ public partial class WorldScene : Node2D
 
         SyncAllies();
 
+        // 剧情战败北会让「主角倒下、佣兵活着」；这种状态下过版，控制者可能仍停在
+        // 倒下的主角身上（切图清了 _fallen 却没清 party 的控制者），落地后控制一个
+        // 0 血角色就迈不开腿——表现就是「进下一版卡在门口不能动」。
+        // 与单人复活路径同一口径：控制者倒下就交给还站着的上阵队员。
+        if (_party is { } travelParty && !travelParty.Alive(travelParty.ControlledId) &&
+            travelParty.LivingIds.FirstOrDefault() is { } livingId)
+            travelParty.SwitchControl(livingId);
+
         _player.TeleportTo(new Vector2(spawn.X, spawn.Y));
         _player.SetFacing(facing);
         _awaitingInputRelease = true;
@@ -8988,6 +8996,17 @@ public partial class WorldScene : Node2D
         _playerFighter = _panel.ToFighter();
     }
 
+    /// <summary>
+    /// 背包里用复活卷轴时的目标。原来固定传「当前控制者」——可主角一倒下，
+    /// 控制权就交给还站着的佣兵，于是卷轴总是对活人使用、被「请选择已倒下的上阵队员」挡回，
+    /// 玩家看着背包里的卷轴却救不倒下的主角。
+    ///
+    /// 现在优先救「玩家在角色页选中的倒下队员」，其次救任意一名倒下的上阵队员；
+    /// 没人倒下时才回退到选中者，由 <see cref="PartyRoster.Revive"/> 照常拒绝。
+    /// 复活圣文不挑目标（要求全队阵亡、复活全部），传谁都一样。
+    /// </summary>
+    private string ReviveTargetOf() => _party?.ReviveTarget(_menuMemberId) ?? _menuMemberId;
+
     private void ToggleBag()
     {
         if (_bagPanel is null) { GD.PushWarning("背包面板还没建好"); return; }
@@ -9021,7 +9040,7 @@ public partial class WorldScene : Node2D
             Changed: RefreshCharacterFromBag,
             ShowMenuPage,
             Party: _party,
-            ReviveTarget: () => _party?.ControlledId ?? "player",
+            ReviveTarget: ReviveTargetOf,
             UseRecovery: entryId => UseRecoveryItem(entryId, _menuMemberId),
             Recruited: id =>
             {

@@ -3664,6 +3664,41 @@ run.Case("伙伴：复活圣文要全队阵亡，改良卷轴回满", () =>
     run.Equal(member.Player.MaxMana, member.Player.Mana, "改良卷轴回满魔法");
 });
 
+run.Case("伙伴：复活目标优先选倒下的人，不会落在活着的当前控制者身上", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (hero, party) = ReadParty(root, "dark-knight");
+    hero.Bag.Add("mercenary-emblem-black-knight");
+    var member = party.Recruit(hero.Bag.Entries.First(entry => entry.ItemId == "mercenary-emblem-black-knight").Id, () => 0).Member;
+    party.DeployFirstAvailable(member.Id);
+
+    // 全员都活着：回退到首选（由 Revive 自己决定拒绝），不擅自挑人。
+    run.Equal("player", party.ReviveTarget("player"));
+    run.Equal(member.Id, party.ReviveTarget(member.Id));
+
+    // 主角倒下、佣兵活着——剧情战败北的典型现场。控制者虽是活着的佣兵，
+    // 复活目标必须落在倒下的主角身上，否则卷轴总被「请选择已倒下的上阵队员」挡回。
+    hero.SetHealth(0);
+    run.Equal("player", party.ReviveTarget(member.Id), "控制者是活着的佣兵时也要救倒下的主角");
+    run.Equal("player", party.ReviveTarget("player"));
+
+    // 两人都倒下：优先玩家选中的那个，没选中则取第一个倒下的。
+    member.SetHealth(0);
+    run.Equal(member.Id, party.ReviveTarget(member.Id), "两人都倒下时尊重选中的队员");
+    run.Equal("player", party.ReviveTarget("player"));
+
+    // 卷轴作用在选出的目标上确实生效：主角活着、只有佣兵倒下时，目标就是佣兵。
+    hero.SetHealth(hero.Player.MaxHealth);
+    hero.Bag.Add("resurrection-scroll");
+    var scroll = hero.Bag.Entries.First(entry => entry.ItemId == "resurrection-scroll");
+    var target = party.ReviveTarget("player");
+    run.Equal(member.Id, target, "只有佣兵倒下时目标就是佣兵，不是活着的主角");
+    party.Revive(target, scroll.Id);
+    run.True(party.Alive(member.Id), "卷轴救活了选中的倒下队员");
+});
+
 run.Case("伙伴：存档往返保留战斗上限与反击档位，不重复发放资源", () =>
 {
     var root = FindContentRoot();
