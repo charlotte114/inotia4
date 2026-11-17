@@ -37,3 +37,8 @@ inotia4/mod.keystore
 inotia4/tools/*.jar
 
 __pycache__/
+
+# 会话临时产物：反汇编/复现脚本与源码备份、导出中转文件。
+# 里面常有大段 WorldScene 备份，绝不入库。
+.scratch/
+.tmp-rel/
