@@ -51,6 +51,25 @@ public partial class ShopPanel : Control
 
     private Control? _modal;
 
+    /// <summary>一键出售弹层停在哪一步：先选品质，再出确认；确认后回到品质页并刷新账单。</summary>
+    private BulkStep _bulk;
+
+    /// <summary>一键出售的装备评分上限：0 普通、1 优良、2 高级、3 珍稀。</summary>
+    private int _bulkRating;
+
+    /// <summary>确认框里「仅装备」勾选态：勾上只扫装备分类，不碰消耗品与材料。</summary>
+    private bool _bulkEquippedOnly;
+
+    /// <summary>一键出售完成后的反馈行，品质页顶部显示一次，再点任意按钮就清掉。</summary>
+    private string? _bulkNote;
+
+    private enum BulkStep
+    {
+        Off,
+        Choose,
+        Confirm,
+    }
+
     private Control _canvas = null!;
     private Control _content = null!;
     private Control _overlay = null!;
@@ -124,10 +143,20 @@ public partial class ShopPanel : Control
     {
         Visible = false;
         _trade?.Cancel();
+        _bulk = BulkStep.Off;
+        _bulkNote = null;
     }
 
     public void Escape()
     {
+        if (_bulk != BulkStep.Off)
+        {
+            _bulk = BulkStep.Off;
+            _bulkNote = null;
+            Render();
+            return;
+        }
+
         if (_trade is { Active: true })
         {
             _trade.Cancel();
@@ -144,6 +173,17 @@ public partial class ShopPanel : Control
         var ok = _trade.DebugTrade(step, kind);
         if (ok) Render();
         return ok;
+    }
+
+    /// <summary>
+    /// 自检入口：直接摆出一键出售弹层（品质页）。
+    /// 只给调试场景用，走的是与点「一键出售」按钮同一条路。
+    /// </summary>
+    public bool DebugBulk()
+    {
+        if (_context is null) return false;
+        OpenBulk();
+        return true;
     }
 
     public void Render()
@@ -168,6 +208,13 @@ public partial class ShopPanel : Control
         DrawBag(context, layout, trade);
         DrawMoney(context, layout);
         DrawSideButtons(context, layout);
+        DrawBulkButton(context, layout);
+
+        if (_bulk != BulkStep.Off)
+        {
+            DrawBulk(context);
+            return;
+        }
 
         if (!trade.Active) return;
         if (trade.Step == TradeStep.Description) DrawDescription(context, layout, trade);
@@ -304,6 +351,9 @@ public partial class ShopPanel : Control
             if (trade.Kind == TradeKind.Sell && trade.Id == entry.Id)
                 PanelGfx.Image(context.Texture, context.Asset("selection"), slot.Selection.X,
                     slot.Selection.Y, slot.Selection.Size, slot.Selection.Size, button);
+
+            if (entry.Locked)
+                PanelGfx.Text("锁", slot.Icon.X, slot.Icon.Y - 4f, 18, Notice, button);
         }
 
         scroll.ScrollVertical = _bagOffset;
@@ -351,6 +401,147 @@ public partial class ShopPanel : Control
             PanelGfx.Image(context.Texture, context.Frame("column-cap-bottom"), side.X - 19f,
                 side.Y + side.Offsets[^1] + 38f, 21f, 34f, _content);
     }
+
+    /// <summary>
+    /// 「一键出售」按钮与品质弹层。品质沿用说明面板标题的稀有度配色；
+    /// 「仅装备」勾上后不碰消耗品与材料（防止把补给药水一键清空）。
+    /// </summary>
+    private void DrawBulkButton(ShopPanelContext context, ShopLayout layout)
+    {
+        var bulk = layout.Bulk;
+        // 按钮皮是九宫格贴图，最低高度有 40 多像素，这条缝只有 22 高；
+        // 所以照背包页「整理」那样只用文字，不画按钮皮。
+        var button = PanelGfx.Hit(bulk.X, bulk.Y, bulk.Width, bulk.Height, OpenBulk, _content);
+        PanelGfx.CenteredAt("一键出售", bulk.Width / 2f, bulk.Height / 2f, bulk.Width, 19, Gold, button);
+        button.TooltipText = "按品质一次性卖掉背包里的物品";
+    }
+
+    private void OpenBulk()
+    {
+        _trade?.Cancel();
+        _bulkNote = null;
+        _bulk = BulkStep.Choose;
+        Render();
+    }
+
+    private void DrawBulk(ShopPanelContext context)
+    {
+        if (_bulk == BulkStep.Confirm)
+        {
+            DrawBulkConfirm(context);
+            return;
+        }
+
+        var box = TradeLayouts.Quantity;
+        var modal = NewModal(box.Width, box.Height);
+        PanelGfx.PopupPanel(context.Texture, context.Frame, box.Width, box.Height, modal);
+
+        var inner = box.Plate;
+        PanelGfx.Text("一键出售", inner.X, inner.Y + 5f, 26, Gold, modal);
+
+        // 四档品质按钮：颜色与说明面板标题的稀有度配色一致。
+        // 坐标都用弹层自己的坐标（modal 是 450×350），所以这里从 inner.X 起算，不再加画布偏移。
+        string[] colors = ["#ffffff", "#00b4ff", "#ffe600", "#9c00ff"];
+        string[] names = ["普通", "优良", "高级", "珍稀"];
+        var row = inner.Y + 40f;
+        var step = inner.Width / 4f;
+        for (var rating = 0; rating <= ItemRating.MaxRating; rating += 1)
+        {
+            var selected = _bulkRating == rating;
+            var x = inner.X + rating * step;
+            var choice = PanelGfx.Hit(x, row, step, 42f, () =>
+            {
+                _bulkRating = rating;
+                _bulkNote = null;
+                Render();
+            }, modal);
+            PanelGfx.ButtonSkin(context.Texture, step, 42f, choice);
+            if (selected) PanelGfx.Fill(x, row, step, 42f, new Color(1f, 1f, 1f, .16f), modal);
+            // 文字挂到按钮上，坐标相对按钮自己（按钮已经在 modal 的 x/row 上）。
+            PanelGfx.CenteredAt(names[rating], step / 2f, 21f, step - 8f, 21,
+                new Color(colors[rating]), choice);
+        }
+
+        PanelGfx.CenteredAt($"出售 {names[_bulkRating]} 及以下的装备", inner.X + inner.Width / 2f,
+            row + 60f, inner.Width, 20, White, modal);
+        PanelGfx.CenteredAt("品质更高的装备、锁定的物品与穿在身上的都不出售",
+            inner.X + inner.Width / 2f, row + 84f, inner.Width, 20, Notice, modal);
+
+        var toggle = PanelGfx.Hit(inner.X, row + 106f, inner.Width, 30f, () =>
+        {
+            _bulkEquippedOnly = !_bulkEquippedOnly;
+            _bulkNote = null;
+            Render();
+        }, modal);
+        PanelGfx.CenteredAt($"{(_bulkEquippedOnly ? "☑" : "☐")} 仅装备（勾上不卖消耗品与材料）",
+            inner.X + inner.Width / 2f, row + 121f, inner.Width, 20, Gold, modal);
+
+        var quote = QuoteBulk(context);
+        PanelGfx.CenteredAt(
+            quote.Count > 0 ? $"可出售 {quote.Count} 件，合计" : quote.EmptyReason ?? "没有可以出售的物品",
+            inner.X + inner.Width / 2f, row + 150f, inner.Width, 22,
+            quote.Count > 0 ? Gold : Notice, modal);
+
+        if (quote.Count > 0)
+            MoneyRow(context, modal, (int)Math.Min(quote.Total, int.MaxValue), inner.X + 60f, row + 178f);
+
+        if (_bulkNote is { } note)
+            PanelGfx.CenteredAt(note, inner.X + inner.Width / 2f, row + 208f, inner.Width, 20,
+                Gold, modal);
+
+        var confirm = PanelGfx.Hit(box.Button.Left, box.Button.Y, box.Button.Width, box.Button.Height, () =>
+        {
+            _bulk = BulkStep.Confirm;
+            Render();
+        }, modal, quote.Count == 0);
+        TextButton(context, confirm, "确定", box.Button.Width, box.Button.Height);
+
+        var cancel = PanelGfx.Hit(box.Button.Right, box.Button.Y, box.Button.Width, box.Button.Height, () =>
+        {
+            _bulk = BulkStep.Off;
+            _bulkNote = null;
+            Render();
+        }, modal);
+        TextButton(context, cancel, "取消", box.Button.Width, box.Button.Height);
+    }
+
+    private void DrawBulkConfirm(ShopPanelContext context)
+    {
+        var quote = QuoteBulk(context);
+        var names = new[] { "普通", "优良", "高级", "珍稀" };
+        var scope = _bulkEquippedOnly ? "装备" : "物品";
+        var lines = new List<string?>
+        {
+            $"确定一键出售 {names[_bulkRating]}及以下品质的{scope}（共 {quote.Count} 件）？",
+            quote.Locked > 0 ? $"{quote.Locked} 件同类物品已锁定，将保留在背包" : null,
+            quote.LockedContainsUnsellable ? "锁定的物品里有任务物品" : null,
+        };
+
+        DrawBox(context, lines, () =>
+        {
+            long earned;
+            try
+            {
+                earned = context.Store.SellBulk(_bulkRating, _bulkEquippedOnly);
+            }
+            catch (Exception error)
+            {
+                _bulk = BulkStep.Choose;
+                Render();
+                GD.PushWarning($"一键出售失败：{error.Message}");
+                return;
+            }
+
+            var value = MoneyDisplay.SplitMoney((int)Math.Min(earned, int.MaxValue));
+            _bulkNote = $"已出售 {quote.Count} 件，获得 {value.Gold} 金{value.Silver} 银{value.Copper} 铜";
+            _bulk = BulkStep.Choose;
+            context.Changed?.Invoke();
+            Render();
+        }, total: (int)Math.Min(quote.Total, int.MaxValue));
+    }
+
+    private Storefront.BulkSale QuoteBulk(ShopPanelContext context) =>
+        context.Store.QuoteBulkSale(_bulkRating, _bulkEquippedOnly);
 
     private void DrawDescription(ShopPanelContext context, ShopLayout layout, ShopTrade trade)
     {
@@ -444,8 +635,8 @@ public partial class ShopPanel : Control
 
         if (trade.Step == TradeStep.Notice)
         {
-            // 不可出售：只有一行提示，确定居中。
-            DrawBox(context, ["此物品无法出售"], () =>
+            // 不可出售／已锁定：只有一行提示，确定居中。
+            DrawBox(context, [trade.NoticeMessage], () =>
             {
                 trade.Cancel();
                 Render();

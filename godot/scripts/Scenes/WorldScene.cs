@@ -1757,6 +1757,15 @@ public partial class WorldScene : Node2D
             if (Array.IndexOf(arguments, "--baggear") >= 0 && _bag.WornInstances.Count > 0)
                 _bagPanel?.SelectById(_bag.WornInstances.Values.First().Id, "right");
 
+            // --baglock：锁住背包第一件物品，配 --shot 核对锁定角标与「解锁」菜单。
+            if (Array.IndexOf(arguments, "--baglock") >= 0 && _bag.Entries.Count > 0)
+            {
+                var target = _bag.Entries[0];
+                _bag.SetLocked(target.Id, true);
+                _bagPanel?.SelectById(target.Id);
+                GD.Print($"[baglock] 已锁住 {target.ItemId}（{target.Id}）");
+            }
+
             if (Array.IndexOf(arguments, "--bagstep") >= 0)
             {
                 var target = _bag.Entries.FirstOrDefault(entry => entry.Quantity > 1) ?? _bag.Entries.FirstOrDefault();
@@ -1918,6 +1927,15 @@ public partial class WorldScene : Node2D
                 };
                 var kind = Array.IndexOf(arguments, "--shopsell") >= 0 ? TradeKind.Sell : TradeKind.Buy;
                 _shopPanel?.DebugTrade(step, kind);
+            }
+
+            // --shopbulk：摆出一键出售弹层（品质页），配 --shot 核对版面。
+            if (Array.IndexOf(arguments, "--shopbulk") >= 0)
+            {
+                // 先塞几件装备与消耗品，弹层里的账单才有东西可数。
+                _bag.Add("dagger", 2);
+                _bag.Add("healing-potion-s", 3);
+                _shopPanel?.DebugBulk();
             }
         }
 

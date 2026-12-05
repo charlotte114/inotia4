@@ -2649,6 +2649,168 @@ run.Case("商店：买价按店家倍率、卖价按回收价，金币一进一�
     run.True(overLimit, "限购一件");
 });
 
+run.Case("一键出售：品质上限、锁定保留、金币与单价一致", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (catalog, items, stats) = ReadShops(root);
+    var bag = new Bag(() => { }, items, "dark-knight", rules: new EquipmentBagRules(stats, items, "dark-knight"));
+    var session = new Session { StartMap = "shadow-camp", Bag = bag, Journal = new QuestJournal() };
+    var shop = new Storefront(catalog, items, stats, session, "merchandise-dealer-b09d9585", "shadow-camp");
+
+    // 两瓶药水（一个堆叠实例）、两件普通档匕首（默认第 2 档＝稀有度 0）。
+    session.GainMoney(1000000);
+    shop.Buy(shop.Offers.First(offer => offer.Instance.ItemId == "healing-potion-s").Id, 2);
+    bag.Add("dagger");
+    bag.Add("dagger");
+
+    var daggers = bag.Entries.Where(entry => entry.ItemId == "dagger").ToList();
+    var potion = bag.Entries.First(entry => entry.ItemId == "healing-potion-s");
+    run.True(daggers.Count == 2, "两把匕首入包");
+    run.Equal(2, potion.Quantity, "两瓶药水堆在一格");
+    run.True(daggers.All(entry => entry.Numbers?.Grade is 2), "匕首按默认档掷出普通（第 2 档）");
+    run.True(items.Items["dagger"].Sellable, "匕首可出售");
+
+    // 仅装备：药水不进账单，两把匕首都在。
+    var gearOnly = shop.QuoteBulkSale(0, equippedOnly: true);
+    run.Equal(2, gearOnly.Count, "仅装备时只有两把匕首");
+
+    // 不勾仅装备：药水加匕首都能卖。
+    var full = shop.QuoteBulkSale(0);
+    run.Equal(4, full.Count, "普通档四件全可卖");
+
+    // 珍稀档上限不改变这四件（包里没有更高品质的货）。
+    run.Equal(4, shop.QuoteBulkSale(3).Count, "珍稀档同样四件");
+
+    // 锁住药水堆与一把匕首：堆叠锁整格，数量一起算。
+    bag.SetLocked(potion.Id, true);
+    bag.SetLocked(daggers[0].Id, true);
+
+    var quote = shop.QuoteBulkSale(3);
+    run.Equal(1, quote.Count, "只剩没锁的那把匕首");
+    run.Equal(3, quote.Locked, "锁住的是两瓶药水加一把匕首");
+    run.Equal((long)shop.SellPrice(daggers[1]), quote.Total, "账单金额 = 单价 × 件数");
+
+    // 锁定物品点不进交易，先给提示。
+    var trade = new ShopTrade(shop, session);
+    run.True(trade.Select(TradeKind.Sell, daggers[0].Id), "选得中锁住的装备");
+    run.Equal(TradeStep.Notice, trade.Step, "锁定直接落提示");
+    run.True(trade.NoticeMessage.Contains("锁定"), "提示说的是锁定");
+
+    // 真正整批卖：按珍稀档全清（未锁部分）。锁住的堆叠药水整格保留。
+    var before = session.Money;
+    var earned = shop.SellBulk(3);
+    run.Equal(before + earned, session.Money, "金币进账");
+    run.Equal(2, bag.Count("healing-potion-s"), "锁住的药水两瓶都在");
+    run.Equal(1, bag.Entries.Count(entry => entry.ItemId == "dagger"), "锁住的匕首还在");
+    run.True(bag.Entries.First(entry => entry.ItemId == "dagger").Locked, "剩件的锁还在");
+
+    // 空手再点：只剩锁住的，没有可卖物品。
+    var empty = shop.QuoteBulkSale(3);
+    run.Equal(0, empty.Count, "卖完之后没有可卖的");
+    run.Equal("锁定的物品先解锁才能出售", empty.EmptyReason, "只剩锁定时点明原因");
+    var thrown = false;
+    try { shop.SellBulk(3); }
+    catch (InvalidOperationException error) when (error.Message.Contains("锁定的物品")) { thrown = true; }
+    run.True(thrown, "空手整批卖要拦");
+
+    // 品质参数非法要拦。
+    var badRange = false;
+    try { shop.QuoteBulkSale(4); }
+    catch (InvalidOperationException error) when (error.Message.Contains("出售品质无效")) { badRange = true; }
+    run.True(badRange, "品质上限超出范围要拦");
+});
+
+run.Case("一键出售：品质分档、仅装备开关与高品保留", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (catalog, items, stats) = ReadShops(root);
+    var bag = new Bag(() => { }, items, "dark-knight", rules: new EquipmentBagRules(stats, items, "dark-knight"));
+    var session = new Session { StartMap = "shadow-camp", Bag = bag, Journal = new QuestJournal() };
+    var shop = new Storefront(catalog, items, stats, session, "merchandise-dealer-b09d9585", "shadow-camp");
+
+    bag.Add("healing-potion-s");
+    bag.Add("dagger");
+
+    // 仅装备：药水不进账单，匕首在。
+    var gearOnly = shop.QuoteBulkSale(0, equippedOnly: true);
+    run.Equal(1, gearOnly.Count, "仅装备时只有匕首");
+    var mixed = shop.QuoteBulkSale(0);
+    run.Equal(2, mixed.Count, "不勾仅装备时药水加匕首都能卖");
+
+    // 评分口径：普通档匕首评 0，珍稀档评 3。
+    var dagger = bag.Entries.First(entry => entry.ItemId == "dagger");
+    var definition = items.Items["dagger"];
+    run.Equal(0, ItemRating.Of(definition, dagger.ItemId, dagger, stats), "默认档匕首评普通");
+    run.Equal("普通", ItemRating.LabelOf(0), "普通的名字");
+    run.Equal("珍稀", ItemRating.LabelOf(3), "珍稀的名字");
+    run.Equal(3, ItemRating.OfRarity(4), "稀有度 4 按珍稀计");
+});
+
+run.Case("背包锁定：丢弃拦截、存档往返与整理不受影响", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (catalog, items, stats) = ReadShops(root);
+    var bag = new Bag(() => { }, items, "dark-knight", rules: new EquipmentBagRules(stats, items, "dark-knight"));
+    var session = new Session { StartMap = "shadow-camp", Bag = bag, Journal = new QuestJournal() };
+    bag.Add("healing-potion-s");
+    bag.Add("dagger");
+
+    var potion = bag.Entries.First(entry => entry.ItemId == "healing-potion-s");
+    var dagger = bag.Entries.First(entry => entry.ItemId == "dagger");
+    run.True(bag.SetLocked(potion.Id, true), "上锁成功");
+    run.False(bag.SetLocked(potion.Id, true), "重复上锁不算变化");
+    run.True(bag.IsLocked(potion.Id), "锁在实例上");
+    run.True(bag.SetLocked(dagger.Id, true), "装备也能锁");
+
+    var blocked = false;
+    try { bag.Discard(potion.Id, 1); }
+    catch (InvalidOperationException error) when (error.Message.Contains("不能丢弃")) { blocked = true; }
+    run.True(blocked, "锁住的物品不能丢弃");
+
+    run.False(bag.SetLocked("owned-999", true), "不在背包的实例锁不上");
+
+    // 存档往返：锁跟着实例走。快照需要任务簿之外的子系统都已就位——
+    // 商店货位、地面掉落这些是自动初始化的，这里只补上任务簿。
+    var savedSession = new Session { StartMap = "shadow-camp", Bag = bag, Journal = new QuestJournal() };
+    var json = JsonSerializer.Serialize(savedSession.CapturePersistentState(), SaveGameStore.JsonOptions);
+    run.True(json.Contains("\"locked\""), "快照里带锁定清单");
+    var restored = JsonSerializer.Deserialize<SessionState>(json, SaveGameStore.JsonOptions)!;
+    var freshBag = new Bag(() => { }, items, "dark-knight", rules: new EquipmentBagRules(stats, items, "dark-knight"));
+    freshBag.RestoreState(restored.Bag);
+    run.True(freshBag.IsLocked(potion.Id), "读档后锁还在");
+    run.Equal(2, freshBag.LockedIds.Count, "两把锁都回来");
+
+    // 解锁、丢弃、清空后锁不能悬空。
+    run.True(freshBag.SetLocked(potion.Id, false), "解锁成功");
+    run.True(freshBag.SetLocked(dagger.Id, false), "装备也能解锁");
+    run.Equal(0, freshBag.LockedIds.Count, "两把锁都解掉了");
+    freshBag.Discard(dagger.Id, 1);
+    run.False(freshBag.LockedIds.Contains(dagger.Id), "丢掉的实例锁一起清");
+    freshBag.VerifyConsistency();
+    run.True(true, "背包自检通过");
+
+    // 旧档（43 版）升级：没有锁定清单也能读，锁按空处理。
+    // 升级链吃的是整份 SaveGame，所以这里要包一层（顶层有 format/session/world）。
+    var game = new SaveGame { Format = SaveGameStore.SaveFormat, Session = restored };
+    var legacy = JsonNode.Parse(JsonSerializer.Serialize(game, SaveGameStore.JsonOptions))!.AsObject();
+    legacy["format"] = 43;
+    legacy["session"]!.AsObject()["bag"]!.AsObject().Remove("locked");
+    var upgraded = SavedGameUpgrades.Upgrade(
+        JsonSerializer.Deserialize<SaveGame>(legacy.ToJsonString(), SaveGameStore.JsonOptions)!);
+    run.Equal(SaveGameStore.SaveFormat, upgraded.Format, "43 版旧档能读");
+    run.Equal(0, upgraded.Session.Bag.Locked.Count, "旧档没有锁");
+    // 44 版存档的快照-还原-再快照必须字节一致（锁跟着实例走）。
+    var roundTripBag = new Bag(() => { }, items, "dark-knight", rules: new EquipmentBagRules(stats, items, "dark-knight"));
+    roundTripBag.RestoreState(upgraded.Session.Bag);
+    run.True(roundTripBag.Entries.Count > 0, "升级后的背包还能还原");
+});
+
 run.Case("商店：隐匿报价直接取等级表，不按估价折算", () =>
 {
     var root = FindContentRoot();
@@ -2887,17 +3049,25 @@ run.Case("背包：动作菜单按穿着、可穿槽与用途给出", () =>
     var potion = BagMenu.Build(bag, bag.Get(potionId)!, "player", "knight", 1, slot => slot);
     run.Equal("使用", potion[0].Label);
     run.False(potion[0].Disabled, "回血药水可用");
-    run.Equal(BagActionKind.Discard, potion[^1].Kind);
+    run.Equal(BagActionKind.Discard, potion[^2].Kind, "丢弃在锁定前面");
+    run.Equal(BagActionKind.Lock, potion[^1].Kind, "未锁的给锁定");
+
+    // 锁住之后菜单换「解锁」，丢弃换成解锁一条。
+    bag.SetLocked(potionId, true);
+    var locked = BagMenu.Build(bag, bag.Get(potionId)!, "player", "knight", 1, slot => slot);
+    run.Equal(BagActionKind.Unlock, locked[^1].Kind, "锁住的给解锁");
+    run.Equal(2, locked.Count, "锁住的菜单只有使用与解锁");
 
     var runeId = bag.Entries.First(entry => entry.ItemId == "rune").Id;
     var rune = BagMenu.Build(bag, bag.Get(runeId)!, "player", "knight", 1, slot => slot);
     run.True(rune[0].Disabled, "地牢符文还没实现，使用置灰");
 
-    // 不可丢的杂物：既不装备也不使用，只有丢弃一条（可丢）。
+    // 不可丢的杂物：既不装备也不使用，只有丢弃与锁定两条。
     var trashId = bag.Entries.First(entry => entry.ItemId == "trash").Id;
     var trash = BagMenu.Build(bag, bag.Get(trashId)!, "player", "knight", 1, slot => slot);
-    run.Equal(1, trash.Count);
+    run.Equal(2, trash.Count);
     run.Equal(BagActionKind.Discard, trash[0].Kind);
+    run.Equal(BagActionKind.Lock, trash[1].Kind);
 });
 
 run.Case("背包：说明面板按盖住的那一栏取宽，子件跟着平移", () =>

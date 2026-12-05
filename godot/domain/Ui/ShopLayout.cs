@@ -26,6 +26,7 @@ public readonly record struct ShopLayout(
     ShopCategoryColumn CategoryColumn,
     ShopShelf Shelf,
     SideButtonColumn SideButtons,
+    UiRect Bulk,
     ShopCategoryArea Category,
     ShopBagGrid Bag,
     ShopSlot Slot,
@@ -72,6 +73,10 @@ public static class ShopLayouts
                 : new ShopShelf(leftFrame.X + 36f, leftFrame.Y + 80f),
             SideButtons: new SideButtonColumn(bagFrame.X + 389f, bagFrame.Y + 12f, 57f, 57f,
                 ItemLayout.SideButtonOffsets),
+            // 一键出售按钮：背包网格从 y=27 起，金额底板顶边在 368。
+            // 网格上方那条 27 像素是空着的，按钮落在 y=2、高 22，与网格不重叠，
+            // 也不会被后画的金额底板压住。
+            Bulk: new UiRect(bagFrame.X + 34f + (323f - 160f) / 2f, bagFrame.Y + 2f, 160f, 22f),
             Category: new ShopCategoryArea(
                 Scroll: new UiRect(leftFrame.X + 10f, leftFrame.Y + 10f, 88f, 412f),
                 Button: new ShopCategoryButton(88f, 69f, 69f),

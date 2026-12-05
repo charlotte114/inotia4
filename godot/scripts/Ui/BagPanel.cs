@@ -759,6 +759,12 @@ public partial class BagPanel : Control
             var x = rowX + index * panel.Menu.ButtonStride;
             var button = Hit(x, rowY, panel.Menu.ButtonWidth, panel.Menu.ButtonHeight,
                 () => Run(context, action, entry), _overlay, action.Disabled);
+            if (UseTextButton(action))
+            {
+                TextButton(context, button, action.Label, panel.Menu.ButtonWidth, panel.Menu.ButtonHeight);
+                continue;
+            }
+
             // 按钮图本身就把「使用／快捷键／粉碎」印在图里（所以只贴图，label 只当无障碍标签）。
             Image(context.Asset(ActionImage(action.Kind)), -12f, -9f, 149f, 75f, button, context);
         }
@@ -774,6 +780,10 @@ public partial class BagPanel : Control
         BagActionKind.ClearShortcut => "skill-shortcut-cancel",
         _ => "item-use",
     };
+
+    /// <summary>锁定／解锁没有专属按钮图，用文字按钮排在丢弃后面。</summary>
+    private static bool UseTextButton(BagMenuAction action) =>
+        action.Kind is BagActionKind.Lock or BagActionKind.Unlock;
 
     private ItemResult UseItem(BagPanelContext context, ItemInstance entry)
     {
@@ -859,6 +869,10 @@ public partial class BagPanel : Control
                     _discard = (entry.Id, 1);
                     Render();
                     return;
+                case BagActionKind.Lock:
+                case BagActionKind.Unlock:
+                    context.Bag.SetLocked(entry.Id, action.Kind == BagActionKind.Lock);
+                    break;
                 case BagActionKind.Shortcut:
                     CancelDrag();
                     _shortcutEdit = new ShortcutEdit(ShortcutEntry.ItemKind, entry.ItemId, 0);
@@ -1416,6 +1430,8 @@ public partial class BagPanel : Control
             Text($"+{entry.Enhancement}", x + 2f, y + 2f, 17, Gold, parent);
         if (entry.Gems.Count > 0)
             Text(string.Concat(Enumerable.Repeat("◆", entry.Gems.Count)), x + 2f, y + 52f, 16, White, parent);
+        if (entry.Locked)
+            Text("锁", x + 55f, y + 2f, 17, new Color("#e9a08a"), parent);
     }
 
     private void BodyText(string bbcode, DescriptionPanelLayout panel, float left, float top)

@@ -38,6 +38,9 @@ public sealed class ShopTrade
 
     public TradeStep Step { get; private set; }
 
+    /// <summary>提示框（<see cref="TradeStep.Notice"/>）要显示的文案；默认是「不可出售」那句。</summary>
+    public string NoticeMessage { get; private set; } = "此物品无法出售";
+
     public int Quantity { get; private set; } = 1;
 
     public string? Error { get; private set; }
@@ -74,9 +77,14 @@ public sealed class ShopTrade
         Id = id;
         Quantity = 1;
         Error = null;
-        Step = kind == TradeKind.Sell && _store.SellPrice(entry!) == 0
+        NoticeMessage = "此物品无法出售";
+        Step = kind == TradeKind.Sell && entry!.Locked
             ? TradeStep.Notice
-            : TradeStep.Description;
+            : kind == TradeKind.Sell && _store.SellPrice(entry!) == 0
+                ? TradeStep.Notice
+                : TradeStep.Description;
+        if (Step == TradeStep.Notice && kind == TradeKind.Sell && entry!.Locked)
+            NoticeMessage = "已锁定的物品不能出售，请先解锁";
         return true;
     }
 
@@ -90,6 +98,7 @@ public sealed class ShopTrade
     {
         Id = null;
         Error = null;
+        NoticeMessage = "此物品无法出售";
         Step = TradeStep.Description;
     }
 

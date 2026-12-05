@@ -122,6 +122,13 @@ public sealed class ItemInstance
     /// <summary>这一格里的数量。不可堆叠物品恒为 1，一件一个实例。</summary>
     public int Quantity { get; set; } = 1;
 
+    /// <summary>
+    /// 玩家手动上的锁。锁住的物品不参与一键出售，也不能丢弃；
+    /// 上锁本身不占格、不进存档结构（挂在 BagState 的清单上），所以这里是运行态标记。
+    /// </summary>
+    [JsonIgnore]
+    public bool Locked { get; set; }
+
     public int Enhancement { get; set; }
 
     [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]

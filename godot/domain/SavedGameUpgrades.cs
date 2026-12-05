@@ -66,6 +66,15 @@ public static class SavedGameUpgrades
 
     private static void Upgrade42(SaveGame game)
     {
+        game.Format = 43;
+    }
+
+    /// <summary>
+    /// 43 → 44：物品实例带上「锁定」标记（一键出售／防丢弃）。
+    /// 锁定清单按「有就照它铺，没有就当全没锁」处理，旧档不需要搬数据，只推进版本号。
+    /// </summary>
+    private static void Upgrade43(SaveGame game)
+    {
         game.Format = SaveGameStore.SaveFormat;
     }
 
@@ -89,6 +98,7 @@ public static class SavedGameUpgrades
                 case 40: Upgrade40(upgraded); break;
                 case 41: Upgrade41(upgraded); break;
                 case 42: Upgrade42(upgraded); break;
+                case 43: Upgrade43(upgraded); break;
                 default: throw new InvalidOperationException("存档版本不受支持");
             }
         }
@@ -153,6 +163,8 @@ public static class SavedGameUpgrades
                     .Where(id => id is null || !removedIds.Contains(id)).ToList();
             s.Bag.AllCells = s.Bag.AllCells
                 .Where(id => id is null || !removedIds.Contains(id)).ToList();
+            // 锁挂在实例 id 上：实例没了，锁也一起清，否则恢复校验会拒绝整份存档。
+            s.Bag.Locked = s.Bag.Locked.Where(id => !removedIds.Contains(id)).ToList();
         }
 
         foreach (var owner in s.Bag.Shortcuts)

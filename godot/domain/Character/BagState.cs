@@ -19,6 +19,9 @@ public sealed class BagState
     public List<BagOwnerShortcuts> Shortcuts { get; set; } = [];
 
     public List<string> Recipes { get; set; } = [];
+
+    /// <summary>锁定的物品实例 id 清单。锁定标记挂在实例上，格位与装备位不受影响。</summary>
+    public List<string> Locked { get; set; } = [];
 }
 
 public sealed record BagOwnerEquipment(string Owner, Dictionary<string, string> Equipment);

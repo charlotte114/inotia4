@@ -16,6 +16,10 @@ public enum BagActionKind
     ClearShortcut,
 
     Discard,
+
+    Lock,
+
+    Unlock,
 }
 
 public sealed record BagMenuAction(string Label, BagActionKind Kind, string? Slot = null, bool Disabled = false);
@@ -74,7 +78,15 @@ public static class BagMenu
                 : new BagMenuAction("快捷键", BagActionKind.Shortcut));
 
         if (definition.Discardable)
-            actions.Add(new BagMenuAction("丢弃", BagActionKind.Discard));
+        {
+            if (entry.Locked)
+                actions.Add(new BagMenuAction("解锁", BagActionKind.Unlock));
+            else
+            {
+                actions.Add(new BagMenuAction("丢弃", BagActionKind.Discard));
+                actions.Add(new BagMenuAction("锁定", BagActionKind.Lock));
+            }
+        }
 
         return actions;
     }

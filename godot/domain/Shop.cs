@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Inotia4.Domain.Character;
 using Inotia4.Domain.Content;
+using Inotia4.Domain.Ui;
 
 namespace Inotia4.Domain;
 
@@ -405,6 +406,127 @@ public sealed class Storefront
         _session.SpendMoney((int)total);
         return (int)total;
     }
+
+    /// <summary>
+    /// 一键出售的账单：卖什么（品质上限与类型）、能卖几件、能拿多少钱、锁住了几件。
+    /// </summary>
+    public sealed class BulkSale
+    {
+        /// <summary>装备评分上限：0 普通、1 优良、2 高级、3 珍稀。</summary>
+        public int MaxRating { get; init; }
+
+        public bool EquippedOnly { get; init; }
+
+        /// <summary>这一档之下可以卖的件数（堆叠按数量计）。</summary>
+        public int Count { get; init; }
+
+        public long Total { get; init; }
+
+        /// <summary>同档之下被锁住的件数，确认框里提示「还有 N 件已锁定」。</summary>
+        public int Locked { get; init; }
+
+        /// <summary>锁住的东西含不可出售物品（任务品）时提醒一句，免得玩家以为漏扫。</summary>
+        public bool LockedContainsUnsellable { get; init; }
+
+        /// <summary>这一档之下的可卖件数为零时的原因文案；null 表示有东西可卖。</summary>
+        public string? EmptyReason { get; init; }
+    }
+
+    /// <summary>
+    /// 一键出售只动背包里的东西：穿在身上的一律不碰，锁住的一律不碰。
+    /// 装备按品质上限筛（评分口径见 <see cref="Ui.ItemRating"/>），其它分类全部出售。
+    /// 估价走 <see cref="SellPrice"/>，与一件一件卖完全同价。
+    /// </summary>
+    public BulkSale QuoteBulkSale(int maxRating, bool equippedOnly = false)
+    {
+        var bag = RequireBag();
+        var (count, total, locked, lockedUnsellable, reason) = ScanBulkSale(bag, maxRating, equippedOnly);
+        return new BulkSale
+        {
+            MaxRating = maxRating,
+            EquippedOnly = equippedOnly,
+            Count = count,
+            Total = total,
+            Locked = locked,
+            LockedContainsUnsellable = lockedUnsellable,
+            EmptyReason = reason,
+        };
+    }
+
+    /// <summary>按一键出售的口径整批卖掉，返回金币总数。数目为 0 直接抛错，界面不会走到这。</summary>
+    public long SellBulk(int maxRating, bool equippedOnly = false)
+    {
+        var bag = RequireBag();
+        var (count, total, _, _, reason) = ScanBulkSale(bag, maxRating, equippedOnly);
+        if (count == 0 || total < 1) throw new InvalidOperationException(reason ?? "没有可以出售的物品");
+        if (total > int.MaxValue) throw new InvalidOperationException("此物品无法出售");
+
+        var earned = 0;
+        foreach (var entry in bag.Entries)
+        {
+            var definition = _items.Items.GetValueOrDefault(entry.ItemId);
+            if (!SellableDefinition(definition)) continue;
+            if (entry.Locked) continue;
+            if (equippedOnly && definition?.Equipment is null) continue;
+            if (definition?.Equipment is not null &&
+                Ui.ItemRating.Of(definition, entry.ItemId, entry, _stats) > maxRating) continue;
+
+            bag.Take(entry.Id, entry.Quantity, false);
+            var income = (long)SellPrice(entry) * entry.Quantity;
+            earned += (int)Math.Min(income, (long)int.MaxValue - earned);
+            _session.GainMoney((int)income);
+        }
+
+        return earned;
+    }
+
+    private (int Count, long Total, int Locked, bool LockedUnsellable, string? Reason) ScanBulkSale(
+        Bag bag, int maxRating, bool equippedOnly)
+    {
+        if (maxRating is < 0 or > Ui.ItemRating.MaxRating)
+            throw new InvalidOperationException("出售品质无效");
+
+        var count = 0;
+        long total = 0;
+        var locked = 0;
+        var lockedUnsellable = false;
+        var anySellableAtAll = false;
+
+        foreach (var entry in bag.Entries)
+        {
+            var definition = _items.Items.GetValueOrDefault(entry.ItemId);
+            var sellable = SellableDefinition(definition);
+            var overQuality = definition?.Equipment is not null &&
+                              Ui.ItemRating.Of(definition, entry.ItemId, entry, _stats) > maxRating;
+            var outOfScope = equippedOnly && definition?.Equipment is null;
+            var qualifies = sellable && !overQuality && !outOfScope;
+            if (qualifies) anySellableAtAll = true;
+
+            if (entry.Locked)
+            {
+                if (!sellable) lockedUnsellable = true;
+                else if (qualifies) locked += entry.Quantity;
+                continue;
+            }
+
+            if (!qualifies) continue;
+
+            count += entry.Quantity;
+            total += (long)SellPrice(entry) * entry.Quantity;
+            if (total > int.MaxValue) total = int.MaxValue;
+        }
+
+        string? reason = null;
+        if (count == 0)
+            reason = equippedOnly ? "背包里没有可出售的装备"
+                : anySellableAtAll ? "锁定的物品先解锁才能出售"
+                : "背包里没有可出售的物品";
+
+        return (count, total, locked, lockedUnsellable, reason);
+    }
+
+    private static bool SellableDefinition(ItemDefinition? definition) =>
+        definition is { } item && item.Category != "quest" && item.Sellable;
 
     /// <summary>卖。穿在身上的东西不能卖，得先卸下来。</summary>
     public int Sell(string entryId, int quantity)

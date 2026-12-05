@@ -43,6 +43,7 @@ public sealed class Bag
     private readonly Dictionary<string, Dictionary<string, string>> _companionEquipment = [];
     private readonly Dictionary<string, ShortcutEntry?[]> _shortcuts = [];
     private readonly HashSet<string> _recipeBook = [];
+    private readonly HashSet<string> _locked = [];
     private readonly Action _changed;
     private readonly BagRules? _rules;
     private List<string?> _all = [];
@@ -118,6 +119,7 @@ public sealed class Bag
             Serial = _serial,
             Worn = new Dictionary<string, string>(_worn),
             Recipes = [.. _recipeBook],
+            Locked = [.. _locked],
         };
 
         state.Instances.AddRange(_instances.Values.Select(CloneInstance));
@@ -154,6 +156,12 @@ public sealed class Bag
         _recipeBook.Clear();
         foreach (var recipe in restored.Recipes) _recipeBook.Add(recipe);
 
+        // 锁只认还活着的实例：悬空的 id 不保留，恢复后锁定面板与背包一致。
+        _locked.Clear();
+        foreach (var id in restored.Locked)
+            if (_instances.ContainsKey(id)) _locked.Add(id);
+        foreach (var id in _locked) _instances[id].Locked = true;
+
         LastResult = null;
         Revision++;
         _countsCache = null;
@@ -167,6 +175,7 @@ public sealed class Bag
             Worn = new Dictionary<string, string>(state.Worn),
             AllCells = [.. state.AllCells],
             Recipes = [.. state.Recipes],
+            Locked = [.. state.Locked],
         };
         copy.Instances.AddRange(state.Instances.Select(CloneInstance));
         foreach (var (key, cells) in state.Pouches) copy.Pouches[key] = [.. cells];
@@ -187,6 +196,7 @@ public sealed class Bag
             Enhancement = entry.Enhancement,
             Skill = entry.Skill,
             Numbers = entry.Numbers?.Clone(),
+            Locked = entry.Locked,
         };
         copy.Gems.AddRange(entry.Gems);
         return copy;
@@ -245,6 +255,9 @@ public sealed class Bag
         }
 
         if (ids.Count != loose.Count + equipped.Count) throw new InvalidOperationException("背包存在无归属的物品");
+
+        foreach (var id in state.Locked)
+            if (!ids.Contains(id)) throw new InvalidOperationException("背包锁定引用无效");
 
         foreach (var recipe in state.Recipes)
             if (knownItems && !Catalog.Recipes.ContainsKey(recipe))
@@ -531,6 +544,7 @@ public sealed class Bag
         {
             ClearCells(id);
             _instances.Remove(id);
+            _locked.Remove(id);
         }
 
         if (Count(entry.ItemId) != 0) return;
@@ -971,11 +985,33 @@ public sealed class Bag
         return result;
     }
 
+    /// <summary>
+    /// 给一件背包物品上锁或解锁。锁住的东西不参与一键出售、也不能丢弃。
+    /// 实例不在背包（穿在身上的、刚卖掉的）时返回 false；重复设置同一状态不算变化。
+    /// </summary>
+    public bool SetLocked(string id, bool locked)
+    {
+        if (!_instances.TryGetValue(id, out var entry) || CellOf(id) < 0) return false;
+        if (entry.Locked == locked) return false;
+
+        entry.Locked = locked;
+        if (locked) _locked.Add(id);
+        else _locked.Remove(id);
+        Notify();
+        return true;
+    }
+
+    public bool IsLocked(string id) => _instances.TryGetValue(id, out var entry) && entry.Locked;
+
+    /// <summary>当前锁着的实例 id 清单（快照）。一键出售按它整批排除。</summary>
+    public IReadOnlyCollection<string> LockedIds => _locked;
+
     public void Discard(string id, int quantity)
     {
         if (!_instances.TryGetValue(id, out var entry) || CellOf(id) < 0 ||
             !Catalog.Get(entry.ItemId).Discardable)
             throw new InvalidOperationException("此物品不能丢弃");
+        if (entry.Locked) throw new InvalidOperationException("已锁定的物品不能丢弃");
 
         if (quantity <= 0 || quantity > entry.Quantity) throw new InvalidOperationException("丢弃数量无效");
 
