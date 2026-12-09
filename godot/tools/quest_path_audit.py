@@ -25,6 +25,28 @@ VERDICT_NO_OPENER = "有落点但没人给任务，也没有剧本接取"
 VERDICT_NO_SETTLE = "接得到，但没有交付对象，也没有剧本结算"
 VERDICT_STORY_STUCK = "等剧本推进，但没有任何剧本推进它"
 VERDICT_INTERNAL = "内部任务（剧本内部记账，不对玩家开放）"
+VERDICT_DROPPED = "原版已搁置的任务（有残留数据，不改）"
+
+# 原版 `eventdata` 里「有接取指令、到末尾都没有结算指令」的任务下标。
+#
+# 依据 `inotia4/docs/APK_FILES.md` §4.2.6 与 `SO_REVERSE.md` §20：
+# 原版带 `0x0109`（接取）的任务 364 条，带 `0x0309`（结算）的 257 条，
+# 差集 112 条。这 112 条原版就只开不结，内容侧照原样还原，不算缺口。
+#
+# 注意只收「连完成规则也没有」的那几条。像 quest-178/296/297 虽然也是
+# 「有接取、无结算指令」，但它们在 `QUESTCOMPLETEBASE` 里有专门的完成记录
+# （段长等于目标数，见 `SO_REVERSE.md` §20.5），说明原版另有一条完成路径，
+# 我们这边没接上——那是真缺口，不能收进这里。
+#
+# 本工具不读 APK（`inotia4/` 是逆资料、不是运行时依赖），所以这里是一份
+# 人工核对过的快照；复核方法见 `SO_REVERSE.md` §20.3。
+ORIGINAL_ACCEPT_ONLY = frozenset({
+    459, 472,
+})
+
+# 原版已废弃（韩语标题以「보류_」＝搁置 开头）：没有接取入口，只剩残留的
+# 结算指令与 `reset`。它们不该被要求走通，也不该去「修」，补了反而与原版不一致。
+DROPPED_QUESTS = frozenset({504, 505, 506})
 
 
 def load():
@@ -93,6 +115,12 @@ def cond_quests(node, out):
             cond_quests(value, out)
 
 
+def quest_number(qid):
+    """"quest-459" → 459；不是数字编号时给 None。"""
+    tail = qid.rsplit("-", 1)[-1]
+    return int(tail) if tail.isdigit() else None
+
+
 def analyse(qid, quest, accept, settle):
     completion = quest.get("completion")
     places = place_sources(quest)
@@ -106,6 +134,10 @@ def analyse(qid, quest, accept, settle):
     if completion == "internal":
         return VERDICT_INTERNAL, prereq
 
+    number = quest_number(qid)
+    if number in DROPPED_QUESTS:
+        return VERDICT_DROPPED, prereq
+
     # 接取这一环：要么有「走到就能接」的落点，要么有剧本 accept。
     # available 槽写成 unavailable 是明确表示"原版没有入口"，不算入口。
     openable = bool(places.get("available")) and \
@@ -114,6 +146,10 @@ def analyse(qid, quest, accept, settle):
         if slot(quest, "available").get("type") == "unavailable" or not places:
             return VERDICT_NO_ENTRY, prereq
         return VERDICT_NO_OPENER, prereq
+
+    # 原版本身就只有接取、没有结算的，内容侧照原样还原，不算缺口。
+    if number in ORIGINAL_ACCEPT_ONLY and not delivery and not settlements:
+        return VERDICT_OK, prereq
 
     # 结算这一环：玩家交付（delivery）或剧本结算（script-complete 等），二选一。
     if delivery or settlements:
@@ -184,6 +220,26 @@ def render(rows):
         lines.append(f"另有 {len(others)} 条未归入主线／支线的任务存在缺口。")
         lines.append("")
 
+    # 这些任务在原版里也只有接取、没有结算，内容侧照原样还原。
+    # 不列出来会让人以为它们能正常完成，所以单独说明。
+    accept_only = [r for r in rows
+                   if quest_number(r["quest"]) in ORIGINAL_ACCEPT_ONLY
+                   and not r["delivery"] and not r["settle"]]
+    if accept_only:
+        lines.append("## 原版就只开不结、不算缺口")
+        lines.append("")
+        lines.append("原版剧本里给这些任务写了接取，但全篇没有任何地方结算它们"
+                     "（依据见 `inotia4/docs/SO_REVERSE.md` §20.4）。"
+                     "内容侧照原样还原，游戏里它们会一直停在「进行中」。")
+        lines.append("")
+        lines.append("| 任务 | 标题 | 完成方式 | 剧本接取 |")
+        lines.append("|---|---|---|---|")
+        for row in accept_only:
+            scripts_text = "、".join(f"`{s}`" for s in row["accept"]) or "—"
+            lines.append(f"| `{row['quest']}` | {row['title']} | {row['completion']} "
+                         f"| {scripts_text} |")
+        lines.append("")
+
     return "\n".join(lines)
 
 
@@ -204,6 +260,8 @@ def describe(row):
         bits.append("没有交付对象，也没有剧本结算")
     elif row["verdict"] == VERDICT_STORY_STUCK:
         bits.append("没有剧本调用 script-complete")
+    elif row["verdict"] == VERDICT_DROPPED:
+        bits.append("原版韩语标题带「보류_」（搁置）前缀，只剩残留脚本，不建议补")
     else:
         bits.append("—")
 
