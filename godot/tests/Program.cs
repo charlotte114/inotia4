@@ -25,7 +25,8 @@ if (args.Contains("--mainline"))
         return 1;
     }
 
-    return MainlineAudit.Run(contentRoot);
+    var scope = args.SkipWhile(argument => argument != "--mainline").Skip(1).FirstOrDefault() ?? "main";
+    return MainlineAudit.Run(contentRoot, scope);
 }
 
 run.Case("开阔地中心可以站", () =>
