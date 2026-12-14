@@ -1320,3 +1320,20 @@ u16 opcode  |  u16 参数1  |  u16 参数2  |  u16 参数3  |  u16 累计序号
 | `internal` | 6 | 6 |
 
 `all` 类 0 例外、`story` 类几乎全是 0——说明「击杀/收集」型任务一律有完成记录，而剧情型任务不靠完成记录推进，只能由剧本结算。两张表（`QUESTCOMPLETEBASE` 与 `eventdata` 的 `0x0309`）对 459/472 给出的结论一致。
+
+### 20.6 任务状态机：`ChangeQuestState`（0xbd4cc）0–3 的真语义
+
+`ChangeQuestState(questId, newState)` 在 0xbd4cc 先用 `cmp r6,#3; bhi` 拦掉大于 3 的值，再用 0xbd4fc 的 `tbb [pc, r6]` 分派。跳表在 **0xbd500**，字节是 `6b 02 57 5b`；Thumb `tbb` 的目标 = 表基址 + 2×字节值，四条落点正好对上：
+
+| newState | 表字节 | 落点 | 行为 |
+|---|---|---|---|
+| 0 | 0x6b | 0xbd5d6 | `0xbc98c` 查找 + `0xbc9e4` 移除：清除/放弃 |
+| 1 | 0x02 | 0xbd504 | 0x2c 容量检查（超过拒绝）→ `0xbccf4` 准备 → `0xbca38` 入表；`0xbcbb0` 已达成则把 r6 改成 2；`0xb48ac` 弹提示 |
+| 2 | 0x57 | 0xbd5ae | `0xbca38` 入表 → 0xbd5e6 → `0xb48ac`：进入「可交付」并弹提示 |
+| 3 | 0x5b | 0xbd5b6 | `0xbd110` 检查奖励 → `0xbd234` 发放奖励 → `0x88450` 结束提示 → 0xbd5d6 清除 |
+
+状态 3 的奖励链在 0xbd5f0–0xbd620（`cmp r6,#3; bne 0xbd620`）；0xbd610–0xbd61a 另有一处 `tst r0,#1; moveq r6,#3; movne r6,#0`，按标志位把新状态选成 3 或 0（本条只记字节，调用方语义未展开）。
+
+**自动完成只到状态 2。** 任务事件轮询的尾部 0xbdb04–0xbdb22 是：`IsComplete(0xbcbb0)` 为真 → `ChangeQuestState(id, 2)`，之后没有 `ChangeQuestState(id, 3)`。`IsComplete` 只逐条比对任务目标在 `QUESTCOMPLETEBASE` 里的完成记录，不含「交付/领奖」。
+
+因此，原版中一条「有目标、但没有 `0x0309`」的任务，打完目标会停在状态 2（可交付），不会发奖；如果它又是隐藏任务（`hidden=true`），玩家看不到也交不掉。`quest-178/296/297` 正属此类：`completion=all`、有击杀目标、`hidden=true`、全篇无 `0x0309`，内容侧没有 `delivery`/`script-complete` 是忠实还原。它们的后续剧情以「可交付」为条件接上（`event-203` ← quest-178 ready；`event-336` ← quest-296 ready），不需要也不应该补结算。
