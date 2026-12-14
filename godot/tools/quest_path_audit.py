@@ -33,15 +33,23 @@ VERDICT_DROPPED = "原版已搁置的任务（有残留数据，不改）"
 # 原版带 `0x0109`（接取）的任务 364 条，带 `0x0309`（结算）的 257 条，
 # 差集 112 条。这 112 条原版就只开不结，内容侧照原样还原，不算缺口。
 #
-# 注意只收「连完成规则也没有」的那几条。像 quest-178/296/297 虽然也是
-# 「有接取、无结算指令」，但它们在 `QUESTCOMPLETEBASE` 里有专门的完成记录
-# （段长等于目标数，见 `SO_REVERSE.md` §20.5），说明原版另有一条完成路径，
-# 我们这边没接上——那是真缺口，不能收进这里。
+# 其中有两类，工具都不要求它们有交付/结算：
+# - 459/472：`completion=story`、`goals=[]`，连完成记录都没有；
+#   原版只给了一段接取剧情，游戏里一直停在「进行中」。
+# - 178/296/297：`completion=all`、有击杀目标，打完会按自动路径进入
+#   状态 2「可交付」，但原版没有 `0x0309`，不会发奖；它们是隐藏记账项，
+#   后续剧情以「可交付」为条件接上（event-203 ← quest-178 ready、
+#   event-336 ← quest-296 ready）。依据 `SO_REVERSE.md` §20.6：
+#   自动路径 0xbdb04–0xbdb22 只调用 ChangeQuestState(id, 2)，
+#   状态 3 的奖励链只在显式结算时进入。
+#
+# 注意只收「确实没有结算指令」的快照。像 504–506 那种原版已搁置的任务
+# 另见 DROPPED_QUESTS；不要因为「看起来没接上」就手工补 0x0309。
 #
 # 本工具不读 APK（`inotia4/` 是逆资料、不是运行时依赖），所以这里是一份
 # 人工核对过的快照；复核方法见 `SO_REVERSE.md` §20.3。
 ORIGINAL_ACCEPT_ONLY = frozenset({
-    459, 472,
+    178, 296, 297, 459, 472,
 })
 
 # 原版已废弃（韩语标题以「보류_」＝搁置 开头）：没有接取入口，只剩残留的
@@ -170,6 +178,8 @@ def build(quests, kind, accept, settle):
             "kind": kind[qid],
             "title": quest.get("title") or "",
             "completion": quest.get("completion"),
+            "goals": len(quest.get("goals") or []),
+            "hidden": bool(quest.get("hidden")),
             "verdict": verdict,
             "prereq": sorted(prereq),
             "accept": sorted(accept.get(qid, ())),
@@ -188,17 +198,18 @@ def render(rows):
 
     lines.append("# 任务通路检查")
     lines.append("")
-    lines.append(f"共 {total} 条有归属的任务，其中 {total - len(gaps)} 条有合法完成通路，"
+    lines.append(f"共 {total} 条有归属的任务，其中 {total - len(gaps)} 条没有缺口，"
                  f"{len(gaps)} 条存在缺口。")
     lines.append("")
-    lines.append("判定标准：一条任务只要「接得到」并且「交得掉（或由剧本结算）」就算有通路。")
+    lines.append("判定标准：一条任务只要「接得到」并且「交得掉（或由剧本结算）」就算有通路；"
+                 "原版本身没有结算指令的任务按原版处理，不要求补结算。")
     lines.append("分支独占不算缺口——一次通关本来就只能走一条分支。")
     lines.append("")
 
     for kind, label in kinds:
         group = [r for r in rows if r["kind"] == kind]
         group_gaps = [r for r in group if r["verdict"] != VERDICT_OK]
-        lines.append(f"## {label}：{len(group)} 条，有通路 {len(group) - len(group_gaps)}，"
+        lines.append(f"## {label}：{len(group)} 条，无缺口 {len(group) - len(group_gaps)}，"
                      f"缺口 {len(group_gaps)}")
         lines.append("")
         if not group_gaps:
@@ -229,15 +240,23 @@ def render(rows):
         lines.append("## 原版就只开不结、不算缺口")
         lines.append("")
         lines.append("原版剧本里给这些任务写了接取，但全篇没有任何地方结算它们"
-                     "（依据见 `inotia4/docs/SO_REVERSE.md` §20.4）。"
-                     "内容侧照原样还原，游戏里它们会一直停在「进行中」。")
+                     "（依据见 `inotia4/docs/SO_REVERSE.md` §20.4、§20.6）。"
+                     "内容侧照原样还原，不补结算。")
         lines.append("")
-        lines.append("| 任务 | 标题 | 完成方式 | 剧本接取 |")
-        lines.append("|---|---|---|---|")
+        lines.append("| 任务 | 标题 | 完成方式 | 原版停在哪 | 剧本接取 |")
+        lines.append("|---|---|---|---|---|")
         for row in accept_only:
             scripts_text = "、".join(f"`{s}`" for s in row["accept"]) or "—"
+            if row["goals"]:
+                stop = "打完目标停在「可交付」（隐藏，原版不发奖）" if row["hidden"]                     else "打完目标停在「可交付」（原版不发奖）"
+            else:
+                stop = "一直停在「进行中」（没有目标）"
             lines.append(f"| `{row['quest']}` | {row['title']} | {row['completion']} "
-                         f"| {scripts_text} |")
+                         f"| {stop} | {scripts_text} |")
+        lines.append("")
+        lines.append("`quest-178`、`quest-296` 的后续剧情正是以「可交付」为触发条件"
+                     "（`event-203`、`event-336`）；`quest-297` 没有后续触发，"
+                     "但它同样是隐藏记账项，原版也没有结算。")
         lines.append("")
 
     return "\n".join(lines)
@@ -290,8 +309,8 @@ def main():
     for kind_name, label in (("main", "主线"), ("side", "支线")):
         group = [r for r in rows if r["kind"] == kind_name]
         missing = [r for r in group if r["verdict"] != VERDICT_OK]
-        print(f"{label} {len(group)} 条：有通路 {len(group) - len(missing)}，缺口 {len(missing)}")
-    print(f"合计 {len(rows)} 条：有通路 {len(rows) - len(gaps)}，缺口 {len(gaps)}")
+        print(f"{label} {len(group)} 条：无缺口 {len(group) - len(missing)}，缺口 {len(missing)}")
+    print(f"合计 {len(rows)} 条：无缺口 {len(rows) - len(gaps)}，缺口 {len(gaps)}")
 
     # 有缺口时返回非零，方便挂在验收里当守门检查。
     return 1 if gaps else 0
