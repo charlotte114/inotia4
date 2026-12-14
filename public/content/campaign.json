@@ -288088,7 +288088,13 @@
       "script": "event-263",
       "condition": {
         "type": "all",
-        "conditions": []
+        "conditions": [
+          {
+            "type": "quest",
+            "quest": "quest-223",
+            "status": "available"
+          }
+        ]
       },
       "near": "story-hunter-s-body-effb10b3",
       "nearCharacterId": "npc-399",
