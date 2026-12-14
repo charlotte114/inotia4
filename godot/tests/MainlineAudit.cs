@@ -164,6 +164,9 @@ internal sealed class MainlineAudit
         public required string Reason { get; init; }
         public required string Channel { get; init; }
         public string FirstBreak { get; init; } = string.Empty;
+
+        /// <summary>本轮只推进了一部分目标，不是断点；下一轮接着走。</summary>
+        public bool Progressed { get; init; }
     }
 
     private void Run()
@@ -184,6 +187,7 @@ internal sealed class MainlineAudit
         }
 
         var completed = new HashSet<string>();
+        var finishedOnce = new HashSet<string>();
         var stagnant = 0;
         var reasons = new Dictionary<string, Stuck>();
 
@@ -192,6 +196,7 @@ internal sealed class MainlineAudit
             _round = round;
             _visitsThisRound = 0;
             var before = completed.Count;
+            var progressedThisRound = false;
             var clock = System.Diagnostics.Stopwatch.StartNew();
 
             // 带选择点的剧本每轮重演一次，换一个分支。不重演的话第一轮选定的岔路会一直沿用，
@@ -212,21 +217,25 @@ internal sealed class MainlineAudit
                     continue;
                 }
 
-                if (Environment.GetEnvironmentVariable("INOTIA_AUDIT_TRACE") is { Length: > 0 })
+                var step = System.Diagnostics.Stopwatch.StartNew();
+                var reason = Advance(quest, ChannelOf(quest));
+                if (reason is { Progressed: true })
                 {
-                    var step = System.Diagnostics.Stopwatch.StartNew();
-                    var reason = Advance(quest, ChannelOf(quest));
-                    if (reason is { } stuck) reasons[quest.Id] = stuck;
-                    else completed.Add(quest.Id);
-                    if (step.ElapsedMilliseconds > 200)
-                        Console.WriteLine($"[trace] 慢任务 {quest.Id}：{step.ElapsedMilliseconds} 毫秒，" +
-                                          $"状态 {QuestJournal.Name(_journal.StatusOf(quest.Id))}");
+                    progressedThisRound = true;
+                }
+                else if (reason is { } stuck)
+                {
+                    reasons[quest.Id] = stuck;
                 }
                 else
                 {
-                    if (Advance(quest, ChannelOf(quest)) is { } reason) reasons[quest.Id] = reason;
-                    else completed.Add(quest.Id);
+                    completed.Add(quest.Id);
+                    finishedOnce.Add(quest.Id);
                 }
+                if (Environment.GetEnvironmentVariable("INOTIA_AUDIT_TRACE") is { Length: > 0 } &&
+                    step.ElapsedMilliseconds > 200)
+                    Console.WriteLine($"[trace] 慢任务 {quest.Id}：{step.ElapsedMilliseconds} 毫秒，" +
+                                      $"状态 {QuestJournal.Name(_journal.StatusOf(quest.Id))}");
                 if (_visitsThisRound >= MaxVisitsPerRound) break;
             }
 
@@ -234,8 +243,16 @@ internal sealed class MainlineAudit
             // 不能只信「本轮刚记下的」——否则计数会虚高，轮次永远收敛不了。
             foreach (var quest in quests)
             {
-                if (_journal.StatusOf(quest.Id) == QuestStatus.Completed) completed.Add(quest.Id);
-                else completed.Remove(quest.Id);
+                if (_journal.StatusOf(quest.Id) == QuestStatus.Completed)
+                {
+                    completed.Add(quest.Id);
+                    finishedOnce.Add(quest.Id);
+                }
+                else if (!(quest.Repeat && finishedOnce.Contains(quest.Id)))
+                {
+                    // 重复任务结完一轮会回到「可接」，不能因此把它算回未走通。
+                    completed.Remove(quest.Id);
+                }
             }
 
             if (Environment.GetEnvironmentVariable("INOTIA_AUDIT_TRACE") is { Length: > 0 })
@@ -250,7 +267,7 @@ internal sealed class MainlineAudit
 
             if (completed.Count == quests.Count) break;
 
-            stagnant = completed.Count > before ? 0 : stagnant + 1;
+            stagnant = completed.Count > before || progressedThisRound ? 0 : stagnant + 1;
             if (stagnant >= MaxStagnantRounds) break;
         }
 
@@ -283,7 +300,8 @@ internal sealed class MainlineAudit
         _result.Stuck = [.. reasons.Values
             // 卡住的判断是在某一轮记下的，后面几轮可能已经把它推完了；收尾以最终状态为准，
             // 否则报告里会出现「已完成」还挂在卡住清单上的自相矛盾。
-            .Where(entry => _journal.StatusOf(entry.Quest) != QuestStatus.Completed)
+            .Where(entry => _journal.StatusOf(entry.Quest) != QuestStatus.Completed &&
+                            !finishedOnce.Contains(entry.Quest))
             .OrderBy(entry => ChainOrder(entry.Quest))
             .ThenBy(entry => entry.Quest, StringComparer.Ordinal)];
 
@@ -386,10 +404,24 @@ internal sealed class MainlineAudit
             status = _journal.StatusOf(quest.Id);
             if (status == QuestStatus.Active)
             {
-                var goal = Satisfy(quest);
+                var goal = Satisfy(quest, out var progressed);
                 if (goal is not null) return Reason(quest, channel, goal);
 
                 status = _journal.StatusOf(quest.Id);
+
+                // 目标刚集齐时，交付点上的剧本事件（quest-ready-event）通常要等「可交付」
+                // 才会触发；按接取时的状态逛一圈是不够的，这里要再走一次。
+                if (progressed && status == QuestStatus.Ready)
+                {
+                    Visit(quest, "ready");
+                    Drain();
+                    status = _journal.StatusOf(quest.Id);
+                }
+
+                // 一次只推一步：目标没集齐时 Satisfy 会真实报一次进度，这不是断点。
+                // 旧写法把它当成「目标都达成却没转可交付」，多目标或大数量任务会被误报。
+                if (status == QuestStatus.Active && progressed && quest.Completion == "all")
+                    return Reason(quest, channel, "本轮推进了目标", progressed: true);
             }
 
             if (status == QuestStatus.Active)
@@ -496,7 +528,7 @@ internal sealed class MainlineAudit
             return null;
         }
 
-        return Satisfy(slot);
+        return Satisfy(slot, out _);
     }
 
     /// <summary>内容的 <c>places.available</c> 明确写成「没有接取入口」——原版就没有这条任务的接取点。</summary>
@@ -587,8 +619,9 @@ internal sealed class MainlineAudit
     /// </summary>
     private readonly HashSet<string> _defeated = [];
 
-    private string? Satisfy(QuestDefinition quest)
+    private string? Satisfy(QuestDefinition quest, out bool progressed)
     {
+        progressed = false;
         foreach (var goal in quest.Goals)
         {
             var have = _tracker.CountOf(quest.Id, goal.Id);
@@ -599,6 +632,7 @@ internal sealed class MainlineAudit
                 case "defeat":
                     _tracker.ReportDefeat(goal.Target);
                     _defeated.Add(goal.Target);
+                    progressed = true;
                     break;
 
                 case "item":
@@ -606,15 +640,18 @@ internal sealed class MainlineAudit
                     var held = _bag.Count(goal.Target);
                     if (held < goal.Quantity) _bag.Add(goal.Target, goal.Quantity - held);
                     _tracker.RefreshItemGoals(_bag);
+                    progressed = true;
                     break;
                 }
 
                 case "talk":
                     _tracker.ReportTalk(goal.Target, goal.CharacterId);
+                    progressed = true;
                     break;
 
                 case "interact":
                     _tracker.ReportInteract(goal.Target, goal.CharacterId);
+                    progressed = true;
                     break;
 
                 case "recruit":
@@ -623,6 +660,7 @@ internal sealed class MainlineAudit
                         if (_bag.Count(goal.Target) == 0) _bag.Add(goal.Target);
                         var emblem = _bag.Entries.Last(entry => entry.ItemId == goal.Target);
                         _party.Recruit(emblem.Id);
+                        progressed = true;
                     }
                     catch (InvalidOperationException error)
                     {
@@ -718,7 +756,8 @@ internal sealed class MainlineAudit
         return false;
     }
 
-    private static Stuck Reason(QuestDefinition quest, string channel, string reason, string firstBreak = "") =>
+    private static Stuck Reason(QuestDefinition quest, string channel, string reason, string firstBreak = "",
+        bool progressed = false) =>
         new()
         {
             Quest = quest.Id,
@@ -726,6 +765,7 @@ internal sealed class MainlineAudit
             Channel = channel,
             Reason = reason,
             FirstBreak = firstBreak,
+            Progressed = progressed,
         };
 
     // ── 事件链路 ────────────────────────────────────────────────────────────────
