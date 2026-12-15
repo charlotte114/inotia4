@@ -35,6 +35,9 @@ public sealed partial class StatusHud : Control
 
     private Action? _onTap;
 
+    private ControlLayoutPreferences? _preferences;
+    private IDisposable? _preferencesSubscription;
+
     private const ulong LongPressMs = 400;
 
     private ulong _portraitPressedAt;
@@ -70,6 +73,12 @@ public sealed partial class StatusHud : Control
     {
         _skin = skin;
         _texture = texture;
+        return this;
+    }
+
+    public StatusHud Preferences(ControlLayoutPreferences? preferences)
+    {
+        _preferences = preferences;
         return this;
     }
 
@@ -110,9 +119,15 @@ public sealed partial class StatusHud : Control
         }
         Layout();
         GetViewport().SizeChanged += Layout;
+        _preferencesSubscription = _preferences?.Subscribe(Layout);
     }
 
-    public override void _ExitTree() => GetViewport().SizeChanged -= Layout;
+    public override void _ExitTree()
+    {
+        GetViewport().SizeChanged -= Layout;
+        _preferencesSubscription?.Dispose();
+        _preferencesSubscription = null;
+    }
 
     /// <summary>
     /// 当前视口尺寸。canvas_items 拉伸下控件坐标就是视口坐标：桌面是 960×640，
@@ -135,25 +150,38 @@ public sealed partial class StatusHud : Control
         _targetRoot.Position = new Vector2((width - _skin.Target.Width * size) / 2f, 0f);
         _targetRoot.Scale = new Vector2(size, size);
 
-        var count = _panels.Count(panel => panel.Root.Visible);        var columnGap = 10f * size;
-        var rowGap = 8f * size;
-        var start = _skin.Player.Height * size + columnGap;
-        var limit = height - 8f * size;
-        var available = MathF.Max(0f, limit - start);
-        var gap = count > 1 ? MathF.Min(rowGap, available / (count - 1)) : 0f;
-        var scale = count == 0 ? 1f
-            : MathF.Min(1f, MathF.Max(0f, (available - (count - 1) * gap) / (count * _skin.Member.Height * size)));
-        var memberEdge = _skin.Member.Width - _skin.Member.Inset.Right;
-        var row = _skin.Member.Height * size * scale;
-        var columnScale = size * scale;
-        var top = start;
+        var count = _panels.Count(panel => panel.Root.Visible);
+        var placements = StatusHudLayout.ArrangeMembers(
+            width, height, size,
+            _skin.Player.Height,
+            _skin.Member.Width, _skin.Member.Height, _skin.Member.Inset.Right,
+            count, LayoutObstacles(width, height, size));
+        var memberIndex = 0;
         foreach (var panel in _panels)
         {
             if (!panel.Root.Visible) continue;
-            panel.Root.Scale = new Vector2(columnScale, columnScale);
-            panel.Root.Position = new Vector2(width - memberEdge * columnScale, top);
-            top += row + gap;
+            var placement = placements[memberIndex++];
+            panel.Root.Scale = new Vector2(placement.Scale, placement.Scale);
+            panel.Root.Position = new Vector2(placement.X, placement.Y);
         }
+    }
+
+    private IReadOnlyList<UiRect> LayoutObstacles(float width, float height, float size)
+    {
+        var placements = ControlLayoutResolver.Resolve(
+            new ControlViewport(width, height, 0f, 0f, 0f, 0f),
+            _preferences?.Snapshot,
+            _preferences?.SizeScale ?? 1f);
+        var obstacles = new List<UiRect>(placements.Count + 1);
+        foreach (var placement in placements.Values)
+            obstacles.Add(new UiRect(
+                placement.X - placement.Width / 2f,
+                placement.Y - placement.Height / 2f,
+                placement.Width, placement.Height));
+        obstacles.Add(new UiRect(
+            (width - _skin.Target.Width * size) / 2f, 0f,
+            _skin.Target.Width * size, _skin.Target.Height * size));
+        return obstacles;
     }
 
     private Control _targetRoot = null!;

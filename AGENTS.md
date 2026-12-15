@@ -52,11 +52,11 @@
 
 ```bash
 dotnet build godot/Inotia4.csproj                              # 必须 0 错误 0 警告
-dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj   # 域自测，当前 352 项
+dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj   # 域自测，当前 355 项
 ```
 
 - **把警告当错误对待**：新增警告要么改掉，要么说明为什么留。修可空警告要改成真实的空引用闸门（`is null` 提前返回、`?.`、`TryGetValue`），**不要用 `!` 压**。
-- **规则改动必须带用例**：写进 `godot/tests/`，纯 C#、不依赖引擎。352 项全绿才算完成。
+- **规则改动必须带用例**：写进 `godot/tests/`，纯 C#、不依赖引擎。355 项全绿才算完成。
 - **内容改动跑域自测即可**：里面含内容形状、跨文件引用与素材引用的校验。
 - **场景与表现改动**跑对应的无头自检（`--autoplay`、`--exitcheck`、`--controlcheck`、`--skillplaycheck` 等，清单见 `godot/ARCHITECTURE.md`）。
 - 全量走查（`--storyaudit`、主线 walkthrough）耗时较长，只在相关改动时跑。

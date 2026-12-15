@@ -14805,6 +14805,7 @@ public partial class WorldScene : Node2D
 
         _statusHud = new StatusHud { Name = "StatusHud" }
             .Skin(_loader.StatusHud, path => _heroLease.Texture(path))
+            .Preferences(_controlLayout)
             .Data(
                 ReadControlledValues,
                 ReadOtherMembers,
