@@ -18,13 +18,13 @@ dotnet build godot/Inotia4.csproj
 
 然后用 Godot 编辑器打开 `godot/project.godot` 按 F5 运行。
 
-内容与素材是运行时按需读磁盘的：`godot/scripts/Application/ContentRoot.cs` 会去找 `godot/` 同级的 `public/`，**所以 `public/` 不能挪也不能删**（436 份内容 JSON + 11,556 张 PNG，全量预导入会让首包和导入时间都失控）。
+内容与素材是运行时按需读磁盘的：`godot/scripts/Application/ContentRoot.cs` 会去找 `godot/` 同级的 `public/`，**所以 `public/` 不能挪也不能删**（436 份内容 JSON + 11,565 张 PNG，全量预导入会让首包和导入时间都失控）。
 
 ## 常用命令
 
 ```bash
 dotnet build godot/Inotia4.csproj                                # 编译，应为 0 错误 0 警告
-dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj     # 域自测，当前 334 项全绿
+dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj     # 域自测，当前 355 项全绿
 "<Godot>/Godot_v4.5.1-stable_mono_win64_console.exe" --path godot --headless -- --autoplay --exitcheck
 ```
 
@@ -43,7 +43,7 @@ public/                内容与素材（运行时按需读取）
   content/             436 份内容 JSON（campaign 9.5MB、maps、items、battle…）
   assets/              图片与音频
 inotia4/               原版 APK 逆向：工具、文档、反汇编笔记（不参与运行）
-docs/                  adr/（决策记录）、agents/（协作规则）、内容格式说明
+docs/                  adr/（决策记录）、内容格式说明
 ```
 
 ## 内容怎么写
@@ -61,4 +61,12 @@ docs/                  adr/（决策记录）、agents/（协作规则）、内�
 
 ## Android
 
-用 `godot/export_presets.cfg` 导出，产物在 `godot/build/`（不入库）。导出前会临时把 `public/` 的内容与素材复制进包，仓库里不会留下副本。
+导出前先生成内容包：
+
+```bash
+python godot/tools/pack_game_data.py
+```
+
+脚本会把 `public/` 打成 `godot/game_data.zip`（不入库）：PNG 转成无损 WebP，内容完全相同的素材只留一份。打包脚本还会检查 Android 构建模板里的 `aaptOptions { noCompress "zip" }`（模板重装会冲掉，缺了就补上），保证内容包在 APK 里不被二次压缩、能按偏移直接读取。
+
+然后用 `godot/export_presets.cfg` 导出，产物在 `godot/build/`（不入库）。首次启动只在应用私有目录 `user://game_data` 写一个版本标记，之后读到哪个文件才把哪个文件从包里解出来。

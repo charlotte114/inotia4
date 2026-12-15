@@ -73,21 +73,21 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj   # 域自测，当
 | Android 导出 | 先 `python godot/tools/pack_game_data.py` 打内容包，再用 `godot/export_presets.cfg` 导出；产物在 `godot/build/`（不入库） |
 | 域自测 | `dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj` |
 
-**运行时直接读 `public/`**：`godot/scripts/Application/ContentRoot.cs` 依次找「项目目录」和「`../public`」。所以 `public/` 必须与 `godot/` 同级，且不能删——内容是 436 份 JSON，素材是 11,556 张 PNG，全量预导入进 Godot 会让首包体积和导入时间都不可接受。
+**运行时直接读 `public/`**：`godot/scripts/Application/ContentRoot.cs` 依次找「项目目录」和「`../public`」。所以 `public/` 必须与 `godot/` 同级，且不能删——内容是 436 份 JSON，素材是 11,565 张 PNG，全量预导入进 Godot 会让首包体积和导入时间都不可接受。
 
-**装到手机上靠一个内容包**：Android 上 `res://` 在 APK 里，不是文件路径，`System.IO.File` 一律读不到。所以导出前先把 `public/` 打成 `godot/game_data.zip`（`godot/tools/pack_game_data.py`），随包分发；首次启动由 `ContentRoot` 解压到 `user://game_data`，之后所有读取照旧走文件系统，`ContentLoader`／`TextureCache` 一行都不用改。
+**装到手机上靠一个内容包**：Android 上 `res://` 在 APK 里，不是文件路径，`System.IO.File` 一律读不到。所以导出前先把 `public/` 打成 `godot/game_data.zip`（`godot/tools/pack_game_data.py`，PNG 转无损 WebP、内容完全相同的素材只留一份），随包分发；首次启动只写版本标记，之后读到哪个文件才由 `ContentRoot` 把哪个文件按需解到 `user://game_data`，所有读取照旧走文件系统，`ContentLoader`／`TextureCache` 一行都不用改。
 
-这个 zip 必须原样存进 APK（不能二次压缩），否则 Android 上无法随机定位、`ZipReader` 打不开。配置在 Android 构建模板的 `aaptOptions { noCompress "zip" }`，构建模板重装会冲掉，打包脚本每次都会检查并补上。
+这个 zip 必须原样存进 APK（不能二次压缩），否则 Android 上无法按偏移随机定位和读取：运行时用自己的读取器（`PackedContent`）解析中央目录并按条目偏移查找文件。配置在 Android 构建模板的 `aaptOptions { noCompress "zip" }`，构建模板重装会冲掉，打包脚本每次都会检查并补上。
 
 ## 5. 内容
 
 - 源文件是 `public/content/`：`campaign.json`（9.5MB 剧情与任务）、`maps/`、`items.json`、`battle.json`、`drops.json`、`audio.json`、`wardrobe.json` 等。
 - `npc-functions.json` 不是手写的：由 `inotia4/tools/export_npc_functions.py` 从 `game.dat` 的 `NPCFUNCBASE`／`NPCINFOBASE`／`NPCFUNCLINKBASE` 还原（功能名、三参数、NPC→功能绑定）。NPC 的 `characterId`（`npc-39`）就是表下标。要加一条新交互，先在导出脚本的 `BEHAVIORS` 里写 `kind`，再在 `NpcFunctionCatalog` 里登记这个 kind，最后在 `WorldScene.RunNpcFunction` 里分派——三处缺一处，加载或测试就会报出来。
 - `fusion.json` 同样不是手写的：由 `inotia4/tools/export_fusion_recipes.py` 从 `game.dat` 的 `RECIPEBASE`（配方）＋`MIXTUREBASE`（材料）还原，共 69 条、按 5 个菜单分类。表结构见 `inotia4/docs/SO_REVERSE.md` §17。导出时会校验「69 条配方的材料区间正好铺满 189 条材料表」，任何字段读错都会直接报错。
-- `wardrobe.json` 的 `poses` 也是从包里还原的：由 `inotia4/tools/export_wardrobe_poses.py` 读 `i_player` 的动画段生成（段号 = pose 号，层 11 字节，字段表见 `inotia4/docs/COMBO_FX_REVERSE.md` §13）。`--check` 会拿现有的 220 条逐字段回归（八项全对才算链路没坏），`--fill <段号>` 补缺条目；改这个脚本前后都要跑一次 `--check`。
+- `wardrobe.json` 的 `poses` 也是从包里还原的：由 `inotia4/tools/export_wardrobe_poses.py` 读 `i_player` 的动画段生成（段号 = pose 号，层 11 字节，字段表见 `inotia4/docs/COMBO_FX_REVERSE.md` §13）。`--check` 会拿现有的 232 条逐字段回归（八项全对才算链路没坏），`--fill <段号>` 补缺条目；改这个脚本前后都要跑一次 `--check`。
 - 改内容后跑域自测，校验器会拦字段形状、跨文件引用和素材路径。
 - `public/content/debug/start.json`（GM 现场表，1.6MB）已入库，**生成器已下线**：要改就手改，改完跑域自测确认还能解析。
-- 内容格式说明：`docs/story-content.md`、`docs/audio.md`（命令部分已失效，字段定义仍然有效）。
+- 内容格式说明：`docs/story-content.md`、`docs/audio.md`（字段定义与播放层现状）。
 
 ## 6. 目录导航
 

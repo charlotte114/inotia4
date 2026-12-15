@@ -4,7 +4,7 @@
 
 ## 边界
 
-- **`public/` 是运行时依赖，不能删。** `godot/scripts/Application/ContentRoot.cs` 直接找 `../public` 读 `content/` 与 `assets/`，删掉游戏起不来。素材共 11,556 张 PNG，不进 Godot 导入管线，按需解码。
+- **`public/` 是运行时依赖，不能删。** `godot/scripts/Application/ContentRoot.cs` 直接找 `../public` 读 `content/` 与 `assets/`，删掉游戏起不来。素材共 11,565 张 PNG，不进 Godot 导入管线，按需解码。
 - **`inotia4/` 是一手材料，不是运行时依赖。** 原包字节、反汇编与导出工具都在这里，回答「行为为什么是这样」。
 - **「与原版一致」的依据只有两个**：`inotia4/docs/` 的逆向记录，和 `godot/tests` 的回归用例。两者都没有，就不许这么说。
 

@@ -5,16 +5,16 @@ obj/
 # Godot 编辑器与构建缓存（.uid 是资源标识，随源码入库）
 godot/.godot/
 
-# Android 导出时临时从 public/ 复制进来的内容与素材（198MB，不入库）
+# 旧版 Android 导出曾临时从 public/ 复制内容与素材到这里（现已改用 game_data.zip；保留忽略，避免本机遗留副本入库）
 godot/assets/
 godot/content/
 godot/build/
 
-# 导出用的内容包（public/ 打成的 zip，225MB，由 godot/tools/pack_game_data.py 生成）
+# 导出用的内容包（public/ 打成的 zip，去重后约 51.5MB，由 godot/tools/pack_game_data.py 生成）
 godot/game_data.zip
 godot/*.sln.DotSettings.user
 
-# Godot Android 导出的 Gradle 构建目录（含导出前复制的 content/assets 副本，1.2GB）
+# Godot Android 导出的 Gradle 构建目录（构建产物，体积大，不入库）
 godot/android/
 
 # 原包逆向的数据快照（可由 inotia4/tools/re_*.py 重新生成，1.1MB）

@@ -1,8 +1,8 @@
 """把 public/ 下的剧情内容与素材打成一个内容包，供导出时随 APK 分发。
 
-为什么需要这一步：运行时是「进这张图才加载这张图要的素材」，所以 11,756 张 PNG
+为什么需要这一步：运行时是「进这张图才加载这张图要的素材」，所以 11,565 张 PNG
 走 Godot 的导入管线会把编辑器和首包都拖垮（见 AGENTS.md 第 4 节）。这里改成
-打一个普通的 zip，导出时作为一个非资源文件原样进包，首次启动解压到应用私有目录。
+打一个普通的 zip，导出时作为一个非资源文件原样进包；首次启动只写版本标记，文件第一次被读到时才从包里解到应用私有目录。
 
 用法：
     python godot/tools/pack_game_data.py
@@ -55,8 +55,9 @@ ANDROID_GRADLE = os.path.join(REPO_ROOT, "godot", "android", "build", "build.gra
 def ensure_android_template() -> None:
     """让 APK 别把内容包再压一遍。
 
-    Android 上被压缩过的 asset 不能随机定位，而运行时是用 ZipReader 读这个包的
-    中央目录和各条目，压过就打不开。这行配置只能写在构建模板里。
+    Android 上被压缩过的 asset 不能按偏移随机定位，而运行时自己的读取器
+    （PackedContent）会按中央目录和各条目偏移直接读取，压过就打不开。
+    这行配置只能写在构建模板里。
     """
     if not os.path.isfile(ANDROID_GRADLE):
         print("提示：还没安装 Android 构建模板，导出前请在 Godot 的「项目」菜单里装一次。")
