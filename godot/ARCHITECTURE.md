@@ -20,7 +20,7 @@
 
 **角色数值与初始装备**：1 级黑暗骑士按 `character-stats.json` + `items.json` 算出真实面板——徒手攻 10，配上职业初始的长剑与盾后是 **攻 18 / 魔攻 19 / 血 1672 / 防 24 / 减伤 230‰ / 命中 956‰ / 暴击 70‰ / 盾挡 120‰**。装备词条按原版算法掷骰（同一件装备永远同一组词条），强化等级按卷轴规则加值。
 
-**剧情演出与触发**：普通启动就是新的一局——先自动演开场（接下第一个任务），之后靠 593 条事件触发器推进：走到区域（`region`，178 条）、任务到状态（`quest`，192 条）、靠近物件（`near`，92 条）、选过选项（`choice`，101 条）、事件链（`event`，9 条）、进图（`map-entry`）。触发器每物理帧检查（窄区域轮询会漏），且先于出口判定（两者的区域常常重叠）。剧本遭遇战走原版那条路：`waitEncounter` 把遭遇登记成 `active` 交给世界名册布怪，剧情转 waiting、操作权交回玩家，清场或倒下后回填胜负，再从 `outcomes.won`／`lost` 续播。
+**剧情演出与触发**：普通启动就是新的一局——先自动演开场（接下第一个任务），之后靠 593 条事件触发器推进：走到区域（`region`，178 条）、任务到状态（`quest`，192 条）、靠近物件（`near`，92 条）、选过选项（`choice`，101 条）、事件链（`event`，9 条）、战斗血量门槛（`battle`，19 条）、进图（`map-entry`，1 条）、开局（`start`，1 条）。触发器每物理帧检查（窄区域轮询会漏），且先于出口判定（两者的区域常常重叠）。剧本遭遇战走原版那条路：`waitEncounter` 把遭遇登记成 `active` 交给世界名册布怪，剧情转 waiting、操作权交回玩家，清场或倒下后回填胜负，再从 `outcomes.won`／`lost` 续播。
 
 **剧情世界**：剧情改过的世界（谁被摆到哪、谁被撤下、哪些敌人按图禁用或换位、出口开关、旗标与选择）现在记在会话的 `StoryWorld` 里，随存档往返；每次进图由它投影出人物名单——营地 12 人、森林西侧 6 人，摆位、朝向与「开过的箱子不再出现」都从这份状态算出来。
 
@@ -154,7 +154,7 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj
 | `--baglock` | 配 `--bag`：锁住背包第一件物品，配 `--shot` 核对锁定角标与「解锁」菜单 |
 | `--bagshortcut` | 配 `--bag`：进物品侧的快捷键登记屏（原版点物品详情的「快捷键」） |
 | `--bagassign <格>` | 配 `--bagshortcut`：在登记屏里点某一格（0 起算），打印落格结果 |
-| `--menupage <页名>` | 走与点顶部页签同一条路（`ShowMenuPage`）：`status` / `bag` / `skills` 可互切，其余三页只打印提示 |
+| `--menupage <页名>` | 走与点顶部页签同一条路（`ShowMenuPage`）：`status` / `bag` / `skills` / `party` / `quests` / `system` 六个页签和系统页的 `save` / `load` / `settings` 子页都能互切，未知页名才打印提示 |
 | `--status` | 开局直接打开人物页（配 `--shot` 截版面）；`--level <n>` 先把等级摆到某一档再开 |
 | `--statusadjust` / `--statusadd <属性>[:<次数>]` / `--statuscommit` | 配 `--status`：进加点视图／给某一行加点（超额自动停在点数用尽）／点那枚「勾」直接写回，各打印一行账目 |
 | `--quests` / `--questaccept <任务id>` | 配 `--shot`：开任务页／先接一个任务再看（开局日志为空是正常态） |
@@ -201,6 +201,36 @@ timeout 240 "D:/Godot/Godot_v4.5.1-stable_mono_win64/Godot_v4.5.1-stable_mono_wi
 
 判据：日志出现 10 条 `[world] place ...`（9 条落到 shadow-forest-west，1 条是营地的黑暗教团士兵）、**零**「找不到路」、零异常，最后 `切图成功：shadow-forest-west`。
 
+## 剩余差异
+
+下面列的是「已经知道、但当前版本还没补上或者明确不做」的部分。每条都写了依据，接着做的人可以先看这里再决定从哪一项开始。
+
+### 真实还没实现、会影响可玩性的部分
+
+- **地下城符文类物品还不能用。** 物品用途里的地下城符文类（内容字段 `dungeon`，十六种用途之一）在 `godot/domain/ItemUseRules.cs` 里标成待定（`Pending`），当前只有「开放之符文」（`absolute-rune`）这一件。`godot/domain/Character/Bag.cs` 的 `Use` 在入口处就用 `ItemUseRules.UnimplementedItemUse` 拦下，界面提示「此物品的用途尚未实现，暂不能使用」。和它相关的 `quest-459`、`quest-472` 在原版里本来就只开不结（依据 `docs/quest-paths.md`，原始依据 `inotia4/docs/SO_REVERSE.md` §20.4、§20.6），内容不补。以后要接这一项，先定义清楚符文进哪个地下城、怎么结算，再改用途处理表和对应测试。
+- **两种消耗品只有数据、没有效果。** 消耗品类（`consume`）目前只实现「卓越灵药」（`supreme-elixir`，加 1 点技能点）；「潜力提升卷轴」（`potential-boost-scroll`）和「经验增幅卷轴」（`exp-amplification-scroll`）由 `ItemUseRules.ImplementedConsumables` 与 `Bag.Use` 同口径拦下，界面也按同一份规则提示未实现。补的时候先确认 `inotia4/docs/` 里对这两件道具效果和持续时间的口径，再扩实现清单与 `consume` 分支。
+- **普攻连打的三套人物动作还没接进运行时。** `wardrobe.json` 的 `poses` 已经补到 232 条，包含 4076～4084 这 9 段（12 个键，含三种朝东镜像）；但 `stances`、`attacks`、`frenzyAttacks`、`dualWieldAttacks` 里没有任何引用，双手空手仍只用 4073～4075。当前每次普攻都重播同一套 `attack` 片段，`WorldScene.BeginAttackAnimCheck`（`--attackanimcheck`）守住的就是这个现状。依据：`inotia4/docs/COMBO_FX_REVERSE.md` §13.8 明确写着「还没接进运行时」，§13.9 的 4073／4076／4079 三连段映射只是推定、不是实锤。接之前要先把三连段映射核实清楚。
+- **普攻的独立挥击特效是结构性近似。** `battle.json` 的 93 份普攻规则（`basicAttacks`）里有 17 份带挥击特效（`swings`：`sword-swing` 8、`dagger-swing` 5、`heavy-swing` 4，全部画在人物上层 `above-characters`），由 `godot/domain/Combat/CombatActionDispatcher.cs` 的 `Swing` 事件在命中帧派发，`--layercheck` 拿 `sword-swing` 做参考。依据 `inotia4/docs/REUSE_FOR_REWRITE.md` §四：原版的普攻动作 5／6／7 不派发独立刀光，刀光烘在人物动画图层里，所以现在这份独立特效只是近似。等连打三套人物动作接上之后，再决定是否把它拆掉。
+
+### 已经有接口、但当前内容还没用到的部分
+
+- **两条剧本命令只留了位置。** 剧本命令执行器 `godot/domain/Story/StoryCommandExecutor.cs` 对 `skill` 和 `map-visible` 直接记进「跳过」清单（`Skipped`，表示没执行，不是执行失败）；当前 693 段剧本里这两类命令都没有出现。`money-give`、`health`、`mana` 执行器已经支持，但现有内容同样没有使用。
+- **两种剧本出口只在格式校验里存在。** 「调用共享脚本」出口 `call` 和「延后」出口 `defer` 在 `godot/domain/Content/CampaignShape.cs` 里有形状校验，但 `StoryDirector` 只处理 `next`、`end`、`branch`、`choice`、`waitEncounter`，遇到其他类型会结束并报「出口 X 还未实现」。当前内容只出现这五种出口。运行时没有调用栈，只有连续节点跳转上限 `MaxNodeHops = 512` 用来防止自环。
+- **剧情音乐已经接好，内容里还没有用过。** `WorldScene.PlayPresentation` 处理 `music`（以及 `sound`、`stop-audio`），但当前 693 段剧本的演出项里没有 `music`。当前内容出现过的演出类型都已处理，`_unsupportedStoryTypes` 只是防御性记录。
+- **多数 NPC 功能没有配行为。** `npc-functions.json` 有 51 条功能、47 个 NPC，`behaviors` 只配了 `0 rest`（休息回复）、`39 revive`（复活同伴，100%）、`44 pull-sword`（按职业发武器，`rewardByClass`）；其余大多是联网、仓库、邮件、公会、攻城、BOSS 召唤、瞬移、网络商店等体验版不做的东西。宝箱、泉水、融合器和商店由 `WorldScene.TryInteract` 独立分派，不走 `RunNpcFunction`。事件 594 是费罗赛普普妮介绍付费商店的教学，体验版不发布（见 `docs/story-content.md`）。
+- **事件来源有两种只在格式里声明。** 格式校验允许 `start`、`map-entry`、`region`、`near`、`interaction`、`quest`、`inventory`、`choice`、`battle`、`event` 十种来源；当前 593 条事件实际用到八种，`interaction` 和 `inventory` 都是 0。改内容时按实际支持情况写，不要把「格式允许」当成「运行时已经接通」。同样，格式校验里还保留着 `talk`、`interaction`、`choice`、`travel`、`encounter` 这些旧命令形状，但动作执行器不处理它们，写进内容只会被记成未知命令跳过。
+
+### 原版如此或明确不做
+
+- **任务通路的 18 条缺口和 5 条只开不结不补内容。** 18 条缺口里，原版没写接取入口 9 条（主线 `quest-3/4/27/101/147/451/488`，支线 `quest-19/20`），剧本内部记账 6 条（`quest-8/13/14/15/16/17`），原版已搁置 3 条（`quest-504/505/506`）。另有 5 条原版只开不结（`quest-178/296/297/459/472`）。逐条依据见 `docs/quest-paths.md` 与 `inotia4/docs/SO_REVERSE.md` §20.4、§20.6。
+- **人物页加点不再弹二次确认。** 按用户要求于 2026-11-12 去掉（见上文「人物页」）。
+
+### 已知的保留差异与近似
+
+- 普攻连打的三套人物动作未接入，当前每击重播同一片段（见上）。
+- 普攻独立挥击特效是近似，不是原版做法（见上）。
+- 这两条在 `inotia4/docs/REUSE_FOR_REWRITE.md` 文末的「2026-12-15 更新」里也同步记了一份。除此之外，其他行为的口径以 `godot/tests` 与 `inotia4/docs/` 为准；两处都没有的结论不要写成「与原版一致」。
+
 ## 工程结构
 
 ```text
@@ -229,7 +259,7 @@ godot/
 
 **1. `domain` 是独立类库，不是文件夹。** 原版的纪律是「领域层不依赖渲染引擎」，这里把它变成编译期约束：`Inotia4.Domain.csproj` 根本不引用 Godot，想 import 也 import 不到。所以通行判定、移动求解这类规则可以脱离引擎跑测试，测试项目也不需要拉起 Godot 运行时。
 
-**2. 运行时读 `public/`，不让 Godot 预导入素材。** 素材有 11,556 张 PNG。走 Godot 的导入管线意味着整个素材库进包、编辑器卡在导入上、`.godot` 缓存几个 GB。这套做法原版里本来就是「进这张图才加载这张图要的素材」，这里沿用：`ContentRoot` 定位到仓库的 `public/`，`TextureCache` 按需解码。导出到 Android 时 `res://` 不再是文件路径，所以先由 `godot/tools/pack_game_data.py` 把 `public/` 打成 `game_data.zip` 随包分发，读到哪个文件才从包里解哪个（见下），之后的读取路径不变。
+**2. 运行时读 `public/`，不让 Godot 预导入素材。** 素材有 11,565 张 PNG。走 Godot 的导入管线意味着整个素材库进包、编辑器卡在导入上、`.godot` 缓存几个 GB。这套做法原版里本来就是「进这张图才加载这张图要的素材」，这里沿用：`ContentRoot` 定位到仓库的 `public/`，`TextureCache` 按需解码。导出到 Android 时 `res://` 不再是文件路径，所以先由 `godot/tools/pack_game_data.py` 把 `public/` 打成 `game_data.zip` 随包分发，读到哪个文件才从包里解哪个（见下），之后的读取路径不变。
 
 **2.1 内容包是按需解包的，自带 zip 读取器，重复素材只存一份。** 打包时 PNG 会转成无损 WebP（11,565 张里 6,645 张和其他图逐字节相同，只留先遇到的那一份，其余路径记在包根的 `pack_aliases.json`；剩下的 4,920 张里 4,915 张转成无损 WebP，5 张极小的保留原 PNG；包从 171 MB 降到 51.5 MB）。内容与代码仍按 `.png` 引用，`ContentRoot.Resolve` 在缺少 `.png` 时改找包里的 `.webp`，遇到重复素材时由 `PackedContent` 查别名表读到保留的那一份、解到请求的路径上。首启只写一个版本标记，文件在第一次被读到时才解出来（实测首启只落 99 个文件、解包 0.24 秒）。这里**不能用引擎的 `ZipReader`**：它按名字查条目的成本随条目数线性涨，这个包原本 12,200 条，读一个 205 字节的小图要 120 毫秒，整套解完就是二十分钟以上。所以有 `PackedContent`——自己解析中央目录成字典，之后每个文件两次 seek，实测每次 0.01 毫秒；stored 与 deflate 都支持，失败时退回整包解包（`ExtractAll`，会把别名再复制成独立文件）。换内容包后目录会被清空重建（签名是包的字节数）。
 
