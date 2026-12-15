@@ -90,6 +90,8 @@ public sealed class Session
 
     public World.PropVisits Props { get; } = new();
 
+    public World.WorldTravel Travel { get; } = new();
+
     public RecoveryItems Recovery { get; } = new();
 
     /// <summary>
@@ -419,6 +421,7 @@ public sealed class Session
         MapId = mapId;
         Position = spawn;
         Facing = facing;
+        Travel.EnterMap(mapId, spawn, facing);
 
         if (entering && MapEntryPlacements.Count > 0)
             foreach (var entry in MapEntryPlacements)
@@ -461,6 +464,7 @@ public sealed class Session
     {
         Position = position;
         Facing = facing;
+        Travel.Remember(MapId, position, facing);
     }
 
     public void Advance(long deltaMs)
@@ -496,6 +500,7 @@ public sealed class Session
             Chests = Chests.CaptureState(),
             Springs = Springs.CaptureState(),
             Props = Props.CaptureState(),
+            Travel = Travel.CaptureState(),
             Recovery = Recovery.CaptureState(),
             CombatClock = this.CombatClock.CaptureState(),
             Cooldowns = Cooldowns.CaptureState(),
@@ -558,6 +563,7 @@ public sealed class Session
         if (state.Chests is not null) Chests.RestoreState(state.Chests);
         if (state.Springs is not null) Springs.RestoreState(state.Springs);
         if (state.Props is not null) Props.RestoreState(state.Props);
+        Travel.RestoreState(state.Travel);
         if (state.Recovery is not null) Recovery.RestoreState(state.Recovery);
 
         var elapsed = state.ResourceRecovery?.ElapsedMs ?? 0;

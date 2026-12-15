@@ -38,6 +38,8 @@ public sealed class SessionState
 
     public PropVisitsState? Props { get; set; }
 
+    public WorldTravelState? Travel { get; set; }
+
     public RecoveryItemsState? Recovery { get; set; }
 
     public QuestItemGenerationState? QuestItemGeneration { get; set; }

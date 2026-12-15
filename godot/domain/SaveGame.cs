@@ -11,9 +11,9 @@ public static class SaveGameStore
 {
     public const int ManualSaveSlotCount = 10;
 
-    public const int SaveFormat = 44;
+    public const int SaveFormat = 45;
 
-    public static readonly int[] LegacySaveFormats = [43, 42, 41, 40, 39, 38, 37, 36, 35, 34, 33];
+    public static readonly int[] LegacySaveFormats = [44, 43, 42, 41, 40, 39, 38, 37, 36, 35, 34, 33];
 
     public static bool IsReadableSaveFormat(int format) =>
         format == SaveFormat || LegacySaveFormats.Contains(format);

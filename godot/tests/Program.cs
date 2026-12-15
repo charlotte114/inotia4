@@ -11930,6 +11930,229 @@ run.Case("标题页动画：初相位把六层错开，同一帧里透明度互�
         run.True(layer.Step is >= 0 and < TitleLayer.StepPeriod, "计步器留在 0..359");
 });
 
+run.Case("世界旅行：进入入口地图记访问，同图重进幂等，离图不丢", () =>
+{
+    var travel = new WorldTravel();
+    run.Equal(0, travel.Visited.Count);
+
+    travel.EnterMap("shadow-camp", new Vec2(120, 312), "south");
+    run.True(travel.IsVisited("shadow-camp"), "进入入口地图即标记已访问");
+    run.Equal(1, travel.Visited.Count, "只记一个地点");
+
+    travel.EnterMap("shadow-camp", new Vec2(40, 40), "east");
+    run.Equal(1, travel.Visited.Count, "同图重进不重复计");
+
+    travel.EnterMap("shadow-forest-west", new Vec2(20, 20), "south");
+    run.Equal(1, travel.Visited.Count, "经过普通地图不产生新地点");
+    run.Null(travel.PlaceAt("shadow-forest-west"), "普通地图不算主要地点");
+
+    travel.EnterMap("sanctus-church", new Vec2(136, 328), "east");
+    run.Equal(2, travel.Visited.Count, "第二个主要地点记进去");
+    run.Equal("shadow-camp", travel.PlaceAt("shadow-camp")?.Id, "入口地图能反查地点");
+    run.Equal("sanctus-church", travel.PlaceAt("sanctus-church")?.Id);
+});
+
+run.Case("世界旅行：有站位回上次站位，没有就用入口默认点", () =>
+{
+    var travel = new WorldTravel();
+    run.False(travel.TryResolve("shadow-camp", out _), "没去过不能传送");
+
+    travel.EnterMap("shadow-camp", new Vec2(999, 999), "west");
+    run.True(travel.TryResolve("shadow-camp", out var initial), "去过就能传送");
+    run.Equal("shadow-camp", initial.MapId);
+    run.Equal(120f, initial.Position.X, "没站位时回目录默认出生点");
+    run.Equal(312f, initial.Position.Y);
+    run.Equal("south", initial.Facing);
+
+    travel.Remember("shadow-camp", new Vec2(200, 250), "east");
+    run.True(travel.TryResolve("shadow-camp", out var moved));
+    run.Equal(200f, moved.Position.X, "走过以后记下最后站位");
+    run.Equal(250f, moved.Position.Y);
+    run.Equal("east", moved.Facing);
+
+    travel.EnterMap("shadow-camp", new Vec2(40, 40), "north");
+    run.True(travel.TryResolve("shadow-camp", out var reentered));
+    run.Equal(200f, reentered.Position.X, "重新进图不会用入口点冲掉最后站位");
+    run.Equal(250f, reentered.Position.Y);
+    run.Equal("east", reentered.Facing, "朝向仍取最后离开时的朝向");
+
+    travel.EnterMap("shadow-forest-west", new Vec2(10, 20), "south");
+    travel.Remember("shadow-forest-west", new Vec2(30, 40), "north");
+    run.True(travel.TryResolve("shadow-camp", out var offMap));
+    run.Equal(200f, offMap.Position.X, "在其他地图行走不改主要地点站位");
+
+    travel.Remember("shadow-camp", new Vec2(float.NaN, 10), "west");
+    run.True(travel.TryResolve("shadow-camp", out var badMove));
+    run.Equal(200f, badMove.Position.X, "坏坐标不会冲掉已记站位");
+});
+
+run.Case("世界旅行：会话接入、快照往返与事务回滚", () =>
+{
+    var session = new Session { Bag = new Bag(), Journal = new QuestJournal() };
+    session.EnterMap("shadow-camp", new Vec2(120, 312), "south");
+    session.Moved(new Vec2(210, 230), "west");
+    session.EnterMap("sanctus-church", new Vec2(136, 328), "east");
+    session.Moved(new Vec2(180, 300), "south");
+
+    var snapshot = session.CaptureState();
+    var travelState = snapshot.Travel;
+    run.True(travelState is not null, "会话快照带旅行记录");
+    if (travelState is null) return;
+    run.True(travelState.Visited.Contains("shadow-camp") && travelState.Visited.Contains("sanctus-church"),
+        "两个地点都在访问清单");
+
+    var json = JsonSerializer.Serialize(snapshot, SaveGameStore.JsonOptions);
+    var roundTrip = JsonSerializer.Deserialize<SessionState>(json, SaveGameStore.JsonOptions)!;
+    var restored = new Session { Bag = new Bag(), Journal = new QuestJournal() };
+    restored.RestoreState(roundTrip);
+    run.True(restored.Travel.IsVisited("shadow-camp") && restored.Travel.IsVisited("sanctus-church"),
+        "读回后访问记录还在");
+    run.True(restored.Travel.TryResolve("shadow-camp", out var landing));
+    run.Equal(210f, landing.Position.X, "读回后站位也还在");
+    run.Equal("west", landing.Facing);
+
+    var recaptured = JsonSerializer.Serialize(restored.CapturePersistentState(), SaveGameStore.JsonOptions);
+    run.Equal(json, recaptured, "恢复后再抓一份与最初逐字一致");
+
+    run.Throws(() => restored.Transaction(() =>
+    {
+        restored.EnterMap("kamuran-village-ea786378", new Vec2(312, 328), "west");
+        restored.Moved(new Vec2(99, 99), "north");
+        throw new InvalidOperationException("boom");
+    }), "boom");
+    run.False(restored.Travel.IsVisited("kamuran-village"), "事务失败把新访问退回去");
+    run.True(restored.Travel.IsVisited("sanctus-church"), "原有访问不受影响");
+    run.True(restored.Travel.TryResolve("sanctus-church", out var afterRollback));
+    run.Equal(180f, afterRollback.Position.X, "站位也回滚到事务前");
+});
+
+run.Case("世界旅行：读档过滤未知地点、坏坐标与非法朝向", () =>
+{
+    var travel = new WorldTravel();
+    travel.RestoreState(new WorldTravelState
+    {
+        Visited = ["shadow-camp", "ghost-place", "shadow-camp", "sanctus-church", "kamuran-village"],
+        Positions =
+        [
+            new WorldTravelPositionState { Place = "ghost-place", Map = "ghost-map", X = 1, Y = 2, Facing = "south" },
+            new WorldTravelPositionState
+            {
+                Place = "shadow-camp", Map = "shadow-camp", X = 177, Y = 266, Facing = "north",
+            },
+            new WorldTravelPositionState
+            {
+                Place = "shadow-camp", Map = "wrong-map", X = 1, Y = 2, Facing = "south",
+            },
+            new WorldTravelPositionState
+            {
+                Place = "sanctus-church", Map = "sanctus-church", X = float.NaN, Y = 10, Facing = "east",
+            },
+            new WorldTravelPositionState
+            {
+                Place = "kamuran-village", Map = "kamuran-village-ea786378", X = 1, Y = 2, Facing = "sideways",
+            },
+        ],
+    });
+
+    run.Equal(3, travel.Visited.Count, "未知地点被滤掉、重复只算一次");
+    run.False(travel.IsVisited("ghost-place"));
+    run.True(travel.IsVisited("kamuran-village"), "有访问记录但朝向坏，只是丢掉站位");
+
+    run.True(travel.TryResolve("shadow-camp", out var camp));
+    run.Equal(177f, camp.Position.X, "合法站位保留，地图不一致的重复项被忽略");
+    run.Equal("north", camp.Facing);
+
+    run.True(travel.TryResolve("sanctus-church", out var church));
+    run.Equal(136f, church.Position.X, "NaN 站位被丢弃后回入口默认点");
+    run.Equal(328f, church.Position.Y);
+    run.Equal("east", church.Facing);
+
+    travel.RestoreState(null);
+    run.Equal(0, travel.Visited.Count, "空状态按没去过处理");
+    travel.RestoreState(new WorldTravelState());
+    run.Equal(0, travel.Visited.Count);
+});
+
+run.Case("存档格式 45：44 版无旅行记录可读，旅行记录随档往返", () =>
+{
+    run.Equal(45, SaveGameStore.SaveFormat, "旅行记录把存档格式推到 45");
+    run.True(SaveGameStore.IsReadableSaveFormat(44), "44 版仍在可读范围");
+
+    var session = new Session { Bag = new Bag(), Journal = new QuestJournal() };
+    session.EnterMap("shadow-camp", new Vec2(120, 312), "south");
+    session.Moved(new Vec2(134, 280), "east");
+
+    var game = new SaveGame
+    {
+        Format = SaveGameStore.SaveFormat,
+        Summary = new SaveSummary { ClassId = "dark-knight" },
+        Session = session.CapturePersistentState(),
+    };
+    var json = JsonSerializer.Serialize(game, SaveGameStore.JsonOptions);
+    run.True(json.Contains("\"travel\"") && json.Contains("\"visited\"") && json.Contains("\"positions\""),
+        "新档写出旅行段");
+
+    var readable = JsonSerializer.Deserialize<SaveGame>(json, SaveGameStore.JsonOptions)!;
+    run.True(readable.Session.Travel is not null, "反序列化带回旅行记录");
+
+    // 44 版没有 travel 段：升到 45 后按「没去过任何地点」处理，读档不崩。
+    var legacyNode = JsonNode.Parse(json)!.AsObject();
+    legacyNode["format"] = 44;
+    legacyNode["session"]!.AsObject().Remove("travel");
+    var legacy = JsonSerializer.Deserialize<SaveGame>(legacyNode.ToJsonString(), SaveGameStore.JsonOptions)!;
+    var upgraded = SavedGameUpgrades.Upgrade(legacy);
+    run.Equal(45, upgraded.Format, "44 版逐级升到 45");
+    run.Null(upgraded.Session.Travel, "旧档没有旅行段");
+
+    var fresh = new Session { Bag = new Bag(), Journal = new QuestJournal() };
+    fresh.RestoreState(upgraded.Session);
+    run.Equal(0, fresh.Travel.Visited.Count, "旧档恢复后按空记录处理");
+    run.False(fresh.Travel.TryResolve("shadow-camp", out _), "旧档里未记录的地点不能传送");
+});
+
+run.Case("世界旅行目录：20 个主要地点通过校验，改坏能报错", () =>
+{
+    var places = WorldTravelCatalog.Places;
+    run.Equal(20, places.Count, "主要地点固定 20 个");
+    run.Equal(20, places.Select(place => place.Id).Distinct().Count(), "地点标识唯一");
+    run.Equal(20, places.Select(place => place.EntryMapId).Distinct().Count(), "入口地图唯一");
+
+    static bool MapExists(string id) => id != "ghost-map";
+    static (int Width, int Height)? Extent(string id) => id == "ghost-map" ? null : (1000, 1000);
+
+    string Break(Action<List<WorldTravelPlace>> mutate)
+    {
+        var copy = places.ToList();
+        mutate(copy);
+        try
+        {
+            ContentValidation.ValidateWorldTravel(copy, MapExists, Extent);
+            return string.Empty;
+        }
+        catch (InvalidDataException error)
+        {
+            return error.Message;
+        }
+    }
+
+    run.Equal(string.Empty, Break(_ => { }), "真实目录通过校验");
+
+    run.True(Break(list => list.Add(list[0] with { EntryMapId = "another-map" }))
+            .Contains("地点标识"), "地点标识重复会被拒");
+    run.True(Break(list => list[1] = list[1] with { EntryMapId = list[0].EntryMapId })
+            .Contains("入口地图标识"), "两个地点共用一个入口地图会被拒");
+    run.True(Break(list => list[0] = list[0] with { EntryMapId = "ghost-map" })
+            .Contains("入口地图缺失"), "入口地图不存在会被拒");
+    run.True(Break(list => list[0] = list[0] with { EntrySpawn = new Vec2(1500, 1500) })
+            .Contains("入口出生点超出地图"), "默认出生点越界会被拒");
+    run.True(Break(list => list[0] = list[0] with { EntryFacing = "sideways" })
+            .Contains("入口朝向无效"), "朝向不在四个方向会被拒");
+    run.True(Break(list => list[0] = list[0] with { WorldX = float.NaN })
+            .Contains("世界地图坐标无效"), "世界坐标 NaN 会被拒");
+    run.True(Break(list => list[1] = list[1] with { WorldY = 1.5f })
+            .Contains("世界地图坐标无效"), "世界坐标超出 0..1 会被拒");
+});
+
 return run.Report();
 
 /// <summary>被动修正的比对口径必须和基准脚本一致：只取该运算种类真正用到的操作数。</summary>

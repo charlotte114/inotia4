@@ -75,6 +75,15 @@ public static class SavedGameUpgrades
     /// </summary>
     private static void Upgrade43(SaveGame game)
     {
+        game.Format = 44;
+    }
+
+    /// <summary>
+    /// 44 → 45：会话开始记录去过的主要地点与每处上次离开时的站位。
+    /// 旧档没有这份记录，按「一个地点都没去过」处理，只推进版本号。
+    /// </summary>
+    private static void Upgrade44(SaveGame game)
+    {
         game.Format = SaveGameStore.SaveFormat;
     }
 
@@ -99,6 +108,7 @@ public static class SavedGameUpgrades
                 case 41: Upgrade41(upgraded); break;
                 case 42: Upgrade42(upgraded); break;
                 case 43: Upgrade43(upgraded); break;
+                case 44: Upgrade44(upgraded); break;
                 default: throw new InvalidOperationException("存档版本不受支持");
             }
         }

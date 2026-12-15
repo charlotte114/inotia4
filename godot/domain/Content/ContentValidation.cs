@@ -4,6 +4,7 @@ using Inotia4.Domain.Character;
 using Inotia4.Domain.Combat;
 using Inotia4.Domain.Party;
 using Inotia4.Domain.Story;
+using Inotia4.Domain.World;
 
 namespace Inotia4.Domain.Content;
 
@@ -455,6 +456,37 @@ public static class ContentValidation
         }
 
         ValidateStoryPlaces(campaign, mapIds.Contains, id => extents.GetValueOrDefault(id));
+        ValidateWorldTravel(WorldTravelCatalog.Places, mapIds.Contains, id => extents.GetValueOrDefault(id));
+    }
+
+    /// <summary>
+    /// 世界地图主要地点：标识不重复、入口地图存在、默认出生点落在图内、朝向合法，
+    /// 归一化世界坐标必须是 0..1 内的有限数。地点目录由本项目维护，不是原版表。
+    /// </summary>
+    public static void ValidateWorldTravel(IReadOnlyList<WorldTravelPlace> places,
+        Func<string, bool> mapExists, Func<string, (int Width, int Height)?> extentOf)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var entryMaps = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var place in places)
+        {
+            var owner = string.IsNullOrWhiteSpace(place.Id) ? "world-travel" : $"world-travel:{place.Id}";
+            Require(!string.IsNullOrWhiteSpace(place.Id) && ids.Add(place.Id), owner, "地点标识为空或重复");
+            Require(!string.IsNullOrWhiteSpace(place.Name), owner, "地点名称缺失");
+            Require(!string.IsNullOrWhiteSpace(place.EntryMapId) && entryMaps.Add(place.EntryMapId),
+                owner, "入口地图标识为空或重复");
+            Require(mapExists(place.EntryMapId), owner, $"入口地图缺失 {place.EntryMapId}");
+            Require(extentOf(place.EntryMapId) is { } extent &&
+                    float.IsFinite(place.EntrySpawn.X) && float.IsFinite(place.EntrySpawn.Y) &&
+                    place.EntrySpawn.X >= 0f && place.EntrySpawn.X < extent.Width &&
+                    place.EntrySpawn.Y >= 0f && place.EntrySpawn.Y < extent.Height,
+                owner, $"入口出生点超出地图 {place.EntryMapId}");
+            Require(WorldTravelCatalog.IsValidFacing(place.EntryFacing), owner, "入口朝向无效");
+            Require(float.IsFinite(place.WorldX) && float.IsFinite(place.WorldY) &&
+                    place.WorldX >= 0f && place.WorldX <= 1f &&
+                    place.WorldY >= 0f && place.WorldY <= 1f,
+                owner, "世界地图坐标无效");
+        }
     }
 
     public static void ValidateStoryPlaces(CampaignContent campaign, Func<string, bool> mapExists,
