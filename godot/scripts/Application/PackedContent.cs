@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Text.Json;
 using Godot;
 
 namespace Inotia4.Application;
@@ -12,14 +13,20 @@ internal sealed class PackedContent : IDisposable
     private const uint CentralDirectoryEntry = 0x02014b50;
     private const uint LocalFileHeader = 0x04034b50;
 
+    /// <summary>打包时写进包根的重复素材表：包内路径 → 实际保留的那一份。</summary>
+    public const string AliasManifest = "pack_aliases.json";
+
     private readonly record struct Entry(ushort Method, long LocalOffset, uint CompressedSize, uint Size);
 
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _aliases = new(StringComparer.Ordinal);
     private readonly Godot.FileAccess _file;
 
     private PackedContent(Godot.FileAccess file) => _file = file;
 
     public int Count => _entries.Count;
+
+    public int AliasCount => _aliases.Count;
 
     public static PackedContent? Open(string resPath)
     {
@@ -79,15 +86,50 @@ internal sealed class PackedContent : IDisposable
             cursor += 46 + nameLength + extraLength + commentLength;
         }
 
+        // 重复素材只存了一份，其余路径记在别名表里；没有这张表（旧包）就当没有重复。
+        if (content._entries.TryGetValue(AliasManifest, out var manifest)
+            && content.ReadEntry(manifest) is { } aliasBytes)
+        {
+            try
+            {
+                var map = JsonSerializer.Deserialize<Dictionary<string, string>>(aliasBytes);
+                if (map is not null)
+                    foreach (var pair in map)
+                        if (!content._entries.ContainsKey(pair.Key))
+                            content._aliases[pair.Key] = pair.Value;
+            }
+            catch (JsonException)
+            {
+                GD.PushWarning("[content] 重复素材表解析失败，忽略别名");
+            }
+        }
+
         return content;
     }
 
-    public bool Contains(string name) => _entries.ContainsKey(name);
+    public bool Contains(string name) => ResolveEntry(name) is not null;
+
+    /// <summary>重复素材在包里实际存的名字；不是别名则返回 null。</summary>
+    public string? CanonicalOf(string name) =>
+        _aliases.TryGetValue(name, out var canonical) ? canonical : null;
 
     public byte[]? Read(string name)
     {
-        if (!_entries.TryGetValue(name, out var entry)) return null;
+        var entry = ResolveEntry(name);
+        return entry is null ? null : ReadEntry(entry.Value);
+    }
 
+    private Entry? ResolveEntry(string name)
+    {
+        if (_entries.TryGetValue(name, out var entry)) return entry;
+        if (_aliases.TryGetValue(name, out var canonical)
+            && _entries.TryGetValue(canonical, out entry))
+            return entry;
+        return null;
+    }
+
+    private byte[]? ReadEntry(Entry entry)
+    {
         // 本地头里的名字／扩展区长度可能与中央目录不一致，必须读一次本地头才知道数据从哪开始。
         _file.Seek((ulong)entry.LocalOffset);
         var header = _file.GetBuffer(30);

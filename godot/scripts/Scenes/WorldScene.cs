@@ -9386,6 +9386,10 @@ public partial class WorldScene : Node2D
         _hold = true;
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
+        // 这张图在包里是别名：和同目录 summon-offering-east 逐字节相同，包里只存了后者。
+        const string DuplicateSample =
+            "assets/characters/enemy-dark-forces-of-evil-1/skill-monster-summon-offering-north-normal.png";
+
         var problems = new List<string>();
         var root = ProjectSettings.GlobalizePath("user://game_data");
         var mark = System.IO.Path.Combine(root, ".ready");
@@ -9410,6 +9414,11 @@ public partial class WorldScene : Node2D
             for (var i = 0; i < 10; i += 1) pack.Read(probeEntry);
             var t1 = Time.GetTicksUsec();
             GD.Print($"[unpackcheck] 读取器：10 次小文件共 {(t1 - t0) / 1000} 毫秒（每次 {(t1 - t0) / 10000.0:F2} 毫秒）");
+
+            var duplicateEntry = ContentRoot.PackEntry(DuplicateSample);
+            var canonical = pack.CanonicalOf(duplicateEntry);
+            GD.Print($"[unpackcheck] 重复素材 {duplicateEntry} → {canonical ?? "（无别名）"}（共 {pack.AliasCount} 条）");
+            if (canonical is null) problems.Add("内容包里没有重复素材别名（包没去重？）");
             pack.Dispose();
         }
 
@@ -9419,8 +9428,10 @@ public partial class WorldScene : Node2D
                  {
                      "content/world.json", "content/items.json",
                      "assets/ui/status/overhead-frame.png",
+                     DuplicateSample,
                  })
         {
+            ContentRoot.Resolve(relative);
             var packedRelative = ContentRoot.PackEntry(relative);
             var here = System.IO.Path.Combine(root, packedRelative.Replace('/', System.IO.Path.DirectorySeparatorChar));
             var there = System.IO.Path.Combine(devRoot, relative.Replace('/', System.IO.Path.DirectorySeparatorChar));

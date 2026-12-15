@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Text.Json;
 using Godot;
 
 namespace Inotia4.Application;
@@ -18,6 +20,10 @@ namespace Inotia4.Application;
 ///
 /// **包内图片是 WebP**：打包时 PNG 会转成无损 WebP，包里存成同名 .webp；内容与代码
 /// 仍然按 .png 引用，Resolve 在 .png 不存在时会改找包里的 .webp。
+///
+/// **重复素材只存一份**：打包时按内容把一模一样的文件去重，包里只留先遇到的那份，
+/// 其余路径记在包根的 pack_aliases.json；Resolve 照旧按原路径要，PackedContent
+/// 查表读到保留的那份，解到请求的路径上。
 /// </summary>
 public static class ContentRoot
 {
@@ -221,7 +227,43 @@ public static class ContentRoot
             if (++written % 2000 == 0) GD.Print($"[content] 已解开 {written}/{entries.Length}");
         }
 
+        ApplyAliases(target);
         File.WriteAllText(Path.Combine(target, ReadyMark), signature);
         GD.Print($"[content] 整包解包完成：{written} 个文件，{Time.GetTicksMsec() - startedAt} 毫秒");
+    }
+
+    /// <summary>
+    /// 兜底整包解包时，把重复素材表里的别名补齐成独立文件——包里只存了保留的那一份。
+    /// </summary>
+    private static void ApplyAliases(string target)
+    {
+        var manifest = Path.Combine(target, PackedContent.AliasManifest);
+        if (!File.Exists(manifest)) return;
+
+        Dictionary<string, string>? aliases;
+        try
+        {
+            aliases = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(manifest));
+        }
+        catch (JsonException)
+        {
+            GD.PushWarning("[content] 重复素材表解析失败，整包解包跳过别名");
+            return;
+        }
+        if (aliases is null) return;
+
+        var copied = 0;
+        foreach (var pair in aliases)
+        {
+            var canonical = Path.Combine(target, pair.Value.Replace('/', Path.DirectorySeparatorChar));
+            if (!File.Exists(canonical)) continue;
+
+            var alias = Path.Combine(target, pair.Key.Replace('/', Path.DirectorySeparatorChar));
+            var parent = Path.GetDirectoryName(alias);
+            if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+            File.Copy(canonical, alias, overwrite: true);
+            copied++;
+        }
+        GD.Print($"[content] 整包解包补齐重复素材：{copied} 个");
     }
 }

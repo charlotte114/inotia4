@@ -16,11 +16,17 @@
 PNG 在打包时转成无损 WebP（像素不变，只是压缩方式更高效），包里的路径改成
 同名 .webp；如果转完反而更大（极小的图），就保留原 PNG。内容与代码仍按 .png
 引用，运行时由 ContentRoot.Resolve 在缺文件时改找 .webp。
+
+重复素材只存一份：按内容哈希找出一模一样的文件，包里只留先遇到的那份，其余
+写进根目录的 pack_aliases.json（包内路径 → 保留的那份）。运行时仍按原路径请求，
+PackedContent 查这张表读到保留的那份，APK 里就不必再存 6,600 多份相同的图片。
 """
 
 from __future__ import annotations
 
+import hashlib
 import io
+import json
 import os
 import sys
 import time
@@ -33,6 +39,9 @@ except ImportError:  # pragma: no cover - 取决于本机环境
 
 # 已压缩过的格式不再压一遍：PNG/MP3 用存储，纯文本类用 deflate。
 STORED_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".mp3", ".ogg", ".wav"}
+
+# 重复素材表放在包根目录。它只给运行时用，不是 public/ 里的内容文件。
+ALIAS_MANIFEST = "pack_aliases.json"
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PUBLIC = os.path.join(REPO_ROOT, "public")
@@ -94,6 +103,15 @@ def webp_bytes(path: str) -> bytes | None:
         return None
 
 
+def file_digest(path: str) -> str:
+    """按内容算 SHA-256，用来找一模一样的重复文件。"""
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def collect() -> list[tuple[str, str]]:
     """返回 (磁盘绝对路径, 包内相对路径) 的列表。"""
     entries: list[tuple[str, str]] = []
@@ -126,38 +144,101 @@ def main() -> None:
     converted = 0
     kept_png = 0
     saved = 0
+    deduped = 0
+    deduped_saved = 0
+    aliases: dict[str, str] = {}
+    by_source: dict[str, str] = {}
+    by_payload: dict[str, tuple[str, int]] = {}
+    by_name: dict[str, int] = {}
 
     with zipfile.ZipFile(OUTPUT, "w", allowZip64=True) as archive:
         for index, (absolute, relative) in enumerate(entries, start=1):
             suffix = os.path.splitext(absolute)[1].lower()
+            source_hash = file_digest(absolute)
+
+            # 源文件逐字节相同：PNG 不必再转一遍 WebP，直接记别名。
+            if source_hash in by_source:
+                canonical = by_source[source_hash]
+                packed_relative = (
+                    relative[: -len(".png")] + os.path.splitext(canonical)[1]
+                    if suffix == ".png"
+                    else relative
+                )
+                aliases[packed_relative] = canonical
+                deduped += 1
+                deduped_saved += by_name[canonical]
+                if index % 500 == 0:
+                    print(f"  {index}/{len(entries)}")
+                continue
+
+            webp_saved = 0
             if suffix == ".png":
                 original_size = os.path.getsize(absolute)
                 encoded = webp_bytes(absolute)
                 if encoded is not None and len(encoded) < original_size:
-                    packed_relative = relative[:-len(suffix)] + ".webp"
-                    archive.writestr(packed_relative, encoded, compress_type=zipfile.ZIP_STORED)
-                    converted += 1
-                    saved += original_size - len(encoded)
+                    packed_relative = relative[: -len(suffix)] + ".webp"
+                    payload = encoded
+                    kind = "converted"
+                    webp_saved = original_size - len(encoded)
                 else:
-                    archive.write(absolute, relative, zipfile.ZIP_STORED)
-                    kept_png += 1
-                stored += 1
+                    packed_relative = relative
+                    with open(absolute, "rb") as handle:
+                        payload = handle.read()
+                    kind = "kept_png"
             elif suffix in STORED_SUFFIXES:
-                archive.write(absolute, relative, zipfile.ZIP_STORED)
-                stored += 1
+                packed_relative = relative
+                with open(absolute, "rb") as handle:
+                    payload = handle.read()
+                kind = "stored"
             else:
-                archive.write(absolute, relative, zipfile.ZIP_DEFLATED, compresslevel=6)
-                compressed += 1
+                packed_relative = relative
+                with open(absolute, "rb") as handle:
+                    payload = handle.read()
+                kind = "compressed"
+
+            # 源文件编码不同、但打包后字节一样（比如同一张图用了两种 PNG 压缩），
+            # 也在真正写入前按打包后的内容再查一次重。
+            payload_hash = hashlib.sha256(payload).hexdigest()
+            if payload_hash in by_payload:
+                canonical, canonical_size = by_payload[payload_hash]
+                aliases[packed_relative] = canonical
+                deduped += 1
+                deduped_saved += canonical_size
+            else:
+                if kind == "compressed":
+                    archive.writestr(packed_relative, payload, zipfile.ZIP_DEFLATED, compresslevel=6)
+                    compressed += 1
+                else:
+                    archive.writestr(packed_relative, payload, zipfile.ZIP_STORED)
+                    stored += 1
+
+                if kind == "converted":
+                    converted += 1
+                    saved += webp_saved
+                elif kind == "kept_png":
+                    kept_png += 1
+
+                by_source[source_hash] = packed_relative
+                by_payload[payload_hash] = (packed_relative, len(payload))
+                by_name[packed_relative] = len(payload)
+
             if index % 500 == 0:
                 print(f"  {index}/{len(entries)}")
+
+        if aliases:
+            manifest = json.dumps(
+                aliases, ensure_ascii=False, separators=(",", ":"), sort_keys=True
+            ).encode("utf-8")
+            archive.writestr(ALIAS_MANIFEST, manifest, zipfile.ZIP_DEFLATED, compresslevel=6)
 
     size = os.path.getsize(OUTPUT)
     elapsed = time.time() - started
     print()
     print(f"产物：{OUTPUT}")
     print(f"大小：{size / 1024 / 1024:.1f} MB")
-    print(f"条目：{len(entries)}（存储 {stored}、压缩 {compressed}）")
+    print(f"条目：源文件 {len(entries)}，实际写 {len(entries) - deduped}（存储 {stored}、压缩 {compressed}）")
     print(f"PNG：转 WebP {converted} 张（省 {saved / 1024 / 1024:.1f} MB），保留 {kept_png} 张")
+    print(f"重复素材：{deduped} 个别名指向保留的那一份（省 {deduped_saved / 1024 / 1024:.1f} MB）")
     print(f"耗时：{elapsed:.1f} 秒")
 
 
