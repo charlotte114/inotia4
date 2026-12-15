@@ -1254,6 +1254,8 @@ public partial class WorldScene : Node2D
 
     private Inotia4.Ui.LoadingOverlay? _loading;
 
+    private Inotia4.Ui.MapTransitionOverlay? _transition;
+
     /// <summary>
     /// 加载页单独一层：它要在内容都还没读的时候就能画出来，所以不能等 <see cref="SetUpHud"/>
     /// 建 HUD 层。层级压在所有界面之上（HUD 是 1）。
@@ -1473,6 +1475,8 @@ public partial class WorldScene : Node2D
         AddChild(_loadingLayer);
         _loading = new Inotia4.Ui.LoadingOverlay { Name = "Loading" };
         _loadingLayer.AddChild(_loading);
+        _transition = new Inotia4.Ui.MapTransitionOverlay { Name = "MapTransition" };
+        _loadingLayer.AddChild(_transition);
         _loading.Show("正在载入…", WorldLoadStartProgress);
 
         SetUpWorld();
@@ -1687,6 +1691,15 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--exitdiagnose") >= 0) BeginExitDiagnose();
         if (Array.IndexOf(arguments, "--loadingshot") >= 0)
             _loading?.Show("正在前往新的地方…", 0.35f);
+        if (Array.IndexOf(arguments, "--transitionshot") >= 0)
+        {
+            var transitionShot = Array.IndexOf(arguments, "--transitionshot");
+            var shotTitle = transitionShot + 1 < arguments.Length && !arguments[transitionShot + 1].StartsWith("--")
+                ? arguments[transitionShot + 1]
+                : _map?.Name ?? string.Empty;
+            _transition?.Preview(shotTitle);
+        }
+        if (Array.IndexOf(arguments, "--transitioncheck") >= 0) BeginTransitionCheck();
         if (Array.IndexOf(arguments, "--craftcheck") >= 0) BeginCraftCheck();
         if (Array.IndexOf(arguments, "--chestcheck") >= 0) BeginChestCheck();
         if (Array.IndexOf(arguments, "--storycheck") >= 0) BeginStoryCheck();
@@ -3211,6 +3224,74 @@ public partial class WorldScene : Node2D
             GD.Print($"[savecheck] 未通过：{string.Join("；", problems)}");
             GetTree().Quit(1);
         }
+    }
+
+    /// <summary>
+    /// 无头自检换图转场：从当前地图最近的出口出发，核对
+    /// 「压黑前不换图 → 全黑下完成换图 → 地名卡写着目的地 → 收尾撤幕 → 顶部名条不重复报」。
+    /// 跑法：<c>--transitioncheck</c>（默认在开局的黑暗骑士团营地）。
+    /// </summary>
+    private async void BeginTransitionCheck()
+    {
+        _hold = true;
+        var problems = new List<string>();
+        for (var frame = 0; frame < 120 && _loading is { Visible: true }; frame += 1)
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        var exit = _map.Exits
+            .OrderBy(e => GoalQuery.Distance(_position, new Vec2(e.X + e.Width / 2f, e.Y + e.Height / 2f)))
+            .FirstOrDefault();
+        if (exit is null)
+        {
+            GD.Print("[transitioncheck] 当前地图没有出口");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var destination = _loader.LoadMap(exit.Destination);
+        var origin = _map.Id;
+        var transition = _transition;
+        var spawn = new Vec2(exit.Spawn.X, exit.Spawn.Y);
+        LoadMapWithTransition(exit.Destination, spawn, exit.Facing);
+
+        if (!_loadingWorld) problems.Add("转场开始后没有冻住操作");
+        if (transition is not { Active: true }) problems.Add("转场画面没显示");
+        else if (transition.Title != destination.Name)
+            problems.Add($"地名卡写的是「{transition.Title}」，应是「{destination.Name}」");
+        if (_loading is { Visible: true }) problems.Add("换图还在显示旧的进度条加载页");
+        if (_map.Id != origin) problems.Add("还没压黑就换图了");
+
+        var swapped = false;
+        for (var frame = 0; frame < 240; frame += 1)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+            if (_map.Id != origin)
+            {
+                swapped = true;
+                break;
+            }
+        }
+        if (!swapped) problems.Add("转场中没有换图");
+        var frozenAtSwap = _loadingWorld;
+        if (!frozenAtSwap) problems.Add("换图后转场立刻放开了操作（地名卡还没演完）");
+
+        for (var frame = 0; frame < 600 && _loadingWorld; frame += 1)
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        if (_loadingWorld) problems.Add("转场没有收尾");
+        if (transition is { Active: true }) problems.Add("转场收尾后遮罩还留着");
+        if (_map.Id != exit.Destination) problems.Add($"落地地图是 {_map.Id}，应为 {exit.Destination}");
+
+        for (var frame = 0; frame < 8; frame += 1)
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        if (_nameBanner is { Showing: true }) problems.Add("地名卡之后顶部名条又重复报了一遍");
+
+        GD.Print($"[transitioncheck] {origin} → {_map.Id}（{destination.Name}），" +
+                 $"换图={swapped}，转场中冻结={frozenAtSwap}，旧加载页可见={_loading is { Visible: true }}，" +
+                 $"名条重复={_nameBanner is { Showing: true }}");
+        foreach (var problem in problems) GD.Print($"[transitioncheck] 问题：{problem}");
+        GD.Print(problems.Count == 0 ? "[transitioncheck] 通过" : "[transitioncheck] 失败");
+        GetTree().Quit(problems.Count == 0 ? 0 : 1);
     }
 
     private async void BeginExitDiagnose()
@@ -8457,8 +8538,8 @@ public partial class WorldScene : Node2D
             _pendingWorldRestore = ReadWorldSnapshot(prepared.Game);
             _skipMapEntryAutoSave = true;
             if (showLoading)
-                LoadMapWithLoading(prepared.MapId, new Vec2((float)prepared.X, (float)prepared.Y),
-                    prepared.Facing, "正在读取存档…", 0f);
+                LoadMapWithTransition(prepared.MapId, new Vec2((float)prepared.X, (float)prepared.Y),
+                    prepared.Facing, "读取存档");
             else
                 LoadMap(prepared.MapId, new Vec2((float)prepared.X, (float)prepared.Y), prepared.Facing);
             _loadedFromSave = true;
@@ -9080,23 +9161,44 @@ public partial class WorldScene : Node2D
             _summonSerial = Math.Max(_summonSerial, serial);
     }
 
-    private void LoadMapWithLoading(string mapId, Vec2 spawn, string facing, string label, float progress)
+    /// <summary>
+    /// 换图转场：先压黑旧画面，在全黑底下把新地图摆好，再亮出地名卡、淡出露出新地图。
+    /// 以前这里弹的是加载进度条——切图并不读盘，那条进度是假的。
+    ///
+    /// <para>
+    /// 演出中的换图（<see cref="_storyPlaying"/>）不走地名卡：剧本下一步可能立刻要出对白或走位，
+    /// 不能扣住它等一段转场；这种路径保持原来的「下一帧直接换图」。
+    /// </para>
+    /// </summary>
+    private async void LoadMapWithTransition(string mapId, Vec2 spawn, string facing, string? caption = null)
     {
         if (_loadingWorld) return;
         _loadingWorld = true;
-        _loading?.Show(label, progress);
-        Callable.From(() =>
+        if (_storyPlaying || _transition is null)
+        {
+            Callable.From(() =>
+            {
+                _loadingWorld = false;
+                LoadMap(mapId, spawn, facing);
+            }).CallDeferred();
+            return;
+        }
+
+        var destinationName = _loader.LoadMap(mapId).Name;
+        var transition = _transition;
+        try
+        {
+            transition.SetCaption(caption ?? "前　往");
+            await transition.CoverAsync(destinationName);
+            LoadMap(mapId, spawn, facing);
+            // 全屏地名卡已经报过这张图，顶部名条别再重复报一遍。
+            _nameBanner?.SuppressMapAnnouncement();
+            await transition.RevealAsync();
+        }
+        finally
         {
             _loadingWorld = false;
-            try
-            {
-                LoadMap(mapId, spawn, facing);
-            }
-            finally
-            {
-                _loading?.HideOverlay();
-            }
-        }).CallDeferred();
+        }
     }
 
     private string ResolveClassId()
@@ -14510,7 +14612,7 @@ public partial class WorldScene : Node2D
 
         var target = _loader.LoadMap(mapId);
         var spawn = FindStandable(new CollisionGrid(target), new Vec2(x, y));
-        LoadMapWithLoading(mapId, spawn, facing, "正在前往新的地方…", 0f);
+        LoadMapWithTransition(mapId, spawn, facing);
         TeleportPlayer(new Vec2(x, y), facing);
     }
 
@@ -14736,7 +14838,7 @@ public partial class WorldScene : Node2D
             if (!OverlapsFoot(ControlPosition, exit)) continue;
 
             var spawn = new Vec2(exit.Spawn.X, exit.Spawn.Y);
-            LoadMapWithLoading(exit.Destination, spawn, exit.Facing, "正在前往新的地方…", 0f);
+            LoadMapWithTransition(exit.Destination, spawn, exit.Facing);
             _exitLocked = true;
             _exitLockAnchor = spawn;
             return;

@@ -78,6 +78,22 @@ public sealed partial class NameBanner : Control
         return this;
     }
 
+    /// <summary>
+    /// 跳过下一次「进图报地名」。换图转场已经用全屏地名卡报过时调它，
+    /// 免得落地后顶部名条又报一遍同一张图。
+    /// </summary>
+    public void SuppressMapAnnouncement()
+    {
+        EnsureBuilt();
+        _mapPending = false;
+        if (_kind == "map")
+        {
+            _kind = null;
+            _phase = Phase.Hidden;
+            Visible = false;
+        }
+    }
+
     public void Sync(bool enabled, string? targetName)
     {
         EnsureBuilt();
