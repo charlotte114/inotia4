@@ -24,7 +24,7 @@ dotnet build godot/Inotia4.csproj
 
 ```bash
 dotnet build godot/Inotia4.csproj                                # 编译，应为 0 错误 0 警告
-dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj     # 域自测，当前 355 项全绿
+dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj     # 域自测，当前 361 项全绿
 "<Godot>/Godot_v4.5.1-stable_mono_win64_console.exe" --path godot --headless -- --autoplay --exitcheck
 ```
 
