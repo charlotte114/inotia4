@@ -53,7 +53,8 @@ public readonly record struct NativeMessageLayout(
 /// - 菜单列表 (10,55) 442×343，五行、行高 = 字高 + 41；
 /// - 配方列表 (39,90) 321 宽、行高 56（<c>UIMix_CreateRecipeGroupControl</c>）；
 /// - 合成格 (213,62) 74×74，下面名称行与「等级／攻防」行；
-/// - 材料组 (60,239) 380×74，四格步长 102；
+/// - 标题名 (512,147)（全屏坐标，压在左栏上沿的文本底板上）；
+/// - 材料组 (70,228) 四格步长 102，材料格底边 302 不压花费行 306；
 /// - 「组合」钮 (139,360) 205×62（205×62 配 229×82 的图，绘制时左上角再让 12/9）；
 /// - 右面板 (484,0) 395×431，网格 (34,27)、分类列 (389,12)。
 /// </summary>
@@ -69,7 +70,7 @@ public static class CraftingLayouts
 
     public static readonly CraftingTierRow Tiers =
         new(X: 10f, Y: 8f, Width: 442f, Height: 40f, Stride: 0f,
-            Name: new UiPoint(512f, 25f), NameSize: 28);
+            Name: new UiPoint(512f, 147f), NameSize: 26);
 
     public static readonly CraftingRecipeList Recipes =
         new(Area: new UiRect(49f, 90f, 321f, 224f), RowHeight: 56f, TextSize: 20);
@@ -93,7 +94,7 @@ public static class CraftingLayouts
         TextWidth: 300f, NameSize: 22, PowerSize: 18);
 
     public static readonly CraftingMaterialRow Materials =
-        new(X: 70f, Y: 239f, Stride: 102f, SlotSize: 74f, Icon: new SlotInset(5f, 5f, 64f),
+        new(X: 70f, Y: 228f, Stride: 102f, SlotSize: 74f, Icon: new SlotInset(5f, 5f, 64f),
             Count: new UiPoint(37f, 52f), TextSize: 16);
 
     public static readonly CraftingCostRow Cost =

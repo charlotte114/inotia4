@@ -5097,7 +5097,10 @@ run.Case("合成菜单：左栏一列五行、442 宽，位置与尺寸取自控
     var materials = CraftingLayouts.Materials;
     var craft = CraftingLayouts.CraftButton;
     run.True(slot.Y + slot.Height <= materials.Y, "合成格在材料组上方");
+    run.True(materials.Y + materials.SlotSize <= CraftingLayouts.Cost.Y, "材料格不压花费行");
     run.True(materials.Y + materials.SlotSize <= craft.Y, "材料组在组合钮上方");
+    run.True(CraftingLayouts.Cost.Y + CraftingLayouts.Cost.CoinHeight <= craft.Y,
+        "花费行在组合钮上方");
     run.True(craft.Y + craft.Height <= frame.Height, "组合钮贴到左框底边以内");
 
     run.Equal(380f, 3f * materials.Stride + materials.SlotSize);
