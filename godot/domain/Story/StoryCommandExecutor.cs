@@ -7,10 +7,12 @@ namespace Inotia4.Domain.Story;
 /// <summary>
 /// 剧本命令的执行器。节点演完后依次执行，然后才走出口——
 /// 顺序不能反：有的节点里「接取任务」之后紧跟着的分支就依赖刚写进去的状态。
+/// 其中 <c>world</c> 命令由导演在节点演出之前先行提交，其余命令在演出后成批执行。
 ///
-/// 已实现：任务状态、旗标、物品给收（背包）、金钱给收（会话）。
-/// 队伍、换装、世界可见性会记进 <see cref="Skipped"/>，等对应系统接上再补，
-/// 不会假装执行成功——否则任务链会静默断在某个没人发现的点上。
+/// 已实现：任务状态、旗标、物品给收与丢弃、金钱给收、队伍进退与切控、穿脱装备、
+/// 生命／魔法调整，以及世界命令（交给 <see cref="IWorldCommandSink"/>）。
+/// 缺少对应系统、尚未实现的 <c>skill</c> / <c>map-visible</c> 或未知命令会记进
+/// <see cref="Skipped"/>，不会假装执行成功——否则任务链会静默断在某个没人发现的点上。
 ///
 /// 批量入口 <see cref="ApplyBatch"/> 按事务口径执行：
 /// 先拍基线、逐条应用，任何一条真失败就整批回滚并原样抛出。
@@ -43,7 +45,10 @@ public sealed class StoryCommandExecutor
 
     public IReadOnlyList<StoryWorldCommand> WorldLog => _worldLog;
 
-    /// <summary>因为缺少系统而跳过的命令类型。</summary>
+    /// <summary>
+    /// 未执行的命令类型：缺少对应系统、尚未实现（<c>skill</c> / <c>map-visible</c>），
+    /// 或执行器不认识的命令。
+    /// </summary>
     public IReadOnlyCollection<string> Skipped => _skipped;
 
     public void ApplyWorld(StoryWorldCommand command)
@@ -131,8 +136,8 @@ public sealed class StoryCommandExecutor
     /// 任何一条真失败——物品/金币不足、任务状态非法——就把这些子系统恢复到基线，
     /// 再原样抛出。绝不出现「命令执行一半」的世界。
     ///
-    /// 缺系统（没挂背包/会话/任务簿）依旧按「系统未接」的口径记 <see cref="Skipped"/>，不算失败：
-    /// 那是「这一系统还没接上」，不是「这一批命令不该落地」。
+    /// 缺系统（没挂背包/会话/任务簿）、命令尚未实现或不认识时仍记 <see cref="Skipped"/>，不算失败：
+    /// 那只表示这一项当前执行不了，不是「这一批命令不该落地」。
     /// </summary>
     public void ApplyBatch(IEnumerable<JsonElement> commands)
     {

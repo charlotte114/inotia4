@@ -3,7 +3,7 @@
 
 用法：
     py inotia4/tools/export_wardrobe_poses.py --check
-        对着 public/content/wardrobe.json 已有的 220 条逐字段回归，打印匹配情况。
+        对着 public/content/wardrobe.json 已有的 232 条逐字段回归，打印匹配情况。
     py inotia4/tools/export_wardrobe_poses.py --fill 4076-4084
         把缺失的 pose 补进 wardrobe.json（默认只报告，加 --write 才落盘）。
 
@@ -24,7 +24,7 @@
   JSON 的 x/y = 层的 x/y + 槽的 x/y；槽 flags 的 0x40 表示整帧镜像，
   此时层的 x 与 angle 都要取反（实测 4064/4065 一类条目）。
 
-  翻转位的实测口径（220 条回归逼出来的，与直觉不同，别改回去）：
+  翻转位的实测口径（232 条回归逼出来的，与直觉不同，别改回去）：
       scaleX = (层 flags ^ 槽 flags) & 0x40      —— 镜像槽要翻转整帧的左右
       scaleY =  层 flags & 0x80                   —— 槽的 0x80 不参与，
                                                     4043/4049 一类的 JSON 只有层位生效
@@ -54,7 +54,7 @@ RES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
 WARDROBE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__)))), "public", "content", "wardrobe.json")
 
-# 部件类型 id → wardrobe.json 的 part 名（用 220 条现有条目反推，1:1 无歧义）
+# 部件类型 id → wardrobe.json 的 part 名（用 232 条现有条目反推，1:1 无歧义）
 PARTS = {
     0: "body", 1: "coat-front", 2: "head-front", 3: "cloak", 4: "main-blade",
     5: "shield", 6: "bow", 7: "staff", 8: "off-blade", 9: "two-handed",

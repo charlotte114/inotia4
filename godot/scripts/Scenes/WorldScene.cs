@@ -9651,8 +9651,8 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 菜单页签的切换。搬进来的页各有各的面板，
-    /// 所以这里是「先把别的页关掉，再开目标页」；还没搬的页先只打印一行。
+    /// 菜单页签的切换：六个页签（人物／背包／技能／队伍／任务／系统）和系统子页都已接入，
+    /// 所以这里是「先把别的页关掉，再开目标页」；只有未知页名才打印提示。
     /// </summary>
     private void ShowMenuPage(string page)
     {
@@ -9690,7 +9690,7 @@ public partial class WorldScene : Node2D
                 else ToggleSystem(page);
                 break;
             default:
-                GD.Print($"[menu] 页签「{page}」暂未实现（见 ARCHITECTURE.md 未完成清单）");
+                GD.Print($"[menu] 未知页签「{page}」");
                 break;
         }
     }

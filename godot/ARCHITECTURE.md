@@ -217,7 +217,7 @@ timeout 240 "D:/Godot/Godot_v4.5.1-stable_mono_win64/Godot_v4.5.1-stable_mono_wi
 - **两条剧本命令只留了位置。** 剧本命令执行器 `godot/domain/Story/StoryCommandExecutor.cs` 对 `skill` 和 `map-visible` 直接记进「跳过」清单（`Skipped`，表示没执行，不是执行失败）；当前 693 段剧本里这两类命令都没有出现。`money-give`、`health`、`mana` 执行器已经支持，但现有内容同样没有使用。
 - **两种剧本出口只在格式校验里存在。** 「调用共享脚本」出口 `call` 和「延后」出口 `defer` 在 `godot/domain/Content/CampaignShape.cs` 里有形状校验，但 `StoryDirector` 只处理 `next`、`end`、`branch`、`choice`、`waitEncounter`，遇到其他类型会结束并报「出口 X 还未实现」。当前内容只出现这五种出口。运行时没有调用栈，只有连续节点跳转上限 `MaxNodeHops = 512` 用来防止自环。
 - **剧情音乐已经接好，内容里还没有用过。** `WorldScene.PlayPresentation` 处理 `music`（以及 `sound`、`stop-audio`），但当前 693 段剧本的演出项里没有 `music`。当前内容出现过的演出类型都已处理，`_unsupportedStoryTypes` 只是防御性记录。
-- **多数 NPC 功能没有配行为。** `npc-functions.json` 有 51 条功能、47 个 NPC，`behaviors` 只配了 `0 rest`（休息回复）、`39 revive`（复活同伴，100%）、`44 pull-sword`（按职业发武器，`rewardByClass`）；其余大多是联网、仓库、邮件、公会、攻城、BOSS 召唤、瞬移、网络商店等体验版不做的东西。宝箱、泉水、融合器和商店由 `WorldScene.TryInteract` 独立分派，不走 `RunNpcFunction`。事件 594 是费罗赛普普妮介绍付费商店的教学，体验版不发布（见 `docs/story-content.md`）。
+- **多数 NPC 功能没有配行为。** `npc-functions.json` 有 51 条功能、47 个 NPC，`behaviors` 只配了 `0 rest`（休息回复）、`39 revive`（复活同伴，100%）、`44 pull-sword`（按职业发武器，`rewardByClass`）；其余大多是联网、仓库、邮件、公会、攻城、BOSS 召唤、瞬移、网络商店等体验版不做的东西。宝箱、泉水、融合器和商店由 `WorldScene.TryInteract` 独立分派，不走 `RunNpcFunction`。事件 594 是费罗赛普妮介绍付费商店的教学，体验版不发布（见 `docs/story-content.md`）。
 - **事件来源有两种只在格式里声明。** 格式校验允许 `start`、`map-entry`、`region`、`near`、`interaction`、`quest`、`inventory`、`choice`、`battle`、`event` 十种来源；当前 593 条事件实际用到八种，`interaction` 和 `inventory` 都是 0。改内容时按实际支持情况写，不要把「格式允许」当成「运行时已经接通」。同样，格式校验里还保留着 `talk`、`interaction`、`choice`、`travel`、`encounter` 这些旧命令形状，但动作执行器不处理它们，写进内容只会被记成未知命令跳过。
 
 ### 原版如此或明确不做

@@ -120,3 +120,12 @@ SO_REVERSE §6 的存档分块/加密说明可用来做「原包存档 → Godot
 （U[5]/[6]/[7] = [447,448]/[449,450]/[451,452] ✓）；ACTUNITBASE／ACTDATABASE
 容器各有 6B 头。`game.dat` 容器可用 `inotia_dat.split_container` 按序号取表
 （ACTDATABASE=28、ACTUNITBASE=29、ACTTRANSMITBASE=30、EFFECTINFOBASE=62）。
+
+---
+
+## 五、2026-12-15 更新
+
+- `wardrobe.json` 的 pose 已补到 232 条，包含 4076～4084 这 9 段（含朝东镜像）。
+- `py -3 inotia4/tools/export_wardrobe_poses.py --check` 对现有 232 条逐字段回归全部通过。
+- 普攻的独立挥击特效仍然保留，仍是结构性近似。
+- 普攻连打的三套人物动作仍未接入运行时。

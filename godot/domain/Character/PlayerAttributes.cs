@@ -9,7 +9,8 @@ namespace Inotia4.Domain.Character;
 /// <summary>
 /// 主角的能力点账本：职业基础五维 + 玩家分配，以及 <c>(等级−1)×每级能力点 − 已分配</c> 的余额。
 ///
-/// 整块角色卡（血量、经验、技能点的自持计数）还没搬，所以等级仍由会话给（<see cref="Func{TResult}"/>），
+/// 这一类只负责能力点账本；等级由会话提供（<see cref="Func{TResult}"/>），
+/// 角色卡、血量、经验、技能点由 <see cref="BattleCharacter"/> 和会话持有；
 /// 面板由 <see cref="CharacterPanel.Calculate"/> 现算——同一个算式，只是不缓存。
 /// </summary>
 public sealed class PlayerAttributes : IAllocationOwner

@@ -196,7 +196,7 @@ public sealed class StoryDirector
 
     public IReadOnlyList<StoryWorldCommand> WorldLog => _executor.WorldLog;
 
-    /// <summary>因为系统未接而跳过的命令类型。</summary>
+    /// <summary>未执行的命令类型：缺少系统、尚未实现或执行器不认识。</summary>
     public IReadOnlyCollection<string> SkippedCommands => _executor.Skipped;
 
     public IReadOnlyCollection<string> UnknownConditions => _unknownConditions;
