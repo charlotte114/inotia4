@@ -153,8 +153,7 @@ public sealed partial class StatusHud : Control
         var count = _panels.Count(panel => panel.Root.Visible);
         var placements = StatusHudLayout.ArrangeMembers(
             width, height, size,
-            _skin.Player.Height,
-            _skin.Member.Width, _skin.Member.Height, _skin.Member.Inset.Right,
+            Box(_skin.Player), Box(_skin.Member),
             count, LayoutObstacles(width, height, size));
         var memberIndex = 0;
         foreach (var panel in _panels)
@@ -165,6 +164,10 @@ public sealed partial class StatusHud : Control
             panel.Root.Position = new Vector2(placement.X, placement.Y);
         }
     }
+
+    private static StatusHudPanelBox Box(StatusPanelSkin panel) =>
+        new(panel.Width, panel.Height,
+            panel.Inset.Left, panel.Inset.Top, panel.Inset.Right, panel.Inset.Bottom);
 
     private IReadOnlyList<UiRect> LayoutObstacles(float width, float height, float size)
     {

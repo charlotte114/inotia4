@@ -3,6 +3,10 @@ using System.Collections.Generic;
 
 namespace Inotia4.Domain.Ui;
 
+public readonly record struct StatusHudPanelBox(
+    float Width, float Height,
+    float InsetLeft, float InsetTop, float InsetRight, float InsetBottom);
+
 public readonly record struct StatusHudMemberPlacement(float X, float Y, float Scale)
 {
     public UiRect Bounds(float width, float height) =>
@@ -10,13 +14,12 @@ public readonly record struct StatusHudMemberPlacement(float X, float Y, float S
 }
 
 /// <summary>
-/// 右上角其余成员头像的排布。竖排三人会一路压到右下角的技能键与换组键，
-/// 所以改成两列小卡，整块贴右并自动缩到按键区上方；有空位时最多只缩到 80%。
+/// 右上角其余成员头像的排布：第一位贴在当前操控者头像左边，第二位放在下面，
+/// 之后每多一位都接着往下排并保持贴右。整块自动缩到不与右下角操作键重叠；
+/// 有空位时最多缩到 80%。
 /// </summary>
 public static class StatusHudLayout
 {
-    public const int Columns = 2;
-
     public const float MaxMemberScale = 0.8f;
 
     public const float MinMemberScale = 0.2f;
@@ -28,39 +31,46 @@ public static class StatusHudLayout
     public const float ObstacleMargin = 4f;
 
     /// <summary>
-    /// 返回每个成员面板的屏幕坐标与缩放。成员从上往下、每行从右往左贴齐，
-    /// 不足一行的最后一行也靠右，和上面的大面板保持同一条右边线。
+    /// 返回每个成员面板的屏幕坐标与缩放。成员头像按游戏布局从左到右、从上到下对应；
+    /// 第一位在当前操控者左边，第二位在下面，第三位起继续往下贴右。
     /// </summary>
     public static IReadOnlyList<StatusHudMemberPlacement> ArrangeMembers(
         float viewportWidth, float viewportHeight, float hudScale,
-        float playerHeight, float memberWidth, float memberHeight, float memberInsetRight,
+        StatusHudPanelBox player, StatusHudPanelBox member,
         int count, IReadOnlyList<UiRect> obstacles)
     {
-        if (count <= 0 || memberWidth <= 0f || memberHeight <= 0f || hudScale <= 0f) return [];
+        if (count <= 0 || member.Width <= 0f || member.Height <= 0f || hudScale <= 0f) return [];
 
-        var columns = Math.Min(Columns, count);
-        var rows = (count + columns - 1) / columns;
-        var top = (playerHeight + PlayerGap) * hudScale;
         var margin = ObstacleMargin * hudScale;
-        var anchorEdge = Math.Max(0f, memberWidth - memberInsetRight);
+        var playerX = viewportWidth - (player.Width - player.InsetRight) * hudScale;
+        var playerVisible = Visible(player, playerX, 0f, hudScale);
+
+        (float X, float Y) Position(int index, float scale)
+        {
+            if (index == 0)
+            {
+                var visibleRight = playerVisible.X - MemberGap * hudScale;
+                var x = visibleRight - (member.Width - member.InsetRight) * scale;
+                var y = playerVisible.Y - member.InsetTop * scale;
+                return (x, y);
+            }
+
+            var rightX = viewportWidth - (member.Width - member.InsetRight) * scale;
+            var visibleTop = playerVisible.Y + playerVisible.Height + PlayerGap * hudScale
+                + (index - 1) * (member.Height + MemberGap) * scale;
+            return (rightX, visibleTop - member.InsetTop * scale);
+        }
 
         bool Fits(float scale)
         {
             if (!float.IsFinite(scale) || scale <= 0f) return false;
 
-            var rightEdge = viewportWidth - anchorEdge * scale;
-            var rowHeight = memberHeight * scale;
-            var gap = MemberGap * scale;
-            var bottom = top + rows * rowHeight + (rows - 1) * gap;
-            if (bottom > viewportHeight - margin) return false;
-
-            for (var row = 0; row < rows; row++)
+            for (var index = 0; index < count; index++)
             {
-                var rowCount = Math.Min(columns, count - row * columns);
-                var left = rightEdge - (rowCount - 1) * (memberWidth * scale + gap);
-                var y = top + row * (rowHeight + gap);
-                var bounds = new UiRect(left, y, rowCount * memberWidth * scale + (rowCount - 1) * gap, rowHeight);
+                var (x, y) = Position(index, scale);
+                var bounds = new UiRect(x, y, member.Width * scale, member.Height * scale);
                 if (bounds.X < margin) return false;
+                if (bounds.Y + bounds.Height > viewportHeight - margin) return false;
                 foreach (var obstacle in obstacles)
                     if (Overlaps(bounds, obstacle, margin)) return false;
             }
@@ -85,26 +95,24 @@ public static class StatusHudLayout
                 if (Fits(mid)) low = mid;
                 else high = mid;
             }
+
             chosen = low;
         }
 
         var result = new List<StatusHudMemberPlacement>(count);
-        var right = viewportWidth - anchorEdge * chosen;
-        for (var row = 0; row < rows; row++)
+        for (var index = 0; index < count; index++)
         {
-            var rowCount = Math.Min(columns, count - row * columns);
-            var firstColumn = columns - rowCount;
-            for (var offset = 0; offset < rowCount; offset++)
-            {
-                var column = firstColumn + offset;
-                var x = right - (columns - 1 - column) * (memberWidth + MemberGap) * chosen;
-                var y = top + row * (memberHeight + MemberGap) * chosen;
-                result.Add(new StatusHudMemberPlacement(x, y, chosen));
-            }
+            var (x, y) = Position(index, chosen);
+            result.Add(new StatusHudMemberPlacement(x, y, chosen));
         }
 
         return result;
     }
+
+    private static UiRect Visible(StatusHudPanelBox box, float x, float y, float scale) =>
+        new(x + box.InsetLeft * scale, y + box.InsetTop * scale,
+            (box.Width - box.InsetLeft - box.InsetRight) * scale,
+            (box.Height - box.InsetTop - box.InsetBottom) * scale);
 
     private static bool Overlaps(UiRect first, UiRect second, float margin) =>
         first.X < second.X + second.Width + margin &&

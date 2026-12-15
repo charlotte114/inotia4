@@ -5958,35 +5958,42 @@ run.Case("按键大小：旧档没有这个字段就是 100%，坏值不牵连�
     run.True(broken.Snapshot.ContainsKey("attack"), "位置不受大小字段影响");
 });
 
-run.Case("状态栏成员：0 人不占位，两人并排，不足一行仍贴右", () =>
+run.Case("状态栏成员：当前操控者左边一位、下面一位，人数不足时依次占位", () =>
 {
+    var player = new StatusHudPanelBox(98f, 104f, 5.6f, 7.43f, 5.6f, 6.5f);
+    var member = new StatusHudPanelBox(87f, 92f, 6.61f, 6.57f, 3.3f, 6.57f);
+    const float width = 960f, height = 640f, hudScale = 1.2f;
+    var scale = hudScale * StatusHudLayout.MaxMemberScale;
+    var playerVisibleLeft = width - (98f - 5.6f - 5.6f) * hudScale;
+    var playerVisibleTop = 7.43f * hudScale;
+    var playerVisibleBottom = playerVisibleTop + (104f - 7.43f - 6.5f) * hudScale;
+
     var empty = StatusHudLayout.ArrangeMembers(
-        960f, 640f, 1f, 104f, 87f, 92f, 3.3f, 0, []);
-    run.Equal(0, empty.Count);
+        width, height, hudScale, player, member, 0, []);
+    run.Equal(0, empty.Count, "0 人时不占位");
 
     var one = StatusHudLayout.ArrangeMembers(
-        960f, 640f, 1f, 104f, 87f, 92f, 3.3f, 1, []);
+        width, height, hudScale, player, member, 1, []);
     run.Equal(1, one.Count);
-    run.Near(StatusHudLayout.MaxMemberScale, one[0].Scale, 0.001f, "有空位时停在 80% 上限");
-    run.Near(114f, one[0].Y, 0.01f, "成员列接在大面板下方 10 像素处");
-    run.Near(960f, one[0].X + 87f * one[0].Scale - 3.3f * one[0].Scale, 0.01f, "可见右边贴齐屏幕右边");
+    run.Near(scale, one[0].Scale, 0.001f, "有空位时停在 80% 上限");
+    run.Near(playerVisibleLeft - StatusHudLayout.MemberGap * hudScale,
+        one[0].X + (87f - 3.3f) * one[0].Scale, 0.01f, "第一位贴在操控者头像左边");
+    run.Near(playerVisibleTop, one[0].Y + 6.57f * one[0].Scale, 0.01f, "可见顶边与操控者头像对齐");
 
     var two = StatusHudLayout.ArrangeMembers(
-        960f, 640f, 1f, 104f, 87f, 92f, 3.3f, 2, []);
+        width, height, hudScale, player, member, 2, []);
     run.Equal(2, two.Count);
-    run.Near(two[1].X - (87f + 8f) * two[1].Scale, two[0].X, 0.01f, "第二张卡紧挨在第一张左侧");
-    run.Near(two[0].Y, two[1].Y, 0.01f, "两人并排同一行");
-
-    var three = StatusHudLayout.ArrangeMembers(
-        960f, 640f, 1f, 104f, 87f, 92f, 3.3f, 3, []);
-    run.Equal(3, three.Count);
-    run.Near(three[1].X, three[2].X, 0.01f, "第三张单独一行，仍与大面板右边线对齐");
-    run.True(three[2].Y > three[1].Y, "第三张排到第二行");
+    run.Near(width, two[1].X + (87f - 3.3f) * two[1].Scale, 0.01f, "第二位可见右边贴齐屏幕右边");
+    run.Near(playerVisibleBottom + StatusHudLayout.PlayerGap * hudScale,
+        two[1].Y + 6.57f * two[1].Scale, 0.01f, "第二位放在操控者头像下方");
+    run.True(two[1].Y > two[0].Y + 92f * two[0].Scale * 0.5f, "下面一位落在另一行");
 });
 
 run.Case("状态栏成员：默认 960×640 下避开右下角技能键与换组键", () =>
 {
-    const float width = 960f, height = 640f, hudScale = 1f;
+    const float width = 960f, height = 640f, hudScale = 1.2f;
+    var player = new StatusHudPanelBox(98f, 104f, 5.6f, 7.43f, 5.6f, 6.5f);
+    var member = new StatusHudPanelBox(87f, 92f,6.61f, 6.57f, 3.3f, 6.57f);
     var placements = ControlLayoutResolver.Resolve(new ControlViewport(width, height, 0f, 0f, 0f, 0f));
     var obstacles = placements
         .Select(pair => (pair.Key, Rect: new UiRect(
@@ -5994,10 +6001,10 @@ run.Case("状态栏成员：默认 960×640 下避开右下角技能键与换组
             pair.Value.Width, pair.Value.Height)))
         .ToArray();
     var arranged = StatusHudLayout.ArrangeMembers(
-        width, height, hudScale, 104f, 87f, 92f, 3.3f, 3,
+        width, height, hudScale, player, member, 2,
         obstacles.Select(item => item.Rect).ToArray());
 
-    run.Equal(3, arranged.Count);
+    run.Equal(2, arranged.Count);
     run.True(arranged.All(p => p.Scale <= hudScale * StatusHudLayout.MaxMemberScale + 0.001f), "不超过 80% 上限");
     run.True(arranged.All(p => p.Scale >= hudScale * StatusHudLayout.MinMemberScale - 0.001f), "不低于 20% 下限");
     foreach (var (placement, index) in arranged.Select((value, index) => (value, index)))
@@ -6019,13 +6026,15 @@ run.Case("状态栏成员：默认 960×640 下避开右下角技能键与换组
 run.Case("状态栏成员：宽屏按放大后的按键区一起收紧，障碍铺满时退回最小档", () =>
 {
     const float width = 1280f, height = 640f;
-    var hudScale = MathF.Min(width / 960f, height / 640f);
+    var hudScale = MathF.Min(width / 800f, height / 480f);
+    var player = new StatusHudPanelBox(98f, 104f, 5.6f, 7.43f, 5.6f, 6.5f);
+    var member = new StatusHudPanelBox(87f, 92f, 6.61f, 6.57f, 3.3f, 6.57f);
     var placements = ControlLayoutResolver.Resolve(new ControlViewport(width, height, 0f, 0f, 0f, 0f));
     var obstacles = placements.Values
         .Select(p => new UiRect(p.X - p.Width / 2f, p.Y - p.Height / 2f, p.Width, p.Height))
         .ToArray();
     var arranged = StatusHudLayout.ArrangeMembers(
-        width, height, hudScale, 104f, 87f, 92f, 3.3f, 3, obstacles);
+        width, height, hudScale, player, member, 2, obstacles);
 
     foreach (var placement in arranged)
     {
@@ -6041,10 +6050,9 @@ run.Case("状态栏成员：宽屏按放大后的按键区一起收紧，障碍�
 
     var wall = new UiRect(0f, 0f, width, height);
     var squeezed = StatusHudLayout.ArrangeMembers(
-        width, height, hudScale, 104f, 87f, 92f, 3.3f, 3, [wall]);
+        width, height, hudScale, player, member, 2, [wall]);
     run.True(squeezed.All(p => p.Scale >= hudScale * StatusHudLayout.MinMemberScale - 0.001f), "再挤也不低于最小档");
 });
-
 static EnemyDefinition EnemyDef(string id, int? level, int maxHealth, int physicalAttack,
     int defense = 0, int hitBonus = 0, int evasionBonus = 0) => new()
 {
