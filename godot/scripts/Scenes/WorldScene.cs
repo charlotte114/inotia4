@@ -35,7 +35,7 @@ public partial class WorldScene : Node2D
 
     private const string SettingsIconPath = "assets/ui/story/tab-system.png";
 
-    private const string MapIconPath = "assets/ui/story/menu.png";
+    private const string MapIconPath = "assets/ui/story/world-map.png";
 
     private const string StartMapId = "shadow-camp";
 
