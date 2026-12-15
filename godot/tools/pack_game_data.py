@@ -12,14 +12,24 @@
 
 条目路径保持 content/… 与 assets/…，与仓库 public/ 下的布局一致，
 运行时解压出来的目录结构就和开发时读到的一样。
+
+PNG 在打包时转成无损 WebP（像素不变，只是压缩方式更高效），包里的路径改成
+同名 .webp；如果转完反而更大（极小的图），就保留原 PNG。内容与代码仍按 .png
+引用，运行时由 ContentRoot.Resolve 在缺文件时改找 .webp。
 """
 
 from __future__ import annotations
 
+import io
 import os
 import sys
 import time
 import zipfile
+
+try:
+    from PIL import Image
+except ImportError:  # pragma: no cover - 取决于本机环境
+    sys.exit("缺少 Pillow，请先安装：pip install pillow")
 
 # 已压缩过的格式不再压一遍：PNG/MP3 用存储，纯文本类用 deflate。
 STORED_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".mp3", ".ogg", ".wav"}
@@ -67,6 +77,23 @@ def ensure_android_template() -> None:
 
 
 
+def webp_bytes(path: str) -> bytes | None:
+    """把 PNG 转成无损 WebP，返回字节；读不出就返回 None。"""
+    try:
+        with Image.open(path) as image:
+            # 全不透明的图去掉 alpha 通道，体积能再小一点，视觉完全一样。
+            if image.mode == "RGBA" and image.getchannel("A").getextrema()[0] == 255:
+                image = image.convert("RGB")
+            elif image.mode not in ("RGB", "RGBA"):
+                image = image.convert("RGBA")
+            buffer = io.BytesIO()
+            # exact=True 保留透明像素的 RGB，解码出来与源 PNG 逐像素一致。
+            image.save(buffer, "WEBP", lossless=True, quality=100, exact=True)
+            return buffer.getvalue()
+    except OSError:
+        return None
+
+
 def collect() -> list[tuple[str, str]]:
     """返回 (磁盘绝对路径, 包内相对路径) 的列表。"""
     entries: list[tuple[str, str]] = []
@@ -96,17 +123,32 @@ def main() -> None:
     started = time.time()
     stored = 0
     compressed = 0
+    converted = 0
+    kept_png = 0
+    saved = 0
 
     with zipfile.ZipFile(OUTPUT, "w", allowZip64=True) as archive:
         for index, (absolute, relative) in enumerate(entries, start=1):
             suffix = os.path.splitext(absolute)[1].lower()
-            if suffix in STORED_SUFFIXES:
+            if suffix == ".png":
+                original_size = os.path.getsize(absolute)
+                encoded = webp_bytes(absolute)
+                if encoded is not None and len(encoded) < original_size:
+                    packed_relative = relative[:-len(suffix)] + ".webp"
+                    archive.writestr(packed_relative, encoded, compress_type=zipfile.ZIP_STORED)
+                    converted += 1
+                    saved += original_size - len(encoded)
+                else:
+                    archive.write(absolute, relative, zipfile.ZIP_STORED)
+                    kept_png += 1
+                stored += 1
+            elif suffix in STORED_SUFFIXES:
                 archive.write(absolute, relative, zipfile.ZIP_STORED)
                 stored += 1
             else:
                 archive.write(absolute, relative, zipfile.ZIP_DEFLATED, compresslevel=6)
                 compressed += 1
-            if index % 2000 == 0:
+            if index % 500 == 0:
                 print(f"  {index}/{len(entries)}")
 
     size = os.path.getsize(OUTPUT)
@@ -115,6 +157,7 @@ def main() -> None:
     print(f"产物：{OUTPUT}")
     print(f"大小：{size / 1024 / 1024:.1f} MB")
     print(f"条目：{len(entries)}（存储 {stored}、压缩 {compressed}）")
+    print(f"PNG：转 WebP {converted} 张（省 {saved / 1024 / 1024:.1f} MB），保留 {kept_png} 张")
     print(f"耗时：{elapsed:.1f} 秒")
 
 

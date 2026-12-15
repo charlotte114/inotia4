@@ -9406,7 +9406,8 @@ public partial class WorldScene : Node2D
         if (Inotia4.Application.PackedContent.Open("res://game_data.zip") is { } pack)
         {
             var t0 = Time.GetTicksUsec();
-            for (var i = 0; i < 10; i += 1) pack.Read("assets/ui/status/overhead-frame.png");
+            var probeEntry = ContentRoot.PackEntry("assets/ui/status/overhead-frame.png");
+            for (var i = 0; i < 10; i += 1) pack.Read(probeEntry);
             var t1 = Time.GetTicksUsec();
             GD.Print($"[unpackcheck] 读取器：10 次小文件共 {(t1 - t0) / 1000} 毫秒（每次 {(t1 - t0) / 10000.0:F2} 毫秒）");
             pack.Dispose();
@@ -9420,13 +9421,35 @@ public partial class WorldScene : Node2D
                      "assets/ui/status/overhead-frame.png",
                  })
         {
-            var here = System.IO.Path.Combine(root, relative.Replace('/', System.IO.Path.DirectorySeparatorChar));
+            var packedRelative = ContentRoot.PackEntry(relative);
+            var here = System.IO.Path.Combine(root, packedRelative.Replace('/', System.IO.Path.DirectorySeparatorChar));
             var there = System.IO.Path.Combine(devRoot, relative.Replace('/', System.IO.Path.DirectorySeparatorChar));
             if (!System.IO.File.Exists(here) || !System.IO.File.Exists(there)) continue;
 
-            var same = System.IO.File.ReadAllBytes(here)
-                .AsSpan().SequenceEqual(System.IO.File.ReadAllBytes(there));
-            GD.Print($"[unpackcheck] 字节比对 {relative}：{(same ? "一致" : "不一致")}");
+            var same = false;
+            if (relative.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+            {
+                // 包里是打包时转的无损 WebP，和源 PNG 比解码后的像素。
+                using var extracted = Godot.Image.LoadFromFile(here);
+                using var source = Godot.Image.LoadFromFile(there);
+                if (extracted is not null && source is not null)
+                {
+                    if (extracted.GetFormat() != Godot.Image.Format.Rgba8)
+                        extracted.Convert(Godot.Image.Format.Rgba8);
+                    if (source.GetFormat() != Godot.Image.Format.Rgba8)
+                        source.Convert(Godot.Image.Format.Rgba8);
+                    same = extracted.GetWidth() == source.GetWidth()
+                           && extracted.GetHeight() == source.GetHeight()
+                           && extracted.GetData().AsSpan().SequenceEqual(source.GetData());
+                }
+                GD.Print($"[unpackcheck] 像素比对 {relative}：{(same ? "一致" : "不一致")}");
+            }
+            else
+            {
+                same = System.IO.File.ReadAllBytes(here)
+                    .AsSpan().SequenceEqual(System.IO.File.ReadAllBytes(there));
+                GD.Print($"[unpackcheck] 字节比对 {relative}：{(same ? "一致" : "不一致")}");
+            }
             if (!same) problems.Add($"{relative} 解出来跟源文件不一致");
         }
         if (files <= 0) problems.Add("一个文件都没解出来");

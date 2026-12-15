@@ -15,6 +15,9 @@ namespace Inotia4.Application;
 /// **按需解包**：以前是首启把 12,000 个文件／171 MB 一次性写满，玩家对着加载页等十几秒，
 /// 磁盘也一次性吃掉。现在只写一个版本标记，文件在第一次被读到时才从 zip 里解出来——
 /// 大多数内容（没走到的地图、没触发的对话、没放过的特效）一辈子都不落到磁盘上。
+///
+/// **包内图片是 WebP**：打包时 PNG 会转成无损 WebP，包里存成同名 .webp；内容与代码
+/// 仍然按 .png 引用，Resolve 在 .png 不存在时会改找包里的 .webp。
 /// </summary>
 public static class ContentRoot
 {
@@ -51,9 +54,36 @@ public static class ContentRoot
         var path = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
 
         // 开发时 root 是仓库里的 public/，那是源目录，缺文件就是真缺，不该往里写。
-        if (_lazy && !File.Exists(path)) ExtractOne(relative, path);
+        if (!_lazy) return path;
+        if (File.Exists(path)) return path;
+
+        // 导出时 PNG 统一转成无损 WebP，包里只有 .webp。先看同名 .webp 是否已经解出来，
+        // 再看包里有没有它；包里没有（极小的图会保留 PNG）才按原路径解。
+        var packed = PackEntry(relative);
+        if (packed != relative)
+        {
+            var packedPath = Path.Combine(root, packed.Replace('/', Path.DirectorySeparatorChar));
+            if (File.Exists(packedPath)) return packedPath;
+
+            var reader = Pack();
+            if (reader is not null && reader.Contains(packed))
+            {
+                ExtractOne(packed, packedPath);
+                return packedPath;
+            }
+        }
+
+        ExtractOne(relative, path);
         return path;
     }
+
+    /// <summary>
+    /// 内容包里实际存的名字：打包时 PNG 会转成无损 WebP，所以 .png 要按 .webp 找。
+    /// </summary>
+    public static string PackEntry(string relative) =>
+        relative.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
+            ? relative[..^4] + ".webp"
+            : relative;
 
     private static string Detect()
     {
