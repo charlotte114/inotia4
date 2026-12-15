@@ -35,6 +35,8 @@ public partial class WorldScene : Node2D
 
     private const string SettingsIconPath = "assets/ui/story/tab-system.png";
 
+    private const string MapIconPath = "assets/ui/story/menu.png";
+
     private const string StartMapId = "shadow-camp";
 
     private const string FallbackClassId = "dark-knight";
@@ -108,6 +110,8 @@ public partial class WorldScene : Node2D
 
     private PartyPanel? _partyPanel;
 
+    private WorldMapPanel? _worldMapPanel;
+
     private WorldEnemyRoster? _mapRoster;
 
     private QuestEnemyWatch? _questEnemyWatch;
@@ -157,6 +161,8 @@ public partial class WorldScene : Node2D
     private Control? _saveButton;
 
     private Control? _settingsButton;
+
+    private Control? _mapButton;
 
     private PartyController? _heroAi;
 
@@ -1684,6 +1690,7 @@ public partial class WorldScene : Node2D
         if (effectShot >= 0)
             BeginEffectShot(effectShot + 1 < arguments.Length ? arguments[effectShot + 1] : "hellsword-swing");
         if (Array.IndexOf(arguments, "--quickcheck") >= 0) BeginQuickCheck();
+        if (Array.IndexOf(arguments, "--warpcheck") >= 0) BeginWarpCheck();
         if (Array.IndexOf(arguments, "--pagecheck") >= 0) BeginPageCheck();
         if (Array.IndexOf(arguments, "--resumecheck") >= 0) BeginResumeCheck();
         if (Array.IndexOf(arguments, "--triggercheck") >= 0) BeginTriggerCheck();
@@ -7974,10 +7981,11 @@ public partial class WorldScene : Node2D
         var editingLayout = _layoutEditor is { IsOpen: true };
         if (_menuBackdrop is not null) _menuBackdrop.Visible = menuOpen;
         if (_menuClose is not null) _menuClose.Visible = menuOpen && !editingLayout;
-        // 左侧那两枚钮：菜单、演出、阵亡期间收起来——那几种状态下不该让人存档／开设置。
+        // 左侧那三枚钮：菜单、演出、阵亡期间收起来——那几种状态下不该让人存档／开设置／传送。
         var hudButtons = !menuOpen && !editingLayout && !_storyPlaying && !_defeated;
         if (_saveButton is not null) _saveButton.Visible = hudButtons;
         if (_settingsButton is not null) _settingsButton.Visible = hudButtons;
+        if (_mapButton is not null) _mapButton.Visible = hudButtons;
 
         if (_autoPress && ++_pressFrames % 8 == 0)
         {
@@ -8518,6 +8526,7 @@ public partial class WorldScene : Node2D
             if (_statusPanel is { IsOpen: true }) _statusPanel.Close();
             if (_questPanel is { IsOpen: true }) _questPanel.Close();
             if (_partyPanel is { IsOpen: true }) _partyPanel.Close();
+            if (_worldMapPanel is { IsOpen: true }) _worldMapPanel.Close();
             if (_systemPanel is { IsOpen: true }) _systemPanel.Close();
 
             SaveGameStore.RestoreSaveGame(_session, prepared.Game);
@@ -8568,7 +8577,8 @@ public partial class WorldScene : Node2D
         _bagPanel is { IsOpen: true } || _shopPanel is { IsOpen: true } ||
         _craftPanel is { IsOpen: true } || _skillPanel is { IsOpen: true } ||
         _statusPanel is { IsOpen: true } || _questPanel is { IsOpen: true } ||
-        _partyPanel is { IsOpen: true } || _systemPanel is { IsOpen: true };
+        _partyPanel is { IsOpen: true } || _worldMapPanel is { IsOpen: true } ||
+        _systemPanel is { IsOpen: true };
 
     public override void _Notification(int what)
     {
@@ -8642,6 +8652,12 @@ public partial class WorldScene : Node2D
             if (_layoutEditor is { IsOpen: true })
             {
                 if (key.Keycode == Key.Escape) _layoutEditor.Cancel();
+                return;
+            }
+
+            if (_worldMapPanel is { IsOpen: true })
+            {
+                if (key.Keycode == Key.Escape) _worldMapPanel.Close();
                 return;
             }
 
@@ -9384,7 +9400,7 @@ public partial class WorldScene : Node2D
         _hold = true;
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
-        if (_saveButton is null || _settingsButton is null || _hudLayer is null)
+        if (_saveButton is null || _settingsButton is null || _mapButton is null || _hudLayer is null)
         {
             GD.Print("[quickcheck] 左侧按钮没建出来");
             GetTree().Quit(1);
@@ -9399,11 +9415,13 @@ public partial class WorldScene : Node2D
 
         var save = RectOf(_saveButton);
         var settings = RectOf(_settingsButton);
-        GD.Print($"[quickcheck] 存档钮 {save}，设置钮 {settings}（视口 {size}）");
+        var map = RectOf(_mapButton);
+        GD.Print($"[quickcheck] 存档钮 {save}，设置钮 {settings}，地图钮 {map}（视口 {size}）");
 
         foreach (var (label, button, rect) in new[]
                  {
                      ("存档", _saveButton, save), ("设置", _settingsButton, settings),
+                     ("地图", _mapButton, map),
                  })
         {
             if (!button.Visible) problems.Add($"{label}钮不可见");
@@ -9418,11 +9436,13 @@ public partial class WorldScene : Node2D
             if (topmost is not Button) problems.Add($"{label}钮中心点被别的东西挡住了");
         }
 
-        // 设置钮要整块落在存档钮下面，不能压着上一枚（也就不能抢它的点击）。
+        // 三枚钮依次落在上一枚下面，不能压着上一枚（也就不能抢它的点击）。
         if (settings.Position.Y < save.End.Y - 0.5f)
             problems.Add($"设置钮压在存档钮上（{settings.Position.Y:F0} < {save.End.Y:F0}）");
-        if (settings.Position.X != save.Position.X)
-            problems.Add("两枚钮没有对齐左缘");
+        if (map.Position.Y < settings.End.Y - 0.5f)
+            problems.Add($"地图钮压在设置钮上（{map.Position.Y:F0} < {settings.End.Y:F0}）");
+        if (settings.Position.X != save.Position.X || map.Position.X != save.Position.X)
+            problems.Add("三枚钮没有对齐左缘");
 
         if (problems.Count > 0)
         {
@@ -9431,8 +9451,206 @@ public partial class WorldScene : Node2D
             return;
         }
 
-        GD.Print("[quickcheck] 通过：贴着左缘、上下两枚不叠、都点得到");
+        GD.Print("[quickcheck] 通过：贴着左缘、上下三枚不叠、都点得到");
         GetTree().Quit(0);
+    }
+
+
+    /// <summary>
+    /// 无头自检快速传送：核对左侧第三枚钮 → 世界地图只画去过的地点 → 点一次直接传送到
+    /// 上次离开的站位（没站位时回入口默认点），以及当前地点禁用、未去过地点不生成控件。
+    /// 跑法：<c>--warpcheck</c>（默认从开局的黑暗骑士团营地去贝勒塞教团教会再传回来）。
+    /// </summary>
+    private async void BeginWarpCheck()
+    {
+        _hold = true;
+        var problems = new List<string>();
+
+        for (var frame = 0; frame < 120 && _loading is { Visible: true }; frame += 1)
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        if (_map is null || _worldMapPanel is null || _mapButton is null ||
+            _menuBackdrop is null || _menuClose is null || _grid is null)
+        {
+            GD.Print("[warpcheck] 世界地图面板或左侧按钮没建出来");
+            GetTree().Quit(1);
+            return;
+        }
+
+        async Task WaitTravelEnd()
+        {
+            for (var frame = 0; frame < 600 && _loadingWorld; frame += 1)
+                await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+            if (_loadingWorld) problems.Add("转场没有收尾");
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+
+        const string firstId = "shadow-camp";
+        const string secondId = "sanctus-church";
+        var first = WorldTravelCatalog.Find(firstId);
+        var second = WorldTravelCatalog.Find(secondId);
+        if (first is null || second is null)
+        {
+            GD.Print("[warpcheck] 地点目录缺项");
+            GetTree().Quit(1);
+            return;
+        }
+
+        // 1. 开局：只有黑暗骑士团营地是去过的，其余地点一个控件都不该建出来。
+        if (!_session.Travel.IsVisited(firstId)) problems.Add("开局没有把黑暗骑士团营地记为去过");
+        if (!_mapButton.Visible) problems.Add("左侧地图钮开局不可见");
+
+        QuickMap();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        if (!_worldMapPanel.IsOpen) problems.Add("点地图钮后世界地图没有打开");
+        if (_menuBackdrop.Visible != true) problems.Add("世界地图打开后遮罩没出现");
+        if (_menuClose.Visible != true) problems.Add("世界地图打开后关闭钮没出现");
+        if (_mapButton.Visible) problems.Add("世界地图打开后左侧按钮没收起来");
+        if (!MenuOpen()) problems.Add("世界地图打开后菜单状态没识别");
+        if (!IsAnyPanelOpen()) problems.Add("世界地图打开后操作没有锁住");
+        if (!_worldMapPanel.DebugMapDrawn) problems.Add("世界地图底图没画出来");
+        if (_worldMapPanel.DebugCurrentPlaceId != firstId)
+            problems.Add($"当前位置写的是 {_worldMapPanel.DebugCurrentPlaceId ?? "空"}，应为黑暗骑士团营地");
+        if (_worldMapPanel.MapNodeIds.Count != 1 || _worldMapPanel.MapNodeIds[0] != firstId)
+            problems.Add($"开局地图标记应只有 1 个（{string.Join(",", _worldMapPanel.MapNodeIds)}）");
+        if (_worldMapPanel.ListRowIds.Count != 1 || _worldMapPanel.ListRowIds[0] != firstId)
+            problems.Add($"开局名单应只有 1 行（{string.Join(",", _worldMapPanel.ListRowIds)}）");
+        foreach (var place in WorldTravelCatalog.Places)
+        {
+            if (place.Id == firstId) continue;
+            if (_worldMapPanel.MapNodeIds.Contains(place.Id) ||
+                _worldMapPanel.ListRowIds.Contains(place.Id))
+                problems.Add($"没去过的 {place.Id} 也建了控件");
+        }
+
+        if (!_worldMapPanel.DebugMapNodeDisabled(firstId))
+            problems.Add("当前所在地点的地图标记没有禁用");
+        if (!_worldMapPanel.DebugListRowDisabled(firstId))
+            problems.Add("当前所在地点的名单行没有禁用");
+        if (_worldMapPanel.ClickMapNode(firstId)) problems.Add("当前所在地点的地图标记还能点");
+
+        // 2. 标记和名单行都要真的能点到。
+        if (_worldMapPanel.TryMapNodeCenter(firstId, out var mapPoint))
+        {
+            var hit = TopmostControlAt(_worldMapPanel, mapPoint);
+            if (hit is not Button) problems.Add($"地图标记中心被 {(hit?.Name ?? "空")} 挡住了");
+        }
+        else
+        {
+            problems.Add("地图标记中心取不到");
+        }
+
+        if (_worldMapPanel.TryListRowCenter(firstId, out var rowPoint))
+        {
+            var hit = TopmostControlAt(_worldMapPanel, rowPoint);
+            if (hit is not Button) problems.Add($"名单行中心被 {(hit?.Name ?? "空")} 挡住了");
+        }
+        else
+        {
+            problems.Add("名单行中心取不到");
+        }
+
+        // 3. 返回键先收世界地图，不能越过它开系统页。
+        _Notification((int)NotificationWMGoBackRequest);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (_worldMapPanel.IsOpen) problems.Add("返回键没有关掉世界地图");
+        if (_systemPanel is { IsOpen: true }) problems.Add("返回键越过世界地图开了系统页");
+        if (_menuBackdrop.Visible) problems.Add("世界地图关掉后遮罩还在");
+        if (_menuClose.Visible) problems.Add("世界地图关掉后关闭钮还在");
+
+        // 4. 在营地走一步（记录站定位置与朝向），再去第二个主要地点。
+        _player.SetFacing("east");
+        var departure = FindStandable(_grid, new Vec2(first.EntrySpawn.X + 24f, first.EntrySpawn.Y));
+        PlacePlayer(departure);
+        var savedPosition = _session.Position;
+        var savedFacing = _session.Facing;
+        if (savedFacing != "east") problems.Add($"离开前的朝向没记成 east，而是 {savedFacing}");
+
+        LoadMapWithTransition(second.EntryMapId, second.EntrySpawn, second.EntryFacing);
+        await WaitTravelEnd();
+        if (_map.Id != second.EntryMapId)
+            problems.Add($"进入第二个地点后地图是 {_map.Id}，应为 {second.EntryMapId}");
+        if (!_session.Travel.IsVisited(secondId)) problems.Add("进入入口地图后没有记成去过");
+
+        // 刚进图还没移动：落点应是目录默认出生点，而不是被默认点覆盖的站位。
+        if (!_session.Travel.TryResolve(secondId, out var untouched) ||
+            untouched.Position != second.EntrySpawn || untouched.Facing != second.EntryFacing)
+            problems.Add("刚进图未移动时落点不是入口默认出生点");
+        if (!_session.Travel.TryResolve(firstId, out var firstLanding) ||
+            firstLanding.Position != savedPosition || firstLanding.Facing != savedFacing)
+            problems.Add("第一个地点的落点不是上次离开时的站位与朝向");
+
+        // 5. 再打开：显示两个地点，当前是第二个（禁用），第一个可点。
+        QuickMap();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (!_worldMapPanel.IsOpen) problems.Add("第二次打开世界地图失败");
+        if (_worldMapPanel.DebugCurrentPlaceId != secondId)
+            problems.Add($"当前位置应为 {secondId}，实际是 {_worldMapPanel.DebugCurrentPlaceId ?? "空"}");
+        if (_worldMapPanel.MapNodeIds.Count != 2 || _worldMapPanel.ListRowIds.Count != 2)
+            problems.Add($"去过两个地点后标记/名单应为 2（{_worldMapPanel.MapNodeIds.Count}/" +
+                         $"{_worldMapPanel.ListRowIds.Count}）");
+        if (!_worldMapPanel.DebugMapNodeDisabled(secondId) || !_worldMapPanel.DebugListRowDisabled(secondId))
+            problems.Add("第二个地点是当前所在地，却没有禁用");
+        if (_worldMapPanel.DebugMapNodeDisabled(firstId))
+            problems.Add("第一个地点不该禁用");
+
+        var unvisited = WorldTravelCatalog.Find("piolren-meadows");
+        if (unvisited is not null)
+        {
+            if (_worldMapPanel.TryMapNodeCenter(unvisited.Id, out _) ||
+                _worldMapPanel.MapNodeIds.Contains(unvisited.Id))
+                problems.Add("没去过的地点不该有地图标记");
+            if (_session.Travel.TryResolve(unvisited.Id, out _))
+                problems.Add("没去过的地点不该能传送到");
+        }
+
+        // 6. 点名单行传送回第一个地点：落回上次离开时的站位与朝向。
+        if (!_worldMapPanel.ClickListRow(firstId))
+            problems.Add("点第一个地点的名单行没有反应");
+        await WaitTravelEnd();
+        if (_worldMapPanel.IsOpen) problems.Add("点了传送后世界地图没关掉");
+        if (_map.Id != first.EntryMapId)
+            problems.Add($"传送后地图是 {_map.Id}，应为 {first.EntryMapId}");
+        if (_session.Position != savedPosition || _session.Facing != savedFacing)
+            problems.Add($"传送落点是 ({_session.Position.X:F0},{_session.Position.Y:F0}) {_session.Facing}，" +
+                         $"应为 ({savedPosition.X:F0},{savedPosition.Y:F0}) {savedFacing}");
+        if (_player.Position != new Vector2(savedPosition.X, savedPosition.Y) ||
+            _player.Facing != savedFacing)
+            problems.Add("主角节点没跟着落到记录的位置与朝向");
+
+        // 7. 再点地图标记传去第二个地点：没有站位记录，应落到入口默认点。
+        QuickMap();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (!_worldMapPanel.ClickMapNode(secondId))
+            problems.Add("点第二个地点的地图标记没有反应");
+        await WaitTravelEnd();
+        if (_map.Id != second.EntryMapId) problems.Add("点地图标记传送后地图不对");
+        if (_session.Position != second.EntrySpawn || _session.Facing != second.EntryFacing)
+            problems.Add("没有站位记录时没有落到入口默认出生点与朝向");
+        if (!_session.Travel.IsVisited(firstId)) problems.Add("已去过的第一个地点记录丢了");
+
+        // 8. 空访问记录：不崩、不建节点、只显示空名单提示。
+        var savedTravel = _session.Travel.CaptureState();
+        _session.Travel.RestoreState(new WorldTravelState());
+        QuickMap();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (!_worldMapPanel.IsOpen) problems.Add("访问记录为空时世界地图打不开");
+        if (_worldMapPanel.MapNodeIds.Count != 0 || _worldMapPanel.ListRowIds.Count != 0)
+            problems.Add("访问记录为空时还建了地点控件");
+        CloseOpenMenuPage();
+        _session.Travel.RestoreState(savedTravel);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (_worldMapPanel.IsOpen) problems.Add("关闭按钮没关掉世界地图");
+        if (!_session.Travel.IsVisited(firstId) || !_session.Travel.IsVisited(secondId))
+            problems.Add("恢复旅行记录失败");
+
+        foreach (var problem in problems) GD.Print($"[warpcheck] 问题：{problem}");
+        GD.Print(problems.Count == 0
+            ? "[warpcheck] 通过：未去过的不显示、点一次直达上次站位、当前地点禁用"
+            : "[warpcheck] 失败");
+        GetTree().Quit(problems.Count == 0 ? 0 : 1);
     }
 
     private async void BeginCloseCheck()
@@ -9686,8 +9904,9 @@ public partial class WorldScene : Node2D
     private bool MenuOpen() =>
         _bagPanel is { IsOpen: true } || _skillPanel is { IsOpen: true } ||
         _statusPanel is { IsOpen: true } || _questPanel is { IsOpen: true } ||
-        _partyPanel is { IsOpen: true } || _systemPanel is { IsOpen: true } ||
-        _shopPanel is { IsOpen: true } || _craftPanel is { IsOpen: true };
+        _partyPanel is { IsOpen: true } || _worldMapPanel is { IsOpen: true } ||
+        _systemPanel is { IsOpen: true } || _shopPanel is { IsOpen: true } ||
+        _craftPanel is { IsOpen: true };
 
     private Rect2 CloseButtonRect() =>
         _menuClose is { } root && root.GetChildCount() > 0 && root.GetChild(0) is Control hit
@@ -9698,6 +9917,7 @@ public partial class WorldScene : Node2D
 
     private bool TryCloseMenuPage()
     {
+        if (_worldMapPanel is { IsOpen: true }) { _worldMapPanel.Close(); return true; }
         if (_bagPanel is { IsOpen: true }) { _bagPanel.Close(); return true; }
         if (_skillPanel is { IsOpen: true }) { _skillPanel.Close(); return true; }
         if (_statusPanel is { IsOpen: true }) { _statusPanel.Close(); return true; }
@@ -9746,6 +9966,7 @@ public partial class WorldScene : Node2D
     /// </summary>
     private void ShowMenuPage(string page)
     {
+        if (_worldMapPanel is { IsOpen: true }) _worldMapPanel.Close();
         if (page != BagPanel.Page && _bagPanel is { IsOpen: true }) _bagPanel.Close();
         if (page != SkillPanel.Page && _skillPanel is { IsOpen: true }) _skillPanel.Close();
         if (page != StatusPanel.Page && _statusPanel is { IsOpen: true }) _statusPanel.Close();
@@ -13670,27 +13891,31 @@ public partial class WorldScene : Node2D
     }
 
     /// <summary>
-    /// 左侧两枚圆钮的落点：贴着左缘竖排，第一枚在屏幕纵向四分之一处。
+    /// 左侧三枚圆钮的落点：贴着左缘竖排，最上面一枚在屏幕纵向四分之一附近。
     ///
     /// 左下角是摇杆（中心距底 129、半径 105，放大到 140% 时半径 147），右下角是六格，
     /// 所以左侧只剩中间这一条空档。缩放跟操作区同一个基准（<see cref="ControlLayouts.ActionScale"/>），
-    /// 换屏、换分辨率都跟别的 HUD 一起走，不会各自错位。
+    /// 换屏、换分辨率都跟别的 HUD 一起走，不会各自错位。三枚加起来会超过原来的
+    /// 24% 起点，所以整列上移到不越过屏幕 60% 的位置，免得最下面一枚压到摇杆。
     /// </summary>
     private void PlaceHudButtons()
     {
-        if (_saveButton is null || _settingsButton is null) return;
+        if (_saveButton is null || _settingsButton is null || _mapButton is null) return;
         var size = GetViewportRect().Size;
         if (size.X <= 1f || size.Y <= 1f) return;
 
         var scale = MathF.Max(0.6f, ControlLayouts.ActionScale(size.X, size.Y));
         var x = 2f * scale;
-        var y = size.Y * 0.24f;
         var step = (SaveIconSize + HudIconGap) * scale;
+        var total = 3f * SaveIconSize * scale + 2f * HudIconGap * scale;
+        var y = MathF.Min(size.Y * 0.24f, size.Y * 0.6f - total - 4f);
 
         _saveButton.Position = new Vector2(x, y);
         _saveButton.Scale = new Vector2(scale, scale);
         _settingsButton.Position = new Vector2(x, y + step);
         _settingsButton.Scale = new Vector2(scale, scale);
+        _mapButton.Position = new Vector2(x, y + 2f * step);
+        _mapButton.Scale = new Vector2(scale, scale);
     }
 
     private Control CreateHudIconButton(string name, string iconPath, Action action)
@@ -13731,6 +13956,41 @@ public partial class WorldScene : Node2D
             GD.PushWarning($"手动保存失败：{error.Message}");
             ShowHudNotice("保存失败");
         }
+    }
+
+    /// <summary>
+    /// 打开世界地图／快速传送面板。只把去过的主要地点交给它，没去过的地点连控件都不建。
+    /// </summary>
+    private void QuickMap()
+    {
+        if (_map is null || _storyPlaying || _defeated || _loadingWorld || MenuOpen()) return;
+        if (_worldMapPanel is null)
+        {
+            GD.PushWarning("世界地图面板还没建好");
+            return;
+        }
+
+        _worldMapPanel.Open(new WorldMapPanelContext(
+            WorldTravelCatalog.Places,
+            _session.Travel.Visited,
+            _session.Travel.PlaceAt(_session.MapId)?.Id,
+            path => _heroLease.Texture(path),
+            key => _loader.MenuPanels.Asset(key),
+            TravelTo));
+    }
+
+    /// <summary>
+    /// 从世界地图点选一个去过的主要地点：落点是上次离开时的站位与朝向；
+    /// 还没在入口地图站定过时落到目录里的入口默认点。换图本身不调 Moved，
+    /// 所以默认出生点不会冲掉旧站位记录。
+    /// </summary>
+    private void TravelTo(string placeId)
+    {
+        if (_map is null || _storyPlaying || _defeated || _loadingWorld) return;
+        if (!_session.Travel.TryResolve(placeId, out var landing)) return;
+
+        _worldMapPanel?.Close();
+        LoadMapWithTransition(landing.MapId, landing.Position, landing.Facing, "快速传送");
     }
 
     /// <summary>
@@ -14883,6 +15143,7 @@ public partial class WorldScene : Node2D
 
         _saveButton = CreateHudIconButton("QuickSave", SaveIconPath, QuickSave);
         _settingsButton = CreateHudIconButton("QuickSettings", SettingsIconPath, QuickSettings);
+        _mapButton = CreateHudIconButton("QuickMap", MapIconPath, QuickMap);
         PlaceHudButtons();
 
         // 键位／画面／操作方式三份偏好都存 user://（原版是 localStorage）。
@@ -15051,6 +15312,9 @@ public partial class WorldScene : Node2D
 
         _partyPanel = new PartyPanel { Name = "Party" };
         layer.AddChild(_partyPanel);
+
+        _worldMapPanel = new WorldMapPanel { Name = "WorldMap" };
+        layer.AddChild(_worldMapPanel);
 
         // 右上角关闭钮：原版每页都画，系统页自带一份（它还有子页），这里补其余五页。
         // 原版写的是 947,24 51×51——那是按「画布宽 ≈ 1010」排的（947+51=998）。
