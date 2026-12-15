@@ -47,15 +47,19 @@ public sealed partial class MapTransitionOverlay : Control
         SetProcess(false);
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
-        AddChild(BuildBackdrop());
+        var backdrop = new ColorRect
+        {
+            Name = "Backdrop",
+            Color = Colors.Black,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        AddChild(backdrop);
 
         // 960×640 的设计坐标，居中舞台；底幕在舞台外，铺满真正的视口。
         _stage = new Control { Name = "Stage", MouseFilter = MouseFilterEnum.Ignore };
         DesignStage.Center(_stage);
         AddChild(_stage);
-
-        _stage.AddChild(BuildGlow(new Vector2(760f, 380f), new Vector2(480f, 282f),
-            new Color(0.90f, 0.72f, 0.42f, 0.09f)));
 
         _caption = new Label
         {
@@ -199,75 +203,6 @@ public sealed partial class MapTransitionOverlay : Control
         Visible = false;
         Modulate = Colors.White;
         ResetCard();
-    }
-
-    /// <summary>底幕：纯不透明，中心带一点暖色光晕，边缘落回近黑。</summary>
-    private static TextureRect BuildBackdrop()
-    {
-        var gradient = new Gradient
-        {
-            Offsets = new[] { 0f, 0.5f, 1f },
-            Colors = new[]
-            {
-                new Color("221a0e"),
-                new Color("0c0906"),
-                new Color("030303"),
-            },
-        };
-
-        var texture = new GradientTexture2D
-        {
-            Gradient = gradient,
-            Width = 480,
-            Height = 320,
-            Fill = GradientTexture2D.FillEnum.Radial,
-            FillFrom = new Vector2(0.5f, 0.42f),
-            FillTo = new Vector2(0.5f, 1.05f),
-        };
-
-        var rect = new TextureRect
-        {
-            Texture = texture,
-            StretchMode = TextureRect.StretchModeEnum.Scale,
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
-        rect.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        return rect;
-    }
-
-    private static TextureRect BuildGlow(Vector2 size, Vector2 center, Color tint)
-    {
-        var gradient = new Gradient
-        {
-            Offsets = new[] { 0f, 0.45f, 1f },
-            Colors = new[]
-            {
-                tint,
-                new Color(tint.R, tint.G, tint.B, tint.A * 0.45f),
-                new Color(tint.R, tint.G, tint.B, 0f),
-            },
-        };
-
-        var texture = new GradientTexture2D
-        {
-            Gradient = gradient,
-            Width = 320,
-            Height = 160,
-            Fill = GradientTexture2D.FillEnum.Radial,
-            FillFrom = new Vector2(0.5f, 0.5f),
-            FillTo = new Vector2(0.5f, 1f),
-        };
-
-        return new TextureRect
-        {
-            Texture = texture,
-            Position = center - size * 0.5f,
-            Size = size,
-            StretchMode = TextureRect.StretchModeEnum.Scale,
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
     }
 
     /// <summary>地名下的金线＋菱形分隔饰：左右各一段细线，中间一枚菱形。</summary>
