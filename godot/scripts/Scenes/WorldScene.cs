@@ -1477,14 +1477,14 @@ public partial class WorldScene : Node2D
         _loadingLayer.AddChild(_loading);
         _transition = new Inotia4.Ui.MapTransitionOverlay { Name = "MapTransition" };
         _loadingLayer.AddChild(_transition);
-        _loading.Show("正在载入…", WorldLoadStartProgress);
+        _loading.Show("正在载入…");
 
         SetUpWorld();
     }
 
     private async void SetUpWorld()
     {
-        await LoadStageAsync("正在读取内容…", WorldLoadStartProgress);
+        await LoadStageAsync("正在读取内容…");
 
         _autoStory = DisplayServer.GetName() == "headless" ||
                      Array.IndexOf(OS.GetCmdlineUserArgs(), "--autoplay") >= 0;
@@ -1523,7 +1523,7 @@ public partial class WorldScene : Node2D
             int.TryParse(debugArgs[levelIndex + 1], out var debugLevel) && debugLevel >= 1)
             _session.PlayerLevel = debugLevel;
 
-        await LoadStageAsync("正在准备角色…", 0.66f);
+        await LoadStageAsync("正在准备角色…");
         SetUpCharacter();
 
         _journal.Bag = _bag;
@@ -1580,12 +1580,12 @@ public partial class WorldScene : Node2D
         _camera.MakeCurrent();
         GetViewport().SizeChanged += OnViewportResized;
 
-        await LoadStageAsync("正在准备界面…", 0.78f);
+        await LoadStageAsync("正在准备界面…");
         SetUpHud();
-        await LoadStageAsync("正在摆放面板…", 0.84f);
+        await LoadStageAsync("正在摆放面板…");
         SetUpHudPages();
 
-        await LoadStageAsync("正在布置地图…", 0.9f);
+        await LoadStageAsync("正在布置地图…");
 
         var arguments = OS.GetCmdlineUserArgs();
 
@@ -1645,7 +1645,7 @@ public partial class WorldScene : Node2D
             LoadMap(StartMapId, StartPosition, facing);
         }
 
-        await LoadStageAsync("正在布置场景…", 0.97f);
+        await LoadStageAsync("正在布置场景…");
         FinishWorldLoad();
 
         if (Array.IndexOf(arguments, "--exitcheck") >= 0) BeginExitCheck();
@@ -1690,7 +1690,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--storyflowcheck") >= 0) BeginStoryFlowCheck();
         if (Array.IndexOf(arguments, "--exitdiagnose") >= 0) BeginExitDiagnose();
         if (Array.IndexOf(arguments, "--loadingshot") >= 0)
-            _loading?.Show("正在前往新的地方…", 0.35f);
+            _loading?.Show("正在前往新的地方…");
         if (Array.IndexOf(arguments, "--transitionshot") >= 0)
         {
             var transitionShot = Array.IndexOf(arguments, "--transitionshot");
@@ -2100,37 +2100,27 @@ public partial class WorldScene : Node2D
         ReportWorldLoad(arguments);
     }
 
-    private const float WorldLoadStartProgress = 0.5f;
-
-    private const int ProgressSettleFrames = 3;
-
-    private sealed record LoadStage(string Label, string Shown, float Progress, bool Visible, ulong Ticks);
+    private sealed record LoadStage(string Label, string Shown, bool Visible, ulong Ticks);
 
     /// <summary>
-    /// 走一段加载：更新加载页，然后让出一帧让引擎把它画出来。
+    /// 走一段加载：更新加载页上的说明文字，然后让出一帧让引擎把它画出来。
     ///
     /// 让出这一帧不是礼貌——就绪整段在主线程上跑，中间不交还控制权的话加载页一次都画不出来，
-    /// 玩家看到的就是「点了开始游戏之后画面不动」。素材还在加载，所以逐段报进度。
+    /// 玩家看到的就是「点了开始游戏之后画面不动」。
     /// </summary>
-    private async Task LoadStageAsync(string label, float progress)
+    private async Task LoadStageAsync(string label)
     {
         if (_loadStages.Count == 0) _loadFirstFrame = Engine.GetFramesDrawn();
-        _loading?.Show(label, progress);
-        _loadStages.Add(new LoadStage(label, _loading?.Label ?? string.Empty, progress,
+        _loading?.Show(label);
+        _loadStages.Add(new LoadStage(label, _loading?.Label ?? string.Empty,
             _loading?.Visible == true, Time.GetTicksMsec()));
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-
-        // 进度条还在往这一档滑时再让几帧，让它滑过去而不是单帧跳过去。
-        // 让一帧实测只要 5–19 ms（交接词第三节的测法），所以这里拿几帧换观感是划算的。
-        for (var frame = 0; frame < ProgressSettleFrames && _loading?.Settling == true; frame += 1)
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
     }
 
     private void FinishWorldLoad()
     {
         var visible = _loading?.Visible == true;
-        _loading?.SetProgress(1f);
-        _loadStages.Add(new LoadStage("就绪", _loading?.Label ?? string.Empty, 1f, visible, Time.GetTicksMsec()));
+        _loadStages.Add(new LoadStage("就绪", _loading?.Label ?? string.Empty, visible, Time.GetTicksMsec()));
         _loading?.HideOverlay();
         _loadFrames = Engine.GetFramesDrawn() - _loadFirstFrame;
         _worldReady = true;
@@ -2154,8 +2144,6 @@ public partial class WorldScene : Node2D
             var stage = _loadStages[index];
             if (!stage.Visible) problems.Add($"「{stage.Label}」这一段加载页没显示");
             if (stage.Shown != stage.Label) problems.Add($"「{stage.Label}」写进加载页的是「{stage.Shown}」");
-            if (index > 0 && stage.Progress < _loadStages[index - 1].Progress)
-                problems.Add($"进度回头了：{_loadStages[index - 1].Progress} → {stage.Progress}");
         }
 
         if (!(_loading?.Dismissing ?? true)) problems.Add("加载结束后没有收起");
@@ -14979,8 +14967,8 @@ public partial class WorldScene : Node2D
     /// <summary>
     /// 界面里不着急的那一半：地名条、黑场、对话框、六页菜单、系统页、键位编辑器与剧情导演。
     ///
-    /// 分成两段只为让进度条在 0.78 与 0.84 之间多走一档：实测整段界面装配 220ms，
-    /// 没有哪一块占大头（最贵的两块各 45ms 上下，六页菜单合计 40ms），
+    /// 分成两段是为了在两批界面装配之间让出一帧，让加载页上的说明文字换一档并真的画出来：
+    /// 实测整段界面装配 220ms，没有哪一块占大头（最贵的两块各 45ms 上下，六页菜单合计 40ms），
     /// 全改成懒建只能省 40–60ms，却要把十几处引用改成「用前先建」，收益与回归面不成比例。
     /// 量法与取舍见上面几行。
     /// </summary>
