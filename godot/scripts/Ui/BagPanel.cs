@@ -69,6 +69,8 @@ public partial class BagPanel : Control
 
     private static readonly Color Gold = new("#f3deb0");
 
+    private const string OrganizeIconPath = "assets/ui/story/organize.png";
+
     private static readonly Color White = new("#ffffff");
 
     private static readonly Color LevelText = new("#e2cb9e");
@@ -403,21 +405,24 @@ public partial class BagPanel : Control
         DrawGrid(context, layout, panelCoversBag);
         DrawPager(context, layout, panelCoversBag);
         DrawSideFilters(context, layout);
-        DrawOrganize(context, layout);
+        DrawOrganize(context, layout, panelCoversBag);
     }
 
-    private void DrawOrganize(BagPanelContext context, BagLayout layout)
+    private void DrawOrganize(BagPanelContext context, BagLayout layout, bool panelCoversBag)
     {
+        if (panelCoversBag) return;
+
         var organize = layout.Organize;
-        Hit(organize.X, organize.Y, organize.Width, organize.Height, () =>
+        var button = Hit(organize.X, organize.Y, organize.Width, organize.Height, () =>
         {
             _itemResult = null;
             _selectedItem = null;
             context.Bag.Organize();
             context.Changed?.Invoke();
             Render();
-        }, _content);
-        Centered("整理", organize.X, organize.Y + 8f, organize.Width, 22, Gold, _content);
+        }, _content, hitRadius: organize.Width / 2f);
+        button.TooltipText = "整理（同类物品合并，按类别排好）";
+        Image(OrganizeIconPath, 0f, 0f, organize.Width, organize.Height, button, context);
     }
 
     private void DrawGrid(BagPanelContext context, BagLayout layout, bool panelCoversBag)
@@ -492,9 +497,11 @@ public partial class BagPanel : Control
 
         if (panelCoversBag) return;
 
-        const float arrowWidth = 32f, arrowHeight = 28f;
-        const float labelWidth = 132f, gap = 6f;
-        var total = arrowWidth * 2f + gap * 2f + labelWidth;
+        const float arrowHeight = 28f;
+        var arrowWidth = BagLayouts.PagerArrowWidth;
+        var labelWidth = BagLayouts.PagerLabelWidth;
+        var gap = BagLayouts.PagerGap;
+        var total = BagLayouts.PagerWidth;
 
         var grid = layout.Grid;
         var startX = grid.X + (grid.Width - total) / 2f;
@@ -1286,8 +1293,8 @@ public partial class BagPanel : Control
         bool beforeContent = false) => PanelGfx.Fill(x, y, width, height, color, parent, beforeContent);
 
     private static Button Hit(float x, float y, float width, float height, Action action,
-        Control parent, bool disabled = false) =>
-        PanelGfx.Hit(x, y, width, height, action, parent, disabled);
+        Control parent, bool disabled = false, float? hitRadius = null) =>
+        PanelGfx.Hit(x, y, width, height, action, parent, disabled, hitRadius);
 
     private static void Border(float x, float y, float width, float height, BagPanelContext context,
         Control parent) =>

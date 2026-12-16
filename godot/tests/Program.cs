@@ -2993,7 +2993,17 @@ run.Case("背包：版面数值与背包／物品版式基准一致", () =>
     run.Equal(83f, layout.Grid.Stride, "格子步长 0x53");
     run.Equal(4, layout.Grid.Columns);
     run.Equal(885f, layout.SideButtons.X, "分类列 = 右框 496 + 组内 389");
-    run.Equal(871.5f, layout.Organize.X, "整理与分类列水平居中");
+    run.Equal(208f, BagLayouts.PagerWidth, "翻页条总宽 = 32 + 6 + 132 + 6 + 32");
+    run.Equal(817.75f, layout.Organize.X, "整理圆钮居中在翻页条右端与分类列之间");
+    run.Equal(362.5f, layout.Organize.Y, "整理圆钮与翻页条同一行（金额行垂直居中）");
+    run.Equal(45f, layout.Organize.Width, "整理圆钮 45 见方");
+    run.Equal(45f, layout.Organize.Height);
+    var assetRoot = FindContentRoot();
+    if (assetRoot is not null)
+    {
+        run.True(File.Exists(Path.Combine(assetRoot, "assets", "ui", "story", "organize.png")),
+            "整理圆钮的图要在 public/assets/ui/story/organize.png");
+    }
     run.Equal(530f, layout.Money.X, "金额落点 = 右框 496 + 34");
     run.Equal(365f, layout.Money.Y);
     run.Equal("67 47", $"{layout.Badge.X} {layout.Badge.Y}");

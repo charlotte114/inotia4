@@ -59,6 +59,13 @@ public static class BagLayouts
 
     public const int SideFilterTextSize = 19;
 
+    // 翻页条的三个尺寸与总宽：BagPanel 照这组数画，整理圆钮也要靠总宽算出
+    // 「翻页条右端到分类列之间」的空白中心，所以放在这里统一维护。
+    public const float PagerArrowWidth = 32f;
+    public const float PagerGap = 6f;
+    public const float PagerLabelWidth = 132f;
+    public const float PagerWidth = PagerArrowWidth * 2f + PagerGap * 2f + PagerLabelWidth;
+
     private const float DescriptionMenuButtonStride = 126f;
 
     public static readonly DescriptionPanelLayout Description =
@@ -93,16 +100,26 @@ public static class BagLayouts
     {
         var bagFrame = new UiRect(left, 0f, 395f, 431f);
         var money = ItemLayout.Money;
+        var grid = new BagGrid(bagFrame.X + 34f, bagFrame.Y + 27f, 323f, 323f,
+            ItemLayout.SlotStride, 4);
+        var side = new SideButtonColumn(bagFrame.X + 389f, bagFrame.Y + 12f, 57f, 57f,
+            ItemLayout.SideButtonOffsets);
+
+        // 整理圆钮：和翻页条同一行（垂直居中于金额行），水平居中放在
+        // 「翻页条右端」与「分类列」之间；45 见方与左侧圆钮同一套 75px 图缩小后用。
+        const float organizeSize = 45f;
+        var pagerRight = grid.X + (grid.Width + PagerWidth) / 2f;
+        var organizeX = (pagerRight + side.X - organizeSize) / 2f;
+        var organizeY = money.Offset.Y + (money.CoinHeight - organizeSize) / 2f;
+
         return new BagLayout(
             LeftFrame: new UiRect(85f, 0f, 409f, 431f),
             Preview: new UiRect(85f + 129f, 110f, 157f, 157f),
             Level: new LevelRow(131f, 368f, 323f),
             BagFrame: bagFrame,
-            Grid: new BagGrid(bagFrame.X + 34f, bagFrame.Y + 27f, 323f, 323f,
-                ItemLayout.SlotStride, 4),
-            SideButtons: new SideButtonColumn(bagFrame.X + 389f, bagFrame.Y + 12f, 57f, 57f,
-                ItemLayout.SideButtonOffsets),
-            Organize: new UiRect(bagFrame.X + 389f + (57f - 84f) / 2f, bagFrame.Y + 12f - 68f, 84f, 44f),
+            Grid: grid,
+            SideButtons: side,
+            Organize: new UiRect(organizeX, bagFrame.Y + organizeY, organizeSize, organizeSize),
             Money: new MoneySlot(bagFrame.X + money.Offset.X, bagFrame.Y + money.Offset.Y,
                 new UiRect(bagFrame.X + money.PlateOffset.X, bagFrame.Y + money.PlateOffset.Y,
                     money.PlateOffset.Width, money.PlateOffset.Height),
