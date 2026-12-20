@@ -10508,6 +10508,63 @@ run.Case("移动速度折算：水面减半、属性缩放、只在末尾取整"
     run.Equal(15f, MovementSpeedRule.Apply(7.5, 1, 2000, false), "只在末尾向零截断一次");
     run.Equal(0f, MovementSpeedRule.Apply(playerSpeed, 1, -100, false), "负倍率夹到 0");
     run.Equal(0f, MovementSpeedRule.Apply(0, 1, 1000, true), "零基准仍是零");
+
+    run.Equal(150f, MovementSpeedRule.Apply(100, 1, 1000, false, SprintRule.SpeedMultiplier), "疾跑 1.5 倍");
+    run.Equal(75f, MovementSpeedRule.Apply(100, 1, 1000, true, SprintRule.SpeedMultiplier),
+        "疾跑后踩水仍照常减半");
+    run.Equal(22f, MovementSpeedRule.Apply(7.5, 1, 2000, false, SprintRule.SpeedMultiplier),
+        "疾跑也只在末尾向零截断一次：7.5×2×1.5=22.5→22");
+    run.Equal(200f, MovementSpeedRule.Apply(playerSpeed, 1, 1000, false, SprintRule.SpeedMultiplier),
+        "基准速度 133.33 的 1.5 倍是 200（截断只做一次）");
+});
+
+run.Case("疾跑范围：主动怪照到就挡，被动怪不挡，盯着队伍的人挡", () =>
+{
+    var player = new Vec2(0f, 0f);
+    run.True(SprintRule.Allowed(player, []), "没有敌人就能跑");
+
+    run.True(SprintRule.Allowed(player,
+            [new SprintThreat(new Vec2(0f, 0f), 5, ActivelyHunts: false, TargetsParty: false, Hostile: true)]),
+        "被动怪就在身边也不挡");
+    run.False(SprintRule.Allowed(player,
+            [new SprintThreat(new Vec2(8f, 0f), 1, ActivelyHunts: true, TargetsParty: false, Hostile: true)]),
+        "主动怪进入察觉范围（边界格也算）就挡");
+    run.True(SprintRule.Allowed(player,
+            [new SprintThreat(new Vec2(16f, 0f), 1, ActivelyHunts: true, TargetsParty: false, Hostile: true)]),
+        "主动怪在察觉范围外不挡");
+    run.False(SprintRule.Allowed(player,
+            [new SprintThreat(new Vec2(320f, 0f), 1, ActivelyHunts: false, TargetsParty: true, Hostile: true)]),
+        "被动怪正盯着队伍时，离得再远也挡");
+    run.True(SprintRule.Allowed(player,
+            [new SprintThreat(new Vec2(0f, 0f), 5, ActivelyHunts: true, TargetsParty: true, Hostile: false)]),
+        "自己阵营的召唤物不算敌人");
+});
+
+run.Case("疾跑门控：按下时安全才起跑，被打断后必须松开重按", () =>
+{
+    var gate = new SprintGate();
+
+    gate.Update(true, true);
+    run.True(gate.Sprinting, "安全时按下起跑");
+
+    gate.Update(true, false);
+    run.False(gate.Sprinting, "敌人进入范围就停");
+
+    gate.Update(true, true);
+    run.False(gate.Sprinting, "还按着时不会自动续跑");
+
+    gate.Update(false, true);
+    gate.Update(true, true);
+    run.True(gate.Sprinting, "松开再按且安全才重新起跑");
+
+    gate.Update(false, true);
+    run.False(gate.Sprinting, "松开即停");
+
+    gate.Update(true, false);
+    run.False(gate.Sprinting, "不安全时按下不起跑");
+
+    gate.Update(true, true);
+    run.False(gate.Sprinting, "这次按住期间中途变安全也不自动起跑");
 });
 
 run.Case("读档战斗校验：脏档拒绝，正常档静止化", () =>

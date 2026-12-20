@@ -146,7 +146,7 @@ public partial class ActionControls : Control
         var hitRadius = badge ? 40f : half;
         var button = PanelGfx.Hit(-half, -half, half * 2f, half * 2f, () => { }, root, hitRadius: hitRadius);
         highlight.ZIndex = 3;
-        var control = new HudControl(root, button, highlight, height)
+        var control = new HudControl(root, button, highlight, height, action)
         {
             Badge = badgeRoot,
             QuantityLabel = quantity,
@@ -160,13 +160,29 @@ public partial class ActionControls : Control
                 InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } => -1,
                 _ => (int?)null,
             };
-            if (pointer is not { } id || button.Disabled || !_pressGate.Press(id)) return;
-            control.Pointer = id;
-            highlight.Visible = true;
-            button.AcceptEvent();
-            action();
+            if (pointer is not { } id) return;
+            Press(control, id);
         };
         return control;
+    }
+
+    /// <summary>普攻键此刻有没有被按住（触摸或鼠标按下都没松）。</summary>
+    public bool AttackHeld => _attack is not null && _attack.Pointer is not null;
+
+    /// <summary>
+    /// 自检用：走跟真实按下普攻键完全相同的受理路径，返回这次按下有没有被接受。
+    /// 按下与松开都照旧经过按压门控，避免自检绕过了真实输入会被拦下的条件。
+    /// </summary>
+    public bool DebugPressAttack(int pointer = 9000) => _attack is null ? false : Press(_attack, pointer);
+
+    private bool Press(HudControl control, int pointer)
+    {
+        if (control.Button.Disabled || !_pressGate.Press(pointer)) return false;
+        control.Pointer = pointer;
+        control.Highlight.Visible = true;
+        control.Button.AcceptEvent();
+        control.Action();
+        return true;
     }
 
     public override void _Input(InputEvent input)
@@ -298,11 +314,12 @@ public partial class ActionControls : Control
     }
 
     private sealed class HudControl(
-        Control root, Button button, TextureRect highlight, float iconSize)
+        Control root, Button button, TextureRect highlight, float iconSize, Action action)
     {
         public Control Root { get; } = root;
         public Button Button { get; } = button;
         public TextureRect Highlight { get; } = highlight;
+        public Action Action { get; } = action;
         public int? Pointer { get; set; }
         public TextureRect? Icon { get; set; }
         public string? IconKey { get; set; }

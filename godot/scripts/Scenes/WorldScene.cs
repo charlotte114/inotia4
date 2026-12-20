@@ -1415,6 +1415,12 @@ public partial class WorldScene : Node2D
     private int PlayerMaxHealth => _hero?.Player.MaxHealth ?? _playerFighter.MaxHealth;
     private bool _attackHeld;
     private readonly BasicAttackRepeat _autoAttack = new();
+
+    /// <summary>按住普攻键疾跑的门控。每次按住只在按下那一刻条件成立时进入疾跑。</summary>
+    private readonly SprintGate _sprintGate = new();
+
+    /// <summary>这一物理步里是否真的按疾跑速度挪过控制者（动画按这个值放快）。</summary>
+    private bool _sprintApplied;
     private bool _exitLocked;
     private Vec2 _exitLockAnchor;
     private int _spawnedActors;
@@ -1676,6 +1682,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--recoverycheck") >= 0) BeginRecoveryCheck();
         if (Array.IndexOf(arguments, "--nearcheck") >= 0) BeginNearCheck();
         if (Array.IndexOf(arguments, "--speedcheck") >= 0) BeginSpeedCheck();
+        if (Array.IndexOf(arguments, "--sprintcheck") >= 0) BeginSprintCheck();
         if (Array.IndexOf(arguments, "--closecheck") >= 0) BeginCloseCheck();
         if (Array.IndexOf(arguments, "--backcheck") >= 0) BeginBackCheck();
         if (Array.IndexOf(arguments, "--unpackcheck") >= 0) BeginUnpackCheck();
@@ -4021,6 +4028,178 @@ public partial class WorldScene : Node2D
                  immune > 0;
         GD.Print($"[speedcheck] 通过={ok}");
         GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>
+    /// <c>--sprintcheck</c>：按住普攻键疾跑的链路自检。
+    ///
+    /// 直接驱动那条移动路径与普攻键的按下，核对五件事：正常走位量出基准位移、
+    /// 安全状态下按住会按 1.5 倍走且走路动作随之放快、松开回落到正常、
+    /// 中途敌人进入察觉范围会当场停且按住不放不跑也不自动出手、
+    /// 必须松开再按才会走正常普攻。
+    /// </summary>
+    private async void BeginSprintCheck()
+    {
+        _hold = true;
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        EnsurePlayerCombat();
+        SetInvincible(PlayerCombatId, true);
+        foreach (var existing in _enemies.ToList()) KillEnemy(existing, null);
+
+        var spot = FindSprintRunSpot();
+        if (spot is null)
+        {
+            GD.Print("[sprintcheck] 找不到一段够长的空地，换一张开阔地图跑");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var problems = new List<string>();
+        var pointer = 9100;
+        const int frames = 30;
+        var seconds = 1f / 60f;
+
+        void Release() =>
+            _actionControls._Input(new InputEventScreenTouch { Pressed = false, Index = pointer });
+
+        void Teleport(Vec2 point)
+        {
+            _session.Moved(point, "south");
+            _player.Position = new Vector2(point.X, point.Y);
+        }
+
+        // ① 先量一段正常走位，作为后面对比的基准。
+        Release();
+        UpdateSprintInput(true);
+        if (_sprintGate.Sprinting) problems.Add("没按住普攻键却起跑");
+
+        var start = _position;
+        for (var frame = 0; frame < frames; frame += 1) StepPlayerMotion(new Vec2(1f, 0f), seconds);
+        var normal = _position.X - start.X;
+        var expectedNormal = MovementSpeed(PlayerCombatId, PlayerSpeed) * frames * seconds;
+
+        Teleport(spot.Value);
+
+        // ② 安全状态下按住普攻键：位移按 1.5 倍，走路动作随之放快。
+        if (!_actionControls.DebugPressAttack(pointer)) problems.Add("普攻键按下没被受理");
+        UpdateSprintInput(true);
+        if (!_sprintGate.Sprinting) problems.Add("安全状态下按住普攻键没有进入疾跑");
+
+        start = _position;
+        for (var frame = 0; frame < frames; frame += 1) StepPlayerMotion(new Vec2(1f, 0f), seconds);
+        var sprint = _position.X - start.X;
+        var expectedSprint = MovementSpeed(PlayerCombatId, PlayerSpeed, SprintRule.SpeedMultiplier)
+                            * frames * seconds;
+
+        if (Math.Abs(sprint - expectedSprint) > 0.5f)
+            problems.Add($"疾跑位移 {sprint:F2}，期望 {expectedSprint:F2}");
+        SyncSprintPlayback();
+        if (Math.Abs(_player.Visual.SpeedScale - (float)SprintRule.SpeedMultiplier) > 0.001f)
+            problems.Add($"疾跑时动作倍速 {_player.Visual.SpeedScale:F3}，期望 {(float)SprintRule.SpeedMultiplier:F3}");
+
+        // ③ 松开：立刻回到正常速度，走路动作也放回原速。
+        Release();
+        UpdateSprintInput(true);
+        if (_sprintGate.Sprinting) problems.Add("松开后仍在疾跑");
+        _sprintApplied = false;   // 等价于下一个物理步开头的清零，动作同步只看这一帧有没有走
+
+        StepPlayerMotion(Vec2.Zero, seconds);
+        SyncSprintPlayback();
+        if (Math.Abs(_player.Visual.SpeedScale - 1f) > 0.001f)
+            problems.Add($"松开后动作倍速 {_player.Visual.SpeedScale:F3}，期望 1");
+
+        // ④ 跑到中途敌人进入察觉范围：当场停；按住不放不跑、也不自动出手。
+        Teleport(spot.Value);
+        if (!_actionControls.DebugPressAttack(pointer)) problems.Add("普攻键再次按下没被受理");
+        UpdateSprintInput(true);
+        if (!_sprintGate.Sprinting) problems.Add("打断用例起跑失败");
+
+        for (var frame = 0; frame < 5; frame += 1) StepPlayerMotion(new Vec2(1f, 0f), seconds);
+
+        var active = _loader.Battle.Enemies.FirstOrDefault(enemy => enemy.Behavior.Aggression == "active");
+        if (active is null)
+        {
+            problems.Add("内容里没有主动怪定义，无法测被察觉范围打断");
+        }
+        else
+        {
+            if (SpawnEnemyForCheck(active, ControlPosition) is null) problems.Add("主动怪召不出来");
+            UpdateSprintInput(true);
+            if (_sprintGate.Sprinting) problems.Add("敌人进入察觉范围后仍在疾跑");
+            if (SprintAllowed()) problems.Add("敌人进入察觉范围后仍判定可以疾跑");
+
+            start = _position;
+            for (var frame = 0; frame < 10; frame += 1) StepPlayerMotion(new Vec2(1f, 0f), seconds);
+            var held = _position.X - start.X;
+            var expected = MovementSpeed(PlayerCombatId, PlayerSpeed) * 10f * seconds;
+            if (Math.Abs(held - expected) > 0.5f)
+                problems.Add($"被打断后按住不放仍走了 {held:F2}（期望 {expected:F2}，即普通速度）");
+            if (CombatRuntime.SelectedTargetId(ControlledId) is not null ||
+                CombatRuntime.ActionState(ControlledId) != CombatState.Idle)
+                problems.Add("被打断后按住不放却自动出手了");
+
+            // ⑤ 松开再按：这次才会走正常普攻。
+            Release();
+            UpdateSprintInput(true);
+            if (!_actionControls.DebugPressAttack(pointer)) problems.Add("松开重按的普攻键没被受理");
+            else
+            {
+                UpdateSprintInput(true);
+                if (CombatRuntime.ActionState(ControlledId) == CombatState.Idle ||
+                    CombatRuntime.SelectedTargetId(ControlledId) is null)
+                    problems.Add("松开重按后没有正常出手");
+            }
+        }
+
+        Release();
+        GD.Print($"[sprintcheck] 正常 {normal:F2}（期望 {expectedNormal:F2}）、疾跑 {sprint:F2}（期望 {expectedSprint:F2}），" +
+                 $"问题 {problems.Count} 条");
+        foreach (var problem in problems) GD.Print($"[sprintcheck] {problem}");
+        GD.Print(problems.Count == 0 ? "[sprintcheck] 通过" : "[sprintcheck] 失败");
+        GetTree().Quit(problems.Count == 0 ? 0 : 1);
+    }
+
+    /// <summary>找一段向右足够长的空地，而且脚边没有可交互对象，保证疾跑测试不被别的机制带走。</summary>
+    private Vec2? FindSprintRunSpot()
+    {
+        if (_map is null || _player is null) return null;
+        var box = _player.Definition.Collision;
+
+        for (var index = 0; index < _map.Columns * _map.Rows; index += 1)
+        {
+            var centre = CellCentre(index);
+            if (centre is null) continue;
+
+            var point = centre.Value;
+            if (!_grid.CanStandOnTerrain(point.X, point.Y) || _grid.IsWater(point)) continue;
+            if (!ClearSprintRun(point, box)) continue;
+
+            TeleportHero(point);
+            UpdateInteraction();
+            if (_nearNpc is null) return point;
+        }
+
+        return null;
+    }
+
+    private bool ClearSprintRun(Vec2 point, CollisionBox box)
+    {
+        for (var probe = 12f; probe < 96f; probe += 12f)
+        {
+            var applied = MovementSolver.Step(_grid, point, new Vec2(probe, 0f),
+                body: new Rect(box.X, box.Y, box.Width, box.Height));
+            if (applied.X != probe) return false;
+        }
+
+        return true;
+    }
+
+    private void TeleportHero(Vec2 point)
+    {
+        _session.Moved(point, "south");
+        _player.Position = new Vector2(point.X, point.Y);
     }
 
     private Vec2? CellCentre(int index)
@@ -7896,6 +8075,10 @@ public partial class WorldScene : Node2D
         SyncStatusColors();
         if (enabled) _session.Advance((long)(seconds * 1000f));
 
+        // 按住普攻键能不能疾跑，每物理步先更新一次；这一帧有没有真的用上倍速另记，动画照着放。
+        _sprintApplied = false;
+        UpdateSprintInput(enabled);
+
         var axis = !enabled
             ? Vec2.Zero
             : MovementSolver.NormalizeAxis(CombineAxes());
@@ -7963,6 +8146,7 @@ public partial class WorldScene : Node2D
             }
         }
 
+        SyncSprintPlayback();
         UpdateCamera(seconds);
     }
 
@@ -12488,7 +12672,7 @@ public partial class WorldScene : Node2D
         return Array.IndexOf(NonNegativeKeys, key) >= 0 ? Math.Max(0, value) : value;
     }
 
-    private float MovementSpeed(string actorId, float baseSpeed)
+    private float MovementSpeed(string actorId, float baseSpeed, double speedMultiplier = 1.0)
     {
         const float gmMultiplier = 1f;
 
@@ -12499,7 +12683,70 @@ public partial class WorldScene : Node2D
                       FindCombatant(actorId) is { } actor && _grid.IsWater(actor.Position);
 
         return MovementSpeedRule.Apply(baseSpeed, party ? gmMultiplier : 1f,
-            AttributeOf(actorId, "moveSpeed"), inWater);
+            AttributeOf(actorId, "moveSpeed"), inWater, speedMultiplier);
+    }
+
+    /// <summary>
+    /// 按住普攻键的输入更新：只有按下那一刻就满足疾跑条件，这一次按住才允许跑。
+    /// 中途条件不成立时门控会作废这次按住，必须松开再按。
+    /// </summary>
+    private void UpdateSprintInput(bool enabled)
+    {
+        _sprintGate.Update(enabled && _actionControls?.AttackHeld == true, SprintAllowed());
+    }
+
+    /// <summary>当前角色现在能不能被按住普攻键带疾跑。</summary>
+    private bool SprintAllowed()
+    {
+        if (!CanControl()) return false;
+        if (_nearNpc is not null) return false;
+        if (_fallen.Contains(ControlledId) || _defeated) return false;
+        if (!Conditions.CanMove(ControlledId)) return false;
+        if (CombatRuntime.ActionState(ControlledId) != CombatState.Idle) return false;
+        if (CombatRuntime.SelectedTargetId(ControlledId) is not null) return false;
+
+        return SprintRule.Allowed(ControlPosition, SprintThreats());
+    }
+
+    /// <summary>把场上可能拦下疾跑的敌人收集成规则层的输入。</summary>
+    private List<SprintThreat> SprintThreats()
+    {
+        var list = new List<SprintThreat>(_enemies.Count);
+        foreach (var enemy in _enemies)
+        {
+            if (enemy.Dead) continue;
+
+            // 玩家侧召唤物归队伍阵营，不会拦自己人；景物怪（不会还手）也不需要拦。
+            var hostile = !PartySideOf(enemy.CombatId);
+            if (!hostile) continue;
+
+            var behavior = enemy.EnemyInfo.Behavior;
+            var awareness = EnemyEngagement.AwarenessRangeUnits(
+                behavior, behavior.Engagement == "map-wide" ? _grid.Bounds : null);
+            var targetId = enemy.Ai?.CurrentTargetId() ?? enemy.SummonAi?.CurrentTargetId();
+
+            list.Add(new SprintThreat(
+                new Vec2(enemy.Position.X, enemy.Position.Y), awareness,
+                behavior.Aggression == "active", targetId is not null && PartySideOf(targetId), hostile));
+        }
+
+        return list;
+    }
+
+    /// <summary>
+    /// 按这一帧是否真的按倍速走位，调整控制者的动作播放速度。
+    /// 素材里只有走路动作，没有跑步动作，所以疾跑是「走路动作按倍率放快」；
+    /// 死亡收尾的冻结由另一套机制管，这里只在它没生效时调整，不把倍速顶回去。
+    /// </summary>
+    private void SyncSprintPlayback()
+    {
+        // 死亡收尾的冻结（倒下淡出、倒地冻结）由 SyncDeathVisualPause 单独控制，
+        // 疾跑不能把它顶回 1，也不能把它顶回 0。
+        if (_deathVisualsPaused) return;
+
+        var node = ControlledNode();
+        var speed = _sprintApplied ? (float)SprintRule.SpeedMultiplier : 1f;
+        if (MathF.Abs(node.Visual.SpeedScale - speed) > 0.0001f) node.Visual.SpeedScale = speed;
     }
 
     private static int FighterValue(Fighter? fighter, string key) => fighter is null ? 0 : key switch
@@ -15129,8 +15376,11 @@ public partial class WorldScene : Node2D
                 return;
             }
 
-            var moved = MovePlayer(axis * (MovementSpeed(PlayerCombatId, PlayerSpeed) * seconds));
+            var step = MovementSpeed(PlayerCombatId, PlayerSpeed,
+                _sprintGate.Sprinting ? SprintRule.SpeedMultiplier : 1.0) * seconds;
+            var moved = MovePlayer(axis * step);
             _player.UpdateMotion(axis, moved);
+            _sprintApplied = moved && _sprintGate.Sprinting;
         }
         else if (StandingAutoAttack())
         {
@@ -15191,8 +15441,11 @@ public partial class WorldScene : Node2D
                 else
                 {
                     allyNode.HaltMotion();
-                    var moved = Move(axis * (MovementSpeed(ControlledId, PlayerSpeed) * seconds));
+                    var step = MovementSpeed(ControlledId, PlayerSpeed,
+                        _sprintGate.Sprinting ? SprintRule.SpeedMultiplier : 1.0) * seconds;
+                    var moved = Move(axis * step);
                     allyNode.UpdateMotion(axis, moved);
+                    _sprintApplied = moved && _sprintGate.Sprinting;
                 }
             }
             else if (_route is not null)
