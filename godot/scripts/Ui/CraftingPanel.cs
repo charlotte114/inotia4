@@ -918,11 +918,13 @@ public partial class CraftingPanel : Control
 
     private void DrawLeftColumn(CraftingPanelContext context)
     {
-        DrawMenuButton(context);
+        DrawBackButton(context);
 
+        var frame = CraftingLayouts.LeftFrame;
         var page = PageLabel(context);
         if (page.Length > 0)
-            Shadowed(PanelGfx.Right(page, 452f, 13f, 20, AreaColor, _content, 300f));
+            Shadowed(PanelGfx.CenteredAt(page, frame.X + frame.Width / 2f, 24f, 300f, 20,
+                AreaColor, _content));
 
         if (_view == LeftView.Recipes)
         {
@@ -1051,12 +1053,14 @@ public partial class CraftingPanel : Control
         }
     }
 
-    private void DrawMenuButton(CraftingPanelContext context)
+    private void DrawBackButton(CraftingPanelContext context)
     {
-        const float x = 10f, y = 6f, width = 116f, height = 36f;
-        var button = PanelGfx.Hit(x, y, width, height, OpenMenu, _content);
+        var frame = CraftingLayouts.LeftFrame;
+        const float width = 116f, height = 36f, y = 6f, rightInset = 20f;
+        var button = PanelGfx.Hit(frame.X + frame.Width - rightInset - width, y, width, height,
+            OpenMenu, _content);
         PanelGfx.ButtonSkin(context.Texture, width, height, button);
-        Shadowed(PanelGfx.CenteredAt("菜单", width / 2f, height / 2f, width - 12f, 20, Gold, button));
+        Shadowed(PanelGfx.CenteredAt("返回", width / 2f, height / 2f, width - 12f, 20, Gold, button));
         button.TooltipText = "回到合成菜单";
     }
 
