@@ -189,6 +189,26 @@ public partial class ShopPanel : Control
         return true;
     }
 
+    /// <summary>自检入口：按下品质页里指定的品质按钮（走真实按钮信号）。</summary>
+    public bool DebugChooseBulkRating(int rating) => PressBulkButton($"BulkRating{rating}");
+
+    /// <summary>自检入口：品质页「确定」→ 确认框「确定」，走完整一键出售。</summary>
+    public bool DebugOpenBulkConfirm() => PressBulkButton("BulkOpenConfirm");
+
+    public bool DebugConfirmBulk() => PressBulkButton("BulkConfirm");
+
+    public int DebugBulkRating => _bulkRating;
+
+    public bool DebugBulkChoiceDrawn =>
+        _modal is not null && _modal.FindChild("BulkRating0", true, false) is Button;
+
+    private bool PressBulkButton(string name)
+    {
+        if (_modal?.FindChild(name, true, false) is not Button { Disabled: false } button) return false;
+        button.EmitSignal(BaseButton.SignalName.Pressed);
+        return true;
+    }
+
     public void Render()
     {
         if (_context is not { } context || _trade is not { } trade) return;
@@ -457,14 +477,18 @@ public partial class ShopPanel : Control
         var step = inner.Width / 4f;
         for (var rating = 0; rating <= ItemRating.MaxRating; rating += 1)
         {
+            // C# 的 for 循环变量是所有回调共用的一个变量；不在这里拷一份，
+            // 点任何一档时读到的都会是循环结束后的 4，界面会跟着空白。
+            var optionRating = rating;
             var selected = _bulkRating == rating;
             var x = inner.X + rating * step;
             var choice = PanelGfx.Hit(x, row, step, 42f, () =>
             {
-                _bulkRating = rating;
+                _bulkRating = optionRating;
                 ClearBulkNote();
                 Render();
             }, modal);
+            choice.Name = $"BulkRating{optionRating}";
             PanelGfx.ButtonSkin(context.Texture, step, 42f, choice);
             if (selected) PanelGfx.Fill(x, row, step, 42f, new Color(1f, 1f, 1f, .16f), modal);
             // 文字挂到按钮上，坐标相对按钮自己（按钮已经在 modal 的 x/row 上）。
@@ -472,7 +496,7 @@ public partial class ShopPanel : Control
                 new Color(colors[rating]), choice);
         }
 
-        PanelGfx.CenteredAt($"出售 {names[_bulkRating]} 及以下的装备", inner.X + inner.Width / 2f,
+        PanelGfx.CenteredAt($"出售 {ItemRating.LabelOf(_bulkRating)} 及以下的装备", inner.X + inner.Width / 2f,
             row + 60f, inner.Width, 20, White, modal);
         var hint = _bulkEquippedOnly
             ? "品质更高的装备、锁定的物品与穿在身上的都不出售"
@@ -506,6 +530,7 @@ public partial class ShopPanel : Control
             _bulk = BulkStep.Confirm;
             Render();
         }, modal, quote.Count == 0);
+        confirm.Name = "BulkOpenConfirm";
         TextButton(context, confirm, "确定", box.Button.Width, box.Button.Height);
 
         var cancel = PanelGfx.Hit(box.Button.Right, box.Button.Y, box.Button.Width, box.Button.Height, () =>
@@ -520,10 +545,9 @@ public partial class ShopPanel : Control
     private void DrawBulkConfirm(ShopPanelContext context)
     {
         var quote = QuoteBulk(context);
-        var names = new[] { "普通", "优良", "高级", "珍稀" };
         var lines = new List<string?>
         {
-            $"一键出售 {quote.Count} 件{names[_bulkRating]}及以下装备？",
+            $"一键出售 {quote.Count} 件{ItemRating.LabelOf(_bulkRating)}及以下装备？",
             _bulkEquippedOnly ? null : "消耗品与材料不看品质，会一并出售",
             quote.Locked > 0 ? $"{quote.Locked} 件同类物品已锁定，将保留在背包" : null,
             quote.LockedContainsUnsellable ? "锁定的物品里有不可出售的物品" : null,
@@ -556,7 +580,7 @@ public partial class ShopPanel : Control
         {
             _bulk = BulkStep.Choose;
             ClearBulkNote();
-        });
+        }, yesName: "BulkConfirm");
     }
 
     private Storefront.BulkSale QuoteBulk(ShopPanelContext context) =>
@@ -738,7 +762,8 @@ public partial class ShopPanel : Control
     }
 
     private void DrawBox(ShopPanelContext context, IEnumerable<string?> lines, Action confirm,
-        int total = 0, bool disabled = false, bool cancel = true, Action? onCancel = null)
+        int total = 0, bool disabled = false, bool cancel = true, Action? onCancel = null,
+        string? yesName = null)
     {
         var shown = lines.Where(line => !string.IsNullOrEmpty(line)).Select(line => line!).ToList();
         var box = TradeLayouts.Message(shown.Count, total > 0);
@@ -782,6 +807,7 @@ public partial class ShopPanel : Control
 
         var x = cancel ? box.Button.Left : (box.Width - box.Button.Width) / 2f;
         var yes = PanelGfx.Hit(x, box.Button.Y, box.Button.Width, box.Button.Height, confirm, modal, disabled);
+        if (yesName is not null) yes.Name = yesName;
         TextButton(context, yes, "确定", box.Button.Width, box.Button.Height);
     }
 

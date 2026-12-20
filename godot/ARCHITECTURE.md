@@ -169,6 +169,7 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj
 | `--shopstep <browse\|description\|quantity\|confirm\|notice>` | 配 `--shop`：直接把交易摆到某一步 |
 | `--shopsell` | 配 `--shopstep`：走「卖」的方向（说明面板改盖左栏） |
 | `--shopbulk` | 配 `--shop`：摆出一键出售弹层（塞两把匕首、三瓶药水，账单里能数出件数与金额），配 `--shot` 核对版面 |
+| `--shopbulkcheck` | 无头自检：打开一键出售弹层，逐个点四档品质，再实际出售一次后切换品质，核对档位与弹层重绘（退出码 0 表示全过） |
 | `--craft` | 开局直接开融合器的合成页（配 `--shot` 截版面）；`--craftgear` 先塞一把匕首、三套混沌材料与 20 万金币 |
 | `--craftstep <select\|confirm\|message\|drag\|commit>` | 配 `--craft`：选目标／出报价／摆一条提示／把装备拖进合成格／一路提交 |
 | `--craftcheck` | 站到最近的融合器旁边按一次交互键：可接任务时要**既接下任务又开出合成台**（说完话接着开），没任务时直接开；开页后逐个打印五个页签的配方条数，再补三片生命之叶真合出一瓶药水（无头也能跑） |

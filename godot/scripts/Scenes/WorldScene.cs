@@ -1927,9 +1927,11 @@ public partial class WorldScene : Node2D
         }
 
         var shopIndex = Array.IndexOf(arguments, "--shop");
-        if (shopIndex >= 0)
+        var bulkCheck = Array.IndexOf(arguments, "--shopbulkcheck") >= 0;
+        if (shopIndex >= 0 || bulkCheck)
         {
-            var id = shopIndex + 1 < arguments.Length && !arguments[shopIndex + 1].StartsWith("--")
+            var id = shopIndex >= 0 && shopIndex + 1 < arguments.Length &&
+                     !arguments[shopIndex + 1].StartsWith("--")
                 ? arguments[shopIndex + 1]
                 : _loader.Shops.LampShop;
             OpenShop(id);
@@ -1957,6 +1959,8 @@ public partial class WorldScene : Node2D
                 _bag.Add("healing-potion-s", 3);
                 _shopPanel?.DebugBulk();
             }
+
+            if (bulkCheck) BeginShopBulkCheck();
         }
 
         if (Array.IndexOf(arguments, "--craft") >= 0)
@@ -10215,6 +10219,56 @@ public partial class WorldScene : Node2D
 
         GD.Print($"[lamp] 神灯商人现身于 ({spot.X:F0}, {spot.Y:F0})");
         UpdateInteraction();
+    }
+
+    /// <summary>
+    /// 无头自检：一键出售弹层里逐个点品质、卖一次再切档，
+    /// 防止品质按钮回调拿到循环结束后的越界档位把整个界面画空。
+    /// </summary>
+    private async void BeginShopBulkCheck()
+    {
+        if (_shopPanel is not { IsOpen: true })
+        {
+            GD.Print("[shopbulkcheck] 商店面板没打开");
+            GetTree().Quit(1);
+            return;
+        }
+
+        _bag.Add("dagger", 2);
+        _bag.Add("healing-potion-s", 3);
+        _shopPanel.DebugBulk();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        var problems = new List<string>();
+        foreach (var rating in new[] { 0, 2, 3, 1 })
+        {
+            if (!_shopPanel.DebugChooseBulkRating(rating))
+            {
+                problems.Add($"品质 {rating} 按钮点不到");
+                continue;
+            }
+
+            if (_shopPanel.DebugBulkRating != rating)
+                problems.Add($"点品质 {rating} 后选中档位是 {_shopPanel.DebugBulkRating}");
+            if (!_shopPanel.DebugBulkChoiceDrawn)
+                problems.Add($"点品质 {rating} 后品质页没有画出来");
+        }
+
+        // 再走一遍真实按钮路径：选普通档 → 确定 → 确认出售 → 切到珍稀档。
+        if (!_shopPanel.DebugChooseBulkRating(0)) problems.Add("出售前点不到普通档");
+        if (!_shopPanel.DebugOpenBulkConfirm()) problems.Add("品质页的确定按钮点不到");
+        if (!_shopPanel.DebugConfirmBulk()) problems.Add("确认框的确定按钮点不到");
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        if (!_shopPanel.DebugChooseBulkRating(3)) problems.Add("出售后切不到珍稀档");
+        if (_shopPanel.DebugBulkRating != 3)
+            problems.Add($"出售后切档停在 {_shopPanel.DebugBulkRating}，应为 3");
+        if (!_shopPanel.DebugBulkChoiceDrawn)
+            problems.Add("出售后切档品质页没画出来（界面空白）");
+
+        GD.Print($"[shopbulkcheck] 品质切换与出售后切档：{(problems.Count == 0 ? "通过" : "失败")}");
+        foreach (var problem in problems) GD.Print($"[shopbulkcheck] 问题：{problem}");
+        GetTree().Quit(problems.Count == 0 ? 0 : 1);
     }
 
     /// <summary>
