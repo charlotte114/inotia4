@@ -598,9 +598,15 @@ public partial class CraftingPanel : Control
         var tabs = Tabs(context);
         var stride = menus.RowHeight + menus.RowGap;
         var left = Math.Max(0f, (area.Width - menus.RowWidth) / 2f);
+        var centerX = area.X + area.Width / 2f;
 
-        Shadowed(PanelGfx.CenteredAt("选择合成菜单", area.X + area.Width / 2f, 25f, 320f, 20,
-            new Color(AreaColor.R, AreaColor.G, AreaColor.B, 0.82f), _content));
+        // 标题下面压一条细金线，中间嵌一枚小菱形，把标题和菜单收成一组。
+        Shadowed(PanelGfx.CenteredAt("选择合成菜单", centerX, 25f, 320f, 20,
+            new Color(AreaColor.R, AreaColor.G, AreaColor.B, 0.86f), _content));
+        var rule = new Color(0.95f, 0.82f, 0.58f, 0.24f);
+        PanelGfx.Fill(centerX - 122f, 45f, 112f, 1f, rule, _content);
+        PanelGfx.Fill(centerX + 10f, 45f, 112f, 1f, rule, _content);
+        Diamond(_content, centerX, 45.5f, 6f, new Color(0.97f, 0.82f, 0.54f, 0.72f));
 
         var scroll = new ScrollContainer
         {
@@ -614,10 +620,12 @@ public partial class CraftingPanel : Control
         scroll.AddThemeStyleboxOverride("panel", PanelGfx.EmptyStyle());
         _content.AddChild(scroll);
 
+        var blockHeight = Math.Max(1, tabs.Count) * stride;
+        var topOffset = Math.Max(0f, (area.Height - blockHeight) / 2f);
         var list = new Control
         {
-            CustomMinimumSize = new Vector2(area.Width, Math.Max(1, tabs.Count) * stride),
-            Size = new Vector2(area.Width, Math.Max(1, tabs.Count) * stride),
+            CustomMinimumSize = new Vector2(area.Width, area.Height),
+            Size = new Vector2(area.Width, area.Height),
             MouseFilter = MouseFilterEnum.Ignore,
         };
         scroll.AddChild(list);
@@ -625,37 +633,265 @@ public partial class CraftingPanel : Control
         for (var index = 0; index < tabs.Count; index += 1)
         {
             var (key, label) = tabs[index];
-            var top = index * stride;
+            var top = topOffset + index * stride;
             var selected = _page == key;
             var button = PanelGfx.Hit(left, top, menus.RowWidth, menus.RowHeight, () => Choose(key), list);
-
-            var plate = PanelGfx.Patch(context.Texture, CraftingMenuRow.Image, menus.RowWidth,
-                menus.RowHeight, button, CraftingMenuRow.Cap);
-
-            if (selected && plate is not null)
-            {
-                var addBlend = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
-                var lit = PanelGfx.Patch(context.Texture, CraftingMenuRow.Image, menus.RowWidth,
-                    menus.RowHeight, button, CraftingMenuRow.Cap, addBlend);
-                if (lit is not null) lit.Modulate = new Color(1f, 0.78f, 0.52f, 0.55f);
-            }
-            else
-            {
-                var addBlend = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
-                var hover = PanelGfx.Patch(context.Texture, CraftingMenuRow.Image, menus.RowWidth,
-                    menus.RowHeight, button, CraftingMenuRow.Cap, addBlend);
-                if (hover is not null)
-                {
-                    hover.Modulate = new Color(1f, 0.88f, 0.7f, 0.22f);
-                    hover.Visible = false;
-                    button.MouseEntered += () => hover.Visible = true;
-                    button.MouseExited += () => hover.Visible = false;
-                }
-            }
-
-            Shadowed(PanelGfx.CenteredAt(label, menus.RowWidth / 2f, menus.RowHeight / 2f,
-                menus.RowWidth - 24f, menus.TextSize, selected ? Gold : AreaColor, button));
+            var (ready, total) = MenuProgress(context, key);
+            DrawMenuCard(context, button, menus.RowWidth, menus.RowHeight, label, selected,
+                MenuIconPath(context, key), ready, total, menus.TextSize);
         }
+    }
+
+    /// <summary>这一行菜单现在有几条能直接做：材料够，需要目标的还得背包里有合适的装备。</summary>
+    private static (int Ready, int Total) MenuProgress(CraftingPanelContext context, string key)
+    {
+        if (context.Fusion is { } bench)
+        {
+            if (key == FusionCatalog.ChaosMenu)
+            {
+                var tiers = Tiers
+                    .Where(tier => context.Crafting.Catalog.Operations.ContainsKey(tier))
+                    .ToArray();
+                return (tiers.Count(tier => ChaosTierReady(context, tier)), tiers.Length);
+            }
+
+            var recipes = bench.Recipes(key);
+            return (recipes.Count(recipe => FusionRecipeReady(context, recipe)), recipes.Count);
+        }
+
+        if (context.Crafting.Catalog.Operations.ContainsKey(key))
+            return (ChaosTierReady(context, key) ? 1 : 0, 1);
+
+        return (0, 0);
+    }
+
+    private static bool FusionRecipeReady(CraftingPanelContext context, FusionRecipe recipe)
+    {
+        if (!recipe.Materials.All(material => context.Bag.Count(material.Item) >= material.Quantity))
+            return false;
+        if (!recipe.NeedsTarget) return true;
+        if (context.Fusion is not { } bench) return false;
+        return context.Bag.Entries.Any(entry =>
+            bench.TargetProblem(recipe, entry.Id) is null && Affords(context, entry.ItemId, recipe.CostPerLevel));
+    }
+
+    private static bool ChaosTierReady(CraftingPanelContext context, string tier)
+    {
+        if (!context.Crafting.Catalog.Operations.TryGetValue(tier, out var operation)) return false;
+        if (!operation.Materials.All(material => context.Bag.Count(material.Item) >= material.Quantity))
+            return false;
+        return context.Bag.Entries.Any(entry =>
+            context.Crafting.TargetProblem(tier, entry.Id) is null &&
+            Affords(context, entry.ItemId, operation.CostPerLevel));
+    }
+
+    /// <summary>改造一件装备要按它的等级收手工费，和确认时的算法一致；金币不够就不算「可做」。</summary>
+    private static bool Affords(CraftingPanelContext context, string itemId, int costPerLevel) =>
+        context.Session.Money >= context.Items.Get(itemId).Level * costPerLevel;
+
+    /// <summary>菜单行的代表图标：有产物用第一条配方的产物，改造类用配方最后一种材料。</summary>
+    private static string? MenuIconPath(CraftingPanelContext context, string key)
+    {
+        string? material = null;
+
+        if (context.Fusion is { } bench)
+        {
+            if (bench.Recipes(key).FirstOrDefault() is { } recipe)
+            {
+                if (recipe.Product is { } product)
+                    return context.Items.Items.GetValueOrDefault(product)?.Icon;
+                material = recipe.Materials.LastOrDefault()?.Item;
+            }
+        }
+
+        if (material is null && context.Crafting.Catalog.Operations.TryGetValue(key, out var operation))
+            material = operation.Materials.LastOrDefault()?.Item;
+
+        return material is null ? null : context.Items.Items.GetValueOrDefault(material)?.Icon;
+    }
+
+    /// <summary>
+    /// 一张分类卡片：深色圆角底、淡金细边；左边徽章托着类别图标，中间左对齐名称，
+    /// 右边写「可做 x / y」和一枚小箭头。选中项更暖、更亮，左边多一条金条；悬停只轻提一层。
+    /// </summary>
+    private void DrawMenuCard(CraftingPanelContext context, Control row, float width, float height,
+        string label, bool selected, string? iconPath, int ready, int total, int textSize)
+    {
+        const float inset = 3f;
+        const float iconBox = 46f;
+        const float iconArt = 36f;
+        var cardWidth = width - inset * 2f;
+        var cardHeight = height - inset * 2f;
+
+        var card = new Panel
+        {
+            Name = "Card",
+            Position = new Vector2(inset, inset),
+            Size = new Vector2(cardWidth, cardHeight),
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        card.AddThemeStyleboxOverride("panel", MenuCardStyle(selected, hovered: false));
+        row.AddChild(card);
+
+        Panel? hover = null;
+        if (!selected)
+        {
+            hover = new Panel
+            {
+                Name = "CardHover",
+                Position = new Vector2(inset, inset),
+                Size = new Vector2(cardWidth, cardHeight),
+                MouseFilter = MouseFilterEnum.Ignore,
+                Visible = false,
+            };
+            hover.AddThemeStyleboxOverride("panel", MenuCardStyle(false, hovered: true));
+            row.AddChild(hover);
+        }
+
+        if (selected)
+            PanelGfx.Fill(inset + 8f, inset + 11f, 3f, cardHeight - 22f,
+                new Color(0.97f, 0.82f, 0.54f, 0.95f), row);
+
+        var iconX = inset + 14f;
+        var iconY = inset + (cardHeight - iconBox) / 2f;
+        var medallion = new Panel
+        {
+            Name = "IconPlate",
+            Position = new Vector2(iconX, iconY),
+            Size = new Vector2(iconBox, iconBox),
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        medallion.AddThemeStyleboxOverride("panel", MenuIconStyle(selected));
+        row.AddChild(medallion);
+
+        if (iconPath is not null)
+        {
+            var art = PanelGfx.Image(context.Texture, iconPath, iconX + (iconBox - iconArt) / 2f,
+                iconY + (iconBox - iconArt) / 2f, iconArt, iconArt, row);
+            if (art is not null && !selected) art.Modulate = new Color(1f, 1f, 1f, 0.88f);
+        }
+        else
+        {
+            Diamond(row, iconX + iconBox / 2f, iconY + iconBox / 2f, 10f,
+                selected ? new Color(0.97f, 0.82f, 0.54f, 0.85f) : new Color(0.91f, 0.83f, 0.66f, 0.5f));
+        }
+
+        var textX = iconX + iconBox + 14f;
+        var textColor = selected ? Gold : new Color(AreaColor.R, AreaColor.G, AreaColor.B, 0.92f);
+        var text = PanelGfx.Text(label, textX, (height - textSize - 8f) / 2f, textSize, textColor, row);
+        text.Size = new Vector2(width - 190f - textX, textSize + 8f);
+        text.VerticalAlignment = VerticalAlignment.Center;
+        text.ClipText = true;
+        Shadowed(text);
+
+        var progressText = total > 0 ? $"可做 {ready} / {total}" : "—";
+        var progressColor = selected
+            ? new Color(0.97f, 0.85f, 0.62f, 0.92f)
+            : ready > 0 ? new Color(0.92f, 0.83f, 0.65f, 0.72f) : new Color(0.86f, 0.78f, 0.62f, 0.40f);
+        var progress = PanelGfx.Text(progressText, width - 45f - 110f, (height - 20f) / 2f, 14,
+            progressColor, row);
+        progress.Size = new Vector2(110f, 20f);
+        progress.HorizontalAlignment = HorizontalAlignment.Right;
+        progress.VerticalAlignment = VerticalAlignment.Center;
+        Shadowed(progress);
+
+        Chevron(row, width - 26f, height / 2f,
+            selected ? new Color(0.97f, 0.82f, 0.54f, 0.9f) : new Color(0.91f, 0.83f, 0.66f, 0.32f));
+
+        if (hover is not null)
+        {
+            var idleText = textColor;
+            var idleProgress = progressColor;
+            var hotText = new Color(0.98f, 0.92f, 0.79f, 1f);
+            var hotProgress = new Color(0.96f, 0.88f, 0.72f, 0.9f);
+            row.MouseEntered += () =>
+            {
+                hover.Visible = true;
+                text.AddThemeColorOverride("font_color", hotText);
+                progress.AddThemeColorOverride("font_color", hotProgress);
+            };
+            row.MouseExited += () =>
+            {
+                hover.Visible = false;
+                text.AddThemeColorOverride("font_color", idleText);
+                progress.AddThemeColorOverride("font_color", idleProgress);
+            };
+        }
+    }
+
+    private static StyleBoxFlat MenuCardStyle(bool selected, bool hovered)
+    {
+        var style = new StyleBoxFlat
+        {
+            BgColor = selected
+                ? new Color(0.22f, 0.165f, 0.105f, 0.97f)
+                : hovered ? new Color(0.155f, 0.122f, 0.09f, 0.96f)
+                : new Color(0.105f, 0.085f, 0.066f, 0.94f),
+            BorderColor = selected
+                ? new Color(0.97f, 0.82f, 0.54f, 0.82f)
+                : hovered ? new Color(0.95f, 0.85f, 0.66f, 0.42f)
+                : new Color(0.95f, 0.85f, 0.66f, 0.20f),
+            AntiAliasing = true,
+            ShadowColor = selected
+                ? new Color(0.95f, 0.75f, 0.40f, 0.16f)
+                : new Color(0f, 0f, 0f, 0.35f),
+            ShadowSize = selected ? 5 : 2,
+            ShadowOffset = selected ? Vector2.Zero : new Vector2(0f, 1f),
+        };
+        style.SetBorderWidthAll(1);
+        style.SetCornerRadiusAll(14);
+        return style;
+    }
+
+    private static StyleBoxFlat MenuIconStyle(bool selected)
+    {
+        var style = new StyleBoxFlat
+        {
+            BgColor = selected ? new Color(0.32f, 0.24f, 0.145f, 1f) : new Color(0.20f, 0.155f, 0.11f, 0.98f),
+            BorderColor = selected ? new Color(0.97f, 0.82f, 0.54f, 0.72f) : new Color(0.95f, 0.85f, 0.66f, 0.24f),
+            AntiAliasing = true,
+        };
+        style.SetBorderWidthAll(1);
+        style.SetCornerRadiusAll(10);
+        return style;
+    }
+
+    private static ColorRect Diamond(Control parent, float cx, float cy, float size, Color color)
+    {
+        var rect = new ColorRect
+        {
+            Position = new Vector2(cx - size / 2f, cy - size / 2f),
+            Size = new Vector2(size, size),
+            PivotOffset = new Vector2(size / 2f, size / 2f),
+            Rotation = MathF.PI / 4f,
+            Color = color,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        parent.AddChild(rect);
+        return rect;
+    }
+
+    private static void Chevron(Control parent, float cx, float cy, Color color)
+    {
+        const float width = 2f;
+        const float height = 10f;
+
+        void Stroke(float offsetY, float angle)
+        {
+            var bar = new ColorRect
+            {
+                Position = new Vector2(cx - width / 2f, cy + offsetY - height / 2f),
+                Size = new Vector2(width, height),
+                PivotOffset = new Vector2(width / 2f, height / 2f),
+                Rotation = angle,
+                Color = color,
+                MouseFilter = MouseFilterEnum.Ignore,
+            };
+            parent.AddChild(bar);
+        }
+
+        Stroke(-3f, -MathF.PI / 4f);
+        Stroke(3f, MathF.PI / 4f);
     }
 
     private List<(string Key, string Label)> Tabs(CraftingPanelContext context)
