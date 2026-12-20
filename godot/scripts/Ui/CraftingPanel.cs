@@ -1055,15 +1055,14 @@ public partial class CraftingPanel : Control
     }
 
     /// <summary>
-    /// 左栏右上角的小返回键：和分类卡片同一套圆角深底、淡金细边，中间只画一枚左向箭头，
+    /// 左栏左上角的小返回键：和分类卡片同一套圆角深底、淡金细边，中间只画一枚左向箭头，
     /// 不带文字。悬停整块提亮，按下换成选中态并让箭头下沉 1 像素。
     /// </summary>
     private void DrawBackButton()
     {
         var frame = CraftingLayouts.LeftFrame;
-        const float size = 36f, y = 6f, rightInset = 20f, inset = 2f;
-        var button = PanelGfx.Hit(frame.X + frame.Width - rightInset - size, y, size, size,
-            OpenMenu, _content);
+        const float size = 36f, y = 6f, leftInset = 20f, inset = 2f;
+        var button = PanelGfx.Hit(frame.X + leftInset, y, size, size, OpenMenu, _content);
 
         var card = new Panel
         {
