@@ -871,7 +871,7 @@ public partial class CraftingPanel : Control
         return rect;
     }
 
-    private static void Chevron(Control parent, float cx, float cy, Color color)
+    private static void Chevron(Control parent, float cx, float cy, Color color, bool pointsLeft = false)
     {
         const float width = 2f;
         const float height = 10f;
@@ -890,8 +890,10 @@ public partial class CraftingPanel : Control
             parent.AddChild(bar);
         }
 
-        Stroke(-3f, -MathF.PI / 4f);
-        Stroke(3f, MathF.PI / 4f);
+        // 朝右时上下两笔在右侧合拢；朝左把角度镜像，合拢点换到左侧。
+        var lean = pointsLeft ? 1f : -1f;
+        Stroke(-3f, lean * MathF.PI / 4f);
+        Stroke(3f, -lean * MathF.PI / 4f);
     }
 
     private List<(string Key, string Label)> Tabs(CraftingPanelContext context)
@@ -918,7 +920,7 @@ public partial class CraftingPanel : Control
 
     private void DrawLeftColumn(CraftingPanelContext context)
     {
-        DrawBackButton(context);
+        DrawBackButton();
 
         var frame = CraftingLayouts.LeftFrame;
         var page = PageLabel(context);
@@ -1053,14 +1055,100 @@ public partial class CraftingPanel : Control
         }
     }
 
-    private void DrawBackButton(CraftingPanelContext context)
+    /// <summary>
+    /// 左栏右上角的返回键：和分类卡片同一套圆角深底、淡金细边，左侧一枚小徽章托着左向箭头，
+    /// 右侧写「返回」。悬停整块提亮，按下换成选中态并让内容下沉 1 像素，不铺通用按钮皮。
+    /// </summary>
+    private void DrawBackButton()
     {
         var frame = CraftingLayouts.LeftFrame;
-        const float width = 116f, height = 36f, y = 6f, rightInset = 20f;
+        const float width = 100f, height = 36f, y = 6f, rightInset = 20f, inset = 2f;
         var button = PanelGfx.Hit(frame.X + frame.Width - rightInset - width, y, width, height,
             OpenMenu, _content);
-        PanelGfx.ButtonSkin(context.Texture, width, height, button);
-        Shadowed(PanelGfx.CenteredAt("返回", width / 2f, height / 2f, width - 12f, 20, Gold, button));
+
+        var card = new Panel
+        {
+            Name = "Card",
+            Position = new Vector2(inset, inset),
+            Size = new Vector2(width - inset * 2f, height - inset * 2f),
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        button.AddChild(card);
+
+        var group = new Control
+        {
+            Name = "Content",
+            Size = new Vector2(width, height),
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        button.AddChild(group);
+
+        const float plateSize = 24f;
+        const float gap = 6f;
+        const float textWidth = 36f;
+        var plateX = (width - (plateSize + gap + textWidth)) / 2f;
+        var plateY = (height - plateSize) / 2f;
+
+        var plate = new Panel
+        {
+            Name = "IconPlate",
+            Position = new Vector2(plateX, plateY),
+            Size = new Vector2(plateSize, plateSize),
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        group.AddChild(plate);
+
+        var arrow = new Control
+        {
+            Name = "Arrow",
+            Position = new Vector2(plateX, plateY),
+            Size = new Vector2(plateSize, plateSize),
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        group.AddChild(arrow);
+        Chevron(arrow, plateSize / 2f, plateSize / 2f, White, pointsLeft: true);
+
+        var idleText = new Color(AreaColor.R, AreaColor.G, AreaColor.B, 0.92f);
+        var idleArrow = new Color(0.95f, 0.85f, 0.66f, 0.68f);
+        var hotText = new Color(0.98f, 0.92f, 0.79f, 1f);
+        var hotArrow = new Color(0.97f, 0.82f, 0.54f, 0.95f);
+
+        var text = PanelGfx.Text("返回", plateX + plateSize + gap, (height - 24f) / 2f, 18,
+            idleText, group);
+        text.Size = new Vector2(textWidth, 24f);
+        text.VerticalAlignment = VerticalAlignment.Center;
+        Shadowed(text);
+
+        var idleCard = MenuCardStyle(selected: false, hovered: false, radius: 11);
+        var hoverCard = MenuCardStyle(selected: false, hovered: true, radius: 11);
+        var pressCard = MenuCardStyle(selected: true, hovered: false, radius: 11);
+        var idlePlate = MenuIconStyle(selected: false, radius: 8);
+        var hotPlate = MenuIconStyle(selected: true, radius: 8);
+
+        var inside = false;
+
+        void Show(bool hovered, bool pressed)
+        {
+            card.AddThemeStyleboxOverride("panel", pressed ? pressCard : hovered ? hoverCard : idleCard);
+            plate.AddThemeStyleboxOverride("panel", hovered || pressed ? hotPlate : idlePlate);
+            arrow.Modulate = pressed ? Gold : hovered ? hotArrow : idleArrow;
+            text.AddThemeColorOverride("font_color", pressed ? Gold : hovered ? hotText : idleText);
+            group.Position = pressed ? new Vector2(0f, 1f) : Vector2.Zero;
+        }
+
+        Show(hovered: false, pressed: false);
+        button.MouseEntered += () =>
+        {
+            inside = true;
+            Show(hovered: true, pressed: false);
+        };
+        button.MouseExited += () =>
+        {
+            inside = false;
+            Show(hovered: false, pressed: false);
+        };
+        button.ButtonDown += () => Show(hovered: inside, pressed: true);
+        button.ButtonUp += () => Show(hovered: inside, pressed: false);
         button.TooltipText = "回到合成菜单";
     }
 
