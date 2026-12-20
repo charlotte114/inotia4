@@ -63,6 +63,9 @@ public partial class ShopPanel : Control
     /// <summary>一键出售完成后的反馈行，品质页顶部显示一次，再点任意按钮就清掉。</summary>
     private string? _bulkNote;
 
+    /// <summary>反馈行是失败提示时用警示色显示，成功提示仍用金色。</summary>
+    private bool _bulkNoteIsError;
+
     private enum BulkStep
     {
         Off,
@@ -144,7 +147,7 @@ public partial class ShopPanel : Control
         Visible = false;
         _trade?.Cancel();
         _bulk = BulkStep.Off;
-        _bulkNote = null;
+        ClearBulkNote();
     }
 
     public void Escape()
@@ -152,7 +155,7 @@ public partial class ShopPanel : Control
         if (_bulk != BulkStep.Off)
         {
             _bulk = BulkStep.Off;
-            _bulkNote = null;
+            ClearBulkNote();
             Render();
             return;
         }
@@ -419,9 +422,16 @@ public partial class ShopPanel : Control
     private void OpenBulk()
     {
         _trade?.Cancel();
-        _bulkNote = null;
+        ClearBulkNote();
         _bulk = BulkStep.Choose;
         Render();
+    }
+
+    /// <summary>清掉上次的反馈行与它的成功／失败标记。</summary>
+    private void ClearBulkNote()
+    {
+        _bulkNote = null;
+        _bulkNoteIsError = false;
     }
 
     private void DrawBulk(ShopPanelContext context)
@@ -452,7 +462,7 @@ public partial class ShopPanel : Control
             var choice = PanelGfx.Hit(x, row, step, 42f, () =>
             {
                 _bulkRating = rating;
-                _bulkNote = null;
+                ClearBulkNote();
                 Render();
             }, modal);
             PanelGfx.ButtonSkin(context.Texture, step, 42f, choice);
@@ -464,13 +474,15 @@ public partial class ShopPanel : Control
 
         PanelGfx.CenteredAt($"出售 {names[_bulkRating]} 及以下的装备", inner.X + inner.Width / 2f,
             row + 60f, inner.Width, 20, White, modal);
-        PanelGfx.CenteredAt("品质更高的装备、锁定的物品与穿在身上的都不出售",
-            inner.X + inner.Width / 2f, row + 84f, inner.Width, 20, Notice, modal);
+        var hint = _bulkEquippedOnly
+            ? "品质更高的装备、锁定的物品与穿在身上的都不出售"
+            : "消耗品与材料不看品质，会一并出售；锁定的不卖";
+        PanelGfx.CenteredAt(hint, inner.X + inner.Width / 2f, row + 84f, inner.Width, 20, Notice, modal);
 
         var toggle = PanelGfx.Hit(inner.X, row + 106f, inner.Width, 30f, () =>
         {
             _bulkEquippedOnly = !_bulkEquippedOnly;
-            _bulkNote = null;
+            ClearBulkNote();
             Render();
         }, modal);
         PanelGfx.CenteredAt($"{(_bulkEquippedOnly ? "☑" : "☐")} 仅装备（勾上不卖消耗品与材料）",
@@ -487,7 +499,7 @@ public partial class ShopPanel : Control
 
         if (_bulkNote is { } note)
             PanelGfx.CenteredAt(note, inner.X + inner.Width / 2f, row + 208f, inner.Width, 20,
-                Gold, modal);
+                _bulkNoteIsError ? Notice : Gold, modal);
 
         var confirm = PanelGfx.Hit(box.Button.Left, box.Button.Y, box.Button.Width, box.Button.Height, () =>
         {
@@ -499,7 +511,7 @@ public partial class ShopPanel : Control
         var cancel = PanelGfx.Hit(box.Button.Right, box.Button.Y, box.Button.Width, box.Button.Height, () =>
         {
             _bulk = BulkStep.Off;
-            _bulkNote = null;
+            ClearBulkNote();
             Render();
         }, modal);
         TextButton(context, cancel, "取消", box.Button.Width, box.Button.Height);
@@ -509,12 +521,12 @@ public partial class ShopPanel : Control
     {
         var quote = QuoteBulk(context);
         var names = new[] { "普通", "优良", "高级", "珍稀" };
-        var scope = _bulkEquippedOnly ? "装备" : "物品";
         var lines = new List<string?>
         {
-            $"确定一键出售 {names[_bulkRating]}及以下品质的{scope}（共 {quote.Count} 件）？",
+            $"一键出售 {quote.Count} 件{names[_bulkRating]}及以下装备？",
+            _bulkEquippedOnly ? null : "消耗品与材料不看品质，会一并出售",
             quote.Locked > 0 ? $"{quote.Locked} 件同类物品已锁定，将保留在背包" : null,
-            quote.LockedContainsUnsellable ? "锁定的物品里有任务物品" : null,
+            quote.LockedContainsUnsellable ? "锁定的物品里有不可出售的物品" : null,
         };
 
         DrawBox(context, lines, () =>
@@ -527,6 +539,8 @@ public partial class ShopPanel : Control
             catch (Exception error)
             {
                 _bulk = BulkStep.Choose;
+                _bulkNote = $"出售失败：{error.Message}";
+                _bulkNoteIsError = true;
                 Render();
                 GD.PushWarning($"一键出售失败：{error.Message}");
                 return;
@@ -534,10 +548,15 @@ public partial class ShopPanel : Control
 
             var value = MoneyDisplay.SplitMoney((int)Math.Min(earned, int.MaxValue));
             _bulkNote = $"已出售 {quote.Count} 件，获得 {value.Gold} 金{value.Silver} 银{value.Copper} 铜";
+            _bulkNoteIsError = false;
             _bulk = BulkStep.Choose;
             context.Changed?.Invoke();
             Render();
-        }, total: (int)Math.Min(quote.Total, int.MaxValue));
+        }, total: (int)Math.Min(quote.Total, int.MaxValue), onCancel: () =>
+        {
+            _bulk = BulkStep.Choose;
+            ClearBulkNote();
+        });
     }
 
     private Storefront.BulkSale QuoteBulk(ShopPanelContext context) =>
@@ -719,7 +738,7 @@ public partial class ShopPanel : Control
     }
 
     private void DrawBox(ShopPanelContext context, IEnumerable<string?> lines, Action confirm,
-        int total = 0, bool disabled = false, bool cancel = true)
+        int total = 0, bool disabled = false, bool cancel = true, Action? onCancel = null)
     {
         var shown = lines.Where(line => !string.IsNullOrEmpty(line)).Select(line => line!).ToList();
         var box = TradeLayouts.Message(shown.Count, total > 0);
@@ -754,7 +773,8 @@ public partial class ShopPanel : Control
         {
             var no = PanelGfx.Hit(box.Button.Right, box.Button.Y, box.Button.Width, box.Button.Height, () =>
             {
-                _trade?.Cancel();
+                if (onCancel is not null) onCancel();
+                else _trade?.Cancel();
                 Render();
             }, modal);
             TextButton(context, no, "取消", box.Button.Width, box.Button.Height);
