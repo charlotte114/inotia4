@@ -2750,6 +2750,68 @@ run.Case("一键出售：品质分档、仅装备开关与高品保留", () =>
     run.Equal("珍稀", ItemRating.LabelOf(3), "珍稀的名字");
     run.Equal(3, ItemRating.OfRarity(4), "稀有度 4 按珍稀计");
 });
+run.Case("一键出售：清单即账单、上限拦截与空原因文案", () =>
+{
+    var root = FindContentRoot();
+    if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+    var (catalog, items, stats) = ReadShops(root);
+    Bag NewBag() => new(() => { }, items, "dark-knight", rules: new EquipmentBagRules(stats, items, "dark-knight"));
+
+    // 一件珍稀匕首 + 一瓶药水：品质筛选只管装备，药水在最低档也照卖。
+    var bag = NewBag();
+    var session = new Session { StartMap = "shadow-camp", Bag = bag, Journal = new QuestJournal() };
+    var shop = new Storefront(catalog, items, stats, session, "merchandise-dealer-b09d9585", "shadow-camp");
+
+    var rareGrade = stats.Grades.First(grade => grade.Rarity >= ItemRating.MaxRating);
+    bag.ReceiveDrop(bag.PrepareDrop("dagger", new DropRoll(true,
+        new EquipmentGradeSeed(rareGrade.Index, rareGrade.Name, 0, 0, 0, 0))));
+    bag.Add("healing-potion-s");
+
+    var rare = bag.Entries.First(entry => entry.ItemId == "dagger");
+    run.Equal(ItemRating.MaxRating, ItemRating.Of(items.Items["dagger"], rare.ItemId, rare, stats), "匕首按珍稀档算");
+
+    var low = shop.QuoteBulkSale(0);
+    run.Equal(1, low.Count, "普通档下只卖药水，珍稀匕首保留");
+    var potionPrice = (long)shop.SellPrice(bag.Entries.First(entry => entry.ItemId == "healing-potion-s"));
+    run.Equal(potionPrice, low.Total, "账单金额只含药水");
+
+    var before = session.Money;
+    var sold = shop.SellBulk(0);
+    run.Equal(low.Total, sold, "实际卖得的钱与账单一致");
+    run.Equal(before + low.Total, session.Money, "金币按账单入账");
+    run.True(bag.Entries.Any(entry => entry.ItemId == "dagger"), "超档匕首没被卖");
+    run.True(!bag.Entries.Any(entry => entry.ItemId == "healing-potion-s"), "药水已卖光");
+
+    // 勾仅装备且只剩锁住的装备：空原因要说「锁定」，不能说「没有装备」。
+    bag.SetLocked(rare.Id, true);
+    var lockedGear = shop.QuoteBulkSale(3, equippedOnly: true);
+    run.Equal(0, lockedGear.Count, "锁住的匕首不进账单");
+    run.Equal("锁定的物品先解锁才能出售", lockedGear.EmptyReason, "锁住装备时的空原因");
+
+    // 任务物品被锁时，只在它会进入本次筛选范围时提醒。
+    var questId = items.Items.First(pair => pair.Value.Category == "quest").Key;
+    bag.Add(questId);
+    var quest = bag.Entries.First(entry => entry.ItemId == questId);
+    bag.SetLocked(quest.Id, true);
+    run.False(shop.QuoteBulkSale(3, equippedOnly: true).LockedContainsUnsellable, "仅装备时不提任务物品");
+    run.True(shop.QuoteBulkSale(3).LockedContainsUnsellable, "全选时提醒锁定的任务物品");
+
+    // 钱包已经快到上限：整批拒绝，金币和背包都不动。
+    var bag2 = NewBag();
+    var session2 = new Session { StartMap = "shadow-camp", Bag = bag2, Journal = new QuestJournal() };
+    bag2.Add("healing-potion-s", 2);
+    var shop2 = new Storefront(catalog, items, stats, session2, "merchandise-dealer-b09d9585", "shadow-camp");
+    var price = shop2.QuoteBulkSale(0).Total;
+    session2.GainMoney((int)(int.MaxValue - price + 1));
+    var capped = false;
+    try { shop2.SellBulk(0); }
+    catch (InvalidOperationException error) when (error.Message.Contains("此物品无法出售")) { capped = true; }
+    run.True(capped, "超过钱包上限整批拒绝");
+    run.Equal(2, bag2.Count("healing-potion-s"), "拒绝后背包原封不动");
+    run.Equal((long)int.MaxValue - price + 1, session2.Money, "拒绝后金币原封不动");
+});
+
 
 run.Case("背包锁定：丢弃拦截、存档往返与整理不受影响", () =>
 {

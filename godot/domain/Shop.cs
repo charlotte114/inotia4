@@ -440,52 +440,56 @@ public sealed class Storefront
     public BulkSale QuoteBulkSale(int maxRating, bool equippedOnly = false)
     {
         var bag = RequireBag();
-        var (count, total, locked, lockedUnsellable, reason) = ScanBulkSale(bag, maxRating, equippedOnly);
+        var scan = ScanBulkSale(bag, maxRating, equippedOnly);
         return new BulkSale
         {
             MaxRating = maxRating,
             EquippedOnly = equippedOnly,
-            Count = count,
-            Total = total,
-            Locked = locked,
-            LockedContainsUnsellable = lockedUnsellable,
-            EmptyReason = reason,
+            Count = scan.Count,
+            Total = scan.Total,
+            Locked = scan.Locked,
+            LockedContainsUnsellable = scan.LockedUnsellable,
+            EmptyReason = scan.Reason,
         };
     }
 
-    /// <summary>按一键出售的口径整批卖掉，返回金币总数。数目为 0 直接抛错，界面不会走到这。</summary>
+    /// <summary>
+    /// 按一键出售的口径整批卖掉，返回金币总数。数目为 0 直接抛错，界面不会走到这。
+    /// 估价时已经算出要卖的清单，执行时照着清单扣物品、加金币，账单与结果不会各算各的。
+    /// 钱包装不下整批金币时和单件出售一样整批拒绝，不留半完成状态。
+    /// </summary>
     public long SellBulk(int maxRating, bool equippedOnly = false)
     {
         var bag = RequireBag();
-        var (count, total, _, _, reason) = ScanBulkSale(bag, maxRating, equippedOnly);
-        if (count == 0 || total < 1) throw new InvalidOperationException(reason ?? "没有可以出售的物品");
-        if (total > int.MaxValue) throw new InvalidOperationException("此物品无法出售");
+        var scan = ScanBulkSale(bag, maxRating, equippedOnly);
+        if (scan.Count == 0 || scan.Total < 1) throw new InvalidOperationException(scan.Reason ?? "没有可以出售的物品");
+        if (_session.Money + scan.Total > int.MaxValue) throw new InvalidOperationException("此物品无法出售");
 
-        var earned = 0;
-        foreach (var entry in bag.Entries)
+        return _session.Transaction(() =>
         {
-            var definition = _items.Items.GetValueOrDefault(entry.ItemId);
-            if (!SellableDefinition(definition)) continue;
-            if (entry.Locked) continue;
-            if (equippedOnly && definition?.Equipment is null) continue;
-            if (definition?.Equipment is not null &&
-                Ui.ItemRating.Of(definition, entry.ItemId, entry, _stats) > maxRating) continue;
+            long earned = 0;
+            foreach (var line in scan.Lines)
+            {
+                bag.Take(line.EntryId, line.Quantity, false);
+                earned += line.Income;
+                _session.GainMoney((int)line.Income);
+            }
 
-            bag.Take(entry.Id, entry.Quantity, false);
-            var income = (long)SellPrice(entry) * entry.Quantity;
-            earned += (int)Math.Min(income, (long)int.MaxValue - earned);
-            _session.GainMoney((int)income);
-        }
-
-        return earned;
+            return earned;
+        });
     }
 
-    private (int Count, long Total, int Locked, bool LockedUnsellable, string? Reason) ScanBulkSale(
-        Bag bag, int maxRating, bool equippedOnly)
+    private sealed record BulkSaleLine(string EntryId, int Quantity, long Income);
+
+    private sealed record BulkSaleScan(
+        List<BulkSaleLine> Lines, int Count, long Total, int Locked, bool LockedUnsellable, string? Reason);
+
+    private BulkSaleScan ScanBulkSale(Bag bag, int maxRating, bool equippedOnly)
     {
         if (maxRating is < 0 or > Ui.ItemRating.MaxRating)
             throw new InvalidOperationException("出售品质无效");
 
+        var lines = new List<BulkSaleLine>();
         var count = 0;
         long total = 0;
         var locked = 0;
@@ -504,25 +508,27 @@ public sealed class Storefront
 
             if (entry.Locked)
             {
-                if (!sellable) lockedUnsellable = true;
+                // 只有本来在本次筛选范围内的锁定物品才提醒不可售品，避免勾了「仅装备」还提任务品。
+                if (!sellable && !outOfScope && !overQuality) lockedUnsellable = true;
                 else if (qualifies) locked += entry.Quantity;
                 continue;
             }
 
             if (!qualifies) continue;
 
+            var income = (long)SellPrice(entry) * entry.Quantity;
+            lines.Add(new BulkSaleLine(entry.Id, entry.Quantity, income));
             count += entry.Quantity;
-            total += (long)SellPrice(entry) * entry.Quantity;
-            if (total > int.MaxValue) total = int.MaxValue;
+            total += income;
         }
 
         string? reason = null;
         if (count == 0)
-            reason = equippedOnly ? "背包里没有可出售的装备"
-                : anySellableAtAll ? "锁定的物品先解锁才能出售"
+            reason = anySellableAtAll ? "锁定的物品先解锁才能出售"
+                : equippedOnly ? "背包里没有可出售的装备"
                 : "背包里没有可出售的物品";
 
-        return (count, total, locked, lockedUnsellable, reason);
+        return new BulkSaleScan(lines, count, total, locked, lockedUnsellable, reason);
     }
 
     private static bool SellableDefinition(ItemDefinition? definition) =>
