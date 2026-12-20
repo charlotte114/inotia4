@@ -819,7 +819,7 @@ public partial class CraftingPanel : Control
         }
     }
 
-    private static StyleBoxFlat MenuCardStyle(bool selected, bool hovered)
+    private static StyleBoxFlat MenuCardStyle(bool selected, bool hovered, int radius = 14)
     {
         var style = new StyleBoxFlat
         {
@@ -839,11 +839,11 @@ public partial class CraftingPanel : Control
             ShadowOffset = selected ? Vector2.Zero : new Vector2(0f, 1f),
         };
         style.SetBorderWidthAll(1);
-        style.SetCornerRadiusAll(14);
+        style.SetCornerRadiusAll(radius);
         return style;
     }
 
-    private static StyleBoxFlat MenuIconStyle(bool selected)
+    private static StyleBoxFlat MenuIconStyle(bool selected, int radius = 10)
     {
         var style = new StyleBoxFlat
         {
@@ -852,7 +852,7 @@ public partial class CraftingPanel : Control
             AntiAliasing = true,
         };
         style.SetBorderWidthAll(1);
-        style.SetCornerRadiusAll(10);
+        style.SetCornerRadiusAll(radius);
         return style;
     }
 
@@ -1009,15 +1009,16 @@ public partial class CraftingPanel : Control
     {
         var layout = CraftingLayouts.Recipes;
         var area = layout.Area;
-        var bag = context.Bag;
 
         var tiers = Tiers
             .Where(tier => context.Crafting.Catalog.Operations.ContainsKey(tier))
             .Select(tier => (Key: tier, context.Crafting.Catalog.Operations[tier]))
             .ToArray();
 
-        Backdrop(context, area.X - 8f, area.Y - 8f, area.Width + 16f, area.Height + 12f,
-            new Color(0f, 0f, 0f, 0.22f));
+        // 条数少时在列表区里竖向居中，和菜单列表一样不贴着顶边。
+        var blockHeight = tiers.Length * layout.RowHeight;
+        var topOffset = Math.Max(0f, (area.Height - blockHeight) / 2f);
+        var listHeight = Math.Max(area.Height, blockHeight);
 
         var scroll = new ScrollContainer
         {
@@ -1032,8 +1033,8 @@ public partial class CraftingPanel : Control
 
         var list = new Control
         {
-            CustomMinimumSize = new Vector2(area.Width, tiers.Length * layout.RowHeight),
-            Size = new Vector2(area.Width, tiers.Length * layout.RowHeight),
+            CustomMinimumSize = new Vector2(area.Width, listHeight),
+            Size = new Vector2(area.Width, listHeight),
             MouseFilter = MouseFilterEnum.Ignore,
         };
         scroll.AddChild(list);
@@ -1041,10 +1042,12 @@ public partial class CraftingPanel : Control
         for (var index = 0; index < tiers.Length; index += 1)
         {
             var (tier, operation) = tiers[index];
-            var y = index * layout.RowHeight;
-            var ready = operation.Materials.All(material => bag.Count(material.Item) >= material.Quantity);
-            DrawListRow(list, y, area.Width, layout.RowHeight, layout.TextSize, operation.Name, ready,
-                _tab == tier, () => PickTier(tier));
+            var y = topOffset + index * layout.RowHeight;
+            // 两档的材料末尾都是混沌鳞片，取第一种材料当图标才分得清是哪一档。
+            var iconItem = operation.Materials.FirstOrDefault()?.Item;
+            DrawListRow(context, list, y, area.Width, layout.RowHeight, layout.TextSize, operation.Name,
+                iconItem is null ? null : context.Items.Items.GetValueOrDefault(iconItem)?.Icon,
+                ChaosTierReady(context, tier), _tab == tier, () => PickTier(tier));
         }
     }
 
@@ -1159,7 +1162,6 @@ public partial class CraftingPanel : Control
     {
         var layout = CraftingLayouts.Recipes;
         var recipes = _context?.Fusion is { } bench ? bench.Recipes(_tab) : [];
-        var bag = context.Bag;
         var area = layout.Area;
 
         if (recipes.Count == 0)
@@ -1171,8 +1173,10 @@ public partial class CraftingPanel : Control
             return;
         }
 
-        Backdrop(context, area.X - 8f, area.Y - 8f, area.Width + 16f, area.Height + 12f,
-            new Color(0f, 0f, 0f, 0.22f));
+        // 条数少时在列表区里竖向居中，和菜单列表一样不贴着顶边。
+        var blockHeight = recipes.Count * layout.RowHeight;
+        var topOffset = Math.Max(0f, (area.Height - blockHeight) / 2f);
+        var listHeight = Math.Max(area.Height, blockHeight);
 
         var scroll = new ScrollContainer
         {
@@ -1187,8 +1191,8 @@ public partial class CraftingPanel : Control
 
         var list = new Control
         {
-            CustomMinimumSize = new Vector2(area.Width, recipes.Count * layout.RowHeight),
-            Size = new Vector2(area.Width, recipes.Count * layout.RowHeight),
+            CustomMinimumSize = new Vector2(area.Width, listHeight),
+            Size = new Vector2(area.Width, listHeight),
             MouseFilter = MouseFilterEnum.Ignore,
         };
         scroll.AddChild(list);
@@ -1196,54 +1200,123 @@ public partial class CraftingPanel : Control
         for (var index = 0; index < recipes.Count; index += 1)
         {
             var recipe = recipes[index];
-            var y = index * layout.RowHeight;
-            var ready = recipe.Materials.All(material => bag.Count(material.Item) >= material.Quantity);
-            DrawListRow(list, y, area.Width, layout.RowHeight, layout.TextSize, recipe.Name, ready,
-                recipe.Id == _recipe, () => Pick(recipe.Id));
+            var y = topOffset + index * layout.RowHeight;
+            // 有产物用产物图标；宝石孔这类没有产物的配方取最后一种材料。
+            var iconItem = recipe.Product ?? recipe.Materials.LastOrDefault()?.Item;
+            DrawListRow(context, list, y, area.Width, layout.RowHeight, layout.TextSize, recipe.Name,
+                iconItem is null ? null : context.Items.Items.GetValueOrDefault(iconItem)?.Icon,
+                FusionRecipeReady(context, recipe), recipe.Id == _recipe, () => Pick(recipe.Id));
         }
     }
 
     /// <summary>
-    /// 配方／档位列表的一行：深色行底、选中金条、悬停提亮；右侧用「可合成／缺材料」把状态写出来，
-    /// 不靠红绿颜色单独区分。
+    /// 配方／档位列表的一行：和菜单卡片同一套样子——圆角深色底、淡金细边；左边徽章托着产物
+    /// （没有产物的配方和混沌档位取材料）图标，中间左对齐名称，右边用「可合成／缺材料」把状态
+    /// 写出来，不靠红绿颜色单独区分。选中项更暖、更亮，左边多一条金条；悬停只轻提一层。
     /// </summary>
-    private static void DrawListRow(Control list, float y, float width, float height, int textSize,
-        string name, bool ready, bool selected, Action action)
+    private void DrawListRow(CraftingPanelContext context, Control list, float y, float width,
+        float height, int textSize, string name, string? iconPath, bool ready, bool selected, Action action)
     {
-        const float padY = 3f;
+        const float inset = 3f;
+        const float iconBox = 40f;
+        const float iconArt = 30f;
+        var cardWidth = width - inset * 2f;
+        var cardHeight = height - inset * 2f;
         var row = PanelGfx.Hit(0f, y, width, height, action, list);
 
-        var bandHeight = height - padY * 2f;
-        var baseColor = selected
-            ? new Color(0.97f, 0.8f, 0.52f, 0.18f)
-            : ready ? new Color(1f, 0.93f, 0.8f, 0.05f) : new Color(0.55f, 0.15f, 0.11f, 0.2f);
-        PanelGfx.Fill(2f, padY, width - 4f, bandHeight, baseColor, row);
-
-        if (selected)
-            PanelGfx.Fill(2f, padY, 4f, bandHeight, new Color(0.97f, 0.82f, 0.54f, 0.95f), row);
-        else
+        var card = new Panel
         {
-            var hover = new ColorRect
+            Name = "Card",
+            Position = new Vector2(inset, inset),
+            Size = new Vector2(cardWidth, cardHeight),
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        card.AddThemeStyleboxOverride("panel", MenuCardStyle(selected, hovered: false, radius: 12));
+        row.AddChild(card);
+
+        Panel? hover = null;
+        if (!selected)
+        {
+            hover = new Panel
             {
-                Position = new Vector2(2f, padY),
-                Size = new Vector2(width - 4f, bandHeight),
-                Color = new Color(1f, 0.94f, 0.82f, 0.09f),
+                Name = "CardHover",
+                Position = new Vector2(inset, inset),
+                Size = new Vector2(cardWidth, cardHeight),
                 MouseFilter = MouseFilterEnum.Ignore,
                 Visible = false,
             };
+            hover.AddThemeStyleboxOverride("panel", MenuCardStyle(false, hovered: true, radius: 12));
             row.AddChild(hover);
-            row.MouseEntered += () => hover.Visible = true;
-            row.MouseExited += () => hover.Visible = false;
         }
 
-        var color = selected ? Gold : ready ? AreaColor : Short;
-        var label = PanelGfx.Text(name, 16f, (height - textSize) / 2f, textSize, color, row);
-        label.Size = new Vector2(width - 100f, textSize + 8f);
-        label.ClipText = true;
-        Shadowed(label);
+        if (selected)
+            PanelGfx.Fill(inset + 7f, inset + 10f, 3f, cardHeight - 20f,
+                new Color(0.97f, 0.82f, 0.54f, 0.95f), row);
 
-        Shadowed(PanelGfx.Right(ready ? "可合成" : "缺材料", width - 12f, (height - 18f) / 2f, 14,
-            color, row, 64f));
+        var iconX = inset + 11f;
+        var iconY = inset + (cardHeight - iconBox) / 2f;
+        var medallion = new Panel
+        {
+            Name = "IconPlate",
+            Position = new Vector2(iconX, iconY),
+            Size = new Vector2(iconBox, iconBox),
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        medallion.AddThemeStyleboxOverride("panel", MenuIconStyle(selected, radius: 9));
+        row.AddChild(medallion);
+
+        if (iconPath is not null)
+        {
+            var art = PanelGfx.Image(context.Texture, iconPath, iconX + (iconBox - iconArt) / 2f,
+                iconY + (iconBox - iconArt) / 2f, iconArt, iconArt, row);
+            if (art is not null && !selected) art.Modulate = new Color(1f, 1f, 1f, 0.88f);
+        }
+        else
+        {
+            Diamond(row, iconX + iconBox / 2f, iconY + iconBox / 2f, 9f,
+                selected ? new Color(0.97f, 0.82f, 0.54f, 0.85f) : new Color(0.91f, 0.83f, 0.66f, 0.5f));
+        }
+
+        var textX = iconX + iconBox + 12f;
+        var textColor = selected
+            ? Gold
+            : ready ? new Color(AreaColor.R, AreaColor.G, AreaColor.B, 0.92f)
+            : new Color(AreaColor.R, AreaColor.G, AreaColor.B, 0.62f);
+        var text = PanelGfx.Text(name, textX, (height - textSize - 8f) / 2f, textSize, textColor, row);
+        text.Size = new Vector2(width - 82f - textX, textSize + 8f);
+        text.VerticalAlignment = VerticalAlignment.Center;
+        text.ClipText = true;
+        Shadowed(text);
+
+        var statusColor = selected
+            ? new Color(0.97f, 0.85f, 0.62f, 0.92f)
+            : ready ? new Color(0.92f, 0.83f, 0.65f, 0.82f) : new Color(0.86f, 0.78f, 0.62f, 0.52f);
+        var status = PanelGfx.Text(ready ? "可合成" : "缺材料", width - 12f - 60f, (height - 20f) / 2f, 14,
+            statusColor, row);
+        status.Size = new Vector2(60f, 20f);
+        status.HorizontalAlignment = HorizontalAlignment.Right;
+        status.VerticalAlignment = VerticalAlignment.Center;
+        Shadowed(status);
+
+        if (hover is not null)
+        {
+            var idleText = textColor;
+            var idleStatus = statusColor;
+            var hotText = new Color(0.98f, 0.92f, 0.79f, 1f);
+            var hotStatus = new Color(0.96f, 0.88f, 0.72f, 0.9f);
+            row.MouseEntered += () =>
+            {
+                hover.Visible = true;
+                text.AddThemeColorOverride("font_color", hotText);
+                status.AddThemeColorOverride("font_color", hotStatus);
+            };
+            row.MouseExited += () =>
+            {
+                hover.Visible = false;
+                text.AddThemeColorOverride("font_color", idleText);
+                status.AddThemeColorOverride("font_color", idleStatus);
+            };
+        }
     }
 
     private void DrawMaterials(CraftingPanelContext context, (string Item, int Quantity)[] materials,
