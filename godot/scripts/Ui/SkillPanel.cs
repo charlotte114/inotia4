@@ -154,12 +154,30 @@ public partial class SkillPanel : Control
     {
         _context = context;
         _section = "directory";
-        _skill = null;
-        _gridScroll = 0;
-        _descriptionScroll = 0;
+        ResetMemberView();
         Visible = true;
         LayoutCanvas();
         Render();
+    }
+
+    /// <summary>
+    /// 在技能页里点队员头像换人：分类页签停在原处，选中技能与滚动位置按新队员复位。
+    /// 面板本来就按上下文整块重画，所以只换上下文再画一遍。
+    /// </summary>
+    public void SwitchMember(SkillPanelContext context)
+    {
+        _context = context;
+        ResetMemberView();
+        Render();
+    }
+
+    private void ResetMemberView()
+    {
+        _skill = null;
+        _gridScroll = 0;
+        _descriptionScroll = 0;
+        _skillResetConfirm = false;
+        _shortcutEdit = null;
     }
 
     public void Close()
@@ -814,6 +832,13 @@ public partial class SkillPanel : Control
     }
 
     public string? SelectedSkillId => _context is { } context ? SelectedSkill(context) : null;
+
+    public string DebugMemberId => _context?.MemberId ?? string.Empty;
+
+    public string DebugSection => _section;
+
+    public Vector2 ContentPointToViewport(Vector2 point) =>
+        _content.GetGlobalTransformWithCanvas() * point;
 
     public void ScrollDescription(int offset)
     {

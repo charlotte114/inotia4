@@ -1723,6 +1723,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--targetcheck") >= 0) BeginTargetCheck();
         if (Array.IndexOf(arguments, "--settingscheck") >= 0) BeginSettingsCheck();
         if (Array.IndexOf(arguments, "--skillcheck") >= 0) RunSkillCheck();
+        if (Array.IndexOf(arguments, "--skillmembercheck") >= 0) BeginSkillMemberCheck();
         if (Array.IndexOf(arguments, "--skillplaycheck") >= 0) BeginSkillPlayCheck();
         if (Array.IndexOf(arguments, "--enemycastcheck") >= 0) BeginEnemyCastCheck();
         if (Array.IndexOf(arguments, "--conditioncheck") >= 0) RunConditionCheck();
@@ -7034,6 +7035,112 @@ public partial class WorldScene : Node2D
         GetTree().Quit(1);
     }
 
+    /// <summary>
+    /// 无头自检：技能页左栏的队员头像要能点。加入一位剧情伙伴、打开技能页，
+    /// 切到「AI 设置」分类后点伙伴头像：面板要换成伙伴的职业技能、分类停在原处；
+    /// 再点回主角头像，面板重新显示主角技能。
+    /// </summary>
+    private async void BeginSkillMemberCheck()
+    {
+        var definitionId = _loader.Companions.Definitions
+            .FirstOrDefault(pair => pair.Value.SourceOrDefault == "story").Key;
+        if (definitionId is null)
+        {
+            GD.Print("[skillmembercheck] 内容里没有剧情伙伴定义");
+            GetTree().Quit(1);
+            return;
+        }
+
+        try
+        {
+            _party?.JoinStory(definitionId);
+        }
+        catch (Exception error)
+        {
+            GD.Print($"[skillmembercheck] 伙伴入队失败：{error.Message}");
+            GetTree().Quit(1);
+            return;
+        }
+
+        ToggleSkills();
+        if (_skillPanel is not { IsOpen: true })
+        {
+            GD.Print("[skillmembercheck] 技能页没打开");
+            GetTree().Quit(1);
+            return;
+        }
+        var panel = _skillPanel;
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        var problems = new List<string>();
+        var companionId = $"story-{definitionId}";
+        var companion = _party?.Get(companionId);
+        if (companion is null) problems.Add($"名册里找不到伙伴 {companionId}");
+
+        Button? ContentButtonAt(Vector2 contentPoint)
+        {
+            var viewportPoint = panel.ContentPointToViewport(contentPoint);
+            return TopmostControlAt(panel, viewportPoint) as Button;
+        }
+
+        Button? AvatarAt(int index) => ContentButtonAt(new Vector2(
+            PartyColumnLayout.FrameX + PartyColumnLayout.FrameWidth / 2f,
+            PartyColumnLayout.FrameTop + index * PartyColumnLayout.Stride +
+            PartyColumnLayout.HitHeight / 2f));
+
+        Button? TabAt(int index) => ContentButtonAt(new Vector2(
+            SkillLayouts.TabX + SkillLayouts.TabWidth / 2f,
+            SkillLayouts.TabTop + index * SkillLayouts.TabStride + SkillLayouts.TabHeight / 2f));
+
+        var aiTab = TabAt(1);
+        if (aiTab is null) problems.Add("「AI 设置」页签点不到");
+        else aiTab.EmitSignal(BaseButton.SignalName.Pressed);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (panel.DebugSection != "ai")
+            problems.Add($"切到 AI 设置后分类是 {panel.DebugSection}");
+
+        var companionAvatar = AvatarAt(1);
+        if (companionAvatar is null) problems.Add("伙伴头像不是可点按钮");
+        else companionAvatar.EmitSignal(BaseButton.SignalName.Pressed);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        GD.Print($"[skillmembercheck] 点伙伴头像后：显示 {panel.DebugMemberId}，" +
+                 $"选中技能 {panel.SelectedSkillId ?? "无"}，分类 {panel.DebugSection}");
+        if (panel.DebugMemberId != companionId)
+            problems.Add($"点伙伴头像后仍显示 {panel.DebugMemberId}，应为 {companionId}");
+        if (panel.DebugSection != "ai")
+            problems.Add($"换队员后分类跳成了 {panel.DebugSection}，应留在 ai");
+        if (companion is not null)
+        {
+            var companionSkills = _loader.Skills.Class(companion.ClassId)?.SkillIds ?? [];
+            var selected = panel.SelectedSkillId;
+            if (selected is null || !companionSkills.Contains(selected))
+                problems.Add($"换到伙伴后选中的技能 {selected ?? "无"} 不属于其职业 {companion.ClassId}");
+        }
+
+        var playerAvatar = AvatarAt(0);
+        if (playerAvatar is null) problems.Add("主角头像不是可点按钮");
+        else playerAvatar.EmitSignal(BaseButton.SignalName.Pressed);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        GD.Print($"[skillmembercheck] 点回主角头像后：显示 {panel.DebugMemberId}，" +
+                 $"选中技能 {panel.SelectedSkillId ?? "无"}，分类 {panel.DebugSection}");
+        if (panel.DebugMemberId != "player")
+            problems.Add($"点回主角头像后显示 {panel.DebugMemberId}，应为 player");
+        if (panel.DebugSection != "ai")
+            problems.Add($"点回主角后分类跳成了 {panel.DebugSection}，应留在 ai");
+
+        if (problems.Count == 0)
+        {
+            GD.Print("[skillmembercheck] 通过：点队员头像换人，分类停在原处");
+            GetTree().Quit(0);
+            return;
+        }
+
+        GD.Print($"[skillmembercheck] 未通过：{string.Join("；", problems)}");
+        GetTree().Quit(1);
+    }
+
     private async void BeginStoryCheck()
     {
         var ok = true;
@@ -10126,6 +10233,10 @@ public partial class WorldScene : Node2D
             _bagPanel.Close();
             ShowMenuPage(BagPanel.Page);
         }
+        else if (_skillPanel is { IsOpen: true })
+        {
+            OpenSkillPanel(id);
+        }
     }
 
     private void ToggleSkills()
@@ -10138,8 +10249,19 @@ public partial class WorldScene : Node2D
             return;
         }
 
-        var member = MemberViewOrPlayer(_menuMemberId);
-        _skillPanel.Open(new SkillPanelContext(
+        OpenSkillPanel(_menuMemberId);
+    }
+
+    /// <summary>
+    /// 按指定队员画技能面板：新打开从「技能」分类看起；页内点队员头像换人时
+    /// 面板已经开着，走 <see cref="SkillPanel.SwitchMember"/> 留在当前分类。
+    /// </summary>
+    private void OpenSkillPanel(string memberId)
+    {
+        if (_skillPanel is null || _skills is null) return;
+
+        var member = MemberViewOrPlayer(memberId);
+        var context = new SkillPanelContext(
             member, _skills, _loader.Skills, _loader.MenuPanels, _loader.ControlSkin,
             path => _heroLease.Texture(path), _bag,
             PartyMembers.ActiveIds(_party),
@@ -10148,7 +10270,9 @@ public partial class WorldScene : Node2D
             Party: _party,
             SelectMember: SelectMenuMember,
             Changed: RefreshCharacterFromBag,
-            StoryAssets: _loader.Interface.Assets, ShowPage: ShowMenuPage));
+            StoryAssets: _loader.Interface.Assets, ShowPage: ShowMenuPage);
+        if (_skillPanel.IsOpen) _skillPanel.SwitchMember(context);
+        else _skillPanel.Open(context);
     }
 
     private void ToggleParty()
