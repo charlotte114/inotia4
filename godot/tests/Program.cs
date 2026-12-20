@@ -3209,6 +3209,7 @@ run.Case("商店：弹层框高随行数长，按钮始终 125×55", () =>
     run.Equal(350f, one.Height, "一行加金额仍是 350");
     run.Equal(95f, one.Text.Y, "一行时正文起点");
     run.Equal(141f, one.TextPlate.Y, "金额紧接正文");
+    run.Equal(138f, one.Money.Y, "金额与底板居中对齐（同数量框）");
 
     var many = TradeLayouts.Message(6, true);
     run.Equal(365f, many.Height, "六行加金额：250 + 115");

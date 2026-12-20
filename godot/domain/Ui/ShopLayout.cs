@@ -201,7 +201,7 @@ public static class TradeLayouts
             Text: new UiPoint(width / 2f, textY),
             TextStep: MessageStep,
             TextPlate: new UiRect(plateX, plateY, MessagePlateWidth, PlateHeight),
-            Money: new UiPoint(plateX, plateY + 3f),
+            Money: new UiPoint(plateX, plateY - 3f),
             Button: new TradeButtonRow(125f, 55f, 275f, 45f, 280f));
     }
 }
