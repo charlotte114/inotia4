@@ -3215,6 +3215,19 @@ run.Case("商店：弹层框高随行数长，按钮始终 125×55", () =>
     run.Equal(35f, many.Text.Y, "撑满时正文顶到黑底上沿");
 });
 
+run.Case("商店：一键出售品质页单独放宽加高，内容与按钮留在框内", () =>
+{
+    var bulk = TradeLayouts.Bulk;
+    run.Equal(600f, bulk.Width, "一键出售框宽");
+    run.Equal(450f, bulk.Height, "一键出售框高");
+    run.Equal(35f, bulk.Plate.X, "内框左缩边");
+    run.Equal(530f, bulk.Plate.Width, "内框宽");
+    run.True(bulk.RatingRow + bulk.RatingHeight < bulk.Button.Y, "品质按钮在底部按钮上方");
+    run.True(bulk.Button.Left + bulk.Button.Width < bulk.Button.Right, "确定在取消左侧且不重叠");
+    run.True(bulk.Button.Right + bulk.Button.Width <= bulk.Width, "取消按钮不越出右框");
+    run.True(bulk.Button.Y + bulk.Button.Height <= bulk.Height, "按钮行不越出底框");
+});
+
 run.Case("角色卡：面板按背包版本与等级缓存，三者任一变化才重算", () =>
 {
     var root = FindContentRoot();

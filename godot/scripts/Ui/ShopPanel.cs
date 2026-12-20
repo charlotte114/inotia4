@@ -462,7 +462,7 @@ public partial class ShopPanel : Control
             return;
         }
 
-        var box = TradeLayouts.Quantity;
+        var box = TradeLayouts.Bulk;
         var modal = NewModal(box.Width, box.Height);
         PanelGfx.PopupPanel(context.Texture, context.Frame, box.Width, box.Height, modal);
 
@@ -470,59 +470,59 @@ public partial class ShopPanel : Control
         PanelGfx.Text("一键出售", inner.X, inner.Y + 5f, 26, Gold, modal);
 
         // 四档品质按钮：颜色与说明面板标题的稀有度配色一致。
-        // 坐标都用弹层自己的坐标（modal 是 450×350），所以这里从 inner.X 起算，不再加画布偏移。
+        // 坐标都用弹层自己的坐标，所以这里从 inner.X 起算，不再加画布偏移。
         string[] colors = ["#ffffff", "#00b4ff", "#ffe600", "#9c00ff"];
         string[] names = ["普通", "优良", "高级", "珍稀"];
-        var row = inner.Y + 40f;
+        var row = box.RatingRow;
         var step = inner.Width / 4f;
         for (var rating = 0; rating <= ItemRating.MaxRating; rating += 1)
         {
             // C# 的 for 循环变量是所有回调共用的一个变量；不在这里拷一份，
             // 点任何一档时读到的都会是循环结束后的 4，界面会跟着空白。
             var optionRating = rating;
-            var selected = _bulkRating == rating;
             var x = inner.X + rating * step;
-            var choice = PanelGfx.Hit(x, row, step, 42f, () =>
+            var choice = PanelGfx.Hit(x, row, step, box.RatingHeight, () =>
             {
                 _bulkRating = optionRating;
                 ClearBulkNote();
                 Render();
             }, modal);
             choice.Name = $"BulkRating{optionRating}";
-            PanelGfx.ButtonSkin(context.Texture, step, 42f, choice);
-            if (selected) PanelGfx.Fill(x, row, step, 42f, new Color(1f, 1f, 1f, .16f), modal);
+            PanelGfx.ButtonSkin(context.Texture, step, box.RatingHeight, choice);
             // 文字挂到按钮上，坐标相对按钮自己（按钮已经在 modal 的 x/row 上）。
-            PanelGfx.CenteredAt(names[rating], step / 2f, 21f, step - 8f, 21,
+            PanelGfx.CenteredAt(names[rating], step / 2f, box.RatingHeight / 2f, step - 8f, 21,
                 new Color(colors[rating]), choice);
         }
 
+        var linesTop = row + box.RatingHeight;
         PanelGfx.CenteredAt($"出售 {ItemRating.LabelOf(_bulkRating)} 及以下的装备", inner.X + inner.Width / 2f,
-            row + 60f, inner.Width, 20, White, modal);
+            linesTop + 20f, inner.Width, 20, White, modal);
         var hint = _bulkEquippedOnly
             ? "品质更高的装备、锁定的物品与穿在身上的都不出售"
             : "消耗品与材料不看品质，会一并出售；锁定的不卖";
-        PanelGfx.CenteredAt(hint, inner.X + inner.Width / 2f, row + 84f, inner.Width, 20, Notice, modal);
+        PanelGfx.CenteredAt(hint, inner.X + inner.Width / 2f, linesTop + 50f, inner.Width, 20, Notice, modal);
 
-        var toggle = PanelGfx.Hit(inner.X, row + 106f, inner.Width, 30f, () =>
+        var toggle = PanelGfx.Hit(inner.X, linesTop + 72f, inner.Width, 34f, () =>
         {
             _bulkEquippedOnly = !_bulkEquippedOnly;
             ClearBulkNote();
             Render();
         }, modal);
         PanelGfx.CenteredAt($"{(_bulkEquippedOnly ? "☑" : "☐")} 仅装备（勾上不卖消耗品与材料）",
-            inner.X + inner.Width / 2f, row + 121f, inner.Width, 20, Gold, modal);
+            inner.X + inner.Width / 2f, linesTop + 89f, inner.Width, 20, Gold, modal);
 
         var quote = QuoteBulk(context);
         PanelGfx.CenteredAt(
             quote.Count > 0 ? $"可出售 {quote.Count} 件，合计" : quote.EmptyReason ?? "没有可以出售的物品",
-            inner.X + inner.Width / 2f, row + 150f, inner.Width, 22,
+            inner.X + inner.Width / 2f, linesTop + 124f, inner.Width, 22,
             quote.Count > 0 ? Gold : Notice, modal);
 
         if (quote.Count > 0)
-            MoneyRow(context, modal, (int)Math.Min(quote.Total, int.MaxValue), inner.X + 60f, row + 178f);
+            MoneyRow(context, modal, (int)Math.Min(quote.Total, int.MaxValue),
+                inner.X + (inner.Width - 3 * ItemLayout.Money.Stride) / 2f, linesTop + 148f);
 
         if (_bulkNote is { } note)
-            PanelGfx.CenteredAt(note, inner.X + inner.Width / 2f, row + 208f, inner.Width, 20,
+            PanelGfx.CenteredAt(note, inner.X + inner.Width / 2f, linesTop + 210f, inner.Width, 20,
                 _bulkNoteIsError ? Notice : Gold, modal);
 
         var confirm = PanelGfx.Hit(box.Button.Left, box.Button.Y, box.Button.Width, box.Button.Height, () =>
