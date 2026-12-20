@@ -5790,6 +5790,33 @@ run.Case("交互距离：24 像素曼哈顿、矩形间隙档、朝向判定", (
     run.True(ChestReach.FacesTarget(from, "east", new Vec2(100, 100)), "同一格两轴间隙相等，按东西算且 dx=0 视为朝东");
 });
 
+run.Case("交互范围按碰撞盒分档：人形只认 24 像素，大机关贴着边才够得着", () =>
+{
+    var from = new Vec2(100, 100);
+    var person = new CollisionBox { X = -8, Y = -8, Width = 16, Height = 16 };
+
+    run.True(ChestReach.NearInteractive(from, new Vec2(124, 100), person), "人形 NPC 正东 24 像素：够得着");
+    run.False(ChestReach.NearInteractive(from, new Vec2(125, 100), person), "人形 NPC 25 像素：够不着");
+    run.False(ChestReach.NearInteractive(from, new Vec2(164, 100), person), "旧的 48 像素兜底不再命中人形");
+
+    var tall = new CollisionBox { X = -8, Y = -16, Width = 16, Height = 24 };
+    run.False(ChestReach.NearInteractive(from, new Vec2(125, 100), tall), "16×24 人形仍是 25 像素够不着");
+    run.False(ChestReach.NearInteractive(from, new Vec2(100, 125), tall), "16×24 人形脚下 25 像素也够不着");
+    run.False(ChestReach.NearInteractive(new Vec2(100, 60), new Vec2(100, 100), tall), "16×24 人形从上方隔着 40 像素不触发");
+
+    var barricade = new CollisionBox { X = -24, Y = -24, Width = 48, Height = 32 };
+    run.True(ChestReach.NearInteractive(from, new Vec2(140, 100), barricade), "48×32 路障侧面贴边（空隙 8）");
+    run.False(ChestReach.NearInteractive(from, new Vec2(141, 100), barricade), "离开路障侧面 9 像素");
+    run.True(ChestReach.NearInteractive(from, new Vec2(100, 76), barricade), "48×32 路障上方贴边（空隙 8）");
+    run.False(ChestReach.NearInteractive(from, new Vec2(100, 75), barricade), "离开路障下沿 9 像素");
+
+    var fence = new CollisionBox { X = -8, Y = -32, Width = 16, Height = 40 };
+    run.True(ChestReach.NearInteractive(new Vec2(100, 60), new Vec2(100, 100), fence), "16×40 栅栏从上方贴着顶边也能交互");
+
+    run.True(ChestReach.NearInteractive(from, new Vec2(124, 100), (CollisionBox?)null), "没有碰撞盒时只认 24 像素");
+    run.False(ChestReach.NearInteractive(from, new Vec2(125, 100), (CollisionBox?)null), "没有碰撞盒 25 像素就不算");
+});
+
 run.Case("宝箱掉落：按档位与等级结算，等级越界要报错", () =>
 {
     var catalog = ParsedDropCatalog();

@@ -143,6 +143,13 @@ public static class ChestPlacement
 public static class ChestReach
 {
     private const float FootBoxSize = 16f;
+    private const float FootHalf = FootBoxSize / 2f;
+
+    /// <summary>人形 NPC 最高 24 像素（商人、旅店老板、融合器都是 16×24），超过就算大体积物件。</summary>
+    private const float HumanoidHeight = 24f;
+
+    /// <summary>脚底方框贴着物件碰撞盒时允许的最大空隙：8 像素（一个距离单位）。</summary>
+    private const float ContactGap = 8f;
 
     /// <summary><c>UTIL_GetRectDistance</c> 把两轴间隙之和右移 3 位，所以距离单位是 8 像素。</summary>
     private const float RectDistanceUnit = 8f;
@@ -156,8 +163,46 @@ public static class ChestReach
     public static bool NearInteractable(Vec2 from, Vec2 target) =>
         MathF.Abs(from.X - target.X) + MathF.Abs(from.Y - target.Y) <= NearObjectDistance;
 
+    /// <summary>
+    /// 剧情「靠近某人」触发器沿用 6 个距离单位（48 像素）的矩形间隙档。
+    /// 玩家主动交互不走这一档，见带碰撞盒的重载。
+    /// </summary>
     public static bool NearInteractive(Vec2 from, Vec2 target, bool blocking) =>
         NearInteractable(from, target) || (blocking && CanReach(from, target));
+
+    /// <summary>
+    /// 实际交互范围：人形 NPC／宝箱／泉水只认 24 像素曼哈顿距离；
+    /// 路障、栅栏、大门这类碰撞盒比人形大的物件，还允许脚底 16×16 方框贴着碰撞盒
+    /// （空隙不超过 8 像素）。旧口径对所有带碰撞盒的角色都套 48 像素兜底，
+    /// 普通 NPC 在四格外按攻击键也会变成交谈，所以这里按碰撞盒大小分档。
+    /// </summary>
+    public static bool NearInteractive(Vec2 from, Vec2 target, CollisionBox? body) =>
+        NearInteractable(from, target) ||
+        (body is not null && IsBulky(body) && TouchesBody(from, target, body));
+
+    private static bool IsBulky(CollisionBox body) =>
+        body.Width > FootBoxSize || body.Height > HumanoidHeight;
+
+    /// <summary>
+    /// 玩家脚底 16×16 方框与目标碰撞盒的两轴间隙之和不超过 8 像素。
+    /// 碰撞盒坐标是相对目标脚底锚点的矩形（如路障是 x=-24..24、y=-24..8）。
+    /// </summary>
+    private static bool TouchesBody(Vec2 from, Vec2 target, CollisionBox body)
+    {
+        var left = target.X + body.X;
+        var right = left + body.Width;
+        var top = target.Y + body.Y;
+        var bottom = top + body.Height;
+
+        var playerLeft = from.X - FootHalf;
+        var playerRight = from.X + FootHalf;
+        var playerTop = from.Y - FootHalf;
+        var playerBottom = from.Y + FootHalf;
+
+        var gapX = MathF.Max(0f, MathF.Max(left - playerRight, playerLeft - right));
+        var gapY = MathF.Max(0f, MathF.Max(top - playerBottom, playerTop - bottom));
+        return gapX + gapY <= ContactGap;
+    }
 
     /// <summary>
     /// 够不够得着：<c>CHAR_GetDistance</c> 走 <c>UTIL_GetRectDistance</c>，

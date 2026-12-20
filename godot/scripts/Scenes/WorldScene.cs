@@ -14191,11 +14191,10 @@ public partial class WorldScene : Node2D
     /// 有任务槽的 NPC 优先于普通闲话对象（任务目标与交付人可能摆在同一点，
     /// 目标没记满前必须选得中目标）。
     ///
-    /// 距离档照两级判定：宝箱只认 24 像素；
-    /// 其余对象在 24 像素外还有一道「脚底矩形间隙 ≤ 6 个 8 像素单位」的兜底，
-    /// 让路障、栅栏这类大体积机关贴着边缘也够得着。原版这一档的开关是
-    /// <c>!!actor.collision</c>——内容里 693 个角色只有 7 个灯柱／出口标记／桥没有碰撞盒，
-    /// 它们本来也进不了候选，所以这里恒按「有碰撞盒」处理。
+    /// 距离档：宝箱只认 24 像素；其余对象也是人形范围 24 像素，
+    /// 只有碰撞盒比人形大的机关（路障、栅栏、大门）才允许脚底方框贴着碰撞盒
+    /// （空隙 ≤ 8 像素）。旧口径对所有带碰撞盒的角色都套 48 像素兜底，
+    /// 普通 NPC 隔着几格也会抢走攻击键，这就是误触的来源。
     /// </summary>
     /// <summary>
     /// 除了任务槽之外，这个物件还有没有别的可交互理由。对应 「交互候选」那套判定：
@@ -14251,7 +14250,7 @@ public partial class WorldScene : Node2D
             var target = new Vec2(npc.Node.Position.X, npc.Node.Position.Y);
             var reachable = npc.ChestKind is not null
                 ? ChestReach.NearInteractable(controlled, target)
-                : ChestReach.NearInteractive(controlled, target, blocking: true);
+                : ChestReach.NearInteractive(controlled, target, npc.Definition.Collision);
             if (!reachable) continue;
             if (!npc.Node.Visible) continue;
             if (npc.ChestKind is not null &&
