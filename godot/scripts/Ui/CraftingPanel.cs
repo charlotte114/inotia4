@@ -1055,13 +1055,14 @@ public partial class CraftingPanel : Control
     }
 
     /// <summary>
-    /// 左栏左上角的小返回键：和分类卡片同一套圆角深底、淡金细边，中间只画一枚左向箭头，
+    /// 左栏左上角的返回键：和分类卡片同一套圆角深底、淡金细边，中间只画一枚左向箭头，
     /// 不带文字。悬停整块提亮，按下换成选中态并让箭头下沉 1 像素。
     /// </summary>
     private void DrawBackButton()
     {
         var frame = CraftingLayouts.LeftFrame;
-        const float size = 36f, y = 6f, leftInset = 20f, inset = 2f;
+        // 48 见方：顶边留 4 像素、底边停在菜单列表区（y=55）上方，不压到下面的行。
+        const float size = 48f, y = 4f, leftInset = 16f, inset = 2f;
         var button = PanelGfx.Hit(frame.X + leftInset, y, size, size, OpenMenu, _content);
 
         var card = new Panel
@@ -1080,7 +1081,7 @@ public partial class CraftingPanel : Control
             MouseFilter = MouseFilterEnum.Ignore,
         };
         button.AddChild(arrow);
-        Chevron(arrow, size / 2f, size / 2f, White, pointsLeft: true, width: 2.4f, height: 12f);
+        Chevron(arrow, size / 2f, size / 2f, White, pointsLeft: true, width: 3.2f, height: 16f);
 
         var idleArrow = new Color(0.95f, 0.85f, 0.66f, 0.78f);
         var hotArrow = new Color(0.98f, 0.92f, 0.79f, 1f);
