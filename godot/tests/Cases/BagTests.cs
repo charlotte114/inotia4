@@ -4,8 +4,99 @@ using static TestData;
 
 internal static class BagTests
 {
+    private sealed class ScrollMember(string id, int health) : IRecoveryMember
+    {
+        public string Id => id;
+        public int Health { get; private set; } = health;
+        public int MaxHealth => 100;
+        public int Mana { get; private set; }
+        public int MaxMana => 100;
+        public void SetHealth(int value) => Health = value;
+        public void SetMana(int value) => Mana = value;
+    }
+
     public static void Register(Harness run)
     {
+        run.Case("潜力卷轴：仅前三个出战位的存活者获得五项增益，同级刷新、过期还原、全失败不扣", () =>
+        {
+            const string scroll = PartyScrolls.Potential;
+            var items = CatalogOf((scroll, Def("潜力提升卷轴", "consumable", use: new ItemUse { Kind = ItemUseRules.PartyBuff })));
+            var bag = new Bag(catalog: items);
+            bag.Add(scroll, 3);
+            var entry = bag.Entries.Single();
+            run.True(BagMenu.UseProblem(bag, entry) is null);
+            run.Throws(() => bag.Use(entry.Id), ItemUseRules.UseInterfaceOnly);
+            var clock = new RecoveryItems();
+            var conditions = new CombatConditions();
+            IRecoveryMember[] party = [new ScrollMember("player", 100), new ScrollMember("down", 0),
+                new ScrollMember("ally", 30), new ScrollMember("reserve", 100)];
+            RecoveryResult Use() => clock.Use(bag, entry.Id, party, "player", conditions: conditions);
+            run.True(Use().Effects.SequenceEqual(["player", "ally"]));
+            var stats = new[] { "physicalAttack", "magicAttack", "maxHealth", "defense", "magicResistance" };
+            foreach (var stat in stats)
+            {
+                run.Equal(131, conditions.Attribute("player", stat, 101));
+                run.Equal(131, conditions.Attribute("ally", stat, 101));
+                run.Equal(101, conditions.Attribute("down", stat, 101));
+                run.Equal(101, conditions.Attribute("reserve", stat, 101));
+            }
+            clock.Advance(15 * CombatClock.LogicFrameMs);
+            conditions.Update(15 * CombatClock.LogicFrameMs);
+            run.Equal("scroll-cooldown", Use().Reason);
+            run.Equal(2, bag.Count(scroll));
+            clock.Advance(CombatClock.LogicFrameMs);
+            run.True(Use().Used);
+            run.Equal(130, conditions.Attribute("player", "physicalAttack", 100), "刷新不叠加");
+            conditions.Update(2926 * CombatClock.LogicFrameMs);
+            run.True(conditions.HasBuff("player", scroll));
+            conditions.Update(CombatClock.LogicFrameMs);
+            foreach (var stat in stats) run.Equal(101, conditions.Attribute("player", stat, 101));
+
+            clock.Advance(16 * CombatClock.LogicFrameMs);
+            var stronger = new BattleBuffEffect { DurationMs = 60000, TickMs = 0 };
+            foreach (var id in new[] { "player", "ally" }) conditions.ApplyBuff(id, scroll, 2, stronger);
+            run.False(Use().Used);
+            run.Equal(1, bag.Count(scroll));
+            run.True(clock.ScrollCooldown() is null);
+        });
+
+        run.Case("潜力卷轴：检查点保留计时，磁盘快照清除增益并恢复主角和队友生命上限", () =>
+        {
+            const string scroll = PartyScrolls.Potential;
+            var bag = new Bag(catalog: CatalogOf((scroll,
+                Def("潜力提升卷轴", "consumable", use: new ItemUse { Kind = ItemUseRules.PartyBuff }))));
+            bag.Add(scroll);
+            var conditions = new CombatConditions();
+            var clock = new RecoveryItems();
+            run.True(clock.Use(bag, bag.Entries.Single().Id, [new ScrollMember("player", 100),
+                new ScrollMember("ally", 100)], "player", conditions: conditions).Used);
+            conditions.ReadResourceCapacity("player", "maxHealth", () => 130);
+            var save = conditions.CaptureState();
+            var session = new SessionState
+            {
+                Hero = new BattleCharacterState { Health = 130, ResourceLimits = (130, 40) },
+                Party = new PartyState { Members = [new CompanionState
+                {
+                    Id = "ally", Source = "story", DefinitionId = "ally", Health = 120, CombatResourceLimits = (130, 25),
+                }] },
+                Recovery = clock.CaptureState(),
+            };
+            PartyScrolls.RemoveFromSave(save, session, _ => 100, _ => []);
+            var loaded = new CombatConditions();
+            loaded.RestoreState(save);
+            run.False(loaded.HasBuff("player", scroll));
+            run.False(loaded.HasBuff("ally", scroll));
+            run.Equal(100, loaded.ReadResourceCapacity("player", "maxHealth", () => 100));
+            run.Equal(100, session.Hero.Health);
+            run.Equal((100, 40), session.Hero.ResourceLimits);
+            run.Equal(100, session.Party.Members.Single().Health);
+            run.Equal((100, 25), session.Party.Members.Single().CombatResourceLimits);
+            run.Equal(-1L, session.Recovery.NextScrollTick);
+            run.True(conditions.HasBuff("player", scroll));
+            loaded.RestoreState(conditions.CaptureState());
+            run.True(loaded.HasBuff("ally", scroll));
+        });
+
         run.Case("三种封印盒逐千分位按原表权重抽取，技能书仍独立解封", () =>
         {
             var root = FindContentRoot() ?? throw new InvalidOperationException("没找到 public/content");

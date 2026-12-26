@@ -13,12 +13,6 @@ public static class CatalogShape
     private static readonly string[] EquipmentSlots =
         ["head", "hands", "back", "body", "feet", "main-hand", "off-hand", "neck", "ring", "accessory"];
 
-    private static readonly string[] ItemUses =
-    [
-        "recover-health", "consume", "enchant", "socket", "purify", "pack", "box", "unseal", "learn",
-        "regenerate", "reset-skills", "recruit", "merchant", "revive", "recipe", "dungeon",
-    ];
-
     private static readonly string[] PriceKinds = ["weapon", "armor", "accessory", "fixed"];
 
     private static readonly ShapeCheck Rgb = (value, path) =>
@@ -179,6 +173,8 @@ public static class CatalogShape
         foreach (var (id, item) in definitions)
         {
             if (item?["use"] is not JsonObject use) continue;
+            Require((Str(use["kind"]) == ItemUseRules.PartyBuff) == PartyScrolls.IsScroll(id),
+                $"items.items.{id}.use.kind", "队伍卷轴必须有对应的增益规则");
             var path = $"items.items.{id}.use.rewards";
             var box = Str(use["kind"]) == ItemUseRules.Box;
             long total = 0;
@@ -301,7 +297,7 @@ public static class CatalogShape
         });
 
         var use = Object(Fields(
-            ("kind", OneOf(ItemUses)),
+            ("kind", OneOf(ItemUseRules.Kinds)),
             ("recovery", Optional(recovery)),
             ("regenerate", Optional(regenerate)),
             ("rewards", Optional(ArrayOf(Object(Fields(

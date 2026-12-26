@@ -141,6 +141,7 @@ public partial class WorldScene
         if (Array.IndexOf(arguments, "--cooldownshot") >= 0) BeginCooldownShot();
         if (Array.IndexOf(arguments, "--defeatcheck") >= 0) BeginDefeatCheck();
         if (Array.IndexOf(arguments, "--lampcheck") >= 0) BeginLampCheck();
+        if (Array.IndexOf(arguments, "--scrollcheck") >= 0) BeginScrollCheck();
 
         if (Array.IndexOf(arguments, "--bag") >= 0)
         {

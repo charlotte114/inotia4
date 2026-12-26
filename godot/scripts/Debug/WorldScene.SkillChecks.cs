@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using Inotia4.Domain;
 using Inotia4.Domain.Character;
 using Inotia4.Domain.Combat;
 using Inotia4.Domain.Content;
@@ -404,6 +405,46 @@ public partial class WorldScene
 
         GD.Print($"[conditioncheck] 状态门：眩晕禁行动、隐身只挡敌对选取={ok}");
         QuitGame(ok ? 0 : 1);
+    }
+
+    private async void BeginScrollCheck()
+    {
+        _hold = true;
+        _autoSaver.Suspend();
+        try
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+            for (var wait = 0; wait < 600 && !CanControl(); wait++)
+                await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+            if (!CanControl()) throw new InvalidOperationException("无法操作角色");
+            var health = ResourceCapacityOf(PlayerCombatId, "maxHealth");
+            var attack = AttributeOf(PlayerCombatId, "physicalAttack");
+            ToggleBag();
+            var result = _bagPanel?.DebugUse(PartyScrolls.Potential, addIfMissing: true);
+            if (result is null || _bag.Count(PartyScrolls.Potential) != 0 ||
+                _hero?.Player.MaxHealth != health * 13 / 10 || AttributeOf(PlayerCombatId, "physicalAttack") != attack * 13 / 10)
+                throw new InvalidOperationException("背包使用后消耗、生命上限或攻击力异常");
+            var age = Conditions.Snapshot(PlayerCombatId).Single(buff => buff.Id == PartyScrolls.Potential).RemainingMs;
+            await ToSignal(GetTree().CreateTimer(0.2), SceneTreeTimer.SignalName.Timeout);
+            if (Conditions.Snapshot(PlayerCombatId).Single(buff => buff.Id == PartyScrolls.Potential).RemainingMs != age)
+                throw new InvalidOperationException("菜单暂停期间卷轴计时仍在推进");
+            _bagPanel?.Close();
+            LoadMap(_map.Id, _position, _player.Facing);
+            if (!Conditions.HasBuff(PlayerCombatId, PartyScrolls.Potential))
+                throw new InvalidOperationException("重新进入地图后卷轴消失");
+            var game = CaptureSaveGame() ?? throw new InvalidOperationException("存档捕获失败");
+            if (game.World?["conditions"]?.ToJsonString().Contains(PartyScrolls.Potential) != false ||
+                game.Session.Hero?.ResourceLimits?.MaxHealth != health ||
+                !Conditions.HasBuff(PlayerCombatId, PartyScrolls.Potential))
+                throw new InvalidOperationException("存档残留卷轴或误清当前增益");
+            GD.Print("[scrollcheck] 通过，背包用卷轴、菜单暂停、重进地图与存档清除正常");
+            QuitGame(0);
+        }
+        catch (Exception error)
+        {
+            GD.Print($"[scrollcheck] 失败 {error}");
+            QuitGame(1);
+        }
     }
 
     private async void BeginLampCheck()

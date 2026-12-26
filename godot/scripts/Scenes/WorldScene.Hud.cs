@@ -98,10 +98,10 @@ public partial class WorldScene
         var entry = _bag.Entries.FirstOrDefault(value => value.ItemId == itemId);
         if (entry is null) return;
 
-        if (_bag.Catalog.Get(entry.ItemId).Use?.Kind is ItemUseRules.RecoverHealth or ItemUseRules.Regenerate)
+        if (ItemUseRules.UsesPartyMembers(_bag.Catalog.Get(entry.ItemId).Use?.Kind))
         {
             var recovery = UseRecoveryItem(entry.Id);
-            if (!recovery.Used) ShowHudNotice(RecoveryProblemText(recovery.Reason));
+            if (!recovery.Used) ShowHudNotice(recovery.ProblemText);
             RefreshCharacterFromBag();
             return;
         }
@@ -119,7 +119,9 @@ public partial class WorldScene
 
     private RecoveryResult UseRecoveryItem(string entryId, string? userId = null)
     {
-        if (!CanControl()) return RecoveryResult.Reject("unavailable");
+        // 背包本身会暂停地图操作，面板使用与战斗快捷键共用同一结算。
+        if (!CanControl() && !(userId is not null && _bagPanel is { IsOpen: true }))
+            return RecoveryResult.Reject("unavailable");
         var controlled = userId ?? ControlledId;
 
         var members = new List<IRecoveryMember>();
@@ -142,25 +144,20 @@ public partial class WorldScene
             RecoveryBonus: _session.GroupModifiers().GetValueOrDefault("potion-recovery") != 0,
             CooldownReductionMs: _session.GroupModifiers().GetValueOrDefault("potion-cooldown-ms"));
 
-        var result = _session.Recovery.Use(_bag, entryId, members, controlled, modifiers, _random.NextDouble);
+        var result = _session.Recovery.Use(_bag, entryId, members, controlled, modifiers, _random.NextDouble, Conditions);
         if (!result.Used) return result;
 
         foreach (var memberId in result.Effects)
+        {
+            ResourceCapacityOf(memberId, "maxHealth");
             if (ActorNodeOf(memberId) is { } healed) _outcomes?.Recover(healed);
+        }
 
         _audio?.Ui("heal");
         RefreshCharacterFromBag();
         _statusHud?.Refresh();   // 数值变了，状态条跟着刷
         return result;
     }
-
-    private static string RecoveryProblemText(string? reason) => reason switch
-    {
-        "blocked" => "现在不能使用恢复药",
-        "cooldown" => "恢复药还在冷却中",
-        "full-health" => "生命值已满，不需要恢复",
-        _ => "现在无法使用恢复药",
-    };
 
     private void SwapShortcutPage()
     {
@@ -234,9 +231,14 @@ public partial class WorldScene
             }
             else
             {
-                var recovering = recoveryRemaining > 0 && recoveryDuration > 0 &&
-                    _loader.Items.Items.GetValueOrDefault(entry.Id)?.Use?.Kind == ItemUseRules.RecoverHealth;
-                slot = slot with { Cooldown = recovering ? new Cooldown(recoveryRemaining, recoveryDuration) : null };
+                var cooldown = _loader.Items.Items.GetValueOrDefault(entry.Id)?.Use?.Kind switch
+                {
+                    ItemUseRules.PartyBuff => _session.Recovery.ScrollCooldown(),
+                    ItemUseRules.RecoverHealth when recoveryRemaining > 0 && recoveryDuration > 0 =>
+                        new Cooldown(recoveryRemaining, recoveryDuration),
+                    _ => null,
+                };
+                slot = slot with { Cooldown = cooldown };
             }
         }
 

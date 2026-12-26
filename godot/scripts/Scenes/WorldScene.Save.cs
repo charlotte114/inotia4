@@ -17,10 +17,12 @@ public partial class WorldScene
     {
         if (_map is null || _map.NoSave) return null;
         _session.StoryCursor = _story.CaptureCursor();
-        return SaveGameStore.CaptureSaveGame(_session, CaptureWorldState(), SaveSummaryOf());
+        var game = SaveGameStore.CaptureSaveGame(_session, null, SaveSummaryOf());
+        game.World = CaptureWorldState(game.Session);
+        return game;
     }
 
-    private JsonNode? CaptureWorldState()
+    private JsonNode? CaptureWorldState(SessionState? persistent = null)
     {
         var state = new WorldSnapshotState
         {
@@ -38,6 +40,9 @@ public partial class WorldScene
             FocusTargetId = _focusTargetId,
             DamageCount = _damageCount,
         };
+
+        if (persistent is not null && state.Conditions is { } conditions)
+            PartyScrolls.RemoveFromSave(conditions, persistent, id => BaseResourceCapacity(id).MaxHealth, PassivesOf);
 
         state.Party.Add(new WorldMemberSaved
         {
