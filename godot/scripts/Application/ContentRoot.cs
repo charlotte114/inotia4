@@ -19,7 +19,7 @@ namespace Inotia4.Application;
 /// 大多数内容（没走到的地图、没触发的对话、没放过的特效）一辈子都不落到磁盘上。
 ///
 /// **包内图片是 WebP**：打包时 PNG 会转成无损 WebP，包里存成同名 .webp；内容与代码
-/// 仍然按 .png 引用，Resolve 在 .png 不存在时会改找包里的 .webp。
+/// 仍然按 .png 引用，Resolve 会优先使用包里的 .webp，极小的图片仍读 .png。
 ///
 /// **重复素材只存一份**：打包时按内容把一模一样的文件去重，包里只留先遇到的那份，
 /// 其余路径记在包根的 pack_aliases.json；Resolve 照旧按原路径要，PackedContent
@@ -31,23 +31,22 @@ public static class ContentRoot
 
     private const string ExtractedPath = "user://game_data";
 
-    private const string ReadyMark = ".ready";
+    internal const string ReadyMark = ".ready";
 
     private static string? _root;
 
-    private static bool _lazy;
-
-    private static PackedContent? _pack;
+    private static ContentCache? _cache;
+    private static bool _extractedAll;
 
     public static string Root => _root ??= Detect();
 
-    public static int ExtractedFiles { get; private set; }
+    public static int ExtractedFiles => _cache?.ExtractedFiles ?? 0;
 
-    public static ulong ExtractMicroseconds { get; private set; }
+    public static ulong ExtractMicroseconds => _cache?.ExtractMicroseconds ?? 0;
 
-    public static ulong ReadMicroseconds { get; private set; }
+    public static ulong ReadMicroseconds => _cache?.ReadMicroseconds ?? 0;
 
-    public static ulong WriteMicroseconds { get; private set; }
+    public static ulong WriteMicroseconds => _cache?.WriteMicroseconds ?? 0;
 
     /// <summary>
     /// 把一个相对路径换成磁盘路径。导出后的按需解包就挂在这里：
@@ -57,30 +56,12 @@ public static class ContentRoot
     public static string Resolve(string relative)
     {
         var root = Root;
+        if (_cache is not null) return _cache.Resolve(relative);
+
+        // 开发时只读 public/ 源文件。整包解包的兜底路径也要识别转过的 WebP。
         var path = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
-
-        // 开发时 root 是仓库里的 public/，那是源目录，缺文件就是真缺，不该往里写。
-        if (!_lazy) return path;
-        if (File.Exists(path)) return path;
-
-        // 导出时 PNG 统一转成无损 WebP，包里只有 .webp。先看同名 .webp 是否已经解出来，
-        // 再看包里有没有它；包里没有（极小的图会保留 PNG）才按原路径解。
-        var packed = PackEntry(relative);
-        if (packed != relative)
-        {
-            var packedPath = Path.Combine(root, packed.Replace('/', Path.DirectorySeparatorChar));
-            if (File.Exists(packedPath)) return packedPath;
-
-            var reader = Pack();
-            if (reader is not null && reader.Contains(packed))
-            {
-                ExtractOne(packed, packedPath);
-                return packedPath;
-            }
-        }
-
-        ExtractOne(relative, path);
-        return path;
+        if (!_extractedAll || File.Exists(path)) return path;
+        return PackEntry(path);
     }
 
     /// <summary>
@@ -114,94 +95,28 @@ public static class ContentRoot
                 "找不到内容目录（需要 content/world.json），也没有内容包 " + PackedPath);
 
         var extracted = ProjectSettings.GlobalizePath(ExtractedPath);
-        var signature = PackSignature();
-        Prepare(extracted, signature);
-
-        using (var probe = PackedContent.Open(PackedPath))
+        if (PackedContent.Open(PackedPath) is { } reader)
         {
-            if (probe is null)
-            {
-                GD.PushWarning("[content] 自建读取器不可用，退回整包解包（首启会慢很多）");
-                ExtractAll(extracted, signature);
-            }
-            else
-            {
-                _lazy = true;
-            }
+            _cache = new ContentCache(reader, extracted);
+            GD.Print("[content] 内容目录就绪，素材按需解包");
         }
-
+        else
+        {
+            GD.PushWarning("[content] 自建读取器不可用，退回整包解包（首启会慢很多）");
+            ExtractAll(extracted);
+            _extractedAll = true;
+        }
         return extracted;
-    }
-
-    private static void Prepare(string directory, string signature)
-    {
-        var mark = Path.Combine(directory, ReadyMark);
-        if (File.Exists(mark) && File.ReadAllText(mark).Trim() == signature) return;
-
-        if (Directory.Exists(directory))
-        {
-            try
-            {
-                Directory.Delete(directory, recursive: true);
-            }
-            catch (IOException)
-            {
-                GD.PushWarning("[content] 旧解包目录删不干净，可能残留上一版素材：" + directory);
-            }
-        }
-
-        Directory.CreateDirectory(directory);
-        File.WriteAllText(mark, signature);
-        GD.Print($"[content] 内容目录就绪（{signature} 字节），素材改为按需解包");
     }
 
     private static bool HasWorld(string directory) =>
         File.Exists(Path.Combine(directory, "content", "world.json"));
 
-    private static string PackSignature()
-    {
-        using var file = Godot.FileAccess.Open(PackedPath, Godot.FileAccess.ModeFlags.Read);
-        return file is null ? "" : file.GetLength().ToString();
-    }
-
-    private static void ExtractOne(string relative, string destination)
-    {
-        var startedAt = Time.GetTicksUsec();
-        var reader = Pack();
-        var entry = relative.Replace('\\', '/');
-        if (reader is null)
-            throw new InvalidDataException("内容包打不开：" + PackedPath);
-        if (!reader.Contains(entry))
-            throw new FileNotFoundException(
-                $"内容包里没有这个文件：{entry}（磁盘上也没有）");
-
-        var parent = Path.GetDirectoryName(destination);
-        if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
-
-        var readStarted = Time.GetTicksUsec();
-        var bytes = reader.Read(entry);
-        var writeStarted = Time.GetTicksUsec();
-        if (bytes is null) throw new InvalidDataException("内容包读不出这个文件：" + entry);
-        File.WriteAllBytes(destination, bytes);
-        var finished = Time.GetTicksUsec();
-
-        ExtractedFiles++;
-        ReadMicroseconds += writeStarted - readStarted;
-        WriteMicroseconds += finished - writeStarted;
-        ExtractMicroseconds += finished - startedAt;
-
-        if ((writeStarted - readStarted) / 1000 > 20
-            && Array.IndexOf(OS.GetCmdlineUserArgs(), "--unpackcheck") >= 0)
-            GD.Print($"[content] 读包慢：{entry} → {(writeStarted - readStarted) / 1000} 毫秒，{bytes.Length} 字节");
-    }
-
-    private static PackedContent? Pack() => _pack ??= PackedContent.Open(PackedPath);
-
     /// <summary>
     /// 兜底：整包解开。只在自建读取器不可用时走这条路（12,200 个文件，
     /// 引擎的 ZipReader 每个要 120 毫秒，实际是十分钟以上的首启）——慢，但至少能起来。
     /// </summary>
-    private static void ExtractAll(string target, string signature)
+    private static void ExtractAll(string target)
     {
         GD.Print($"[content] 正在整包解包 {PackedPath} → {ExtractedPath}（会很久）");
 
@@ -228,7 +143,7 @@ public static class ContentRoot
         }
 
         ApplyAliases(target);
-        File.WriteAllText(Path.Combine(target, ReadyMark), signature);
+        File.WriteAllText(Path.Combine(target, ReadyMark), "full");
         GD.Print($"[content] 整包解包完成：{written} 个文件，{Time.GetTicksMsec() - startedAt} 毫秒");
     }
 

@@ -10067,6 +10067,7 @@ public partial class WorldScene : Node2D
             "assets/characters/enemy-dark-forces-of-evil-1/skill-monster-summon-offering-north-normal.png";
 
         var problems = new List<string>();
+        Inotia4.Debug.ContentCacheCheck.Run(problems);
         var root = ProjectSettings.GlobalizePath("user://game_data");
         var mark = System.IO.Path.Combine(root, ".ready");
         var world = System.IO.Path.Combine(root, "content", "world.json");
