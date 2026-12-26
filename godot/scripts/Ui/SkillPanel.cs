@@ -181,13 +181,13 @@ public partial class SkillPanel : Control
         _skillResetConfirm = false;
         _resetError = null;
         _shortcutEdit = null;
+        ResetPresetView();
     }
 
     public void Close()
     {
         Visible = false;
-        _skill = null;
-        _shortcutEdit = null;
+        ResetMemberView();
     }
 
     public void Render()
@@ -197,6 +197,7 @@ public partial class SkillPanel : Control
         PanelGfx.Clear(_content);
         PanelGfx.Clear(_overlay);
         PanelGfx.Clear(_screen);
+        _screen.MouseFilter = MouseFilterEnum.Ignore;
         PanelGfx.Clear(_tabs);
 
         if (_shortcutEdit is not null)
@@ -216,6 +217,7 @@ public partial class SkillPanel : Control
         DrawHeader(context);
         DrawAside(context);
         DrawSkillResetConfirm(context);
+        DrawPresetConfirm(context);
     }
 
     private void DrawSkillResetConfirm(SkillPanelContext context)
@@ -253,6 +255,11 @@ public partial class SkillPanel : Control
 
     public bool Escape()
     {
+        if (_pendingPreset is not null)
+        {
+            DismissPresetConfirm();
+            return true;
+        }
         if (_skillResetConfirm || _resetError is not null)
         {
             _resetError = null;
@@ -467,6 +474,7 @@ public partial class SkillPanel : Control
         var party = context.Party;
         if (party is null) return;
 
+        DrawPresets(context);
         var labels = context.Panels.SkillPanel.Labels;
         PanelGfx.Centered(labels.CounterattackTitle, SkillLayouts.SettingsTitleX - 120f,
             SkillLayouts.SettingsTitleY, 240f, SkillLayouts.SettingsTitleSize, Gold, _content);
@@ -512,10 +520,12 @@ public partial class SkillPanel : Control
                 SkillLayouts.TabWidth, SkillLayouts.TabHeight, () =>
                 {
                     if (_section == section) return;
+                    ResetPresetView();
                     _section = section;
                     _descriptionScroll = 0;
                     Render();
                 }, _content, disabled);
+            button.Name = $"Tab-{section}";
             PanelGfx.Image(context.Texture, context.Asset($"skill-tab-{section}"),
                 0f, 0f, SkillLayouts.TabWidth, SkillLayouts.TabHeight, button);
             if (disabled) button.Modulate = new Color(1f, 1f, 1f, SkillLayouts.DisabledAlpha);
@@ -524,6 +534,12 @@ public partial class SkillPanel : Control
 
     private void DrawHeader(SkillPanelContext context)
     {
+        if (_section == "settings")
+        {
+            PanelGfx.Text($"快捷栏方案   {(context.IsPlayer ? "主角" : "伙伴")} · {context.Member.ClassName}",
+                SkillLayouts.HeaderX, SkillLayouts.HeaderY, SkillLayouts.HeaderSize, Gold, _content);
+            return;
+        }
         var label = context.IsPlayer
             ? $"{context.Panels.Character.Labels.SkillPoints} {context.HeroProgression?.Points ?? 0}"
             : context.Member.Source == "story" ? "伙伴技能" : "佣兵技能";

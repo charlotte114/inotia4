@@ -6,6 +6,92 @@ internal static class SkillsAndMenusTests
 {
     public static void Register(Harness run)
     {
+        run.Case("快捷栏方案：三个独立的十二格方案按身份和职业保存，覆盖需同意", () =>
+        {
+            var storage = new MemorySaveStorage();
+            var presets = new ShortcutPresets(storage);
+            var root = FindContentRoot() ?? throw new InvalidOperationException("找不到技能目录");
+            var catalog = ReadSkills(root);
+            var bag = new Bag();
+            var skills = new SkillConfiguration();
+            var target = new ShortcutPresetTarget("player", "dark-knight", bag, skills, catalog);
+            var slash = new ShortcutEntry(ShortcutEntry.SkillKind, "dark-strike");
+            var row = ShortcutLayout.EmptyRow();
+            for (var slot = 0; slot < 3; slot++)
+            {
+                row[slot + 6] = slash;
+                run.True(presets.Save(target, slot, row, false));
+                row[slot + 6] = null;
+            }
+            var restored = new ShortcutPresets(storage);
+            run.False(restored.Save(target, 1, row, false), "未经确认不覆盖已有方案");
+            run.False(restored.Save(target, 0, [slash], true), "不完整的方案不能覆盖");
+            for (var slot = 0; slot < 3; slot++)
+            {
+                var loaded = restored.Preview(target, slot) ?? throw new InvalidOperationException("未保存");
+                run.Equal(12, loaded.Saved.Length);
+                run.Equal(slash, loaded.Saved[slot + 6]);
+            }
+            run.True(restored.Save(target, 1, row, true));
+            run.False(restored.Contains(target with { ClassId = "warlock" }, 0));
+            var partner = target with { Owner = "story-one" };
+            run.False(restored.Contains(partner, 0));
+            run.True(restored.Save(partner, 0, row, false));
+            run.True(new ShortcutPresets(storage).Contains(partner with { Owner = "mercenary-two" }, 0));
+            run.False(new ShortcutPresets(NoSaveStorage.Instance).Save(target, 0, row, false));
+            storage.Items[storage.Items.Keys.Single()] = "invalid";
+            var broken = new ShortcutPresets(storage);
+            run.False(broken.Readable);
+            run.False(broken.Save(target, 0, row, false), "不覆盖损坏的文件");
+        });
+
+        run.Case("快捷栏方案：应用时重查已学技能和库存，不串人、不挪格、不改变页码", () =>
+        {
+            var root = FindContentRoot() ?? throw new InvalidOperationException("找不到技能目录");
+            var catalog = ReadSkills(root);
+            var items = JsonSerializer.Deserialize<ItemCatalog>(
+                File.ReadAllText(Path.Combine(root, "content", "items.json"))) ?? throw new InvalidOperationException();
+            var bag = new Bag(catalog: items);
+            bag.Add("healing-potion-s");
+            bag.Add("basic-longsword");
+            var skills = new SkillConfiguration();
+            skills.DebugInstallLevels("dark-knight", new Dictionary<string, int> { ["dark-strike"] = 1 });
+            skills.SetShortcutPage("dark-knight", 1);
+            var target = new ShortcutPresetTarget("ally", "dark-knight", bag, skills, catalog);
+            var bar = ShortcutBar.For(bag, "ally", []);
+            var hero = ShortcutBar.For(bag, "player", ["dark-strike"]);
+            var original = hero.Row();
+            var row = ShortcutLayout.EmptyRow();
+            row[0] = new ShortcutEntry(ShortcutEntry.SkillKind, "dark-strike");
+            row[1] = new ShortcutEntry(ShortcutEntry.SkillKind, "touch-of-agony");
+            row[2] = new ShortcutEntry(ShortcutEntry.ItemKind, "basic-longsword");
+            row[3] = new ShortcutEntry(ShortcutEntry.SkillKind, catalog.SkillsOf("dark-knight")
+                .First(id => id != "dark-strike" && catalog.Skills[id].IsActive));
+            row[6] = new ShortcutEntry(ShortcutEntry.ItemKind, "healing-potion-s");
+            row[11] = row[0];
+            var presets = new ShortcutPresets(new MemorySaveStorage());
+            run.True(presets.Save(target, 0, row, false));
+            run.Equal(3, presets.Preview(target, 0)?.Skipped);
+            bag.Remove("healing-potion-s", 1);
+            var rev = bag.Revision;
+            run.Equal(4, presets.Apply(target, 0)?.Skipped);
+            run.Equal(rev + 1, bag.Revision, "两页一次提交");
+            run.Equal(1, bar.Row().Count(entry => entry is not null));
+            run.Equal(row[11], bar.Row()[11], "重复技能只保留最后一格");
+            run.True(original.SequenceEqual(hero.Row()));
+            run.Equal(1, skills.ShortcutPage("dark-knight"));
+            run.Equal(1, skills.ActiveSkills(catalog, "dark-knight").Count);
+            bag.Add("healing-potion-s");
+            presets.Apply(target, 0);
+            run.Equal(row[6], bar.Row()[6], "补货后再次应用原方案");
+            run.Equal(1, bag.Count("healing-potion-s"));
+            row[0] = row[6] = row[11] = null;
+            run.True(presets.Save(target, 1, row, false));
+            rev = bag.Revision;
+            run.True(presets.Apply(target, 1) is null, "方案全失效不能清空当前配置");
+            run.Equal(rev, bag.Revision);
+        });
+
         run.Case("技能成长：九十门技能两种身份各有八级，伙伴档位覆盖主角档位", () =>
         {
             var root = FindContentRoot();
