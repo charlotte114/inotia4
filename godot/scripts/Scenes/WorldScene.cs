@@ -1418,6 +1418,7 @@ public partial class WorldScene : Node2D
 
     /// <summary>按住普攻键疾跑的门控。每次按住只在按下那一刻条件成立时进入疾跑。</summary>
     private readonly SprintGate _sprintGate = new();
+    private readonly List<SprintThreat> _sprintThreats = [];
 
     /// <summary>这一物理步里是否真的按疾跑速度挪过控制者（动画按这个值放快）。</summary>
     private bool _sprintApplied;
@@ -12692,7 +12693,9 @@ public partial class WorldScene : Node2D
     /// </summary>
     private void UpdateSprintInput(bool enabled)
     {
-        _sprintGate.Update(enabled && _actionControls?.AttackHeld == true, SprintAllowed());
+        var held = enabled && _actionControls?.AttackHeld == true;
+        // 松键仍要通知门控，下一次按下才能重新起跑。
+        _sprintGate.Update(held, held && SprintAllowed());
     }
 
     /// <summary>当前角色现在能不能被按住普攻键带疾跑。</summary>
@@ -12711,7 +12714,8 @@ public partial class WorldScene : Node2D
     /// <summary>把场上可能拦下疾跑的敌人收集成规则层的输入。</summary>
     private List<SprintThreat> SprintThreats()
     {
-        var list = new List<SprintThreat>(_enemies.Count);
+        var list = _sprintThreats;
+        list.Clear();
         foreach (var enemy in _enemies)
         {
             if (enemy.Dead) continue;
