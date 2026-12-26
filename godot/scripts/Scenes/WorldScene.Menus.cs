@@ -86,7 +86,7 @@ public partial class WorldScene
         if (_statusPanel is { IsOpen: true }) { _statusPanel.Close(); return true; }
         if (_questPanel is { IsOpen: true }) { _questPanel.Close(); return true; }
         if (_partyPanel is { IsOpen: true }) { _partyPanel.Close(); return true; }
-        if (_systemPanel is { IsOpen: true }) { _systemPanel.Close(); return true; }
+        if (_systemPanel is { IsOpen: true }) { _systemPanel.Back(); return true; }
         // 融合器与商人页也是「菜单页」，右上角这个叉对它们必须一样管用。
         // 走各自的 Escape：提示／确认框开着时先收那一层，和按 Esc 是同一条次序。
         if (_craftPanel is { IsOpen: true }) { _craftPanel.Escape(); return true; }
@@ -160,6 +160,7 @@ public partial class WorldScene
             case SystemPanel.PageSave:
             case SystemPanel.PageLoad:
             case SystemPanel.PageSettings:
+            case SystemPanel.PageHelp:
                 if (_systemPanel is { IsOpen: true }) _systemPanel.ShowPage(page);
                 else ToggleSystem(page);
                 break;

@@ -152,6 +152,8 @@ public partial class SystemPanel : Control
 
     public const string PageSettings = "settings";
 
+    public const string PageHelp = "help";
+
     public void Open(SystemPanelContext context, string page, SaveSlotRef? quickSlot = null)
     {
         _context = context;
@@ -229,14 +231,15 @@ public partial class SystemPanel : Control
 
         // 页签只在系统页与设置页画（存档页与读档页不画这一排）；
         // 设置页算系统页签的一份子页，所以高亮的是「系统」那一格。
-        if (_page is PageSystem or PageSettings)
+        if (_page is PageSystem or PageSettings or PageHelp)
         {
-            var highlight = _page == PageSettings ? PageSystem : _page;
+            var highlight = PageSystem;
             MenuTabBar.Draw(_tabs, context.StoryAssets, context.Texture, highlight, SwitchTab);
         }
 
         if (_page == PageSystem) RenderSystem(context);
         else if (_page == PageSettings) RenderSettings(context);
+        else if (_page == PageHelp) RenderHelp(context);
         else RenderSaveSlots(context);
 
         RenderModals(context);
@@ -249,6 +252,7 @@ public partial class SystemPanel : Control
             ("保存游戏", () => ShowPage(PageSave)),
             ("读取存档", () => ShowPage(PageLoad)),
             ("设置", () => ShowPage(PageSettings)),
+            ("操作帮助  F1", () => ShowPage(PageHelp)),
             ("返回主菜单", () =>
             {
                 if (context.ExitToTitle is { } exit) exit();
@@ -260,6 +264,7 @@ public partial class SystemPanel : Control
         {
             var (label, action) = actions[index];
             var button = PanelGfx.Hit(320f, 70f + index * gap, 300f, 66f, action, _content);
+            if (label == "操作帮助  F1") button.Name = "OpenHelp";
             PanelGfx.ButtonSkin(context.Texture, 300f, 66f, button);
             PanelGfx.CenteredAt(label, 150f, 33f, 288f, 22, Gold, button);
         }

@@ -115,7 +115,8 @@ public partial class WorldScene
 
             if (_systemPanel is { IsOpen: true })
             {
-                if (key.Keycode == Key.Escape) _systemPanel.Close();
+                if (key.Keycode == Key.Escape) _systemPanel.Back();
+                else _systemPanel.HelpKey(key.Keycode);
                 return;
             }
 

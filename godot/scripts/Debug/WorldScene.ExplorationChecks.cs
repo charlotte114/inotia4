@@ -40,10 +40,24 @@ public partial class WorldScene
         RefreshTutorial();
         RefreshMinimap(1);
         ok &= card.Step == TutorialHint.Menu && !minimap.Visible;
+        var helpButton = _systemPanel.FindChild("OpenHelp", true, false) as Button;
+        helpButton?.EmitSignal(BaseButton.SignalName.Pressed);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var scroll = _systemPanel.FindChild("HelpScroll", true, false) as ScrollContainer;
+        _systemPanel.HelpKey(Key.Pagedown);
+        ok &= scroll is { ScrollVertical: > 0 };
+        _systemPanel.HelpKey(Key.Home);
+        ok &= scroll is { ScrollVertical: 0 };
+        HandleBackRequest();
+        ok &= _systemPanel.IsOpen && _systemPanel.FindChild("OpenHelp", true, false) is Button;
+        _systemPanel.HelpKey(Key.F1);
+        ok &= _systemPanel.FindChild("HelpScroll", true, false) is ScrollContainer;
+        _systemPanel.Back();
         CloseOpenMenuPage();
         RefreshTutorial();
         ok &= !card.Visible && _session.SeenHints == TutorialHint.All;
-        GD.Print($"[guidecheck] 小地图、按键位置、交谈、升级、菜单与去重 {(ok ? "通过" : "失败")}");
+        GD.Print($"[guidecheck] 小地图、按键位置、交谈、升级、菜单、帮助翻页和返回、去重 {(ok ? "通过" : "失败")}");
         QuitGame(ok ? 0 : 1);
     }
 
