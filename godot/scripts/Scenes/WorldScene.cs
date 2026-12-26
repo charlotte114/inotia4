@@ -998,8 +998,7 @@ public partial class WorldScene : Node2D
             RefreshShortcutPage();
         }
 
-        ProjectPlayerEquipment();
-        ProjectMemberEquipment();
+        ProjectEquipment();
 
         if (CanControl()) _session.GroundLoot.Advance(_map.Id, (int)(delta * 1000.0));
         if (CanControl()) CollectGroundLoot();

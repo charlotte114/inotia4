@@ -141,7 +141,10 @@ public static class EquipmentAttributes
         int ManaRecoveryPerPulse,
         int ManaCostReductionRate);
 
-    public static RecoveryModifiers Recovery(IReadOnlyList<ItemInstance> equipped)
+    public static RecoveryModifiers Recovery(Bag? bag, string owner) =>
+        bag is null ? default : Recovery(bag.EquippedBy(owner));
+
+    public static RecoveryModifiers Recovery(IEnumerable<ItemInstance> equipped)
     {
         var lifeDrain = 0;
         var manaRecovery = 0;

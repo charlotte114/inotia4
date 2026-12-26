@@ -128,6 +128,18 @@ public partial class WorldScene
         return ally is not null && GodotObject.IsInstanceValid(ally.Node) ? ally.Node.Definition : null;
     }
 
+    private int _outfitBagRevision = -1;
+
+    private void ProjectEquipment()
+    {
+        // 换人和重新进图时 SyncAllies 会使这次检查失效。物品数量变化仍需通过
+        // 下面的装备对比，只有外观或武器确实变化才重建动作。
+        if (_bag is null || _outfitBagRevision == _bag.Revision) return;
+        _outfitBagRevision = _bag.Revision;
+        ProjectPlayerEquipment();
+        ProjectMemberEquipment();
+    }
+
     private void ProjectMemberEquipment()
     {
         if (_bag is null) return;

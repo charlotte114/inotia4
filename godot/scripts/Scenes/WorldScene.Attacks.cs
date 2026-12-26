@@ -98,8 +98,7 @@ public partial class WorldScene
     {
         if (_bag is null) return BasicAttackSelection.Of(normal);
         var actor = ActorDefinitionOf(memberId) ?? _player.Definition;
-        var equipment = _bag.EquipmentItems(_bag.EquipmentFor(memberId));
-        var offhand = equipment.GetValueOrDefault("off-hand");
+        var offhand = _bag.EquippedItemId(memberId, "off-hand");
         // 副手拿的算不算「一件武器」看物品自己的 dualWield 标记（ 的
         // `rule.dualWield`）：双手剑、弓、法杖同样占 main-hand 槽，却不能拿来双持。
         var offhandIsMainHandWeapon = offhand is not null &&

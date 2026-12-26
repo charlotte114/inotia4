@@ -414,12 +414,12 @@ public partial class WorldScene
     }
 
     private int EquipmentLifeDrainPerThousand(string id) =>
-        EquipmentAttributes.Recovery(EquippedInstances(id)).LifeDrainPerThousand;
+        EquipmentAttributes.Recovery(id == PlayerCombatId ? _hero?.Bag : _party?.Get(id)?.Bag, id).LifeDrainPerThousand;
 
     private bool IsTwoHanded(string id)
     {
         if (id != PlayerCombatId || _hero is null) return false;
-        var mainHand = _hero.Bag.EquipmentItems().GetValueOrDefault("main-hand");
+        var mainHand = _hero.Bag.EquippedItemId(PlayerCombatId, "main-hand");
         return mainHand is { Length: > 0 } &&
                _loader.Items.Items.GetValueOrDefault(mainHand)?.Equipment?.TwoHanded == true;
     }

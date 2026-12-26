@@ -337,9 +337,25 @@ public sealed class Bag
         }
     }
 
+    private Dictionary<string, string>? WornBy(string owner) =>
+        owner == "player" ? _worn : _companionEquipment.GetValueOrDefault(owner);
+
     public Dictionary<string, string> EquipmentFor(string owner = "player") =>
-        owner == "player" ? new Dictionary<string, string>(_worn) : new Dictionary<string, string>(
-            _companionEquipment.TryGetValue(owner, out var equipment) ? equipment : []);
+        WornBy(owner) is { } equipment ? new(equipment) : [];
+
+    /// <summary>读取一格装备的物品编号，无需复制该成员的整套装备。</summary>
+    public string? EquippedItemId(string owner, string slot) =>
+        WornBy(owner) is { } equipment && equipment.TryGetValue(slot, out var id)
+            ? _instances.GetValueOrDefault(id)?.ItemId
+            : null;
+
+    // 仅供域内即时计算装备属性。不要将内部实例暴露给场景或保存在快照里。
+    internal IEnumerable<ItemInstance> EquippedBy(string owner)
+    {
+        if (WornBy(owner) is not { } equipment) yield break;
+        foreach (var id in equipment.Values)
+            if (_instances.TryGetValue(id, out var item)) yield return item;
+    }
 
     public string AddEquipped(string item, string slot, string owner)
     {

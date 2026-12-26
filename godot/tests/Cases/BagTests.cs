@@ -27,6 +27,34 @@ internal static class BagTests
             run.Equal(InventoryPouch.Consumable, InventoryViews.PouchFor(items.Items["healing-potion-m"]));
         });
 
+        run.Case("按成员查装备与回复词条，换装和读档立即生效", () =>
+        {
+            var catalog = CatalogOf(
+                ("sword", Def("剑", "equipment", "main-hand", stackable: false)),
+                ("staff", Def("法杖", "equipment", "main-hand", stackable: false)));
+            var bag = new Bag(catalog: catalog);
+            var hero = bag.AddEquipped("sword", "main-hand", "player");
+            var ally = bag.AddEquipped("staff", "main-hand", "ally");
+            var state = bag.CaptureState();
+            var numbers = new ItemNumbers();
+            numbers.Modifiers.Add(new Modifier { Stat = "manaRegen", Value = 7 });
+            numbers.GemModifiers.Add(new Modifier { Stat = "spellExpert", Value = 40 });
+            state.Instances.Single(item => item.Id == ally).Numbers = numbers;
+            bag.RestoreState(state);
+            run.Equal("sword", bag.EquippedItemId("player", "main-hand"));
+            run.Equal("staff", bag.EquippedItemId("ally", "main-hand"));
+            run.Equal(null, bag.EquippedItemId("missing", "main-hand"));
+            run.Equal(0, EquipmentAttributes.Recovery(bag, "player").ManaCostReductionRate);
+            run.Equal(40, EquipmentAttributes.Recovery(bag, "ally").ManaCostReductionRate);
+            run.Equal(7, EquipmentAttributes.Recovery(bag, "ally").ManaRecoveryPerPulse);
+            bag.Unequip("main-hand", "ally");
+            run.Equal(null, bag.EquippedItemId("ally", "main-hand"));
+            run.Equal(0, EquipmentAttributes.Recovery(bag, "ally").ManaCostReductionRate);
+            bag.RestoreState(state);
+            run.Equal(40, EquipmentAttributes.Recovery(bag, "ally").ManaCostReductionRate);
+            run.Equal(hero, bag.EquipmentFor("player")["main-hand"]);
+        });
+
         run.Case("堆叠物品合并、不可堆叠物品一件一格", () =>
         {
             var catalog = CatalogOf(

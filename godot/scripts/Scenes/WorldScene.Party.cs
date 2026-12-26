@@ -44,6 +44,7 @@ public partial class WorldScene
         var signature = string.Join('|', _party.ActiveIds);
         if (signature == _partySignature) return;
         _partySignature = signature;
+        _outfitBagRevision = -1;
 
         var active = new HashSet<string>(_party.ActiveIds);
         foreach (var ally in _allies.ToList())

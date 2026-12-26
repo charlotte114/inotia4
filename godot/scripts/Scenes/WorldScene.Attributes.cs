@@ -99,11 +99,10 @@ public partial class WorldScene
         else if (key == "offhandAttackChance")
         {
             var bag = isPlayer ? _hero?.Bag : member?.Bag;
-            var slots = bag?.EquipmentItems(bag.EquipmentFor(id));
             original = EquipmentAttributes.BaseOffhandAttackChance(isPlayer ? _classId : member?.ClassId ?? "",
-                slots?.GetValueOrDefault("off-hand") is { Length: > 0 } offhand
+                bag?.EquippedItemId(id, "off-hand") is { Length: > 0 } offhand
                     ? _loader.Items.Items[offhand].Kind : "empty",
-                slots?.GetValueOrDefault("body") is { Length: > 0 } body
+                bag?.EquippedItemId(id, "body") is { Length: > 0 } body
                     ? _loader.Items.Items[body].Kind : "");
         }
         else if (key == "threatGenerationRate")
@@ -113,7 +112,7 @@ public partial class WorldScene
         else if (key is "healthRecoveryPerPulse" or "manaRecoveryPerPulse" or "manaCostRate" or "manaCostReductionRate")
         {
             var recovery = isMember && key is ("manaRecoveryPerPulse" or "manaCostReductionRate")
-                ? EquipmentAttributes.Recovery(EquippedInstances(id)) : default;
+                ? EquipmentAttributes.Recovery(isPlayer ? _hero?.Bag : member?.Bag, id) : default;
             original = key switch
             {
                 "healthRecoveryPerPulse" => defaults.HealthRecoveryPerPulse,
@@ -188,11 +187,10 @@ public partial class WorldScene
         var health = isPlayer ? _playerHealth : member!.Player.Health;
         if (configuration is null || classId is null || panel is null) return [];
 
-        var equipped = _bag.EquipmentItems(_bag.EquipmentFor(id));
-        var weapon = equipped.TryGetValue("main-hand", out var main)
+        var weapon = _bag.EquippedItemId(id, "main-hand") is { } main
             ? _loader.Items.Items.GetValueOrDefault(main)?.Kind ?? "unarmed"
             : "unarmed";
-        var armor = equipped.TryGetValue("body", out var body)
+        var armor = _bag.EquippedItemId(id, "body") is { } body
             ? _loader.Items.Items.GetValueOrDefault(body)?.Kind ?? string.Empty
             : string.Empty;
 
