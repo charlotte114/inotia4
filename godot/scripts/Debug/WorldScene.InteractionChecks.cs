@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Godot;
 using Inotia4.Domain;
 using Inotia4.Domain.Content;
+using Inotia4.Domain.Party;
 using Inotia4.Domain.Story;
 using Inotia4.Domain.World;
 
@@ -52,6 +53,7 @@ public partial class WorldScene
         GD.Print($"[npccheck] 功能表 {catalog.Functions.Length} 条，绑定了 {catalog.Npcs.Count} 个 NPC");
 
         var arguments = OS.GetCmdlineUserArgs();
+        _choice.AutoPick = false;
         var funcIndex = Array.IndexOf(arguments, "--npcfunc");
         if (funcIndex >= 0 && funcIndex + 1 < arguments.Length && int.TryParse(arguments[funcIndex + 1], out var wanted))
         {
@@ -136,6 +138,19 @@ public partial class WorldScene
             GD.Print($"[npccheck] 先扣血：{quarter}/{_hero.Player.MaxHealth}");
         }
 
+        CompanionMember? fallen = null;
+        if (wanted == 39 && _party is not null)
+        {
+            _autoSaver.Suspend();
+            fallen = _party.JoinStory("mercenary-portia");
+            SyncAllies();
+            fallen.SetHealth(0);
+            MarkAlreadyFallen(fallen.Id);
+            _session.SpendMoney(_session.Money);
+            _session.GainMoney(PartyRevival.Quote(_session).Cost);
+            GD.Print($"[npccheck] 上阵 {string.Join(',', _party.ActiveIds)}，{fallen.Id} 血量={fallen.Player.Health}，余额={_session.Money}");
+        }
+
         var east = new Vec2(npc.Node.Position.X + 16f, npc.Node.Position.Y);
         var spot = _grid.CanStandOnTerrain(east.X, east.Y)
             ? east
@@ -153,6 +168,18 @@ public partial class WorldScene
         GD.Print($"[npccheck] 选中 {_nearNpc.ActorId}（{_nearNpc.CharacterId}）");
         _dialogue.AutoAdvance = true;
         TryInteract();
+        if (fallen is not null)
+        {
+            var fee = _session.Money;
+            var cancelled = ChooseNpcAnswer("取消") && _session.Money == fee && fallen.Player.Health == 0;
+            TryInteract();
+            var confirmed = ChooseNpcAnswer("复活") && _session.Money == 0 && fallen.Player.Health > 0 &&
+                            !_fallen.Contains(fallen.Id) && SwitchControl(fallen.Id);
+            var ok = cancelled && confirmed;
+            GD.Print($"[npccheck] 复活报价 {fee}，取消保留余额={cancelled}，确认扣费并切控={confirmed}");
+            QuitGame(ok ? 0 : 1);
+            return;
+        }
         await ToSignal(GetTree().CreateTimer(0.6), SceneTreeTimer.SignalName.Timeout);
 
         if (_hero is not null)
@@ -162,6 +189,16 @@ public partial class WorldScene
         var implemented = function?.Behavior is not null;
         GD.Print($"[npccheck] {(implemented ? "通过" : "失败")}");
         QuitGame(implemented ? 0 : 1);
+    }
+
+    private bool ChooseNpcAnswer(string text)
+    {
+        if (!_choice.Visible) return false;
+        var button = _choice.FindChildren("*", "Button", owned: false).OfType<Button>()
+            .FirstOrDefault(option => option.Text == text);
+        if (button is null) return false;
+        button.EmitSignal(BaseButton.SignalName.Pressed);
+        return true;
     }
 
     private async void BeginCraftCheck()

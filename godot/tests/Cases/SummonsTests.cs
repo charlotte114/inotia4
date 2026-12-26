@@ -231,6 +231,29 @@ internal static class SummonsTests
             run.True(controller.ActionState() != CombatState.Idle, "频率 2 的 chance 档必过，直接起手");
         });
 
+        run.Case("治疗师复活：5 级与 8 级同伴倒地共 36 铜，复活后可切控", () =>
+        {
+            var root = FindContentRoot() ?? throw new DirectoryNotFoundException("public");
+            var (hero, party) = ReadParty(root, "dark-knight");
+            var first = party.JoinStory("mercenary-portia");
+            var second = party.JoinStory("mercenary-olaf");
+            var session = new Session { Bag = hero.Bag, Hero = hero, Journal = new QuestJournal(), Party = party };
+            first.AddExperience(1_000_000, 5);
+            second.AddExperience(1_000_000, 8);
+            first.SetHealth(0);
+            second.SetHealth(0);
+            run.Equal(36, PartyRevival.Quote(session).Cost);
+            session.GainMoney(35);
+            run.Throws(() => PartyRevival.ReviveAtHealer(session), "金币不足");
+            run.Equal(35, session.Money);
+            session.GainMoney(1);
+            run.Equal(2, PartyRevival.ReviveAtHealer(session).MemberIds.Count);
+            run.Equal(0, session.Money);
+            party.SwitchControl(second.Id);
+            run.Equal(second.Id, party.ControlledId);
+            run.Throws(() => PartyRevival.ReviveAtHealer(session), "没有需要复活的队员");
+        });
+
         run.Case("治疗师复活：上阵阵亡统一报价，收钱扶起来并交回主角", () =>
         {
             var root = FindContentRoot();

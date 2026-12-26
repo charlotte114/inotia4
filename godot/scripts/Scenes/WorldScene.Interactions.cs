@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Godot;
 using Inotia4.Domain;
 using Inotia4.Domain.Content;
+using Inotia4.Domain.Party;
 using Inotia4.Domain.Story;
 using Inotia4.Domain.World;
 
@@ -179,7 +180,7 @@ public partial class WorldScene
         {
             NpcFunctionBehavior.PullSword => PullSwordAsync(npc, function, speaker),
             NpcFunctionBehavior.Rest => RestAtInnAsync(speaker),
-            NpcFunctionBehavior.Revive => ReviveCompanionsAsync(function, speaker),
+            NpcFunctionBehavior.Revive => ReviveCompanionsAsync(speaker),
             _ => Task.CompletedTask,
         };
 
@@ -245,19 +246,44 @@ public partial class WorldScene
         GD.Print($"[npc] 旅馆休息：恢复 {recovered} 人");
     }
 
-    private async Task ReviveCompanionsAsync(NpcFunction function, string speaker)
+    private async Task ReviveCompanionsAsync(string speaker)
     {
-        if (!CanControl()) return;
+        if (!CanControl() || _party is null || _party.LivingIds.Count == 0) return;
 
-        var percent = function.Behavior?.Percent ?? 100;
-        var revived = _party?.ReviveFallen(percent) ?? 0;
-        _audio?.Ui(revived > 0 ? "heal" : "select");
-        await _dialogue.ShowAsync(speaker,
-            revived > 0 ? "灵魂已经归位，带他们好好休息吧。" : "队伍里没有倒下的同伴。",
-            screen: false);
-        _dialogue.Close();
-        if (revived > 0) ShowHudNotice($"{revived} 名同伴复活");
-        GD.Print($"[npc] 复活同伴：{revived} 人（{percent}%）");
+        var quote = PartyRevival.Quote(_session);
+        if (quote.MemberIds.Count == 0)
+        {
+            await _dialogue.ShowAsync(speaker, "队伍里没有倒下的同伴。", screen: false);
+            _dialogue.Close();
+            return;
+        }
+
+        if (_session.Money < quote.Cost)
+        {
+            ShowHudNotice($"复活需要 {quote.Cost} 铜，金币不足。");
+            return;
+        }
+
+        var answer = await _choice.AskAsync(
+            $"花费 {quote.Cost} 铜复活 {quote.MemberIds.Count} 名倒下的队员？",
+            [("复活", "yes"), ("取消", "no")]);
+        if (answer != "yes" || !CanControl()) return;
+        var current = PartyRevival.Quote(_session);
+        if (quote.Cost != current.Cost || !quote.MemberIds.SequenceEqual(current.MemberIds))
+        {
+            ShowHudNotice("队伍状态已变化，请重新确认。");
+            return;
+        }
+
+        try
+        {
+            RevivePartyAtHealer();
+            ShowHudNotice($"{quote.MemberIds.Count} 名队员复活，花费 {quote.Cost} 铜。");
+        }
+        catch (InvalidOperationException error)
+        {
+            ShowHudNotice(error.Message);
+        }
     }
 
     private void OpenChest(MapNpc chest, string kind)
