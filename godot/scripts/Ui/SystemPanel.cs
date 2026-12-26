@@ -278,7 +278,7 @@ public partial class SystemPanel : Control
 
         var content = new Control
         {
-            CustomMinimumSize = new Vector2(ContentSize.X, context.Assists is null ? 880f : 1010f),
+            CustomMinimumSize = new Vector2(ContentSize.X, context.Assists is null ? 880f : 1130f),
             MouseFilter = MouseFilterEnum.Ignore,
         };
         scroll.AddChild(content);
@@ -366,6 +366,8 @@ public partial class SystemPanel : Control
         {
             CycleRow(content, context, "附近自动拾取", 890f, () => assists.PickupLabel, assists.CyclePickup);
             PanelGfx.CenteredAt("仅按品质筛选装备，走近时仍可拾取全部物品。", 480f, 980f, 840f, 19, Gold, content);
+            CycleRow(content, context, "自动喝药", 1010f, () => assists.PotionLabel, assists.CyclePotion);
+            PanelGfx.CenteredAt("按当前操控角色的生命值使用普通恢复药水，跳过已锁定的药水。", 480f, 1100f, 840f, 19, Gold, content);
         }
 
         _settingsScrollNode = scroll;

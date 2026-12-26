@@ -16,6 +16,8 @@ public sealed class AssistSettings
             if (read(StorageKey) is not { Length: > 0 } raw) return;
             var saved = JsonSerializer.Deserialize<Preferences>(raw, SaveGameStore.JsonOptions);
             if (saved?.PickupMinRarity is >= 0 and <= 4) PickupMinRarity = saved.PickupMinRarity;
+            if (saved?.PotionPercent is >= 10 and <= 90 && saved.PotionPercent % 10 == 0)
+                PotionPercent = saved.PotionPercent;
         }
         catch
         {
@@ -42,11 +44,22 @@ public sealed class AssistSettings
         Save();
     }
 
+    public int PotionPercent { get; private set; }
+
+    public string PotionLabel => PotionPercent == 0 ? "关闭" : $"生命值 ≤ {PotionPercent}%";
+
+    public void CyclePotion()
+    {
+        PotionPercent = (PotionPercent + 10) % 100;
+        Save();
+    }
+
     private void Save()
     {
         try
         {
-            _write(StorageKey, JsonSerializer.Serialize(new Preferences(PickupMinRarity), SaveGameStore.JsonOptions));
+            var preferences = new Preferences(PickupMinRarity, PotionPercent);
+            _write(StorageKey, JsonSerializer.Serialize(preferences, SaveGameStore.JsonOptions));
         }
         catch
         {
@@ -54,5 +67,5 @@ public sealed class AssistSettings
         }
     }
 
-    private sealed record Preferences(int? PickupMinRarity);
+    private sealed record Preferences(int? PickupMinRarity, int PotionPercent);
 }

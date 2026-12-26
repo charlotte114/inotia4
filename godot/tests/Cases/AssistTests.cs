@@ -64,5 +64,88 @@ internal static class AssistTests
             run.Equal(2, loot.ForMap("a").Count);
             run.Equal(1, loot.ForMap("b").Count);
         });
+
+        run.Case("自动喝药默认关闭，支持生命值 10% 至 90%，读回时不改变拾取品质", () =>
+        {
+            string? raw = """{"pickupMinRarity":2}""";
+            AssistSettings Load() => new(_ => raw, (_, text) => raw = text);
+            var settings = Load();
+            run.Equal(0, settings.PotionPercent);
+            for (var i = 1; i <= 10; i++)
+            {
+                settings.CyclePotion();
+                run.Equal(i * 10 % 100, Load().PotionPercent);
+                run.Equal(2, Load().PickupMinRarity);
+            }
+            raw = """{"potionPercent":100}""";
+            run.Equal(0, Load().PotionPercent);
+        });
+
+        run.Case("自动喝药按生命比例精确判断，不给倒下或满血的角色用药", () =>
+        {
+            var bag = PotionBag();
+            bag.Add("small");
+            var potion = new AutoPotion();
+            run.Null(potion.Choose(bag, 1, 100, 0));
+            run.Null(potion.Choose(bag, 0, 100, 50));
+            run.Null(potion.Choose(bag, 100, 100, 90));
+            run.Null(potion.Choose(bag, 51, 101, 50));
+            run.Null(potion.Choose(bag, 1_500_000_000, 2_000_000_000, 50));
+            run.Equal(bag.Entries.Single().Id, potion.Choose(bag, 50, 100, 50));
+            run.Equal(1, bag.Count("small"), "选药本身不消耗物品");
+        });
+
+        run.Case("自动喝药按缺血量选择普通药，背包更新后重新选药，跳过锁定药、持续恢复药与元气药", () =>
+        {
+            var bag = PotionBag();
+            var potion = new AutoPotion();
+            bag.Add("elixir");
+            bag.Add("regeneration");
+            run.Null(potion.Choose(bag, 30, 100, 50));
+            bag.Add("large");
+            bag.Add("small");
+            var small = bag.Entries.First(item => item.ItemId == "small").Id;
+            var large = bag.Entries.First(item => item.ItemId == "large").Id;
+            run.Equal(small, potion.Choose(bag, 50, 100, 50));
+            run.Equal(large, potion.Choose(bag, 30, 100, 50));
+            run.Equal(large, potion.Choose(bag, 1, 100, 50));
+            bag.SetLocked(large, true);
+            run.Equal(small, potion.Choose(bag, 30, 100, 50));
+            bag.Take(small, 1);
+            run.Null(potion.Choose(bag, 30, 100, 50));
+            bag.SetLocked(large, false);
+            run.Equal(large, potion.Choose(bag, 30, 100, 50));
+        });
+    }
+
+    private static Bag PotionBag()
+    {
+        static ItemDefinition Potion(int amount) => new()
+        {
+            Category = "consumable",
+            Use = new ItemUse
+            {
+                Kind = ItemUseRules.RecoverHealth,
+                Recovery = new ItemRecovery { MinHealth = amount, MaxHealth = amount, CooldownMs = 9900 },
+            },
+        };
+        var items = new ItemCatalog();
+        items.Items["small"] = Potion(50);
+        items.Items["large"] = Potion(80);
+        items.Items["elixir"] = new ItemDefinition
+        {
+            Category = "consumable",
+            Use = new ItemUse
+            {
+                Kind = ItemUseRules.RecoverHealth,
+                Recovery = new ItemRecovery { Mode = "rate", RatePercent = 100, RestoresMana = true },
+            },
+        };
+        items.Items["regeneration"] = new ItemDefinition
+        {
+            Category = "consumable",
+            Use = new ItemUse { Kind = ItemUseRules.Regenerate, Regenerate = new ItemRegeneration() },
+        };
+        return new Bag(catalog: items);
     }
 }

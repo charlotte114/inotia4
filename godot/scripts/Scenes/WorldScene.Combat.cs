@@ -127,6 +127,7 @@ public partial class WorldScene
             }
 
             _combatRuntime?.Step(frame);
+            TryAutoPotion();
             // 这一帧跑完还该不该继续补帧：原版在这里读「倒下 / 关闭 / 操控权被拿走」，
             // 返回 false 就停下，剩下的毫秒也不计入时钟余数。Godot 版的这两个条件
             // 由外层（只在可操控时调用）保证，这里如实返回「继续」。
