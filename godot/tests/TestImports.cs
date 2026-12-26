@@ -1,0 +1,12 @@
+global using System.Text.Json;
+global using System.Text.Json.Nodes;
+global using Inotia4.Domain;
+global using Inotia4.Domain.Audio;
+global using Inotia4.Domain.Character;
+global using Inotia4.Domain.Combat;
+global using Inotia4.Domain.Content;
+global using Inotia4.Domain.Effects;
+global using Inotia4.Domain.Party;
+global using Inotia4.Domain.Story;
+global using Inotia4.Domain.Ui;
+global using Inotia4.Domain.World;

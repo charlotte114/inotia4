@@ -1,0 +1,212 @@
+namespace Inotia4.Domain.Tests;
+
+using static TestData;
+
+internal static class QuestJournalTests
+{
+    public static void Register(Harness run)
+    {
+        run.Case("接取任务：talk 类当场可交付，其它类留在进行中并发放任务道具", () =>
+        {
+            var campaign = new CampaignContent
+            {
+                Quests =
+                [
+                    new QuestDefinition
+                    {
+                        Id = "talk-quest", Title = "只说话", Completion = "talk",
+                        OnAcceptItems = [new QuestHandover { Item = "note", Quantity = 1 }],
+                    },
+                    new QuestDefinition
+                    {
+                        Id = "kill-quest", Title = "要打怪", Completion = "all",
+                        Goals = [new QuestGoal { Id = "g", Kind = "defeat", Target = "wolf", Quantity = 1 }],
+                    },
+                ],
+            };
+            var catalog = CatalogOf(("note", Def("纸条", "material")));
+            var bag = new Bag(() => { }, catalog);
+            var journal = new QuestJournal(campaign) { Bag = bag };
+
+            run.True(QuestRules.Accept(campaign, journal, bag, "talk-quest"));
+            run.Equal(QuestStatus.Ready, journal.StatusOf("talk-quest"), "talk 类接取即达成，只差一次对话");
+            run.Equal(1, bag.Count("note"), "接取时发的任务道具要进背包");
+
+            QuestRules.Accept(campaign, journal, bag, "kill-quest");
+            run.Equal(QuestStatus.Active, journal.StatusOf("kill-quest"), "有目标的任务仍从进行中开始");
+            run.False(QuestRules.Accept(campaign, journal, bag, "kill-quest"), "已接的任务不会重复接取");
+        });
+
+        run.Case("任务簿：条件未满足锁定，前置完成后自动可接", () =>
+        {
+            var campaign = new CampaignContent
+            {
+                Quests =
+                [
+                    new QuestDefinition { Id = "first", Title = "第一步", Completion = "story" },
+                    new QuestDefinition
+                    {
+                        Id = "second", Title = "第二步", Completion = "story",
+                        AvailableWhen = JsonDocument.Parse(
+                            """{"type":"quest","quest":"first","status":"completed"}""").RootElement,
+                    },
+                ],
+            };
+            var journal = new QuestJournal(campaign);
+
+            run.Equal(QuestStatus.Locked, journal.StatusOf("second"), "前置没完成时是锁定");
+            run.False(journal.Accept("second", "script"), "锁定的任务接不了");
+
+            journal.Accept("first", "script");
+            journal.Ready("first");
+            journal.Complete("first");
+            run.Equal(QuestStatus.Available, journal.StatusOf("second"), "前置完成后自动解锁");
+            run.True(journal.Accept("second", "script"));
+        });
+
+        run.Case("任务簿：内部任务只能由剧情授予", () =>
+        {
+            var campaign = new CampaignContent
+            {
+                Quests = [new QuestDefinition { Id = "hidden", Title = "内部", Completion = "internal" }],
+            };
+            var journal = new QuestJournal(campaign);
+
+            run.Equal(QuestStatus.Locked, journal.StatusOf("hidden"), "内部任务永远不进可接");
+            run.False(journal.Visible("hidden"), "内部任务不可见");
+            run.False(journal.Accept("hidden", "interaction"), "NPC 给不了内部任务");
+            run.True(journal.Accept("hidden", "script"), "剧情可以授予");
+            run.Equal(QuestStatus.Active, journal.StatusOf("hidden"));
+        });
+
+        run.Case("任务簿：事实按来源序号去重，characterId 优先比对", () =>
+        {
+            var campaign = new CampaignContent
+            {
+                Quests =
+                [
+                    new QuestDefinition
+                    {
+                        Id = "talker", Title = "找人说话", Completion = "all",
+                        Goals = [new QuestGoal { Id = "g", Kind = "talk", Target = "guard", CharacterId = "npc-guard", Quantity = 2 }],
+                    },
+                ],
+            };
+            var journal = new QuestJournal(campaign);
+            journal.Accept("talker", "script");
+
+            run.Equal(1, journal.EmitFact("talk", "guard", "talk").ItemGrants.Count + journal.GoalCount("talker", "g"),
+                "第一次说话记一格");
+            run.Equal(1, journal.GoalCount("talker", "g"));
+
+            journal.Apply(QuestCommand.EmitFact(new QuestFact
+            {
+                Kind = "talk", Target = "guard",
+                Occurrence = new QuestFactOrigin("talk", 1),
+            }));
+            run.Equal(1, journal.GoalCount("talker", "g"), "旧序号不再计数");
+
+            journal.Apply(QuestCommand.EmitFact(new QuestFact
+            {
+                Kind = "talk", Target = "guard", CharacterId = "npc-other",
+                Occurrence = new QuestFactOrigin("talk", 2),
+            }));
+            run.Equal(1, journal.GoalCount("talker", "g"), "characterId 不符不计数");
+
+            journal.Apply(QuestCommand.EmitFact(new QuestFact
+            {
+                Kind = "talk", Target = "guard", CharacterId = "npc-guard",
+                Occurrence = new QuestFactOrigin("talk", 3),
+            }));
+            run.Equal(QuestStatus.Ready, journal.StatusOf("talker"), "集齐就转可交付");
+        });
+
+        run.Case("任务簿：重复任务结一轮后回到锁定并清空计数", () =>
+        {
+            var campaign = new CampaignContent
+            {
+                Quests =
+                [
+                    new QuestDefinition
+                    {
+                        Id = "daily", Title = "每日狩猎", Completion = "all", Repeat = true,
+                        Goals = [new QuestGoal { Id = "g", Kind = "defeat", Target = "wolf", Quantity = 1 }],
+                    },
+                ],
+            };
+            var journal = new QuestJournal(campaign);
+            var tracker = new QuestTracker(campaign, journal);
+
+            journal.Accept("daily", "script");
+            tracker.ReportDefeat("wolf");
+            run.Equal(QuestStatus.Ready, journal.StatusOf("daily"));
+
+            journal.Complete("daily");
+            // 结算把它写回锁定，随后 refresh 因为条件允许又放回「可接」。
+            run.Equal(QuestStatus.Available, journal.StatusOf("daily"), "结完一轮又能接");
+            run.False(journal.RunningQuestIds.Contains("daily"), "已移出运行池");
+            run.Equal(0, journal.GoalCount("daily", "g"), "计数清零");
+            run.Equal(1, journal.CompletedCycles("daily"), "完成过一轮");
+
+            run.True(journal.Accept("daily", "script"));
+            run.Equal(QuestStatus.Active, journal.StatusOf("daily"));
+            run.Equal(1, journal.Book.State("daily")!.Cycle, "周期加一");
+        });
+
+        run.Case("任务簿：清空支线收回交付物，主线不动", () =>
+        {
+            var json = """
+            {
+              "quests": [
+                {
+                  "id": "side", "title": "支线", "completion": "story",
+                  "handoverItems": [ { "item": "letter", "quantity": 1 } ]
+                },
+                { "id": "main", "title": "主线", "completion": "story" }
+              ],
+              "questGroups": [ { "id": "g1", "kind": "side", "questIds": ["side"] } ]
+            }
+            """;
+
+            var campaign = JsonSerializer.Deserialize<CampaignContent>(json)!;
+            var inventory = new Bag();
+            inventory.Add("letter", 2);
+            var journal = new QuestJournal(campaign) { Bag = inventory };
+
+            journal.Accept("side", "script");
+            journal.Accept("main", "script");
+            run.Equal(2, inventory.Count("letter"));
+
+            journal.Apply(QuestCommand.ResetSideQuests());
+
+            run.Equal(QuestStatus.Available, journal.StatusOf("side"), "支线被清回可接状态");
+            run.False(journal.RunningQuestIds.Contains("side"), "移出运行池");
+            run.Equal(1, journal.Book.State("side")!.Cycle, "周期加一");
+            run.Equal(1, inventory.Count("letter"), "交付物被收回");
+            run.Equal(QuestStatus.Active, journal.StatusOf("main"), "主线不受影响");
+        });
+
+        run.Case("任务簿：坏快照被拒，原状态保留", () =>
+        {
+            var campaign = new CampaignContent
+            {
+                Quests = [new QuestDefinition { Id = "q", Title = "任务", Completion = "story" }],
+            };
+            var journal = new QuestJournal(campaign);
+            journal.Accept("q", "script");
+
+            var captured = journal.Book.CaptureState();
+            var state = new QuestBookState
+            {
+                Version = 4, Quests = captured.Quests, RunningQuestIds = captured.RunningQuestIds,
+                FactSequences = captured.FactSequences, DebugPins = captured.DebugPins,
+            };
+            var refused = false;
+            try { journal.Book.RestoreState(state); }
+            catch (InvalidOperationException) { refused = true; }
+
+            run.True(refused, "版本不对就不签");
+            run.Equal(QuestStatus.Active, journal.StatusOf("q"), "拒绝后原状态保留");
+        });
+    }
+}
