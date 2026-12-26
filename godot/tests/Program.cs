@@ -6365,6 +6365,31 @@ run.Case("世界名册：击败后从名单撤下，复活计时到了再回来"
     run.Equal("s1", again.Added[0].Key);
 });
 
+run.Case("世界名册：同帧撤下多只、复活和读档后不会改写之前的变化清单", () =>
+{
+    var session = new Session();
+    session.EnterMap("field", new Vec2(0, 0), "south");
+    var roster = new WorldEnemyRoster(session, "field",
+        [new EnemySpawn { Id = "a", EnemyId = "bat" }, new EnemySpawn { Id = "b", EnemyId = "bat" }],
+        [], heroLevel: 1, breakableSpawn: null);
+    var before = roster.CaptureState();
+    session.MarkEnemyDefeated("a", respawn: true);
+    session.MarkEnemyDefeated("b", respawn: false);
+    var defeated = roster.Refresh();
+    run.Equal("a,b", string.Join(",", defeated.Removed));
+    run.Equal(0, roster.Enemies.Count);
+    session.Advance(Session.DefaultEnemyRespawnMs - 1);
+    run.Equal(0, roster.Refresh().Added.Count);
+    session.Advance(1);
+    var returned = roster.Refresh();
+    run.Equal("a", returned.Added.Single().Key);
+    roster.RestoreState(before);
+    run.Equal("b", roster.Refresh().Removed.Single());
+    run.Equal("a,b", string.Join(",", defeated.Removed));
+    run.Equal("a", returned.Added.Single().Key);
+    run.Equal(0, roster.Refresh().Added.Count);
+});
+
 run.Case("敌人死亡状态：一次性生成点永久不回，换图也不清", () =>
 {
     var session = new Session();

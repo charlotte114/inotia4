@@ -164,7 +164,12 @@ public sealed class WorldEnemyRoster : EnemyRoster
     /// <summary>可破坏物替换结果的版本：缓存重建后必须重新掷骰。</summary>
     private int _breakableRevision;
 
-    private (string Key, IReadOnlyList<WorldSpawn> Value)? _spawnsCache;
+    private readonly record struct SpawnVersions(int Story, int Chests, int Quests, int QuestCount, int Breakables);
+
+    private (SpawnVersions Key, IReadOnlyList<WorldSpawn> Value)? _spawnsCache;
+    // 当前有效的生成点和历史来源分开。已撤下的敌人仍可能需要用历史来源结算。
+    private readonly Dictionary<string, WorldSpawn> _currentSpawns = [];
+    private readonly HashSet<string> _present = [];
 
     public WorldEnemyRoster(Session session, string mapId, IReadOnlyList<EnemySpawn> mapSpawns,
         IReadOnlyList<WorldSpawn> questSpawns, int heroLevel, string? breakableSpawn,
@@ -200,7 +205,8 @@ public sealed class WorldEnemyRoster : EnemyRoster
         get
         {
             var questRevision = CollectQuestSpawns();
-            var key = $"{_story.Revision}|{_session.Chests.Revision}|{questRevision}|{_questSpawnIds.Count}|{_breakableRevision}";
+            var key = new SpawnVersions(_story.Revision, _session.Chests.Revision, questRevision,
+                _questSpawnIds.Count, _breakableRevision);
             if (_spawnsCache is { } cached && cached.Key == key) return cached.Value;
 
             var extras = _questSpawnIds.Count > 0
@@ -222,6 +228,8 @@ public sealed class WorldEnemyRoster : EnemyRoster
                     EncounterSpawnId(encounter.Id, spawn.Id), spawn.EnemyId, spawn.X, spawn.Y,
                     Respawn: false))));
 
+            _currentSpawns.Clear();
+            foreach (var spawn in value) _currentSpawns[spawn.Id] = spawn;
             _spawnsCache = (key, value);
             return value;
         }
@@ -261,40 +269,39 @@ public sealed class WorldEnemyRoster : EnemyRoster
 
     public (IReadOnlyList<PlacedEnemy> Added, IReadOnlyList<string> Removed) Refresh()
     {
-        var added = new List<PlacedEnemy>();
-        var removed = new List<string>();
-
+        // 复活时间、可见性和任务状态仍逐步检查。只在确实有变化时创建返回列表，
+        // 让调用者持有的上一次结果不受下一次刷新影响。
+        List<PlacedEnemy>? added = null;
+        List<string>? removed = null;
         var spawns = Spawns;
-        var active = new HashSet<string>();
-        var current = new Dictionary<string, WorldSpawn>();
-        foreach (var spawn in spawns)
+        _present.Clear();
+        for (var index = 0; index < Enemies.Count; index++)
         {
-            active.Add(spawn.Id);
-            current[spawn.Id] = spawn;
-        }
-
-        var present = Enemies.Select(enemy => enemy.Key).ToHashSet();
-        foreach (var placed in Enemies.ToArray())
-        {
-            var spawn = current.GetValueOrDefault(placed.Key) ?? Source(placed.Key);
+            var placed = Enemies[index];
+            _present.Add(placed.Key);
+            var active = _currentSpawns.TryGetValue(placed.Key, out var spawn);
+            spawn ??= Source(placed.Key);
             if (spawn is null) continue;
 
-            var leaving = !active.Contains(spawn.Id) || !CanSpawn(spawn);
+            var leaving = !active || !CanSpawn(spawn);
             // 同 key 换身份只是这一槽改了外观，缓存仍是本次访问的结果，下一帧不能再掷一次。
             if (!leaving && placed.EnemyId == spawn.EnemyId) continue;
 
-            base.RemoveEnemy(placed.Key);
-            present.Remove(placed.Key);
-            removed.Add(placed.Key);
+            _present.Remove(placed.Key);
+            (removed ??= []).Add(placed.Key);
             if (!leaving) continue;
             _breakableRolls.Remove(placed.Key);
             _breakableRevision++;
         }
 
-        foreach (var spawn in spawns)
+        if (removed is not null)
+            foreach (var key in removed) base.RemoveEnemy(key);
+
+        for (var index = 0; index < spawns.Count; index++)
         {
+            var spawn = spawns[index];
             _sources[spawn.Id] = spawn;
-            if (!CanSpawn(spawn) || present.Contains(spawn.Id)) continue;
+            if (_present.Contains(spawn.Id) || !CanSpawn(spawn)) continue;
 
             var vitals = _session.EnemyVitals(spawn.Id);
             var placed = new PlacedEnemy
@@ -303,11 +310,11 @@ public sealed class WorldEnemyRoster : EnemyRoster
                 Health = vitals.Health, Mana = vitals.Mana,
             };
             RestoreEnemy(placed);
-            present.Add(spawn.Id);
-            added.Add(placed);
+            _present.Add(spawn.Id);
+            (added ??= []).Add(placed);
         }
 
-        return (added, removed);
+        return (added is null ? Array.Empty<PlacedEnemy>() : added, removed is null ? Array.Empty<string>() : removed);
     }
 
     public void SetEnemyVitals(string key, int health, int mana) => _session.SetEnemyVitals(key, health, mana);
@@ -408,5 +415,5 @@ public sealed class WorldEnemyRoster : EnemyRoster
     }
 
     private bool CanSpawn(WorldSpawn spawn) =>
-        StorySpawnable(spawn) && _session.CanSpawnEnemy(ToEnemySpawn(spawn));
+        StorySpawnable(spawn) && _session.CanSpawnEnemyAt(spawn.Id);
 }

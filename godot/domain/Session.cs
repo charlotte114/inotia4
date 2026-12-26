@@ -175,16 +175,18 @@ public sealed class Session
     /// 这个生成点现在能不能上台：永久死亡永远不行，
     /// 计时未到的也不行；计时到了就把记录清掉、重新满血出场。
     /// </summary>
-    public bool CanSpawnEnemy(Content.EnemySpawn spawn)
+    public bool CanSpawnEnemy(Content.EnemySpawn spawn) => CanSpawnEnemyAt(spawn.Id);
+
+    internal bool CanSpawnEnemyAt(string spawnId)
     {
         // 剧情可以让某个生成点先不可见（<c>remove</c> 命令），这类怪不上场，
         // 与「打死了在等复活」是两件事：先看剧情可见性，再查死亡计时。
-        if (!StoryWorld.Visible(spawn.Id)) return false;
+        if (!StoryWorld.Visible(spawnId)) return false;
 
-        var state = EnemyVitals(spawn.Id);
+        if (!_enemyStates.TryGetValue(spawnId, out var state)) return true;
         if (state.DeadUntilMs is null && !state.DeadPermanently) return true;
         if (state.DeadPermanently || GameTimeMs < state.DeadUntilMs) return false;
-        _enemyStates.Remove(spawn.Id);
+        _enemyStates.Remove(spawnId);
         return true;
     }
 
