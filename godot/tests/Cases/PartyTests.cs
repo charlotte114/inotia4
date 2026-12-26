@@ -6,6 +6,39 @@ internal static class PartyTests
 {
     public static void Register(Harness run)
     {
+        run.Case("存档：45 版保留所有佣兵格与成员，46 版保存待领经验、开格和引导", () =>
+        {
+            var root = FindContentRoot();
+            if (root is null) return;
+            var (hero, party) = ReadParty(root, "dark-knight");
+            hero.Bag.Add("hero-emblem");
+            var member = party.Recruit(hero.Bag.Entries.First(e => e.ItemId == "hero-emblem").Id, () => 0).Member;
+            var state = party.CaptureState();
+            state.Members[0].PendingExperience = 7;
+            state.OpenRosterSlots |= 1 << 17;
+            state.RosterSlots[17] = member.Id;
+            state.RosterSlots[0] = null;
+            var game = new SaveGame { Format = 45, Session = new SessionState { Party = state } };
+            var current = SavedGameUpgrades.Upgrade(game);
+            run.Equal(SaveGameStore.SaveFormat, current.Format);
+            run.Equal(TutorialHint.All, current.Session.SeenHints);
+            party.RestoreState(current.Session.Party ?? throw new Exception("旧档队伍丢失"));
+            run.Equal(PartyRoster.AllRosterSlots, party.CaptureState().OpenRosterSlots);
+            run.Equal(member.Id, party.Snapshot().RosterSlots[17]);
+            run.Equal(0, party.Get(member.Id)?.PendingExperience);
+
+            game.Format = SaveGameStore.SaveFormat;
+            game.Session.SeenHints = TutorialHint.Talk;
+            var json = System.Text.Json.JsonSerializer.Serialize(game, SaveGameStore.JsonOptions);
+            var copy = System.Text.Json.JsonSerializer.Deserialize<SaveGame>(json, SaveGameStore.JsonOptions);
+            run.Equal(TutorialHint.Talk, copy?.Session.SeenHints);
+            party.RestoreState(copy?.Session.Party ?? throw new Exception("队伍丢失"));
+            run.Equal(7, party.Get(member.Id)?.PendingExperience);
+            run.Equal(state.OpenRosterSlots, party.CaptureState().OpenRosterSlots);
+            state.OpenRosterSlots = PartyRoster.InitialRosterSlots;
+            run.Throws(() => party.RestoreState(state), "佣兵名册的开放格无效");
+        });
+
         run.Case("伙伴：招募掷骰、十八格名册、上阵两人与放逐", () =>
         {
             var root = FindContentRoot();

@@ -84,7 +84,19 @@ public static class SavedGameUpgrades
     /// </summary>
     private static void Upgrade44(SaveGame game)
     {
-        game.Format = SaveGameStore.SaveFormat;
+        game.Format = 45;
+    }
+
+    // 旧档的 18 格全部可用，候补经验已经入账。旧玩家不必重看新手引导。
+    private static void Upgrade45(SaveGame game)
+    {
+        if (game.Session.Party is { } party)
+        {
+            party.OpenRosterSlots = Party.PartyRoster.AllRosterSlots;
+            foreach (var member in party.Members) member.PendingExperience = 0;
+        }
+        game.Session.SeenHints = TutorialHint.All;
+        game.Format = 46;
     }
 
     public static SaveGame Upgrade(SaveGame game)
@@ -109,6 +121,7 @@ public static class SavedGameUpgrades
                 case 42: Upgrade42(upgraded); break;
                 case 43: Upgrade43(upgraded); break;
                 case 44: Upgrade44(upgraded); break;
+                case 45: Upgrade45(upgraded); break;
                 default: throw new InvalidOperationException("存档版本不受支持");
             }
         }

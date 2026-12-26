@@ -129,7 +129,7 @@ internal static class WorldTravelTests
 
         run.Case("存档格式 45：44 版无旅行记录可读，旅行记录随档往返", () =>
         {
-            run.Equal(45, SaveGameStore.SaveFormat, "旅行记录把存档格式推到 45");
+            run.True(SaveGameStore.IsReadableSaveFormat(45), "45 版仍在可读范围");
             run.True(SaveGameStore.IsReadableSaveFormat(44), "44 版仍在可读范围");
 
             var session = new Session { Bag = new Bag(), Journal = new QuestJournal() };
@@ -155,7 +155,7 @@ internal static class WorldTravelTests
             legacyNode["session"]!.AsObject().Remove("travel");
             var legacy = JsonSerializer.Deserialize<SaveGame>(legacyNode.ToJsonString(), SaveGameStore.JsonOptions)!;
             var upgraded = SavedGameUpgrades.Upgrade(legacy);
-            run.Equal(45, upgraded.Format, "44 版逐级升到 45");
+            run.Equal(SaveGameStore.SaveFormat, upgraded.Format, "44 版逐级升到当前版本");
             run.Null(upgraded.Session.Travel, "旧档没有旅行段");
 
             var fresh = new Session { Bag = new Bag(), Journal = new QuestJournal() };

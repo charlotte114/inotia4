@@ -7,8 +7,17 @@ using Inotia4.Domain.World;
 
 namespace Inotia4.Domain;
 
+[Flags]
+public enum TutorialHint
+{
+    None = 0, Movement = 1, Talk = 2, LevelUp = 4, Menu = 8,
+    All = Movement | Talk | LevelUp | Menu,
+}
+
 public sealed class SessionState
 {
+    public TutorialHint SeenHints { get; set; }
+
     /// <summary>会话的职业：谁在操控就记谁——有过角色卡就取角色卡的，否则取主角的。</summary>
     public string? ClassId { get; set; }
 

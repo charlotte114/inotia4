@@ -31,6 +31,8 @@ public sealed class Session
     /// </summary>
     public int Visit { get; private set; }
 
+    public TutorialHint SeenHints { get; private set; }
+
     public int Money { get; private set; }
 
     public int Experience => Hero?.Player.Experience ?? _experience;
@@ -502,6 +504,7 @@ public sealed class Session
             Chests = Chests.CaptureState(),
             Springs = Springs.CaptureState(),
             Props = Props.CaptureState(),
+            SeenHints = SeenHints,
             Travel = Travel.CaptureState(),
             Recovery = Recovery.CaptureState(),
             CombatClock = this.CombatClock.CaptureState(),
@@ -583,6 +586,8 @@ public sealed class Session
         if (state.Chests is not null) Chests.RestoreState(state.Chests);
         if (state.Springs is not null) Springs.RestoreState(state.Springs);
         if (state.Props is not null) Props.RestoreState(state.Props);
+        if ((state.SeenHints & ~TutorialHint.All) != 0) throw new InvalidOperationException("引导记录无效");
+        SeenHints = state.SeenHints;
         Travel.RestoreState(state.Travel);
         if (state.Recovery is not null) Recovery.RestoreState(state.Recovery);
 

@@ -106,6 +106,8 @@ public sealed class CompanionState
 
     public int Mana { get; set; }
 
+    public int PendingExperience { get; set; }
+
     public int Experience { get; set; }
 
     public SkillConfigurationState Skills { get; set; } = new();
@@ -126,6 +128,7 @@ public sealed class CompanionState
         Level = Level,
         Health = Health,
         Mana = Mana,
+        PendingExperience = PendingExperience,
         Experience = Experience,
         Skills = Skills.Clone(),
         CombatResourceLimits = CombatResourceLimits,
@@ -136,6 +139,8 @@ public sealed class CompanionState
 
 public sealed class PartyState
 {
+    public int OpenRosterSlots { get; set; } = PartyRoster.InitialRosterSlots;
+
     public List<CompanionState> Members { get; set; } = [];
 
     public List<string?> RosterSlots { get; set; } = [];
@@ -156,6 +161,7 @@ public sealed class PartyState
         foreach (var member in Members) members.Add(member.Clone());
         return new PartyState
         {
+            OpenRosterSlots = OpenRosterSlots,
             Members = members,
             RosterSlots = [.. RosterSlots],
             Slots = [.. Slots],
@@ -184,6 +190,8 @@ public sealed class CompanionMember
     private int _currentHealth;
 
     private int _currentMana;
+
+    public int PendingExperience { get; internal set; }
 
     private int _currentExperience;
 
@@ -424,6 +432,7 @@ public sealed class CompanionMember
         Level = _currentLevel,
         Health = _currentHealth,
         Mana = _currentMana,
+        PendingExperience = PendingExperience,
         Experience = _currentExperience,
         CombatResourceLimits = _combatResourceLimits,
         Skills = Skills.CaptureState(),
@@ -437,6 +446,8 @@ public sealed class CompanionMember
         _currentLevel = restored.Level;
         _currentHealth = restored.Health;
         _currentMana = restored.Mana;
+        if (restored.PendingExperience < 0) throw new InvalidOperationException("待领经验无效");
+        PendingExperience = restored.PendingExperience;
         _currentExperience = restored.Experience;
         _combatResourceLimits = restored.CombatResourceLimits;
         Skills.UpdateLevel(_currentLevel);
@@ -450,6 +461,9 @@ public sealed class CompanionMember
 public sealed class PartyRoster
 {
     public const int MercenarySlotCount = 18;
+    public const int InitialRosterSlots = (1 << 6) - 1;
+    public const int AllRosterSlots = (1 << MercenarySlotCount) - 1;
+    private int _openRosterSlots = InitialRosterSlots;
 
     private readonly CharacterStatsCatalog _stats;
 
@@ -967,6 +981,7 @@ public sealed class PartyRoster
     {
         var state = new PartyState
         {
+            OpenRosterSlots = _openRosterSlots,
             RosterSlots = [.. _rosterSlots],
             Slots = [.. _slots],
             Selected = _selected,
@@ -981,6 +996,12 @@ public sealed class PartyRoster
     public void RestoreState(PartyState state)
     {
         var saved = state.Clone();
+        if (saved.RosterSlots.Count != MercenarySlotCount ||
+            (saved.OpenRosterSlots & InitialRosterSlots) != InitialRosterSlots ||
+            (saved.OpenRosterSlots & ~AllRosterSlots) != 0 ||
+            saved.RosterSlots.Where((id, i) => id is not null && (saved.OpenRosterSlots & (1 << i)) == 0).Any())
+            throw new InvalidOperationException("佣兵名册的开放格无效");
+        _openRosterSlots = saved.OpenRosterSlots;
         _owned.Clear();
         foreach (var entry in saved.Members)
         {
