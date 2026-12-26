@@ -362,6 +362,7 @@ public partial class StatusPanel : Control
         {
             var reset = StatusLayouts.ResetButton;
             var button = PanelGfx.Hit(reset.X, reset.Y, reset.Width, reset.Height, ResetAttributes, _content);
+            button.Name = "ResetAttributes";
             TextButton(context, button, "能力初始化", reset.Width, reset.Height);
             return;
         }
@@ -462,7 +463,7 @@ public partial class StatusPanel : Control
         if (!context.IsPlayer || context.HeroAttributes is null) return;   // 非主角没有可重置的账本
         if (_resetDialog is not null) return;
         _hold = null;
-        var dialog = new Control { Size = new Vector2(DesignWidth, DesignHeight), MouseFilter = MouseFilterEnum.Stop };
+        var dialog = new Control { Name = "AttributeConfirm", Size = new Vector2(DesignWidth, DesignHeight), MouseFilter = MouseFilterEnum.Stop };
         _resetDialog = dialog;
         _canvas.AddChild(dialog);
         PanelGfx.NativeMessage(context.Texture, context.Asset,

@@ -222,11 +222,11 @@ public partial class SkillPanel : Control
 
     private void DrawSkillResetConfirm(SkillPanelContext context)
     {
-        _overlay.MouseFilter = _skillResetConfirm || _resetError is not null ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore;
+        _screen.MouseFilter = _skillResetConfirm || _resetError is not null ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore;
         if (_resetError is { } problem)
         {
             PanelGfx.NativeMessage(context.Texture, context.Asset, problem,
-                () => { _resetError = null; Render(); }, null, _overlay);
+                () => { _resetError = null; Render(); }, null, _screen);
             return;
         }
         if (!_skillResetConfirm) return;
@@ -250,7 +250,7 @@ public partial class SkillPanel : Control
                 _skillResetConfirm = false;
                 Render();
             },
-            _overlay);
+            _screen);
     }
 
     public bool Escape()
@@ -503,7 +503,7 @@ public partial class SkillPanel : Control
             {
                 _skillResetConfirm = true;
                 Render();
-            }, _content);
+            }, _content).Name = "ResetSkills";
         PanelGfx.Text(labels.ResetButton, SkillLayouts.ResetButtonX + 24f, SkillLayouts.ResetButtonY + 18f,
             20, Gold, _content);
     }

@@ -9,6 +9,70 @@ namespace Inotia4.Scenes;
 
 public partial class WorldScene
 {
+    private async void BeginMenuCostCheck()
+    {
+        _autoSaver.Suspend();
+        try
+        {
+            static void Click(Node parent, string name)
+            {
+                var button = parent.FindChild(name, true, false) as Button ?? throw new Exception($"没有按钮 {name}");
+                button.EmitSignal(BaseButton.SignalName.Pressed);
+            }
+            static void Answer(Node parent, string dialog, int index)
+            {
+                var modal = parent.FindChild(dialog, true, false) as Control ?? throw new Exception($"没有确认页 {dialog}");
+                var button = modal.GetChildren().OfType<Button>().ElementAt(index);
+                if (!parent.GetViewport().GetVisibleRect().HasPoint(button.GetGlobalRect().GetCenter()))
+                    throw new Exception($"{dialog} 按钮超出画面");
+                button.EmitSignal(BaseButton.SignalName.Pressed);
+            }
+            if (_party is null || _hero is null || _skills is null) throw new Exception("缺少初始队伍");
+            if (_partyPanel is null || _statusPanel is null || _skillPanel is null)
+                throw new Exception("缺少队伍、能力或技能页面");
+            _session.SpendMoney(_session.Money);
+            _session.GainMoney(19999);
+            ToggleParty();
+            Click(_partyPanel, "RosterSlot6");
+            Answer(_partyPanel, "Modal", 1);
+            var ok = !_party.IsSlotOpen(6) && _session.Money == 19999;
+            Answer(_partyPanel, "Modal", 0);
+            _session.GainMoney(40001);
+            Click(_partyPanel, "RosterSlot6");
+            Answer(_partyPanel, "Modal", 1);
+            ok &= _party.IsSlotOpen(6) && _session.Money == 40000;
+            CloseOpenMenuPage();
+            _hero.AddExperience(40000);
+            _hero.Allocate("strength", 1);
+            ToggleStatus();
+            ok &= _statusPanel.DebugAdjust();
+            Click(_statusPanel, "ResetAttributes");
+            Answer(_statusPanel, "AttributeConfirm", 1);
+            ok &= _session.Money == 40000 && _hero.Allocated.Strength == 1;
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Click(_statusPanel, "ResetAttributes");
+            Answer(_statusPanel, "AttributeConfirm", 0);
+            ok &= _session.Money == 20000 && _hero.Allocated.Strength == 0;
+            CloseOpenMenuPage();
+            _skills.Learn(_loader.Skills.SkillsOf(_hero.ClassId)[0]);
+            ToggleSkills();
+            Click(_skillPanel, "Tab-settings");
+            Click(_skillPanel, "ResetSkills");
+            Answer(_skillPanel, "Screen", 1);
+            ok &= _session.Money == 20000 && _skills.HasLearnedSkills;
+            Click(_skillPanel, "ResetSkills");
+            Answer(_skillPanel, "Screen", 0);
+            ok &= _session.Money == 0 && !_skills.HasLearnedSkills;
+            GD.Print($"[menucostcheck] 开格、能力与技能的拒绝、取消、确认 {(ok ? "通过" : "失败")}");
+            QuitGame(ok ? 0 : 1);
+        }
+        catch (Exception error)
+        {
+            GD.PushError(error.ToString());
+            QuitGame(1);
+        }
+    }
+
     private async void BeginGuideCheck()
     {
         _autoSaver.Suspend();

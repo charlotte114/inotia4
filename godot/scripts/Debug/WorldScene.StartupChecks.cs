@@ -100,6 +100,11 @@ public partial class WorldScene
         if (Array.IndexOf(arguments, "--bagpagecheck") >= 0) BeginBagPageCheck();
         if (Array.IndexOf(arguments, "--gearcheck") >= 0) BeginGearCheck();
         if (Array.IndexOf(arguments, "--targetcheck") >= 0) BeginTargetCheck();
+        if (Array.IndexOf(arguments, "--menucostcheck") >= 0)
+        {
+            BeginMenuCostCheck();
+            return true;
+        }
         if (Array.IndexOf(arguments, "--guidecheck") >= 0)
         {
             BeginGuideCheck();

@@ -271,6 +271,7 @@ public partial class PartyPanel : Control
                     else if (slotId is not null) Select(slotId);
                 }, _content);
 
+            button.Name = $"RosterSlot{slot}";
             PanelGfx.Image(context.Texture, context.Asset("party-slot"), 0f, 0f, 127f, 114f, button);
             var member = id is null ? null : MemberOf(id);
             if (locked)
