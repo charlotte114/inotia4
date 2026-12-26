@@ -24,7 +24,7 @@ dotnet build godot/Inotia4.csproj
 
 ```bash
 dotnet build godot/Inotia4.csproj                                # 编译，应为 0 错误 0 警告
-dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj     # 域自测，当前 366 项全绿
+dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj     # 域自测，包含内容校验和存档回归
 "<Godot>/Godot_v4.5.1-stable_mono_win64_console.exe" --path godot --headless -- --autoplay --exitcheck
 ```
 
@@ -45,6 +45,8 @@ public/                内容与素材（运行时按需读取）
 inotia4/               原版 APK 逆向：工具、文档、反汇编笔记（不参与运行）
 docs/                  adr/（决策记录）、内容格式说明
 ```
+
+当前问题、验证方法和功能建议见[项目待办清单](docs/TODO.md)。
 
 ## 内容怎么写
 
@@ -69,4 +71,6 @@ python godot/tools/pack_game_data.py
 
 脚本会把 `public/` 打成 `godot/game_data.zip`（不入库）：PNG 转成无损 WebP，内容完全相同的素材只留一份。打包脚本还会检查 Android 构建模板里的 `aaptOptions { noCompress "zip" }`（模板重装会冲掉，缺了就补上），保证内容包在 APK 里不被二次压缩、能按偏移直接读取。
 
-然后用 `godot/export_presets.cfg` 导出，产物在 `godot/build/`（不入库）。首次启动只在应用私有目录 `user://game_data` 写一个版本标记，之后读到哪个文件才把哪个文件从包里解出来。
+用 `godot/export_presets.cfg` 中的 `Android` 预设开发调试。发布时选择 `Android Release`，关闭调试导出，单独输出 `godot/build/inoita4-release.apk`，保留开发包。发布预设只额外收录 `game_data.zip`，省去 .NET 调试符号。发布签名在本机 Godot 编辑器中配置，私钥和密码不入库。
+
+首次启动只在应用私有目录 `user://game_data` 写一个版本标记，之后读到哪个文件才把哪个文件从包里解出来。
