@@ -329,12 +329,16 @@ public partial class CharacterVisual : Node2D
         frames.SetAnimationSpeed(LayerAnimation, clip.FrameRate);
         frames.SetAnimationLoop(LayerAnimation, loop);
 
+        // SpriteFrames 会持有每张切片。登记后释放临时的 C# 引用，避免换动作后仍占用整张图。
         for (var index = 0; index < clip.Frames; index++)
-            frames.AddFrame(LayerAnimation, new AtlasTexture
+        {
+            using var part = new AtlasTexture
             {
                 Atlas = sheet,
                 Region = new Rect2(index * clip.FrameWidth, 0, clip.FrameWidth, clip.FrameHeight),
-            });
+            };
+            frames.AddFrame(LayerAnimation, part);
+        }
 
         _frameCache[key] = frames;
         return frames;

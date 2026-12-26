@@ -90,11 +90,13 @@ public partial class EffectSprite : Node2D
 
         for (var index = 0; index < clip.Frames; index++)
         {
-            frames.AddFrame("default", new AtlasTexture
+            // 切片由 SpriteFrames 持有，不让特效销毁后遗留托管引用。
+            using var part = new AtlasTexture
             {
                 Atlas = sheet,
                 Region = new Rect2(index * frameWidth, 0, frameWidth, frameHeight),
-            });
+            };
+            frames.AddFrame("default", part);
         }
 
         var offset = new Vector2(-clip.OriginX * frameWidth, -clip.OriginY * frameHeight);

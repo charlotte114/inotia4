@@ -14,6 +14,20 @@ public partial class WorldScene
 {
     private void RunLayerCheck()
     {
+        // 添加切片后创建者就释放临时引用，动画帧本身仍须持有可读的贴图。
+        static bool HasFrameTextures(AnimatedSprite2D layer)
+        {
+            var frames = layer.SpriteFrames;
+            var count = frames.GetFrameCount("default");
+            for (var index = 0; index < count; index++)
+            {
+                using var frame = frames.GetFrameTexture("default", index);
+                if (frame is not AtlasTexture { Atlas: { } sheet } slice || !IsInstanceValid(sheet) ||
+                    slice.GetWidth() <= 0 || slice.GetHeight() <= 0) return false;
+            }
+            return count > 0;
+        }
+
         var ok = true;
         var multi = _loader.Battle.Enemies
             .Select(enemy => (enemy, clip: enemy.Actor.Clips.FirstOrDefault(pair => pair.Value.Layers.Length > 1)))
@@ -43,6 +57,7 @@ public partial class WorldScene
 
             // 每层的帧数要跟片段一致，且各层用的是不同的贴图（不然叠出来的还是第一层）。
             ok &= visual.Layers.All(layer => layer.SpriteFrames.GetFrameCount("default") == clip.Value.Frames);
+            ok &= visual.Layers.All(HasFrameTextures);
             ok &= visual.LayerFiles.Distinct().Count() == visual.LayerCount;
             ok &= visual.LayerFiles.SequenceEqual(expected.Select(layer => layer.File));
 
@@ -90,6 +105,7 @@ public partial class WorldScene
             var anyAdd = effectLayers.Any(layer =>
                 layer.Material is CanvasItemMaterial { BlendMode: CanvasItemMaterial.BlendModeEnum.Add });
             ok &= effectLayers.Length > 0 && !anyScreenShader && anyAdd;
+            ok &= effectLayers.All(HasFrameTextures);
             GD.Print($"[layercheck] 特效 screen 层：{effectLayers.Length} 层，" +
                      $"读屏着色器 {(anyScreenShader ? "有（错）" : "无")}，加法近似 {(anyAdd ? "有" : "无（错）")}");
             swing.QueueFree();
