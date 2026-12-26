@@ -73,6 +73,8 @@ public partial class SystemPanel : Control
 
     private SaveSlotRef? _saveConfirm;
 
+    private bool _quickSave;
+
     private SaveSlotRef? _deleteConfirm;
 
     private string? _notice;
@@ -148,7 +150,7 @@ public partial class SystemPanel : Control
 
     public const string PageSettings = "settings";
 
-    public void Open(SystemPanelContext context, string page)
+    public void Open(SystemPanelContext context, string page, SaveSlotRef? quickSlot = null)
     {
         _context = context;
         _page = page;
@@ -157,7 +159,9 @@ public partial class SystemPanel : Control
         _slotsScroll = 0;
         Visible = true;
         LayoutCanvas();
-        Render();
+        if (page == PageSave && quickSlot is { IsAuto: false } reference)
+            RequestSave(context, reference, quick: true);
+        else Render();
     }
 
     public void ShowPage(string page)
@@ -210,6 +214,13 @@ public partial class SystemPanel : Control
         PanelGfx.Clear(_tabs);
         PanelGfx.Clear(_content);
         PanelGfx.Clear(_modal);
+
+        // 快捷键已选定目标，只显示覆盖确认，避免为弹窗重读并绘制全部存档。
+        if (_quickSave && _saveConfirm is not null)
+        {
+            RenderModals(context);
+            return;
+        }
 
         // 页签只在系统页与设置页画（存档页与读档页不画这一排）；
         // 设置页算系统页签的一份子页，所以高亮的是「系统」那一格。
@@ -461,10 +472,11 @@ public partial class SystemPanel : Control
     }
 
     /// <summary>点一个手动槽：空槽直接存，已有存档先问一次再覆盖（不可逆操作都要先确认）。</summary>
-    private void RequestSave(SystemPanelContext context, SaveSlotRef reference)
+    private void RequestSave(SystemPanelContext context, SaveSlotRef reference, bool quick = false)
     {
         if (reference.IsAuto) return;
-        if (context.Slots.Peek(reference) is SlotSummaryReading.Empty)
+        _quickSave = quick;
+        if (context.Slots.CanSaveWithoutConfirmation(reference))
         {
             SaveToSlot(context, reference);
             return;
@@ -476,17 +488,22 @@ public partial class SystemPanel : Control
     private void SaveToSlot(SystemPanelContext context, SaveSlotRef reference)
     {
         if (reference.IsAuto) return;
-        var captured = context.Capture();
-        if (captured is null)
-        {
-            _notice = SaveUnavailable;
-            Render();
-            return;
-        }
         try
         {
+            if (context.Capture() is not { } captured)
+            {
+                _notice = SaveUnavailable;
+                Render();
+                return;
+            }
             context.Slots.Write(reference, captured);
             context.Saved?.Invoke(reference);
+            if (_quickSave)
+            {
+                Close();
+                context.Notice?.Invoke($"已保存到{SaveGameStore.SaveSlotLabel(reference)}");
+                return;
+            }
             _notice = SaveDone;
         }
         catch (Exception error)
@@ -543,10 +560,14 @@ public partial class SystemPanel : Control
         if (_saveConfirm is { } saveSlot)
         {
             BeginModal();
+            var label = SaveGameStore.SaveSlotLabel(saveSlot);
+            var target = context.Slots.Peek(saveSlot) is SlotSummaryReading.Ok ok
+                ? $"{label}（{ok.Summary.ClassName} Lv.{ok.Summary.Level}）"
+                : label;
             PanelGfx.NativeMessage(context.Texture, context.Asset,
-                "这个存档槽里已经有存档，确定覆盖？",
+                $"确定覆盖{target}的存档？",
                 accept: () => { _saveConfirm = null; SaveToSlot(context, saveSlot); },
-                cancel: () => { _saveConfirm = null; Render(); },
+                cancel: () => { _saveConfirm = null; if (_quickSave) Close(); else Render(); },
                 parent: _modal);
         }
 

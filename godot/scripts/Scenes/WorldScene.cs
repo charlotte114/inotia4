@@ -1698,6 +1698,7 @@ public partial class WorldScene : Node2D
         if (effectShot >= 0)
             BeginEffectShot(effectShot + 1 < arguments.Length ? arguments[effectShot + 1] : "hellsword-swing");
         if (Array.IndexOf(arguments, "--quickcheck") >= 0) BeginQuickCheck();
+        if (Array.IndexOf(arguments, "--quicksavecheck") >= 0) BeginQuickSaveCheck();
         if (Array.IndexOf(arguments, "--warpcheck") >= 0) BeginWarpCheck();
         if (Array.IndexOf(arguments, "--pagecheck") >= 0) BeginPageCheck();
         if (Array.IndexOf(arguments, "--resumecheck") >= 0) BeginResumeCheck();
@@ -8899,7 +8900,7 @@ public partial class WorldScene : Node2D
 
             SaveGameStore.RestoreSaveGame(_session, prepared.Game);
             ResetCombatRuntimeForRestore();
-            _currentSaveSlot = reference.IsAuto ? _currentSaveSlot : reference;
+            _currentSaveSlot = reference.IsAuto ? null : reference;
             _pendingWorldRestore = ReadWorldSnapshot(prepared.Game);
             _skipMapEntryAutoSave = true;
             if (showLoading)
@@ -10375,7 +10376,7 @@ public partial class WorldScene : Node2D
         }
     }
 
-    private void ToggleSystem(string page)
+    private void ToggleSystem(string page, SaveSlotRef? quickSlot = null)
     {
         _systemPanel.Open(new SystemPanelContext(
             _saveSlots, _loader.MenuPanels, _loader.Interface.Assets,
@@ -10395,7 +10396,7 @@ public partial class WorldScene : Node2D
             Audio: _audio?.Settings,
             SetAudio: (channel, enabled) => _audio?.SetEnabled(channel, enabled),
             OpenControlEditor: OpenControlEditor,
-            Notice: ShowHudNotice), page);
+            Notice: ShowHudNotice), page, quickSlot);
     }
 
     /// <summary>
@@ -14429,26 +14430,9 @@ public partial class WorldScene : Node2D
 
     private void QuickSave()
     {
-        if (_map is null || _storyPlaying || _defeated || MenuOpen()) return;
-
-        var reference = _currentSaveSlot is { IsAuto: false } current ? current : new SaveSlotRef(0);
-        if (CaptureSaveGame() is not { } game)
-        {
-            ShowHudNotice("现在存不了");
-            return;
-        }
-
-        try
-        {
-            _saveSlots.Write(reference, game);
-            _currentSaveSlot = reference;
-            ShowHudNotice($"已保存到{SaveGameStore.SaveSlotLabel(reference)}");
-        }
-        catch (Exception error)
-        {
-            GD.PushWarning($"手动保存失败：{error.Message}");
-            ShowHudNotice("保存失败");
-        }
+        if (_map is null || _storyPlaying || _defeated || _loadingWorld || MenuOpen()) return;
+        // 从自动档继续时没有手动槽，交给玩家选择。已绑定的手动槽也走同一套覆盖确认。
+        ToggleSystem(SystemPanel.PageSave, _currentSaveSlot);
     }
 
     /// <summary>

@@ -6,6 +6,23 @@ internal static class SaveWriteTests
 {
     public static void Register(Harness run)
     {
+        run.Case("保存确认：手动空槽可直写，含旧版、新版、损坏内容的槽和自动槽都不能直写", () =>
+        {
+            var storage = new MemorySaveStorage();
+            var slots = new SaveSlots(storage, "test");
+            run.True(slots.CanSaveWithoutConfirmation(0));
+            run.False(slots.CanSaveWithoutConfirmation(SaveSlotRef.Auto));
+            slots.Write(0, Game(1));
+            run.False(slots.CanSaveWithoutConfirmation(0));
+            foreach (var data in new[] { "{\"format\":32}", "{\"format\":999}", "{", "" })
+            {
+                storage.Items["test.slot0"] = data;
+                run.False(slots.CanSaveWithoutConfirmation(0));
+            }
+            slots.Erase(0);
+            run.True(slots.CanSaveWithoutConfirmation(0));
+        });
+
         run.Case("文件存档：写到一半磁盘已满时保留旧档，重启忽略未写完的临时文件", () =>
         {
             var directory = Directory.CreateTempSubdirectory("inotia-save-");

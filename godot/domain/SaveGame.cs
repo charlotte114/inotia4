@@ -213,6 +213,15 @@ public sealed class SaveSlots
         return Key(reference);
     }
 
+    /// <summary>只有确认槽内没有任何文件才可直接保存。旧版或新版的存档可能显示为空槽。</summary>
+    public bool CanSaveWithoutConfirmation(SaveSlotRef reference)
+    {
+        if (reference.IsAuto) return false;
+        var key = Key(reference);
+        try { return _storage.GetItem(key) is null; }
+        catch { return false; }
+    }
+
     public SlotSummaryReading Peek(SaveSlotRef reference)
     {
         var key = Key(reference);
