@@ -2,7 +2,7 @@
 
 **《艾诺迪亚4》的逆向重写。** 从原版 APK（`inotia4/`，1.2.9）逆出规则、内容与素材，用 **Godot 4.5（C#）** 重写成可玩的原生版本，目标平台是桌面与 Android。代码在 `godot/`，内容和素材在 `public/`。
 
-行为以原版为准：判定口径、随机数消费次序、存档结构都按逆向出来的实现写，不按手感猜。逆向过程与结论记在 `inotia4/docs/`，重写进度与剩余差异记在 [godot/ARCHITECTURE.md](godot/ARCHITECTURE.md)。
+行为以原版为准：判定口径、随机数消费次序、存档结构都按逆向出来的实现写，不按手感猜。逆向过程与结论记在 `inotia4/docs/`，[1.2.9 移植清单](docs/porting-checklist.md)列出逐项实现和验收结果，重写进度与剩余差异记在 [godot/ARCHITECTURE.md](godot/ARCHITECTURE.md)。
 
 ## 环境要求
 
@@ -18,7 +18,7 @@ dotnet build godot/Inotia4.csproj
 
 然后用 Godot 编辑器打开 `godot/project.godot` 按 F5 运行。
 
-内容与素材是运行时按需读磁盘的：`godot/scripts/Application/ContentRoot.cs` 会去找 `godot/` 同级的 `public/`，**所以 `public/` 不能挪也不能删**（436 份内容 JSON + 11,565 张 PNG，全量预导入会让首包和导入时间都失控）。
+内容与素材是运行时按需读磁盘的：`godot/scripts/Application/ContentRoot.cs` 会去找 `godot/` 同级的 `public/`，**所以 `public/` 不能挪也不能删**（437 份内容 JSON + 11,628 张 PNG，全量预导入会让首包和导入时间都失控）。
 
 ## 常用命令
 
@@ -40,7 +40,7 @@ godot/                 Godot 4.5 + C# 工程（唯一开发线）
   docs/                验收记录
   ARCHITECTURE.md       能力现状、自检开关、运行方式
 public/                内容与素材（运行时按需读取）
-  content/             436 份内容 JSON（campaign 9.5MB、maps、items、battle…）
+  content/             437 份内容 JSON（campaign 9.5MB、maps、items、battle…）
   assets/              图片与音频
 inotia4/               原版 APK 逆向：工具、文档、反汇编笔记（不参与运行）
 docs/                  adr/（决策记录）、内容格式说明
