@@ -1031,14 +1031,23 @@ internal sealed class MainlineAudit
 
             if (step.Kind == StoryStepKind.Encounter)
             {
-                // 打赢遭遇战等于把这些敌人打死了，和世界里击倒敌人是同一件事：
-                // 它们的 id 要进「已击败」名单，<c>defeat:</c> 类剧情事件才会跟着触发。
                 if (step.Encounter is not { } encounter)
                 {
                     _result.ScriptErrors.Add($"{scriptId}：遭遇战步骤缺失战斗信息");
                     return false;
                 }
-                foreach (var spawn in encounter.Spawns) _defeated.Add(spawn.EnemyId);
+                foreach (var spawn in encounter.Spawns)
+                {
+                    // 以一次从满血到零的伤害经过同一条剧情判断。转阶段的敌人由剧情撤下，
+                    // 不算击杀。等当前遭遇的结果分支跑完，外层 Drain 才能启动下一段。
+                    var change = _story.HealthChanged(spawn.EnemyId, 100, 0, 100);
+                    if (change.ScriptId is { Length: > 0 } phase)
+                    {
+                        BeginTrigger(phase, phase);
+                        Request(phase);
+                    }
+                    else if (!change.Handled) _defeated.Add(spawn.EnemyId);
+                }
                 _story.ResolveEncounter(true);
             }
         }
