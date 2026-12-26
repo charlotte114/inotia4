@@ -262,12 +262,13 @@ public partial class WorldScene
 
         if (ControlledId != PlayerCombatId)
         {
-            var ally = _allies.FirstOrDefault(entry => entry.MemberId == ControlledId);
+            var ally = FindPartyAlly(ControlledId);
             var member = _party?.Get(ControlledId);
             if (ally is null || member is null) return "unavailable";
             var memberLevel = member.Skills.Draft(catalog, member.ClassId).LevelOf(skillId);
-            if (memberLevel < 1) return "not-equipped";
-            var memberPlayback = new SkillPlayback(skillId, definition.Action, memberLevel);
+            if (memberLevel < 1 || PartySkillManaCost(member.Id, skillId, memberLevel) is not { } manaCost)
+                return "not-equipped";
+            var memberPlayback = new SkillPlayback(skillId, definition.Action, memberLevel, manaCost);
             return ally.Ai.CombatController.RequestManualSkill(memberPlayback) switch
             {
                 "busy" => "busy",

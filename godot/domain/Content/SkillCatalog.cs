@@ -110,6 +110,16 @@ public sealed class SkillDefinition
 
     public bool IsActive => Kind == ActiveKind;
 
+    /// <summary>按施法者的成长表取基础耗蓝。缺少该等级和耗蓝为零是两种情况。</summary>
+    public int? BaseManaCost(int level, bool companion)
+    {
+        var ranks = companion ? Companion?.Ranks : Ranks;
+        if (ranks is null) return null;
+        foreach (var rank in ranks)
+            if (rank.Level == level) return rank.ManaCost;
+        return null;
+    }
+
     public SkillDefinition WithGrowth(SkillGrowthDefinition growth) => new()
     {
         Id = Id,

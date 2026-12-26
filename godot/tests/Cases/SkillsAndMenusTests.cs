@@ -32,6 +32,24 @@ internal static class SkillsAndMenusTests
             run.Equal(2, companion.Ranks[0].PointCost);
         });
 
+        run.Case("技能耗蓝：按施法者的等级取对应成长表，缺少等级不能当作免费", () =>
+        {
+            var skill = new SkillDefinition
+            {
+                Ranks = [new SkillRank { Level = 1, ManaCost = 25 }, new SkillRank { Level = 2, ManaCost = 50 }],
+                Companion = new SkillGrowthDefinition
+                {
+                    Ranks = [new SkillRank { Level = 3, ManaCost = 0 }, new SkillRank { Level = 1, ManaCost = 40 }],
+                },
+            };
+            run.Equal(25, skill.BaseManaCost(1, companion: false));
+            run.Equal(40, skill.BaseManaCost(1, companion: true));
+            run.Equal(0, skill.BaseManaCost(3, companion: true));
+            run.True(skill.BaseManaCost(0, companion: true) is null);
+            run.True(skill.BaseManaCost(2, companion: true) is null, "伙伴不能借用主角的等级表");
+            run.True(skill.BaseManaCost(3, companion: false) is null, "主角不能借用伙伴的等级表");
+        });
+
         run.Case("技能成长：主角的技能点记在角色卡上，初始化只清药水与已花掉的", () =>
         {
             var root = FindContentRoot();

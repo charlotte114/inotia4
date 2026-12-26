@@ -382,13 +382,15 @@ public partial class WorldScene
         return enemy is null || enemy.Dead ? null : EnemyCombatant(enemy);
     }
 
-    private PartyAllyNode? FindAllyNode(string memberId)
+    private PartyAlly? FindPartyAlly(string memberId)
     {
         foreach (var ally in _allies)
             if (ally.MemberId == memberId)
-                return GodotObject.IsInstanceValid(ally.Node) ? ally.Node : null;
+                return GodotObject.IsInstanceValid(ally.Node) ? ally : null;
         return null;
     }
+
+    private PartyAllyNode? FindAllyNode(string memberId) => FindPartyAlly(memberId)?.Node;
 
     public IReadOnlyList<Combatant> AllCombatants()
     {

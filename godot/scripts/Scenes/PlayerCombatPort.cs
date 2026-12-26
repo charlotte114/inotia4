@@ -54,21 +54,8 @@ public sealed class PlayerCombatPort(WorldScene scene) : ICombatPort
         return scene.PlayerHasOffhandShield;
     }
 
-    public int? ManaCost(SkillPlayback skill)
-    {
-        var ranks = scene.SkillCatalog.Skills.GetValueOrDefault(skill.Id)?.Ranks;
-        if (ranks is null) return skill.ManaCost;
-        var level = skill.Level ?? 1;
-        foreach (var rank in ranks)
-        {
-            if (rank.Level != level) continue;
-            return CombatResources.CalculateManaCost(rank.ManaCost,
-                scene.AttributeOf(WorldScene.PlayerCombatId, "manaCostRate"),
-                scene.AttributeOf(WorldScene.PlayerCombatId, "manaCostReductionRate"));
-        }
-
-        return null;
-    }
+    public int? ManaCost(SkillPlayback skill) =>
+        scene.PartySkillManaCost(WorldScene.PlayerCombatId, skill.Id, skill.Level ?? 1, skill.ManaCost);
 
     public bool CanSpendMana(int cost) => scene.IsInvincible(WorldScene.PlayerCombatId) || scene.PlayerMana >= cost;
 

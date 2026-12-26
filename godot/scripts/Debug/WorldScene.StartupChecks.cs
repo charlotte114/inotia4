@@ -42,6 +42,7 @@ public partial class WorldScene
         if (Array.IndexOf(arguments, "--popupcheck") >= 0) BeginPopupCheck();
         if (Array.IndexOf(arguments, "--popupshot") >= 0) BeginPopupShot();
         if (Array.IndexOf(arguments, "--controlcheck") >= 0) BeginControlCheck();
+        if (Array.IndexOf(arguments, "--memberbarcheck") >= 0) BeginMemberBarCheck();
         if (Array.IndexOf(arguments, "--recoverycheck") >= 0) BeginRecoveryCheck();
         if (Array.IndexOf(arguments, "--nearcheck") >= 0) BeginNearCheck();
         if (Array.IndexOf(arguments, "--speedcheck") >= 0) BeginSpeedCheck();

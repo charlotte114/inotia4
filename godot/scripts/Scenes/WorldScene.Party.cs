@@ -186,6 +186,14 @@ public partial class WorldScene
         }
     }
 
+    internal int? PartySkillManaCost(string memberId, string skillId, int level, int? fallback = null)
+    {
+        if (!_loader.Skills.Skills.TryGetValue(skillId, out var skill)) return fallback;
+        if (skill.BaseManaCost(level, companion: memberId != PlayerCombatId) is not { } cost) return null;
+        return CombatResources.CalculateManaCost(cost,
+            AttributeOf(memberId, "manaCostRate"), AttributeOf(memberId, "manaCostReductionRate"));
+    }
+
     public IReadOnlyList<EnemyPlayableSkill> PartySkillsFor(string memberId)
     {
         var isPlayer = memberId == PlayerCombatId;
@@ -209,11 +217,7 @@ public partial class WorldScene
             var level = loadout.LevelOf(skillId);
             if (skill.Action is not { } action || level == 0) continue;
 
-            var rank = skill.Ranks.FirstOrDefault(entry => entry.Level == level);
-            int? manaCost = rank is null
-                ? null
-                : CombatResources.CalculateManaCost(rank.ManaCost,
-                    AttributeOf(memberId, "manaCostRate"), AttributeOf(memberId, "manaCostReductionRate"));
+            var manaCost = PartySkillManaCost(memberId, skillId, level);
             skills.Add(new EnemyPlayableSkill
             {
                 Id = skillId,

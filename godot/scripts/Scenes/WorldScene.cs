@@ -1029,7 +1029,7 @@ public partial class WorldScene : Node2D
 
     private readonly SkillPlayback?[] _shortcutActions = new SkillPlayback?[ShortcutLayout.SlotCount];
 
-    private (string Owner, SkillConfiguration Skills, int Version, int BagRevision, int HeroVersion)? _shortcutSource;
+    private (string Owner, SkillConfiguration Skills, int Version, int BagRevision)? _shortcutSource;
 
     private PlayerCombatPort? _shortcutPort;
 

@@ -174,7 +174,7 @@ public partial class WorldScene
     {
         var owner = ControlledId;
         var companion = owner == PlayerCombatId ? null : _party?.Get(owner);
-        SkillConfiguration? configuration = companion is null ? _skills : companion.Skills;
+        SkillConfiguration? configuration = owner == PlayerCombatId ? _skills : companion?.Skills;
         if (configuration is null)
         {
             _shortcutSource = null;
@@ -183,7 +183,7 @@ public partial class WorldScene
         }
 
         // 换人、翻页、学技能、调整快捷栏或读档时才重取配置。可用性和冷却仍然每帧读现场。
-        var source = (owner, configuration, configuration.Version, _bag.Revision, _skills?.Version ?? 0);
+        var source = (owner, configuration, configuration.Version, _bag.Revision);
         if (_shortcutSource != source)
         {
             var classId = companion?.ClassId ?? _classId;
@@ -191,7 +191,7 @@ public partial class WorldScene
                 ? hero.Bar()
                 : ShortcutBar.For(_bag, owner, configuration.ActiveSkills(_loader.Skills, classId));
             var entries = bar.Page(configuration.ShortcutPage(classId));
-            var levels = _skills?.Draft(_loader.Skills, _classId);
+            var levels = configuration.Draft(_loader.Skills, classId);
             for (var index = 0; index < _shortcutSlots.Length; index++)
             {
                 var entry = entries[index];
@@ -205,8 +205,9 @@ public partial class WorldScene
                 {
                     var skill = _loader.Skills.Skills.GetValueOrDefault(entry.Id);
                     _shortcutSlots[index] = new(entry, skill?.Icon, 0, false);
-                    if (skill?.Action is { } action)
-                        _shortcutActions[index] = new SkillPlayback(entry.Id, action, levels?.LevelOf(entry.Id) ?? 0);
+                    var action = companion is null ? skill?.Action : skill?.Companion?.Action;
+                    if (action is not null)
+                        _shortcutActions[index] = new SkillPlayback(entry.Id, action, levels.LevelOf(entry.Id));
                 }
                 else
                 {
@@ -218,6 +219,7 @@ public partial class WorldScene
             _shortcutSource = source;
         }
 
+        var ally = companion is null ? null : FindPartyAlly(owner);
         var (recoveryRemaining, recoveryDuration, _) = _session.Recovery.Cooldown();
         for (var index = 0; index < _shortcutSlots.Length; index++)
         {
@@ -227,7 +229,7 @@ public partial class WorldScene
             {
                 var cooldown = _cooldowns.ActiveCooldown(owner, entry.Id);
                 var enabled = cooldown is null && _shortcutActions[index] is { } skill &&
-                              CanUseShortcutSkill(skill);
+                              CanUseShortcutSkill(owner, ally, skill);
                 slot = slot with { Enabled = enabled, Cooldown = cooldown };
             }
             else
@@ -241,13 +243,16 @@ public partial class WorldScene
         _actionControls.SetShortcutPage(_shortcutSlots);
     }
 
-    private bool CanUseShortcutSkill(SkillPlayback skill)
+    private bool CanUseShortcutSkill(string owner, PartyAlly? ally, SkillPlayback skill)
     {
+        if (owner != PlayerCombatId)
+            return ally is not null && ally.Ai.CombatController.CanSelectSkill(skill) &&
+                   PartySkillManaCost(owner, skill.Id, skill.Level ?? 0) is { } memberCost &&
+                   ally.Port.CanSpendMana(memberCost);
+
         if (_playerCombat is null || _skills is null) return false;
         var port = _shortcutPort ??= new PlayerCombatPort(this);
-        return (ControlledId == PlayerCombatId || port.Cooldowns.IsReady(skill.Id)) &&
-               port.CanSelectSkill(skill) &&
-               port.ManaCost(skill) is { } cost && PlayerMana >= cost;
+        return port.CanSelectSkill(skill) && port.ManaCost(skill) is { } cost && PlayerMana >= cost;
     }
 
     private void CastShortcutSkill(string skillId)

@@ -1,0 +1,87 @@
+using System;
+using System.Linq;
+using Godot;
+using Inotia4.Domain.Character;
+
+namespace Inotia4.Scenes;
+
+public partial class WorldScene
+{
+    /// <summary>切换操控时，同名技能的等级、耗蓝、起手资格和冷却都要跟着施法者。</summary>
+    private async void BeginMemberBarCheck()
+    {
+        _hold = true;
+        _autoSaver.Suspend();
+        try
+        {
+            const string skillId = "touch-of-agony";
+            const int cost = 40;
+            if (_party is null || _hero is null || _skills is null)
+                throw new InvalidOperationException("队伍尚未就绪");
+            var member = _party.JoinStory("mercenary-portia");
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            SyncAllies();
+            EnsurePlayerCombat();
+            RefreshShortcutPage();
+            var original = _actionControls.Slots.Select(slot => slot.Entry).ToArray();
+            var heroSlot = Array.FindIndex(original, entry => entry?.Kind == ShortcutEntry.SkillKind);
+            if (heroSlot < 0 || original[heroSlot] is not { } heroSkill)
+                throw new InvalidOperationException("主角快捷栏缺少起始技能");
+            var ally = _allies.Single(entry => entry.MemberId == member.Id);
+            if (!SwitchControl(member.Id)) throw new InvalidOperationException("切换伙伴失败");
+            _heroAi?.Disable();
+            if (!_enemies.Any(enemy => !enemy.Dead)) SpawnArena();
+            foreach (var enemy in _enemies.Where(enemy => !enemy.Dead))
+            {
+                enemy.TeleportTo(ally.Node.Position + new Vector2(14f, 0f));
+                enemy.HaltMotion();
+            }
+
+            var heroCooldowns = CooldownsFor(PlayerCombatId);
+            var memberCooldowns = CooldownsFor(member.Id);
+            heroCooldowns.Start(skillId, 120);
+            _hero.SetMana(0);
+            member.SetMana(cost);
+            RefreshShortcutPage();
+            var slot = Array.FindIndex(_actionControls.Slots.ToArray(), item => item.Entry?.Id == skillId);
+            if (slot < 0) throw new InvalidOperationException("伙伴快捷栏缺少起始技能");
+            var level = _shortcutActions[slot]?.Level;
+            var ready = _actionControls.DebugSlot(slot) is { Disabled: false, FanActive: false } &&
+                        ReferenceEquals(_shortcutActions[slot]?.Action, _loader.Skills.Skills[skillId].Companion?.Action);
+            var cast = PlayerCastSkill(skillId);
+            var spent = cost - member.Player.Mana;
+            var isolated = _hero.Player.Mana == 0 && !heroCooldowns.IsReady(skillId);
+            heroCooldowns.Reset();
+            RefreshShortcutPage();
+            var cooling = _actionControls.DebugSlot(slot) is { Disabled: true, FanActive: true };
+            ally.Ai.CombatController.Cancel();
+            memberCooldowns.Reset();
+            member.SetMana(cost - 1);
+            _hero.SetMana(_hero.Player.MaxMana);
+            RefreshShortcutPage();
+            var disabled = _actionControls.DebugSlot(slot) is { Disabled: true, FanActive: false };
+            var denied = PlayerCastSkill(skillId);
+            var unspent = member.Player.Mana == cost - 1 && memberCooldowns.IsReady(skillId);
+            member.SetMana(cost);
+            RefreshShortcutPage();
+            var recovered = !_actionControls.DebugSlot(slot).Disabled;
+            memberCooldowns.Start(heroSkill.Id, 120);
+            if (!SwitchControl(PlayerCombatId)) throw new InvalidOperationException("切回主角失败");
+            RefreshShortcutPage();
+            var restored = original.SequenceEqual(_actionControls.Slots.Select(item => item.Entry)) &&
+                           _actionControls.DebugSlot(heroSlot) is { Disabled: false, FanActive: false } &&
+                           _shortcutActions[heroSlot]?.Level == _skills.Draft(_loader.Skills, _classId).LevelOf(heroSkill.Id);
+            var ok = level == 1 && ready && cast is null && spent == cost && isolated && cooling &&
+                     disabled && denied == "no-mana" && unspent && recovered && restored;
+            GD.Print($"[memberbarcheck] 等级={level} 可用={ready} 施放={cast ?? "成功"} 耗蓝={spent} " +
+                     $"独立={isolated} 冷却={cooling} 缺蓝禁用={disabled} 拒绝={denied} 未扣费={unspent} " +
+                     $"恢复={recovered} 切回主角={restored} 通过={ok}");
+            QuitGame(ok ? 0 : 1);
+        }
+        catch (Exception error)
+        {
+            GD.Print($"[memberbarcheck] {error}");
+            QuitGame(1);
+        }
+    }
+}
