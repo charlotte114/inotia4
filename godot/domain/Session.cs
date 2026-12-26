@@ -377,7 +377,7 @@ public sealed class Session
         }
         catch
         {
-            RestoreState(before);
+            ApplyState(before);
             throw;
         }
     }
@@ -391,7 +391,7 @@ public sealed class Session
         }
         catch
         {
-            RestoreState(before);
+            ApplyState(before);
             throw;
         }
     }
@@ -541,16 +541,34 @@ public sealed class Session
     }
 
     /// <summary>
-    /// 把存档灌回当前会话。校验全部交给各子系统自己的 <c>RestoreState</c>：
-    /// 它们对背包、任务、队伍逐项验；这里只补会话判不了的一条——存档必须出自同一个角色。
-    /// 恢复次序有讲究：剧情世界、运行表、回执、
-    /// 敌人状态与战斗时钟各有各的前提，下面按依赖顺序逐个落地（见注释）。
+    /// 恢复时各系统依次校验并写入。后面的系统拒绝快照时，前面已经写入的也要一起撤销。
+    /// 尚待场景消费的游标和运行表不在当前快照中，失败时必须原样留给场景。
     /// </summary>
     public void RestoreState(SessionState state)
     {
         if (state.ClassId != ClassId || (state.Hero is not null) != (Hero is not null) ||
             (state.Party is not null) != (Party is not null))
             throw new InvalidOperationException("检查点与当前游戏角色不一致");
+
+        var before = CaptureState();
+        var pendingCursor = PendingStoryCursor;
+        var pendingRuns = PendingStoryRuns;
+        try
+        {
+            ApplyState(state);
+        }
+        catch
+        {
+            ApplyState(before);
+            PendingStoryCursor = pendingCursor;
+            PendingStoryRuns = pendingRuns;
+            throw;
+        }
+    }
+
+    // 事务失败时直接应用自己保存的快照，避免再次捕获可能不完整的中间状态。
+    private void ApplyState(SessionState state)
+    {
         var bag = Bag ?? throw new InvalidOperationException("会话没有背包，不能恢复");
         var journal = Journal ?? throw new InvalidOperationException("会话没有任务簿，不能恢复");
 

@@ -29,6 +29,9 @@ if (args.Contains("--mainline"))
     return MainlineAudit.Run(contentRoot, scope);
 }
 
+SessionRestoreTests.Register(run, () => ReadParty(
+    FindContentRoot() ?? throw new InvalidOperationException("找不到 public/content"), "dark-knight"));
+
 run.Case("开阔地中心可以站", () =>
 {
     var grid = Grid([
