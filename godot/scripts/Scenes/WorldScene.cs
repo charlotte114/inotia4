@@ -1461,7 +1461,7 @@ public partial class WorldScene : Node2D
         string EntityId, string ActorId, string? CharacterId, string? Authority, bool Flip,
         ActorNode Node, MapNpc Npc);
 
-    public override void _Ready()
+    public override async void _Ready()
     {
         GameTheme.Apply(this);
 
@@ -1476,10 +1476,11 @@ public partial class WorldScene : Node2D
         _loadingLayer.AddChild(_transition);
         _loading.Show("正在载入…");
 
-        SetUpWorld();
+        // 菜单读档由旧场景等待新场景搭建完毕，再决定是否交接。
+        if (!_loadingFromMenu) await SetUpWorld();
     }
 
-    private async void SetUpWorld()
+    private async Task SetUpWorld(PreparedSavedGame? incoming = null)
     {
         await LoadStageAsync("正在读取内容…");
 
@@ -1505,14 +1506,14 @@ public partial class WorldScene : Node2D
         _hold = Array.IndexOf(OS.GetCmdlineUserArgs(), "--hold") >= 0;
         _autoPress = Array.IndexOf(OS.GetCmdlineUserArgs(), "--autopress") >= 0;
 
-        _loader = new ContentLoader();
+        _loader ??= new ContentLoader();
         _journal = new QuestJournal(_loader.Campaign);
         _questEnemyWatch = new QuestEnemyWatch(_journal, _loader.Campaign.Quests, _loader.Drops.QuestItems);
-        _textures = new TextureCache();
+        _textures ??= new TextureCache();
         _heroLease = _textures.Lease();
 
-        _saveSlots = UserStorage.OpenSaves();
-        _classId = ResolveClassId();
+        _saveSlots ??= UserStorage.OpenSaves();
+        _classId = incoming?.Game.Summary.ClassId ?? ResolveClassId();
 
         var debugArgs = OS.GetCmdlineUserArgs();
         var levelIndex = Array.IndexOf(debugArgs, "--level");
@@ -1528,6 +1529,14 @@ public partial class WorldScene : Node2D
         _journal.ClassIdProvider = () => _classId;
         _session.Journal = _journal;
         _session.MapEntryPlacements = _loader.Campaign.EntryPlacements;
+
+        if (incoming is not null)
+        {
+            // 在创建主角外观、面板和战斗控制器之前恢复装备、技能与上阵名单。
+            SaveGameStore.RestoreSaveGame(_session, incoming.Game);
+            _pendingWorldRestore = ReadWorldSnapshot(incoming.Game);
+            RefreshCharacterFromBag();
+        }
 
         _autoSaver = new AutoSaver(new AutoSavePorts(this), _journal.Book);
         _autoSaver.Start();
@@ -1599,6 +1608,14 @@ public partial class WorldScene : Node2D
         var faceIndex = Array.IndexOf(arguments, "--face");
         if (faceIndex >= 0 && faceIndex + 1 < arguments.Length) facing = arguments[faceIndex + 1];
 
+        if (incoming is not null)
+        {
+            EnterSavedMap(incoming);
+            await LoadStageAsync("正在布置场景…");
+            FinishWorldLoad();
+            return;
+        }
+
         var mapIndex = Array.IndexOf(arguments, "--map");
         if (TitleResume is { } titleResume)
         {
@@ -1659,6 +1676,7 @@ public partial class WorldScene : Node2D
         if (Array.IndexOf(arguments, "--buffcheck") >= 0) BeginBuffCheck();
         if (Array.IndexOf(arguments, "--placementcheck") >= 0) BeginPlacementCheck();
         if (Array.IndexOf(arguments, "--savecheck") >= 0) BeginSaveCheck();
+        if (Array.IndexOf(arguments, "--restorecheck") >= 0) BeginRestoreCheck();
         if (Array.IndexOf(arguments, "--switchcheck") >= 0) BeginSwitchCheck();
         if (Array.IndexOf(arguments, "--storyblockcheck") >= 0) BeginStoryBlockCheck();
         if (Array.IndexOf(arguments, "--popupcheck") >= 0) BeginPopupCheck();
@@ -2415,9 +2433,9 @@ public partial class WorldScene : Node2D
         _mapLease?.Dispose();
         _outfits?.Dispose();
         _outfits = null;
+        if (_audio is { } audio && PanelGfx.UiSound == audio.Ui) PanelGfx.UiSound = null;
         _audio?.Shutdown();
         _audio = null;
-        PanelGfx.UiSound = null;
     }
 
     /// <summary>
@@ -8862,54 +8880,16 @@ public partial class WorldScene : Node2D
         return scene;
     }
 
-    private string? LoadFromSlot(SaveSlotRef reference, bool showLoading = false)
-    {
-        if (_saveSlots.Inspect(reference) is not SlotReading.Ok ok)
-            return "存档读取失败。";
-        try
-        {
-            var prepared = SavedGameUpgrades.PrepareSavedGame(ok.Game, _loader.StoryClasses, _loader.World);
-            // 上一份现场演到一半的运行不能带进来：续播靠存档里的游标，不靠内存里的旧状态。
-            _story.Reset();
-
-            if (_bagPanel is { IsOpen: true }) _bagPanel.Close();
-            if (_shopPanel is { IsOpen: true }) _shopPanel.Close();
-            if (_craftPanel is { IsOpen: true }) _craftPanel.Close();
-            if (_skillPanel is { IsOpen: true }) _skillPanel.Close();
-            if (_statusPanel is { IsOpen: true }) _statusPanel.Close();
-            if (_questPanel is { IsOpen: true }) _questPanel.Close();
-            if (_partyPanel is { IsOpen: true }) _partyPanel.Close();
-            if (_worldMapPanel is { IsOpen: true }) _worldMapPanel.Close();
-            if (_systemPanel is { IsOpen: true }) _systemPanel.Close();
-
-            SaveGameStore.RestoreSaveGame(_session, prepared.Game);
-            ResetCombatRuntimeForRestore();
-            _currentSaveSlot = reference.IsAuto ? null : reference;
-            _pendingWorldRestore = ReadWorldSnapshot(prepared.Game);
-            _skipMapEntryAutoSave = true;
-            if (showLoading)
-                LoadMapWithTransition(prepared.MapId, new Vec2((float)prepared.X, (float)prepared.Y),
-                    prepared.Facing, "读取存档");
-            else
-                LoadMap(prepared.MapId, new Vec2((float)prepared.X, (float)prepared.Y), prepared.Facing);
-            _loadedFromSave = true;
-            return null;
-        }
-        catch (Exception error)
-        {
-            GD.PushWarning("读档失败：", error.Message);
-            return error.Message;
-        }
-    }
-
     private WorldSnapshotState? ReadWorldSnapshot(SaveGame game)
     {
         if (game.World is null) return null;
         var state = JsonSerializer.Deserialize<WorldSnapshotState>(game.World, SaveGameStore.JsonOptions);
         if (state is null || !state.HasWorld) return null;
 
+        // 用存档里的上阵名单校验，不能让当前队伍决定目标存档能否读取。
+        var members = game.Session.Party?.Slots.OfType<string>().ToArray() ?? [];
         CombatSnapshotValidation.Validate(state,
-            _loader.Battle.Enemies.Select(enemy => enemy.Id).ToHashSet(), ActivePartySlots());
+            _loader.Battle.Enemies.Select(enemy => enemy.Id).ToHashSet(), members);
         return state;
     }
 
@@ -8946,7 +8926,7 @@ public partial class WorldScene : Node2D
 
         // 安卓返回键：工程里已经把 quit_on_go_back 关掉（否则引擎会直接结束进程），
         // 所以这条通知现在真的会到这里来，交给和 Esc／右上角那个叉同一套次序。
-        if (what == (int)NotificationWMGoBackRequest) HandleBackRequest();
+        if (what == (int)NotificationWMGoBackRequest && !_loadingWorld) HandleBackRequest();
     }
 
     private bool IsAudioSuspended() => _audioSuspended;
@@ -10366,7 +10346,7 @@ public partial class WorldScene : Node2D
             _saveSlots, _loader.MenuPanels, _loader.Interface.Assets,
             path => _heroLease.Texture(path),
             CaptureSaveGame,
-            reference => LoadFromSlot(reference, true),
+            LoadFromMenuAsync,
             Saved: reference => _currentSaveSlot = reference,
             Deleted: reference =>
             {
@@ -15629,7 +15609,7 @@ public partial class WorldScene : Node2D
         _audio = new GameAudio(this, _loader.Audio, new AudioSettings(ReadUserText, WriteUserText),
             () => IsAudioSuspended());
         _audio.PrepareUi();
-        PanelGfx.UiSound = name => _audio?.Ui(name);
+        PanelGfx.UiSound = _audio.Ui;
 
         _stick = new VirtualStick { Name = "VirtualStick" }
             .Skin(_loader.ControlSkin)

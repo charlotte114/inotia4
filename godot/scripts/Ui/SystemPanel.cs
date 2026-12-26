@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using Godot;
 using Inotia4.Domain;
 using Inotia4.Domain.Audio;
@@ -15,7 +16,7 @@ public sealed record SystemPanelContext(
     Func<string, Texture2D?> Texture,
     /// <summary>摘要与快照的唯一捕获口；返回 null 表示当前不能存，据此给出「无法存档」的提示。</summary>
     Func<SaveGame?> Capture,
-    Func<SaveSlotRef, string?> Load,
+    Func<SaveSlotRef, Task<string?>> Load,
     Action<SaveSlotRef>? Saved = null,
     Action<SaveSlotRef>? Deleted = null,
     Action<string>? ShowPage = null,
@@ -593,9 +594,9 @@ public partial class SystemPanel : Control
         _modal.AddChild(shield);
     }
 
-    private void LoadFromSlot(SystemPanelContext context, SaveSlotRef reference)
+    private async void LoadFromSlot(SystemPanelContext context, SaveSlotRef reference)
     {
-        var error = context.Load(reference);
+        var error = await context.Load(reference);
         if (error is not null)
         {
             _notice = error;

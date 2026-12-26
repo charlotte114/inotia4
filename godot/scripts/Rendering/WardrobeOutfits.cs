@@ -34,7 +34,8 @@ public sealed class WardrobeOutfits
     private readonly Dictionary<string, string> _files = new();
     private readonly Dictionary<string, Outfit> _cache = new();
     private readonly Dictionary<string, Channel> _channels = new();
-    private int _serial;
+    // 读档交接时两个场景会短暂并存，登记到全局贴图表的键不能相撞。
+    private static long _serial;
 
     private readonly List<Outfit> _retired = [];
 

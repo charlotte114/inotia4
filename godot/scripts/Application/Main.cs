@@ -176,6 +176,12 @@ public partial class Main : Node
         _world = world;
     }
 
+    internal void AdoptLoadedWorld(Scenes.WorldScene previous, Scenes.WorldScene loaded)
+    {
+        if (_world != previous) throw new InvalidOperationException("当前游戏已切换，请重新读档。");
+        _world = loaded;
+    }
+
     private static string? ArgValue(string[] args, string name)
     {
         var index = Array.IndexOf(args, name);
