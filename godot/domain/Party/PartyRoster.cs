@@ -358,24 +358,29 @@ public sealed class CompanionMember
         _changed();
     }
 
-    public int AddExperience(int amount)
+    public int AddExperience(int amount, int levelLimit = int.MaxValue)
     {
         if (amount < 0) throw new ArgumentException("经验奖励无效");
         if (amount == 0 || _currentLevel >= _stats.MaxLevel) return 0;
 
-        _currentExperience += amount;
+        var pending = (long)_currentExperience + amount;
         var levels = 0;
         while (_currentLevel < _stats.MaxLevel)
         {
             var needed = _stats.ExperienceToNext(_currentLevel);
             if (needed is null) break;
-            if (_currentExperience < needed) break;
-            _currentExperience -= needed.Value;
+            if (pending < needed) break;
+            if (_currentLevel >= levelLimit)
+            {
+                pending = needed.Value;
+                break;
+            }
+            pending -= needed.Value;
             _currentLevel++;
             levels++;
         }
 
-        if (_currentLevel == _stats.MaxLevel) _currentExperience = 0;
+        _currentExperience = _currentLevel == _stats.MaxLevel ? 0 : (int)pending;
         if (levels > 0)
         {
             Skills.UpdateLevel(_currentLevel);
@@ -951,17 +956,54 @@ public sealed class PartyRoster
         _changed();
     }
 
-    public void AddExperience(int amount)
+    // CAT_129_AUDIT E2。等级差加成在减半前算，佣兵团技能在减半后算。
+    public int AddExperience(int amount, int bonusPercent = 0)
+    {
+        if (amount < 0 || bonusPercent < 0) throw new ArgumentException("经验奖励无效");
+        var reward = (int)Math.Min(int.MaxValue, amount * (100L + bonusPercent) / 100);
+        return DistributeExperience(reward, kill: true);
+    }
+
+    public int AddFixedExperience(int amount) => DistributeExperience(amount, kill: false);
+
+    private static int Earned(long raw, int perThousand)
+    {
+        var half = raw / 2;
+        return (int)Math.Min(int.MaxValue, half + half * perThousand / 1000);
+    }
+
+    private int DistributeExperience(int amount, bool kill)
     {
         if (amount < 0) throw new ArgumentException("经验奖励无效");
-
         var heroLevel = Hero.Level;
-        var reward = (int)Math.Floor(amount * (1000 + GroupModifiers().GetValueOrDefault("experience")) / 1000.0);
-        if (Alive("player")) Hero.AddExperience(reward);
-
+        var group = GroupModifiers().GetValueOrDefault("experience");
+        var earned = Alive("player") && heroLevel < _stats.MaxLevel ? Earned(amount, group) : 0;
+        Hero.AddExperience(earned);
         foreach (var (id, member) in _owned)
-            if (!ActiveIds.Contains(id) || (member.Alive && member.Level <= heroLevel))
-                member.AddExperience(reward);
+        {
+            if (!Array.Exists(_slots, slot => slot == id))
+            {
+                if (member.Source == "mercenary")
+                    member.PendingExperience = (int)Math.Min(int.MaxValue, (long)member.PendingExperience + amount);
+                continue;
+            }
+            if (!member.Alive || member.Level > heroLevel) continue;
+            var raw = kill && member.Level < heroLevel ? amount * 110L / 100 : amount;
+            member.AddExperience(Earned(raw, group), Hero.Level);
+        }
+        return earned;
+    }
+
+    public void CollectReserveExperience()
+    {
+        var group = GroupModifiers().GetValueOrDefault("experience");
+        foreach (var member in _owned.Values)
+        {
+            if (member.PendingExperience <= 0 || !member.Alive) continue;
+            var raw = member.PendingExperience;
+            member.PendingExperience = 0;
+            member.AddExperience(Earned(raw, group), Hero.Level);
+        }
     }
 
     /// <summary>

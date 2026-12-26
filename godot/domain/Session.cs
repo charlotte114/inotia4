@@ -350,7 +350,8 @@ public sealed class Session
     {
         if (experience > 0)
         {
-            if (Hero is not null) Hero.AddExperience(experience);
+            if (Party is not null) Party.AddFixedExperience(experience);
+            else if (Hero is not null) Hero.AddExperience(experience / 2);
             else _experience += experience;
         }
 

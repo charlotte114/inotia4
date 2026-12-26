@@ -242,13 +242,55 @@ internal static class PartyTests
             run.Equal(100, party.GroupModifiers().GetValueOrDefault("low-health-resistance"), "黑暗骑士的佣兵团技能");
 
             party.AddExperience(25);
-            run.Equal(25, first.Player.Experience, "候补也吃经验");
-            run.Equal(25, second.Player.Experience);
+            run.Equal(0, first.Player.Experience, "候补先记在格子里");
+            run.Equal(25, second.PendingExperience);
+            party.CollectReserveExperience();
+            run.Equal(12, first.Player.Experience);
+            run.Equal(12, second.Player.Experience);
 
             party.Dismiss(first.Id);
             run.Equal(100, party.GroupModifiers().GetValueOrDefault("low-health-resistance"), "还有一个就还在");
             party.Dismiss(second.Id);
             run.True(!party.GroupModifiers().ContainsKey("low-health-resistance"), "全部放逐后失效");
+        });
+
+        run.Case("经验：同级蝙蝠、固定任务、击杀增幅、队友追级与候补读档结算", () =>
+        {
+            var root = FindContentRoot();
+            if (root is null) return;
+            var (hero, party) = ReadParty(root, "dark-knight");
+            var session = new Session { Hero = hero, Party = party };
+            party.AddExperience(1060);
+            run.Equal(530, hero.Player.Experience);
+            hero.Bag.Add("mercenary-emblem-black-knight", 2);
+            CompanionMember Recruit() => party.Recruit(hero.Bag.Entries
+                .First(e => e.ItemId == "mercenary-emblem-black-knight").Id, () => 0).Member;
+            var active = Recruit();
+            var reserve = Recruit();
+            party.DeployFirstAvailable(active.Id);
+            session.GrantReward(1490, 0);
+            run.Equal(1275, hero.Player.Experience);
+            run.Equal(745, active.Player.Experience);
+            party.AddExperience(31, 100);
+            run.Equal(776, active.Player.Experience);
+            hero.AddExperience(12802);
+            party.AddExperience(101);
+            run.Equal(831, active.Player.Experience, "低级伙伴先乘 110% 再减半");
+            party.AddFixedExperience(101);
+            run.Equal(881, active.Player.Experience);
+            var saved = party.CaptureState();
+            party.RestoreState(saved);
+            party.CollectReserveExperience();
+            party.CollectReserveExperience();
+            run.Equal(877, party.Get(reserve.Id)?.Player.Experience, "待领的 1754 点只减半一次");
+            run.Equal(0, party.Get(reserve.Id)?.PendingExperience);
+            var partner = party.Get(active.Id) ?? throw new Exception("伙伴未恢复");
+            partner.AddExperience(int.MaxValue, hero.Level);
+            run.Equal(hero.Level, partner.Level, "伙伴不得超过主角等级");
+            partner.AddExperience(1);
+            var before = partner.Player.Experience;
+            party.AddFixedExperience(200);
+            run.Equal(before, partner.Player.Experience, "高于主角不参与结算");
         });
 
         run.Case("伙伴：上阵位不隐式替换，倒下时环形换人，全灭才返回 true", () =>

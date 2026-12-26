@@ -134,6 +134,7 @@ public partial class PartyPanel : Control
     public void Open(PartyPanelContext context)
     {
         _context = context;
+        context.Party.CollectReserveExperience();
         Visible = true;
         LayoutCanvas();
         Render();

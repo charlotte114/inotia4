@@ -42,7 +42,9 @@ public partial class WorldScene
         var levelsBefore = ActivePartySlots().ToDictionary(id => id, MemberLevel);
 
         var before = _hero?.Level ?? heroLevel;
-        _party.AddExperience(reward);
+        var bonus = _party.ActiveIds.Select(id => AttributeOf(id, "battleExperienceBonusPercent"))
+            .FirstOrDefault(value => value > 0);
+        reward = _party.AddExperience(reward, bonus);
 
         foreach (var id in ActivePartySlots())
         {
