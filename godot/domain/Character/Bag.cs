@@ -893,7 +893,7 @@ public sealed class Bag
         var useMessage = _rules?.ApplyUse(source, target is null ? null : _instances[target], learnedSkill);
         if (useMessage is not null) result.Message = useMessage;
 
-        string Pick(IReadOnlyList<string> choices)
+        T Pick<T>(IReadOnlyList<T> choices)
         {
             var value = roll();
             if (choices.Count == 0 || !double.IsFinite(value) || value < 0 || value >= 1)
@@ -901,12 +901,19 @@ public sealed class Bag
             return choices[(int)Math.Floor(value * choices.Count)];
         }
 
-        ItemReward PickReward(IReadOnlyList<ItemReward> choices)
+        ItemReward PickBoxReward(IReadOnlyList<ItemReward> choices)
         {
             var value = roll();
-            if (choices.Count == 0 || !double.IsFinite(value) || value < 0 || value >= 1)
+            if (!double.IsFinite(value) || value < 0 || value >= 1)
                 throw new InvalidOperationException("随机结果无效");
-            return choices[(int)Math.Floor(value * choices.Count)];
+            // ITEMSYSTEM_OpenItemBox：掷 0–999，取累计权重严格大于掷点的第一个候选。
+            var draw = (int)(value * ItemReward.BoxWeightTotal);
+            foreach (var choice in choices)
+            {
+                draw -= choice.Weight;
+                if (draw < 0) return choice;
+            }
+            throw new InvalidOperationException("封印盒奖励权重无效");
         }
 
         switch (use.Kind)
@@ -958,7 +965,7 @@ public sealed class Bag
             case ItemUseRules.Box:
             case ItemUseRules.Unseal:
             {
-                var reward = PickReward(use.Rewards);
+                var reward = use.Kind == ItemUseRules.Box ? PickBoxReward(use.Rewards) : Pick(use.Rewards);
                 result.Rewards.Add(new ItemReward { Item = reward.Item, Quantity = reward.Quantity });
                 if (use.Kind == ItemUseRules.Unseal)
                 {

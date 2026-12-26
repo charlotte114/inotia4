@@ -33,7 +33,7 @@ public static class CatalogShape
 
     private static readonly ShapeCheck Strings = ArrayOf(Text);
 
-    private static readonly ShapeCheck ItemReward = Object(Fields(("item", Text), ("quantity", Count)));
+    private static readonly ShapeCheck ItemAmount = Object(Fields(("item", Text), ("quantity", Count)));
 
     private static readonly ShapeCheck DropDirection = Object(Fields(
         ("name", Text), ("x", Number), ("y", Number), ("clip", WorldShape.EffectClipShape)));
@@ -43,14 +43,14 @@ public static class CatalogShape
     private static readonly ShapeCheck ItemCatalogShape = Object(Fields(
         ("items", Record(Item)),
         ("startingEquipment", Record(Record(Text))),
-        ("startingInventory", ArrayOf(ItemReward)),
+        ("startingInventory", ArrayOf(ItemAmount)),
         ("startingShortcut", Text),
         ("dualWieldClasses", Strings),
         ("merchantItems", Strings),
         ("classSkills", Record(Strings)),
         ("skillDescriptions", Optional(Record(Object(Fields(("name", Text), ("className", Text)))))),
         ("recipes", Record(Object(Fields(("name", Text), ("result", Text),
-            ("materials", ArrayOf(ItemReward))))))));
+            ("materials", ArrayOf(ItemAmount))))))));
 
     private static readonly ShapeCheck StockRule = Variant("kind", new Dictionary<string, ShapeCheck>
     {
@@ -175,6 +175,25 @@ public static class CatalogShape
         ItemCatalogShape(new ShapeValue(root), "items");
         if (root is not JsonObject items) return;
 
+        if (items["items"] is JsonObject definitions)
+        foreach (var (id, item) in definitions)
+        {
+            if (item?["use"] is not JsonObject use) continue;
+            var path = $"items.items.{id}.use.rewards";
+            var box = Str(use["kind"]) == ItemUseRules.Box;
+            long total = 0;
+            if (use["rewards"] is JsonArray rewards)
+            foreach (var reward in rewards)
+            {
+                var target = Str(reward?["item"]);
+                Require(target is not null && definitions.ContainsKey(target), path, $"奖励物品不存在 {target}");
+                var weight = reward?["weight"];
+                Require(box == (weight is not null), path, "只有封印盒必须为每个候选指定权重");
+                total += weight?.GetValue<int>() ?? 0;
+            }
+            Require(!box || total == ItemReward.BoxWeightTotal, path, "封印盒权重总和必须为 1000");
+        }
+
         if (items["startingEquipment"] is JsonObject starting)
             Require(starting.Count == 6, "items.startingEquipment", "需要六个职业");
 
@@ -285,7 +304,8 @@ public static class CatalogShape
             ("kind", OneOf(ItemUses)),
             ("recovery", Optional(recovery)),
             ("regenerate", Optional(regenerate)),
-            ("rewards", Optional(ArrayOf(ItemReward))),
+            ("rewards", Optional(ArrayOf(Object(Fields(
+                ("item", Text), ("quantity", Count), ("weight", Optional(Count))))))),
             ("classId", Optional(Text)),
             ("elite", Optional(Flag)),
             ("recipes", Optional(Strings)),

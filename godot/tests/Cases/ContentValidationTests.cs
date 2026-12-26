@@ -171,6 +171,14 @@ internal static class ContentValidationTests
             ((JsonObject)((JsonObject)items["items"]!).First().Value!)["stackabel"] = true;
             run.Throws(() => CatalogShape.ValidateItems(items), "未定义字段", "物品字段名敲错");
 
+            items = Load("items.json");
+            var firstReward = items["items"]?["sealed-necklace-chest"]?["use"]?["rewards"]?[0]?.AsObject()
+                ?? throw new InvalidDataException("缺少封印盒奖励");
+            firstReward["weight"] = 19;
+            run.Throws(() => CatalogShape.ValidateItems(items), "权重总和必须为 1000");
+            firstReward.Remove("weight");
+            run.Throws(() => CatalogShape.ValidateItems(items), "必须为每个候选指定权重");
+
             var shops = Load("shops.json");
             var shopEntries = (JsonObject)shops["shops"]!;
             shopEntries.Remove(shopEntries.First().Key);

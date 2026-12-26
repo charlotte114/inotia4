@@ -6,6 +6,38 @@ internal static class BagTests
 {
     public static void Register(Harness run)
     {
+        run.Case("三种封印盒逐千分位按原表权重抽取，技能书仍独立解封", () =>
+        {
+            var root = FindContentRoot() ?? throw new InvalidOperationException("没找到 public/content");
+            var items = JsonSerializer.Deserialize<ItemCatalog>(File.ReadAllText(Path.Combine(root, "content", "items.json")))
+                ?? throw new InvalidOperationException("没找到物品表");
+            foreach (var (id, count, firstWeight) in new[]
+                     {
+                         ("sealed-necklace-chest", 10, 20), ("sealed-armor-chest", 24, 10),
+                         ("sealed-weapon-chest", 52, 5),
+                     })
+            {
+                var rewards = items.Get(id).Use?.Rewards ?? [];
+                run.Equal(count, rewards.Length);
+                run.Equal(firstWeight, rewards[0].Weight);
+                var expected = rewards.SelectMany(r => Enumerable.Repeat(r.Item, r.Weight)).ToList();
+                run.Equal(1000, expected.Count);
+                for (var draw = 0; draw < 1000; draw++)
+                {
+                    var bag = new Bag(catalog: items);
+                    bag.Add(id);
+                    var result = bag.Use(bag.Entries.Single().Id, random: () => draw / 1000d);
+                    run.Equal(expected[draw], result.Rewards.Single().Item, $"{id} 掷点 {draw}");
+                }
+            }
+
+            var books = new Bag(catalog: items);
+            books.Add("sealed-skillbook-black-knight");
+            var book = books.Use(books.Entries.Single().Id, random: () => 0.999);
+            run.Equal("skillbook", book.Rewards.Single().Item);
+            run.Equal(items.ClassSkillsOf("dark-knight")[^1], book.Skill);
+        });
+
         run.Case("背包按左右手把装备拆成武器与防具，不重不漏", () =>
         {
             var root = FindContentRoot();

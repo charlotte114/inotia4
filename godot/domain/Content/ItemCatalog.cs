@@ -131,9 +131,14 @@ public sealed class EquipmentDescription
 
 public sealed class ItemReward
 {
+    public const int BoxWeightTotal = 1000;
+
     [JsonPropertyName("item")] public string Item { get; init; } = string.Empty;
 
     [JsonPropertyName("quantity")] public int Quantity { get; init; }
+
+    /// <summary>封印盒候选的千分权重。礼包、解封与材料不使用。</summary>
+    [JsonPropertyName("weight")] public int Weight { get; init; }
 }
 
 public sealed class ItemRecovery
