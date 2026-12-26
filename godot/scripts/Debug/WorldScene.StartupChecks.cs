@@ -11,6 +11,15 @@ namespace Inotia4.Scenes;
 
 public partial class WorldScene
 {
+    // 这些检查需要特定事件或活着的敌人。指定 --map 时仍以指定地图为准。
+    private static string? StartupCheckMap(string[] arguments)
+    {
+        if (arguments.Contains("--controlcheck")) return "leap-gate-district-a474941a";
+        if (arguments.Any(arg => arg is "--memberbarcheck" or "--attackanimcheck" or "--attackcyclecheck"))
+            return "training-dungeon-two";
+        return null;
+    }
+
     // 自检用例里有些只安排后续的动作，有些要直接接管本次启动。
     private bool RunStartupChecks(string[] arguments)
     {

@@ -683,9 +683,12 @@ public partial class WorldScene : Node2D
             _currentSaveSlot = new SaveSlotRef(titleSlot);
         }
 
-        if (continueIndex < 0 && mapIndex >= 0 && mapIndex + 1 < arguments.Length)
+        var checkMap = StartupCheckMap(arguments);
+        var requestedMap = mapIndex >= 0 && mapIndex + 1 < arguments.Length
+            ? arguments[mapIndex + 1]
+            : _map is null ? checkMap : null;
+        if (continueIndex < 0 && requestedMap is { } mapId)
         {
-            var mapId = arguments[mapIndex + 1];
             var debugMap = _loader.LoadMap(mapId);
             var center = new Vec2(debugMap.Width / 2f, debugMap.Height / 2f);
             LoadMap(mapId, FindStandable(new CollisionGrid(debugMap), center), facing);
@@ -698,7 +701,8 @@ public partial class WorldScene : Node2D
         await LoadStageAsync("正在布置场景…");
         FinishWorldLoad();
 
-        if (RunStartupChecks(arguments)) return;
+        // 这几项自检分帧执行，开场剧情会在下一帧前把测试地图换回营地。
+        if (RunStartupChecks(arguments) || checkMap is not null) return;
 
         var autoplayNewGame = !_loadedFromSave &&
                               (!Array.Exists(arguments, argument => argument.StartsWith("--")) ||

@@ -117,6 +117,7 @@ public partial class WorldScene
         if (_feedbackView is not { } view) return false;
         if (_enemies.Count(enemy => !enemy.Dead) < 2) SpawnArena();
         var actors = _enemies.Where(enemy => !enemy.Dead).Take(2).ToArray();
+        if (actors.Length < 2) throw new InvalidOperationException("命中反馈检查需要两个敌人，请用 --map training-dungeon-two");
         var enemyId = actors[0].CombatId;
         var summon = actors[1];
         var original = summon.SummonedBy;
