@@ -119,7 +119,7 @@ public static class CatalogShape
         ("strength", Integer), ("dexterity", Integer), ("vitality", Integer),
         ("intelligence", Integer), ("mentality", Integer)));
 
-    private static readonly ShapeCheck DiceEntry = Object(Fields(("sides", Count), ("count", Count)));
+    private static readonly ShapeCheck DiceEntry = Object(Fields(("sides", Count), ("count", Count), ("levelBonus", Count)));
 
     private static readonly ShapeCheck CompanionGeneration = Object(Fields(
         ("emblems", Record(Object(Fields(

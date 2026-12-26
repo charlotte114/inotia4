@@ -203,7 +203,8 @@ public static class ContentValidation
             Require(pool.Length == 4 && pool.All(id => catalog.GroupSkills.ContainsKey(id)), classId,
                 "佣兵团技能池不完整");
             Require(catalog.Generation.StatDice.TryGetValue(classId, out var dice) &&
-                    dice.Ordinary.Length == 5 && dice.Rare.Length == 5, classId, "佣兵属性骰子不完整");
+                    dice.Ordinary.Length == 5 && dice.Rare.Length == 5 &&
+                    dice.Ordinary.Concat(dice.Rare).All(d => d.Count > 0 && d.Sides > 0 && d.LevelBonus > 0), classId, "佣兵属性骰子不完整");
         }
 
         if (campaign is null) return;

@@ -180,6 +180,7 @@ public sealed class CompanionMember
     private readonly ItemCatalog _items;
 
     private readonly PrimaryAttributes[] _growth;
+    private readonly CompanionStatDie[] _levelBonuses;
 
     private readonly Action _changed;
 
@@ -203,7 +204,8 @@ public sealed class CompanionMember
 
     public CompanionMember(string id, CompanionDefinition definition, string source, int level,
         CharacterStatsCatalog stats, ItemCatalog items, Bag bag, PrimaryAttributes[] growth,
-        Action changed, GeneratedCompanion generated, Dictionary<string, CompanionTraining> training)
+        Action changed, GeneratedCompanion generated, Dictionary<string, CompanionTraining> training,
+        CompanionStatDice? dice = null)
     {
         if (!stats.Classes.ContainsKey(definition.ClassId) || growth.Length < stats.MaxLevel)
             throw new ArgumentException("伙伴职业成长数据缺失");
@@ -215,6 +217,9 @@ public sealed class CompanionMember
         _items = items;
         Bag = bag;
         _growth = growth;
+        _levelBonuses = source == "mercenary" && dice is not null
+            ? definition.Quality >= 2 ? dice.Rare : dice.Ordinary
+            : [];
         _changed = changed;
         _currentLevel = Math.Min(stats.MaxLevel, Math.Max(1, level));
         Generated = generated.Clone();
@@ -255,11 +260,14 @@ public sealed class CompanionMember
 
             var baseAttributes = _stats.Classes[Definition.ClassId].ToPrimary();
             var total = _growth[_currentLevel - 1];
+            var crossed = Math.Max(0, CompanionProgression.GrowthTier(_currentLevel)
+                - CompanionProgression.GrowthTier(Generated.Level));
             var values = new int[PrimaryStats.All.Length];
             for (var index = 0; index < PrimaryStats.All.Length; index++)
             {
                 var stat = PrimaryStats.All[index];
                 values[index] = total.Get(stat) - 2 * baseAttributes.Get(stat) + Generated.BaseAttributes.Get(stat);
+                if (_levelBonuses.Length > 0) values[index] += crossed * _levelBonuses[index].LevelBonus;
             }
 
             var allocated = new PrimaryAttributes
@@ -616,7 +624,8 @@ public sealed class PartyRoster
         if (!Catalog.Growth.ContainsKey(definition.ClassId)) throw new InvalidOperationException("伙伴成长数据缺失");
 
         var member = new CompanionMember(id, definition, source, generated.Level, _stats, _items, Bag,
-            Catalog.Growth[definition.ClassId], _changed, generated, Catalog.Generation.Training);
+            Catalog.Growth[definition.ClassId], _changed, generated, Catalog.Generation.Training,
+                Catalog.Generation.StatDice.GetValueOrDefault(definition.ClassId));
 
         var gear = _items.StartingEquipmentOf(definition.ClassId);
         try
@@ -1071,7 +1080,8 @@ public sealed class PartyRoster
             var definition = Catalog.Definitions.GetValueOrDefault(entry.DefinitionId)
                              ?? throw new InvalidOperationException("检查点中的伙伴不存在");
             var member = new CompanionMember(entry.Id, definition, entry.Source, entry.Level, _stats, _items, Bag,
-                Catalog.Growth[definition.ClassId], _changed, entry.Generated, Catalog.Generation.Training);
+                Catalog.Growth[definition.ClassId], _changed, entry.Generated, Catalog.Generation.Training,
+                Catalog.Generation.StatDice.GetValueOrDefault(definition.ClassId));
             member.RestoreState(entry);
             _owned[entry.Id] = member;
         }

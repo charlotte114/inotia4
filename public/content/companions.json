@@ -6713,45 +6713,55 @@
         "ordinary": [
           {
             "sides": 4,
-            "count": 10
+            "count": 10,
+            "levelBonus": 6
           },
           {
             "sides": 4,
-            "count": 8
+            "count": 8,
+            "levelBonus": 3
           },
           {
             "sides": 4,
-            "count": 10
+            "count": 10,
+            "levelBonus": 5
           },
           {
             "sides": 4,
-            "count": 8
+            "count": 8,
+            "levelBonus": 3
           },
           {
             "sides": 4,
-            "count": 4
+            "count": 4,
+            "levelBonus": 2
           }
         ],
         "rare": [
           {
             "sides": 5,
-            "count": 10
+            "count": 10,
+            "levelBonus": 9
           },
           {
             "sides": 5,
-            "count": 8
+            "count": 8,
+            "levelBonus": 4
           },
           {
             "sides": 5,
-            "count": 10
+            "count": 10,
+            "levelBonus": 7
           },
           {
             "sides": 5,
-            "count": 8
+            "count": 8,
+            "levelBonus": 4
           },
           {
             "sides": 5,
-            "count": 4
+            "count": 4,
+            "levelBonus": 3
           }
         ]
       },
@@ -6759,45 +6769,55 @@
         "ordinary": [
           {
             "sides": 4,
-            "count": 8
+            "count": 8,
+            "levelBonus": 5
           },
           {
             "sides": 4,
-            "count": 12
+            "count": 12,
+            "levelBonus": 6
           },
           {
             "sides": 4,
-            "count": 8
+            "count": 8,
+            "levelBonus": 4
           },
           {
             "sides": 4,
-            "count": 6
+            "count": 6,
+            "levelBonus": 2
           },
           {
             "sides": 4,
-            "count": 4
+            "count": 4,
+            "levelBonus": 2
           }
         ],
         "rare": [
           {
             "sides": 5,
-            "count": 8
+            "count": 8,
+            "levelBonus": 7
           },
           {
             "sides": 5,
-            "count": 12
+            "count": 12,
+            "levelBonus": 9
           },
           {
             "sides": 5,
-            "count": 8
+            "count": 8,
+            "levelBonus": 6
           },
           {
             "sides": 5,
-            "count": 6
+            "count": 6,
+            "levelBonus": 3
           },
           {
             "sides": 5,
-            "count": 4
+            "count": 4,
+            "levelBonus": 3
           }
         ]
       },
@@ -6805,45 +6825,55 @@
         "ordinary": [
           {
             "sides": 4,
-            "count": 6
+            "count": 4,
+            "levelBonus": 2
           },
           {
             "sides": 4,
-            "count": 12
+            "count": 6,
+            "levelBonus": 4
           },
           {
             "sides": 4,
-            "count": 8
+            "count": 8,
+            "levelBonus": 3
           },
           {
             "sides": 4,
-            "count": 4
+            "count": 12,
+            "levelBonus": 6
           },
           {
             "sides": 4,
-            "count": 10
+            "count": 8,
+            "levelBonus": 5
           }
         ],
         "rare": [
           {
             "sides": 5,
-            "count": 6
+            "count": 4,
+            "levelBonus": 3
           },
           {
             "sides": 5,
-            "count": 12
+            "count": 6,
+            "levelBonus": 6
           },
           {
             "sides": 5,
-            "count": 8
+            "count": 8,
+            "levelBonus": 4
           },
           {
             "sides": 5,
-            "count": 4
+            "count": 12,
+            "levelBonus": 9
           },
           {
             "sides": 5,
-            "count": 10
+            "count": 8,
+            "levelBonus": 7
           }
         ]
       },
@@ -6851,45 +6881,55 @@
         "ordinary": [
           {
             "sides": 4,
-            "count": 8
+            "count": 8,
+            "levelBonus": 3
           },
           {
             "sides": 4,
-            "count": 6
+            "count": 6,
+            "levelBonus": 2
           },
           {
             "sides": 4,
-            "count": 8
+            "count": 8,
+            "levelBonus": 4
           },
           {
             "sides": 4,
-            "count": 8
+            "count": 8,
+            "levelBonus": 5
           },
           {
             "sides": 4,
-            "count": 10
+            "count": 10,
+            "levelBonus": 6
           }
         ],
         "rare": [
           {
             "sides": 5,
-            "count": 8
+            "count": 8,
+            "levelBonus": 4
           },
           {
             "sides": 5,
-            "count": 6
+            "count": 6,
+            "levelBonus": 3
           },
           {
             "sides": 5,
-            "count": 8
+            "count": 8,
+            "levelBonus": 6
           },
           {
             "sides": 5,
-            "count": 8
+            "count": 8,
+            "levelBonus": 7
           },
           {
             "sides": 5,
-            "count": 10
+            "count": 10,
+            "levelBonus": 9
           }
         ]
       },
@@ -6897,45 +6937,55 @@
         "ordinary": [
           {
             "sides": 4,
-            "count": 4
+            "count": 6,
+            "levelBonus": 3
           },
           {
             "sides": 4,
-            "count": 6
+            "count": 12,
+            "levelBonus": 6
           },
           {
             "sides": 4,
-            "count": 8
+            "count": 8,
+            "levelBonus": 4
           },
           {
             "sides": 4,
-            "count": 12
+            "count": 4,
+            "levelBonus": 3
           },
           {
             "sides": 4,
-            "count": 8
+            "count": 10,
+            "levelBonus": 3
           }
         ],
         "rare": [
           {
             "sides": 5,
-            "count": 4
+            "count": 6,
+            "levelBonus": 4
           },
           {
             "sides": 5,
-            "count": 6
+            "count": 12,
+            "levelBonus": 9
           },
           {
             "sides": 5,
-            "count": 8
+            "count": 8,
+            "levelBonus": 6
           },
           {
             "sides": 5,
-            "count": 12
+            "count": 4,
+            "levelBonus": 4
           },
           {
             "sides": 5,
-            "count": 8
+            "count": 10,
+            "levelBonus": 4
           }
         ]
       },
@@ -6943,45 +6993,55 @@
         "ordinary": [
           {
             "sides": 4,
-            "count": 10
+            "count": 10,
+            "levelBonus": 6
           },
           {
             "sides": 4,
-            "count": 10
+            "count": 10,
+            "levelBonus": 3
           },
           {
             "sides": 4,
-            "count": 10
+            "count": 10,
+            "levelBonus": 5
           },
           {
             "sides": 4,
-            "count": 4
+            "count": 4,
+            "levelBonus": 3
           },
           {
             "sides": 4,
-            "count": 4
+            "count": 4,
+            "levelBonus": 2
           }
         ],
         "rare": [
           {
             "sides": 5,
-            "count": 10
+            "count": 10,
+            "levelBonus": 9
           },
           {
             "sides": 5,
-            "count": 10
+            "count": 10,
+            "levelBonus": 4
           },
           {
             "sides": 5,
-            "count": 10
+            "count": 10,
+            "levelBonus": 7
           },
           {
             "sides": 5,
-            "count": 4
+            "count": 4,
+            "levelBonus": 4
           },
           {
             "sides": 5,
-            "count": 4
+            "count": 4,
+            "levelBonus": 3
           }
         ]
       }

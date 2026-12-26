@@ -60,6 +60,8 @@ public sealed class CompanionStatDie
     [JsonPropertyName("sides")] public int Sides { get; init; }
 
     [JsonPropertyName("count")] public int Count { get; init; }
+
+    [JsonPropertyName("levelBonus")] public int LevelBonus { get; init; }
 }
 
 public sealed class CompanionStatDice
@@ -118,6 +120,9 @@ public sealed class GeneratedCompanion
 /// </summary>
 public static class CompanionProgression
 {
+    // 表 3。招募按当时等级增加骰面，入队之后每跨一个分段再补一次固定属性。
+    public static int GrowthTier(int level) => Math.Clamp((level - 1) / 25, 0, 4);
+
     public static readonly string[] MercenaryClassOrder =
         ["dark-knight", "assassin", "warlock", "priest", "ranger", "warrior"];
 
@@ -208,7 +213,7 @@ public static class CompanionProgression
         {
             var die = rows[index];
             var value = 0;
-            for (var roll = 0; roll < die.Count; roll++) value += RandomInteger(random, 1, die.Sides);
+            for (var roll = 0; roll < die.Count; roll++) value += RandomInteger(random, 1, die.Sides + GrowthTier(level));
             values[index] = value;
         }
 

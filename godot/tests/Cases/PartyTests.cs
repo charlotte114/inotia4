@@ -182,6 +182,43 @@ internal static class PartyTests
             run.Equal(replacement.Id, party.Snapshot().RosterSlots[4], "补进空出来的那一格");
         });
 
+        run.Case("佣兵成长：普通与稀有分段补正，逐级、跳级和重读结果相同", () =>
+        {
+            var root = FindContentRoot();
+            if (root is null) return;
+            var stats = ReadStats(root);
+            foreach (var emblem in new[] { "mercenary-emblem-black-knight", "hero-emblem" })
+            {
+                var (hero, party) = ReadParty(root, "dark-knight");
+                hero.Bag.Add(emblem, 2);
+                CompanionMember Recruit() => party.Recruit(hero.Bag.Entries.First(e => e.ItemId == emblem).Id, () => 0).Member;
+                var step = Recruit();
+                var jump = Recruit();
+                var growth = party.Catalog.Growth[step.ClassId];
+                var initial = step.Panel.Attributes.Strength;
+                var bonus = emblem == "hero-emblem" ? 9 : 6;
+                foreach (var level in new[] { 26, 51, 76, 101 })
+                {
+                    var amount = 0;
+                    while (step.Level < level)
+                    {
+                        var needed = stats.ExperienceToNext(step.Level) ?? throw new Exception("缺升级门槛");
+                        step.AddExperience(needed);
+                        amount += needed;
+                    }
+                    jump.AddExperience(amount);
+                    var expected = initial + growth[level - 1].Strength - growth[0].Strength + bonus * ((level - 1) / 25);
+                    run.Equal(expected, step.Panel.Attributes.Strength);
+                    run.Equal(expected, jump.Panel.Attributes.Strength);
+                }
+                var saved = party.CaptureState();
+                party.RestoreState(saved);
+                run.Equal(step.Panel.Attributes.Strength, party.Get(step.Id)?.Panel.Attributes.Strength);
+                run.Equal(12, party.Catalog.Generation.StatDice["warlock"].Ordinary[3].Count);
+                run.Equal(12, party.Catalog.Generation.StatDice["ranger"].Ordinary[1].Count);
+            }
+        });
+
         run.Case("伙伴：招募按原生品质权重与属性骰掷数值，技能等级按角色等级成长", () =>
         {
             var root = FindContentRoot();
