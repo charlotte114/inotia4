@@ -179,14 +179,12 @@ public partial class WorldScene
 
     private void React(SkillReactionEvent reaction)
     {
-        void Apply(SkillReactionCommand command) => ApplyReactionCommand(command, reaction.OwnerId);
-
         if (reaction is BloodThirstEvent thirst)
         {
             SkillReactions.ExecuteBloodThirst(thirst, _random.NextDouble,
                 () => AttributeOf(thirst.OwnerId, "bloodThirstLifeDrainPerThousand"),
                 () => AttributeOf(thirst.OwnerId, "bloodThirstManaRecovery"),
-                Apply);
+                ApplyReactionCommand);
             return;
         }
 
@@ -204,7 +202,7 @@ public partial class WorldScene
 
         var commands = SkillReactions.Resolve(reactions, reaction,
             new FixedRandomPorts(_random.NextDouble, (owner, skill) => LearnedReactionBuff(owner, skill)));
-        foreach (var command in commands) Apply(command);
+        foreach (var command in commands) ApplyReactionCommand(command);
     }
 
     private void ReactToBuff(BuffReactionEvent reaction)
@@ -254,7 +252,7 @@ public partial class WorldScene
         ApplyStateConsequences(targetId, [state]);
     }
 
-    private void ApplyReactionCommand(SkillReactionCommand command, string ownerId)
+    private void ApplyReactionCommand(SkillReactionCommand command)
     {
         switch (command)
         {
@@ -271,8 +269,7 @@ public partial class WorldScene
                 break;
 
             case ResetReactionCooldownsCommand reset:
-                // 技能冷却表还没接到世界（技能本身还不能施放），此刻没有可重置的东西。
-                _ = reset;
+                CombatRuntime.ResetSkillCooldowns(reset.TargetId);
                 break;
 
             case ApplyPartyBuffCommand party:

@@ -43,6 +43,31 @@ internal static class ReactionsTests
             run.Equal("cooldown", controller.Request(skill, "player"));
         });
 
+        run.Case("完美配合、战斗本能和不屈意志只清受益者的全部技能冷却", () =>
+        {
+            var store = new CombatCooldownStore(() => 0);
+            var runtime = new CombatRuntime(() => 0);
+            var actor = store.ForActor("caster");
+            var other = store.ForActor("other");
+            runtime.RegisterActor("caster", new CombatController("caster", null, new TestCombatPort { Store = store }));
+            other.Start("dark-strike", 45);
+            SkillReaction[] learned = [new CleverFellowReaction { ChanceThreshold = 1000 }];
+            foreach (var reaction in new SkillReactionEvent[]
+                     {
+                         new SummonPhysicalSuccessEvent { OwnerId = "caster" },
+                         new PhysicalInstinctEvent { OwnerId = "caster", ChanceThreshold = 1000 },
+                         new PhysicalDefenseInstinctEvent { OwnerId = "caster", Outcome = "miss", ChanceThreshold = 1000 },
+                     })
+            {
+                actor.Start("dark-strike", 45);
+                actor.Start("dark-attack", 90);
+                var command = SkillReactions.Resolve(learned, reaction, new ReactionPorts(1234, false)).Single();
+                runtime.ResetSkillCooldowns(((ResetReactionCooldownsCommand)command).TargetId);
+                run.Equal(0, actor.Snapshot().Count, reaction.Kind);
+                run.False(other.IsReady("dark-strike"), reaction.Kind);
+            }
+        });
+
         run.Case("效果解释器：物理单元走命中结算，无敌只挡血量不挡其它单元", () =>
         {
             var conditions = new CombatConditions();

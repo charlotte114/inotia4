@@ -261,8 +261,7 @@ public partial class WorldScene
         public void GodOfJusticeReaction(string casterId, string targetId) =>
             scene.CombatFollowUp("god-of-justice", casterId, targetId);
 
-        public void SummonOwnerReactions(AttackContact contact, HitResult hit, string damageKind) =>
-            scene.SummonOwnerReactions(contact, hit, damageKind);
+        public string? SummonerOf(string actorId) => scene.FindEnemy(actorId)?.SummonedBy;
 
         public void DisturbanceReaction(string casterId, string targetId) =>
             scene.DisturbanceReaction(casterId, targetId);

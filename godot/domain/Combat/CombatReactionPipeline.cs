@@ -30,7 +30,7 @@ public interface IHitReactionPort
 
     void GodOfJusticeReaction(string casterId, string targetId);
 
-    void SummonOwnerReactions(AttackContact contact, HitResult hit, string damageKind);
+    string? SummonerOf(string actorId);
 
     void DisturbanceReaction(string casterId, string targetId);
 
@@ -100,7 +100,18 @@ public static class CombatReactionPipeline
         if (hit.Kind == HitKind.Critical && (actionId == "divine-strike" || actionId == "hammer-of-wrath"))
             port.GodOfJusticeReaction(contact.CasterId, contact.TargetId);
 
-        port.SummonOwnerReactions(contact, hit, damageKind);
+        if (port.SummonerOf(contact.CasterId) is { } owner)
+        {
+            port.React(new SummonAttackSuccessEvent
+            {
+                OwnerId = owner, OpponentId = contact.TargetId, DamageKind = damageKind, Outcome = outcome,
+            });
+            if (damageKind == "physical")
+                port.React(new SummonPhysicalSuccessEvent
+                {
+                    OwnerId = owner, OpponentId = contact.TargetId, DamageKind = damageKind, Outcome = outcome,
+                });
+        }
 
         port.DisturbanceReaction(contact.CasterId, contact.TargetId);
 

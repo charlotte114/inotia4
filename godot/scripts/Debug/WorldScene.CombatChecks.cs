@@ -177,6 +177,19 @@ public partial class WorldScene
         GD.Print($"[reactioncheck] 命中反应链 {recorder.Steps.Count} 步：" +
                  $"{string.Join("→", recorder.Steps)}");
         ok &= recorder.Steps.Count >= 5 && recorder.Steps[0] == "buff:physical-avoidance";
+        foreach (var (damage, kind, mana, reset) in new[]
+                 {
+                     ("physical", HitKind.Hit, true, true),
+                     ("magic", HitKind.Hit, true, false),
+                     ("physical", HitKind.Miss, false, false),
+                 })
+        {
+            recorder.Steps.Clear();
+            CombatReactionPipeline.Resolve(new AttackContact("summon", "dummy"), new HitResult(kind, 10),
+                damage, "basic-attack", recorder);
+            ok &= recorder.Steps.Contains("summon-attack-success") == mana &&
+                  recorder.Steps.Contains("summon-physical-success") == reset;
+        }
 
         // 战斗运行时：延迟两帧的活必须在第二帧才跑。
         long frame = 0;
@@ -425,8 +438,7 @@ public partial class WorldScene
 
         public void GodOfJusticeReaction(string casterId, string targetId) => Steps.Add("justice");
 
-        public void SummonOwnerReactions(AttackContact contact, HitResult hit, string damageKind) =>
-            Steps.Add("summon-owner");
+        public string? SummonerOf(string actorId) => actorId == "summon" ? PlayerCombatId : null;
 
         public void DisturbanceReaction(string casterId, string targetId) => Steps.Add("disturbance");
 

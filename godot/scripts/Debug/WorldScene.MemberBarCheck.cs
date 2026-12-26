@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using Godot;
 using Inotia4.Domain.Character;
+using Inotia4.Domain.Combat;
 
 namespace Inotia4.Scenes;
 
@@ -51,9 +52,34 @@ public partial class WorldScene
             var cast = PlayerCastSkill(skillId);
             var spent = cost - member.Player.Mana;
             var isolated = _hero.Player.Mana == 0 && !heroCooldowns.IsReady(skillId);
-            heroCooldowns.Reset();
             RefreshShortcutPage();
             var cooling = _actionControls.DebugSlot(slot) is { Disabled: true, FanActive: true };
+            var active = ally.Ai.CombatController.ActiveAction();
+            var reset = active?.Skill?.Id == skillId;
+            foreach (var reaction in new SkillReactionEvent[]
+                     {
+                         new PhysicalInstinctEvent { OwnerId = member.Id, ChanceThreshold = 1000 },
+                         new PhysicalDefenseInstinctEvent { OwnerId = member.Id, Outcome = "weapon-block", ChanceThreshold = 1000 },
+                         new SummonPhysicalSuccessEvent { OwnerId = member.Id },
+                         new PhysicalInstinctEvent { OwnerId = member.Id, ChanceThreshold = 0 },
+                     })
+            {
+                memberCooldowns.Start(skillId, 120);
+                memberCooldowns.Start(heroSkill.Id, 120);
+                if (reaction is SummonPhysicalSuccessEvent)
+                {
+                    var commands = SkillReactions.Resolve([new CleverFellowReaction { ChanceThreshold = 1000 }],
+                        reaction, new FixedReactionPorts());
+                    foreach (var command in commands) ApplyReactionCommand(command);
+                }
+                else React(reaction);
+                RefreshShortcutPage();
+                var triggered = reaction is not PhysicalInstinctEvent { ChanceThreshold: 0 };
+                reset &= memberCooldowns.IsReady(skillId) == triggered && memberCooldowns.IsReady(heroSkill.Id) == triggered &&
+                         !heroCooldowns.IsReady(skillId) && _actionControls.DebugSlot(slot).FanActive != triggered &&
+                         active == ally.Ai.CombatController.ActiveAction();
+            }
+            heroCooldowns.Reset();
             ally.Ai.CombatController.Cancel();
             memberCooldowns.Reset();
             member.SetMana(cost - 1);
@@ -71,11 +97,11 @@ public partial class WorldScene
             var restored = original.SequenceEqual(_actionControls.Slots.Select(item => item.Entry)) &&
                            _actionControls.DebugSlot(heroSlot) is { Disabled: false, FanActive: false } &&
                            _shortcutActions[heroSlot]?.Level == _skills.Draft(_loader.Skills, _classId).LevelOf(heroSkill.Id);
-            var ok = level == 1 && ready && cast is null && spent == cost && isolated && cooling &&
+            var ok = level == 1 && ready && cast is null && spent == cost && isolated && cooling && reset &&
                      disabled && denied == "no-mana" && unspent && recovered && restored;
             GD.Print($"[memberbarcheck] 等级={level} 可用={ready} 施放={cast ?? "成功"} 耗蓝={spent} " +
                      $"独立={isolated} 冷却={cooling} 缺蓝禁用={disabled} 拒绝={denied} 未扣费={unspent} " +
-                     $"恢复={recovered} 切回主角={restored} 通过={ok}");
+                     $"被动清冷却={reset} 恢复={recovered} 切回主角={restored} 通过={ok}");
             QuitGame(ok ? 0 : 1);
         }
         catch (Exception error)

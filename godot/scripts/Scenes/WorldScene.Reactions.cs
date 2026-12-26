@@ -261,11 +261,6 @@ public partial class WorldScene
         });
     }
 
-    private void SummonOwnerReactions(AttackContact contact, HitResult hit, string damageKind)
-    {
-        _ = (contact, hit, damageKind);
-    }
-
     private void DisturbanceReaction(string attackerId, string defenderId)
     {
         if (defenderId != PlayerCombatId || _skills is null) return;

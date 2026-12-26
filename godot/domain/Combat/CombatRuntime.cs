@@ -205,6 +205,11 @@ public sealed class CombatRuntime
         if (_controllers.TryGetValue(actorId, out var controller)) controller.ClearSelection();
     }
 
+    public void ResetSkillCooldowns(string actorId)
+    {
+        if (_controllers.TryGetValue(actorId, out var controller)) controller.ResetSkillCooldowns();
+    }
+
     public string? SelectedTargetId(string actorId) =>
         _controllers.TryGetValue(actorId, out var controller) ? controller.SelectedTargetId : null;
 
