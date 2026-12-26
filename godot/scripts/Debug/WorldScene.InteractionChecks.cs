@@ -133,6 +133,9 @@ public partial class WorldScene
 
         if (wanted == 0 && _party is not null && _hero is not null)
         {
+            _autoSaver.Suspend();
+            _session.SpendMoney(_session.Money);
+            _session.GainMoney(Inn.Price);
             var quarter = Math.Max(1, _hero.Player.MaxHealth / 4);
             _hero.SetHealth(quarter);
             GD.Print($"[npccheck] 先扣血：{quarter}/{_hero.Player.MaxHealth}");
@@ -168,6 +171,25 @@ public partial class WorldScene
         GD.Print($"[npccheck] 选中 {_nearNpc.ActorId}（{_nearNpc.CharacterId}）");
         _dialogue.AutoAdvance = true;
         TryInteract();
+        if (wanted == 0 && _hero is not null && Inn.Routes.TryGetValue(_map.Id, out var route))
+        {
+            var start = _map.Id;
+            var cancelled = ChooseNpcAnswer("取消") && _session.Money == Inn.Price &&
+                            _hero.Player.Health < _hero.Player.MaxHealth;
+            TryInteract();
+            var rested = ChooseNpcAnswer("原地休息") && _session.Money == 0 &&
+                         _hero.Player.Health == _hero.Player.MaxHealth && _map.Id == start;
+            _session.GainMoney(Inn.Price);
+            TryInteract();
+            var travel = ChooseNpcAnswer($"休息并前往{_loader.LoadMap(route.MapId).Name}");
+            for (var i = 0; i < 240 && _loadingWorld; i++)
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            travel = travel && _session.Money == 0 && _map.Id == route.MapId && !_loadingWorld;
+            GD.Print($"[npccheck] 旅店取消={cancelled}，原地休息={rested}，换图={travel}");
+            QuitGame(cancelled && rested && travel ? 0 : 1);
+            return;
+        }
+
         if (fallen is not null)
         {
             var fee = _session.Money;

@@ -227,23 +227,45 @@ public partial class WorldScene
 
     private async Task RestAtInnAsync(string speaker)
     {
-        if (!CanControl()) return;
-
-        var recovered = _party?.RestAll() ?? 0;
-        if (_party is null && _hero is not null)
+        if (!CanControl() || _party is null) return;
+        if (_session.Money < Inn.Price)
         {
-            _hero.SetHealth(_hero.Player.MaxHealth);
-            _hero.SetMana(_hero.Player.MaxMana);
-            recovered = 1;
+            ShowHudNotice($"住宿需要 {Inn.Price} 铜，金币不足。");
+            return;
         }
 
+        var origin = _map.Id;
+        var options = new List<(string Label, string Value)> { ("原地休息", "rest") };
+        var destination = Inn.Routes.GetValueOrDefault(origin);
+        if (destination is not null)
+            options.Add(($"休息并前往{_loader.LoadMap(destination.MapId).Name}", "travel"));
+        options.Add(("取消", "cancel"));
+        var choice = await _choice.AskAsync($"{speaker}　住宿 {Inn.Price} 铜，恢复全队体力和魔力。", options);
+        if (choice is not ("rest" or "travel") || !CanControl() || _map.Id != origin) return;
+
+        var travel = choice == "travel" && destination is not null;
+        var fallen = PartyRevival.Quote(_session).MemberIds;
+        try
+        {
+            if (Inn.Rest(_session, travel) == 0 && !travel)
+            {
+                ShowHudNotice("队伍状态已满，未收取费用。");
+                return;
+            }
+        }
+        catch (InvalidOperationException error)
+        {
+            ShowHudNotice(error.Message);
+            return;
+        }
+
+        foreach (var id in fallen) ReviveMember(id);
+        SyncControlled();
         _audio?.Ui("heal");
-        await _dialogue.ShowAsync(speaker,
-            recovered > 0 ? "床铺收拾好了，睡一觉再上路吧。" : "床铺很舒服，不过你们现在状态正好。",
-            screen: false);
-        _dialogue.Close();
-        ShowHudNotice(recovered > 0 ? "全队体力与魔力恢复" : "队伍状态已满");
-        GD.Print($"[npc] 旅馆休息：恢复 {recovered} 人");
+        if (travel && destination is not null)
+            LoadMapWithTransition(destination.MapId, destination.Position, destination.Facing, "休息后前往");
+        else
+            ShowHudNotice($"全队体力与魔力恢复，花费 {Inn.Price} 铜。");
     }
 
     private async Task ReviveCompanionsAsync(string speaker)

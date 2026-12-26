@@ -105,7 +105,8 @@ internal static class PresentationTests
                 File.ReadAllText(Path.Combine(root, "content", "status-hud.json")), SaveGameStore.JsonOptions)!;
             run.Equal(24f, skin.BuffIcons.Size, "图标边长 24");
             run.Equal(27f, skin.BuffIcons.Step, "图标间距 27");
-            run.Equal(35, skin.BuffIcons.Catalog.Count, "35 个状态图标");
+            run.Equal(36, skin.BuffIcons.Catalog.Count, "36 个状态图标");
+            run.True(skin.BuffIcons.Catalog.ContainsKey(PartyScrolls.Potential));
             run.True(skin.BuffIcons.Catalog.ContainsKey("aimed-shot"), "认得出 aimed-shot 的图标");
         });
 
@@ -369,7 +370,43 @@ internal static class PresentationTests
             run.Equal(1, restored.Consumed.Count);
         });
 
-        run.Case("旅馆休息与灵魂治疗：回满、复活都只改队伍状态", () =>
+        run.Case("旅馆：余额不足不恢复，原地满状态不扣款，出行确认只扣一次", () =>
+        {
+            var root = FindContentRoot() ?? throw new DirectoryNotFoundException("public");
+            var (hero, party) = ReadParty(root, "dark-knight");
+            var session = new Session { Bag = hero.Bag, Hero = hero, Journal = new QuestJournal(), Party = party };
+            hero.SetHealth(1);
+            session.GainMoney(19_999);
+            run.Throws(() => Inn.Rest(session, false), "金币不足");
+            run.Equal(1, hero.Player.Health);
+            run.Equal(19_999, session.Money);
+            session.GainMoney(1);
+            run.Equal(1, Inn.Rest(session, false));
+            run.Equal(0, session.Money);
+            run.Equal(hero.Player.MaxHealth, hero.Player.Health);
+            session.GainMoney(20_000);
+            run.Equal(0, Inn.Rest(session, false));
+            run.Equal(20_000, session.Money);
+            run.Throws(() => Inn.Rest(session, true), "没有旅店路线");
+            session.EnterMap("kamuran-village-inn-29c0e2b1", Vec2.Zero, "south");
+            Inn.Rest(session, true);
+            run.Equal(0, session.Money);
+
+            run.Equal(8, Inn.Routes.Count);
+            foreach (var (source, destination) in Inn.Routes)
+            {
+                var file = Path.Combine(root, "content", "maps", destination.MapId + ".json");
+                var map = JsonSerializer.Deserialize<MapDefinition>(File.ReadAllText(file)) ?? throw new InvalidDataException();
+                run.True(new CollisionGrid(map).CanStandOnTerrain(destination.Position.X, destination.Position.Y),
+                    $"{source} 到 {map.Id} 不能落脚");
+                run.False(map.Exits.Any(exit =>
+                    destination.Position.X >= exit.X && destination.Position.X < exit.X + exit.Width &&
+                    destination.Position.Y >= exit.Y && destination.Position.Y < exit.Y + exit.Height),
+                    $"{source} 到 {map.Id} 会直接触发出口");
+            }
+        });
+
+        run.Case("队伍恢复：回满和按比例复活", () =>
         {
             var root = FindContentRoot();
             if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
