@@ -395,9 +395,12 @@ public partial class WorldScene
 
         var walkFrames = new HashSet<int>();
         var walkSamples = 0;
+        var engaged = false;
         for (var frame = 0; frame < 150; frame++)
         {
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            // 连击间隙状态会回到 Idle。整段都没有接敌时才要求伙伴跟回主角身旁。
+            engaged |= ally.Ai.ActionState() is CombatState.Attacking or CombatState.Approaching;
             var layers = ally.Node.Visual.Layers;
             if (layers.Count == 0 || !ally.Node.Visual.Animation.StartsWith("walk-", StringComparison.Ordinal))
                 continue;
@@ -413,7 +416,6 @@ public partial class WorldScene
                  $"Followed {ally.Port.Followed}，Stops {ally.Port.Stops}，路径 {state.Path.Count} 段，" +
                  $"目的地 {state.Destination?.X ?? -1f:F0},{state.Destination?.Y ?? -1f:F0}，" +
                  $"clock {state.Clock}，nextPathAt {state.NextPathAt}");
-        var engaged = ally.Ai.ActionState() is CombatState.Attacking or CombatState.Approaching;
         if (after >= 60f && !engaged)
         {
             GD.Print("[allycheck] 伙伴没有跟上来");
@@ -449,6 +451,8 @@ public partial class WorldScene
         GD.Print($"[allycheck] 战斗段：把伙伴放到 {target.EnemyInfo.Id} 旁边，" +
                  $"伙伴生命 {allyHealthBefore}，全场怪生命 {enemyHealthBefore}");
 
+        // 只看接下来的攻击，不能把跟随阶段的伤害算作这一段反击。
+        _dealtDamage.Remove(ally.MemberId);
         var allyHurt = false;
         var enemyHurt = false;
         for (var frame = 0; frame < 1500 && !(allyHurt && enemyHurt); frame++)
@@ -459,7 +463,7 @@ public partial class WorldScene
             var enemyHealth = _enemies.Where(enemy => !enemy.Dead)
                 .Sum(enemy => VitalsOf(enemy.CombatId)?.Health ?? 0);
             if (health < allyHealthBefore) allyHurt = true;
-            if (enemyHealth < enemyHealthBefore || target.Dead || _dealtDamage.Contains(ally.MemberId)) enemyHurt = true;
+            if (_dealtDamage.Contains(ally.MemberId)) enemyHurt = true;
             if (frame % 300 == 0)
             {
                 var allyPos = new Vec2(ally.Node.Position.X, ally.Node.Position.Y);
@@ -473,14 +477,14 @@ public partial class WorldScene
         GD.Print($"[allycheck] 战斗段结果：伙伴生命 {allyHealthBefore}→{allyHealthAfter}，" +
                  $"全场怪生命 {enemyHealthBefore}→{_enemies.Where(enemy => !enemy.Dead).Sum(enemy => VitalsOf(enemy.CombatId)?.Health ?? 0)}，" +
                  $"伙伴 AI {ally.Ai.ActionState()}，反击目标 {ally.Ai.SelectedTargetId() ?? "无"}");
-        if (allyHurt || enemyHurt)
+        if (allyHurt && enemyHurt)
         {
-            GD.Print($"[allycheck] 通过（{(allyHurt ? "敌人打到了伙伴" : "")}{(allyHurt && enemyHurt ? "，" : "")}{(enemyHurt ? "伙伴反击打到了怪" : "")}）");
+            GD.Print("[allycheck] 通过（敌人打到了伙伴，伙伴反击打到了怪）");
             if (!_hold) QuitGame();
         }
         else
         {
-            GD.Print("[allycheck] 900 帧内战斗链没有跑通");
+            GD.Print($"[allycheck] 1500 帧内战斗链没有跑通，伙伴受伤={allyHurt}，伙伴反击={enemyHurt}");
             QuitGame(1);
         }
     }
