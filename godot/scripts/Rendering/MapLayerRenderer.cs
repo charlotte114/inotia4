@@ -43,7 +43,13 @@ public static class MapLayerRenderer
                 continue;
             }
 
-            entities.AddChild(CreateFeature(feature, file, textures, groundImage));
+            var sprite = CreateFeature(feature, file, textures, groundImage);
+            if (feature.Layer == "actors") entities.AddChild(sprite);
+            else
+            {
+                sprite.ZIndex = feature.Layer == "floor" ? GroundZIndex + 1 : CanopyZIndex - 1;
+                parent.AddChild(sprite);
+            }
         }
 
         var canopy = new Sprite2D

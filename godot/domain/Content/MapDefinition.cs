@@ -92,6 +92,9 @@ public sealed class EnemySpawn
 
 public sealed class MapFeature
 {
+    /// <summary>随角色按脚底高度排序，或固定在角色下方、顶盖下方。</summary>
+    [JsonPropertyName("layer")] public string Layer { get; set; } = "actors";
+
     [JsonPropertyName("texture")] public string Texture { get; set; } = string.Empty;
 
     [JsonPropertyName("x")] public float X { get; set; }

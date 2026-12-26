@@ -93,6 +93,7 @@ public static class WorldShape
         ("facing", ExitFacing)), BoxFields));
 
     private static readonly ShapeCheck Feature = Object(Fields(
+        ("layer", Optional(OneOf("actors", "floor", "overhead"))),
         ("texture", Text), ("x", Number), ("y", Number), ("offsetX", Number), ("offsetY", Number),
         ("width", Positive), ("flip", Flag), ("blend", OneOf(CharacterBlends))));
 

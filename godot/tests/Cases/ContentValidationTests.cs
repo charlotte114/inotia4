@@ -136,6 +136,8 @@ internal static class ContentValidationTests
             WorldShape.ValidateWorld(world);
 
             var maps = world["maps"]!.AsArray();
+            var floor = 0;
+            var overhead = 0;
             var weatherMaps = 0;
             var points = 0;
             foreach (var entry in maps)
@@ -143,12 +145,20 @@ internal static class ContentValidationTests
                 var file = entry!["file"]!.GetValue<string>();
                 var node = JsonNode.Parse(File.ReadAllText(Path.Combine(root, file)))!;
                 WorldShape.ValidateMap(node, entry["id"]!.GetValue<string>());
+                if (node["features"] is JsonArray features)
+                    foreach (var feature in features)
+                    {
+                        if (feature?["layer"]?.GetValue<string>() == "floor") floor++;
+                        if (feature?["layer"]?.GetValue<string>() == "overhead") overhead++;
+                    }
                 if (node["weather"] is not JsonArray weather) continue;
                 weatherMaps++;
                 points += weather.Count;
                 foreach (var point in weather)
                     run.True(File.Exists(Path.Combine(root, "assets/weather", $"{point?["kind"]}.png")));
             }
+            run.Equal(273, floor, "底层没有地砖时仍要画景物");
+            run.Equal(67, overhead, "包括书房吊灯在内的上层景物");
             run.Equal(129, weatherMaps);
             run.Equal(465, points);
         });
