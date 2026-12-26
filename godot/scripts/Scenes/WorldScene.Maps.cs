@@ -164,6 +164,8 @@ public partial class WorldScene
 
         UpdateCameraLimits();
 
+        // 没有刷怪点的敌人用节点名作战斗标识，必须在释放旧地图前取消它们的动作。
+        ClearPlaybacks();
         if (previousRoot is not null)
         {
             RemoveChild(previousRoot);
@@ -176,9 +178,6 @@ public partial class WorldScene
                  $"{_map.Features.Length} 个景物，{_spawnedActors} 个人物" +
                  $"（可见 {_npcs.Count}），贴图 {_textures.Count} 张");
 
-        ClearPlaybacks();
-        _playerCombat?.Cancel();
-        _player.EndAttack();
         _enemies.Clear();
         _threat?.Clear();
         _summonAwareness = new SummonCombatAwareness(SummonNow);

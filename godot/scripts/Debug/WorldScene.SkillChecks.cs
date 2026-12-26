@@ -429,7 +429,16 @@ public partial class WorldScene
             if (Conditions.Snapshot(PlayerCombatId).Single(buff => buff.Id == PartyScrolls.Potential).RemainingMs != age)
                 throw new InvalidOperationException("菜单暂停期间卷轴计时仍在推进");
             _bagPanel?.Close();
-            LoadMap(_map.Id, _position, _player.Facing);
+            Notification((int)NotificationApplicationPaused);
+            await ToSignal(GetTree().CreateTimer(0.2), SceneTreeTimer.SignalName.Timeout);
+            Notification((int)NotificationApplicationResumed);
+            if (Conditions.Snapshot(PlayerCombatId).Single(buff => buff.Id == PartyScrolls.Potential).RemainingMs != age)
+                throw new InvalidOperationException("后台期间卷轴计时仍在推进");
+            var home = (_map.Id, Position: _position, _player.Facing);
+            LoadMap("dwarf-village-f9a49628", new Vec2(128, 192), "south");
+            if (!Conditions.HasBuff(PlayerCombatId, PartyScrolls.Potential))
+                throw new InvalidOperationException("跨地图后卷轴消失");
+            LoadMap(home.Id, home.Position, home.Facing);
             if (!Conditions.HasBuff(PlayerCombatId, PartyScrolls.Potential))
                 throw new InvalidOperationException("重新进入地图后卷轴消失");
             var game = CaptureSaveGame() ?? throw new InvalidOperationException("存档捕获失败");
@@ -464,7 +473,16 @@ public partial class WorldScene
             before = _hero.Player.Experience;
             _session.GrantReward(200, 0);
             if (_hero.Player.Experience - before != 100) throw new InvalidOperationException("固定经验也被翻倍");
-            GD.Print($"[scrollcheck] 通过，背包、快捷键、暂停、重进地图、存档清除，三人击杀经验 {ordinary} → {boosted}，固定任务经验不变");
+            var prepared = SavedGameUpgrades.PrepareSavedGame(game, _loader.StoryClasses, _loader.World);
+            _story.Reset();
+            SaveGameStore.RestoreSaveGame(_session, prepared.Game);
+            ResetCombatRuntimeForRestore();
+            _pendingWorldRestore = ReadWorldSnapshot(prepared.Game);
+            EnterSavedMap(prepared);
+            if (Conditions.HasBuff(PlayerCombatId, PartyScrolls.Potential) ||
+                AttributeOf(PlayerCombatId, "battleExperienceBonusPercent") != 0 || _hero.Player.MaxHealth != health)
+                throw new InvalidOperationException("重新读档后卷轴增益仍存在");
+            GD.Print($"[scrollcheck] 通过，背包、快捷键、菜单与后台暂停、切图、读档清除，三人击杀经验 {ordinary} → {boosted}，固定任务经验不变");
             QuitGame(0);
         }
         catch (Exception error)
