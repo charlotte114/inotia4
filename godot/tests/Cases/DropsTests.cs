@@ -304,6 +304,32 @@ internal static class DropsTests
                 () => new Drops.ChestOpenResult([], []), oneTime: true) is not null, "撤回之后还能再开");
         });
 
+        run.Case("进图随机人物：黑店 4/99，古老武器 15/99 且只选一个落点", () =>
+        {
+            var root = FindContentRoot() ?? throw new DirectoryNotFoundException("public");
+            var sites = Directory.EnumerateFiles(Path.Combine(root, "content", "maps"), "*.json")
+                .SelectMany(path => JsonSerializer.Deserialize<MapDefinition>(File.ReadAllText(path))?.Entities ?? [])
+                .ToArray();
+            var vendors = sites.Where(site => site.CharacterId == "npc-6").ToArray();
+            var swords = sites.Where(site => site.CharacterId == "npc-39").ToArray();
+            run.Equal(11, vendors.Length);
+            run.Equal(23, swords.Length);
+            foreach (var vendor in vendors)
+            {
+                run.Equal(vendor, ChestPlacement.RollSites([vendor], false, DiceValues(4)).Single());
+                run.False(ChestPlacement.RollSites([vendor], false, DiceValues(5)).Any());
+                run.False(ChestPlacement.RollSites([vendor], true, DiceValues(1)).Any());
+            }
+            foreach (var sword in swords)
+            {
+                run.Equal(sword, ChestPlacement.RollSites([sword], false, DiceValues(15)).Single());
+                run.False(ChestPlacement.RollSites([sword], false, DiceValues(16)).Any());
+            }
+
+            run.Equal(swords[1], ChestPlacement.RollSites(swords.Take(2), false, DiceValues(1, 99)).Single());
+            run.False(ChestPlacement.RollSites(swords, false, DiceValues(16, 1)).Any());
+        });
+
         run.Case("出现判定：1..99 闭区间，优质宝箱没过第二道关就降级", () =>
         {
             MapEntity Chest() => new()

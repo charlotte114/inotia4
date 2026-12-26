@@ -129,6 +129,21 @@ public static class ChestPlacement
 {
     private const int PlacementDice = 99;
 
+    /// <summary>黑店只在允许存档的地图出现。古老武器先掷一次，再从本图候选点选一个。</summary>
+    public static IEnumerable<MapEntity> RollSites(IEnumerable<MapEntity> sites, bool noSave, Func<double> random)
+    {
+        var swords = new List<MapEntity>();
+        foreach (var site in sites)
+        {
+            if (site.CharacterId == "npc-39") swords.Add(site);
+            else if (!(noSave && site.CharacterId == "npc-6") && RollPlacement(site, random) is { } placed)
+                yield return placed;
+        }
+
+        if (swords.Count == 0 || RollPlacement(swords[0], random) is null) yield break;
+        yield return swords[swords.Count == 1 ? 0 : (int)(random() * swords.Count)];
+    }
+
     public static MapEntity? RollPlacement(MapEntity entity, Func<double> random)
     {
         int Dice() => (int)Math.Floor(random() * PlacementDice) + 1;

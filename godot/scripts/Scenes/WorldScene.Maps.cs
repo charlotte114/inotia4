@@ -267,13 +267,11 @@ public partial class WorldScene
         }
         else
         {
-            foreach (var raw in _map.Entities)
-            {
-                if (activeAuthored.Any(placement => ReplacesMapEntity(placement, raw))) continue;
-
-                var rolled = ChestPlacement.RollPlacement(raw, _random.NextDouble);
-                if (rolled is not null) candidates.Add(rolled);
-            }
+            var sites = _map.Entities.Where(raw =>
+                !activeAuthored.Any(placement => ReplacesMapEntity(placement, raw)));
+            // --npccheck 要实际按到拔剑交互，固定进图骰点以免自检偶发缺少目标。
+            var npcCheck = OS.GetCmdlineUserArgs().Contains("--npccheck");
+            candidates.AddRange(ChestPlacement.RollSites(sites, _map.NoSave, npcCheck ? () => 0 : _random.NextDouble));
 
             foreach (var placement in activeAuthored)
             {
@@ -352,7 +350,8 @@ public partial class WorldScene
     private IReadOnlyList<MapEntity>? PendingGeneratedEntities()
     {
         var state = _pendingWorldRestore;
-        if (state?.GeneratedEntities is not { Count: > 0 } entities) return null;
+        // 空数组也是掷骰结果，只有没有记录的旧存档才重新生成。
+        if (state?.GeneratedEntities is not { } entities) return null;
         return _map is not null && state.Location.Map == _map.Id ? entities : null;
     }
 
