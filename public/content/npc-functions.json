@@ -668,14 +668,56 @@
   },
   "44": {
    "kind": "pull-sword",
-   "rewardByClass": {
-    "dark-knight": "black-sword",
-    "assassin": "black-dagger",
-    "warlock": "black-staff",
-    "priest": "black-staff",
-    "ranger": "black-bow",
-    "warrior": "heavy-black-sword"
-   }
+   "rewards": [
+    {
+     "through": 9,
+     "item": "sp-armor-enhance-scroll"
+    },
+    {
+     "through": 29,
+     "item": "sp-weapon-enhance-scroll"
+    },
+    {
+     "through": 39,
+     "item": "sp-armor-enhance-scroll"
+    },
+    {
+     "through": 59,
+     "item": "elixir"
+    },
+    {
+     "through": 79,
+     "item": "hero-emblem"
+    },
+    {
+     "through": 99,
+     "item": "hero-emblem"
+    },
+    {
+     "through": 119,
+     "item": "jewel-of-catharsis"
+    },
+    {
+     "through": 139,
+     "item": "elixir"
+    },
+    {
+     "through": 159,
+     "item": "jewel-of-catharsis"
+    },
+    {
+     "through": 319,
+     "item": "fruit-of-cause"
+    },
+    {
+     "through": 499,
+     "item": "leaf-of-life"
+    },
+    {
+     "through": 500,
+     "item": "sp-armor-enhance-scroll"
+    }
+   ]
   }
  }
 }

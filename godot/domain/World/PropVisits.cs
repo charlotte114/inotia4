@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using Inotia4.Domain.Content;
 using System.Linq;
 
 namespace Inotia4.Domain.World;
@@ -22,6 +24,21 @@ public sealed class PropVisits
     public bool IsConsumed(string map, string entity) => _consumed.Contains(Key(map, entity));
 
     public bool Consume(string map, string entity) => _consumed.Add(Key(map, entity));
+
+    /// <summary>只有发放成功才消耗拔剑点。会话事务同时保护背包和地图记录。</summary>
+    public static string? PullSword(Session session, string entity, NpcFunction function, Func<int> roll)
+    {
+        var map = session.MapId;
+        if (session.Bag is not { } bag || session.Props.IsConsumed(map, entity)) return null;
+        var reward = NpcFunctionCatalog.RewardFor(function, roll());
+        if (reward is null) return null;
+        return session.Transaction(() =>
+        {
+            bag.Add(reward);
+            session.Props.Consume(map, entity);
+            return reward;
+        });
+    }
 
     public PropVisitsState CaptureState() => new(_consumed.ToList());
 

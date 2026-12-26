@@ -60,8 +60,9 @@ public partial class WorldScene
         }
 
         var swordFunction = catalog.ActionOf("npc-39");
-        var expected = swordFunction is null ? null : NpcFunctionCatalog.RewardFor(swordFunction, _classId);
-        GD.Print($"[npccheck] npc-39 → {swordFunction?.Name ?? "(没有实现的功能)"}，职业 {_classId} 应得 {expected ?? "(无)"}");
+        var rewards = swordFunction?.Behavior?.Rewards.Select(range => range.Item).Distinct().ToArray() ?? [];
+        var before = rewards.ToDictionary(item => item, item => _bag?.Count(item) ?? 0);
+        int Granted() => rewards.Sum(item => (_bag?.Count(item) ?? 0) - before[item]);
 
         var sword = _npcs.FirstOrDefault(npc =>
             catalog.ActionOf(npc.CharacterId)?.Behavior?.Kind == NpcFunctionBehavior.PullSword);
@@ -94,15 +95,15 @@ public partial class WorldScene
         await ToSignal(GetTree().CreateTimer(0.9), SceneTreeTimer.SignalName.Timeout);
 
         var consumed = _session.Props.IsConsumed(_map.Id, sword.EntityId);
-        var count = expected is null ? -1 : _bag?.Count(expected) ?? -1;
+        var count = Granted();
         var visible = GodotObject.IsInstanceValid(sword.Node) && sword.Node.Visible;
-        GD.Print($"[npccheck] 已消耗={consumed} 背包里 {expected}={count} 剑还看得见={visible}");
+        GD.Print($"[npccheck] 已消耗={consumed} 新增奖励={count} 剑还看得见={visible}");
 
         _dialogue.AutoAdvance = true;
         TryInteract();
         await ToSignal(GetTree().CreateTimer(0.3), SceneTreeTimer.SignalName.Timeout);
-        var again = expected is null ? -1 : _bag?.Count(expected) ?? -1;
-        GD.Print($"[npccheck] 再交互一次后 {expected}={again}");
+        var again = Granted();
+        GD.Print($"[npccheck] 再交互一次后累计新增奖励={again}");
 
         var ok = consumed && count == 1 && !visible && again == 1;
         GD.Print($"[npccheck] {(ok ? "通过" : "失败")}");

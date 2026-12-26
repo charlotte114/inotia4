@@ -194,20 +194,23 @@ public partial class WorldScene
         await _dialogue.ShowAsync(speaker, function.Name, screen: false);
         _dialogue.Close();
 
-        var item = NpcFunctionCatalog.RewardFor(function, _classId);
-        if (_bag is null || item is null)
+        if (!GodotObject.IsInstanceValid(npc.Node) || !npc.Node.Visible) return;
+        string? item;
+        try
         {
-            ShowHudNotice("剑纹丝不动。");
-            GD.Print($"[npc] {npc.EntityId}（{function.Name}）：职业 {_classId} 没有配奖励，不消耗");
+            item = PropVisits.PullSword(_session, npc.EntityId, function,
+                () => _random.Next(1, NpcFunctionCatalog.SwordRollMax + 1));
+        }
+        catch (InvalidOperationException error)
+        {
+            ShowHudNotice(error.Message);
             return;
         }
-
-        if (!_session.Props.Consume(_map.Id, npc.EntityId)) return;
-        _bag.Add(item);
+        if (item is null) return;
 
         var itemName = _loader.Items.Items.TryGetValue(item, out var definition) ? definition.Name : item;
         _audio?.Ui("chestOpen");
-        ShowHudNotice($"拔出了{itemName}");
+        ShowHudNotice($"拔剑获得{itemName}");
 
         _npcs.Remove(npc);
         _nearNpc = null;
@@ -218,7 +221,7 @@ public partial class WorldScene
             if (GodotObject.IsInstanceValid(npc.Node)) npc.Node.Visible = false;
         }));
 
-        GD.Print($"[npc] {npc.EntityId}（{function.Name}）：拔出 {itemName}（{item}），职业 {_classId}");
+        GD.Print($"[npc] {npc.EntityId}（{function.Name}）：获得 {itemName}（{item}）");
     }
 
     private async Task RestAtInnAsync(string speaker)

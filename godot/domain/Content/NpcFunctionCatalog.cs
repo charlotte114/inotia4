@@ -6,6 +6,10 @@ using System.Text.Json.Serialization;
 
 namespace Inotia4.Domain.Content;
 
+public sealed record SwordReward(
+    [property: JsonPropertyName("through")] int Through,
+    [property: JsonPropertyName("item")] string Item);
+
 public sealed class NpcFunctionBehavior
 {
     public const string Rest = "rest";
@@ -21,7 +25,7 @@ public sealed class NpcFunctionBehavior
 
     [JsonPropertyName("percent")] public int Percent { get; init; } = 100;
 
-    [JsonPropertyName("rewardByClass")] public Dictionary<string, string> RewardByClass { get; init; } = [];
+    [JsonPropertyName("rewards")] public SwordReward[] Rewards { get; init; } = [];
 }
 
 public sealed class NpcFunction
@@ -72,10 +76,11 @@ public sealed class NpcFunctionCatalog
     public NpcFunction? ActionOf(string? characterId) =>
         FunctionsOf(characterId).FirstOrDefault(function => function.Behavior is not null);
 
-    public static string? RewardFor(NpcFunction function, string? classId) =>
-        classId is not null && function.Behavior is { } behavior &&
-        behavior.RewardByClass.TryGetValue(classId, out var item)
-            ? item
+    public const int SwordRollMax = 500;
+
+    public static string? RewardFor(NpcFunction function, int roll) =>
+        roll is >= 1 and <= SwordRollMax
+            ? function.Behavior?.Rewards.FirstOrDefault(range => roll <= range.Through)?.Item
             : null;
 
     public static NpcFunctionCatalog Parse(JsonElement value)
@@ -114,8 +119,18 @@ public sealed class NpcFunctionCatalog
                 throw new InvalidOperationException($"功能行为挂到了不存在的功能：{key}");
             if (!NpcFunctionBehavior.KnownKinds.Contains(behavior.Kind))
                 throw new InvalidOperationException($"功能 {index} 的行为没有实现：{behavior.Kind}");
-            if (behavior.Kind == NpcFunctionBehavior.PullSword && behavior.RewardByClass.Count == 0)
-                throw new InvalidOperationException($"功能 {index} 没有配置奖励");
+            if (behavior.Kind == NpcFunctionBehavior.PullSword)
+            {
+                var previous = 0;
+                foreach (var reward in behavior.Rewards)
+                {
+                    if (reward.Through <= previous || string.IsNullOrWhiteSpace(reward.Item))
+                        throw new InvalidOperationException($"功能 {index} 的奖励区间无效");
+                    previous = reward.Through;
+                }
+                if (previous != SwordRollMax)
+                    throw new InvalidOperationException($"功能 {index} 的奖励未覆盖全部掷点");
+            }
             if (behavior.Kind == NpcFunctionBehavior.Revive && behavior.Percent is <= 0 or > 100)
                 throw new InvalidOperationException($"功能 {index} 的复活比例不正确：{behavior.Percent}");
 

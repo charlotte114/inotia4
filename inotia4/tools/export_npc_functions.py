@@ -27,24 +27,31 @@ OUTPUT = os.path.join(ROOT, "public", "content", "npc-functions.json")
 
 # 已经接上行为的几个功能。其余功能留在表里（名称照原样），由客户端按「没有实现」处理。
 #
-# pull-sword 的奖励按职业给：原版物品表里有 5 件 3 级的「黑色」套件
-# （黑色法杖 / 黑色弓 / 黑刃短剑 / 黑刃之剑 / 黑刃双手剑），售价 0、不上架，
-# 职业覆盖正好是 6 个职业全覆盖，和「地上拔出一把剑，按你练的职业给你一把」
-# 吻合。这是从物品表反推的，不是从 so 里读出来的常量——真机上如果对不上，
-# 改这里的映射即可，逻辑不用动。
+# CAT_129_AUDIT E5：ITEMSYSTEM_ProcessLegendSword 掷 1..500，表内记录每段的上限。
+# 本项目已移除背包（大）与混沌骰子，前者沿用扩容包退役后的补偿思路给元气恢复药水，
+# 后者给英雄徽章，保留这两档概率，不让玩家拔出空奖。
 BEHAVIORS = {
     "0": {"kind": "rest"},
     "39": {"kind": "revive", "percent": 100},
     "44": {
         "kind": "pull-sword",
-        "rewardByClass": {
-            "dark-knight": "black-sword",
-            "assassin": "black-dagger",
-            "warlock": "black-staff",
-            "priest": "black-staff",
-            "ranger": "black-bow",
-            "warrior": "heavy-black-sword",
-        },
+        "rewards": [
+            {"through": through, "item": item}
+            for through, item in [
+                (9, "sp-armor-enhance-scroll"),
+                (29, "sp-weapon-enhance-scroll"),
+                (39, "sp-armor-enhance-scroll"),
+                (59, "elixir"),
+                (79, "hero-emblem"),
+                (99, "hero-emblem"),
+                (119, "jewel-of-catharsis"),
+                (139, "elixir"),
+                (159, "jewel-of-catharsis"),
+                (319, "fruit-of-cause"),
+                (499, "leaf-of-life"),
+                (500, "sp-armor-enhance-scroll"),
+            ]
+        ],
     },
 }
 

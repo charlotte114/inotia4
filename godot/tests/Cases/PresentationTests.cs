@@ -305,9 +305,32 @@ internal static class PresentationTests
             var sword = catalog.ActionOf("npc-39");
             run.Equal(44, sword?.Index ?? -1, "npc-39 走拔剑");
             run.Equal(NpcFunctionBehavior.PullSword, sword?.Behavior?.Kind);
-            run.Equal("black-sword", NpcFunctionCatalog.RewardFor(sword!, "dark-knight"), "骑士拿长剑");
-            run.Equal("black-staff", NpcFunctionCatalog.RewardFor(sword!, "warlock"), "黑魔导拿法杖");
-            run.Null(NpcFunctionCatalog.RewardFor(sword!, "no-such-class"), "没配的职业没有奖励");
+            if (sword?.Behavior is not { } behavior) throw new InvalidDataException("拔剑奖励未配置");
+            var (hero, party) = ReadParty(root, "dark-knight");
+            foreach (var range in behavior.Rewards)
+                run.True(hero.Bag.Catalog.Items.ContainsKey(range.Item), $"缺少奖励 {range.Item}");
+            string? Reward(int roll) => NpcFunctionCatalog.RewardFor(sword, roll);
+            run.Null(Reward(0));
+            run.Equal("sp-armor-enhance-scroll", Reward(9));
+            run.Equal("sp-weapon-enhance-scroll", Reward(10));
+            run.Equal("elixir", Reward(40));
+            run.Equal("hero-emblem", Reward(80));
+            run.Equal("jewel-of-catharsis", Reward(159));
+            run.Equal("fruit-of-cause", Reward(160));
+            run.Equal("fruit-of-cause", Reward(319));
+            run.Equal("leaf-of-life", Reward(320));
+            run.Equal("leaf-of-life", Reward(499));
+            run.Equal("sp-armor-enhance-scroll", Reward(500));
+            run.Null(Reward(501));
+
+            var session = new Session { Bag = hero.Bag, Hero = hero, Journal = new QuestJournal(), Party = party };
+            var broken = new NpcFunction { Behavior = new NpcFunctionBehavior { Rewards = [new(500, "unknown")] } };
+            run.Throws(() => PropVisits.PullSword(session, "sword", broken, () => 1), "物品定义不存在");
+            run.False(session.Props.IsConsumed(session.MapId, "sword"));
+            var before = hero.Bag.Count("leaf-of-life");
+            run.Equal("leaf-of-life", PropVisits.PullSword(session, "sword", sword, () => 320));
+            run.Null(PropVisits.PullSword(session, "sword", sword, () => throw new Exception("重复掷骰")));
+            run.Equal(before + 1, hero.Bag.Count("leaf-of-life"));
 
             // 商人、融合器、宝箱那些功能都有别的入口，不能在这里抢走。
             run.Null(catalog.ActionOf("npc-0"), "武器商人不是功能交互");
