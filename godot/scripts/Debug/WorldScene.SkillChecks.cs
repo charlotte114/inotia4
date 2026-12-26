@@ -479,7 +479,10 @@ public partial class WorldScene
         _autoStory = true;   // 对白自动翻页
         _hold = true;        // 剧本播完别退出，这里要自己判
 
-        for (var wait = 0; wait < 3600 && _storyPlaying; wait += 1)
+        // 开场会重建地图，在最后一次布置完成后再使用神灯，否则新出现的商人会被清走。
+        _autoSaver.Suspend();
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        for (var wait = 0; wait < 3600 && !CanControl(); wait += 1)
             await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
 
         var lampShop = _loader.Shops.LampShop;
