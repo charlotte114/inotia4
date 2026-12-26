@@ -4,6 +4,7 @@ using System.Linq;
 using Godot;
 using Inotia4.Domain.Character;
 using Inotia4.Domain.Combat;
+using Inotia4.Domain.Content;
 using Inotia4.Domain.World;
 
 namespace Inotia4.Scenes;
@@ -49,7 +50,48 @@ public partial class WorldScene
                      $"第 8 帧事件 {SkillActionRules.SkillEvents(sample, 8).Count}，" +
                      $"站位 {SkillActionRules.NeedsTarget(sample)}");
 
+        if (!CheckRearTeleport()) failed = true;
         QuitGame(failed ? 1 : 0);
+    }
+
+    private bool CheckRearTeleport()
+    {
+        var originalGrid = _grid;
+        var originalNavigation = _navigation;
+        var originalPosition = _position;
+        try
+        {
+            var port = new PlayerCombatPort(this);
+            var start = new Vec2(128, 224);
+            PlacePlayer(start);
+            var caster = new Combatant(PlayerCombatId, "party", start, _player.Definition.Collision);
+            var target = new Combatant("dummy", "hostile", new Vec2(128, 128),
+                new CollisionBox { Y = -32, Height = 64 }, "south");
+            Vec2? Landing(int wall)
+            {
+                var blocked = new bool[32 * 32];
+                if (wall >= 0) Array.Fill(blocked, true, wall * 32, 32);
+                _grid = new CollisionGrid(new MapDefinition
+                {
+                    TileSize = 8, Columns = 32, Rows = 32, Blocked = blocked,
+                });
+                _navigation = new NavigationWorld("raid", _grid, () => []);
+                return RearTeleportRules.Plan(caster, target,
+                    point => port.CanPlaceBody(point) == true, point => port.CanReach(point) == true, _grid.Bounds);
+            }
+            var rear = Landing(-1);
+            var side = Landing(13);
+            var separated = rear is { } spot && port.CanPlaceBody(spot) == true && port.CanReach(spot) == false;
+            var none = Landing(25);
+            GD.Print($"[skillcheck] 黑暗奇袭 背后={rear} 隔墙={separated} 侧面={side} 四面封闭={none is null}");
+            return separated && side is { Y: 128 } && none is null;
+        }
+        finally
+        {
+            _grid = originalGrid;
+            _navigation = originalNavigation;
+            PlacePlayer(originalPosition);
+        }
     }
 
     /// <summary>

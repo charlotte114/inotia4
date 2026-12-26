@@ -72,6 +72,9 @@ public sealed class PlayerCombatPort(WorldScene scene) : ICombatPort
     public bool CanStand(Vec2 position, string? clearanceActorId = null) =>
         scene.CanPlayerStandAt(position);
 
+    public bool? CanPlaceBody(Vec2 position, string? clearanceActorId = null) =>
+        scene.CanPlacePlayerBody(position);
+
     public bool? CanReach(Vec2 position) => scene.CanPlayerReach(position);
 
     public Rect? NavigationBounds() => scene.MapBounds;

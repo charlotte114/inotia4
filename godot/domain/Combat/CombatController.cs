@@ -615,7 +615,7 @@ public sealed class CombatController
                         ? null
                         : RearTeleportRules.Plan(action.Caster, teleportTarget,
                             point => CanRelocateTo(point, teleportTarget.Id),
-                            point => _port.CanReach(point) ?? true,
+                            point => _port.CanReach(point) == true,
                             _port.NavigationBounds());
                     if (destination is { } spot)
                     {

@@ -6,6 +6,49 @@ internal static class CombatConditionsTests
 {
     public static void Register(Harness run)
     {
+        run.Case("黑暗奇袭在第八帧查通路，背后封闭换侧面，四面不通不位移也不打伤害", () =>
+        {
+            var start = new Vec2(80, 128);
+            var rear = new Vec2(80, 56);
+            var skill = new SkillPlayback("dark-attack", new SkillAction
+            {
+                CooldownFrames = 60, ApproachDistanceUnits = 11, SearchRadiusPx = 88,
+                RearTeleport = new RearTeleport { Frame = 8 },
+                CombatUnits = [new NumericUnit { Effect = "physical", Source = "physicalAttack" }],
+                Events =
+                [
+                    new UnitsEvent
+                    {
+                        Frame = 8, Cues = [new SkillEffectCue { Target = "area", TargetRangePx = 40 }],
+                    },
+                ],
+            }, 1);
+            foreach (var (wall, destination) in new[] { (-1, rear), (8, new Vec2(104, 80)), (14, start) })
+            {
+                var blocked = new bool[20 * 20];
+                if (wall >= 0) Array.Fill(blocked, true, wall * 20, 20);
+                var grid = new CollisionGrid(new MapDefinition
+                {
+                    TileSize = 8, Columns = 20, Rows = 20, Blocked = blocked,
+                });
+                var port = new TestCombatPort
+                {
+                    Navigation = new NavigationWorld("raid", grid, () => []),
+                    Caster = new Combatant("caster", "player", start, new CollisionBox()),
+                    Target = new Combatant("target", "enemy", new Vec2(80, 80), new CollisionBox(), "south"),
+                };
+                var controller = new CombatController("caster", null, port);
+                run.Equal(true, port.CanPlaceBody(rear), "背后仍有可站的空地");
+                run.Equal("started", controller.Request(skill, "target"));
+                port.PendingFrame?.Invoke(7);
+                run.Equal(start, port.Caster.Position);
+                run.Equal(0, port.Units.Count);
+                port.PendingFrame?.Invoke(8);
+                run.Equal(destination, port.Caster.Position, $"阻挡行 {wall}");
+                run.Equal(destination == start ? 0 : 1, port.Units.Count, $"阻挡行 {wall}");
+            }
+        });
+
         run.Case("单元序列：同一目标失败后跳过，设置属性的单元不受限制", () =>
 
         {

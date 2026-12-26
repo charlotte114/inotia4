@@ -117,15 +117,17 @@ public partial class WorldScene
             bounds.Width, bounds.Height));
     }
 
-    /// <summary>
-    /// 这个点能不能走到。原版用 <c>navigation.path(actor, position, 512)</c> 判空；
-    /// 这里只有走位路线会做 A*，所以这一轮按「不检查」处理——它只影响尚未接入的技能位移。
-    /// </summary>
-    public bool? CanPlayerReach(Vec2 position)
-    {
-        _ = position;
-        return null;
-    }
+    public bool CanPlacePlayerBody(Vec2 position) =>
+        Navigation.CanPlaceBody(NavigationShape.Of(_player.Definition.Collision), position,
+            new NavigationIgnore(PlayerCombatId));
+
+    public bool CanPlayerReach(Vec2 position) =>
+        CanReachSkillSpot(PlayerCombatId, _player.Definition.Collision, _position, position);
+
+    // CHAR_FindCharacterBackLocation 会在找到能落脚的点后再查路。复用本图寻路，忽略施法者自身。
+    private bool CanReachSkillSpot(object key, CollisionBox body, Vec2 from, Vec2 destination) =>
+        Navigation.Path(NavigationShape.Of(body), from, destination,
+            new NavigationIgnore(key), maxExpanded: 512) is not null;
 
     private void FollowCombatApproach(Vec2 target, float seconds)
     {

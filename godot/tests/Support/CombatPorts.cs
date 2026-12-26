@@ -158,6 +158,17 @@ sealed class TestEnemyPort : IEnemyPort
 
 sealed class TestCombatPort : ICombatPort
 {
+    public NavigationWorld? Navigation { get; init; }
+
+    public bool? CanPlaceBody(Vec2 position, string? clearanceActorId = null) =>
+        Navigation?.CanPlaceBody(NavigationShape.Of(Caster.Bounds), position);
+
+    public bool? CanReach(Vec2 position) =>
+        Navigation?.Path(NavigationShape.Of(Caster.Bounds), Caster.Position, position) is not null;
+
+    public void Relocate(Vec2 position, string? clearanceActorId = null) =>
+        Caster = Caster with { Position = position };
+
     public Combatant Caster = new("caster", "enemy", new Vec2(0, 0), new CollisionBox());
     public Combatant? Target;
     public string PlayedFacing = string.Empty;

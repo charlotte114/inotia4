@@ -50,6 +50,21 @@ public partial class WorldScene
         public bool CanStand(Vec2 position, string? clearanceActorId = null) =>
             scene._grid.CanStandOnTerrain(position.X, position.Y);
 
+        public bool? CanPlaceBody(Vec2 position, string? clearanceActorId = null) =>
+            scene.Navigation.CanPlaceBody(NavigationShape.Of(node.Definition.Collision), position,
+                new NavigationIgnore(node));
+
+        public bool? CanReach(Vec2 position) =>
+            scene.CanReachSkillSpot(node, node.Definition.Collision,
+                new Vec2(node.Position.X, node.Position.Y), position);
+
+        Rect? ICombatPort.NavigationBounds() => NavigationBounds();
+
+        public void Relocate(Vec2 position, string? clearanceActorId = null) =>
+            node.TeleportTo(new Godot.Vector2(position.X, position.Y));
+
+        public void Face(string direction) => node.SetFacing(direction);
+
         public Action Play(CombatAction action, Action<int> frame, Action complete)
         {
             node.SetFacing(action.Facing);
