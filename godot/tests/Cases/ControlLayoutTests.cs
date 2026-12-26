@@ -6,6 +6,28 @@ internal static class ControlLayoutTests
 {
     public static void Register(Harness run)
     {
+        run.Case("小地图：交付指向可走的门，关闭出口、完成、放弃和无坐标时不指路", () =>
+        {
+            var world = new WorldIndex { Maps = [new MapEntry { Id = "A" }, new MapEntry { Id = "B" }] };
+            var map = new MapDefinition { Id = "A", Exits = [new MapExit { Width = 16, Height = 16, Destination = "B" }] };
+            var links = new MapConnections(new Dictionary<string, string[]>());
+            var quest = new QuestDefinition { Places = JsonSerializer.Deserialize<JsonElement>("""
+                {"ready":{"type":"alternatives","spots":[{"map":"B","x":8,"y":8}]}}
+                """) };
+            DeliveryMarkers Marks(QuestStatus status, bool open = true)
+            {
+                var guide = new MapGuide(map, Vec2.Zero, world, links, _ => open);
+                guide.Track(quest, status);
+                guide.Track(new QuestDefinition(), QuestStatus.Ready);
+                return new DeliveryMarkers(guide);
+            }
+            run.True(Marks(QuestStatus.Ready).Doors.Contains(new Vec2(8, 8)));
+            run.Equal(0, Marks(QuestStatus.Ready, false).Doors.Count);
+            run.Equal(0, Marks(QuestStatus.Completed).Doors.Count);
+            run.Equal(0, Marks(QuestStatus.Available).Doors.Count);
+            run.Equal(0, Marks(QuestStatus.Active).Local.Count);
+        });
+
         run.Case("画面开关默认全开，只有显式写 false 才算关", () =>
         {
             var storage = new MemoryStorage();

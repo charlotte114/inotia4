@@ -987,6 +987,7 @@ public partial class WorldScene : Node2D
                 GD.Print($"[exitcheck] 第 {_exitCheckFrames} 帧，位置 ({_position.X:F0}, {_position.Y:F0})，路线 {_route?.State.ToString() ?? "无"}");
         }
 
+        RefreshMinimap(delta);
         if (_hud is null) return;
         var route = _route is null ? string.Empty : $"  →  {_route.State}";
         SetHudLine(_hud, $"{_map.Name}  v{_session.Visit}  {FacingLabel(_player.Facing)}  " +
