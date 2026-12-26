@@ -142,6 +142,9 @@ public sealed class StorySkillProgression : SkillConfiguration
 
     public int ResetVersion { get; private set; }
 
+    public bool HasLearnedSkills =>
+        Loadouts.TryGetValue(ClassId, out var loadout) && loadout.Levels.Values.Sum() > 1;
+
     public string ClassId => _hero?.ClassId ?? string.Empty;
 
     public Bag Bag => RequireHero().Bag;

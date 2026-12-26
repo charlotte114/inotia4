@@ -365,6 +365,30 @@ public sealed class Session
         Money += amount;
     }
 
+    public const int MenuResetCost = 20_000;
+
+    public void ResetAttributesAtMenu()
+    {
+        if (Hero is not { } hero || Character.PrimaryAttributeMath.Total(hero.Allocated) == 0)
+            throw new InvalidOperationException("还没有分配能力点");
+        Transaction(() =>
+        {
+            SpendMoney(MenuResetCost);
+            hero.ResetAttributes();
+        });
+    }
+
+    public void ResetSkillsAtMenu()
+    {
+        if (Skills is not { } skills || !skills.HasLearnedSkills)
+            throw new InvalidOperationException("还没有学习新技能或提升技能等级");
+        Transaction(() =>
+        {
+            SpendMoney(MenuResetCost);
+            skills.Reset();
+        });
+    }
+
     public void UnlockMercenarySlot(int index)
     {
         if (Party is null) throw new InvalidOperationException("队伍不存在");

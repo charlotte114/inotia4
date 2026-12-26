@@ -246,6 +246,7 @@ public partial class WorldScene
 
         var member = MemberViewOrPlayer(_menuMemberId);
         _statusPanel.Open(new StatusPanelContext(
+            _session.ResetAttributesAtMenu,
             member, _loader.Stats, _loader.Items, _loader.StoryClasses, _loader.MenuPanels,
             _loader.Interface.Assets,
             allocated => member.IsPlayer
@@ -314,6 +315,7 @@ public partial class WorldScene
 
         var member = MemberViewOrPlayer(memberId);
         var context = new SkillPanelContext(
+            _session.ResetSkillsAtMenu,
             member, _skills, _loader.Skills, _loader.MenuPanels, _loader.ControlSkin,
             path => _heroLease.Texture(path), _bag,
             PartyMembers.ActiveIds(_party),

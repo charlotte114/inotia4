@@ -50,6 +50,35 @@ internal static class SkillsAndMenusTests
             run.True(skill.BaseManaCost(3, companion: false) is null, "主角不能借用伙伴的等级表");
         });
 
+        run.Case("菜单重置：两种重置都确认后单独扣两万铜，余额不足或重复操作不扣", () =>
+        {
+            var root = FindContentRoot();
+            if (root is null) return;
+            var (hero, party) = ReadParty(root, "dark-knight");
+            var catalog = ReadSkills(root);
+            var skills = new StorySkillProgression(hero, catalog);
+            var session = new Session { Hero = hero, Bag = hero.Bag, Skills = skills, Party = party, Journal = new QuestJournal() };
+            hero.AddExperience(40000);
+            hero.Allocate("strength", 1);
+            skills.Learn(catalog.SkillsOf(hero.ClassId)[0]);
+            session.GainMoney(19999);
+            run.Throws(session.ResetAttributesAtMenu, "金币不足");
+            run.Throws(session.ResetSkillsAtMenu, "金币不足");
+            run.Equal(19999, session.Money);
+            run.Equal(1, hero.Allocated.Strength);
+            run.Equal(0, skills.ResetVersion);
+            session.GainMoney(1);
+            session.ResetAttributesAtMenu();
+            run.Equal(0, hero.Allocated.Strength);
+            run.Equal(0, session.Money);
+            session.GainMoney(20000);
+            run.Throws(session.ResetAttributesAtMenu, "还没有分配能力点");
+            session.ResetSkillsAtMenu();
+            run.Equal(1, skills.ResetVersion);
+            run.Equal(0, session.Money);
+            run.Throws(session.ResetSkillsAtMenu, "还没有学习新技能或提升技能等级");
+        });
+
         run.Case("技能成长：主角的技能点记在角色卡上，初始化只清药水与已花掉的", () =>
         {
             var root = FindContentRoot();

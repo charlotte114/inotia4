@@ -10,6 +10,7 @@ using Inotia4.Domain.Ui;
 namespace Inotia4.Ui;
 
 public sealed record SkillPanelContext(
+    Action PayAndReset,
     PartyMemberView Member,
     StorySkillProgression? HeroProgression,
     SkillCatalog Catalog,
@@ -85,6 +86,7 @@ public partial class SkillPanel : Control
     private ShortcutEdit? _shortcutEdit;
 
     private bool _skillResetConfirm;
+    private string? _resetError;
 
     public override void _Ready()
     {
@@ -177,6 +179,7 @@ public partial class SkillPanel : Control
         _gridScroll = 0;
         _descriptionScroll = 0;
         _skillResetConfirm = false;
+        _resetError = null;
         _shortcutEdit = null;
     }
 
@@ -217,23 +220,26 @@ public partial class SkillPanel : Control
 
     private void DrawSkillResetConfirm(SkillPanelContext context)
     {
+        _overlay.MouseFilter = _skillResetConfirm || _resetError is not null ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore;
+        if (_resetError is { } problem)
+        {
+            PanelGfx.NativeMessage(context.Texture, context.Asset, problem,
+                () => { _resetError = null; Render(); }, null, _overlay);
+            return;
+        }
         if (!_skillResetConfirm) return;
-
-        var labels = context.Panels.SkillPanel.Labels;
         PanelGfx.NativeMessage(context.Texture, context.Asset,
-            labels.ResetButton,
+            $"花 {Domain.Session.MenuResetCost} 铜重置主角技能？技能快捷键也会恢复初始配置。",
             () =>
             {
+                if (!_skillResetConfirm) return;
                 _skillResetConfirm = false;
                 try
                 {
-                    context.HeroProgression!.Reset();
+                    context.PayAndReset();
                     context.Changed?.Invoke();
                 }
-                catch (Exception error)
-                {
-                    GD.PushWarning($"[skill] 初始化技能点失败：{error.Message}");
-                }
+                catch (InvalidOperationException error) { _resetError = error.Message; }
 
                 Render();
             },
@@ -247,8 +253,9 @@ public partial class SkillPanel : Control
 
     public bool Escape()
     {
-        if (_skillResetConfirm)
+        if (_skillResetConfirm || _resetError is not null)
         {
+            _resetError = null;
             _skillResetConfirm = false;
             Render();
             return true;

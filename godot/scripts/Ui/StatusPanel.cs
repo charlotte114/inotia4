@@ -10,6 +10,7 @@ using Inotia4.Domain.Ui;
 namespace Inotia4.Ui;
 
 public sealed record StatusPanelContext(
+    Action PayAndReset,
     PartyMemberView Member,
     CharacterStatsCatalog Stats,
     ItemCatalog Items,
@@ -64,6 +65,7 @@ public partial class StatusPanel : Control
     private AttributeAllocation? _allocation;
 
     private string _allocationError = string.Empty;
+    private Control? _resetDialog;
 
     private HoldState? _hold;
 
@@ -446,6 +448,7 @@ public partial class StatusPanel : Control
 
     private void DiscardAllocation()
     {
+        CancelReset();
         _hold = null;
         _allocation?.Cancel();
         _allocation = null;
@@ -457,11 +460,32 @@ public partial class StatusPanel : Control
     {
         if (_context is not { } context) return;
         if (!context.IsPlayer || context.HeroAttributes is null) return;   // 非主角没有可重置的账本
-        context.HeroAttributes.ResetAttributes();
-        _allocation = new AttributeAllocation(context.HeroAttributes);
-        _allocationError = string.Empty;
-        context.Changed?.Invoke();
-        Render();
+        if (_resetDialog is not null) return;
+        _hold = null;
+        var dialog = new Control { Size = new Vector2(DesignWidth, DesignHeight), MouseFilter = MouseFilterEnum.Stop };
+        _resetDialog = dialog;
+        _canvas.AddChild(dialog);
+        PanelGfx.NativeMessage(context.Texture, context.Asset,
+            $"花 {Domain.Session.MenuResetCost} 铜重置主角的能力点？未确认的分配会取消。", () =>
+            {
+                if (_resetDialog != dialog) return;
+                CancelReset();
+                try
+                {
+                    context.PayAndReset();
+                    _allocation = new AttributeAllocation(context.HeroAttributes);
+                    _allocationError = string.Empty;
+                    context.Changed?.Invoke();
+                }
+                catch (InvalidOperationException error) { _allocationError = error.Message; }
+                Render();
+            }, CancelReset, dialog);
+    }
+
+    private void CancelReset()
+    {
+        _resetDialog?.QueueFree();
+        _resetDialog = null;
     }
 
     private void Change(string stat, int delta)
