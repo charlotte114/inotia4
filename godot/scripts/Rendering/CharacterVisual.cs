@@ -230,6 +230,8 @@ public partial class CharacterVisual : Node2D
 
     public void PaintStatus(IReadOnlyList<BuffColor>? colors, int logicalFrame)
     {
+        // 普通帧不必逐层读取材质。换动作和受击闪白由各自的入口重新应用材质。
+        if (_statusColors is null && colors is null) return;
         _statusColors = colors;
         _statusFrame = logicalFrame;
         ApplyStatusMaterials();

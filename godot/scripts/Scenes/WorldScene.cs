@@ -681,39 +681,23 @@ public partial class WorldScene : Node2D
     private void SyncStealthVisuals()
     {
         if (Conditions is null) return;
-
-        SetStealth(PlayerCombatId);
-        foreach (var ally in _allies) SetStealth(ally.MemberId);
-        foreach (var enemy in _enemies) SetStealth(enemy.CombatId);
-    }
-
-    private void SetStealth(string id)
-    {
-        if (ActorNodeOf(id) is not { } node) return;
-        node.Visual.SetStealth(Conditions.HasState(id, "stealthed"));
+        // 隐身只影响队员的外观。直接使用当前节点，不按编号重新搜索队伍。
+        _player.Visual.SetStealth(Conditions.HasState(PlayerCombatId, "stealthed"));
+        foreach (var ally in _allies)
+            if (GodotObject.IsInstanceValid(ally.Node))
+                ally.Node.Visual.SetStealth(Conditions.HasState(ally.MemberId, "stealthed"));
     }
 
     private void SyncStatusColors()
     {
         if (Conditions is null) return;
         var frame = (int)_session.CombatTick;
-
-        PaintStatus(PlayerCombatId, frame);
-        foreach (var ally in _allies) PaintStatus(ally.MemberId, frame);
-        foreach (var enemy in _enemies) PaintStatus(enemy.CombatId, frame);
-    }
-
-    private void PaintStatus(string id, int frame)
-    {
-        if (VisualOf(id) is not { } node) return;
-        node.Visual.PaintStatus(Conditions.AppearanceColors(id), frame);
-    }
-
-    private ActorNode? VisualOf(string id)
-    {
-        if (id == PlayerCombatId) return _player;
-        if (FindAllyNode(id) is { } ally) return ally;
-        return FindEnemy(id);
+        _player.Visual.PaintStatus(Conditions.AppearanceColors(PlayerCombatId), frame);
+        foreach (var ally in _allies)
+            if (GodotObject.IsInstanceValid(ally.Node))
+                ally.Node.Visual.PaintStatus(Conditions.AppearanceColors(ally.MemberId), frame);
+        foreach (var enemy in _enemies)
+            enemy.Visual.PaintStatus(Conditions.AppearanceColors(enemy.CombatId), frame);
     }
 
     private void StopEnemies()
@@ -12558,8 +12542,12 @@ public partial class WorldScene : Node2D
         return false;
     }
 
-    private EnemyNode? FindEnemy(string combatId) =>
-        _enemies.FirstOrDefault(enemy => enemy.CombatId == combatId);
+    private EnemyNode? FindEnemy(string combatId)
+    {
+        foreach (var enemy in _enemies)
+            if (enemy.CombatId == combatId) return enemy;
+        return null;
+    }
 
     private TargetStatus? CurrentTargetStatus()
     {
@@ -13006,11 +12994,13 @@ public partial class WorldScene : Node2D
         return enemy is null || enemy.Dead ? null : EnemyCombatant(enemy);
     }
 
-    private PartyAllyNode? FindAllyNode(string memberId) =>
-        _allies.FirstOrDefault(ally => ally.MemberId == memberId) is { } ally &&
-        GodotObject.IsInstanceValid(ally.Node)
-            ? ally.Node
-            : null;
+    private PartyAllyNode? FindAllyNode(string memberId)
+    {
+        foreach (var ally in _allies)
+            if (ally.MemberId == memberId)
+                return GodotObject.IsInstanceValid(ally.Node) ? ally.Node : null;
+        return null;
+    }
 
     public IReadOnlyList<Combatant> AllCombatants()
     {
