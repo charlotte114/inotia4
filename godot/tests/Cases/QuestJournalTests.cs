@@ -6,6 +6,41 @@ internal static class QuestJournalTests
 {
     public static void Register(Harness run)
     {
+        run.Case("接取容量：10 个可见任务限制支线，45 个在册任务限制所有接取", () =>
+        {
+            var campaign = new CampaignContent
+            {
+                QuestGroups = JsonSerializer.SerializeToElement(new[]
+                {
+                    new { id = "side", title = "支线", kind = "side", questIds = new[] { "q9", "q10", "q11" } },
+                }),
+                Quests = Enumerable.Range(0, 46).Select(index => new QuestDefinition
+                {
+                    Id = $"q{index}", Title = $"任务{index}", Hidden = index >= 13,
+                    Completion = index == 0 ? "talk" : "story",
+                    OnAcceptItems = index == 10 ? [new QuestHandover { Item = "note", Quantity = 1 }] : [],
+                }).ToArray(),
+            };
+            var bag = new Bag(() => { }, CatalogOf(("note", Def("纸条", "material"))));
+            var journal = new QuestJournal(campaign) { Bag = bag };
+            for (var index = 0; index < 9; index++) run.True(journal.Accept($"q{index}"));
+            run.True(journal.Accept("q13", "script"), "隐藏任务不占用可见名额");
+            run.True(journal.Accept("q9"), "9 个可见任务时仍能接支线");
+            run.False(journal.Accept("q10"), "可见主线和待交付任务一并计数");
+            run.Equal(0, bag.Count("note"), "拒绝接取不能发任务物品");
+            run.True(journal.Accept("q12"), "主线不受 10 个可见任务限制");
+            run.True(journal.Accept("q10", "script"), "演出可越过可见上限");
+            for (var index = 14; index < 45; index++) run.True(journal.Accept($"q{index}", "script"));
+            run.Equal(44, journal.RunningQuestIds.Count);
+            run.True(journal.Accept("q45", "script"));
+            run.Equal(45, journal.RunningQuestIds.Count);
+            run.False(journal.Accept("q11", "script"), "演出也不得超过在册上限");
+            journal.Apply(QuestCommand.Accept("q0", source: "script"));
+            run.Equal(QuestStatus.Ready, journal.StatusOf("q0"));
+            run.True(journal.Complete("q0"));
+            run.True(journal.Accept("q11", "script"), "完成后释放名额");
+        });
+
         run.Case("接取任务：talk 类当场可交付，其它类留在进行中并发放任务道具", () =>
         {
             var campaign = new CampaignContent

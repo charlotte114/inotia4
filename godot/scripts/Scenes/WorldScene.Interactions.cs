@@ -138,7 +138,11 @@ public partial class WorldScene
             case InteractionPlan.PlanKind.Accept:
             {
                 var quest = _loader.Campaign.FindQuest(plan.QuestId)!;
-                QuestRules.Accept(_loader.Campaign, _journal, _bag, plan.QuestId);
+                if (!QuestRules.Accept(_loader.Campaign, _journal, _bag, plan.QuestId))
+                {
+                    ShowHudNotice(_journal.LastRejection ?? "当前无法接取这个任务。");
+                    return;
+                }
                 _audio?.Ui("questStart");
                 if (quest.OnAcceptItems.Length > 0)
                     GD.Print($"[quest] 发放任务物品：{string.Join("，", quest.OnAcceptItems.Select(i => $"{i.Item}×{i.Quantity}"))}");

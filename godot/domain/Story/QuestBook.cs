@@ -251,6 +251,9 @@ public sealed class QuestBook
         Commit(Plan(QuestCommand.Refresh()));
     }
 
+    public const int RunningLimit = 45;
+    public const int VisibleLimitForSideQuest = 10;
+
     public int Version => _revision;
 
     public QuestDefinition? Definition(string id) => _definitions.GetValueOrDefault(id);
@@ -623,12 +626,13 @@ public sealed class QuestBook
                     var state = currentState;
                     if (quest.Completion == "internal" && command.Source != "script")
                         throw new InvalidOperationException("内部任务只能由剧情授予");
-                    if (state.Status == QuestStatus.Active) break;
-                    if (state.Status == QuestStatus.Ready)
-                    {
-                        Write(quest.Id, status: QuestStatus.Active);
-                        break;
-                    }
+                    // 重新收到接取命令不能把可交付状态退回进行中。
+                    if (state.Status is QuestStatus.Active or QuestStatus.Ready) break;
+                    if (runningIds.Count >= RunningLimit)
+                        throw new InvalidOperationException($"在册任务已达 {RunningLimit} 个，请先完成或放弃任务。");
+                    if (command.Source != "script" && _sideQuests.Contains(quest.Id) &&
+                        runningIds.Count(Visible) >= VisibleLimitForSideQuest)
+                        throw new InvalidOperationException($"可见任务已达 {VisibleLimitForSideQuest} 个，暂时不能接支线任务。");
 
                     var goals = state.Status == QuestStatus.Completed
                         ? InitialProgress(quest).Goals
