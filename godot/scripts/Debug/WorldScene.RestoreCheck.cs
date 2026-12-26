@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using Godot;
+using Inotia4.Application;
 using Inotia4.Domain;
 using Inotia4.Domain.Character;
 using Inotia4.Domain.Party;
@@ -124,12 +125,14 @@ public partial class WorldScene
             Check(!parent.GetChildren().OfType<WorldScene>().Any() && parent.GetChildren().OfType<TitleScene>().Any(),
                 "读档后未能返回标题页");
             GD.Print("[restorecheck] 通过，坏档显示原因且保留现场，黑暗骑士与忍者往返后装备、技能和槽位正确，可返回标题页");
-            tree.Quit();
+            if (parent is Main main) main.QuitGame();
+            else tree.Quit();
         }
         catch (Exception error)
         {
             GD.Print($"[restorecheck] 失败 {error}");
             if (IsInstanceValid(current)) current.QuitGame(1);
+            else if (parent is Main main) main.QuitGame(1);
             else tree.Quit(1);
         }
     }

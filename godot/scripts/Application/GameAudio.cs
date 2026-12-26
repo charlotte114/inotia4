@@ -32,7 +32,7 @@ public sealed class GameAudio
 
     private readonly Node _host;
 
-    private readonly Func<bool> _isSuspended;
+    private bool _suspended;
 
     private readonly Dictionary<string, AudioStream?> _decoded = new();
 
@@ -48,12 +48,12 @@ public sealed class GameAudio
 
     private string? _playingAmbienceKey;
 
-    public GameAudio(Node host, AudioCatalog catalog, AudioSettings settings, Func<bool> isSuspended)
+    public GameAudio(Node host, AudioCatalog catalog, AudioSettings settings, bool suspended = false)
     {
         _host = host;
         _catalog = catalog;
         Settings = settings;
-        _isSuspended = isSuspended;
+        _suspended = suspended;
 
         _music = new AudioStreamPlayer { Name = "Music", Bus = "Master" };
         _ambience = new AudioStreamPlayer { Name = "Ambience", Bus = "Master" };
@@ -73,6 +73,17 @@ public sealed class GameAudio
     {
         if (!Settings.SetEnabled(channel, enabled)) return;
         ApplyLoop(channel == "music" ? "music" : "ambience");
+    }
+
+    /// <summary>暂停循环轨，丢弃已经打响的短音效，恢复时从原位置续播。</summary>
+    public void SetSuspended(bool suspended)
+    {
+        if (_shutdown) return;
+        _suspended = suspended;
+        _music.StreamPaused = suspended;
+        _ambience.StreamPaused = suspended;
+        if (suspended)
+            foreach (var player in _effects) player.Stop();
     }
 
     public void EnterMenu()
@@ -126,9 +137,9 @@ public sealed class GameAudio
 
     public void Effect(string? name)
     {
-        if (string.IsNullOrEmpty(name) || !Settings.Effects) return;
+        if (_shutdown || string.IsNullOrEmpty(name) || !Settings.Effects) return;
         if (!_catalog.Effects.TryGetValue(name, out var path) || string.IsNullOrEmpty(path)) return;
-        if (_isSuspended()) return;
+        if (_suspended) return;
 
         var stream = Decode(path);
         if (stream is null) return;
@@ -203,6 +214,7 @@ public sealed class GameAudio
 
     private void ApplyLoop(string channel)
     {
+        if (_shutdown) return;
         var music = channel == "music";
         var player = music ? _music : _ambience;
         var id = music ? MusicId : AmbienceId;
@@ -223,7 +235,7 @@ public sealed class GameAudio
         player.Stream = stream;
         player.VolumeDb = Mathf.LinearToDb(music ? MusicVolume : AmbienceVolume);
         player.Play();
-        if (_isSuspended()) player.StreamPaused = true;
+        if (_suspended) player.StreamPaused = true;
 
         if (music) _playingMusicKey = id;
         else _playingAmbienceKey = id;
@@ -232,6 +244,7 @@ public sealed class GameAudio
     private AudioStream? Decode(string path, bool loop = false)
     {
         // 环境音也可能作为一次性音效播放，两种播放方式不能共用可变的循环标记。
+        if (_shutdown) return null;
         var cacheKey = loop ? $"loop:{path}" : path;
         if (_decoded.TryGetValue(cacheKey, out var cached)) return cached;
 
@@ -286,37 +299,29 @@ public sealed class GameAudio
 
     private const int EffectVoices = 12;
 
-    /// <summary>
-    /// 退出前主动收尾。顺序按「让引擎退出清理时看不到任何音频对象」来排：
-    /// 停播 → 摘掉播放器节点并释放 → 释放解码缓存里的流。
-    ///
-    /// <c>AudioStreamMP3</c> 的 playback 对象由音频线程持有，引擎在退出清理时会与它
-    /// 抢同一个对象表；偶发的「ObjectDB instances leaked」就是这一下抢出来的。
-    /// 所以这里在停播之后把播放器节点与流都立刻释放，尽可能把窗口压到最小。
-    /// 这一步必须在 <c>GetTree().Quit()</c> 之前发生。
-    /// </summary>
-    public void Shutdown()
+    /// <summary>停止播放并解除播放器对音频流的引用。播放器节点随宿主一起释放。</summary>
+    public void Shutdown(List<ulong>? pendingStreams = null)
     {
         if (_shutdown) return;
         _shutdown = true;
 
-        var players = new List<AudioStreamPlayer>(_effects);
-        players.Add(_music);
-        players.Add(_ambience);
-
-        foreach (var player in players)
-            if (GodotObject.IsInstanceValid(player)) player.Stop();
-
-        foreach (var player in players)
+        static void Stop(AudioStreamPlayer player)
         {
-            if (!GodotObject.IsInstanceValid(player)) continue;
+            if (!GodotObject.IsInstanceValid(player)) return;
+            player.Stop();
             player.Stream = null;
-            player.GetParent()?.RemoveChild(player);
-            player.Free();
         }
 
+        Stop(_music);
+        Stop(_ambience);
+        foreach (var player in _effects) Stop(player);
+
         foreach (var stream in _decoded.Values)
-            if (stream is not null && GodotObject.IsInstanceValid(stream)) stream.Dispose();
+        {
+            if (stream is null || !GodotObject.IsInstanceValid(stream)) continue;
+            pendingStreams?.Add(stream.GetInstanceId());
+            stream.Dispose();
+        }
 
         _effects.Clear();
         _decoded.Clear();

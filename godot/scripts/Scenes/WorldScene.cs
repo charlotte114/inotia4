@@ -1662,6 +1662,12 @@ public partial class WorldScene : Node2D
         await LoadStageAsync("正在布置场景…");
         FinishWorldLoad();
 
+        if (Array.IndexOf(arguments, "--audiocheck") >= 0 && GetParent() is Main main)
+        {
+            _autoSaver.Suspend();
+            main.CheckAudio();
+            return;
+        }
         if (Array.IndexOf(arguments, "--exitcheck") >= 0) BeginExitCheck();
         if (Array.IndexOf(arguments, "--interactcheck") >= 0) BeginInteractCheck();
         if (Array.IndexOf(arguments, "--npccheck") >= 0) BeginNpcFunctionCheck();
@@ -2186,7 +2192,7 @@ public partial class WorldScene : Node2D
                  $"每段可见={_loadStages.Take(_loadStages.Count - 1).All(stage => stage.Visible)}，" +
                  $"结束后收起={_loading is not { Visible: true }}");
         GD.Print(problems.Count == 0 ? "[loadcheck] 通过" : "[loadcheck] 失败");
-        GetTree().Quit(problems.Count == 0 ? 0 : 1);
+        QuitGame(problems.Count == 0 ? 0 : 1);
     }
 
     /// <summary>
@@ -2427,26 +2433,28 @@ public partial class WorldScene : Node2D
         });
     }
 
+    internal void StopAudio(List<ulong>? pendingStreams = null)
+    {
+        if (_audio is not { } audio) return;
+        // 新场景可能已经接管按键音，旧场景只能解除自己的回调。
+        if (PanelGfx.UiSound == audio.Ui) PanelGfx.UiSound = null;
+        audio.Shutdown(pendingStreams);
+        _audio = null;
+    }
+
     public override void _ExitTree()
     {
         _heroLease?.Dispose();
         _mapLease?.Dispose();
         _outfits?.Dispose();
         _outfits = null;
-        if (_audio is { } audio && PanelGfx.UiSound == audio.Ui) PanelGfx.UiSound = null;
-        _audio?.Shutdown();
-        _audio = null;
+        StopAudio();
     }
 
-    /// <summary>
-    /// 退出游戏。音频要先收尾再交给引擎：Godot 退出时先清节点、后清 Resource，
-    /// 正在循环的 MP3 流要到播放器停下之后才回收，否则会被算成 ObjectDB 泄漏。
-    /// </summary>
     private void QuitGame(int exitCode = 0)
     {
-        _audio?.Shutdown();
-        _audio = null;
-        GetTree().Quit(exitCode);
+        if (GetParent() is Main main) main.QuitGame(exitCode);
+        else GetTree().Quit(exitCode);
     }
 
     /// <summary>租约回归：连续切若干张图再原路走回来，贴图数必须回到基线。
@@ -2480,7 +2488,7 @@ public partial class WorldScene : Node2D
         var passed = after <= baseline;
         GD.Print($"[tex] {ids.Count * 2} 次切图后 {after} 张（{_textures.ImageCount} 张留像素），" +
                  $"{(passed ? "通过" : "泄漏")}");
-        GetTree().Quit(passed ? 0 : 1);
+        QuitGame(passed ? 0 : 1);
     }
 
     private static Vec2 FindStandable(CollisionGrid grid, Vec2 preferred)
@@ -2509,7 +2517,7 @@ public partial class WorldScene : Node2D
         if (_map.Exits.Length == 0)
         {
             GD.Print("[exitcheck] 这张图没有出口");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -2572,7 +2580,7 @@ public partial class WorldScene : Node2D
 
         var ok = queued && notStarted && fired && total == 1;
         GD.Print($"[defercheck] 通过={ok}");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     /// <summary>
@@ -2586,7 +2594,7 @@ public partial class WorldScene : Node2D
         if (_audio is null)
         {
             GD.Print("[soundcheck] 音频层没建出来");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -2648,12 +2656,12 @@ public partial class WorldScene : Node2D
         if (problems.Count > 0)
         {
             foreach (var problem in problems) GD.Print($"[soundcheck] 问题：{problem}");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
         GD.Print("[soundcheck] 通过：存档行主钮与删除钮都先发 select，背包落格发 itemMove");
-        GetTree().Quit(0);
+        QuitGame(0);
     }
 
     private async void BeginOverheadCheck()
@@ -2670,7 +2678,7 @@ public partial class WorldScene : Node2D
         if (_overhead is null || _hero is null)
         {
             GD.Print("[overheadcheck] 主角头顶条或角色卡没建出来");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -2758,13 +2766,13 @@ public partial class WorldScene : Node2D
         if (problems.Count > 0)
         {
             foreach (var problem in problems) GD.Print($"[overheadcheck] 问题：{problem}");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
         GD.Print("[overheadcheck] 通过：主角与队友都画在头顶锚点上，宽度随血量，菜单时主角收起");
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--shot") >= 0) return;
-        GetTree().Quit(0);
+        QuitGame(0);
     }
 
     private async void BeginSettleCheck()
@@ -2774,7 +2782,7 @@ public partial class WorldScene : Node2D
         if (definitionId is null)
         {
             GD.Print("[settlecheck] 内容里没有伙伴定义");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -2786,7 +2794,7 @@ public partial class WorldScene : Node2D
         if (ally is null)
         {
             GD.Print("[settlecheck] 伙伴实体没有上场");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -2807,7 +2815,7 @@ public partial class WorldScene : Node2D
         if (far is not { } spot)
         {
             GD.Print("[settlecheck] 主角周围找不到 160px 外的合法落点");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -2827,7 +2835,7 @@ public partial class WorldScene : Node2D
         var ok = before > 64f && after <= 64f && stillThere;
         GD.Print($"[settlecheck] 伙伴在 {before:F0}px 外 → 收拢后 {after:F0}px（应 ≤64）；" +
                  $"第二遍不再挪动={stillThere} → {(ok ? "通过" : "失败")}");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
 
         float DistanceToPlayer(PartyAlly target) =>
             GoalQuery.Distance(new Vec2(target.Node.Position.X, target.Node.Position.Y), _position);
@@ -2851,7 +2859,7 @@ public partial class WorldScene : Node2D
         if (story.Count < 2)
         {
             GD.Print("[allyspacecheck] 内容里不足两个剧情伙伴");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -2862,7 +2870,7 @@ public partial class WorldScene : Node2D
         catch (Exception error)
         {
             GD.Print($"[allyspacecheck] 伙伴入队失败：{error.Message}");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -2873,7 +2881,7 @@ public partial class WorldScene : Node2D
         if (allies.Count < 2)
         {
             GD.Print($"[allyspacecheck] 只上场了 {allies.Count} 个伙伴，没法验证重叠");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -2890,12 +2898,12 @@ public partial class WorldScene : Node2D
         if (after >= AllyMinSpacing - 2f)
         {
             GD.Print("[allyspacecheck] 通过");
-            if (!_hold) GetTree().Quit();
+            if (!_hold) QuitGame();
             return;
         }
 
         GD.Print("[allyspacecheck] 两个伙伴仍然叠在一起");
-        GetTree().Quit(1);
+        QuitGame(1);
     }
 
     private async void BeginAllyCheck()
@@ -2905,7 +2913,7 @@ public partial class WorldScene : Node2D
         if (definitionId is null)
         {
             GD.Print("[allycheck] 内容里没有伙伴定义");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -2916,7 +2924,7 @@ public partial class WorldScene : Node2D
         catch (Exception error)
         {
             GD.Print($"[allycheck] 伙伴入队失败：{error.Message}");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -2926,7 +2934,7 @@ public partial class WorldScene : Node2D
         if (ally is null)
         {
             GD.Print("[allycheck] 伙伴实体没有上场");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -2949,7 +2957,7 @@ public partial class WorldScene : Node2D
         if (!moved)
         {
             GD.Print("[allycheck] 主角周围找不到 100px 外的合法落点");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -2977,7 +2985,7 @@ public partial class WorldScene : Node2D
         if (after >= 60f && !engaged)
         {
             GD.Print("[allycheck] 伙伴没有跟上来");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
         if (engaged) GD.Print("[allycheck] 伙伴被战斗吸住（跟随段按战斗态放行）");
@@ -2987,7 +2995,7 @@ public partial class WorldScene : Node2D
         if (walkSamples >= 12 && walkFrames.Count < 4)
         {
             GD.Print("[allycheck] 行走片段没有推进：走路时脚不会动");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -2995,7 +3003,7 @@ public partial class WorldScene : Node2D
         if (target is null)
         {
             GD.Print("[allycheck] 通过（本图没有活怪，战斗段跳过）");
-            if (!_hold) GetTree().Quit();
+            if (!_hold) QuitGame();
             return;
         }
 
@@ -3036,12 +3044,12 @@ public partial class WorldScene : Node2D
         if (allyHurt || enemyHurt)
         {
             GD.Print($"[allycheck] 通过（{(allyHurt ? "敌人打到了伙伴" : "")}{(allyHurt && enemyHurt ? "，" : "")}{(enemyHurt ? "伙伴反击打到了怪" : "")}）");
-            if (!_hold) GetTree().Quit();
+            if (!_hold) QuitGame();
         }
         else
         {
             GD.Print("[allycheck] 900 帧内战斗链没有跑通");
-            GetTree().Quit(1);
+            QuitGame(1);
         }
     }
 
@@ -3052,7 +3060,7 @@ public partial class WorldScene : Node2D
         if (definitionId is null)
         {
             GD.Print("[savecheck] 内容里没有伙伴定义");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -3063,7 +3071,7 @@ public partial class WorldScene : Node2D
         catch (Exception error)
         {
             GD.Print($"[savecheck] 伙伴入队失败：{error.Message}");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -3073,7 +3081,7 @@ public partial class WorldScene : Node2D
         if (ally is null)
         {
             GD.Print("[savecheck] 伙伴实体没有上场");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -3081,7 +3089,7 @@ public partial class WorldScene : Node2D
         if (target is null)
         {
             GD.Print("[savecheck] 本图没有活怪，快照往返缺敌人样本");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -3111,7 +3119,7 @@ public partial class WorldScene : Node2D
         if (captured is null)
         {
             GD.Print("[savecheck] 捕获失败");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
         var sceneCount = captured.World?["scene"]?["actors"]?.AsArray().Count ?? 0;
@@ -3154,7 +3162,7 @@ public partial class WorldScene : Node2D
         catch (Exception error)
         {
             GD.Print($"[savecheck] 恢复失败：{error.Message}");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -3228,12 +3236,12 @@ public partial class WorldScene : Node2D
         if (problems.Count == 0)
         {
             GD.Print("[savecheck] 通过");
-            if (!_hold) GetTree().Quit();
+            if (!_hold) QuitGame();
         }
         else
         {
             GD.Print($"[savecheck] 未通过：{string.Join("；", problems)}");
-            GetTree().Quit(1);
+            QuitGame(1);
         }
     }
 
@@ -3256,7 +3264,7 @@ public partial class WorldScene : Node2D
         if (exit is null)
         {
             GD.Print("[transitioncheck] 当前地图没有出口");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -3302,7 +3310,7 @@ public partial class WorldScene : Node2D
                  $"名条重复={_nameBanner is { Showing: true }}");
         foreach (var problem in problems) GD.Print($"[transitioncheck] 问题：{problem}");
         GD.Print(problems.Count == 0 ? "[transitioncheck] 通过" : "[transitioncheck] 失败");
-        GetTree().Quit(problems.Count == 0 ? 0 : 1);
+        QuitGame(problems.Count == 0 ? 0 : 1);
     }
 
     private async void BeginExitDiagnose()
@@ -3316,7 +3324,7 @@ public partial class WorldScene : Node2D
         if (exit is null)
         {
             GD.Print("[exitdiagnose] 当前地图没有出口");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -3343,7 +3351,7 @@ public partial class WorldScene : Node2D
         }
 
         GD.Print(moved ? "[exitdiagnose] 已切图" : "[exitdiagnose] 240 帧内没有切图");
-        GetTree().Quit(moved ? 0 : 1);
+        QuitGame(moved ? 0 : 1);
     }
 
     /// <summary>
@@ -3408,7 +3416,7 @@ public partial class WorldScene : Node2D
 
         var ok = first && doneOnce && !replayed && second && _debugTriggerFires == 2;
         GD.Print($"[triggercheck] 通过={ok}");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private async void BeginPopupShot()
@@ -3423,7 +3431,7 @@ public partial class WorldScene : Node2D
         if (quest is null)
         {
             GD.Print($"[popupshot] 任务表里没有 {questId}");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -3454,12 +3462,12 @@ public partial class WorldScene : Node2D
         if (problems.Count == 0)
         {
             GD.Print("[storyflowcheck] 通过");
-            GetTree().Quit();
+            QuitGame();
         }
         else
         {
             GD.Print($"[storyflowcheck] 未通过：{string.Join("；", problems)}");
-            GetTree().Quit(1);
+            QuitGame(1);
         }
     }
 
@@ -3473,7 +3481,7 @@ public partial class WorldScene : Node2D
         if (quest is null)
         {
             GD.Print("[popupcheck] 任务表里没有 grafton-mission");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -3506,7 +3514,7 @@ public partial class WorldScene : Node2D
             catch (Exception error)
             {
                 GD.Print($"[popupcheck] 弹奖励窗抛错：{error}");
-                GetTree().Quit(1);
+                QuitGame(1);
                 return;
             }
             for (var frame = 0; frame < 5; frame++)
@@ -3525,10 +3533,10 @@ public partial class WorldScene : Node2D
 
             var raw = body.Contains("life-potion-xl");
             GD.Print($"[popupcheck] 奖励行显示名称={named}，残留生料 id={raw}");
-            if (!named || raw || !sized) { GetTree().Quit(1); return; }
+            if (!named || raw || !sized) { QuitGame(1); return; }
         }
 
-        if (!_hold) GetTree().Quit();
+        if (!_hold) QuitGame();
     }
 
     /// <summary>
@@ -3557,7 +3565,7 @@ public partial class WorldScene : Node2D
         if (!started)
         {
             GD.Print("[storyblockcheck] 240 帧内没有触发剧情");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -3580,12 +3588,12 @@ public partial class WorldScene : Node2D
         if (problems.Count == 0)
         {
             GD.Print("[storyblockcheck] 通过");
-            if (!_hold) GetTree().Quit();
+            if (!_hold) QuitGame();
         }
         else
         {
             GD.Print($"[storyblockcheck] 未通过：{string.Join("；", problems)}");
-            GetTree().Quit(1);
+            QuitGame(1);
         }
     }
 
@@ -3595,7 +3603,7 @@ public partial class WorldScene : Node2D
         if (_layoutEditor is null || _controlLayout is null)
         {
             GD.Print("[sizescheck] 键位编辑器没建好");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -3667,12 +3675,12 @@ public partial class WorldScene : Node2D
         if (problems.Count > 0)
         {
             foreach (var problem in problems) GD.Print($"[sizescheck] 问题：{problem}");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
         GD.Print("[sizescheck] 通过：档位缩放、间距联动、贴边内收、上下限与恢复默认");
-        GetTree().Quit(0);
+        QuitGame(0);
     }
 
     private async void BeginControlCheck()
@@ -3683,7 +3691,7 @@ public partial class WorldScene : Node2D
         if (definitionId is null)
         {
             GD.Print("[controlcheck] 内容里没有伙伴定义");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -3694,7 +3702,7 @@ public partial class WorldScene : Node2D
         catch (Exception error)
         {
             GD.Print($"[controlcheck] 伙伴入队失败：{error.Message}");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -3704,14 +3712,14 @@ public partial class WorldScene : Node2D
         if (ally is null)
         {
             GD.Print("[controlcheck] 伙伴实体没有上场");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
         if (!SwitchControl(ally.MemberId) || ControlledId != ally.MemberId)
         {
             GD.Print("[controlcheck] 切换操控失败");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -3730,7 +3738,7 @@ public partial class WorldScene : Node2D
         if (allyNode is null)
         {
             GD.Print("[controlcheck] 伙伴节点丢失");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -3754,7 +3762,7 @@ public partial class WorldScene : Node2D
         if (allyNode is null)
         {
             GD.Print("[controlcheck] 伙伴节点丢失（触发用例）");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -3773,7 +3781,7 @@ public partial class WorldScene : Node2D
 
         var ok = picked && heroPinned && fired && done;
         GD.Print($"[controlcheck] 通过={ok}");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     /// <summary>
@@ -3796,7 +3804,7 @@ public partial class WorldScene : Node2D
         if (live is null)
         {
             GD.Print("[resumecheck] 没停在遭遇战，无法验证续播");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -3806,7 +3814,7 @@ public partial class WorldScene : Node2D
         if (captured is null || cursor?.EncounterId is not { Length: > 0 } savedEncounter)
         {
             GD.Print("[resumecheck] 存档没带上遭遇游标");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -3823,7 +3831,7 @@ public partial class WorldScene : Node2D
         catch (Exception error)
         {
             GD.Print($"[resumecheck] 读档失败：{error.Message}");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -3834,7 +3842,7 @@ public partial class WorldScene : Node2D
 
         var ok = waiting == savedEncounter && status == "waiting";
         GD.Print($"[resumecheck] 通过={ok}");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private async void BeginRecoveryCheck()
@@ -3845,7 +3853,7 @@ public partial class WorldScene : Node2D
         if (definitionId is null)
         {
             GD.Print("[recoverycheck] 内容里没有伙伴定义");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -3856,7 +3864,7 @@ public partial class WorldScene : Node2D
         catch (Exception error)
         {
             GD.Print($"[recoverycheck] 伙伴入队失败：{error.Message}");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -3867,7 +3875,7 @@ public partial class WorldScene : Node2D
         if (member is null)
         {
             GD.Print("[recoverycheck] 伙伴没有上阵");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -3902,7 +3910,7 @@ public partial class WorldScene : Node2D
         var ok = heroAfter > heroBefore && allyAfter > allyBefore &&
                  allyManaAfter > allyManaBefore && stayedDown;
         GD.Print($"[recoverycheck] 通过={ok}");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private async void BeginNearCheck()
@@ -3930,7 +3938,7 @@ public partial class WorldScene : Node2D
         if (target is null || beside is null)
         {
             GD.Print("[nearcheck] 本图没有可测的近身事件，跳过");
-            GetTree().Quit(0);
+            QuitGame(0);
             return;
         }
 
@@ -3961,7 +3969,7 @@ public partial class WorldScene : Node2D
         GD.Print($"[nearcheck] 身边 20 像素命中={matchedNear}，起演={fired}");
         var ok = !matchedFar && matchedNear && fired;
         GD.Print($"[nearcheck] 通过={ok}");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private void BeginSpeedCheck()
@@ -3971,7 +3979,7 @@ public partial class WorldScene : Node2D
         if (_map is null)
         {
             GD.Print("[speedcheck] 地图还没建好");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -3979,7 +3987,7 @@ public partial class WorldScene : Node2D
         if (cells is not { Length: > 0 })
         {
             GD.Print("[speedcheck] 本图没有水格，跳过");
-            GetTree().Quit(0);
+            QuitGame(0);
             return;
         }
 
@@ -3988,7 +3996,7 @@ public partial class WorldScene : Node2D
         if (water is null)
         {
             GD.Print("[speedcheck] 水格索引越界");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -4003,7 +4011,7 @@ public partial class WorldScene : Node2D
         if (land is null)
         {
             GD.Print("[speedcheck] 找不到可站的干燥格");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -4031,7 +4039,7 @@ public partial class WorldScene : Node2D
                  attribute == MovementSpeedRule.NeutralMoveSpeed &&
                  immune > 0;
         GD.Print($"[speedcheck] 通过={ok}");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     /// <summary>
@@ -4056,7 +4064,7 @@ public partial class WorldScene : Node2D
         if (spot is null)
         {
             GD.Print("[sprintcheck] 找不到一段够长的空地，换一张开阔地图跑");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -4162,7 +4170,7 @@ public partial class WorldScene : Node2D
                  $"问题 {problems.Count} 条");
         foreach (var problem in problems) GD.Print($"[sprintcheck] {problem}");
         GD.Print(problems.Count == 0 ? "[sprintcheck] 通过" : "[sprintcheck] 失败");
-        GetTree().Quit(problems.Count == 0 ? 0 : 1);
+        QuitGame(problems.Count == 0 ? 0 : 1);
     }
 
     /// <summary>找一段向右足够长的空地，而且脚边没有可交互对象，保证疾跑测试不被别的机制带走。</summary>
@@ -4220,7 +4228,7 @@ public partial class WorldScene : Node2D
         if (definitionId is null)
         {
             GD.Print("[switchcheck] 内容里没有伙伴定义");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -4231,7 +4239,7 @@ public partial class WorldScene : Node2D
         catch (Exception error)
         {
             GD.Print($"[switchcheck] 伙伴入队失败：{error.Message}");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -4241,14 +4249,14 @@ public partial class WorldScene : Node2D
         if (ally is null)
         {
             GD.Print("[switchcheck] 伙伴实体没有上场");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
         if (!SwitchControl(ally.MemberId) || ControlledId != ally.MemberId)
         {
             GD.Print("[switchcheck] 切换操控失败");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
         GD.Print($"[switchcheck] 操控切给 {ally.MemberId}，主角 ({_position.X:F0},{_position.Y:F0})");
@@ -4260,7 +4268,7 @@ public partial class WorldScene : Node2D
         if (expectedPortrait is not null && _statusHud?.PlayerPortraitDebug != expectedPortrait)
         {
             GD.Print($"[switchcheck] 大面板头像没跟着换：{_statusHud?.PlayerPortraitDebug ?? "无"}（应为 {expectedPortrait}）");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
         GD.Print($"[switchcheck] 大面板头像 {_statusHud?.PlayerPortraitDebug ?? "无"}，与操控者一致");
@@ -4279,7 +4287,7 @@ public partial class WorldScene : Node2D
         if (!moved)
         {
             GD.Print("[switchcheck] 找不到 100px 外的合法落点");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
         ally.Node.HaltMotion();
@@ -4299,13 +4307,13 @@ public partial class WorldScene : Node2D
         if (allyDrift > 8f)
         {
             GD.Print("[switchcheck] 被控伙伴被托管 AI 拖着自己走了");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
         if (heroDrift < 40f || heroToAlly > 72f)
         {
             GD.Print("[switchcheck] 主角没有跟上来（托管 AI 未生效）");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -4351,7 +4359,7 @@ public partial class WorldScene : Node2D
             if (!landed)
             {
                 GD.Print("[switchcheck] 被控伙伴的普攻没有落到怪身上");
-                GetTree().Quit(1);
+                QuitGame(1);
                 return;
             }
         }
@@ -4359,11 +4367,11 @@ public partial class WorldScene : Node2D
         if (!SwitchControl(PlayerCombatId) || ControlledId != PlayerCombatId)
         {
             GD.Print("[switchcheck] 切回主角失败");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
         GD.Print("[switchcheck] 通过");
-        if (!_hold) GetTree().Quit();
+        if (!_hold) QuitGame();
     }
 
     private async void BeginInteractCheck()
@@ -4372,7 +4380,7 @@ public partial class WorldScene : Node2D
         if (merchant is null)
         {
             GD.Print("[interactcheck] 营地里没有商人");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -4387,7 +4395,7 @@ public partial class WorldScene : Node2D
         if (_nearNpc is null)
         {
             GD.Print("[interactcheck] 没选中交互目标");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -4398,7 +4406,7 @@ public partial class WorldScene : Node2D
 
         await ToSignal(GetTree().CreateTimer(0.5), SceneTreeTimer.SignalName.Timeout);
         GD.Print("[interactcheck] 完成");
-        GetTree().Quit();
+        QuitGame();
     }
 
     private async void BeginNpcFunctionCheck()
@@ -4423,7 +4431,7 @@ public partial class WorldScene : Node2D
         if (sword is null)
         {
             GD.Print($"[npccheck] {_map.Id} 里没有可拔的剑，换 --map delos-cave-9172c82a");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -4438,7 +4446,7 @@ public partial class WorldScene : Node2D
         if (_nearNpc is null)
         {
             GD.Print("[npccheck] 没选中剑");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -4461,7 +4469,7 @@ public partial class WorldScene : Node2D
 
         var ok = consumed && count == 1 && !visible && again == 1;
         GD.Print($"[npccheck] {(ok ? "通过" : "失败")}");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     /// <summary>
@@ -4479,7 +4487,7 @@ public partial class WorldScene : Node2D
         if (npc is null)
         {
             GD.Print($"[npccheck] {_map.Id} 上没有挂这个功能的 NPC");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -4500,7 +4508,7 @@ public partial class WorldScene : Node2D
         if (_nearNpc is null)
         {
             GD.Print("[npccheck] 没选中 NPC");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -4515,7 +4523,7 @@ public partial class WorldScene : Node2D
 
         var implemented = function?.Behavior is not null;
         GD.Print($"[npccheck] {(implemented ? "通过" : "失败")}");
-        GetTree().Quit(implemented ? 0 : 1);
+        QuitGame(implemented ? 0 : 1);
     }
 
     private async void BeginCraftCheck()
@@ -4524,7 +4532,7 @@ public partial class WorldScene : Node2D
         if (machine is null)
         {
             GD.Print($"[craftcheck] {_map.Id} 里没有融合器");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -4539,7 +4547,7 @@ public partial class WorldScene : Node2D
         if (_nearNpc is null)
         {
             GD.Print("[craftcheck] 没选中交互目标");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -4615,7 +4623,7 @@ public partial class WorldScene : Node2D
         }
 
         var closed = _craftPanel is not { IsOpen: true };
-        GetTree().Quit(opened && closed ? 0 : 1);
+        QuitGame(opened && closed ? 0 : 1);
     }
 
     private void RunSkillCheck()
@@ -4657,7 +4665,7 @@ public partial class WorldScene : Node2D
                      $"第 8 帧事件 {SkillActionRules.SkillEvents(sample, 8).Count}，" +
                      $"站位 {SkillActionRules.NeedsTarget(sample)}");
 
-        GetTree().Quit(failed ? 1 : 0);
+        QuitGame(failed ? 1 : 0);
     }
 
     /// <summary>
@@ -4696,7 +4704,7 @@ public partial class WorldScene : Node2D
         if (characterClass is null)
         {
             GD.Print($"[skillplaycheck] 职业 {_classId} 不在内容里");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -4768,7 +4776,7 @@ public partial class WorldScene : Node2D
         if (!ok) GD.PrintErr($"[skillplaycheck] 未达成「每门都实放一次」：本职业共 {skillIds.Count} 门，" +
                              $"实放 {started}，拒绝 {rejected.Count}");
         GD.Print(ok ? "[skillplaycheck] 通过" : "[skillplaycheck] 失败");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private void PrepareSkillsForCheck()
@@ -4825,7 +4833,7 @@ public partial class WorldScene : Node2D
         if (withSkills.Count == 0)
         {
             GD.Print("[enemycastcheck] 内容里没有带技能的敌人");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -4903,7 +4911,7 @@ public partial class WorldScene : Node2D
 
         var ok = failures.Count == 0;
         GD.Print(ok ? "[enemycastcheck] 通过" : "[enemycastcheck] 失败");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private EnemyNode? SpawnEnemyForCheck(Inotia4.Domain.Content.EnemyDefinition definition, Vec2 position)
@@ -4969,7 +4977,7 @@ public partial class WorldScene : Node2D
         conditions.Remove(PlayerCombatId);
 
         GD.Print($"[conditioncheck] 状态门：眩晕禁行动、隐身只挡敌对选取={ok}");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private async void BeginLampCheck()
@@ -5010,7 +5018,7 @@ public partial class WorldScene : Node2D
                  $"商人{(summoned is null ? "没出现" : $"已现身 ({summoned.Node.Position.X:F0},{summoned.Node.Position.Y:F0})")}，" +
                  $"背包{(bagClosed ? "已关" : "还开着")}，交互开店{(shopOpen ? $"成功（{lampShop}）" : "失败")}，" +
                  $"{(ok ? "通过" : "失败")}");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private async void BeginDefeatCheck()
@@ -5021,7 +5029,7 @@ public partial class WorldScene : Node2D
         if (!_checkpoint.Available)
         {
             GD.Print("[defeatcheck] 没有检查点，无法验证回退");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -5116,7 +5124,7 @@ public partial class WorldScene : Node2D
         GD.Print($"[defeatcheck] 回检查点后普攻：{restoreAttack}");
 
         GD.Print(ok ? "[defeatcheck] 通过" : "[defeatcheck] 失败");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private async void BeginAttackRepeatCheck()
@@ -5128,7 +5136,7 @@ public partial class WorldScene : Node2D
         if (target is null)
         {
             GD.Print($"[attackrepeatcheck] {_map?.Id} 场上没有敌人，换一张有怪的地图（例如 training-dungeon-two）");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -5180,7 +5188,7 @@ public partial class WorldScene : Node2D
                  $"站 {frames} 帧自动接上 {swings} 击（目标{(killed ? "被打死" : "还活着")}）；" +
                  $"推杆后解除={released}，再站 60 帧自动出手 {afterMoveSwings} 次");
         GD.Print(ok ? "[attackrepeatcheck] 通过" : "[attackrepeatcheck] 失败");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     /// <summary>
@@ -5199,7 +5207,7 @@ public partial class WorldScene : Node2D
         if (target is null)
         {
             GD.Print($"[attackanimcheck] {_map?.Id} 场上没有敌人，换一张有怪的地图");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -5287,7 +5295,7 @@ public partial class WorldScene : Node2D
                  $"每击重播同一套片段（内容里每组武器只有一套攻击动作）");
         GD.Print($"[attackanimcheck] 通过：{ok}" +
                  (ok ? string.Empty : $"（{string.Join("，", problems)}）"));
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private async void BeginAttackCycleCheck()
@@ -5299,7 +5307,7 @@ public partial class WorldScene : Node2D
         if (target is null)
         {
             GD.Print($"[attackcyclecheck] {_map?.Id} 场上没有敌人，换一张有怪的地图");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -5339,7 +5347,7 @@ public partial class WorldScene : Node2D
                  $"角色朝向 {facing}：{ok}");
         GD.Print($"[attackcyclecheck] 通过：{ok}" +
                  (ok ? string.Empty : "（连打时刀光方向应当始终等于出手朝向）"));
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private async void BeginFrenzyCheck()
@@ -5350,7 +5358,7 @@ public partial class WorldScene : Node2D
         if (_skills is null || _classId is null || SkillCatalog.Class(_classId) is not { } character)
         {
             GD.Print("[frenzycheck] 没有主角技能配置，先 --classselect warrior --classstart");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -5358,7 +5366,7 @@ public partial class WorldScene : Node2D
         if (target is null)
         {
             GD.Print($"[frenzycheck] {_map?.Id} 场上没有敌人，换一张有怪的地图");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -5424,7 +5432,7 @@ public partial class WorldScene : Node2D
         var ok = chance > 0 && problems.Count == 0;
         GD.Print($"[frenzycheck] 通过：{ok}" +
                  (ok ? $"（狂气动作 {expectedFrenzy}）" : $"（{string.Join("，", problems)}）"));
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private async void BeginDualCheck()
@@ -5435,7 +5443,7 @@ public partial class WorldScene : Node2D
         if (_bag is null)
         {
             GD.Print("[dualcheck] 背包还没建出来");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -5443,7 +5451,7 @@ public partial class WorldScene : Node2D
         if (target is null)
         {
             GD.Print($"[dualcheck] {_map?.Id} 场上没有敌人，换一张有怪的地图");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -5463,7 +5471,7 @@ public partial class WorldScene : Node2D
             GD.Print($"[dualcheck] 换装备失败：{error.Message}；职业 {_classId}，" +
                      $"双持职业表 [{string.Join(",", _loader.Items.DualWieldClasses)}]，" +
                      $"槽位 主={string.Join("/", _bag.SlotsFor(_bag.Entries[^1].Id, _classId))}");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -5534,7 +5542,7 @@ public partial class WorldScene : Node2D
         _bag.Unequip("main-hand", "player");
         _bag.Remove(mainEntry, 1);
         _bag.Remove(offEntry, 1);
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private async void BeginAttackShot()
@@ -5560,7 +5568,7 @@ public partial class WorldScene : Node2D
         if (target is null)
         {
             GD.Print($"[attackshot] {_map?.Id} 场上没有敌人，换一张有怪的地图");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -5597,7 +5605,7 @@ public partial class WorldScene : Node2D
         if (_nameBanner is not { } banner || _map is null)
         {
             GD.Print("[bannercheck] 名条没建出来，或地图还没载入");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -5731,7 +5739,7 @@ public partial class WorldScene : Node2D
             return;
         }
 
-        GetTree().Quit(problems.Count == 0 ? 0 : 1);
+        QuitGame(problems.Count == 0 ? 0 : 1);
     }
 
     private async void BeginReceiptCheck()
@@ -5749,7 +5757,7 @@ public partial class WorldScene : Node2D
         if (quest is null)
         {
             GD.Print("[receiptcheck] 找不到可以结算的任务，换一张图或换个存档");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -5759,7 +5767,7 @@ public partial class WorldScene : Node2D
         if (receipt is null)
         {
             GD.Print($"[receiptcheck] 任务「{quest.Id}」结算失败：{_journal.LastRejection ?? "交付物不足"}");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -5812,7 +5820,7 @@ public partial class WorldScene : Node2D
                  $"物品 {receipt.Items.Count} 项；读档后取回={(restored is not null)}；" +
                  $"重复结算被拒={duplicateRejected}；弹窗正文 {body.Length} 字");
         GD.Print(problems.Count == 0 ? "[receiptcheck] 通过" : "[receiptcheck] 失败");
-        GetTree().Quit(problems.Count == 0 ? 0 : 1);
+        QuitGame(problems.Count == 0 ? 0 : 1);
     }
 
     /// <summary>
@@ -5860,7 +5868,7 @@ public partial class WorldScene : Node2D
                  $"（落点被就地让开 {requestedOffset:F2} 像素），" +
                  $"走 10 步后位置漂移 {drift:F2} 像素");
         GD.Print(problems.Count == 0 ? "[interpcheck] 通过" : "[interpcheck] 失败");
-        GetTree().Quit(problems.Count == 0 ? 0 : 1);
+        QuitGame(problems.Count == 0 ? 0 : 1);
     }
 
     /// <summary>
@@ -6023,7 +6031,7 @@ public partial class WorldScene : Node2D
         foreach (var problem in problems) GD.Print($"[cooldowncheck] 问题：{problem}");
         foreach (var note in notes) GD.Print($"[cooldowncheck] {note}");
         GD.Print(problems.Count == 0 ? "[cooldowncheck] 通过" : "[cooldowncheck] 失败");
-        GetTree().Quit(problems.Count == 0 ? 0 : 1);
+        QuitGame(problems.Count == 0 ? 0 : 1);
     }
 
     private async void BeginPlayerAttackCheck()
@@ -6035,7 +6043,7 @@ public partial class WorldScene : Node2D
         if (target is null)
         {
             GD.Print($"[attackcheck] {_map.Id} 场上没有敌人，换一张有怪的地图（例如 training-dungeon-two）");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -6139,7 +6147,7 @@ public partial class WorldScene : Node2D
             }
         }
 
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private void RunReactionCheck()
@@ -6217,7 +6225,7 @@ public partial class WorldScene : Node2D
         ok &= invincible && !conditions.IsInvincible(PlayerCombatId) && vitals is { MaxHealth: > 0 };
 
         GD.Print($"[reactioncheck] 反应系统可用={ok}");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private void RunNoticeCheck()
@@ -6259,7 +6267,7 @@ public partial class WorldScene : Node2D
                  $"{(problems.Count == 0 ? "通过" : "失败")}");
         foreach (var problem in problems) GD.Print($"[noticecheck] {problem}");
 
-        GetTree().Quit(problems.Count == 0 ? 0 : 1);
+        QuitGame(problems.Count == 0 ? 0 : 1);
     }
 
     private void RunPickupCheck()
@@ -6317,7 +6325,7 @@ public partial class WorldScene : Node2D
                  $"{(problems.Count == 0 ? "通过" : "失败")}");
         foreach (var problem in problems) GD.Print($"[pickupcheck] {problem}");
 
-        GetTree().Quit(problems.Count == 0 ? 0 : 1);
+        QuitGame(problems.Count == 0 ? 0 : 1);
     }
 
     private async void RunFlightCheck()
@@ -6327,7 +6335,7 @@ public partial class WorldScene : Node2D
         if (pickup is null || _map is null)
         {
             GD.Print("[flightcheck] 内容里没有 mana-gem");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -6362,7 +6370,7 @@ public partial class WorldScene : Node2D
                  $"落地换小图={hasGround} → {(problems.Count == 0 ? "通过" : "失败")}");
         foreach (var problem in problems) GD.Print($"[flightcheck] {problem}");
 
-        GetTree().Quit(problems.Count == 0 ? 0 : 1);
+        QuitGame(problems.Count == 0 ? 0 : 1);
     }
 
     private string PlainItemId() =>
@@ -6373,7 +6381,7 @@ public partial class WorldScene : Node2D
         if (_player is not { } player)
         {
             GD.Print("[turncheck] 主角还没建出来");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -6383,7 +6391,7 @@ public partial class WorldScene : Node2D
         if (!visual.HasAnimation("walk-south") || !visual.HasAnimation("walk-east"))
         {
             GD.Print("[turncheck] 主角缺少行走片段（walk-south／walk-east）");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -6418,7 +6426,7 @@ public partial class WorldScene : Node2D
 
         visual.Play("idle-south");
         GD.Print($"[turncheck] 通过={(ok ? "是" : "否")}");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private void RunLayerCheck()
@@ -6505,7 +6513,7 @@ public partial class WorldScene : Node2D
         }
 
         GD.Print($"[layercheck] 多层人物片段可用={ok}");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private void RunColorCheck()
@@ -6518,7 +6526,7 @@ public partial class WorldScene : Node2D
         if (multi.Length == 0)
         {
             GD.Print("[colorcheck] 找不到多层片段的怪");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -6573,7 +6581,7 @@ public partial class WorldScene : Node2D
 
         node.QueueFree();
         GD.Print($"[colorcheck] 增益着色可用={ok}");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private void RunWardrobeCheck()
@@ -6582,7 +6590,7 @@ public partial class WorldScene : Node2D
         if (_outfits is null || _heroBase is null || _bag is null)
         {
             GD.Print("[wardrobecheck] 换装合成器还没准备好");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -6652,7 +6660,7 @@ public partial class WorldScene : Node2D
         }
 
         GD.Print($"[wardrobecheck] 换装外观可用={ok}");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private void RunStageOutfitCheck()
@@ -6661,7 +6669,7 @@ public partial class WorldScene : Node2D
         if (_party is null || _stage is null)
         {
             GD.Print("[stageoutfit] 队伍还没准备好");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -6678,7 +6686,7 @@ public partial class WorldScene : Node2D
         if (actor is null)
         {
             GD.Print("[stageoutfit] 舞台演员没建出来");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -6699,7 +6707,7 @@ public partial class WorldScene : Node2D
         ok &= baseActor is not null && baseActor.Clips["idle-south"].Layers[0].File.Length > 0;
 
         GD.Print($"[stageoutfit] 剧情舞台队员换装可用={ok}");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private void RunWorldObjectCheck()
@@ -6708,7 +6716,7 @@ public partial class WorldScene : Node2D
         if (_stage is null)
         {
             GD.Print("[objectcheck] 舞台还没准备好");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -6748,7 +6756,7 @@ public partial class WorldScene : Node2D
                  $"写进正式世界={inWorld}");
 
         GD.Print($"[objectcheck] world-object 可用={ok}");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private static int BlendTier(string blend) => blend switch
@@ -6964,7 +6972,7 @@ public partial class WorldScene : Node2D
         if (original is { } previous) _controlLayout.Set("attack", previous.Item1, previous.Item2);
         else _controlLayout.Reset();
 
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private async void BeginTargetCheck()
@@ -6973,7 +6981,7 @@ public partial class WorldScene : Node2D
         if (enemy is null)
         {
             GD.Print($"[targetcheck] {_map.Id} 场上没有敌人，换一张有怪的地图（例如 training-dungeon-two）");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -7018,7 +7026,7 @@ public partial class WorldScene : Node2D
         }
 
         GD.Print($"[targetcheck] 通过：{ok}");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private async void BeginEnemyCheck()
@@ -7026,7 +7034,7 @@ public partial class WorldScene : Node2D
         if (_map.EnemySpawns.Length == 0 || _mapRoster is null)
         {
             GD.Print($"[enemycheck] {_map.Id} 没有刷怪点，换一张有怪的地图（例如 training-dungeon-two）");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -7123,7 +7131,7 @@ public partial class WorldScene : Node2D
         if (victim?.SpawnKey is not { } key)
         {
             GD.Print("[enemycheck] 场上没有带生成点 id 的敌人，无法验证击败");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -7155,7 +7163,7 @@ public partial class WorldScene : Node2D
         var rebuilt = _enemies.All(enemy => enemy.SpawnKey != key);
         GD.Print($"[enemycheck] 同图重建后仍在场={!rebuilt}，上场 {_enemies.Count}");
 
-        GetTree().Quit(ok && gone && rebuilt ? 0 : 1);
+        QuitGame(ok && gone && rebuilt ? 0 : 1);
     }
 
     private async void BeginBagPageCheck()
@@ -7167,7 +7175,7 @@ public partial class WorldScene : Node2D
         if (sample.Key is null)
         {
             GD.Print("[bagpagecheck] 内容里找不到不可堆叠的物品，验不了翻页");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -7176,7 +7184,7 @@ public partial class WorldScene : Node2D
         if (_bagPanel is null)
         {
             GD.Print("[bagpagecheck] 背包面板没建出来");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -7262,12 +7270,12 @@ public partial class WorldScene : Node2D
         if (problems.Count == 0)
         {
             GD.Print("[bagpagecheck] 通过：翻页只换显示区间，格号与背包状态不变");
-            GetTree().Quit(0);
+            QuitGame(0);
             return;
         }
 
         GD.Print($"[bagpagecheck] 未通过：{string.Join("；", problems)}");
-        GetTree().Quit(1);
+        QuitGame(1);
     }
 
     /// <summary>
@@ -7282,7 +7290,7 @@ public partial class WorldScene : Node2D
         if (definitionId is null)
         {
             GD.Print("[skillmembercheck] 内容里没有剧情伙伴定义");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -7293,7 +7301,7 @@ public partial class WorldScene : Node2D
         catch (Exception error)
         {
             GD.Print($"[skillmembercheck] 伙伴入队失败：{error.Message}");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -7301,7 +7309,7 @@ public partial class WorldScene : Node2D
         if (_skillPanel is not { IsOpen: true })
         {
             GD.Print("[skillmembercheck] 技能页没打开");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
         var panel = _skillPanel;
@@ -7368,12 +7376,12 @@ public partial class WorldScene : Node2D
         if (problems.Count == 0)
         {
             GD.Print("[skillmembercheck] 通过：点队员头像换人，分类停在原处");
-            GetTree().Quit(0);
+            QuitGame(0);
             return;
         }
 
         GD.Print($"[skillmembercheck] 未通过：{string.Join("；", problems)}");
-        GetTree().Quit(1);
+        QuitGame(1);
     }
 
     private async void BeginStoryCheck()
@@ -7494,7 +7502,7 @@ public partial class WorldScene : Node2D
         GD.Print($"[storycheck] 旁白黑场：进图淡出之后仍为 {black:F2}（应为 1.00）");
 
         GD.Print($"[storycheck] 通过：{ok}");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private async void BeginEncounterCheck()
@@ -7504,7 +7512,7 @@ public partial class WorldScene : Node2D
         if (_mapRoster is null)
         {
             GD.Print($"[encountercheck] 这张图没有名册，无法验证");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -7514,7 +7522,7 @@ public partial class WorldScene : Node2D
         if (enemyId.Length == 0)
         {
             GD.Print("[encountercheck] 找不到可用的敌人定义");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -7570,7 +7578,7 @@ public partial class WorldScene : Node2D
         ok &= left == 0 && !stillSpawned;
 
         GD.Print($"[encountercheck] 通过：{ok}");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     /// <summary>
@@ -7585,7 +7593,7 @@ public partial class WorldScene : Node2D
         if (_mapRoster is null)
         {
             GD.Print("[encounterrecover] 这张图没有名册，无法验证");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -7595,7 +7603,7 @@ public partial class WorldScene : Node2D
         if (enemyId.Length == 0)
         {
             GD.Print("[encounterrecover] 找不到可用的敌人定义");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -7642,7 +7650,7 @@ public partial class WorldScene : Node2D
 
         var ok = spawned == 3 && beforeStatus == "active" && status == "won" && listed == 0 && left == 0;
         GD.Print($"[encounterrecover] 通过：{ok}");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private void RunFlightEffectCheck()
@@ -7678,7 +7686,7 @@ public partial class WorldScene : Node2D
         var ok = problems.Count == 0;
         GD.Print($"[flighteffectcheck] 通过：{ok}" +
                  (ok ? "（六个职业都有特效）" : $"（{string.Join("，", problems)}）"));
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private void RunBasicVariantCheck()
@@ -7880,7 +7888,7 @@ public partial class WorldScene : Node2D
                  $"跳过 {skipped.Count} 组（内容里没有这种武器：{string.Join("/", skipped)}）");
         GD.Print($"[basicvariantcheck] 通过：{ok}" +
                  (ok ? "（每组武器都有动作与特效）" : $"（{string.Join("，", problems)}）"));
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private string CurrentStanceKey()
@@ -7912,7 +7920,7 @@ public partial class WorldScene : Node2D
         if (npc is null)
         {
             GD.Print("[actorremovecheck] 这张图没有地图人物，换一张有人的图跑");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -7944,7 +7952,7 @@ public partial class WorldScene : Node2D
         ok &= !leaked;
 
         GD.Print($"[actorremovecheck] 通过：{ok}");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private async void BeginEncounterPlay(string scriptId)
@@ -7975,7 +7983,7 @@ public partial class WorldScene : Node2D
         if (id is null)
         {
             GD.Print($"[encounterplay] {scriptId} 没停在遭遇战（剧情播放中={_storyPlaying}）");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -8050,7 +8058,7 @@ public partial class WorldScene : Node2D
         ok &= worldVisible && !_stage.Active && CanControl();
 
         GD.Print($"[encounterplay] 通过：{ok}");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private async void BeginChestCheck()    {
@@ -8066,7 +8074,7 @@ public partial class WorldScene : Node2D
         if (chest is null)
         {
             GD.Print($"[chestcheck] {_map.Id} 连续 20 次进图都没掷出宝箱");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -8089,7 +8097,7 @@ public partial class WorldScene : Node2D
         if (_nearNpc is null)
         {
             GD.Print("[chestcheck] 没选中宝箱");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -8110,7 +8118,7 @@ public partial class WorldScene : Node2D
         GD.Print($"[chestcheck] 重进图：访问序号 {visitBefore}→{_session.Chests.Visit}，" +
                  $"原箱子{(stillOpenable ? "又可开了（错）" : "不再出现")}");
 
-        GetTree().Quit(opened && landed > 0 && !stillOpenable ? 0 : 1);
+        QuitGame(opened && landed > 0 && !stillOpenable ? 0 : 1);
     }
 
     public override void _PhysicsProcess(double delta)
@@ -8364,7 +8372,7 @@ public partial class WorldScene : Node2D
             {
                 GD.Print($"[exitcheck] 切图成功：{_map.Id}，落点 ({_position.X:F0}, {_position.Y:F0})");
                 _exitCheck = false;
-                GetTree().Quit();
+                QuitGame();
                 return;
             }
 
@@ -8372,7 +8380,7 @@ public partial class WorldScene : Node2D
             {
                 GD.Print($"[exitcheck] 超时：停在 ({_position.X:F0}, {_position.Y:F0})，走位状态 {_route?.State.ToString() ?? "无"}");
                 _exitCheck = false;
-                GetTree().Quit(1);
+                QuitGame(1);
                 return;
             }
 
@@ -8918,18 +8926,16 @@ public partial class WorldScene : Node2D
         if (what == (int)NotificationWMCloseRequest || what == (int)NotificationApplicationPaused)
             _autoSaver?.FlushForBackground((long)Time.GetTicksMsec());
 
-        // 应用被挂起（切到后台、被系统暂停）时新起的音效与循环轨都不该出声。
-        // 对应 <c>app.suspended</c>（document.hidden 或竖屏），由 的
-        
-        if (what == (int)NotificationApplicationPaused) _audioSuspended = true;
-        else if (what == (int)NotificationApplicationResumed) _audioSuspended = false;
+        if (what is (int)NotificationApplicationPaused or (int)NotificationApplicationResumed)
+        {
+            _audioSuspended = what == (int)NotificationApplicationPaused;
+            _audio?.SetSuspended(_audioSuspended);
+        }
 
         // 安卓返回键：工程里已经把 quit_on_go_back 关掉（否则引擎会直接结束进程），
         // 所以这条通知现在真的会到这里来，交给和 Esc／右上角那个叉同一套次序。
         if (what == (int)NotificationWMGoBackRequest && !_loadingWorld) HandleBackRequest();
     }
-
-    private bool IsAudioSuspended() => _audioSuspended;
 
     private bool _audioSuspended;
 
@@ -9725,7 +9731,7 @@ public partial class WorldScene : Node2D
         }
 
         _dialogue.Close();
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private async void BeginQuickCheck()
@@ -9736,7 +9742,7 @@ public partial class WorldScene : Node2D
         if (_saveButton is null || _settingsButton is null || _mapButton is null || _hudLayer is null)
         {
             GD.Print("[quickcheck] 左侧按钮没建出来");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -9780,12 +9786,12 @@ public partial class WorldScene : Node2D
         if (problems.Count > 0)
         {
             foreach (var problem in problems) GD.Print($"[quickcheck] 问题：{problem}");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
         GD.Print("[quickcheck] 通过：贴着左缘、上下三枚不叠、都点得到");
-        GetTree().Quit(0);
+        QuitGame(0);
     }
 
 
@@ -9807,7 +9813,7 @@ public partial class WorldScene : Node2D
             _menuBackdrop is null || _menuClose is null || _grid is null)
         {
             GD.Print("[warpcheck] 世界地图面板或左侧按钮没建出来");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -9826,7 +9832,7 @@ public partial class WorldScene : Node2D
         if (first is null || second is null)
         {
             GD.Print("[warpcheck] 地点目录缺项");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -9983,7 +9989,7 @@ public partial class WorldScene : Node2D
         GD.Print(problems.Count == 0
             ? "[warpcheck] 通过：未去过的不显示、点一次直达上次站位、当前地点禁用"
             : "[warpcheck] 失败");
-        GetTree().Quit(problems.Count == 0 ? 0 : 1);
+        QuitGame(problems.Count == 0 ? 0 : 1);
     }
 
     private async void BeginCloseCheck()
@@ -10019,7 +10025,7 @@ public partial class WorldScene : Node2D
         var ok = shown && bagOpen && hidden && bagClosed && systemShown && sameSpot &&
                  systemClosed && closeHidden;
         GD.Print($"[closecheck] 通过={ok}");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private async void BeginUnpackCheck()
@@ -10111,12 +10117,12 @@ public partial class WorldScene : Node2D
         if (problems.Count > 0)
         {
             foreach (var problem in problems) GD.Print($"[unpackcheck] 问题：{problem}");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
         GD.Print("[unpackcheck] 通过：只解了用到的那一小部分");
-        GetTree().Quit(0);
+        QuitGame(0);
     }
 
     private async void BeginEffectShot(string name)
@@ -10129,7 +10135,7 @@ public partial class WorldScene : Node2D
             directions.Clips.Count == 0)
         {
             GD.Print($"[effectshot] 内容里没有特效 {name}（或它没有片段）");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -10142,7 +10148,7 @@ public partial class WorldScene : Node2D
         if (effect is null)
         {
             GD.Print($"[effectshot] 特效 {name} 建不出来");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -10186,7 +10192,7 @@ public partial class WorldScene : Node2D
 
         GD.Print("[texcheck] 注：换装／闪避的合成条带不走这个缓存，未计入");
 
-        if (frames <= 0) GetTree().Quit(0);
+        if (frames <= 0) QuitGame(0);
     }
 
     private async void BeginBackCheck()
@@ -10227,12 +10233,12 @@ public partial class WorldScene : Node2D
         if (problems.Count > 0)
         {
             foreach (var problem in problems) GD.Print($"[backcheck] 问题：{problem}");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
         GD.Print("[backcheck] 通过：工程设定对、逐层退、退到底开系统页");
-        GetTree().Quit(0);
+        QuitGame(0);
     }
 
     private bool MenuOpen() =>
@@ -10577,7 +10583,7 @@ public partial class WorldScene : Node2D
         if (_shopPanel is not { IsOpen: true })
         {
             GD.Print("[shopbulkcheck] 商店面板没打开");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -10615,7 +10621,7 @@ public partial class WorldScene : Node2D
 
         GD.Print($"[shopbulkcheck] 品质切换与出售后切档：{(problems.Count == 0 ? "通过" : "失败")}");
         foreach (var problem in problems) GD.Print($"[shopbulkcheck] 问题：{problem}");
-        GetTree().Quit(problems.Count == 0 ? 0 : 1);
+        QuitGame(problems.Count == 0 ? 0 : 1);
     }
 
     /// <summary>
@@ -15607,7 +15613,7 @@ public partial class WorldScene : Node2D
         _controlSettings = new ControlSettings(ReadUserText, WriteUserText);
 
         _audio = new GameAudio(this, _loader.Audio, new AudioSettings(ReadUserText, WriteUserText),
-            () => IsAudioSuspended());
+            _audioSuspended);
         _audio.PrepareUi();
         PanelGfx.UiSound = _audio.Ui;
 
@@ -16093,7 +16099,7 @@ public partial class WorldScene : Node2D
             if (_skipCheck)
             {
                 GD.Print("[skipcheck] 剧本停在遭遇战，自检未跑完");
-                GetTree().Quit(1);
+                QuitGame(1);
             }
 
             return;
@@ -16131,13 +16137,13 @@ public partial class WorldScene : Node2D
         // 自动模式在剧本播完后退出；但挂着的切图检查（--exitcheck）要继续走，
         // 否则永远到不了下一个触发点，自动链路验证就断在半路。
         // --hold：演完留在世界里，配合 --shot 截「剧情之后」的画面（任务指引等）。
-        if (_autoStory && !_placementCheck && !_exitCheck && !_hold) GetTree().Quit();
+        if (_autoStory && !_placementCheck && !_exitCheck && !_hold) QuitGame();
 
         if (_skipCheck)
         {
             GD.Print($"[skipcheck] 剧本收尾：按下过跳过={_skipCheckFired}，跳过状态={_story.Skipping}，" +
                      $"舞台={(_stage.Active ? "仍开着" : "已释放")}");
-            GetTree().Quit(_skipCheckFired ? 0 : 1);
+            QuitGame(_skipCheckFired ? 0 : 1);
         }
         if (_placementCheck) CompletePlacementCheck();
         if (_nodeCheck) CompleteNodeCheck(scriptId);
@@ -16165,7 +16171,7 @@ public partial class WorldScene : Node2D
                  $"落点 {(peek is null ? "无" : $"{peek.Location.Map} ({peek.Location.X:F0},{peek.Location.Y:F0})")}；" +
                  $"运行表序号 {runsBefore.Sequence} → 往返后 {runsAfter.Sequence}（已完成 {runsAfter.CompletedEvents.Count} 条）→ " +
                  $"{(ok ? "通过" : "失败")}");
-        GetTree().Quit(ok ? 0 : 1);
+        QuitGame(ok ? 0 : 1);
     }
 
     private void FinishStory(string? scriptId)
@@ -16194,7 +16200,7 @@ public partial class WorldScene : Node2D
         GD.Print(placed.Count > 0
             ? $"[placementcheck] 卓拉德在营地 ({placed[0].Node.Position.X:F0}, {placed[0].Node.Position.Y:F0})，通过"
             : "[placementcheck] 卓拉德没出现，失败");
-        GetTree().Quit(placed.Count > 0 ? 0 : 1);
+        QuitGame(placed.Count > 0 ? 0 : 1);
     }
 
     private void BeginPlacementCheck()
@@ -16207,7 +16213,7 @@ public partial class WorldScene : Node2D
         if (person is null)
         {
             GD.Print("[placementcheck] 内容里找不到可摆的人物");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -16292,14 +16298,14 @@ public partial class WorldScene : Node2D
         if (problems.Count > 0)
         {
             foreach (var problem in problems) GD.Print($"[placementcheck] 问题：{problem}");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
         GD.Print("[placementcheck] 通过：主角让位、非法落点修正、舞台后摆者让开");
 
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--shot") >= 0) return;
-        GetTree().Quit(0);
+        QuitGame(0);
     }
 
     private static bool Overlaps(Vec2 a, Vec2 b, CollisionBox box) => OverlapsBoxes(a, box, b, box);
@@ -16314,7 +16320,7 @@ public partial class WorldScene : Node2D
         if (skin.Size <= 0f || skin.Step <= 0f || skin.Catalog.Count == 0)
         {
             GD.Print("[buffcheck] 皮肤里没有可用的 buffIcons 段");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -16325,7 +16331,7 @@ public partial class WorldScene : Node2D
         if (buffs.Count < 2 || stateId is null)
         {
             GD.Print($"[buffcheck] 内容里凑不出两个带图的增益（{buffs.Count}）");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -16408,7 +16414,7 @@ public partial class WorldScene : Node2D
         if (problems.Count > 0)
         {
             foreach (var problem in problems) GD.Print($"[buffcheck] 问题：{problem}");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
@@ -16421,7 +16427,7 @@ public partial class WorldScene : Node2D
             return;
         }
 
-        GetTree().Quit(0);
+        QuitGame(0);
     }
 
     private async void BeginCinematicCheck()
@@ -16472,12 +16478,12 @@ public partial class WorldScene : Node2D
         if (problems.Count > 0)
         {
             foreach (var problem in problems) GD.Print($"[cinematiccheck] 问题：{problem}");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
         GD.Print("[cinematiccheck] 通过：镜头按距离匀速滚、cut 直落、跨图压黑幕且收尾可撤");
-        GetTree().Quit(0);
+        QuitGame(0);
     }
 
     private async void BeginPortraitCheck()
@@ -16532,13 +16538,13 @@ public partial class WorldScene : Node2D
         if (problems.Count > 0)
         {
             foreach (var problem in problems) GD.Print($"[portraitcheck] 问题：{problem}");
-            GetTree().Quit(1);
+            QuitGame(1);
             return;
         }
 
         GD.Print("[portraitcheck] 通过：取图三种情况正确，主人左侧／他人右侧、底边 606、高 516，缺图收起");
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--shot") >= 0) return;
-        GetTree().Quit(0);
+        QuitGame(0);
     }
 
     private string? DialoguePortraitPath(JsonElement item, string actor)
@@ -17067,7 +17073,7 @@ public partial class WorldScene : Node2D
         if (DisplayServer.GetName() == "headless")
         {
             GD.Print("[shot] 无头模式下拿不到视口画面，跳过截图");
-            GetTree().Quit();
+            QuitGame();
             return;
         }
 
@@ -17088,7 +17094,7 @@ public partial class WorldScene : Node2D
         }
         else image.SavePng(path);
         GD.Print($"[shot] {path} fps={Engine.GetFramesPerSecond()}");
-        GetTree().Quit();
+        QuitGame();
     }
 }
 

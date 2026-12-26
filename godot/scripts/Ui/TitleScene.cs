@@ -58,10 +58,10 @@ public partial class TitleScene : Control
         _panels = loader.MenuPanels;
 
         _audioSettings = new AudioSettings(UserStorage.Read, UserStorage.Write);
-        _audio = new GameAudio(this, loader.Audio, _audioSettings, () => false);
+        _audio = new GameAudio(this, loader.Audio, _audioSettings);
         _audio.PrepareUi();
         _audio.EnterMenu();
-        PanelGfx.UiSound = name => _audio?.Ui(name);
+        PanelGfx.UiSound = _audio.Ui;
 
         // 背景：原版是「两层图集 + 六层振荡烟雾」的叠层（见 SO_REVERSE.md §19），
         // 不是一张静态图。TitleBackdrop 负责魔法阵与烟雾，固定元素（logo、副标题）
@@ -109,10 +109,24 @@ public partial class TitleScene : Control
         else if (SaveSlotRef.TryParse(play, out var slot)) StartRequested?.Invoke(slot, null);
     }
 
+    internal void StopAudio(List<ulong>? pendingStreams = null)
+    {
+        if (_audio is not { } audio) return;
+        // 新场景可能已经接管按键音，旧场景只能解除自己的回调。
+        if (PanelGfx.UiSound == audio.Ui) PanelGfx.UiSound = null;
+        audio.Shutdown(pendingStreams);
+        _audio = null;
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what is (int)NotificationApplicationPaused or (int)NotificationApplicationResumed)
+            _audio?.SetSuspended(what == (int)NotificationApplicationPaused);
+    }
+
     public override void _ExitTree()
     {
-        _audio?.Shutdown();
-        _audio = null;
+        StopAudio();
         _lease?.Dispose();
     }
 

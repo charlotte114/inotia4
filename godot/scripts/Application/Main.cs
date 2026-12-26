@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Inotia4.Domain;
@@ -19,6 +20,7 @@ public partial class Main : Node
 
     public override void _Ready()
     {
+        GetTree().AutoAcceptQuit = false;
         ApplyRefreshRate();
 
         var args = OS.GetCmdlineUserArgs();
@@ -42,8 +44,8 @@ public partial class Main : Node
                 AutoPlay = titlePlay,
             };
             title.StartRequested = OnTitleStart;
-            AddChild(title);
             _title = title;
+            AddChild(title);
 
             var shotIndex = Array.IndexOf(args, "--shot");
             if (shotIndex >= 0)
@@ -88,6 +90,76 @@ public partial class Main : Node
         ShowTitle();
     }
 
+    private bool _quitting;
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationWMCloseRequest) QuitGame();
+    }
+
+    internal async void QuitGame(int exitCode = 0)
+    {
+        if (_quitting) return;
+        _quitting = true;
+        var pending = new List<ulong>();
+        _world?.StopAudio(pending);
+        _title?.StopAudio(pending);
+        ProcessMode = ProcessModeEnum.Disabled;
+
+        // 停播后混音线程可能仍持有上一段声音。只记录实例编号，等引擎释放，
+        // 后台音频驱动如果已暂停，最多等一秒，避免卡在退出画面。
+        var tree = GetTree();
+        var deadline = Time.GetTicksMsec() + 1000;
+        while (pending.Exists(GodotObject.IsInstanceIdValid) && Time.GetTicksMsec() < deadline)
+            await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+        tree.Quit(exitCode);
+    }
+
+    private int _audioCheckVisits;
+
+    internal async void CheckAudio()
+    {
+        var tree = GetTree();
+        await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+        if (_world is not { } world || PanelGfx.UiSound?.Target is not GameAudio audio)
+        {
+            GD.PrintErr("[audiocheck] 世界场景没有接管界面音效");
+            QuitGame(1);
+            return;
+        }
+        var tracks = world.GetChildren().OfType<AudioStreamPlayer>()
+            .Where(p => p.Name == "Music" || p.Name == "Ambience").ToArray();
+        var playing = tracks.Where(track => track.Playing).ToArray();
+        var clicks = audio.UiCount;
+        PanelGfx.Select();
+        world.Notification((int)NotificationApplicationPaused);
+        var paused = playing.All(track => track.StreamPaused);
+        world.Notification((int)NotificationApplicationResumed);
+        if (tracks.Length != 2 || !paused || playing.Any(track => track.StreamPaused) || audio.UiCount != clicks + 1)
+        {
+            GD.PrintErr("[audiocheck] 暂停、恢复或界面音效检查失败");
+            QuitGame(1);
+            return;
+        }
+
+        if (++_audioCheckVisits == 3)
+        {
+            GD.Print($"[audiocheck] 通过，三次进入世界，两次回标题，当前播放 {playing.Length} 条循环轨");
+            QuitGame();
+            return;
+        }
+        ShowTitle();
+        await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+        if (IsInstanceValid(world) || tracks.Any(IsInstanceValid) ||
+            PanelGfx.UiSound?.Target is not GameAudio menuAudio || menuAudio == audio)
+        {
+            GD.PrintErr("[audiocheck] 退出后仍有旧播放器，或标题音效没有接管");
+            QuitGame(1);
+            return;
+        }
+        StartWorld(null, null, null);
+    }
+
     public void ShowTitle()
     {
         if (_world is not null)
@@ -118,8 +190,6 @@ public partial class Main : Node
         }
 
         // --titleplay new 的无头链路：标题页自动按了「开始游戏」，职业选择也跟着自动开局。
-        // 注意这里不能读 _title.AutoPlay——标题页是在自己的 _Ready 里回调过来的，
-        // 那时 Main 还没把它记进字段。
         ShowClassSelect(newSlot, null, autoPlay: ArgValue(OS.GetCmdlineUserArgs(), "--titleplay") == "new");
     }
 
@@ -139,8 +209,8 @@ public partial class Main : Node
             ClassChosen = StartChosen,
             AutoPlayClass = autoPlay ? presetClass ?? string.Empty : null,
         };
-        AddChild(scene);
         _classSelect = scene;
+        AddChild(scene);
     }
 
     private void StartChosen(string classId) => StartWorld(null, _pendingSlot, classId);
@@ -319,12 +389,12 @@ public partial class Main : Node
                      $"伙伴 {report.Companions}、换装外观 {report.Outfits}、音效 {report.Sounds}；" +
                      $"剧情图 {report.StoryMaps} 张，走查节点 {report.StoryNodes}／舞台 {report.Stages}／" +
                      $"走位 {report.Walks}；耗时 {report.Elapsed.TotalMilliseconds:F0} ms");
-            GetTree().Quit(0);
+            QuitGame(0);
         }
         catch (Exception error)
         {
             GD.PrintErr($"[content] 校验失败：{error.Message}");
-            GetTree().Quit(1);
+            QuitGame(1);
         }
     }
 
@@ -341,7 +411,7 @@ public partial class Main : Node
         if (DisplayServer.GetName() == "headless")
         {
             GD.Print("[shot] 无头模式下拿不到视口画面，跳过截图");
-            GetTree().Quit();
+            QuitGame();
             return;
         }
 
@@ -349,6 +419,6 @@ public partial class Main : Node
         var path = System.IO.Path.Combine(directory, $"{_shotName}.png");
         image.SavePng(path);
         GD.Print($"[shot] {path}");
-        GetTree().Quit();
+        QuitGame();
     }
 }
