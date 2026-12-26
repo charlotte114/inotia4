@@ -15,7 +15,7 @@ public partial class WorldScene
 {
     private SaveGame? CaptureSaveGame()
     {
-        if (_map is null) return null;
+        if (_map is null || _map.NoSave) return null;
         _session.StoryCursor = _story.CaptureCursor();
         return SaveGameStore.CaptureSaveGame(_session, CaptureWorldState(), SaveSummaryOf());
     }
@@ -160,7 +160,7 @@ public partial class WorldScene
 
         public void Write(SaveGame game) => scene._saveSlots.Write(SaveSlotRef.Auto, game);
 
-        public bool Enabled() => !scene._arena;
+        public bool Enabled() => !scene._arena && scene._map is { NoSave: false };
 
         /// <summary>演出与菜单锁着时不抢写：等解锁后再写，免得存到一半的状态。</summary>
         /// <remarks>

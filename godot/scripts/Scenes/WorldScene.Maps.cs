@@ -192,6 +192,7 @@ public partial class WorldScene
             _checkpointPending = true;
         }
 
+        if (_map.NoSave) ShowHudNotice("此处无法存档，离开后可继续保存。");
         ResumeStoryFromSave();
     }
 

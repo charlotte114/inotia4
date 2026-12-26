@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using Godot;
 using Inotia4.Domain;
+using Inotia4.Domain.World;
 
 namespace Inotia4.Scenes;
 
@@ -41,7 +42,24 @@ public partial class WorldScene
                 row.EmitSignal(BaseButton.SignalName.Pressed);
             }
 
+            var start = _map;
+            var sanctuary = _loader.LoadMap("old-sanctuary-54cffd62");
+            LoadMap(sanctuary.Id, FindStandable(new CollisionGrid(sanctuary), new Vec2(128, 128)), "south");
+            Check(CaptureSaveGame() is null && _hudNotice.Visible, "禁存区未拦截手动捕获或没有进图提示");
             _currentSaveSlot = new SaveSlotRef(2);
+            QuickSave();
+            Check(!_systemPanel.IsOpen && Level(2) is null, "禁存区快捷键仍然写入");
+            var ports = new AutoSavePorts(this);
+            Check(!ports.Enabled(), "禁存区仍允许自动存档");
+            var auto = new AutoSaver(ports, debounceMs: 0);
+            auto.Request(AutoSaveReason.MapEntry, 0);
+            auto.Update(0);
+            auto.FlushForBackground(10);
+            Check((_saveSlots.Peek(SaveSlotRef.Auto) as SlotSummaryReading.Ok)?.Summary.MapId == start.Id,
+                "禁存区覆盖了上一次自动存档");
+            LoadMap(start.Id, StartPosition, "south");
+            Check(ports.Enabled(), "离开禁存区后未恢复自动保存");
+
             QuickSave();
             Check(!_systemPanel.IsOpen && Level(2) == level, "标题页绑定的手动空槽没有直接保存");
             _saveSlots.Erase(2);

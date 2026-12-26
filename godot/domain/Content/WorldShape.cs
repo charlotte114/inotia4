@@ -101,6 +101,7 @@ public static class WorldShape
         ("respawnFrames", Count)));
 
     private static readonly ShapeCheck Map = Object(Fields(
+        ("noSave", Optional(Flag)),
         ("lootLevel", Optional(Integer)),
         ("chestLevel", Optional(Integer)),
         ("chestLevelSource", Optional(OneOf("native", "neighbor", "floor", "override"))),

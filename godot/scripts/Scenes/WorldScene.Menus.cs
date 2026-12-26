@@ -477,6 +477,11 @@ public partial class WorldScene
     private void QuickSave()
     {
         if (_map is null || _storyPlaying || _defeated || _loadingWorld || MenuOpen()) return;
+        if (_map.NoSave)
+        {
+            ShowHudNotice("此处无法存档，离开后可继续保存。");
+            return;
+        }
         // 从自动档继续时没有手动槽，交给玩家选择。已绑定的手动槽也走同一套覆盖确认。
         ToggleSystem(SystemPanel.PageSave, _currentSaveSlot);
     }

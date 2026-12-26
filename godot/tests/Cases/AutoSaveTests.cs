@@ -6,6 +6,19 @@ internal static class AutoSaveTests
 {
     public static void Register(Harness run)
     {
+        run.Case("地图禁存：核对 63 个受限区域，营地可写，神殿旧址禁写", () =>
+        {
+            var root = FindContentRoot() ?? throw new DirectoryNotFoundException("public");
+            var world = JsonSerializer.Deserialize<WorldIndex>(File.ReadAllText(Path.Combine(root, "content", "world.json")))
+                        ?? throw new InvalidDataException();
+            var restricted = world.Maps.Where(entry =>
+                JsonSerializer.Deserialize<MapDefinition>(File.ReadAllText(Path.Combine(root, entry.File)))?.NoSave == true)
+                .Select(entry => entry.Id).ToHashSet();
+            run.Equal(63, restricted.Count);
+            run.False(restricted.Contains("shadow-camp"));
+            run.True(restricted.Contains("old-sanctuary-54cffd62"));
+        });
+
         run.Case("自动存档：去抖窗口内的重复触发合并成一份", () =>
         {
             var ports = new FakeAutoSavePorts();

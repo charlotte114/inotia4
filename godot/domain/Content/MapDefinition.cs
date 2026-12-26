@@ -8,6 +8,9 @@ public sealed class MapDefinition
 
     [JsonPropertyName("name")] public string Name { get; set; } = string.Empty;
 
+    /// <summary>此地图禁止把现场写入存档槽。战败用的内存检查点不受影响。</summary>
+    [JsonPropertyName("noSave")] public bool NoSave { get; set; }
+
     [JsonPropertyName("lootLevel")] public int LootLevel { get; set; }
 
     [JsonPropertyName("chestLevel")] public int? ChestLevel { get; set; }
