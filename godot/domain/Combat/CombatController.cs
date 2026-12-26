@@ -213,6 +213,7 @@ public sealed class CombatController
     private readonly string _casterId;
 
     private ResolvedBasicAttack? _basic;
+    private int _nextAttackStep;
     private CombatState _state = CombatState.Idle;
     private Active? _active;
     private string? _selectedId;
@@ -313,6 +314,7 @@ public sealed class CombatController
 
     public void ClearSelection()
     {
+        _nextAttackStep = 0;
         if (_selectedId is null) return;
         _selectedId = null;
         Publish();
@@ -513,6 +515,14 @@ public sealed class CombatController
             ? _port.SelectBasicAttack(_basic)
             : _basic is null ? null : BasicAttackSelection.Of(_basic);
         var basicAttack = selection?.Attack;
+        // CHAR_SetAction 0x9ce78：双持与狂气判定优先。仅连续普通攻击轮换动作，
+        // 每一段仍按这一击的目标位置决定朝向。
+        if (skill is null && _basic is { FollowUps.Count: > 0 } normal && ReferenceEquals(basicAttack, normal))
+        {
+            if (_nextAttackStep > 0) basicAttack = normal.FollowUps[_nextAttackStep - 1];
+            _nextAttackStep = (_nextAttackStep + 1) % (normal.FollowUps.Count + 1);
+        }
+        else _nextAttackStep = 0;
         _active.BasicAttack = basicAttack;
         _active.BasicAttackWait = selection?.WaitFrames;
 
@@ -773,6 +783,7 @@ public sealed class CombatController
 
     public void Cancel(bool clearEffects = false, bool clearTarget = true)
     {
+        _nextAttackStep = 0;
         if (_state == CombatState.Idle && (!clearTarget || _selectedId is null) && !clearEffects) return;
 
         _generation += 1;

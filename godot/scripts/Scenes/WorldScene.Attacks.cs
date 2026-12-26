@@ -67,7 +67,8 @@ public partial class WorldScene
                     ["east"] = "attack-east",
                     ["west"] = "attack-west",
                 },
-            });
+            }, followUps: recipe.AttackFollowUps.Select(step =>
+                ResolveWardrobeAttack(step, "follow-up", actor)).ToArray());
     }
 
     private CostumeRecipe? CostumeRecipeFor(string id, string? classId = null)

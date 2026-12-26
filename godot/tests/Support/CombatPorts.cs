@@ -158,6 +158,8 @@ sealed class TestEnemyPort : IEnemyPort
 
 sealed class TestCombatPort : ICombatPort
 {
+    public ResolvedBasicAttack? PlayedAttack { get; private set; }
+
     public NavigationWorld? Navigation { get; init; }
 
     public bool? CanPlaceBody(Vec2 position, string? clearanceActorId = null) =>
@@ -218,6 +220,7 @@ sealed class TestCombatPort : ICombatPort
     public Action Play(CombatAction action, Action<int> frame, Action complete)
     {
         PlayedFacing = action.Facing;
+        PlayedAttack = action.BasicAttack;
         PendingFrame = frame;
         PendingComplete = complete;
         // 取消回调只中断表现，不能反过来调完成回调（取消是纯中断）。

@@ -59,6 +59,7 @@ public static class WardrobeShape
         ("stances", Record(Record(Text))),
         ("skills", Record(Record(Text))),
         ("attacks", Record(BattleShape.BasicAttackShape)),
+        ("attackFollowUps", Optional(Record(ArrayOf(BattleShape.BoundBasicAttackShape)))),
         ("dualWieldAttacks", Optional(Record(BattleShape.BoundBasicAttackShape))),
         ("frenzyAttacks", Optional(Record(BattleShape.BoundBasicAttackShape))),
         ("frenzyWaitFrames", Optional(Record(Count))),
@@ -144,6 +145,19 @@ public static class WardrobeShape
     private static void CheckBoundAttacks(JsonObject wardrobe, JsonObject? poses)
     {
         var stances = wardrobe["stances"] as JsonObject;
+        if (wardrobe["attackFollowUps"] is JsonObject combos)
+            foreach (var (id, value) in combos)
+            {
+                var path = $"wardrobe.attackFollowUps.{id}";
+                Require(value is JsonArray { Count: 2 }, path, "连续普攻应含第二、第三击");
+                if (value is not JsonArray steps) continue;
+                foreach (var step in steps)
+                foreach (var facing in Facings)
+                {
+                    var name = Str(step?["clips"]?[facing]);
+                    Require(name is not null && stances?[id]?[name] is not null, path, $"连击缺少 {facing} 人物动作");
+                }
+            }
 
         if (wardrobe["dualWieldAttacks"] is JsonObject dualWield && stances is not null)
             foreach (var (id, node) in dualWield)

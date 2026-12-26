@@ -556,6 +556,8 @@ public static class ContentValidation
     private static IEnumerable<BasicAttackDefinition> WardrobeAttacks(WardrobeCatalog wardrobe)
     {
         foreach (var attack in wardrobe.Attacks.Values) yield return attack;
+        foreach (var steps in wardrobe.AttackFollowUps.Values)
+            foreach (var attack in steps) yield return attack;
         foreach (var attack in wardrobe.DualWieldAttacks?.Values ?? Enumerable.Empty<WardrobeAttack>()) yield return attack;
         foreach (var attack in wardrobe.FrenzyAttacks?.Values ?? Enumerable.Empty<WardrobeAttack>()) yield return attack;
     }

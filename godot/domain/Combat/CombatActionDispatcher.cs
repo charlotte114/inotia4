@@ -123,10 +123,9 @@ public sealed class CombatActionDispatcher(ICombatActionPort port)
             void Swing()
             {
                 if (!events.Swing) return;
-                var variant = facing;
-                var position = target?.Position ?? caster.Position;
+                // CHAR_Process 0xa2d38：刀光取出手者的脚点和朝向。
                 foreach (var name in definition.Swings)
-                    port.Effect(name, variant, position, definition.SwingPlacement ?? "world", caster.Id);
+                    port.Effect(name, facing, caster.Position, definition.SwingPlacement ?? "world", caster.Id);
             }
 
             if (!definition.SwingAfterStrike) Swing();

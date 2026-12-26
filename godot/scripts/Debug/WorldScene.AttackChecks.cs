@@ -183,9 +183,7 @@ public partial class WorldScene
     /// <summary>
     /// <c>--attackanimcheck</c>：连续普攻（站定连打）时人物到底在播什么。
     ///
-    /// 每一下普攻都会从第 0 帧重播同一套片段——内容里每组武器只有一套攻击动作，
-    /// 所以连打的画面是「同一段动作重复」。这一项把每一击实际播到的动画名与帧序列打出来，
-    /// 顺便守住三件事：动作名是这套普攻的片段、帧号逐帧推进、每一击都从 0 重新开始。
+    /// 验证每一击的人物片段按该武器的连击顺序循环，同一击内帧号逐帧推进。
     /// </summary>
     private async void BeginAttackAnimCheck()
     {
@@ -227,7 +225,8 @@ public partial class WorldScene
 
             var anim = _player.Visual.Animation ?? string.Empty;
             var index = _player.Visual.Frame;
-            if (current is null || (index == 0 && lastFrame > 0))
+            if (current is null || (anim.StartsWith("attack-", StringComparison.Ordinal) &&
+                                   (index < lastFrame || current[^1].Anim != anim)))
             {
                 current = [];
                 hits.Add(current);
@@ -242,17 +241,16 @@ public partial class WorldScene
         // 采样点在手上一帧派发之后，所以每击看到的第一个动作帧可能是 1（第 0 帧在两次采样之间）。
         var lines = new List<string>();
         var problems = new List<string>();
-        var expected = _playerAttack?.Clips.GetValueOrDefault(_player.Facing);
+        var cycle = AttackCycle();
         var idle = "idle-" + _player.Facing;
-        var repeats = new List<string>();
         foreach (var (index, samples) in hits.Select((value, index) => (index, value)))
         {
             if (samples.Count < 3) continue; // 连打收尾那一小段不是完整一击
+            var expected = cycle[index % cycle.Length].Clips.GetValueOrDefault(_player.Facing);
             var names = samples.Select(sample => sample.Anim).Distinct().ToArray();
             var attackFrames = samples.Where(sample => sample.Anim == expected).Select(sample => sample.Frame)
                 .ToArray();
             lines.Add($"第 {index + 1} 击：{string.Join("/", names)}，帧 {string.Join(",", attackFrames)}");
-            repeats.Add(string.Join(",", attackFrames));
 
             if (expected is not null && names.Any(name => name != expected && name != idle))
                 problems.Add($"第 {index + 1} 击播了 {string.Join("/", names)}，应为 {expected}（尾帧可为 {idle}）");
@@ -277,15 +275,16 @@ public partial class WorldScene
             ? clip.Frames : 0;
         GD.Print($"[attackanimcheck] 人物素材 {_player.Definition.Id}，{clipName} {clipFrames} 帧，" +
                  $"有效周期 {_playerAttack?.EffectiveCycleFrames ?? 0}，当前姿态 {CurrentStanceKey()}");
-        var identical = repeats.Count > 0 && repeats.All(frames => frames == repeats[0]);
-        GD.Print($"[attackanimcheck] 每击画面一致：{identical}（{repeats.Count} 击取样）");
-        var ok = lines.Count >= 2 && problems.Count == 0;
-        GD.Print($"[attackanimcheck] 连打 {swingCount} 击，完整取样 {lines.Count} 击；" +
-                 $"每击重播同一套片段（内容里每组武器只有一套攻击动作）");
+        var ok = lines.Count >= cycle.Length + 1 && problems.Count == 0;
+        GD.Print($"[attackanimcheck] 连打 {swingCount} 击，完整取样 {lines.Count} 击，人物动作每 {cycle.Length} 击循环");
         GD.Print($"[attackanimcheck] 通过：{ok}" +
                  (ok ? string.Empty : $"（{string.Join("，", problems)}）"));
         QuitGame(ok ? 0 : 1);
     }
+
+    private ResolvedBasicAttack[] AttackCycle() => _playerAttack is { } first
+        ? [first, .. first.FollowUps]
+        : throw new InvalidOperationException("角色缺少普攻动作");
 
     private async void BeginAttackCycleCheck()
     {
@@ -306,13 +305,18 @@ public partial class WorldScene
         target.Position = new Vector2(_position.X + 14f, _position.Y);
         target.RestoreHealth(target.Fighter.MaxHealth);
 
+        var cycle = AttackCycle();
+        var sequence = cycle.SelectMany(attack => attack.Definition.Swings).ToArray();
         var recorded = new List<(string Name, string Variant)>();
-        EffectSpawnedHook = (name, variant) => recorded.Add((name, variant));
+        EffectSpawnedHook = (name, variant) =>
+        {
+            if (sequence.Contains(name)) recorded.Add((name, variant));
+        };
 
         _autoAttack.Engage();
         PlayerAttack();
 
-        for (var frame = 0; frame < 480 && recorded.Count(name => _playerAttack?.Definition.Swings.Contains(name.Name) == true) < 7 && !target.Dead; frame += 1)
+        for (var frame = 0; frame < 480 && recorded.Count < 7 && !target.Dead; frame += 1)
         {
             StepPlayerMotion(Vec2.Zero, 1f / 60f);
             UpdateCombat(0.06f);
@@ -322,18 +326,15 @@ public partial class WorldScene
         target.Position = home;
         SetInvincible(PlayerCombatId, false);
 
-        var swingNames = _playerAttack?.Definition.Swings ?? [];
-        var swings = recorded.Where(entry => swingNames.Contains(entry.Name))
-            .Select(entry => entry.Variant).ToList();
-        foreach (var (index, variant) in swings.Select((value, index) => (index, value)))
-            GD.Print($"[attackcyclecheck] 第 {index + 1} 击刀光方向：{variant}");
+        foreach (var (index, swing) in recorded.Select((value, index) => (index, value)))
+            GD.Print($"[attackcyclecheck] 第 {index + 1} 击 {swing.Name} 刀光方向：{swing.Variant}");
 
         // 目标放在正右方，角色出手前会转过去，所以每一击都该是同一个方向。
         var facing = _player?.Facing ?? "?";
-        var same = swings.Count > 0 && swings.All(variant => variant == facing);
-        var ok = swings.Count >= 4 && same;
-        GD.Print($"[attackcyclecheck] {swings.Count} 击刀光方向 [{string.Join("→", swings)}]，" +
-                 $"角色朝向 {facing}：{ok}");
+        var same = recorded.All(swing => swing.Variant == facing);
+        var order = recorded.Select((swing, index) => swing.Name == sequence[index % sequence.Length]).All(pass => pass);
+        var ok = recorded.Count >= 4 && same && order;
+        GD.Print($"[attackcyclecheck] {recorded.Count} 击刀光，角色朝向 {facing}，同向={same}，顺序={order}");
         GD.Print($"[attackcyclecheck] 通过：{ok}" +
                  (ok ? string.Empty : "（连打时刀光方向应当始终等于出手朝向）"));
         QuitGame(ok ? 0 : 1);

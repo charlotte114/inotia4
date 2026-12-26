@@ -6,6 +6,66 @@ internal static class AttacksTests
 {
     public static void Register(Harness run)
     {
+        run.Case("近战普攻按三段循环人物与刀光，双手武器第三击晚一帧，取消后从首击开始", () =>
+        {
+            var root = FindContentRoot() ?? throw new DirectoryNotFoundException("连击回归需要 public/content");
+            var wardrobe = JsonSerializer.Deserialize<WardrobeCatalog>(
+                File.ReadAllText(Path.Combine(root, "content", "wardrobe.json")), SkillActionJson.Options)
+                ?? throw new InvalidDataException("换装目录缺失");
+            var battle = ReadBattle(root);
+            run.Equal(25, wardrobe.AttackFollowUps.Count);
+            run.False(wardrobe.AttackFollowUps.ContainsKey("bow:empty"));
+            foreach (var (stance, firstPose, swing, hitFrame) in new[]
+                     {
+                         ("longsword:shield", 3992, "sword-swing", 4),
+                         ("dagger:dagger", 4055, "dagger-swing", 2),
+                         ("two-handed:empty", 4073, "heavy-swing", 4),
+                     })
+            {
+                var moves = wardrobe.Stances[stance];
+                var actor = new ActorDefinition
+                {
+                    Clips = moves.ToDictionary(pair => pair.Key,
+                        pair => new ActorClip { Frames = wardrobe.Poses[pair.Value].Frames.Count }),
+                };
+                ResolvedBasicAttack Resolve(BasicAttackDefinition attack, Dictionary<string, string> clips,
+                    IReadOnlyList<ResolvedBasicAttack>? next = null) =>
+                    BasicAttackRules.Resolve(new Dictionary<string, BasicAttackDefinition> { [stance] = attack },
+                        actor, new BasicAttackBinding { ProfileId = stance, Clips = clips }, followUps: next);
+                var normal = Resolve(wardrobe.Attacks[stance],
+                    BasicAttackRules.Facings.ToDictionary(face => face, face => $"attack-{face}"),
+                    wardrobe.AttackFollowUps[stance].Select(step => Resolve(step, step.Clips)).ToArray());
+                var port = new TestCombatPort
+                {
+                    Target = new Combatant("player", "player", new Vec2(16, 0), new CollisionBox()),
+                };
+                var controller = new CombatController("caster", normal, port);
+                var firstSequence = true;
+                foreach (var step in new[] { 1, 2, 3, 1, 2, 1 })
+                {
+                    run.Equal("started", controller.RequestTarget("player"));
+                    var current = port.PlayedAttack ?? throw new InvalidOperationException("未出手");
+                    run.Equal($"pose-{firstPose + (step - 1) * 3}-south-ticks-0", moves[current.Clips["south"]]);
+                    run.Equal("east", port.PlayedFacing);
+                    var effect = step == 1 ? swing : $"{swing}-{step}";
+                    run.Equal(effect, current.Definition.Swings.Single());
+                    run.True(battle.EffectClip(effect, "east")?.MirrorX == true);
+                    run.True(battle.EffectClip(effect, "west")?.MirrorX == false);
+                    var strike = hitFrame + (stance == "two-handed:empty" && step == 3 ? 1 : 0);
+                    run.Equal(strike, current.StrikeFrame);
+                    run.Equal(strike - (hitFrame == 2 ? 0 : 1), current.SwingFrame);
+                    port.PendingFrame?.Invoke(strike - 1);
+                    run.Equal(0, port.Contacts.Count);
+                    port.PendingFrame?.Invoke(strike);
+                    run.Equal(1, port.Contacts.Count);
+                    port.Contacts.Clear();
+                    port.PendingComplete?.Invoke();
+                    if (step == 2 && !firstSequence) controller.Cancel();
+                    if (step == 3) firstSequence = false;
+                }
+            }
+        });
+
         run.Case("普攻序列：周期短于素材就截取，长于素材就压末帧", () =>
         {
             run.Equal("0,1,2", string.Join(",", BasicAttackRules.AttackSequence(5, 3)));
@@ -378,7 +438,7 @@ internal static class AttacksTests
             }
 
             var battle = ReadBattle(root);
-            run.Equal(158, battle.AttackEffects.Count, "attackEffects 条数与内容一致");
+            run.Equal(164, battle.AttackEffects.Count, "含三种近战武器第二、第三击的六套刀光");
 
             run.True(battle.AttackEffects.TryGetValue("sword-swing", out var swing), "有 sword-swing");
             run.Equal(4, swing!.Clips.Count, "四向齐全");

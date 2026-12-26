@@ -38,6 +38,8 @@ public sealed class ResolvedBasicAttack : IApproachProfile
 
     public required IReadOnlyDictionary<string, int[]> Sequence { get; init; }
 
+    public IReadOnlyList<ResolvedBasicAttack> FollowUps { get; init; } = [];
+
     public int FrameDurationMs => Definition.FrameDurationMs;
 
     public int ApproachDistanceUnits => Definition.ApproachDistanceUnits;
@@ -102,7 +104,8 @@ public static class BasicAttackRules
         IReadOnlyDictionary<string, BasicAttackDefinition> catalog,
         ActorDefinition actor,
         BasicAttackBinding? binding,
-        int? cycleFrames = null)
+        int? cycleFrames = null,
+        IReadOnlyList<ResolvedBasicAttack>? followUps = null)
     {
         if (binding is null) throw new ArgumentException($"角色没有普攻：{actor.Id}");
         if (!catalog.TryGetValue(binding.ProfileId, out var definition))
@@ -135,6 +138,7 @@ public static class BasicAttackRules
             DurationMs = effectiveCycleFrames * definition.FrameDurationMs,
             Clips = clips,
             Sequence = sequence,
+            FollowUps = followUps ?? [],
         };
     }
 

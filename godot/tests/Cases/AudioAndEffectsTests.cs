@@ -296,6 +296,7 @@ internal static class AudioAndEffectsTests
             var plain = Attack("", 2, 5);
             dispatcher.Frame(Action(plain), 2, (id, hand) => port.Contact(id, hand));
             run.True(port.Effects.Contains("slash-effect"), "挥击帧放挥击特效");
+            run.Equal(caster.Position, port.EffectPosition, "挥击从出手者脚点绘制");
             run.Equal(0, port.Contacts.Count, "挥击帧不结算接触");
 
             port.Reset();

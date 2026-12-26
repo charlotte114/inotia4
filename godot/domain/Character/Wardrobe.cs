@@ -84,6 +84,9 @@ public sealed class WardrobeCatalog
 
     [JsonPropertyName("attacks")] public Dictionary<string, BasicAttackDefinition> Attacks { get; init; } = [];
 
+    /// <summary>同套装备连续普攻时，首击后的第二、第三击。未配置时只用首击。</summary>
+    [JsonPropertyName("attackFollowUps")] public Dictionary<string, WardrobeAttack[]> AttackFollowUps { get; init; } = [];
+
     [JsonPropertyName("frenzyWaitFrames")] public Dictionary<string, int>? FrenzyWaitFrames { get; init; }
 
     [JsonPropertyName("frenzyAttacks")] public Dictionary<string, WardrobeAttack>? FrenzyAttacks { get; init; }
@@ -118,7 +121,7 @@ public sealed class WardrobeTexture
 
 /// <summary>
 /// 带四向片段的普攻规则：在普攻定义之外再给一组「动作名 → 片段」。
-/// 普通普攻的片段名是写死的四向，所以只有双持与狂气这两套规则需要额外指定。
+/// 首击使用四向 attack 片段，后续连击、双持与狂气通过这里指定各自动作。
 /// </summary>
 public sealed class WardrobeAttack : BasicAttackDefinition
 {
@@ -138,6 +141,8 @@ public sealed class CostumeRecipe
     public required Dictionary<string, SkillAction?> Actions { get; init; }
 
     public BasicAttackDefinition? Attack { get; init; }
+
+    public IReadOnlyList<WardrobeAttack> AttackFollowUps { get; init; } = [];
 
     public WardrobeAttack? DualWieldAttack { get; init; }
 
@@ -217,6 +222,7 @@ public static class WardrobeRules
             Poses = poses,
             Actions = skillStance?.Actions ?? [],
             Attack = catalog.Attacks.GetValueOrDefault(stanceKey),
+            AttackFollowUps = catalog.AttackFollowUps.GetValueOrDefault(stanceKey) ?? [],
             DualWieldAttack = catalog.DualWieldAttacks?.GetValueOrDefault(stanceKey),
             FrenzyAttack = catalog.FrenzyAttacks?.GetValueOrDefault(stanceKey),
             // 注意不能写成 GetValueOrDefault：缺键时它给 0，会被当成「有等待帧数」。

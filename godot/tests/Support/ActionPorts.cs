@@ -72,8 +72,11 @@ sealed class RecordingActionPort : ICombatActionPort
 
     public void Pose(CombatAction action, int index) => Poses.Add(index);
 
+    public Vec2? EffectPosition { get; private set; }
+
     public void Effect(string name, string variant, Vec2 position, string? placement = null, string? recipientId = null)
     {
+        EffectPosition = position;
         Effects.Add(name);
         Log.Add($"effect:{name}");
     }
