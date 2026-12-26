@@ -82,8 +82,10 @@ internal static class PanelGfx
         button.Disabled = disabled;
         button.FocusMode = Control.FocusModeEnum.None;
         button.MouseDefaultCursorShape = Control.CursorShape.PointingHand;
+        // 状态都使用相同的空样式。控件已持有原生资源，临时包装不留到退出时再回收。
+        using var empty = EmptyStyle();
         foreach (var state in new[] { "normal", "hover", "pressed", "disabled", "focus" })
-            button.AddThemeStyleboxOverride(state, EmptyStyle());
+            button.AddThemeStyleboxOverride(state, empty);
         button.Pressed += () =>
         {
             Select();
@@ -227,7 +229,7 @@ internal static class PanelGfx
 
         // 按下层走叠加混合（源 alpha、目标加一）。Godot 的材质不会
         // 从父节点继承，所以必须把材质直接放到画皮节点上，挂在空壳上不生效。
-        var addBlend = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
+        using var addBlend = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
         var pressed = new Control
         {
             MouseFilter = Control.MouseFilterEnum.Ignore,
@@ -385,11 +387,12 @@ internal static class PanelGfx
         var button = Hit(x, y, width, height, action, parent);
         NativeFace(texture, asset(key), button, width, height);
 
+        using var addBlend = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
         var pressed = new Control
         {
             MouseFilter = Control.MouseFilterEnum.Ignore,
             Visible = false,
-            Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
+            Material = addBlend,
         };
         button.AddChild(pressed);
         NativeFace(texture, asset($"{key}-pressed"), pressed, width, height);
