@@ -596,6 +596,40 @@ internal static class WorldEnemiesTests
             run.Equal("lost", world.Encounter("s:prep:battle")!.Status);
         });
 
+        run.Case("首领转阶段只撤下本场指定的敌人，剩余敌人仍须正常清场", () =>
+        {
+            var session = new Session();
+            session.EnterMap("test-map", new Vec2(0, 0), "south");
+            session.StoryWorld.Apply(new EncounterCommand(new StoryEncounter
+            {
+                Id = "s:prep:battle",
+                DefinitionId = "battle",
+                Map = "test-map",
+                Status = "active",
+                Spawns =
+                [
+                    new StoryEncounterSpawn { Id = "enemy-0", EnemyId = "enemy-bat-1", X = 10, Y = 10 },
+                    new StoryEncounterSpawn { Id = "enemy-1", EnemyId = "enemy-bat-1", X = 20, Y = 20 },
+                ],
+            }));
+
+            var roster = new WorldEnemyRoster(session, "test-map", [], [], heroLevel: 1, breakableSpawn: null,
+                story: new StoryWorldEnemyWorld(session.StoryWorld));
+
+            const string key = "s:prep:battle:enemy-0";
+            run.False(roster.WithdrawForStory("s:prep:other", key, "enemy-bat-1"));
+            run.False(roster.WithdrawForStory("s:prep:battle", key, "enemy-other"));
+            run.False(roster.WithdrawForStory("s:prep:battle", "enemy-0", "enemy-bat-1"));
+            run.True(roster.WithdrawForStory("s:prep:battle", key, "enemy-bat-1"));
+            run.False(roster.WithdrawForStory("s:prep:battle", key, "enemy-bat-1"), "不能二次退场");
+            run.True(session.EnemyVitals(key).DeadPermanently);
+            run.Equal(0, roster.Refresh().Added.Count, "剧情撤下后不能立即重刷");
+            run.Equal("s:prep:battle:enemy-1", roster.Enemies.Single().Key);
+            run.Equal(0, roster.CompletedEncounters.Count);
+            session.MarkEnemyDefeated("s:prep:battle:enemy-1", respawn: false);
+            run.Equal("s:prep:battle", roster.CompletedEncounters.Single().Id);
+        });
+
         run.Case("名册：剧情遭遇按实例 id 上场，全灭才算打完", () =>
         {
             var session = new Session();
@@ -684,6 +718,8 @@ internal static class WorldEnemiesTests
             run.True(session.WeakenQuestTarget("enemy-bat-1",
                 new Session.EnemySource("s:prep:battle:enemy-1", "test-map", 20, 20)), "第二只换成捕捉目标");
             run.True(session.EnemyVitals("s:prep:battle:enemy-0").Capture is not null, "源生成点带 capture");
+            run.False(roster.WithdrawForStory("s:prep:battle", "s:prep:battle:enemy-0", "enemy-bat-1"),
+                "捕捉目标还等玩家交互，不能当成首领退场");
             run.Equal(0, roster.CompletedEncounters.Count, "被剧情接走的生成点不算清场");
         });
     }

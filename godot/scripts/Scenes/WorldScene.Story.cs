@@ -291,6 +291,9 @@ public partial class WorldScene
         if (_nodeCheck) CompleteNodeCheck(scriptId);
     }
 
+    // 转阶段要优先于战斗期间请求的其他演出，避免占掉它们的暂缓位置。
+    private string? _encounterPhase;
+
     private void FinishStory(string? scriptId)
     {
         if (scriptId is { Length: > 0 }) _journal.MarkEventDone(scriptId);
@@ -298,6 +301,19 @@ public partial class WorldScene
         _story.StageMap = null;   // 原版收尾会删 run.stage：mapFromStage 不能带进下一段剧本
 
         SettlePendingDefeat();
+
+        if (_encounterPhase is { } phase && !_storyPlaying)
+        {
+            _encounterPhase = null;
+            _storyResumeQueued = true;
+            Callable.From(() =>
+            {
+                _storyResumeQueued = false;
+                _journal.MarkEventStarted(phase);
+                PlayStory(phase, phase);
+            }).CallDeferred();
+            return;
+        }
 
         if (_encounterDeferredStory is { } deferred && !_storyPlaying)
         {

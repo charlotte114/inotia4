@@ -202,6 +202,7 @@ public partial class WorldScene
         var id = _waitingEncounter;
         if (id is null) return;
         _waitingEncounter = null;
+        if (!won) _encounterPhase = null;
 
         GD.Print($"[encounter] {id} {(won ? "胜利" : "败北")}");
 

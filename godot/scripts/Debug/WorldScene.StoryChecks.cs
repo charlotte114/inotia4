@@ -324,6 +324,49 @@ public partial class WorldScene
         QuitGame(ok ? 0 : 1);
     }
 
+    private async System.Threading.Tasks.Task<bool> CheckEncounterPhase(string script, string id)
+    {
+        var (phase, next) = script switch
+        {
+            "event-54" => ("event-55", ""),
+            "event-152" => ("event-153", ""),
+            "event-336" => ("event-337", ""),
+            "event-359" => ("event-360", "event-361"),
+            "event-369" => ("event-370", "event-371"),
+            _ => ("", ""),
+        };
+        EnemyNode? Boss(string battle) => _enemies.FirstOrDefault(node =>
+            node.SpawnKey?.StartsWith(battle + ":", StringComparison.Ordinal) == true);
+        if (phase.Length == 0 || Boss(id) is not { } boss) return false;
+
+        // 先打到临界点上方，再用非致死伤害或一击清空测试接管。不能走击杀奖励。
+        var threshold = boss.Fighter.MaxHealth * 3 / 10;
+        if (DamageEnemy(boss, boss.Health - threshold - 1) || boss.Health != threshold + 1) return false;
+        if (!DamageEnemy(boss, script == "event-336" ? boss.Health : 1) || Boss(id) is not null) return false;
+
+        var secondDefeated = false;
+        for (var frame = 0; frame < 1800; frame++)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+            if (next.Length > 0 && !secondDefeated && _waitingEncounter is { } battle &&
+                battle.StartsWith(phase + ":", StringComparison.Ordinal) && Boss(battle) is { } second)
+            {
+                if (DamageEnemy(second, second.Health) || !second.Dead) return false;
+                KillEnemy(second);
+                secondDefeated = true;
+            }
+            if (_journal.EventDone(phase) && (next.Length == 0 || _journal.EventDone(next)) &&
+                !_storyPlaying && !_storyResumeQueued && _waitingEncounter is null) break;
+        }
+        var won = _session.StoryWorld.Encounter(id)?.Status == "won";
+        GD.Print($"[encounterphase] {script} 胜利={won}，{phase} 完成={_journal.EventDone(phase)}，" +
+                 $"第二阶段击败={secondDefeated}，后续={next}，可操作={CanControl()}");
+        if (script == "event-336" && _journal.StatusOf("quest-265") != QuestStatus.Completed) return false;
+        if (script == "event-359" && _journal.StatusOf("quest-312") != QuestStatus.Completed) return false;
+        return won && _journal.EventDone(phase) && (next.Length == 0 || secondDefeated && _journal.EventDone(next)) &&
+               _waitingEncounter is null && !_story.Active && !_stage.Active && CanControl();
+    }
+
     private async void BeginEncounterPlay(string scriptId)
     {
         _autoStory = true;               // 对白自动翻页、走位直接落位
@@ -332,6 +375,15 @@ public partial class WorldScene
 
         for (var wait = 0; wait < 3600 && _storyPlaying; wait += 1)
             await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        var phaseCheck = Array.IndexOf(OS.GetCmdlineUserArgs(), "--encounterphase") >= 0;
+        if (phaseCheck)
+        {
+            _autoSaver.Suspend();
+            SetInvincible(PlayerCombatId, true);
+            if (scriptId == "event-336") _journal.Accept("quest-265", "script");
+            if (scriptId == "event-359") _journal.Accept("quest-312", "script");
+        }
 
         var chain = scriptId.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         for (var index = 0; index + 1 < chain.Length; index += 1)
@@ -393,6 +445,14 @@ public partial class WorldScene
                     $"{enemy.EnemyInfo.Id}@({enemy.Position.X:F0},{enemy.Position.Y:F0})" +
                     $"{(enemy.Visible ? "" : "（不可见）")}")));
             SaveShot();
+            return;
+        }
+
+        if (phaseCheck)
+        {
+            ok &= await CheckEncounterPhase(scriptId, id);
+            GD.Print($"[encounterplay] 通过：{ok}");
+            QuitGame(ok ? 0 : 1);
             return;
         }
 

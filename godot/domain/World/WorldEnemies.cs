@@ -235,6 +235,20 @@ public sealed class WorldEnemyRoster : EnemyRoster
         }
     }
 
+    /// <summary>首领转阶段时只撤下当前遭遇的那一个生成点，保留同名的其他敌人。</summary>
+    public bool WithdrawForStory(string encounterId, string key, string enemyId)
+    {
+        var encounter = _story.ActiveEncounters.FirstOrDefault(item => item.Id == encounterId && item.Map == _mapId);
+        if (encounter is null || !encounter.Spawns.Any(spawn =>
+                spawn.EnemyId == enemyId && EncounterSpawnId(encounter.Id, spawn.Id) == key)) return false;
+        if (!Enemies.Any(enemy => enemy.Key == key && enemy.EnemyId == enemyId) ||
+            _session.EnemyVitals(key).Capture is not null) return false;
+
+        _session.RemoveStoryEnemy(key);
+        RemoveEnemy(key);
+        return true;
+    }
+
     public IReadOnlyList<StoryEncounter> CompletedEncounters =>
         _story.ActiveEncounters
             .Where(encounter => encounter.Map == _mapId && encounter.Spawns.Count > 0)

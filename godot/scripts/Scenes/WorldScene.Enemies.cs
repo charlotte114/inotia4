@@ -17,8 +17,7 @@ public partial class WorldScene
     /// 对一只怪造成伤害并把结果回写名册，供同图重建沿用。
     ///
     /// 伤害先交给剧情：跨过 30% 或致死一击时可能被换成捕捉目标。
-    /// 返回 true 表示这一槽已经变成同格 NPC，源怪也已撤下——调用方不该再走击杀结算，
-    /// 否则多段伤害会接着打死只剩 1 点血的它，播死亡表现并结算击杀奖励。
+    /// 返回 true 表示敌人已经被捕捉或因剧情转阶段而撤下，调用方不再结算击杀和奖励。
     /// </summary>
     private bool DamageEnemy(EnemyNode enemy, int damage)
     {
@@ -47,6 +46,16 @@ public partial class WorldScene
 
         if (handled && scriptId is { Length: > 0 } script)
         {
+            // 等当前战斗清场才能续播。若让转阶段的首领留在场上保底 1 血，
+            // 结果分支和撤下首领的剧本就会永远互相等待。
+            if (_waitingEncounter is { } encounter && enemy.SpawnKey is { } source &&
+                _mapRoster?.WithdrawForStory(encounter, source, enemy.EnemyInfo.Id) == true)
+            {
+                _encounterPhase = script;
+                RemoveMapEnemy(source);
+                return true;
+            }
+
             _journal.MarkEventStarted(script);
             Callable.From(() => PlayStory(script, script)).CallDeferred();
         }
