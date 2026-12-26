@@ -41,7 +41,8 @@ public static class BagMenu
         int level,
         Func<string, string> slotName,
         bool shortcutAssigned = false,
-        bool isPlayer = true)
+        bool isPlayer = true,
+        string? preferredSlot = null)
     {
         var definition = bag.Catalog.Get(entry.ItemId);
         var actions = new List<BagMenuAction>();
@@ -54,7 +55,9 @@ public static class BagMenu
 
         var slots = bag.EquippableSlots(entry.Id, owner, classId, level);
         var empty = bag.EmptyEquipSlot(entry.Id, owner, classId, level);
-        if (empty is not null)
+        if (preferredSlot is not null && slots.Contains(preferredSlot))
+            actions.Add(new BagMenuAction($"装备{slotName(preferredSlot)}", BagActionKind.Equip, preferredSlot));
+        else if (empty is not null)
             actions.Add(new BagMenuAction("装备", BagActionKind.Equip, empty));
         else if (slots.Count == 1)
             actions.Add(new BagMenuAction("装备", BagActionKind.Equip, slots[0]));

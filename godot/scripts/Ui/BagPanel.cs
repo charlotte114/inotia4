@@ -90,6 +90,7 @@ public partial class BagPanel : Control
 
     private InventoryViewKind _filter = InventoryViewKind.All;
     private string? _selectedItem;
+    private string? _compareSlot;
     private string _descSide = "left";
     private int _gridScroll;
 
@@ -208,6 +209,7 @@ public partial class BagPanel : Control
     {
         _context = context;
         _selectedItem = null;
+        _compareSlot = null;
         _itemResult = null;
         _discard = null;
         _learnConfirm = null;
@@ -730,12 +732,17 @@ public partial class BagPanel : Control
                     ? new DescriptionSkill(info.Name, info.ClassName)
                     : null);
 
-            Text(body.Title, left + panel.Title.X, top + panel.Title.Y, (int)panel.Title.Size,
+            var title = Text(body.Title, left + panel.Title.X, top + panel.Title.Y, (int)panel.Title.Size,
                 body.Color is null ? White : new Color(body.Color), _overlay);
+            title.ClipText = true;
+            title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            title.Size = new Vector2(panel.Close.X - panel.Title.X, 34f);
 
-            BodyText(string.Join("\n", body.Rows.Select(row => BuildBbcode(row).TrimEnd('\n'))
-                .Where(text => text.Length > 0)), panel, left, top);
-
+            var text = string.Join("\n", body.Rows.Select(row => BuildBbcode(row).TrimEnd('\n'))
+                .Where(value => value.Length > 0));
+            if (item.Equipment is not null && worn is null)
+                DrawEquipmentComparison(context, entry, ref panel, left, top, ref text);
+            BodyText(text, panel, left, top);
             DrawDescriptionMenu(context, panel, left, top, entry, worn);
         }
 
@@ -749,12 +756,75 @@ public partial class BagPanel : Control
         Image(context.Asset("close"), left + close.X, top + close.Y, close.Width, close.Height, _overlay, context);
     }
 
+    private void DrawEquipmentComparison(BagPanelContext context, ItemInstance entry,
+        ref DescriptionPanelLayout panel, float left, float top, ref string text)
+    {
+        var slots = context.Bag.EquippableSlots(entry.Id, context.Owner, context.ClassId, context.Level);
+        if (_compareSlot is { } previous && !slots.Contains(previous)) _compareSlot = null;
+        if (slots.Count == 0) return;
+
+        var width = (panel.Width - 40f) / (slots.Count + 1);
+        for (var index = 0; index <= slots.Count; index++)
+        {
+            var slot = index == 0 ? null : slots[index - 1];
+            var caption = slot is null ? "物品详情" : $"对比{context.Panels.SlotName(slot)}";
+            var tab = Hit(left + 20f + index * width, top + 60f, width - 4f, 46f, () =>
+            {
+                _compareSlot = slot;
+                Render();
+            }, _overlay);
+            tab.Name = slot is null ? "GearDetails" : $"Compare-{slot}";
+            var selected = _compareSlot == slot;
+            PanelGfx.ButtonSkin(context.Texture, width - 4f, 46f, tab, selected);
+            PanelGfx.CenteredAt(caption, (width - 4f) / 2f, 23f, width - 10f, 20, selected ? White : Gold, tab);
+        }
+
+        panel = panel with { Scroll = new UiRect(20f, 112f, panel.Width - 40f, 235f) };
+        if (_compareSlot is not { } target) return;
+        var comparison = EquipmentComparison.For(context.Bag, context.Stats, entry, target,
+            context.Owner, context.ClassId, context.Level);
+        var removed = comparison.Removed.Select(old =>
+            Escape(context.Items.Get(old.ItemId).Name) + (old.Enhancement > 0 ? $"+{old.Enhancement}" : ""));
+        var rows = new List<string>
+        {
+            comparison.Removed.Count == 0 ? "当前为空位" : "将卸下  " + string.Join("、", removed),
+            "[color=#f3deb0]装备属性    当前 → 换上后[/color]",
+        };
+        foreach (var row in comparison.Rows)
+        {
+            var delta = row.Change switch
+            {
+                > 0 => $"[color=#81eda3]+{row.Format(row.Change)}[/color]",
+                < 0 => $"[color=#ff9287]{row.Format(row.Change)}[/color]",
+                _ => "持平",
+            };
+            rows.Add($"{Escape(row.Label)}  {row.Format(row.Before)} → {row.Format(row.After)}  {delta}");
+        }
+        if (comparison.Rows.Count == 0) rows.Add("没有可比较的数值");
+        text = string.Join("\n", rows);
+    }
+
     private void DrawDescriptionMenu(BagPanelContext context, DescriptionPanelLayout panel,
         float left, float top, ItemInstance entry, string? worn)
     {
         var shortcut = context.Bar.Assigned(ShortcutEntry.ItemKind, entry.ItemId);
         var actions = BagMenu.Build(context.Bag, entry, context.Owner, context.ClassId, context.Level,
-            slot => context.Panels.SlotName(slot), shortcut, context.IsPlayer);
+            slot => context.Panels.SlotName(slot), shortcut, context.IsPlayer, _compareSlot);
+
+        // 两个可替换位置加上丢弃和锁定，原来的三格菜单装不下。
+        if (actions.Count > 3)
+        {
+            var stride = (panel.Width - 30f) / actions.Count;
+            for (var index = 0; index < actions.Count; index++)
+            {
+                var action = actions[index];
+                var button = Hit(left + 15f + index * stride, top + panel.Menu.Y, stride - 2f,
+                    panel.Menu.ButtonHeight, () => Run(context, action, entry), _overlay, action.Disabled);
+                TextButton(context, button, action.Label, stride - 2f, panel.Menu.ButtonHeight);
+                if (action.Disabled) button.Modulate = new Color(1, 1, 1, .55f);
+            }
+            return;
+        }
 
         var offset = panel.Menu.Offsets[Math.Min(actions.Count, 3)];
         var rowX = left + panel.Menu.X + offset;
@@ -790,7 +860,8 @@ public partial class BagPanel : Control
 
     /// <summary>锁定／解锁没有专属按钮图，用文字按钮排在丢弃后面。</summary>
     private static bool UseTextButton(BagMenuAction action) =>
-        action.Kind is BagActionKind.Lock or BagActionKind.Unlock;
+        action.Kind is BagActionKind.Lock or BagActionKind.Unlock ||
+        action.Kind == BagActionKind.Equip && action.Label != "装备";
 
     private ItemResult UseItem(BagPanelContext context, ItemInstance entry)
     {
@@ -896,6 +967,11 @@ public partial class BagPanel : Control
             return;
         }
 
+        if (action.Kind is BagActionKind.Equip or BagActionKind.Unequip)
+        {
+            _compareSlot = null;
+            _selectedItem = null;
+        }
         context.Changed?.Invoke();
         Render();
     }
@@ -1094,7 +1170,7 @@ public partial class BagPanel : Control
     {
         PanelGfx.ButtonSkin(context.Texture, width, height, button);
         PanelGfx.CenteredAt(label, width / 2f, height / 2f, width - 12f,
-            (int)Math.Min(22f, height * .42f), Gold, button);
+            (int)Math.Min((width - 12f) / Math.Max(1, label.Length), Math.Min(22f, height * .42f)), Gold, button);
     }
 
     private void BeginDrag(string entryId)
@@ -1398,6 +1474,7 @@ public partial class BagPanel : Control
     {
         _itemResult = null;
         _descSide = side;
+        _compareSlot = null;
         _selectedItem = _selectedItem == id ? null : id;
         Render();
     }

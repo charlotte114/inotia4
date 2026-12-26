@@ -87,6 +87,64 @@ internal static class BagTests
             run.Equal(hero, bag.EquipmentFor("player")["main-hand"]);
         });
 
+        run.Case("装备对比：双手武器同时换下剑盾，计算强化、词条和宝石，伙伴不借主角装备", () =>
+        {
+            var catalog = CatalogOf(
+                ("sword", Def("剑", "equipment", "main-hand", stackable: false)),
+                ("shield", Def("盾", "equipment", "off-hand", stackable: false)),
+                ("great", Def("大剑", "equipment", "main-hand", stackable: false, twoHanded: true)));
+            var stats = new CharacterStatsCatalog();
+            stats.Equipment["sword"] = new EquipmentNumbers { Attack = 8, CriticalRate = 10 };
+            stats.Equipment["shield"] = new EquipmentNumbers { Defense = 9 };
+            stats.Equipment["great"] = new EquipmentNumbers { Attack = 12, CriticalRate = 15 };
+            stats.Modifiers["criticalRate"] = new ModifierDescriptor { Label = "暴击率", Percent = true };
+            var bag = new Bag(catalog: catalog, classId: "dark-knight");
+            bag.AddEquipped("sword", "main-hand", "player");
+            bag.AddEquipped("shield", "off-hand", "player");
+            bag.Add("great");
+            var state = bag.CaptureState();
+            var great = state.Instances.Single(item => item.ItemId == "great");
+            great.Enhancement = 2;
+            great.Numbers = new ItemNumbers
+            {
+                EnhancementRule = new EnhancementRule { Step = 3 },
+                Modifiers = { new Modifier { Stat = "criticalRate", Value = 2 } },
+                GemModifiers = { new Modifier { Stat = "criticalRate", Value = 8 } },
+            };
+            bag.RestoreState(state);
+            var revision = bag.Revision;
+            var comparison = EquipmentComparison.For(bag, stats, bag.Entries.Single(),
+                "main-hand", "player", "dark-knight", 1);
+            run.Equal(2, comparison.Removed.Count);
+            run.Equal(10, comparison.Rows.Single(row => row.Label == "物理攻击").Change);
+            run.Equal(-9, comparison.Rows.Single(row => row.Label == "防御力").Change);
+            var critical = comparison.Rows.Single(row => row.Label == "暴击率");
+            run.Equal("1.5%", critical.Format(critical.Change));
+            var ally = EquipmentComparison.For(bag, stats, bag.Entries.Single(),
+                "main-hand", "ally", "dark-knight", 1);
+            run.Equal(0, ally.Removed.Count);
+            run.Equal(18, ally.Rows.Single(row => row.Label == "物理攻击").Change);
+            run.Equal(revision, bag.Revision);
+            run.Equal("shield", bag.EquippedItemId("player", "off-hand"));
+        });
+
+        run.Case("装备对比：两枚戒指按选择的替换位置独立比较", () =>
+        {
+            var catalog = CatalogOf(("ring", Def("戒指", "equipment", "ring", stackable: false)));
+            var bag = new Bag(catalog: catalog, classId: "dark-knight");
+            var first = bag.AddEquipped("ring", "ring", "player");
+            var second = bag.AddEquipped("ring", "accessory", "player");
+            bag.Add("ring");
+            var stats = new CharacterStatsCatalog();
+            EquipmentComparison Preview(string slot) =>
+                EquipmentComparison.For(bag, stats, bag.Entries.Single(), slot, "player", "dark-knight", 1);
+            run.Equal(first, Preview("ring").Removed.Single().Id);
+            run.Equal(second, Preview("accessory").Removed.Single().Id);
+            var selected = BagMenu.Build(bag, bag.Entries.Single(), "player", "dark-knight", 1,
+                slot => slot, preferredSlot: "accessory");
+            run.Equal("accessory", selected.Single(action => action.Kind == BagActionKind.Equip).Slot);
+        });
+
         run.Case("堆叠物品合并、不可堆叠物品一件一格", () =>
         {
             var catalog = CatalogOf(
