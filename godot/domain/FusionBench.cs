@@ -8,6 +8,8 @@ namespace Inotia4.Domain;
 
 public sealed class FusionBench(FusionCatalog catalog, ItemCatalog items, Session session, Bag bag)
 {
+    private const int BatchLimit = 99;
+
     public FusionCatalog Catalog => catalog;
 
     public Bag Bag => bag;
@@ -45,20 +47,19 @@ public sealed class FusionBench(FusionCatalog catalog, ItemCatalog items, Sessio
         return null;
     }
 
-    /// <summary>
-    /// 一次能连着做几次。只有**固定产出**类能批量（药水、宝石、传说装备）；
-    /// 改造类（宝石孔）每批只能改同一件装备一次，所以恒为 1。
-    /// 上限取材料够做几次——批量是「同一批里连着做」，中间产物不能反过来当材料用。
-    /// </summary>
+    // UIMix_StartMix 只给堆叠物品写批量。非堆叠的宝石、传说装备每次生成一件。
+    public bool CanBatch(FusionRecipe recipe) =>
+        recipe.Product is { } product && items.Get(product).Stackable;
+
+    /// <summary>按提交前的库存估算可做次数，MIXSYSTEM_GetResultItemCount 最多返回 99。</summary>
     public int MaxBatch(string recipeId)
     {
-        if (catalog.Recipe(recipeId) is not { } recipe) return 1;
-        if (recipe.Product is null || recipe.Materials.Length == 0) return 1;
+        if (catalog.Recipe(recipeId) is not { } recipe || !Knows(recipeId) || recipe.Materials.Length == 0) return 0;
 
-        var most = int.MaxValue;
+        var most = CanBatch(recipe) ? BatchLimit : 1;
         foreach (var material in recipe.Materials)
             most = Math.Min(most, bag.Count(material.Item) / Math.Max(1, material.Quantity));
-        return Math.Max(1, most);
+        return most;
     }
 
     public FusionQuote Quote(string recipeId, string? target, int batch = 1)
@@ -69,10 +70,10 @@ public sealed class FusionBench(FusionCatalog catalog, ItemCatalog items, Sessio
 
         if (TargetProblem(recipe, target) is { } problem) throw new FusionError(problem);
 
-        var times = recipe.Product is null ? 1 : Math.Max(1, batch);
+        var times = CanBatch(recipe) ? Math.Clamp(batch, 1, BatchLimit) : 1;
 
         foreach (var material in recipe.Materials)
-            if (bag.Count(material.Item) < material.Quantity * times)
+            if (bag.Count(material.Item) < (long)material.Quantity * times)
                 throw new FusionError(CraftingCatalog.Notice.Materials);
 
         var cost = 0;

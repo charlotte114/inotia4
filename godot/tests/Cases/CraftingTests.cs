@@ -290,6 +290,20 @@ internal static class CraftingTests
             bench.Commit(bench.Quote("recipe-potion", null, 3));
             run.Equal(3, bag.Count("potion-s"), "一次提交出 3 瓶");
             run.Equal(0, bag.Count("leaf"), "材料按 3 次扣光");
+            run.Equal(0, bench.MaxBatch("recipe-potion"), "缺材料时能制作零份");
+            bag.Add("leaf", 98 * 3);
+            run.Equal(98, bench.MaxBatch("recipe-potion"));
+            run.Equal(98, bench.Quote("recipe-potion", null, 98).Batch);
+            bag.Add("leaf", 3);
+            run.Equal(99, bench.MaxBatch("recipe-potion"));
+            run.Equal(99, bench.Quote("recipe-potion", null, 99).Batch);
+            bag.Add("leaf", 3);
+            run.Equal(99, bench.MaxBatch("recipe-potion"));
+            var quote = bench.Quote("recipe-potion", null, 100);
+            run.Equal(99, quote.Batch);
+            bench.Commit(quote with { Batch = int.MaxValue });
+            run.Equal(102, bag.Count("potion-s"));
+            run.Equal(3, bag.Count("leaf"), "提交时也必须限制 99 份");
 
             bag.Add("sword");
             var sword = bag.Entries.First(entry => entry.ItemId == "sword").Id;
@@ -380,10 +394,11 @@ internal static class CraftingTests
             run.True(bench.Knows("recipe-a"), "学会的那条可以合成");
             run.True(!bench.Knows("recipe-b"), "没学会的仍然不行");
 
-            bag.Add("mithril", 2);
-            bench.Commit(bench.Quote("recipe-a", null));
+            bag.Add("mithril", 4);
+            run.Equal(1, bench.MaxBatch("recipe-a"));
+            bench.Commit(bench.Quote("recipe-a", null, 2));
             run.Equal(1, bag.Count("blade-a"), "炼出传说武器");
-            run.Equal(0, bag.Count("mithril"), "材料扣掉");
+            run.Equal(2, bag.Count("mithril"), "不堆叠的传说装备只收一份材料");
 
             bag.Add("combo");
             var second = bag.Use(bag.Entries.First(entry => entry.ItemId == "combo").Id, random: () => 0.999).Recipe;

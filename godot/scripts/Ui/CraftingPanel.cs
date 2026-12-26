@@ -134,7 +134,7 @@ public partial class CraftingPanel : Control
         IsChaosPage || RecipeOf(context) is { NeedsTarget: true };
 
     private int BatchTimes(CraftingPanelContext context) =>
-        RecipeOf(context) is { Product: not null } ? Math.Max(1, _batch) : 1;
+        RecipeOf(context) is { } recipe && context.Fusion?.CanBatch(recipe) == true ? Math.Max(1, _batch) : 1;
 
     private int MaxBatchOf(CraftingPanelContext context) =>
         RecipeOf(context) is { Product: not null } recipe && context.Fusion is { } bench
@@ -308,8 +308,8 @@ public partial class CraftingPanel : Control
     public void SetBatch(int times)
     {
         if (ModalOpen || _committing || _context is not { } context) return;
-        if (RecipeOf(context) is not { Product: not null }) return;
-        _batch = Math.Clamp(times, 1, MaxBatchOf(context));
+        if (RecipeOf(context) is not { } recipe || context.Fusion?.CanBatch(recipe) != true) return;
+        _batch = Math.Clamp(times, 1, Math.Max(1, MaxBatchOf(context)));
         Render();
     }
 
@@ -970,11 +970,11 @@ public partial class CraftingPanel : Control
         var cost = entry is null ? 0 : context.Items.Get(entry.ItemId).Level * perLevel;
         if (cost > 0) DrawCost(context, cost);
 
-        // 批量那一行只给固定产出类：改造类（宝石孔）一次只能改一件装备。
+        // 批量那一行只给可堆叠的产物。
         // 材料组现在到 302 为止、花费行从 306 起；批量行 318 与花费行仍然同带，
         // 而固定产出类的 costPerLevel 目前全是 0（合成免费），所以不会真的撞上；
         // 日后要收费就把花费挪到材料组右侧再打开批量。
-        if (recipe is { Product: not null } && cost <= 0) DrawBatchRow(context, times);
+        if (recipe is not null && context.Fusion?.CanBatch(recipe) == true && cost <= 0) DrawBatchRow(context, times);
 
         DrawCraftButton(context);
     }
@@ -1002,7 +1002,7 @@ public partial class CraftingPanel : Control
 
         var middle = PanelGfx.Hit(layout.X + layout.Step, layout.Y,
             layout.Width - layout.Step * 2f, layout.Height, () => SetBatch(max), _content);
-        middle.TooltipText = $"材料够做 {max} 次（点这里直接跳到上限）";
+        middle.TooltipText = max == 0 ? "材料不足" : $"本次最多合成 {max} 份（点这里直接跳到上限）";
         Shadowed(PanelGfx.CenteredAt($"批量 ×{times}", (layout.Width - layout.Step * 2f) / 2f,
             layout.Height / 2f, layout.Width - layout.Step * 2f - 8f, layout.TextSize,
             times > 1 ? Gold : AreaColor, middle));
