@@ -54,8 +54,11 @@ public partial class WorldScene
             _saveSlots.Write(SaveSlotRef.Auto, game);
             _saveSlots.Write(3, game);
             var raw = JsonSerializer.Serialize(game, SaveGameStore.JsonOptions);
-            var before = JsonSerializer.Serialize(_session.CaptureState(), SaveGameStore.JsonOptions);
             ToggleSystem(SystemPanel.PageLoad);
+            // 第一次打开菜单会记录已经看过的新手提示。等开页完成后再取完整基线，
+            // 导入期间包括提示状态在内的所有字段都不应变化。
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            var before = JsonSerializer.Serialize(_session.CaptureState(), SaveGameStore.JsonOptions);
             var path = Path.Combine(directory.FullName, "我的进度.json");
 
             Click("导出存档");
@@ -108,11 +111,12 @@ public partial class WorldScene
             Click("导入存档");
             Select(path);
             Notice("任务");
-            Check(_saveSlots.CanSaveWithoutConfirmation(1) && _currentSaveSlot == new SaveSlotRef(3) &&
-                  _saveSlots.Export(SaveSlotRef.Auto, ValidateTransfer).Json == raw &&
-                  _saveSlots.Export(3, ValidateTransfer).Json == raw &&
-                  JsonSerializer.Serialize(_session.CaptureState(), SaveGameStore.JsonOptions) == before,
-                "导入影响原始槽、快捷存档绑定或游戏进度");
+            Check(_saveSlots.CanSaveWithoutConfirmation(1), "导入占用了未选择的空槽");
+            Check(_currentSaveSlot == new SaveSlotRef(3), "导入改变了快捷存档绑定");
+            Check(_saveSlots.Export(SaveSlotRef.Auto, ValidateTransfer).Json == raw, "导入改写了自动档");
+            Check(_saveSlots.Export(3, ValidateTransfer).Json == raw, "导入改写了原手动档");
+            Check(JsonSerializer.Serialize(_session.CaptureState(), SaveGameStore.JsonOptions) == before,
+                "导入影响当前游戏进度");
             GD.Print("[transfercheck] 通过，文件选择、导入确认、独立备份、恢复、防覆盖和坏档拒绝均正常");
             QuitGame();
         }
