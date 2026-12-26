@@ -319,6 +319,14 @@ public partial class TitleScene : Control
         Render();
     }
 
+    internal void ShowLoadError(string message)
+    {
+        OpenSlots();
+        Shield();
+        PanelGfx.NativeMessage(Tex, key => _panels.Asset(key), message,
+            accept: () => PanelGfx.Clear(_modal), cancel: null, parent: _modal);
+    }
+
     private void ShowHome()
     {
         _deleteConfirm = null;

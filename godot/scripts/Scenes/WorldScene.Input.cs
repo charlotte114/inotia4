@@ -15,7 +15,9 @@ public partial class WorldScene
 
     public override void _Notification(int what)
     {
-        if (what == (int)NotificationWMCloseRequest || what == (int)NotificationApplicationPaused)
+        // 切到后台时只保存已就绪的世界，读档中的临时场景不能写入自动槽。
+        if (_worldReady && !_loadingWorld &&
+            (what == (int)NotificationWMCloseRequest || what == (int)NotificationApplicationPaused))
             _autoSaver?.FlushForBackground((long)Time.GetTicksMsec());
 
         if (what is (int)NotificationApplicationPaused or (int)NotificationApplicationResumed)

@@ -35,6 +35,8 @@ public partial class WorldScene
         if (Array.IndexOf(arguments, "--placementcheck") >= 0) BeginPlacementCheck();
         if (Array.IndexOf(arguments, "--savecheck") >= 0) BeginSaveCheck();
         if (Array.IndexOf(arguments, "--restorecheck") >= 0) BeginRestoreCheck();
+        if (Array.IndexOf(arguments, "--titleloadcheck") >= 0 && TitleResume is null && TitleNewSlot is null)
+            BeginTitleLoadCheck();
         if (Array.IndexOf(arguments, "--switchcheck") >= 0) BeginSwitchCheck();
         if (Array.IndexOf(arguments, "--storyblockcheck") >= 0) BeginStoryBlockCheck();
         if (Array.IndexOf(arguments, "--popupcheck") >= 0) BeginPopupCheck();

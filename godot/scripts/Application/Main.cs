@@ -136,6 +136,13 @@ public partial class Main : Node
         _title = title;
     }
 
+    internal void ReturnToSaveSlots(Scenes.WorldScene failed, string message)
+    {
+        if (_quitting || _world != failed) return;
+        ShowTitle();
+        _title?.ShowLoadError(message);
+    }
+
     private void OnTitleStart(SaveSlotRef? resume, int? newSlot)
     {
         if (resume is not null)

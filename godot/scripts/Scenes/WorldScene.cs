@@ -505,7 +505,17 @@ public partial class WorldScene : Node2D
         _loading.Show("正在载入…");
 
         // 菜单读档由旧场景等待新场景搭建完毕，再决定是否交接。
-        if (!_loadingFromMenu) await SetUpWorld();
+        if (_loadingFromMenu) return;
+        try
+        {
+            await SetUpWorld();
+        }
+        catch (Exception error) when (!_worldReady &&
+            (TitleResume is not null || Array.IndexOf(OS.GetCmdlineUserArgs(), "--continue") >= 0))
+        {
+            // 识别存档职业和准备角色也可能失败，此时尚未进入 LoadFromSlot。
+            RejectStartupLoad(LoadFailure(error));
+        }
     }
 
     private async Task SetUpWorld(PreparedSavedGame? incoming = null)
@@ -645,34 +655,31 @@ public partial class WorldScene : Node2D
         }
 
         var mapIndex = Array.IndexOf(arguments, "--map");
-        if (TitleResume is { } titleResume)
-        {
-            if (LoadFromSlot(titleResume) is { } titleError)
-                GD.PushWarning($"[title] 读档失败，退回新开局：{titleError}");
-            else
-                GD.Print($"[title] 已从{SaveGameStore.SaveSlotLabel(titleResume)}继续");
-        }
-        else if (TitleNewSlot is { } titleSlot)
-        {
-            _currentSaveSlot = new SaveSlotRef(titleSlot);
-        }
-
+        var resume = TitleResume;
         var continueIndex = Array.IndexOf(arguments, "--continue");
-        if (TitleResume is null && continueIndex >= 0)
+        if (resume is null && continueIndex >= 0)
         {
             if (continueIndex + 1 >= arguments.Length ||
                 !SaveSlotRef.TryParse(arguments[continueIndex + 1], out var resumeSlot))
             {
-                GD.PushWarning("[continue] 槽号无效，退回新开局");
+                RejectStartupLoad("存档槽号无效。");
+                return;
             }
-            else if (LoadFromSlot(resumeSlot) is { } resumeError)
+            resume = resumeSlot;
+        }
+        if (resume is { } startupSlot)
+        {
+            if (LoadFromSlot(startupSlot) is { } error)
             {
-                GD.PushWarning($"[continue] 读档失败，退回新开局：{resumeError}");
+                RejectStartupLoad(error);
+                return;
             }
-            else
-            {
-                GD.Print($"[continue] 已从{SaveGameStore.SaveSlotLabel(resumeSlot)}继续");
-            }
+            var source = TitleResume is null ? "continue" : "title";
+            GD.Print($"[{source}] 已从{SaveGameStore.SaveSlotLabel(startupSlot)}继续");
+        }
+        else if (TitleNewSlot is { } titleSlot)
+        {
+            _currentSaveSlot = new SaveSlotRef(titleSlot);
         }
 
         if (continueIndex < 0 && mapIndex >= 0 && mapIndex + 1 < arguments.Length)
@@ -789,6 +796,8 @@ public partial class WorldScene : Node2D
 
     public override void _ExitTree()
     {
+        // 加载失败时主角可能尚未挂到地图，场景树不会替它回收。
+        if (_player is { } player && IsInstanceValid(player) && player.GetParent() is null) player.Free();
         _heroLease?.Dispose();
         _mapLease?.Dispose();
         _outfits?.Dispose();

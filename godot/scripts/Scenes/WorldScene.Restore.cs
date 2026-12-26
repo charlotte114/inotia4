@@ -44,6 +44,20 @@ public partial class WorldScene
         }
     }
 
+    private void RejectStartupLoad(string reason)
+    {
+        // 读档失败不能继续走开局流程，否则进图和切后台都会把自动槽写成新游戏。
+        _autoSaver?.Suspend();
+        ProcessMode = ProcessModeEnum.Disabled;
+        if (TitleResume is { } slot && GetParent() is Main main)
+        {
+            main.ReturnToSaveSlots(this, $"读取{SaveGameStore.SaveSlotLabel(slot)}失败。\n{reason}");
+            return;
+        }
+        GD.PrintErr($"[continue] 读档失败，{reason}");
+        QuitGame(1);
+    }
+
     private void EnterSavedMap(PreparedSavedGame prepared)
     {
         _skipMapEntryAutoSave = true;
@@ -83,8 +97,6 @@ public partial class WorldScene
         }
         catch (Exception error)
         {
-            // 玩家节点在 LoadMap 中才会挂到地图上。若在这之前失败，场景树不会替它回收。
-            if (next?._player is { } player && player.GetParent() is null) player.Free();
             next?.QueueFree();
             ProcessMode = previousMode;
             _loadingWorld = false;
