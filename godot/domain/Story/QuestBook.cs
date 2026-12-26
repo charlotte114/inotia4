@@ -153,7 +153,7 @@ public sealed class QuestCommand
 
 public sealed class RewardReceipt
 {
-    public int Experience { get; init; }
+    public int Experience { get; internal set; }
 
     public int Money { get; init; }
 

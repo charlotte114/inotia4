@@ -85,7 +85,8 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
 
         foreach (var settlement in plan.Rewards)
         {
-            Session?.GrantReward(settlement.Reward.Experience, settlement.Reward.Money);
+            if (Session is { } session)
+                settlement.Reward.Experience = session.GrantReward(settlement.Reward.Experience, settlement.Reward.Money);
             RecordReceipt(settlement);
         }
 

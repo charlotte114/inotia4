@@ -356,19 +356,28 @@ public sealed class Session
         Party?.GroupModifiers() ?? PartyModifiers?.Invoke() ?? NoModifiers;
 
     /// <summary>
-    /// 发放奖励。回执里的数字是展示用的，真正入账在这里。
-    /// 有角色卡时经验进角色卡，否则记在会话上。
+    /// 返回本次主角获得的经验，供交付弹窗与历史回执使用。没有角色卡的剧情模拟保留表值。
     /// </summary>
-    public void GrantReward(int experience, int money)
+    public int GrantReward(int experience, int money)
     {
+        var earned = 0;
         if (experience > 0)
         {
-            if (Party is not null) Party.AddFixedExperience(experience);
-            else if (Hero is not null) Hero.AddExperience(experience / 2);
-            else _experience += experience;
+            if (Party is not null) earned = Party.AddFixedExperience(experience);
+            else if (Hero is { Alive: true } hero && hero.Player.NextLevelExperience > 0)
+            {
+                earned = experience / 2;
+                hero.AddExperience(earned);
+            }
+            else if (Hero is null)
+            {
+                earned = experience;
+                _experience += earned;
+            }
         }
 
-        Money = int.Max(0, Money + money);   // money 允许是负数（花钱），但不许透支到负
+        Money = int.Max(0, Money + money);
+        return earned;
     }
 
     public void GainMoney(int amount)

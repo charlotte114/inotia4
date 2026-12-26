@@ -334,7 +334,20 @@ internal static class PartyTests
             var active = Recruit();
             var reserve = Recruit();
             party.DeployFirstAvailable(active.Id);
-            session.GrantReward(1490, 0);
+            var campaign = JsonSerializer.Deserialize<CampaignContent>(
+                File.ReadAllText(Path.Combine(root, "content", "campaign.json")));
+            var journal = new QuestJournal(campaign) { Session = session, Bag = hero.Bag };
+            session.Journal = journal;
+            run.True(journal.Accept("grafton-mission", "script"));
+            journal.Apply(QuestCommand.EmitFact(new QuestFact
+            {
+                Kind = "defeat", Target = "enemy-earl-grafton-1", Quantity = 1,
+                Occurrence = new QuestFactOrigin("combat", 1),
+            }));
+            var settlement = journal.Settle("grafton-mission");
+            run.Equal(745, settlement?.Reward.Experience);
+            run.Equal(745, journal.RewardReceiptFor("grafton-mission")?.Experience, "弹窗展示入账数");
+            run.Equal(1, hero.Bag.Count("supreme-elixir"));
             run.Equal(1275, hero.Player.Experience);
             run.Equal(745, active.Player.Experience);
             party.AddExperience(31, 100);
