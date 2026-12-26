@@ -18,7 +18,7 @@ public interface IAutoSavePorts
 {
     SaveGame? Capture();
 
-    /// <summary>写自动槽。失败只记日志——自动存档不该打断游戏。</summary>
+    /// <summary>写自动槽。失败时抛出异常，由自动存档器安排重试。</summary>
     void Write(SaveGame game);
 
     bool Enabled();
@@ -51,7 +51,6 @@ public sealed class AutoSaver
     private long _lastWrite = long.MinValue;
 
     private long? _pendingAt;
-    private bool _waiting;
     private bool _suspended;
     private int _intervalMs;
     private long _nextTimerAt = long.MinValue;
@@ -74,7 +73,6 @@ public sealed class AutoSaver
     {
         _suspended = true;
         _pendingAt = null;
-        _waiting = false;
     }
 
     public void Resume() => _suspended = false;
@@ -87,44 +85,39 @@ public sealed class AutoSaver
         _pendingAt = nowMs + _debounceMs;
     }
 
-    public void Flush(long nowMs)
-    {
-        if (_suspended || !_ports.Enabled()) return;
-        if (_ports.Locked() || (_lastWrite != long.MinValue && nowMs - _lastWrite < _minGapMs))
-        {
-            Retry(nowMs);
-            return;
-        }
+    public void Flush(long nowMs) => Flush(nowMs, background: false);
 
-        var game = _ports.Capture();
-        if (game is null)
-        {
-            Retry(nowMs);
-            return;
-        }
+    public void FlushForBackground(long nowMs) => Flush(nowMs, background: true);
 
-        _waiting = false;
-        _lastWrite = nowMs;
-        try { _ports.Write(game); }
-        catch (Exception error) { Console.Error.WriteLine($"自动存档写入失败 {error.Message}"); }
-    }
-
-    public void FlushForBackground(long nowMs)
+    private void Flush(long nowMs, bool background)
     {
         if (_suspended || !_ports.Enabled()) return;
         _pendingAt = null;
-        _waiting = false;
-        if (_ports.Locked()) return;
-        var game = _ports.Capture();
-        if (game is null) return;
-        _lastWrite = nowMs;
-        try { _ports.Write(game); }
-        catch (Exception error) { Console.Error.WriteLine($"自动存档写入失败 {error.Message}"); }
+        if (_ports.Locked() || (!background && _lastWrite != long.MinValue && nowMs - _lastWrite < _minGapMs))
+        {
+            Retry(nowMs);
+            return;
+        }
+
+        // 只从成功落盘时起算最小间隔。重试时重新捕获当前进度，避免覆盖期间的新变化。
+        try
+        {
+            if (_ports.Capture() is not { } game)
+            {
+                Retry(nowMs);
+                return;
+            }
+            _ports.Write(game);
+            _lastWrite = nowMs;
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine($"自动存档写入失败 {error.Message}");
+            Retry(nowMs);
+        }
     }
 
     /// <summary>
-    /// 任务接取/完成时触发自动存档。任务状态也可能由导演的交互路径直接改，
-    /// 不只走剧情提交，所以盯整本任务簿；纯目标进度推进（版本没动）不触发。
     /// 任务的接取与完成也可能由导演的交互路径直接改，不只走剧情提交，所以盯整本任务簿；
     /// 纯目标进度推进（版本没动）不触发。
     /// 会话本身不对外发订阅通知，所以改成每帧由 <see cref="Update"/> 调这里，
@@ -179,7 +172,6 @@ public sealed class AutoSaver
         if (_pendingAt is { } deadline && nowMs >= deadline)
         {
             _pendingAt = null;
-            _waiting = false;
             Flush(nowMs);
         }
     }
@@ -195,13 +187,11 @@ public sealed class AutoSaver
         _intervalMs = 0;
         _nextTimerAt = long.MinValue;
         _pendingAt = null;
-        _waiting = false;
     }
 
     private void Retry(long nowMs)
     {
-        if (_suspended || _waiting || _pendingAt is not null) return;
-        _waiting = true;
+        if (_suspended || _pendingAt is not null) return;
         _pendingAt = nowMs + _retryMs;
     }
 }

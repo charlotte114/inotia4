@@ -11,5 +11,6 @@
 
   <ItemGroup>
     <ProjectReference Include="../domain/Inotia4.Domain.csproj" />
+    <Compile Include="../scripts/Application/FileSaveStorage.cs" Link="FileSaveStorage.cs" />
   </ItemGroup>
 </Project>

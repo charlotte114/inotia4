@@ -5314,6 +5314,8 @@ run.Case("读档准备：升级+旧道具迁移，职业与落点校验", () =>
     run.Equal(firstMap.Id, prepared.Map.Id);
 });
 
+SaveWriteTests.Register(run);
+
 run.Case("自动存档：去抖窗口内的重复触发合并成一份", () =>
 {
     var ports = new FakeAutoSavePorts();

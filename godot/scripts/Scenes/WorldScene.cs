@@ -1527,7 +1527,7 @@ public partial class WorldScene : Node2D
         _textures = new TextureCache();
         _heroLease = _textures.Lease();
 
-        _saveSlots = new SaveSlots(new FileSaveStorage());
+        _saveSlots = UserStorage.OpenSaves();
         _classId = ResolveClassId();
 
         var debugArgs = OS.GetCmdlineUserArgs();

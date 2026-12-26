@@ -49,7 +49,7 @@ public partial class TitleScene : Control
         MouseFilter = MouseFilterEnum.Stop;
 
         _lease = new TextureCache().Lease();
-        _saves = new SaveSlots(new FileSaveStorage());
+        _saves = UserStorage.OpenSaves();
 
         // 标题页也按偏好定帧率：设置里关过高帧率，回标题页不该又冲回 144。
         Inotia4.Application.Main.ApplyHighRefresh(_display.HighRefresh);
