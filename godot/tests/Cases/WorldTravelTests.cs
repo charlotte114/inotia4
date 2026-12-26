@@ -164,6 +164,68 @@ internal static class WorldTravelTests
             run.False(fresh.Travel.TryResolve("shadow-camp", out _), "旧档里未记录的地点不能传送");
         });
 
+        run.Case("区域地图：416 张地图的有向连接、当前出口开关和任务地点", () =>
+        {
+            var root = FindContentRoot() ?? throw new InvalidOperationException("未找到 public");
+            T Read<T>(string file) where T : class =>
+                JsonSerializer.Deserialize<T>(File.ReadAllText(Path.Combine(root, "content", file)))
+                ?? throw new InvalidDataException(file);
+            var world = Read<WorldIndex>("world.json");
+            var links = Read<Dictionary<string, string[]>>("map-links.json");
+            var network = new MapConnections(links);
+            run.Equal(world.Maps.Length, links.Count, "没有额外的地图");
+            foreach (var entry in world.Maps)
+                network.Validate(Read<MapDefinition>($"maps/{entry.Id}.json"));
+            var camp = Read<MapDefinition>("maps/shadow-camp.json");
+            var guide = new MapGuide(camp, Vec2.Zero, world, network, _ => true);
+            run.Equal(1, guide.Gates.Length, "四个相邻出口格应为一扇门");
+            run.Equal(new Vec2(392, 336), guide.Gates[0].Position, "营地东门在地图右侧的真实中心");
+            var campaign = Read<CampaignContent>("campaign.json");
+            var quest = campaign.FindQuest("grafton-mission") ?? throw new InvalidDataException("伯爵任务缺失");
+            guide.Track(quest, QuestStatus.Active);
+            run.Equal("shadow-forest-west", guide.Objectives.Single().Route?.First, "从营地东门去沉默之洞");
+            run.Equal(4, guide.Objectives.Single().Route?.Changes ?? -1, "经两片丛林、两层洞窟");
+            var path = guide.PathTo("silent-cave-depths");
+            run.True(path.Count == 4 && path[0] == "shadow-forest-west" && path[^1] == "silent-cave-depths",
+                "经过的地图依次排列且包含终点");
+            guide.Track(quest, QuestStatus.Ready);
+            var delivery = guide.Objectives.Last();
+            run.True(delivery.Ready && delivery.Multiple, "可交付时改用交付点");
+            run.Equal(new Vec2(264, 344), delivery.Here.Single(), "优先本图的交付人位置");
+            var blocked = new MapGuide(camp, Vec2.Zero, world, network, _ => false);
+            blocked.Track(quest, QuestStatus.Completed);
+            blocked.Track(quest, QuestStatus.Available);
+            blocked.Track(new QuestDefinition { Hidden = true }, QuestStatus.Active);
+            run.Equal(0, blocked.Objectives.Count, "完成、未接与隐藏任务不标点");
+            blocked.Track(quest, QuestStatus.Active);
+            run.Null(blocked.Objectives.Single().Route, "禁用出口不指路");
+            run.Equal(0, blocked.Gates.Length, "屏蔽禁用门");
+            run.False(network.Routes("shadow-camp", ["shadow-forest-west"]).ContainsKey("berkel-capital"),
+                "剧情跳转不当成步行出口");
+        });
+
+        run.Case("区域地图：不同的门不合并，候选点不跨区域猜测", () =>
+        {
+            var world = new WorldIndex { Maps = new[] { "A", "B", "C", "D" }.Select(id => new MapEntry { Id = id }).ToArray() };
+            var map = new MapDefinition { Id = "A", Exits =
+            [
+                new MapExit { X = 0, Width = 16, Height = 16, Destination = "B" },
+                new MapExit { X = 144, Width = 16, Height = 16, Destination = "B" },
+            ] };
+            var network = new MapConnections(new Dictionary<string, string[]> { ["B"] = ["A"] });
+            var guide = new MapGuide(map, Vec2.Zero, world, network, _ => true);
+            run.Equal(2, guide.Gates.Length, "不同门分别标记");
+            guide.Track(new QuestDefinition
+            {
+                Places = JsonSerializer.Deserialize<JsonElement>("""
+                    {"active":{"type":"alternatives","spots":[{"map":"C","x":8,"y":8},{"map":"D","x":8,"y":8}]}}
+                    """)
+            }, QuestStatus.Active);
+            run.Null(guide.Objectives.Single().MapId, "不在无法步行抵达的候选点中任取其一");
+            guide.Track(new QuestDefinition(), QuestStatus.Ready);
+            run.Null(guide.Objectives.Last().MapId, "没有坐标不生成伪标点");
+        });
+
         run.Case("地图方位：首都、沙漠、兽人沼泽和艾多伦出入口的相对方向", () =>
         {
             var places = WorldTravelCatalog.Places.ToDictionary(place => place.Id);

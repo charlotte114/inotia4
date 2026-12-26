@@ -49,15 +49,15 @@ public sealed class StoryEventTable
                 StoryType.Float(region, "height"));
         }
 
-        trigger.Spots = ParseSpots(element);
+        if (element.TryGetProperty("place", out var place)) trigger.Spots = ParseSpots(place);
         return trigger.Id.Length > 0 && trigger.Script.Length > 0 ? trigger : null;
     }
 
-    private static List<EventSpot> ParseSpots(JsonElement element)
+    internal static List<EventSpot> ParseSpots(JsonElement place)
     {
         var spots = new List<EventSpot>();
 
-        if (!element.TryGetProperty("place", out var place) || place.ValueKind != JsonValueKind.Object)
+        if (place.ValueKind != JsonValueKind.Object)
             return spots;
 
         if (StoryType.Text(place, "type") == "fixed")

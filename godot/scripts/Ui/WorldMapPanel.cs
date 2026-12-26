@@ -12,6 +12,8 @@ namespace Inotia4.Ui;
 /// 名单显示完整地名，底图用短地名。两处按钮始终指向同一个入口。
 /// </summary>
 public sealed record WorldMapPanelContext(
+    MapGuide Guide,
+    Func<string, Texture2D?> MapTexture,
     IReadOnlyList<WorldTravelPlace> Places,
     IReadOnlySet<string> Visited,
     string? CurrentPlaceId,
@@ -128,6 +130,8 @@ public partial class WorldMapPanel : Control
     public void Open(WorldMapPanelContext context)
     {
         _context = context;
+        _local = false;
+        _objectiveIndex = 0;
         Visible = true;
         LayoutCanvas();
         Render();
@@ -158,8 +162,14 @@ public partial class WorldMapPanel : Control
 
         PanelGfx.Fill(FrameX + 6, FrameY + 6, FrameWidth - 12, FrameHeight - 12, new Color("#181611ee"), _content);
         PanelGfx.Border(context.Texture, context.Asset, FrameX, FrameY, FrameWidth, FrameHeight, _content);
-        DrawMap(context);
-        DrawColumn(context);
+        DrawHeading();
+        if (_local)
+            DrawLocal(context);
+        else
+        {
+            DrawMap(context);
+            DrawColumn(context);
+        }
     }
 
     private void DrawMap(WorldMapPanelContext context)
@@ -181,6 +191,7 @@ public partial class WorldMapPanel : Control
             if (!context.Visited.Contains(place.Id)) continue;
 
             var isCurrent = place.Id == context.CurrentPlaceId;
+            var target = Objective?.MapId == place.EntryMapId;
             var cx = MapX + place.WorldX * MapWidth;
             var cy = MapY + place.WorldY * MapHeight;
             var button = PanelGfx.Hit(cx - MapHitSize / 2f, cy - MapHitSize / 2f,
@@ -193,7 +204,7 @@ public partial class WorldMapPanel : Control
             button.TooltipText = place.Name;
             var center = MapHitSize / 2f;
             var outline = new Color("#291c10");
-            var accent = isCurrent ? new Color("#91f7df") : CurrentColor;
+            var accent = isCurrent ? PlayerColor : target ? GoalColor : CurrentColor;
             if (isCurrent)
                 Diamond(button, center, center, 20f, outline);
             Diamond(button, center, center, isCurrent ? 17f : 14f, isCurrent ? accent : outline);
@@ -204,7 +215,7 @@ public partial class WorldMapPanel : Control
             var labelX = Math.Clamp(cx, MapX + width / 2f + 3f, MapX + MapWidth - width / 2f - 3f) - cx + center;
             PanelGfx.Fill(labelX - width / 2f, center + 10f, width, 19f, new Color("#201911e5"), button);
             var label = PanelGfx.CenteredAt(place.MapLabel, labelX, center + 19f, width, 13,
-                isCurrent ? accent : BodyColor, button);
+                isCurrent || target ? accent : BodyColor, button);
             label.Name = "Caption";
             Shadowed(label);
             if (!isCurrent)
@@ -217,14 +228,10 @@ public partial class WorldMapPanel : Control
 
     private void DrawColumn(WorldMapPanelContext context)
     {
-        var title = PanelGfx.Text("世界地图", ColumnX, 108f, 26, TitleColor, _content);
-        Shadowed(title);
-        var subtitle = PanelGfx.Text("上北下南　·　地点按区域示意", ColumnX, 145f, 14, MutedColor, _content);
-        Shadowed(subtitle);
-
-        DrawCurrentCard(context);
-
-        var hint = PanelGfx.Text("点一下地图标记或右侧名单，立即前往。", ColumnX, 250f, 14, MutedColor, _content);
+        var help = Objective?.MapId is { } target
+            ? $"任务{(Objective.Multiple ? "候选地点" : "地点")}  {context.Guide.NameOf(target)}  ·  在区域地图查看指引"
+            : "上北下南，区域间位置为示意。点击已到访的地点传送。";
+        var hint = PanelGfx.Text(help, ColumnX, 249f, 14, MutedColor, _content);
         Shadowed(hint);
 
         var header = PanelGfx.Text("已去过的地点", ColumnX, 280f, 18, TitleColor, _content);
@@ -278,40 +285,6 @@ public partial class WorldMapPanel : Control
         DrawRows(context, visited, rows);
     }
 
-    private void DrawCurrentCard(WorldMapPanelContext context)
-    {
-        const float top = 174f;
-        const float height = 68f;
-        WorldTravelPlace? current = null;
-        if (context.CurrentPlaceId is { } id)
-        {
-            foreach (var place in context.Places)
-            {
-                if (place.Id != id) continue;
-                current = place;
-                break;
-            }
-        }
-        var accent = current is not null ? CurrentColor : new Color(1f, 1f, 1f, 0.2f);
-
-        PanelGfx.Fill(ColumnX, top, ColumnWidth, height, new Color(0.07f, 0.06f, 0.05f, 0.88f), _content);
-        PanelGfx.Fill(ColumnX, top, 4f, height, accent, _content);
-
-        var caption = PanelGfx.Text("当前位置", ColumnX + 16f, top + 9f, 13, MutedColor, _content);
-        Shadowed(caption);
-
-        var name = PanelGfx.Text(current?.Name ?? "不在主要地点", ColumnX + 16f, top + 28f, 20,
-            current is not null ? CurrentColor : BodyColor, _content);
-        Shadowed(name);
-
-        if (current is not null)
-        {
-            var note = PanelGfx.Right("当前所在地", ColumnX + ColumnWidth - 14f, top + 26f, 13,
-                MutedColor, _content, 110f);
-            Shadowed(note);
-        }
-    }
-
     private void DrawRows(WorldMapPanelContext context, IReadOnlyList<WorldTravelPlace> visited, Control rows)
     {
         for (var index = 0; index < visited.Count; index += 1)
@@ -355,8 +328,9 @@ public partial class WorldMapPanel : Control
             label.ClipText = true;
             Shadowed(label);
 
-            var tag = PanelGfx.Right(isCurrent ? "当前" : "传送", ColumnWidth - 10f, 11f, 13,
-                isCurrent ? CurrentColor : MutedColor, row, 64f);
+            var target = Objective?.MapId == place.EntryMapId;
+            var tag = PanelGfx.Right(isCurrent ? "当前" : target ? "任务 · 传送" : "传送", ColumnWidth - 10f, 11f, 13,
+                isCurrent ? CurrentColor : target ? GoalColor : MutedColor, row, 86f);
             Shadowed(tag);
         }
     }

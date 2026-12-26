@@ -28,13 +28,13 @@ public static class WorldTravelCatalog
     [
         new("shadow-camp", "黑暗骑士团营地", "shadow-camp", new Vec2(120, 312), "south", 136f / 299f, 253f / 384f, "营地"),
         new("sanctus-church", "贝勒塞教团教会", "sanctus-church", new Vec2(136, 328), "east", 186f / 299f, 164f / 384f, "教会"),
-        new("old-sanctuary", "神殿旧址", "old-sanctuary-54cffd62", new Vec2(88, 88), "south", 66f / 299f, 142f / 384f, "旧址"),
+        new("old-sanctuary", "神殿旧址", "old-sanctuary-54cffd62", new Vec2(88, 88), "south", 63f / 299f, 142f / 384f, "神殿旧址"),
         new("arnen-city", "艾伦尼城", "northwest-side-of-arnen-castle-1b3a4e22", new Vec2(136, 136), "east", 28f / 299f, 121f / 384f, "艾伦尼"),
         new("imperial-capital", "帝国首都", "berkel-capital", new Vec2(600, 344), "west", 151f / 299f, 208f / 384f, "帝都"),
         new("hakan-desert", "哈肯沙漠", "hakan-desert-1-f08340a0", new Vec2(536, 136), "west", 19f / 299f, 174f / 384f, "哈肯"),
         new("kamuran-village", "卡姆兰村", "kamuran-village-ea786378", new Vec2(312, 328), "west", 69f / 299f, 193f / 384f, "卡姆兰"),
         new("dwarf-tribe", "矮人部落", "dwarf-village-f9a49628", new Vec2(360, 280), "west", 46f / 299f, 230f / 384f, "矮人"),
-        new("border-gateway", "国境关口", "border-gateway-67e044a2", new Vec2(328, 296), "north", 103f / 299f, 159f / 384f, "国境"),
+        new("border-gateway", "国境关口", "border-gateway-67e044a2", new Vec2(328, 296), "north", 106f / 299f, 159f / 384f, "国境"),
         new("pendrik-village", "潘德利村", "pendrik-village-14276a64", new Vec2(536, 456), "west", 103f / 299f, 222f / 384f, "潘德利"),
         new("land-of-exile", "流放之地", "land-of-exile-1-8e5e8e5e", new Vec2(488, 24), "south", 82f / 299f, 263f / 384f, "流放地"),
         new("divine-knights", "神圣骑士团", "divine-berkelen-knights-5824a33e", new Vec2(184, 504), "north", 145f / 299f, 161f / 384f, "骑士团"),
@@ -42,10 +42,10 @@ public static class WorldTravelCatalog
         new("hwagan-canyon", "霍尔干峡谷", "hwagan-canyon-1-a557cd60", new Vec2(472, 504), "north", 160f / 299f, 343f / 384f, "霍尔干"),
         new("noxious-sanctum", "被污染的神殿", "noxious-sanctum-entrance-75c3e355", new Vec2(56, 456), "north", 60f / 299f, 298f / 384f, "污染神殿"),
         new("berkel-monastery", "贝勒塞教团修道院", "berkel-church-monastery-1-16c1f7e2", new Vec2(424, 72), "west", 227f / 299f, 140f / 384f, "修道院"),
-        new("deponin-village", "德普尼恩村", "deponin-village-7e425d51", new Vec2(440, 504), "north", 271f / 299f, 111f / 384f, "德普村"),
+        new("deponin-village", "德普尼恩村", "deponin-village-7e425d51", new Vec2(440, 504), "north", 271f / 299f, 111f / 384f, "德普尼恩"),
         new("rinoen-village", "罗尼恩村", "rinoen-village-07e6707c", new Vec2(344, 296), "south", 234f / 299f, 83f / 384f, "罗尼恩"),
         new("eldorn-gateway", "艾多伦关口", "eldorn-gateway-ccbaaf87", new Vec2(104, 632), "north", 197f / 299f, 104f / 384f, "艾多伦"),
-        new("piolren-meadows", "比奥利安草原", "piolren-meadows-1-b925efce", new Vec2(24, 504), "east", 139f / 299f, 116f / 384f, "比奥草原"),
+        new("piolren-meadows", "比奥利安草原", "piolren-meadows-1-b925efce", new Vec2(24, 504), "east", 139f / 299f, 116f / 384f, "比奥利安"),
     ];
 
     private static readonly Dictionary<string, WorldTravelPlace> ById =

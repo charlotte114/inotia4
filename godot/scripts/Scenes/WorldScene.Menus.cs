@@ -505,7 +505,15 @@ public partial class WorldScene
             return;
         }
 
+        var guide = new MapGuide(_map, ControlPosition, _loader.World, _loader.Links,
+            gate => _session.StoryWorld.ExitEnabled(_map.Id, gate));
+        foreach (var questId in _journal.RunningQuestIds)
+            if (_loader.Campaign.FindQuest(questId) is { } quest)
+                guide.Track(quest, _journal.StatusOf(questId));
+
         _worldMapPanel.Open(new WorldMapPanelContext(
+            guide,
+            path => _mapLease?.Texture(path),
             WorldTravelCatalog.Places,
             _session.Travel.Visited,
             _session.Travel.PlaceAt(_session.MapId)?.Id,

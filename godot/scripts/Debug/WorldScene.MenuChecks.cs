@@ -520,6 +520,9 @@ public partial class WorldScene
             return;
         }
 
+        _autoSaver.Suspend();
+        var beforeGuide = _journal.Book.Checkpoint();
+        _journal.Accept("grafton-mission", "script");
         // 1. 开局：只有黑暗骑士团营地是去过的，其余地点一个控件都不该建出来。
         if (!_session.Travel.IsVisited(firstId)) problems.Add("开局没有把黑暗骑士团营地记为去过");
         if (!_mapButton.Visible) problems.Add("左侧地图钮开局不可见");
@@ -574,6 +577,21 @@ public partial class WorldScene
         {
             problems.Add("名单行中心取不到");
         }
+
+        if (!_worldMapPanel.ClickMode() || !_worldMapPanel.LocalVisible ||
+            _worldMapPanel.DebugGateCount != 1 ||
+            _worldMapPanel.DebugObjective?.Route?.First != "shadow-forest-west" ||
+            _worldMapPanel.MapNodeIds.Count != 0 || _worldMapPanel.ListRowIds.Count != 0)
+            problems.Add("区域地图应合并营地东出口，标出伯爵任务的下一站，隐藏传送控件");
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (OS.GetCmdlineUserArgs().Contains("--localshot") && OS.GetCmdlineUserArgs().Contains("--shot"))
+        {
+            _shotCountdown = 4;
+            return;
+        }
+        if (!_worldMapPanel.ClickMode() || _worldMapPanel.LocalVisible ||
+            !_worldMapPanel.DebugMapNodeDisabled(firstId)) problems.Add("切回世界地图后未恢复传送状态");
+        _journal.Book.RollbackTo(beforeGuide);
 
         // 3. 返回键先收世界地图，不能越过它开系统页。
         _Notification((int)NotificationWMGoBackRequest);
@@ -670,7 +688,6 @@ public partial class WorldScene
             problems.Add("恢复旅行记录失败");
 
         // 9. 只在隔离的自检中展开全部地点，核对真实布局与命中区。
-        _autoSaver.Suspend();
         foreach (var place in WorldTravelCatalog.Places)
             _session.Travel.EnterMap(place.EntryMapId, place.EntrySpawn, place.EntryFacing);
         QuickMap();

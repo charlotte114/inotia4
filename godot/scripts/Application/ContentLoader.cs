@@ -10,6 +10,7 @@ using Inotia4.Domain.Character;
 using Inotia4.Domain.Content;
 using Inotia4.Domain.Party;
 using Inotia4.Domain.Story;
+using Inotia4.Domain.World;
 
 namespace Inotia4.Application;
 
@@ -54,6 +55,9 @@ public sealed class ContentLoader
 	private AudioCatalog? _audio;
 	private NpcFunctionCatalog? _npcFunctions;
 	private readonly Dictionary<string, MapDefinition> _maps = new();
+
+	private MapConnections? _links;
+	public MapConnections Links => _links ??= new MapConnections(Read<Dictionary<string, string[]>>("content/map-links.json"));
 
 	public WorldIndex World => _world ??= Read<WorldIndex>("content/world.json");
 
@@ -310,7 +314,12 @@ public sealed class ContentLoader
 		ContentValidation.ValidateStoryPortraits(world, face);
 		ContentValidation.ValidateMenuClasses(menu, skills);
 		ContentValidation.ValidateAudio(audio, items, world, battle, skills, wardrobe);
-		ContentValidation.ValidateMaps(world, ReadMapForValidation, battle, campaign);
+		ContentValidation.ValidateMaps(world, id =>
+		{
+			var map = ReadMapForValidation(id);
+			Links.Validate(map);
+			return map;
+		}, battle, campaign);
 
 		// 剧情引用：只加载剧情真正提到的图（269 张）。与上面逐张现读的 ValidateMaps 分开，
 		// 因为这些图要留着反复查（舞台落位、摆放归属、遭遇坐标），而全量 416 张不必同时在场。
