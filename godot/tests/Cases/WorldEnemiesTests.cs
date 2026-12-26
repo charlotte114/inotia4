@@ -596,6 +596,39 @@ internal static class WorldEnemiesTests
             run.Equal("lost", world.Encounter("s:prep:battle")!.Status);
         });
 
+        run.Case("读档续上遭遇后，已触发但没播出的首领剧情只能由原生成点补接", () =>
+        {
+            var root = FindContentRoot() ?? throw new DirectoryNotFoundException("public");
+            var campaign = JsonSerializer.Deserialize<CampaignContent>(File.ReadAllText(
+                Path.Combine(root, "content", "campaign.json"))) ?? throw new InvalidDataException();
+            const string map = "hall-of-abyss-f7a501f5";
+            const string battle = "event-336:done:event-336-battle";
+            const string boss = "enemy-alexander-2";
+            var hit = new Session.EnemySource(battle + ":enemy-0", map, 248, 232);
+            var journal = new QuestJournal(campaign);
+            journal.RestoreEvents(new StoryEventState { Started = ["event-336", "event-337"] });
+            var (hero, party) = ReadParty(root, "dark-knight");
+            var session = new Session { Journal = journal, Bag = hero.Bag, Hero = hero, Party = party };
+            session.EnterMap(map, new Vec2(248, 232), "south");
+            session.StoryWorld.Apply(new EncounterCommand(new StoryEncounter
+            {
+                Id = battle, Map = map, Status = "active",
+                Spawns = [new StoryEncounterSpawn { Id = "enemy-0", EnemyId = boss }],
+            }));
+            var director = new StoryDirector(campaign, journal, session: session);
+            run.True(director.HealthChanged(boss, 1, 0, 100, hit).ScriptId is null, "未续上战斗");
+            run.True(director.Resume(new StoryCursorState
+            {
+                Script = "event-336", Node = "done", EventId = "event-336", EncounterId = battle,
+            }, out _));
+            run.True(director.HealthChanged(boss, 1, 0, 100, hit with { Id = "other" }).ScriptId is null);
+            run.True(director.HealthChanged(boss, 1, 0, 100, hit with { Map = "other" }).ScriptId is null);
+            run.True(director.HealthChanged(boss, 90, 80, 100, hit).ScriptId is null);
+            run.Equal("event-337", director.HealthChanged(boss, 1, 0, 100, hit).ScriptId);
+            journal.MarkEventDone("event-337");
+            run.False(director.HealthChanged(boss, 1, 0, 100, hit).Handled, "已播完的阶段不再接管");
+        });
+
         run.Case("首领转阶段只撤下本场指定的敌人，剩余敌人仍须正常清场", () =>
         {
             var session = new Session();

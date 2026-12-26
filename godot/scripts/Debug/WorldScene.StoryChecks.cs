@@ -342,7 +342,15 @@ public partial class WorldScene
         // 先打到临界点上方，再用非致死伤害或一击清空测试接管。不能走击杀奖励。
         var threshold = boss.Fighter.MaxHealth * 3 / 10;
         if (DamageEnemy(boss, boss.Health - threshold - 1) || boss.Health != threshold + 1) return false;
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--stalledphase") >= 0)
+        {
+            var cursor = _story.CaptureCursor();
+            if (cursor is null || !_story.Resume(cursor, out var saved) || saved != id) return false;
+            _journal.MarkEventStarted(phase);
+            boss.RestoreHealth(1);
+        }
         if (!DamageEnemy(boss, script == "event-336" ? boss.Health : 1) || Boss(id) is not null) return false;
+        if (!new AutoSavePorts(this).Locked()) return false;
 
         var secondDefeated = false;
         for (var frame = 0; frame < 1800; frame++)

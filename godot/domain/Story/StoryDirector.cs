@@ -419,7 +419,16 @@ public sealed class StoryDirector
 
         if (Journal.EventDone(trigger.Id) && !trigger.Repeat) return new HealthChange(false, null);
         if (Journal.EventStarted(trigger.Id) && !Journal.EventDone(trigger.Id))
+        {
+            // 旧档可能已记录转阶段事件开始，却仍停在上一场遭遇。只允许那场
+            // 遭遇里已经打到临界值的首领补接剧情，其他同名敌人不能重复触发。
+            if (before <= threshold && source is { } hit && _pendingEncounterId is { } battle &&
+                _session.StoryWorld.Encounter(battle) is { Status: "active" } encounter &&
+                encounter.Map == hit.Map && World.WorldEnemyRoster.IsEncounterSpawn(encounter, hit.Id, enemy))
+                return new HealthChange(true, trigger.Script);
+
             return new HealthChange(true, null);
+        }
         if (before <= threshold || after > threshold) return new HealthChange(false, null);
 
         return new HealthChange(true, trigger.Script);

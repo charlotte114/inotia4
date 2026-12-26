@@ -239,8 +239,7 @@ public sealed class WorldEnemyRoster : EnemyRoster
     public bool WithdrawForStory(string encounterId, string key, string enemyId)
     {
         var encounter = _story.ActiveEncounters.FirstOrDefault(item => item.Id == encounterId && item.Map == _mapId);
-        if (encounter is null || !encounter.Spawns.Any(spawn =>
-                spawn.EnemyId == enemyId && EncounterSpawnId(encounter.Id, spawn.Id) == key)) return false;
+        if (encounter is null || !IsEncounterSpawn(encounter, key, enemyId)) return false;
         if (!Enemies.Any(enemy => enemy.Key == key && enemy.EnemyId == enemyId) ||
             _session.EnemyVitals(key).Capture is not null) return false;
 
@@ -258,6 +257,10 @@ public sealed class WorldEnemyRoster : EnemyRoster
                 return (state.DeadPermanently || state.DeadUntilMs is not null) && state.Capture is null;
             }))
             .ToArray();
+
+    internal static bool IsEncounterSpawn(StoryEncounter encounter, string key, string enemyId) =>
+        encounter.Spawns.Any(spawn =>
+            spawn.EnemyId == enemyId && EncounterSpawnId(encounter.Id, spawn.Id) == key);
 
     public static string EncounterSpawnId(string encounter, string spawn) => $"{encounter}:{spawn}";
 

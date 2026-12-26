@@ -173,7 +173,9 @@ public partial class WorldScene
         /// 早先只判演出与菜单，于是队伍倒下的那一刻照样落盘——下次读档直接是「已全灭」，
         /// 进图再记的检查点也是这份死现场，返回检查点只是把同一份状态重新载入，复活即再死。
         /// </remarks>
-        public bool Locked() => scene._storyPlaying || scene._defeated ||
+        // 首领已离场但下一段尚未开演时也要等，否则读档会丢失尚未接管的剧情。
+        public bool Locked() => scene._storyPlaying || scene._storyResumeQueued ||
+            scene._encounterPhase is not null || scene._defeated ||
             scene._defeatPanel is { IsOpen: true } || scene.IsAnyPanelOpen();
     }
 
