@@ -23,6 +23,65 @@ internal static class SaveWriteTests
             run.True(slots.CanSaveWithoutConfirmation(0));
         });
 
+        run.Case("坏摘要只影响当前槽，列表与覆盖确认可用，自动档能重新写入", () =>
+        {
+            var storage = new MemorySaveStorage();
+            var slots = new SaveSlots(storage, "test");
+            slots.Write(1, Game(7));
+            const string prefix = """{"format":45,"session":{},"world":{},"summary":{"classId":"dark-knight","mapId":"shadow-camp",""";
+            foreach (var fields in new[]
+            {
+                """ "level":2.5 """, """ "level":4294967296 """, """ "level":1,"level":2 """,
+                """ "level":1,"savedAt":{} """, """ "level":1,"className":42 """,
+            })
+            {
+                var raw = prefix + fields + "}}";
+                storage.Items["test.slot0"] = raw;
+                storage.Items["test.auto"] = raw;
+                run.True(slots.Peek(0) is SlotSummaryReading.Unreadable, fields);
+                run.True(slots.Inspect(0) is SlotReading.Unreadable, fields);
+                run.False(slots.CanSaveWithoutConfirmation(0), "坏档仍要先确认覆盖");
+                run.Equal(SaveGameStore.ManualSaveSlotCount, SaveBoard.NewestFirstSlots(i => slots.Peek(i)).Length);
+                run.True(slots.Peek(1) is SlotSummaryReading.Ok { Summary.Level: 7 });
+                run.Equal(raw, storage.Items["test.slot0"], "浏览、读取和取消操作不改旧档");
+                slots.Write(SaveSlotRef.Auto, Game(8));
+                run.True(slots.Inspect(SaveSlotRef.Auto) is SlotReading.Ok { Game.Summary.Level: 8 });
+            }
+
+            storage.Items["test.slot0"] = """{"format":45,"format":45}""";
+            run.True(slots.Peek(0) is SlotSummaryReading.Unreadable, "顶层重复键也不能中断列表");
+            run.True(slots.Inspect(0) is SlotReading.Unreadable);
+            storage.Items["test.slot0"] = "\"\ud800\"";
+            run.True(slots.Peek(0) is SlotSummaryReading.Unreadable, "损坏的字符串不能中断列表");
+            run.True(slots.Inspect(0) is SlotReading.Unreadable);
+        });
+
+        run.Case("超出日历范围的存档时间不显示，读档保留原始数值", () =>
+        {
+            var slots = new SaveSlots(new MemorySaveStorage());
+            var game = Game(3);
+            game.Summary.SavedAt = long.MaxValue;
+            slots.Write(0, game);
+            run.True(slots.Peek(0) is SlotSummaryReading.Ok ok &&
+                     SaveBoard.FormatSavedAt(ok.Summary.SavedAt) == string.Empty);
+            run.True(slots.Inspect(0) is SlotReading.Ok { Game.Summary.SavedAt: long.MaxValue });
+        });
+
+        run.Case("坏掉落数据不能读档，仍可读摘要并在确认覆盖后沿用原名", () =>
+        {
+            var storage = new MemorySaveStorage();
+            var slots = new SaveSlots(storage, "test");
+            storage.Items["test.slot0"] = """
+                {"format":45,"world":{},"summary":{"classId":"dark-knight","mapId":"shadow-camp","level":1,"name":"甲"},
+                 "session":{"groundLoot":{"nextId":1,"drops":[{"id":"ground-0","map":"shadow-camp","reward":{"kind":"money"}}]}}}
+                """;
+            run.True(slots.Peek(0) is SlotSummaryReading.Ok { Summary.Name: "甲" });
+            run.True(slots.Inspect(0) is SlotReading.Unreadable);
+            run.False(slots.CanSaveWithoutConfirmation(0));
+            slots.Write(0, Game(9));
+            run.True(slots.Inspect(0) is SlotReading.Ok { Game.Summary: { Level: 9, Name: "甲" } });
+        });
+
         run.Case("文件存档：写到一半磁盘已满时保留旧档，重启忽略未写完的临时文件", () =>
         {
             var directory = Directory.CreateTempSubdirectory("inotia-save-");

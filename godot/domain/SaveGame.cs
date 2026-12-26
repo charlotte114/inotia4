@@ -240,21 +240,37 @@ public sealed class SaveSlots
         return reading;
     }
 
-    private SlotSummaryReading SummaryOf(string raw)
+    private static SlotSummaryReading SummaryOf(string raw)
     {
         JsonObject? record;
         try { record = JsonNode.Parse(raw) as JsonObject; }
-        catch { return new SlotSummaryReading.Unreadable("存档内容不是有效 JSON"); }
+        catch (Exception error) when (IsInvalidSaveData(error))
+        {
+            return new SlotSummaryReading.Unreadable("存档内容不是有效 JSON");
+        }
         if (record is null) return new SlotSummaryReading.Unreadable("存档内容不是对象");
-        var format = ReadFormat(record);
-        if (format is not null && !SaveGameStore.IsReadableSaveFormat(format.Value))
-            return new SlotSummaryReading.Empty();
-        if (format is null) return new SlotSummaryReading.Unreadable("存档缺少有效版本");
-        if (record["session"] is null || record["world"] is null)
-            return new SlotSummaryReading.Unreadable("存档缺少会话或世界状态");
-        if (!ReadSummary(record, out var summary))
+
+        // JsonObject 首次访问属性时才会检查重复键，字段类型错误也可能到反序列化时才暴露。
+        try
+        {
+            var format = ReadFormat(record);
+            if (format is null) return new SlotSummaryReading.Unreadable("存档缺少有效版本");
+            if (!SaveGameStore.IsReadableSaveFormat(format.Value)) return new SlotSummaryReading.Empty();
+            if (record["session"] is null || record["world"] is null)
+                return new SlotSummaryReading.Unreadable("存档缺少会话或世界状态");
+            if (ReadSummary(record) is not { } summary)
+                return new SlotSummaryReading.Unreadable("存档摘要无效");
+
+            // 列表不显示无法转换的时间。完整读档仍保留原值。
+            if (summary.SavedAt is { } at && (at < DateTimeOffset.MinValue.ToUnixTimeMilliseconds() ||
+                                               at > DateTimeOffset.MaxValue.ToUnixTimeMilliseconds()))
+                summary.SavedAt = null;
+            return new SlotSummaryReading.Ok(summary);
+        }
+        catch (Exception error) when (IsInvalidSaveData(error))
+        {
             return new SlotSummaryReading.Unreadable("存档摘要无效");
-        return new SlotSummaryReading.Ok(summary);
+        }
     }
 
     public SlotReading Inspect(SaveSlotRef reference)
@@ -265,23 +281,19 @@ public sealed class SaveSlots
         catch { return new SlotReading.Unreadable("无法读取本地存档"); }
         if (raw is null) return new SlotReading.Empty();
 
-        JsonObject? record;
-        try { record = JsonNode.Parse(raw) as JsonObject; }
-        catch { return new SlotReading.Unreadable("存档内容不是有效 JSON"); }
-        if (record is null) return new SlotReading.Unreadable("存档内容不是对象");
-        var format = ReadFormat(record);
-        if (format is not null && !SaveGameStore.IsReadableSaveFormat(format.Value))
-            return new SlotReading.Empty();
-        if (format is null) return new SlotReading.Unreadable("存档缺少有效版本");
-        if (record["session"] is null || record["world"] is null)
-            return new SlotReading.Unreadable("存档缺少会话或世界状态");
-        if (!ReadSummary(record, out _))
-            return new SlotReading.Unreadable("存档摘要无效");
+        switch (SummaryOf(raw))
+        {
+            case SlotSummaryReading.Empty: return new SlotReading.Empty();
+            case SlotSummaryReading.Unreadable bad: return new SlotReading.Unreadable(bad.Reason);
+        }
 
-        SaveGame game;
-        try { game = JsonSerializer.Deserialize<SaveGame>(raw, SaveGameStore.JsonOptions)!; }
-        catch (JsonException) { return new SlotReading.Unreadable("存档内容不符合存档结构"); }
-        return new SlotReading.Ok(game);
+        SaveGame? game;
+        try { game = JsonSerializer.Deserialize<SaveGame>(raw, SaveGameStore.JsonOptions); }
+        catch (Exception error) when (IsInvalidSaveData(error))
+        {
+            game = null;
+        }
+        return game is null ? new SlotReading.Unreadable("存档内容不符合存档结构") : new SlotReading.Ok(game);
     }
 
     public void Write(SaveSlotRef reference, SaveGame game)
@@ -335,11 +347,12 @@ public sealed class SaveSlots
         return applied;
     }
 
-    private string? ExistingName(SaveSlotRef reference)
-    {
-        var reading = Inspect(reference);
-        return reading is SlotReading.Ok ok ? ok.Game.Summary.Name : null;
-    }
+    private string? ExistingName(SaveSlotRef reference) =>
+        Peek(reference) is SlotSummaryReading.Ok ok ? ok.Summary.Name : null;
+
+    // 自定义掉落转换器也会通过 GetProperty / GetInt32 报告缺失字段或错误类型。
+    private static bool IsInvalidSaveData(Exception error) =>
+        error is JsonException or ArgumentException or InvalidOperationException or FormatException or KeyNotFoundException;
 
     private static int? ReadFormat(JsonObject record)
     {
@@ -350,24 +363,13 @@ public sealed class SaveSlots
         return (int)number;
     }
 
-    /// <summary>摘要校验：classId / mapId 必须是字符串，level 必须是有限数字。</summary>
-    private static bool ReadSummary(JsonObject record, out SaveSummary summary)
+    private static SaveSummary? ReadSummary(JsonObject record)
     {
-        summary = new SaveSummary();
-        if (record["summary"] is not JsonObject node) return false;
-        if (node["classId"] is not JsonValue classId || !classId.TryGetValue<string>(out var classIdValue))
-            return false;
-        if (node["mapId"] is not JsonValue mapId || !mapId.TryGetValue<string>(out var mapIdValue))
-            return false;
-        if (node["level"] is not JsonValue level || !level.TryGetValue<double>(out var levelValue)
-            || !double.IsFinite(levelValue))
-            return false;
-
-        summary = JsonSerializer.Deserialize<SaveSummary>(node.ToJsonString(), SaveGameStore.JsonOptions) ??
-                  new SaveSummary();
-        summary.ClassId = classIdValue;
-        summary.MapId = mapIdValue;
-        summary.Level = (int)levelValue;
-        return true;
+        if (record["summary"] is not JsonObject node ||
+            node["classId"]?.GetValueKind() != JsonValueKind.String ||
+            node["mapId"]?.GetValueKind() != JsonValueKind.String ||
+            node["level"] is not JsonValue level || !level.TryGetValue<int>(out _))
+            return null;
+        return node.Deserialize<SaveSummary>(SaveGameStore.JsonOptions);
     }
 }
