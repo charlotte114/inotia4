@@ -186,6 +186,7 @@ public partial class WorldScene
             ExitToTitle: () => TitleRequest?.Invoke(),
             Display: _displaySettings,
             Controls: _controlSettings,
+            Assists: Assists,
             Audio: _audio?.Settings,
             SetAudio: (channel, enabled) => _audio?.SetEnabled(channel, enabled),
             OpenControlEditor: OpenControlEditor,

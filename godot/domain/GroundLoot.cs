@@ -112,7 +112,7 @@ public sealed class GroundLootStore
 
     public void Advance(string map, int deltaMs)
     {
-        if (deltaMs <= 0) return;
+        if (deltaMs <= 0 || !_byMap.ContainsKey(map)) return;
         foreach (var drop in OnMap(map))
             if (drop.Flight is { } flight)
             {
@@ -135,20 +135,23 @@ public sealed class GroundLootStore
     public IReadOnlyList<GroundDrop> ForMap(string map) => OnMap(map).Select(Clone).ToList();
 
     public IReadOnlyList<GroundDrop> CollectNearby(string map, float x, float y,
-        Func<Drops.DropReward, bool> collect, Action<GroundDrop>? reject = null)
+        Func<Drops.DropReward, bool> collect, Action<GroundDrop>? reject = null, AutoPickup? autoPickup = null)
     {
-        var nearby = OnMap(map).Where(drop => drop.Flight is null &&
-            Math.Abs(drop.X - x) <= GroundPickupRadiusPx && Math.Abs(drop.Y - y) <= GroundPickupRadiusPx);
-        var taken = new List<GroundDrop>();
-        foreach (var drop in nearby)
+        if (!_byMap.ContainsKey(map)) return [];
+        List<GroundDrop>? taken = null;
+        foreach (var drop in OnMap(map))
         {
+            if (drop.Flight is not null) continue;
+            var touching = Math.Abs(drop.X - x) <= GroundPickupRadiusPx && Math.Abs(drop.Y - y) <= GroundPickupRadiusPx;
+            if (!touching && autoPickup?.Allows(drop, x, y) != true) continue;
             if (!collect(CloneReward(drop.Reward))) { reject?.Invoke(drop); continue; }
             _drops.Remove(drop.Id);
             Untrack(drop);
-            taken.Add(Clone(drop));
+            (taken ??= []).Add(Clone(drop));
         }
 
-        if (taken.Count > 0) Revision++;
+        if (taken is null) return [];
+        Revision++;
         return taken;
     }
 

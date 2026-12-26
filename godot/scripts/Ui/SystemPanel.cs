@@ -24,6 +24,7 @@ public sealed record SystemPanelContext(
     Action? ExitToTitle = null,
     DisplaySettings? Display = null,
     ControlSettings? Controls = null,
+    AssistSettings? Assists = null,
     AudioSettings? Audio = null,
     Action<string, bool>? SetAudio = null,
     Action? OpenControlEditor = null,
@@ -277,7 +278,7 @@ public partial class SystemPanel : Control
 
         var content = new Control
         {
-            CustomMinimumSize = new Vector2(ContentSize.X, 880f),
+            CustomMinimumSize = new Vector2(ContentSize.X, context.Assists is null ? 880f : 1010f),
             MouseFilter = MouseFilterEnum.Ignore,
         };
         scroll.AddChild(content);
@@ -361,18 +362,36 @@ public partial class SystemPanel : Control
         PanelGfx.ButtonSkin(context.Texture, 220f, 66f, openEditor);
         PanelGfx.CenteredAt("编辑键位", 110f, 33f, 208f, 25, Gold, openEditor);
 
+        if (context.Assists is { } assists)
+        {
+            CycleRow(content, context, "附近自动拾取", 890f, () => assists.PickupLabel, assists.CyclePickup);
+            PanelGfx.CenteredAt("仅按品质筛选装备，走近时仍可拾取全部物品。", 480f, 980f, 840f, 19, Gold, content);
+        }
+
         _settingsScrollNode = scroll;
         scroll.ScrollVertical = (int)_settingsScroll;
         scroll.GetVScrollBar().ValueChanged += value => _settingsScroll = (float)value;
     }
 
-    private static void Row(Control content, SystemPanelContext context, string label, float top,
+    // 连续切换多档设置时只更新文字，避免重建滚动区后跳回页首。
+    private static void CycleRow(Control content, SystemPanelContext context, string label, float top,
+        Func<string> read, Action cycle)
+    {
+        Label? value = null;
+        value = Row(content, context, label, top, read(), () =>
+        {
+            cycle();
+            if (value is not null) value.Text = read();
+        });
+    }
+
+    private static Label Row(Control content, SystemPanelContext context, string label, float top,
         string value, Action action)
     {
         PanelGfx.Text(label, 260f, top + 15f, 25, new Color("#e2cb9e"), content);
         var button = PanelGfx.Hit(485f, top, 220f, 66f, action, content);
         PanelGfx.ButtonSkin(context.Texture, 220f, 66f, button);
-        PanelGfx.CenteredAt(value, 110f, 33f, 208f, 25, Gold, button);
+        return PanelGfx.CenteredAt(value, 110f, 33f, 208f, 25, Gold, button);
     }
 
     /// <summary>

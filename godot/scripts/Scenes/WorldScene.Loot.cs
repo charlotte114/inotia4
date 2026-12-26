@@ -282,7 +282,7 @@ public partial class WorldScene
                 if (!_lootMissedSeen.Add(drop.Id)) return;
                 RecordMissed(drop.Reward);
                 _lootHudUntilMs = Time.GetTicksMsec() + 5000;
-            });
+            }, PickupFilter());
         if (picked.Count == 0) return;
 
         if (picked.Any(drop => drop.Reward is Drops.DropReward.ItemDrop item &&

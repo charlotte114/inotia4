@@ -96,6 +96,11 @@ public partial class WorldScene
         if (Array.IndexOf(arguments, "--gearcheck") >= 0) BeginGearCheck();
         if (Array.IndexOf(arguments, "--targetcheck") >= 0) BeginTargetCheck();
         if (Array.IndexOf(arguments, "--settingscheck") >= 0) BeginSettingsCheck();
+        if (Array.IndexOf(arguments, "--assistcheck") >= 0)
+        {
+            BeginAssistCheck();
+            return true;
+        }
         if (Array.IndexOf(arguments, "--skillcheck") >= 0) RunSkillCheck();
         if (Array.IndexOf(arguments, "--skillmembercheck") >= 0) BeginSkillMemberCheck();
         if (Array.IndexOf(arguments, "--skillplaycheck") >= 0) BeginSkillPlayCheck();

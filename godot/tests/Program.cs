@@ -34,6 +34,7 @@ SaveWriteTests.Register(run);
 SaveTransferTests.Register(run);
 AutoSaveTests.Register(run);
 DropsTests.Register(run);
+AssistTests.Register(run);
 ControlLayoutTests.Register(run);
 WorldEnemiesTests.Register(run);
 AttacksTests.Register(run);
