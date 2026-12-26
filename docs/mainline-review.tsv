@@ -1,0 +1,392 @@
+﻿任务	标题	显示	默认走查分类	默认走查原因	main	all	choices	branch-0	branch-1	branch-2	guided-main	guided-all	memory	曾完成后回退的路线
+grafton-mission	刺杀格里普顿伯爵	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-3	处决逃脱的罪犯	可见	静态通路清单内	内容没写接取入口（places.available 全是 unavailable）	Available	Available	Available	Available	Available	Available	Available	Available	Available	-
+quest-4	向卓拉德报告	可见	静态通路清单内	内容没写接取入口（places.available 全是 unavailable）	Available	Available	Available	Available	Available	Available	Available	Available	Available	-
+cardinal-summons	黑暗教团教主的差事	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+meet-portia	去找费罗赛普妮	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+knight-uniform	贝勒塞骑士团的制服	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-8	贝勒塞骑士团的铠甲	隐藏	静态通路清单内	条件一直没满足（availableWhen 不成立）	Locked	Locked	Locked	Locked	Locked	Locked	Locked	Locked	Locked	-
+quest-9	汇合圣女救援队	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-10	寻找魔法师	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-11	孤立的格鲁曼	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-12	再找雷曼	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-13	圣女救援行动1	可见	静态通路清单内	条件一直没满足（availableWhen 不成立）	Locked	Locked	Locked	Locked	Locked	Locked	Locked	Locked	Locked	-
+quest-14	圣女救援行动2	可见	静态通路清单内	条件一直没满足（availableWhen 不成立）	Locked	Locked	Locked	Locked	Locked	Locked	Locked	Locked	Locked	-
+quest-15	圣女救援行动3	可见	静态通路清单内	条件一直没满足（availableWhen 不成立）	Locked	Locked	Locked	Locked	Locked	Locked	Locked	Locked	Locked	-
+quest-16	圣女救援行动4	可见	静态通路清单内	条件一直没满足（availableWhen 不成立）	Locked	Locked	Locked	Locked	Locked	Locked	Locked	Locked	Locked	-
+quest-17	前往卡姆兰秘密基地1	可见	静态通路清单内	条件一直没满足（availableWhen 不成立）	Locked	Locked	Locked	Locked	Locked	Locked	Locked	Locked	Locked	-
+quest-23	前往卡姆兰秘密基地	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-24	消失的圣女1	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-25	第2章战斗01	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-26	消失的圣女2	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-27	第2章战斗02	可见	静态通路清单内	内容没写接取入口（places.available 全是 unavailable）	Available	Available	Available	Available	Available	Available	Available	Available	Available	-
+quest-28	分毫之差	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-29	哥布林厨师	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-30	通过蜘蛛洞穴	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-31	第2章战斗_蜘蛛女王	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-32	救出哥布林俘虏1	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-35	消失的圣女3	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-36	哥布林队长_战斗_BOSS战	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-38	魔法师尼罗妮蒂	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-39	艾伦尼士兵的奇袭	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-40	单独潜入	可见	完成后回退		Active	Active	Active	Active	Active	Active	Active	Active	Active	main, all, choices, branch-0, branch-1, branch-2, guided-main, guided-all, memory
+quest-41	逃出艾伦尼城	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-43	潜入艾伦尼城	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-44	前往兽人部落	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-45	终止采矿	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-46	打退狼人	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-47	村长的误会	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-48	新的助力	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-49	升降机的动力	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-51	获得净化石	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-52	净化石的守护灵	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-53	狼人的恢复	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-54	离开的狼人	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-55	去找尼罗妮蒂	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-56	修理次元之门	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-57	出现伏兵	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-58	尼罗妮蒂的妙招	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-59	无谓的突进	可见	其他路线走通	仍在进行中，等待剧本推进	Active	Completed	Active	Completed	Completed	Completed	Active	Completed	Completed	-
+quest-60	逃出卡姆兰	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Active	Available	Active	Active	Active	Available	Active	Completed	-
+quest-63	甩掉艾伦尼追击兵	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Completed	Available	Completed	Completed	Completed	Available	Completed	Completed	-
+quest-75	潘德利村的贝恩	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-76	被抢的交易品	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-77	击退黛罗斯沼泽蛇	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-78	刺杀盗贼团首领	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-79	贝恩的真面目	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-80	潜入警卫哨所	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Available	Available	Completed	-
+quest-81	与贝恩的协商	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Active	Active	Completed	-
+quest-82	警卫哨所_战斗	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Available	Available	Completed	-
+quest-83	救出圣女	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Available	Available	Completed	-
+quest-84	走私用秘密洞穴	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Available	Available	Completed	-
+quest-85	古老的地下城	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-90	贝恩的士兵	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Available	Available	Completed	-
+quest-91	前往贝勒塞	可见	完成后回退		Active	Active	Active	Active	Active	Active	Completed	Completed	Active	main, all, choices, branch-0, branch-1, branch-2, memory
+quest-96	意外的幸运	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-97	前往首都的路	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-98	追击队队长_战斗	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Available	Available	Completed	-
+quest-99	贝伦多的差事	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-100	寻找卓拉德的铠甲	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-101	追击队队长_战斗	隐藏	静态通路清单内	内容没写接取入口（places.available 全是 unavailable）	Available	Available	Available	Available	Available	Available	Available	Available	Available	-
+quest-102	雷顿的委托	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-103	孤立的训练兵	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-104	怪物们暴走的原因	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-105	打通地下训练场的路	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-106	去找卡茵	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-107	行踪不明的雷顿	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-108	抓走雷顿的士兵	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-109	降灵术的材料	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-110	被污染的寺院	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Active	memory
+quest-111	前往钢之兽人部落	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-112	被绑架的兽人长老	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-113	影子沼泽的埋伏	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-114	第4章战斗01	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-115	长老的起居	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-116	峡谷怪人	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-117	怪人的剑	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-118	霍尔干峡谷的石魔	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-119	装扮成骨之兽人	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-120	潜入骨之兽人区域	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-121	悲鸣之要塞	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-122	救出长老	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-123	兹赫库鲁夏的阴谋	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-124	回到兽人部落	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-125	被封印的出口	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-126	被污染的神殿_战斗	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-127	神殿的书房	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-128	悲剧之神殿	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-129	前往人类领地	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-136	救出雷顿	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-137	异教徒审问官_战斗	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-138	前往雷顿之家	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-139	调查博鲁扎男爵	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Completed	Completed	Available	-
+quest-140	追踪博鲁扎男爵	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Completed	Completed	Available	-
+quest-141	博鲁扎男爵_战斗	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Completed	Completed	Available	-
+quest-142	去找费罗赛普妮	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Completed	Completed	Available	-
+quest-143	休息	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Completed	Completed	Available	-
+quest-144	守护圣女	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Completed	Completed	Available	-
+quest-145	网络任务结束_EP6A	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Completed	Completed	Available	-
+quest-146	追击圣女的护卫骑士	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Completed	Completed	Available	-
+quest-147	重回广场	可见	静态通路清单内	内容没写接取入口（places.available 全是 unavailable）	Available	Available	Available	Available	Available	Available	Available	Available	Available	-
+quest-148	前往神圣骑士团	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Completed	Completed	Available	-
+quest-149	向费罗赛普妮报告	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Completed	Completed	Available	-
+quest-150	打开山寨地下之门	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-152	备用次元之门	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-153	与莱曼对话	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-154	修复次元之门	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Completed	Available	Completed	Completed	Completed	Available	Completed	Completed	-
+quest-155	卡娜_战斗	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Completed	-
+quest-156	汇合圣女追击队	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Completed	Completed	Available	-
+quest-164	第1章选择地	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-165	第3章选择地	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Completed	Available	Completed	Completed	Completed	Available	Completed	Completed	-
+quest-166	第4章选择地	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-167	第5章选择地	隐藏	其他路线走通	已可交付，未记录交付对象	Ready	Ready	Completed	Completed	Completed	Completed	Available	Available	Completed	-
+quest-168	勇士徽章	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-175	肉身的碎片	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-176	灵魂碎片	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-177	生命碎片	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-178	掌管因果的守护灵	隐藏	只接取不结算	已可交付，未记录交付对象	Ready	Ready	Ready	Ready	Ready	Ready	Ready	Ready	Ready	-
+quest-179	小精灵与项链	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-180	第1章路障	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-182	黑帽盗贼团_战斗	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-183	野草莓	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-184	前往罗尼恩	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-185	圣女的行踪	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-186	圣女的行踪2	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-187	寻找丢失的补给品	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-188	黑帽盗贼团根据地的战斗	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-189	侦察	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Active	Active	Completed	guided-main, guided-all
+quest-190	眼前的圣女1	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-191	追击圣女1	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-192	卡娜的陷阱	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-193	追击圣女2	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-194	越狱犯_战斗	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-195	追击圣女3	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-196	蝎子地狱	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-197	解毒剂的材料	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-198	盛水	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-199	追击圣女4	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-200	眼前的圣女2	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-201	完美的策略	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-202	悬崖_战斗	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-203	寻找圣女的线索	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-204	峡谷的烽火台	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-205	太阳之水晶	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-206	烽火台_战斗	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Completed	Completed	Available	-
+quest-207	紧闭的关口	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-208	追击结束	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-209	再会	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-210	盗贼团仓库的钥匙	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-211	盗贼团头领_战斗	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-212	重返罗尼恩	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-213	与圣女的再会	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-214	获得鑫迪的药	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-215	治疗药的材料	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-216	治疗药的材料2	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-217	眼球怪近卫兵	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-218	眼球怪女王_战斗	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-219	完成的治疗药	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-220	网络任务结束_EP8	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Completed	Completed	Available	-
+quest-221	侦察队长_战斗	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Completed	Completed	Available	-
+quest-224	决心	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-235	处理蜘蛛女王	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-236	精灵之树	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-237	寻找遗失的种子	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-238	第一个结界石	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-239	寻找第二个结界石	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-240	暗精灵的灵魂	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-241	暗精灵的钥匙	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-242	黑色灵魂之石	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-243	应急治疗	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-244	神秘的仙人	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-245	鲤鱼饼的材料1	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-246	鲤鱼饼的材料2	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-247	感觉受到欺骗	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-248	老鼠的晚餐	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-249	感觉受到欺骗2	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-250	感觉受到欺骗3	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-251	净化之泉水	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-252	获得泉水	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-253	圣女的恢复	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-254	精灵部落的长老	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-255	前往秘密神殿	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-256	暗精灵副队长_战斗	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-257	去找暗精灵队长	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-258	重回防御墙	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-259	眼球怪_战斗	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-260	寻找第三个结界石	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-261	把尸体放回坟墓里	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-262	第三个结界石	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-263	守护石魔_战斗	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-264	逃脱	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-265	前往雪之精灵部落	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-266	雪原洞穴	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-267	引诱追击队	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-268	引诱追击队2	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-269	逐个击破	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-270	逐个击破1	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-271	逐个击破2	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-272	逐个击破3	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-273	前往临时驻地	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-274	易爆物品	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-275	前往雪原山丘	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-276	前往雪原洞穴	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-283	第10章选择地	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-284	坟墓的看守者	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-285	艾尔凡的报答	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-286	王室物品	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-287	贝勒塞的士兵？	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-288	快一步的不速之客	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-289	多米尼克的报答	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-290	王室物品2	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-291	黄泉之关大厅_战斗	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-292	又一个难关	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-293	与石巨人对话	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-294	意外的友军	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-295	初始化	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-296	悬崖_战斗1	隐藏	只接取不结算	已可交付，未记录交付对象	Ready	Ready	Ready	Ready	Ready	Ready	Ready	Ready	Ready	-
+quest-297	悬崖_战斗2	隐藏	只接取不结算	已可交付，未记录交付对象	Ready	Ready	Ready	Ready	Ready	Ready	Ready	Ready	Ready	-
+quest-298	艾丽恩之家	可见	完成后回退		Active	Active	Active	Active	Active	Active	Active	Active	Active	main, all, choices, branch-0, branch-1, branch-2, guided-main, guided-all, memory
+quest-305	熊的尸体	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-306	人类的足迹	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-307	寻找柴火和毛衣材料	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-308	随葬品室3_战斗	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Completed	Completed	Available	-
+quest-309	多巴洛克的凶计	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-310	回归之屋_战斗	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-311	频临崩溃	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-312	古代之被隐藏的力量	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-313	在极度绝望之中	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-314	难得的平稳	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-315	寻找被忘却的某物	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-316	最具威胁的对手	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Completed	Completed	Available	-
+quest-317	被弄坏的桥	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-318	前往古代精灵的神殿	可见	其他路线走通	仍在进行中，等待剧本推进	Active	Active	Active	Active	Active	Active	Completed	Completed	Active	-
+quest-319	女人的项链	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-320	陌生的村庄	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-321	陌生的村庄2	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-322	村长艾尔凡	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-323	封印的线索	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-324	多米尼克	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-325	前往东部洞穴	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-326	封印地下城_战斗1	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-327	前往村里的医院	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-328	前往北部洞穴	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-329	潜入	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-330	调查村长之家	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-331	村长之家地下室	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-332	艾尔凡的召唤兽	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-333	逃出村长之家	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-334	重回村里的医院	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-335	多米尼克的行踪	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-336	旧宅	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-337	前往西南部地下城	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-338	艾尔凡_战斗	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-339	消失的艾尔凡	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-340	最后的封印	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Completed	Completed	Available	-
+quest-341	东部_战斗	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Completed	Completed	Available	-
+quest-342	南部_战斗	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Completed	Completed	Available	-
+quest-343	西部_战斗	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Completed	Completed	Available	-
+quest-344	北部_战斗	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Completed	Completed	Available	-
+quest-345	最后的封印_战斗	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Completed	Completed	Available	-
+quest-346	领悟之森_战斗	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Completed	Completed	Available	-
+quest-367	地下问答1	隐藏	其他路线走通	仍在进行中，等待剧本推进	Active	Active	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-368	地下问答2	隐藏	其他路线走通	仍在进行中，等待剧本推进	Active	Active	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-369	地下问答3	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-370	地下问答4	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-371	网络任务结束_EP9	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-372	灵界3	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-373	灵界2	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-374	灵界1	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-375	黑暗降临之森3	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-376	黑暗降临之森2	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-377	黑暗降临之森1	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-378	哥布林巢穴3	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-379	哥布林巢穴2	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-380	哥布林巢穴1	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-382	哈怒恩丛林04不可出入	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-383	哈怒恩丛林04强行出入	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-384	调查眼球怪栖息地的巨石	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-385	记忆1层选择地	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Active	Active	Completed	-
+quest-386	灵界_BOSS战	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-387	黑暗降临的丛林_BOSS战	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-388	哥布林巢穴_BOSS战	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-389	前往次元之门区域	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-390	被遗弃的矿山3	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Available	Available	Completed	-
+quest-391	被遗弃的矿山2	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Available	Available	Completed	-
+quest-392	被遗弃的矿山1	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Available	Available	Completed	-
+quest-393	燃烧的沙漠3	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Available	Available	Completed	-
+quest-394	燃烧的沙漠2	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Available	Available	Completed	-
+quest-395	燃烧的沙漠1	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Available	Available	Completed	-
+quest-396	寂静的高原3	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Available	Available	Completed	-
+quest-397	寂静的高原2	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Available	Available	Completed	-
+quest-398	寂静的高原1	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Available	Available	Completed	-
+quest-399	灵界4	隐藏	完成后回退		Ready	Ready	Ready	Ready	Ready	Ready	Ready	Ready	Ready	main, all, choices, branch-0, branch-1, branch-2, guided-main, guided-all, memory
+quest-400	黑暗降临的丛林4	隐藏	完成后回退		Ready	Ready	Ready	Ready	Ready	Ready	Ready	Ready	Ready	main, all, choices, branch-0, branch-1, branch-2, guided-main, guided-all, memory
+quest-401	哥布林巢穴4	隐藏	完成后回退		Ready	Ready	Ready	Ready	Ready	Ready	Ready	Ready	Ready	main, all, choices, branch-0, branch-1, branch-2, memory
+quest-402	保留1	隐藏	完成后回退		Active	Active	Active	Active	Active	Active	Active	Active	Active	main, all, choices, branch-0, branch-1, branch-2, guided-main, guided-all, memory
+quest-403	无限地下城1连接	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Active	Active	Completed	-
+quest-404	被遗弃的矿山4	隐藏	完成后回退		Ready	Ready	Ready	Ready	Ready	Ready	Available	Available	Ready	main, all, choices, branch-0, branch-1, branch-2, memory
+quest-405	燃烧的沙漠4	隐藏	完成后回退		Ready	Ready	Ready	Ready	Ready	Ready	Available	Available	Ready	main, all, choices, branch-0, branch-1, branch-2, memory
+quest-406	寂静的高原4	隐藏	完成后回退		Ready	Ready	Ready	Ready	Ready	Ready	Available	Available	Ready	main, all, choices, branch-0, branch-1, branch-2, memory
+quest-407	保留2	隐藏	完成后回退		Active	Active	Active	Active	Active	Active	Available	Available	Active	main, all, choices, branch-0, branch-1, branch-2, memory
+quest-408	无限地下城2连接	隐藏	其他路线走通	仍在进行中，等待剧本推进	Active	Active	Completed	Completed	Completed	Completed	Available	Available	Completed	-
+quest-409	记忆2层选择地	隐藏	其他路线走通	仍在进行中，等待剧本推进	Active	Active	Completed	Completed	Completed	Completed	Available	Available	Completed	-
+quest-410	无限地下城3连接	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Active	Active	Active	Active	Available	Available	Completed	-
+quest-411	被遗弃的矿山_BOSS战	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Available	Available	Completed	-
+quest-412	燃烧的沙漠_BOSS战	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Available	Available	Completed	-
+quest-413	寂静的高原_BOSS战	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Available	Available	Completed	-
+quest-414	与鑫迪对话	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Completed	Completed	Available	-
+quest-415	第11章选择地	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Completed	Completed	Available	-
+quest-416	破旧的城堡3	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Completed	Available	Available	Available	Available	Completed	-
+quest-417	破旧的城堡2	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Completed	Available	Available	Available	Available	Completed	-
+quest-418	破旧的城堡1	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Completed	Available	Available	Available	Available	Completed	-
+quest-419	死亡之地3	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Completed	Available	Available	Available	Completed	-
+quest-420	死亡之地2	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Completed	Available	Available	Available	Completed	-
+quest-421	死亡之地1	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Completed	Available	Available	Available	Completed	-
+quest-422	幻影之森3	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Completed	Available	Available	Completed	-
+quest-423	幻影之森2	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Completed	Available	Available	Completed	-
+quest-424	幻影之森1	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Completed	Available	Available	Completed	-
+quest-425	古旧的城堡4	隐藏	其他路线完成后回退	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Ready	Available	Available	Available	Available	Ready	branch-0, memory
+quest-426	死亡之地4	隐藏	其他路线完成后回退	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Ready	Available	Available	Available	Ready	branch-1, memory
+quest-427	幻影之森4	隐藏	其他路线完成后回退	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Ready	Available	Available	Ready	branch-2, memory
+quest-428	保留3	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Active	Completed	Completed	Completed	Available	Available	Active	memory
+quest-429	记忆3层选择地	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Completed	-
+quest-430	古旧的城堡_BOSS战	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Completed	Available	Available	Available	Available	Completed	-
+quest-431	死亡之地_BOSS战	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Completed	Available	Available	Available	Completed	-
+quest-432	幻影之森_BOSS战	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Completed	Available	Available	Completed	-
+quest-433	无际的雪原3	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Completed	-
+quest-434	无际的雪原2	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Completed	-
+quest-435	无际的雪原1	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Completed	-
+quest-436	试炼之洞3	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Completed	-
+quest-437	试炼之洞2	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Completed	-
+quest-438	试炼之洞1	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Completed	-
+quest-439	被遗忘的遗迹3	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Completed	-
+quest-440	被遗忘的遗迹2	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Completed	-
+quest-441	被遗忘的遗迹1	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Completed	-
+quest-442	无际的雪原4	隐藏	其他路线完成后回退	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Ready	memory
+quest-443	试练之洞4	隐藏	其他路线完成后回退	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Ready	memory
+quest-444	被遗忘的遗迹4	隐藏	其他路线完成后回退	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Ready	memory
+quest-445	保留4	隐藏	其他路线完成后回退	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Active	memory
+quest-446	无限地下城4连接	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Completed	-
+quest-447	记忆4层选择地	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Completed	-
+quest-448	无际的雪原_BOSS战	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Completed	-
+quest-449	试练之洞_BOSS战	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Completed	-
+quest-450	被遗忘的遗迹_BOSS战	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Completed	-
+quest-451	记忆5层选择地	隐藏	静态通路清单内	内容没写接取入口（places.available 全是 unavailable）	Available	Available	Available	Available	Available	Available	Available	Available	Available	-
+quest-452	保留5	隐藏	其他路线完成后回退	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Active	memory
+quest-453	最后的记忆2	可见	其他路线完成后回退	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Available	memory
+quest-454	卓拉德	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Completed	-
+quest-455	费罗赛普妮	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Completed	-
+quest-456	黑暗神	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Completed	-
+quest-457	卓拉德_BOSS战	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Completed	-
+quest-458	费罗赛普妮_BOSS战	隐藏	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Completed	-
+quest-459	无限地下城5连接	隐藏	只接取不结算	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Active	-
+quest-466	与巨石对话	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Available	Available	Completed	-
+quest-467	进入盗贼团仓库	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-468	回收补给品	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-472	无限地下城1_2	隐藏	只接取不结算	仍在进行中，等待剧本推进	Active	Active	Active	Active	Active	Active	Active	Active	Active	-
+quest-473	德普尼恩路障	隐藏	完成后回退		Active	Active	Active	Active	Active	Active	Active	Active	Active	main, all, choices, branch-0, branch-1, branch-2, guided-main, guided-all, memory
+quest-474	打开暗精灵之门任务	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-481	与结界石对话	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	Completed	-
+quest-482	最后的记忆1	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Completed	-
+quest-484	旧宅问答1	隐藏	其他路线走通	仍在进行中，等待剧本推进	Active	Active	Completed	Completed	Completed	Completed	Available	Available	Completed	-
+quest-485	旧宅问答2	隐藏	其他路线走通	仍在进行中，等待剧本推进	Active	Active	Completed	Completed	Completed	Completed	Available	Available	Completed	-
+quest-486	旧宅问答3	隐藏	其他路线走通	仍在进行中，等待剧本推进	Active	Active	Completed	Completed	Completed	Completed	Available	Available	Completed	-
+quest-487	旧宅问答4	隐藏	其他路线走通	仍在进行中，等待剧本推进	Active	Active	Completed	Completed	Completed	Completed	Available	Available	Completed	-
+quest-488	旧宅问答4	隐藏	静态通路清单内	内容没写接取入口（places.available 全是 unavailable）	Available	Available	Available	Available	Available	Available	Available	Available	Available	-
+quest-490	巴斯金的项链1	可见	其他路线走通	条件一直没满足（availableWhen 不成立）	Locked	Locked	Locked	Locked	Locked	Locked	Completed	Completed	Locked	-
+quest-491	巴斯金的项链2	可见	其他路线走通	条件一直没满足（availableWhen 不成立）	Locked	Locked	Locked	Locked	Locked	Locked	Completed	Completed	Locked	-
+quest-492	巴斯金的项链3	可见	其他路线走通	条件一直没满足（availableWhen 不成立）	Locked	Locked	Locked	Locked	Locked	Locked	Completed	Completed	Locked	-
+quest-493	街边的小混混1	可见	其他路线走通	条件一直没满足（availableWhen 不成立）	Locked	Locked	Locked	Locked	Locked	Locked	Completed	Completed	Locked	-
+quest-494	街边的小混混2	可见	其他路线走通	条件一直没满足（availableWhen 不成立）	Locked	Locked	Locked	Locked	Locked	Locked	Completed	Completed	Locked	-
+quest-495	危险的研究1	可见	其他路线走通	条件一直没满足（availableWhen 不成立）	Locked	Locked	Locked	Locked	Locked	Locked	Completed	Completed	Locked	-
+quest-496	危险的研究2	可见	其他路线走通	条件一直没满足（availableWhen 不成立）	Locked	Locked	Locked	Locked	Locked	Locked	Completed	Completed	Locked	-
+quest-497	危险的研究3	可见	其他路线走通	条件一直没满足（availableWhen 不成立）	Locked	Locked	Locked	Locked	Locked	Locked	Completed	Completed	Locked	-
+quest-498	危险的研究4	可见	其他路线走通	条件一直没满足（availableWhen 不成立）	Locked	Locked	Locked	Locked	Locked	Locked	Completed	Completed	Locked	-
+quest-499	巴斯金的项链4	可见	其他路线完成后回退	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Available	Available	Available	guided-main, guided-all
+quest-500	街边的小混混3	可见	其他路线走通	存在接取剧本，本次走查结束时仍未接取	Available	Available	Available	Available	Available	Available	Completed	Completed	Available	-
+quest-501	街边的小混混4	可见	其他路线走通	条件一直没满足（availableWhen 不成立）	Locked	Locked	Locked	Locked	Locked	Locked	Completed	Completed	Locked	-
+quest-502	危险的研究5	可见	其他路线走通	条件一直没满足（availableWhen 不成立）	Locked	Locked	Locked	Locked	Locked	Locked	Completed	Completed	Locked	-
+quest-503	危险的研究6	可见	其他路线走通	条件一直没满足（availableWhen 不成立）	Locked	Locked	Locked	Locked	Locked	Locked	Completed	Completed	Locked	-
+quest-504	보류_베스킨의 목걸이	隐藏	静态通路清单内	内容没写接取入口（places.available 全是 unavailable）	Available	Available	Available	Available	Available	Available	Available	Available	Available	-
+quest-505	보류_뒷골목의 무법자들	隐藏	静态通路清单内	内容没写接取入口（places.available 全是 unavailable）	Available	Available	Available	Available	Available	Available	Available	Available	Available	guided-main, guided-all
+quest-506	보류_위험한 연구	隐藏	静态通路清单内	内容没写接取入口（places.available 全是 unavailable）	Available	Available	Available	Available	Available	Available	Available	Available	Available	guided-main, guided-all

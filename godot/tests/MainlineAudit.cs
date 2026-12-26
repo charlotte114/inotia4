@@ -54,6 +54,7 @@ internal sealed class MainlineAudit
     private readonly RunResult _result;
 
     private int _visitsThisRound;
+    private readonly bool _followQuestEvents = Environment.GetEnvironmentVariable("INOTIA_AUDIT_FOLLOW_EVENTS") == "1";
     private IReadOnlyDictionary<JsonElement, string>? _fixedChoices;
 
     private MainlineAudit(CampaignContent campaign, ItemCatalog items, CharacterStatsCatalog stats,
@@ -121,8 +122,12 @@ internal sealed class MainlineAudit
     private static bool FixChoice(CampaignContent campaign, Dictionary<JsonElement, string> choices,
         string key, string option)
     {
-        var nodes = campaign.Scripts.Values.SelectMany(script => script.Nodes)
-            .Where(node => node.Exit.Choice == key);
+        // 同一组选择在进入副本和回到岔路时会反复出现。允许按剧本限定本次选项。
+        var parts = key.Split('/');
+        if (parts.Length > 2) return false;
+        var nodes = campaign.Scripts.Where(entry => parts.Length == 1 || entry.Key == parts[0])
+            .SelectMany(entry => entry.Value.Nodes)
+            .Where(node => node.Exit.Choice == parts[^1]);
         var found = false;
         foreach (var node in nodes)
         foreach (var item in node.Presentation)
@@ -441,6 +446,18 @@ internal sealed class MainlineAudit
 
                 status = _journal.StatusOf(quest.Id);
                 if (status == QuestStatus.Available) return Reason(quest, channel, "按了交互但任务没有接上");
+            }
+        }
+
+        if (_followQuestEvents)
+        {
+            // 有些剧情必须在任务进行中走到触发区，直接到终点会错过它们。
+            // 和 Patrol 一样只移动并检查真实条件，不写任务状态。
+            var stage = _journal.StatusOf(quest.Id);
+            foreach (var trigger in _campaign.EventTable.QuestLocations(_journal, quest.Id, stage))
+            {
+                if (_journal.StatusOf(quest.Id) != stage || _visitsThisRound >= MaxVisitsPerRound) break;
+                VisitTrigger(trigger);
             }
         }
 
@@ -879,15 +896,17 @@ internal sealed class MainlineAudit
         foreach (var trigger in _campaign.EventTable.Triggers)
         {
             if (_visitsThisRound >= MaxVisitsPerRound) return;
-            if (_played.Contains(trigger.Script)) continue;
-            if (!PatrolSpot(trigger, out var map, out var point)) continue;
-
-            if (map != _session.MapId) _session.EnterMap(map, point, "south");
-            else _session.Moved(point, "south");
-
-            _visitsThisRound += 1;
-            Drain();
+            VisitTrigger(trigger);
         }
+    }
+
+    private void VisitTrigger(StoryEventTrigger trigger)
+    {
+        if (_played.Contains(trigger.Script) || !PatrolSpot(trigger, out var map, out var point)) return;
+        if (map != _session.MapId) _session.EnterMap(map, point, "south");
+        else _session.Moved(point, "south");
+        _visitsThisRound += 1;
+        Drain();
     }
 
     private static bool PatrolSpot(StoryEventTrigger trigger, out string map, out Vec2 point)

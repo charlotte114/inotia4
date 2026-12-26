@@ -1,5 +1,6 @@
-"""对照主线走查、全任务走查、三条选择分支与静态任务通路。只运行测试项目。"""
+"""对照主线走查、全任务走查、选择分支、沿任务事件走查与静态任务通路。只运行测试项目。"""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import csv
 import os
 from pathlib import Path
@@ -17,20 +18,31 @@ COMMON = (
 )
 
 
+# 三条路的首领必须在同一份进度内打完。每次从已完成的地点回来，再选下一处。
+MEMORY = (
+    f"{COMMON},choice-4=option-0,choice-22=option-0,choice-24=option-0,choice-28=option-0,"
+    "event-472/choice-21=option-0,event-494/choice-21=option-1,event-495/choice-21=option-2,"
+    "event-496/choice-21=option-3,event-497/choice-23=option-0,event-513/choice-23=option-1,"
+    "event-514/choice-23=option-2,event-515/choice-23=option-3"
+)
+
+
 def walk(folder, name, scope, choices=""):
     dump = folder / name
-    env = dict(os.environ, INOTIA_AUDIT_DUMP=str(dump), INOTIA_AUDIT_CHOICES=choices)
+    env = dict(os.environ, INOTIA_AUDIT_DUMP=str(dump), INOTIA_AUDIT_CHOICES=choices,
+               INOTIA_AUDIT_FOLLOW_EVENTS="1" if name.startswith("guided-") else "0")
     args = ["dotnet", "run", "--project", str(PROJECT)]
     if name != "main":
         args.append("--no-build")
     print(f"\n运行 {name}", flush=True)
-    result = subprocess.run([*args, "--", "--mainline", scope], env=env)
+    result = subprocess.run([*args, "--", "--mainline", scope], env=env, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
     progress = folder / (name + ".progress.tsv")
     if result.returncode not in (0, 1) or not progress.is_file():
-        raise RuntimeError(f"{name} 未生成完整走查结果，退出码 {result.returncode}")
+        raise RuntimeError(f"{name} 未生成完整走查结果，退出码 {result.returncode}\n{result.stdout}")
     with progress.open(encoding="utf-8-sig", newline="") as source:
         rows = {row["quest"]: row for row in csv.DictReader(source, delimiter="\t")}
-    return result.returncode, rows
+    return result.returncode, rows, result.stdout
 
 
 def compare(runs):
@@ -73,8 +85,18 @@ def compare(runs):
         if group is None:
             group = "走通" if row["completed"] == "True" else "完成后回退"
         visibility = "隐藏" if static[key]["hidden"] else "可见"
+        reopened = [name for name, run in runs.items()
+                    if run[key]["finishedOnce"] == "True" and run[key]["completed"] != "True"]
         yield [key, static[key]["title"], visibility, group, row["reason"],
-               *(run[key]["status"] for run in runs.values())]
+               *(run[key]["status"] for run in runs.values()), ", ".join(reopened)]
+
+
+def write_report(path, names, rows):
+    with path.open("x", encoding="utf-8-sig", newline="") as out:
+        writer = csv.writer(out, delimiter="\t", lineterminator="\n")
+        writer.writerow(["任务", "标题", "显示", "默认走查分类", "默认走查原因", *names, "曾完成后回退的路线"])
+        for row in rows:
+            writer.writerow([*row[:-1], row[-1] or "-"])
 
 
 def main():
@@ -87,19 +109,26 @@ def main():
     for i in range(3):
         routes.append((f"branch-{i}", "all", f"{COMMON},choice-21=option-{i}"))
 
+    routes.append(("guided-main", "main", ""))
+    routes.append(("guided-all", "all", f"{COMMON},choice-9=option-0"))
+    routes.append(("memory", "all", MEMORY))
+
     runs = {}
-    code = 0
     with tempfile.TemporaryDirectory(prefix="inotia-audit-") as temp:
-        for name, scope, choices in routes:
-            status, runs[name] = walk(Path(temp), name, scope, choices)
-            code = max(code, status)
+        # 第一组先完成构建，之后各进程只读同一份程序集，输出文件按路线隔离。
+        folder = Path(temp)
+        code, runs["main"], report = walk(folder, *routes[0])
+        print(report)
+        with ThreadPoolExecutor(max_workers=min(3, os.cpu_count() or 1)) as pool:
+            jobs = {route[0]: pool.submit(walk, folder, *route) for route in routes[1:]}
+            for name, job in jobs.items():
+                status, runs[name], report = job.result()
+                print(f"[{name}] {report}", flush=True)
+                code = max(code, status)
 
     rows = list(compare(runs))
     if args.out:
-        with args.out.open("x", encoding="utf-8-sig", newline="") as out:
-            writer = csv.writer(out, delimiter="\t")
-            writer.writerow(["任务", "标题", "显示", "默认走查分类", "默认走查原因", *runs])
-            writer.writerows(rows)
+        write_report(args.out, runs, rows)
         print(f"已写入 {args.out}")
     # 不把多条路线见过的完成记录合并成一次成功，保留走查的失败信号。
     return code
