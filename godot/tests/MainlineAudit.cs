@@ -54,6 +54,7 @@ internal sealed class MainlineAudit
     private readonly RunResult _result;
 
     private int _visitsThisRound;
+    private IReadOnlyDictionary<JsonElement, string>? _fixedChoices;
 
     private MainlineAudit(CampaignContent campaign, ItemCatalog items, CharacterStatsCatalog stats,
         CompanionCatalog companions, RunResult result)
@@ -76,10 +77,10 @@ internal sealed class MainlineAudit
 
     public static RunResult Walk(
         CampaignContent campaign, ItemCatalog items, CharacterStatsCatalog stats,
-        CompanionCatalog companions, string scope)
+        CompanionCatalog companions, string scope, IReadOnlyDictionary<JsonElement, string>? fixedChoices = null)
     {
         var result = new RunResult { Scope = scope };
-        new MainlineAudit(campaign, items, stats, companions, result).Run();
+        new MainlineAudit(campaign, items, stats, companions, result) { _fixedChoices = fixedChoices }.Run();
         return result;
     }
 
@@ -97,11 +98,42 @@ internal sealed class MainlineAudit
             File.ReadAllText(Path.Combine(contentRoot, "content", "companions.json")), options)!;
         DropsParse(items, contentRoot);
 
-        var result = Walk(campaign, items, stats, companions, scope);
+        var choices = new Dictionary<JsonElement, string>();
+        var route = Environment.GetEnvironmentVariable("INOTIA_AUDIT_CHOICES") ?? "";
+        foreach (var pair in route.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            var parts = pair.Split('=', StringSplitOptions.TrimEntries);
+            if (parts.Length != 2 || !FixChoice(campaign, choices, parts[0], parts[1]))
+            {
+                Console.Error.WriteLine($"无效或重复的选项「{pair}」，请使用 choice-20=option-0 这样的格式。");
+                return 2;
+            }
+        }
+
+        var result = Walk(campaign, items, stats, companions, scope, choices);
         Console.WriteLine();
         Console.Write(Report(result));
         Console.WriteLine();
         return result.Stuck.Count == 0 && result.NoScriptErrors && result.NoSilentOffer ? 0 : 1;
+    }
+
+    // 只在实际走到选择界面时改选项。不能往任务簿预填分支，那会让前置剧情凭空成立。
+    private static bool FixChoice(CampaignContent campaign, Dictionary<JsonElement, string> choices,
+        string key, string option)
+    {
+        var nodes = campaign.Scripts.Values.SelectMany(script => script.Nodes)
+            .Where(node => node.Exit.Choice == key);
+        var found = false;
+        foreach (var node in nodes)
+        foreach (var item in node.Presentation)
+        {
+            if (StoryType.Of(item) != "choice") continue;
+            if (!node.Exit.Cases.ContainsKey(option) ||
+                !item.GetProperty("options").EnumerateArray().Any(entry => StoryType.Text(entry, "value") == option) ||
+                !choices.TryAdd(item, option)) return false;
+            found = true;
+        }
+        return found;
     }
 
     private static JsonSerializerOptions ContentJson()
@@ -141,6 +173,10 @@ internal sealed class MainlineAudit
         public int ScriptCompleted { get; set; }
 
         public int OffChain { get; set; }
+
+        public int Cleared { get; set; }
+
+        public int Reopened { get; set; }
 
         public List<Stuck> Stuck { get; set; } = [];
 
@@ -305,11 +341,27 @@ internal sealed class MainlineAudit
             .OrderBy(entry => ChainOrder(entry.Quest))
             .ThenBy(entry => entry.Quest, StringComparer.Ordinal)];
 
+        _result.Cleared = completed.Count;
+        _result.Reopened = finishedOnce.Count(id => !completed.Contains(id));
+
         if (Environment.GetEnvironmentVariable("INOTIA_AUDIT_DUMP") is { Length: > 0 } dump)
         {
             using var writer = new System.IO.StreamWriter(dump, append: false, System.Text.Encoding.UTF8);
             foreach (var quest in _campaign.Quests)
                 writer.WriteLine($"{quest.Id}\t{_journal.StatusOf(quest.Id)}\t{ChannelOf(quest)}");
+
+            // 原有文件供外部工具读取，保留列次序。另表只列本次范围内的任务，
+            // 方便与静态通路检查按任务编号核对，也能区分曾完成、后来又被重置的任务。
+            using var progress = new StreamWriter(dump + ".progress.tsv", append: false, Encoding.UTF8);
+            progress.WriteLine("quest\tstatus\tchannel\tcompleted\tfinishedOnce\treason");
+            var stuckByQuest = _result.Stuck.ToDictionary(entry => entry.Quest);
+            foreach (var quest in quests)
+            {
+                var id = quest.Id;
+                var reason = stuckByQuest.GetValueOrDefault(id)?.Reason ?? "";
+                progress.WriteLine($"{id}\t{_journal.StatusOf(id)}\t{ChannelOf(quest)}\t{completed.Contains(id)}\t" +
+                                   $"{finishedOnce.Contains(id)}\t{reason.Replace('\t', ' ').ReplaceLineEndings(" ")}");
+            }
 
             // 选择点也是推进主线的钥匙：哪些岔路被记下了、记成了什么，直接决定后面
             // 一批事件能不能触发。走查报告里看不到这层，只能显式导出来核对。
@@ -377,7 +429,7 @@ internal sealed class MainlineAudit
                         NoEntry(quest)
                             ? "内容没写接取入口（places.available 全是 unavailable）"
                             : AcceptsAnywhere(quest.Id)
-                                ? "有剧本接取，但走到它的触发点也没触发（前置条件没满足）"
+                                ? "存在接取剧本，本次走查结束时仍未接取"
                                 : "没有发布人，也没有任何剧本接取它");
             }
             else
@@ -429,7 +481,7 @@ internal sealed class MainlineAudit
                 // story 类任务没有进度目标，靠剧本把它推到可交付；推不动就是剧情没接上，
                 // 不能报成「目标都达成」——那会让人以为规则坏了。
                 if (quest.Completion == "story" || quest.Goals.Length == 0)
-                    return Reason(quest, channel, "等剧本把它推到可交付（剧情没接上）");
+                    return Reason(quest, channel, "仍在进行中，等待剧本推进");
 
                 return Reason(quest, channel, "目标都达成，但没有进入可交付");
             }
@@ -567,7 +619,7 @@ internal sealed class MainlineAudit
     private Stuck? Deliver(QuestDefinition quest, string channel)
     {
         var actor = quest.Delivery ?? quest.Giver;
-        if (actor is null) return Reason(quest, channel, "没有交付对象（应由剧本结算）");
+        if (actor is null) return Reason(quest, channel, "已可交付，未记录交付对象");
 
         for (var hop = 0; hop < 20; hop += 1)
         {
@@ -1055,6 +1107,7 @@ internal sealed class MainlineAudit
 
         var list = options.EnumerateArray().ToList();
         if (list.Count == 0) return null;
+        if (_fixedChoices is not null && _fixedChoices.TryGetValue(item, out var selected)) return selected;
         var option = list[round % list.Count];
         return option.ValueKind == JsonValueKind.Object &&
                option.TryGetProperty("value", out var value) && value.ValueKind == JsonValueKind.String
@@ -1066,10 +1119,11 @@ internal sealed class MainlineAudit
     {
         var text = new StringBuilder();
         text.AppendLine($"{(result.Scope == "main" ? "主线" : result.Scope == "side" ? "支线" : "全部")}任务 {result.Total} 个：" +
-                        $"走通 {result.NpcCompleted + result.ScriptCompleted}，" +
-                        $"卡住 {result.Stuck.Count}（NPC 通道 {result.NpcCompleted}/{result.NpcChannel}，" +
-                        $"剧本通道 {result.ScriptCompleted}/{result.ScriptChannel}");
-        if (result.OffChain > 0) text.AppendLine($"  另有内部任务 {result.OffChain} 个（completion=internal，不对玩家开放，不计入）");
+                        $"走通 {result.Cleared}，卡住 {result.Stuck.Count}，完成后回退 {result.Reopened}");
+        text.AppendLine($"  NPC 通道 {result.NpcCompleted}/{result.NpcChannel}，" +
+                        $"剧本通道 {result.ScriptCompleted}/{result.ScriptChannel}，内部任务共 {result.OffChain} 个");
+        var internalStuck = result.Stuck.Count(entry => entry.Channel == "off-chain");
+        if (internalStuck > 0) text.AppendLine($"  卡住的任务中包含 {internalStuck} 个不对玩家开放的内部任务");
         text.AppendLine($"可接条件没满足就被接取的任务 {result.EarlyAccepts} 个");
 
         if (result.SilentOffers.Count > 0)
