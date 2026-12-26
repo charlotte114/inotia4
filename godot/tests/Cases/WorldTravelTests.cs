@@ -204,6 +204,34 @@ internal static class WorldTravelTests
                 "剧情跳转不当成步行出口");
         });
 
+        run.Case("区域地图：剧情目标使用当前可触发地点，不能把玩家带回领取位置", () =>
+        {
+            var root = FindContentRoot() ?? throw new DirectoryNotFoundException("public");
+            var campaign = JsonSerializer.Deserialize<CampaignContent>(File.ReadAllText(
+                Path.Combine(root, "content", "campaign.json"))) ?? throw new InvalidDataException();
+            var journal = new QuestJournal(campaign);
+            var quest = campaign.FindQuest("quest-139") ?? throw new InvalidDataException("任务 139 缺失");
+            var world = new WorldIndex { Maps = [
+                new MapEntry { Id = "leiden-s-house-42b05b3c" }, new MapEntry { Id = "berkel-capital" },
+            ] };
+            var guide = new MapGuide(new MapDefinition { Id = "berkel-capital" }, Vec2.Zero, world,
+                new MapConnections(new Dictionary<string, string[]>()), _ => true);
+            guide.Track(quest, QuestStatus.Active, journal);
+            run.Null(guide.Objectives.Last().MapId, "条件未满足时不返回接取点");
+            journal.Accept(quest.Id, "script");
+            guide.Track(quest, QuestStatus.Active, journal);
+            var target = guide.Objectives.Last();
+            run.Equal("berkel-capital", target.MapId);
+            var trigger = campaign.EventTable.Triggers.Single(t => t.Id == "event-168");
+            run.Equal(trigger.Spots.Single().Point, target.Here.Single(), "首都边缘的剧情触发区");
+            journal.MarkEventStarted(trigger.Id);
+            guide.Track(quest, QuestStatus.Active, journal);
+            run.Null(guide.Objectives.Last().MapId, "剧情已开始就撤下旧地点");
+            journal.MarkEventDone(trigger.Id);
+            guide.Track(quest, QuestStatus.Active, journal);
+            run.Null(guide.Objectives.Last().MapId, "播完不重复标注");
+        });
+
         run.Case("区域地图：不同的门不合并，候选点不跨区域猜测", () =>
         {
             var world = new WorldIndex { Maps = new[] { "A", "B", "C", "D" }.Select(id => new MapEntry { Id = id }).ToArray() };

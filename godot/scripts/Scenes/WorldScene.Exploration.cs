@@ -69,7 +69,7 @@ public partial class WorldScene
                 exit => _session.StoryWorld.ExitEnabled(_map.Id, exit));
             foreach (var id in _journal.RunningQuestIds)
                 if (_journal.StatusOf(id) == QuestStatus.Ready && _loader.Campaign.FindQuest(id) is { } quest)
-                    guide.Track(quest, QuestStatus.Ready);
+                    guide.Track(quest, QuestStatus.Ready, _journal);
             _minimap.Guide(guide);
             _chartedMap = _map;
             _guideStamp = stamp;

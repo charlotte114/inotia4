@@ -510,7 +510,7 @@ public partial class WorldScene
             gate => _session.StoryWorld.ExitEnabled(_map.Id, gate));
         foreach (var questId in _journal.RunningQuestIds)
             if (_loader.Campaign.FindQuest(questId) is { } quest)
-                guide.Track(quest, _journal.StatusOf(questId));
+                guide.Track(quest, _journal.StatusOf(questId), _journal);
 
         _worldMapPanel.Open(new WorldMapPanelContext(
             guide,

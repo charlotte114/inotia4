@@ -175,6 +175,24 @@ public static class StoryCondition
         }
     }
 
+    // 只有正向、必需的任务条件才能作为地点指引。任选分支与否定条件不提供定位依据。
+    internal static IEnumerable<(string Quest, QuestStatus Status)> RequiredQuestStages(JsonElement condition)
+    {
+        if (StoryType.Of(condition) == "all")
+        {
+            foreach (var child in Children(condition))
+            foreach (var stage in RequiredQuestStages(child))
+                yield return stage;
+        }
+        else if (StoryType.Of(condition) == "quest")
+        {
+            var id = StoryType.Text(condition, "quest");
+            var status = StoryType.Text(condition, "status");
+            if (status == "active") yield return (id, QuestStatus.Active);
+            if (status == "ready") yield return (id, QuestStatus.Ready);
+        }
+    }
+
     private static bool Unknown(string name, Action<string>? unknown)
     {
         unknown?.Invoke(name);

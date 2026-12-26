@@ -102,15 +102,41 @@ public sealed class MapGuide
         return path;
     }
 
-    public void Track(QuestDefinition quest, QuestStatus status)
+    private static bool EventLocations(JsonElement phase, string source)
+    {
+        if (phase.ValueKind != JsonValueKind.Object) return false;
+        if (StoryType.Text(phase, "type") == "fixed") return StoryType.Text(phase, "source") == source;
+        return phase.TryGetProperty("spots", out var list) && list.ValueKind == JsonValueKind.Array &&
+               list.GetArrayLength() > 0 && list.EnumerateArray().All(spot => StoryType.Text(spot, "source") == source);
+    }
+
+    private static IEnumerable<EventSpot> QuestSpots(QuestDefinition quest, QuestStatus status, QuestJournal? journal)
+    {
+        var ready = status == QuestStatus.Ready;
+        if (quest.Places.ValueKind != JsonValueKind.Object ||
+            !quest.Places.TryGetProperty(ready ? "ready" : "active", out var phase)) return [];
+
+        // quest-active-event 记录的是接任务那场演出的位置，不能把它当成下一步目标。
+        // 只对事件记录查实际触发点，保留刷怪、物品和交付人的专用坐标。
+        if (EventLocations(phase, ready ? "quest-ready-event" : "quest-active-event"))
+        {
+            if (journal?.Campaign is { } campaign)
+            {
+                var locations = campaign.EventTable.QuestLocations(journal, quest.Id, status)
+                    .SelectMany(trigger => trigger.Spots).ToList();
+                if (locations.Count > 0) return locations;
+            }
+            if (!ready) return [];
+        }
+        return StoryEventTable.ParseSpots(phase);
+    }
+
+    public void Track(QuestDefinition quest, QuestStatus status, QuestJournal? journal = null)
     {
         if (!QuestBook.QuestIsVisible(quest) || status is not (QuestStatus.Active or QuestStatus.Ready))
             return;
         var ready = status == QuestStatus.Ready;
-        var spots = quest.Places.ValueKind == JsonValueKind.Object &&
-                    quest.Places.TryGetProperty(ready ? "ready" : "active", out var phase)
-            ? StoryEventTable.ParseSpots(phase).Where(spot => _names.ContainsKey(spot.Map)).Distinct().ToList()
-            : [];
+        var spots = QuestSpots(quest, status, journal).Where(spot => _names.ContainsKey(spot.Map)).Distinct().ToList();
         var target = spots.OrderBy(spot => _routes.TryGetValue(spot.Map, out var step)
             ? step.Changes : int.MaxValue).FirstOrDefault();
         // 对互不连通的多个候选地点不任选一个，保留任务名称供玩家查阅。

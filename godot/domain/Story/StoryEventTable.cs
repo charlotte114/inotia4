@@ -7,17 +7,36 @@ namespace Inotia4.Domain.Story;
 public sealed class StoryEventTable
 {
     private readonly List<StoryEventTrigger> _triggers = [];
+    private readonly Dictionary<(string Quest, QuestStatus Status), List<StoryEventTrigger>> _questLocations = [];
 
     public StoryEventTable(JsonElement[] events)
     {
         foreach (var element in events)
         {
             var trigger = Parse(element);
-            if (trigger is not null) _triggers.Add(trigger);
+            if (trigger is null) continue;
+            _triggers.Add(trigger);
+            if (trigger.Source is not ("region" or "near") || trigger.Spots.Count == 0) continue;
+            foreach (var stage in StoryCondition.RequiredQuestStages(trigger.Condition))
+            {
+                if (!_questLocations.TryGetValue(stage, out var locations)) _questLocations[stage] = locations = [];
+                locations.Add(trigger);
+            }
         }
     }
 
     public IReadOnlyList<StoryEventTrigger> Triggers => _triggers;
+
+    /// <summary>按当前任务、选项和事件进度筛掉未解锁或已播过的地点。</summary>
+    public IEnumerable<StoryEventTrigger> QuestLocations(QuestJournal journal, string quest, QuestStatus status)
+    {
+        if (!_questLocations.TryGetValue((quest, status), out var events)) yield break;
+        foreach (var trigger in events)
+        {
+            if (!trigger.Repeat && (journal.EventStarted(trigger.Id) || journal.EventDone(trigger.Id))) continue;
+            if (trigger.TestCondition(journal, null)) yield return trigger;
+        }
+    }
 
     private static StoryEventTrigger? Parse(JsonElement element)
     {
