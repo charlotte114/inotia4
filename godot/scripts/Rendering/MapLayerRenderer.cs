@@ -15,7 +15,10 @@ public static class MapLayerRenderer
     public static Node2D Build(
         MapDefinition map, IReadOnlyDictionary<string, string> propFiles, TextureLease textures, Node2D parent)
     {
-        var groundImage = textures.Image(map.Ground);
+        // 只有颜色减淡需要读取地面像素。先请求像素，建贴图时可复用同一次解码。
+        var groundImage = Array.Exists(map.Features, feature => feature.Blend == "color-dodge")
+            ? textures.Image(map.Ground)
+            : null;
 
         var ground = new Sprite2D
         {
@@ -56,7 +59,7 @@ public static class MapLayerRenderer
     }
 
     private static Sprite2D CreateFeature(
-        MapFeature feature, string propFile, TextureLease textures, Image groundImage)
+        MapFeature feature, string propFile, TextureLease textures, Image? groundImage)
     {
         var left = feature.X - (feature.Flip ? feature.Width - feature.OffsetX : feature.OffsetX);
 
@@ -72,7 +75,8 @@ public static class MapLayerRenderer
             var propImage = textures.Image(propFile);
             var width = Math.Max(1, (int)MathF.Round(feature.Width));
             sprite.Texture = DodgeComposer.Compose(
-                groundImage, propImage, (int)left, (int)(feature.Y - feature.OffsetY),
+                groundImage ?? throw new InvalidOperationException("颜色减淡需要地面像素"),
+                propImage, (int)left, (int)(feature.Y - feature.OffsetY),
                 width, propImage.GetHeight(), feature.Flip);
             return sprite;
         }
