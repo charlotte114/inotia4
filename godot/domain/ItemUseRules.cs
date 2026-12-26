@@ -88,6 +88,8 @@ public static class ItemUseRules
     };
 
     public const string SkillPointItem = "supreme-elixir";
+    public const string AbsoluteRune = "absolute-rune";
+    public const string DungeonUseHint = "请在任务页选中可使用符文的额外地下城任务";
 
     public static readonly string[] ImplementedConsumables = [SkillPointItem];
 
@@ -107,6 +109,7 @@ public static class ItemUseRules
     {
         var use = definition.Use;
         if (use is null) return null;
+        if (use.Kind == Dungeon && itemId == AbsoluteRune) return DungeonUseHint;
         if (HandlingOf(use.Kind) == UseHandling.Pending) return UseNotImplemented;
         if (use.Kind == Consume && System.Array.IndexOf(ImplementedConsumables, itemId) < 0)
             return UseNotImplemented;

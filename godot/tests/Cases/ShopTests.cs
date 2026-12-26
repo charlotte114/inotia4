@@ -6,6 +6,34 @@ internal static class ShopTests
 {
     public static void Register(Harness run)
     {
+        run.Case("神灯商人：杂货店可买神灯，神灯商人常备两种增益卷轴和开放之符文", () =>
+        {
+            var root = FindContentRoot() ?? throw new InvalidOperationException("没找到 public/content");
+            var (catalog, items, stats) = ReadShops(root);
+            var bag = new Bag(catalog: items);
+            var session = new Session { StartMap = "shadow-camp", Bag = bag };
+            session.GainMoney(7700);
+            var vendor = new Storefront(catalog, items, stats, session, "merchandise-dealer-b09d9585", "shadow-camp");
+            run.Equal(400, vendor.Buy(vendor.Offers.First(offer => offer.Instance.ItemId == "lamp").Id, 1));
+            run.Equal(ItemUseRules.Merchant, bag.Use(bag.Entries.Single().Id).Kind);
+            var lamp = new Storefront(catalog, items, stats, session, catalog.LampShop, "shadow-camp",
+                new LcgRandom(7).Next);
+            foreach (var (item, price) in new[]
+                     {
+                         (PartyScrolls.Potential, 1700), (PartyScrolls.Experience, 3600), (ItemUseRules.AbsoluteRune, 2000),
+                     })
+            {
+                var offer = lamp.Offers.Single(offer => !offer.Limited && offer.Instance.ItemId == item);
+                run.Equal(price, lamp.Buy(offer.Id, 1));
+                run.Equal(1, bag.Count(item));
+            }
+            run.Equal(0, session.Money);
+            var rune = bag.Entries.Single(entry => entry.ItemId == ItemUseRules.AbsoluteRune);
+            run.Equal(ItemUseRules.DungeonUseHint, BagMenu.UseProblem(bag, rune));
+            run.Throws(() => bag.Use(rune.Id), ItemUseRules.DungeonUseHint);
+            run.Equal(1, bag.Count(ItemUseRules.AbsoluteRune));
+        });
+
         run.Case("商店表：真实 shops.json 能解析，装备键序与内容一致", () =>
         {
             var root = FindContentRoot();
