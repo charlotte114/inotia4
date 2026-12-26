@@ -249,6 +249,13 @@ public partial class QuestPanel : Control
         if (context.Book.AbandonTarget(selected.Definition) is { } quest)
             AddAction(context, "Abandon", "放弃任务", $"放弃「{quest.Title}」并收回任务物品？",
                 () => context.Journal.Abandon(selected.Definition, quest.Id));
+        else if (DungeonRune.CanClear(context.Journal, selected.Definition.Id))
+        {
+            var reason = DungeonRune.Unavailable(context.Journal);
+            AddAction(context, "UseRune", reason ?? "使用开放之符文",
+                $"消耗一枚开放之符文，达成「{selected.Definition.Title}」的地下城目标？奖励需交付后领取。",
+                () => DungeonRune.Use(context.Journal, selected.Definition.Id), disabled: reason is not null);
+        }
 
         _detail = new ScrollContainer
         {
@@ -298,7 +305,7 @@ public partial class QuestPanel : Control
         _detail.GetVScrollBar().ValueChanged += value => _detailScroll = (int)value;
     }
 
-    private void AddAction(QuestPanelContext context, string name, string text, string prompt, Func<bool> apply)
+    private void AddAction(QuestPanelContext context, string name, string text, string prompt, Func<bool> apply, bool disabled = false)
     {
         const float width = QuestLayouts.DetailWidth;
         const float height = 48f;
@@ -309,12 +316,22 @@ public partial class QuestPanel : Control
             _modal.Visible = true;
             PanelGfx.NativeMessage(context.Texture, context.Asset, prompt, () =>
             {
-                if (apply()) context.Changed?.Invoke();
-                _detailScroll = 0;
-                Render();
+                try
+                {
+                    if (!apply()) throw new InvalidOperationException("任务或背包状态已变化，请重新确认。");
+                    context.Changed?.Invoke();
+                    _detailScroll = 0;
+                    Render();
+                }
+                catch (InvalidOperationException error)
+                {
+                    PanelGfx.Clear(_modal);
+                    PanelGfx.NativeMessage(context.Texture, context.Asset, error.Message, Render, null, _modal);
+                }
             }, () => _modal.Visible = false, _modal);
-        }, _content);
+        }, _content, disabled);
         button.Name = name;
+        if (disabled) button.Modulate = new Color(0.7f, 0.7f, 0.7f);
         PanelGfx.ButtonSkin(context.Texture, width, height, button);
         PanelGfx.CenteredAt(text, width / 2f, height / 2f, width - 12f, 20, TitleColor, button);
         _action = button;

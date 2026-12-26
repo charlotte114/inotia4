@@ -422,10 +422,11 @@ public sealed class QuestBook
                     Dictionary<string, int>? draft = null;
                     if (status is QuestStatus.Active or QuestStatus.Ready && quest.Completion == "all")
                     {
+                        var runeCleared = DungeonRune.Cleared(id, state.Cycle, context.FlagOf);
                         foreach (var goal in quest.Goals)
                         {
-                            if (goal.Kind != "item") continue;
-                            var value = Math.Min(goal.Quantity, Count(goal.Target));
+                            if (!runeCleared && goal.Kind != "item") continue;
+                            var value = runeCleared ? goal.Quantity : Math.Min(goal.Quantity, Count(goal.Target));
                             if (draft is null && state.Goals.TryGetValue(goal.Id, out var held) && held == value)
                                 continue;
                             draft ??= new Dictionary<string, int>(state.Goals);
@@ -463,7 +464,7 @@ public sealed class QuestBook
         void Settle(QuestDefinition quest, QuestProgress state)
         {
             var required = new Dictionary<string, int>();
-            foreach (var item in quest.HandoverItems)
+            foreach (var item in DungeonRune.Handover(quest, state.Cycle, context.FlagOf))
             {
                 var amount = item.Removal == "all-matching" ? Count(item.Item) : item.Quantity;
                 Add(required, item.Item, amount);

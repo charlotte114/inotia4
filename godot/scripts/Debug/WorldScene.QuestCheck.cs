@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using Godot;
+using Inotia4.Domain;
 using Inotia4.Domain.Story;
 
 namespace Inotia4.Scenes;
@@ -36,7 +37,22 @@ public partial class WorldScene
             Check(_journal.StatusOf(quest.Id) == QuestStatus.Available, "放弃后不能重新接取");
             Check(_journal.Accept(quest.Id), "重接失败");
             panel.Close();
-            GD.Print("[questcheck] 取消、确认放弃和重新接取通过");
+            var bag = _bag ?? throw new InvalidOperationException("背包未就绪");
+            Check(_journal.Accept("quest-373", "script"), "无法接取灵界任务");
+            bag.Add(ItemUseRules.AbsoluteRune);
+            ToggleQuests();
+            var count = bag.Count(ItemUseRules.AbsoluteRune);
+            Press("UseRune");
+            Confirm(false);
+            Check(bag.Count(ItemUseRules.AbsoluteRune) == count, "取消后扣除了符文");
+            Press("UseRune");
+            Confirm(true);
+            Check(bag.Count(ItemUseRules.AbsoluteRune) == count - 1 &&
+                _journal.StatusOf("quest-373") == QuestStatus.Ready &&
+                _journal.StatusOf("quest-374") == QuestStatus.Ready,
+                "符文未正确扣除或地下城目标未可交付");
+            panel.Close();
+            GD.Print("[questcheck] 放弃、重接、消费符文和取消确认均通过");
             QuitGame();
         }
         catch (Exception error)

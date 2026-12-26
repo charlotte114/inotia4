@@ -72,16 +72,14 @@ public static class NpcInteraction
     public static RewardReceipt? Settle(CampaignContent campaign, QuestJournal journal, string questId)
     {
         var quest = campaign.FindQuest(questId);
-        if (quest is null) return null;
+        if (quest is null || journal.Book.State(questId) is not { Status: QuestStatus.Ready } state) return null;
 
         var held = journal.Bag;
-        foreach (var handover in quest.HandoverItems)
+        foreach (var handover in DungeonRune.Handover(quest, state.Cycle, journal.Flag))
         {
             var amount = handover.Removal == "all-matching" ? held?.Count(handover.Item) ?? 0 : handover.Quantity;
             if ((held?.Count(handover.Item) ?? 0) < amount) return null;
         }
-
-        if (journal.StatusOf(questId) != QuestStatus.Ready) return null;
 
         var settlement = journal.Settle(questId);
         return settlement?.Reward;

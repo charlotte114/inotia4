@@ -188,6 +188,67 @@ internal static class QuestJournalTests
             run.Equal(1, journal.Book.State("daily")!.Cycle, "周期加一");
         });
 
+        run.Case("开放之符文：13 组只转可交付，读档不退回收集状态，正常交付一次", () =>
+        {
+            var root = FindContentRoot() ?? throw new DirectoryNotFoundException("public");
+            var campaign = JsonSerializer.Deserialize<CampaignContent>(File.ReadAllText(
+                Path.Combine(root, "content", "campaign.json"))) ?? throw new InvalidDataException();
+            var (hero, party) = ReadParty(root, "dark-knight");
+            var session = new Session { Bag = hero.Bag, Hero = hero, Party = party };
+            var journal = new QuestJournal(campaign) { Session = session, Bag = hero.Bag };
+            session.Journal = journal;
+            int[] starts = [373, 376, 379, 391, 394, 397, 417, 420, 423, 434, 437, 440, 482];
+            run.False(DungeonRune.Use(journal, "native-group-183"));
+            hero.Bag.Add(ItemUseRules.AbsoluteRune, starts.Length);
+            run.False(DungeonRune.CanClear(journal, "native-group-183"));
+            var rune = hero.Bag.Entries.Single(entry => entry.ItemId == ItemUseRules.AbsoluteRune);
+            var count = starts.Length;
+            foreach (var start in starts)
+            {
+                var first = $"quest-{start}";
+                var group = campaign.GroupTable.Single(g => g.QuestIds.Contains(first));
+                run.True(journal.Accept(first, "script"));
+                if (start == 373)
+                {
+                    hero.Bag.SetLocked(rune.Id, true);
+                    run.False(DungeonRune.Use(journal, group.Id));
+                    hero.Bag.SetLocked(rune.Id, false);
+                    run.False(DungeonRune.Use(journal, "native-group-184"), "不能使用别组的入口");
+                }
+                if (start == 376) run.True(journal.Accept("quest-377", "script"));
+                run.True(DungeonRune.CanClear(journal, group.Id));
+                run.Null(journal.Book.AbandonTarget(group), "额外地下城是主线，不能在任务页放弃");
+                run.True(DungeonRune.Use(journal, group.Id), $"未能使用 {first}");
+                run.Equal(QuestStatus.Ready, journal.StatusOf(first));
+                if (start != 482) run.Equal(QuestStatus.Ready, journal.StatusOf($"quest-{start + 1}"));
+                run.False(DungeonRune.Use(journal, group.Id), "可交付后不能再扣一枚");
+                run.Equal(--count, hero.Bag.Count(ItemUseRules.AbsoluteRune));
+            }
+
+            run.Equal(0, journal.Receipts.Count);
+            run.Equal(0, session.Money);
+            run.Equal(0, hero.Bag.Count("memory-pieces"));
+            run.False(journal.Accepted("quest-459"));
+            run.False(journal.Accepted("quest-472"));
+            var saved = session.CaptureState();
+            run.False(journal.Abandon(campaign.GroupTable.Single(g => g.Id == "native-group-183"), "quest-373"));
+            journal.Reset("quest-373");
+            run.True(journal.Accept("quest-373", "script"));
+            run.Equal(QuestStatus.Active, journal.StatusOf("quest-373"), "新一轮不能沿用上次达成");
+            run.False(DungeonRune.Use(journal, "native-group-183"), "符文不足");
+            hero.Bag.Add(ItemUseRules.AbsoluteRune, 2);
+            run.True(DungeonRune.Use(journal, "native-group-183"));
+            run.False(DungeonRune.Use(journal, "native-group-183"));
+            run.Equal(1, hero.Bag.Count(ItemUseRules.AbsoluteRune), "脚本重置后重新达成也只扣一次");
+            session.RestoreState(saved);
+            journal.Refresh();
+            run.Equal(QuestStatus.Ready, journal.StatusOf("quest-373"));
+            run.True(NpcInteraction.Settle(campaign, journal, "quest-373") is not null);
+            run.Null(NpcInteraction.Settle(campaign, journal, "quest-373"));
+            run.Equal(1, journal.Receipts.Count);
+            run.True(session.Money > 0);
+        });
+
         run.Case("放弃任务：按接取顺序只放弃一段，收回指定物品，重接时重新生成", () =>
         {
             var campaign = new CampaignContent
