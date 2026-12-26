@@ -17,6 +17,40 @@ internal static class BagTests
 
     public static void Register(Harness run)
     {
+        run.Case("经验卷轴：三人各获得 100% 战斗经验增幅、两卷轴共享冷却、可共存且随战斗帧到期", () =>
+        {
+            var root = FindContentRoot() ?? throw new InvalidOperationException("没找到 public/content");
+            var items = JsonSerializer.Deserialize<ItemCatalog>(File.ReadAllText(Path.Combine(root, "content", "items.json")))
+                ?? throw new InvalidOperationException("没找到物品表");
+            var bag = new Bag(catalog: items);
+            bag.Add(PartyScrolls.Experience, 2);
+            bag.Add(PartyScrolls.Potential);
+            var clock = new RecoveryItems();
+            var conditions = new CombatConditions();
+            IRecoveryMember[] party = [new ScrollMember("player", 100), new ScrollMember("a", 1), new ScrollMember("b", 75)];
+            RecoveryResult Use(string item, int reduction = 0) =>
+                clock.Use(bag, bag.Entries.Single(entry => entry.ItemId == item).Id, party, "player",
+                    new RecoveryModifiers(CooldownReductionMs: reduction), conditions: conditions);
+            run.Equal(3, Use(PartyScrolls.Experience).Effects.Count);
+            run.Equal("scroll-cooldown", Use(PartyScrolls.Potential).Reason);
+            run.False(clock.Cooldown().Cooling, "恢复药有独立冷却");
+            clock.Advance(16 * CombatClock.LogicFrameMs);
+            run.True(Use(PartyScrolls.Potential, 2700).Used);
+            run.True(Use(PartyScrolls.Experience).Used, "佣兵缩短 45 帧后可立即使用");
+            run.Equal(0, bag.Count(PartyScrolls.Experience));
+            foreach (var member in party)
+                run.Equal(100, conditions.Attribute(member.Id, "battleExperienceBonusPercent", 0));
+            run.Equal(130, conditions.Attribute("b", "defense", 100));
+            conditions.Update(9901 * CombatClock.LogicFrameMs);
+            run.Equal(100, conditions.Attribute("player", "battleExperienceBonusPercent", 0));
+            run.False(conditions.HasBuff("a", PartyScrolls.Potential));
+            var save = conditions.CaptureState();
+            PartyScrolls.RemoveFromSave(save, new SessionState(), _ => 100, _ => []);
+            run.True(save.Buffs.Values.All(list => list.Count == 0));
+            conditions.Update(CombatClock.LogicFrameMs);
+            run.Equal(0, conditions.Attribute("player", "battleExperienceBonusPercent", 0));
+        });
+
         run.Case("潜力卷轴：仅前三个出战位的存活者获得五项增益，同级刷新、过期还原、全失败不扣", () =>
         {
             const string scroll = PartyScrolls.Potential;

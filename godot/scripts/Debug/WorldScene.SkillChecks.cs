@@ -437,7 +437,34 @@ public partial class WorldScene
                 game.Session.Hero?.ResourceLimits?.MaxHealth != health ||
                 !Conditions.HasBuff(PlayerCombatId, PartyScrolls.Potential))
                 throw new InvalidOperationException("存档残留卷轴或误清当前增益");
-            GD.Print("[scrollcheck] 通过，背包用卷轴、菜单暂停、重进地图与存档清除正常");
+            if (_party is null || _hero is null) throw new InvalidOperationException("缺少队伍");
+            for (var i = 0; i < 2; i++)
+            {
+                const string badge = "mercenary-emblem-black-knight";
+                _bag.Add(badge);
+                var member = _party.Recruit(_bag.Entries.First(entry => entry.ItemId == badge).Id, () => 0).Member;
+                _party.DeployFirstAvailable(member.Id);
+            }
+            _session.Recovery.Advance(16 * CombatClock.LogicFrameMs);
+            SpawnArena();
+            var target = _enemies.Last();
+            var before = _hero.Player.Experience;
+            GrantDefeatExperience(target, PlayerCombatId);
+            var ordinary = _hero.Player.Experience - before;
+            _bag.Add(PartyScrolls.Experience);
+            UseShortcutItem(PartyScrolls.Experience);
+            if (_bag.Count(PartyScrolls.Experience) != 0 ||
+                _party.ActiveIds.Count(id => AttributeOf(id, "battleExperienceBonusPercent") == 100) != 3)
+                throw new InvalidOperationException("快捷键没有给三名出战队员加成");
+            before = _hero.Player.Experience;
+            GrantDefeatExperience(target, PlayerCombatId);
+            var boosted = _hero.Player.Experience - before;
+            if (ordinary <= 0 || boosted / 2 != ordinary)
+                throw new InvalidOperationException($"击杀经验未翻倍 {ordinary} → {boosted}");
+            before = _hero.Player.Experience;
+            _session.GrantReward(200, 0);
+            if (_hero.Player.Experience - before != 100) throw new InvalidOperationException("固定经验也被翻倍");
+            GD.Print($"[scrollcheck] 通过，背包、快捷键、暂停、重进地图、存档清除，三人击杀经验 {ordinary} → {boosted}，固定任务经验不变");
             QuitGame(0);
         }
         catch (Exception error)

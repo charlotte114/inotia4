@@ -58,9 +58,10 @@ public sealed record RecoveryItemsState(
 public static class PartyScrolls
 {
     public const string Potential = "potential-boost-scroll";
+    public const string Experience = "exp-amplification-scroll";
     public const int CooldownFrames = 15;
 
-    public static bool IsScroll(string id) => id == Potential;
+    public static bool IsScroll(string id) => id is Potential or Experience;
 
     /// <summary>仅处理磁盘存档的副本。检查点、切图和当前战斗保留卷轴及剩余时间。</summary>
     public static void RemoveFromSave(CombatConditionsState state, SessionState session,
@@ -106,6 +107,14 @@ public static class PartyScrolls
                     Attribute = attribute,
                     Operation = new CombatOperation { Kind = "increase-thousandth", RatePerThousand = 300 },
                 }).ToList()),
+            Experience => (9900, new List<AttributeModifier>
+            {
+                new()
+                {
+                    Attribute = "battleExperienceBonusPercent",
+                    Operation = new CombatOperation { Kind = "add", Amount = 100 },
+                },
+            }),
             _ => throw new InvalidOperationException("未知的队伍卷轴"),
         };
         return new BattleBuffEffect

@@ -105,8 +105,9 @@ internal static class PresentationTests
                 File.ReadAllText(Path.Combine(root, "content", "status-hud.json")), SaveGameStore.JsonOptions)!;
             run.Equal(24f, skin.BuffIcons.Size, "图标边长 24");
             run.Equal(27f, skin.BuffIcons.Step, "图标间距 27");
-            run.Equal(36, skin.BuffIcons.Catalog.Count, "36 个状态图标");
+            run.Equal(37, skin.BuffIcons.Catalog.Count, "37 个状态图标");
             run.True(skin.BuffIcons.Catalog.ContainsKey(PartyScrolls.Potential));
+            run.True(skin.BuffIcons.Catalog.ContainsKey(PartyScrolls.Experience));
             run.True(skin.BuffIcons.Catalog.ContainsKey("aimed-shot"), "认得出 aimed-shot 的图标");
         });
 
