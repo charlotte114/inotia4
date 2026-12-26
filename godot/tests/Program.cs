@@ -31,6 +31,7 @@ PartyTests.Register(run);
 SkillsAndMenusTests.Register(run);
 SaveGameTests.Register(run);
 SaveWriteTests.Register(run);
+SaveTransferTests.Register(run);
 AutoSaveTests.Register(run);
 DropsTests.Register(run);
 ControlLayoutTests.Register(run);

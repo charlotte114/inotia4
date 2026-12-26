@@ -31,18 +31,46 @@ public sealed class FileSaveStorage : ISaveStorage
         return File.Exists(path) ? File.ReadAllText(path) : null;
     }
 
-    public void SetItem(string key, string value) => Write(key, stream =>
+    public void SetItem(string key, string value) => Write(key, stream => WriteText(stream, value));
+
+    private static void WriteText(Stream stream, string value)
     {
         using var writer = new StreamWriter(stream, leaveOpen: true);
         writer.Write(value);
-    });
+    }
 
-    internal void Write(string key, Action<Stream> write)
+    public void CreateItem(string key, string value) =>
+        WriteFile(PathOf(key), stream => WriteText(stream, value), replace: false);
+
+    public static string ReadTransferFile(string path)
     {
-        var path = PathOf(key);
-        var temp = path + ".tmp";
+        using var file = File.OpenRead(path);
+        if (file.Length > SaveTransfer.MaxBytes)
+            throw new InvalidOperationException("存档超过 16 MB，无法传输");
+        var bytes = new byte[(int)file.Length];
+        file.ReadExactly(bytes);
+        var offset = bytes.AsSpan().StartsWith(System.Text.Encoding.UTF8.Preamble) ? 3 : 0;
+        return new System.Text.UTF8Encoding(false, true).GetString(bytes, offset, bytes.Length - offset);
+    }
+
+    public static void ExportFile(string path, SaveTransfer transfer)
+    {
+        if (!string.Equals(Path.GetExtension(path), ".json", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("请选择 .json 文件名");
+        if (Path.GetFileName(path).StartsWith(SaveSlots.DefaultPrefix, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("不能使用游戏存档槽的文件名");
+        if (File.Exists(path)) throw new InvalidOperationException("文件已存在，请使用新文件名");
+        WriteFile(path, stream => WriteText(stream, transfer.Json), replace: false);
+    }
+
+    internal void Write(string key, Action<Stream> write) => WriteFile(PathOf(key), write, replace: true);
+
+    private static void WriteFile(string path, Action<Stream> write, bool replace)
+    {
+        // 导出位置由玩家指定，不能借用或清理目录里任何已有的临时文件。
+        var temp = replace ? path + ".tmp" : path + $".{Guid.NewGuid():N}.tmp";
         // 同目录内替换。写入、刷盘、关闭任一步失败，都不触碰原文件。
-        var file = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None);
+        var file = new FileStream(temp, replace ? FileMode.Create : FileMode.CreateNew, FileAccess.Write, FileShare.None);
         try
         {
             using (file)
@@ -51,7 +79,7 @@ public sealed class FileSaveStorage : ISaveStorage
                 file.Flush(flushToDisk: true);
             }
 
-            if (File.Exists(path)) File.Replace(temp, path, path + ".bak");
+            if (replace && File.Exists(path)) File.Replace(temp, path, path + ".bak");
             else File.Move(temp, path);
         }
         finally

@@ -168,6 +168,13 @@ public interface ISaveStorage
     string? GetItem(string key);
     void SetItem(string key, string value);
     void RemoveItem(string key);
+
+    // 只允许新建。磁盘存储在最后改名时仍禁止覆盖，内存存储用这里的默认实现。
+    void CreateItem(string key, string value)
+    {
+        if (GetItem(key) is not null) throw new InvalidOperationException("这个存档槽已有存档");
+        SetItem(key, value);
+    }
 }
 
 public sealed class NoSaveStorage : ISaveStorage
@@ -279,8 +286,11 @@ public sealed class SaveSlots
         string? raw;
         try { raw = _storage.GetItem(key); }
         catch { return new SlotReading.Unreadable("无法读取本地存档"); }
-        if (raw is null) return new SlotReading.Empty();
+        return raw is null ? new SlotReading.Empty() : Parse(raw);
+    }
 
+    internal static SlotReading Parse(string raw)
+    {
         switch (SummaryOf(raw))
         {
             case SlotSummaryReading.Empty: return new SlotReading.Empty();
@@ -294,6 +304,19 @@ public sealed class SaveSlots
             game = null;
         }
         return game is null ? new SlotReading.Unreadable("存档内容不符合存档结构") : new SlotReading.Ok(game);
+    }
+
+    public SaveTransfer Export(SaveSlotRef reference, Action<SaveGame> validate) =>
+        SaveTransfer.Read(_storage.GetItem(Key(reference)) ??
+            throw new InvalidOperationException("这个存档槽是空的"), validate);
+
+    public void Import(SaveSlotRef reference, SaveTransfer transfer)
+    {
+        if (!CanSaveWithoutConfirmation(reference))
+            throw new InvalidOperationException("只能导入到空的手动存档槽");
+        var key = Key(reference);
+        _storage.CreateItem(key, transfer.Json);
+        _summaryCache.Remove(key);
     }
 
     public void Write(SaveSlotRef reference, SaveGame game)

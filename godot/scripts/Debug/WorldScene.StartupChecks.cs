@@ -62,6 +62,7 @@ public partial class WorldScene
             BeginEffectShot(effectShot + 1 < arguments.Length ? arguments[effectShot + 1] : "hellsword-swing");
         if (Array.IndexOf(arguments, "--quickcheck") >= 0) BeginQuickCheck();
         if (Array.IndexOf(arguments, "--quicksavecheck") >= 0) BeginQuickSaveCheck();
+        if (Array.IndexOf(arguments, "--transfercheck") >= 0) BeginSaveTransferCheck();
         if (Array.IndexOf(arguments, "--warpcheck") >= 0) BeginWarpCheck();
         if (Array.IndexOf(arguments, "--pagecheck") >= 0) BeginPageCheck();
         if (Array.IndexOf(arguments, "--resumecheck") >= 0) BeginResumeCheck();

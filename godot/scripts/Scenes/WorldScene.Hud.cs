@@ -631,7 +631,7 @@ public partial class WorldScene
         var menuCloseHit = PanelGfx.Hit(MenuCloseX, MenuCloseY, 51f, 51f, CloseOpenMenuPage, _menuClose);
         PanelGfx.Image(path => _heroLease.Texture(path), CloseAsset, 0f, 0f, 51f, 51f, menuCloseHit);
 
-        _systemPanel = new SystemPanel { Name = "System" };
+        _systemPanel = new SystemPanel { Name = "System", ValidateTransfer = ValidateTransfer };
         layer.AddChild(_systemPanel);
 
         _layoutEditor = new ControlLayoutEditor { Name = "ControlLayoutEditor" }

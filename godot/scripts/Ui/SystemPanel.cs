@@ -154,6 +154,7 @@ public partial class SystemPanel : Control
     public void Open(SystemPanelContext context, string page, SaveSlotRef? quickSlot = null)
     {
         _context = context;
+        ResetTransfer();
         _page = page;
         _loadConfirm = _saveConfirm = _deleteConfirm = null;
         _notice = null;
@@ -167,6 +168,7 @@ public partial class SystemPanel : Control
 
     public void ShowPage(string page)
     {
+        ResetTransfer();
         _page = page;
         _loadConfirm = _saveConfirm = _deleteConfirm = null;
         _notice = null;
@@ -197,6 +199,7 @@ public partial class SystemPanel : Control
     {
         Visible = false;
         SetSuppressed(false);
+        ResetTransfer();
         _page = PageSystem;
         _loadConfirm = _saveConfirm = _deleteConfirm = null;
         _notice = null;
@@ -400,7 +403,8 @@ public partial class SystemPanel : Control
         };
         _content.AddChild(page);
 
-        PanelGfx.CenteredAt(loading ? "读取存档" : "存档槽", DesignWidth / 2f, 16f, 400f, 28,
+        DrawTransferButtons(context, page);
+        PanelGfx.CenteredAt(TransferTitle(loading), DesignWidth / 2f, 24f, 720f, 28,
             new Color("#e2cb9e"), page);
 
         var origin = SaveBoard.Origin(DesignWidth);
@@ -440,6 +444,9 @@ public partial class SystemPanel : Control
         var reading = context.Slots.Peek(reference);
         var title = SaveBoard.RowTitle(reference, reading);
         var auto = reference.IsAuto;
+
+        if (_transfer != TransferMode.None)
+            return new SaveRowView.Row(reading, TransferAction(context, reference, reading), title, auto);
 
         Action? action;
         if (loading)
