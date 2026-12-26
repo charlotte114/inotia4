@@ -117,6 +117,14 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
         return plan.Rewards.FirstOrDefault();
     }
 
+    public bool Abandon(QuestGroupDefinition group, string questId)
+    {
+        if (Book.AbandonTarget(group)?.Id != questId || !TryApply([QuestCommand.Abandon(questId)]))
+            return false;
+        if (Session is { } session) session.QuestItems.Cancel(questId, session.GroundLoot);
+        return true;
+    }
+
     public bool Reset(string questId) => TryApply([QuestCommand.Reset(questId)]);
 
     private readonly List<QuestSettlement> _receipts = [];

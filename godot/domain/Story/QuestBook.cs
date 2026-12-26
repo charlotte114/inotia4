@@ -103,6 +103,7 @@ public enum QuestCommandKind
     PinActive,
     UnpinActive,
     ResetSideQuests,
+    Abandon,
     Refresh,
 }
 
@@ -141,6 +142,9 @@ public sealed class QuestCommand
 
     public static QuestCommand UnpinActive(string quest) =>
         new() { Kind = QuestCommandKind.UnpinActive, Quest = quest };
+
+    internal static QuestCommand Abandon(string quest) =>
+        new() { Kind = QuestCommandKind.Abandon, Quest = quest };
 
     public static QuestCommand ResetSideQuests() => new() { Kind = QuestCommandKind.ResetSideQuests };
 
@@ -282,6 +286,19 @@ public sealed class QuestBook
 
     public static bool QuestIsVisible(QuestDefinition quest) =>
         !quest.Hidden && quest.Completion != "internal";
+
+    // 只开放能回到委托人处重接的可见支线，避免中断一次性剧情。
+    private bool CanAbandon(QuestDefinition quest) => _sideQuests.Contains(quest.Id) && QuestIsVisible(quest) &&
+        quest.Completion is "all" or "talk" && !string.IsNullOrEmpty(quest.Giver) &&
+        string.IsNullOrEmpty(quest.OfferScript);
+
+    public QuestDefinition? AbandonTarget(QuestGroupDefinition group)
+    {
+        if (group.Kind != "side") return null;
+        foreach (var id in _runningIds)
+            if (group.QuestIds.Contains(id) && CanAbandon(_definitions[id])) return _definitions[id];
+        return null;
+    }
 
     public QuestBookState CaptureState() => new()
     {
@@ -491,6 +508,31 @@ public sealed class QuestBook
             }
         }
 
+        void ResetSide(QuestDefinition quest, bool manual)
+        {
+            var required = new Dictionary<string, int>();
+            foreach (var item in quest.HandoverItems)
+                Add(required, item.Item, item.Removal == "all-matching" ? Count(item.Item) : item.Quantity);
+
+            // 部分支线接取时给了多份同名物品。主动放弃要收回本轮发放量，不能靠重接累积。
+            if (manual)
+                foreach (var items in quest.OnAcceptItems.GroupBy(item => item.Item))
+                    required[items.Key] = Math.Max(required.GetValueOrDefault(items.Key), items.Sum(item => item.Quantity));
+
+            foreach (var (item, amount) in required)
+            {
+                var held = Count(item);
+                var quantity = Math.Min(held, amount);
+                if (quantity == 0) continue;
+                balances[item] = held - quantity;
+                Add(removals, item, quantity);
+            }
+
+            Write(quest.Id, status: QuestStatus.Locked, cycle: states[quest.Id].Cycle + 1,
+                goals: InitialProgress(quest).Goals);
+            RemoveRunning(quest.Id);
+        }
+
         // 结算/重置命令先解除调试钉住，再让 refresh 按真实目标重算状态；
         // 否则 complete 看到的是钉住的进行中，永远过不了可交付检查。
         foreach (var command in commands)
@@ -500,7 +542,7 @@ public sealed class QuestBook
                 foreach (var id in debugPins.Where(_sideQuests.Contains).ToList()) debugPins.Remove(id);
             }
             else if (command.Kind is QuestCommandKind.Complete or QuestCommandKind.ScriptReady
-                     or QuestCommandKind.ScriptComplete or QuestCommandKind.Reset)
+                     or QuestCommandKind.ScriptComplete or QuestCommandKind.Reset or QuestCommandKind.Abandon)
             {
                 debugPins.Remove(command.Quest);
             }
@@ -570,20 +612,7 @@ public sealed class QuestBook
                             continue;
                         }
 
-                        var quest = _definitions[id];
-                        var state = states[id];
-                        foreach (var item in quest.HandoverItems)
-                        {
-                            var held = Count(item.Item);
-                            var quantity = item.Removal == "all-matching" ? held : Math.Min(held, item.Quantity);
-                            if (quantity == 0) continue;
-                            balances[item.Item] = held - quantity;
-                            Add(removals, item.Item, quantity);
-                        }
-
-                        Write(id, status: QuestStatus.Locked, cycle: state.Cycle + 1,
-                            goals: InitialProgress(quest).Goals);
-                        RemoveRunning(id);
+                        ResetSide(_definitions[id], manual: false);
                     }
 
                     Refresh();
@@ -677,6 +706,12 @@ public sealed class QuestBook
                 case QuestCommandKind.ScriptComplete:
                     if (currentState.Status == QuestStatus.Completed) break;
                     Settle(currentQuest, currentState);
+                    break;
+
+                case QuestCommandKind.Abandon:
+                    if (!CanAbandon(currentQuest) || !runningIds.Contains(currentQuest.Id))
+                        throw new InvalidOperationException("此任务不能放弃");
+                    ResetSide(currentQuest, manual: true);
                     break;
 
                 case QuestCommandKind.Reset:

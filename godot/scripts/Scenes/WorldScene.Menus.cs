@@ -84,7 +84,7 @@ public partial class WorldScene
         if (_bagPanel is { IsOpen: true }) { _bagPanel.Close(); return true; }
         if (_skillPanel is { IsOpen: true }) { _skillPanel.Close(); return true; }
         if (_statusPanel is { IsOpen: true }) { _statusPanel.Close(); return true; }
-        if (_questPanel is { IsOpen: true }) { _questPanel.Close(); return true; }
+        if (_questPanel is { IsOpen: true }) { if (!_questPanel.Escape()) _questPanel.Close(); return true; }
         if (_partyPanel is { IsOpen: true }) { _partyPanel.Close(); return true; }
         if (_systemPanel is { IsOpen: true }) { _systemPanel.Back(); return true; }
         // 融合器与商人页也是「菜单页」，右上角这个叉对它们必须一样管用。
@@ -225,10 +225,10 @@ public partial class WorldScene
         }
 
         _questPanel.Open(new QuestPanelContext(
-            _loader.Campaign, _journal.Book, _loader.MenuPanels, _loader.Interface.Assets,
+            _loader.Campaign, _journal, _loader.MenuPanels, _loader.Interface.Assets,
             id => _loader.World.Actors.GetValueOrDefault(id)?.Name ?? id,
             path => _heroLease.Texture(path),
-            Changed: null,
+            Changed: () => _autoSaver.Request(AutoSaveReason.Quest, (long)Time.GetTicksMsec()),
             ShowMenuPage));
     }
 

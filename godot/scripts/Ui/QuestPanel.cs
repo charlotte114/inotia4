@@ -10,7 +10,7 @@ namespace Inotia4.Ui;
 
 public sealed record QuestPanelContext(
     CampaignContent Campaign,
-    QuestBook Book,
+    QuestJournal Journal,
     MenuPanelsCatalog Panels,
     IReadOnlyDictionary<string, string> StoryAssets,
     Func<string, string> ActorName,
@@ -18,6 +18,7 @@ public sealed record QuestPanelContext(
     Action? Changed = null,
     Action<string>? ShowPage = null)
 {
+    public QuestBook Book => Journal.Book;
     public string? Asset(string key) => Panels.Asset(key);
 }
 
@@ -41,6 +42,8 @@ public partial class QuestPanel : Control
 
     private Control _tabs = null!;
 
+    private Control _modal = null!;
+    private Button? _action;
     private string? _selectedGroup;
 
     private bool _detailVisible;
@@ -79,6 +82,13 @@ public partial class QuestPanel : Control
             MouseFilter = MouseFilterEnum.Ignore,
         };
         _canvas.AddChild(_content);
+
+        _modal = new Control
+        {
+            Name = "Modal", Size = new Vector2(DesignWidth, DesignHeight),
+            MouseFilter = MouseFilterEnum.Stop, Visible = false,
+        };
+        _canvas.AddChild(_modal);
 
         Resized += LayoutCanvas;
         LayoutCanvas();
@@ -121,12 +131,21 @@ public partial class QuestPanel : Control
         _groups = null;
     }
 
-    public bool Escape() => false;
+    public bool Escape()
+    {
+        if (!_modal.Visible) return false;
+        _modal.Visible = false;
+        return true;
+    }
 
     public void Render()
     {
         if (_context is not { } context) return;
 
+        _modal.Visible = false;
+        PanelGfx.Clear(_modal);
+        _detail = null;
+        _action = null;
         PanelGfx.Clear(_content);
         PanelGfx.Clear(_tabs);
         MenuTabBar.Draw(_tabs, context.StoryAssets, context.Texture, Page, context.ShowPage);
@@ -218,6 +237,7 @@ public partial class QuestPanel : Control
             _listScroll = (int)value;
             _detailVisible = false;
             if (_detail is { }) _detail.Visible = false;
+            if (_action is { }) _action.Visible = false;
         };
     }
 
@@ -226,11 +246,15 @@ public partial class QuestPanel : Control
         var selected = groups.FirstOrDefault(group => group.Definition.Id == _selectedGroup);
         if (selected is null || !_detailVisible) return;
 
+        if (context.Book.AbandonTarget(selected.Definition) is { } quest)
+            AddAction(context, "Abandon", "放弃任务", $"放弃「{quest.Title}」并收回任务物品？",
+                () => context.Journal.Abandon(selected.Definition, quest.Id));
+
         _detail = new ScrollContainer
         {
             Name = "QuestDetail",
             Position = new Vector2(QuestLayouts.DetailX, QuestLayouts.DetailY),
-            Size = new Vector2(QuestLayouts.DetailWidth, QuestLayouts.DetailHeight),
+            Size = new Vector2(QuestLayouts.DetailWidth, QuestLayouts.DetailHeight - (_action is null ? 0f : 56f)),
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
             VerticalScrollMode = ScrollContainer.ScrollMode.Auto,
             ClipContents = true,
@@ -274,15 +298,36 @@ public partial class QuestPanel : Control
         _detail.GetVScrollBar().ValueChanged += value => _detailScroll = (int)value;
     }
 
+    private void AddAction(QuestPanelContext context, string name, string text, string prompt, Func<bool> apply)
+    {
+        const float width = QuestLayouts.DetailWidth;
+        const float height = 48f;
+        var top = QuestLayouts.DetailY + QuestLayouts.DetailHeight - height;
+        var button = PanelGfx.Hit(QuestLayouts.DetailX, top, width, height, () =>
+        {
+            PanelGfx.Clear(_modal);
+            _modal.Visible = true;
+            PanelGfx.NativeMessage(context.Texture, context.Asset, prompt, () =>
+            {
+                if (apply()) context.Changed?.Invoke();
+                _detailScroll = 0;
+                Render();
+            }, () => _modal.Visible = false, _modal);
+        }, _content);
+        button.Name = name;
+        PanelGfx.ButtonSkin(context.Texture, width, height, button);
+        PanelGfx.CenteredAt(text, width / 2f, height / 2f, width - 12f, 20, TitleColor, button);
+        _action = button;
+    }
+
     private void Select(string id)
     {
-        if (_context is not { } context) return;
+        if (_context is null) return;
         _selectedGroup = id;
         _detailVisible = true;
         _detailScroll = 0;
         _detail = null;
         Render();
-        context.Changed?.Invoke();
     }
 
     private static void AddPressedLayer(Button button, QuestPanelContext context,

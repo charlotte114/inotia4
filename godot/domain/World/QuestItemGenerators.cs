@@ -100,6 +100,24 @@ public sealed class QuestItemGenerators
         _nextCheckFrame = frame + CheckIntervalFrames;
     }
 
+    /// <summary>放弃后只撤下这份委托生成的地面物品，重接时允许再次生成。</summary>
+    public void Cancel(string questId, GroundLootStore ground)
+    {
+        var removed = new HashSet<string>();
+        foreach (var generator in _generators)
+        {
+            if (!_definitions.TryGetValue(generator.Id, out var definition) || definition.Quest != questId) continue;
+            if (generator.DropId is { } id) removed.Add(id);
+            generator.DropId = null;
+            generator.Exhausted = false;
+            generator.RemainingFrames = 0;
+        }
+        if (removed.Count == 0) return;
+        var saved = ground.CaptureState();
+        ground.RestoreState(new GroundLootStore.GroundLootState(saved.NextId,
+            saved.Drops.Where(drop => !removed.Contains(drop.Id)).ToList()));
+    }
+
     public void Collected(IReadOnlyCollection<string> dropIds, long frame)
     {
         var collected = new HashSet<string>(dropIds, StringComparer.Ordinal);

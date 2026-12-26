@@ -188,6 +188,58 @@ internal static class QuestJournalTests
             run.Equal(1, journal.Book.State("daily")!.Cycle, "周期加一");
         });
 
+        run.Case("放弃任务：按接取顺序只放弃一段，收回指定物品，重接时重新生成", () =>
+        {
+            var campaign = new CampaignContent
+            {
+                QuestGroups = JsonSerializer.SerializeToElement(new[]
+                {
+                    new { id = "side", title = "支线", kind = "side", questIds = new[] { "later", "first", "hidden" } },
+                    new { id = "main", title = "主线", kind = "main", questIds = new[] { "main" } },
+                }),
+                Quests =
+                [
+                    new() { Id = "main", Giver = "king", Completion = "story" },
+                    new() { Id = "hidden", Giver = "fox", Completion = "talk", Hidden = true },
+                    new() { Id = "later", Giver = "fox", Completion = "talk" },
+                    new()
+                    {
+                        Id = "first", Giver = "fox", Completion = "all",
+                        Goals = [new QuestGoal { Id = "g", Kind = "item", Target = "gem", Quantity = 3 }],
+                        OnAcceptItems = [new QuestHandover { Item = "note", Quantity = 2 }],
+                        HandoverItems = [new QuestHandover { Item = "note", Quantity = 1 },
+                            new QuestHandover { Item = "gem", Quantity = 3 }],
+                    },
+                ],
+            };
+            var bag = new Bag(() => { }, CatalogOf(("note", Def("纸条", "material")), ("gem", Def("宝石", "material"))));
+            var session = new Session { Bag = bag };
+            var journal = new QuestJournal(campaign) { Bag = bag, Session = session };
+            session.Journal = journal;
+            var group = campaign.GroupTable[0];
+            foreach (var id in new[] { "main", "hidden", "first", "later" }) run.True(journal.Accept(id, "script"));
+            bag.Add("gem", 2);
+            bag.Add("note");
+            session.QuestItems.Enter("field", 1, [new QuestItemSpawn { Id = "spawn", Quest = "first", Item = "gem" }],
+                session.GroundLoot);
+            session.QuestItems.Advance(1, _ => true, session.GroundLoot);
+            run.Equal(1, session.GroundLoot.CaptureState().Drops.Count);
+            run.Null(journal.Book.AbandonTarget(campaign.GroupTable[1]));
+            run.Equal("first", journal.Book.AbandonTarget(group)?.Id);
+            run.False(journal.Abandon(group, "later"), "不能误删同组另一段");
+            run.Equal(3, bag.Count("note"));
+            run.True(journal.Abandon(group, "first"));
+            run.Equal(1, bag.Count("note"), "已有的额外一份要保留");
+            run.Equal(0, bag.Count("gem"));
+            run.Equal(0, session.GroundLoot.CaptureState().Drops.Count);
+            run.Equal(QuestStatus.Available, journal.StatusOf("first"));
+            run.Equal("later", journal.Book.AbandonTarget(group)?.Id);
+            run.True(journal.Accept("first"));
+            run.Equal(3, bag.Count("note"));
+            session.QuestItems.Advance(200, _ => true, session.GroundLoot);
+            run.Equal(1, session.GroundLoot.CaptureState().Drops.Count);
+        });
+
         run.Case("任务簿：清空支线收回交付物，主线不动", () =>
         {
             var json = """

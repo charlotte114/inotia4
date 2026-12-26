@@ -22,6 +22,11 @@ public partial class WorldScene
         }
         if (Array.IndexOf(arguments, "--exitcheck") >= 0) BeginExitCheck();
         if (Array.IndexOf(arguments, "--interactcheck") >= 0) BeginInteractCheck();
+        if (Array.IndexOf(arguments, "--questcheck") >= 0)
+        {
+            BeginQuestCheck();
+            return true;
+        }
         if (Array.IndexOf(arguments, "--npccheck") >= 0) BeginNpcFunctionCheck();
         if (Array.IndexOf(arguments, "--allycheck") >= 0) BeginAllyCheck();
         if (Array.IndexOf(arguments, "--allyspacecheck") >= 0) BeginAllySpaceCheck();
