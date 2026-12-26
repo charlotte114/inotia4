@@ -39,13 +39,13 @@ public sealed class PlayerCombatPort(WorldScene scene) : ICombatPort
     public bool CanSelectSkill(SkillPlayback skill)
     {
         var action = skill.Action;
-        var maxHealth = scene.ResourceCapacityOf(WorldScene.PlayerCombatId, "maxHealth");
-        var health = scene.PlayerHealth;
-        // 严格大于：等于门槛不可起手。也要求自己的生命上限缓存有效。
-        if (action.MinHealthRatePerThousand is { } gate && !(maxHealth > 0) ||
-            action.MinHealthRatePerThousand is { } gateValue &&
-            health <= (int)Math.Truncate(maxHealth * (double)gateValue / 1000))
-            return false;
+        // 没有生命门槛的技能无需为快捷栏重新计算生命上限。
+        if (action.MinHealthRatePerThousand is { } gate)
+        {
+            var maxHealth = scene.ResourceCapacityOf(WorldScene.PlayerCombatId, "maxHealth");
+            if (maxHealth <= 0 || scene.PlayerHealth <= (int)Math.Truncate(maxHealth * (double)gate / 1000))
+                return false;
+        }
 
         // 没有自己的活动召唤就不能起手；这条判定在扣蓝与冷却之前，所以不会白扣蓝。
         if (action.RequiresActiveSummon && !scene.ActiveSummonsOf(WorldScene.PlayerCombatId)) return false;

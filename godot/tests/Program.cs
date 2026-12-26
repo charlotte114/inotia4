@@ -7987,6 +7987,27 @@ run.Case("技能冷却：绝对截止帧、千分率缩放与快照", () =>
         .Skills.Any(skill => skill.SkillId == "skill-c"));
 });
 
+run.Case("快捷位单独查询技能冷却，与快照一致且不会串角色", () =>
+{
+    long now = 12;
+    var store = new CombatCooldownStore(() => now);
+    var port = store.ForActor("player");
+    port.Start("fire", 30);
+    var saved = store.CaptureState();
+    now += 7;
+    run.Equal(port.Snapshot()["fire"], store.ActiveCooldown("player", "fire"));
+    run.True(store.ActiveCooldown("ally", "fire") is null);
+    store.SetFree("player", true);
+    run.True(store.ActiveCooldown("player", "fire") is null);
+    store.SetFree("player", false);
+    port.Reset();
+    run.True(store.ActiveCooldown("player", "fire") is null);
+    store.RestoreState(saved);
+    run.Equal(port.Snapshot()["fire"], store.ActiveCooldown("player", "fire"));
+    now = 42;
+    run.True(store.ActiveCooldown("player", "fire") is null);
+});
+
 run.Case("技能冷却：GM 无冷却开关不写快照，快照往返保留截止帧", () =>
 {
     long now = 10;

@@ -8,7 +8,7 @@ using Inotia4.Domain.Ui;
 
 namespace Inotia4.Ui;
 
-public sealed record HudShortcutSlot(
+public readonly record struct HudShortcutSlot(
     ShortcutEntry? Entry, string? Icon, int Quantity, bool Enabled,
     Inotia4.Domain.Combat.Cooldown? Cooldown = null)
 {
@@ -43,8 +43,8 @@ public partial class ActionControls : Control
     private readonly List<HudControl> _controls = [];
     private HudControl _attack = null!;
     private HudControl _swap = null!;
-    private HudShortcutSlot[] _slots = [HudShortcutSlot.Empty, HudShortcutSlot.Empty, HudShortcutSlot.Empty,
-        HudShortcutSlot.Empty, HudShortcutSlot.Empty, HudShortcutSlot.Empty];
+    private bool _shortcutsPainted;
+    private readonly HudShortcutSlot[] _slots = new HudShortcutSlot[ShortcutLayout.SlotCount];
 
     public ActionControls Skin(ControlSkinCatalog skin) { _skin = skin; return this; }
 
@@ -248,9 +248,12 @@ public partial class ActionControls : Control
     {
         for (var index = 0; index < _slots.Length; index += 1)
         {
-            _slots[index] = index < slots.Count ? slots[index] : HudShortcutSlot.Empty;
-            PaintSlot(_controls[index + 1], _slots[index]);
+            var slot = index < slots.Count ? slots[index] : HudShortcutSlot.Empty;
+            if (_shortcutsPainted && _slots[index] == slot) continue;
+            _slots[index] = slot;
+            PaintSlot(_controls[index + 1], slot);
         }
+        _shortcutsPainted = true;
     }
 
     private void PaintSlot(HudControl control, HudShortcutSlot slot)

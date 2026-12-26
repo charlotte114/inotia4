@@ -5931,9 +5931,40 @@ public partial class WorldScene : Node2D
             if (done.FanActive) problems.Add("冷却结束后扇形还在");
         }
 
+        if (_skills is { } skills && ControlledId == PlayerCombatId)
+        {
+            var page = skills.ShortcutPage(_classId);
+            var bar = skills.Bar();
+            var original = bar.Row();
+            try
+            {
+                skills.NextShortcutPage(_classId);
+                RefreshShortcutPage();
+                if (!_actionControls.Slots.Select(slot => slot.Entry).SequenceEqual(bar.Page(skills.ShortcutPage(_classId))))
+                    problems.Add("翻页后没有更新快捷栏");
+                skills.SetShortcutPage(_classId, page);
+                RefreshShortcutPage();
+                if (index >= 0)
+                {
+                    bar.Assign(page, index, null);
+                    RefreshShortcutPage();
+                    if (_actionControls.Slots[index].Entry is not null || !_actionControls.DebugSlot(index).Disabled)
+                        problems.Add("清空快捷位后仍有旧技能或仍然可点");
+                }
+            }
+            finally
+            {
+                skills.SetShortcutPage(_classId, page);
+                _bag.SetShortcuts(PlayerCombatId, original);
+                RefreshShortcutPage();
+            }
+            if (!_actionControls.Slots.Select(slot => slot.Entry).SequenceEqual(slots.Select(slot => slot.Entry)))
+                problems.Add("恢复快捷栏后内容不一致");
+        }
+
         // ② 合成两种状态，直接核对绘制口径：冷却中不压暗、不可用才压暗。
         // 图标沿用真实页面上的那一张——没有图标节点就量不到透明度。
-        var iconPath = Array.Find(slots, slot => slot.Icon is not null)?.Icon;
+        var iconPath = Array.Find(slots, slot => slot.Icon is not null).Icon;
         var probe = new HudShortcutSlot(new ShortcutEntry(ShortcutEntry.SkillKind, "cooldown-probe"), iconPath, 0, true)
         {
             Cooldown = new Cooldown(3000, 4000),
@@ -8520,69 +8551,89 @@ public partial class WorldScene : Node2D
         configuration?.NextShortcutPage(member.ClassId);
     }
 
+    private readonly HudShortcutSlot[] _shortcutSlots = new HudShortcutSlot[ShortcutLayout.SlotCount];
+    private readonly SkillPlayback?[] _shortcutActions = new SkillPlayback?[ShortcutLayout.SlotCount];
+    private (string Owner, SkillConfiguration Skills, int Version, int BagRevision, int HeroVersion)? _shortcutSource;
+    private PlayerCombatPort? _shortcutPort;
+
     private void RefreshShortcutPage()
     {
-        var member = MemberViewOrPlayer(_party?.ControlledId ?? "player");
-        var configuration = member.IsPlayer ? (SkillConfiguration?)_skills : member.Skills;
-        var classId = member.ClassId;
-        var slots = new HudShortcutSlot[ShortcutLayout.SlotCount];
+        var owner = ControlledId;
+        var companion = owner == PlayerCombatId ? null : _party?.Get(owner);
+        SkillConfiguration? configuration = companion is null ? _skills : companion.Skills;
         if (configuration is null)
         {
-            _actionControls.SetShortcutPage(slots);
+            _shortcutSource = null;
+            _actionControls.SetShortcutPage([]);
             return;
         }
 
-        var page = configuration.ShortcutPage(classId);
-        var bar = member.IsPlayer
-            ? _skills!.Bar()
-            : ShortcutBar.For(_bag, member.Owner, configuration.ActiveSkills(_loader.Skills, classId));
-        var entries = bar.Page(page);
-        var cooldowns = _session.Cooldowns.ForActor(ControlledId).Snapshot();
-        var (recoveryRemaining, recoveryDuration, _) = _session.Recovery.Cooldown();
-        for (var index = 0; index < slots.Length; index += 1)
+        // 换人、翻页、学技能、调整快捷栏或读档时才重取配置。可用性和冷却仍然每帧读现场。
+        var source = (owner, configuration, configuration.Version, _bag.Revision, _skills?.Version ?? 0);
+        if (_shortcutSource != source)
         {
-            var entry = index < entries.Length ? entries[index] : null;
-            if (entry is null)
+            var classId = companion?.ClassId ?? _classId;
+            var bar = configuration is StorySkillProgression hero
+                ? hero.Bar()
+                : ShortcutBar.For(_bag, owner, configuration.ActiveSkills(_loader.Skills, classId));
+            var entries = bar.Page(configuration.ShortcutPage(classId));
+            var levels = _skills?.Draft(_loader.Skills, _classId);
+            for (var index = 0; index < _shortcutSlots.Length; index++)
             {
-                slots[index] = HudShortcutSlot.Empty;
-            }
-            else if (entry.Kind == ShortcutEntry.SkillKind)
-            {
-                var cost = SkillManaCostFor(entry.Id);
-                slots[index] = new(entry, _loader.Skills.Skills.GetValueOrDefault(entry.Id)?.Icon, 0,
-                    SkillSlotAvailable(entry.Id) && PlayerMana >= cost)
+                var entry = entries[index];
+                _shortcutActions[index] = null;
+                if (entry is null)
                 {
-                    Cooldown = cooldowns.GetValueOrDefault(entry.Id),
-                };
+                    _shortcutSlots[index] = HudShortcutSlot.Empty;
+                    continue;
+                }
+                if (entry.Kind == ShortcutEntry.SkillKind)
+                {
+                    var skill = _loader.Skills.Skills.GetValueOrDefault(entry.Id);
+                    _shortcutSlots[index] = new(entry, skill?.Icon, 0, false);
+                    if (skill?.Action is { } action)
+                        _shortcutActions[index] = new SkillPlayback(entry.Id, action, levels?.LevelOf(entry.Id) ?? 0);
+                }
+                else
+                {
+                    var item = _loader.Items.Items.GetValueOrDefault(entry.Id);
+                    var count = _bag.Count(entry.Id);
+                    _shortcutSlots[index] = new(entry, item?.Icon, count, count > 0);
+                }
+            }
+            _shortcutSource = source;
+        }
+
+        var (recoveryRemaining, recoveryDuration, _) = _session.Recovery.Cooldown();
+        for (var index = 0; index < _shortcutSlots.Length; index++)
+        {
+            ref var slot = ref _shortcutSlots[index];
+            if (slot.Entry is not { } entry) continue;
+            if (entry.Kind == ShortcutEntry.SkillKind)
+            {
+                var cooldown = _cooldowns.ActiveCooldown(owner, entry.Id);
+                var enabled = cooldown is null && _shortcutActions[index] is { } skill &&
+                              CanUseShortcutSkill(skill);
+                slot = slot with { Enabled = enabled, Cooldown = cooldown };
             }
             else
             {
-                var quantity = _bag.Count(entry.Id);
-                var definition = _loader.Items.Items.GetValueOrDefault(entry.Id);
-                var cooldown = definition?.Use?.Kind == ItemUseRules.RecoverHealth &&
-                               recoveryRemaining > 0 && recoveryDuration > 0
-                    ? new Cooldown(recoveryRemaining, recoveryDuration)
-                    : null;
-                slots[index] = new(entry, definition?.Icon, quantity, quantity > 0)
-                {
-                    Cooldown = cooldown,
-                };
+                var recovering = recoveryRemaining > 0 && recoveryDuration > 0 &&
+                    _loader.Items.Items.GetValueOrDefault(entry.Id)?.Use?.Kind == ItemUseRules.RecoverHealth;
+                slot = slot with { Cooldown = recovering ? new Cooldown(recoveryRemaining, recoveryDuration) : null };
             }
         }
 
-        _actionControls.SetShortcutPage(slots);
+        _actionControls.SetShortcutPage(_shortcutSlots);
     }
 
-    public int SkillManaCostFor(string skillId)
+    private bool CanUseShortcutSkill(SkillPlayback skill)
     {
-        var definition = _loader.Skills.Skills.GetValueOrDefault(skillId);
-        var level = _skills?.Draft(_loader.Skills, _classId).LevelOf(skillId) ?? 0;
-        foreach (var rank in definition?.Ranks ?? [])
-            if (rank.Level == level)
-                return CombatResources.CalculateManaCost(rank.ManaCost,
-                    AttributeOf(PlayerCombatId, "manaCostRate"),
-                    AttributeOf(PlayerCombatId, "manaCostReductionRate"));
-        return int.MaxValue;
+        if (_playerCombat is null || _skills is null) return false;
+        var port = _shortcutPort ??= new PlayerCombatPort(this);
+        return (ControlledId == PlayerCombatId || port.Cooldowns.IsReady(skill.Id)) &&
+               port.CanSelectSkill(skill) &&
+               port.ManaCost(skill) is { } cost && PlayerMana >= cost;
     }
 
     private void CastShortcutSkill(string skillId)
@@ -12648,7 +12699,8 @@ public partial class WorldScene : Node2D
         }
         else if (key is "healthRecoveryPerPulse" or "manaRecoveryPerPulse" or "manaCostRate" or "manaCostReductionRate")
         {
-            var recovery = isMember ? EquipmentAttributes.Recovery(EquippedInstances(id)) : default;
+            var recovery = isMember && key is "healthRecoveryPerPulse" or "manaRecoveryPerPulse"
+                ? EquipmentAttributes.Recovery(EquippedInstances(id)) : default;
             original = key switch
             {
                 "healthRecoveryPerPulse" => defaults.HealthRecoveryPerPulse,
@@ -13250,16 +13302,6 @@ public partial class WorldScene : Node2D
     private CombatCooldownStore _cooldowns => _session.Cooldowns;
 
     public IActorCooldownPort CooldownsFor(string id) => _cooldowns.ForActor(id);
-
-    public bool SkillSlotAvailable(string skillId)
-    {
-        if (_playerCombat is null || _skills is null) return false;
-        var definition = _loader.Skills.Skills.GetValueOrDefault(skillId);
-        if (definition?.Action is null) return false;
-        if (!CooldownsFor(PlayerCombatId).IsReady(skillId)) return false;
-        return new PlayerCombatPort(this).CanSelectSkill(new SkillPlayback(skillId, definition.Action,
-            _skills.Draft(_loader.Skills, _classId).LevelOf(skillId)));
-    }
 
     public string? PlayerCastSkill(string skillId)
     {

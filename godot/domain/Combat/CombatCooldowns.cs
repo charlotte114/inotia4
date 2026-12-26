@@ -269,6 +269,21 @@ public sealed class CombatCooldownStore
         skills[skillId] = new CooldownDeadline { ReadyFrame = readyFrame, DurationFrames = durationFrames };
     }
 
+    /// <summary>查询快捷栏的一格，不必复制角色的整张冷却表。</summary>
+    public Cooldown? ActiveCooldown(string actorId, string skillId)
+    {
+        if (_freeActors.Contains(actorId) ||
+            !_actors.TryGetValue(actorId, out var skills) ||
+            !skills.TryGetValue(skillId, out var deadline)) return null;
+
+        return Remaining(deadline, Now());
+    }
+
+    private static Cooldown? Remaining(CooldownDeadline deadline, long now) =>
+        deadline.ReadyFrame <= now ? null : new Cooldown(
+            (deadline.ReadyFrame - now) * CombatClock.LogicFrameMs,
+            deadline.DurationFrames * CombatClock.LogicFrameMs);
+
     internal Dictionary<string, Cooldown> Snapshot(string actorId)
     {
         var snapshot = new Dictionary<string, Cooldown>();
@@ -278,10 +293,7 @@ public sealed class CombatCooldownStore
         if (!_actors.TryGetValue(actorId, out var skills)) return snapshot;
         foreach (var (skillId, deadline) in skills)
         {
-            if (deadline.ReadyFrame <= now) continue;
-            snapshot[skillId] = new Cooldown(
-                (deadline.ReadyFrame - now) * CombatClock.LogicFrameMs,
-                deadline.DurationFrames * CombatClock.LogicFrameMs);
+            if (Remaining(deadline, now) is { } current) snapshot[skillId] = current;
         }
 
         return snapshot;
