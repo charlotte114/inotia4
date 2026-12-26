@@ -69,6 +69,8 @@ public partial class WorldScene
             _saveSlots.Write(5, game);
 
             ToggleSystem(SystemPanel.PageLoad);
+            // 先让首次打开菜单的操作提示写入进度，再逐字段比较两次失败的读取。
+            await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
             var before = JsonSerializer.Serialize(_session.CaptureState(), SaveGameStore.JsonOptions);
             var modal = _systemPanel.GetNode("Canvas/Modal");
             // 两个坏档按时间排在最前。实际点击行和确认键，核对玩家能看到失败原因。
