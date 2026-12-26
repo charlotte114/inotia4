@@ -5933,6 +5933,27 @@ public partial class WorldScene : Node2D
 
         if (_skills is { } skills && ControlledId == PlayerCombatId)
         {
+            // 词条随装备变化。快捷栏和实际施法都要计入它，且不应改写原装备。
+            var equippedItem = _bag.WornInstances.Values.FirstOrDefault();
+            if (equippedItem is null)
+                problems.Add("起始装备为空，无法检查技能耗蓝减免");
+            else
+            {
+                var numbers = equippedItem.Numbers;
+                var before = AttributeOf(PlayerCombatId, "manaCostReductionRate");
+                try
+                {
+                    equippedItem.Numbers = numbers?.Clone() ?? new ItemNumbers();
+                    equippedItem.Numbers.Modifiers.Add(new Modifier { Stat = "spellExpert", Value = 40 });
+                    if (AttributeOf(PlayerCombatId, "manaCostReductionRate") != before + 40)
+                        problems.Add("装备的技能耗蓝减免未生效");
+                }
+                finally
+                {
+                    equippedItem.Numbers = numbers;
+                }
+            }
+
             var page = skills.ShortcutPage(_classId);
             var bar = skills.Bar();
             var original = bar.Row();
@@ -12699,7 +12720,7 @@ public partial class WorldScene : Node2D
         }
         else if (key is "healthRecoveryPerPulse" or "manaRecoveryPerPulse" or "manaCostRate" or "manaCostReductionRate")
         {
-            var recovery = isMember && key is "healthRecoveryPerPulse" or "manaRecoveryPerPulse"
+            var recovery = isMember && key is ("manaRecoveryPerPulse" or "manaCostReductionRate")
                 ? EquipmentAttributes.Recovery(EquippedInstances(id)) : default;
             original = key switch
             {
