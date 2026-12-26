@@ -418,40 +418,18 @@ public partial class WorldScene
         GD.Print("[arena] 主角倒下，已重置");
     }
 
-    private void ShowHitFeedback(HitResult hit, string targetId, bool casterControlled,
-        string style = "weapon", bool periodic = false)
-    {
-        var node = ResolveActorNode(targetId);
-        if (node is null) return;
-        ShowHitFeedback(hit, node, casterControlled, style, periodic);
-    }
-
-    /// <summary>
-    /// 一次命中的画面反馈。
-    ///
-    /// 「该画什么」由域层的 <see cref="CombatFeedback"/> 判：可见性、数字分组、冲击类型、是否震屏；
-    /// 这里只把结果交给 <see cref="CombatFeedbackView"/> 画出来。
-    /// 队伍成员与召唤物在世界里还没有独立实体，所以「我方」目前就等于主角。
-    /// </summary>
-    private void ShowHitFeedback(HitResult hit, ActorNode target, bool casterControlled,
+    private void ShowHitFeedback(HitResult hit, string targetId, string casterId,
         string style = "weapon", bool periodic = false)
     {
         if (_feedbackView is null || BattleContent.Feedback is not { } definition) return;
-
-        var isPlayer = ReferenceEquals(target, _player);
-        var feedback = new CombatHitFeedback(
-            hit,
-            style,
-            periodic,
-            CasterControlled: casterControlled,
-            TargetFriendly: isPlayer,
-            TargetParty: isPlayer,
-            InvolvesControlled: casterControlled || isPlayer);
-
-        var plan = CombatFeedback.Plan(feedback);
+        var target = ResolveActorNode(targetId);
+        if (target is null) return;
+        var feedback = CombatFeedback.ForActors(hit, style, periodic, casterId, targetId, ControlledId,
+            PartySideOf(targetId), ActivePartySlots(), id => FindEnemy(id)?.SummonedBy);
+        var decorations = _displaySettings?.CriticalDecorations ?? true;
+        var plan = CombatFeedback.Plan(feedback, decorations);
         _feedbackView.Show(feedback, target,
-            CombatFeedback.Select(feedback, definition, _random.NextDouble,
-                _displaySettings?.CriticalDecorations ?? true),
+            CombatFeedback.Select(feedback, definition, _random.NextDouble, decorations),
             plan);
 
         if (plan.Flash) target.Visual.FlashStatus();

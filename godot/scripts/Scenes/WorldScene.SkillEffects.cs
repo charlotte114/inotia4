@@ -241,7 +241,7 @@ public partial class WorldScene
             scene.DropMana(id, damage, position, kind);
 
         public void ShowHit(SkillUnitHit hit, HitResult result, HitPresentation presentation) =>
-            scene.ShowHitFeedback(result, hit.TargetId, hit.CasterId == WorldScene.PlayerCombatId,
+            scene.ShowHitFeedback(result, hit.TargetId, hit.CasterId,
                 presentation.Style);
     }
 

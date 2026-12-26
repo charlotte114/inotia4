@@ -423,6 +423,38 @@ internal static class AudioAndEffectsTests
             run.False(periodicPlan.Shake, "持续伤害不震屏");
         });
 
+        run.Case("切换操控后暴击数字认上阵队员和当前操控者的召唤物，只有本人出手才震屏", () =>
+        {
+            string? Owner(string id) => id switch { "wolf" => "ally", "bat" => "hero", _ => null };
+            FeedbackPlan Critical(string caster, string target, bool enabled = true)
+            {
+                var feedback = CombatFeedback.ForActors(new HitResult(HitKind.Critical, 10), "weapon", false,
+                    caster, target, "ally", target != "enemy", ["hero", "ally"], Owner);
+                return CombatFeedback.Plan(feedback, enabled);
+            }
+
+            run.True(Critical("ally", "enemy").Shake);
+            run.False(Critical("hero", "enemy").Digits);
+            run.False(Critical("bat", "enemy").Digits);
+            var summon = Critical("wolf", "enemy");
+            run.True(summon.Digits);
+            run.Equal("critical", summon.Impact);
+            run.False(summon.Shake);
+            var member = Critical("enemy", "hero");
+            run.True(member.Digits);
+            run.Equal("partyCritical", member.DigitStyle);
+            run.Equal(null, member.Impact);
+            run.Equal("critical", Critical("enemy", "ally").Impact);
+            run.Equal("partyCritical", Critical("enemy", "wolf").DigitStyle);
+            run.True(Critical("enemy", "wolf").Digits);
+            run.False(Critical("enemy", "bat").Digits);
+            var disabled = Critical("ally", "enemy", false);
+            run.True(disabled.Digits);
+            run.Equal("enemyCritical", disabled.DigitStyle);
+            run.Equal("normal", disabled.Impact);
+            run.False(disabled.Shake);
+        });
+
         run.Case("命中反馈：素材选择按固定次序，关掉装饰也先抽一次爆闪", () =>
         {
             var definition = new CombatFeedbackDefinition
@@ -437,7 +469,7 @@ internal static class AudioAndEffectsTests
                 SkillImpact = "impact-skill",
                 CriticalImpact = "impact-critical",
                 CriticalRing = "ring",
-                CriticalBursts = ["burst"],
+                CriticalBursts = ["burst", "rays"],
                 MissEffect = "miss-ripple",
             };
 
@@ -468,7 +500,9 @@ internal static class AudioAndEffectsTests
             calls = 0;
             var plainBare = CombatFeedback.Select(critical, definition, Counting(), criticalDecorations: false);
             run.Equal(1, plainBare.Impacts.Count, "关掉装饰只剩冲击");
+            run.Equal("impact-a", plainBare.Impacts[0].Name, "关闭暴击光效后回到普通冲击");
             run.Equal(withDecorations, calls, "关掉装饰时随机消耗次数不变");
+            run.Equal(1, calls, "回到普通冲击时复用爆闪的随机数");
 
             var normal = critical with { Hit = new HitResult(HitKind.Hit, 10) };
             var picked = CombatFeedback.Select(normal, definition, () => 0.99);
@@ -483,7 +517,7 @@ internal static class AudioAndEffectsTests
             run.Equal("miss-ripple", missed.Impacts[0].Name);
             run.Equal("digit-miss", missed.DigitEffect);
 
-            run.Equal(10, definition.AllEffects().Count, "素材清单条数");
+            run.Equal(11, definition.AllEffects().Count, "素材清单条数");
         });
 
         run.Case("命中反馈：数字逐位摆放、第 4 帧按停留帧数重复、池满挑进度最大的", () =>

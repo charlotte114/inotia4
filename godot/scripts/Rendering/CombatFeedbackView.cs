@@ -24,6 +24,8 @@ public sealed class CombatFeedbackView(
 
     public int DrawnDigits { get; private set; }
 
+    public bool Shaking => _shake?.IsRunning() == true;
+
     public void Show(CombatHitFeedback feedback, ActorNode target, CombatFeedbackSelection selection,
         FeedbackPlan plan)
     {

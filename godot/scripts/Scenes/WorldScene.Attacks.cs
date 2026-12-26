@@ -234,7 +234,7 @@ public partial class WorldScene
             if (!Conditions.CanLoseHealth(targetId))
             {
                 ShowHitFeedback(new HitResult(HitKind.Hit, 0), targetId,
-                    casterId == PlayerCombatId, attack?.Definition.HitEffectStyle ?? "weapon");
+                    casterId, attack?.Definition.HitEffectStyle ?? "weapon");
                 return true;
             }
 

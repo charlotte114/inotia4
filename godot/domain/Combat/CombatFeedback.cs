@@ -99,7 +99,21 @@ public readonly record struct DamageDigitSpec(int Digit, float X, float Y, int D
 /// </summary>
 public static class CombatFeedback
 {
-    public static FeedbackPlan Plan(CombatHitFeedback feedback)
+    // CHAR_IsActivePlayerGroup 包含操控者本人及其直接召唤物。CHAR_AddDamage 另按上阵槽判断
+    // 受击者是否显示数字，震屏则只比较出手者本人（0x9e814）。
+    public static CombatHitFeedback ForActors(HitResult hit, string style, bool periodic,
+        string casterId, string targetId, string controlledId, bool targetFriendly,
+        IReadOnlyList<string> activeParty, Func<string, string?> summonerOf)
+    {
+        bool InControlledGroup(string id) => id == controlledId || summonerOf(id) == controlledId;
+        return new CombatHitFeedback(hit, style, periodic,
+            CasterControlled: casterId == controlledId,
+            TargetFriendly: targetFriendly,
+            TargetParty: activeParty.Contains(targetId),
+            InvolvesControlled: InControlledGroup(casterId) || InControlledGroup(targetId));
+    }
+
+    public static FeedbackPlan Plan(CombatHitFeedback feedback, bool criticalDecorations = true)
     {
         var hit = feedback.Hit;
         var visible = feedback.InvolvesControlled || feedback.TargetParty;
@@ -115,7 +129,7 @@ public static class CombatFeedback
         string? impact;
         if (hit.Kind == HitKind.Miss) impact = visible ? "miss" : null;
         else if (hit.Damage <= 0 || feedback.Periodic) impact = null;
-        else if (critical) impact = feedback.InvolvesControlled ? "critical" : null;
+        else if (critical) impact = !feedback.InvolvesControlled ? null : criticalDecorations ? "critical" : "normal";
         else impact = hit.Kind == HitKind.Hit ? "normal" : null;
 
         return new FeedbackPlan(
@@ -123,7 +137,7 @@ public static class CombatFeedback
             DigitStyle: digitStyle,
             Impact: impact,
             Flash: hit.Damage > 0,
-            Shake: hit.Damage > 0 && critical && feedback.CasterControlled && !feedback.Periodic);
+            Shake: hit.Damage > 0 && critical && criticalDecorations && feedback.CasterControlled && !feedback.Periodic);
     }
 
     /// <summary>
@@ -138,21 +152,21 @@ public static class CombatFeedback
         Func<double> random,
         bool criticalDecorations = true)
     {
-        var plan = Plan(feedback);
+        var plan = Plan(feedback, criticalDecorations);
         var impacts = new List<FeedbackImpact>();
 
         // 池里只有一个元素就取它，多个就按下标抽；空池同样抽一次随机数（下标恒为 0，
         // 什么也取不到），保留这次抽取，否则空池会让后续战斗的随机序列和别的选法错位。
-        string? Choose(IReadOnlyList<string> values)
+        string? Choose(IReadOnlyList<string> values, double? sample = null)
         {
             if (values.Count == 0)
             {
-                random();
+                if (sample is null) random();
                 return null;
             }
 
             if (values.Count == 1) return values[0];
-            var index = Math.Min(values.Count - 1, (int)Math.Floor(random() * values.Count));
+            var index = Math.Min(values.Count - 1, (int)Math.Floor((sample ?? random()) * values.Count));
             return values[index];
         }
 
@@ -161,7 +175,11 @@ public static class CombatFeedback
 
         if (plan.Impact == "normal")
         {
-            var name = feedback.Style == "skill" ? definition.SkillImpact : Choose(definition.NormalImpacts);
+            // 关闭暴击特效后退回普通冲击，复用原本会抽爆闪的随机数，避免改变战斗随机序列。
+            double? sample = feedback.Hit.Kind == HitKind.Critical
+                ? definition.CriticalBursts.Length == 1 ? 0 : random()
+                : null;
+            var name = feedback.Style == "skill" ? definition.SkillImpact : Choose(definition.NormalImpacts, sample);
             if (name is not null) impacts.Add(new FeedbackImpact(name, true));
         }
 
@@ -171,11 +189,8 @@ public static class CombatFeedback
             var name = feedback.Style == "skill" ? definition.SkillImpact : definition.CriticalImpact;
             if (name is not null) impacts.Add(new FeedbackImpact(name, true));
 
-            if (criticalDecorations)
-            {
-                if (definition.CriticalRing is { } ring) impacts.Add(new FeedbackImpact(ring, true));
-                if (burst is not null) impacts.Add(new FeedbackImpact(burst, false));
-            }
+            if (definition.CriticalRing is { } ring) impacts.Add(new FeedbackImpact(ring, true));
+            if (burst is not null) impacts.Add(new FeedbackImpact(burst, false));
         }
 
         var digitEffect = plan.Digits ? Choose(definition.DigitPool(plan.DigitStyle)) : null;

@@ -32,6 +32,7 @@ public partial class WorldScene
             if (!SwitchControl(member.Id)) throw new InvalidOperationException("切换伙伴失败");
             _heroAi?.Disable();
             if (!_enemies.Any(enemy => !enemy.Dead)) SpawnArena();
+            var feedback = CheckControlledFeedback(member.Id);
             foreach (var enemy in _enemies.Where(enemy => !enemy.Dead))
             {
                 enemy.TeleportTo(ally.Node.Position + new Vector2(14f, 0f));
@@ -97,17 +98,48 @@ public partial class WorldScene
             var restored = original.SequenceEqual(_actionControls.Slots.Select(item => item.Entry)) &&
                            _actionControls.DebugSlot(heroSlot) is { Disabled: false, FanActive: false } &&
                            _shortcutActions[heroSlot]?.Level == _skills.Draft(_loader.Skills, _classId).LevelOf(heroSkill.Id);
-            var ok = level == 1 && ready && cast is null && spent == cost && isolated && cooling && reset &&
+            var ok = level == 1 && ready && cast is null && spent == cost && isolated && cooling && reset && feedback &&
                      disabled && denied == "no-mana" && unspent && recovered && restored;
             GD.Print($"[memberbarcheck] 等级={level} 可用={ready} 施放={cast ?? "成功"} 耗蓝={spent} " +
                      $"独立={isolated} 冷却={cooling} 缺蓝禁用={disabled} 拒绝={denied} 未扣费={unspent} " +
-                     $"被动清冷却={reset} 恢复={recovered} 切回主角={restored} 通过={ok}");
+                     $"命中反馈={feedback} 被动清冷却={reset} 恢复={recovered} 切回主角={restored} 通过={ok}");
             QuitGame(ok ? 0 : 1);
         }
         catch (Exception error)
         {
             GD.Print($"[memberbarcheck] {error}");
             QuitGame(1);
+        }
+    }
+
+    private bool CheckControlledFeedback(string memberId)
+    {
+        if (_feedbackView is not { } view) return false;
+        if (_enemies.Count(enemy => !enemy.Dead) < 2) SpawnArena();
+        var actors = _enemies.Where(enemy => !enemy.Dead).Take(2).ToArray();
+        var enemyId = actors[0].CombatId;
+        var summon = actors[1];
+        var original = summon.SummonedBy;
+        bool Check(string caster, string target, int digits, bool shake)
+        {
+            view.CancelShake();
+            var before = view.DrawnDigits;
+            ShowHitFeedback(new HitResult(HitKind.Critical, 42), target, caster);
+            return view.DrawnDigits - before == digits && view.Shaking == shake;
+        }
+        try
+        {
+            summon.SummonedBy = memberId;
+            return Check(memberId, enemyId, 2, _displaySettings?.CriticalDecorations != false)
+                   && Check(summon.CombatId, enemyId, 2, false)
+                   && Check(PlayerCombatId, enemyId, 0, false)
+                   && Check(enemyId, PlayerCombatId, 2, false)
+                   && Check(enemyId, summon.CombatId, 2, false);
+        }
+        finally
+        {
+            view.CancelShake();
+            summon.SummonedBy = original;
         }
     }
 }

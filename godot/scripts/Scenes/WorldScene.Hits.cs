@@ -80,7 +80,7 @@ public partial class WorldScene
             if (attacker is not null) _audio?.MonsterAttack(attacker.EnemyInfo.Id);
         }
 
-        ShowHitFeedback(hit, targetId, casterId == PlayerCombatId, style, periodic);
+        ShowHitFeedback(hit, targetId, casterId, style, periodic);
     }
 
     private void ApplyPeriodicTick(PeriodicTick tick)
