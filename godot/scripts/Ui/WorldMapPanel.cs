@@ -9,7 +9,7 @@ namespace Inotia4.Ui;
 /// 世界地图／快速传送大面板：左边是原版竖幅世界地图底图，右边是当前位置与已去过的地点名单。
 /// 只给去过的主要地点创建地图标记与名单行；没去过的地点不显示，也不创建任何控件。
 /// 当前所在地点会高亮但不能点；其余地点点一次直接传送。
-/// 这是本项目新增功能：原版只有世界地图界面与底图，没有这组地点坐标和快速传送行为。
+/// 名单显示完整地名，底图用短地名。两处按钮始终指向同一个入口。
 /// </summary>
 public sealed record WorldMapPanelContext(
     IReadOnlyList<WorldTravelPlace> Places,
@@ -40,11 +40,11 @@ public partial class WorldMapPanel : Control
 
     private const float FrameHeight = 520f;
 
-    private const float MapX = 68f;
+    private const float MapX = 60f;
 
-    private const float MapY = 116f;
+    private const float MapY = 110f;
 
-    private const float MapHeight = 456f;
+    private const float MapHeight = 468f;
 
     private const float MapWidth = MapHeight * MapSourceWidth / MapSourceHeight;
 
@@ -60,7 +60,7 @@ public partial class WorldMapPanel : Control
 
     private const float RowStride = 46f;
 
-    private const float MapHitSize = 30f;
+    private const float MapHitSize = 40f;
 
     private static readonly Color TitleColor = new("#e2cb9e");
 
@@ -156,6 +156,7 @@ public partial class WorldMapPanel : Control
         _rowOrder.Clear();
         _mapDrawn = false;
 
+        PanelGfx.Fill(FrameX + 6, FrameY + 6, FrameWidth - 12, FrameHeight - 12, new Color("#181611ee"), _content);
         PanelGfx.Border(context.Texture, context.Asset, FrameX, FrameY, FrameWidth, FrameHeight, _content);
         DrawMap(context);
         DrawColumn(context);
@@ -189,23 +190,28 @@ public partial class WorldMapPanel : Control
             _mapButtons[place.Id] = button;
             _mapOrder.Add(place.Id);
 
+            button.TooltipText = place.Name;
             var center = MapHitSize / 2f;
-            var outer = isCurrent ? 21f : 17f;
-            var inner = isCurrent ? 13f : 10f;
-            Diamond(button, center, center, outer, new Color(0.07f, 0.06f, 0.05f, 0.92f));
-            var core = Diamond(button, center, center, inner, isCurrent ? CurrentColor : Gold);
+            var outline = new Color("#291c10");
+            var accent = isCurrent ? new Color("#91f7df") : CurrentColor;
+            if (isCurrent)
+                Diamond(button, center, center, 20f, outline);
+            Diamond(button, center, center, isCurrent ? 17f : 14f, isCurrent ? accent : outline);
+            var core = Diamond(button, center, center, isCurrent ? 11f : 9f, isCurrent ? outline : accent);
+            if (isCurrent) Diamond(button, center, center, 6f, accent);
 
+            var width = place.MapLabel.Length * 14f + 8f;
+            var labelX = Math.Clamp(cx, MapX + width / 2f + 3f, MapX + MapWidth - width / 2f - 3f) - cx + center;
+            PanelGfx.Fill(labelX - width / 2f, center + 10f, width, 19f, new Color("#201911e5"), button);
+            var label = PanelGfx.CenteredAt(place.MapLabel, labelX, center + 19f, width, 13,
+                isCurrent ? accent : BodyColor, button);
+            label.Name = "Caption";
+            Shadowed(label);
             if (!isCurrent)
             {
-                var hover = new Color(1f, 0.94f, 0.8f, 0.95f);
-                var idle = Gold;
-                button.MouseEntered += () => core.Color = hover;
-                button.MouseExited += () => core.Color = idle;
+                button.MouseEntered += () => core.Color = Colors.White;
+                button.MouseExited += () => core.Color = accent;
             }
-
-            var label = PanelGfx.CenteredAt(place.Name, center, center + outer / 2f + 13f,
-                130f, 13, isCurrent ? CurrentColor : BodyColor, button);
-            Shadowed(label);
         }
     }
 
@@ -213,7 +219,7 @@ public partial class WorldMapPanel : Control
     {
         var title = PanelGfx.Text("世界地图", ColumnX, 108f, 26, TitleColor, _content);
         Shadowed(title);
-        var subtitle = PanelGfx.Text("点一下去过的地点就能直接传送", ColumnX, 145f, 14, MutedColor, _content);
+        var subtitle = PanelGfx.Text("上北下南　·　地点按区域示意", ColumnX, 145f, 14, MutedColor, _content);
         Shadowed(subtitle);
 
         DrawCurrentCard(context);
@@ -386,6 +392,28 @@ public partial class WorldMapPanel : Control
     public string? DebugCurrentPlaceId => _context?.CurrentPlaceId;
 
     public bool DebugMapDrawn => _mapDrawn;
+
+    internal IEnumerable<string> CheckMapMarkers()
+    {
+        var targets = new List<(string Id, Rect2 Hit, Rect2 Caption)>();
+        var bounds = new Rect2(MapX, MapY, MapWidth, MapHeight);
+        foreach (var (id, button) in _mapButtons)
+        {
+            var hit = button.GetRect();
+            var label = button.GetNode<Label>("Caption");
+            var caption = new Rect2(hit.Position + label.Position, label.Size);
+            if (!bounds.Encloses(hit) || !bounds.Encloses(caption)) yield return $"{id} 超出地图";
+            var icon = new Rect2(hit.GetCenter() - new Vector2(10, 10), new Vector2(20, 20));
+            foreach (var other in targets)
+            {
+                if (hit.GetCenter().DistanceTo(other.Hit.GetCenter()) < MapHitSize ||
+                    caption.Intersects(other.Caption) || icon.Intersects(other.Caption) ||
+                    new Rect2(other.Hit.GetCenter() - new Vector2(10, 10), new Vector2(20, 20)).Intersects(caption))
+                    yield return $"{id} 与 {other.Id} 标记重叠";
+            }
+            targets.Add((id, hit, caption));
+        }
+    }
 
     public bool DebugMapNodeDisabled(string id) =>
         _mapButtons.TryGetValue(id, out var button) && button.Disabled;

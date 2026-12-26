@@ -669,6 +669,26 @@ public partial class WorldScene
         if (!_session.Travel.IsVisited(firstId) || !_session.Travel.IsVisited(secondId))
             problems.Add("恢复旅行记录失败");
 
+        // 9. 只在隔离的自检中展开全部地点，核对真实布局与命中区。
+        _autoSaver.Suspend();
+        foreach (var place in WorldTravelCatalog.Places)
+            _session.Travel.EnterMap(place.EntryMapId, place.EntrySpawn, place.EntryFacing);
+        QuickMap();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (_worldMapPanel.MapNodeIds.Count != WorldTravelCatalog.Places.Count)
+            problems.Add("完整地图少了地点");
+        problems.AddRange(_worldMapPanel.CheckMapMarkers());
+        foreach (var place in WorldTravelCatalog.Places)
+            if (!_worldMapPanel.TryMapNodeCenter(place.Id, out var center) ||
+                TopmostControlAt(_worldMapPanel, center)?.Name.ToString() != $"MapNode_{place.Id}")
+                problems.Add($"标记中心未命中 {place.Name}");
+        if (OS.GetCmdlineUserArgs().Contains("--shot"))
+        {
+            _shotCountdown = 4;
+            return;
+        }
+        CloseOpenMenuPage();
+        _session.Travel.RestoreState(savedTravel);
         foreach (var problem in problems) GD.Print($"[warpcheck] 问题：{problem}");
         GD.Print(problems.Count == 0
             ? "[warpcheck] 通过：未去过的不显示、点一次直达上次站位、当前地点禁用"

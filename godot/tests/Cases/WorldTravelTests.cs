@@ -164,6 +164,35 @@ internal static class WorldTravelTests
             run.False(fresh.Travel.TryResolve("shadow-camp", out _), "旧档里未记录的地点不能传送");
         });
 
+        run.Case("地图方位：首都、沙漠、兽人沼泽和艾多伦出入口的相对方向", () =>
+        {
+            var places = WorldTravelCatalog.Places.ToDictionary(place => place.Id);
+            void North(string north, string south) =>
+                run.True(places[north].WorldY < places[south].WorldY, $"{north} 应在 {south} 北侧");
+            void East(string east, string west) =>
+                run.True(places[east].WorldX > places[west].WorldX, $"{east} 应在 {west} 东侧");
+
+            // 任务说明 cardinal-summons、44、116、184、208 和各区相邻图的出口。
+            North("divine-knights", "imperial-capital");
+            North("sanctus-church", "imperial-capital");
+            East("sanctus-church", "imperial-capital");
+            East("berkel-monastery", "imperial-capital");
+            East("old-sanctuary", "arnen-city");
+            North("arnen-city", "kamuran-village");
+            East("kamuran-village", "hakan-desert");
+            East("kamuran-village", "dwarf-tribe");
+            North("kamuran-village", "dwarf-tribe");
+            North("border-gateway", "pendrik-village");
+            East("steel-orc-tribe", "noxious-sanctum");
+            North("steel-orc-tribe", "hwagan-canyon");
+            North("eldorn-gateway", "piolren-meadows");
+            East("eldorn-gateway", "piolren-meadows");
+            North("rinoen-village", "eldorn-gateway");
+            East("rinoen-village", "eldorn-gateway");
+            East("deponin-village", "rinoen-village");
+            run.Equal(places.Count, places.Values.Select(place => place.MapLabel).Distinct().Count(), "图上简称唯一");
+        });
+
         run.Case("世界旅行目录：20 个主要地点通过校验，改坏能报错", () =>
         {
             var places = WorldTravelCatalog.Places;
