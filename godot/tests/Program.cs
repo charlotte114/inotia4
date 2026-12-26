@@ -7150,7 +7150,7 @@ run.Case("佣兵团修正：低血抗性、武器/护甲增幅与概率判定", 
 
 run.Case("换装配方：装备普攻、双持外观与盾判定；狂气动画记忆可往返", () =>
 {
-    var root = FindContentRoot();
+    var root = FindContentRoot() ?? throw new DirectoryNotFoundException("换装回归需要 public/content");
     var items = JsonSerializer.Deserialize<ItemCatalog>(
         File.ReadAllText(Path.Combine(root, "content", "items.json")))!;
     var wardrobe = JsonSerializer.Deserialize<WardrobeCatalog>(
@@ -13281,8 +13281,6 @@ sealed class SummonTestWorld
 
     public List<string>? SummonStates;
 
-    public bool RecallAllowed;
-
     public int Stops;
 
     public int Followed;
@@ -13320,7 +13318,7 @@ sealed class SummonTestWorld
             CanMove = true,
         };
         _summon = new FriendlySummonController(id, OwnerId, FriendlySummonRole.HellSoldier, behavior,
-            SummonFakeAttack(), new TestSummonPort(this, id));
+            SummonFakeAttack(), new TestSummonPort(this));
         return _summon;
     }
 
@@ -13357,7 +13355,7 @@ sealed class SummonTestWorld
     };
 }
 
-sealed class TestSummonPort(SummonTestWorld world, string selfId) : IFriendlySummonPort
+sealed class TestSummonPort(SummonTestWorld world) : IFriendlySummonPort
 {
     public CombatAction? LastAction;
 
@@ -13417,7 +13415,7 @@ sealed class TestSummonPort(SummonTestWorld world, string selfId) : IFriendlySum
     public SummonTactics Tactics() =>
         world.Tactics ?? new SummonTactics([], null, null, [], [SummonTestWorld.OwnerId]);
 
-    public bool TryRecall() => world.RecallAllowed;
+    public bool TryRecall() => false;
 
     public bool AutonomousTarget(string id) => true;
 }
@@ -13427,8 +13425,6 @@ sealed class PartyTestWorld
     public const string LeaderId = "player";
 
     public CounterattackMode Counterattack = CounterattackMode.Off;
-
-    public int DamageCountValue;
 
     public bool InCombatValue;
 
@@ -13449,7 +13445,7 @@ sealed class PartyTestWorld
     public PartyController AddMember(string id, Vec2 position)
     {
         _actors[id] = position;
-        var port = new TestPartyPort(this, id);
+        var port = new TestPartyPort(this);
         var combat = new CombatController(id, PartyTestAttack(), port);
         return new PartyController(id, port, combat, new FixedRandom());
     }
@@ -13480,7 +13476,7 @@ sealed class PartyTestWorld
     }
 }
 
-sealed class TestPartyPort(PartyTestWorld world, string selfId) : IPartyPort
+sealed class TestPartyPort(PartyTestWorld world) : IPartyPort
 {
     public Combatant? Actor(string id)
     {
@@ -13524,7 +13520,7 @@ sealed class TestPartyPort(PartyTestWorld world, string selfId) : IPartyPort
 
     public CounterattackMode Counterattack() => world.Counterattack;
 
-    public int DamageCount() => world.DamageCountValue;
+    public int DamageCount() => 0;
 
     public void FollowPath(Func<Vec2?> nextWaypoint)
     {

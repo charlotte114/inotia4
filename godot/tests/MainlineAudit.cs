@@ -981,7 +981,12 @@ internal sealed class MainlineAudit
             {
                 // 打赢遭遇战等于把这些敌人打死了，和世界里击倒敌人是同一件事：
                 // 它们的 id 要进「已击败」名单，<c>defeat:</c> 类剧情事件才会跟着触发。
-                foreach (var spawn in step.Encounter.Spawns) _defeated.Add(spawn.EnemyId);
+                if (step.Encounter is not { } encounter)
+                {
+                    _result.ScriptErrors.Add($"{scriptId}：遭遇战步骤缺失战斗信息");
+                    return false;
+                }
+                foreach (var spawn in encounter.Spawns) _defeated.Add(spawn.EnemyId);
                 _story.ResolveEncounter(true);
             }
         }
