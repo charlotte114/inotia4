@@ -717,6 +717,37 @@ run.Case("剧本先执行命令再走分支", () =>
     run.Equal(StoryStepKind.End, director.Next().Kind, "节点演完就该结束");
 });
 
+run.Case("剧情触发条件只解析一次，仍然跟随任务、选择和读档变化，并按顺序短路", () =>
+{
+    var campaign = JsonSerializer.Deserialize<CampaignContent>("""
+    {"quests":[{"id":"q1","title":"测试任务","completion":"story"}],
+     "events":[{"id":"ev","script":"s","condition":{"type":"all","conditions":[
+        {"type":"quest","quest":"q1","status":"accepted"},
+        {"type":"event","event":"prior","status":"completed"},
+        {"type":"any","conditions":[{"type":"choice","choice":"route","value":"east"},{"type":"unknown-test"}]},
+        {"type":"flag","flag":"gate"}
+     ]}}]}
+    """) ?? throw new InvalidOperationException();
+    var trigger = campaign.EventTable.Triggers.Single();
+    var journal = new QuestJournal(campaign);
+    var director = new StoryDirector(campaign, journal);
+    bool Matches() => director.MeetsTriggerCondition(trigger);
+    run.False(Matches());
+    journal.Apply(QuestCommand.Accept("q1", source: "debug"));
+    journal.MarkEventDone("prior");
+    journal.RecordChoice("route", "east");
+    run.False(Matches());
+    journal.SetFlag("gate", true);
+    run.True(Matches());
+    run.Equal(0, director.UnknownConditions.Count);
+    journal.RestoreEvents(null);
+    run.False(Matches());
+    journal.MarkEventDone("prior");
+    journal.RecordChoice("route", "west");
+    run.False(Matches());
+    run.True(director.UnknownConditions.Contains("unknown-test"));
+});
+
 run.Case("条件不成立时走 otherwise", () =>
 {
     const string json = """

@@ -3910,7 +3910,7 @@ public partial class WorldScene : Node2D
         foreach (var trigger in _loader.Campaign.EventTable.Triggers)
         {
             if (trigger.Source != "near" || trigger.Near.Length == 0) continue;
-            if (trigger.Condition.ValueKind == JsonValueKind.Object && !_story.Evaluate(trigger.Condition)) continue;
+            if (trigger.Condition.ValueKind == JsonValueKind.Object && !_story.MeetsTriggerCondition(trigger)) continue;
 
             var npc = _npcs.FirstOrDefault(candidate =>
                 candidate.ActorId == trigger.Near &&
@@ -16870,7 +16870,7 @@ public partial class WorldScene : Node2D
     /// <summary>
     /// 每物理帧检查一次剧情触发器。不能降频：region 触发区可能只有 16 像素宽，
     /// 玩家 133 像素／秒走过去只要 0.12 秒，轮询会整段漏掉。
-    /// 593 条事件多数被「已触发」直接跳过，每帧全量检查的开销可以忽略。
+    /// 事件条件在建表时预读，逐帧检查仍然读取当前任务、选择和事件状态。
     /// 顺序即内容顺序，先看地点再看条件，谁先满足谁先演。
     /// </summary>
     private void UpdateTriggers()
@@ -16900,7 +16900,7 @@ public partial class WorldScene : Node2D
                 if (!_triggerOccupancy.Add(trigger.Id)) continue;
                 // 占用只防「每帧重复上报」，资格（任务进行中之类）还是要过的：
                 // 占着但条件不成立的事件不能起演。
-                if (trigger.Condition.ValueKind == JsonValueKind.Object && !_story.Evaluate(trigger.Condition)) continue;
+                if (trigger.Condition.ValueKind == JsonValueKind.Object && !_story.MeetsTriggerCondition(trigger)) continue;
             }
             else if (trigger.Source is "quest" or "choice" or "event")
             {
@@ -16908,7 +16908,7 @@ public partial class WorldScene : Node2D
                 {
                     if (!place) continue;
                 }
-                else if (!_story.Evaluate(trigger.Condition))
+                else if (!_story.MeetsTriggerCondition(trigger))
                 {
                     _triggerConditionHeld.Remove(trigger.Id);
                     continue;
@@ -16943,7 +16943,7 @@ public partial class WorldScene : Node2D
             if (trigger.Id == _storyEventId) continue;
             if (_triggerOccupancy.Contains(trigger.Id) || _triggerConditionHeld.Contains(trigger.Id)) continue;
             if (!trigger.Repeat && (_journal.EventStarted(trigger.Id) || _journal.EventDone(trigger.Id))) continue;
-            if (trigger.Condition.ValueKind == JsonValueKind.Object && !_story.Evaluate(trigger.Condition)) continue;
+            if (trigger.Condition.ValueKind == JsonValueKind.Object && !_story.MeetsTriggerCondition(trigger)) continue;
             if (!TriggerPlaceMatches(trigger)) continue;
             _deferredTriggers.Add(trigger.Id);
         }
@@ -16958,7 +16958,7 @@ public partial class WorldScene : Node2D
             if (trigger is null || trigger.Id == _storyEventId) continue;
             if (_triggerOccupancy.Contains(id) || _triggerConditionHeld.Contains(id)) continue;
             if (!trigger.Repeat && (_journal.EventStarted(id) || _journal.EventDone(id))) continue;
-            if (trigger.Condition.ValueKind == JsonValueKind.Object && !_story.Evaluate(trigger.Condition)) continue;
+            if (trigger.Condition.ValueKind == JsonValueKind.Object && !_story.MeetsTriggerCondition(trigger)) continue;
             if (!TriggerPlaceMatches(trigger)) continue;
 
             // 与正常路径一样记账：region/near 占住、条件类记边沿，否则下一帧还会再派一次。

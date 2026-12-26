@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 
 namespace Inotia4.Domain.Story;
@@ -55,18 +56,7 @@ public static class StoryCondition
             case "quest":
             {
                 var questId = StoryType.Text(condition, "quest");
-                var status = context.QuestStatus(questId);
-                return StoryType.Text(condition, "status") switch
-                {
-                    "accepted" => status is QuestStatus.Active or QuestStatus.Ready or QuestStatus.Completed,
-                    "settled" => status == QuestStatus.Completed || context.QuestCompletedCycles(questId) > 0,
-                    "locked" => status == QuestStatus.Locked,
-                    "available" => status == QuestStatus.Available,
-                    "active" => status == QuestStatus.Active,
-                    "ready" => status == QuestStatus.Ready,
-                    "completed" => status == QuestStatus.Completed,
-                    var other => Unknown($"quest 状态 {other}", unknown),
-                };
+                return QuestMatches(context, questId, StoryType.Text(condition, "status"), unknown);
             }
 
             case "event":
@@ -103,6 +93,66 @@ public static class StoryCondition
 
             default:
                 return Unknown(StoryType.Of(condition), unknown);
+        }
+    }
+
+    private static bool QuestMatches(IStoryConditionContext context, string questId, string wanted,
+        Action<string>? unknown)
+    {
+        var status = context.QuestStatus(questId);
+        return wanted switch
+        {
+            "accepted" => status is QuestStatus.Active or QuestStatus.Ready or QuestStatus.Completed,
+            "settled" => status == QuestStatus.Completed || context.QuestCompletedCycles(questId) > 0,
+            "locked" => status == QuestStatus.Locked,
+            "available" => status == QuestStatus.Available,
+            "active" => status == QuestStatus.Active,
+            "ready" => status == QuestStatus.Ready,
+            "completed" => status == QuestStatus.Completed,
+            var other => Unknown($"quest 状态 {other}", unknown),
+        };
+    }
+
+    internal delegate bool TriggerTest(IStoryConditionContext context, Action<string>? unknown);
+
+    // 每个物理步都会检查事件。只预读条件中的常量，不缓存会随任务和读档改变的结果。
+    internal static TriggerTest PrepareTrigger(JsonElement condition)
+    {
+        var type = StoryType.Of(condition);
+        switch (type)
+        {
+            case "all":
+            case "any":
+            {
+                var children = Children(condition).Select(PrepareTrigger).ToArray();
+                var all = type == "all";
+                return (context, unknown) =>
+                {
+                    foreach (var child in children)
+                        if (child(context, unknown) != all) return !all;
+                    return all;
+                };
+            }
+            case "quest":
+            {
+                var id = StoryType.Text(condition, "quest");
+                var status = StoryType.Text(condition, "status");
+                return (context, unknown) => QuestMatches(context, id, status, unknown);
+            }
+            case "event":
+            {
+                var id = StoryType.Text(condition, "event");
+                var status = StoryType.Text(condition, "status");
+                return (context, _) => context.EventStatus(id) == status;
+            }
+            case "choice":
+            {
+                var id = StoryType.Text(condition, "choice");
+                var value = StoryType.Text(condition, "value");
+                return (context, _) => context.Choice(id) == value;
+            }
+            default:
+                return (context, unknown) => Evaluate(condition, context, unknown);
         }
     }
 

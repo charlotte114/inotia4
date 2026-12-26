@@ -106,7 +106,18 @@ public sealed class StoryEventTrigger
 
     public List<EventSpot> Spots { get; set; } = [];
 
-    public JsonElement Condition { get; init; }
+    private readonly JsonElement _condition;
+    internal StoryCondition.TriggerTest TestCondition { get; private init; } = static (_, _) => true;
+
+    public JsonElement Condition
+    {
+        get => _condition;
+        init
+        {
+            _condition = value;
+            TestCondition = StoryCondition.PrepareTrigger(value);
+        }
+    }
 }
 
 public sealed record EventSpot(string Map, Vec2 Point);

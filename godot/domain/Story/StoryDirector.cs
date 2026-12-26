@@ -55,6 +55,7 @@ public sealed class StoryDirector
     private readonly Session? _session;
     private readonly Dictionary<string, Dictionary<string, StoryNode>> _index = new();
     private readonly HashSet<string> _unknownConditions = new();
+    private readonly Action<string> _recordUnknownCondition;
 
     /// <summary>这个遭遇实例 id 是否已经被登记过。同一段剧本被两个触发器各跑一次时得自己避让，
     /// 否则剧情世界会报「遭遇实例已经存在」。没有运行实例表可查时（域测试里），
@@ -89,6 +90,7 @@ public sealed class StoryDirector
         IWorldCommandSink? worldSink = null, Func<string, bool>? encounterExists = null)
     {
         _campaign = campaign;
+        _recordUnknownCondition = name => _unknownConditions.Add(name);
         _session = session;
         Journal = journal ?? new QuestJournal();
         _executor = new StoryCommandExecutor(Journal, inventory, session, campaign, worldSink);
@@ -385,7 +387,10 @@ public sealed class StoryDirector
     /// 宁可走「否则」分支也不要假装条件成立把剧情带错。
     /// </summary>
     public bool Evaluate(JsonElement condition) =>
-        StoryCondition.Evaluate(condition, Journal, name => _unknownConditions.Add(name));
+        StoryCondition.Evaluate(condition, Journal, _recordUnknownCondition);
+
+    public bool MeetsTriggerCondition(StoryEventTrigger trigger) =>
+        trigger.TestCondition(Journal, _recordUnknownCondition);
 
     /// <summary>
     /// 伤害跨过 30% 生命值（或致死一击）时的剧情门。
@@ -409,7 +414,7 @@ public sealed class StoryDirector
         var trigger = _campaign.EventTable.Triggers.FirstOrDefault(candidate =>
             candidate.Source == "battle" && candidate.Key == key &&
             (candidate.Map.Length == 0 || string.IsNullOrEmpty(currentMap) || candidate.Map == currentMap) &&
-            (candidate.Condition.ValueKind != JsonValueKind.Object || Evaluate(candidate.Condition)));
+            (candidate.Condition.ValueKind != JsonValueKind.Object || MeetsTriggerCondition(candidate)));
         if (trigger is null) return new HealthChange(false, null);
 
         if (Journal.EventDone(trigger.Id) && !trigger.Repeat) return new HealthChange(false, null);
