@@ -1,5 +1,7 @@
 # libgame.so 逆向分析
 
+2026-12-26 对指定 `_cat.apk` 的复核见 [玩法核对记录](CAT_129_AUDIT.md) 和 [Godot 移植清单](../../docs/porting-checklist.md)。其中补充了战斗、经验分配、物品权重、地图、任务及界面入口的指令依据。
+
 对象：`lib/armeabi-v7a/libgame.so`（1,725,020 B，32 位 ARM Thumb-2）
 基线副本：`_apk/lib/armeabi-v7a/libgame.orig.so`（MD5 `831b9d36fbf4bcbc927e6bd86d8c8e2a`）
 成品副本：`_apk/lib/armeabi-v7a/libgame.ui.so`（MD5 `e8ce46a91632efc108bd84332b879f48`，与成品包内一致）
@@ -71,7 +73,7 @@ COM2US GEM 引擎（GEM_LIB_*，源码路径见 §12）
 ├── 数据 EXCELDATA_*（19）     定长表加载、LZMA 解包、MemoryText
 ├── 资源 RES_* / FILEPACK_* / MMappedFile / ResourceManager / textureStore
 ├── UI 框架 UI_*（69）+ Control*（Object/Button/Scroll/Item/Skill）+ TouchHandle（42）+ InputLayer/InputQueue
-├── 场景 Scene_*（189，54 个 POPUP_SC_* × 7 个回调）+ POPUPSTATE_*（12）+ STATE_*（34）
+├── 场景 Scene_*（189，27 个 POPUP_SC_* × 7 个回调）+ POPUPSTATE_*（12）+ STATE_*（34）
 ├── 任务管理 TM_*（7）         协作式任务链表，每帧 TM_Run 轮转
 └── 第三方：libpng 1.2.24、zlib inflate、LZMA SDK、cJSON、nlohmann-HerculesJson、Base64、MD5、crc32/adler32
 ```
@@ -222,10 +224,15 @@ MAP_Load(mapID, flag) @0xB4F38
      u8 blockCount，每 block：u8（高 4 位 = 0..3 层）、u16 条数
        每条 4B：dx, dy, packed, tileLo
          packed bit0-2 = tile 高位；bit3 = 0x800 标记；bit4-7 = 类型 0..5
-         类型 0/1/2/3 → MAP_AddLayerTile / AddShadowTile1 / AddShadowTile2 / AddTopTile
-         类型 4      → MAP_AddNPCItemLocation（NPC/物件）
-         类型 5      → MAPTRASHSYSTEM_Find + CHARSYSTEM_Produce（生成物/怪物点）
+         类型 0 → 再按块头高四位 0/1/2/3 选地面、阴影一、阴影二、顶层
+         类型 1 → MAP_AddNPCItemLocation（人物与物件）
+         类型 2 → GENSYSTEM_Add（生成点）
+         类型 3 → 跳过
+         类型 4 → MAPFEATURESYSTEM_Add（景物）
+         类型 5 → WEATHERSYSTEM_Add（天气）
 ```
+
+记录类型与地块层号由两张跳转表处理，前者见 `0xb4e04`，后者见 `0xb4e30`。416 张地图的计数和样本见 [复核 E4](CAT_129_AUDIT.md#e4-地图天气与禁存)。
 
 实测：m0 = 25×30=750 格 + 7 block（1/39/267/0/20/4/14 条），尾部剩 25 B（事件 id 表，未完全解析）。
 `i_tile` 的 1983 个精灵段覆盖 tile id 0..1880。
@@ -400,7 +407,7 @@ GetScalePlusW/H()     @0x6C3E4 / 0x6C428   带 0x258/0x25B 修正的缩放版
 
 ### 7.3 场景（弹窗）注册表
 
-54 个 `POPUP_SC_*`，每个 7 个回调（`Scene_Init/Process/Draw/Event/Event_KeyPress/Resume/Terminate`）：
+按符号后缀去重得到 27 个 `POPUP_SC_*`，各有 `Scene_Init/Process/Draw/Event/Event_KeyPress/Resume/Terminate` 这 7 个回调，共 189 个函数。
 
 ```
 POPUP_SC_CHARACTER_INFO  POPUP_SC_CHOICE       POPUP_SC_DAILY_REWARD
@@ -738,7 +745,7 @@ FMODsetParameter / FMODgetParameter / FMODgetVolume / FMODupdate / IsFmodPlaying
 | +4 | u16 | 材料在 `MIXTUREBASE` 里的起始下标 |
 | +6 | u8 | 材料种类数（1–4） |
 | +7 | u8 | 恒为 1，含义未定 |
-| +8 | u16 | 配方编号 176–244（任务「把配方放进融合器」按它指认） |
+| +8 | u16 | 费用公式在 `memorytext_e` 中的索引 176–244，见 §17.8 |
 | +10 | u8 | 恒为 1，含义未定 |
 | +11 | u8 | 属性位掩码（`MIXSYSTEM_GetRecipeCount`/`IsNeedEuip` 按**位**读它）：bit0＝这条配方要选一件装备当目标（`IsNeedEuip` 就是 `掩码 & 1`，混沌、深渊混沌、宝石孔三条置位）；bit1＝混沌合成页、bit2＝药水合成页、bit3＝宝石强化页、bit4＝宝石孔生成页、bit5＝传说装备页 |
 
@@ -822,8 +829,8 @@ CHAR_UseItemEx（使用物品）
 | 项 | 现状 |
 |---|---|
 | 菜单 tab 的排列顺序 | **已解一半**（见 §17.9）：行数、行序、行高公式、行底图集都定下来了——建行循环正好建 5 行，顺序即文本池 35290–35294。仍未解的是 `UIMix_SetType(0..4)` 的实参到 +11 掩码 bit 位之间那一步映射 |
-| 合成金币费用 | `RECIPEBASE` / `MIXTUREBASE` / `ITEMMIXLINKBASE` 里都没有费用字段，`MIXSYSTEM_GetCost` 的算法还没反出来。**项目已决定：合成一律免费**，`crafting.json` 的 `costPerLevel` 归 0，界面不画金币行 |
-| 35417「不含宝石孔的道具才可以进行合成」的归属 | 文案与混沌那几条（35416／35418／35419）连在一起，但反汇编里没找到引用它的代码：合成页的拒绝走的是小整数索引（0x5e／0x60／0xa），到文本 id 的映射表没定位。**项目已决定：不做这条限制**，任何武器／防具（含已开孔的）都能混沌合成 |
+| 合成金币费用 | 已找到 `RECIPEBASE +8` 的公式与扣款调用，见 [复核 E3](CAT_129_AUDIT.md#e3-物品与合成)。项目保留免费合成的设计，`costPerLevel` 为 0 |
+| 35417「不含宝石孔的道具才可以进行合成」的归属 | `0xb8888` 按配方 16 进入开孔分支，已有孔时 `0xb8a44` 返回 5，界面 `0x874ce` 取 `TEXTDATABASE[0x65]` 指向 35417。该提示约束宝石孔生成，无法据此限制混沌合成 |
 | `+7` / `+10` 两个恒为 1 的字节 | 恒为 1，可能是「是否默认可用」或「每批产出数量」，未验证 |
 
 ### 17.9 菜单列表的版面（2026-11-13 补）
@@ -931,10 +938,9 @@ CHAR_UseItemEx（使用物品）
   何况右上角已经有世界场景共用的菜单叉，再加一枚就是两个 X。**暂不加**，
   真要做得先决定撤哪一个。
 
-### 17.13 批量合成（2026-11-14，本项目新增，**不是原版行为**）
+### 17.13 批量合成（2026-11-14 的项目方案，2026-12-26 复核）
 
-原版 `UIMix_StartMix` 一次只提交一次：报价、复核、扣料、给产物各走一遍。用户要求药水与
-宝石能连着做多份，于是加了批量，规则如下：
+指定包已有数量调节、写入堆叠数量与逐份扣料的路径，最多 99 份，见 [复核 E3](CAT_129_AUDIT.md#e3-物品与合成)。下文记录项目的界面与整批提交规则。
 
 - **只有固定产出类能批量**（配方带 `product`：药水 10 条、宝石 4 条、传说装备 52 条）；
   改造类（宝石孔）每批只能改同一件装备一次，恒为 1。
@@ -1270,10 +1276,10 @@ E、F 用 idx 2。
 +2 u8   条件数
 +3 u16  起始记录（相对 eventdata 第 0 条）
 +5 u16  条数
-+6 u8 / +7 u8  标志位
++7 u8   其余标志待核
 ```
 
-判定依据：按 `+3`/`+5` 读出的「起始 + 条数」逐行首尾相接，末条 end 正好等于 28598（`eventdata` 的总记录数）；按 `+4`/`+6` 读会得到满屏 0。
+按 `+3`/`+5` 读取并对区间排序，599 个非空区间无重叠，覆盖 28,598 条记录中的 28,582 条。表行顺序与脚本排列顺序有差异。16 条未覆盖记录和任务命令对照见 [复核 E6](CAT_129_AUDIT.md#e6-任务与剧情)。
 
 ### 20.2 记录布局（28598 × 10 B）
 
@@ -1286,7 +1292,7 @@ u16 opcode  |  u16 参数1  |  u16 参数2  |  u16 参数3  |  u16 累计序号
 
 | opcode | 含义 | 参数 | 佐证 |
 |---|---|---|---|
-| `0x0109` | **接取任务** | 参数1 = 任务下标 | 内容侧 393 处 `accept` 逐条命中，0 处未命中 |
+| `0x0109` | **接取任务** | 参数1 = 任务下标 | 含 4 处语义别名，内容侧 397 处 `accept` 均能对应 |
 | `0x0309` | **结算任务** | 参数1 = 任务下标 | 内容侧 279 处 `script-complete` 逐条命中，0 处未命中 |
 | `0x0e` | 等待/延时 | 参数1 = 时长 | 出现 6825 次，参数集中在 2..40 |
 | `0x02` | 分支/跳转 | — | 与 `0x0e` 成对出现，间隔排布 |
@@ -1294,7 +1300,7 @@ u16 opcode  |  u16 参数1  |  u16 参数2  |  u16 参数3  |  u16 累计序号
 | `0x0c` | 同上（另一种镜头位） | — | — |
 
 互证方法：把 `public/content/campaign.json` 里 `event-NNN` 的 `quest` 命令按「行号 + 任务号」提出来，与原版同行的 `0x0109`/`0x0309` 参数1 比对——
-接取侧 393/393 命中、结算侧 279/279 命中，双向差集都是空。这同时证明了两件事：解码正确，且内容侧的剧本命令是从原版逐条还原的。
+统一下述别名并保留重复次数后，接取侧 397/397 命中、结算侧 279/279 命中，双向差集均为空。仅验证上述两种命令的次数与归属。
 
 内容侧有 4 处 `accept` 用了语义 id（`grafton-mission`、`meet-portia`、`knight-uniform`、`cardinal-summons`）而没有 `quest-N`，所以按数字比对时会显示成「原版有、内容缺」，实际是同一件事，不是缺口。
 
@@ -1328,11 +1334,11 @@ u16 opcode  |  u16 参数1  |  u16 参数2  |  u16 参数3  |  u16 累计序号
 | newState | 表字节 | 落点 | 行为 |
 |---|---|---|---|
 | 0 | 0x6b | 0xbd5d6 | `0xbc98c` 查找 + `0xbc9e4` 移除：清除/放弃 |
-| 1 | 0x02 | 0xbd504 | 0x2c 容量检查（超过拒绝）→ `0xbccf4` 准备 → `0xbca38` 入表；`0xbcbb0` 已达成则把 r6 改成 2；`0xb48ac` 弹提示 |
-| 2 | 0x57 | 0xbd5ae | `0xbca38` 入表 → 0xbd5e6 → `0xb48ac`：进入「可交付」并弹提示 |
+| 1 | 0x02 | 0xbd504 | 容量检查见 [复核 E6](CAT_129_AUDIT.md#e6-任务与剧情)。`0xbccf4` 准备，`0xbca38` 入表，`0xbcbb0` 已达成则把 r6 改成 2，`0x882b4` 生成接取提示 |
+| 2 | 0x57 | 0xbd5ae | `0xbca38` 入表 → 0xbd5e6 → `0xb48ac` 加入地图任务关联，进入「可交付」 |
 | 3 | 0x5b | 0xbd5b6 | `0xbd110` 检查奖励 → `0xbd234` 发放奖励 → `0x88450` 结束提示 → 0xbd5d6 清除 |
 
-状态 3 的奖励链在 0xbd5f0–0xbd620（`cmp r6,#3; bne 0xbd620`）；0xbd610–0xbd61a 另有一处 `tst r0,#1; moveq r6,#3; movne r6,#0`，按标志位把新状态选成 3 或 0（本条只记字节，调用方语义未展开）。
+状态 3 在 `0xbd5cc` 调用奖励发放。随后 `0xbd5f0–0xbd620` 处理地图任务关联和写回状态，`0xbd610–0xbd61a` 处按标志位把新状态选成 3 或 0。
 
 **自动完成只到状态 2。** 任务事件轮询的尾部 0xbdb04–0xbdb22 是：`IsComplete(0xbcbb0)` 为真 → `ChangeQuestState(id, 2)`，之后没有 `ChangeQuestState(id, 3)`。`IsComplete` 只逐条比对任务目标在 `QUESTCOMPLETEBASE` 里的完成记录，不含「交付/领奖」。
 
