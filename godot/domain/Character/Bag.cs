@@ -387,7 +387,11 @@ public sealed class Bag
         {
             if (string.IsNullOrEmpty(id)) continue;
             if (returnEquipment) Put(id);
-            else _instances.Remove(id);
+            else
+            {
+                _instances.Remove(id);
+                _locked.Remove(id);
+            }
         }
 
         Notify();
@@ -1014,13 +1018,11 @@ public sealed class Bag
     }
 
     /// <summary>
-    /// 给一件背包物品上锁或解锁。锁住的东西不参与一键出售、也不能丢弃。
-    /// 实例不在背包（穿在身上的、刚卖掉的）时返回 false；重复设置同一状态不算变化。
+    /// 装备收藏和物品锁定都跟随实例，穿脱不丢失。已移除的实例和重复请求不算变化。
     /// </summary>
     public bool SetLocked(string id, bool locked)
     {
-        if (!_instances.TryGetValue(id, out var entry) || CellOf(id) < 0) return false;
-        if (entry.Locked == locked) return false;
+        if (!_instances.TryGetValue(id, out var entry) || entry.Locked == locked) return false;
 
         entry.Locked = locked;
         if (locked) _locked.Add(id);

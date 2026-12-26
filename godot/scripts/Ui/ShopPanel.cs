@@ -376,7 +376,8 @@ public partial class ShopPanel : Control
                     slot.Selection.Y, slot.Selection.Size, slot.Selection.Size, button);
 
             if (entry.Locked)
-                PanelGfx.Text("锁", slot.Icon.X, slot.Icon.Y - 4f, 18, Notice, button);
+                PanelGfx.Text(item?.Equipment is null ? "锁" : "★", slot.Icon.X, slot.Icon.Y - 4f, 18,
+                    item?.Equipment is null ? Notice : Gold, button);
         }
 
         scroll.ScrollVertical = _bagOffset;

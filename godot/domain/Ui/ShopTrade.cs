@@ -84,7 +84,7 @@ public sealed class ShopTrade
                 ? TradeStep.Notice
                 : TradeStep.Description;
         if (Step == TradeStep.Notice && kind == TradeKind.Sell && entry!.Locked)
-            NoticeMessage = "已锁定的物品不能出售，请先解锁";
+            NoticeMessage = "物品已锁定，请先取消收藏或解锁";
         return true;
     }
 

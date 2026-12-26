@@ -215,6 +215,9 @@ public partial class BagPanel : Control
         _learnConfirm = null;
         _shortcutEdit = null;
         _filter = InventoryViewKind.All;
+        _equipmentFilter = null;
+        _filterDraft = null;
+        _page = 0;
         _gridScroll = 0;
         Visible = true;
         LayoutCanvas();
@@ -251,6 +254,8 @@ public partial class BagPanel : Control
         _discard = null;
         _learnConfirm = null;
         _shortcutEdit = null;
+        _filterDraft = null;
+        ReleaseModal();
         CancelDrag();
     }
 
@@ -277,10 +282,17 @@ public partial class BagPanel : Control
         DrawBagColumn(context);
         DrawDescription(context);
         DrawOperation(context);
+        if (_filterDraft is { } draft) DrawFilterDialog(context, draft);
     }
 
     public bool Escape()
     {
+        if (_filterDraft is not null)
+        {
+            _filterDraft = null;
+            ReleaseModal();
+            return true;
+        }
         if (_shortcutEdit is null) return false;
         _shortcutEdit = null;
         Render();
@@ -404,8 +416,9 @@ public partial class BagPanel : Control
         var describing = !showingResult && _selectedItem is not null && context.Bag.Get(_selectedItem) is not null;
         var panelCoversBag = (describing || showingResult) && _descSide == "right";
 
-        DrawGrid(context, layout, panelCoversBag);
-        DrawPager(context, layout, panelCoversBag);
+        var filled = DrawGrid(context, layout, panelCoversBag);
+        DrawPager(context, layout, panelCoversBag, filled);
+        if (!panelCoversBag) DrawFilterButton(context, layout);
         DrawSideFilters(context, layout);
         DrawOrganize(context, layout, panelCoversBag);
     }
@@ -427,13 +440,23 @@ public partial class BagPanel : Control
         Image(OrganizeIconPath, 0f, 0f, organize.Width, organize.Height, button, context);
     }
 
-    private void DrawGrid(BagPanelContext context, BagLayout layout, bool panelCoversBag)
+    private int DrawGrid(BagPanelContext context, BagLayout layout, bool panelCoversBag)
     {
-        var cells = CellsOf(context.Bag, _filter);
-        var (_, slots) = InventoryViews.Layout(cells, _filter);
-        var grid = layout.Grid;
+        List<InventorySlot<ItemInstance>> slots;
+        int filled;
+        if (_equipmentFilter is { } filter)
+        {
+            slots = FilteredGear(context, filter);
+            filled = slots.Count;
+        }
+        else
+        {
+            var cells = CellsOf(context.Bag, _filter);
+            slots = InventoryViews.Layout(cells, _filter).Slots;
+            filled = InventoryViews.UsedCells(cells);
+        }
 
-        var filled = CurrentSlotCount(context);
+        var grid = layout.Grid;
         _page = InventoryPaging.ClampPage(_page, filled);
         var (firstCell, _) = InventoryPaging.Range(_page, filled);
         var slotCount = slots.Count;
@@ -488,14 +511,20 @@ public partial class BagPanel : Control
 
             SlotMarkers(entry, item, x, y, content);
         }
+
+        if (filled == 0 && _equipmentFilter is not null && !panelCoversBag)
+        {
+            Fill(0, 120f, grid.Width, 88f, new Color(0, 0, 0, .88f), content);
+            Centered("没有符合条件的装备", 0, 134f, grid.Width, 22, Gold, content);
+            Centered("点「已筛」修改条件", 0, 169f, grid.Width, 18, White, content);
+        }
+        return filled;
     }
 
-    private void DrawPager(BagPanelContext context, BagLayout layout, bool panelCoversBag)
+    private void DrawPager(BagPanelContext context, BagLayout layout, bool panelCoversBag, int slotCount)
     {
         DebugPagerDrawn = true;
-        var filled = CurrentSlotCount(context);
-        var pages = InventoryPaging.PageCount(filled);
-        var slotCount = filled;
+        var pages = InventoryPaging.PageCount(slotCount);
 
         if (panelCoversBag) return;
 
@@ -541,7 +570,7 @@ public partial class BagPanel : Control
 
     private void PagerGestureInput(InputEvent @event)
     {
-        if (_context is null || _discard is not null || _learnConfirm is not null) return;
+        if (_context is null || _modal is not null) return;
 
         switch (@event)
         {
@@ -592,6 +621,7 @@ public partial class BagPanel : Control
 
     public bool PagerKey(Key key)
     {
+        if (_modal is not null) return false;
         switch (key)
         {
             case Key.A:
@@ -629,7 +659,8 @@ public partial class BagPanel : Control
     /// 于是 5 件物品也会显示两页、第二页全是空槽。
     /// </summary>
     private int CurrentSlotCount(BagPanelContext context) =>
-        InventoryViews.UsedCells(CellsOf(context.Bag, _filter));
+        _equipmentFilter is { } filter ? FilteredGear(context, filter).Count
+            : InventoryViews.UsedCells(CellsOf(context.Bag, _filter));
 
     private void TurnPage(int delta)
     {
@@ -668,6 +699,7 @@ public partial class BagPanel : Control
             var button = Hit(x, y, side.Width, side.Height, () =>
             {
                 _filter = filter;
+                _equipmentFilter = null;
                 _itemResult = null;
                 _selectedItem = null;
                 _gridScroll = 0;
@@ -676,7 +708,7 @@ public partial class BagPanel : Control
             }, _content);
 
             Image(context.Asset("page-button-frame"), -5f, -12f, 0f, 0f, button, context);
-            if (_filter == filter) Image(context.Asset("page-button-selected"), -5f, -12f, 0f, 0f, button, context);
+            if (_equipmentFilter is null && _filter == filter) Image(context.Asset("page-button-selected"), -5f, -12f, 0f, 0f, button, context);
             Centered(InventoryViews.LabelOf(filter), 0f, side.Height / 2f - 12f, side.Width,
                 BagLayouts.SideFilterTextSize, Gold, button);
         }
@@ -820,6 +852,7 @@ public partial class BagPanel : Control
                 var action = actions[index];
                 var button = Hit(left + 15f + index * stride, top + panel.Menu.Y, stride - 2f,
                     panel.Menu.ButtonHeight, () => Run(context, action, entry), _overlay, action.Disabled);
+                button.Name = $"Bag{action.Kind}{action.Slot}";
                 TextButton(context, button, action.Label, stride - 2f, panel.Menu.ButtonHeight);
                 if (action.Disabled) button.Modulate = new Color(1, 1, 1, .55f);
             }
@@ -836,6 +869,7 @@ public partial class BagPanel : Control
             var x = rowX + index * panel.Menu.ButtonStride;
             var button = Hit(x, rowY, panel.Menu.ButtonWidth, panel.Menu.ButtonHeight,
                 () => Run(context, action, entry), _overlay, action.Disabled);
+            button.Name = $"Bag{action.Kind}{action.Slot}";
             if (UseTextButton(action))
             {
                 TextButton(context, button, action.Label, panel.Menu.ButtonWidth, panel.Menu.ButtonHeight);
@@ -967,7 +1001,8 @@ public partial class BagPanel : Control
             return;
         }
 
-        if (action.Kind is BagActionKind.Equip or BagActionKind.Unequip)
+        if (action.Kind is BagActionKind.Equip or BagActionKind.Unequip ||
+            action.Kind == BagActionKind.Unlock && _equipmentFilter is { FavoritesOnly: true })
         {
             _compareSlot = null;
             _selectedItem = null;
@@ -1515,7 +1550,10 @@ public partial class BagPanel : Control
         if (entry.Gems.Count > 0)
             Text(string.Concat(Enumerable.Repeat("◆", entry.Gems.Count)), x + 2f, y + 52f, 16, White, parent);
         if (entry.Locked)
-            Text("锁", x + 55f, y + 2f, 17, new Color("#e9a08a"), parent);
+        {
+            var favorite = item?.Equipment is not null;
+            Text(favorite ? "★" : "锁", x + 51f, y + 1f, 19, favorite ? new Color("#ffdc64") : new Color("#e9a08a"), parent);
+        }
     }
 
     private void BodyText(string bbcode, DescriptionPanelLayout panel, float left, float top)

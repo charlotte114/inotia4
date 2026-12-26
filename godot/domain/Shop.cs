@@ -541,6 +541,7 @@ public sealed class Storefront
         var entry = bag.Get(entryId);
         if (entry is null || !bag.Entries.Any(item => item.Id == entryId))
             throw new InvalidOperationException("请先卸下装备，或重新选择物品");
+        if (entry.Locked) throw new InvalidOperationException("物品已锁定，请先取消收藏或解锁");
         if (quantity < 1 || quantity > entry.Quantity) throw new InvalidOperationException("出售数量无效");
 
         var total = (long)SellPrice(entry) * quantity;

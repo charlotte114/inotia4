@@ -145,6 +145,68 @@ internal static class BagTests
             run.Equal("accessory", selected.Single(action => action.Kind == BagActionKind.Equip).Slot);
         });
 
+        run.Case("装备收藏：同名装备按实例保护，穿脱、存档、整理和离队都能正确处理", () =>
+        {
+            var catalog = CatalogOf(
+                ("potion", Def("药水", "consumable")),
+                ("blade", Def("剑", "equipment", "main-hand", stackable: false)));
+            var bag = new Bag(catalog: catalog, classId: "dark-knight");
+            bag.Add("potion");
+            bag.Add("blade", 2);
+            var favorite = bag.Entries.Last(entry => entry.ItemId == "blade").Id;
+            bag.SetLocked(bag.Entries.Single(entry => entry.ItemId == "potion").Id, true);
+            bag.Equip(favorite, "main-hand", "ally");
+            run.True(bag.SetLocked(favorite, true), "可直接收藏穿戴中的装备");
+            var json = JsonSerializer.Serialize(bag.CaptureState());
+            var restored = new Bag(catalog: catalog, classId: "dark-knight");
+            restored.RestoreState(JsonSerializer.Deserialize<BagState>(json) ?? throw new InvalidOperationException());
+            run.True(restored.IsLocked(favorite));
+            restored.Unequip("main-hand", "ally");
+            restored.Organize();
+            var filter = new EquipmentFilter(FavoritesOnly: true);
+            var found = filter.Select(restored, new CharacterStatsCatalog(), "player", "dark-knight", 1).Single();
+            run.Equal(favorite, found.Entry?.Id, "同名装备和已锁药水不能混进收藏");
+            run.Equal(favorite, restored.AllCells[found.Cell]?.Id);
+            var menu = BagMenu.Build(restored, restored.Get(favorite) ?? throw new InvalidOperationException(),
+                "player", "dark-knight", 1, slot => slot);
+            run.False(menu.Any(action => action.Kind == BagActionKind.Discard));
+            run.True(menu.Any(action => action.Kind == BagActionKind.Unlock && action.Label == "取消收藏"));
+            restored.Equip(favorite, "main-hand", "ally");
+            restored.RemoveOwner("ally", false);
+            run.False(restored.LockedIds.Contains(favorite));
+            restored.VerifyConsistency();
+        });
+
+        run.Case("装备筛选：品质、部位、队员等级与职业取交集，筛选保留真实格号", () =>
+        {
+            var catalog = CatalogOf(
+                ("potion", Def("药水", "consumable")),
+                ("helm", Def("头盔", "equipment", "head", stackable: false)),
+                ("blade", Def("剑", "equipment", "main-hand", stackable: false, level: 5)));
+            var stats = new CharacterStatsCatalog
+            {
+                Grades = [new GradeDefinition { Rarity = 0 }, new GradeDefinition { Rarity = 2 }],
+            };
+            stats.Equipment["blade"] = new EquipmentNumbers { DefaultGrade = 1 };
+            var bag = new Bag(catalog: catalog, classId: "dark-knight");
+            bag.Add("potion");
+            bag.Add("helm");
+            bag.Add("blade");
+            var revision = bag.Revision;
+            var filter = new EquipmentFilter(MinimumRating: 1, WearableOnly: true);
+            List<InventorySlot<ItemInstance>> Select(EquipmentFilter rule, int level, string job = "dark-knight") =>
+                rule.Select(bag, stats, "ally", job, level);
+            run.Equal(2, Select(new EquipmentFilter(), 1).Count);
+            run.Equal(0, Select(filter, 4).Count);
+            run.Equal(0, Select(filter, 5, "warlock").Count);
+            run.Equal(0, Select(filter with { Slot = "head" }, 5).Count);
+            run.Equal(0, Select(filter with { MinimumRating = 3 }, 5).Count);
+            var blade = Select(filter with { Slot = "main-hand" }, 5).Single();
+            run.Equal("blade", blade.Entry?.ItemId);
+            run.Equal(2, blade.Cell);
+            run.Equal(revision, bag.Revision);
+        });
+
         run.Case("堆叠物品合并、不可堆叠物品一件一格", () =>
         {
             var catalog = CatalogOf(

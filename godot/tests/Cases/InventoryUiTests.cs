@@ -308,8 +308,10 @@ internal static class InventoryUiTests
 
             bag.Equip(bladeId, "main-hand", "player", "knight", 1);
             var worn = BagMenu.Build(bag, bag.Get(bladeId)!, "player", "knight", 1, slot => slot);
-            run.Equal(1, worn.Count, "穿着的只给卸下一个动作");
+            run.Equal(2, worn.Count, "穿着的可以卸下或收藏，不给丢弃");
             run.Equal(BagActionKind.Unequip, worn[0].Kind);
+            run.Equal(BagActionKind.Lock, worn[1].Kind);
+            run.Equal("收藏锁定", worn[1].Label);
 
             var potionId = bag.Entries.First(entry => entry.ItemId == "potion").Id;
             var potion = BagMenu.Build(bag, bag.Get(potionId)!, "player", "knight", 1, slot => slot);

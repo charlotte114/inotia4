@@ -26,7 +26,7 @@ public sealed record BagMenuAction(string Label, BagActionKind Kind, string? Slo
 
 /// <summary>
 /// 说明面板底部的动作菜单（使用／装备／丢弃那一排）：
-/// 穿着的只给「卸下」；背包里的先想空槽，再想唯一可穿槽，多个可穿槽就每个给一个「替换X」；
+/// 穿着的可卸下或收藏；背包里的先想空槽，再想唯一可穿槽，多个可穿槽就每个给一个「替换X」；
 /// 然后是使用、快捷键、丢弃。这些「菜单里出现什么」的规矩不该由画面层各写一份。
 /// </summary>
 public static class BagMenu
@@ -47,9 +47,14 @@ public static class BagMenu
         var definition = bag.Catalog.Get(entry.ItemId);
         var actions = new List<BagMenuAction>();
 
+        void AddFavorite() => actions.Add(entry.Locked
+            ? new BagMenuAction("取消收藏", BagActionKind.Unlock)
+            : new BagMenuAction("收藏锁定", BagActionKind.Lock));
+
         if (wornSlotOf(bag, entry, owner) is { } worn)
         {
             actions.Add(new BagMenuAction("卸下", BagActionKind.Unequip, worn));
+            AddFavorite();
             return actions;
         }
 
@@ -80,7 +85,13 @@ public static class BagMenu
                 ? new BagMenuAction("取消快捷键", BagActionKind.ClearShortcut)
                 : new BagMenuAction("快捷键", BagActionKind.Shortcut));
 
-        if (definition.Discardable)
+        if (definition.Equipment is not null)
+        {
+            if (definition.Discardable && !entry.Locked)
+                actions.Add(new BagMenuAction("丢弃", BagActionKind.Discard));
+            AddFavorite();
+        }
+        else if (definition.Discardable)
         {
             if (entry.Locked)
                 actions.Add(new BagMenuAction("解锁", BagActionKind.Unlock));

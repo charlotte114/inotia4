@@ -289,6 +289,14 @@ internal static class ShopTests
             run.Equal(TradeStep.Notice, trade.Step, "锁定直接落提示");
             run.True(trade.NoticeMessage.Contains("锁定"), "提示说的是锁定");
 
+            var moneyBefore = session.Money;
+            var rejected = false;
+            try { shop.Sell(daggers[0].Id, 1); }
+            catch (InvalidOperationException error) when (error.Message.Contains("锁定")) { rejected = true; }
+            run.True(rejected, "跳过界面的单件出售也必须保护收藏");
+            run.Equal(moneyBefore, session.Money);
+            run.Equal(2, bag.Count("dagger"));
+
             // 真正整批卖：按珍稀档全清（未锁部分）。锁住的堆叠药水整格保留。
             var before = session.Money;
             var earned = shop.SellBulk(3);
