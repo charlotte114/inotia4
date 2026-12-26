@@ -12,6 +12,8 @@
     <!-- domain 与 tests 各自是独立工程，主程序集只编译引擎层。 -->
     <Compile Remove="domain/**/*.cs" />
     <Compile Remove="tests/**/*.cs" />
+    <!-- Gradle 导出中间目录可能留有同名脚本，不参与下一次 C# 编译。 -->
+    <Compile Remove="android/**/*.cs" />
   </ItemGroup>
 
   <ItemGroup>
