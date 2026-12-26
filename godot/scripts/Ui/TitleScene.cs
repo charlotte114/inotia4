@@ -295,6 +295,12 @@ public partial class TitleScene : Control
             Render();
         }));
 
+        rows.Add(("天气", _display.Weather ? "开" : "关", () =>
+        {
+            _display.SetWeather(!_display.Weather);
+            Render();
+        }));
+        content.CustomMinimumSize = new Vector2(500, rows.Count * 100);
         for (var index = 0; index < rows.Count; index += 1)
         {
             var (label, value, action) = rows[index];

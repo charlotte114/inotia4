@@ -16,7 +16,7 @@ internal static class ControlLayoutTests
             storage.Set("display-settings.json", """{"fps":false}""");
             var half = new DisplaySettings(storage.Read, storage.Write);
             run.False(half.Fps);
-            run.True(half.CriticalDecorations);
+            run.True(half.CriticalDecorations && half.Weather);
 
             storage.Set("display-settings.json", "{oops");
             var broken = new DisplaySettings(storage.Read, storage.Write);
@@ -27,6 +27,11 @@ internal static class ControlLayoutTests
         {
             var storage = new MemoryStorage();
             var settings = new DisplaySettings(storage.Read, storage.Write);
+            var changes = 0;
+            settings.WeatherChanged += _ => changes++;
+            settings.SetWeather(false);
+            settings.SetWeather(false);
+            run.Equal(1, changes);
             settings.SetFps(false);
             settings.SetCriticalDecorations(false);
 
@@ -34,7 +39,7 @@ internal static class ControlLayoutTests
             run.True(text.Contains("\"fps\":false") && text.Contains("\"criticalDecorations\":false"));
 
             var reloaded = new DisplaySettings(storage.Read, storage.Write);
-            run.True(!reloaded.Fps && !reloaded.CriticalDecorations);
+            run.True(!reloaded.Fps && !reloaded.CriticalDecorations && !reloaded.Weather);
         });
 
         run.Case("移动方式默认摇杆，改十字键会写盘并只通知一次", () =>

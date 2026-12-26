@@ -136,12 +136,21 @@ internal static class ContentValidationTests
             WorldShape.ValidateWorld(world);
 
             var maps = world["maps"]!.AsArray();
-            foreach (var entry in maps.Take(20))
+            var weatherMaps = 0;
+            var points = 0;
+            foreach (var entry in maps)
             {
                 var file = entry!["file"]!.GetValue<string>();
                 var node = JsonNode.Parse(File.ReadAllText(Path.Combine(root, file)))!;
                 WorldShape.ValidateMap(node, entry["id"]!.GetValue<string>());
+                if (node["weather"] is not JsonArray weather) continue;
+                weatherMaps++;
+                points += weather.Count;
+                foreach (var point in weather)
+                    run.True(File.Exists(Path.Combine(root, "assets/weather", $"{point?["kind"]}.png")));
             }
+            run.Equal(129, weatherMaps);
+            run.Equal(465, points);
         });
 
         run.Case("内容形状校验：物品、商店、伙伴与职业表的坏档能报在具体路径上", () =>

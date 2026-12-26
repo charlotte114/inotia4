@@ -278,7 +278,7 @@ public partial class SystemPanel : Control
 
         var content = new Control
         {
-            CustomMinimumSize = new Vector2(ContentSize.X, context.Assists is null ? 880f : 1130f),
+            CustomMinimumSize = new Vector2(ContentSize.X, context.Assists is null ? 975f : 1235f),
             MouseFilter = MouseFilterEnum.Ignore,
         };
         scroll.AddChild(content);
@@ -370,6 +370,12 @@ public partial class SystemPanel : Control
             PanelGfx.CenteredAt("按当前操控角色的生命值使用普通恢复药水，跳过已锁定的药水。", 480f, 1100f, 840f, 19, Gold, content);
         }
 
+        Row(content, context, "天气", context.Assists is null ? 890f : 1150f, display?.Weather != false ? "开启" : "关闭", () =>
+        {
+            if (display is null) return;
+            display.SetWeather(!display.Weather);
+            Render();
+        });
         _settingsScrollNode = scroll;
         scroll.ScrollVertical = (int)_settingsScroll;
         scroll.GetVScrollBar().ValueChanged += value => _settingsScroll = (float)value;

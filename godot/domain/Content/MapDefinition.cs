@@ -33,6 +33,8 @@ public sealed class MapDefinition
 
     [JsonPropertyName("canopy")] public string Canopy { get; set; } = string.Empty;
 
+    [JsonPropertyName("weather")] public WeatherPoint[] Weather { get; set; } = [];
+
     [JsonPropertyName("features")] public MapFeature[] Features { get; set; } = Array.Empty<MapFeature>();
 
     [JsonPropertyName("entities")] public MapEntity[] Entities { get; set; } = Array.Empty<MapEntity>();
@@ -44,6 +46,16 @@ public sealed class MapDefinition
     [JsonPropertyName("breakableSpawn")] public string? BreakableSpawn { get; set; }
 
     [JsonPropertyName("questItemSpawns")] public QuestItemSpawn[] QuestItemSpawns { get; set; } = Array.Empty<QuestItemSpawn>();
+}
+
+public sealed class WeatherPoint
+{
+    public static readonly string[] Kinds = ["drifting-light", "sunbeam", "glow", "haze", "shimmer", "cloud"];
+
+    [JsonPropertyName("kind")] public string Kind { get; set; } = string.Empty;
+    [JsonPropertyName("x")] public int X { get; set; }
+    [JsonPropertyName("y")] public int Y { get; set; }
+    [JsonIgnore] public string Texture => $"assets/weather/{Kind}.png";
 }
 
 public sealed class QuestItemSpawn

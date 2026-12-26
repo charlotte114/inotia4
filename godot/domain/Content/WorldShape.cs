@@ -111,6 +111,7 @@ public static class WorldShape
         ("blocked", ArrayOf(Flag)),
         ("water", Optional(ArrayOf(Integer))),
         ("ground", AssetPath), ("canopy", AssetPath),
+        ("weather", Optional(ArrayOf(Object(Fields(("kind", OneOf(WeatherPoint.Kinds)), ("x", Integer), ("y", Integer)))))),
         ("features", ArrayOf(Feature)),
         ("entities", ArrayOf(MapEntity)),
         ("enemySpawns", Optional(ArrayOf(EnemySpawn))),
@@ -162,6 +163,16 @@ public static class WorldShape
         if (map["entities"] is JsonArray entities)
             Unique(entities.Select(entity => Str(entity?["id"]) ?? string.Empty), $"{path}.entities");
 
+        if (map["weather"] is JsonArray weather)
+        {
+            Require(weather.Count <= 32, $"{path}.weather", "天气点不能超过 32 个");
+            foreach (var point in weather)
+            {
+                var x = NumberOf(point?["x"]);
+                var y = NumberOf(point?["y"]);
+                Require(x >= 0 && x < width && y >= 0 && y < height, $"{path}.weather", "天气点超出地图");
+            }
+        }
         if (map["blocked"] is JsonArray blocked)
             Require(blocked.Count == columns * rows, $"{path}.blocked", "格数不匹配");
 

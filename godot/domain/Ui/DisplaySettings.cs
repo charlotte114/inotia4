@@ -9,6 +9,17 @@ public sealed class DisplaySettings
     private readonly Func<string, string?> _read;
     private readonly Action<string, string> _write;
 
+    public bool Weather { get; private set; } = true;
+    public event Action<bool>? WeatherChanged;
+
+    public void SetWeather(bool enabled)
+    {
+        if (Weather == enabled) return;
+        Weather = enabled;
+        Save();
+        WeatherChanged?.Invoke(enabled);
+    }
+
     private bool _fps = true;
     private bool _criticalDecorations = true;
 
@@ -67,6 +78,7 @@ public sealed class DisplaySettings
             if (string.IsNullOrEmpty(raw)) return;
             var saved = JsonSerializer.Deserialize<Preferences>(raw, SaveGameStore.JsonOptions);
             if (saved is null) return;
+            Weather = saved.Weather != false;
             _fps = saved.Fps != false;
             _criticalDecorations = saved.CriticalDecorations != false;
             _highRefresh = saved.HighRefresh != false;
@@ -74,7 +86,7 @@ public sealed class DisplaySettings
         }
         catch
         {
-            // 存储不可读时按默认值（四项都开）。
+            // 存储不可读时按默认值（全部开启）。
             _fps = true;
             _criticalDecorations = true;
             _highRefresh = true;
@@ -90,7 +102,7 @@ public sealed class DisplaySettings
                 new Preferences
                 {
                     Fps = _fps, CriticalDecorations = _criticalDecorations, HighRefresh = _highRefresh,
-                    Haptics = _haptics,
+                    Haptics = _haptics, Weather = Weather,
                 },
                 SaveGameStore.JsonOptions));
         }
@@ -101,6 +113,8 @@ public sealed class DisplaySettings
 
     private sealed class Preferences
     {
+        [JsonPropertyName("weather")] public bool? Weather { get; set; }
+
         [JsonPropertyName("fps")] public bool? Fps { get; set; }
 
         [JsonPropertyName("criticalDecorations")] public bool? CriticalDecorations { get; set; }

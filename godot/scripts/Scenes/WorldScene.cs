@@ -626,6 +626,7 @@ public partial class WorldScene : Node2D
 
         await LoadStageAsync("正在准备界面…");
         SetUpHud();
+        _stage.Display = _displaySettings;
         await LoadStageAsync("正在摆放面板…");
         SetUpHudPages();
 

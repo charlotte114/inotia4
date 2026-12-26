@@ -38,6 +38,7 @@ public partial class StoryStage : Node2D
     public string? StageMapId { get; private set; }
 
     public MapDefinition? StageMap => _stageMap;
+    public Domain.Ui.DisplaySettings? Display { get; set; }
 
     public (Vec2 Position, string Facing) PlayerExit { get; private set; }
 
@@ -158,6 +159,7 @@ public partial class StoryStage : Node2D
         _grid = new CollisionGrid(_stageMap);
 
         _actorRoot = MapLayerRenderer.Build(_stageMap, _loader.PropFiles(), _mapLease, _mapRoot);
+        if (Display is { } display) WeatherLayer.Mount(_stageMap, _mapRoot, _mapLease, display);
 
         StageMapId = mapId;
         CameraFocus = EnsurePlayerActor();

@@ -80,6 +80,7 @@ public partial class WorldScene
         _audio?.EnterMap(mapId);
 
         var entities = MapLayerRenderer.Build(_map, _loader.PropFiles(), _mapLease, _mapRoot);
+        WeatherLayer.Mount(_map, _mapRoot, _mapLease, _displaySettings);
         _entities = entities;
         SpawnMapActors(entities);
 
