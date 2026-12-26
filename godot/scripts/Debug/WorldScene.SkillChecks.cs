@@ -1,0 +1,407 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Combat;
+using Inotia4.Domain.World;
+
+namespace Inotia4.Scenes;
+
+public partial class WorldScene
+{
+    private void RunSkillCheck()
+    {
+        var catalog = _loader.Skills;
+        var actions = 0;
+        var events = 0;
+        var units = 0;
+        var needsTarget = 0;
+        var repeats = 0;
+        var effectNames = 0;
+        var failed = false;
+
+        foreach (var (id, skill) in catalog.Skills)
+        {
+            if (skill.Action is not { } action) continue;
+            actions += 1;
+            events += action.Events.Count;
+            units += action.CombatUnits?.Count ?? 0;
+            if (action.RequiresTarget == true) needsTarget += 1;
+            if (action.Repeat is not null) repeats += 1;
+
+            if (action.EffectNames is null)
+            {
+                GD.PrintErr($"[skillcheck] {id} 没有编译特效清单");
+                failed = true;
+                continue;
+            }
+
+            effectNames += action.EffectNames.Length;
+        }
+
+        GD.Print($"[skillcheck] 技能 {catalog.Skills.Count}，主动动作 {actions}，事件 {events}，" +
+                 $"结算单元 {units}，需要站位 {needsTarget}，连续施放 {repeats}，特效名 {effectNames}");
+
+        if (catalog.Skills.GetValueOrDefault("dark-strike")?.Action is { } sample)
+            GD.Print($"[skillcheck] dark-strike 冷却 {sample.CooldownFrames} 帧，" +
+                     $"序列 {SkillActionRules.SkillSequence(sample, 1, 6).Length} 帧，" +
+                     $"第 8 帧事件 {SkillActionRules.SkillEvents(sample, 8).Count}，" +
+                     $"站位 {SkillActionRules.NeedsTarget(sample)}");
+
+        QuitGame(failed ? 1 : 0);
+    }
+
+    /// <summary>
+    /// 自检：主动技能冒烟（规格票 06 的验收项）。技能按职业归属（battle.json 的
+    /// <c>classes[].skills</c>），所以只冒烟**当前职业**的那一组——切职业会牵动角色卡、
+    /// 装备与外观重建，不该为自检去动。要覆盖别的职业就用 <c>--class</c> 换一次。
+    ///
+    /// 每门技能走真实起手路径（<see cref="PlayerCastSkill"/> →
+    /// <c>CombatController.RequestManualSkill</c>），然后只喂渲染帧把动作推到结束。
+    /// 判据：要么「受理并跑完」，要么以明确原因被拒（还没学、蓝不够、冷却中、没目标）；
+    /// **不接受的只有异常与卡死**——这才叫「实放一次不报错」。
+    /// 需要一张有敌人的地图：<c>--skillplaycheck --map training-dungeon-two</c>。
+    /// </summary>
+    private async void BeginSkillPlayCheck()
+    {
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        EnsurePlayerCombat();
+        // 自检期间免疫：站着让每门技能跑完，不能中途被怪打死。
+        SetInvincible(PlayerCombatId, true);
+
+        void StageTarget()
+        {
+            if (!_enemies.Any(enemy => !enemy.Dead)) SpawnArena();
+            foreach (var enemy in _enemies.Where(enemy => !enemy.Dead))
+            {
+                enemy.TeleportTo(new Vector2(_position.X + 14f, _position.Y));
+                enemy.RestoreHealth(enemy.Fighter.MaxHealth);
+                enemy.HaltMotion();
+            }
+        }
+
+        var catalog = _loader.Skills;
+        var characterClass = catalog.Class(_classId);
+        if (characterClass is null)
+        {
+            GD.Print($"[skillplaycheck] 职业 {_classId} 不在内容里");
+            QuitGame(1);
+            return;
+        }
+
+        // 该职业的主动技能；把该职业的每一门都记为已学（冒烟验「能不能放」，不是「学没学」）。
+        var skillIds = characterClass.SkillIds
+            .Where(id => catalog.Skills.GetValueOrDefault(id)?.Action is not null)
+            .Distinct()
+            .OrderBy(id => id, StringComparer.Ordinal)
+            .ToList();
+
+        var started = 0;
+        var rejected = new List<string>();
+        var failures = new List<string>();
+
+        foreach (var skillId in skillIds)
+        {
+            StageTarget();
+            PrepareSkillsForCheck();
+            CombatRuntime.CancelAttack(ControlledId);
+
+            string? failure;
+            try
+            {
+                failure = PlayerCastSkill(skillId);
+            }
+            catch (Exception error)
+            {
+                failures.Add($"{skillId} 起手抛异常：{error.GetType().Name}: {error.Message}");
+                continue;
+            }
+
+            if (failure is not null)
+            {
+                rejected.Add($"{skillId}:{failure}");
+                continue;
+            }
+
+            started += 1;
+
+            var settled = false;
+            for (var frame = 0; frame < 240; frame += 1)
+            {
+                await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+                if (CombatRuntime.ActionState(ControlledId) == CombatState.Idle)
+                {
+                    settled = true;
+                    break;
+                }
+            }
+
+            if (!settled)
+                failures.Add($"{skillId} 起手后 240 帧仍停在 {CombatRuntime.ActionState(ControlledId)}");
+            if (MemberHealth(ControlledId) <= 0)
+                failures.Add($"{skillId} 施放过程中自己倒下了");
+        }
+
+        var totalActive = catalog.Skills.Count(pair => pair.Value.Action is not null);
+        GD.Print($"[skillplaycheck] 职业 {_classId}：主动技能 {skillIds.Count}/{totalActive}，" +
+                 $"受理并跑完 {started}，拒绝 {rejected.Count}，失败 {failures.Count}");
+        foreach (var entry in rejected) GD.PrintErr($"[skillplaycheck]   未实放 {entry}");
+        foreach (var entry in failures) GD.PrintErr($"[skillplaycheck]   失败 {entry}");
+        if (skillIds.Count < totalActive)
+            GD.Print($"[skillplaycheck] 其余 {totalActive - skillIds.Count} 门属于别的职业，换 --class 再冒烟一次");
+
+        // 「每技能实放一次」是票面的验收原话：**每一门都必须真的被受理并跑完**。
+        // 被拒（哪怕是 no-target 这种正常理由）也说明这一门没验到，算失败——
+        // 否则「9 门全被拒」也会打印通过，冒烟就白跑了。
+        var ok = failures.Count == 0 && rejected.Count == 0 && started == skillIds.Count;
+        if (!ok) GD.PrintErr($"[skillplaycheck] 未达成「每门都实放一次」：本职业共 {skillIds.Count} 门，" +
+                             $"实放 {started}，拒绝 {rejected.Count}");
+        GD.Print(ok ? "[skillplaycheck] 通过" : "[skillplaycheck] 失败");
+        QuitGame(ok ? 0 : 1);
+    }
+
+    private void PrepareSkillsForCheck()
+    {
+        if (_hero is { } hero) SetPlayerHealth(hero.Player.MaxHealth);
+        SetManaAbsolute(PlayerCombatId, ResourceCapacityOf(PlayerCombatId, "maxMana"));
+        _session.Cooldowns.ForActor(PlayerCombatId).Reset();
+
+        var catalog = _loader.Skills;
+        if (_skills is null || catalog.Class(_classId) is not { } characterClass) return;
+
+        var active = characterClass.SkillIds
+            .Where(id => catalog.Skills.GetValueOrDefault(id)?.Action is not null)
+            .Distinct()
+            .ToList();
+
+        var state = _skills.CaptureState();
+        var levels = state.Loadouts.FirstOrDefault(pair => pair.Key == _classId).Value?.Clone() ?? new SkillLoadout();
+        foreach (var skillId in active)
+            if (levels.LevelOf(skillId) < 1) levels.Levels[skillId] = 1;
+        var loadouts = state.Loadouts.Where(pair => pair.Key != _classId).ToList();
+        loadouts.Add(new KeyValuePair<string, SkillLoadout>(_classId, levels));
+        _skills.RestoreState(new SkillConfigurationState { Loadouts = loadouts, Pages = state.Pages });
+
+        var bar = _skills.Bar();
+        foreach (var skillId in active)
+        {
+            if (bar.Assigned(ShortcutEntry.SkillKind, skillId)) continue;
+            var placed = false;
+            for (var page = 0; page < ShortcutLayout.PageCount && !placed; page += 1)
+            for (var slot = 0; slot < ShortcutLayout.SkillSlots && !placed; slot += 1)
+            {
+                if (bar.Page(page)[slot] is not null) continue;
+                bar.Assign(page, slot, new ShortcutEntry(ShortcutEntry.SkillKind, skillId));
+                placed = true;
+            }
+            if (!placed) break;
+        }
+    }
+
+    private async void BeginEnemyCastCheck()
+    {
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        EnsurePlayerCombat();
+        SetInvincible(PlayerCombatId, true);
+
+        var withSkills = _loader.Battle.Enemies
+            .Where(definition => definition.Skills is { Count: > 0 })
+            .OrderBy(definition => definition.Id, StringComparer.Ordinal)
+            .Take(12)
+            .ToList();
+        if (withSkills.Count == 0)
+        {
+            GD.Print("[enemycastcheck] 内容里没有带技能的敌人");
+            QuitGame(1);
+            return;
+        }
+
+        var cast = 0;
+        var idle = new List<string>();
+        var failures = new List<string>();
+
+        foreach (var definition in withSkills)
+        {
+            foreach (var existing in _enemies.ToList()) KillEnemy(existing, null);
+            SetPlayerHealth(_hero?.Player.MaxHealth ?? 100);
+
+            EnemyNode? foe = null;
+            try
+            {
+                foe = SpawnEnemyForCheck(definition, _position);
+            }
+            catch (Exception error)
+            {
+                failures.Add($"{definition.Id} 召出失败：{error.GetType().Name}: {error.Message}");
+                continue;
+            }
+
+            if (foe is null)
+            {
+                failures.Add($"{definition.Id} 召出返回空引用");
+                continue;
+            }
+
+            var lowest = (definition.Skills ?? [])
+                .Select(skill => skill.ReleaseCondition)
+                .Where(condition => condition is { Length: > 0 })
+                .DefaultIfEmpty(null)
+                .FirstOrDefault();
+            if (lowest is not null && foe.Health > 1)
+                foe.RestoreHealth(Math.Max(1, foe.Fighter.MaxHealth * 20 / 100));
+
+            var played = false;
+            try
+            {
+                for (var frame = 0; frame < 600 && !played; frame += 1)
+                {
+                    await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+                    var state = foe.Ai?.CombatController?.ActionState() ?? CombatState.Idle;
+                    var casting = foe.Ai?.CombatController?.IsCastingSkill == true;
+                    played = casting && (state == CombatState.Attacking || state == CombatState.Approaching);
+                }
+            }
+            catch (Exception error)
+            {
+                failures.Add($"{definition.Id} 施放中抛异常：{error.GetType().Name}: {error.Message}");
+                continue;
+            }
+
+            if (played) cast += 1;
+            else
+            {
+                var health = foe?.Health ?? 0;
+                var maxHealth = foe?.Fighter.MaxHealth ?? 1;
+                var gap = foe is null
+                    ? -1f
+                    : new Vec2(foe.Position.X - _position.X, foe.Position.Y - _position.Y).Length;
+                // 这里的 foe 已经过上面的空引用闸门；用 ?. 是因为 await 之后编译器不再保留这个判定。
+                var controller = foe?.Ai?.CombatController;
+                var combatText = controller is null ? "none" : controller.State.ToString();
+                idle.Add($"{definition.Id} [combat={combatText} " +
+                         $"hp={health}/{maxHealth} dist={(int)MathF.Round(gap)}]");
+            }
+        }
+
+        GD.Print($"[enemycastcheck] 带技能敌人 {withSkills.Count}，放出技能 {cast}，" +
+                 $"没放 {idle.Count}，失败 {failures.Count}");
+        if (idle.Count > 0) GD.Print($"[enemycastcheck]   没放：{string.Join("、", idle)}");
+        foreach (var entry in failures) GD.PrintErr($"[enemycastcheck]   失败 {entry}");
+
+        var ok = failures.Count == 0;
+        GD.Print(ok ? "[enemycastcheck] 通过" : "[enemycastcheck] 失败");
+        QuitGame(ok ? 0 : 1);
+    }
+
+    private EnemyNode? SpawnEnemyForCheck(Inotia4.Domain.Content.EnemyDefinition definition, Vec2 position)
+    {
+        var node = new EnemyNode { Name = definition.Id };
+        _entities.AddChild(node);
+        node.SetupEnemy(definition, _textures);
+        node.TeleportTo(new Vector2(position.X, position.Y));
+        node.Home = position;
+        _enemies.Add(node);
+        AttachEnemyCombat(node);
+        return node;
+    }
+
+    private void RunConditionCheck()
+    {
+        var ok = true;
+        var catalog = _loader.Skills;
+        var loadout = new SkillLoadout();
+        foreach (var id in catalog.Class(_classId)?.SkillIds ?? []) loadout.Levels[id] = 1;
+        var passives = PassiveSkills.PassiveModifiers(catalog, _classId, loadout, _panel.WeaponKind);
+
+        var conditions = new CombatConditions();
+        var view = conditions.FighterView(PlayerCombatId, _playerFighter, passives);
+        GD.Print($"[conditioncheck] 被动 {passives.Count} 条（武器 {_panel.WeaponKind}）：" +
+                 $"防御 {_playerFighter.Defense}→{view.Defense}，减伤 {_playerFighter.PhysicalResistance}→" +
+                 $"{view.PhysicalResistance}，盾挡 {view.ShieldBlock}，物攻 {_playerFighter.PhysicalAttack}→{view.PhysicalAttack}");
+
+        if (catalog.Skills.GetValueOrDefault("dark-strike")?.Action?.CombatUnits is { } units &&
+            units.OfType<BuffCombatUnit>().FirstOrDefault() is { Ranks.Count: > 0 } buffUnit)
+        {
+            var rank = buffUnit.Ranks[0];
+            conditions.ApplyBuff(PlayerCombatId, buffUnit.Buff, rank.Strength, rank.Effect);
+            var bonus = conditions.Attribute(PlayerCombatId, "skillDamageBonus", 0);
+            var remaining = conditions.Snapshot(PlayerCombatId).FirstOrDefault(entry => entry.Kind == "buff");
+            GD.Print($"[conditioncheck] 挂上 {buffUnit.Buff}（强度 {rank.Strength}）：" +
+                     $"skillDamageBonus={bonus}，寿命 {conditions.BuffLifetimeFrames(PlayerCombatId, buffUnit.Buff)} 帧，" +
+                     $"剩余 {remaining?.RemainingMs:F0} 毫秒");
+            ok &= bonus == 210;
+
+            // 推两帧：持续特效的第一帧年龄是 1，所以这时应该已经该播了。
+            conditions.Update(120);
+            var loops = conditions.BuffLoopFrames(PlayerCombatId);
+            GD.Print($"[conditioncheck] 推进 2 帧后持续特效 {loops.Count} 条" +
+                     (loops.Count > 0 ? $"（{string.Join(",", loops.Select(loop => loop.Effect))}）" : string.Empty));
+            ok &= loops.Count > 0;
+
+            conditions.RemoveBuff(PlayerCombatId, buffUnit.Buff);
+            ok &= conditions.Attribute(PlayerCombatId, "skillDamageBonus", 0) == 0;
+        }
+        else
+        {
+            GD.PrintErr("[conditioncheck] 找不到 dark-strike 的增益单元");
+            ok = false;
+        }
+
+        conditions.ApplyState(PlayerCombatId, "stun", 1000);
+        ok &= conditions.CannotAct(PlayerCombatId) && !conditions.CanMove(PlayerCombatId);
+        conditions.RemoveState(PlayerCombatId, "stun");
+        ok &= conditions.CanAct(PlayerCombatId);
+        conditions.ApplyState(PlayerCombatId, "stealthed", 1000);
+        ok &= !conditions.CanTarget(PlayerCombatId) && conditions.CanTarget(PlayerCombatId, hostile: false);
+        conditions.Remove(PlayerCombatId);
+
+        GD.Print($"[conditioncheck] 状态门：眩晕禁行动、隐身只挡敌对选取={ok}");
+        QuitGame(ok ? 0 : 1);
+    }
+
+    private async void BeginLampCheck()
+    {
+        _autoStory = true;   // 对白自动翻页
+        _hold = true;        // 剧本播完别退出，这里要自己判
+
+        for (var wait = 0; wait < 3600 && _storyPlaying; wait += 1)
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+
+        var lampShop = _loader.Shops.LampShop;
+        _bag.Add("lamp");
+        var lampsBefore = _bag.Count("lamp");
+
+        ToggleBag();
+        var result = _bagPanel?.DebugUse("lamp");
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        var consumed = _bag.Count("lamp") == lampsBefore - 1;
+        var summoned = _npcs.FirstOrDefault(npc => npc.CharacterId == "npc-7");
+        var bagClosed = _bagPanel is not { IsOpen: true };
+
+        var shopOpen = false;
+        if (summoned is not null)
+        {
+            _session.Moved(new Vec2(summoned.Node.Position.X + 16f, summoned.Node.Position.Y), "west");
+            _player.Position = new Vector2(_position.X, _position.Y);
+            UpdateInteraction();
+            if (_nearNpc is { } near && near.CharacterId == "npc-7")
+            {
+                TryInteract();
+                shopOpen = _shopPanel is { IsOpen: true } && _shopPanel.DebugShopName == "神灯商人";
+            }
+        }
+
+        var ok = result is not null && consumed && bagClosed && summoned is not null && shopOpen;
+        GD.Print($"[lampcheck] 使用{(result is null ? "未执行" : "成功")}，神灯 {lampsBefore}→{_bag.Count("lamp")}，" +
+                 $"商人{(summoned is null ? "没出现" : $"已现身 ({summoned.Node.Position.X:F0},{summoned.Node.Position.Y:F0})")}，" +
+                 $"背包{(bagClosed ? "已关" : "还开着")}，交互开店{(shopOpen ? $"成功（{lampShop}）" : "失败")}，" +
+                 $"{(ok ? "通过" : "失败")}");
+        QuitGame(ok ? 0 : 1);
+    }
+}

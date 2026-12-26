@@ -1,0 +1,683 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using Inotia4.Application;
+using Inotia4.Domain;
+using Inotia4.Domain.Audio;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Combat;
+using Inotia4.Domain.Story;
+using Inotia4.Domain.Ui;
+using Inotia4.Ui;
+
+namespace Inotia4.Scenes;
+
+public partial class WorldScene
+{
+    private (int Health, int MaxHealth, int Mana, int MaxMana)? OverheadVitals(string id)
+    {
+        var vitals = id == PlayerCombatId ? _hero?.Player : _party?.Get(id)?.Player;
+        return vitals is { } value ? (value.Health, value.MaxHealth, value.Mana, value.MaxMana) : null;
+    }
+
+    private void RefreshOverheadStatus()
+    {
+        var heroShown = CanControl() || _layoutEditor is { IsOpen: true };
+        if (_overhead is not null && GodotObject.IsInstanceValid(_overhead))
+        {
+            _overhead.Refresh();
+            _overhead.Sync(heroShown, _player.Definition.HeadAnchor);
+        }
+
+        foreach (var ally in _allies)
+        {
+            if (!GodotObject.IsInstanceValid(ally.Overhead)) continue;
+            ally.Overhead.Refresh();
+            ally.Overhead.Sync(!_storyPlaying, ally.Node.Definition.HeadAnchor);
+        }
+    }
+
+    /// <summary>
+    /// 名条每帧同步。
+    ///
+    /// 名字取「摆放名优先、否则人物名」：内容里 2619 个摆放没有一个写 `name` 覆盖，
+    /// 所以实际永远是人物定义里的中文名；Godot 的 <c>MapEntity</c> 因此也没建模这个字段。
+    /// 显隐跟主角头顶条同一个口径：能操作、或正在编辑操控布局。
+    /// </summary>
+    private void SyncNameBanner()
+    {
+        if (_nameBanner is null) return;
+        _nameBanner.Sync(
+            CanControl() || _layoutEditor is { IsOpen: true },
+            _nearNpc is { } near && near.Definition.Name.Length > 0 ? near.Definition.Name : null);
+    }
+
+    private StatusMemberValues ReadControlledValues()
+    {
+        var view = MemberViewOrPlayer(ControlledId);
+        return new StatusMemberValues(view.Level, view.Player.Health, view.Player.MaxHealth,
+            view.Player.Mana, view.Player.MaxMana, view.Player.Experience, view.Player.NextLevelExperience);
+    }
+
+    private string? HudPortraitFor(string id)
+    {
+        if (id == PlayerCombatId) return _loader.StatusHud.Assets.GetValueOrDefault("player-portrait");
+        var member = _party?.Get(id);
+        if (member is null) return null;
+        var actor = _loader.World.Actors.GetValueOrDefault(member.Definition.Actor);
+        if (member.Source == "story" && !string.IsNullOrEmpty(actor?.Portrait))
+            return _loader.MenuPanels.Character.Portraits.GetValueOrDefault(actor!.Portrait!)?.PartyIcon;
+        return _loader.MenuPanels.Asset($"party-class-{member.ClassId}");
+    }
+
+    private IReadOnlyList<(string Id, StatusMemberValues Values, bool Living, string? Portrait)> ReadOtherMembers()
+    {
+        var list = new List<(string, StatusMemberValues, bool, string?)>();
+        foreach (var id in PartyMembers.ActiveIds(_party))
+        {
+            if (id == ControlledId) continue;
+            var view = PartyMembers.Of(_party, _hero, _loader.Campaign.Start.Actor,
+                _loader.World, _loader.StoryClasses, _loader.MenuPanels, id);
+            if (view is null) continue;
+            list.Add((id,
+                new StatusMemberValues(view.Level, view.Player.Health, view.Player.MaxHealth,
+                    view.Player.Mana, view.Player.MaxMana, view.Player.Experience, view.Player.NextLevelExperience),
+                _party?.Alive(id) ?? view.Player.Health > 0,
+                // 头像与「谁是当前操控者」用同一条规则，
+                // 不能拿菜单那套 memberArt 顶上——两者在「剧情伙伴没配立绘」时结果不同。
+                HudPortraitFor(id)));
+        }
+
+        return list;
+    }
+
+    private void UseShortcutItem(string itemId)
+    {
+        if (!CanControl()) return;
+        var entry = _bag.Entries.FirstOrDefault(value => value.ItemId == itemId);
+        if (entry is null) return;
+
+        if (_bag.Catalog.Get(entry.ItemId).Use?.Kind is ItemUseRules.RecoverHealth or ItemUseRules.Regenerate)
+        {
+            var recovery = UseRecoveryItem(entry.Id);
+            if (!recovery.Used) ShowHudNotice(RecoveryProblemText(recovery.Reason));
+            RefreshCharacterFromBag();
+            return;
+        }
+
+        try
+        {
+            _bag.Use(entry.Id);
+            RefreshCharacterFromBag();
+        }
+        catch (Exception error)
+        {
+            ShowHudNotice(error.Message);
+        }
+    }
+
+    private RecoveryResult UseRecoveryItem(string entryId, string? userId = null)
+    {
+        if (!CanControl()) return RecoveryResult.Reject("unavailable");
+        var controlled = userId ?? ControlledId;
+
+        var members = new List<IRecoveryMember>();
+        foreach (var id in _party?.ActiveIds ?? [PlayerCombatId])
+        {
+            if (id == PlayerCombatId)
+            {
+                if (_hero is not null)
+                    members.Add(new RecoveryTarget(id, () => _hero.Player, _hero.SetHealth, _hero.SetMana));
+            }
+            else if (_party?.Get(id) is { } companion)
+            {
+                members.Add(new RecoveryTarget(id, () => companion.Player,
+                    companion.SetHealth, companion.SetMana));
+            }
+        }
+
+        var modifiers = new RecoveryModifiers(
+            Sleeping: Conditions.HasState(controlled, "sleep"),
+            RecoveryBonus: _session.GroupModifiers().GetValueOrDefault("potion-recovery") != 0,
+            CooldownReductionMs: _session.GroupModifiers().GetValueOrDefault("potion-cooldown-ms"));
+
+        var result = _session.Recovery.Use(_bag, entryId, members, controlled, modifiers, _random.NextDouble);
+        if (!result.Used) return result;
+
+        foreach (var memberId in result.Effects)
+            if (ActorNodeOf(memberId) is { } healed) _outcomes?.Recover(healed);
+
+        _audio?.Ui("heal");
+        RefreshCharacterFromBag();
+        _statusHud?.Refresh();   // 数值变了，状态条跟着刷
+        return result;
+    }
+
+    private static string RecoveryProblemText(string? reason) => reason switch
+    {
+        "blocked" => "现在不能使用恢复药",
+        "cooldown" => "恢复药还在冷却中",
+        "full-health" => "生命值已满，不需要恢复",
+        _ => "现在无法使用恢复药",
+    };
+
+    private void SwapShortcutPage()
+    {
+        if (!CanControl()) return;
+        var member = MemberViewOrPlayer(_party?.ControlledId ?? "player");
+        var configuration = member.IsPlayer ? (SkillConfiguration?)_skills : member.Skills;
+        configuration?.NextShortcutPage(member.ClassId);
+    }
+
+    private void RefreshShortcutPage()
+    {
+        var owner = ControlledId;
+        var companion = owner == PlayerCombatId ? null : _party?.Get(owner);
+        SkillConfiguration? configuration = companion is null ? _skills : companion.Skills;
+        if (configuration is null)
+        {
+            _shortcutSource = null;
+            _actionControls.SetShortcutPage([]);
+            return;
+        }
+
+        // 换人、翻页、学技能、调整快捷栏或读档时才重取配置。可用性和冷却仍然每帧读现场。
+        var source = (owner, configuration, configuration.Version, _bag.Revision, _skills?.Version ?? 0);
+        if (_shortcutSource != source)
+        {
+            var classId = companion?.ClassId ?? _classId;
+            var bar = configuration is StorySkillProgression hero
+                ? hero.Bar()
+                : ShortcutBar.For(_bag, owner, configuration.ActiveSkills(_loader.Skills, classId));
+            var entries = bar.Page(configuration.ShortcutPage(classId));
+            var levels = _skills?.Draft(_loader.Skills, _classId);
+            for (var index = 0; index < _shortcutSlots.Length; index++)
+            {
+                var entry = entries[index];
+                _shortcutActions[index] = null;
+                if (entry is null)
+                {
+                    _shortcutSlots[index] = HudShortcutSlot.Empty;
+                    continue;
+                }
+                if (entry.Kind == ShortcutEntry.SkillKind)
+                {
+                    var skill = _loader.Skills.Skills.GetValueOrDefault(entry.Id);
+                    _shortcutSlots[index] = new(entry, skill?.Icon, 0, false);
+                    if (skill?.Action is { } action)
+                        _shortcutActions[index] = new SkillPlayback(entry.Id, action, levels?.LevelOf(entry.Id) ?? 0);
+                }
+                else
+                {
+                    var item = _loader.Items.Items.GetValueOrDefault(entry.Id);
+                    var count = _bag.Count(entry.Id);
+                    _shortcutSlots[index] = new(entry, item?.Icon, count, count > 0);
+                }
+            }
+            _shortcutSource = source;
+        }
+
+        var (recoveryRemaining, recoveryDuration, _) = _session.Recovery.Cooldown();
+        for (var index = 0; index < _shortcutSlots.Length; index++)
+        {
+            ref var slot = ref _shortcutSlots[index];
+            if (slot.Entry is not { } entry) continue;
+            if (entry.Kind == ShortcutEntry.SkillKind)
+            {
+                var cooldown = _cooldowns.ActiveCooldown(owner, entry.Id);
+                var enabled = cooldown is null && _shortcutActions[index] is { } skill &&
+                              CanUseShortcutSkill(skill);
+                slot = slot with { Enabled = enabled, Cooldown = cooldown };
+            }
+            else
+            {
+                var recovering = recoveryRemaining > 0 && recoveryDuration > 0 &&
+                    _loader.Items.Items.GetValueOrDefault(entry.Id)?.Use?.Kind == ItemUseRules.RecoverHealth;
+                slot = slot with { Cooldown = recovering ? new Cooldown(recoveryRemaining, recoveryDuration) : null };
+            }
+        }
+
+        _actionControls.SetShortcutPage(_shortcutSlots);
+    }
+
+    private bool CanUseShortcutSkill(SkillPlayback skill)
+    {
+        if (_playerCombat is null || _skills is null) return false;
+        var port = _shortcutPort ??= new PlayerCombatPort(this);
+        return (ControlledId == PlayerCombatId || port.Cooldowns.IsReady(skill.Id)) &&
+               port.CanSelectSkill(skill) &&
+               port.ManaCost(skill) is { } cost && PlayerMana >= cost;
+    }
+
+    private void CastShortcutSkill(string skillId)
+    {
+        if (!CanControl()) return;
+        if (PlayerCastSkill(skillId) is not { } failure) return;
+        ShowHudNotice(failure switch
+        {
+            "no-skill" => "该技能需要装备对应武器",
+            "no-mana" => "法力不足",
+            "cooldown" => "技能还在冷却",
+            "no-target" => "没有可攻击的目标",
+            "unavailable" => "当前无法使用该技能",
+            _ => "现在用不了这个技能",
+        });
+    }
+
+    private void ShowHudNotice(string message)
+    {
+        _hudNotice.Text = message;
+        _hudNoticeRemainingMs = InstantMessages.DurationMs;
+        PlaceHudNotice();
+        _hudNotice.Modulate = Colors.White;
+        _hudNotice.Visible = true;
+    }
+
+    private void PlaceHudNotice()
+    {
+        var size = GetViewportRect().Size;
+        var (x, y) = InstantMessages.Point(size.X, size.Y);
+        const float halfWidth = 280f;
+        _hudNotice.OffsetLeft = x - halfWidth;
+        _hudNotice.OffsetRight = x + halfWidth;
+        _hudNotice.OffsetTop = y;
+        _hudNotice.OffsetBottom = y + 40f;
+    }
+
+    private void TickHudNotice(float deltaMs)
+    {
+        if (_hudNoticeRemainingMs <= 0)
+        {
+            if (_hudNotice.Visible) _hudNotice.Visible = false;
+            return;
+        }
+
+        _hudNoticeRemainingMs -= (long)Math.Round(deltaMs);
+        var alpha = InstantMessages.Alpha(_hudNoticeRemainingMs);
+        if (alpha <= 0f)
+        {
+            _hudNoticeRemainingMs = 0;
+            _hudNotice.Visible = false;
+            return;
+        }
+
+        var blocked = _loadingWorld || _defeated || _defeatPanel is { IsOpen: true } ||
+                      _dialogue.Visible || _choice.Visible || _questPopup.Visible;
+        if (blocked)
+        {
+            _hudNotice.Visible = false;
+            return;
+        }
+
+        PlaceHudNotice();
+        _hudNotice.Modulate = new Color(1f, 1f, 1f, alpha);
+        _hudNotice.Visible = true;
+    }
+
+    private static string? ReadUserText(string key) => UserStorage.Read(key);
+
+    private static void WriteUserText(string key, string content) => UserStorage.Write(key, content);
+
+    private string InteractionHud()
+    {
+        if (_nearNpc is not { } npc || _storyPlaying) return string.Empty;
+
+        var name = _loader.World.Actors.TryGetValue(npc.ActorId, out var definition) && definition.Name.Length > 0
+            ? definition.Name
+            : npc.ActorId;
+
+        if (npc.ChestKind is not null) return $"开箱：{name}";
+
+        if (npc.Spring) return $"喝泉水：{name}";
+
+        var slot = _journal.SlotFor(npc.ActorId, npc.CharacterId);
+        var marker = slot is null
+            ? string.Empty
+            : _journal.StatusOf(slot.Id) switch
+            {
+                QuestStatus.Available => "（有任务可接）",
+                QuestStatus.Ready => "（可以交付）",
+                _ => "（可以谈进度）",
+            };
+
+        return $"交谈：{name}{marker}";
+    }
+
+    private string QuestHud()
+    {
+        if (_tracker is null) return string.Empty;
+
+        var quest = _tracker.Guidance();
+        if (quest is null) return string.Empty;
+
+        var goal = _tracker.GoalText(quest);
+        return goal.Length > 0 ? $"◆ {quest.Title}：{goal}" : $"◆ {quest.Title}";
+    }
+
+    /// <summary>
+    /// 左侧三枚圆钮的落点：贴着左缘竖排，最上面一枚在屏幕纵向四分之一附近。
+    ///
+    /// 左下角是摇杆（中心距底 129、半径 105，放大到 140% 时半径 147），右下角是六格，
+    /// 所以左侧只剩中间这一条空档。缩放跟操作区同一个基准（<see cref="ControlLayouts.ActionScale"/>），
+    /// 换屏、换分辨率都跟别的 HUD 一起走，不会各自错位。三枚加起来会超过原来的
+    /// 24% 起点，所以整列上移到不越过屏幕 60% 的位置，免得最下面一枚压到摇杆。
+    /// </summary>
+    private void PlaceHudButtons()
+    {
+        if (_saveButton is null || _settingsButton is null || _mapButton is null) return;
+        var size = GetViewportRect().Size;
+        if (size.X <= 1f || size.Y <= 1f) return;
+
+        var scale = MathF.Max(0.6f, ControlLayouts.ActionScale(size.X, size.Y));
+        var x = 2f * scale;
+        var step = (SaveIconSize + HudIconGap) * scale;
+        var total = 3f * SaveIconSize * scale + 2f * HudIconGap * scale;
+        var y = MathF.Min(size.Y * 0.24f, size.Y * 0.6f - total - 4f);
+
+        _saveButton.Position = new Vector2(x, y);
+        _saveButton.Scale = new Vector2(scale, scale);
+        _settingsButton.Position = new Vector2(x, y + step);
+        _settingsButton.Scale = new Vector2(scale, scale);
+        _mapButton.Position = new Vector2(x, y + 2f * step);
+        _mapButton.Scale = new Vector2(scale, scale);
+    }
+
+    private Control CreateHudIconButton(string name, string iconPath, Action action)
+    {
+        var root = new Control { Name = name };
+        _hudLayer!.AddChild(root);
+        var hit = PanelGfx.Hit(0f, 0f, SaveIconSize, SaveIconSize, action, root);
+        PanelGfx.Image(path => _heroLease.Texture(path), iconPath,
+            0f, 0f, SaveIconSize, SaveIconSize, hit);
+        return root;
+    }
+
+    private void SetUpHud()
+    {
+        var layer = new CanvasLayer { Name = "Hud" };
+        AddChild(layer);
+        _hudLayer = layer;
+
+        var hudColumn = new VBoxContainer
+        {
+            Name = "HudText",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        hudColumn.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopWide);
+        hudColumn.OffsetLeft = 16f;
+        hudColumn.OffsetRight = -16f;
+        hudColumn.OffsetTop = 10f;
+        hudColumn.OffsetBottom = 10f;
+        hudColumn.AddThemeConstantOverride("separation", 2);
+        layer.AddChild(hudColumn);
+
+        _hud = CreateHudLabel(14, new Color(1f, 1f, 1f, 0.8f));
+        hudColumn.AddChild(_hud);
+
+        _questHud = CreateHudLabel(17, new Color(1f, 0.85f, 0.48f));
+        hudColumn.AddChild(_questHud);
+
+        _hintHud = CreateHudLabel(15, new Color(0.92f, 0.95f, 1f, 0.9f));
+        _hintHud.GuiInput += @event =>
+        {
+            if (@event is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) return;
+            if (_nearNpc is null || _storyPlaying || !CanControl()) return;
+            TryInteract();
+        };
+        hudColumn.AddChild(_hintHud);
+
+        _lootHud = CreateHudLabel(15, new Color(1f, 0.85f, 0.48f));
+        hudColumn.AddChild(_lootHud);
+
+        _lootMissedHud = CreateHudLabel(15, new Color(0.92f, 0.59f, 0.53f));
+        hudColumn.AddChild(_lootMissedHud);
+
+        _saveButton = CreateHudIconButton("QuickSave", SaveIconPath, QuickSave);
+        _settingsButton = CreateHudIconButton("QuickSettings", SettingsIconPath, QuickSettings);
+        _mapButton = CreateHudIconButton("QuickMap", MapIconPath, QuickMap);
+        PlaceHudButtons();
+
+        // 键位／画面／操作方式三份偏好都存 user://（原版是 localStorage）。
+        // 摇杆要用到键位与移动方式，所以先建偏好再建控件。
+        _controlLayout = new ControlLayoutPreferences(ReadUserText, WriteUserText);
+        _displaySettings = new DisplaySettings(ReadUserText, WriteUserText);
+
+        Inotia4.Application.Main.ApplyHighRefresh(_displaySettings.HighRefresh);
+        _controlSettings = new ControlSettings(ReadUserText, WriteUserText);
+
+        _audio = new GameAudio(this, _loader.Audio, new AudioSettings(ReadUserText, WriteUserText),
+            _audioSuspended);
+        _audio.PrepareUi();
+        PanelGfx.UiSound = _audio.Ui;
+
+        _stick = new VirtualStick { Name = "VirtualStick" }
+            .Skin(_loader.ControlSkin)
+            .TextureOf(path => _heroLease.Texture(path))
+            .Preferences(_controlLayout)
+            .Settings(_controlSettings);
+        layer.AddChild(_stick);
+
+        _actionControls = new ActionControls { Name = "ActionControls" }
+            .Skin(_loader.ControlSkin)
+            .TextureOf(path => _heroLease.Texture(path))
+            .With(new ActionControlsHandlers(
+                Attack: () =>
+                {
+                    if (!CanControl()) return;
+                    if (_nearNpc is not null && !_storyPlaying)
+                    {
+                        TryInteract();
+                        return;
+                    }
+                    PlayerAttack();
+                },
+                Item: UseShortcutItem,
+                Swap: SwapShortcutPage)
+            {
+                Skill = CastShortcutSkill,
+            })
+            .Preferences(_controlLayout);
+        layer.AddChild(_actionControls);
+
+        _statusHud = new StatusHud { Name = "StatusHud" }
+            .Skin(_loader.StatusHud, path => _heroLease.Texture(path))
+            .Preferences(_controlLayout)
+            .Data(
+                ReadControlledValues,
+                ReadOtherMembers,
+                id =>
+                {
+                    if (CanControl()) SwitchControl(id);
+                },
+                id => Conditions.Snapshot(id),
+                () => ControlledId,
+                () => _session.CombatTick,
+                () => { if (CanControl()) FocusSelected(); },
+                () => HudPortraitFor(ControlledId),
+                () => { if (CanControl()) ToggleStatus(); });
+        layer.AddChild(_statusHud);
+
+        _hudNotice = new Label
+        {
+            Name = "HudNotice",
+            Visible = false,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Top,
+        };
+        _hudNotice.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopLeft);
+        _hudNotice.OffsetLeft = -280f;
+        _hudNotice.OffsetRight = 280f;
+        _hudNotice.AddThemeFontSizeOverride("font_size", InstantMessages.FontSize);
+        _hudNotice.AddThemeColorOverride("font_color", new Color(1f, 0.86f, 0.6f));
+        _hudNotice.AddThemeColorOverride("font_shadow_color", new Color(0f, 0f, 0f, 0.9f));
+        _hudNotice.AddThemeConstantOverride("shadow_offset_x", 1);
+        _hudNotice.AddThemeConstantOverride("shadow_offset_y", 1);
+        layer.AddChild(_hudNotice);
+    }
+
+    /// <summary>
+    /// 界面里不着急的那一半：地名条、黑场、对话框、六页菜单、系统页、键位编辑器与剧情导演。
+    ///
+    /// 分成两段是为了在两批界面装配之间让出一帧，让加载页上的说明文字换一档并真的画出来：
+    /// 实测整段界面装配 220ms，没有哪一块占大头（最贵的两块各 45ms 上下，六页菜单合计 40ms），
+    /// 全改成懒建只能省 40–60ms，却要把十几处引用改成「用前先建」，收益与回归面不成比例。
+    /// 量法与取舍见上面几行。
+    /// </summary>
+    private void SetUpHudPages()
+    {
+        var layer = _hudLayer ?? throw new InvalidOperationException("界面层还没建");
+
+        // 顶部中间的地名／对象名条：压在 HUD 文字之上、菜单遮罩之下，
+        // 所以排在 _fade 与 _menuBackdrop 之前。地图名在 LoadMap 里灌进去。
+        _nameBanner = new Inotia4.Ui.NameBanner();
+        layer.AddChild(_nameBanner);
+
+        _fade = new ColorRect
+        {
+            Name = "Fade",
+            Color = new Color(0f, 0f, 0f, 1f),
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        _fade.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        layer.AddChild(_fade);
+
+        _menuBackdrop = new ColorRect
+        {
+            Name = "MenuBackdrop", Visible = false,
+            Color = new Color(0f, 0f, 0f, 0.65f),
+            MouseFilter = Control.MouseFilterEnum.Stop,
+        };
+        _menuBackdrop.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        layer.AddChild(_menuBackdrop);
+
+        // 对话框放在黑场之上：淡入淡出只盖画面，不该把台词一起盖掉。
+        _dialogue = new DialogueBox { Name = "Dialogue", AutoAdvance = _autoStory }
+            .Texture(path => _heroLease.Texture(path));   // 立绘与界面图都从这条租约取
+        layer.AddChild(_dialogue);
+
+        _choice = new ChoiceBox { Name = "Choice", AutoPick = _autoStory };
+        layer.AddChild(_choice);
+
+        _skipButton = new SkipButton { Name = "Skip" };
+        _skipButton.Setup(_loader.ControlSkin, path => _textures.Texture(path));
+        _skipButton.Pressed += () => _story.Skip();
+        layer.AddChild(_skipButton);
+
+        _questPopup = new QuestPopup
+        {
+            Name = "QuestPopup",
+            AutoConfirm = _autoStory,
+            ItemName = id => _loader.Items.Items.GetValueOrDefault(id)?.Name ?? id,
+            UiSound = name => _audio?.Ui(name),
+        };
+        layer.AddChild(_questPopup);
+
+        _defeatPanel = new DefeatPanel
+        {
+            Name = "Defeat",
+            AutoConfirm = _autoStory,
+            PrayerCount = PrayerCountInBag,
+            Revive = ReviveByPrayer,
+            Restore = RestoreCheckpointAsync,
+        };
+        layer.AddChild(_defeatPanel);
+
+        _bagPanel = new BagPanel { Name = "Bag" };
+        layer.AddChild(_bagPanel);
+
+        _shopPanel = new ShopPanel { Name = "Shop" };
+        layer.AddChild(_shopPanel);
+
+        _craftPanel = new CraftingPanel { Name = "Crafting" };
+        layer.AddChild(_craftPanel);
+
+        _skillPanel = new SkillPanel { Name = "Skills" };
+        layer.AddChild(_skillPanel);
+
+        _statusPanel = new StatusPanel { Name = "Status" };
+        layer.AddChild(_statusPanel);
+
+        _questPanel = new QuestPanel { Name = "Quests" };
+        layer.AddChild(_questPanel);
+
+        _partyPanel = new PartyPanel { Name = "Party" };
+        layer.AddChild(_partyPanel);
+
+        _worldMapPanel = new WorldMapPanel { Name = "WorldMap" };
+        layer.AddChild(_worldMapPanel);
+
+        // 右上角关闭钮：原版每页都画，系统页自带一份（它还有子页），这里补其余五页。
+        // 原版写的是 947,24 51×51——那是按「画布宽 ≈ 1010」排的（947+51=998）。
+        // 本项目的逻辑视口是 960 宽，照搬会出界 38 像素、只剩一条边，所以按 960
+        // 重新右对齐：960 - 51 - 13 = 896，右边距 13。
+        // 素材用 story-interface 的 close（与系统页同一张图）。
+        _menuClose = new Control
+        {
+            Name = "MenuClose", Visible = false,
+            // 与各面板同一套 960×640 画布坐标，所以和面板一样钉在屏幕中央（见 DesignStage）。
+            Size = new Vector2(960f, 640f),
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            ZIndex = 100,
+        };
+        DesignStage.Center(_menuClose);
+        layer.AddChild(_menuClose);
+        var menuCloseHit = PanelGfx.Hit(MenuCloseX, MenuCloseY, 51f, 51f, CloseOpenMenuPage, _menuClose);
+        PanelGfx.Image(path => _heroLease.Texture(path), CloseAsset, 0f, 0f, 51f, 51f, menuCloseHit);
+
+        _systemPanel = new SystemPanel { Name = "System" };
+        layer.AddChild(_systemPanel);
+
+        _layoutEditor = new ControlLayoutEditor { Name = "ControlLayoutEditor" }
+            .Skin(_loader.ControlSkin)
+            .TextureOf(path => _heroLease.Texture(path))
+            .Assets(key => _loader.MenuPanels.Asset(key))
+            .Preferences(_controlLayout!)
+            .Settings(_controlSettings);
+        _layoutEditor.Preview = () => _actionControls?.Slots ?? [];
+        _layoutEditor.Closed = CloseControlEditor;
+        layer.AddChild(_layoutEditor);
+
+        _story = new StoryDirector(_loader.Campaign, _journal, _bag, _session, new SceneWorldCommands(this),
+            id => _session.StoryWorld.Encounter(id) is not null)
+        {
+            NodeCommitted = CheckpointStoryWorld,
+        };
+        _session.CaptureStoryRuns = () => _story?.CaptureRuns();
+        _session.ApplyStoryRuns = runs => _story?.RestoreRuns(runs);
+        if (_session.TakePendingStoryRuns() is { } pendingRuns) _story.RestoreRuns(pendingRuns);
+        _tracker = new QuestTracker(_loader.Campaign, _journal);
+    }
+
+    private static Label CreateHudLabel(int size, Color color)
+    {
+        var label = new Label
+        {
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            Text = string.Empty,
+        };
+        label.AddThemeFontSizeOverride("font_size", size);
+        label.AddThemeColorOverride("font_color", color);
+        label.AddThemeConstantOverride("outline_size", 4);
+        label.AddThemeColorOverride("font_outline_color", new Color(0f, 0f, 0f, 0.7f));
+        return label;
+    }
+
+    private static void SetHudLine(Label label, string text)
+    {
+        if (label.Text != text) label.Text = text;
+    }
+
+    private void PlayFadeIn()
+    {
+        if (_fade is null) return;
+
+        _fadeTween?.Kill();
+        _fade.Modulate = new Color(1f, 1f, 1f, 1f);
+        _fadeTween = CreateTween();
+        _fadeTween.TweenProperty(_fade, "modulate:a", 0f, 0.28f);
+    }
+}
