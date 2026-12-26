@@ -342,7 +342,11 @@ public partial class WorldScene
         }
 
         _partyPanel.Open(new PartyPanelContext(
-            _party, _loader.Campaign.Start.Actor, _loader.World,
+            _party, slot =>
+            {
+                _session.UnlockMercenarySlot(slot);
+                _autoSaver.Request(AutoSaveReason.Purchase, (long)Time.GetTicksMsec());
+            }, () => _session.Money, _loader.Campaign.Start.Actor, _loader.World,
             _loader.StoryClasses, _loader.Skills, _skills,
             _loader.MenuPanels, _loader.Interface.Assets,
             path => _heroLease.Texture(path),

@@ -365,6 +365,12 @@ public sealed class Session
         Money += amount;
     }
 
+    public void UnlockMercenarySlot(int index)
+    {
+        if (Party is null) throw new InvalidOperationException("队伍不存在");
+        Party.UnlockSlot(index, SpendMoney);
+    }
+
     public void SpendMoney(int amount)
     {
         if (amount < 0 || amount > Money) throw new InvalidOperationException("金币不足");

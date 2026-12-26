@@ -10,6 +10,7 @@ public enum AutoSaveReason
     StoryEvent,
     Quest,
     Timer,
+    Purchase,
 }
 
 /// <summary>自动存档向世界索取的东西：当前世界能不能存、存到哪、什么时候不该存。

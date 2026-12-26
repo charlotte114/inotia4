@@ -534,6 +534,27 @@ public sealed class PartyRoster
 
     public int ActiveSize => ActiveIds.Count;
 
+    public const int UnlockCost = 20_000;
+
+    public bool IsSlotOpen(int index) =>
+        index is >= 0 and < MercenarySlotCount && (_openRosterSlots & (1 << index)) != 0;
+
+    internal void UnlockSlot(int index, Action<int> spend)
+    {
+        if (index is < 0 or >= MercenarySlotCount) throw new InvalidOperationException("佣兵格无效");
+        if (IsSlotOpen(index)) throw new InvalidOperationException("该格已经开放");
+        spend(UnlockCost);
+        _openRosterSlots |= 1 << index;
+        _changed();
+    }
+
+    private int VacantSlot()
+    {
+        for (var index = 0; index < MercenarySlotCount; index++)
+            if (IsSlotOpen(index) && _rosterSlots[index] is null) return index;
+        return -1;
+    }
+
     public CompanionMember? Get(string id) => _owned.GetValueOrDefault(id);
 
     public Dictionary<string, int> AiFrequency(string id) =>
@@ -613,7 +634,7 @@ public sealed class PartyRoster
 
         if (source == "mercenary")
         {
-            var slot = Array.IndexOf(_rosterSlots, null);
+            var slot = VacantSlot();
             if (slot >= 0) _rosterSlots[slot] = id;
         }
         else
@@ -644,7 +665,7 @@ public sealed class PartyRoster
 
         var use = _items.Items.GetValueOrDefault(entry.ItemId)?.Use;
         if (use?.Kind != ItemUseRules.Recruit) throw new InvalidOperationException("该物品不能招募伙伴");
-        if (Array.IndexOf(_rosterSlots, null) < 0) throw new InvalidOperationException("佣兵名册已满");
+        if (VacantSlot() < 0) throw new InvalidOperationException("佣兵名册已满");
 
         var rule = Catalog.Generation.Emblems.GetValueOrDefault(entry.ItemId)
                    ?? throw new InvalidOperationException("招募徽章规则缺失");

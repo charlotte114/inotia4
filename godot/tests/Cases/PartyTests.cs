@@ -124,12 +124,41 @@ internal static class PartyTests
             run.True(party.Get(member.Id) is null);
         });
 
+        run.Case("伙伴：开局第七人保留徽章，开放任意一格后招入该格", () =>
+        {
+            var root = FindContentRoot();
+            if (root is null) return;
+            var (hero, party) = ReadParty(root, "dark-knight");
+            var session = new Session { Party = party };
+            hero.Bag.Add("hero-emblem", 7);
+            CompanionMember Recruit() => party.Recruit(hero.Bag.Entries.First(e => e.ItemId == "hero-emblem").Id, () => 0).Member;
+            for (var i = 0; i < 6; i++) Recruit();
+            run.Throws(() => Recruit(), "佣兵名册已满");
+            run.Equal(1, hero.Bag.Count("hero-emblem"));
+            session.GainMoney(20000);
+            session.UnlockMercenarySlot(11);
+            run.Equal(Recruit().Id, party.Snapshot().RosterSlots[11]);
+        });
+
         run.Case("伙伴：名册满员时拒绝招募且不吞徽章，放逐后补进原格", () =>
         {
             var root = FindContentRoot();
             if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
 
             var (hero, party) = ReadParty(root, "dark-knight");
+            var session = new Session { Party = party };
+            session.GainMoney(19999);
+            run.True(party.IsSlotOpen(5) && !party.IsSlotOpen(6));
+            run.Throws(() => session.UnlockMercenarySlot(6), "金币不足");
+            run.Equal(19999, session.Money);
+            session.GainMoney(1);
+            session.UnlockMercenarySlot(17);
+            run.Equal(0, session.Money);
+            run.True(party.IsSlotOpen(17) && !party.IsSlotOpen(6));
+            session.GainMoney(PartyRoster.UnlockCost * 11);
+            run.Throws(() => session.UnlockMercenarySlot(17), "该格已经开放");
+            for (var i = 6; i < 17; i++) session.UnlockMercenarySlot(i);
+            run.Equal(0, session.Money);
             var members = new List<CompanionMember>();
             for (var index = 0; index < PartyRoster.MercenarySlotCount; index += 1)
             {

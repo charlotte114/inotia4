@@ -9,6 +9,8 @@ namespace Inotia4.Ui;
 
 public sealed record PartyPanelContext(
     PartyRoster Party,
+    Action<int> Unlock,
+    Func<int> Balance,
     string PlayerActorId,
     WorldIndex World,
     StoryClassCatalog Classes,
@@ -56,6 +58,7 @@ public partial class PartyPanel : Control
 
     private sealed class PartyModal
     {
+        public int Slot;
         public string Kind = string.Empty;
         public string Id = string.Empty;
         public string Skill = string.Empty;
@@ -250,17 +253,33 @@ public partial class PartyPanel : Control
     {
         for (var index = 0; index < 9; index += 1)
         {
-            var id = index < snapshot.RosterSlots.Count ? snapshot.RosterSlots[_page * 9 + index] : null;
+            var slot = _page * 9 + index;
+            var id = snapshot.RosterSlots[slot];
+            var locked = !context.Party.IsSlotOpen(slot);
             var x = 70f + index % 3 * 136f;
             var y = 5f + index / 3 * 123f;
 
             var slotId = id;
             var button = PanelGfx.Hit(x, y, 127f, 114f,
-                () => { if (slotId is not null) Select(slotId); }, _content);
+                () =>
+                {
+                    if (locked)
+                    {
+                        _modalState = new PartyModal { Kind = "unlock", Slot = slot };
+                        Render();
+                    }
+                    else if (slotId is not null) Select(slotId);
+                }, _content);
 
             PanelGfx.Image(context.Texture, context.Asset("party-slot"), 0f, 0f, 127f, 114f, button);
             var member = id is null ? null : MemberOf(id);
-            if (member is null)
+            if (locked)
+            {
+                PanelGfx.Fill(6, 6, 115, 102, ModalBack, button);
+                PanelGfx.Centered("未开放", 0, 27, 127, 20, Gold, button);
+                PanelGfx.Centered($"{PartyRoster.UnlockCost} 铜", 0, 62, 127, 17, Gold, button);
+            }
+            else if (member is null)
             {
                 PanelGfx.Image(context.Texture, context.Asset("party-empty"), 0f, 0f, 127f, 114f, button);
             }
@@ -550,7 +569,7 @@ public partial class PartyPanel : Control
     private void DrawModal(PartyPanelContext context)
     {
         var modal = _modalState!;
-        if (MemberOf(modal.Id) is null)
+        if (modal.Kind != "unlock" && MemberOf(modal.Id) is null)
         {
             _modalState = null;
             return;
@@ -573,6 +592,23 @@ public partial class PartyPanel : Control
 
         switch (modal.Kind)
         {
+            case "unlock":
+                PanelGfx.Centered($"花 {PartyRoster.UnlockCost} 铜开放第 {modal.Slot + 1} 格？", 0, 104, 718, 26, Gold, host);
+                PanelGfx.Centered($"现有 {context.Balance()} 铜", 0, 168, 718, 22, Gold, host);
+                PanelGfx.Centered(modal.Error, 0, 240, 718, 21, ErrorText, host);
+                TextButton(context, PanelGfx.Hit(270, 350, 170, 48, CancelModal, host), "取消", 170, 48);
+                TextButton(context, PanelGfx.Hit(480, 350, 190, 48, () =>
+                {
+                    if (_modalState != modal) return;
+                    try
+                    {
+                        context.Unlock(modal.Slot);
+                        _modalState = null;
+                    }
+                    catch (InvalidOperationException error) { modal.Error = error.Message; }
+                    Render();
+                }, host), "确定", 190, 48);
+                break;
             case "dismiss":
                 DrawDismissModal(context, modal, host);
                 break;
