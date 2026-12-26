@@ -167,6 +167,8 @@ public partial class ActionControls : Control
     }
 
     /// <summary>普攻键此刻有没有被按住（触摸或鼠标按下都没松）。</summary>
+    public Vector2 AttackCenter => _attack.Root.GlobalPosition;
+
     public bool AttackHeld => _attack is not null && _attack.Pointer is not null;
 
     /// <summary>

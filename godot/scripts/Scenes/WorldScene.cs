@@ -988,6 +988,7 @@ public partial class WorldScene : Node2D
         }
 
         RefreshMinimap(delta);
+        RefreshTutorial();
         if (_hud is null) return;
         var route = _route is null ? string.Empty : $"  →  {_route.State}";
         SetHudLine(_hud, $"{_map.Name}  v{_session.Visit}  {FacingLabel(_player.Facing)}  " +

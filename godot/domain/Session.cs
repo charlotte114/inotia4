@@ -33,6 +33,19 @@ public sealed class Session
 
     public TutorialHint SeenHints { get; private set; }
 
+    /// <summary>只在提示有机会显示时调用。首次进图、接近人物、升级和菜单各记一次。</summary>
+    public TutorialHint TakeTutorialHint(bool menu, bool nearPerson)
+    {
+        var hint = menu ? TutorialHint.Menu
+            : (SeenHints & TutorialHint.Movement) == 0 ? TutorialHint.Movement
+            : nearPerson && (SeenHints & TutorialHint.Talk) == 0 ? TutorialHint.Talk
+            : PlayerLevel > 1 ? TutorialHint.LevelUp
+            : TutorialHint.None;
+        if ((SeenHints & hint) != 0) return TutorialHint.None;
+        SeenHints |= hint;
+        return hint;
+    }
+
     public int Money { get; private set; }
 
     public int Experience => Hero?.Player.Experience ?? _experience;

@@ -1,12 +1,52 @@
 using System;
 using System.Linq;
 using Godot;
+using Inotia4.Domain;
 using Inotia4.Domain.World;
+using Inotia4.Ui;
 
 namespace Inotia4.Scenes;
 
 public partial class WorldScene
 {
+    private async void BeginGuideCheck()
+    {
+        _autoSaver.Suspend();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        RefreshMinimap(1);
+        RefreshTutorial();
+        if (_tutorial is not { } card || _minimap is not { } minimap)
+        {
+            GD.PushError("未创建引导或小地图");
+            QuitGame(1);
+            return;
+        }
+        var ok = minimap.Visible && card.Step == TutorialHint.Movement &&
+                 card.MouseFilter == Control.MouseFilterEnum.Ignore && minimap.MouseFilter == Control.MouseFilterEnum.Ignore;
+        var size = GetViewportRect().Size;
+        card.Place(new Vector2(size.X * .15f, size.Y * .8f), _actionControls.AttackCenter);
+        var x = card.Position.X;
+        card.Place(new Vector2(size.X * .75f, size.Y * .8f), _actionControls.AttackCenter);
+        ok &= card.Position.X > x;
+        card.Dismiss();
+        _nearNpc = _npcs.First(npc => npc.Node.Visible && !npc.Spring && npc.ChestKind is null);
+        RefreshTutorial();
+        ok &= card.Step == TutorialHint.Talk;
+        card.Dismiss();
+        _hero?.AddExperience(12802);
+        RefreshTutorial();
+        ok &= card.Step == TutorialHint.LevelUp;
+        ShowMenuPage(SystemPanel.PageSystem);
+        RefreshTutorial();
+        RefreshMinimap(1);
+        ok &= card.Step == TutorialHint.Menu && !minimap.Visible;
+        CloseOpenMenuPage();
+        RefreshTutorial();
+        ok &= !card.Visible && _session.SeenHints == TutorialHint.All;
+        GD.Print($"[guidecheck] 小地图、按键位置、交谈、升级、菜单与去重 {(ok ? "通过" : "失败")}");
+        QuitGame(ok ? 0 : 1);
+    }
+
     private async void BeginWeatherCheck()
     {
         _autoSaver.Suspend();

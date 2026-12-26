@@ -6,6 +6,27 @@ internal static class ControlLayoutTests
 {
     public static void Register(Harness run)
     {
+        run.Case("新手操作：移动、交谈、菜单、升级只提示一次，切图和读档保留", () =>
+        {
+            var session = new Session { Bag = new Bag(), Journal = new QuestJournal() };
+            session.EnterMap("shadow-camp", Vec2.Zero, "south");
+            run.Equal(TutorialHint.Movement, session.TakeTutorialHint(false, false));
+            run.Equal(TutorialHint.None, session.TakeTutorialHint(false, false));
+            run.Equal(TutorialHint.Talk, session.TakeTutorialHint(false, true));
+            var saved = session.CapturePersistentState();
+            session.EnterMap("shadow-forest-west", Vec2.Zero, "south");
+            run.Equal(TutorialHint.None, session.TakeTutorialHint(false, true));
+            var resumed = new Session { Bag = new Bag(), Journal = new QuestJournal() };
+            resumed.RestoreState(saved);
+            run.Equal(TutorialHint.None, resumed.TakeTutorialHint(false, true));
+            run.Equal(TutorialHint.Menu, resumed.TakeTutorialHint(true, false));
+            resumed.PlayerLevel = 2;
+            run.Equal(TutorialHint.LevelUp, resumed.TakeTutorialHint(false, false));
+            run.Equal(TutorialHint.All, resumed.SeenHints);
+            run.Equal(TutorialHint.None, resumed.TakeTutorialHint(true, true));
+            run.Equal(TutorialHint.None, resumed.TakeTutorialHint(false, true));
+        });
+
         run.Case("小地图：交付指向可走的门，关闭出口、完成、放弃和无坐标时不指路", () =>
         {
             var world = new WorldIndex { Maps = [new MapEntry { Id = "A" }, new MapEntry { Id = "B" }] };
