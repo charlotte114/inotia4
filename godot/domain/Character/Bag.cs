@@ -829,18 +829,23 @@ public sealed class Bag
         Notify();
     }
 
-    public void ApplySocket(string id, int expectedRevision)
+    public string? SocketProblem(string id)
     {
-        if (Revision != expectedRevision || !_instances.TryGetValue(id, out var entry) || entry.Numbers is null ||
-            CellOf(id) < 0)
+        if (!_instances.TryGetValue(id, out var entry) || CellOf(id) < 0) return CraftingCatalog.Notice.Target;
+        // MIXSYSTEM_CheckMixture 读取装备标志，斗篷、项链、戒指也符合条件。
+        if (entry.Numbers is null || Catalog.Get(entry.ItemId).Equipment is not { Locked: false, SocketCapacity: > 0 })
+            return CraftingCatalog.Notice.SocketEquipment;
+        return entry.Numbers.Sockets > 0 ? CraftingCatalog.Notice.HasSockets : null;
+    }
+
+    public void ApplySocket(string id, int expectedRevision, Func<int, int, int>? random = null)
+    {
+        if (Revision != expectedRevision || SocketProblem(id) is not null || _instances[id].Numbers is not { } numbers)
             throw new InvalidOperationException("合成装备已变化");
 
-        var definition = Catalog.Get(entry.ItemId);
-        if (definition.Equipment is null || definition.PriceKind is not ("weapon" or "armor") ||
-            entry.Numbers.Sockets >= definition.Equipment.SocketCapacity)
-            throw new InvalidOperationException("合成装备已变化");
-
-        entry.Numbers.Sockets += 1;
+        var rarity = _rules?.RarityOf(_instances[id]) ?? 0;
+        numbers.Sockets = EquipmentRoller.FusionSocketCount(rarity,
+            random ?? ((low, high) => Random.Shared.Next(low, high + 1)));
         Notify();
     }
 

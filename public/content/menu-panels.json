@@ -348,6 +348,8 @@
     "socket-incompatible": "该道具不适合。",
     "socket-full": "宝石孔不足。",
     "craft-incompatible": "武器、防具类道具才可以进行合成。",
+    "craft-socket-equipment": "请选择可开孔的武器、防具或首饰。",
+    "craft-has-sockets": "不含宝石孔的道具才可以进行合成。",
     "craft-needs-chaos": "深渊混沌道具只适用于混沌道具。",
     "craft-epic": "深渊混沌道具无法进行混沌合成。",
     "craft-max": "已经达到合成最大值，无法再次进行合成。",

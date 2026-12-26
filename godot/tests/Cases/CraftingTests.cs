@@ -87,7 +87,7 @@ internal static class CraftingTests
                 "非装备在深渊混沌那里同样先判不兼容");
         });
 
-        run.Case("融合器：药水按配方出货、宝石三合一、宝石孔给装备加一格", () =>
+        run.Case("融合器：药水按配方出货、宝石三合一、无孔装备一次开孔", () =>
         {
             var items = new ItemCatalog
             {
@@ -110,7 +110,7 @@ internal static class CraftingTests
             {
                 Equipment = new Dictionary<string, EquipmentNumbers>
                 {
-                    ["sword"] = new() { Attack = 10, MagicPercent = [80, 90], EnhancementUses = [1, 3], SocketLimit = 1 },
+                    ["sword"] = new() { Attack = 10, MagicPercent = [80, 90], EnhancementUses = [1, 3], SocketLimit = 0 },
                 },
             };
 
@@ -172,22 +172,57 @@ internal static class CraftingTests
             bag.Add("sword");
             var sword = bag.Entries.First(entry => entry.ItemId == "sword").Id;
             var potion = bag.Entries.First(entry => entry.ItemId == "potion-s").Id;
-            run.Equal(CraftingCatalog.Notice.Incompatible, bench.TargetProblem(catalog.Recipe("recipe-socket")!, potion),
+            run.Equal(CraftingCatalog.Notice.SocketEquipment, bench.TargetProblem(catalog.Recipe("recipe-socket")!, potion),
                 "药水不能开孔");
             run.Equal(CraftingCatalog.Notice.Target, bench.TargetProblem(catalog.Recipe("recipe-socket")!, null),
                 "没选目标要拦");
 
             bag.Add("claw", 8);
             bag.Add("gem-1", 1);
-            var before = bag.Get(sword)!.Numbers!.Sockets;
-            bench.Commit(bench.Quote("recipe-socket", sword));
-            run.Equal(before + 1, bag.Get(sword)!.Numbers!.Sockets, "多开一格");
+            bench.Commit(bench.Quote("recipe-socket", sword), (_, _) => 35);
+            run.Equal(2, bag.Get(sword)?.Numbers?.Sockets, "一次生成两个孔");
             run.Equal(0, bag.Count("claw"), "材料扣掉");
 
-            // 开到容量上限后就不能再开。
-            while (bag.Get(sword)!.Numbers!.Sockets < 3) bag.ApplySocket(sword, bag.Revision);
-            run.Equal(CraftingCatalog.Notice.Max, bench.TargetProblem(catalog.Recipe("recipe-socket")!, sword),
-                "孔开满就不让再开");
+            bag.Add("claw", 8);
+            bag.Add("gem-1");
+            var revision = bag.Revision;
+            run.Equal(CraftingCatalog.Notice.HasSockets, bench.TargetProblem(catalog.Recipe("recipe-socket")!, sword));
+            run.Throws(() => bench.Quote("recipe-socket", sword), "无法进行合成");
+            run.Throws(() => bag.ApplySocket(sword, revision), "合成装备已变化");
+            run.Equal(revision, bag.Revision);
+            run.Equal(8, bag.Count("claw"));
+            run.Equal(1, bag.Count("gem-1"));
+            run.Equal(2, bag.Get(sword)?.Numbers?.Sockets);
+        });
+
+        run.Case("融合器：普通首饰按 35、65、85 分界一次开 1–4 孔，其他品质固定一孔", () =>
+        {
+            var root = FindContentRoot() ?? throw new InvalidOperationException("没找到 public/content");
+            T Load<T>(string file) where T : class =>
+                JsonSerializer.Deserialize<T>(File.ReadAllText(Path.Combine(root, "content", file)))
+                ?? throw new InvalidDataException(file);
+            var items = Load<ItemCatalog>("items.json");
+            var stats = Load<CharacterStatsCatalog>("character-stats.json");
+            var necklace = items.Items.First(pair => pair.Value.Equipment is { Slot: "neck", SocketCapacity: > 0 }).Key;
+            var bag = new Bag(catalog: items, rules: new EquipmentBagRules(stats, items, "dark-knight"));
+            int Socket(int grade, int draw)
+            {
+                var entry = bag.PrepareDrop(necklace, new DropRoll(false, new EquipmentGradeSeed(grade, "", 0, 0, 0, 0)));
+                bag.ReceiveDrop(entry);
+                var id = bag.Entries.Last().Id;
+                bag.ApplySocket(id, bag.Revision, (lo, hi) =>
+                {
+                    run.Equal(0, lo);
+                    run.Equal(99, hi);
+                    return draw;
+                });
+                return bag.Get(id)?.Numbers?.Sockets ?? 0;
+            }
+
+            foreach (var (draw, expected) in new[] { (0, 1), (34, 1), (35, 2), (64, 2), (65, 3), (84, 3), (85, 4), (99, 4) })
+                run.Equal(expected, Socket(2, draw), $"普通品质掷点 {draw}");
+            foreach (var grade in stats.Grades.Where(grade => grade.Rarity != 0))
+                run.Equal(1, Socket(grade.Index, 100), "非普通品质不掷点");
         });
 
         run.Case("融合器批量：材料按次数累计，一次事务出 N 份，改造类不成批", () =>

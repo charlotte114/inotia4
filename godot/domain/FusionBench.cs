@@ -33,6 +33,7 @@ public sealed class FusionBench(FusionCatalog catalog, ItemCatalog items, Sessio
         if (!recipe.NeedsTarget) return null;
 
         if (target is null) return CraftingCatalog.Notice.Target;
+        if (recipe.Menu == FusionCatalog.SocketMenu) return bag.SocketProblem(target);
         var entry = bag.Get(target);
         if (entry is null) return CraftingCatalog.Notice.Target;
 
@@ -40,14 +41,6 @@ public sealed class FusionBench(FusionCatalog catalog, ItemCatalog items, Sessio
         if (entry.Numbers is null || definition.Equipment is null ||
             definition.PriceKind is not ("weapon" or "armor"))
             return CraftingCatalog.Notice.Incompatible;
-
-        // 宝石孔生成：孔已经开满就不能再开。上限取内容的「宝石孔数量」
-        // （首饰那一类是 0，也就是根本不能开孔）。
-        if (recipe.Menu == FusionCatalog.SocketMenu)
-        {
-            var limit = definition.Equipment.SocketCapacity;
-            if (limit <= 0 || entry.Numbers.Sockets >= limit) return CraftingCatalog.Notice.Max;
-        }
 
         return null;
     }
@@ -93,7 +86,7 @@ public sealed class FusionBench(FusionCatalog catalog, ItemCatalog items, Sessio
         return new FusionQuote(recipeId, recipe.NeedsTarget ? target : null, bag.Revision, cost, times);
     }
 
-    public void Commit(FusionQuote quote)
+    public void Commit(FusionQuote quote, Func<int, int, int>? random = null)
     {
         if (bag.Revision != quote.Revision) throw new FusionError(CraftingCatalog.Notice.Target);
 
@@ -105,7 +98,7 @@ public sealed class FusionBench(FusionCatalog catalog, ItemCatalog items, Sessio
             for (var round = 0; round < current.Batch; round += 1)
             {
                 if (recipe.Product is { } product) bag.Add(product);
-                else if (current.Target is { } target) bag.ApplySocket(target, current.Revision);
+                else if (current.Target is { } target) bag.ApplySocket(target, current.Revision, random);
 
                 foreach (var material in recipe.Materials) bag.Remove(material.Item, material.Quantity);
             }

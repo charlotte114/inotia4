@@ -17,6 +17,8 @@ public abstract class BagRules
 
     public virtual string? EquipProblem(ItemInstance entry) => null;
 
+    public virtual int RarityOf(ItemInstance entry) => 0;
+
     public virtual ItemNotice? TargetProblem(ItemInstance source, ItemInstance target) => null;
 
     public virtual string? ApplyUse(ItemInstance source, ItemInstance? target, string? skill) => null;
@@ -64,6 +66,13 @@ public sealed class EquipmentBagRules : BagRules
     }
 
     public override string? RollLearnSkill() => RollLearnSkill(_items, _bookRoll);
+
+    public override int RarityOf(ItemInstance entry)
+    {
+        var definition = _stats.Equipment.GetValueOrDefault(entry.ItemId);
+        var grade = entry.Numbers?.Grade ?? definition?.DefaultGrade ?? EquipmentRoller.DefaultGrade;
+        return _stats.Grades.FirstOrDefault(row => row.Index == grade)?.Rarity ?? definition?.DefaultRarity ?? 0;
+    }
 
     /// <summary>
     /// 掷数值。身份串是 <c>battle:职业:物品:实例编号</c>，

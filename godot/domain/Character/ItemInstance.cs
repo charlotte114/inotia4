@@ -201,19 +201,24 @@ public static class EquipmentRoller
 
         if (!withSockets || random(0, 99) >= SocketChancePercent) return numbers;
 
-        var roll = random(0, 99);
-        var threshold = 0;
-        var socketLimit = grade?.SocketLimit ?? definition.SocketLimit;
-        for (var sockets = 0; sockets < socketLimit; sockets++)
-        {
-            if (sockets >= SocketWeights.Length) break;
-            threshold += SocketWeights[sockets];
-            if (roll >= threshold) continue;
-            numbers.Sockets = sockets + 1;
-            break;
-        }
-
+        numbers.Sockets = SocketCount(random(0, 99), grade?.SocketLimit ?? definition.SocketLimit);
         return numbers;
+    }
+
+    // ITEMSYSTEM_ApplySocketForMixure：只有普通品质按 35/30/20/15 掷一次，其他品质固定一孔。
+    internal static int FusionSocketCount(int rarity, Func<int, int, int> random) =>
+        rarity == 0 ? SocketCount(random(0, 99), SocketWeights.Length) : 1;
+
+    private static int SocketCount(int roll, int socketLimit)
+    {
+        if (roll is < 0 or > 99) throw new InvalidOperationException("宝石孔随机结果无效");
+        var threshold = 0;
+        for (var sockets = 0; sockets < Math.Min(socketLimit, SocketWeights.Length); sockets++)
+        {
+            threshold += SocketWeights[sockets];
+            if (roll < threshold) return sockets + 1;
+        }
+        return 0;
     }
 
     public static ItemInstance Create(

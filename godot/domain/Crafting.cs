@@ -87,6 +87,8 @@ public sealed class CraftingCatalog
     {
         public const string Target = "craft-target";
         public const string Incompatible = "craft-incompatible";
+        public const string SocketEquipment = "craft-socket-equipment";
+        public const string HasSockets = "craft-has-sockets";
         public const string Epic = "craft-epic";
         public const string NeedsChaos = "craft-needs-chaos";
         public const string Max = "craft-max";
