@@ -159,7 +159,22 @@ public partial class TitleScene : Control
         Image(Art("subtitle-left"), 305f, 385f, null, 122f);
         Image(Art("subtitle-right"), 601f, 385f, null, 122f);
 
-        Button("开始游戏", 416f, 457f, 369f, 124f, 36, () => CallDeferred(nameof(OpenSlots)));
+        const float width = 390f, height = 124f, frameHeight = 87f;
+        var start = PanelGfx.Hit((DesignWidth - width) / 2f, 457f, width, height,
+            () => CallDeferred(nameof(OpenSlots)), _pageContent);
+        // 先把高分辨率龙翼缩到接近显示尺寸，避免细金边缩小时出现锯齿。
+        var frame = PanelGfx.Image(path => _lease.Texture(path, .2f), Art("start-glass"),
+            0f, (height - frameHeight) / 2f, width, frameHeight, start);
+        if (frame is not null)
+        {
+            frame.TextureFilter = TextureFilterEnum.Linear;
+            start.ButtonDown += () => frame.SelfModulate = new Color(1.35f, 1.25f, 1.1f);
+            start.ButtonUp += () => frame.SelfModulate = Colors.White;
+            start.MouseExited += () => frame.SelfModulate = Colors.White;
+        }
+        var caption = PanelGfx.CenteredAt("开始游戏", width / 2f, height / 2f, width - 12f, 36, Gold, start);
+        caption.AddThemeConstantOverride("outline_size", 3);
+        caption.AddThemeColorOverride("font_outline_color", new Color("#5c4635"));
     }
 
     private void RenderSlots()
