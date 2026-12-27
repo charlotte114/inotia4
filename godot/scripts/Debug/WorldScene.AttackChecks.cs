@@ -479,10 +479,48 @@ public partial class WorldScene
                 set.Any(name => name.StartsWith("frenzy-", StringComparison.Ordinal) && name != expectedFrenzy)))
             problems.Add($"换了别的狂气片段，应为 {expectedFrenzy}");
 
+        CheckCompanionFrenzy(problems);
         var ok = chance > 0 && problems.Count == 0;
         GD.Print($"[frenzycheck] 通过：{ok}" +
                  (ok ? $"（狂气动作 {expectedFrenzy}）" : $"（{string.Join("，", problems)}）"));
         QuitGame(ok ? 0 : 1);
+    }
+
+    private void CheckCompanionFrenzy(List<string> problems)
+    {
+        if (_party is null) { problems.Add("缺少队伍"); return; }
+
+        const string badge = "mercenary-emblem-warrior";
+        _bag.Add(badge);
+        var member = _party.Recruit(_bag.Entries.First(entry => entry.ItemId == badge).Id, () => 0).Member;
+        _party.DeployFirstAvailable(member.Id);
+        SyncAllies();
+        if (FindPartyAlly(member.Id) is not { } ally || MemberAttackOf(member.Id) is not { } normal)
+        {
+            problems.Add("狂战士伙伴没有上场或缺少普攻");
+            return;
+        }
+
+        // 只固定触发和命中，仍由伙伴的普攻选择与范围命中入口完成结算。
+        Conditions.SetTemporaryAttribute(member.Id, "frenzyAttackChance", 1000);
+        Conditions.SetTemporaryAttribute(member.Id, "hitBonus", 2000);
+        ICombatPort port = ally.Port;
+        if (port.SelectBasicAttack(normal).Attack is not { Definition.Targeting.Target: "area" } frenzy)
+        {
+            problems.Add("伙伴未选中狂气的范围普攻");
+            return;
+        }
+
+        SpawnArena();
+        SpawnArena();
+        var targets = _enemies.TakeLast(2).ToArray();
+        targets[0].TeleportTo(ally.Node.Position + new Vector2(16, 0));
+        targets[1].TeleportTo(ally.Node.Position - new Vector2(16, 0));
+        var before = targets.Select(enemy => enemy.Health).ToArray();
+        port.AreaContact(new BasicAreaContact(member.Id, frenzy));
+        var damage = targets.Select((enemy, i) => before[i] - enemy.Health).ToArray();
+        GD.Print($"[frenzycheck] 伙伴狂气对两只近敌分别造成 {string.Join("、", damage)} 点伤害");
+        if (damage.Any(value => value <= 0)) problems.Add("伙伴狂气没有击中两侧近敌");
     }
 
     private async void BeginDualCheck()

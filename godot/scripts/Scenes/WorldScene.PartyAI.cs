@@ -75,6 +75,8 @@ public partial class WorldScene
             SkillUnitsReady unitsReady, Action? areaContact = null) =>
             scene.DispatchCombatFrame(action, index, contact, unitsReady, areaContact);
 
+        public void AreaContact(BasicAreaContact contact) => scene.SettleAreaContact(contact);
+
         public void Contact(AttackContact contact)
         {
             if (contact.SkillId is not null)

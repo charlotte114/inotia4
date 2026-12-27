@@ -15,7 +15,7 @@ public partial class WorldScene
     private static string? StartupCheckMap(string[] arguments)
     {
         if (arguments.Contains("--controlcheck")) return "leap-gate-district-a474941a";
-        if (arguments.Any(arg => arg is "--memberbarcheck" or "--attackanimcheck" or "--attackcyclecheck"))
+        if (arguments.Any(arg => arg is "--memberbarcheck" or "--attackanimcheck" or "--attackcyclecheck" or "--frenzycheck"))
             return "training-dungeon-two";
         return null;
     }
