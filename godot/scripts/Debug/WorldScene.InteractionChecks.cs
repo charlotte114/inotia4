@@ -370,12 +370,57 @@ public partial class WorldScene
 
         if (opened && _craftPanel is { } panel)
         {
-            GD.Print($"[craftcheck] 进来时菜单列表{(panel.DebugMenuOpen ? "开着" : "没开")}");
-            foreach (var (key, label) in panel.DebugTabs())
-                GD.Print($"[craftcheck] 页签 {key}（{label}）：{panel.DebugRecipeCount(key)} 条");
+            bool Press(string name)
+            {
+                if (panel.FindChild(name, true, false) is not Button button || button.Disabled ||
+                    TopmostControlAt(panel, button.GetGlobalRect().GetCenter()) != button)
+                {
+                    GD.Print($"[craftcheck] 无法点按 {name}");
+                    return false;
+                }
+                button.EmitSignal(BaseButton.SignalName.Pressed);
+                return true;
+            }
 
-            var picked = panel.DebugPickFirst(FusionCatalog.PotionMenu);
-            GD.Print($"[craftcheck] 药水页选中 {picked ?? "（没有配方）"}，菜单列表{(panel.DebugMenuOpen ? "仍开着" : "已收起")}");
+            var tabs = panel.DebugTabs();
+            var usable = tabs.Count == 5 && panel.DebugRecipeList;
+            foreach (var (key, label) in tabs)
+            {
+                usable &= Press($"Category-{key}");
+                GD.Print($"[craftcheck] 页签 {key}（{label}）：{panel.DebugRecipeCount(key)} 条");
+            }
+
+            usable &= Press("Category-potion");
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            var recipes = panel.FindChild("Recipes", true, false) as ScrollContainer;
+            var potions = _loader.Fusion.OfMenu(FusionCatalog.PotionMenu);
+            if (recipes is null || !recipes.GetVScrollBar().Visible) usable = false;
+            else
+            {
+                recipes.ScrollVertical = (int)recipes.GetVScrollBar().MaxValue;
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                var offset = recipes.ScrollVertical;
+                usable &= offset > 0 && Press($"Recipe-{potions.Last().Id}") &&
+                    !panel.DebugRecipeList && Press("BackToRecipes") && panel.DebugRecipeList;
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                if (panel.FindChild("Recipes", true, false) is ScrollContainer restored)
+                {
+                    usable &= restored.ScrollVertical == offset;
+                    restored.ScrollVertical = 0;
+                }
+                else usable = false;
+            }
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            usable &= Press($"Recipe-{potions.First().Id}");
+            if (!usable)
+            {
+                GD.Print("[craftcheck] 分类、配方滚动或返回按钮检查失败");
+                QuitGame(1);
+                return;
+            }
+            GD.Print("[craftcheck] 五类页签、配方列表滚动条与返回按钮通过");
             panel.Begin();
             GD.Print($"[craftcheck] 组合按钮：{(panel.DebugMessage is { } text ? "提示「" + text.Replace("\n", "") + "」" : "直接出了确认框")}");
 
@@ -389,19 +434,29 @@ public partial class WorldScene
 
             _bag.Add("leaf-of-life", 6);
             panel.DebugPickFirst(FusionCatalog.PotionMenu);
-            GD.Print($"[craftcheck] 批量 ×2 摆位={panel.DebugBatch(2)}");
+            var beforeBatch = _bag.Count("healing-potion-s");
+            usable &= Press("BatchPlus");
+            GD.Print($"[craftcheck] 批量 ×2 按钮={usable}");
             panel.Begin();
             GD.Print($"[craftcheck] 批量组合：{(panel.DebugMessage is { } limit ? "被拒「" + limit.Replace("\n", "") + "」" : "出了确认框")}");
             panel.Confirm();
             GD.Print($"[craftcheck] 批量后：生命之叶 {_bag.Count("leaf-of-life")} 份、" +
                      $"恢复药水（小）{_bag.Count("healing-potion-s")} 瓶");
 
+            usable &= _bag.Count("healing-potion-s") == beforeBatch + 2;
             _bag.Add("dagger", 2);
-            panel.Choose(FusionCatalog.ChaosMenu);
-            panel.PickTier(CraftingCatalog.ChaosTier);
-            panel.DebugSelect();
+            usable &= Press("Category-chaos");
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            usable &= Press($"Recipe-{CraftingCatalog.ChaosTier}") && Press("NextTarget");
             var beforeCycle = panel.DebugTarget;
-            var moved = panel.DebugCycleTarget(1);
+            var moved = Press("NextTarget") && beforeCycle is not null && beforeCycle != panel.DebugTarget;
+            if (!usable || !moved)
+            {
+                GD.Print("[craftcheck] 批量或切换装备失败");
+                QuitGame(1);
+                return;
+            }
             GD.Print($"[craftcheck] 目标切换：候选 {panel.DebugTargetCount()} 件，" +
                      $"切一次={moved}，{beforeCycle} → {panel.DebugTarget}");
 

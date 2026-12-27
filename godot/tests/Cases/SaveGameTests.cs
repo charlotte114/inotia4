@@ -802,26 +802,21 @@ internal static class SaveGameTests
             run.True(SaveBoard.DeleteLeft <= SaveBoard.RowInset + mainWidth, "主命中区与删除叉之间不留缝");
         });
 
-        run.Case("合成菜单：左栏一列五行、442 宽，位置与尺寸取自控件树", () =>
+        run.Case("融合器：顶部五类互不遮挡，配方可见六行，目标和材料不压操作区", () =>
         {
-            // UIMix_CreateMainControl @0x856A0：菜单组建在内容块 (10,55)、442×343；
-            // 行宽 442、行高 = GRPX_GetFontHeight(1)+0x29；循环 cmp r6,#0x14 配 adds r6,#4 = 5 行。
-            var menus = CraftingLayouts.Menus;
             var frame = CraftingLayouts.LeftFrame;
-            run.Equal(20f, menus.Area.X);
-            run.Equal(55f, menus.Area.Y);
-            run.Equal(442f, menus.Area.Width);
-            run.Equal(343f, menus.Area.Height);
-            run.Equal(menus.Area.Width, menus.RowWidth);
-
-            // 五行必须一次露全（这一栏没有滚动条，靠这 343 装下）。
-            run.True(5f * (menus.RowHeight + menus.RowGap) <= menus.Area.Height, "五行装得进 343 的组");
-            run.True(menus.RowHeight > menus.TextSize, "行高要放得下字");
-
-            run.True(menus.Area.X >= frame.X && menus.Area.X + menus.Area.Width <= frame.X + frame.Width,
-                "列表不越出左框左右");
-            run.True(menus.Area.Y + menus.Area.Height <= frame.Height, "列表不越出左框上下");
-
+            var previousEnd = MenuTabs.FirstX + MenuTabs.Width;
+            for (var index = 0; index < 5; index++)
+            {
+                var tab = CraftingLayouts.Category(index);
+                run.True(tab.X >= previousEnd && tab.Y + tab.Height <= 172f, "分类与上一枚圆章及下方配方分开");
+                previousEnd = tab.X + tab.Width;
+            }
+            run.True(previousEnd <= 920f, "末项不挡关闭按钮");
+            var recipes = CraftingLayouts.Recipes;
+            run.True(recipes.Area.Height >= recipes.RowHeight * 6, "一次显示六行配方");
+            run.True(recipes.Area.X >= frame.X && recipes.Area.X + recipes.Area.Width <= frame.X + frame.Width &&
+                recipes.Area.Y + recipes.Area.Height <= frame.Height, "配方列表不越出左框");
             var slot = CraftingLayouts.Target.Slot;
             var materials = CraftingLayouts.Materials;
             var craft = CraftingLayouts.CraftButton;

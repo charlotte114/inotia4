@@ -459,6 +459,7 @@ public partial class WorldScene
                         if (gear is not null) _craftPanel?.Select(gear.Id);
                         break;
                     case "drag":
+                        ToChaos(CraftingCatalog.ChaosTier);
                         var moving = _bag.Entries.FirstOrDefault(entry =>
                             _loader.Items.Get(entry.ItemId).Equipment is not null);
                         var dropped = moving is not null && _craftPanel?.DebugDrag(moving.Id) == true;

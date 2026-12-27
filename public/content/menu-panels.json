@@ -118,6 +118,7 @@
     "message-yes-pressed": "assets/ui/menus/message-yes-pressed.png",
     "message-no": "assets/ui/menus/message-no.png",
     "message-no-pressed": "assets/ui/menus/message-no-pressed.png",
+    "craft-category": "assets/ui/medallions/base.png",
     "craft-button": "assets/ui/menus/craft-button.png",
     "craft-button-pressed": "assets/ui/menus/craft-button-pressed.png",
     "craft-button-disabled": "assets/ui/menus/craft-button-disabled.png",

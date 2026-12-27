@@ -452,7 +452,13 @@ public partial class WorldScene
             _loader.MenuPanels, _session, name, _classId, _loader.StoryClasses.NameOf(_classId),
             _session.PlayerLevel, _loader.StoryClasses.Names(), path => _heroLease.Texture(path),
             fusion, Random.Shared.NextDouble, RefreshCharacterFromBag,
-            UiSound: name => _audio?.Ui(name)));
+            UiSound: name => _audio?.Ui(name),
+            Machine: actor is null ? null : () =>
+            {
+                var machine = new CharacterVisual();
+                machine.Build(actor, _heroLease, "idle-south", false);
+                return machine;
+            }));
         GD.Print($"[craft] {name}：{crafting.Catalog.Operations.Count} 档混沌 + " +
                  $"{fusion.Catalog.Recipes.Length} 条配方（金币 {_session.Money}）");
     }
