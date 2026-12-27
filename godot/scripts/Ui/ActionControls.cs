@@ -55,9 +55,6 @@ public partial class ActionControls : Control
     }
 
     private HudControl _swap = null!;
-    private Label _pageNumber = null!;
-    public int CurrentPage { get; private set; }
-
     private bool _shortcutsPainted;
     private readonly HudShortcutSlot[] _slots = new HudShortcutSlot[ShortcutLayout.SlotCount];
 
@@ -98,7 +95,6 @@ public partial class ActionControls : Control
         _swap.Root.Name = "ShortcutSwap";
         _swap.Root.TextureFilter = TextureFilterEnum.Linear;
         _swap.Button.Name = "SwitchPage";
-        _pageNumber = ShortcutScreen.PageNumber(_swap.Root, 0, 0);
         _controls.Insert(0, _attack);
         _controls.Add(_swap);
 
@@ -263,13 +259,6 @@ public partial class ActionControls : Control
         }
 
         _handlers.Item(entry.Id);
-    }
-
-    public void SetPageNumber(int page)
-    {
-        if (CurrentPage == page) return;
-        CurrentPage = page;
-        _pageNumber.Text = (page + 1).ToString();
     }
 
     public IReadOnlyList<HudShortcutSlot> Slots => _slots;

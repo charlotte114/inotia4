@@ -70,7 +70,6 @@ public partial class ControlLayoutEditor : Control
     public Action? Closed { get; set; }
 
     public Func<IReadOnlyList<HudShortcutSlot>>? Preview { get; set; }
-    public Func<int>? PreviewPage { get; set; }
 
     public ControlLayoutEditor Skin(ControlSkinCatalog skin)
     {
@@ -223,7 +222,6 @@ public partial class ControlLayoutEditor : Control
         {
             width = height = 75f;
             Icon(preview, _skin.Asset("swap"), 75f, 75f, 0f, 0f).TextureFilter = TextureFilterEnum.Linear;
-            ShortcutScreen.PageNumber(preview, 0, PreviewPage?.Invoke() ?? 0);
         }
         else
         {

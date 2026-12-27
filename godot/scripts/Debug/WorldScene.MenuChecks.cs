@@ -477,9 +477,10 @@ public partial class WorldScene
             problems.Add("地图和存档按钮重叠或没有对齐");
 
         var swap = _actionControls.GetNode<Button>("ShortcutSwap/SwitchPage");
-        var number = _actionControls.GetNode<Label>("ShortcutSwap/ShortcutPage");
+        if (_actionControls.GetNode("ShortcutSwap").GetChildren().Any(child => child is Label))
+            problems.Add("换组图标上不应显示数字");
         if (TopmostControlAt(_hudLayer, swap.GetGlobalRect().GetCenter()) != swap)
-            problems.Add("快捷栏组号挡住了换组按键");
+            problems.Add("换组按键被遮挡");
         for (var expected = 2; expected >= 1; expected--)
         {
             using var tap = new InputEventScreenTouch { Index = 1, Pressed = true };
@@ -487,8 +488,8 @@ public partial class WorldScene
             tap.Pressed = false;
             _actionControls._Input(tap);
             RefreshShortcutPage();
-            if (_skills?.ShortcutPage(_classId) != expected - 1 || number.Text != expected.ToString())
-                problems.Add($"换组后的快捷栏与组号不一致，应为第 {expected} 组");
+            if (_skills?.ShortcutPage(_classId) != expected - 1)
+                problems.Add($"换组后应为第 {expected} 组");
         }
 
         var portrait = _statusHud.GetNode<Control>("ControlledMember");
@@ -525,7 +526,7 @@ public partial class WorldScene
             return;
         }
 
-        GD.Print("[quickcheck] 通过：存档与地图可点，换组显示正确，头像打开人物页并可进入设置、逐层返回");
+        GD.Print("[quickcheck] 通过：存档与地图可点，双箭头无数字且能切换快捷栏，头像打开人物页并可进入设置、逐层返回");
         QuitGame(0);
     }
 

@@ -40,15 +40,6 @@ public static class ShortcutScreen
 
     public const float SlotHitSize = 80f;
 
-    public static Label PageNumber(Control parent, float center, int page)
-    {
-        var label = PanelGfx.CenteredAt((page + 1).ToString(), center, center, 36, 24, Colors.White, parent);
-        label.Name = "ShortcutPage";
-        label.AddThemeColorOverride("font_outline_color", new Color("#0c1c2c"));
-        label.AddThemeConstantOverride("outline_size", 4);
-        return label;
-    }
-
     /// <summary>
     /// 画这一屏。<paramref name="screen"/> 是 1024×640 的设计坐标层，
     /// <paramref name="scale"/>／<paramref name="offset"/> 是它相对视口的缩放与居中偏移——
@@ -80,7 +71,6 @@ public static class ShortcutScreen
         var swapHit = PanelGfx.Hit(swapPoint.X - 37.5f, swapPoint.Y - 37.5f, 75f, 75f, swap, screen);
         var swapIcon = PanelGfx.Image(context.Texture, context.Skin("swap"), 0f, 0f, 75f, 75f, swapHit);
         if (swapIcon is not null) swapIcon.TextureFilter = CanvasItem.TextureFilterEnum.Linear;
-        PageNumber(swapHit, 37.5f, edit.Page);
         AddPressedLayer(swapHit, context, "swap-pressed", 0f, 0f, 75f, 75f);
 
         var pending = ToDesign(ControlLayouts.PendingPoint(viewport.X, viewport.Y));

@@ -175,7 +175,6 @@ public partial class WorldScene
         if (configuration is null)
         {
             _shortcutSource = null;
-            _actionControls.SetPageNumber(0);
             _actionControls.SetShortcutPage([]);
             return;
         }
@@ -188,9 +187,7 @@ public partial class WorldScene
             var bar = configuration is StorySkillProgression hero
                 ? hero.Bar()
                 : ShortcutBar.For(_bag, owner, configuration.ActiveSkills(_loader.Skills, classId));
-            var page = configuration.ShortcutPage(classId);
-            _actionControls.SetPageNumber(page);
-            var entries = bar.Page(page);
+            var entries = bar.Page(configuration.ShortcutPage(classId));
             var levels = configuration.Draft(_loader.Skills, classId);
             for (var index = 0; index < _shortcutSlots.Length; index++)
             {
@@ -676,7 +673,6 @@ public partial class WorldScene
             .Preferences(_controlLayout!)
             .Settings(_controlSettings);
         _layoutEditor.Preview = () => _actionControls?.Slots ?? [];
-        _layoutEditor.PreviewPage = () => _actionControls.CurrentPage;
         _layoutEditor.Closed = CloseControlEditor;
         layer.AddChild(_layoutEditor);
 
