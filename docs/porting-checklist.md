@@ -57,7 +57,7 @@
 **不自动回改的设计决定**
 
 - [旧档迁移](../godot/domain/SavedGameUpgrades.cs) 明确替换扩容包、移除五种骰子和能力初始化卷轴。结合金币、合成占位和服务项，能解释物品表全部 20 行差额。若重启骰子或扩容，先调整旧档处理。
-- [融合器免费](../godot/domain/Content/FusionCatalog.cs) 与 [任务和掉落金币乘十](../godot/domain/Economy.cs) 属于项目取舍。开格、复活师、住宿和重置已分别按上表收费。世界地图 [20 个地点的快速传送](../godot/tests/Cases/WorldTravelTests.cs) 也保留现有规则。
+- [融合器免费](../godot/domain/Content/FusionCatalog.cs) 与 [任务和掉落金币乘十](../godot/domain/Economy.cs) 属于项目取舍。开格、复活师、住宿和重置已分别按上表收费。世界地图 [38 个地点的快速传送](../godot/tests/Cases/WorldTravelTests.cs) 也保留现有规则。
 - [剧情范围](story-content.md) 排除了事件 594 的付费商店教学。当前内容没有使用 `skill`、`map-visible` 命令与 `call`、`defer` 出口。相关代码留有未实现分支，不能由此推断当前剧情中断。
 - 六个内购页面、每日奖励、云存档、联网复活、语言切换均单列为范围决策。现有 [战败页](../godot/scripts/Ui/DefeatPanel.cs) 提供复活圣文和检查点。未核实服务器能否使用，也不按人物功能表中的公会、邮件等名称逐条立项。
 

@@ -368,15 +368,68 @@ internal static class WorldTravelTests
             North("rinoen-village", "eldorn-gateway");
             East("rinoen-village", "eldorn-gateway");
             East("deponin-village", "rinoen-village");
+            // 礼堂经北门进首都。荒野南门通卡姆兰村，哈怒恩丛林在修道院西边。
+            North("imperial-capital", "shadow-hall");
+            North("kamuran-wilds", "kamuran-village");
+            East("kamuran-wilds", "hakan-desert");
+            East("berkel-monastery", "hanun-forest");
+            North("pendrik-village", "land-of-exile");
+            East("hwagan-canyon", "fort-of-screams");
+            East("ronarck-cliffs", "piolren-meadows");
+            East("eldorn-gateway", "ronarck-cliffs");
+            North("deponin-village", "oogle-habitat");
+
+            // 任务 362、268、243、247，剧情 303 和万年雪丛林往浓雾森林的西行路线。
+            North("drow-soul", "rinoen-village");
+            East("drow-soul", "rinoen-village");
+            North("snow-crossroad", "drow-soul");
+            East("drow-soul", "snow-crossroad");
+            East("snow-crossroad", "snow-fey-village");
+            East("white-valley", "snow-fey-village");
+            North("northern-winds", "white-valley");
+            North("mist-village", "eternal-snow");
+            East("eternal-snow", "mist-village");
+
+            // 神殿入口向南过冥河，任务 315、365 从宁静平原向东进入领悟之森。
+            North("elven-sanctuary", "abyss-gate");
+            North("abyss-gate", "afterlife-gate");
+            North("afterlife-gate", "rebirth-gate");
+            East("elven-sanctuary", "lonely-plains");
             run.Equal(places.Count, places.Values.Select(place => place.MapLabel).Distinct().Count(), "图上简称唯一");
         });
 
-        run.Case("世界旅行目录：20 个主要地点通过校验，改坏能报错", () =>
+        run.Case("世界旅行：旧档只保留原有传送权限，新入口到访后再解锁", () =>
+        {
+            string[] original = ["shadow-camp", "sanctus-church", "old-sanctuary", "arnen-city",
+                "imperial-capital", "hakan-desert", "kamuran-village", "dwarf-tribe", "border-gateway",
+                "pendrik-village", "land-of-exile", "divine-knights", "steel-orc-tribe", "hwagan-canyon",
+                "noxious-sanctum", "berkel-monastery", "deponin-village", "rinoen-village",
+                "eldorn-gateway", "piolren-meadows"];
+            var travel = new WorldTravel();
+            travel.RestoreState(new WorldTravelState { Visited = [.. original] });
+            run.True(travel.Visited.SetEquals(original));
+            foreach (var place in WorldTravelCatalog.Places)
+            {
+                run.Equal(original.Contains(place.Id), travel.TryResolve(place.Id, out _), place.Name);
+                travel.EnterMap(place.EntryMapId, place.EntrySpawn, place.EntryFacing);
+            }
+            var restored = new WorldTravel();
+            restored.RestoreState(travel.CaptureState());
+            foreach (var place in WorldTravelCatalog.Places)
+            {
+                run.True(restored.TryResolve(place.Id, out var landing), place.Name);
+                run.Equal(place.EntryMapId, landing.MapId);
+                run.Equal(place.EntrySpawn, landing.Position);
+                run.Equal(place.EntryFacing, landing.Facing);
+            }
+        });
+
+        run.Case("世界旅行目录：38 个主要地点通过校验，改坏能报错", () =>
         {
             var places = WorldTravelCatalog.Places;
-            run.Equal(20, places.Count, "主要地点固定 20 个");
-            run.Equal(20, places.Select(place => place.Id).Distinct().Count(), "地点标识唯一");
-            run.Equal(20, places.Select(place => place.EntryMapId).Distinct().Count(), "入口地图唯一");
+            run.Equal(38, places.Count, "主线传送地点");
+            run.Equal(places.Count, places.Select(place => place.Id).Distinct().Count(), "地点标识唯一");
+            run.Equal(places.Count, places.Select(place => place.EntryMapId).Distinct().Count(), "入口地图唯一");
 
             static bool MapExists(string id) => id != "ghost-map";
             static (int Width, int Height)? Extent(string id) => id == "ghost-map" ? null : (1000, 1000);
