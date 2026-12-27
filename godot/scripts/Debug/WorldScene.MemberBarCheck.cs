@@ -83,6 +83,12 @@ public partial class WorldScene
             // 施放成功和扣蓝都早于伤害结算。推进到痛苦之击出手，确认伙伴自己能打掉目标的血。
             var victim = active?.TargetId is { } targetId ? FindEnemy(targetId) : null;
             var before = victim?.Health ?? 0;
+            var impacts = 0;
+            void CountImpact(string name, string variant)
+            {
+                if (name == "agony-whip") impacts++;
+            }
+            EffectSpawnedHook += CountImpact;
             Conditions.SetTemporaryAttribute(member.Id, "hitBonus", 2000);
             // 只推进已起手的动作，避免主角自动普攻也算进伙伴的伤害。
             for (var i = 0; i < 24 && CombatRuntime.IsCastingSkill(member.Id); i++)
@@ -92,6 +98,7 @@ public partial class WorldScene
                     return true;
                 });
             Conditions.ClearTemporaryAttribute(member.Id, "hitBonus");
+            EffectSpawnedHook -= CountImpact;
             var damage = before - (victim?.Health ?? 0);
             heroCooldowns.Reset();
             ally.Ai.CombatController.Cancel();
@@ -111,11 +118,12 @@ public partial class WorldScene
             var restored = original.SequenceEqual(_actionControls.Slots.Select(item => item.Entry)) &&
                            _actionControls.DebugSlot(heroSlot) is { Disabled: false, FanActive: false } &&
                            _shortcutActions[heroSlot]?.Level == _skills.Draft(_loader.Skills, _classId).LevelOf(heroSkill.Id);
-            var ok = level == 1 && ready && cast is null && spent == cost && damage > 0 && isolated && cooling && reset && feedback &&
+            var ok = level == 1 && ready && cast is null && spent == cost && damage > 0 && impacts > 0 &&
+                     isolated && cooling && reset && feedback &&
                      disabled && denied == "no-mana" && unspent && recovered && restored;
             GD.Print($"[memberbarcheck] 等级={level} 可用={ready} 施放={cast ?? "成功"} 耗蓝={spent} 扣血={damage} " +
                      $"独立={isolated} 冷却={cooling} 缺蓝禁用={disabled} 拒绝={denied} 未扣费={unspent} " +
-                     $"命中反馈={feedback} 被动清冷却={reset} 恢复={recovered} 切回主角={restored} 通过={ok}");
+                     $"受击特效={impacts} 命中反馈={feedback} 被动清冷却={reset} 恢复={recovered} 切回主角={restored} 通过={ok}");
             QuitGame(ok ? 0 : 1);
         }
         catch (Exception error)

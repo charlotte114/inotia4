@@ -93,6 +93,11 @@ public partial class WorldScene
 
         public PreparedDamage? PrepareUnit(SkillUnitStart start) => scene.PrepareSkillUnit(start);
 
+        public void RunUnitSequence(Action work) => scene.RunInHitResolution(work);
+
+        public void UnitFeedback(SkillUnitHit hit, SkillUnitOutcome outcome, SkillEffectCue cue) =>
+            scene.ShowUnitFeedback(hit, outcome, cue);
+
         public void FollowPath(Func<Vec2?> nextWaypoint)
         {
             Followed += 1;
