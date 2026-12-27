@@ -233,7 +233,7 @@ internal static class PresentationTests
             run.Equal(600, StoryCamera.DurationMs(600), "600：步长 60，10 帧");
         });
 
-        run.Case("头顶双条：槽宽按公式取整，皮肤里的 overhead 段能解析", () =>
+        run.Case("头像栏保留血蓝双条并按公式取整，头顶只保留居中的操控标记", () =>
         {
             run.Equal(8f, GaugeRules.Width(5, 10, 16f), "半血填一半");
             run.Equal(16f, GaugeRules.Width(12, 10, 16f), "超过上限按满格算");
@@ -246,25 +246,16 @@ internal static class PresentationTests
 
             var skin = JsonSerializer.Deserialize<StatusHudSkin>(
                 File.ReadAllText(Path.Combine(root, "content", "status-hud.json")), SaveGameStore.JsonOptions)!;
-            run.Equal(18f, skin.Overhead.Frame.Width, "底框宽 18");
-            run.Equal(-9f, skin.Overhead.Frame.X, "底框以锚点为中（x = -9）");
-            var frame = skin.Overhead.Frame;
-            var health = skin.Overhead.Health;
-            var mana = skin.Overhead.Mana;
-            run.True(skin.Overhead.Leader.X < frame.X, "操控标记露在左边");
-            run.True(health.Y > frame.Y && health.Y + health.Height < mana.Y, "两条之间留出间隔");
-            run.True(mana.Y + mana.Height < frame.Y + frame.Height, "蓝条在边框内");
-            run.True(health.Height > 0 && mana.Height > 0, "血蓝条高度有效");
-            run.True(health.Color != mana.Color, "生命和魔法能按颜色区分");
-            foreach (var bar in new[] { health, mana })
-                run.True(bar.X > frame.X && bar.X + bar.Width < frame.X + frame.Width, "满格仍留出两侧描边");
-
-            foreach (var key in new[] { "overhead-frame", "overhead-leader", "overhead-health", "overhead-mana" })
-            {
-                var path = skin.Assets.GetValueOrDefault(key);
-                run.True(path is not null && File.Exists(Path.Combine(root, path)),
-                    $"{key} 的图要在 assets 里真的有");
-            }
+            var marker = skin.Overhead.Leader;
+            run.Equal(0f, marker.X + marker.Width / 2f, "操控标记水平居中");
+            run.True(marker.Y + marker.Height < 0f, "操控标记在头部锚点上方");
+            var path = skin.Assets.GetValueOrDefault("overhead-leader");
+            run.True(path is not null && File.Exists(Path.Combine(root, path)), "操控标记有对应素材");
+            foreach (var key in new[] { "overhead-frame", "overhead-health", "overhead-mana" })
+                run.True(!skin.Assets.ContainsKey(key), $"不再加载头顶条素材 {key}");
+            foreach (var panel in new StatusPanelSkin[] { skin.Player, skin.Member })
+                foreach (var key in new[] { "health", "mana" })
+                    run.True(panel.Gauges[key].FillWidth > 0, $"头像栏保留 {key}");
         });
 
         run.Case("普攻连打：站定才接下一击，摇杆一动或目标没了就停", () =>

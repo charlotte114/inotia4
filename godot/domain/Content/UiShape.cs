@@ -27,7 +27,7 @@ public static class UiShape
         "member-shadow", "member-frame", "member-portrait", "member-portrait-down", "player-portrait-down",
         "health-start", "health-fill", "health-end", "mana-start", "mana-fill", "mana-end",
         "experience-start", "experience-fill", "experience-end",
-        "target-start", "target-fill", "target-end", "overhead-frame", "overhead-leader",
+        "target-start", "target-fill", "target-end", "overhead-leader",
     ];
 
     /// <summary>触屏控件必须齐备的素材分段：摇杆底盘、按钮与方向键的常态／按下态。</summary>
@@ -348,9 +348,6 @@ public static class UiShape
         var gauges = Object(Fields(
             ("health", hudGauge), ("mana", hudGauge), ("experience", hudGauge)));
 
-        var overheadBar = Object(Fields(
-            ("x", Number), ("y", Number), ("width", Count), ("height", Count), ("color", RgbColor)));
-
         var playerPanel = Object(Fields(
             ("width", Count), ("height", Count), ("inset", hudInset),
             ("portrait", hudRect), ("level", hudRect), ("gauges", gauges)));
@@ -365,8 +362,7 @@ public static class UiShape
         var targetPanel = Object(Fields(
             ("width", Count), ("height", Count), ("name", hudRect), ("gauge", hudGauge)));
 
-        var overhead = Object(Fields(
-            ("frame", hudRect), ("leader", hudRect), ("health", overheadBar), ("mana", overheadBar)));
+        var overhead = Object(Fields(("leader", hudRect)));
 
         var levelColor = Object(Fields(("minDifference", Number), ("color", RgbColor)));
 

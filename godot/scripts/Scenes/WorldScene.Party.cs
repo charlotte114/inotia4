@@ -76,8 +76,7 @@ public partial class WorldScene
             var node = new PartyAllyNode { Name = $"ally-{memberId}", MemberId = memberId };
             node.Setup(appearance, _textures);
             var overhead = new OverheadStatus { Name = $"overhead-{memberId}" }
-                .Build(_loader.StatusHud, path => _heroLease.Texture(path))
-                .Data(() => OverheadVitals(memberId));
+                .Build(_loader.StatusHud, _heroLease);
             node.AddChild(overhead);
             _entities.AddChild(node);
 

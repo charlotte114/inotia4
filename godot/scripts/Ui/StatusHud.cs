@@ -495,6 +495,9 @@ public sealed partial class StatusHud : Control
 
     internal IReadOnlyList<TextureRect> PlayerIconsDebug => _playerIcons;
 
+    internal float PlayerHealthWidthDebug => _health?.Fill.Size.X ?? -1f;
+    internal float PlayerManaWidthDebug => _mana?.Fill.Size.X ?? -1f;
+
     internal TextureRect? MemberPortraitDebug(string id) =>
         _panels.FirstOrDefault(panel => panel.Id == id)?.Portrait;
 

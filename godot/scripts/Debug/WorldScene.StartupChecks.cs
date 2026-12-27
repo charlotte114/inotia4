@@ -51,7 +51,11 @@ public partial class WorldScene
         if (Array.IndexOf(arguments, "--allycheck") >= 0) BeginAllyCheck();
         if (Array.IndexOf(arguments, "--allyspacecheck") >= 0) BeginAllySpaceCheck();
         if (Array.IndexOf(arguments, "--settlecheck") >= 0) BeginSettleCheck();
-        if (Array.IndexOf(arguments, "--overheadcheck") >= 0) BeginOverheadCheck();
+        if (Array.IndexOf(arguments, "--overheadcheck") >= 0)
+        {
+            BeginOverheadCheck();
+            return true;
+        }
         if (Array.IndexOf(arguments, "--soundcheck") >= 0) BeginSoundCheck();
         if (Array.IndexOf(arguments, "--defercheck") >= 0) BeginDeferCheck();
         if (Array.IndexOf(arguments, "--portraitcheck") >= 0) BeginPortraitCheck();

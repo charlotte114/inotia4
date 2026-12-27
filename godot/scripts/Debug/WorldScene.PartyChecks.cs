@@ -99,73 +99,57 @@ public partial class WorldScene
     private async void BeginOverheadCheck()
     {
         var problems = new List<string>();
-        var skin = _loader.StatusHud.Overhead;
+        _autoSaver.Suspend();
+        var gauges = _loader.StatusHud.Player.Gauges;
 
-        async Task Settle(int frames = 3)
+        async Task Settle()
         {
-            for (var index = 0; index < frames; index++)
+            for (var index = 0; index < 3; index++)
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         }
 
-        if (_overhead is null || _hero is null)
+        if (_overhead is null || _statusHud is null || _hero is null)
         {
-            GD.Print("[overheadcheck] 主角头顶条或角色卡没建出来");
+            GD.Print("[overheadcheck] 缺少操控标记、头像栏或角色卡");
             QuitGame(1);
             return;
+        }
+
+        async Task CheckSolo(int health, int mana)
+        {
+            _hero.SetHealth(health);
+            _hero.SetMana(mana);
+            await Settle();
+            if (_overhead.Visible) problems.Add("单人时头顶应留空");
+            var hp = GaugeRules.Width(health, _hero.Player.MaxHealth, gauges["health"].FillWidth);
+            var mp = GaugeRules.Width(mana, _hero.Player.MaxMana, gauges["mana"].FillWidth);
+            if (!_statusHud.Visible || _statusHud.PlayerHealthWidthDebug != hp || _statusHud.PlayerManaWidthDebug != mp)
+                problems.Add($"头像栏填充宽度应为 {hp}/{mp}，实为 {_statusHud.PlayerHealthWidthDebug}/{_statusHud.PlayerManaWidthDebug}");
+        }
+
+        void CheckMarker(ActorNode actor, OverheadStatus marker)
+        {
+            var rect = _loader.StatusHud.Overhead.Leader;
+            if (!marker.IsVisibleInTree() || marker.Texture is null ||
+                actor.Definition.HeadAnchor is not { } anchor ||
+                !marker.Position.IsEqualApprox(new Vector2(anchor.X + rect.X + rect.Width / 2,
+                    anchor.Y + rect.Y + rect.Height / 2)))
+                problems.Add($"{actor.Name} 的操控标记未显示在头部锚点上方");
         }
 
         var initialMana = _hero.Player.Mana;
         var maxMana = _hero.Player.MaxMana;
         var heroMax = _hero.Player.MaxHealth;
-        _hero.SetMana(maxMana);
-        _hero.SetHealth(heroMax);
-        await Settle();
-        var anchor = _player.Definition.HeadAnchor;
-        GD.Print($"[overheadcheck] 主角条锚点 {anchor?.X ?? float.NaN:F0},{anchor?.Y ?? float.NaN:F0}，" +
-                 $"落点 ({_overhead.Position.X:F0},{_overhead.Position.Y:F0})，可见 {_overhead.Shown}，" +
-                 $"满血宽 {_overhead.HealthFillWidth:F0}/{skin.Health.Width:F0}");
-        if (anchor is null) problems.Add("主角没有 headAnchor");
-        else if (MathF.Abs(_overhead.Position.X - anchor.X) > 0.01f ||
-                 MathF.Abs(_overhead.Position.Y - anchor.Y) > 0.01f)
-            problems.Add($"条没落在锚点上（{_overhead.Position.X:F0},{_overhead.Position.Y:F0}）");
-        if (!_overhead.Shown) problems.Add("世界可操控时主角条没显示");
-        if (MathF.Abs(_overhead.HealthFillWidth - skin.Health.Width) > 0.01f)
-            problems.Add($"满血宽应为 {skin.Health.Width}，实为 {_overhead.HealthFillWidth}");
-
-        if (!_overhead.Marked) problems.Add("主角缺少操控标记");
-        if (_overhead.ManaFillWidth != skin.Mana.Width) problems.Add("满蓝宽度不对");
-        _hero.SetMana(maxMana / 2);
-        _hero.SetHealth(heroMax / 2);
-        await Settle();
-        if (_overhead.ManaFillWidth != GaugeRules.Width(maxMana / 2, maxMana, skin.Mana.Width))
-            problems.Add("耗蓝后蓝条宽度不对");
-        _hero.SetMana(0);
-        var halfExpected = MathF.Floor(skin.Health.Width / 2f);
-        GD.Print($"[overheadcheck] 半血宽 {_overhead.HealthFillWidth:F0}（应为 {halfExpected:F0}）");
-        if (MathF.Abs(_overhead.HealthFillWidth - halfExpected) > 0.01f)
-            problems.Add($"半血宽应为 {halfExpected:F0}，实为 {_overhead.HealthFillWidth:F0}");
-
-        _hero.SetHealth(0);
-        await Settle();
-        GD.Print($"[overheadcheck] 零血宽 {_overhead.HealthFillWidth:F0}");
-        if (_overhead.ManaFillWidth > 0f) problems.Add("空蓝时蓝条没有清空");
-        _hero.SetMana(initialMana);
-        if (_overhead.HealthFillWidth > 0.01f) problems.Add("零血时血条该是空的");
-        _hero.SetHealth(heroMax);
-        await Settle();
-
-        ToggleBag();
-        await Settle();
-        if (_overhead.Shown) problems.Add("菜单打开时主角条没收起");
-        ToggleBag();
-        await Settle();
-        if (!_overhead.Shown) problems.Add("关掉菜单后主角条没回来");
+        await CheckSolo(heroMax, maxMana);
+        await CheckSolo(heroMax / 2, maxMana / 2);
+        await CheckSolo(0, 0);
+        await CheckSolo(heroMax, initialMana);
 
         var definitionId = _loader.Companions.Definitions
             .FirstOrDefault(pair => pair.Value.SourceOrDefault == "story").Key;
         if (definitionId is null)
         {
-            problems.Add("内容里没有剧情伙伴，队友条没法验");
+            problems.Add("内容里没有剧情伙伴，无法检查切换操控");
         }
         else
         {
@@ -187,32 +171,21 @@ public partial class WorldScene
             }
             else
             {
-                var member = _party?.Get(ally.MemberId);
-                var expected = member is null
-                    ? 0f
-                    : GaugeRules.Width(member.Player.Health, member.Player.MaxHealth, skin.Health.Width);
-                GD.Print($"[overheadcheck] 队友条 {ally.MemberId} 锚点 " +
-                         $"{ally.Node.Definition.HeadAnchor?.X ?? float.NaN:F0}," +
-                         $"{ally.Node.Definition.HeadAnchor?.Y ?? float.NaN:F0}，" +
-                         $"落点 ({ally.Overhead.Position.X:F0},{ally.Overhead.Position.Y:F0})，" +
-                         $"可见 {ally.Overhead.Shown}，宽 {ally.Overhead.HealthFillWidth:F0}（应为 {expected:F0}）");
-                if (ally.Node.Definition.HeadAnchor is null) problems.Add("队友没有 headAnchor");
-                else if (MathF.Abs(ally.Overhead.Position.X - ally.Node.Definition.HeadAnchor.X) > 0.01f ||
-                         MathF.Abs(ally.Overhead.Position.Y - ally.Node.Definition.HeadAnchor.Y) > 0.01f)
-                    problems.Add("队友条没落在锚点上");
-                if (MathF.Abs(ally.Overhead.HealthFillWidth - expected) > 0.01f)
-                    problems.Add($"队友血条宽应为 {expected:F0}，实为 {ally.Overhead.HealthFillWidth:F0}");
-                if (!ally.Overhead.Shown) problems.Add("非演出状态下队友条没显示");
-                if (ally.Overhead.Marked || !SwitchControl(ally.MemberId)) problems.Add("切换伙伴前的操控标记异常");
+                CheckMarker(_player, _overhead);
+                if (ally.Overhead.Visible || !SwitchControl(ally.MemberId)) problems.Add("切换伙伴前的操控标记异常");
                 await Settle();
-                if (_overhead.Marked || !ally.Overhead.Marked) problems.Add("操控标记没跟随到伙伴身上");
+                CheckMarker(ally.Node, ally.Overhead);
+                if (_overhead.Visible) problems.Add("切换到伙伴后主角仍有标记");
                 ToggleBag();
                 await Settle();
-                if (_overhead.Shown || ally.Overhead.Shown) problems.Add("打开背包时队伍头顶条仍显示");
+                if (_overhead.Visible || ally.Overhead.Visible) problems.Add("打开背包时操控标记仍显示");
                 ToggleBag();
-                SwitchControl(PlayerCombatId);
                 await Settle();
-                if (!_overhead.Marked || ally.Overhead.Marked) problems.Add("操控标记没切回主角");
+                CheckMarker(ally.Node, ally.Overhead);
+                if (!SwitchControl(PlayerCombatId)) problems.Add("无法切回主角");
+                await Settle();
+                CheckMarker(_player, _overhead);
+                if (ally.Overhead.Visible) problems.Add("切回主角后伙伴仍有标记");
             }
         }
 
@@ -223,7 +196,7 @@ public partial class WorldScene
             return;
         }
 
-        GD.Print("[overheadcheck] 通过：血蓝双条跟随锚点、消耗和菜单显隐，操控标记跟随队员切换");
+        GD.Print("[overheadcheck] 通过：单人头顶留空，头像栏显示生命和魔法，组队标记跟随切换并在菜单中隐藏");
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--shot") >= 0) return;
         QuitGame(0);
     }

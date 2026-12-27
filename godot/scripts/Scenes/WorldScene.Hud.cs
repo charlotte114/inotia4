@@ -15,26 +15,16 @@ namespace Inotia4.Scenes;
 
 public partial class WorldScene
 {
-    private (int Health, int MaxHealth, int Mana, int MaxMana)? OverheadVitals(string id)
-    {
-        var vitals = id == PlayerCombatId ? _hero?.Player : _party?.Get(id)?.Player;
-        return vitals is { } value ? (value.Health, value.MaxHealth, value.Mana, value.MaxMana) : null;
-    }
-
     private void RefreshOverheadStatus()
     {
-        var showBars = CanControl() || _layoutEditor is { IsOpen: true };
+        var showMarker = _allies.Count > 0 && (CanControl() || _layoutEditor is { IsOpen: true });
         if (_overhead is not null && GodotObject.IsInstanceValid(_overhead))
-        {
-            _overhead.Refresh();
-            _overhead.Sync(showBars, _player.Definition.HeadAnchor, ControlledId == PlayerCombatId);
-        }
+            _overhead.Sync(showMarker && ControlledId == PlayerCombatId, _player.Definition.HeadAnchor);
 
         foreach (var ally in _allies)
         {
             if (!GodotObject.IsInstanceValid(ally.Overhead)) continue;
-            ally.Overhead.Refresh();
-            ally.Overhead.Sync(showBars, ally.Node.Definition.HeadAnchor, ControlledId == ally.MemberId);
+            ally.Overhead.Sync(showMarker && ControlledId == ally.MemberId, ally.Node.Definition.HeadAnchor);
         }
     }
 
@@ -43,7 +33,7 @@ public partial class WorldScene
     ///
     /// 名字取「摆放名优先、否则人物名」：内容里 2619 个摆放没有一个写 `name` 覆盖，
     /// 所以实际永远是人物定义里的中文名；Godot 的 <c>MapEntity</c> 因此也没建模这个字段。
-    /// 显隐跟主角头顶条同一个口径：能操作、或正在编辑操控布局。
+    /// 能操作或正在编辑操控布局时显示。
     /// </summary>
     private void SyncNameBanner()
     {

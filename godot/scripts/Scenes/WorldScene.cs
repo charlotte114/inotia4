@@ -597,8 +597,7 @@ public partial class WorldScene : Node2D
         _player = new ActorNode { Name = "Player" };
         _player.Setup(hero, _heroLease);
         _overhead = new OverheadStatus { Name = "Overhead" }
-            .Build(_loader.StatusHud, path => _heroLease.Texture(path))
-            .Data(() => OverheadVitals(PlayerCombatId));
+            .Build(_loader.StatusHud, _heroLease);
         _player.AddChild(_overhead);
 
         _heroBase = hero;
