@@ -391,6 +391,14 @@ internal static class InventoryUiTests
             run.Equal(138f, plain.Title.X, "288 宽标题框居中（395−288 除二截断）");
             run.Equal(36f, plain.Shelf.X - plain.LeftFrame.X, "一般商店货架 +36");
             run.Equal(80f, plain.Shelf.Y, "一般商店货架纵向 +80");
+
+            foreach (var shop in new[] { classified, plain })
+            {
+                var bulk = shop.Bulk;
+                run.Equal(shop.Bag.X + shop.Bag.Width / 2f, bulk.X + bulk.Width / 2f, "出售按钮与背包网格居中");
+                run.True(bulk.Height >= 48f && bulk.Y >= shop.Title.Y, "出售按钮有完整点按区域，顶边不高于店名");
+                run.True(bulk.Y + bulk.Height < shop.Bag.Y, "出售按钮让开首排物品");
+            }
         });
 
         run.Case("商店：弹层框高随行数长，按钮始终 125×55", () =>

@@ -59,6 +59,9 @@ public static class ShopLayouts
         var title = new ShopTitle(titleX, leftFrame.Y - 35f, 288f, 82f);
 
         var money = ItemLayout.Money;
+        var bag = new ShopBagGrid(bagFrame.X + 34f, bagFrame.Y + 27f, 323f, 323f,
+            ItemLayout.SlotStride, 4);
+        const float bulkWidth = 196f;
 
         return new ShopLayout(
             LeftFrame: leftFrame,
@@ -73,10 +76,8 @@ public static class ShopLayouts
                 : new ShopShelf(leftFrame.X + 36f, leftFrame.Y + 80f),
             SideButtons: new SideButtonColumn(bagFrame.X + 389f, bagFrame.Y + 12f, 57f, 57f,
                 ItemLayout.SideButtonOffsets),
-            // 一键出售按钮：背包网格从 y=27 起，金额底板顶边在 368。
-            // 网格上方那条 27 像素是空着的，按钮落在 y=2、高 22，与网格不重叠，
-            // 也不会被后画的金额底板压住。
-            Bulk: new UiRect(bagFrame.X + 34f + (323f - 160f) / 2f, bagFrame.Y + 2f, 160f, 22f),
+            // 与左栏标题同样跨在顶边，给背包第一排留出点按间隙。
+            Bulk: new UiRect(bag.X + (bag.Width - bulkWidth) / 2f, bag.Y - 60f, bulkWidth, 55f),
             Category: new ShopCategoryArea(
                 Scroll: new UiRect(leftFrame.X + 10f, leftFrame.Y + 10f, 88f, 412f),
                 Button: new ShopCategoryButton(88f, 69f, 69f),
@@ -84,8 +85,7 @@ public static class ShopLayouts
                 // `GRPX_DrawStringWithFont(名字, 框左+278, 框顶+43, 居中, 居中)`：43 是 30 像素字号的
                 // 上沿，落到 34 高的底板里就是纵向居中，所以这里直接给底板中线。
                 Name: new UiPoint(leftFrame.X + 278f, leftFrame.Y + 58f)),
-            Bag: new ShopBagGrid(bagFrame.X + 34f, bagFrame.Y + 27f, 323f, 323f,
-                ItemLayout.SlotStride, 4),
+            Bag: bag,
             Slot: new ShopSlot(ItemLayout.SlotSize, ItemLayout.SlotStride,
                 ItemLayout.SlotIcon, ItemLayout.SlotSelection),
             Badge: new CellBadge(67f, 47f, "#ffffff"),
@@ -181,8 +181,8 @@ public static class TradeLayouts
         Plate: new UiRect(PopupFrame.Inset, PopupFrame.Inset,
             600f - PopupFrame.Inset * 2, 450f - PopupFrame.Inset * 2),
         RatingRow: 84f,
-        RatingHeight: 44f,
-        Button: new TradeButtonRow(125f, 55f, 375f, 120f, 355f));
+        RatingHeight: 52f,
+        Button: new TradeButtonRow(164f, 55f, 368f, 116f, 320f));
 
     public static TradeMessageLayout Message(int lines, bool hasMoney)
     {

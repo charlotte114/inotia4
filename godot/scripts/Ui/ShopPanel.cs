@@ -184,8 +184,8 @@ public partial class ShopPanel : Control
     /// </summary>
     public bool DebugBulk()
     {
-        if (_context is null) return false;
-        OpenBulk();
+        if (_context is null || _overlay.FindChild("BulkSell", true, false) is not Button button) return false;
+        button.EmitSignal(BaseButton.SignalName.Pressed);
         return true;
     }
 
@@ -231,17 +231,13 @@ public partial class ShopPanel : Control
         DrawBag(context, layout, trade);
         DrawMoney(context, layout);
         DrawSideButtons(context, layout);
+        // 详情页会重画右框顶边，跨顶边的按钮放在它上面，仍在交易弹窗下方。
+        if (_bulk == BulkStep.Off && trade.Step == TradeStep.Description)
+            DrawDescription(context, layout, trade);
         DrawBulkButton(context, layout);
 
-        if (_bulk != BulkStep.Off)
-        {
-            DrawBulk(context);
-            return;
-        }
-
-        if (!trade.Active) return;
-        if (trade.Step == TradeStep.Description) DrawDescription(context, layout, trade);
-        else DrawModal(context, trade);
+        if (_bulk != BulkStep.Off) DrawBulk(context);
+        else if (trade.Active && trade.Step != TradeStep.Description) DrawModal(context, trade);
     }
 
     private void DrawFrames(ShopPanelContext context, ShopLayout layout, bool classified)
@@ -433,10 +429,9 @@ public partial class ShopPanel : Control
     private void DrawBulkButton(ShopPanelContext context, ShopLayout layout)
     {
         var bulk = layout.Bulk;
-        // 按钮皮是九宫格贴图，最低高度有 40 多像素，这条缝只有 22 高；
-        // 所以照背包页「整理」那样只用文字，不画按钮皮。
-        var button = PanelGfx.Hit(bulk.X, bulk.Y, bulk.Width, bulk.Height, OpenBulk, _content);
-        PanelGfx.CenteredAt("一键出售", bulk.Width / 2f, bulk.Height / 2f, bulk.Width, 19, Gold, button);
+        var button = PanelGfx.Hit(bulk.X, bulk.Y, bulk.Width, bulk.Height, OpenBulk, _overlay);
+        button.Name = "BulkSell";
+        PanelGfx.MenuAction(context.Texture, button, "一键出售");
         button.TooltipText = "按品质一次性卖掉背包里的物品";
     }
 
@@ -468,11 +463,11 @@ public partial class ShopPanel : Control
         PanelGfx.PopupPanel(context.Texture, context.Frame, box.Width, box.Height, modal);
 
         var inner = box.Plate;
-        PanelGfx.Text("一键出售", inner.X, inner.Y + 5f, 26, Gold, modal);
+        PanelGfx.CenteredAt("一键出售", box.Width / 2f, inner.Y + 16f, inner.Width, 26, Gold, modal);
 
         // 四档品质按钮：颜色与说明面板标题的稀有度配色一致。
         // 坐标都用弹层自己的坐标，所以这里从 inner.X 起算，不再加画布偏移。
-        string[] colors = ["#ffffff", "#00b4ff", "#ffe600", "#9c00ff"];
+        string[] colors = ["#ffffff", "#75d9ff", "#ffe600", "#d799ff"];
         string[] names = ["普通", "优良", "高级", "珍稀"];
         var row = box.RatingRow;
         var step = inner.Width / 4f;
@@ -489,9 +484,8 @@ public partial class ShopPanel : Control
                 Render();
             }, modal);
             choice.Name = $"BulkRating{optionRating}";
-            PanelGfx.ButtonSkin(context.Texture, step, box.RatingHeight, choice);
-            // 文字挂到按钮上，坐标相对按钮自己（按钮已经在 modal 的 x/row 上）。
-            PanelGfx.CenteredAt(names[rating], step / 2f, box.RatingHeight / 2f, step - 8f, 21,
+            PanelGfx.MenuButton(context.Texture, choice, optionRating == _bulkRating);
+            PanelGfx.MenuCaption(names[rating], step / 2f, box.RatingHeight / 2f, step - 8f, 21,
                 new Color(colors[rating]), choice);
         }
 
