@@ -445,6 +445,52 @@ public partial class ShopPanel : Control
 
     private static readonly Color[] RatingColors = [White, new("#75d9ff"), new("#ffe600"), new("#d799ff")];
 
+    // 筛选和确认共用同一块皮面。纹理固定在弹窗坐标上，缩放时跟着原有的金框走。
+    private const string BulkBackdropShader = """
+        shader_type canvas_item;
+        uniform vec2 panel_size;
+        uniform float footer_y;
+
+        void fragment() {
+            vec2 p = UV * panel_size;
+            vec2 edge = min(p, panel_size - p);
+            float inset = min(min(edge.x, edge.y), (edge.x + edge.y - 12.0) * 0.7071);
+            float grain = fract(52.982 * fract(dot(floor(p), vec2(0.06711, 0.00584)))) - 0.5;
+            float light = (1.0 - smoothstep(0.0, 0.36, UV.y)) * (1.0 - abs(UV.x - 0.5));
+            float foot = smoothstep(footer_y - 2.0, footer_y + 3.0, p.y);
+            vec3 leather = vec3(0.113, 0.102, 0.091) + grain * 0.030;
+            leather += vec3(0.23, 0.16, 0.085) * (light + 0.36 * foot);
+            leather *= 0.34 + 0.66 * smoothstep(1.0, 35.0, inset);
+
+            // 内圈在四角收成斜切边，底栏中线刻一枚小菱形。
+            vec3 brass = vec3(0.82, 0.65, 0.40);
+            float rim = 1.0 - smoothstep(0.4, 1.2, abs(inset - 11.0));
+            float corner = 1.0 - smoothstep(30.0, 100.0, max(edge.x, edge.y));
+            leather = mix(leather, brass, rim * (0.23 + 0.45 * corner));
+            vec2 delta = abs(p - vec2(panel_size.x * 0.5, footer_y));
+            float line = (1.0 - smoothstep(0.2, 1.3, delta.y)) * smoothstep(8.0, 12.0, delta.x);
+            float diamond = 1.0 - smoothstep(0.4, 1.4, abs(delta.x + delta.y - 5.0));
+            float rule = line * smoothstep(18.0, 90.0, edge.x) * 0.5 + diamond * 0.86;
+            COLOR = vec4(mix(leather, brass, rule), smoothstep(2.0, 5.0, inset));
+        }
+        """;
+
+    private ShaderMaterial? _bulkBackdrop;
+
+    private void DrawBulkBackdrop(Control modal, TradeBulkLayout box)
+    {
+        if (_bulkBackdrop is null)
+        {
+            _bulkBackdrop = new ShaderMaterial { Shader = new Shader { Code = BulkBackdropShader } };
+            _bulkBackdrop.SetShaderParameter("panel_size", modal.Size);
+            _bulkBackdrop.SetShaderParameter("footer_y", (box.List.Y + box.List.Height + box.Button.Y) / 2);
+        }
+        modal.AddChild(new ColorRect
+        {
+            Name = "BulkBackdrop", Material = _bulkBackdrop, Size = modal.Size, MouseFilter = MouseFilterEnum.Ignore,
+        });
+    }
+
     private static Label BulkText(Control parent, string text, float x, float centerY, float width,
         int size, Color color, HorizontalAlignment align = HorizontalAlignment.Left)
     {
@@ -481,6 +527,7 @@ public partial class ShopPanel : Control
         Resized += FitShade;
         shade.TreeExiting += () => Resized -= FitShade;
         PanelGfx.PopupPanel(context.Texture, context.Frame, box.Width, box.Height, modal);
+        DrawBulkBackdrop(modal, box);
 
         var quote = QuoteBulk(context);
         var confirming = _bulk == BulkStep.Confirm;
