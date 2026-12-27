@@ -735,7 +735,9 @@ public partial class WorldScene : Node2D
     private async Task LoadStageAsync(string label)
     {
         if (_loadStages.Count == 0) _loadFirstFrame = Engine.GetFramesDrawn();
-        _loading?.Show(TitleArrival?.Caption ?? label, _loadStages.Count + 1);
+        if (TitleArrival is not null && _loading is not null)
+            await _loading.AdvanceSaveAsync(_loadStages.Count + 1);
+        else _loading?.Show(label);
         _loadStages.Add(new LoadStage(label, _loading?.Label ?? string.Empty,
             _loading?.Visible == true, Time.GetTicksMsec()));
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -767,7 +769,7 @@ public partial class WorldScene : Node2D
         {
             var stage = _loadStages[index];
             if (!stage.Visible) problems.Add($"「{stage.Label}」这一段加载页没显示");
-            if (stage.Shown != (TitleArrival?.Caption ?? stage.Label))
+            if (stage.Shown != (TitleArrival is null ? stage.Label : string.Empty))
                 problems.Add($"「{stage.Label}」写进加载页的是「{stage.Shown}」");
         }
 

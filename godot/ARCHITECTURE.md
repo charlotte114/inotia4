@@ -227,7 +227,7 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj
 | `--cooldowncheck` | 快捷位冷却：技能挂一条冷却后扇形出现（起点满）→ 半程推进 → 走完收起；冷却中图标不压暗，不可用才压到 0.4；物品格同套扇形。另检查翻页、清空、恢复以及装备上的技能耗蓝减免 |
 | `--cooldownshot` | 把第一格技能的冷却摆到半程，配 `--shot`（可加 `--shotrect`）截图形状核对；自检只量状态，量不到几何 |
 | `--loadcheck` | 开局加载页：每段都可见、文字写对、结束后收起，并核对加载期间真的出了帧（窗口模式；无头恒为 0 时该条跳过）。同时打印各段耗时 |
-| `--titleplay auto --slotintro --loadcheck` | 用已有的自动档检查标题页进入王城选档页、读档时保留职业等级、金线随六段加载推进。换成槽号 0～9 可检查手动档。`--titleplay slots` 可单独预览选档页 |
+| `--titleplay auto --slotintro --loadcheck` | 用已有的自动档检查从选档页进入无字读档页，进度条随六段加载推进，完成后从条内烧开画面。换成槽号 0～9 可检查手动档。`--titleplay slots` 可单独预览选档页 |
 | `--transitioncheck` | 连续换图三次，核对罗盘、银翼、罗盘依次出现，完全遮盖后才换图，地名正确，收尾后恢复操作且顶部名条不重复报地名 |
 | `--transitionshot [地名]` | 配 `--shot` 预览罗盘，增加 `--wings` 预览银翼法阵。预览不改变轮播顺序 |
 | `--interpcheck` | 渲染插帧：工程开了 `physics/common/physics_interpolation`、镜头没被单独关掉，瞬移落点误差与走 10 步后节点/会话位置一致。画面平滑本身读不到（2D 没有查插帧后坐标的接口），只守配置与逻辑位置 |
