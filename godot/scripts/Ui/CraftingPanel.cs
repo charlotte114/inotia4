@@ -934,22 +934,54 @@ public partial class CraftingPanel : Control
                 var preview = CraftingLayouts.Materials with { X = CraftingLayouts.Materials.X - area.X, Y = layout.RowHeight + 3f };
                 DrawMaterials(context, materials.Select(m => (m.Item, m.Quantity)).ToArray(), button, preview);
             }
-            var face = PanelGfx.Patch(context.Texture, CraftingMenuRow.Image, width, layout.RowHeight,
-                button, CraftingMenuRow.Cap);
-            if (face is not null)
-            {
-                button.ButtonDown += () => face.Modulate = new Color(1.5f, 1.4f, 1.2f);
-                button.ButtonUp += () => face.Modulate = White;
-                button.MouseExited += () => face.Modulate = White;
-            }
+            DrawRecipePlate(button, width, layout.RowHeight);
             var center = layout.RowHeight / 2f;
-            PanelGfx.Image(context.Texture, row.Icon, 29f, center - 22f, 44f, 44f, button);
-            Shadowed(PanelGfx.Text(row.Name, 85f, center - 14f, layout.TextSize, Gold, button));
+            PanelGfx.Image(context.Texture, row.Icon, 16f, center - 22f, 44f, 44f, button);
+            Shadowed(PanelGfx.Text(row.Name, 88f, center - 14f, layout.TextSize, Gold, button));
             var status = row.Ready ? "可合成" : IsChaosPage ? "条件不足" : "缺材料";
-            Shadowed(PanelGfx.Right(status, width - 40f, center - 12f, 17, row.Ready ? ReadyColor : AreaColor, button, 90f));
+            Shadowed(PanelGfx.Right(status, width - 24f, center - 12f, 17, row.Ready ? ReadyColor : AreaColor, button, 90f));
         }
         scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, _recipeOffset);
         scroll.GetVScrollBar().ValueChanged += value => _recipeOffset = (int)value;
+    }
+
+    // 只给配方标题铺底，混沌材料仍共用整行的点击范围。
+    private static void DrawRecipePlate(Button button, float width, float height)
+    {
+        var plate = new Control
+        {
+            Name = "RecipePlate",
+            MouseFilter = MouseFilterEnum.Ignore,
+            Position = new Vector2(5f, 4f),
+            Size = new Vector2(width - 10f, height - 8f),
+        };
+        button.AddChild(plate);
+        var w = plate.Size.X;
+        var h = plate.Size.Y;
+        var mid = h / 2f;
+        plate.Draw += () =>
+        {
+            // 切角铜边，上沿受光，图标与配方名之间嵌一枚菱钉。
+            void Layer(float inset, float cut, Color top, Color bottom)
+            {
+                var right = w - inset;
+                var lower = h - inset;
+                plate.DrawPolygon(
+                    [new(cut, inset), new(w - cut, inset), new(right, cut), new(right, h - cut),
+                     new(w - cut, lower), new(cut, lower), new(inset, h - cut), new(inset, cut)],
+                    [top, top, top, bottom, bottom, bottom, bottom, top]);
+            }
+            Layer(0f, 8f, new Color("#917044"), new Color("#513a23"));
+            Layer(1f, 9f, new Color("#3b2c1e"), new Color("#1c1511"));
+            plate.DrawLine(new(65, 6), new(65, h - 6), Divider);
+            plate.DrawColoredPolygon([new(65, mid - 5), new(68, mid), new(65, mid + 5), new(62, mid)],
+                new Color("#d1aa6a"));
+        };
+        var hover = new Color(1.24f, 1.19f, 1.12f);
+        button.MouseEntered += () => plate.Modulate = hover;
+        button.MouseExited += () => plate.Modulate = White;
+        button.ButtonDown += () => plate.Modulate = new Color(1.6f, 1.45f, 1.25f);
+        button.ButtonUp += () => plate.Modulate = button.IsHovered() ? hover : White;
     }
 
     private static void DrawMaterials(CraftingPanelContext context, (string Item, int Quantity)[] materials,

@@ -447,8 +447,6 @@ internal static class PanelGfx
 
     /// <summary>
     /// 按给定「两端不拉伸的像素宽度」铺一张九宫格底，返回铺好的补丁节点（贴图缺失时是 null）。
-    /// 融合器菜单行自带一枚胶囊（<see cref="CraftingMenuRow"/>），两端要比通用按钮皮窄得多，
-    /// 所以把 cap 放出来单独给。
     /// </summary>
     public static NinePatchRect? Patch(Func<string, Texture2D?> texture, string path, float width,
         float height, Control parent, float cap, Material? material = null)

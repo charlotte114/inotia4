@@ -6,20 +6,6 @@ public readonly record struct CraftingMaterialRow(
 public readonly record struct CraftingCostRow(
     float X, float Y, float Stride, float CoinWidth, float CoinHeight, UiPoint Digit, int TextSize);
 
-/// <summary>
-/// 菜单行的整行底：不是通用按钮皮，而是图集 19（<c>UI_007.png</c>）里那枚深色胶囊。
-/// <c>UIMix_ButtonMenuListDraw</c>（0x84FDC）先 <c>IMGSYS_GetGroup(0x13)</c> 取图集、
-/// 再 <c>IMGSYS_GetLoc(0x13, 3)</c> 取第 3 号块、<c>GRPX_DrawPart</c> 铺满整行，最后在
-/// 行中央写字。图集 19 的块表基址是 0x178B30，块 3 = (86,188,288,82)（SO_REVERSE §17.12），
-/// 裁出来的就是 <see cref="Image"/>。
-/// </summary>
-public static class CraftingMenuRow
-{
-    public const string Image = "assets/ui/crafting/menu-row.png";
-
-    public const float Cap = 34f;
-}
-
 public readonly record struct CraftingRecipeList(UiRect Area, float RowHeight, int TextSize);
 
 public readonly record struct CraftingTarget(
