@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="52">
+  <defs>
+    <linearGradient id="sapphire" x2="0" y2="1">
+      <stop stop-color="#132e65"/>
+      <stop offset=".14" stop-color="#508ee4"/>
+      <stop offset=".22" stop-color="#98d7ff"/>
+      <stop offset=".32" stop-color="#4a99eb"/>
+      <stop offset=".54" stop-color="#2868c4"/>
+      <stop offset=".8" stop-color="#193b86"/>
+      <stop offset="1" stop-color="#2d83d7"/>
+    </linearGradient>
+  </defs>
+  <rect width="16" height="52" fill="url(#sapphire)"/>
+</svg>

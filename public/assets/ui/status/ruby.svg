@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="52">
+  <defs>
+    <linearGradient id="ruby" x2="0" y2="1">
+      <stop stop-color="#76161b"/>
+      <stop offset=".14" stop-color="#ef5344"/>
+      <stop offset=".22" stop-color="#ff9781"/>
+      <stop offset=".32" stop-color="#fa5443"/>
+      <stop offset=".54" stop-color="#cc2724"/>
+      <stop offset=".8" stop-color="#8d0f1d"/>
+      <stop offset="1" stop-color="#e33927"/>
+    </linearGradient>
+  </defs>
+  <rect width="16" height="52" fill="url(#ruby)"/>
+</svg>

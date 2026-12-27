@@ -112,24 +112,35 @@ internal static class PanelGfx
     public static void ResourceBar(Func<string, Texture2D?> texture, Func<string, string?> asset, Control parent,
         string key, float x, float y, float width, float height, float ratio)
     {
-        Image(texture, asset("character-gauge"), x - 10, y - 12, width + 20, height + 24, parent);
+        FramedGauge(texture, asset($"character-{key}-fill"), asset("character-gauge"),
+            x, y, width, height, parent).Value = ratio;
+    }
+
+    public static ProgressBar FramedGauge(Func<string, Texture2D?> texture, string? fillPath, string? rimPath,
+        float x, float y, float width, float height, Control parent)
+    {
         var bar = new ProgressBar
         {
             Position = new Vector2(x, y),
             ShowPercentage = false,
+            TextureFilter = CanvasItem.TextureFilterEnum.Linear,
             MouseFilter = Control.MouseFilterEnum.Ignore,
             Step = 0,
             MaxValue = 1,
-            Value = ratio,
         };
-        using var track = EmptyStyle();
+        using var track = new StyleBoxFlat { BgColor = new Color("#1b110e") };
         using var fill = new StyleBoxTexture();
-        if (asset($"character-{key}-fill") is { } path) fill.Texture = texture(path);
+        if (fillPath is not null) fill.Texture = texture(fillPath);
         bar.AddThemeStyleboxOverride("background", track);
         bar.AddThemeStyleboxOverride("fill", fill);
         parent.AddChild(bar);
         // 入树前的默认百分比文字会撑高最小尺寸，应用主题后再设槽高。
         bar.Size = new Vector2(width, height);
+
+        // 金边固定在整条槽上，四分位刻度不会随当前血量移动。
+        var rim = Image(texture, rimPath, x - 8, y - 4, width + 16, height + 8, parent);
+        if (rim is not null) rim.TextureFilter = CanvasItem.TextureFilterEnum.Linear;
+        return bar;
     }
 
     public static void Fill(float x, float y, float width, float height, Color color, Control parent,

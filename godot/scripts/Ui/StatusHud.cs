@@ -189,7 +189,7 @@ public sealed partial class StatusHud : Control
 
     private Control _targetRoot = null!;
     private Label _targetName = null!;
-    private Gauge _targetGauge = null!;
+    private ProgressBar _targetGauge = null!;
     private TargetStatus? _lastTarget;
     private int _lastPlayerLevel;
 
@@ -215,19 +215,17 @@ public sealed partial class StatusHud : Control
         _targetRoot.AddChild(_targetName);
 
         var gauge = layout.Gauge;
-        PanelGfx.Fill(gauge.X - 1, gauge.Y - 1, gauge.FillOffset + gauge.FillWidth + gauge.EndWidth + 2,
-            gauge.Height + 2, new Color("#120d16da"), _targetRoot);
-        _targetGauge = new Gauge(layout.Gauge, part => _skin.Assets.GetValueOrDefault($"target-{part}"), _texture);
-        _targetRoot.AddChild(_targetGauge.Fill);
-        _targetRoot.AddChild(_targetGauge.Start);
-        _targetRoot.AddChild(_targetGauge.End);
+        _targetGauge = PanelGfx.FramedGauge(_texture, _skin.Assets.GetValueOrDefault("target-fill"),
+            _skin.Assets.GetValueOrDefault("target-rim"), gauge.X + gauge.FillOffset, gauge.Y,
+            gauge.FillWidth, gauge.Height, _targetRoot);
+        _targetGauge.MaxValue = gauge.FillWidth;
     }
 
     public bool TargetVisible => _targetRoot.Visible;
 
     public string TargetText => _targetName.Text;
 
-    public float TargetFillWidth => _targetGauge.Width;
+    public float TargetFillWidth => (float)_targetGauge.Value;
 
     public void SetTarget(TargetStatus? target)
     {
@@ -245,7 +243,7 @@ public sealed partial class StatusHud : Control
         _targetName.Text = $"{target.Name} (Lv.{target.Level})";
         var color = StatusTargetRules.NameColor(_skin, playerLevel, target);
         _targetName.AddThemeColorOverride("font_color", color is null ? Colors.White : new Color(color));
-        _targetGauge.Update(target.Health, target.MaxHealth);
+        _targetGauge.Value = GaugeRules.Width(target.Health, target.MaxHealth, _skin.Target.Gauge.FillWidth);
     }
 
     private Control _playerRoot = null!;
@@ -565,8 +563,6 @@ public sealed partial class StatusHud : Control
             layout.X + layout.FillOffset + layout.FillWidth, layout.EndWidth);
 
         private float _width = -1f;
-
-        public float Width => _width;
 
         private static TextureRect Part(StatusGaugeSkin layout, Func<string, string?> assetPath,
             Func<string, Texture2D?> texture, string part, float x, float width)
