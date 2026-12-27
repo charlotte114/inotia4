@@ -196,8 +196,12 @@ public partial class WorldScene
             SkillConfiguration? configuration = reaction.OwnerId == PlayerCombatId ? _skills : member?.Skills;
             var classId = reaction.OwnerId == PlayerCombatId ? _classId : member?.ClassId;
             if (configuration is null || classId is null) return;
-            reactions = SkillReactions.LearnedReactions(_loader.Skills, classId,
-                configuration.Draft(_loader.Skills, classId), companion: reaction.OwnerId != PlayerCombatId);
+            var loadout = configuration.Draft(_loader.Skills, classId);
+            var companion = reaction.OwnerId != PlayerCombatId;
+            if (reaction is SummonPhysicalSuccessEvent { SummonId: { } summonId } hit)
+                ThreatSystem.SummonPhysicalHit(summonId, hit.OpponentId,
+                    SkillReactions.SummonTauntChance(_loader.Skills, loadout, companion), _random.NextDouble);
+            reactions = SkillReactions.LearnedReactions(_loader.Skills, classId, loadout, companion);
         }
 
         var commands = SkillReactions.Resolve(reactions, reaction,

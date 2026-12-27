@@ -109,6 +109,7 @@ public static class CombatReactionPipeline
             if (damageKind == "physical")
                 port.React(new SummonPhysicalSuccessEvent
                 {
+                    SummonId = contact.CasterId,
                     OwnerId = owner, OpponentId = contact.TargetId, DamageKind = damageKind, Outcome = outcome,
                 });
         }

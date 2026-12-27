@@ -40,7 +40,9 @@ sealed class TestThreatPort : ICombatThreatPort
 
     public IReadOnlyList<CombatThreatActor> Actors() => [.. _actors.Values];
 
-    public string? CurrentTarget(string ownerId) => null;
+    public string? TargetId { get; set; }
+
+    public string? CurrentTarget(string ownerId) => TargetId;
 
     public long LogicTick() => Tick;
 

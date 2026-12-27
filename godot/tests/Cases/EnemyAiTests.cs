@@ -148,6 +148,33 @@ internal static class EnemyAiTests
             run.False(port.Conditions.HasState("wolf", "taunted"));
         });
 
+        run.Case("驯兽物理命中按主人技能等级嘲讽，敌人盯着驯兽时不重掷", () =>
+        {
+            var catalog = ReadSkills(FindContentRoot() ?? throw new DirectoryNotFoundException("找不到 public/content"));
+            var loadout = new SkillLoadout();
+            run.Equal(0, SkillReactions.SummonTauntChance(catalog, loadout, false));
+            loadout.Levels["beast-companion"] = 1;
+            var chance = SkillReactions.SummonTauntChance(catalog, loadout, false);
+            run.Equal(40, chance);
+            run.Equal(50, SkillReactions.SummonTauntChance(catalog, loadout, true));
+            loadout.Levels["beast-companion"] = 2;
+            run.Equal(60, SkillReactions.SummonTauntChance(catalog, loadout, false));
+
+            var port = new TestThreatPort { TargetId = "hunter" };
+            port.Add("wolf", "enemy");
+            port.Add("hunter", "party");
+            port.Add("beast", "party", role: CombatThreatRole.Summon);
+            var threat = port.System;
+            threat.Damage("hunter", "wolf", 200);
+            threat.SummonPhysicalHit("beast", "wolf", chance, () => 0.04);
+            run.False(threat.Has("wolf", "beast"));
+            threat.SummonPhysicalHit("beast", "wolf", chance, () => 0.03);
+            run.Equal("beast", port.Conditions.StateSource("wolf", "taunted"));
+            run.Equal("beast", threat.Select("wolf", "hunter"));
+            port.TargetId = "beast";
+            threat.SummonPhysicalHit("beast", "wolf", chance, () => throw new Exception("不应再次掷骰"));
+        });
+
         run.Case("仇恨系统：清场与移除角色", () =>
         {
             var port = new TestThreatPort();

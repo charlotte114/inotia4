@@ -142,6 +142,13 @@ public sealed class CombatThreatSystem
         }
     }
 
+    // CHAR_SuccessOnPhysicalAttack 0xa0d2a–0xa0d52：已经在攻击驯兽的敌人不再掷骰。
+    public void SummonPhysicalHit(string summonId, string targetId, int chanceThreshold, Func<double> random)
+    {
+        if (chanceThreshold <= 0 || _port.CurrentTarget(targetId) == summonId) return;
+        if (SkillReactions.Succeeds(chanceThreshold, random)) Taunt(summonId, targetId);
+    }
+
     public void Taunt(string sourceId, string targetId)
     {
         var source = _port.Actor(sourceId);

@@ -328,6 +328,8 @@ public sealed class SummonAttackSuccessEvent : AttackReactionEvent
 public sealed class SummonPhysicalSuccessEvent : AttackReactionEvent
 {
     public override string Kind => "summon-physical-success";
+
+    public string? SummonId { get; init; }
 }
 
 public sealed class PhysicalBlockEvent : SkillReactionEvent
@@ -450,6 +452,16 @@ public interface ISkillReactionPorts
 
 public static class SkillReactions
 {
+    public static int SummonTauntChance(SkillCatalog catalog, SkillLoadout loadout, bool companion)
+    {
+        const string skillId = "beast-companion";
+        var level = loadout.LevelOf(skillId);
+        if (level < 1) return 0;
+        var unit = catalog.SkillForGrowth(skillId, companion).Action?.CombatUnits?.OfType<SummonCombatUnit>().FirstOrDefault();
+        if (unit is null || unit.Ranks.Count == 0) return 0;
+        return unit.Ranks[Math.Min(level, unit.Ranks.Count) - 1].TauntChanceThreshold ?? 0;
+    }
+
     /// <summary>先取命中触发的效果（如穿透防具的破甲），剑之灵魂和残影则沿用已学主动技的同名增益。</summary>
     public static SkillReactionBuff? LearnedBuff(
         SkillCatalog catalog, SkillLoadout loadout, string skillId, bool companion)
