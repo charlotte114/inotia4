@@ -104,10 +104,16 @@ public partial class WorldScene
         var readyBefore = _journal.Entries
             .Where(pair => pair.Value == QuestStatus.Ready).Select(pair => pair.Key).ToHashSet();
         if (_session.Interact(npc.ActorId, npc.EntityId, npc.CharacterId))
+        {
+            // 捕捉计数后规则层已移除这个实例，同步清掉地图上的节点和交互焦点。
+            if (_session.StoryWorld.Entity(npc.EntityId)?.Removed == true)
+                ToggleStoryEntity(new ToggleEntityCommand("remove", npc.EntityId));
+
             foreach (var questId in _journal.Entries
                          .Where(pair => pair.Value == QuestStatus.Ready && !readyBefore.Contains(pair.Key))
                          .Select(pair => pair.Key))
                 GD.Print($"[quest] {questId} 目标达成，可以回去了");
+        }
 
         var actor = _loader.World.Actors.TryGetValue(npc.ActorId, out var definition) ? definition : null;
 

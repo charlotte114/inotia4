@@ -718,6 +718,42 @@ internal static class WorldEnemiesTests
             run.Equal(0, roster.CompletedEncounters.Count);
         });
 
+        run.Case("永恒之森：安葬只移除交互的那具尸体，不能重复计数", () =>
+        {
+            var root = FindContentRoot() ?? throw new DirectoryNotFoundException("public");
+            var campaign = JsonSerializer.Deserialize<CampaignContent>(File.ReadAllText(
+                Path.Combine(root, "content", "campaign.json"))) ?? throw new InvalidDataException();
+            const string quest = "quest-261";
+            const string map = "eternal-forest-7-1bc06bd6";
+            const string actor = "story-fey-s-body-240d653d";
+            var journal = new QuestJournal(campaign);
+            journal.Book.InstallTrustedState(new QuestBookState
+            {
+                Quests = [KeyValuePair.Create(quest, new QuestProgress { Status = QuestStatus.Active })],
+                RunningQuestIds = [quest],
+            });
+            var session = new Session { Journal = journal };
+            session.StoryWorld.Apply(new TravelCommand(new StoryLocation { Map = map, X = 0, Y = 0 }));
+            session.EnterMap(map, new Vec2(0, 0), "south");
+            var director = new StoryDirector(campaign, journal, session: session);
+            for (var i = 0; i < 8; i++)
+            {
+                var source = new Session.EnemySource($"elf-{i}", map, 16 * i, 32);
+                var enemy = i % 2 == 0 ? "enemy-elves-wrath-1" : "enemy-elven-archer-wrath-1";
+                run.True(director.HealthChanged(enemy, 100, i % 2 == 0 ? 30 : 0, 100, source).Handled);
+            }
+            for (var i = 0; i < 8; i++)
+            {
+                var instance = $"quest-target:elf-{i}";
+                run.True(session.StoryWorld.Visible(instance));
+                run.True(session.Interact(actor, instance, "npc-435"));
+                run.True(session.StoryWorld.Entity(instance)?.Removed == true);
+                run.False(session.Interact(actor, instance, "npc-435"));
+                run.Equal(i + 1, journal.GoalCount(quest, "objective"));
+            }
+            run.Equal(QuestStatus.Ready, journal.StatusOf(quest));
+        });
+
         run.Case("名册：被捕捉的生成点不算清场", () =>
         {
             var campaign = new CampaignContent

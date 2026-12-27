@@ -88,7 +88,7 @@ public partial class WorldScene
                 actor.Setup(definition, _mapLease!, entity.Facing ?? "south");
                 actor.TeleportTo(new Vector2(target.X, target.Y));
                 _npcs.Add(new MapNpc(actor, entity.Id, entity.Actor!, entity.CharacterId, definition,
-                    _session.StoryWorld.IsPlaced(entity.Id)));
+                    _session.StoryWorld.IsPlaced(entity.Id), Hint: entity.Hint));
                 node = actor;
             }
 
