@@ -390,11 +390,13 @@ public partial class WorldScene
     {
         if (_tracker is null) return string.Empty;
 
+        var chapter = _tracker.ChapterNumber is int number ? $"第{number}章" : string.Empty;
         var quest = _tracker.Guidance();
-        if (quest is null) return string.Empty;
+        if (quest is null) return chapter.Length > 0 ? $"◆ {chapter}" : string.Empty;
 
         var goal = _tracker.GoalText(quest);
-        return goal.Length > 0 ? $"◆ {quest.Title}：{goal}" : $"◆ {quest.Title}";
+        var title = chapter.Length > 0 ? $"{chapter} · {quest.Title}" : quest.Title;
+        return goal.Length > 0 ? $"◆ {title}：{goal}" : $"◆ {title}";
     }
 
     /// <summary>存档与罗盘沿左侧排列，给下方的移动提示和摇杆留出空间。</summary>

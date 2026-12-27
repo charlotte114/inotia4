@@ -542,6 +542,26 @@ internal static class StoryTests
             run.Equal("输了", StoryType.Text(loser.Next().Item, "text"), "败北走 outcomes.lost");
         });
 
+        run.Case("开场封路只提示第1章，隐藏任务不抢占正常任务指引", () =>
+        {
+            var root = FindContentRoot() ?? throw new DirectoryNotFoundException("public");
+            var campaign = JsonSerializer.Deserialize<CampaignContent>(File.ReadAllText(
+                Path.Combine(root, "content", "campaign.json"))) ?? throw new InvalidDataException();
+            var journal = new QuestJournal(campaign);
+            var tracker = new QuestTracker(campaign, journal);
+            run.Null(tracker.ChapterNumber);
+            journal.Apply(QuestCommand.Accept("quest-180", source: "script"));
+            run.Equal("第1章路障", campaign.FindQuest("quest-180")?.Title);
+            run.Equal(1, tracker.ChapterNumber);
+            run.Null(tracker.Guidance(), "不能把守卫封路的内部名称当成任务指引");
+            journal.Apply(QuestCommand.Accept("grafton-mission", source: "script"));
+            run.Equal("刺杀格里普顿伯爵", tracker.Guidance()?.Title);
+            run.Equal(1, tracker.ChapterNumber);
+            journal.Apply(QuestCommand.ScriptComplete("quest-180"));
+            run.Null(tracker.ChapterNumber, "封路结束后不再推定为第1章");
+            run.Equal("grafton-mission", tracker.Guidance()?.Id);
+        });
+
         run.Case("击杀计数集齐后任务变为可交付", () =>
         {
             const string json = """

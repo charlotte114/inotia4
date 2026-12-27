@@ -40,14 +40,18 @@ public sealed class QuestTracker
         return CollectReady(before);
     }
 
+    // 开场事件 0 到事件 55 之间，隐藏任务「第1章路障」控制两处封路（事件 204、205）。
+    // 只取这段已知的章号，任务名不能当章名，后续章节也不按任务编号推算。
+    public int? ChapterNumber => _journal.StatusOf("quest-180") == QuestStatus.Active ? 1 : null;
+
     public QuestDefinition? Guidance()
     {
         foreach (var id in _journal.RunningQuestIds)
-            if (_journal.StatusOf(id) is QuestStatus.Active or QuestStatus.Ready)
+            if (_journal.Book.Visible(id) && _journal.StatusOf(id) is QuestStatus.Active or QuestStatus.Ready)
                 return _campaign.FindQuest(id);
 
         return _campaign.Quests.FirstOrDefault(quest =>
-            _journal.StatusOf(quest.Id) is QuestStatus.Active or QuestStatus.Ready);
+            QuestBook.QuestIsVisible(quest) && _journal.StatusOf(quest.Id) is QuestStatus.Active or QuestStatus.Ready);
     }
 
     public string GoalText(QuestDefinition quest)
