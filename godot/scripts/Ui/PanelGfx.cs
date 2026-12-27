@@ -67,6 +67,25 @@ internal static class PanelGfx
         button.MouseExited += () => icon.SelfModulate = Colors.White;
     }
 
+    public static void StartButton(Func<string, Texture2D?> texture, Button start, int fontSize)
+    {
+        var width = start.Size.X;
+        var height = start.Size.Y;
+        var frameHeight = width * (87f / 390f);
+        var frame = Image(texture, "assets/ui/title-menu/start-glass.png",
+            0f, (height - frameHeight) / 2f, width, frameHeight, start);
+        if (frame is not null)
+        {
+            frame.TextureFilter = CanvasItem.TextureFilterEnum.Linear;
+            start.ButtonDown += () => frame.SelfModulate = new Color(1.35f, 1.25f, 1.1f);
+            start.ButtonUp += () => frame.SelfModulate = Colors.White;
+            start.MouseExited += () => frame.SelfModulate = Colors.White;
+        }
+        var caption = CenteredAt("开始游戏", width / 2f, height / 2f, width - 12f, fontSize, new("#f3deb0"), start);
+        caption.AddThemeConstantOverride("outline_size", 3);
+        caption.AddThemeColorOverride("font_outline_color", new Color("#5c4635"));
+    }
+
     public static void MenuButton(Func<string, Texture2D?> texture, Button button, bool selected = false) =>
         ButtonSkin(texture, button.Size.X, button.Size.Y, button, selected);
 

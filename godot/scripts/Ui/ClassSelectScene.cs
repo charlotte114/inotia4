@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Inotia4.Application;
 using Inotia4.Domain.Content;
@@ -13,23 +14,18 @@ public partial class ClassSelectScene : Control
     private const float DesignHeight = 640f;
     private const float SurfacePadding = 8f;
 
-    private const int NameFontSize = 28;
-    private const int BodyFontSize = 23;
-    private const int AttributeFontSize = 22;
+    private static readonly Color Gold = new("#f3deb0");
+    private static readonly Color Ivory = new("#eee3cd");
 
-    private static readonly Color BodyColor = Colors.White;
-    private static readonly Color AttributeNameColor = new("#989898");
-
+    // 从左上沿弧线排到右上，方向键与画面上的顺序一致。
     private static readonly (float X, float Y)[] IconPositions =
     [
-        (37f, 118f), (70f, 251f), (198f, 313f),
-        (648f, 313f), (776f, 251f), (809f, 118f),
+        (49f, 84f), (88f, 218f), (213f, 289f),
+        (637f, 289f), (762f, 218f), (801f, 84f),
     ];
 
-    private const float IconWidth = 116f;
-    private const float IconHeight = 114f;
-
-    private string? _closeArt;
+    private const float IconWidth = 110f;
+    private const float IconHeight = 108f;
 
     public Action<string>? ClassChosen { get; set; }
 
@@ -40,12 +36,16 @@ public partial class ClassSelectScene : Control
     public string? InitialClass { get; set; }
 
     private StoryClassCatalog _catalog = null!;
-    private TextureCache _textures = null!;
     private TextureLease _lease = null!;
-    private Control _canvas = null!;
-    private Control _surface = null!;
+    private readonly Control _canvas = new()
+    {
+        Size = new Vector2(DesignWidth, DesignHeight),
+        MouseFilter = MouseFilterEnum.Ignore,
+    };
+    private readonly Control _details = new() { MouseFilter = MouseFilterEnum.Ignore };
+    private readonly List<(StoryClassInfo Class, TextureRect Highlight, Label Caption)> _choices = [];
     private StoryClassInfo? _selected;
-    private Node2D? _preview;
+    private int _attributeScale;
     private bool _busy;
 
     public override void _Ready()
@@ -54,11 +54,9 @@ public partial class ClassSelectScene : Control
         MouseFilter = MouseFilterEnum.Stop;
         GameTheme.Apply(this);
 
-        _textures = new TextureCache();
-        _lease = _textures.Lease();
+        _lease = new TextureCache().Lease();
         var loader = new ContentLoader();
         _catalog = loader.StoryClasses;
-        _closeArt = loader.MenuPanels.Asset("close");
 
         var backdrop = new ColorRect
         {
@@ -68,26 +66,9 @@ public partial class ClassSelectScene : Control
         backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(backdrop);
 
-        var viewport = GetViewportRect().Size;
-        var factor = MathF.Min((viewport.X - SurfacePadding * 2f) / DesignWidth,
-            (viewport.Y - SurfacePadding * 2f) / DesignHeight);
-        _canvas = new Control
-        {
-            Position = new Vector2(
-                SurfacePadding + (viewport.X - SurfacePadding * 2f - DesignWidth * factor) / 2f,
-                SurfacePadding + (viewport.Y - SurfacePadding * 2f - DesignHeight * factor) / 2f),
-            Scale = new Vector2(factor, factor),
-            Size = new Vector2(DesignWidth, DesignHeight),
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
         AddChild(_canvas);
-
-        _surface = new Control
-        {
-            Size = new Vector2(DesignWidth, DesignHeight),
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
-        _canvas.AddChild(_surface);
+        Resized += LayoutCanvas;
+        LayoutCanvas();
 
         var initial = _catalog.Class(InitialClass ?? string.Empty) ?? _catalog.Default;
         if (initial is null)
@@ -96,6 +77,7 @@ public partial class ClassSelectScene : Control
             return;
         }
 
+        BuildLayout(loader.MenuPanels);
         Choose(initial);
 
         if (AutoPlayClass is not null)
@@ -114,86 +96,100 @@ public partial class ClassSelectScene : Control
         Start();
     }
 
-    private void Choose(StoryClassInfo entry)
+    private void LayoutCanvas()
     {
-        _selected = entry;
-        PanelGfx.Clear(_surface);
-        _preview?.QueueFree();
-        _preview = null;
+        var available = Size - Vector2.One * (2f * SurfacePadding);
+        var scale = MathF.Min(available.X / DesignWidth, available.Y / DesignHeight);
+        if (scale <= 0f) return;
+        _canvas.Scale = Vector2.One * scale;
+        _canvas.Position = (Size - _canvas.Size * scale) / 2f;
+    }
 
+    private void BuildLayout(MenuPanelsCatalog panels)
+    {
         var assets = _catalog.Assets;
+        PanelGfx.Image(_lease.Texture, _catalog.Background, 80, 0, 800, 640, _canvas);
+        PanelGfx.Image(_lease.Texture, assets.Title, 263, 20, 434, 56, _canvas);
+        var back = PanelGfx.Hit(12, 16, 67, 67, Back, _canvas);
+        back.Name = "ClassBack";
+        PanelGfx.RoundIcon(_lease.Texture, panels.Asset("close"), back);
 
-        PanelGfx.Image(_lease.Texture, _catalog.Background, 80f, 0f, 800f, 640f, _surface);
-        PanelGfx.Image(_lease.Texture, assets.Title, 263f, 20f, 434f, 56f, _surface);
-        Text(entry.Name, 480f, 31f, NameFontSize, BodyColor, _surface, TextAlign.Center, 400f);
-
-        PanelGfx.RoundIcon(_lease.Texture, _closeArt, PanelGfx.Hit(12f, 16f, 67f, 67f, Back, _surface));
-
-        for (var index = 0; index < _catalog.Classes.Length && index < IconPositions.Length; index += 1)
+        using var glow = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
+        foreach (var character in _catalog.Classes.Take(IconPositions.Length))
         {
-            var character = _catalog.Classes[index];
-            var (x, y) = IconPositions[index];
-            var button = ImageButton("", x, y, IconWidth, IconHeight, character.Icon, null,
-                () => Callable.From(() => Choose(character)).CallDeferred(), _surface);
-            if (character.Id != entry.Id) continue;
-
-            var highlight = new TextureRect
-            {
-                Position = Vector2.Zero,
-                Size = new Vector2(IconWidth, IconHeight),
-                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                StretchMode = TextureRect.StretchModeEnum.Scale,
-                MouseFilter = MouseFilterEnum.Ignore,
-                Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
-            };
-            if (_lease.Texture(assets.Selected) is { } selectedTexture) highlight.Texture = selectedTexture;
-            button.AddChild(highlight);
+            var (x, y) = IconPositions[_choices.Count];
+            var button = PanelGfx.Hit(x, y, IconWidth, 132, () => Choose(character), _canvas);
+            button.Name = $"Class-{character.Id}";
+            PanelGfx.Image(_lease.Texture, character.Icon, 0, 0, IconWidth, IconHeight, button);
+            var highlight = PanelGfx.Image(_lease.Texture, assets.Selected, 0, 0, IconWidth, IconHeight, button)
+                ?? throw new InvalidOperationException("职业选中框缺失");
+            highlight.Material = glow;
+            highlight.SelfModulate = new Color(1f, 1f, 1f, .76f);
+            var caption = PanelGfx.MenuCaption(character.Name, IconWidth / 2f, 113, IconWidth, 20, Ivory, button);
+            _choices.Add((character, highlight, caption));
         }
 
-        ImageButton("", 334f, 388f, 292f, 77f, assets.Start, assets.StartPressed, Start, _surface);
+        var start = PanelGfx.Hit(330, 344, 300, 94, Start, _canvas);
+        start.Name = "ClassStart";
+        PanelGfx.StartButton(path => _lease.Texture(path, .2f), start, 28);
 
-        PanelGfx.Fill(42f, 464f, 699f, 174f, new Color(0f, 0f, 0f, 0.4f), _surface);
-        PanelGfx.Image(_lease.Texture, assets.DescriptionTop, 71f, 456f, 0f, 0f, _surface);
-        PanelGfx.Image(_lease.Texture, assets.PanelLeft, 32f, 455f, 0f, 0f, _surface);
-        PanelGfx.Image(_lease.Texture, assets.PanelRight, 712f, 455f, 0f, 0f, _surface);
-        var body = new RichTextLabel
+        PanelGfx.Fill(31, 450, 898, 171, new Color("#090806cf"), _canvas);
+        PanelGfx.Border(_lease.Texture, key => panels.Asset(key), 24, 443, 912, 185, _canvas);
+        PanelGfx.Fill(637, 467, 1, 137, new Color("#886c44"), _canvas);
+        // 所有职业共用同一刻度，切换时可直接比较条长。
+        _attributeScale = _choices.SelectMany(choice => choice.Class.Attributes)
+            .Select(attribute => attribute.Value).Append(1).Max();
+        _canvas.AddChild(_details);
+    }
+
+    private void Choose(StoryClassInfo entry)
+    {
+        if (_busy || entry == _selected) return;
+        _selected = entry;
+        foreach (var (character, highlight, caption) in _choices)
         {
-            BbcodeEnabled = false,
-            ScrollActive = false,
-            Position = new Vector2(80f, 485f),
-            Size = new Vector2(622f, 132f),
+            highlight.Visible = character == entry;
+            caption.AddThemeColorOverride("font_color", character == entry ? new("#ffda81") : Ivory);
+        }
+
+        PanelGfx.Clear(_details);
+        var heading = PanelGfx.CenteredAt(entry.Name, 480, 48, 400, 28, Gold, _details);
+        heading.Name = "ClassTitle";
+        heading.VerticalAlignment = VerticalAlignment.Center;
+        var body = new Label
+        {
+            Name = "ClassDescription",
+            Position = new Vector2(55, 466),
+            Size = new Vector2(552, 139),
+            VerticalAlignment = VerticalAlignment.Center,
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             Text = entry.Description,
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        body.AddThemeFontSizeOverride("normal_font_size", BodyFontSize);
-        body.AddThemeColorOverride("default_color", BodyColor);
-        _surface.AddChild(body);
+        body.AddThemeFontSizeOverride("font_size", 21);
+        body.AddThemeColorOverride("font_color", Ivory);
+        body.AddThemeConstantOverride("line_spacing", 4);
+        _details.AddChild(body);
 
-        PanelGfx.Fill(767f, 464f, 151f, 174f, new Color(0f, 0f, 0f, 0.4f), _surface);
-        PanelGfx.Image(_lease.Texture, assets.AttributesTop, 796f, 455f, 0f, 0f, _surface);
-        PanelGfx.Image(_lease.Texture, assets.PanelLeft, 757f, 454f, 0f, 0f, _surface);
-        PanelGfx.Image(_lease.Texture, assets.PanelRight, 888f, 454f, 0f, 0f, _surface);
-        for (var index = 0; index < entry.Attributes.Length; index += 1)
+        for (var index = 0; index < entry.Attributes.Length; index++)
         {
             var attribute = entry.Attributes[index];
-            var top = 482f + index * 28f;
-            Text(attribute.Name, 782f, top, AttributeFontSize, AttributeNameColor, _surface);
-            Text(attribute.Value.ToString(), 834f, top, AttributeFontSize, BodyColor, _surface,
-                TextAlign.Right, 60f);
+            var top = 463f + index * 29f;
+            PanelGfx.Text(attribute.Name, 665, top, 20, Ivory, _details);
+            PanelGfx.Fill(723, top + 12, 128, 7, new Color("#41362b"), _details);
+            var length = 128f * attribute.Value / _attributeScale;
+            PanelGfx.Fill(723, top + 12, length, 7, new Color("#c4924f"), _details);
+            PanelGfx.Fill(723, top + 12, length, 2, new Color("#ecc785"), _details);
+            var value = PanelGfx.Text(attribute.Value.ToString(), 864, top, 20, Gold, _details);
+            value.Size = new Vector2(36, 28);
+            value.HorizontalAlignment = HorizontalAlignment.Right;
         }
 
-        if (entry.PreviewActor.Clips.Count > 0)
-        {
-            var visual = new CharacterVisual();
-            visual.Build(entry.PreviewActor, _lease, "idle-south", false);
-            var preview = new Node2D { Name = "Preview", Position = new Vector2(480f, 290f) };
-            preview.Scale = new Vector2(3f, 3f);
-            preview.AddChild(visual);
-            visual.Play();
-            _surface.AddChild(preview);
-            _preview = preview;
-        }
+        if (entry.PreviewActor.Clips.Count == 0) return;
+        var visual = new CharacterVisual { Position = new Vector2(480, 290), Scale = Vector2.One * 3f };
+        visual.Build(entry.PreviewActor, _lease, "idle-south", false);
+        _details.AddChild(visual);
+        visual.Play();
     }
 
     private void Start()
@@ -212,53 +208,20 @@ public partial class ClassSelectScene : Control
 
     public override void _UnhandledInput(InputEvent @event)
     {
-        if (@event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape }) Back();
-    }
-
-    private enum TextAlign { Left, Center, Right }
-
-    private static Label Text(string value, float x, float y, int size, Color color, Control parent,
-        TextAlign align = TextAlign.Left, float width = 0f)
-    {
-        var label = PanelGfx.Text(value, x, y, size, color, parent);
-        if (width <= 0f) return label;
-
-        label.HorizontalAlignment = align switch
+        if (_busy || @event is not InputEventKey { Pressed: true, Echo: false } key) return;
+        switch (key.Keycode)
         {
-            TextAlign.Center => HorizontalAlignment.Center,
-            TextAlign.Right => HorizontalAlignment.Right,
-            _ => HorizontalAlignment.Left,
-        };
-        label.Position = new Vector2(align == TextAlign.Center ? x - width / 2f : x, y);
-        label.Size = new Vector2(width, label.Size.Y);
-        return label;
-    }
-
-    private Button ImageButton(string label, float x, float y, float width, float height,
-        string art, string? pressedArt, Action action, Control parent)
-    {
-        var button = PanelGfx.Hit(x, y, width, height, action, parent);
-        PanelGfx.Image(_lease.Texture, art, 0f, 0f, width, height, button);
-
-        if (!string.IsNullOrEmpty(pressedArt))
-        {
-            var pressed = new Control
-            {
-                Position = Vector2.Zero,
-                Size = new Vector2(width, height),
-                Visible = false,
-                MouseFilter = MouseFilterEnum.Ignore,
-            };
-            button.AddChild(pressed);
-            PanelGfx.Image(_lease.Texture, pressedArt, 0f, 0f, width, height, pressed);
-            button.ButtonDown += () => pressed.Visible = true;
-            button.ButtonUp += () => pressed.Visible = false;
-            button.MouseExited += () => pressed.Visible = false;
+            case Key.Escape:
+                Back();
+                break;
+            case Key.Left or Key.Right when _choices.Count > 0:
+                var index = _choices.FindIndex(choice => choice.Class == _selected);
+                var step = key.Keycode == Key.Left ? -1 : 1;
+                Choose(_choices[(index + step + _choices.Count) % _choices.Count].Class);
+                break;
+            default:
+                return;
         }
-
-        if (label.Length > 0)
-            Text(label, width / 2f, height / 2f, 20, BodyColor, button, TextAlign.Center, width - 12f);
-
-        return button;
+        GetViewport().SetInputAsHandled();
     }
 }

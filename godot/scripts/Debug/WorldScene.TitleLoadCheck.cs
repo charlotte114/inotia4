@@ -79,7 +79,7 @@ public partial class WorldScene
             // 真实点击走视口输入分派。直接发 Pressed 信号无法检查回调结束时目标是否还在树里。
             var home = main.GetChildren().OfType<TitleScene>().Single();
             var viewport = home.GetViewport();
-            async System.Threading.Tasks.Task Click(Button button)
+            async System.Threading.Tasks.Task Click(Control button)
             {
                 var center = button.GetGlobalRect().GetCenter();
                 foreach (var pressed in new[] { true, false })
@@ -98,7 +98,37 @@ public partial class WorldScene
             Check(home.FindChild("Slots", true, false) is ScrollContainer, "开始游戏没有打开存档槽");
             await Click(home.FindChildren("*", "Button", owned: false).OfType<Button>().First());
             Check(home.FindChild("Slots", true, false) is null, "选槽页未返回标题");
-            GD.Print("[titleloadcheck] 通过，坏档未覆盖自动槽，标题页提示原因，可重试并返回标题页");
+            home.StartRequested?.Invoke(null, 0);
+            await main.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            var selection = main.GetChildren().OfType<ClassSelectScene>().Single();
+            var classes = new ContentLoader().StoryClasses.Classes;
+            string SelectedName() => ((Label)selection.FindChild("ClassTitle", true, false)).Text;
+            foreach (var entry in classes)
+            {
+                var choice = (Button)selection.FindChild($"Class-{entry.Id}", true, false);
+                var caption = choice.GetChildren().OfType<Label>().Single();
+                Check(caption.Text == entry.Name, "职业图标下的名字有误");
+                await Click(caption);
+                Check(SelectedName() == entry.Name, $"点击职业名没有切换到{entry.Name}");
+                var layers = choice.GetChildren().OfType<TextureRect>().ToArray();
+                Check(layers.Length == 2 && layers[1].Visible && layers[0].GetRect() == layers[1].GetRect(),
+                    "选中框未对齐职业图标");
+            }
+
+            void Arrow(Key key)
+            {
+                using var input = new InputEventKey { Keycode = key, Pressed = true };
+                viewport.PushInput(input, true);
+            }
+            Arrow(Key.Right);
+            Check(SelectedName() == classes[0].Name, "向右未循环到首个职业");
+            Arrow(Key.Left);
+            Check(SelectedName() == classes[^1].Name, "向左未循环到末尾职业");
+            string? chosen = null;
+            selection.ClassChosen = id => chosen = id;
+            await Click((Button)selection.FindChild("ClassStart", true, false));
+            Check(chosen == classes[^1].Id, "开局职业与当前选项不同");
+            GD.Print("[titleloadcheck] 通过，坏档保留且可重试，选槽、点击职业名、方向键切换和确认职业均正常");
             main.QuitGame();
         }
         catch (Exception error)
