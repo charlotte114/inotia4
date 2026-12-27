@@ -344,6 +344,25 @@ public partial class WorldScene
             SkillLayouts.TabX + SkillLayouts.TabWidth / 2f,
             SkillLayouts.TabTop + index * SkillLayouts.TabStride + SkillLayouts.TabHeight / 2f));
 
+        void CheckSkillButtons(bool automatic)
+        {
+            var positions = _loader.MenuPanels.SkillPositions;
+            for (var index = 0; index < positions.Length; index++)
+            {
+                var position = positions[index];
+                if (automatic && position.Column >= SkillLayouts.ActiveColumns) continue;
+                var cell = SkillLayouts.GridCell(position.Column, position.Row, automatic);
+                var y = cell.Y + cell.Height / 2f;
+                var x = cell.X + cell.Width * (automatic ? .25f : .5f);
+                if (ContentButtonAt(new Vector2(x, y))?.Name != $"Skill{index}")
+                    problems.Add($"{panel.DebugSection} 第 {index + 1} 个技能中心未命中自己的按钮");
+                if (automatic && panel.FindChild($"Frequency{index}", true, false) is Button frequency &&
+                    ContentButtonAt(new Vector2(cell.X + cell.Width * .75f, y)) != frequency)
+                    problems.Add($"第 {index + 1} 个技能的施放频率按钮点不到");
+            }
+        }
+
+        CheckSkillButtons(false);
         var aiTab = TabAt(1);
         if (aiTab is null) problems.Add("「AI 设置」页签点不到");
         else aiTab.EmitSignal(BaseButton.SignalName.Pressed);
@@ -351,6 +370,7 @@ public partial class WorldScene
         if (panel.DebugSection != "ai")
             problems.Add($"切到 AI 设置后分类是 {panel.DebugSection}");
 
+        CheckSkillButtons(true);
         var companionAvatar = AvatarAt(1);
         if (companionAvatar is null) problems.Add("伙伴头像不是可点按钮");
         else companionAvatar.EmitSignal(BaseButton.SignalName.Pressed);

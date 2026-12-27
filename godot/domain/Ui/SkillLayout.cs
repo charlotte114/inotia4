@@ -58,44 +58,42 @@ public static class SkillLayouts
 
     public const int HeaderSize = 19;
 
-    public const float ScrollX = 116f;
+    // 技能配置限定为三列六行。避开左边的队员头像与右边的页签，自动页只排两列主动技能。
+    public static readonly UiRect Grid = new(115f, 50f, 360f, 360f);
+    public const int GridRows = 6;
+    public const int DirectoryColumns = 3;
+    public const int ActiveColumns = 2;
+    public const float IconSize = 52f;
 
-    public const float ScrollY = 24f;
+    public static UiRect GridCell(int column, int row, bool automatic)
+    {
+        var width = Grid.Width / (automatic ? ActiveColumns : DirectoryColumns);
+        var height = Grid.Height / GridRows;
+        return new UiRect(Grid.X + column * width, Grid.Y + row * height, width, height);
+    }
 
-    public const float ScrollWidth = 364f;
-
-    public const float ScrollHeight = 367f;
-
-    /// <summary>选中框画在格内 (−14,−14)，滚动区要留出这一圈，否则首行首列会被切边。</summary>
-    public const float ScrollBleed = 16f;
-
-    public const float CellColumnStride = 91f;
-
-    public const float CellTop = 20f;
-
-    public const float CellRowStride = 89f;
-
+    // 图标、等级角标和选中光圈沿用同一套素材坐标，绘制时一起缩放。
     public const float CellSize = 75f;
 
     public const float SlotRingInset = -9f;
 
     public const float SlotRingSize = 93f;
 
-    public const float RankPlateX = 57f;
+    public const float RankPlateX = 54f;
 
-    public const float RankPlateY = 51f;
+    public const float RankPlateY = 48f;
 
-    public const float RankPlateWidth = 24f;
+    public const float RankPlateWidth = 30f;
 
-    public const float RankPlateHeight = 25f;
+    public const float RankPlateHeight = 31f;
 
-    public const float RankDigitX = 63f;
+    public const float RankDigitX = 62f;
 
-    public const float RankDigitY = 57f;
+    public const float RankDigitY = 55f;
 
-    public const float RankDigitWidth = 10f;
+    public const float RankDigitWidth = 13f;
 
-    public const float RankDigitHeight = 13f;
+    public const float RankDigitHeight = 17f;
 
     public const float SelectionInset = -14f;
 
@@ -109,31 +107,23 @@ public static class SkillLayouts
 
     public const float DescriptionWidth = 353f;
 
-    public const float DescriptionHeight = 279f;
+    public const float DescriptionHeight = 288f;
 
     public const float DescriptionAiHeight = 342f;
 
-    public const float DescriptionLineHeight = 22f;
+    public const int DescriptionSize = 19;
 
-    public const int DescriptionSize = 22;
+    public const int DescriptionLineSeparation = 2;
 
-    public const int DescriptionLineSeparation = 5;
+    public const float SeparatorAdvance = 16f;
 
-    public const float SeparatorStride = 8f;
-
-    public const float SeparatorDash = 5f;
-
-    public const float SeparatorGap = 5f;
-
-    public const float SeparatorAdvance = 20f;
-
-    public const float PreviewRowHeight = 52f;
+    public const float PreviewRowHeight = 60f;
 
     public const float PreviewValueOffset = 26f;
 
     public const float PreviewArrowOffsetX = -10.5f;
 
-    public const float PreviewArrowOffsetY = -1f;
+    public const float PreviewArrowOffsetY = 1f;
 
     public const float PreviewArrowWidth = 21f;
 
@@ -141,21 +131,11 @@ public static class SkillLayouts
 
     public const int PreviewSize = 19;
 
-    public const string ManaColor = "#0f7cf9";
+    public const string ManaColor = "#52c7ff";
 
     public const string TextColor = "#ffffff";
 
-    public const string EffectValueColor = "#ff0000";
-
-    public static readonly UiRect AiBandLeft = new(19f, 39f, 37f, 487f);
-
-    public static readonly UiRect AiBandRight = new(201f, 39f, 37f, 397f);
-
-    public const float AiCellColumnStride = 182f;
-
-    public const float AiFrequencyOffsetX = 85f;
-
-    public const float AiFrequencyOffsetY = 16f;
+    public const string EffectValueColor = "#ff9676";
 
     public const float AiFrequencyWidth = 82f;
 
@@ -185,18 +165,12 @@ public static class SkillLayouts
 
     public const float ResetButtonHeight = 63f;
 
-    public static readonly DescriptionMenu Menu = BagLayouts.Description.Menu;
-
-    public static float ContentHeight(IEnumerable<SkillPosition> positions)
+    public static UiRect ActionButton(int index, int count)
     {
-        var height = CellTop + CellSize;
-        foreach (var position in positions)
-            height = Math.Max(height, CellTop + position.Row * CellRowStride + CellSize);
-        return height;
+        const float gap = 8f;
+        var width = count == 1 ? 192f : 168f;
+        var left = RightFrame.X + (RightFrame.Width - count * width - (count - 1) * gap) / 2f;
+        var menu = BagLayouts.Description.Menu;
+        return new UiRect(left + index * (width + gap), menu.Y, width, menu.ButtonHeight);
     }
-}
-
-public sealed record SkillPosition(int Column, int Row)
-{
-    public static SkillPosition Parse(int column, int row) => new(column, row);
 }

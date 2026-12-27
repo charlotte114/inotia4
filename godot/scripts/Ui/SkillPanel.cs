@@ -79,8 +79,6 @@ public partial class SkillPanel : Control
 
     private string? _skill;
 
-    private int _gridScroll;
-
     private int _descriptionScroll;
 
     private ShortcutEdit? _shortcutEdit;
@@ -176,7 +174,6 @@ public partial class SkillPanel : Control
     private void ResetMemberView()
     {
         _skill = null;
-        _gridScroll = 0;
         _descriptionScroll = 0;
         _skillResetConfirm = false;
         _resetError = null;
@@ -210,8 +207,7 @@ public partial class SkillPanel : Control
 
         DrawFrames(context);
         DrawPartyColumn(context);
-        if (_section == "directory") DrawDirectory(context);
-        else if (_section == "ai") DrawAi(context);
+        if (_section is "directory" or "ai") DrawSkills(context, _section == "ai");
         else if (_section == "settings") DrawSettings(context);
         DrawTabs(context);
         DrawHeader(context);
@@ -294,177 +290,85 @@ public partial class SkillPanel : Control
             context.MemberIconOf, context.MemberId, context.SelectMember);
     }
 
-    private void DrawDirectory(SkillPanelContext context)
-    {
-        var configuration = context.Skills;
-        var skillIds = context.Catalog.SkillsOf(context.Member.ClassId);
-        var draft = configuration.Draft(context.Catalog, context.Member.ClassId);
-        var positions = context.Panels.SkillPositions;
-        var bleed = SkillLayouts.ScrollBleed;
-
-        var scroll = new ScrollContainer
-        {
-            Name = "Skills",
-            Position = new Vector2(SkillLayouts.ScrollX - bleed, SkillLayouts.ScrollY - bleed),
-            Size = new Vector2(SkillLayouts.ScrollWidth + bleed * 2f, SkillLayouts.ScrollHeight + bleed * 2f),
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-            VerticalScrollMode = ScrollContainer.ScrollMode.Auto,
-            ClipContents = true,
-        };
-        scroll.AddThemeStyleboxOverride("panel", PanelGfx.EmptyStyle());
-        HideScrollBar(scroll);
-        _content.AddChild(scroll);
-
-        var height = SkillLayouts.ContentHeight(positions.Select(value => new SkillPosition(value.Column, value.Row)))
-                     + bleed * 2f;
-        var content = new Control
-        {
-            CustomMinimumSize = new Vector2(SkillLayouts.ScrollWidth + bleed * 2f, height),
-            Size = new Vector2(SkillLayouts.ScrollWidth + bleed * 2f, height),
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
-        scroll.AddChild(content);
-
-        for (var index = 0; index < context.Panels.SkillColumns.Length; index += 1)
-        {
-            var column = context.Panels.SkillColumns[index];
-            PanelGfx.CenteredAt(column.Label, bleed + SkillLayouts.CellSize / 2f + index * SkillLayouts.CellColumnStride,
-                bleed + 6f, 84f, 15, Gold, content);
-        }
-
-        for (var index = 0; index < skillIds.Count && index < positions.Length; index += 1)
-        {
-            var id = skillIds[index];
-            if (!context.Catalog.Skills.TryGetValue(id, out var skill)) continue;
-
-            var position = positions[index];
-            var level = draft.LevelOf(id);
-            var x = bleed + position.Column * SkillLayouts.CellColumnStride;
-            var y = bleed + SkillLayouts.CellTop + position.Row * SkillLayouts.CellRowStride;
-
-            PanelGfx.Image(context.Texture, context.Asset("skill-slot"),
-                x + SkillLayouts.SlotRingInset, y + SkillLayouts.SlotRingInset,
-                SkillLayouts.SlotRingSize, SkillLayouts.SlotRingSize, content);
-            PanelGfx.Image(context.Texture, skill.Icon, x, y, SkillLayouts.CellSize, SkillLayouts.CellSize, content);
-
-            if (level <= 0)
-            {
-                PanelGfx.Image(context.Texture, context.Asset("skill-locked"),
-                    x, y, SkillLayouts.CellSize, SkillLayouts.CellSize, content);
-            }
-            else
-            {
-                PanelGfx.Image(context.Texture, context.Asset("skill-rank"),
-                    x + SkillLayouts.RankPlateX, y + SkillLayouts.RankPlateY,
-                    SkillLayouts.RankPlateWidth, SkillLayouts.RankPlateHeight, content);
-                PanelGfx.Image(context.Texture, context.Asset($"skill-rank-{level}"),
-                    x + SkillLayouts.RankDigitX, y + SkillLayouts.RankDigitY,
-                    SkillLayouts.RankDigitWidth, SkillLayouts.RankDigitHeight, content);
-            }
-
-            if (id == SelectedSkill(context))
-            {
-                PanelGfx.Image(context.Texture, context.Asset(level > 0 ? "skill-selected" : "skill-selected-ai"),
-                    x + SkillLayouts.SelectionInset, y + SkillLayouts.SelectionInset,
-                    SkillLayouts.SelectionWidth, SkillLayouts.SelectionHeight, content);
-            }
-
-            var target = id;
-            PanelGfx.Hit(x, y, SkillLayouts.CellSize, SkillLayouts.CellSize, () => Select(target), content);
-        }
-
-        scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, _gridScroll);
-        scroll.GetVScrollBar().ValueChanged += value => _gridScroll = (int)value;
-    }
-
-    private void DrawAi(SkillPanelContext context)
+    private void DrawSkills(SkillPanelContext context, bool automatic)
     {
         var party = context.Party;
-        if (party is null) return;
+        if (automatic && party is null) return;
+        var columns = automatic ? SkillLayouts.ActiveColumns : SkillLayouts.DirectoryColumns;
+        for (var index = 0; index < Math.Min(columns, context.Panels.SkillColumns.Length); index++)
+        {
+            var cell = SkillLayouts.GridCell(index, 0, automatic);
+            PanelGfx.CenteredAt(context.Panels.SkillColumns[index].Label,
+                cell.X + cell.Width / 2f, 27f, cell.Width, 18, Gold, _content);
+            PanelGfx.Fill(cell.X + 12f, 43f, cell.Width - 24f, 1f, Divider, _content);
+        }
 
-        var configuration = context.Skills;
         var skillIds = context.Catalog.SkillsOf(context.Member.ClassId);
-        var draft = configuration.Draft(context.Catalog, context.Member.ClassId);
+        var draft = context.Skills.Draft(context.Catalog, context.Member.ClassId);
         var positions = context.Panels.SkillPositions;
-        var bleed = SkillLayouts.ScrollBleed;
-
-        var scroll = new ScrollContainer
+        var selected = SelectedSkill(context);
+        for (var index = 0; index < skillIds.Count && index < positions.Length; index++)
         {
-            Name = "Skills",
-            Position = new Vector2(SkillLayouts.ScrollX - bleed, SkillLayouts.ScrollY - bleed),
-            Size = new Vector2(SkillLayouts.ScrollWidth + bleed * 2f, SkillLayouts.ScrollHeight + bleed * 2f),
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-            VerticalScrollMode = ScrollContainer.ScrollMode.Auto,
-            ClipContents = true,
-        };
-        scroll.AddThemeStyleboxOverride("panel", PanelGfx.EmptyStyle());
-        HideScrollBar(scroll);
-        _content.AddChild(scroll);
+            var position = positions[index];
+            var id = skillIds[index];
+            if (position.Column >= columns || !context.Catalog.Skills.TryGetValue(id, out var skill)) continue;
 
-        var height = Math.Max(SkillLayouts.CellTop + 5f * SkillLayouts.CellRowStride + SkillLayouts.CellSize,
-            SkillLayouts.CellTop + 2f * 178f + SkillLayouts.CellSize) + bleed * 2f;
-        var content = new Control
+            var level = draft.LevelOf(id);
+            var slot = SkillLayouts.GridCell(position.Column, position.Row, automatic);
+            var hitWidth = automatic ? slot.Width / 2f : slot.Width;
+            var button = PanelGfx.Hit(slot.X, slot.Y, hitWidth, slot.Height, () => Select(id), _content);
+            button.Name = $"Skill{index}";
+            DrawSkillIcon(context, button, skill, level, automatic, id == selected);
+
+            if (!automatic || party is null || level <= 0) continue;
+            var frequency = party.AiFrequency(context.MemberId).GetValueOrDefault(id, 1);
+            var toggle = PanelGfx.Hit(slot.X + hitWidth, slot.Y, slot.Width - hitWidth, slot.Height, () =>
+            {
+                party.SetAiFrequency(context.MemberId, id, (frequency + 1) % 3);
+                context.Changed?.Invoke();
+                Render();
+            }, _content);
+            toggle.Name = $"Frequency{index}";
+            PanelGfx.Image(context.Texture, context.Asset(SkillLevelAssets[frequency]),
+                (toggle.Size.X - SkillLayouts.AiFrequencyWidth) / 2f,
+                (toggle.Size.Y - SkillLayouts.AiFrequencyHeight) / 2f,
+                SkillLayouts.AiFrequencyWidth, SkillLayouts.AiFrequencyHeight, toggle);
+        }
+    }
+
+    private static void DrawSkillIcon(SkillPanelContext context, Button button, SkillDefinition skill,
+        int level, bool automatic, bool selected)
+    {
+        const float size = SkillLayouts.CellSize;
+        var art = new Control
         {
-            CustomMinimumSize = new Vector2(SkillLayouts.ScrollWidth + bleed * 2f, height),
-            Size = new Vector2(SkillLayouts.ScrollWidth + bleed * 2f, height),
+            Position = (button.Size - Vector2.One * SkillLayouts.IconSize) / 2f,
+            Scale = Vector2.One * (SkillLayouts.IconSize / size),
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        scroll.AddChild(content);
+        button.AddChild(art);
 
-        for (var index = 0; index < Math.Min(2, context.Panels.SkillColumns.Length); index += 1)
+        if (!automatic || level > 0)
+            PanelGfx.Image(context.Texture, skill.Icon, 0f, 0f, size, size, art);
+        if (level <= 0)
+            PanelGfx.Image(context.Texture, context.Asset("skill-locked"), 0f, 0f, size, size, art);
+        PanelGfx.Image(context.Texture, context.Asset("skill-slot"),
+            SkillLayouts.SlotRingInset, SkillLayouts.SlotRingInset,
+            SkillLayouts.SlotRingSize, SkillLayouts.SlotRingSize, art);
+        if (!automatic && level > 0)
         {
-            var column = context.Panels.SkillColumns[index];
-            PanelGfx.CenteredAt(column.Label, bleed + SkillLayouts.CellSize / 2f + index * SkillLayouts.AiCellColumnStride,
-                bleed + 6f, 84f, 15, Gold, content);
+            PanelGfx.Image(context.Texture, context.Asset("skill-rank"),
+                SkillLayouts.RankPlateX, SkillLayouts.RankPlateY,
+                SkillLayouts.RankPlateWidth, SkillLayouts.RankPlateHeight, art);
+            PanelGfx.Image(context.Texture, context.Asset($"skill-rank-{level}"),
+                SkillLayouts.RankDigitX, SkillLayouts.RankDigitY,
+                SkillLayouts.RankDigitWidth, SkillLayouts.RankDigitHeight, art);
         }
 
-        PanelGfx.Fill(SkillLayouts.AiBandLeft.X + bleed, SkillLayouts.AiBandLeft.Y + bleed,
-            SkillLayouts.AiBandLeft.Width, SkillLayouts.AiBandLeft.Height,
-            new Color(111f / 255f, 111f / 255f, 111f / 255f, 30f / 255f), content);
-        PanelGfx.Fill(SkillLayouts.AiBandRight.X + bleed, SkillLayouts.AiBandRight.Y + bleed,
-            SkillLayouts.AiBandRight.Width, SkillLayouts.AiBandRight.Height,
-            new Color(111f / 255f, 111f / 255f, 111f / 255f, 30f / 255f), content);
-
-        var frequencies = party.AiFrequency(context.MemberId);
-        for (var index = 0; index < skillIds.Count && index < positions.Length; index += 1)
-        {
-            var id = skillIds[index];
-            if (!context.Catalog.Skills.TryGetValue(id, out var skill)) continue;
-
-            var position = positions[index];
-            var level = draft.LevelOf(id);
-            var x = bleed + position.Column * SkillLayouts.AiCellColumnStride;
-            var y = bleed + SkillLayouts.CellTop + position.Row * SkillLayouts.CellRowStride;
-
-            var cell = PanelGfx.Hit(x, y, SkillLayouts.CellSize, SkillLayouts.CellSize, () => Select(id), content);
-            PanelGfx.Image(context.Texture, level > 0 ? skill.Icon : context.Asset("skill-locked"),
-                0f, 0f, SkillLayouts.CellSize, SkillLayouts.CellSize, cell);
-            PanelGfx.Image(context.Texture, context.Asset("skill-slot"),
-                SkillLayouts.SlotRingInset, SkillLayouts.SlotRingInset,
-                SkillLayouts.SlotRingSize, SkillLayouts.SlotRingSize, cell);
-            if (id == SelectedSkill(context))
-                PanelGfx.Image(context.Texture, context.Asset("skill-selected-ai"),
-                    SkillLayouts.SelectionInset, SkillLayouts.SelectionInset,
-                    SkillLayouts.SelectionWidth, SkillLayouts.SelectionHeight, cell);
-
-            if (level <= 0) continue;
-
-            var frequency = frequencies.GetValueOrDefault(id, 1);
-            var target = id;
-            var button = PanelGfx.Hit(x + SkillLayouts.AiFrequencyOffsetX, y + SkillLayouts.AiFrequencyOffsetY,
-                SkillLayouts.AiFrequencyWidth, SkillLayouts.AiFrequencyHeight,
-                () =>
-                {
-                    party.SetAiFrequency(context.MemberId, target, (frequency + 1) % 3);
-                    context.Changed?.Invoke();
-                    Render();
-                }, content);
-            PanelGfx.Image(context.Texture, context.Asset(SkillLevelAssets[frequency]),
-                0f, 0f, SkillLayouts.AiFrequencyWidth, SkillLayouts.AiFrequencyHeight, button);
-        }
-
-        scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, _gridScroll);
-        scroll.GetVScrollBar().ValueChanged += value => _gridScroll = (int)value;
+        if (selected)
+            PanelGfx.Image(context.Texture, context.Asset(automatic || level <= 0 ? "skill-selected-ai" : "skill-selected"),
+                SkillLayouts.SelectionInset, SkillLayouts.SelectionInset,
+                SkillLayouts.SelectionWidth, SkillLayouts.SelectionHeight, art);
     }
 
     private void DrawSettings(SkillPanelContext context)
@@ -564,13 +468,13 @@ public partial class SkillPanel : Control
         {
             Name = "Description",
             Position = new Vector2(SkillLayouts.DescriptionX, SkillLayouts.DescriptionY),
-            Size = new Vector2(SkillLayouts.DescriptionWidth, height),
+            Size = new Vector2(SkillLayouts.DescriptionWidth + 10f, height),
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
             VerticalScrollMode = ScrollContainer.ScrollMode.Auto,
             ClipContents = true,
         };
         scroll.AddThemeStyleboxOverride("panel", PanelGfx.EmptyStyle());
-        HideScrollBar(scroll);
+        StyleScrollBar(scroll);
         _content.AddChild(scroll);
 
         var column = new VBoxContainer
@@ -581,10 +485,9 @@ public partial class SkillPanel : Control
         column.AddThemeConstantOverride("separation", 0);
         scroll.AddChild(column);
 
-        AppendRich(column, SkillDetailLines.DescriptionParts(skill, level,
-            context.IsPlayer ? null : maximum));
+        var description = SkillDetailLines.DescriptionParts(skill, level, context.IsPlayer ? null : maximum);
+        AppendRich(column, description);
 
-        var previewHeight = 0;
         if (_section == "directory" && level < maximum && level < skill.Ranks.Count)
         {
             var separator = new Control
@@ -602,13 +505,13 @@ public partial class SkillPanel : Control
 
             var gap = new Control
             {
-                CustomMinimumSize = new Vector2(SkillLayouts.DescriptionWidth, 12f),
+                CustomMinimumSize = new Vector2(SkillLayouts.DescriptionWidth, 20f),
                 MouseFilter = MouseFilterEnum.Ignore,
             };
             column.AddChild(gap);
 
             var rows = SkillDetailLines.NextLevelPreview(skill.Ranks, level, skill.Kind, maximum, skill.Display);
-            previewHeight = (int)(rows.Count * SkillLayouts.PreviewRowHeight);
+            var previewHeight = rows.Count * SkillLayouts.PreviewRowHeight;
             var previews = new Control
             {
                 CustomMinimumSize = new Vector2(SkillLayouts.DescriptionWidth, previewHeight),
@@ -635,11 +538,11 @@ public partial class SkillPanel : Control
             var labelColor = new Color(row.IsMana ? SkillLayouts.ManaColor : SkillLayouts.TextColor);
             var valueColor = new Color(row.IsMana ? SkillLayouts.ManaColor : SkillLayouts.EffectValueColor);
 
-            PanelGfx.CenteredAt(row.Label, center, y, SkillLayouts.DescriptionWidth,
+            PanelGfx.CenteredAt(row.Label, center, y + SkillLayouts.PreviewValueOffset / 2f, SkillLayouts.DescriptionWidth,
                 SkillLayouts.PreviewSize, labelColor, parent);
 
             var valueY = y + SkillLayouts.PreviewValueOffset;
-            var from = PanelGfx.Text(row.From, center - 12f - 140f, valueY, SkillLayouts.PreviewSize, valueColor, parent);
+            var from = PanelGfx.Text(row.From, center - 20f - 140f, valueY, SkillLayouts.PreviewSize, valueColor, parent);
             from.Size = new Vector2(140f, SkillLayouts.PreviewSize + 6f);
             from.HorizontalAlignment = HorizontalAlignment.Right;
 
@@ -647,19 +550,14 @@ public partial class SkillPanel : Control
                 center + SkillLayouts.PreviewArrowOffsetX, valueY + SkillLayouts.PreviewArrowOffsetY,
                 SkillLayouts.PreviewArrowWidth, SkillLayouts.PreviewArrowHeight, parent);
 
-            PanelGfx.Text(row.To, center + 12f, valueY, SkillLayouts.PreviewSize, valueColor, parent);
+            PanelGfx.Text(row.To, center + 20f, valueY, SkillLayouts.PreviewSize, valueColor, parent);
         }
     }
 
-    private static void DrawSeparator(Control parent)
-    {
-        var color = new Color("#8caace");
-        for (var offset = 0f; offset < SkillLayouts.DescriptionWidth; offset += SkillLayouts.SeparatorStride)
-        {
-            var dash = Math.Min(SkillLayouts.SeparatorDash, SkillLayouts.DescriptionWidth - offset);
-            PanelGfx.Fill(offset, SkillLayouts.SeparatorGap, dash, 1f, color, parent);
-        }
-    }
+    private static readonly Color Divider = new("#967546");
+
+    private static void DrawSeparator(Control parent) =>
+        PanelGfx.Fill(0f, SkillLayouts.SeparatorAdvance / 2f, SkillLayouts.DescriptionWidth, 1f, Divider, parent);
 
     /// <summary>技能说明下方的学习、绑定和取消快捷键操作。</summary>
     private void DrawMenu(SkillPanelContext context, SkillDefinition skill, int level)
@@ -705,17 +603,11 @@ public partial class SkillPanel : Control
             }));
         }
 
-        var menu = SkillLayouts.Menu;
-        var offset = menu.Offsets.GetValueOrDefault(Math.Min(actions.Count, 3));
-        var rowX = SkillLayouts.RightTitle.X + menu.X + offset;
-        var rowY = menu.Y;
-
         for (var index = 0; index < actions.Count; index += 1)
         {
             var (label, disabled, run) = actions[index];
-            var x = rowX + index * menu.ButtonStride;
-            var button = PanelGfx.Hit(x, rowY, menu.ButtonWidth, menu.ButtonHeight, run, _overlay, disabled);
-
+            var bounds = SkillLayouts.ActionButton(index, actions.Count);
+            var button = PanelGfx.Hit(bounds.X, bounds.Y, bounds.Width, bounds.Height, run, _overlay, disabled);
             PanelGfx.MenuAction(context.Texture, button, label);
             if (disabled) button.Modulate = new Color(1f, 1f, 1f, SkillLayouts.DisabledAlpha);
         }
@@ -791,7 +683,8 @@ public partial class SkillPanel : Control
             CustomMinimumSize = new Vector2(SkillLayouts.DescriptionWidth, 0f),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             MouseFilter = MouseFilterEnum.Ignore,
-            Text = Bbcode(parts),
+            Text = $"[font_size=22][color=#{Gold.ToHtml(false)}]{Escape(parts[0].Text)}[/color][/font_size]" +
+                   Bbcode(parts.Skip(1)),
         };
         label.AddThemeFontSizeOverride("normal_font_size", SkillLayouts.DescriptionSize);
         label.AddThemeColorOverride("default_color", White);
@@ -806,11 +699,14 @@ public partial class SkillPanel : Control
 
     private static string Escape(string text) => text.Replace("[", "[lb]");
 
-    private static void HideScrollBar(ScrollContainer scroll)
+    private static void StyleScrollBar(ScrollContainer scroll)
     {
         var bar = scroll.GetVScrollBar();
-        foreach (var state in new[] { "scroll", "grabber", "grabber_highlight", "grabber_pressed" })
-            bar.AddThemeStyleboxOverride(state, PanelGfx.EmptyStyle());
+        using var track = new StyleBoxFlat { BgColor = new Color("#382b1c"), ContentMarginLeft = 4f };
+        using var thumb = new StyleBoxFlat { BgColor = new Color("#c3a16b"), ContentMarginLeft = 4f };
+        bar.AddThemeStyleboxOverride("scroll", track);
+        foreach (var state in new[] { "grabber", "grabber_highlight", "grabber_pressed" })
+            bar.AddThemeStyleboxOverride(state, thumb);
     }
 
     public bool SelectById(string id)
