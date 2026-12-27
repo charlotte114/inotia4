@@ -507,6 +507,9 @@ public partial class WorldScene
             problems.Add("点头像后没有可点击的设置入口");
         else
         {
+            var gauges = _statusPanel.FindChildren("*", "ProgressBar", recursive: true, owned: false);
+            if (gauges.Count != 3 || gauges.OfType<ProgressBar>().Any(bar => bar.Size.Y > StatusLayouts.GaugeFill.Height))
+                problems.Add("人物页状态条数量或高度异常，可能遮住下一行读数");
             settings.EmitSignal(BaseButton.SignalName.Pressed);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             if (_statusPanel.IsOpen || !_systemPanel.IsOpen ||

@@ -98,20 +98,16 @@ public static class PartyMembers
 public static class MenuMemberColumn
 {
     public static void Draw(Control content, Func<string, Texture2D?> texture,
-        Func<string, string?> asset, IReadOnlyList<string> ids, Func<string, string?> iconOf,
+        IReadOnlyList<string> ids, Func<string, string?> iconOf,
         string selectedId, Action<string>? select = null)
     {
-        for (var index = 0; index < 3; index += 1)
+        for (var index = 0; index < Math.Min(3, ids.Count); index++)
         {
-            var id = index < ids.Count ? ids[index] : null;
+            var memberId = ids[index];
             var top = 49f + index * 113f;
-
-            PanelGfx.Image(texture, asset("character-party-frame"), 8f, top, 104f, 114f, content);
-            if (id is null) continue;
-
-            var memberId = id;
             var button = PanelGfx.Hit(8f, top, 104f, 113f,
                 () => { if (memberId != selectedId) select?.Invoke(memberId); }, content);
+            PanelGfx.MenuButton(button, memberId == selectedId);
             PanelGfx.Image(texture, iconOf(memberId), 9f, 9f, 86f, 96f, button);
         }
     }

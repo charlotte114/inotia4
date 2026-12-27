@@ -272,7 +272,7 @@ public partial class PartyPanel : Control
                 }, _content);
 
             button.Name = $"RosterSlot{slot}";
-            PanelGfx.Image(context.Texture, context.Asset("party-slot"), 0f, 0f, 127f, 114f, button);
+            PanelGfx.MenuInset(0, 0, 127, 114, button, id is not null);
             var member = id is null ? null : MemberOf(id);
             if (locked)
             {
@@ -282,7 +282,14 @@ public partial class PartyPanel : Control
             }
             else if (member is null)
             {
-                PanelGfx.Image(context.Texture, context.Asset("party-empty"), 0f, 0f, 127f, 114f, button);
+                var emblem = PanelGfx.Image(context.Texture, context.StoryAssets.GetValueOrDefault(Domain.Ui.MenuTabs.AssetKey(Page)),
+                    35, 11, 57, 57, button);
+                if (emblem is not null)
+                {
+                    emblem.TextureFilter = TextureFilterEnum.Linear;
+                    emblem.Modulate = new Color(1, 1, 1, .45f);
+                }
+                PanelGfx.CenteredAt("空位", 63.5f, 85f, 106f, 17, new Color("#aabecf"), button);
             }
             else
             {
@@ -293,7 +300,8 @@ public partial class PartyPanel : Control
                     PanelGfx.Centered("阵亡", 63f - 60f, 88f, 120f, 18, ErrorText, button);
             }
 
-            PanelGfx.Image(context.Texture, context.Asset("party-frame"), -7f, -7f, 141f, 128f, button);
+            if (id is not null)
+                PanelGfx.Image(context.Texture, context.Asset("party-frame"), -7f, -7f, 141f, 128f, button);
             if (id is not null && id == _selected)
                 PanelGfx.Image(context.Texture, context.Asset("party-selected"), -7f, -7f, 141f, 128f, button);
             if (id is not null && snapshot.Active.Contains(id))
@@ -306,24 +314,21 @@ public partial class PartyPanel : Control
         var id = _selected;
         var member = id is null ? null : MemberOf(id);
 
-        // 佣兵页只画边框不铺底（UI_DrawBorderRect）：面板里露出的是遮罩下的世界画面。
         PanelGfx.Border(context.Texture, context.Asset, 482f, 0f, 409f, 431f, _content);
-        PanelGfx.RoundBand(context.Texture, context.Asset, 516f, 136f, 341f, 101f, 50, _content);
+        if (_tab == "info") PanelGfx.MenuInset(516f, 136f, 341f, 101f, _content);
 
         for (var index = 0; index < Tabs.Length; index += 1)
         {
             var tab = Tabs[index];
-            var button = PanelGfx.Hit(882f, 33f + index * 117f, 50f, 130f, () =>
+            var button = PanelGfx.Hit(892f, 33f + index * 117f, 50f, 117f, () =>
             {
                 _tab = tab;
                 _gridScroll = 0;
                 Render();
             }, _content, disabled: member is null);
-            PanelGfx.Image(context.Texture, context.Asset($"party-tab-{tab}"),
-                0f, 0f, 50f, 130f, button);
-            button.Modulate = member is null
-                ? new Color(1f, 1f, 1f, .4f)
-                : new Color(1f, 1f, 1f, _tab == tab ? 1f : .55f);
+            var caption = tab switch { "info" => "能力", "equipment" => "装备", _ => "技能" };
+            PanelGfx.SideTab(button, caption, _tab == tab);
+            if (member is null) button.Modulate = new Color(1f, 1f, 1f, .4f);
         }
 
         if (id is null || member is null) return;
@@ -423,24 +428,9 @@ public partial class PartyPanel : Control
                 : key == "experience" ? 1f : 0f;
 
             PanelGfx.Right(label, 551f, y + 6f, 18, Gold, _content);
-            PanelGfx.Image(context.Texture, context.Asset("character-gauge"), 565f, y, 243f, 37f, _content);
             PanelGfx.Centered(max > 0 ? $"{value} / {max}" : "已满级", 687f - 116f, y - 18f, 232f, 17, Gold, _content);
 
-            var width = 223f * ratio;
-            if (width > 0f)
-            {
-                var clip = new Control
-                {
-                    Position = new Vector2(575f, y + 12f),
-                    Size = new Vector2(width, 13f),
-                    ClipContents = true,
-                    MouseFilter = MouseFilterEnum.Ignore,
-                };
-                _content.AddChild(clip);
-                PanelGfx.Image(context.Texture, context.Asset($"character-{key}-fill"),
-                    0f, 0f, 223f, 13f, clip);
-            }
-
+            PanelGfx.ResourceBar(_content, key, 575f, y + 12f, 223f, 13f, ratio);
             PanelGfx.Right($"{(int)Math.Floor(ratio * 100)}%", 863f, y + 8f, 16, Gold, _content, 60f);
         }
     }
@@ -461,7 +451,7 @@ public partial class PartyPanel : Control
             var x = 482f + slot.X;
             var button = PanelGfx.Hit(x, slot.Y, 74f, 74f,
                 () => context.Inspect?.Invoke(id, "bag"), _content);
-            PanelGfx.Image(context.Texture, context.Asset("inventory-slot"), 0f, 0f, 74f, 74f, button);
+            PanelGfx.MenuInset(0, 0, 74, 74, button, item is not null);
             PanelGfx.Image(context.Texture, item?.Icon ?? slot.EmptyIcon,
                 item is null ? 13f : 5f, item is null ? 13f : 5f,
                 item is null ? 48f : 64f, item is null ? 48f : 64f, button);

@@ -34,8 +34,6 @@ public static class StatusLayouts
 
     public const float GaugeStride = 44f;
 
-    public static readonly UiRect GaugePlate = new(168f, 15f, 243f, 37f);
-
     public const float GaugeLabelX = 118f;
 
     public const float GaugeLabelY = 21f;
@@ -51,8 +49,6 @@ public static class StatusLayouts
     public const float GaugePercentRight = 455f;
 
     public static readonly UiRect GaugeFill = new(178f, 27f, 223f, 13f);
-
-    public const float GaugeCapWidth = 7f;
 
     public const float AttributeX = 496f;
 
@@ -73,8 +69,6 @@ public static class StatusLayouts
     public static readonly UiRect AttributeBand = new(513f, 75f, 190f, 48f);
 
     public static readonly UiRect AttributeAdjustBand = new(519f, 75f, 364f, 48f);
-
-    public const int AttributeBandStrength = 50;
 
     public const float AttributeNameX = 525f;
 

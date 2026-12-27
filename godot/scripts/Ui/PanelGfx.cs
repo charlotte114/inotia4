@@ -94,6 +94,49 @@ internal static class PanelGfx
         CenteredAt(text, size.X / 2f, size.Y / 2f, width, fontSize, new Color("#f3deb0"), button);
     }
 
+    public static void SideTab(Button button, string caption, bool selected)
+    {
+        MenuButton(button, selected);
+        var text = new Label
+        {
+            Size = button.Size,
+            Text = string.Join("\n", caption.ToCharArray()),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        text.AddThemeFontSizeOverride("font_size", 18);
+        text.AddThemeConstantOverride("line_spacing", -1);
+        text.AddThemeColorOverride("font_color", new Color(selected ? "#ffde99" : "#c7d4df"));
+        button.AddChild(text);
+    }
+
+    public static void ResourceBar(Control parent, string key, float x, float y, float width, float height, float ratio)
+    {
+        var tint = key switch
+        {
+            "health" => "#43d69c",
+            "mana" => "#469eff",
+            _ => "#edb864",
+        };
+        var bar = new ProgressBar
+        {
+            Position = new Vector2(x, y),
+            ShowPercentage = false,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Step = 0,
+            MaxValue = 1,
+            Value = ratio,
+        };
+        using var track = MenuStyle("#0c131e", "#516271", 5);
+        using var fill = MenuStyle(tint, "#121d29", 5);
+        bar.AddThemeStyleboxOverride("background", track);
+        bar.AddThemeStyleboxOverride("fill", fill);
+        parent.AddChild(bar);
+        // 入树前的默认百分比文字会撑高最小尺寸，应用主题后再设槽高。
+        bar.Size = new Vector2(width, height);
+    }
+
     public static void MenuInset(float x, float y, float width, float height, Control parent, bool filled = false)
     {
         using var style = MenuStyle(filled ? "#304559" : "#202d3d", filled ? "#bc9765" : "#415467", 7);

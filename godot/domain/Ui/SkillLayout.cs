@@ -69,12 +69,6 @@ public static class SkillLayouts
     /// <summary>选中框画在格内 (−14,−14)，滚动区要留出这一圈，否则首行首列会被切边。</summary>
     public const float ScrollBleed = 16f;
 
-    public const float ColumnImageY = 0f;
-
-    public const float ColumnImageWidth = 72f;
-
-    public const float ColumnImageHeight = 17f;
-
     public const float CellColumnStride = 91f;
 
     public const float CellTop = 20f;
@@ -192,14 +186,6 @@ public static class SkillLayouts
     public const float ResetButtonHeight = 63f;
 
     public static readonly DescriptionMenu Menu = BagLayouts.Description.Menu;
-
-    public const float MenuImageOffsetX = -12f;
-
-    public const float MenuImageOffsetY = -9f;
-
-    public const float MenuImageWidth = 149f;
-
-    public const float MenuImageHeight = 75f;
 
     public static float ContentHeight(IEnumerable<SkillPosition> positions)
     {

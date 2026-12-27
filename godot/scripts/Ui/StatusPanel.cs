@@ -181,7 +181,7 @@ public partial class StatusPanel : Control
                 width, height, _content);
         }
 
-        MenuMemberColumn.Draw(_content, context.Texture, context.Asset, context.MemberIds,
+        MenuMemberColumn.Draw(_content, context.Texture, context.MemberIds,
             context.MemberIconOf, context.Member.Id,
             id => RequestMember(context, id));
     }
@@ -215,7 +215,6 @@ public partial class StatusPanel : Control
             StatusLayouts.NameSize, AreaText, _content);
     }
 
-    /// <summary>生命／魔法／经验三条槽。填充是「按比例裁切」而不是拉伸，所以套一层裁剪容器。</summary>
     private void DrawGauges(StatusPanelContext context)
     {
         var labels = context.Panels.Character.Labels;
@@ -236,10 +235,6 @@ public partial class StatusPanel : Control
                 ? 1f
                 : max > 0 ? Math.Clamp(value / (float)max, 0f, 1f) : 0f;
 
-            PanelGfx.Image(context.Texture, context.Asset("character-gauge"),
-                StatusLayouts.GaugePlate.X, top + StatusLayouts.GaugePlate.Y,
-                StatusLayouts.GaugePlate.Width, StatusLayouts.GaugePlate.Height, _content);
-
             PanelGfx.Text(label, StatusLayouts.GaugeLabelX, top + StatusLayouts.GaugeLabelY,
                 StatusLayouts.GaugeLabelSize, Gold, _content);
 
@@ -250,27 +245,8 @@ public partial class StatusPanel : Control
             PanelGfx.Right($"{(int)Math.Floor(ratio * 100)}%", StatusLayouts.GaugePercentRight,
                 top + StatusLayouts.GaugeLabelY, StatusLayouts.GaugeValueSize, Gold, _content, 60f);
 
-            var width = StatusLayouts.GaugeFill.Width * ratio;
-            if (width <= 0f) continue;
-
-            var clip = new Control
-            {
-                Position = new Vector2(StatusLayouts.GaugeFill.X, top + StatusLayouts.GaugeFill.Y),
-                Size = new Vector2(width, StatusLayouts.GaugeFill.Height),
-                ClipContents = true,
-                MouseFilter = MouseFilterEnum.Ignore,
-            };
-            _content.AddChild(clip);
-            PanelGfx.Image(context.Texture, context.Asset($"character-{key}-fill"),
-                0f, 0f, StatusLayouts.GaugeFill.Width, StatusLayouts.GaugeFill.Height, clip);
-
-            PanelGfx.Image(context.Texture, context.Asset($"character-{key}-start"),
-                StatusLayouts.GaugeFill.X, top + StatusLayouts.GaugeFill.Y,
-                StatusLayouts.GaugeCapWidth, StatusLayouts.GaugeFill.Height, _content);
-            PanelGfx.Image(context.Texture, context.Asset($"character-{key}-end"),
-                StatusLayouts.GaugeFill.X + Math.Max(0f, width - StatusLayouts.GaugeCapWidth),
-                top + StatusLayouts.GaugeFill.Y,
-                StatusLayouts.GaugeCapWidth, StatusLayouts.GaugeFill.Height, _content);
+            var gauge = StatusLayouts.GaugeFill;
+            PanelGfx.ResourceBar(_content, key, gauge.X, top + gauge.Y, gauge.Width, gauge.Height, ratio);
         }
     }
 

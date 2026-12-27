@@ -357,7 +357,7 @@ public partial class BagPanel : Control
         foreach (var (key, x, y) in new (string, float, float)[] { ("character-nw", 83f, -2f), ("character-ne", 455f, -2f), ("character-sw", 83f, 392f), ("character-se", 455f, 392f) })
             Image(context.Asset(key), x, y, 41f, 41f, _content, context);
 
-        MenuMemberColumn.Draw(_content, context.Texture, context.Asset, context.MemberIds,
+        MenuMemberColumn.Draw(_content, context.Texture, context.MemberIds,
             context.MemberIconOf, context.Owner, context.SelectMember);
 
         if ((context.IsPlayer

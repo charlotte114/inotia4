@@ -290,7 +290,7 @@ public partial class SkillPanel : Control
 
     private void DrawPartyColumn(SkillPanelContext context)
     {
-        MenuMemberColumn.Draw(_content, context.Texture, context.Asset, context.MemberIds,
+        MenuMemberColumn.Draw(_content, context.Texture, context.MemberIds,
             context.MemberIconOf, context.MemberId, context.SelectMember);
     }
 
@@ -524,8 +524,8 @@ public partial class SkillPanel : Control
                     Render();
                 }, _content, disabled);
             button.Name = $"Tab-{section}";
-            PanelGfx.Image(context.Texture, context.Asset($"skill-tab-{section}"),
-                0f, 0f, SkillLayouts.TabWidth, SkillLayouts.TabHeight, button);
+            var caption = section switch { "directory" => "技能", "ai" => "自动", _ => "方案" };
+            PanelGfx.SideTab(button, caption, _section == section);
             if (disabled) button.Modulate = new Color(1f, 1f, 1f, SkillLayouts.DisabledAlpha);
         }
     }
