@@ -6,12 +6,103 @@ using Inotia4.Domain;
 using Inotia4.Domain.Content;
 using Inotia4.Domain.Party;
 using Inotia4.Domain.Story;
+using Inotia4.Domain.Ui;
 using Inotia4.Domain.World;
 
 namespace Inotia4.Scenes;
 
 public partial class WorldScene
 {
+    private async void BeginChoiceCheck()
+    {
+        _autoSaver.Suspend();
+        _choice.AutoPick = false;
+        var viewport = GetViewport();
+        void Tap(Key key, bool echo = false)
+        {
+            foreach (var pressed in new[] { true, false })
+            {
+                using var input = new InputEventKey { Keycode = key, Pressed = pressed, Echo = pressed && echo };
+                viewport.PushInput(input, true);
+            }
+        }
+        static void Check(bool valid, string message)
+        {
+            if (!valid) throw new InvalidOperationException(message);
+        }
+
+        try
+        {
+            var panel = _choice.GetNode<PanelContainer>("Panel");
+            var scroll = (ScrollContainer)panel.FindChild("OptionScroll", true, false);
+            var options = scroll.GetNode<VBoxContainer>("Options");
+            Task<string> AskTopics() => _choice.AskAsync("你想先了解哪一项？",
+                [("升级和经验值", "level"), ("能力分配", "stats"), ("技能学习", "skills"), ("结束对话", "leave")]);
+            var first = AskTopics();
+            if (_shotCountdown > 0) return;
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Check(Math.Abs(panel.GetGlobalRect().GetCenter().X - _choice.Size.X / 2) <= 1 &&
+                  Math.Abs(panel.Position.Y - ChoiceGeometry.CenteredTop(panel.Size.Y, _choice.Size.Y)) <= 1 &&
+                  scroll.Size.Y == options.Size.Y, "选项框位置或列表高度不对");
+            Check(options.GetChildren().Cast<Button>().All(b => b.CustomMinimumSize == new Vector2(420, 34) &&
+                scroll.GetGlobalRect().Encloses(b.GetGlobalRect())), "选项尺寸改变或被裁切");
+            Check(options.GetChild<Button>(0).HasFocus(), "首项没有焦点");
+            Tap(Key.Up);
+            Check(options.GetChild<Button>(3).HasFocus(), "向上未循环到末项");
+            Tap(Key.Down);
+            Check(options.GetChild<Button>(0).HasFocus(), "向下未循环到首项");
+            Tap(Key.Key9);
+            Tap(Key.Key2, echo: true);
+            Check(!first.IsCompleted, "越界数字或长按重复提交");
+            Tap(Key.Key3);
+            Check(first.IsCompletedSuccessfully && first.Result == "skills" && !_choice.Visible, "数字键选错");
+            var repeat = AskTopics();
+            Tap(Key.Key3, echo: true);
+            Check(!repeat.IsCompleted, "按住上一题的数字键误选了下一题");
+            Tap(Key.Kp2);
+            Check(repeat.IsCompletedSuccessfully && repeat.Result == "stats", "小键盘选错");
+
+            var many = _choice.AskAsync("请选择目的地", Enumerable.Range(1, 14)
+                .Select(i => ($"第 {i} 层", i.ToString())).ToArray(), "上下移动可查看其他楼层。");
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Check(panel.Size.Y <= ChoiceGeometry.MaxPanelHeight && options.Size.Y > scroll.Size.Y, "长列表未限高");
+            Tap(Key.Up);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Check(scroll.ScrollVertical > 0 && scroll.GetGlobalRect().Encloses(options.GetChild<Button>(13).GetGlobalRect()),
+                "焦点移至末项时没有滚动到位");
+            Tap(Key.Enter);
+            Check(many.IsCompletedSuccessfully && many.Result == "14", "回车没有选中末项");
+
+            var next = _choice.AskAsync("前往下一片区域后，当前尚未交付的任务将会结束。是否继续？",
+                [("继续", "go"), ("给我点时间，我还得准备准备。", "wait")]);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            var prompt = (RichTextLabel)panel.FindChild("Prompt", true, false);
+            Check(scroll.ScrollVertical == 0 && options.GetChild<Button>(0).HasFocus(), "下一题未回到首项");
+            Check(prompt.GetLineCount() > 1 && prompt.Size.Y >= prompt.GetContentHeight() && panel.Size.Y < 300,
+                "长题目未完整换行或沿用了上一题的高度");
+            var center = options.GetChild<Button>(1).GetGlobalRect().GetCenter();
+            foreach (var pressed in new[] { true, false })
+            {
+                using var input = new InputEventMouseButton
+                {
+                    Position = center, GlobalPosition = center, ButtonIndex = MouseButton.Left, Pressed = pressed,
+                };
+                viewport.PushInput(input, true);
+            }
+            Check(next.IsCompletedSuccessfully && next.Result == "wait", "点击未选中对应行");
+            GD.Print("[choicecheck] 通过，方向键循环、数字直选、长列表滚动、连续提问与点击均正常");
+            QuitGame();
+        }
+        catch (Exception error)
+        {
+            GD.PrintErr($"[choicecheck] 失败，{error}");
+            QuitGame(1);
+        }
+    }
+
     private async void BeginInteractCheck()
     {
         var merchant = _npcs.FirstOrDefault(npc => npc.ActorId == "merchandise-dealer-b09d9585");

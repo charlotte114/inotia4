@@ -201,6 +201,7 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj
 | `--map training-dungeon-two --combatsoak 600` | 在训练场连续普攻十分钟，对比实际物理步数、游戏时间和战斗时间。测试时主角无敌，目标补血 |
 | `--map shadow-forest-west --encounterplay event-11 --encounterretry` | 模拟战败，验证恢复检查点后战斗仍能续接，胜利后剧情能继续 |
 | `--interactcheck` | 站到营地杂货商人旁边走一遍交互链路：选人 → 计划 → 闲话（无头也能跑） |
+| `--choicecheck` | 检查剧情和 NPC 选项框的上下键循环、回车确认、数字键 1–9 直选、鼠标点击、长列表滚动和连续提问。加 `--shot 30` 仅预览四个选项的排布 |
 | `--npccheck` | 用 `--map delos-cave-9172c82a` 核对拔剑按区间发奖、入包后消失和不能重复领取。配所在地图及 `--npcfunc 0` 检查旅馆，`--npcfunc 39` 检查复活师 |
 | `--menucostcheck` | 实际触发名册开格、能力和技能重置按钮，核对余额、取消、确认和弹窗位置 |
 | `--questcheck` | 放弃支线、重接、任务页使用开放之符文和取消确认 |

@@ -28,6 +28,7 @@ public partial class ChoiceBox : Control
         _panel = new PanelContainer { Name = "Panel" };
         _panel.AddThemeStyleboxOverride("panel", CreateStyle());
         AddChild(_panel);
+        Resized += Recenter;
 
         var margin = new MarginContainer();
         foreach (var side in new[] { "margin_left", "margin_right", "margin_top", "margin_bottom" })
@@ -103,22 +104,47 @@ public partial class ChoiceBox : Control
         _descriptionScroll.Visible = hasDescription;
         _description.Text = hasDescription ? StoryText.Bbcode(description) : string.Empty;
 
-        foreach (var (label, value) in options)
+        var buttons = new Button[options.Count];
+        for (var i = 0; i < options.Count; i++)
         {
+            var (label, value) = options[i];
             var button = new Button
             {
                 Text = StoryText.Plain(label),
                 CustomMinimumSize = new Vector2(420f, 34f),
             };
             button.AddThemeFontSizeOverride("font_size", 16);
+            if (i < 9)
+            {
+                button.Shortcut = new Shortcut
+                {
+                    Events =
+                    [
+                        new InputEventKey { Keycode = Key.Key1 + i },
+                        new InputEventKey { Keycode = Key.Kp1 + i },
+                    ],
+                };
+                button.ShortcutInTooltip = false;
+            }
 
-            var picked = value;
             button.Pressed += () =>
             {
                 PanelGfx.Select();
-                Settle(picked);
+                Settle(value);
             };
             _options.AddChild(button);
+            buttons[i] = button;
+        }
+
+        // 方向键和 Tab 只在本题内循环，避免焦点跳到场景里的其他控件。
+        for (var i = 0; i < buttons.Length; i++)
+        {
+            var button = buttons[i];
+            var previous = buttons[i == 0 ? ^1 : i - 1];
+            var next = buttons[(i + 1) % buttons.Length];
+            button.FocusNeighborTop = button.FocusPrevious = button.GetPathTo(previous);
+            button.FocusNeighborBottom = button.FocusNext = button.GetPathTo(next);
+            button.FocusNeighborLeft = button.FocusNeighborRight = new NodePath(".");
         }
 
         Callable.From(FitViewport).CallDeferred();
@@ -126,7 +152,7 @@ public partial class ChoiceBox : Control
         Visible = true;
         _picked = new TaskCompletionSource<string>();
 
-        if (_options.GetChildCount() > 0 && _options.GetChild(0) is Button first) first.GrabFocus();
+        buttons[0].GrabFocus();
 
         return await _picked.Task;
     }
@@ -183,10 +209,13 @@ public partial class ChoiceBox : Control
     {
         // 同帧打开下一组选项时，旧按钮必须先离树，焦点才能交给新列表第一项。
         PanelGfx.Clear(_options);
+        _optionsScroll.ScrollVertical = 0;
+        _descriptionScroll.ScrollVertical = 0;
     }
 
     private void Recenter()
     {
+        if (!Visible) return;
         var screen = GetViewportRect().Size;
         var size = _panel.GetCombinedMinimumSize();
         _panel.Size = size;

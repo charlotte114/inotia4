@@ -37,6 +37,11 @@ public partial class WorldScene
         }
         if (Array.IndexOf(arguments, "--exitcheck") >= 0) BeginExitCheck();
         if (Array.IndexOf(arguments, "--interactcheck") >= 0) BeginInteractCheck();
+        if (arguments.Contains("--choicecheck"))
+        {
+            BeginChoiceCheck();
+            return true;
+        }
         if (Array.IndexOf(arguments, "--questcheck") >= 0)
         {
             BeginQuestCheck();
