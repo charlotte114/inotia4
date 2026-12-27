@@ -335,9 +335,9 @@ public partial class WorldScene
         if (_shownLocation != location)
         {
             _shownLocation = location;
-            var rate = fps.HasValue ? $"  {fps} fps" : string.Empty;
+            SetHudLine(_fpsHud, fps.HasValue ? $"FPS {fps}" : string.Empty);
             var route = _route is null ? string.Empty : $"  →  {_route.State}";
-            SetHudLine(_hud, $"{_map.Name}  v{_session.Visit}  {FacingLabel(_player.Facing)}  ({x}, {y}){rate}{route}");
+            SetHudLine(_hud, $"{_map.Name}  v{_session.Visit}  {FacingLabel(_player.Facing)}  ({x}, {y}){route}");
         }
 
         if (_questHudVersion != _journal.Book.Version)
@@ -431,11 +431,24 @@ public partial class WorldScene
         _hudColumn.AddThemeConstantOverride("separation", 2);
         layer.AddChild(_hudColumn);
 
-        _hud = CreateHudLabel(14, new Color(1f, 1f, 1f, 0.8f));
+        var locationRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        locationRow.AddThemeConstantOverride("separation", 8);
+        _hudColumn.AddChild(locationRow);
+
+        var locationColor = new Color(1f, 1f, 1f, 0.8f);
+        _hud = CreateHudLabel(14, locationColor);
         _hud.ClipText = false;
         _hud.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _hud.TextOverrunBehavior = TextServer.OverrunBehavior.NoTrimming;
-        _hudColumn.AddChild(_hud);
+        locationRow.AddChild(_hud);
+
+        // 地图信息按剩余宽度换行，帧率读数始终完整地靠在第一行右侧。
+        _fpsHud = CreateHudLabel(14, locationColor);
+        _fpsHud.ClipText = false;
+        _fpsHud.TextOverrunBehavior = TextServer.OverrunBehavior.NoTrimming;
+        _fpsHud.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd;
+        _fpsHud.SizeFlagsVertical = Control.SizeFlags.ShrinkBegin;
+        locationRow.AddChild(_fpsHud);
 
         _questHud = CreateHudLabel(17, new Color(1f, 0.85f, 0.48f));
         _questHud.ClipText = false;

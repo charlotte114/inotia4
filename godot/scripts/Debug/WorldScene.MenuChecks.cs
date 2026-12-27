@@ -473,8 +473,24 @@ public partial class WorldScene
         var coordinates = $"({Mathf.RoundToInt(_position.X)}, {Mathf.RoundToInt(_position.Y)})";
         if (!_hud.IsVisibleInTree() || _hud.Size.Y < _hud.GetLineHeight() || !_hud.Text.Contains($"{_map.Name}  v{_session.Visit}") ||
             !_hud.Text.Contains(FacingLabel(_player.Facing)) || !_hud.Text.Contains(coordinates) ||
-            _hud.Text.Contains(" fps") != _displaySettings.Fps)
+            _fpsHud.Visible != _displaySettings.Fps ||
+            (_fpsHud.Visible && _fpsHud.Text != $"FPS {_shownLocation?.Fps}"))
             problems.Add($"左上角地图信息不完整：{_hud.Text}");
+
+        var locationText = _hud.Text;
+        var rateText = _fpsHud.Text;
+        SetHudLine(_hud, new string('长', 48) + locationText);
+        SetHudLine(_fpsHud, "FPS 144");
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var rate = _fpsHud.GetGlobalRect();
+        var location = _hud.GetGlobalRect();
+        if (_hud.GetLineCount() < 2 || _fpsHud.GetLineCount() != 1 ||
+            !Mathf.IsEqualApprox(rate.Position.Y, location.Position.Y) || rate.Position.X < location.End.X ||
+            rate.End.X > _hudColumn.GetGlobalRect().End.X || rate.Size.X < _fpsHud.GetMinimumSize().X)
+            problems.Add($"长地图名时帧率未完整保留在首行：{location} / {rate}");
+        SetHudLine(_hud, locationText);
+        SetHudLine(_fpsHud, rateText);
 
         Rect2 RectOf(Control button) =>
             new(button.Position, Vector2.One * SaveIconSize * button.Scale.X);
