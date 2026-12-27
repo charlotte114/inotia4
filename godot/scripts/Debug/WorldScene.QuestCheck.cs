@@ -29,6 +29,12 @@ public partial class WorldScene
                 _journal.StatusOf(q.Id) == QuestStatus.Available);
             Check(_journal.Accept(quest.Id), "无法接取支线");
             ToggleQuests();
+            var list = panel.GetNode<ScrollContainer>("Canvas/Content/QuestList");
+            var detail = panel.GetNode<ScrollContainer>("Canvas/Content/QuestDetail");
+            // 单条任务不会真正溢出，直接触发滚动值变化，核对说明和对应操作仍在。
+            list.GetVScrollBar().EmitSignal(Godot.Range.SignalName.ValueChanged, 12d);
+            Check(detail.Visible && panel.GetNode<Button>("Canvas/Content/Abandon").Visible,
+                "滚动任务列表后详情或操作消失");
             Press("Abandon");
             Confirm(false);
             Check(_journal.Accepted(quest.Id), "取消后仍放弃");

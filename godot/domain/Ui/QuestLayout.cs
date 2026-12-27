@@ -11,57 +11,33 @@ public static class QuestLayouts
 
     public const float ListFrameY = 0f;
 
-    public const float ListFrameWidth = 556f;
-
+    public const float ListFrameWidth = 422f;
     public const float ListFrameHeight = 431f;
+    public const float DetailFrameX = ListFrameX + ListFrameWidth + 4f;
+    public const float DetailFrameY = ListFrameY;
+    public const float DetailFrameWidth = 960f - DetailFrameX - ListFrameX;
+    public const float DetailFrameHeight = ListFrameHeight;
 
-    public const float DetailFrameX = 572f;
+    public const float HeaderCenterY = 31f;
+    public const float HeaderRuleY = 52f;
+    public const float ScrollGutter = 8f;
+    public const float ListX = ListFrameX + 20f;
+    public const float ListY = 63f;
+    public const float ListWidth = ListFrameWidth - 40f;
+    public const float ListHeight = ListFrameHeight - ListY - 20f;
+    public const float DetailX = DetailFrameX + 24f;
+    public const float DetailY = ListY;
+    public const float DetailWidth = DetailFrameWidth - 48f;
+    public const float DetailHeight = DetailFrameHeight - DetailY - 20f;
 
-    public const float DetailFrameY = 0f;
-
-    public const float DetailFrameWidth = 374f;
-
-    public const float DetailFrameHeight = 431f;
-
-    public const float ListX = 35f;
-
-    public const float ListY = 27f;
-
-    public const float ListWidth = 514f;
-
-    public const float ListHeight = 376f;
-
-    public const float DetailX = 594f;
-
-    public const float DetailY = 20f;
-
-    public const float DetailWidth = 330f;
-
-    public const float DetailHeight = 390f;
-
-    public const float RowStride = 64f;
-
-    public const float RowHeight = 56f;
-
-    public const float MainIconX = 5f;
-
-    public const float MainIconY = 5f;
-
-    public const float MainIconWidth = 63f;
-
-    public const float MainIconHeight = 45f;
-
-    public const float ReadyIconX = 459f;
-
-    public const float ReadyIconY = 4f;
-
-    public const float ReadyIconWidth = 54f;
-
-    public const float ReadyIconHeight = 47f;
-
-    public const int TitleSize = 24;
-
-    public const float TitleTop = 13f;
-
-    public const int DetailTextSize = 20;
+    public const float RowStride = 59f;
+    public const float RowHeight = 53f;
+    public const float ReadyIconWidth = 44f;
+    public const float ReadyIconHeight = 38f;
+    public const float ReadyIconX = ListWidth - ReadyIconWidth - 4f;
+    public const float ReadyIconY = (RowHeight - ReadyIconHeight) / 2f;
+    public const float TitleX = 68f;
+    public const int TitleSize = 20;
+    public const int DetailTextSize = 19;
+    public const float ActionHeight = 52f;
 }

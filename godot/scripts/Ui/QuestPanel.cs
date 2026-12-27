@@ -32,7 +32,8 @@ public partial class QuestPanel : Control
 
     private static readonly Vector2 ContentSize = new(960f, 431f);
 
-    private static readonly Color TitleColor = new("#e2cb9e");
+    private static readonly Color TitleColor = new("#f3deb0");
+    private static readonly Color Divider = new("#967546");
 
     private QuestPanelContext? _context;
 
@@ -43,16 +44,11 @@ public partial class QuestPanel : Control
     private Control _tabs = null!;
 
     private Control _modal = null!;
-    private Button? _action;
     private string? _selectedGroup;
-
-    private bool _detailVisible;
 
     private int _listScroll;
 
     private int _detailScroll;
-
-    private ScrollContainer? _detail;
 
     private (int Version, IReadOnlyList<QuestJournalView.Group> Groups)? _groups;
 
@@ -114,7 +110,6 @@ public partial class QuestPanel : Control
     {
         _context = context;
         _selectedGroup = null;
-        _detailVisible = false;
         _listScroll = 0;
         _detailScroll = 0;
         _groups = null;
@@ -127,7 +122,6 @@ public partial class QuestPanel : Control
     {
         Visible = false;
         _selectedGroup = null;
-        _detailVisible = false;
         _groups = null;
     }
 
@@ -144,8 +138,6 @@ public partial class QuestPanel : Control
 
         _modal.Visible = false;
         PanelGfx.Clear(_modal);
-        _detail = null;
-        _action = null;
         PanelGfx.Clear(_content);
         PanelGfx.Clear(_tabs);
         MenuTabBar.Draw(_tabs, context.StoryAssets, context.Texture, Page, context.ShowPage);
@@ -158,7 +150,6 @@ public partial class QuestPanel : Control
         if (groups.All(group => group.Definition.Id != _selectedGroup))
         {
             _selectedGroup = groups.FirstOrDefault()?.Definition.Id;
-            _detailVisible = groups.Count > 0;
             _detailScroll = 0;
         }
 
@@ -185,22 +176,29 @@ public partial class QuestPanel : Control
         DrawDetail(context, groups);
     }
 
+    private void Heading(string title, float x, float width)
+    {
+        PanelGfx.CenteredAt(title, x + width / 2f, QuestLayouts.HeaderCenterY, width, 22, TitleColor, _content);
+        PanelGfx.Fill(x, QuestLayouts.HeaderRuleY, width, 1f, Divider, _content);
+    }
+
     private void DrawList(QuestPanelContext context, IReadOnlyList<QuestJournalView.Group> groups)
     {
+        Heading($"任务列表（{groups.Count}）", QuestLayouts.ListX, QuestLayouts.ListWidth);
         var scroll = new ScrollContainer
         {
             Name = "QuestList",
             Position = new Vector2(QuestLayouts.ListX, QuestLayouts.ListY),
-            Size = new Vector2(QuestLayouts.ListWidth, QuestLayouts.ListHeight),
+            Size = new Vector2(QuestLayouts.ListWidth + QuestLayouts.ScrollGutter, QuestLayouts.ListHeight),
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
             VerticalScrollMode = ScrollContainer.ScrollMode.Auto,
             ClipContents = true,
         };
         scroll.AddThemeStyleboxOverride("panel", PanelGfx.EmptyStyle());
-        HideScrollBar(scroll);
+        PanelGfx.StyleScrollBar(scroll.GetVScrollBar());
         _content.AddChild(scroll);
 
-        var height = Math.Max(0f, groups.Count * QuestLayouts.RowStride - 8f);
+        var height = (groups.Count - 1) * QuestLayouts.RowStride + QuestLayouts.RowHeight;
         var rows = new Control
         {
             CustomMinimumSize = new Vector2(QuestLayouts.ListWidth, height),
@@ -223,18 +221,16 @@ public partial class QuestPanel : Control
                 0f, 0f, QuestLayouts.ListWidth, QuestLayouts.RowHeight, row);
             AddPressedLayer(row, context, 0f, 0f, QuestLayouts.ListWidth, QuestLayouts.RowHeight);
 
-            if (main)
-                PanelGfx.Image(context.Texture, context.Asset("quest-main"),
-                    QuestLayouts.MainIconX, QuestLayouts.MainIconY,
-                    QuestLayouts.MainIconWidth, QuestLayouts.MainIconHeight, row);
-
-            var titleX = main ? 70f : 10f;
-            var titleWidth = group.Ready
-                ? (main ? 381f : 441f)
-                : (main ? 434f : 494f);
-            PanelGfx.Text(group.Definition.Title, titleX, QuestLayouts.TitleTop,
-                QuestLayouts.TitleSize, TitleColor, row)
-                .Size = new Vector2(titleWidth, 0f);
+            PanelGfx.CenteredAt(main ? "主线" : "支线", 33f, QuestLayouts.RowHeight / 2f, 52f, 16,
+                main ? new Color("#ffda88") : new Color("#c2d8c0"), row);
+            PanelGfx.Fill(59f, 15f, 1f, QuestLayouts.RowHeight - 30f, Divider, row);
+            var right = group.Ready ? QuestLayouts.ReadyIconX : QuestLayouts.ListWidth - 12f;
+            var title = PanelGfx.Text(group.Definition.Title, QuestLayouts.TitleX, 0f, QuestLayouts.TitleSize,
+                selected ? Colors.White : TitleColor, row);
+            title.ClipText = true;
+            title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            title.Size = new Vector2(right - QuestLayouts.TitleX, QuestLayouts.RowHeight);
+            title.VerticalAlignment = VerticalAlignment.Center;
 
             if (group.Ready)
                 PanelGfx.Image(context.Texture, context.Asset("quest-ready"),
@@ -243,52 +239,48 @@ public partial class QuestPanel : Control
         }
 
         scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, _listScroll);
-        scroll.GetVScrollBar().ValueChanged += value =>
-        {
-            if ((int)value == _listScroll) return;
-            _listScroll = (int)value;
-            _detailVisible = false;
-            if (_detail is { }) _detail.Visible = false;
-            if (_action is { }) _action.Visible = false;
-        };
+        scroll.GetVScrollBar().ValueChanged += value => _listScroll = (int)value;
     }
 
     private void DrawDetail(QuestPanelContext context, IReadOnlyList<QuestJournalView.Group> groups)
     {
         var selected = groups.FirstOrDefault(group => group.Definition.Id == _selectedGroup);
-        if (selected is null || !_detailVisible) return;
+        if (selected is null) return;
+        Heading(selected.Definition.Title, QuestLayouts.DetailX, QuestLayouts.DetailWidth);
+        var height = QuestLayouts.DetailHeight;
 
         if (context.Book.AbandonTarget(selected.Definition) is { } quest)
+        {
             AddAction(context, "Abandon", "放弃任务", $"放弃「{quest.Title}」并收回任务物品？",
                 () => context.Journal.Abandon(selected.Definition, quest.Id));
+            height -= QuestLayouts.ActionHeight + 8f;
+        }
         else if (DungeonRune.CanClear(context.Journal, selected.Definition.Id))
         {
             var reason = DungeonRune.Unavailable(context.Journal);
             AddAction(context, "UseRune", reason ?? "使用开放之符文",
                 $"消耗一枚开放之符文，达成「{selected.Definition.Title}」的地下城目标？奖励需交付后领取。",
                 () => DungeonRune.Use(context.Journal, selected.Definition.Id), disabled: reason is not null);
+            height -= QuestLayouts.ActionHeight + 8f;
         }
 
-        _detail = new ScrollContainer
+        var detail = new ScrollContainer
         {
             Name = "QuestDetail",
             Position = new Vector2(QuestLayouts.DetailX, QuestLayouts.DetailY),
-            Size = new Vector2(QuestLayouts.DetailWidth, QuestLayouts.DetailHeight - (_action is null ? 0f : 56f)),
+            Size = new Vector2(QuestLayouts.DetailWidth + QuestLayouts.ScrollGutter, height),
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
             VerticalScrollMode = ScrollContainer.ScrollMode.Auto,
             ClipContents = true,
         };
-        _detail.AddThemeStyleboxOverride("panel", PanelGfx.EmptyStyle());
-        HideScrollBar(_detail);
-        _content.AddChild(_detail);
+        detail.AddThemeStyleboxOverride("panel", PanelGfx.EmptyStyle());
+        PanelGfx.StyleScrollBar(detail.GetVScrollBar());
+        _content.AddChild(detail);
 
         var text = QuestJournalView.Text(selected, context.ActorName);
-        var probe = new Label { Text = string.Empty, MouseFilter = MouseFilterEnum.Ignore };
-        probe.AddThemeFontSizeOverride("font_size", QuestLayouts.DetailTextSize);
-        _content.AddChild(probe);
-        var font = probe.GetThemeFont("font");
-        var lineHeight = font.GetHeight(QuestLayouts.DetailTextSize) + 5f;
-        probe.QueueFree();
+        var font = detail.GetThemeFont("font", "Label");
+        const float lineGap = 4f;
+        var lineHeight = font.GetHeight(QuestLayouts.DetailTextSize) + lineGap;
 
         float Measure(string value) => font.GetStringSize(value, HorizontalAlignment.Left, -1,
             QuestLayouts.DetailTextSize).X;
@@ -296,11 +288,11 @@ public partial class QuestPanel : Control
 
         var content = new Control
         {
-            CustomMinimumSize = new Vector2(QuestLayouts.DetailWidth, lines.Count * lineHeight - 5f),
-            Size = new Vector2(QuestLayouts.DetailWidth, lines.Count * lineHeight - 5f),
+            CustomMinimumSize = new Vector2(QuestLayouts.DetailWidth, lines.Count * lineHeight - lineGap),
+            Size = new Vector2(QuestLayouts.DetailWidth, lines.Count * lineHeight - lineGap),
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        _detail.AddChild(content);
+        detail.AddChild(content);
 
         for (var index = 0; index < lines.Count; index += 1)
         {
@@ -313,16 +305,17 @@ public partial class QuestPanel : Control
             }
         }
 
-        _detail.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, _detailScroll);
-        _detail.GetVScrollBar().ValueChanged += value => _detailScroll = (int)value;
+        detail.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, _detailScroll);
+        detail.GetVScrollBar().ValueChanged += value => _detailScroll = (int)value;
     }
 
     private void AddAction(QuestPanelContext context, string name, string text, string prompt, Func<bool> apply, bool disabled = false)
     {
-        const float width = QuestLayouts.DetailWidth;
-        const float height = 48f;
+        var width = Math.Clamp(text.Length * 20f + 56f, 192f, QuestLayouts.DetailWidth);
+        const float height = QuestLayouts.ActionHeight;
         var top = QuestLayouts.DetailY + QuestLayouts.DetailHeight - height;
-        var button = PanelGfx.Hit(QuestLayouts.DetailX, top, width, height, () =>
+        var left = QuestLayouts.DetailX + (QuestLayouts.DetailWidth - width) / 2f;
+        var button = PanelGfx.Hit(left, top, width, height, () =>
         {
             PanelGfx.Clear(_modal);
             _modal.Visible = true;
@@ -346,16 +339,13 @@ public partial class QuestPanel : Control
         if (disabled) button.Modulate = new Color(0.7f, 0.7f, 0.7f);
         PanelGfx.MenuButton(context.Texture, button);
         PanelGfx.MenuCaption(text, width / 2f, height / 2f, width - 12f, 20, TitleColor, button);
-        _action = button;
     }
 
     private void Select(string id)
     {
         if (_context is null) return;
         _selectedGroup = id;
-        _detailVisible = true;
         _detailScroll = 0;
-        _detail = null;
         Render();
     }
 
@@ -372,11 +362,5 @@ public partial class QuestPanel : Control
         button.ButtonDown += () => pressed.Visible = true;
         button.ButtonUp += () => pressed.Visible = false;
         button.MouseExited += () => pressed.Visible = false;
-    }
-
-    private static void HideScrollBar(ScrollContainer scroll)
-    {
-        var bar = scroll.GetVScrollBar();
-        if (bar is not null) bar.Modulate = new Color(1f, 1f, 1f, 0f);
     }
 }

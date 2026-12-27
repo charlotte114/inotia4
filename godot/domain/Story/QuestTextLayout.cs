@@ -15,13 +15,13 @@ public static class QuestTextLayout
         Muted,
     }
 
-    /// <summary>各语气的显示色；任务窗口的底色是白色，所以基础语气用白色。</summary>
+    /// <summary>半透明深色任务面板上的标题、目标、人物与已完成段落配色。</summary>
     public static string ColorOf(Tone tone) => tone switch
     {
-        Tone.Title => "#bf0000",
-        Tone.Target => "#ff0000",
-        Tone.Person => "#00b4ff",
-        Tone.Muted => "#808080",
+        Tone.Title => "#f3d693",
+        Tone.Target => "#ffac83",
+        Tone.Person => "#72d8ff",
+        Tone.Muted => "#b5aa99",
         _ => "#ffffff",
     };
 
