@@ -264,7 +264,7 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj
 | `--backcheck` | 无头自检：`quit_on_go_back` 是 false → 背包开着时按安卓返回只关背包（不越级开系统页）→ 全关着时按返回开系统页 → 再按一次收掉它 |
 | `--map training-dungeon-two --savecheck` | 保存现场后移动伙伴、改变敌人的朝向并清除状态，读回后逐项核对 |
 | `--quicksavecheck` | 未绑定手动槽时先选槽，覆盖前确认，取消和加载自动档后均不会误写其他槽 |
-| `--restorecheck` | 游戏内读取坏档保留原进度，黑暗骑士和忍者互相切换，核对装备、技能与手动槽 |
+| `--restorecheck` | 游戏内读坏档保留现场，跨职业切换后返回原档，核对职业、药水数量、装备、技能与槽位 |
 | `--titleloadcheck` | 从标题页读取损坏自动档后回到选槽页，保留原自动档并显示失败原因，可重新选槽 |
 | `--audiocheck` | 三次进入游戏，两次回到标题页，模拟暂停与恢复，检查旧播放器和按钮音效。可加 `--verbose` 查看退出时仍存活的对象 |
 | `--map training-dungeon-two --memberbarcheck` | 控制伙伴时检查技能等级、耗蓝、冷却独立、缺蓝拒绝施放以及切回主角后的快捷栏 |

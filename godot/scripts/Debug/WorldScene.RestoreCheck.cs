@@ -41,13 +41,17 @@ public partial class WorldScene
             await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
             _saveSlots = new SaveSlots(new RestoreCheckStorage());
             _currentSaveSlot = 2;
-            _bag.Add("healing-potion-m", 2);
+            // 原档可能是任意职业、背包已满。保留原有数量，只在另一份测试档中放入不同数量。
+            var originalPotions = _bag.Count("healing-potion-m");
             var original = CaptureSaveGame() ?? throw new InvalidOperationException("开局无法捕获存档");
             _saveSlots.Write(SaveSlotRef.Auto, original);
 
-            var other = new BattleCharacter("assassin", _loader.Stats, _loader.Items);
+            var originalClass = original.Summary.ClassId;
+            var otherClass = originalClass == "assassin" ? "dark-knight" : "assassin";
+            var other = new BattleCharacter(otherClass, _loader.Stats, _loader.Items);
             other.AddExperience(900);
-            other.Bag.Add("healing-potion-m", 9);
+            var testPotions = originalPotions == 9 ? 2 : 9;
+            other.Bag.Add("healing-potion-m", testPotions);
             var skills = new StorySkillProgression(other, _loader.Skills);
             var weapon = other.Bag.WornInstances["main-hand"].ItemId;
             var starter = skills.ActiveSkills(_loader.Skills, other.ClassId).First();
@@ -57,7 +61,8 @@ public partial class WorldScene
                 Party = new PartyRoster(other, _loader.Stats, _loader.Items, _loader.Companions, () => { }),
             };
             var game = SaveGameStore.CaptureSaveGame(source, original.World,
-                SaveGameStore.SaveSummary(source, original.Summary.MapId, original.Summary.MapName, "忍者", ""));
+                SaveGameStore.SaveSummary(source, original.Summary.MapId, original.Summary.MapName,
+                    otherClass == "assassin" ? "忍者" : "黑暗骑士", ""));
             game.Summary.SavedAt = 1;
             _saveSlots.Write(3, game);
             game.Session.QuestBook.RunningQuestIds.Add("unknown");
@@ -92,7 +97,7 @@ public partial class WorldScene
                 Check(_audio is { } audio && PanelGfx.UiSound == audio.Ui, "失败后菜单音效丢失");
                 Check(_systemPanel.IsOpen && _camera.IsCurrent() && _currentSaveSlot == new SaveSlotRef(2),
                     "失败后读档页、镜头或手动槽丢失");
-                Check(_session.MapId == original.Summary.MapId && _classId == "dark-knight" &&
+                Check(_session.MapId == original.Summary.MapId && _classId == originalClass &&
                       JsonSerializer.Serialize(_session.CaptureState(), SaveGameStore.JsonOptions) == before,
                     "读档失败后当前角色、任务或地图状态被覆盖");
             }
@@ -114,19 +119,19 @@ public partial class WorldScene
             }
 
             current = await Load(this, 3);
-            Check(current._classId == "assassin" && current._hero?.Level == other.Level &&
-                  current._currentSaveSlot == new SaveSlotRef(3) && current._bag.Count("healing-potion-m") == 9 &&
-                  current._bag.WornInstances["main-hand"].ItemId == weapon && current._skills?.ClassId == "assassin" &&
+            Check(current._classId == otherClass && current._hero?.Level == other.Level &&
+                  current._currentSaveSlot == new SaveSlotRef(3) && current._bag.Count("healing-potion-m") == testPotions &&
+                  current._bag.WornInstances["main-hand"].ItemId == weapon && current._skills?.ClassId == otherClass &&
                   current._actionControls.Slots.Any(entry => entry.Entry?.Id == starter),
-                "忍者的职业、等级、装备、技能或手动槽错误");
+                "另一职业的等级、装备、技能或手动槽错误");
             current = await Load(current, SaveSlotRef.Auto);
-            Check(current._classId == "dark-knight" && current._currentSaveSlot is null &&
-                  current._bag.Count("healing-potion-m") == 2, "切回黑暗骑士的自动档后进度或槽位错误");
+            Check(current._classId == originalClass && current._currentSaveSlot is null &&
+                  current._bag.Count("healing-potion-m") == originalPotions, "切回原职业的自动档后进度或槽位错误");
             current.TitleRequest?.Invoke();
             await parent.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
             Check(!parent.GetChildren().OfType<WorldScene>().Any() && parent.GetChildren().OfType<TitleScene>().Any(),
                 "读档后未能返回标题页");
-            GD.Print("[restorecheck] 通过，坏档显示原因且保留现场，黑暗骑士与忍者往返后装备、技能和槽位正确，可返回标题页");
+            GD.Print("[restorecheck] 通过，坏档显示原因且保留现场，跨职业往返后物品、装备、技能和槽位正确，可返回标题页");
             if (parent is Main main) main.QuitGame();
             else tree.Quit();
         }
