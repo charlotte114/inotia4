@@ -1,3 +1,4 @@
+using System.Linq;
 using Godot;
 
 namespace Inotia4.Ui;
@@ -41,6 +42,12 @@ public static class GameTheme
 
     public static void Apply(Node node, int baseFontSize = 16)
     {
-        if (node.GetTree().Root is { } root) root.Theme = Create(baseFontSize);
+        if (node.GetTree().Root is not { } root) return;
+        // 切换职业或读档会重建场景，根窗口仍然持有上一场景设置的中文字体。
+        if (root.Theme is { DefaultFont: SystemFont font } current &&
+            current.DefaultFontSize == baseFontSize && font.AllowSystemFallback &&
+            font.FontNames.SequenceEqual(FontNames)) return;
+
+        root.Theme = Create(baseFontSize);
     }
 }
