@@ -106,12 +106,11 @@ public partial class SystemPanel : Control
         _canvas.AddChild(_content);
 
         // 弹层另起一层、盖在内容上，每次开弹层前先清空这一层。
-        // 这一层自己必须忽略鼠标：它整块盖住 1024×640，默认的 STOP 会把页签、内容块上的
+        // 这一层自己必须忽略鼠标：它盖住整个视口，默认的 STOP 会把页签、内容块上的
         // 所有按钮都挡在下面（点哪都没反应）；要挡点击时由 BeginModal 加的 Shield 负责。
         _modal = new Control
         {
             Name = "Modal",
-            Size = new Vector2(DesignWidth, DesignHeight),
             MouseFilter = MouseFilterEnum.Ignore,
         };
         _canvas.AddChild(_modal);
@@ -130,6 +129,9 @@ public partial class SystemPanel : Control
         _canvas.Position = new Vector2(
             (viewport.X - DesignWidth * scale) / 2f,
             (viewport.Y - DesignHeight * scale) / 2f);
+        // 存档列表沿用设计尺寸，确认框的遮罩和横带要覆盖宽屏两侧。
+        _modal.Position = -_canvas.Position / scale;
+        _modal.Size = viewport / scale;
     }
 
     public bool IsOpen => Visible;
@@ -589,10 +591,10 @@ public partial class SystemPanel : Control
         var shield = new Control
         {
             Name = "Shield",
-            Size = new Vector2(DesignWidth, DesignHeight),
             MouseFilter = MouseFilterEnum.Stop,
         };
         _modal.AddChild(shield);
+        shield.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
     }
 
     private async void LoadFromSlot(SystemPanelContext context, SaveSlotRef reference)

@@ -533,8 +533,7 @@ internal static class PanelGfx
     }
 
     /// <summary>
-    /// 原生提示：居中的黑色横带、上下各排一排 240 宽的花纹、底部一枚原生按钮。
-    /// 横带横向铺满整屏（这里就是 1024 宽的设计画布），纵向是文字高度加 150。
+    /// 横带和金边铺满弹层宽度，文字和按钮跟随中心，保持原来的字号和点击范围。
     /// 按钮图自带「确认／是／否」的字，所以不再叠文字。
     /// </summary>
     public static void NativeMessage(Func<string, Texture2D?> texture, Func<string, string?> asset,
@@ -543,28 +542,40 @@ internal static class PanelGfx
         var layout = CraftingLayouts.Message;
 
         // 半透明米色整屏压一层（0xaa966e、13%）。
-        Fill(0f, 0f, layout.Width, layout.Height,
-            new Color(0xaa / 255f, 0x96 / 255f, 0x6e / 255f, .13f), parent);
+        var tint = new ColorRect
+        {
+            Color = new Color(0xaa / 255f, 0x96 / 255f, 0x6e / 255f, .13f),
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        parent.AddChild(tint);
+        tint.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
 
         var textHeight = MeasureText(parent, message, layout.TextWidth, layout.TextSize);
         var bandHeight = textHeight + layout.BandExtra;
-        var top = (layout.Height - bandHeight) / 2f;
-
-        Fill(0f, top, layout.Width, bandHeight, new Color(0f, 0f, 0f, 1f), parent);
-
-        for (var x = 0f; x < layout.Width; x += layout.EdgeWidth)
+        var center = parent.Size / 2f;
+        var top = center.Y - bandHeight / 2f;
+        var band = new ColorRect
         {
-            Image(texture, asset("message-edge"), x, top - layout.EdgeOffset, layout.EdgeWidth,
-                layout.EdgeHeight, parent);
-            Image(texture, asset("message-edge"), x,
-                top + bandHeight + layout.EdgeOffset - layout.EdgeHeight, layout.EdgeWidth,
-                layout.EdgeHeight, parent, flipV: true);
+            Name = "MessageBand", Color = Colors.Black, MouseFilter = Control.MouseFilterEnum.Ignore,
+            Position = new Vector2(0, top), Size = new Vector2(parent.Size.X, bandHeight),
+        };
+        parent.AddChild(band);
+        band.SetAnchorsPreset(Control.LayoutPreset.HcenterWide);
+
+        // 用同一条横带限定两边的平铺范围，末尾不足一张贴图时由 Godot 裁切。
+        foreach (var bottom in new[] { false, true })
+        {
+            var y = bottom ? bandHeight + layout.EdgeOffset - layout.EdgeHeight : -layout.EdgeOffset;
+            var edge = Image(texture, asset("message-edge"), 0, y, band.Size.X, layout.EdgeHeight, band, flipV: bottom);
+            if (edge is null) continue;
+            edge.StretchMode = TextureRect.StretchModeEnum.Tile;
+            edge.SetAnchorsPreset(Control.LayoutPreset.TopWide);
         }
 
         var label = new Label
         {
             Text = message,
-            Position = new Vector2(layout.Center - layout.TextWidth / 2f, top + 30f),
+            Position = new Vector2(center.X - layout.TextWidth / 2f, top + 30f),
             Size = new Vector2(layout.TextWidth, textHeight),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Top,
@@ -574,18 +585,19 @@ internal static class PanelGfx
         label.AddThemeFontSizeOverride("font_size", layout.TextSize);
         label.AddThemeColorOverride("font_color", new Color("#ffffff"));
         parent.AddChild(label);
+        label.SetAnchorsPreset(Control.LayoutPreset.Center);
 
         var buttonY = top + bandHeight - layout.ButtonFromBottom;
         if (cancel is not null)
         {
-            NativeImageButton(texture, asset, "message-yes", layout.Center - layout.YesLeft, buttonY,
+            NativeImageButton(texture, asset, "message-yes", center.X - layout.YesLeft, buttonY,
                 layout.ButtonWidth, layout.ButtonHeight, accept, parent);
-            NativeImageButton(texture, asset, "message-no", layout.Center - layout.NoLeft, buttonY,
+            NativeImageButton(texture, asset, "message-no", center.X - layout.NoLeft, buttonY,
                 layout.ButtonWidth, layout.ButtonHeight, cancel, parent);
         }
         else
         {
-            NativeImageButton(texture, asset, "message-ok", layout.Center - layout.OkLeft, buttonY,
+            NativeImageButton(texture, asset, "message-ok", center.X - layout.OkLeft, buttonY,
                 layout.ButtonWidth, layout.ButtonHeight, accept, parent);
         }
     }
@@ -598,6 +610,7 @@ internal static class PanelGfx
         string key, float x, float y, float width, float height, Action action, Control parent)
     {
         var button = Hit(x, y, width, height, action, parent);
+        button.SetAnchorsPreset(Control.LayoutPreset.Center);
         NativeFace(texture, asset(key), button, width, height);
 
         using var addBlend = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };

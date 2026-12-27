@@ -15,6 +15,8 @@ public partial class WorldScene
     {
         _hold = true;
         _autoSaver.Suspend();
+        for (var frame = 0; frame < 120 && _loading is { Visible: true }; frame++)
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         var directory = Directory.CreateTempSubdirectory("inotia-quicksave-");
         var original = _saveSlots;
@@ -37,7 +39,14 @@ public partial class WorldScene
             {
                 var center = button.GetGlobalRect().GetCenter();
                 Check(TopmostControlAt(_hudLayer, center) == button, $"无法点击{button.GetParent().Name}/{button.Name}");
-                button.EmitSignal(BaseButton.SignalName.Pressed);
+                foreach (var pressed in new[] { true, false })
+                {
+                    using var input = new InputEventMouseButton
+                    {
+                        Position = center, GlobalPosition = center, ButtonIndex = MouseButton.Left, Pressed = pressed,
+                    };
+                    GetViewport().PushInput(input, true);
+                }
             }
             int? Level(int slot) => (_saveSlots.Peek(slot) as SlotSummaryReading.Ok)?.Summary.Level;
             void ClickRow(int index)
@@ -93,10 +102,30 @@ public partial class WorldScene
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             Check(_systemPanel.IsOpen && Buttons().Length == 2 && Level(1) == level + 1, "快捷保存未先确认");
             Check(_menuClose?.Visible == false, "快捷保存确认框不应显示右上角关闭钮");
-            Buttons()[1].EmitSignal(BaseButton.SignalName.Pressed);
+            var modal = _systemPanel.GetNode<Control>("Canvas/Modal");
+            var band = modal.GetNode<Control>("MessageBand");
+            var viewport = GetViewportRect();
+            bool FullWidth(Control part) => Math.Abs(part.GetGlobalRect().Position.X - viewport.Position.X) < 1 &&
+                                            Math.Abs(part.GetGlobalRect().End.X - viewport.End.X) < 1;
+            var edges = band.GetChildren().OfType<TextureRect>().ToArray();
+            Check(FullWidth(band) && edges.Length == 2 && edges.All(FullWidth) &&
+                  modal.GetNode<Control>("Shield").GetGlobalRect().IsEqualApprox(viewport),
+                $"确认框底色、金边或遮罩未铺满视口：{band.GetGlobalRect()} / {viewport}");
+            var choices = Buttons();
+            var midpoint = (choices[0].GetGlobalRect().GetCenter() + choices[1].GetGlobalRect().GetCenter()) / 2;
+            Check(Math.Abs(midpoint.X - viewport.GetCenter().X) < 1, "确认和取消按钮没有居中");
+            if (OS.GetCmdlineUserArgs().Contains("--shot"))
+            {
+                // 等前一次保存成功的提示淡出，再截取本次覆盖确认。
+                for (var frame = 0; frame < 180 && _hudNotice.Visible; frame++)
+                    await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+                _shotCountdown = 4;
+                return;
+            }
+            ClickButton(choices[1]);
             Check(!_systemPanel.IsOpen && Level(1) == level + 1, "取消快捷保存仍写入");
             QuickSave();
-            Buttons()[0].EmitSignal(BaseButton.SignalName.Pressed);
+            ClickButton(Buttons()[0]);
             Check(!_systemPanel.IsOpen && Level(1) == level && Level(0) == level + 1, "快捷保存覆盖了错误的槽");
 
             ShowMenuPage(SystemPanel.PageSave);
