@@ -67,6 +67,18 @@ internal static class PanelGfx
         button.MouseExited += () => icon.SelfModulate = Colors.White;
     }
 
+    // 龙翼和框边是不透明的金色。用透明度排除玻璃，再用绿、蓝分量之差排除红宝石。
+    private const string SilverFrameShader = """
+        shader_type canvas_item;
+
+        void fragment() {
+            float metal = smoothstep(0.68, 0.88, COLOR.a) * smoothstep(0.01, 0.08, COLOR.g - COLOR.b);
+            float light = dot(COLOR.rgb, vec3(0.35, 0.60, 0.05));
+            vec3 silver = light * vec3(0.94, 1.0, 1.09);
+            COLOR.rgb = mix(COLOR.rgb, silver, metal);
+        }
+        """;
+
     public static void StartButton(Func<string, Texture2D?> texture, Button start, int fontSize)
     {
         var width = start.Size.X;
@@ -77,7 +89,8 @@ internal static class PanelGfx
         if (frame is not null)
         {
             frame.TextureFilter = CanvasItem.TextureFilterEnum.Linear;
-            start.ButtonDown += () => frame.SelfModulate = new Color(1.35f, 1.25f, 1.1f);
+            frame.Material = new ShaderMaterial { Shader = new Shader { Code = SilverFrameShader } };
+            start.ButtonDown += () => frame.SelfModulate = new Color(1.25f, 1.25f, 1.25f);
             start.ButtonUp += () => frame.SelfModulate = Colors.White;
             start.MouseExited += () => frame.SelfModulate = Colors.White;
         }
