@@ -84,7 +84,7 @@ public partial class QuestPopup : Control
         };
         _title.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _title.AddThemeFontSizeOverride("normal_font_size", TitleSize);
-        _title.AddThemeColorOverride("default_color", new Color(1f, 0.84f, 0.45f));
+        _title.AddThemeColorOverride("default_color", GameTheme.PrimaryText);
         _titleBox.AddChild(_title);
 
         _bodyScroll = new ScrollContainer

@@ -551,7 +551,6 @@ public sealed partial class StatusHud : Control
             MouseFilter = MouseFilterEnum.Ignore,
         };
         label.AddThemeFontSizeOverride("font_size", size);
-        label.AddThemeColorOverride("font_outline_color", new Color("#090c14"));
         label.AddThemeConstantOverride("outline_size", 4);
         return label;
     }

@@ -1,4 +1,3 @@
-using System.Threading.Tasks;
 using Godot;
 
 namespace Inotia4.Ui;
@@ -17,10 +16,7 @@ public sealed partial class LoadingOverlay : Control
     private readonly Control _stage;
     private readonly ColorRect _backdrop;
     private TextureRect? _landscape;
-    private int _stepCount;
-    private const int SaveStageCount = 6;
-    internal bool SaveStepsComplete => _landscape is { Visible: true } && !_stage.Visible &&
-        _stepCount == SaveStageCount && _label.Text.Length == 0;
+    internal bool ShowingSave => _landscape is { Visible: true } && !_stage.Visible && _label.Text.Length == 0;
 
     private Tween? _fade;
 
@@ -61,7 +57,7 @@ public sealed partial class LoadingOverlay : Control
             Text = string.Empty,
         };
         _label.AddThemeFontSizeOverride("font_size", 16);
-        _label.AddThemeColorOverride("font_color", new Color("cbb789"));
+        _label.AddThemeColorOverride("font_color", GameTheme.SecondaryText);
         _stage.AddChild(_label);
     }
 
@@ -79,7 +75,7 @@ public sealed partial class LoadingOverlay : Control
             MouseFilter = MouseFilterEnum.Ignore,
         };
         title.AddThemeFontSizeOverride("font_size", 46);
-        title.AddThemeColorOverride("font_color", new Color("eedcb4"));
+        title.AddThemeColorOverride("font_color", GameTheme.PrimaryText);
         title.AddThemeColorOverride("font_shadow_color", new Color(0f, 0f, 0f, 0.6f));
         title.AddThemeConstantOverride("shadow_offset_y", 3);
         title.AddThemeConstantOverride("shadow_outline_size", 2);
@@ -119,32 +115,15 @@ public sealed partial class LoadingOverlay : Control
         return root;
     }
 
-    internal async Task IntroduceSave(SaveArrival arrival)
+    internal void ShowSave(SaveArrival arrival)
     {
-        _intro?.Kill();
+        Visible = true;
         _stage.Hide();
         _label.Text = string.Empty;
         _backdrop.Color = Colors.Transparent;
         Modulate = Colors.White;
         _landscape = SaveArrival.CreateLandscape(arrival.Art, menu: false);
         _backdrop.AddChild(_landscape);
-
-        var tween = _intro = CreateTween();
-        tween.TweenProperty(_landscape.Material, "shader_parameter/ignition", 1f, .20f);
-        await ToSignal(tween, Tween.SignalName.Finished);
-        _intro = null;
-    }
-
-    // 下一段开始前才把上一段算入进度。最后一段在地图就绪时补满。
-    internal async Task AdvanceSaveAsync(int stage)
-    {
-        if (_landscape is null) return;
-        _stepCount = stage;
-        if (stage <= 1) return;
-        var tween = CreateTween();
-        tween.TweenProperty(_landscape.Material, "shader_parameter/progress",
-            (stage - 1f) / SaveStageCount, .065f);
-        await ToSignal(tween, Tween.SignalName.Finished);
     }
 
     public void Show(string label)
@@ -174,7 +153,7 @@ public sealed partial class LoadingOverlay : Control
     /// <summary>收起指令已下（淡出中，或已经不可见）；自检用它核对「加载结束后确实收了」。</summary>
     public bool Dismissing => _fade is not null || !Visible;
 
-    /// <summary>读档时火焰从进度条向外烧开，其他入口淡出。遮罩不接收操作。</summary>
+    /// <summary>读档时火焰从左向右烧开，其他入口淡出。遮罩不接收操作。</summary>
     public void HideOverlay()
     {
         _fade?.Kill();
@@ -183,10 +162,7 @@ public sealed partial class LoadingOverlay : Control
         Modulate = Colors.White;
         _fade = CreateTween();
         if (_landscape is not null)
-        {
-            _fade.TweenProperty(_landscape.Material, "shader_parameter/progress", 1f, .09f);
-            _fade.TweenProperty(_landscape.Material, "shader_parameter/burn", 1f, .78f);
-        }
+            _fade.TweenProperty(_landscape.Material, "shader_parameter/burn", 1f, .94f);
         else _fade.TweenProperty(this, "modulate:a", 0f, FadeOutSeconds);
         _fade.TweenCallback(Callable.From(CompleteFade));
     }

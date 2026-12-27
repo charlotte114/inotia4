@@ -44,11 +44,11 @@ public partial class SystemPanel
 
     private void RenderHelp(SystemPanelContext context)
     {
-        PanelGfx.Text("操作帮助", 60, 8, 29, Gold, _content);
-        PanelGfx.Text("上下滑动或按 PgUp / PgDn 翻页", 236, 15, 19, new Color("ddc598"), _content);
+        PanelGfx.Text("操作帮助", 60, 8, 29, GameTheme.PrimaryText, _content);
+        PanelGfx.Text("上下滑动或按 PgUp / PgDn 翻页", 236, 15, 19, GameTheme.SecondaryText, _content);
         var back = PanelGfx.Hit(728, 0, 168, 54, Back, _content);
         PanelGfx.ButtonSkin(context.Texture, 168, 54, back);
-        PanelGfx.CenteredAt("返回系统", 84, 27, 156, 21, Gold, back);
+        PanelGfx.CenteredAt("返回系统", 84, 27, 156, 21, GameTheme.PrimaryText, back);
         var scroll = new ScrollContainer
         {
             Name = "HelpScroll",
@@ -66,8 +66,8 @@ public partial class SystemPanel
         scroll.AddChild(column);
         foreach (var (title, body) in Topics)
         {
-            AddLine(title, 24, new Color("ffd47c"));
-            AddLine(body, 21, new Color("f4ead4"));
+            AddLine(title, 24, GameTheme.PrimaryText);
+            AddLine(body, 21, GameTheme.SecondaryText);
         }
 
         void AddLine(string text, int size, Color color)

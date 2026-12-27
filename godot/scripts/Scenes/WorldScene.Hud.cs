@@ -450,7 +450,7 @@ public partial class WorldScene
         _fpsHud.SizeFlagsVertical = Control.SizeFlags.ShrinkBegin;
         locationRow.AddChild(_fpsHud);
 
-        _questHud = CreateHudLabel(17, new Color(1f, 0.85f, 0.48f));
+        _questHud = CreateHudLabel(17, GameTheme.PrimaryText);
         _questHud.ClipText = false;
         _questHud.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _questHud.MaxLinesVisible = 2;
@@ -469,7 +469,7 @@ public partial class WorldScene
         };
         _hudColumn.AddChild(_hintHud);
 
-        _lootHud = CreateHudLabel(15, new Color(1f, 0.85f, 0.48f));
+        _lootHud = CreateHudLabel(15, GameTheme.PrimaryText);
         _hudColumn.AddChild(_lootHud);
 
         _lootMissedHud = CreateHudLabel(15, new Color(0.92f, 0.59f, 0.53f));
@@ -556,7 +556,7 @@ public partial class WorldScene
         _hudNotice.OffsetLeft = -280f;
         _hudNotice.OffsetRight = 280f;
         _hudNotice.AddThemeFontSizeOverride("font_size", InstantMessages.FontSize);
-        _hudNotice.AddThemeColorOverride("font_color", new Color(1f, 0.86f, 0.6f));
+        _hudNotice.AddThemeColorOverride("font_color", GameTheme.PrimaryText);
         _hudNotice.AddThemeColorOverride("font_shadow_color", new Color(0f, 0f, 0f, 0.9f));
         _hudNotice.AddThemeConstantOverride("shadow_offset_x", 1);
         _hudNotice.AddThemeConstantOverride("shadow_offset_y", 1);

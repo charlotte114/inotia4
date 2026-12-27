@@ -52,13 +52,13 @@ public partial class WorldMapPanel : Control
     private const float MapHitSize = 40f;
     private LandmarkKind? _filter;
 
-    private static readonly Color TitleColor = new("#e2cb9e");
+    private static readonly Color FrameColor = GameTheme.SecondaryText;
 
-    private static readonly Color Gold = new("#f3deb0");
+    private static readonly Color TitleColor = GameTheme.PrimaryText;
 
-    private static readonly Color BodyColor = new("#e9dfcd");
+    private static readonly Color BodyColor = GameTheme.SecondaryText;
 
-    private static readonly Color MutedColor = new("#baafa0");
+    private static readonly Color MutedColor = GameTheme.MutedText;
 
     private static readonly Color CurrentColor = new("#ffd98a");
 
@@ -298,7 +298,7 @@ public partial class WorldMapPanel : Control
         };
         scroll.AddThemeStyleboxOverride("panel", PanelGfx.EmptyStyle());
         var bar = scroll.GetVScrollBar();
-        if (bar is not null) bar.Modulate = TitleColor;
+        if (bar is not null) bar.Modulate = FrameColor;
         _content.AddChild(scroll);
 
         var height = Math.Max(0f, visited.Count * RowStride - 4f);
@@ -340,7 +340,7 @@ public partial class WorldMapPanel : Control
             Shadowed(label);
 
             var tag = PanelGfx.Right(isCurrent ? "当前" : target ? "推荐传送" : "传送", ColumnWidth - 94f, 10f, 15,
-                isCurrent ? PlayerColor : target ? GoalColor : Gold, row, 86f);
+                isCurrent ? PlayerColor : target ? GoalColor : GameTheme.PrimaryText, row, 86f);
             Shadowed(tag);
             var info = PanelGfx.Hit(ColumnWidth - 78, top, 62, RowHeight,
                 () => ShowDetails(place.EntryMapId), rows);
@@ -389,7 +389,7 @@ public partial class WorldMapPanel : Control
         var back = PanelGfx.Hit(x + w - 106, y + 11, 92, 44, () => CloseDetails(), modal);
         back.Name = "Return";
         PanelGfx.MenuAction(context.Texture, back, "返回", 16);
-        var title = PanelGfx.Text(data.Name, x + 22, y + 16, 21, Gold, modal);
+        var title = PanelGfx.Text(data.Name, x + 22, y + 16, 21, GameTheme.PrimaryText, modal);
         Clip(title, w - 140, 33);
         PanelGfx.Fill(x + 22, y + 62, w - 44, 1, new Color("#685339"), modal);
         var list = new ScrollContainer
@@ -450,8 +450,8 @@ public partial class WorldMapPanel : Control
             foreach (var y in new[] { -1, 1 })
             {
                 var corner = new Vector2(x < 0 ? -4 : extent.X + 4, y < 0 ? -4 : extent.Y + 4);
-                mat.DrawLine(corner, corner - new Vector2(20 * x, 0), TitleColor, 2);
-                mat.DrawLine(corner, corner - new Vector2(0, 20 * y), TitleColor, 2);
+                mat.DrawLine(corner, corner - new Vector2(20 * x, 0), FrameColor, 2);
+                mat.DrawLine(corner, corner - new Vector2(0, 20 * y), FrameColor, 2);
             }
         };
     }

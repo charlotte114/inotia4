@@ -18,8 +18,6 @@ public partial class DefeatPanel : Control
 
     public string? Error => _error;
 
-    private const string PaletteGold = "#e4c58b";
-    private const string PaletteText = "#f5eedf";
     private const string PaletteError = "#eb9587";
 
     private ColorRect _backdrop = null!;
@@ -75,7 +73,7 @@ public partial class DefeatPanel : Control
             HorizontalAlignment = HorizontalAlignment.Center,
         };
         _title.AddThemeFontSizeOverride("font_size", 32);
-        _title.AddThemeColorOverride("font_color", Color.FromHtml(PaletteGold));
+        _title.AddThemeColorOverride("font_color", GameTheme.PrimaryText);
         column.AddChild(_title);
 
         _message = new Label
@@ -232,7 +230,7 @@ public partial class DefeatPanel : Control
             _message.Text = _confirmingPrayer
                 ? "消耗 1 张复活圣文，在原地恢复全队生命与魔法？"
                 : "返回最近的检查点？此后的物品、经验、金钱和任务进度将回退。";
-            _message.AddThemeColorOverride("font_color", Color.FromHtml(PaletteText));
+            _message.AddThemeColorOverride("font_color", GameTheme.PrimaryText);
             _cancel.Disabled = _busy;
             _confirm.Disabled = _busy;
             _confirm.Text = _busy ? "正在恢复…" : "确认";
@@ -240,7 +238,7 @@ public partial class DefeatPanel : Control
         }
 
         _message.Text = _error ?? "选择复活方式";
-        _message.AddThemeColorOverride("font_color", Color.FromHtml(_error is null ? PaletteText : PaletteError));
+        _message.AddThemeColorOverride("font_color", _error is null ? GameTheme.PrimaryText : Color.FromHtml(PaletteError));
         _prayer.Text = $"使用复活圣文（{count}）";
         _prayer.Disabled = count < 1 || _busy;
         _checkpoint.Disabled = _busy;

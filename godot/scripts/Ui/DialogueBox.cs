@@ -94,7 +94,7 @@ public partial class DialogueBox : Control
             Name = "Speaker", Visible = false, Text = string.Empty, MouseFilter = MouseFilterEnum.Ignore,
         };
         _speaker.AddThemeFontSizeOverride("font_size", SpeakerSize);
-        _speaker.AddThemeColorOverride("font_color", new Color(1f, 0.84f, 0.45f));
+        _speaker.AddThemeColorOverride("font_color", GameTheme.PrimaryText);
         _column.AddChild(_speaker);
 
         _text = new RichTextLabel

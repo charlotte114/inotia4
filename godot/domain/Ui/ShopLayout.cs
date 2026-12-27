@@ -47,7 +47,7 @@ public static class ShopLayouts
 {
     public const int ShelfSlots = 16;
 
-    public const string AreaColor = "#e2cb9e";
+    public const string AreaColor = UiTextColors.Secondary;
 
     public static ShopLayout Create(bool classified)
     {
@@ -168,7 +168,7 @@ public static class TradeLayouts
         Step: new TradeStepButton(51f, 58f, 0f, 209f),
         Icon: new SlotInset(150f, 47f, 64f),
         Count: new UiPoint(233f, 56f),
-        CountColor: "#e2cb9e",
+        CountColor: UiTextColors.Secondary,
         TextPlate: new UiRect(63f, 168f, QuantityPlateWidth, PlateHeight),
         Money: new UiPoint(63f, 165f),
         Button: new TradeButtonRow(125f, 55f, 275f, 45f, 280f));

@@ -261,7 +261,7 @@ public partial class SystemPanel : Control
             if (label == "设置") button.Name = "OpenSettings";
             if (label == "操作帮助  F1") button.Name = "OpenHelp";
             PanelGfx.MenuButton(context.Texture, button);
-            PanelGfx.MenuCaption(label, 150f, 33f, 288f, 22, Gold, button);
+            PanelGfx.MenuCaption(label, 150f, 33f, 288f, 22, GameTheme.PrimaryText, button);
         }
     }
 
@@ -274,25 +274,25 @@ public partial class SystemPanel : Control
         void Section(float x, string title)
         {
             PanelGfx.Border(context.Texture, context.Asset, x, 0, width, ContentSize.Y, rows);
-            PanelGfx.CenteredAt(title, x + width / 2f, 34, width, 22, Gold, rows);
+            PanelGfx.CenteredAt(title, x + width / 2f, 34, width, 22, GameTheme.PrimaryText, rows);
             PanelGfx.Fill(x + 24, 55, width - 48, 1, new Color("#95784e"), rows);
         }
 
         void Row(float x, int index, string name, string title, Func<string> read, Action change, string? hint = null)
         {
             var top = 62f + index * 58f;
-            PanelGfx.Text(title, x + 32, top + (hint is null ? 12 : 1), 20, Gold, rows);
-            if (hint is not null) PanelGfx.Text(hint, x + 32, top + 28, 14, new Color("#d7c6a8"), rows);
+            PanelGfx.Text(title, x + 32, top + (hint is null ? 12 : 1), 20, GameTheme.PrimaryText, rows);
+            if (hint is not null) PanelGfx.Text(hint, x + 32, top + 28, 14, GameTheme.SecondaryText, rows);
 
             var button = PanelGfx.Hit(x + 232, top, 216, 54, change, rows);
             button.Name = name;
             PanelGfx.MenuButton(context.Texture, button);
-            var label = PanelGfx.MenuCaption("", 108, 27, 188, 19, Gold, button);
+            var label = PanelGfx.MenuCaption("", 108, 27, 188, 19, GameTheme.PrimaryText, button);
             void RefreshValue()
             {
                 var value = read();
                 label.Text = value;
-                label.AddThemeColorOverride("font_color", value == "关闭" ? new Color("#cdbea7") : new Color("#ffe4a3"));
+                label.AddThemeColorOverride("font_color", value == "关闭" ? GameTheme.MutedText : new Color("#ffe4a3"));
             }
             RefreshValue();
             button.Pressed += RefreshValue;
@@ -356,7 +356,7 @@ public partial class SystemPanel : Control
 
         DrawTransferButtons(context, page);
         PanelGfx.CenteredAt(TransferTitle(loading), DesignWidth / 2f, 24f, 720f, 28,
-            new Color("#e2cb9e"), page);
+            GameTheme.SecondaryText, page);
 
         var origin = SaveBoard.Origin(DesignWidth);
 
@@ -546,6 +546,4 @@ public partial class SystemPanel : Control
             Render();
         }
     }
-
-    private static readonly Color Gold = new("#f3deb0");
 }

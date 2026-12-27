@@ -120,9 +120,9 @@ public partial class ControlLayoutEditor : Control
             }, _toolbar);
         PanelGfx.ButtonSkin(_texture, ToolbarButtonWidth, ToolbarButtonHeight, _resetButton);
         PanelGfx.CenteredAt("恢复默认", ToolbarButtonWidth / 2f, ToolbarButtonHeight / 2f,
-            ToolbarButtonWidth - 12f, 28, new Color("#f3deb0"), _resetButton);
+            ToolbarButtonWidth - 12f, 28, GameTheme.PrimaryText, _resetButton);
 
-        var sizeColor = new Color("#f3deb0");
+        var sizeColor = GameTheme.PrimaryText;
         _sizeMinus = PanelGfx.Hit(0f, 12f, SizeButtonSize, SizeButtonSize,
             () => _preferences.NudgeSizeScale(-1), _toolbar);
         PanelGfx.RoundIcon(_texture, _asset("step-minus"), _sizeMinus);

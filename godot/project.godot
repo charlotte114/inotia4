@@ -34,6 +34,10 @@ window/stretch/aspect="expand"
 
 project/assembly_name="Inotia4"
 
+[gui]
+
+theme/custom="res://scenes/UiText.tres"
+
 [physics]
 
 common/physics_jitter_fix=0.0

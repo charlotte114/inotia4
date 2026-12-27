@@ -72,7 +72,7 @@ public partial class SkillPanel
         }
 
         var listCenter = SkillLayouts.LeftFrame.X + SkillLayouts.LeftFrame.Width / 2f;
-        PanelGfx.CenteredAt("选择快捷栏方案", listCenter, 98f, 360f, 21, Gold, body);
+        PanelGfx.CenteredAt("选择快捷栏方案", listCenter, 98f, 360f, 21, GameTheme.PrimaryText, body);
         for (var index = 0; index < previews.Length; index++)
         {
             var slot = index;
@@ -86,22 +86,22 @@ public partial class SkillPanel
             }, body);
             row.Name = $"Preset{slot}";
             PanelGfx.Fill(0, 0, 356f, 68f, new Color(selected ? "#93632d88" : "#120e0a88"), row);
-            if (selected) PanelGfx.Fill(0, 0, 4f, 68f, Gold, row);
+            if (selected) PanelGfx.Fill(0, 0, 4f, 68f, GameTheme.GoldAccent, row);
             var entries = previews[slot]?.Saved;
             var summary = entries is null ? "未保存"
                 : $"技能 {entries.Count(e => e?.Kind == ShortcutEntry.SkillKind)}   物品 {entries.Count(e => e?.Kind == ShortcutEntry.ItemKind)}";
-            PanelGfx.MenuCaption($"方案 {slot + 1}", 72f, 34f, 120f, 22, selected ? White : Gold, row);
-            PanelGfx.CenteredAt(summary, 246f, 34f, 190f, 18, selected ? Gold : new Color("#bcb3a6"), row);
+            PanelGfx.MenuCaption($"方案 {slot + 1}", 72f, 34f, 120f, 22, selected ? White : GameTheme.SecondaryText, row);
+            PanelGfx.CenteredAt(summary, 246f, 34f, 190f, 18, selected ? GameTheme.GoldAccent : GameTheme.MutedText, row);
         }
         PanelGfx.CenteredAt(context.IsPlayer ? "主角方案保存在本机" : "同职业的伙伴共用本机方案",
-            listCenter, 385f, 360f, 17, Gold, body);
+            listCenter, 385f, 360f, 17, GameTheme.PrimaryText, body);
 
         var subtitle = preview is null ? "当前快捷栏" : $"方案 {_presetIndex + 1} 预览";
-        PanelGfx.CenteredAt(subtitle, center, 98f, 359f, 21, Gold, body);
+        PanelGfx.CenteredAt(subtitle, center, 98f, 359f, 21, GameTheme.PrimaryText, body);
         for (var page = 0; page < ShortcutLayout.PageCount; page++)
         {
             var y = 143f + page * 68f;
-            PanelGfx.CenteredAt($"{page + 1}页", left + 19f, y + 24f, 40f, 18, Gold, body);
+            PanelGfx.CenteredAt($"{page + 1}页", left + 19f, y + 24f, 40f, 18, GameTheme.PrimaryText, body);
             for (var slot = 0; slot < ShortcutLayout.SlotCount; slot++)
             {
                 var index = page * ShortcutLayout.SlotCount + slot;

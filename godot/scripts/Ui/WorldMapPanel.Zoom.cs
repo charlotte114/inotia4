@@ -36,7 +36,7 @@ public partial class WorldMapPanel
             var button = PanelGfx.Hit(31, y, 36, 43, action, _content);
             button.Name = name;
             RowSurface(button);
-            PanelGfx.CenteredAt(caption, 18, 21, 36, caption.Length == 1 ? 23 : 14, Gold, button);
+            PanelGfx.CenteredAt(caption, 18, 21, 36, caption.Length == 1 ? 23 : 14, GameTheme.PrimaryText, button);
         }
         var center = MapExtent / 2;
         ZoomButton("ZoomIn", "+", 252, () => ZoomAt(_zoom * ZoomStep, center));

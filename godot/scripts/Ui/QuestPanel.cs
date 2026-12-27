@@ -32,7 +32,7 @@ public partial class QuestPanel : Control
 
     private static readonly Vector2 ContentSize = new(960f, 431f);
 
-    private static readonly Color TitleColor = new("#f3deb0");
+    private static readonly Color TitleColor = GameTheme.PrimaryText;
     private static readonly Color Divider = new("#967546");
 
     private QuestPanelContext? _context;
@@ -161,7 +161,7 @@ public partial class QuestPanel : Control
             if (icon is not null) icon.TextureFilter = TextureFilterEnum.Linear;
             PanelGfx.CenteredAt("暂无任务", center, 240f, 440f, 25, TitleColor, _content);
             PanelGfx.CenteredAt("和附近的人交谈，接取任务后可在这里查看进度。", center, 290f, 740f, 19,
-                new Color("#d7c6a8"), _content);
+                GameTheme.SecondaryText, _content);
             return;
         }
 
@@ -226,7 +226,7 @@ public partial class QuestPanel : Control
             PanelGfx.Fill(59f, 15f, 1f, QuestLayouts.RowHeight - 30f, Divider, row);
             var right = group.Ready ? QuestLayouts.ReadyIconX : QuestLayouts.ListWidth - 12f;
             var title = PanelGfx.Text(group.Definition.Title, QuestLayouts.TitleX, 0f, QuestLayouts.TitleSize,
-                selected ? Colors.White : TitleColor, row);
+                selected ? Colors.White : GameTheme.SecondaryText, row);
             title.ClipText = true;
             title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
             title.Size = new Vector2(right - QuestLayouts.TitleX, QuestLayouts.RowHeight);

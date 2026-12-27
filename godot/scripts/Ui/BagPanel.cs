@@ -67,11 +67,9 @@ public partial class BagPanel : Control
 
     private static readonly Vector2 ContentSize = new(960f, 431f);
 
-    private static readonly Color Gold = new("#f3deb0");
-
     private static readonly Color White = new("#ffffff");
 
-    private static readonly Color LevelText = new("#e2cb9e");
+    private static readonly Color LevelText = GameTheme.SecondaryText;
 
     private BagPanelContext? _context;
 
@@ -519,7 +517,7 @@ public partial class BagPanel : Control
         if (filled == 0 && _equipmentFilter is not null && !panelCoversBag)
         {
             Fill(0, 120f, grid.Width, 88f, new Color(0, 0, 0, .88f), content);
-            Centered("没有符合条件的装备", 0, 134f, grid.Width, 22, Gold, content);
+            Centered("没有符合条件的装备", 0, 134f, grid.Width, 22, GameTheme.PrimaryText, content);
             Centered("点漏斗图标修改条件", 0, 169f, grid.Width, 18, White, content);
         }
         return filled;
@@ -550,7 +548,7 @@ public partial class BagPanel : Control
         var nextX = labelX + labelWidth + gap;
 
         var label = PanelGfx.CenteredAt($"{_page + 1}/{pages}",
-            labelX + labelWidth / 2f, centerY, labelWidth, pages >= 100 ? 14 : 19, Gold, _content);
+            labelX + labelWidth / 2f, centerY, labelWidth, pages >= 100 ? 14 : 19, GameTheme.PrimaryText, _content);
         label.AddThemeColorOverride("font_shadow_color", new Color(0f, 0f, 0f, .85f));
         label.AddThemeConstantOverride("shadow_offset_x", 1);
         label.AddThemeConstantOverride("shadow_offset_y", 1);
@@ -709,7 +707,7 @@ public partial class BagPanel : Control
             if (_equipmentFilter is null && _filter == filter)
                 Image(context.Asset("page-button-selected"), -5f, -12f, 0f, 0f, button, context);
             PanelGfx.CenteredAt(InventoryViews.LabelOf(filter), side.Width / 2f, side.Height / 2f, side.Width,
-                BagLayouts.SideFilterTextSize, Gold, button);
+                BagLayouts.SideFilterTextSize, GameTheme.PrimaryText, button);
         }
 
         if (_equipmentFilter is null && _filter == filters[0])
@@ -805,7 +803,7 @@ public partial class BagPanel : Control
             tab.Name = slot is null ? "GearDetails" : $"Compare-{slot}";
             var selected = _compareSlot == slot;
             PanelGfx.MenuButton(context.Texture, tab, selected);
-            PanelGfx.MenuCaption(caption, (width - 4f) / 2f, 23f, width - 10f, 20, selected ? White : Gold, tab);
+            PanelGfx.MenuCaption(caption, (width - 4f) / 2f, 23f, width - 10f, 20, selected ? White : GameTheme.SecondaryText, tab);
         }
 
         panel = panel with { Scroll = new UiRect(20f, 112f, panel.Width - 40f, 235f) };
@@ -817,7 +815,7 @@ public partial class BagPanel : Control
         var rows = new List<string>
         {
             comparison.Removed.Count == 0 ? "当前为空位" : "将卸下  " + string.Join("、", removed),
-            "[color=#f3deb0]装备属性    当前 → 换上后[/color]",
+            $"[color=#{GameTheme.PrimaryText.ToHtml(false)}]装备属性    当前 → 换上后[/color]",
         };
         foreach (var row in comparison.Rows)
         {
@@ -975,7 +973,7 @@ public partial class BagPanel : Control
         PanelGfx.PopupPanel(context.Texture, context.Asset, box.Width, box.Height, modal);
 
         var inner = box.Plate;
-        PanelGfx.Text("丢弃物品", inner.X, inner.Y + 5f, 26, Gold, modal);
+        PanelGfx.Text("丢弃物品", inner.X, inner.Y + 5f, 26, GameTheme.PrimaryText, modal);
 
         var body = new RichTextLabel
         {
@@ -1071,7 +1069,7 @@ public partial class BagPanel : Control
         PanelGfx.PopupPanel(context.Texture, context.Asset, box.Width, box.Height, modal);
 
         var inner = box.Plate;
-        PanelGfx.Text("学习技能", inner.X, inner.Y + 5f, 26, Gold, modal);
+        PanelGfx.Text("学习技能", inner.X, inner.Y + 5f, 26, GameTheme.PrimaryText, modal);
 
         var body = new RichTextLabel
         {
@@ -1489,7 +1487,7 @@ public partial class BagPanel : Control
         }
 
         if (entry.Enhancement != 0)
-            Text($"+{entry.Enhancement}", x + 2f, y + 2f, 17, Gold, parent);
+            Text($"+{entry.Enhancement}", x + 2f, y + 2f, 17, GameTheme.GoldAccent, parent);
         if (entry.Gems.Count > 0)
             Text(string.Concat(Enumerable.Repeat("◆", entry.Gems.Count)), x + 2f, y + 52f, 16, White, parent);
         if (entry.Locked)

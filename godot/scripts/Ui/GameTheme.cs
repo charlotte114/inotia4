@@ -1,5 +1,6 @@
 using System.Linq;
 using Godot;
+using Inotia4.Domain.Ui;
 
 namespace Inotia4.Ui;
 
@@ -13,6 +14,11 @@ namespace Inotia4.Ui;
 /// </summary>
 public static class GameTheme
 {
+    public static readonly Color PrimaryText = new(UiTextColors.Primary);
+    public static readonly Color SecondaryText = new(UiTextColors.Secondary);
+    public static readonly Color MutedText = new(UiTextColors.Muted);
+    public static readonly Color GoldAccent = new("#f3deb0");
+
     private static readonly string[] FontNames =
     [
         "Microsoft YaHei UI",

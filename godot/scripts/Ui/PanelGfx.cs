@@ -102,9 +102,7 @@ internal static class PanelGfx
             start.ButtonUp += () => frame.SelfModulate = Colors.White;
             start.MouseExited += () => frame.SelfModulate = Colors.White;
         }
-        var caption = CenteredAt("开始游戏", width / 2f, height / 2f, width - 12f, fontSize, new("#f3deb0"), start);
-        caption.AddThemeConstantOverride("outline_size", 3);
-        caption.AddThemeColorOverride("font_outline_color", new Color("#5c4635"));
+        CenteredAt("开始游戏", width / 2f, height / 2f, width - 12f, fontSize, GameTheme.PrimaryText, start);
     }
 
     public static void MenuButton(Func<string, Texture2D?> texture, Button button, bool selected = false) =>
@@ -116,14 +114,12 @@ internal static class PanelGfx
         var size = button.Size;
         var innerWidth = size.X - DescriptionPanelLayout.ButtonPadding;
         var fontSize = (int)Math.Min(innerWidth / Math.Max(1, text.Length), Math.Min(maxFontSize, size.Y * .42f));
-        MenuCaption(text, size.X / 2f, size.Y / 2f, size.X, fontSize, new Color("#f3deb0"), button);
+        MenuCaption(text, size.X / 2f, size.Y / 2f, size.X, fontSize, GameTheme.PrimaryText, button);
     }
 
     public static Label MenuCaption(string text, float x, float y, float width, int size, Color color, Button button)
     {
         var label = CenteredAt(text, x, y, width, size, color, button);
-        label.AddThemeColorOverride("font_outline_color", new Color("#291c11"));
-        label.AddThemeConstantOverride("outline_size", 3);
         label.VerticalAlignment = VerticalAlignment.Center;
         label.Position = new Vector2(x, y) - label.Size / 2f;
         return label;
@@ -226,10 +222,7 @@ internal static class PanelGfx
         };
         text.AddThemeFontSizeOverride("font_size", 18);
         text.AddThemeConstantOverride("line_spacing", -1);
-        text.AddThemeColorOverride("font_color", new Color(selected ? "#fff6df" : "#d4c9b8"));
-        text.AddThemeColorOverride("font_shadow_color", new Color(0, 0, 0, .8f));
-        text.AddThemeConstantOverride("shadow_offset_y", 1);
-        text.AddThemeConstantOverride("shadow_offset_x", 0);
+        text.AddThemeColorOverride("font_color", selected ? GameTheme.PrimaryText : GameTheme.SecondaryText);
         button.AddChild(text);
     }
 

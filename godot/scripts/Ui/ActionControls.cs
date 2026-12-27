@@ -81,7 +81,6 @@ public partial class ActionControls : Control
         _attack.Root.TextureFilter = TextureFilterEnum.Linear;
         _attackIcon = PanelGfx.Image(_texture, _skin.Asset("attack"), -width / 2, -height / 2, width, height, _attack.Root);
         _interaction = PanelGfx.CenteredAt("", 0, 0, 94, 26, new Color("#fff1bc"), _attack.Root);
-        _interaction.AddThemeColorOverride("font_outline_color", new Color("#301b0e"));
         _interaction.AddThemeConstantOverride("outline_size", 6);
         _interaction.Visible = false;
         for (var index = 0; index < ShortcutLayout.SlotCount; index += 1)

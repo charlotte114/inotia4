@@ -36,8 +36,6 @@ public partial class PartyPanel : Control
 
     private static readonly Vector2 ContentSize = new(960f, 431f);
 
-    private static readonly Color Gold = new("#f3deb0");
-
     private static readonly Color ErrorText = new("#e6a191");
 
     /// <summary>选中队员列那一格的高亮（原版取色 0xffda88）。</summary>
@@ -228,7 +226,7 @@ public partial class PartyPanel : Control
             if (portrait is not null)
                 portrait.Modulate = new Color(1f, 1f, 1f, member.Player.Health > 0 ? 1f : .45f);
 
-            PanelGfx.Centered(id == "player" ? "主角" : "伙伴", 26f - 60f, 63f, 120f, 16, Gold, button);
+            PanelGfx.Centered(id == "player" ? "主角" : "伙伴", 26f - 60f, 63f, 120f, 16, GameTheme.PrimaryText, button);
 
             if (_selected == id)
             {
@@ -274,8 +272,8 @@ public partial class PartyPanel : Control
             if (locked)
             {
                 PanelGfx.Fill(6, 6, 115, 102, ModalBack, button);
-                PanelGfx.Centered("未开放", 0, 27, 127, 20, Gold, button);
-                PanelGfx.Centered($"{PartyRoster.UnlockCost} 铜", 0, 62, 127, 17, Gold, button);
+                PanelGfx.Centered("未开放", 0, 27, 127, 20, GameTheme.PrimaryText, button);
+                PanelGfx.Centered($"{PartyRoster.UnlockCost} 铜", 0, 62, 127, 17, GameTheme.PrimaryText, button);
             }
             else if (member is null)
             {
@@ -380,9 +378,9 @@ public partial class PartyPanel : Control
     {
         var character = context.Classes.Class(member.ClassId);
 
-        PanelGfx.Centered($"Lv. {member.Level}", 686f - 175f, 21f, 350f, 21, Gold, _content);
-        PanelGfx.Centered(character?.Name ?? member.ClassId, 686f - 175f, 49f, 350f, 21, Gold, _content);
-        PanelGfx.Centered(NameOf(id), 686f - 175f, 78f, 350f, 25, Gold, _content);
+        PanelGfx.Centered($"Lv. {member.Level}", 686f - 175f, 21f, 350f, 21, GameTheme.PrimaryText, _content);
+        PanelGfx.Centered(character?.Name ?? member.ClassId, 686f - 175f, 49f, 350f, 21, GameTheme.PrimaryText, _content);
+        PanelGfx.Centered(NameOf(id), 686f - 175f, 78f, 350f, 25, GameTheme.PrimaryText, _content);
 
         var rows = character?.Attributes ?? [];
         for (var index = 0; index < PrimaryStats.All.Length; index += 1)
@@ -390,7 +388,7 @@ public partial class PartyPanel : Control
             var x = 536f + index % 2 * 162f;
             var y = 147f + index / 2 * 28f;
             var name = index < rows.Length ? rows[index].Name : PrimaryStats.All[index];
-            PanelGfx.Text(name, x, y, 18, Gold, _content);
+            PanelGfx.Text(name, x, y, 18, GameTheme.PrimaryText, _content);
             PanelGfx.Right(PrimaryAttributeMath.Get(member.Panel.Attributes, PrimaryStats.All[index]).ToString(),
                 x + 138f, y, 18, Colors.White, _content);
         }
@@ -417,11 +415,11 @@ public partial class PartyPanel : Control
                 ? Math.Clamp(value / (float)max, 0f, 1f)
                 : key == "experience" ? 1f : 0f;
 
-            PanelGfx.Right(label, 551f, y + 6f, 18, Gold, _content);
-            PanelGfx.Centered(max > 0 ? $"{value} / {max}" : "已满级", 687f - 116f, y - 18f, 232f, 17, Gold, _content);
+            PanelGfx.Right(label, 551f, y + 6f, 18, GameTheme.PrimaryText, _content);
+            PanelGfx.Centered(max > 0 ? $"{value} / {max}" : "已满级", 687f - 116f, y - 18f, 232f, 17, GameTheme.PrimaryText, _content);
 
             PanelGfx.ResourceBar(context.Texture, context.Asset, _content, key, 575f, y + 12f, 223f, 13f, ratio);
-            PanelGfx.Right($"{(int)Math.Floor(ratio * 100)}%", 863f, y + 8f, 16, Gold, _content, 60f);
+            PanelGfx.Right($"{(int)Math.Floor(ratio * 100)}%", 863f, y + 8f, 16, GameTheme.PrimaryText, _content, 60f);
         }
     }
 
@@ -450,7 +448,7 @@ public partial class PartyPanel : Control
         PanelGfx.MenuAction(context.Texture, PanelGfx.Hit(571f, 366f, 230f, 52f,
             () => context.Inspect?.Invoke(id, "bag"), _content), "更换装备");
 
-        PanelGfx.CenteredAt($"Lv. {member.Level}", 686f, 255f, 140f, 19, Gold, _content);
+        PanelGfx.CenteredAt($"Lv. {member.Level}", 686f, 255f, 140f, 19, GameTheme.PrimaryText, _content);
     }
 
     private void DrawSkills(PartyPanelContext context, string id, MemberView member)
@@ -467,7 +465,7 @@ public partial class PartyPanel : Control
         {
             var cell = SkillLayouts.PartyCell(column, 0, mercenary);
             PanelGfx.CenteredAt(caption, cell.X + cell.Width / 2f, 25f, cell.Width,
-                mercenary ? 16 : 18, Gold, _content);
+                mercenary ? 16 : 18, GameTheme.PrimaryText, _content);
             PanelGfx.Fill(cell.X + 10f, 41f, cell.Width - 20f, 1f, new Color("#967546"), _content);
         }
 
@@ -548,8 +546,8 @@ public partial class PartyPanel : Control
         switch (modal.Kind)
         {
             case "unlock":
-                PanelGfx.Centered($"花 {PartyRoster.UnlockCost} 铜开放第 {modal.Slot + 1} 格？", 0, 104, 718, 26, Gold, host);
-                PanelGfx.Centered($"现有 {context.Balance()} 铜", 0, 168, 718, 22, Gold, host);
+                PanelGfx.Centered($"花 {PartyRoster.UnlockCost} 铜开放第 {modal.Slot + 1} 格？", 0, 104, 718, 26, GameTheme.PrimaryText, host);
+                PanelGfx.Centered($"现有 {context.Balance()} 铜", 0, 168, 718, 22, GameTheme.PrimaryText, host);
                 PanelGfx.Centered(modal.Error, 0, 240, 718, 21, ErrorText, host);
                 PanelGfx.MenuAction(context.Texture, PanelGfx.Hit(270, 350, 170, 48, CancelModal, host), "取消");
                 PanelGfx.MenuAction(context.Texture, PanelGfx.Hit(480, 350, 190, 48, () =>
@@ -579,8 +577,8 @@ public partial class PartyPanel : Control
     private void DrawDismissModal(PartyPanelContext context, PartyModal modal, Control host)
     {
         PanelGfx.Image(context.Texture, PortraitOf(modal.Id), 38f, 66f, 127f, 114f, host);
-        PanelGfx.Text($"确定放逐 {NameOf(modal.Id)}？", 196f, 70f, 25, Gold, host);
-        PanelGfx.Text("放逐后，该佣兵和其穿戴的装备将一起离开。", 196f, 132f, 23, Gold, host);
+        PanelGfx.Text($"确定放逐 {NameOf(modal.Id)}？", 196f, 70f, 25, GameTheme.PrimaryText, host);
+        PanelGfx.Text("放逐后，该佣兵和其穿戴的装备将一起离开。", 196f, 132f, 23, GameTheme.PrimaryText, host);
         if (modal.Error.Length > 0)
             PanelGfx.Text(modal.Error, 35f, 279f, 22, ErrorText, host);
 
@@ -612,16 +610,16 @@ public partial class PartyPanel : Control
         }
 
         PanelGfx.Image(context.Texture, skill.Icon, 35f, 25f, 75f, 75f, host);
-        WrappedText(skill.Name, 135f, 30f, 550f, 26, Gold, host);
-        WrappedText("佣兵团技能", 135f, 70f, 550f, 21, Gold, host);
+        WrappedText(skill.Name, 135f, 30f, 550f, 26, GameTheme.PrimaryText, host);
+        WrappedText("佣兵团技能", 135f, 70f, 550f, 21, GameTheme.PrimaryText, host);
 
         var scroll = NewScroll("GroupSkill", 35f, 124f, 648f, 197f, host);
 
         var content = new Control { MouseFilter = MouseFilterEnum.Ignore };
         scroll.AddChild(content);
-        var description = WrappedText(skill.Description, 0f, 0f, 632f, 22, Gold, content);
+        var description = WrappedText(skill.Description, 0f, 0f, 632f, 22, GameTheme.PrimaryText, content);
         var effect = WrappedText("该佣兵留在名册中即可生效。相同的佣兵团技能只生效一次。",
-            0f, 0f, 632f, 21, Gold, content);
+            0f, 0f, 632f, 21, GameTheme.PrimaryText, content);
         effect.Position = new Vector2(0f, description.GetMinimumSize().Y + 18f);
         content.CustomMinimumSize = new Vector2(648f, effect.Position.Y + effect.GetMinimumSize().Y);
 
@@ -639,11 +637,11 @@ public partial class PartyPanel : Control
             : member.Companion!.Snapshot().SkillCaps.GetValueOrDefault(skill.Id);
 
         PanelGfx.Image(context.Texture, skill.Icon, 35f, 25f, 75f, 75f, host);
-        WrappedText(skill.Name, 135f, 30f, 550f, 26, Gold, host);
+        WrappedText(skill.Name, 135f, 30f, 550f, 26, GameTheme.PrimaryText, host);
         var status = level > 0
             ? $"等级 {level} / {cap}"
             : cap > 0 ? "尚未习得" : "该佣兵未开放此技能";
-        WrappedText(status, 135f, 70f, 550f, 21, Gold, host);
+        WrappedText(status, 135f, 70f, 550f, 21, GameTheme.PrimaryText, host);
 
         var scroll = NewScroll("SkillDetail", 35f, 124f, 648f, 197f, host);
 
@@ -662,7 +660,7 @@ public partial class PartyPanel : Control
         var y = 0f;
         foreach (var (text, size, gap) in rows)
         {
-            var label = WrappedText(text, 0f, y, 632f, size, Gold, content);
+            var label = WrappedText(text, 0f, y, 632f, size, GameTheme.PrimaryText, content);
             y += label.GetMinimumSize().Y + gap;
         }
         content.CustomMinimumSize = new Vector2(648f, y);

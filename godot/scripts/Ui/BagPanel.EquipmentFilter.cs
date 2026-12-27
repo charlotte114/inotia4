@@ -56,7 +56,7 @@ public partial class BagPanel
             MouseFilter = MouseFilterEnum.Stop,
         });
         PanelGfx.PopupPanel(context.Texture, context.Asset, width, height, modal);
-        Text("装备筛选", 35f, 27f, 26, Gold, modal);
+        Text("装备筛选", 35f, 27f, 26, GameTheme.PrimaryText, modal);
         var count = FilteredGear(context, draft).Count;
         PanelGfx.CenteredAt($"匹配 {count} 件", 507f, 45f, 186f, 21, White, modal);
 
@@ -65,11 +65,11 @@ public partial class BagPanel
             var button = Hit(x, y, w, 49f, click, modal);
             button.Name = name;
             PanelGfx.MenuButton(context.Texture, button, selected);
-            PanelGfx.MenuCaption(caption, w / 2f, 24.5f, w - 8f, 21, selected ? White : Gold, button);
+            PanelGfx.MenuCaption(caption, w / 2f, 24.5f, w - 8f, 21, selected ? White : GameTheme.SecondaryText, button);
             if (selected) Fill(12f, 43f, w - 24f, 3f, new Color("#ffda78"), button);
         }
 
-        Text("部位", 35f, 74f, 21, Gold, modal);
+        Text("部位", 35f, 74f, 21, GameTheme.PrimaryText, modal);
         Text("再次点击已选部位可取消", 115f, 76f, 18, White, modal);
         for (var index = 0; index < BagLayouts.EquipmentSlotOrder.Length; index++)
         {
@@ -80,7 +80,7 @@ public partial class BagPanel
                 () => DrawFilterDialog(context, draft with { Slot = selected ? null : slot }));
         }
 
-        Text("最低品质", 35f, 219f, 21, Gold, modal);
+        Text("最低品质", 35f, 219f, 21, GameTheme.PrimaryText, modal);
         for (var rating = 0; rating <= ItemRating.MaxRating; rating++)
         {
             var value = rating;
@@ -92,7 +92,7 @@ public partial class BagPanel
             () => DrawFilterDialog(context, draft with { WearableOnly = !draft.WearableOnly }));
         Choice("Favorites", "★ 只看收藏", 323f, 312f, 282f, draft.FavoritesOnly,
             () => DrawFilterDialog(context, draft with { FavoritesOnly = !draft.FavoritesOnly }));
-        PanelGfx.CenteredAt("收藏的装备已锁定，无法出售或丢弃", width / 2f, 383f, width - 70f, 19, Gold, modal);
+        PanelGfx.CenteredAt("收藏的装备已锁定，无法出售或丢弃", width / 2f, 383f, width - 70f, 19, GameTheme.PrimaryText, modal);
         Choice("Reset", "清除筛选", 35f, 408f, 180f, false, () => ApplyFilter(null));
         Choice("Cancel", "取消", 230f, 408f, 180f, false, () => Escape());
         Choice("Apply", "查看装备", 425f, 408f, 180f, false, () => ApplyFilter(draft));

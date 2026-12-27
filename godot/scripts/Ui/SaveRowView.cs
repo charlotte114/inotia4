@@ -111,7 +111,7 @@ internal static class SaveRowView
             PanelGfx.CenteredAt(row.Title, center - 90f, y, 160f, 22, SlotTextColor, parent);
             PanelGfx.Fill(center - 4f, y - 13f, 1f, 26f, new Color("#886c44"), parent);
             PanelGfx.CenteredAt(unreadable ? "无法读取" : "尚未保存", center + 80f, y, 152f, 19,
-                unreadable ? new Color("#ffa17d") : new Color("#ab9d86"), parent);
+                unreadable ? new Color("#ffa17d") : GameTheme.MutedText, parent);
         }
 
         if (row.Action is not null)

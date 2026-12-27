@@ -311,7 +311,7 @@ public partial class TitleScene : Control
                 MouseFilter = MouseFilterEnum.Ignore,
             };
             labelText.AddThemeFontSizeOverride("font_size", 34);
-            labelText.AddThemeColorOverride("font_color", Gold);
+            labelText.AddThemeColorOverride("font_color", GameTheme.PrimaryText);
             content.AddChild(labelText);
             Button(value, 270f, top, 190f, 67f, value.Length > 2 ? 30 : 34, action, parent: content);
         }
@@ -413,8 +413,6 @@ public partial class TitleScene : Control
         RefreshAfterInput();
     }
 
-    private static readonly Color Gold = new("#f3deb0");
-
     private Texture2D? Tex(string path) => _lease.Texture(path);
 
     private void Image(string path, float x, float y, float? width, float? height, Control? parent = null)
@@ -444,7 +442,7 @@ public partial class TitleScene : Control
     {
         var button = PanelGfx.Hit(x, y, width, height, action, parent ?? _pageContent, disabled);
         PanelGfx.ButtonSkin(Tex, width, height, button);
-        PanelGfx.CenteredAt(label, width / 2f, height / 2f, width - 12f, fontSize, Gold, button);
+        PanelGfx.CenteredAt(label, width / 2f, height / 2f, width - 12f, fontSize, GameTheme.PrimaryText, button);
         if (disabled) button.Modulate = new Color(1f, 1f, 1f, 0.4f);
     }
 
@@ -459,7 +457,7 @@ public partial class TitleScene : Control
             MouseFilter = MouseFilterEnum.Ignore,
         };
         label.AddThemeFontSizeOverride("font_size", size);
-        label.AddThemeColorOverride("font_color", Gold);
+        label.AddThemeColorOverride("font_color", GameTheme.PrimaryText);
         _pageContent.AddChild(label);
     }
 

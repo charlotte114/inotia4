@@ -45,9 +45,7 @@ public partial class StatusPanel : Control
 
     private static readonly Vector2 ContentSize = new(960f, 431f);
 
-    private static readonly Color Gold = new("#f3deb0");
-
-    private static readonly Color AreaText = new("#e2cb9e");
+    private static readonly Color AreaText = GameTheme.PrimaryText;
 
     private static readonly Color Added = new("#e1823b");
 
@@ -224,14 +222,14 @@ public partial class StatusPanel : Control
                 : max > 0 ? Math.Clamp(value / (float)max, 0f, 1f) : 0f;
 
             PanelGfx.Text(label, StatusLayouts.GaugeLabelX, top + StatusLayouts.GaugeLabelY,
-                StatusLayouts.GaugeLabelSize, Gold, _content);
+                StatusLayouts.GaugeLabelSize, GameTheme.PrimaryText, _content);
 
             PanelGfx.Centered(max == 0 ? "已满级" : $"{value} / {max}",
                 StatusLayouts.GaugeValueCenterX - StatusLayouts.GaugeValueWidth / 2f, top,
-                StatusLayouts.GaugeValueWidth, StatusLayouts.GaugeValueSize, Gold, _content);
+                StatusLayouts.GaugeValueWidth, StatusLayouts.GaugeValueSize, GameTheme.PrimaryText, _content);
 
             PanelGfx.Right($"{(int)Math.Floor(ratio * 100)}%", StatusLayouts.GaugePercentRight,
-                top + StatusLayouts.GaugeLabelY, StatusLayouts.GaugeValueSize, Gold, _content, 60f);
+                top + StatusLayouts.GaugeLabelY, StatusLayouts.GaugeValueSize, GameTheme.PrimaryText, _content, 60f);
 
             var gauge = StatusLayouts.GaugeFill;
             PanelGfx.ResourceBar(context.Texture, context.Asset, _content, key,
@@ -265,11 +263,11 @@ public partial class StatusPanel : Control
             var nameX = adjusting ? StatusLayouts.AttributeAdjustNameX : StatusLayouts.AttributeNameX;
             var name = index < rows.Length ? rows[index].Name : stat;
             PanelGfx.Text(name, nameX, top + StatusLayouts.AttributeRowTextOffset,
-                StatusLayouts.AttributeTextSize, Gold, _content);
+                StatusLayouts.AttributeTextSize, GameTheme.PrimaryText, _content);
 
             var valueRight = adjusting ? StatusLayouts.AttributeAdjustValueRight : StatusLayouts.AttributeValueRight;
             PanelGfx.Right(PrimaryAttributeMath.Get(values, stat).ToString(), valueRight,
-                top + StatusLayouts.AttributeRowValueOffset, StatusLayouts.AttributeTextSize, Gold, _content, 160f);
+                top + StatusLayouts.AttributeRowValueOffset, StatusLayouts.AttributeTextSize, GameTheme.PrimaryText, _content, 160f);
 
             if (!adjusting) continue;
 
@@ -334,9 +332,9 @@ public partial class StatusPanel : Control
         for (var index = 0; index < labels.Length && index < values.Length; index += 1)
         {
             var y = StatusLayouts.CombatTop + index * StatusLayouts.CombatStride;
-            PanelGfx.Text(labels[index], StatusLayouts.CombatLabelX, y, StatusLayouts.CombatSize, Gold, _content);
+            PanelGfx.Text(labels[index], StatusLayouts.CombatLabelX, y, StatusLayouts.CombatSize, GameTheme.PrimaryText, _content);
             PanelGfx.Right(values[index], StatusLayouts.CombatValueRight, y,
-                StatusLayouts.CombatSize, Gold, _content, 120f);
+                StatusLayouts.CombatSize, GameTheme.PrimaryText, _content, 120f);
         }
     }
 

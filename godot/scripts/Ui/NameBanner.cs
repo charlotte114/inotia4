@@ -211,7 +211,7 @@ public sealed partial class NameBanner : Control
             MouseFilter = MouseFilterEnum.Ignore,
         };
         _label.AddThemeFontSizeOverride("font_size", 18);
-        _label.AddThemeColorOverride("font_color", new Color("fff4dc"));
+        _label.AddThemeColorOverride("font_color", GameTheme.PrimaryText);
         // 等比缩小是以文字中心为原点缩的，否则会往左上角缩。
         _label.PivotOffset = BannerSize / 2f;
         AddChild(_label);

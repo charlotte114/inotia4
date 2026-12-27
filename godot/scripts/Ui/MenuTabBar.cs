@@ -7,8 +7,6 @@ namespace Inotia4.Ui;
 
 public static class MenuTabBar
 {
-    private static readonly Color Gold = new("#f3deb0");
-
     public static void Draw(Control canvas, IReadOnlyDictionary<string, string> assets,
         Func<string, Texture2D?> texture, string currentPage, Action<string>? show)
     {
@@ -28,9 +26,7 @@ public static class MenuTabBar
             var icon = PanelGfx.Image(texture, assets.GetValueOrDefault(MenuTabs.AssetKey(page)),
                 center - diameter / 2f, 5f, diameter, diameter, button);
             if (icon is not null) icon.TextureFilter = CanvasItem.TextureFilterEnum.Linear;
-            var label = PanelGfx.CenteredAt(tab.Label, center, 102f, 90f, 20, Gold, button);
-            label.AddThemeColorOverride("font_outline_color", new Color("#100b07"));
-            label.AddThemeConstantOverride("outline_size", 3);
+            PanelGfx.CenteredAt(tab.Label, center, 102f, 90f, 20, GameTheme.PrimaryText, button);
             var resting = page == currentPage ? Colors.White : new Color(1, 1, 1, .65f);
             button.Modulate = resting;
             button.ButtonDown += () => button.Modulate = new Color(1.25f, 1.18f, 1.05f);

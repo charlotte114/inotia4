@@ -51,8 +51,6 @@ public partial class CraftingPanel : Control
 
     private static readonly Vector2 ContentSize = new(960f, 431f);
 
-    private static readonly Color Gold = new("#f3deb0");
-
     private static readonly Color White = new("#ffffff");
 
     private static readonly Color AreaColor = new(ShopLayouts.AreaColor);
@@ -509,12 +507,12 @@ public partial class CraftingPanel : Control
         var card = InfoCard(context, "EquipmentResult", 184f + 40f * changes.Count);
         RevealIcon(context, card, item.Icon, new Vector2(74, 61));
         var title = tier is null ? "宝石孔生成" : context.Crafting.Catalog.Operations[tier].Name;
-        Shadowed(PanelGfx.Text($"{title}完成", 140, 26, 22, Gold, card));
+        Shadowed(PanelGfx.Text($"{title}完成", 140, 26, 22, GameTheme.PrimaryText, card));
         Shadowed(PanelGfx.Text(item.Name, 140, 62, 19, White, card));
         PanelGfx.Fill(32, 116, 460, 1, Divider, card);
-        Shadowed(PanelGfx.CenteredAt("改造前", 200, 141, 100, 17, Gold, card));
-        Shadowed(PanelGfx.CenteredAt("改造后", 305, 141, 100, 17, Gold, card));
-        Shadowed(PanelGfx.CenteredAt("变化", 428, 141, 124, 17, Gold, card));
+        Shadowed(PanelGfx.CenteredAt("改造前", 200, 141, 100, 17, GameTheme.PrimaryText, card));
+        Shadowed(PanelGfx.CenteredAt("改造后", 305, 141, 100, 17, GameTheme.PrimaryText, card));
+        Shadowed(PanelGfx.CenteredAt("变化", 428, 141, 124, 17, GameTheme.PrimaryText, card));
         var y = 181f;
         foreach (var (attribute, old, current, unit) in changes)
         {
@@ -703,7 +701,7 @@ public partial class CraftingPanel : Control
             _top.AddChild(machine);
         }
         PanelGfx.TextPlate(context.Texture, context.Asset, center - 62f, 105f, 124f, _top);
-        Shadowed(PanelGfx.CenteredAt(context.ActorName, center, 122f, 120f, 22, Gold, _top));
+        Shadowed(PanelGfx.CenteredAt(context.ActorName, center, 122f, 120f, 22, GameTheme.PrimaryText, _top));
         PanelGfx.Fill(center + 72f, 39f, 1f, 89f, Divider, _top);
     }
 
@@ -753,7 +751,7 @@ public partial class CraftingPanel : Control
             var rim = PanelGfx.Image(context.Texture, context.Asset("craft-category"), center - 40f, 4f, 80f, 80f, button);
             if (rim is not null) rim.TextureFilter = TextureFilterEnum.Linear;
             PanelGfx.Image(context.Texture, MenuIconPath(context, key), center - 29f, 15f, 58f, 58f, button);
-            PanelGfx.MenuCaption(name, center, 102f, bounds.Width, 20, selected ? Gold : White, button);
+            PanelGfx.MenuCaption(name, center, 102f, bounds.Width, 20, selected ? GameTheme.GoldAccent : White, button);
             var idle = selected ? White : new Color(1, 1, 1, .72f);
             button.Modulate = idle;
             button.ButtonDown += () => button.Modulate = new Color(1.3f, 1.2f, 1.05f);
@@ -841,11 +839,11 @@ public partial class CraftingPanel : Control
             var back = PanelGfx.Hit(26f, 7f, 100f, 48f, ShowRecipes, _left);
             back.Name = "BackToRecipes";
             PanelGfx.Image(context.Texture, CraftingLayouts.TargetArrowImage, 2f, 9f, 30f, 30f, back);
-            PanelGfx.MenuCaption("配方", 59f, 24f, 60f, 18, Gold, back);
+            PanelGfx.MenuCaption("配方", 59f, 24f, 60f, 18, GameTheme.PrimaryText, back);
         }
 
         var title = IsChaosPage ? context.Crafting.Catalog.Operations[_tab].Name : PageLabel(context);
-        Shadowed(PanelGfx.CenteredAt(title, 241f, 31f, 230f, 22, Gold, _left));
+        Shadowed(PanelGfx.CenteredAt(title, 241f, 31f, 230f, 22, GameTheme.PrimaryText, _left));
         DrawDetail(context);
     }
 
@@ -871,7 +869,7 @@ public partial class CraftingPanel : Control
         PanelGfx.Fill(41f, 164f, 92f, 1f, Divider, _left);
         PanelGfx.Fill(349f, 164f, 92f, 1f, Divider, _left);
         var heading = materials.Length == 1 ? "所需材料" : "所需材料  ·  持有 / 需要";
-        Shadowed(PanelGfx.CenteredAt(heading, 241f, 164f, 216f, 18, Gold, _left));
+        Shadowed(PanelGfx.CenteredAt(heading, 241f, 164f, 216f, 18, GameTheme.PrimaryText, _left));
         DrawMaterials(context, materials, _left, CraftingLayouts.Materials, times);
 
         var bag = context.Bag;
@@ -943,7 +941,7 @@ public partial class CraftingPanel : Control
         var quantity = max > 0 ? $"{times} / {max}" : "材料不足";
         Shadowed(PanelGfx.CenteredAt(quantity, layout.X + layout.StepperWidth / 2f,
             layout.Y + layout.Height / 2f, layout.StepperWidth - layout.Step * 2f - 8f, layout.TextSize,
-            times > 1 ? Gold : AreaColor, _left));
+            times > 1 ? GameTheme.GoldAccent : AreaColor, _left));
 
         var maximum = PanelGfx.Hit(layout.MaxX, layout.Y, layout.MaxWidth, layout.Height,
             () => SetBatch(max), _left, disabled: times >= max);
@@ -984,7 +982,7 @@ public partial class CraftingPanel : Control
             PanelGfx.Image(context.Texture, product.Icon, 5f, 5f, 64f, 64f, slot);
 
             Shadowed(PanelGfx.CenteredAt(product.Name, target.Name.X, target.Name.Y,
-                target.TextWidth, target.NameSize, Gold, _left));
+                target.TextWidth, target.NameSize, GameTheme.PrimaryText, _left));
             var held = bag.Count(productId);
             var stock = MaxBatchOf(context) >= times ? $"持有 {held}    合成后 {held + times}" : $"持有 {held}";
             Shadowed(PanelGfx.CenteredAt(stock, target.Power.X, target.Power.Y, target.TextWidth,
@@ -1005,7 +1003,7 @@ public partial class CraftingPanel : Control
 
             var prompt = candidates == 0 ? "背包中没有合适的装备" : "从背包选择装备";
             Shadowed(PanelGfx.CenteredAt(prompt, target.Name.X, target.Name.Y,
-                target.TextWidth, target.NameSize, Gold, _left));
+                target.TextWidth, target.NameSize, GameTheme.PrimaryText, _left));
             var hint = _tab switch
             {
                 CraftingCatalog.EpicChaosTier => "需要混沌装备",
@@ -1087,7 +1085,7 @@ public partial class CraftingPanel : Control
         var layout = CraftingLayouts.Recipes;
         var area = layout.Area;
         var ready = rows.Count(row => row.Ready);
-        Shadowed(PanelGfx.Text(PageLabel(context), 48f, 18f, 22, Gold, _left));
+        Shadowed(PanelGfx.Text(PageLabel(context), 48f, 18f, 22, GameTheme.PrimaryText, _left));
         Shadowed(PanelGfx.Right(rows.Count == 0 ? "暂无配方" : $"可合成 {ready} / {rows.Count}",
             434f, 22f, 17, ready > 0 ? ReadyColor : AreaColor, _left));
         PanelGfx.Fill(44f, 54f, 394f, 1f, Divider, _left);
@@ -1192,7 +1190,7 @@ public partial class CraftingPanel : Control
             {
                 // 单种材料与上方产物共用两列，整行都能查看来源。
                 var target = CraftingLayouts.Target;
-                Shadowed(PanelGfx.CenteredAt(name, target.Name.X, layout.Y + 19, target.TextWidth, 20, Gold, parent));
+                Shadowed(PanelGfx.CenteredAt(name, target.Name.X, layout.Y + 19, target.TextWidth, 20, GameTheme.PrimaryText, parent));
                 Shadowed(PanelGfx.CenteredAt(MaterialCount(available, required), target.Power.X,
                     layout.Y + 54, target.TextWidth, 17, color, parent));
             }
@@ -1205,7 +1203,7 @@ public partial class CraftingPanel : Control
                 Shadowed(PanelGfx.CenteredAt(count, center, layout.Y + layout.Count.Y + 12f,
                     layout.SlotSize, layout.TextSize, color, parent));
                 Shadowed(PanelGfx.CenteredAt(name, center, layout.Y + layout.SlotSize + 13f,
-                    spacing - 2f, 17, Gold, parent));
+                    spacing - 2f, 17, GameTheme.PrimaryText, parent));
                 if (!preview && missing > 0)
                     Shadowed(PanelGfx.CenteredAt($"还差 {missing} 个", center, layout.Y + layout.SlotSize + 34f,
                         spacing - 2f, 15, Short, parent));
@@ -1266,7 +1264,7 @@ public partial class CraftingPanel : Control
         var card = InfoCard(context, "MaterialInfo", 454f);
         PanelGfx.ItemSlot(context.Texture, context.Asset("inventory-slot"), 30, 25, 74, 74, card);
         PanelGfx.Image(context.Texture, item.Icon, 35, 30, 64, 64, card);
-        Shadowed(PanelGfx.Text(item.Name, 122, 25, 23, Gold, card));
+        Shadowed(PanelGfx.Text(item.Name, 122, 25, 23, GameTheme.PrimaryText, card));
         Shadowed(PanelGfx.Text(MaterialCount(held, required), 122, 62, 17,
             held >= required ? ReadyColor : Short, card));
         PanelGfx.Fill(32, 116, 460, 1, Divider, card);
@@ -1288,7 +1286,7 @@ public partial class CraftingPanel : Control
         }
 
         Line(item.Description.Trim(), White);
-        Line("获取途径", Gold);
+        Line("获取途径", GameTheme.PrimaryText);
         if (source.Recipe is { } recipe)
             Line("融合制作    " + string.Join("、", recipe.Materials.Select(m =>
                 $"{context.Items.Get(m.Item).Name} ×{m.Quantity}")), White);
@@ -1426,7 +1424,7 @@ public partial class CraftingPanel : Control
             }
 
             if (entry.Enhancement != 0)
-                Shadowed(PanelGfx.Text($"+{entry.Enhancement}", 2f, 2f, 17, Gold, button));
+                Shadowed(PanelGfx.Text($"+{entry.Enhancement}", 2f, 2f, 17, GameTheme.GoldAccent, button));
 
             var entryId = entry.Id;
             button.ButtonDown += () => BeginDrag(entryId);
@@ -1477,7 +1475,7 @@ public partial class CraftingPanel : Control
                 PanelGfx.Image(context.Texture, context.Asset("page-button-selected"), -5f, -12f, 0f, 0f,
                     button);
             Shadowed(PanelGfx.CenteredAt(InventoryViews.LabelOf(filter), side.Width / 2f, side.Height / 2f,
-                side.Width - 6f, BagLayouts.SideFilterTextSize, _filter == filter ? Gold : new Color("#b6a48b"), button));
+                side.Width - 6f, BagLayouts.SideFilterTextSize, _filter == filter ? GameTheme.GoldAccent : GameTheme.MutedText, button));
         }
 
         if (_filter == filters[0])

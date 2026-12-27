@@ -32,7 +32,7 @@ public partial class WorldMapPanel
         PanelGfx.Text(_local ? "区域地图" : "世界地图", ColumnX + 68, 78, 15, MutedColor, _content);
         var info = PanelGfx.Hit(ColumnX + 64, 73, 180, 31, () => ShowDetails(guide.Map.Id), _content);
         info.Name = "CurrentDetails";
-        PanelGfx.Text("详情  ›", 82, 5, 15, Gold, info);
+        PanelGfx.Text("详情  ›", 82, 5, 15, GameTheme.PrimaryText, info);
         var headingSize = Math.Clamp((int)(ColumnWidth - 238) / Math.Max(1, guide.Map.Name.Length), 15, 22);
         var heading = PanelGfx.Text(guide.Map.Name, ColumnX + 68, 101, headingSize, PlayerColor, _content);
         Clip(heading, ColumnWidth - 238, 34);
@@ -71,7 +71,7 @@ public partial class WorldMapPanel
             Callable.From(Render).CallDeferred();
         }, _content);
         cycle.Name = "NextQuest";
-        PanelGfx.CenteredAt($"切换  {_objectiveIndex + 1}/{count}  ›", 58, 21, 114, 15, Gold, cycle);
+        PanelGfx.CenteredAt($"切换  {_objectiveIndex + 1}/{count}  ›", 58, 21, 114, 15, GameTheme.PrimaryText, cycle);
     }
 
     // 复用场景的地面、景物和树冠绘制。每次打开只画一次，切换任务和地图页时沿用。
@@ -117,7 +117,7 @@ public partial class WorldMapPanel
             MouseFilter = MouseFilterEnum.Ignore,
         });
 
-        var detail = PanelGfx.Centered("点击标记或右侧条目查看位置", MapX, 569, MapWidth, 15, Gold, _content);
+        var detail = PanelGfx.Centered("点击标记或右侧条目查看位置", MapX, 569, MapWidth, 15, GameTheme.PrimaryText, _content);
         detail.Name = "MarkerDetail";
         detail.ClipText = true;
         detail.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
@@ -201,7 +201,7 @@ public partial class WorldMapPanel
         var north = new Control { Position = new Vector2(421, 550), MouseFilter = MouseFilterEnum.Ignore };
         north.Draw += () =>
         {
-            north.DrawColoredPolygon([new(0, -9), new(0, 4), new(-6, 8)], Gold);
+            north.DrawColoredPolygon([new(0, -9), new(0, 4), new(-6, 8)], GameTheme.GoldAccent);
             north.DrawColoredPolygon([new(0, -9), new(6, 8), new(0, 4)], new Color("#958368"));
         };
         _content.AddChild(north);
@@ -326,7 +326,7 @@ public partial class WorldMapPanel
             title.ClipText = true;
             title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
             PanelGfx.Right(next ? "建议出口" : "定位", ColumnWidth - 28, center - 11, 15,
-                next ? GoalColor : Gold, rows, 74);
+                next ? GoalColor : GameTheme.PrimaryText, rows, 74);
         }
         if ((focus + 1) * stride - 4 > height)
             scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, (int)(focus * stride));
@@ -393,7 +393,7 @@ public partial class WorldMapPanel
             label.Size = new Vector2(ColumnWidth - 184, 26);
             label.ClipText = true;
             label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-            PanelGfx.Right("定位", ColumnWidth - 30, 10, 14, Gold, row, 60);
+            PanelGfx.Right("定位", ColumnWidth - 30, 10, 14, GameTheme.PrimaryText, row, 60);
         }
     }
 }

@@ -56,8 +56,6 @@ public partial class SkillPanel : Control
 
     private static readonly Vector2 ContentSize = new(960f, 431f);
 
-    private static readonly Color Gold = new("#f3deb0");
-
     private static readonly Color White = new("#ffffff");
 
     private static readonly string[] Sections = ["directory", "ai", "settings"];
@@ -303,7 +301,7 @@ public partial class SkillPanel : Control
         {
             var cell = SkillLayouts.GridCell(index, 0, automatic);
             PanelGfx.CenteredAt(context.Panels.SkillColumns[index].Label,
-                cell.X + cell.Width / 2f, cell.Y - 20f, cell.Width, 18, Gold, _content);
+                cell.X + cell.Width / 2f, cell.Y - 20f, cell.Width, 18, GameTheme.PrimaryText, _content);
             PanelGfx.Fill(cell.X + 12f, cell.Y - 5f, cell.Width - 24f, 1f, Divider, _content);
         }
 
@@ -345,7 +343,7 @@ public partial class SkillPanel : Control
         if (context.Party is not { } party) return;
         var center = SkillLayouts.RightFrame.X + SkillLayouts.RightFrame.Width / 2f;
         PanelGfx.Fill(SkillLayouts.DescriptionX, 318f, SkillLayouts.DescriptionWidth, 1f, Divider, _content);
-        PanelGfx.CenteredAt(context.Panels.SkillPanel.Labels.CounterattackTitle, center, 340f, 240f, 19, Gold, _content);
+        PanelGfx.CenteredAt(context.Panels.SkillPanel.Labels.CounterattackTitle, center, 340f, 240f, 19, GameTheme.PrimaryText, _content);
         var mode = party.Counterattack(context.MemberId);
         for (var level = 0; level < SkillLevelAssets.Length; level++)
         {
@@ -404,7 +402,7 @@ public partial class SkillPanel : Control
             if (index > 0) PanelGfx.Fill(0f, 15f, 1f, 23f, Divider, button);
             if (selected) PanelGfx.Fill(center - 32f, 42f, 64f, 3f, new Color("#ffda78"), button);
             PanelGfx.MenuCaption(caption, center, 26f, bounds.Width, 21,
-                selected ? new Color("#ffe09a") : new Color("#c7bba5"), button);
+                selected ? new Color("#ffe09a") : GameTheme.SecondaryText, button);
             if (disabled) button.Modulate = new Color(1f, 1f, 1f, SkillLayouts.DisabledAlpha);
         }
     }
@@ -414,19 +412,19 @@ public partial class SkillPanel : Control
         if (_section == "settings")
         {
             PanelGfx.Text($"快捷栏方案   {(context.IsPlayer ? "主角" : "伙伴")} · {context.Member.ClassName}",
-                SkillLayouts.HeaderX, SkillLayouts.HeaderY, SkillLayouts.HeaderSize, Gold, _content);
+                SkillLayouts.HeaderX, SkillLayouts.HeaderY, SkillLayouts.HeaderSize, GameTheme.PrimaryText, _content);
             return;
         }
         if (_section == "ai")
         {
-            PanelGfx.Text("自动施放频率", SkillLayouts.HeaderX, SkillLayouts.HeaderY, SkillLayouts.HeaderSize, Gold, _content);
+            PanelGfx.Text("自动施放频率", SkillLayouts.HeaderX, SkillLayouts.HeaderY, SkillLayouts.HeaderSize, GameTheme.PrimaryText, _content);
             return;
         }
         if (context.IsPlayer) DrawResetButton(context);
         var label = context.IsPlayer
             ? $"{context.Panels.Character.Labels.SkillPoints} {context.HeroProgression?.Points ?? 0}"
             : context.Member.Source == "story" ? "伙伴技能" : "佣兵技能";
-        PanelGfx.Text(label, SkillLayouts.HeaderX, SkillLayouts.HeaderY, SkillLayouts.HeaderSize, Gold, _content);
+        PanelGfx.Text(label, SkillLayouts.HeaderX, SkillLayouts.HeaderY, SkillLayouts.HeaderSize, GameTheme.PrimaryText, _content);
     }
 
     private void DrawAside(SkillPanelContext context)
@@ -444,7 +442,7 @@ public partial class SkillPanel : Control
             : context.Member.Companion?.Snapshot().SkillCaps.GetValueOrDefault(skill.Id) ?? 0;
         if (_section == "ai" && level == 0)
         {
-            PanelGfx.CenteredAt("学会主动技能后可设置施放频率", 741.5f, 189f, 355f, 19, Gold, _content);
+            PanelGfx.CenteredAt("学会主动技能后可设置施放频率", 741.5f, 189f, 355f, 19, GameTheme.PrimaryText, _content);
             return;
         }
         var height = _section == "ai" ? SkillLayouts.DescriptionAiHeight : SkillLayouts.DescriptionHeight;
@@ -671,7 +669,7 @@ public partial class SkillPanel : Control
             CustomMinimumSize = new Vector2(SkillLayouts.DescriptionWidth, 0f),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             MouseFilter = MouseFilterEnum.Ignore,
-            Text = $"[font_size=22][color=#{Gold.ToHtml(false)}]{Escape(parts[0].Text)}[/color][/font_size]" +
+            Text = $"[font_size=22][color=#{GameTheme.PrimaryText.ToHtml(false)}]{Escape(parts[0].Text)}[/color][/font_size]" +
                    Bbcode(parts.Skip(1)),
         };
         label.AddThemeFontSizeOverride("normal_font_size", SkillLayouts.DescriptionSize);

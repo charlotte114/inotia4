@@ -38,8 +38,6 @@ public partial class ShopPanel : Control
 
     private static readonly Vector2 ContentSize = new(960f, 431f);
 
-    private static readonly Color Gold = new("#f3deb0");
-
     private static readonly Color White = new("#ffffff");
 
     private static readonly Color AreaColor = new(ShopLayouts.AreaColor);
@@ -374,7 +372,7 @@ public partial class ShopPanel : Control
 
             if (entry.Locked)
                 PanelGfx.Text(item?.Equipment is null ? "锁" : "★", slot.Icon.X, slot.Icon.Y - 4f, 18,
-                    item?.Equipment is null ? Notice : Gold, button);
+                    item?.Equipment is null ? Notice : GameTheme.PrimaryText, button);
         }
 
         scroll.ScrollVertical = _bagOffset;
@@ -412,7 +410,7 @@ public partial class ShopPanel : Control
             if (_filter == filter)
                 PanelGfx.Image(context.Texture, context.Frame("page-button-selected"), -5f, -12f, 0f, 0f, button);
             PanelGfx.CenteredAt(InventoryViews.LabelOf(filter), side.Width / 2f, side.Height / 2f,
-                side.Width - 6f, BagLayouts.SideFilterTextSize, Gold, button);
+                side.Width - 6f, BagLayouts.SideFilterTextSize, GameTheme.PrimaryText, button);
         }
 
         if (_filter == filters[0])
@@ -465,7 +463,7 @@ public partial class ShopPanel : Control
         PanelGfx.PopupPanel(context.Texture, context.Frame, box.Width, box.Height, modal);
 
         var inner = box.Plate;
-        PanelGfx.CenteredAt("一键出售", box.Width / 2f, inner.Y + 16f, inner.Width, 26, Gold, modal);
+        PanelGfx.CenteredAt("一键出售", box.Width / 2f, inner.Y + 16f, inner.Width, 26, GameTheme.PrimaryText, modal);
 
         // 四档品质按钮：颜色与说明面板标题的稀有度配色一致。
         // 坐标都用弹层自己的坐标，所以这里从 inner.X 起算，不再加画布偏移。
@@ -506,13 +504,13 @@ public partial class ShopPanel : Control
             Render();
         }, modal);
         PanelGfx.CenteredAt($"{(_bulkEquippedOnly ? "☑" : "☐")} 仅装备（勾上不卖消耗品与材料）",
-            inner.X + inner.Width / 2f, linesTop + 89f, inner.Width, 20, Gold, modal);
+            inner.X + inner.Width / 2f, linesTop + 89f, inner.Width, 20, GameTheme.PrimaryText, modal);
 
         var quote = QuoteBulk(context);
         PanelGfx.CenteredAt(
             quote.Count > 0 ? $"可出售 {quote.Count} 件，合计" : quote.EmptyReason ?? "没有可以出售的物品",
             inner.X + inner.Width / 2f, linesTop + 124f, inner.Width, 22,
-            quote.Count > 0 ? Gold : Notice, modal);
+            quote.Count > 0 ? GameTheme.PrimaryText : Notice, modal);
 
         if (quote.Count > 0)
             MoneyRow(context, modal, (int)Math.Min(quote.Total, int.MaxValue),
@@ -520,7 +518,7 @@ public partial class ShopPanel : Control
 
         if (_bulkNote is { } note)
             PanelGfx.CenteredAt(note, inner.X + inner.Width / 2f, linesTop + 210f, inner.Width, 20,
-                _bulkNoteIsError ? Notice : Gold, modal);
+                _bulkNoteIsError ? Notice : GameTheme.PrimaryText, modal);
 
         var confirm = PanelGfx.Hit(box.Button.Left, box.Button.Y, box.Button.Width, box.Button.Height, () =>
         {
@@ -766,7 +764,7 @@ public partial class ShopPanel : Control
                 MouseFilter = MouseFilterEnum.Ignore,
             };
             label.AddThemeFontSizeOverride("font_size", question ? 26 : 22);
-            label.AddThemeColorOverride("font_color", question ? Gold : Notice);
+            label.AddThemeColorOverride("font_color", question ? GameTheme.PrimaryText : Notice);
             modal.AddChild(label);
         }
 
@@ -854,7 +852,7 @@ public partial class ShopPanel : Control
     {
         PanelGfx.ButtonSkin(context.Texture, width, height, button);
         PanelGfx.CenteredAt(label, width / 2f, height / 2f, width - 12f,
-            (int)Math.Min(22f, height * .42f), Gold, button);
+            (int)Math.Min(22f, height * .42f), GameTheme.PrimaryText, button);
     }
 
     private static string BuildBbcode(ItemDescriptionRow row)

@@ -24,7 +24,7 @@ public partial class TutorialCard : PanelContainer
         panel.SetBorderWidthAll(1);
         panel.SetCornerRadiusAll(7);
         AddThemeStyleboxOverride("panel", panel);
-        _label.AddThemeColorOverride("font_color", new Color("ffe3ab"));
+        _label.AddThemeColorOverride("font_color", GameTheme.PrimaryText);
         _label.AddThemeFontSizeOverride("font_size", 18);
         AddChild(_label);
     }

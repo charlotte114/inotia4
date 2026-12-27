@@ -14,8 +14,6 @@ public partial class ClassSelectScene : Control
     private const float DesignHeight = 640f;
     private const float SurfacePadding = 8f;
 
-    private static readonly Color Gold = new("#f3deb0");
-    private static readonly Color Ivory = new("#eee3cd");
 
     // 从左上沿弧线排到右上，方向键与画面上的顺序一致。
     private static readonly (float X, float Y)[] IconPositions =
@@ -125,7 +123,7 @@ public partial class ClassSelectScene : Control
                 ?? throw new InvalidOperationException("职业选中框缺失");
             highlight.Material = glow;
             highlight.SelfModulate = new Color(1f, 1f, 1f, .76f);
-            var caption = PanelGfx.MenuCaption(character.Name, IconWidth / 2f, 113, IconWidth, 20, Ivory, button);
+            var caption = PanelGfx.MenuCaption(character.Name, IconWidth / 2f, 113, IconWidth, 20, GameTheme.SecondaryText, button);
             _choices.Add((character, highlight, caption));
         }
 
@@ -149,11 +147,11 @@ public partial class ClassSelectScene : Control
         foreach (var (character, highlight, caption) in _choices)
         {
             highlight.Visible = character == entry;
-            caption.AddThemeColorOverride("font_color", character == entry ? new("#ffda81") : Ivory);
+            caption.AddThemeColorOverride("font_color", character == entry ? new("#ffda81") : GameTheme.SecondaryText);
         }
 
         PanelGfx.Clear(_details);
-        var heading = PanelGfx.CenteredAt(entry.Name, 480, 48, 400, 28, Gold, _details);
+        var heading = PanelGfx.CenteredAt(entry.Name, 480, 48, 400, 28, GameTheme.PrimaryText, _details);
         heading.Name = "ClassTitle";
         heading.VerticalAlignment = VerticalAlignment.Center;
         var body = new Label
@@ -167,7 +165,7 @@ public partial class ClassSelectScene : Control
             MouseFilter = MouseFilterEnum.Ignore,
         };
         body.AddThemeFontSizeOverride("font_size", 21);
-        body.AddThemeColorOverride("font_color", Ivory);
+        body.AddThemeColorOverride("font_color", GameTheme.SecondaryText);
         body.AddThemeConstantOverride("line_spacing", 4);
         _details.AddChild(body);
 
@@ -175,12 +173,12 @@ public partial class ClassSelectScene : Control
         {
             var attribute = entry.Attributes[index];
             var top = 463f + index * 29f;
-            PanelGfx.Text(attribute.Name, 665, top, 20, Ivory, _details);
+            PanelGfx.Text(attribute.Name, 665, top, 20, GameTheme.SecondaryText, _details);
             PanelGfx.Fill(723, top + 12, 128, 7, new Color("#41362b"), _details);
             var length = 128f * attribute.Value / _attributeScale;
             PanelGfx.Fill(723, top + 12, length, 7, new Color("#c4924f"), _details);
             PanelGfx.Fill(723, top + 12, length, 2, new Color("#ecc785"), _details);
-            var value = PanelGfx.Text(attribute.Value.ToString(), 864, top, 20, Gold, _details);
+            var value = PanelGfx.Text(attribute.Value.ToString(), 864, top, 20, GameTheme.PrimaryText, _details);
             value.Size = new Vector2(36, 28);
             value.HorizontalAlignment = HorizontalAlignment.Right;
         }

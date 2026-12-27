@@ -37,9 +37,9 @@ public static class SaveBoard
     /// <summary>槽位里立绘的高度：原版槽位立绘约 196×138（<c>UI_TITLESLOT_01</c> 图组 88 的 5/6/7 项）。</summary>
     public const int PortraitHeight = 126;
 
-    public const string SlotTextHex = "#e6d9a0";
+    public const string SlotTextHex = Ui.UiTextColors.Primary;
 
-    public const string SlotTimeTextHex = "#b9ad86";
+    public const string SlotTimeTextHex = Ui.UiTextColors.Muted;
 
     public const int DeleteSize = 57;
 
