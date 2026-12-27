@@ -922,7 +922,7 @@ public partial class CraftingPanel : Control
         var list = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         list.AddThemeConstantOverride("separation", 0);
         scroll.AddChild(list);
-        foreach (var row in rows)
+        foreach (var row in rows.OrderByDescending(row => row.Ready))
         {
             var width = IsChaosPage ? area.Width : area.Width - 10f;
             var button = PanelGfx.Hit(0f, 0f, width, layout.RowHeight, row.Pick, list);

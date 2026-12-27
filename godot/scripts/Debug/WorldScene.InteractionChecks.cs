@@ -390,6 +390,8 @@ public partial class WorldScene
                 GD.Print($"[craftcheck] 页签 {key}（{label}）：{panel.DebugRecipeCount(key)} 条");
             }
 
+            // 只有再生药水（小）备齐了材料，原本排第五，应该移到最前。
+            _bag.Add("fruit-of-cause", 2);
             usable &= Press("Category-potion");
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -398,6 +400,9 @@ public partial class WorldScene
             if (recipes is null || !recipes.GetVScrollBar().Visible) usable = false;
             else
             {
+                var readyRecipe = potions.First(recipe => recipe.Materials.Any(m => m.Item == "fruit-of-cause"));
+                usable &= panel.FindChild($"Recipe-{readyRecipe.Id}", true, false) is Button first &&
+                    first.GetIndex() == 0;
                 recipes.ScrollVertical = (int)recipes.GetVScrollBar().MaxValue;
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
                 var offset = recipes.ScrollVertical;
