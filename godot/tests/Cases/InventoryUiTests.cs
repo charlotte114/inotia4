@@ -248,11 +248,15 @@ internal static class InventoryUiTests
             run.Equal(83f, layout.Grid.Stride, "格子步长 0x53");
             run.Equal(4, layout.Grid.Columns);
             run.Equal(885f, layout.SideButtons.X, "分类列 = 右框 496 + 组内 389");
-            run.Equal(208f, BagLayouts.PagerWidth, "翻页条总宽 = 32 + 6 + 132 + 6 + 32");
-            run.Equal(817.75f, layout.Organize.X, "整理圆钮居中在翻页条右端与分类列之间");
-            run.Equal(362.5f, layout.Organize.Y, "整理圆钮与翻页条同一行（金额行垂直居中）");
-            run.Equal(45f, layout.Organize.Width, "整理圆钮 45 见方");
-            run.Equal(45f, layout.Organize.Height);
+            var pagerX = layout.Grid.X + (layout.Grid.Width - BagLayouts.PagerWidth) / 2f;
+            run.True(layout.Filter.X >= layout.BagFrame.X && layout.Filter.X + layout.Filter.Width < pagerX);
+            run.True(pagerX + BagLayouts.PagerWidth < layout.Organize.X);
+            run.True(layout.Organize.X + layout.Organize.Width < layout.SideButtons.X);
+            run.Equal(layout.Filter.Width, layout.Organize.Width);
+            run.Equal(layout.Filter.Y, layout.Organize.Y);
+            run.Equal(layout.Filter.Height, layout.Organize.Height);
+            run.True(layout.Filter.Height >= 48f && layout.Filter.Y > layout.Grid.Y + layout.Grid.Height);
+            run.True(layout.Filter.Y + layout.Filter.Height <= layout.BagFrame.Y + layout.BagFrame.Height);
             var assetRoot = FindContentRoot();
             if (assetRoot is not null)
             {

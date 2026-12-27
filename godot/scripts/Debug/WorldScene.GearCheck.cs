@@ -69,7 +69,19 @@ public partial class WorldScene
             Click("GearFilter", "Content");
             Click("Reset", "Modal");
             Check(panel.DebugSlotCount == count + 1, "清除条件后没有恢复全部物品");
-            GD.Print("[gearcheck] 装备对比、筛选、收藏和穿脱通过");
+            var filter = panel.GetNode<Button>("Canvas/Content/GearFilter");
+            var organize = panel.GetNode<Button>("Canvas/Content/BagOrganize");
+            foreach (var action in new[] { filter, organize })
+            {
+                var rect = action.GetGlobalRect();
+                Check(TopmostControlAt(panel, rect.GetCenter()) == action, $"按钮被遮挡 {action.Name}");
+                foreach (var arrow in new[] { "PreviousPage", "NextPage" })
+                    Check(!rect.Intersects(panel.GetNode<Button>($"Canvas/Content/{arrow}").GetGlobalRect()),
+                        $"{action.Name} 与翻页键重叠");
+            }
+            Click("BagOrganize", "Content");
+            Check(_bag.Get(sword.Id) is not null, "整理后装备丢失");
+            GD.Print("[gearcheck] 装备对比、筛选、收藏、穿脱及整理通过");
             QuitGame(0);
         }
         catch (Exception error)

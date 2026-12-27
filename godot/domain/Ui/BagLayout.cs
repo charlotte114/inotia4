@@ -47,7 +47,7 @@ public readonly record struct CellBadge(float X, float Y, string Color);
 
 public readonly record struct BagLayout(
     UiRect LeftFrame, UiRect Preview, LevelRow Level, UiRect BagFrame, BagGrid Grid,
-    SideButtonColumn SideButtons, UiRect Organize, MoneySlot Money, CellBadge Badge,
+    SideButtonColumn SideButtons, UiRect Filter, UiRect Organize, MoneySlot Money, CellBadge Badge,
     DescriptionPanelLayout Description);
 
 public static class BagLayouts
@@ -59,11 +59,10 @@ public static class BagLayouts
 
     public const int SideFilterTextSize = 19;
 
-    // 翻页条的三个尺寸与总宽：BagPanel 照这组数画，整理圆钮也要靠总宽算出
-    // 「翻页条右端到分类列之间」的空白中心，所以放在这里统一维护。
-    public const float PagerArrowWidth = 32f;
-    public const float PagerGap = 6f;
-    public const float PagerLabelWidth = 132f;
+    // 翻页居中，左右两侧是等宽的筛选与整理键。
+    public const float PagerArrowWidth = 42f;
+    public const float PagerGap = 2f;
+    public const float PagerLabelWidth = 64f;
     public const float PagerWidth = PagerArrowWidth * 2f + PagerGap * 2f + PagerLabelWidth;
 
     private const float DescriptionMenuButtonStride = 126f;
@@ -105,12 +104,10 @@ public static class BagLayouts
         var side = new SideButtonColumn(bagFrame.X + 389f, bagFrame.Y + 12f, 57f, 57f,
             ItemLayout.SideButtonOffsets);
 
-        // 整理圆钮：和翻页条同一行（垂直居中于金额行），水平居中放在
-        // 「翻页条右端」与「分类列」之间；45 见方与左侧圆钮同一套 75px 图缩小后用。
-        const float organizeSize = 45f;
-        var pagerRight = grid.X + (grid.Width + PagerWidth) / 2f;
-        var organizeX = (pagerRight + side.X - organizeSize) / 2f;
-        var organizeY = money.Offset.Y + (money.CoinHeight - organizeSize) / 2f;
+        const float actionWidth = 94f, actionHeight = 52f;
+        var centerX = grid.X + grid.Width / 2f;
+        var top = bagFrame.Y + money.Offset.Y + (money.CoinHeight - actionHeight) / 2f;
+        var halfPager = PagerWidth / 2f + 2f;
 
         return new BagLayout(
             LeftFrame: new UiRect(85f, 0f, 409f, 431f),
@@ -119,7 +116,8 @@ public static class BagLayouts
             BagFrame: bagFrame,
             Grid: grid,
             SideButtons: side,
-            Organize: new UiRect(organizeX, bagFrame.Y + organizeY, organizeSize, organizeSize),
+            Filter: new UiRect(centerX - halfPager - actionWidth, top, actionWidth, actionHeight),
+            Organize: new UiRect(centerX + halfPager, top, actionWidth, actionHeight),
             Money: new MoneySlot(bagFrame.X + money.Offset.X, bagFrame.Y + money.Offset.Y,
                 new UiRect(bagFrame.X + money.PlateOffset.X, bagFrame.Y + money.PlateOffset.Y,
                     money.PlateOffset.Width, money.PlateOffset.Height),

@@ -69,8 +69,6 @@ public partial class BagPanel : Control
 
     private static readonly Color Gold = new("#f3deb0");
 
-    private const string OrganizeIconPath = "assets/ui/story/organize.png";
-
     private static readonly Color White = new("#ffffff");
 
     private static readonly Color LevelText = new("#e2cb9e");
@@ -418,26 +416,38 @@ public partial class BagPanel : Control
 
         var filled = DrawGrid(context, layout, panelCoversBag);
         DrawPager(context, layout, panelCoversBag, filled);
-        if (!panelCoversBag) DrawFilterButton(context, layout);
-        DrawSideFilters(context, layout);
-        DrawOrganize(context, layout, panelCoversBag);
+        if (!panelCoversBag)
+        {
+            DrawFilterButton(context, layout);
+            DrawOrganize(context, layout);
+        }
+        DrawSideFilters(layout);
     }
 
-    private void DrawOrganize(BagPanelContext context, BagLayout layout, bool panelCoversBag)
+    private Button FooterButton(BagPanelContext context, UiRect rect, string icon, string text,
+        Action action, bool selected = false)
     {
-        if (panelCoversBag) return;
+        var button = Hit(rect.X, rect.Y, rect.Width, rect.Height, action, _content);
+        PanelGfx.MenuButton(button, selected);
+        var image = PanelGfx.Image(context.Texture, context.StoryAssets.GetValueOrDefault(icon),
+            10, (rect.Height - 29) / 2f, 29, 29, button);
+        if (image is not null) image.TextureFilter = TextureFilterEnum.Linear;
+        PanelGfx.CenteredAt(text, 62, rect.Height / 2f, 44, 18, selected ? White : Gold, button);
+        return button;
+    }
 
-        var organize = layout.Organize;
-        var button = Hit(organize.X, organize.Y, organize.Width, organize.Height, () =>
+    private void DrawOrganize(BagPanelContext context, BagLayout layout)
+    {
+        var button = FooterButton(context, layout.Organize, "bag-organize", "整理", () =>
         {
             _itemResult = null;
             _selectedItem = null;
             context.Bag.Organize();
             context.Changed?.Invoke();
             Render();
-        }, _content, hitRadius: organize.Width / 2f);
-        button.TooltipText = "整理（同类物品合并，按类别排好）";
-        Image(OrganizeIconPath, 0f, 0f, organize.Width, organize.Height, button, context);
+        });
+        button.Name = "BagOrganize";
+        button.TooltipText = "合并同类物品，按类别整理背包";
     }
 
     private int DrawGrid(BagPanelContext context, BagLayout layout, bool panelCoversBag)
@@ -528,7 +538,7 @@ public partial class BagPanel : Control
 
         if (panelCoversBag) return;
 
-        const float arrowHeight = 28f;
+        var arrowHeight = layout.Filter.Height;
         var arrowWidth = BagLayouts.PagerArrowWidth;
         var labelWidth = BagLayouts.PagerLabelWidth;
         var gap = BagLayouts.PagerGap;
@@ -545,8 +555,8 @@ public partial class BagPanel : Control
         var labelX = previousX + arrowWidth + gap;
         var nextX = labelX + labelWidth + gap;
 
-        var label = PanelGfx.CenteredAt(InventoryPaging.Label(_page, slotCount),
-            labelX + labelWidth / 2f, centerY, labelWidth, 20, Gold, _content);
+        var label = PanelGfx.CenteredAt($"{_page + 1}/{pages}",
+            labelX + labelWidth / 2f, centerY, labelWidth, pages >= 100 ? 14 : 19, Gold, _content);
         label.AddThemeColorOverride("font_shadow_color", new Color(0f, 0f, 0f, .85f));
         label.AddThemeConstantOverride("shadow_offset_x", 1);
         label.AddThemeConstantOverride("shadow_offset_y", 1);
@@ -640,17 +650,11 @@ public partial class BagPanel : Control
     private void PageArrow(BagPanelContext context, float x, float y, float width, float height,
         string key, bool enabled, Action action, string label)
     {
-        var path = context.ControlSkin.Asset(key);
-        if (enabled)
-        {
-            var button = Hit(x, y, width, height, action, _content);
-            Image(path, 0f, 0f, width, height, button, context);
-            button.TooltipText = label;
-            return;
-        }
-
-        var dim = PanelGfx.Image(context.Texture, path, x, y, width, height, _content);
-        if (dim is not null) dim.Modulate = new Color(1f, 1f, 1f, .35f);
+        var button = Hit(x, y, width, height, action, _content, disabled: !enabled);
+        button.TooltipText = label;
+        button.Name = key == "arrow-left" ? "PreviousPage" : "NextPage";
+        Image(context.ControlSkin.Asset(key), (width - 26f) / 2f, (height - 22f) / 2f, 26, 22, button, context);
+        if (!enabled) button.Modulate = new Color(1f, 1f, 1f, .35f);
     }
 
     /// <summary>
@@ -685,7 +689,7 @@ public partial class BagPanel : Control
         _ = direction;
     }
 
-    private void DrawSideFilters(BagPanelContext context, BagLayout layout)
+    private void DrawSideFilters(BagLayout layout)
     {
         var side = layout.SideButtons;
         var filters = InventoryViews.SideFilters;
@@ -707,16 +711,10 @@ public partial class BagPanel : Control
                 Render();
             }, _content);
 
-            Image(context.Asset("page-button-frame"), -5f, -12f, 0f, 0f, button, context);
-            if (_equipmentFilter is null && _filter == filter) Image(context.Asset("page-button-selected"), -5f, -12f, 0f, 0f, button, context);
-            Centered(InventoryViews.LabelOf(filter), 0f, side.Height / 2f - 12f, side.Width,
+            PanelGfx.MenuButton(button, _equipmentFilter is null && _filter == filter);
+            PanelGfx.CenteredAt(InventoryViews.LabelOf(filter), side.Width / 2f, side.Height / 2f, side.Width,
                 BagLayouts.SideFilterTextSize, Gold, button);
         }
-
-        if (_filter == filters[0])
-            Image(context.Asset("column-cap-top"), side.X - 19f, side.Y - 12f, 21f, 34f, _content, context);
-        if (_filter == filters[^1])
-            Image(context.Asset("column-cap-bottom"), side.X - 19f, side.Y + side.Offsets[^1] + 38f, 21f, 34f, _content, context);
     }
 
     private bool HasResultDetails(BagPanelContext context) => ResultLines(context).Count > 0;

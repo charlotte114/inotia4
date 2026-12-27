@@ -16,21 +16,15 @@ public partial class BagPanel
 
     private void DrawFilterButton(BagPanelContext context, BagLayout layout)
     {
-        const float width = 70f;
-        const float height = 46f;
-        var x = layout.BagFrame.X + 16f;
-        var y = layout.Money.Y + (layout.Money.CoinHeight - height) / 2f;
-        var button = Hit(x, y, width, height, () =>
+        var active = _equipmentFilter is not null;
+        var button = FooterButton(context, layout.Filter, "bag-filter", active ? "已筛" : "筛选", () =>
         {
             _swipe = null;
             CancelDrag();
             DrawFilterDialog(context, _equipmentFilter ?? new EquipmentFilter());
-        }, _content);
+        }, active);
         button.Name = "GearFilter";
         button.TooltipText = "按部位、品质、能否穿戴和收藏状态筛选装备";
-        var active = _equipmentFilter is not null;
-        PanelGfx.ButtonSkin(context.Texture, width, height, button, active);
-        PanelGfx.CenteredAt(active ? "已筛" : "筛选", width / 2, height / 2, width, 20, active ? White : Gold, button);
     }
 
     private void ApplyFilter(EquipmentFilter? filter)
@@ -69,7 +63,7 @@ public partial class BagPanel
         {
             var button = Hit(x, y, w, 49f, click, modal);
             button.Name = name;
-            PanelGfx.ButtonSkin(context.Texture, w, 49f, button, selected);
+            PanelGfx.MenuButton(button, selected);
             PanelGfx.CenteredAt(caption, w / 2f, 24.5f, w - 8f, 21, selected ? White : Gold, button);
             if (selected) Fill(12f, 43f, w - 24f, 3f, new Color("#ffda78"), button);
         }
