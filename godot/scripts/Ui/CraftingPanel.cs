@@ -937,9 +937,10 @@ public partial class CraftingPanel : Control
             DrawRecipePlate(button, width, layout.RowHeight);
             var center = layout.RowHeight / 2f;
             PanelGfx.Image(context.Texture, row.Icon, 16f, center - 22f, 44f, 44f, button);
-            Shadowed(PanelGfx.Text(row.Name, 88f, center - 14f, layout.TextSize, Gold, button));
+            PanelGfx.Text(row.Name, 88f, center - 14f, layout.TextSize, new Color("#182431"), button);
             var status = row.Ready ? "可合成" : IsChaosPage ? "条件不足" : "缺材料";
-            Shadowed(PanelGfx.Right(status, width - 24f, center - 12f, 17, row.Ready ? ReadyColor : AreaColor, button, 90f));
+            var statusColor = row.Ready ? new Color("#09533e") : new Color("#394353");
+            PanelGfx.Right(status, width - 24f, center - 12f, 17, statusColor, button, 90f);
         }
         scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, _recipeOffset);
         scroll.GetVScrollBar().ValueChanged += value => _recipeOffset = (int)value;
@@ -961,7 +962,7 @@ public partial class CraftingPanel : Control
         var mid = h / 2f;
         plate.Draw += () =>
         {
-            // 切角铜边，上沿受光，图标与配方名之间嵌一枚菱钉。
+            // 切角银边，上沿受光，图标与配方名之间嵌一枚菱钉。
             void Layer(float inset, float cut, Color top, Color bottom)
             {
                 var right = w - inset;
@@ -971,16 +972,16 @@ public partial class CraftingPanel : Control
                      new(w - cut, lower), new(cut, lower), new(inset, h - cut), new(inset, cut)],
                     [top, top, top, bottom, bottom, bottom, bottom, top]);
             }
-            Layer(0f, 8f, new Color("#917044"), new Color("#513a23"));
-            Layer(1f, 9f, new Color("#3b2c1e"), new Color("#1c1511"));
-            plate.DrawLine(new(65, 6), new(65, h - 6), Divider);
+            Layer(0f, 8f, new Color("#ebf3fa"), new Color("#697685"));
+            Layer(1f, 9f, new Color("#cbd5df"), new Color("#97a5b4"));
+            plate.DrawLine(new(65, 6), new(65, h - 6), new Color("#758595"));
             plate.DrawColoredPolygon([new(65, mid - 5), new(68, mid), new(65, mid + 5), new(62, mid)],
-                new Color("#d1aa6a"));
+                new Color("#506276"));
         };
-        var hover = new Color(1.24f, 1.19f, 1.12f);
+        var hover = new Color(1.08f, 1.08f, 1.08f);
         button.MouseEntered += () => plate.Modulate = hover;
         button.MouseExited += () => plate.Modulate = White;
-        button.ButtonDown += () => plate.Modulate = new Color(1.6f, 1.45f, 1.25f);
+        button.ButtonDown += () => plate.Modulate = new Color(.9f, .93f, .97f);
         button.ButtonUp += () => plate.Modulate = button.IsHovered() ? hover : White;
     }
 
