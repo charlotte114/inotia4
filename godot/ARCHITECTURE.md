@@ -157,6 +157,12 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj
 | `--continue auto --playthroughcheck --chapelcheck` | 从长老之屋回神殿解除封印，经礼堂抵达国境关口。礼堂选择继续会重置当地支线，只用独立副本 |
 | `--continue auto --playthroughcheck --pendrikcheck` | 从国境关口前往潘德利村，找回交易品、击退沼泽蛇后接到刺杀委托 |
 | `--continue auto --playthroughcheck --redhoodcheck` | 从潘德利村出发，检查高原往返通道、山寨机关与首领战，回村交付头巾。以上三段均开启主角免伤，加 `--keepcheck` 保留副本 |
+| `--continue auto --playthroughcheck --guardpostcheck` | 从潘德利村潜入哨所，救出圣女，穿过走私通道。穿越会重置当地支线，只用独立副本 |
+| `--continue auto --playthroughcheck --exilecheck` | 从古老地下城一层到九层，核对首领撤退和返回首都的剧情 |
+| `--continue auto --playthroughcheck --leidencheck` | 从贝伦多的差事开始，收集并向雷顿交付三种材料 |
+| `--continue auto --playthroughcheck --traineecheck` | 从凯恩的房间出发，救出训练兵，再到雷顿之家击退士兵 |
+| `--continue auto --playthroughcheck --monasterycheck` | 从雷顿之家门外的哈怒恩丛林出发，收集降灵术材料，前往修道院救人。以上五段仅走查时主角免伤，加 `--keepcheck` 留下续跑副本 |
+| `--boostcheck` | 仅在上述读档续跑时将主角临时物攻设为 1000，保存前清除，读回后检查。Windows 多段自动接续见[走查记录](../docs/mainline-playthrough.md) |
 | `--map training-dungeon-two --combatsoak 600` | 在训练场连续普攻十分钟，对比实际物理步数、游戏时间和战斗时间。测试时主角无敌，目标补血 |
 | `--map shadow-forest-west --encounterplay event-11 --encounterretry` | 模拟战败，验证恢复检查点后战斗仍能续接，胜利后剧情能继续 |
 | `--interactcheck` | 站到营地杂货商人旁边走一遍交互链路：选人 → 计划 → 闲话（无头也能跑） |

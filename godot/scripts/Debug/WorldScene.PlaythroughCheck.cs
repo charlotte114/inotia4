@@ -24,10 +24,10 @@ public partial class WorldScene
         const string TrainingRoom = "shadow-training-dungeon-2-a6b8293b";
         const string TrainingEntrance = "shadow-training-dungeon1-5e8c19b4";
         var args = OS.GetCmdlineUserArgs();
-        var continuation = args.FirstOrDefault(arg => arg is "--captaincheck" or "--minecheck" or
-            "--warehousecheck" or "--sanctumcheck" or "--canyoncheck" or "--chapelcheck" or "--pendrikcheck" or "--redhoodcheck" or "--fortcheck");
-        var rescue = continuation is not null || args.Contains("--rescuecheck");
-        if (rescue) GD.Print("[playthrough] 救援走查开启主角无敌，保留攻击伤害和任务条件");
+        Func<Task>? continuation = null;
+        var rescue = args.Contains("--rescuecheck");
+        const int TestAttack = 1000;
+        var boostAttack = false;
         var stage = "开局";
         var ticks = 0;
         var skill = _skills?.ActiveSkills(_loader.Skills, _classId).FirstOrDefault();
@@ -38,6 +38,8 @@ public partial class WorldScene
                 _autoPotion.Choose(_bag, _playerHealth, PlayerMaxHealth, 65) is { } potion)
                 UseRecoveryItem(potion, ControlledId);
             if (CombatRuntime.ActionState(ControlledId) != CombatState.Idle) return;
+            if (boostAttack && Conditions.CachedAttribute(PlayerCombatId, "physicalAttack") is null)
+                Conditions.SetTemporaryAttribute(PlayerCombatId, "physicalAttack", TestAttack);
             EnsurePlayerCombat();
             if (skill is null || PlayerCastSkill(skill) is not null)
                 CombatRuntime.Request(ControlledId, targetId: enemy.CombatId);
@@ -131,7 +133,7 @@ public partial class WorldScene
                     _route = null;
                     Fight(target, .65);
                 }
-            }, limit: continuation is not null ? 180000 : 30000);
+            }, limit: continuation is not null ? 420000 : 30000);
         }
 
         Task Gate(string destination) => Step($"前往 {destination}", () => _map.Id == destination,
@@ -163,12 +165,15 @@ public partial class WorldScene
         void VerifyCheckpoint(string map, string quest, QuestStatus expected = QuestStatus.Active)
         {
             // 验证续跑点。只有显式要求时才留下独立副本，不向正常游戏槽写入。
+            if (boostAttack && Conditions.CachedAttribute(PlayerCombatId, "physicalAttack") == TestAttack)
+                Conditions.ClearTemporaryAttribute(PlayerCombatId, "physicalAttack");
             var checkpoint = CaptureSaveGame() ?? throw new InvalidOperationException("走查进度无法保存");
             _saveSlots.Write(1, checkpoint);
             if (LoadFromSlot(1) is string error) throw new InvalidOperationException(error);
             if (_map.Id != map || _journal.StatusOf(quest) != expected ||
-                IsInvincible(PlayerCombatId))
-                throw new InvalidOperationException("重读走查进度后地图、任务或无敌状态有误");
+                IsInvincible(PlayerCombatId) ||
+                (boostAttack && Conditions.CachedAttribute(PlayerCombatId, "physicalAttack") == TestAttack))
+                throw new InvalidOperationException("重读走查进度后地图、任务或临时战斗属性有误");
             if (OS.GetCmdlineUserArgs().Contains("--keepcheck"))
             {
                 var folder = Path.Combine(OS.GetUserDataDir(), "playthrough", Guid.NewGuid().ToString("N"));
@@ -311,6 +316,172 @@ public partial class WorldScene
             await Step("与贝恩协商", () => _journal.EventDone("event-138"));
             SetInvincible(PlayerCombatId, false);
             VerifyCheckpoint(Village, "quest-80");
+        }
+
+        async Task RunGuardpostRoute()
+        {
+            const string Village = "pendrik-village-14276a64";
+            const string House = "pendrik-s-deserted-house-29903441";
+            const string Passage = "guardpost-secret-entrance-828ed5f5";
+            if (!_loadedFromSave || _map.Id != Village || _journal.StatusOf("quest-80") != QuestStatus.Active)
+                throw new InvalidOperationException("需要交付红帽头巾并与贝恩协商后的存档");
+            await Gate(House);
+            await Gate(Passage);
+            await Gate("underground-prison-guardpost-358b2781");
+            await Gate("guardpost-floor-1-6dd871eb");
+            await Gate("guardpost-floor-2-8ffd8a17");
+            await Gate("guardpost-floor-3-de2fa89d");
+            await Step("击败追击队长和四名警卫", () => _journal.EventDone("event-141"),
+                () => Walk(new Vec2(152, 232)));
+            if (_journal.StatusOf("quest-98") != QuestStatus.Completed ||
+                _journal.StatusOf("quest-82") != QuestStatus.Completed ||
+                _journal.StatusOf("quest-80") != QuestStatus.Completed)
+                throw new InvalidOperationException("逃出监狱后哨所任务未完成");
+            await Gate(Passage);
+            await Gate(House);
+            await Gate(Village);
+            await Step("前往安全住宅", () => _journal.EventDone("event-142"), () => Walk(new Vec2(88, 200)));
+            await Gate("pendrik-village-safehouse-b26c31d1");
+            await Talk("story-eara-e221699c", "quest-83");
+            await Step("救出圣女", () => _journal.EventDone("event-143"));
+            await Gate(Village);
+            await Gate("south-pendrik-6312caf9");
+            await Step("贝恩的伏兵", () => _journal.EventDone("event-144"), () => Walk(new Vec2(376, 376)));
+            await Talk("ben-a380d77f", "quest-90");
+            await Step("找到秘密通道", () => _journal.EventDone("event-145"));
+            await Talk("boulder-blocking-the-cave-fc43f63b", "quest-466");
+            await Step("穿过巨石", () => _journal.EventDone("event-147"));
+            await Gate("smugglers-secret-entrance-2-4fe1a00d");
+            await Step("进入古老地下城", () => _journal.EventDone("event-148"), () => Walk(new Vec2(232, 248)));
+            SetInvincible(PlayerCombatId, false);
+            VerifyCheckpoint("land-of-exile-1-8e5e8e5e", "quest-85");
+        }
+
+        async Task RunExileRoute()
+        {
+            if (!_loadedFromSave || _map.Id != "land-of-exile-1-8e5e8e5e" ||
+                _journal.StatusOf("quest-85") != QuestStatus.Active)
+                throw new InvalidOperationException("需要掉入古老地下城后的存档");
+            await Gate("land-of-exile-2-859138cb");
+            await Step("寻找地下城出口", () => _journal.EventDone("event-149"), () => Walk(new Vec2(472, 72)));
+            await Gate("land-of-exile-4-dffe6d0c");
+            await Step("被困三日", () => _journal.EventDone("event-150"), () => Walk(new Vec2(168, 104)));
+            await Step("打开地下通道", () => _journal.EventDone("event-151"), () => Walk(new Vec2(168, 40)));
+            await Gate("land-of-exile-6-d87a215d");
+            await Gate("land-of-exile-7-78b5df46");
+            await Gate("land-of-exile-8-0cb03742");
+            await Gate("land-of-exile-9-1c78a4b7");
+            await Step("地下城首领撤退", () => _journal.EventDone("event-153"), () => Walk(new Vec2(88, 296)));
+            await Step("抵达海哥特草原", () => _journal.EventDone("event-154"), () => Walk(new Vec2(232, 24)));
+            await Step("重返首都", () => _journal.EventDone("event-156"), () => Walk(new Vec2(664, 440)));
+            if (_journal.StatusOf("quest-85") != QuestStatus.Completed ||
+                _journal.StatusOf("quest-96") != QuestStatus.Completed ||
+                _journal.StatusOf("quest-97") != QuestStatus.Completed)
+                throw new InvalidOperationException("返回首都后地下城或草原任务未结算");
+            SetInvincible(PlayerCombatId, false);
+            VerifyCheckpoint("divine-berkelen-knights-5824a33e", "quest-99", QuestStatus.Ready);
+        }
+
+        async Task RunLeidenRoute()
+        {
+            if (!_loadedFromSave || _map.Id != "divine-berkelen-knights-5824a33e" ||
+                _journal.StatusOf("quest-99") != QuestStatus.Ready)
+                throw new InvalidOperationException("需要重返帝国首都后的存档");
+            const string Hall = "shadow-hall";
+            const string Warehouse = "shadow-warehouse-364a26cb";
+            const string Leiden = "story-leiden-the-alchemist-599a73ef";
+            const string Dungeon = "closed-dungeon-1-61475d35";
+            await Gate("berkel-capital");
+            await Gate(Hall);
+            await Gate("cardinal-study");
+            await Talk("janus", "quest-99");
+            await Step("贝伦多的差事", () => _journal.EventDone("event-157"));
+            await Gate(Hall);
+            await Gate(Warehouse);
+            await Talk(Leiden, "quest-100");
+            await Talk(Leiden, "quest-102", QuestStatus.Active);
+            await Gate(Hall);
+            await Gate(TrainingEntrance);
+            await Gate(Dungeon);
+            await Gather("黑色蛆虫蛋", "enemy-black-giant-maggots-1", "black-giant-maggot-eggs", 10);
+            await Gate("closed-dungeon-2-563efc16");
+            await Collect("被污染的百年草", "contaminated-cactus", 10);
+            await Gather("幽灵的灵魂石", "enemy-ghost-2", "phantom-soul-stone", 10);
+            await Gate(Dungeon);
+            await Gate(TrainingEntrance);
+            await Gate(Hall);
+            await Gate(Warehouse);
+            await Talk(Leiden, "quest-102");
+            await Step("交付雷顿的材料", () => _journal.EventDone("event-158"));
+            SetInvincible(PlayerCombatId, false);
+            VerifyCheckpoint("kiyan-s-room-3b44ed56", "quest-103", QuestStatus.Ready);
+        }
+
+        async Task RunTraineeRoute()
+        {
+            const string Hall = "shadow-hall";
+            const string Kane = "dark-sorcerer-kane-369ccd17";
+            const string Leader = "trainees-leader-324";
+            if (!_loadedFromSave || _map.Id != "kiyan-s-room-3b44ed56" ||
+                _journal.StatusOf("quest-103") != QuestStatus.Ready)
+                throw new InvalidOperationException("需要雷顿收下材料后的存档");
+            await Gate(Hall);
+            await Talk(Kane, "quest-103");
+            await Step("调查地下训练场", () => _journal.EventDone("event-159"));
+            await Gate(TrainingEntrance);
+            await Gate(TrainingRoom);
+            await Talk(Leader, "quest-104");
+            await Talk(Leader, "quest-105", QuestStatus.Active);
+            await Pursue("击退骷髅士兵", "enemy-black-skeleton-1",
+                () => _journal.Book.State("quest-105")?.GoalCount("objective") >= 10);
+            await Hunt("击败骷髅士兵头领", "quest-105", "enemy-boss-skeleton-1");
+            await Talk(Leader, "quest-105");
+            await Step("救出训练兵", () => _journal.EventDone("event-160"));
+            await Gate(TrainingEntrance);
+            await Gate(Hall);
+            await Talk(Kane, "quest-106");
+            await Step("寻找失踪的雷顿", () => _journal.EventDone("event-161"));
+            await Gate(Hall);
+            await Gate("berkel-capital");
+            await Gate("training-dungeon-one");
+            await Gate("hanun-forest-3-3a1017a4");
+            await Gate("leiden-s-house-42b05b3c");
+            await Step("击退抓走雷顿的士兵", () => _journal.EventDone("event-163"),
+                () => Walk(new Vec2(56, 328)));
+            // 雷顿之家禁止存档。完成剧情后从正常出口前往丛林再留档。
+            await Gate("hanun-forest-3-3a1017a4");
+            SetInvincible(PlayerCombatId, false);
+            VerifyCheckpoint("hanun-forest-3-3a1017a4", "quest-109");
+        }
+
+        async Task RunMonasteryRoute()
+        {
+            const string House = "leiden-s-house-42b05b3c";
+            const string Forest = "hanun-forest-3-3a1017a4";
+            const string East = "hanun-forest-4-3a7b18ae";
+            const string Entrance = "berkel-church-monastery-1-16c1f7e2";
+            if (!_loadedFromSave || _map.Id != Forest || _journal.StatusOf("quest-109") != QuestStatus.Active)
+                throw new InvalidOperationException("需要接到降灵术任务并离开雷顿之家的存档");
+            await Collect("红色草药", "red-herbs", 7);
+            await Gather("红蛇的舌头", "enemy-red-snake-1", "red-serpent-s-tongue", 10);
+            await Gather("黑狼的心脏", "enemy-black-wolf-1", "black-wolf-s-heart", 5);
+            await Gate(House);
+            await Talk("portia", "quest-109");
+            await Step("查明雷顿下落", () => _journal.EventDone("event-164"));
+            await Gate(Forest);
+            await Gate(East);
+            await Gate(Entrance);
+            await Gate("berkel-church-monastery-2-9be24245");
+            await Gate("berkel-church-monastery-3-2a901d11");
+            await Gate("berkel-church-monastery-4-73f46059");
+            await Step("救出雷顿", () => _journal.EventDone("event-166"), () => Walk(new Vec2(184, 376)));
+            await Gate(Entrance);
+            await Gate(East);
+            await Gate(Forest);
+            await Step("护送雷顿回家", () => _journal.EventDone("event-167"), () => Walk(new Vec2(552, 88)));
+            await Gate(Forest);
+            SetInvincible(PlayerCombatId, false);
+            VerifyCheckpoint(Forest, "quest-139");
         }
 
         async Task RunFortRoute()
@@ -560,23 +731,38 @@ public partial class WorldScene
 
         try
         {
+            // 在同一处登记开关和续跑路线，按命令行顺序选择第一条。
+            foreach (var arg in args)
+            {
+                continuation = arg switch
+                {
+                    "--captaincheck" => RunCaptainRoute,
+                    "--minecheck" => RunMineRoute,
+                    "--warehousecheck" => RunWarehouseRoute,
+                    "--sanctumcheck" => RunSanctumRoute,
+                    "--canyoncheck" => RunCanyonRoute,
+                    "--chapelcheck" => RunChapelRoute,
+                    "--pendrikcheck" => RunPendrikRoute,
+                    "--redhoodcheck" => RunRedhoodRoute,
+                    "--guardpostcheck" => RunGuardpostRoute,
+                    "--exilecheck" => RunExileRoute,
+                    "--leidencheck" => RunLeidenRoute,
+                    "--traineecheck" => RunTraineeRoute,
+                    "--monasterycheck" => RunMonasteryRoute,
+                    "--fortcheck" => RunFortRoute,
+                    _ => null
+                };
+                if (continuation is not null) break;
+            }
+            rescue |= continuation is not null;
+            boostAttack = continuation is not null && args.Contains("--boostcheck");
+            if (boostAttack) GD.Print($"[playthrough] 走查开启主角免伤，临时物理攻击 {TestAttack}，留档前清除");
+            else if (rescue) GD.Print("[playthrough] 走查开启主角免伤，保留攻击伤害和任务条件");
             if (continuation is not null)
             {
                 temporary = Directory.CreateTempSubdirectory("inotia-playthrough-");
                 _saveSlots = new SaveSlots(new FileSaveStorage(temporary.FullName));
-                await (continuation switch
-                {
-                    "--captaincheck" => RunCaptainRoute(),
-                    "--minecheck" => RunMineRoute(),
-                    "--warehousecheck" => RunWarehouseRoute(),
-                    "--sanctumcheck" => RunSanctumRoute(),
-                    "--canyoncheck" => RunCanyonRoute(),
-                    "--chapelcheck" => RunChapelRoute(),
-                    "--pendrikcheck" => RunPendrikRoute(),
-                    "--redhoodcheck" => RunRedhoodRoute(),
-                    "--fortcheck" => RunFortRoute(),
-                    _ => throw new InvalidOperationException("未知的续跑路线")
-                });
+                await continuation();
                 GD.Print($"[playthrough] 通过，{ticks} 步");
                 QuitGame();
                 return;
