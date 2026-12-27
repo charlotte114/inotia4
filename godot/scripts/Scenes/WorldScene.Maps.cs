@@ -161,6 +161,10 @@ public partial class WorldScene
 
         _player.TeleportTo(new Vector2(spawn.X, spawn.Y));
         _player.SetFacing(facing);
+        // 队友会排在主角旁边。出口检查跟随操控者，不能让站位偏移把他放回门里。
+        if (!_storyPlaying && ControllingAlly && _map.Exits.Any(exit => exit.OverlapsFoot(ControlPosition)) &&
+            !_map.Exits.Any(exit => exit.OverlapsFoot(spawn)))
+            ControlledNode().TeleportTo(_player.Position);
         _awaitingInputRelease = true;
         if (_skipMapEntryAutoSave) _skipMapEntryAutoSave = false;
         else _autoSaver.Request(AutoSaveReason.MapEntry, (long)Time.GetTicksMsec());
@@ -241,7 +245,7 @@ public partial class WorldScene
 
     /// <summary>
     /// 从世界地图点选一个去过的主要地点：落点是上次离开时的站位与朝向；
-    /// 还没在入口地图站定过时落到目录里的入口默认点。换图本身不调 Moved，
+    /// 上次站位压着出口时就近落在门外，还没在入口地图站定过时用入口默认点。换图本身不调 Moved，
     /// 所以默认出生点不会冲掉旧站位记录。
     /// </summary>
     private void TravelTo(string placeId)
@@ -250,7 +254,8 @@ public partial class WorldScene
         if (!_session.Travel.TryResolve(placeId, out var landing)) return;
 
         _worldMapPanel?.Close();
-        LoadMapWithTransition(landing.MapId, landing.Position, landing.Facing, "快速传送");
+        var spawn = landing.ResolvePosition(_loader.LoadMap(landing.MapId));
+        LoadMapWithTransition(landing.MapId, spawn, landing.Facing, "快速传送");
     }
 
     private void SpawnMapActors(Node2D entities)

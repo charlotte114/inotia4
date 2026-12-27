@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Inotia4.Domain.World;
 
 namespace Inotia4.Domain.Content;
 
@@ -184,6 +185,13 @@ public sealed class EntityDowngradeRule
 
 public sealed class MapExit
 {
+    // 出口按整块 16×16 脚底触发，走路时的地形碰撞范围更窄。
+    public const float FootRadius = 8f;
+
+    public bool OverlapsFoot(Vec2 point) =>
+        point.X + FootRadius > X && point.X - FootRadius < X + Width &&
+        point.Y + FootRadius > Y && point.Y - FootRadius < Y + Height;
+
     [JsonPropertyName("id")] public string? Id { get; set; }
 
     [JsonPropertyName("x")] public float X { get; set; }

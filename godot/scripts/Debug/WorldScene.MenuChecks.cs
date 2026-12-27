@@ -926,6 +926,21 @@ public partial class WorldScene
             problems.Add("没有站位记录时没有落到入口默认出生点与朝向");
         if (!_session.Travel.IsVisited(firstId)) problems.Add("已去过的第一个地点记录丢了");
 
+        // 上次走出教会的最后一步：脚点还在门外，16×16 的脚底已经压进出口 1 像素。
+        _session.Moved(new Vec2(136, 329), "south");
+        LoadMap(first.EntryMapId, first.EntrySpawn, first.EntryFacing);
+        TravelTo(secondId);
+        await WaitTravelEnd();
+        for (var tick = 0; tick < 3; tick++)
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        if (_loadingWorld || _map.Id != second.EntryMapId || !_grid.CanStand(ControlPosition) ||
+            _map.Exits.Any(exit => exit.OverlapsFoot(ControlPosition)) || _session.Facing != "south")
+        {
+            GD.Print($"[warpcheck] 快速传送回教会落点异常：{_map.Id} {ControlPosition}，再次切图={_loadingWorld}");
+            QuitGame(1);
+            return;
+        }
+
         // 8. 空访问记录：不崩、不建节点、只显示空名单提示。
         var savedTravel = _session.Travel.CaptureState();
         _session.Travel.RestoreState(new WorldTravelState());
@@ -1067,6 +1082,21 @@ public partial class WorldScene
             if (_map.Id != place.EntryMapId || _session.Position != place.EntrySpawn ||
                 _session.Facing != place.EntryFacing)
                 problems.Add($"{place.Name} 传送后实际落在 {_map.Id} {_session.Position} {_session.Facing}");
+        }
+
+        // 帝都北门外的站位本身安全，但队友若排在主角上方，脚底仍可能压住北门。
+        var companion = _party?.JoinStory("mercenary-portia");
+        SyncAllies();
+        if (companion is null || !SwitchControl(companion.Id)) problems.Add("无法切换队友检查传送落点");
+        else
+        {
+            _session.Travel.Remember("berkel-capital", new Vec2(488, 24), "north");
+            TravelTo("imperial-capital");
+            await WaitTravelEnd();
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+            if (_loadingWorld || _map.Id != "berkel-capital" || ControlledId != companion.Id ||
+                _map.Exits.Any(exit => exit.OverlapsFoot(ControlPosition)))
+                problems.Add("操控队友传回帝都北门时被再次传送");
         }
         _session.Travel.RestoreState(savedTravel);
         foreach (var problem in problems) GD.Print($"[warpcheck] 问题：{problem}");

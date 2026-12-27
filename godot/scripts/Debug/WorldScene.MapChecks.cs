@@ -269,7 +269,7 @@ public partial class WorldScene
                 GD.Print($"[exitdiagnose] 第 {frame} 帧：位置 ({_position.X:F0},{_position.Y:F0}) 距出口 {distance:F0}px，" +
                          $"演出中={_storyPlaying} 出口锁={_exitLocked}(锚 {_exitLockAnchor.X:F0},{_exitLockAnchor.Y:F0}) " +
                          $"载图中={_loadingWorld} 出口开={_session.StoryWorld.ExitEnabled(_map.Id, exit)} " +
-                         $"压格={OverlapsFoot(_position, exit)} 地图={_map.Id}");
+                         $"压格={exit.OverlapsFoot(_position)} 地图={_map.Id}");
             }
 
             if (_map.Id == exit.Destination) { moved = true; break; }

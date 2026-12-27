@@ -370,7 +370,7 @@ public partial class WorldScene
         foreach (var exit in _map.Exits)
         {
             if (_loadingWorld || !_session.StoryWorld.ExitEnabled(_map.Id, exit)) continue;
-            if (!OverlapsFoot(ControlPosition, exit)) continue;
+            if (!exit.OverlapsFoot(ControlPosition)) continue;
 
             var spawn = new Vec2(exit.Spawn.X, exit.Spawn.Y);
             _exitLocked = true;
@@ -378,12 +378,4 @@ public partial class WorldScene
             return;
         }
     }
-
-    /// <summary>
-    /// 脚底方框与出口格的相交判定。用的是整个 16×16 脚底而不是窄足底，
-    /// 所以贴着出口边缘走过也会触发——原版就是这个口径。
-    /// </summary>
-    private static bool OverlapsFoot(Vec2 point, MapExit exit) =>
-        point.X + FootRadius > exit.X && point.X - FootRadius < exit.X + exit.Width &&
-        point.Y + FootRadius > exit.Y && point.Y - FootRadius < exit.Y + exit.Height;
 }

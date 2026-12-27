@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Inotia4.Domain.Content;
 
 namespace Inotia4.Domain.World;
 
@@ -86,7 +87,26 @@ public static class WorldTravelCatalog
 }
 
 /// <summary>一次快速传送的落点：目标入口地图、站位与朝向。</summary>
-public readonly record struct WorldTravelLanding(string PlaceId, string MapId, Vec2 Position, string Facing);
+public readonly record struct WorldTravelLanding(string PlaceId, string MapId, Vec2 Position, string Facing)
+{
+    /// <summary>离开前的最后一步可能已踩到门。沿可走路径就近退到所有出口之外，避开隔墙的空格。</summary>
+    public Vec2 ResolvePosition(MapDefinition map)
+    {
+        var grid = new CollisionGrid(map);
+        var start = grid.ResolveArrival(Position);
+        bool ClearOfExits(Vec2 point)
+        {
+            foreach (var exit in map.Exits)
+                if (exit.OverlapsFoot(point)) return false;
+            return true;
+        }
+
+        if (ClearOfExits(start)) return start;
+        return NavigationWorld.NearestReachable(start, grid.Bounds, grid.CanStand, ClearOfExits)
+            ?? WorldTravelCatalog.Find(PlaceId)?.EntrySpawn
+            ?? throw new InvalidOperationException($"找不到快速传送入口：{PlaceId}");
+    }
+}
 
 /// <summary>存档里的世界旅行记录：去过哪些主要地点，以及每处上次离开时的站位。</summary>
 public sealed class WorldTravelState

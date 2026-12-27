@@ -215,17 +215,14 @@ public sealed class NavigationWorld
         if (preferred is { } want && CanPlaceBody(shape, want, ignore) && TerrainRoute(origin, want))
             return want;
 
-        var landing = (Vec2?)null;
-        var query = new PlacementQuery(Bounds, TerrainFree, point =>
-        {
-            if (!CanPlaceBody(shape, point, ignore)) return false;
-            landing = point;
-            return true;
-        });
+        return NearestReachable(origin, Bounds, TerrainFree, point => CanPlaceBody(shape, point, ignore));
+    }
 
-        var result = new PathSearch(origin, query).Step(PlacementSearchBudget);
-        // 预算耗尽与真的不可达要分开：前者说明落点可能只是很远，交给调用方回退。
-        return result.Status == PathStatus.Found ? landing : null;
+    internal static Vec2? NearestReachable(Vec2 origin, Rect bounds, Func<Vec2, bool> canStand, Func<Vec2, bool> isGoal)
+    {
+        var path = Pathfinding.Find(origin, new PlacementQuery(bounds, canStand, isGoal), PlacementSearchBudget);
+        // 起点本身符合要求时路径为空；不可达或超过搜索预算时交给调用方回退。
+        return path is null ? null : path.Count == 0 ? origin : path[^1];
     }
 
     /// <summary>

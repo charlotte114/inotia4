@@ -164,6 +164,26 @@ internal static class WorldTravelTests
             run.False(fresh.Travel.TryResolve("shadow-camp", out _), "旧档里未记录的地点不能传送");
         });
 
+        run.Case("快速传送：记住的脚点在门外但脚底压到出口时，就近退出门区，安全站位不偏移", () =>
+        {
+            var root = FindContentRoot() ?? throw new DirectoryNotFoundException("public");
+            var church = JsonSerializer.Deserialize<MapDefinition>(
+                File.ReadAllText(Path.Combine(root, "content", "maps", "sanctus-church.json")))
+                ?? throw new InvalidDataException("教会地图缺失");
+            var travel = new WorldTravel();
+            travel.EnterMap(church.Id, new Vec2(136, 328), "east");
+            travel.Remember(church.Id, new Vec2(136, 329), "south");
+            var restored = new WorldTravel();
+            restored.RestoreState(travel.CaptureState());
+            run.True(restored.TryResolve("sanctus-church", out var landing));
+            run.True(church.Exits.Any(exit => exit.OverlapsFoot(landing.Position)), "脚底压进门区 1 像素");
+            run.Equal(new Vec2(136, 328), landing.ResolvePosition(church), "退回可走的门外站位");
+            run.Equal("south", landing.Facing);
+            var safe = new Vec2(135.75f, 328);
+            run.False(church.Exits.Any(exit => exit.OverlapsFoot(safe)), "刚好贴边不是进入出口");
+            run.Equal(safe, (landing with { Position = safe }).ResolvePosition(church), "安全小数坐标不取整");
+        });
+
         run.Case("地图出口：所有格都能踩到，切图后能走出回程保护范围", () =>
         {
             var root = FindContentRoot() ?? throw new DirectoryNotFoundException("public");
@@ -197,8 +217,15 @@ internal static class WorldTravelTests
                 var grid = grids[map.Id];
                 var point = place.EntrySpawn;
                 run.True(grid.CanStand(point) && CanLeave(grid, point), $"{place.Name} 落点可以站立和走出");
-                run.False(map.Exits.Any(e => point.X >= e.X && point.X < e.X + e.Width &&
-                    point.Y >= e.Y && point.Y < e.Y + e.Height), $"{place.Name} 落点不能压住出口");
+                run.False(map.Exits.Any(e => e.OverlapsFoot(point)), $"{place.Name} 默认落点脚底不能压住出口");
+                foreach (var exit in map.Exits)
+                {
+                    var gate = new Vec2(exit.X + exit.Width / 2, exit.Y + exit.Height / 2);
+                    var landing = new WorldTravelLanding(place.Id, map.Id, gate, exit.Facing);
+                    var resolved = landing.ResolvePosition(map);
+                    run.True(grid.CanStand(resolved) && !map.Exits.Any(e => e.OverlapsFoot(resolved)),
+                        $"{place.Name} 从出口 {gate} 传回时，落点 {resolved} 应能站立且不触发任何出口");
+                }
                 run.False(map.EnemySpawns.Any(e => e.X == point.X && e.Y == point.Y), $"{place.Name} 落点不能和怪物重合");
             }
             var camp = grids["shadow-camp"];

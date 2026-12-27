@@ -36,7 +36,7 @@ public partial class WorldScene : Node2D
 
     private static readonly Vec2 StartPosition = new(120f, 312f);
 
-    private const float FootRadius = 8f;
+    private const float FootRadius = MapExit.FootRadius;
 
     private const float ExitLockRadius = 24f;
 
