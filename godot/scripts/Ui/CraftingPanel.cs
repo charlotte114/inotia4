@@ -76,6 +76,7 @@ public partial class CraftingPanel : Control
 
     private Control _canvas = null!;
     private Control _content = null!;
+    private Control _left = null!;
     private Control _top = null!;
     private Control _categories = null!;
     private Control? _modal;
@@ -552,7 +553,7 @@ public partial class CraftingPanel : Control
         using var surface = new StyleBoxFlat { BgColor = new Color("#201e1b") };
         surface.SetCornerRadiusAll(12);
         result.AddThemeStyleboxOverride("panel", surface);
-        _content.AddChild(result);
+        _left.AddChild(result);
         RevealIcon(context, result, item.Icon, new Vector2(64, 48));
         Shadowed(PanelGfx.CenteredAt($"{item.Name}  +{count - previous}", 252, 31, 308, 21, ReadyColor, result));
         var stock = Shadowed(PanelGfx.CenteredAt($"持有  {previous} → {count}", 252, 66, 308, 18, White, result));
@@ -629,6 +630,8 @@ public partial class CraftingPanel : Control
             _target = null;
 
         DrawFrames(context);
+        _left = new Control { Name = "RecipeContent", Size = ContentSize, MouseFilter = MouseFilterEnum.Ignore };
+        _content.AddChild(_left);
         DrawLeftColumn(context);
         DrawBag(context);
 
@@ -731,7 +734,15 @@ public partial class CraftingPanel : Control
             var bounds = CraftingLayouts.Category(index);
             var selected = _page == key;
             var button = PanelGfx.Hit(bounds.X, bounds.Y, bounds.Width, bounds.Height,
-                () => Choose(key), _categories);
+                () =>
+                {
+                    var changed = key != _page;
+                    Choose(key);
+                    if (!changed) return;
+                    _left.Modulate = new Color(White, .35f);
+                    _left.CreateTween().TweenProperty(_left, "modulate:a", 1f, .15)
+                        .SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
+                }, _categories);
             button.Name = $"Category-{key}";
             var center = bounds.Width / 2f;
             if (selected) DrawGlow(button, new Vector2(center, 44f), 66f, new Color(1f, .9f, .75f, .52f));
@@ -823,14 +834,14 @@ public partial class CraftingPanel : Control
 
         if (NeedsRecipeList())
         {
-            var back = PanelGfx.Hit(26f, 7f, 100f, 48f, ShowRecipes, _content);
+            var back = PanelGfx.Hit(26f, 7f, 100f, 48f, ShowRecipes, _left);
             back.Name = "BackToRecipes";
             PanelGfx.Image(context.Texture, CraftingLayouts.TargetArrowImage, 2f, 9f, 30f, 30f, back);
             PanelGfx.MenuCaption("配方", 59f, 24f, 60f, 18, Gold, back);
         }
 
         var title = IsChaosPage ? context.Crafting.Catalog.Operations[_tab].Name : PageLabel(context);
-        Shadowed(PanelGfx.CenteredAt(title, 241f, 31f, 230f, 22, Gold, _content));
+        Shadowed(PanelGfx.CenteredAt(title, 241f, 31f, 230f, 22, Gold, _left));
         DrawDetail(context);
     }
 
@@ -853,11 +864,11 @@ public partial class CraftingPanel : Control
             : recipe?.Materials.Select(material => (material.Item, material.Quantity)).ToArray();
         if (materials is null) return;
 
-        PanelGfx.Fill(41f, 164f, 92f, 1f, Divider, _content);
-        PanelGfx.Fill(349f, 164f, 92f, 1f, Divider, _content);
+        PanelGfx.Fill(41f, 164f, 92f, 1f, Divider, _left);
+        PanelGfx.Fill(349f, 164f, 92f, 1f, Divider, _left);
         var heading = materials.Length == 1 ? "所需材料" : "所需材料  ·  持有 / 需要";
-        Shadowed(PanelGfx.CenteredAt(heading, 241f, 164f, 216f, 18, Gold, _content));
-        DrawMaterials(context, materials, _content, CraftingLayouts.Materials, times);
+        Shadowed(PanelGfx.CenteredAt(heading, 241f, 164f, 216f, 18, Gold, _left));
+        DrawMaterials(context, materials, _left, CraftingLayouts.Materials, times);
 
         var bag = context.Bag;
         var entry = _target is null ? null : bag.Get(_target);
@@ -878,23 +889,23 @@ public partial class CraftingPanel : Control
         var max = MaxBatchOf(context);
 
         var minus = PanelGfx.Hit(layout.X, layout.Y, layout.Step, layout.Height,
-            () => SetBatch(times - 1), _content, disabled: times <= 1);
+            () => SetBatch(times - 1), _left, disabled: times <= 1);
         minus.Name = "BatchMinus";
         PanelGfx.RoundIcon(context.Texture, context.Asset("step-minus"), minus);
         if (times <= 1) minus.Modulate = Muted;
 
         var plus = PanelGfx.Hit(layout.X + layout.Width - layout.Step, layout.Y, layout.Step, layout.Height,
-            () => SetBatch(times + 1), _content, disabled: times >= max);
+            () => SetBatch(times + 1), _left, disabled: times >= max);
         plus.Name = "BatchPlus";
         PanelGfx.RoundIcon(context.Texture, context.Asset("step-plus"), plus);
         if (times >= max) plus.Modulate = Muted;
 
         Shadowed(PanelGfx.CenteredAt($"批量 ×{times}", layout.X + layout.Width / 2f,
             layout.Y + layout.Height / 2f, layout.Width - layout.Step * 2f - 8f, layout.TextSize,
-            times > 1 ? Gold : AreaColor, _content));
+            times > 1 ? Gold : AreaColor, _left));
 
         var maximum = PanelGfx.Hit(layout.X + layout.Width + 10f, layout.Y, 88f, layout.Height,
-            () => SetBatch(max), _content, disabled: times >= max);
+            () => SetBatch(max), _left, disabled: times >= max);
         maximum.Name = "BatchMax";
         maximum.TooltipText = max == 0 ? "材料不足" : $"本次最多合成 {max} 份";
         PanelGfx.MenuAction(context.Texture, maximum, "最大", layout.TextSize);
@@ -916,7 +927,7 @@ public partial class CraftingPanel : Control
             if (!needsTarget || _target is null) return;
             _target = null;
             Render();
-        }, _content);
+        }, _left);
         slot.Name = "ProductSlot";
         PanelGfx.ItemSlot(context.Texture, context.Asset("inventory-slot"), 0f, 0f, target.Slot.Width,
             target.Slot.Height, slot);
@@ -932,9 +943,9 @@ public partial class CraftingPanel : Control
             PanelGfx.Image(context.Texture, product.Icon, 5f, 5f, 64f, 64f, slot);
 
             Shadowed(PanelGfx.CenteredAt(product.Name, target.Name.X, target.Name.Y,
-                target.TextWidth, target.NameSize, Gold, _content));
+                target.TextWidth, target.NameSize, Gold, _left));
             Shadowed(PanelGfx.CenteredAt($"合成 ×{times}    持有 {bag.Count(productId)}",
-                target.Power.X, target.Power.Y, target.TextWidth, target.PowerSize, AreaColor, _content));
+                target.Power.X, target.Power.Y, target.TextWidth, target.PowerSize, AreaColor, _left));
             return;
         }
 
@@ -942,7 +953,7 @@ public partial class CraftingPanel : Control
         {
             PanelGfx.Image(context.Texture, item.Icon, 5f, 5f, 64f, 64f, slot);
             PanelGfx.Image(context.Texture, context.Asset("inventory-selected"), target.Slot.X - 5f,
-                target.Slot.Y - 5f, 84f, 84f, _content);
+                target.Slot.Y - 5f, 84f, 84f, _left);
         }
 
         if (item is null || entry is null)
@@ -951,7 +962,7 @@ public partial class CraftingPanel : Control
 
             var prompt = candidates == 0 ? "背包中没有合适的装备" : "从背包选择装备";
             Shadowed(PanelGfx.CenteredAt(prompt, target.Name.X, target.Name.Y,
-                target.TextWidth, target.NameSize, Gold, _content));
+                target.TextWidth, target.NameSize, Gold, _left));
             var hint = _tab switch
             {
                 CraftingCatalog.EpicChaosTier => "需要混沌装备",
@@ -959,7 +970,7 @@ public partial class CraftingPanel : Control
                 _ => "选择无孔的武器、防具或首饰",
             };
             Shadowed(PanelGfx.CenteredAt(hint, target.Power.X, target.Power.Y, target.TextWidth, target.PowerSize,
-                AreaColor, _content));
+                AreaColor, _left));
             return;
         }
 
@@ -967,7 +978,7 @@ public partial class CraftingPanel : Control
         var body = ItemDetailLines.Build(item, entry, numbers, context.Stats, context.Shops.Grades,
             new DescriptionMember(context.ClassId, context.Level), context.ClassNames);
         var name = Shadowed(PanelGfx.CenteredAt(body.Title, target.Name.X, target.Name.Y, target.TextWidth,
-            target.NameSize, body.Color is null ? White : new Color(body.Color), _content));
+            target.NameSize, body.Color is null ? White : new Color(body.Color), _left));
         name.ClipText = true;
         name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         slot.TooltipText = body.Title;
@@ -980,7 +991,7 @@ public partial class CraftingPanel : Control
             ? $"等级 {level}  物攻 {power.Attack}  魔攻 {power.MagicAttack}"
             : $"等级 {level}  防御力 {power.Defense}";
         Shadowed(PanelGfx.CenteredAt(text, target.Power.X, target.Power.Y,
-            target.TextWidth, target.PowerSize, AreaColor, _content));
+            target.TextWidth, target.PowerSize, AreaColor, _left));
     }
 
     private void DrawTargetArrows(CraftingPanelContext context, int candidates)
@@ -991,7 +1002,7 @@ public partial class CraftingPanel : Control
         void Arrow(UiRect rect, bool flip, int direction, string tip)
         {
             var hit = PanelGfx.Hit(rect.X, rect.Y, rect.Width, rect.Height,
-                () => CycleTarget(direction), _content, disabled: !enabled);
+                () => CycleTarget(direction), _left, disabled: !enabled);
             hit.Name = flip ? "NextTarget" : "PreviousTarget";
             var icon = PanelGfx.Image(context.Texture, CraftingLayouts.TargetArrowImage,
                 (rect.Width - size) / 2f, (rect.Height - size) / 2f, size, size, hit, flipH: flip);
@@ -1033,15 +1044,15 @@ public partial class CraftingPanel : Control
         var layout = CraftingLayouts.Recipes;
         var area = layout.Area;
         var ready = rows.Count(row => row.Ready);
-        Shadowed(PanelGfx.Text(PageLabel(context), 48f, 18f, 22, Gold, _content));
+        Shadowed(PanelGfx.Text(PageLabel(context), 48f, 18f, 22, Gold, _left));
         Shadowed(PanelGfx.Right(rows.Count == 0 ? "暂无配方" : $"可合成 {ready} / {rows.Count}",
-            434f, 22f, 17, ready > 0 ? ReadyColor : AreaColor, _content));
-        PanelGfx.Fill(44f, 54f, 394f, 1f, Divider, _content);
+            434f, 22f, 17, ready > 0 ? ReadyColor : AreaColor, _left));
+        PanelGfx.Fill(44f, 54f, 394f, 1f, Divider, _left);
         if (rows.Count == 0)
         {
-            PanelGfx.Image(context.Texture, MenuIconPath(context, _page), 201f, 115f, 80f, 80f, _content);
+            PanelGfx.Image(context.Texture, MenuIconPath(context, _page), 201f, 115f, 80f, 80f, _left);
             var hint = Shadowed(PanelGfx.Centered(context.Message(CraftingCatalog.Notice.NoRecipe).Trim(),
-                area.X, 218f, area.Width, layout.TextSize, AreaColor, _content));
+                area.X, 218f, area.Width, layout.TextSize, AreaColor, _left));
             hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             return;
         }
@@ -1056,7 +1067,7 @@ public partial class CraftingPanel : Control
         };
         scroll.AddThemeStyleboxOverride("panel", PanelGfx.EmptyStyle());
         PanelGfx.StyleScrollBar(scroll.GetVScrollBar());
-        _content.AddChild(scroll);
+        _left.AddChild(scroll);
 
         var list = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         list.AddThemeConstantOverride("separation", 0);
@@ -1254,9 +1265,9 @@ public partial class CraftingPanel : Control
         {
             var x = layout.X + index * layout.Stride;
             PanelGfx.Image(context.Texture, context.Asset($"craft-money-{units[index].Key}"), x, layout.Y,
-                layout.CoinWidth, layout.CoinHeight, _content);
+                layout.CoinWidth, layout.CoinHeight, _left);
             Shadowed(PanelGfx.Text(units[index].Amount.ToString(), x + layout.Digit.X,
-                layout.Y + layout.Digit.Y, layout.TextSize, White, _content));
+                layout.Y + layout.Digit.Y, layout.TextSize, White, _left));
         }
     }
 
@@ -1264,7 +1275,7 @@ public partial class CraftingPanel : Control
     {
         var box = CraftingLayouts.CraftButton;
         // 变暗时仍可点按，沿用报价流程解释缺少的条件。
-        var button = PanelGfx.Hit(box.X, box.Y, box.Width, box.Height, Begin, _content);
+        var button = PanelGfx.Hit(box.X, box.Y, box.Width, box.Height, Begin, _left);
         button.Name = "Craft";
         PanelGfx.MenuButton(context.Texture, button);
         var caption = PanelGfx.MenuCaption($"合成 ×{times}", box.Width / 2f, box.Height / 2f,
