@@ -180,6 +180,14 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj
 | `--continue auto --playthroughcheck --crossroadscheck` | 安置圣女，在岔路击退东、北、西三路追兵，接到任务 273 |
 | `--continue auto --playthroughcheck --cliffscheck` | 收集五个爆竹和十份火药，经过悬崖战和亚历山大转阶段，抵达雪之精灵部落，任务 298 进行中 |
 | `--continue auto --playthroughcheck --cliniccheck` | 进村触发事件 265，在诊疗室检查任务 298 已完成、任务 243 进行中 |
+| `--continue auto --playthroughcheck --healercheck` | 取得十个结晶、五颗毒牙，交给治愈师，经白色山谷到仙人居所接任务 245 |
+| `--continue auto --playthroughcheck --sagecheck` | 收集蜜汁和冰元素结晶，在制粉业者之家接任务 248 |
+| `--continue auto --playthroughcheck --millercheck` | 两次进入湿地捕捉七只锯齿老鼠，收麦、交粉、取得特制鲤鱼饼，回山谷接任务 251 |
+| `--continue auto --playthroughcheck --purificationcheck` | 引开牛头怪，取得净化之泉水，唤醒圣女，随猎手回家接任务 307 |
+| `--continue auto --playthroughcheck --huntercheck` | 收集狼皮、火之结晶和木材，修桥后进入浓雾村庄，取得东部洞穴钥匙，接任务 325 |
+| `--continue auto --playthroughcheck --eastsealcheck` | 打开机关室，触发祭坛，击败封印守护者，送多米尼克到医院，接任务 328 |
+| `--continue auto --playthroughcheck --northsealcheck` | 北部洞穴找到纸条，夜间潜入村长之家，查看书架，接任务 331 |
+| `--continue auto --playthroughcheck --basementcheck` | 触发雕像与旧宅祭坛的八次问答，击退召唤兽，在旧宅三层找到钥匙，接任务 337 |
 | `--boostcheck` | 仅在上述读档续跑时将主角临时物攻设为 1000，保存前清除，读回后检查。Windows 多段自动接续见[走查记录](../docs/mainline-playthrough.md) |
 | `--map training-dungeon-two --combatsoak 600` | 在训练场连续普攻十分钟，对比实际物理步数、游戏时间和战斗时间。测试时主角无敌，目标补血 |
 | `--map shadow-forest-west --encounterplay event-11 --encounterretry` | 模拟战败，验证恢复检查点后战斗仍能续接，胜利后剧情能继续 |

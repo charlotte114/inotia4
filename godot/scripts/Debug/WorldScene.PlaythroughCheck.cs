@@ -53,12 +53,30 @@ public partial class WorldScene
             // 只在遭遇战确实造成伤害时延长等待，避免追击卡住后一直空等。
             EnemyNode? opponent = null;
             var previousHealth = 0;
+            var lastHit = 0;
             for (var i = 0; i < limit; i++)
             {
                 await ToSignal(tree, SceneTree.SignalName.PhysicsFrame);
                 ticks++;
                 if (rescue) SetInvincible(PlayerCombatId, true);
-                if (ChooseNpcAnswer("现在没事了。")) _choice.AutoPick = true;
+                if (!_choice.AutoPick && _choice.Visible)
+                {
+                    var answer = _storyEventId switch
+                    {
+                        "event-426" => "黑色",
+                        "event-427" => "白色",
+                        "event-428" => "紫色",
+                        "event-429" => "深蓝色",
+                        "event-573" => "3.是动物医院。",
+                        "event-574" => "2.二",
+                        "event-575" => "3.在做梦",
+                        "event-576" => "3.跑去抓老鼠。",
+                        _ => null,
+                    };
+                    if (answer is not null && ChooseNpcAnswer(answer))
+                        GD.Print($"[playthrough] 机关选择 {answer}");
+                    else if (ChooseNpcAnswer("现在没事了。")) _choice.AutoPick = true;
+                }
                 if (_defeated) throw new InvalidOperationException("全队倒地");
                 if (!CanControl() || _storyResumeQueued) continue;
                 if (_waitingEncounter is { } battle)
@@ -67,13 +85,17 @@ public partial class WorldScene
                         .MinBy(e => e.Position.DistanceTo(_player.Position));
                     if (enemy is not null)
                     {
+                        if (enemy != opponent || enemy.Health < previousHealth) lastHit = i;
                         if (rescue && enemy == opponent && enemy.Health < previousHealth)
                             limit = Math.Max(limit, Math.Min(i + 30000, 420000));
                         opponent = enemy;
                         previousHealth = enemy.Health;
                         if (rescue && i % 6000 == 0)
                             GD.Print($"[playthrough] {enemy.EnemyInfo.Name} 剩余生命 {enemy.Health}，普攻已触发 {_playerContacts} 次");
-                        Fight(enemy, 0.5);
+                        if (rescue && i - lastHit > 180 && enemy.Position.DistanceTo(_player.Position) > 35)
+                            ApproachByPath(enemy);
+                        else
+                            Fight(enemy, 0.5);
                     }
                     continue;
                 }
@@ -87,6 +109,19 @@ public partial class WorldScene
         {
             if (_route is not null) return;
             _route = new WalkRoute(_grid, ControlPosition, target, MovementSpeed(ControlledId, PlayerSpeed));
+        }
+
+        void ApproachByPath(EnemyNode enemy)
+        {
+            // 直线追击会被墙角挡住。取消未出手的追击，改用点击地面的寻路。
+            if (CombatRuntime.IsCastingSkill(ControlledId) || CombatRuntime.HasPendingBasicStrike(ControlledId)) return;
+            if (_combatApproach is not null)
+            {
+                CombatRuntime.CancelAttack(ControlledId);
+                CombatRuntime.ClearSelection(ControlledId);
+                StopCombatApproach();
+            }
+            Walk(new Vec2(enemy.Position.X, enemy.Position.Y));
         }
 
         Task Hunt(string label, string quest, string species) =>
@@ -124,7 +159,7 @@ public partial class WorldScene
                     lastHealth = target?.Health ?? 0;
                     if (target is null) return; // 掉落不足时等同图怪物重新出现。
                     var count = item is null ? "" : $" 已拾取 {_bag.Count(item)}";
-                    GD.Print($"[playthrough] {label}{count} 目标 {target.CombatId}");
+                    GD.Print($"[playthrough] {label}{count} 目标 {target.CombatId} 角色 {_position.X:F0},{_position.Y:F0} 目标位置 {target.Position.X:F0},{target.Position.Y:F0}");
                 }
                 if (target.Health < lastHealth)
                 {
@@ -132,7 +167,7 @@ public partial class WorldScene
                     lastDamage = ticks;
                 }
                 if (target.Position.DistanceTo(ControlledNode().Position) > (ticks - lastDamage > 180 ? 32 : 85))
-                    Walk(new Vec2(target.Position.X, target.Position.Y));
+                    ApproachByPath(target);
                 else
                 {
                     _route = null;
@@ -1001,6 +1036,296 @@ public partial class WorldScene
                 throw new InvalidOperationException("抵达诊疗室后任务 298 未结算");
         }
 
+        async Task RunHealerRoute()
+        {
+            const string Clinic = "cure-room-f01a2e90";
+            const string House = "healer-s-house-d95340da";
+            const string Village = "snow-fey-village-b6acd59c";
+            const string First = "white-valley-1-d6c55108";
+            const string Second = "white-valley-2-4d816430";
+            if (!_loadedFromSave || _map.Id != Clinic || _journal.StatusOf("quest-243") != QuestStatus.Active)
+                throw new InvalidOperationException("需要在雪之精灵部落诊疗室接到应急治疗任务后的存档");
+            await Gate(House);
+            await Gate(Village);
+            await Gate(First);
+            await Gather("透明粘液怪之结晶", "enemy-invisible-wing-slime-1", "invisible-wingslime-crystal", 10);
+            await Gate(Second);
+            await Gather("万年雪毒蛇的牙齿", "enemy-snowy-snake-1", "snowy-snakefangs", 5);
+            await Gate(First);
+            await Gate(Village);
+            await Gate(House);
+            await Gate(Clinic);
+            await Talk("story-healer-0ea2b701", "quest-243");
+            await Step("从治愈师处打听仙人的下落", () => _journal.EventDone("event-304"));
+            await Gate(House);
+            await Gate(Village);
+            await Gate(First);
+            await Gate(Second);
+            await Step("前往莲花池寻找仙人", () => _journal.EventDone("event-305"), () => Walk(new Vec2(776, 200)));
+            await Talk("carp-sage-7311190b", "quest-244");
+            await Step("接受收集蜜汁的委托", () => _journal.EventDone("event-306"));
+            VerifyCheckpoint("sage-s-house-e9fc38c1", "quest-245");
+        }
+
+        async Task RunSageRoute()
+        {
+            const string House = "sage-s-house-e9fc38c1";
+            const string Valley = "white-valley-2-4d816430";
+            const string Sage = "carp-sage-7311190b";
+            if (!_loadedFromSave || _map.Id != House || _journal.StatusOf("quest-245") != QuestStatus.Active)
+                throw new InvalidOperationException("需要在仙人的居所接到收集蜜汁任务后的存档");
+            await Gate(Valley);
+            await Gather("冰雪马蜂的蜜汁", "enemy-blizzard-wasphive-1", "blizzard-wasp-s-honey", 5);
+            await Gate(House);
+            await Talk(Sage, "quest-245");
+            await Step("接受收集冰元素结晶的委托", () => _journal.EventDone("event-307"));
+            await Gate(Valley);
+            await Gate("ice-fortress-cde704d5");
+            await Gather("冰元素结晶", "enemy-ice-elementals-1", "ice-elemental-crystal", 10);
+            await Gate(Valley);
+            await Gate(House);
+            await Talk(Sage, "quest-246");
+            await Step("打听制粉业者的下落", () => _journal.EventDone("event-308"));
+            await Gate(Valley);
+            await Gate("northern-winds-forest-9e4c10fe");
+            await Gate("miller-s-house-92326c07");
+            await Talk("goblin-miller-a1aeb5aa", "quest-247");
+            await Step("接受捕捉锯齿老鼠的委托", () => _journal.EventDone("event-309"));
+            VerifyCheckpoint("miller-s-house-92326c07", "quest-248");
+        }
+
+        async Task RunMillerRoute()
+        {
+            const string House = "miller-s-house-92326c07";
+            const string Miller = "goblin-miller-a1aeb5aa";
+            const string Forest = "northern-winds-forest-9e4c10fe";
+            const string Marsh = "eternal-winter-swamps-40e6e0d1";
+            const string Rat = "story-jagged-teeth-rats-2a4711e7";
+            const string Valley = "white-valley-2-4d816430";
+            if (!_loadedFromSave || _map.Id != House || _journal.StatusOf("quest-248") != QuestStatus.Active)
+                throw new InvalidOperationException("需要在制粉业者之家接到捕鼠任务后的存档");
+            await Gate(Forest);
+            await Gate(Marsh);
+            // 湿地仅有六处老鼠出现点。打到虚弱后逐只交互捕捉，中途重新进图补足七只。
+            for (var i = _journal.GoalCount("quest-248", "objective"); i < 7; i++)
+            {
+                if (i == 4)
+                {
+                    await Gate(Forest);
+                    // 先走离落点，等过图防连跳解除，再从同一出口返回。
+                    await Step("离开湿地出口", () => ControlPosition.X < 616, () => Walk(new Vec2(600, 296)));
+                    await Gate(Marsh);
+                }
+                await Pursue($"捕捉第{i + 1}只锯齿老鼠", "enemy-jagged-teeth-rats-1",
+                    () => _npcs.Any(n => n.ActorId == Rat && n.Node.Visible));
+                await Interact(Rat, () => _journal.GoalCount("quest-248", "objective") > i);
+            }
+            await Gate(Forest);
+            await Gate(House);
+            await Talk(Miller, "quest-248");
+            await Step("打开通往清霜平原的道路", () => _journal.EventDone("event-310"));
+            await Gate("clear-frost-plains-bda4aeea");
+            await Collect("麦", "wheat", 12);
+            await Gate(Forest);
+            await Gate(House);
+            await Talk(Miller, "quest-249");
+            await Step("取回精制的麦粉", () => _journal.EventDone("event-475"));
+            await Gate(Forest);
+            await Gate(Valley);
+            await Gate("sage-s-house-e9fc38c1");
+            await Talk("carp-sage-7311190b", "quest-250");
+            await Step("取得特制的鲤鱼饼", () => _journal.EventDone("event-311"));
+            if (_bag.Count("special-fishcake") < 1)
+                throw new InvalidOperationException("仙人没有交付特制的鲤鱼饼");
+            VerifyCheckpoint(Valley, "quest-251");
+        }
+
+        async Task RunPurificationRoute()
+        {
+            const string Valley = "white-valley-1-d6c55108";
+            const string First = "purification-cave-1-9fd1733b";
+            const string Second = "purification-cave-2-464c743f";
+            if (!_loadedFromSave || _map.Id != "white-valley-2-4d816430" ||
+                _journal.StatusOf("quest-251") != QuestStatus.Active || _bag.Count("special-fishcake") < 1)
+                throw new InvalidOperationException("需要取得鲤鱼饼并返回白色山谷二的存档");
+            await Gate(Valley);
+            await Gate(First);
+            await Gate(Second);
+            await Gate("purification-cave-3-f9fbfeae");
+            await Step("用鲤鱼饼引开牛头怪", () => _journal.EventDone("event-312"), () => Walk(new Vec2(232, 376)));
+            await Talk("well-dc439825", "quest-252");
+            await Step("取得净化之泉水", () => _journal.EventDone("event-313"));
+            await Gate(Second);
+            await Gate(First);
+            await Gate(Valley);
+            await Gate("snow-fey-village-b6acd59c");
+            await Gate("healer-s-house-d95340da");
+            await Gate("cure-room-f01a2e90");
+            await Talk("story-healer-0ea2b701", "quest-253");
+            await Step("唤醒圣女并接受长老的帮助", () => _journal.EventDone("event-314"));
+            await Step("离开诊疗室", () => _journal.EventDone("event-315"), () => Walk(new Vec2(264, 168)));
+            await Step("前往万年雪丛林", () => _journal.EventDone("event-316"), () => Walk(new Vec2(424, 24)));
+            await Step("发现熊的尸体", () => _journal.EventDone("event-339"), () => Walk(new Vec2(104, 24)));
+            await Talk("bear-s-body-403c5c60", "quest-305");
+            await Step("寻找猎手的踪迹", () => _journal.EventDone("event-340"));
+            await Gate("eternal-snowy-forest-3-d519c1d9");
+            await Talk("story-hunter-a227ec65", "quest-306");
+            await Step("随猎手回家取暖", () => _journal.EventDone("event-341"));
+            VerifyCheckpoint("hunter-s-house-41096fbb", "quest-307");
+        }
+
+        async Task RunHunterRoute()
+        {
+            const string House = "hunter-s-house-41096fbb";
+            const string Hunter = "story-hunter-a227ec65";
+            const string Forest = "eternal-snowy-forest-3-d519c1d9";
+            const string Mist = "mist-forest-1-897898be";
+            const string Village = "mist-village-1b503cf0";
+            const string Claude = "claude-e6e221a8";
+            if (!_loadedFromSave || _map.Id != House || _journal.StatusOf("quest-307") != QuestStatus.Active)
+                throw new InvalidOperationException("需要在猎手之家接到取暖和制衣委托后的存档");
+            await Gate(Forest);
+            await Gather("收集狼皮", "enemy-snowfield-wolf-1", "wolfskin", 10);
+            await Gather("收集火之结晶", "enemy-ghostfire-1", "fire-crystal", 10);
+            await Gate(House);
+            await Talk(Hunter, "quest-307");
+            await Step("随猎手前往修桥", () => _journal.EventDone("event-342"));
+            // 两张丛林图都会刷新木材，峡谷内没有木材生成点。
+            await Collect("修桥用的木材", "thick-wood", 10);
+            await Gate("eternal-snowy-forest-2-b7e43e5f");
+            await Gate("eternal-snowy-valley-f39c6607");
+            await Talk(Hunter, "quest-317");
+            await Step("修复峡谷断桥", () => _journal.EventDone("event-343"));
+            await Gate("eternal-snowy-forest-4-6952252e");
+            await Gate("eternal-snowy-forest-5-295d94f6");
+            await Step("接受女人的项链", () => _journal.EventDone("event-344"), () => Walk(new Vec2(24, 152)));
+            await Gate(Mist);
+            await Step("进入浓雾村庄", () => _journal.EventDone("event-345"), () => Walk(new Vec2(296, 24)));
+            await Talk(Claude, "quest-320");
+            await Step("打听村庄的封印", () => _journal.EventDone("event-346"));
+            await Gate(Mist);
+            await Step("尝试原路返回", () => _journal.EventDone("event-347"), () => Walk(new Vec2(616, 552)));
+            await Gate(Mist);
+            await Gate("forest-graveyard-5c61d015");
+            await Talk("ivan-451", "quest-322");
+            await Step("离开坟场", () => _journal.EventDone("event-348"));
+            await Gate(Village);
+            await Talk(Claude, "quest-323");
+            await Gate("mist-village-clearings-c1defcd5");
+            await Talk("dominique-850ecc9b", "quest-324");
+            await Step("取得第一枚封印石和东部洞穴钥匙", () => _journal.EventDone("event-350"));
+            VerifyCheckpoint("mist-village-clearings-c1defcd5", "quest-325");
+        }
+
+        async Task RunEastSealRoute()
+        {
+            const string Village = "mist-village-1b503cf0";
+            const string Woods = "mist-forest-2-3df7a201";
+            const string Entrance = "sealed-dungeon-1-1-78024c9d";
+            const string Clinic = "mist-village-healing-center-dcf13e21";
+            if (!_loadedFromSave || _map.Id != "mist-village-clearings-c1defcd5" ||
+                _journal.StatusOf("quest-325") != QuestStatus.Active || _bag.Count("sealed-dungeon-key-1") < 1)
+                throw new InvalidOperationException("需要从多米尼克处取得东部洞穴钥匙后的存档");
+            await Gate(Village);
+            await Gate(Woods);
+            await Gate(Entrance);
+            await Interact("barricade-a1eb664e", () => _journal.EventDone("event-351"));
+            await Gate("sealed-dungeon-1-2-c824bb14");
+            await Step("进入东部洞穴机关室", () => _journal.EventDone("event-406"), () => Walk(new Vec2(88, 168)));
+            await Interact("trigger-0d07cb12", () => _journal.EventDone("event-403"));
+            await Interact("switch-e4c96085", () => _journal.EventDone("event-404"));
+            await Interact("switch-4771fd96", () => _journal.EventDone("event-405"));
+            await Gate("sealed-dungeon-1-3-3275afd4");
+            await Interact("sealed-altar-5a136b94", () => _journal.EventDone("event-373"));
+            // 祭坛把守护者放在当前地图上，战斗由任务击杀计数结算。
+            await Hunt("击败精灵封印守护者", "quest-326", "enemy-elf-seal-protector-1");
+            await Step("取得第二枚封印石", () => _journal.EventDone("event-374"));
+            await Gate(Entrance);
+            await Gate(Woods);
+            await Gate(Village);
+            await Gate(Clinic);
+            await Talk("healer-franz-478", "quest-327");
+            await Step("把多米尼克送到医生处", () => _journal.EventDone("event-375"));
+            VerifyCheckpoint(Clinic, "quest-328");
+        }
+
+        async Task RunNorthSealRoute()
+        {
+            const string Village = "mist-village-1b503cf0";
+            const string Entrance = "sealed-dungeon-2-1-d239bb43";
+            if (!_loadedFromSave || _map.Id != "mist-village-healing-center-dcf13e21" ||
+                _journal.StatusOf("quest-328") != QuestStatus.Active || _bag.Count("sealed-dungeon-key-2") < 1)
+                throw new InvalidOperationException("需要在医生处取得北部洞穴钥匙后的存档");
+            await Gate(Village);
+            await Gate("mist-forest-3-371a9766");
+            await Gate(Entrance);
+            await Interact("barricade-4ae2c96a", () => _journal.EventDone("event-376"));
+            await Gate("sealed-dungeon-2-2-db892f3d");
+            await Gate("sealed-dungeon-2-3-cdbbbb1d");
+            // 祭坛本体占据不可行走的地格，站到正前方触发靠近事件。
+            await Step("调查北部洞穴祭坛", () => _journal.EventDone("event-377"), () => Walk(new Vec2(184, 184)));
+            await Gate(Entrance);
+            await Step("带着撕碎的纸条离开洞穴", () => _journal.EventDone("event-378"), () => Walk(new Vec2(312, 616)));
+            await Gate(Village);
+            await Step("夜间潜入村长之家", () => _journal.EventDone("event-379"), () => Walk(new Vec2(472, 184)));
+            await Talk("bookshelf-1963f09b", "quest-330");
+            await Step("找到通往地下室的暗门", () => _journal.EventDone("event-380"));
+            VerifyCheckpoint("mayor-s-house-7dcaf242", "quest-331");
+        }
+
+        async Task RunBasementRoute()
+        {
+            const string House = "mayor-s-house-7dcaf242";
+            const string Basement = "mayor-s-house-basement-1-474a8755";
+            if (!_loadedFromSave || _map.Id != House || _journal.StatusOf("quest-331") != QuestStatus.Active)
+                throw new InvalidOperationException("需要在村长之家找到地下室暗门后的存档");
+
+            // 走近雕像或祭坛就会弹出选项。对话显示时 CanControl 为 false，所以在 Step 等待期间按按钮。
+            async Task AnswerPuzzle(string actor, string quest)
+            {
+                var auto = _choice.AutoPick;
+                _choice.AutoPick = false;
+                try
+                {
+                    await Interact(actor, () => _journal.StatusOf(quest) == QuestStatus.Completed);
+                }
+                finally
+                {
+                    _choice.AutoPick = auto;
+                }
+            }
+
+            await Gate(Basement);
+            await Gate("mayor-s-house-basement-2-6c2f1a8c");
+            await Step("查看地下室的雕像", () => _journal.EventDone("event-590"), () => Walk(new Vec2(392, 456)));
+            await AnswerPuzzle("polar-bear-statue-c47c59b2", "quest-367");
+            await AnswerPuzzle("black-bear-statue-fc3b28a8", "quest-368");
+            await AnswerPuzzle("brown-bear-statue-cd37cbc0", "quest-369");
+            await AnswerPuzzle("red-bear-statue-f9a0d0af", "quest-370");
+            await Step("打开地下室第三层入口", () => _journal.EventDone("event-430"));
+            await Gate("mayor-s-house-basement-3-b330d29e");
+            await Step("击退艾尔凡的召唤兽", () => _journal.EventDone("event-381"), () => Walk(new Vec2(184, 328)));
+            await Step("取得第三枚封印石", () => _journal.EventDone("event-382"));
+            await Gate(Basement);
+            await Gate(House);
+            await Step("离开村长之家", () => _journal.EventDone("event-383"), () => Walk(new Vec2(104, 408)));
+            await Step("向法兰兹打听多米尼克", () => _journal.EventDone("event-384"), () => Walk(new Vec2(584, 504)));
+            await Gate("mist-village-1b503cf0");
+            await Gate("mist-village-clearings-c1defcd5");
+            await Talk("rummy-5ae20bb9", "quest-335");
+            await Step("得知旧宅的位置", () => _journal.EventDone("event-407"));
+            await Gate("mist-village-deserted-house-1-bd53f732");
+            await Gate("mist-village-deserted-house-2-cfd8b6d3");
+            await Step("查看旧宅的祭坛", () => _journal.EventDone("event-591"), () => Walk(new Vec2(392, 440)));
+            await AnswerPuzzle("sealed-altar-40c37439", "quest-484");
+            await AnswerPuzzle("sealed-altar-d775d77f", "quest-485");
+            await AnswerPuzzle("sealed-altar-b6f9cbc1", "quest-486");
+            await AnswerPuzzle("sealed-altar-4bc5d7a9", "quest-487");
+            await Step("打开旧宅第三层入口", () => _journal.EventDone("event-577"));
+            await Step("找到多米尼克的日志和第三把钥匙", () => _journal.EventDone("event-385"), () => Walk(new Vec2(392, 24)));
+            VerifyCheckpoint("mist-village-deserted-house-3-cb62c9f2", "quest-337");
+        }
+
         async Task RunFortRoute()
         {
             if (!_loadedFromSave || _map.Id != "bone-orc-district-2-33ebe13c" ||
@@ -1279,6 +1604,14 @@ public partial class WorldScene
                     "--crossroadscheck" => RunCrossroadsRoute,
                     "--cliffscheck" => RunCliffsRoute,
                     "--cliniccheck" => RunClinicRoute,
+                    "--healercheck" => RunHealerRoute,
+                    "--sagecheck" => RunSageRoute,
+                    "--millercheck" => RunMillerRoute,
+                    "--purificationcheck" => RunPurificationRoute,
+                    "--huntercheck" => RunHunterRoute,
+                    "--eastsealcheck" => RunEastSealRoute,
+                    "--northsealcheck" => RunNorthSealRoute,
+                    "--basementcheck" => RunBasementRoute,
                     _ => null
                 };
                 if (continuation is not null) break;
