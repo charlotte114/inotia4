@@ -8,9 +8,9 @@ namespace Inotia4.Ui;
 
 public partial class WorldMapPanel
 {
-    private static readonly Color PlayerColor = new("#91f7df");
-    private static readonly Color GoalColor = new("#ffae73");
-    private static readonly Color GateColor = new("#ffe5ae");
+    private static readonly Color PlayerColor = new("#fff3d4");
+    private static readonly Color GoalColor = new("#ffa45a");
+    private static readonly Color GateColor = new("#dcb482");
     private static readonly Color Ink = new("#221c14");
 
     private bool _local;
@@ -207,9 +207,16 @@ public partial class WorldMapPanel
         DrawDirections(context, SelectPoint);
     }
 
-    private static Color MarkerColor(MapMarker marker) => marker.Kind switch
+    private static Color MarkerColor(MapMarker marker) => FacilityColor(marker.Kind);
+
+    private static Color FacilityColor(string kind) => kind switch
     {
-        "接取" or "交付" => GoalColor, "宝箱" => CurrentColor, _ => new Color("#9fdaff"),
+        "接取" or "交付" => GoalColor,
+        "宝箱" or "商店" => CurrentColor,
+        "复活" => new Color("#ee9982"),
+        "旅店" => new Color("#e3b592"),
+        "泉水" => PlayerColor,
+        _ => GateColor,
     };
 
     // 数字过近时只移动编号，用引线指回出口本身。

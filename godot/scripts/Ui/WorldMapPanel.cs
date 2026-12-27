@@ -364,10 +364,10 @@ public partial class WorldMapPanel : Control
         }
         void Entry(string name, string tag, string? kind = null)
         {
-            if (kind is not null) Symbol(rows, kind, 13, top + 12, PlayerColor);
+            if (kind is not null) Symbol(rows, kind, 13, top + 12, FacilityColor(kind));
             var start = kind is null ? 0 : 34;
             Clip(PanelGfx.Text(name, start, top, 16, BodyColor, rows), 266 - start, 26);
-            PanelGfx.Right(tag, 427, top, 15, PlayerColor, rows, 157);
+            PanelGfx.Right(tag, 427, top, 15, GateColor, rows, 157);
             top += 33;
         }
         var enemies = data.Enemies;
@@ -426,7 +426,7 @@ public partial class WorldMapPanel : Control
 
     private static void RowSurface(Button row, Color? emphasis = null)
     {
-        var fill = emphasis == PlayerColor ? new Color("#1a3632") :
+        var fill = emphasis == PlayerColor ? new Color("#443627") :
             emphasis == GoalColor ? new Color("#493221") : new Color("#29251feb");
         Surface(row, new Rect2(Vector2.Zero, row.Size), fill, emphasis?.Darkened(.45f) ?? new Color("#423c32"));
         if (row.Disabled) return;
@@ -456,7 +456,7 @@ public partial class WorldMapPanel : Control
     private static Color KindColor(LandmarkKind kind) => kind switch
     {
         LandmarkKind.Fort => new("#ffdb8e"), LandmarkKind.Village => new("#ffb69a"),
-        LandmarkKind.Wild => new("#b5df9b"), _ => new("#d5c2ff"),
+        LandmarkKind.Wild => new("#c8bf87"), _ => new("#d8c1bf"),
     };
 
     // 每格 2 个设计像素。图上和名单共用同一份 8×8 图案，浅色为高光，深色为背光。
