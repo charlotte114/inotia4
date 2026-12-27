@@ -51,18 +51,26 @@ public partial class WorldScene
             var rect = button.GetGlobalRect();
             var reachable = rows.GetGlobalRect().Encloses(rect) && GetViewportRect().Encloses(rect) &&
                 !buttons.Exists(other => other.Intersects(rect)) && TopmostControlAt(_hudLayer, rect.GetCenter()) == button;
-            if (!reachable) GD.Print($"[settingscheck] 按钮越界或被遮挡 {name}");
+            // 每行的图标和右侧开关都必须落在本行内，且不能挡住点击。
+            var art = button.GetChildren().OfType<TextureRect>().ToArray();
+            reachable &= art.Length == 2 && art.All(image => image.Texture is not null &&
+                rect.Encloses(image.GetGlobalRect()) && TopmostControlAt(_hudLayer, image.GetGlobalRect().GetCenter()) == button);
+            if (!reachable) GD.Print($"[settingscheck] 按钮或贴图缺失、越界或被遮挡 {name}");
             ok &= reachable;
             buttons.Add(rect);
         }
         GD.Print($"[settingscheck] 同屏按钮 {buttons.Count} 个，检查结果 {ok}");
 
         _displaySettings.SetFps(true);
-        rows.GetNode<Button>("Fps").EmitSignal(BaseButton.SignalName.Pressed);
+        var fps = rows.GetNode<Button>("Fps");
+        var indicator = fps.GetNode<TextureRect>("Switch");
+        fps.EmitSignal(BaseButton.SignalName.Pressed);
+        var offTexture = indicator.Texture;
         var display = new DisplaySettings(ReadUserText, WriteUserText);
         ok &= !display.Fps && display.CriticalDecorations;
         GD.Print($"[settingscheck] 画面设置重读 fps={display.Fps} 暴击光效={display.CriticalDecorations}");
-        _displaySettings.SetFps(true);
+        fps.EmitSignal(BaseButton.SignalName.Pressed);
+        ok &= _displaySettings.Fps && indicator.Texture != offTexture;
 
         _displaySettings.SetHighRefresh(false);
         Inotia4.Application.Main.ApplyHighRefresh(false);
@@ -128,7 +136,7 @@ public partial class WorldScene
         ok &= restored;
         GD.Print($"[settingscheck] 键位重读普攻={restored}");
 
-        OpenControlEditor();
+        rows.GetNode<Button>("EditLayout").EmitSignal(BaseButton.SignalName.Pressed);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         var positions = _layoutEditor!.Positions;
         ok &= _layoutEditor.IsOpen && positions.Count == ControlIds.All.Length;

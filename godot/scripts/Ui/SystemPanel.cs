@@ -265,79 +265,133 @@ public partial class SystemPanel : Control
         }
     }
 
+    // 与 settings.svg 顶部的一排图标对应。按钮名同时供设置页自检使用。
+    private enum Setting
+    {
+        Music, Effects, Fps, HighRefresh, Weather, Fullscreen,
+        Critical, Haptics, MoveStyle, EditLayout, AutoPickup, AutoPotion,
+    }
+
     private void RenderSettings(SystemPanelContext context)
     {
         var rows = new Control { Name = "Settings", Size = ContentSize, MouseFilter = MouseFilterEnum.Ignore };
         _content.AddChild(rows);
 
         const float left = 0f, right = 486f, width = 474f;
+        const float inset = 22f, rowWidth = width - 2 * inset, rowHeight = 58f;
+        var atlas = context.Asset("settings-controls") is { } path ? context.Texture(path) : null;
+        // 图集按两倍分辨率绘制，以下坐标使用设计尺寸。
+        AtlasTexture? Slice(int x, int y, int w, int h) => atlas is null ? null : new AtlasTexture
+        {
+            Atlas = atlas, Region = new Rect2(x * 2, y * 2, w * 2, h * 2), FilterClip = true,
+        };
+
+        var off = Slice(0, 32, 80, 40);
+        var on = Slice(80, 32, 80, 40);
+        var choice = Slice(160, 32, 172, 40);
+        var ornament = Slice(0, 72, 136, 24);
+
+        static TextureRect Art(Control parent, Texture2D? texture, float x, float y, bool flip = false)
+        {
+            var image = new TextureRect
+            {
+                Texture = texture, Position = new Vector2(x, y),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, TextureFilter = TextureFilterEnum.Linear,
+                FlipH = flip, MouseFilter = MouseFilterEnum.Ignore,
+            };
+            parent.AddChild(image);
+            image.Size = (texture?.GetSize() ?? Vector2.Zero) / 2;
+            return image;
+        }
+
         void Section(float x, string title)
         {
             PanelGfx.Border(context.Texture, context.Asset, x, 0, width, ContentSize.Y, rows);
-            PanelGfx.CenteredAt(title, x + width / 2f, 34, width, 22, GameTheme.PrimaryText, rows);
-            PanelGfx.Fill(x + 24, 55, width - 48, 1, new Color("#95784e"), rows);
+            Art(rows, ornament, x + 32, 22);
+            Art(rows, ornament, x + width - 168, 22, flip: true);
+            PanelGfx.CenteredAt(title, x + width / 2f, 34, 148, 23, GameTheme.PrimaryText, rows);
+            PanelGfx.Fill(x + inset, 59, rowWidth, 1, new Color("#c5ae8d88"), rows);
         }
 
-        void Row(float x, int index, string name, string title, Func<string> read, Action change, string? hint = null)
+        using var hover = new StyleBoxFlat { BgColor = new Color("#e6dcc514") };
+        using var pressed = new StyleBoxFlat { BgColor = new Color("#e6dcc52c") };
+        Button Row(float x, int index, Setting setting, string title, Action change, string? hint = null)
         {
-            var top = 62f + index * 58f;
-            PanelGfx.Text(title, x + 32, top + (hint is null ? 12 : 1), 20, GameTheme.PrimaryText, rows);
-            if (hint is not null) PanelGfx.Text(hint, x + 32, top + 28, 14, GameTheme.SecondaryText, rows);
+            var top = 60 + index * rowHeight;
+            var button = PanelGfx.Hit(x + inset, top, rowWidth, rowHeight, change, rows);
+            button.Name = setting.ToString();
+            button.AddThemeStyleboxOverride("hover", hover);
+            button.AddThemeStyleboxOverride("pressed", pressed);
+            if (index > 0) PanelGfx.Fill(0, 0, rowWidth, 1, new Color("#dac5a62d"), button);
+            Art(button, Slice((int)setting * 32, 0, 32, 32), 8, 13);
+            PanelGfx.Text(title, 54, hint is null ? 14 : 3, 20, GameTheme.PrimaryText, button);
+            if (hint is not null) PanelGfx.Text(hint, 54, 31, 14, GameTheme.SecondaryText, button);
+            return button;
+        }
 
-            var button = PanelGfx.Hit(x + 232, top, 216, 54, change, rows);
-            button.Name = name;
-            PanelGfx.MenuButton(context.Texture, button);
-            var label = PanelGfx.MenuCaption("", 108, 27, 188, 19, GameTheme.PrimaryText, button);
+        void Toggle(float x, int index, Setting setting, string title, Func<bool> read, Action<bool> change)
+        {
+            var button = Row(x, index, setting, title, () => change(!read()));
+            var indicator = Art(button, off, rowWidth - 86, 9);
+            indicator.Name = "Switch";
+            var caption = setting == Setting.HighRefresh || atlas is null
+                ? PanelGfx.Right("", rowWidth - 102, 16, 17, GameTheme.SecondaryText, button, 142)
+                : null;
             void RefreshValue()
             {
-                var value = read();
-                label.Text = value;
-                label.AddThemeColorOverride("font_color", value == "关闭" ? GameTheme.MutedText : new Color("#ffe4a3"));
+                var enabled = read();
+                indicator.Texture = enabled ? on : off;
+                if (caption is not null)
+                    caption.Text = atlas is null ? (enabled ? "开启" : "关闭") : $"上限 {Engine.MaxFps} 帧";
             }
             RefreshValue();
             button.Pressed += RefreshValue;
         }
 
-        void Toggle(float x, int index, string name, string title, Func<bool> read, Action<bool> change) =>
-            Row(x, index, name, title, () => read() ? "开启" : "关闭", () => change(!read()));
+        void Choice(int index, Setting setting, string title, Func<string> read, Action change, string? hint = null)
+        {
+            var button = Row(right, index, setting, title, change, hint);
+            Art(button, choice, rowWidth - 178, 9);
+            var label = PanelGfx.MenuCaption(read(), rowWidth - 100, 29, 140, 18, GameTheme.PrimaryText, button);
+            button.Pressed += () => label.Text = read();
+        }
 
         Section(left, "声音与显示");
         Section(right, "战斗与操作");
         if (context.Audio is { } audio)
         {
-            Toggle(left, 0, "Music", "音乐", () => audio.Music, on => context.SetAudio?.Invoke("music", on));
-            Toggle(left, 1, "Effects", "音效", () => audio.Effects, on => context.SetAudio?.Invoke("effects", on));
+            Toggle(left, 0, Setting.Music, "音乐", () => audio.Music, value => context.SetAudio?.Invoke("music", value));
+            Toggle(left, 1, Setting.Effects, "音效", () => audio.Effects, value => context.SetAudio?.Invoke("effects", value));
         }
 
         if (context.Display is { } display)
         {
-            Toggle(left, 2, "Fps", "帧率显示", () => display.Fps, display.SetFps);
-            Row(left, 3, "HighRefresh", "高帧率",
-                () => display.HighRefresh ? $"开启  {Engine.MaxFps} 帧" : "关闭", () =>
-                {
-                    display.SetHighRefresh(!display.HighRefresh);
-                    var summary = Inotia4.Application.Main.ApplyHighRefresh(display.HighRefresh);
-                    context.Notice?.Invoke(summary);
-                });
-            Toggle(left, 4, "Weather", "天气", () => display.Weather, display.SetWeather);
-            Toggle(right, 0, "Critical", "暴击光效", () => display.CriticalDecorations, display.SetCriticalDecorations);
-            Toggle(right, 1, "Haptics", "震动", () => display.Haptics, display.SetHaptics);
+            Toggle(left, 2, Setting.Fps, "显示帧率", () => display.Fps, display.SetFps);
+            Toggle(left, 3, Setting.HighRefresh, "高帧率", () => display.HighRefresh, value =>
+            {
+                display.SetHighRefresh(value);
+                var summary = Inotia4.Application.Main.ApplyHighRefresh(value);
+                context.Notice?.Invoke(summary);
+            });
+            Toggle(left, 4, Setting.Weather, "天气效果", () => display.Weather, display.SetWeather);
+            Toggle(right, 0, Setting.Critical, "暴击光效", () => display.CriticalDecorations, display.SetCriticalDecorations);
+            Toggle(right, 1, Setting.Haptics, "震动反馈", () => display.Haptics, display.SetHaptics);
         }
 
-        Toggle(left, 5, "Fullscreen", "全屏",
+        Toggle(left, 5, Setting.Fullscreen, "全屏显示",
             () => DisplayServer.WindowGetMode() is DisplayServer.WindowMode.ExclusiveFullscreen or DisplayServer.WindowMode.Fullscreen,
-            on => DisplayServer.WindowSetMode(on ? DisplayServer.WindowMode.Fullscreen : DisplayServer.WindowMode.Windowed));
+            value => DisplayServer.WindowSetMode(value ? DisplayServer.WindowMode.Fullscreen : DisplayServer.WindowMode.Windowed));
 
         if (context.Controls is { } controls)
-            Row(right, 2, "MoveStyle", "移动方式", () => ControlSettings.Describe(controls.MoveStyle),
+            Choice(2, Setting.MoveStyle, "移动方式", () => ControlSettings.Describe(controls.MoveStyle),
                 () => controls.SetMoveStyle(ControlSettings.Next(controls.MoveStyle)));
-        Row(right, 3, "EditLayout", "操作设置", () => "编辑键位", () => context.OpenControlEditor?.Invoke());
+        Choice(3, Setting.EditLayout, "按键布局", () => "编辑键位", () => context.OpenControlEditor?.Invoke());
 
         if (context.Assists is { } assists)
         {
-            Row(right, 4, "AutoPickup", "附近自动拾取", () => assists.PickupLabel, assists.CyclePickup,
+            Choice(4, Setting.AutoPickup, "附近自动拾取", () => assists.PickupLabel, assists.CyclePickup,
                 "只筛选装备，走近可全部拾取");
-            Row(right, 5, "AutoPotion", "自动喝药", () => assists.PotionLabel, assists.CyclePotion,
+            Choice(5, Setting.AutoPotion, "自动喝药", () => assists.PotionLabel, assists.CyclePotion,
                 "当前角色使用，跳过锁定药水");
         }
     }

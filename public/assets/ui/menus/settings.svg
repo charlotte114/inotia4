@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="192" viewBox="0 0 384 96">
+  <defs>
+    <linearGradient id="rim" x2="0%" y2="100%">
+      <stop stop-color="#f1dec0"/><stop offset=".45" stop-color="#a18b70"/>
+      <stop offset=".7" stop-color="#695746"/><stop offset="1" stop-color="#c1a489"/>
+    </linearGradient>
+    <linearGradient id="silver" x2="0%" y2="100%">
+      <stop stop-color="#393733"/><stop offset=".45" stop-color="#6b6760"/><stop offset="1" stop-color="#89847b"/>
+    </linearGradient>
+    <linearGradient id="pearl" x2="0%" y2="100%">
+      <stop stop-color="#fff8e7"/><stop offset=".48" stop-color="#ecdfc4"/><stop offset="1" stop-color="#ac9174"/>
+    </linearGradient>
+    <linearGradient id="ink" x2="0%" y2="100%">
+      <stop stop-color="#171514"/><stop offset="1" stop-color="#48423e"/>
+    </linearGradient>
+    <linearGradient id="fade">
+      <stop stop-color="#b69d7b" stop-opacity="0"/><stop offset="1" stop-color="#d0b797"/>
+    </linearGradient>
+  </defs>
+  <!-- 一行十二枚图标，每格 32 × 32。 -->
+  <g fill="none" stroke="#e1ccb0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M11 23V9L25 5V19M11 13L25 9"/>
+    <g fill="#e1ccb0" stroke="none">
+      <ellipse cx="7.5" cy="23" rx="4.5" ry="3.5"/><ellipse cx="21.5" cy="19" rx="4.5" ry="3.5"/>
+    </g>
+    <g transform="translate(32)">
+      <path d="M4 12H9L16 6V26L9 20H4Z" fill="#e1ccb0" fill-opacity=".28"/>
+      <path d="M21 11Q26 16 21 21M25 7Q34 16 25 25"/>
+    </g>
+    <g transform="translate(64)">
+      <rect x="3" y="5" width="26" height="19" rx="3"/>
+      <path d="M11 28H21M16 24V28M9 19V16M16 19V13M23 19V10"/>
+    </g>
+    <g transform="translate(96)">
+      <path d="M5 23A13 13 0 0 1 22 6M27 11A13 13 0 0 1 27 23H5M7 11L10 13M15 5V9"/>
+      <path d="M13 18L28 5L18 20Z" fill="#e1ccb0" stroke-width="1"/>
+      <circle cx="16" cy="19" r="2" fill="#e1ccb0"/>
+    </g>
+    <g transform="translate(128)">
+      <path d="M18 13A6 6 0 1 0 7 15M12 2V4M3 6L5 8M20 5L19 7M2 13H4"/>
+      <path d="M9 26A5 5 0 0 1 10 16A8 8 0 0 1 25 17A4.5 4.5 0 0 1 25 26Z" fill="#e1ccb0" fill-opacity=".16"/>
+    </g>
+    <path transform="translate(160)" d="M5 13V6H12M20 6H27V13M5 19V26H12M20 26H27V19"/>
+    <g transform="translate(192)">
+      <path d="M16 2L19 12L28 6L23 15L30 18L20 20L16 30L13 20L2 22L10 15L5 6L14 12Z" fill="#e1ccb0" fill-opacity=".24" stroke-width="1.6"/>
+      <path d="M16 12L19 16L16 21L13 16Z" fill="#f7e4c9" stroke="none"/>
+    </g>
+    <g transform="translate(224)">
+      <rect x="10" y="5" width="12" height="22" rx="3"/>
+      <path d="M6 11Q4 16 6 21M2 9Q0 16 2 23M26 11Q28 16 26 21M30 9Q32 16 30 23M15 23H17"/>
+    </g>
+    <g transform="translate(256)">
+      <path d="M12 4H20V12H28V20H20V28H12V20H4V12H12Z" fill="#e1ccb0" fill-opacity=".15"/>
+      <circle cx="16" cy="16" r="2" fill="#e1ccb0"/>
+    </g>
+    <g transform="translate(288)">
+      <rect x="4" y="5" width="10" height="10" rx="2"/><rect x="4" y="19" width="10" height="8" rx="2"/>
+      <rect x="18" y="19" width="10" height="8" rx="2"/><path d="M23 4L29 10L23 16L17 10Z" fill="#e1ccb0" fill-opacity=".4"/>
+    </g>
+    <g transform="translate(320)">
+      <path d="M16 3V18M10 12L16 18L22 12M8 16L4 21V27H28V21L24 16M5 21H11L13 24H19L21 21H27"/>
+    </g>
+    <g transform="translate(352)">
+      <path d="M11 4H21V8H11ZM13 8V12A8.5 8.5 0 1 0 19 12V8"/>
+      <path d="M10 19Q13 17 16 19T22 19A6 6 0 1 1 10 19Z" fill="#e1ccb0" stroke="none"/>
+    </g>
+  </g>
+  <!-- 关闭与开启，左右位置和标记都能区分状态。 -->
+  <g transform="translate(0 32)">
+    <rect x="1" y="3" width="78" height="34" rx="17" fill="#0b0909" stroke="#100e0c" stroke-width="2"/>
+    <rect x="2" y="4" width="76" height="32" rx="16" fill="url(#ink)" stroke="url(#rim)" stroke-width="1.5"/>
+    <path d="M51 15L61 25M51 25L61 15" fill="none" stroke="#c9c3b9" stroke-width="2.5" stroke-linecap="round"/>
+    <circle cx="19" cy="20" r="14" fill="url(#rim)" stroke="#251d19"/>
+    <circle cx="19" cy="20" r="11" fill="url(#pearl)" stroke="#806f5d"/>
+    <path d="M19 14L24 20L19 26L14 20Z" fill="#826d58" stroke="#fff1d7"/>
+  </g>
+  <g transform="translate(80 32)">
+    <rect x="1" y="3" width="78" height="34" rx="17" fill="#0b0909" stroke="#100e0c" stroke-width="2"/>
+    <rect x="2" y="4" width="76" height="32" rx="16" fill="url(#silver)" stroke="url(#rim)" stroke-width="1.5"/>
+    <path d="M15 20L21 26L33 13" fill="none" stroke="#fffdf6" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="61" cy="20" r="14" fill="url(#rim)" stroke="#251d19"/>
+    <circle cx="61" cy="20" r="11" fill="url(#pearl)" stroke="#806f5d"/>
+    <path d="M61 13L67 20L61 27L55 20Z" fill="#58534f" stroke="#fff1d7"/>
+    <path d="M61 15V20H57Z" fill="#fffdf6"/>
+  </g>
+  <!-- 多档选项 -->
+  <g transform="translate(160 32)">
+    <path d="M11 2H161L171 12V28L161 38H11L1 28V12Z" fill="#272522" fill-opacity=".83" stroke="url(#rim)" stroke-width="1.4"/>
+    <path d="M4 13L12 5H160L168 13" fill="none" stroke="#ebd7bc" stroke-opacity=".24"/>
+    <path d="M149 13L156 20L149 27" stroke="#dfc5a2" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" fill="none"/>
+  </g>
+  <path d="M1 83H114V85H1Z" fill="url(#fade)"/>
+  <path d="M106 84L118 82L124 77L131 84L124 91L118 86Z" fill="url(#rim)"/>
+  <path d="M120 84L124 80L128 84L124 88Z" fill="#f1ebe0" stroke="#4b4034"/>
+</svg>
