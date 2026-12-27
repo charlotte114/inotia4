@@ -328,18 +328,16 @@ public partial class WorldScene
 
     private void RefreshHudText()
     {
-        var fps = _displaySettings.Fps ? (int)Engine.GetFramesPerSecond() : 0;
-        if (_probeFps)
+        int? fps = _displaySettings.Fps ? (int)Engine.GetFramesPerSecond() : null;
+        var x = Mathf.RoundToInt(_position.X);
+        var y = Mathf.RoundToInt(_position.Y);
+        var location = (_map.Name, _session.Visit, _player.Facing, x, y, fps, _route?.State);
+        if (_shownLocation != location)
         {
+            _shownLocation = location;
+            var rate = fps.HasValue ? $"  {fps} fps" : string.Empty;
             var route = _route is null ? string.Empty : $"  →  {_route.State}";
-            SetHudLine(_hud, $"{_map.Name}  v{_session.Visit}  {FacingLabel(_player.Facing)}  " +
-                $"({Mathf.RoundToInt(_position.X)}, {Mathf.RoundToInt(_position.Y)})" +
-                $"{(fps > 0 ? $"  {fps} fps" : string.Empty)}{route}");
-        }
-        else if (fps != _shownFps)
-        {
-            _shownFps = fps;
-            SetHudLine(_hud, fps > 0 ? $"{fps} FPS" : string.Empty);
+            SetHudLine(_hud, $"{_map.Name}  v{_session.Visit}  {FacingLabel(_player.Facing)}  ({x}, {y}){rate}{route}");
         }
 
         if (_questHudVersion != _journal.Book.Version)
@@ -431,7 +429,7 @@ public partial class WorldScene
         };
         _hudColumn.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopWide);
         _hudColumn.OffsetLeft = 16f;
-        _hudColumn.AnchorRight = _probeFps ? 1f : .34f;
+        _hudColumn.AnchorRight = .34f;
         _hudColumn.OffsetRight = -8f;
         _hudColumn.OffsetTop = 10f;
         _hudColumn.OffsetBottom = 10f;
@@ -439,9 +437,13 @@ public partial class WorldScene
         layer.AddChild(_hudColumn);
 
         _hud = CreateHudLabel(14, new Color(1f, 1f, 1f, 0.8f));
+        _hud.ClipText = false;
+        _hud.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _hud.TextOverrunBehavior = TextServer.OverrunBehavior.NoTrimming;
         _hudColumn.AddChild(_hud);
 
         _questHud = CreateHudLabel(17, new Color(1f, 0.85f, 0.48f));
+        _questHud.ClipText = false;
         _questHud.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _questHud.MaxLinesVisible = 2;
         _hudColumn.AddChild(_questHud);

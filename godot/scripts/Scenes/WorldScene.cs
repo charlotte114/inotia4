@@ -67,7 +67,7 @@ public partial class WorldScene : Node2D
 
     private VBoxContainer _hudColumn = null!;
     private Label _hud = null!;
-    private int _shownFps = -1;
+    private (string Map, int Visit, string Facing, int X, int Y, int? Fps, WalkState? Route)? _shownLocation;
 
     private Label _questHud = null!;
 

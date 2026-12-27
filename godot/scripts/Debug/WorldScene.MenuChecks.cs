@@ -448,6 +448,14 @@ public partial class WorldScene
         var problems = new List<string>();
         var size = GetViewportRect().Size;
 
+        RefreshHudText();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var coordinates = $"({Mathf.RoundToInt(_position.X)}, {Mathf.RoundToInt(_position.Y)})";
+        if (!_hud.IsVisibleInTree() || _hud.Size.Y < _hud.GetLineHeight() || !_hud.Text.Contains($"{_map.Name}  v{_session.Visit}") ||
+            !_hud.Text.Contains(FacingLabel(_player.Facing)) || !_hud.Text.Contains(coordinates) ||
+            _hud.Text.Contains(" fps") != _displaySettings.Fps)
+            problems.Add($"左上角地图信息不完整：{_hud.Text}");
+
         Rect2 RectOf(Control button) =>
             new(button.Position, Vector2.One * SaveIconSize * button.Scale.X);
 
