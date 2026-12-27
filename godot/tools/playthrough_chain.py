@@ -1,4 +1,4 @@
-"""从一份手动存档副本开始，按顺序用独立的 Godot 进程连续走查。"""
+"""从新局或手动存档副本开始，按顺序用独立的 Godot 进程连续走查。"""
 import argparse
 import os
 from pathlib import Path
@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 
 
 PROJECT = Path(__file__).resolve().parents[1]
@@ -23,18 +24,28 @@ def run(engine, source, routes, output, boost):
         game = data / "Godot/app_userdata/inoita4"
         saves = game / "saves"
         saves.mkdir(parents=True)
-        shutil.copyfile(source, saves / "inotia4.story.v1.auto.json")
+        if source is not None:
+            shutil.copyfile(source, saves / "inotia4.story.v1.auto.json")
         log = folder / "run.log"
         print(f"开始 {route}，日志 {log}", flush=True)
         args = [engine, "--path", str(PROJECT), "--headless", "--fixed-fps", "20",
-                "--quit-after", "500000", "--", "--continue", "auto", "--playthroughcheck",
-                f"--{route}check", "--keepcheck"]
-        if boost:
+                "--quit-after", "500000", "--", "--playthroughcheck", f"--{route}check", "--keepcheck"]
+        args.extend(["--autoplay"] if source is None else ["--continue", "auto"])
+        if boost and source is not None:
             args.append("--boostcheck")
-        with log.open("wb") as stream:
-            result = subprocess.run(args, env=dict(os.environ, APPDATA=str(data)),
-                                    stdout=stream, stderr=subprocess.STDOUT)
-        lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+        for attempt in range(2):
+            with log.open("wb") as stream:
+                result = subprocess.run(args, env=dict(os.environ, APPDATA=str(data)),
+                                        stdout=stream, stderr=subprocess.STDOUT)
+            lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+            missing = any("Cannot instantiate C# script" in line and
+                          "res://scripts/Application/Main.cs" in line for line in lines)
+            if attempt or not missing or any(line.startswith("[playthrough]") for line in lines):
+                break
+            # 编译期间入口程序集可能短暂缺失。只重试还没有进入游戏的启动错误。
+            log.rename(folder / "startup-error.log")
+            print(f"{route} 未能加载 C# 入口，等待 5 秒后重试一次", flush=True)
+            time.sleep(5)
         passed = [line for line in lines if line.startswith("[playthrough] 通过，")]
         copies = list((game / "playthrough").glob(f"*/{SAVE}"))
         issues = [line for line in lines if line.startswith(("ERROR:", "WARNING:", "[playthrough] 失败"))]
@@ -49,15 +60,23 @@ def run(engine, source, routes, output, boost):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--engine", required=True, help="Godot mono 控制台程序")
-    parser.add_argument("--save", type=Path, required=True, help="首段起点的存档文件")
+    start = parser.add_mutually_exclusive_group(required=True)
+    start.add_argument("--save", type=Path, help="首段起点的存档文件")
+    start.add_argument("--new-game", action="store_true", help="从新局开始，按剧情顺序运行所有已登记路线")
     parser.add_argument("--output", type=Path, default=PROJECT / "build")
     parser.add_argument("--boost", action="store_true", help="仅走查期间临时增强主角物理攻击")
     names = re.findall(r'"--([a-z]+)check" => Run\w+Route,', CHECKS.read_text(encoding="utf-8"))
-    parser.add_argument("routes", nargs="+", choices=names)
+    parser.add_argument("routes", nargs="*", metavar="ROUTE", help="读档后的路线名，按空格分开。如 " + " ".join(names))
     args = parser.parse_args()
     if os.name != "nt":
         parser.error("此脚本使用 Windows 的 APPDATA 隔离游戏存档")
-    if not args.save.is_file():
+    if args.new_game:
+        if args.routes:
+            parser.error("--new-game 会自动运行全部已登记的路线，无需另填路线名")
+        args.routes = ["rescue", *names]
+    elif not args.routes or any(name not in names for name in args.routes):
+        parser.error("请为存档指定有效的续跑路线，可选 " + " ".join(names))
+    elif not args.save.is_file():
         parser.error("找不到起点存档")
     if len(set(args.routes)) != len(args.routes):
         parser.error("请勿重复指定同一段路线")

@@ -174,6 +174,12 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj
 | `--continue auto --playthroughcheck --deponincheck` | 向追击队交还补给品，找圣女领取处方，通过原路障，各收集七份药材交付，药店内接任务 216 |
 | `--continue auto --playthroughcheck --ooglecheck` | 操作三个机关，取得近卫兵眼睛和女王魔力袋，回药店取治疗药，任务 219 可交付 |
 | `--continue auto --playthroughcheck --crossingcheck` | 治疗鑫迪，选择出发，击退侦察队。事件 261 后鑫迪离队，读档落在永恒之森入口，任务 221 已完成 |
+| `--continue auto --playthroughcheck --forestcheck` | 绕回林间空地，击败蜘蛛女王，找回十二枚种子、十颗结晶，打开第一道结界，任务 239 可交付 |
+| `--continue auto --playthroughcheck --drowcheck` | 找副官和队长，收集四片钥匙，击败副队长，解除防御墙和第二道结界，任务 260 可交付 |
+| `--continue auto --playthroughcheck --feycheck` | 逐一安葬八名精灵，解除第三道结界，前往雪原一，接到任务 265 |
+| `--continue auto --playthroughcheck --crossroadscheck` | 安置圣女，在岔路击退东、北、西三路追兵，接到任务 273 |
+| `--continue auto --playthroughcheck --cliffscheck` | 收集五个爆竹和十份火药，经过悬崖战和亚历山大转阶段，抵达雪之精灵部落，任务 298 进行中 |
+| `--continue auto --playthroughcheck --cliniccheck` | 进村触发事件 265，在诊疗室检查任务 298 已完成、任务 243 进行中 |
 | `--boostcheck` | 仅在上述读档续跑时将主角临时物攻设为 1000，保存前清除，读回后检查。Windows 多段自动接续见[走查记录](../docs/mainline-playthrough.md) |
 | `--map training-dungeon-two --combatsoak 600` | 在训练场连续普攻十分钟，对比实际物理步数、游戏时间和战斗时间。测试时主角无敌，目标补血 |
 | `--map shadow-forest-west --encounterplay event-11 --encounterretry` | 模拟战败，验证恢复检查点后战斗仍能续接，胜利后剧情能继续 |

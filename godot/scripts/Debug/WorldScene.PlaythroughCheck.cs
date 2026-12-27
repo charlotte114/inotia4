@@ -809,6 +809,198 @@ public partial class WorldScene
             VerifyCheckpoint("eternal-forest-entrance-e878e87b", "quest-221", QuestStatus.Completed);
         }
 
+        async Task RunForestRoute()
+        {
+            const string Forest = "eternal-forest-1-9dc5139f";
+            const string Clearing = "eternal-forest-1-1-bd658e2a";
+            const string Sailen = "eternal-forest-1-2-2e9426f3";
+            const string Bounds = "eternal-forest-bounds-1-ee91af66";
+            const string Tree = "spiritual-tree-fc28bf35";
+            if (!_loadedFromSave || _map.Id != "eternal-forest-entrance-e878e87b" ||
+                _journal.StatusOf("quest-221") != QuestStatus.Completed || !_journal.EventDone("event-261"))
+                throw new InvalidOperationException("需要在鑫迪离队后抵达永恒之森入口的存档");
+            await Gate(Forest);
+            await Gate(Clearing);
+            await Step("发现森林幻影", () => _journal.EventDone("event-267"), () => Walk(new Vec2(24, 376)));
+            // 267 的演出落在 1-2，268 的触发区仍在 1-1。沿刚打开的通道绕回。
+            if (_map.Id == Sailen && !_journal.EventDone("event-268"))
+            {
+                await Gate(Forest);
+                await Gate(Clearing);
+            }
+            await Step("遇见塞伊莲", () => _journal.EventDone("event-268"), () => Walk(new Vec2(40, 392)));
+            await Gate(Forest);
+            await Hunt("击败蜘蛛女王", "quest-235", "enemy-queen-spider-2");
+            await Gate(Sailen);
+            await Talk("story-sailen-81e5bc90", "quest-235");
+            await Step("接下寻找精灵之树的任务", () => _journal.EventDone("event-269"));
+            await Gate("eternal-forest-2-a10ecefa");
+            await Gate(Bounds);
+            await Talk(Tree, "quest-236");
+            await Step("接下找回种子的委托", () => _journal.EventDone("event-270"));
+            await Gate("eternal-forest-cave-a23ae3ff");
+            await Gather("夺回种子", "enemy-large-wing-bat-1", "seeds", 12);
+            await Gate(Bounds);
+            await Talk(Tree, "quest-237");
+            await Step("接受打开第一个结界石的任务", () => _journal.EventDone("event-271"));
+            await Gather("收集永恒之结晶", "enemy-vicious-bear-1", "eternal-crystal", 10);
+            await Talk("enchanted-stone-9ecf10f5", "quest-238");
+            await Step("打开第一个结界石", () => _journal.EventDone("event-272"));
+            VerifyCheckpoint(Bounds, "quest-239", QuestStatus.Ready);
+        }
+
+        async Task RunDrowRoute()
+        {
+            const string Forest = "eternal-forest-4-b171b16c";
+            const string Wall = "sealed-dungeon-barrier-eaae1bdd";
+            const string District = "drow-s-soul-district-1-0a15bce1";
+            const string Leader = "drow-leader-412";
+            const string Fortress = "drow-fortress-1-b648f447";
+            const string Bounds = "eternal-forest-bounds-2-ab6dcdea";
+            if (!_loadedFromSave || _map.Id != "eternal-forest-bounds-1-ee91af66" ||
+                _journal.StatusOf("quest-239") != QuestStatus.Ready)
+                throw new InvalidOperationException("需要打开第一个结界石后的存档");
+            await Gate("eternal-forest-3-2956520c");
+            await Gate(Forest);
+            await Talk(Wall, "quest-239");
+            await Step("发现防御墙和暗精灵副官", () => _journal.EventDone("event-273"));
+            await Talk("story-drow-adjutant-579de5c2", "quest-240", QuestStatus.Ready);
+            await Step("打听暗精灵队长的位置", () => _journal.EventDone("event-274"));
+            await Gate(District);
+            await Talk(Leader, "quest-240");
+            await Step("向队长打听钥匙", () => _journal.EventDone("event-275"));
+            await Gate("drow-s-soul-district-2-6eb82a4a");
+            await Gather("收集暗精灵的钥匙碎片", "enemy-drow-s-soul-1", "drow-s-key-piece", 4);
+            await Gate(District);
+            await Talk(Leader, "quest-241");
+            await Step("接下打开暗精灵之门的任务", () => _journal.EventDone("event-561"));
+            await Talk("barricade-a1eb664e", "quest-474");
+            await Step("打开暗精灵之门", () => _journal.EventDone("event-276"));
+            await Gate(Fortress);
+            await Gate("drow-fortress-2-36d4fdda");
+            await Gate("drow-fortress-3-ed91ddeb");
+            await Step("击败暗精灵副队长", () => _journal.EventDone("event-277"), () => Walk(new Vec2(200, 344)));
+            await Step("破坏黑色灵魂之石", () => _journal.EventDone("event-278"));
+            await Gate(Fortress);
+            await Gate(District);
+            await Talk(Leader, "quest-257");
+            await Step("取得暗精灵魔法短剑", () => _journal.EventDone("event-279"));
+            await Gate(Forest);
+            await Talk(Wall, "quest-258");
+            await Step("解除防御墙", () => _journal.EventDone("event-280"));
+            await Gate(Bounds);
+            await Talk("enchanted-stone-3509eb9a", "quest-481");
+            await Step("击退守护结界的眼球怪", () => _journal.EventDone("event-281"));
+            await Step("打开第二个结界石", () => _journal.EventDone("event-282"));
+            // 第二结界内禁存档，走过刚打开的通道再留档。
+            await Gate("eternal-forest-5-b4c4967b");
+            VerifyCheckpoint("eternal-forest-5-b4c4967b", "quest-260", QuestStatus.Ready);
+        }
+
+        async Task RunFeyRoute()
+        {
+            const string Forest = "eternal-forest-6-ea15883d";
+            const string Leader = "fey-leader-434";
+            const string Body = "story-fey-s-body-240d653d";
+            if (!_loadedFromSave || _map.Id != "eternal-forest-5-b4c4967b" ||
+                _journal.StatusOf("quest-260") != QuestStatus.Ready)
+                throw new InvalidOperationException("需要打开第二个结界石后的存档");
+            await Gate(Forest);
+            await Talk(Leader, "quest-260");
+            await Gate("eternal-forest-7-1bc06bd6");
+            // 亡灵受重创才会变成可安葬的精灵。每次交互后检查任务计数。
+            bool BodyVisible() => _npcs.Any(n => n.ActorId == Body && n.Node.Visible);
+            for (var i = 0; i < 8 && _journal.StatusOf("quest-261") == QuestStatus.Active; i++)
+            {
+                var count = _journal.GoalCount("quest-261", "objective");
+                if (!BodyVisible())
+                {
+                    var enemy = _enemies.Where(e => !e.Dead &&
+                            e.EnemyInfo.Id is "enemy-elves-wrath-1" or "enemy-elven-archer-wrath-1")
+                        .MinBy(e => e.Position.DistanceTo(_player.Position));
+                    await Pursue("平息精灵亡灵", enemy?.EnemyInfo.Id ?? "enemy-elves-wrath-1", BodyVisible);
+                }
+                await Interact(Body, () => _journal.GoalCount("quest-261", "objective") > count);
+            }
+            if (_journal.StatusOf("quest-261") != QuestStatus.Ready)
+                throw new InvalidOperationException("未完成八次精灵安葬");
+            await Gate(Forest);
+            await Talk(Leader, "quest-261");
+            await Step("获得第三个结界石的线索", () => _journal.EventDone("event-283"));
+            await Gate("eternal-forest-bounds-3-422e3aba");
+            await Interact("enchanted-stone-418e8345", () => _journal.EventDone("event-284"));
+            await Step("击败守护石魔，打开最后的结界", () => _journal.EventDone("event-285"));
+            await Gate("eternal-forest-8-94f20a7d");
+            await Step("离开永恒之森", () => _journal.EventDone("event-286"), () => Walk(new Vec2(520, 24)));
+            VerifyCheckpoint("snowfield-1-2c795118", "quest-265");
+        }
+
+        async Task RunCrossroadsRoute()
+        {
+            const string First = "snowfield-1-2c795118";
+            const string Junction = "snowfield-crossroad-fde2eab2";
+            if (!_loadedFromSave || _map.Id != First || _journal.StatusOf("quest-265") != QuestStatus.Active)
+                throw new InvalidOperationException("需要离开永恒之森后到达雪原一的存档");
+            await Step("抵达雪原二", () => _journal.EventDone("event-287"), () => Walk(new Vec2(24, 312)));
+            await Step("穿过驻军前哨", () => _journal.EventDone("event-288"), () => Walk(new Vec2(264, 616)));
+            await Step("将圣女安置在雪原洞穴", () => _journal.EventDone("event-289"), () => Walk(new Vec2(520, 168)));
+            await Step("引诱追击队", () => _journal.EventDone("event-290"), () => Walk(new Vec2(168, 664)));
+            await Step("将追击队引向岔路", () => _journal.EventDone("event-291"), () => Walk(new Vec2(264, 616)));
+            await Gate(First);
+            await Step("在雪原岔路分散追兵", () => _journal.EventDone("event-292"), () => Walk(new Vec2(360, 24)));
+            await Gate("snowfield-east-crossroad-45fcbc15");
+            await Step("击退东路追击队", () => _journal.EventDone("event-296"), () => Walk(new Vec2(24, 200)));
+            await Gate(Junction);
+            await Gate("snowfield-north-crossroad-1ebeeab2");
+            await Step("击退北路追击队", () => _journal.EventDone("event-297"), () => Walk(new Vec2(184, 376)));
+            await Gate(Junction);
+            // 西路清场后 298 结算任务 272。三路都清完时，299 会把主角带回岔路。
+            await Step("击退西路追击队", () => _journal.EventDone("event-298"), () =>
+            {
+                if (_map.Id == Junction) WalkToGate("snowfield-west-crossroad-c7b20634");
+                else Walk(new Vec2(376, 184));
+            });
+            await Step("三路追击队全部败退", () => _journal.EventDone("event-299"));
+            VerifyCheckpoint(Junction, "quest-273");
+        }
+
+        async Task RunCliffsRoute()
+        {
+            const string Second = "snowfield-2-669b8e3a";
+            if (!_loadedFromSave || _map.Id != "snowfield-crossroad-fde2eab2" ||
+                _journal.StatusOf("quest-273") != QuestStatus.Active)
+                throw new InvalidOperationException("需要在雪原岔路击退三路追击队后的存档");
+            await Gate("snowfield-1-2c795118");
+            await Step("潜入追击队驻地", () => _journal.EventDone("event-300"), () => Walk(new Vec2(184, 440)));
+            await Collect("爆竹", "firecracker", 5);
+            await Pursue("收集火药", "enemy-chasers-soldier-1",
+                () => _bag.Count("powder") >= 10 || _journal.EventDone("event-301"), "powder");
+            await Step("备齐爆破物品", () => _journal.EventDone("event-301"));
+            await Gate(Second);
+            await Step("在雪原山丘安装火药", () => _journal.EventDone("event-302"), () => Walk(new Vec2(344, 24)));
+            await Gate(Second);
+            await Step("回雪原洞穴接圣女", () => _journal.EventDone("event-303"), () => Walk(new Vec2(520, 168)));
+            await Gate(Second);
+            await Gate("snowfield-3-62da5337");
+            await Gate("snowfield-4-70e9d02f");
+            await Step("击退悬崖的六名追兵", () => _journal.EventDone("event-335"), () => Walk(new Vec2(120, 280)));
+            await Step("迎战亚历山大并抵达雪之精灵部落", () => _journal.EventDone("event-337"));
+            if (_journal.StatusOf("quest-265") != QuestStatus.Completed)
+                throw new InvalidOperationException("击退亚历山大后未完成前往雪之精灵部落的任务");
+            VerifyCheckpoint("snow-fey-village-b6acd59c", "quest-298");
+        }
+
+        async Task RunClinicRoute()
+        {
+            if (!_loadedFromSave || _map.Id != "snow-fey-village-b6acd59c" ||
+                !_journal.EventDone("event-337") || _journal.StatusOf("quest-298") != QuestStatus.Active)
+                throw new InvalidOperationException("需要击退亚历山大并接到任务 298 的存档");
+            await Step("前往诊疗室求助", () => _journal.EventDone("event-265"), () => Walk(new Vec2(312, 200)));
+            VerifyCheckpoint("cure-room-f01a2e90", "quest-243");
+            if (_journal.StatusOf("quest-298") != QuestStatus.Completed)
+                throw new InvalidOperationException("抵达诊疗室后任务 298 未结算");
+        }
+
         async Task RunFortRoute()
         {
             if (!_loadedFromSave || _map.Id != "bone-orc-district-2-33ebe13c" ||
@@ -1050,7 +1242,7 @@ public partial class WorldScene
 
         try
         {
-            // 在同一处登记开关和续跑路线，按命令行顺序选择第一条。
+            // 按剧情顺序登记，供 playthrough_chain.py 从新局依次启动。单进程只选命令行首个匹配项。
             foreach (var arg in args)
             {
                 continuation = arg switch
@@ -1060,6 +1252,7 @@ public partial class WorldScene
                     "--warehousecheck" => RunWarehouseRoute,
                     "--sanctumcheck" => RunSanctumRoute,
                     "--canyoncheck" => RunCanyonRoute,
+                    "--fortcheck" => RunFortRoute,
                     "--chapelcheck" => RunChapelRoute,
                     "--pendrikcheck" => RunPendrikRoute,
                     "--redhoodcheck" => RunRedhoodRoute,
@@ -1080,7 +1273,12 @@ public partial class WorldScene
                     "--deponincheck" => RunDeponinRoute,
                     "--ooglecheck" => RunOogleRoute,
                     "--crossingcheck" => RunCrossingRoute,
-                    "--fortcheck" => RunFortRoute,
+                    "--forestcheck" => RunForestRoute,
+                    "--drowcheck" => RunDrowRoute,
+                    "--feycheck" => RunFeyRoute,
+                    "--crossroadscheck" => RunCrossroadsRoute,
+                    "--cliffscheck" => RunCliffsRoute,
+                    "--cliniccheck" => RunClinicRoute,
                     _ => null
                 };
                 if (continuation is not null) break;
