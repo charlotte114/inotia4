@@ -516,7 +516,7 @@ public partial class WorldScene
         var rateText = _fpsHud.Text;
         var questText = _questHud.Text;
         SetLocationLine("营地 v1 朝东 (1, 2)", "FPS 144");
-        SetHudLine(_questHud, "◆ 第1章");
+        SetHudLine(_questHud, "◆ 刺杀格里普顿伯爵");
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         var gap = _fpsHud.GetGlobalRect().Position.X - _hud.GetGlobalRect().Position.X -
@@ -525,7 +525,7 @@ public partial class WorldScene
         if (gap < 1 || gap > 6) problems.Add($"短地图名和帧率之间的间隔异常：{gap}");
         if (!_questHud.IsVisibleInTree() || _questHud.Size.Y < _questHud.GetLineHeight() ||
             !Mathf.IsEqualApprox(_questHud.GetGlobalRect().Position.Y, _hud.GetGlobalRect().End.Y))
-            problems.Add($"章节文字被裁切或没有紧跟位置行：{_questHud.GetGlobalRect()}");
+            problems.Add($"任务文字被裁切或没有紧跟位置行：{_questHud.GetGlobalRect()}");
         SetHudLine(_questHud, questText);
         SetLocationLine(new string('长', 48) + locationText, "FPS 144");
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
