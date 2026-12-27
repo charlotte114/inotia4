@@ -187,7 +187,7 @@ public partial class WorldScene
         if (encounter is null || encounter.Status != "active") return;
         if (encounter.Map != _map.Id) return;
 
-        if (_playerHealth <= 0)
+        if (_party?.IsWipedOut ?? (_playerHealth <= 0))
         {
             ResolveStoryEncounter(false);
             return;

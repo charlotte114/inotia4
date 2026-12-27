@@ -434,6 +434,26 @@ internal static class PartyTests
             run.Equal(0, party.Snapshot().Living.Count);
         });
 
+        run.Case("伙伴：主角倒下后鑫迪接手，最后一名上阵伙伴倒下才全灭", () =>
+        {
+            var root = FindContentRoot();
+            if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+
+            var (hero, party) = ReadParty(root, "dark-knight");
+            var shin = party.JoinStory("mercenary-shin");
+            hero.Bag.Add("mercenary-emblem-assassin");
+            var badge = hero.Bag.Entries.First(entry => entry.ItemId == "mercenary-emblem-assassin");
+            var reserve = party.Recruit(badge.Id, () => 0).Member;
+
+            hero.SetHealth(0);
+            run.True(!party.IsWipedOut, "死亡动画结束前也不能提前判负");
+            run.True(!party.OnDefeat("player"));
+            run.Equal(shin.Id, party.ControlledId);
+            shin.SetHealth(0);
+            run.True(reserve.Alive && party.IsWipedOut, "候补活着仍算全灭");
+            run.True(party.OnDefeat(shin.Id));
+        });
+
         run.Case("伙伴：复活圣文要全队阵亡，改良卷轴回满", () =>
         {
             var root = FindContentRoot();

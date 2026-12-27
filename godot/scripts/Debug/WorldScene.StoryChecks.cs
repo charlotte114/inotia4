@@ -448,6 +448,28 @@ public partial class WorldScene
         {
             var previousMap = _mapRoot;
             SetPlayerHealth(0);
+            // 有上阵伙伴时先等主角的死亡动画结束，确认队友接手后剧情仍在等这一仗。
+            if (_party is { } party && !party.IsWipedOut)
+            {
+                // 单场自检从 1 级开始，保护队友直到交接完成，免得被后期敌人一击打倒。
+                var protectedAllies = party.LivingIds.Where(member => !IsInvincible(member)).ToArray();
+                foreach (var member in protectedAllies) SetInvincible(member, true);
+                for (var frame = 0; frame < 120 && ControlledId == PlayerCombatId; frame++)
+                    await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+                foreach (var member in protectedAllies) SetInvincible(member, false);
+                var continued = previousMap == _mapRoot && ControlledId != PlayerCombatId && party.Alive(ControlledId) &&
+                    CanControl() && _waitingEncounter == id && _story.PendingEncounterId == id &&
+                    _session.StoryWorld.Encounter(id)?.Status == "active";
+                GD.Print($"[encounterretry] 主角倒下后由 {ControlledId} 接手，继续战斗={continued}");
+                ok &= continued;
+                foreach (var member in party.LivingIds)
+                    party.Get(member)?.SetHealth(0);
+            }
+            else if (scriptId == "event-260")
+            {
+                GD.Print("[encounterretry] 鑫迪未能上阵接手");
+                ok = false;
+            }
             for (var frame = 0; frame < 600 && (previousMap == _mapRoot || !CanControl()); frame++)
                 await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
             var alive = _enemies.Count(node => !node.Dead &&

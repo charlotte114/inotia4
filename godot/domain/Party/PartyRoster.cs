@@ -540,6 +540,9 @@ public sealed class PartyRoster
 
     public List<string> LivingIds => ActiveIds.Where(Alive).ToList();
 
+    // 主角倒下后仍可由上阵伙伴接手。候补成员不参与全灭判定。
+    public bool IsWipedOut => !Alive("player") && !_slots.Any(id => id is not null && Alive(id));
+
     public int ActiveSize => ActiveIds.Count;
 
     public const int UnlockCost = 20_000;
@@ -974,7 +977,7 @@ public sealed class PartyRoster
             _changed();
         }
 
-        return LivingIds.Count == 0;
+        return IsWipedOut;
     }
 
     public void Recover()
