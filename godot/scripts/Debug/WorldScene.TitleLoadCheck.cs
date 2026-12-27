@@ -76,6 +76,28 @@ public partial class WorldScene
             loaded.TitleRequest?.Invoke();
             await main.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
             Check(!IsInstanceValid(loaded) && main.GetChildren().OfType<TitleScene>().Any(), "重试后无法回到标题页");
+            // 真实点击走视口输入分派。直接发 Pressed 信号无法检查回调结束时目标是否还在树里。
+            var home = main.GetChildren().OfType<TitleScene>().Single();
+            var viewport = home.GetViewport();
+            async System.Threading.Tasks.Task Click(Button button)
+            {
+                var center = button.GetGlobalRect().GetCenter();
+                foreach (var pressed in new[] { true, false })
+                {
+                    using var input = new InputEventMouseButton
+                    {
+                        Position = center, GlobalPosition = center,
+                        ButtonIndex = MouseButton.Left, Pressed = pressed,
+                    };
+                    viewport.PushInput(input, true);
+                }
+                Check(button.IsInsideTree(), "标题按钮在输入处理结束前被移出场景");
+                await main.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            }
+            await Click(home.FindChildren("*", "Button", owned: false).OfType<Button>().Single());
+            Check(home.FindChild("Slots", true, false) is ScrollContainer, "开始游戏没有打开存档槽");
+            await Click(home.FindChildren("*", "Button", owned: false).OfType<Button>().First());
+            Check(home.FindChild("Slots", true, false) is null, "选槽页未返回标题");
             GD.Print("[titleloadcheck] 通过，坏档未覆盖自动槽，标题页提示原因，可重试并返回标题页");
             main.QuitGame();
         }

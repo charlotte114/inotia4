@@ -133,7 +133,7 @@ public partial class ClassSelectScene : Control
             var character = _catalog.Classes[index];
             var (x, y) = IconPositions[index];
             var button = ImageButton("", x, y, IconWidth, IconHeight, character.Icon, null,
-                () => Choose(character), _surface);
+                () => Callable.From(() => Choose(character)).CallDeferred(), _surface);
             if (character.Id != entry.Id) continue;
 
             var highlight = new TextureRect

@@ -130,18 +130,13 @@ public partial class TitleScene : Control
         _lease?.Dispose();
     }
 
+    // Godot 在按钮回调后还要处理同一次触摸。等输入分派结束再替换按钮所在的页面。
+    private void RefreshAfterInput() => CallDeferred(nameof(Render));
+
     private void Render()
     {
-        foreach (var child in _pageContent.GetChildren())
-        {
-            _pageContent.RemoveChild(child);
-            child.QueueFree();
-        }
-        foreach (var child in _modal.GetChildren())
-        {
-            _modal.RemoveChild(child);
-            child.QueueFree();
-        }
+        PanelGfx.Clear(_pageContent);
+        PanelGfx.Clear(_modal);
 
         if (_page == "home") RenderHome();
         else if (_page == "slots") RenderSlots();
@@ -153,7 +148,7 @@ public partial class TitleScene : Control
             PanelGfx.NativeMessage(Tex, key => _panels.Asset(key),
                 "删除后无法恢复，确定删除这个存档？",
                 accept: () => DeleteSlot(deleteSlot),
-                cancel: () => { _deleteConfirm = null; Render(); },
+                cancel: () => { _deleteConfirm = null; RefreshAfterInput(); },
                 parent: _modal);
         }
     }
@@ -164,7 +159,7 @@ public partial class TitleScene : Control
         Image(Art("subtitle-left"), 305f, 385f, null, 122f);
         Image(Art("subtitle-right"), 601f, 385f, null, 122f);
 
-        Button("开始游戏", 416f, 457f, 369f, 124f, 36, OpenSlots);
+        Button("开始游戏", 416f, 457f, 369f, 124f, 36, () => CallDeferred(nameof(OpenSlots)));
     }
 
     private void RenderSlots()
@@ -253,7 +248,7 @@ public partial class TitleScene : Control
             rows.Add((label, enabled ? "开" : "关", () =>
             {
                 _audio?.SetEnabled(channel, !enabled);
-                Render();
+                RefreshAfterInput();
             }));
         }
 
@@ -261,7 +256,7 @@ public partial class TitleScene : Control
         rows.Add(("暴击光效", decorations ? "开" : "关", () =>
         {
             _display.SetCriticalDecorations(!decorations);
-            Render();
+            RefreshAfterInput();
         }));
 
         var mode = DisplayServer.WindowGetMode();
@@ -270,14 +265,14 @@ public partial class TitleScene : Control
         {
             DisplayServer.WindowSetMode(fullscreen ? DisplayServer.WindowMode.Windowed
                 : DisplayServer.WindowMode.Fullscreen);
-            Render();
+            RefreshAfterInput();
         }));
 
         var style = _controls.MoveStyle;
         rows.Add(("移动方式", ControlSettings.Describe(style), () =>
         {
             _controls.SetMoveStyle(ControlSettings.Next(style));
-            Render();
+            RefreshAfterInput();
         }));
 
         var highRefresh = _display.HighRefresh;
@@ -285,20 +280,20 @@ public partial class TitleScene : Control
         {
             _display.SetHighRefresh(!highRefresh);
             Inotia4.Application.Main.ApplyHighRefresh(_display.HighRefresh);
-            Render();
+            RefreshAfterInput();
         }));
 
         var haptics = _display.Haptics;
         rows.Add(("震动", haptics ? "开" : "关", () =>
         {
             _display.SetHaptics(!haptics);
-            Render();
+            RefreshAfterInput();
         }));
 
         rows.Add(("天气", _display.Weather ? "开" : "关", () =>
         {
             _display.SetWeather(!_display.Weather);
-            Render();
+            RefreshAfterInput();
         }));
         content.CustomMinimumSize = new Vector2(500, rows.Count * 100);
         for (var index = 0; index < rows.Count; index += 1)
@@ -330,14 +325,14 @@ public partial class TitleScene : Control
         OpenSlots();
         Shield();
         PanelGfx.NativeMessage(Tex, key => _panels.Asset(key), message,
-            accept: () => PanelGfx.Clear(_modal), cancel: null, parent: _modal);
+            accept: RefreshAfterInput, cancel: null, parent: _modal);
     }
 
     private void ShowHome()
     {
         _deleteConfirm = null;
         _page = "home";
-        Render();
+        RefreshAfterInput();
     }
 
     private void Resume(SaveSlotRef reference) => StartRequested?.Invoke(reference, null);
@@ -346,7 +341,7 @@ public partial class TitleScene : Control
     {
         if (reference.IsAuto || _saves.Peek(reference) is SlotSummaryReading.Empty) return;
         _deleteConfirm = reference;
-        Render();
+        RefreshAfterInput();
     }
 
     private void DeleteSlot(SaveSlotRef reference)
@@ -361,7 +356,7 @@ public partial class TitleScene : Control
         }
 
         _deleteConfirm = null;
-        Render();
+        RefreshAfterInput();
     }
 
     private static readonly Color Gold = new("#f3deb0");
