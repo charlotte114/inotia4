@@ -33,7 +33,17 @@ public partial class WorldScene
             _session.SpendMoney(_session.Money);
             _session.GainMoney(19999);
             ToggleParty();
-            _partyPanel.DebugTab("skills");
+            void SelectPartyTab(string tab)
+            {
+                var button = _partyPanel.FindChild($"PartyTab-{tab}", true, false) as Button;
+                if (button is null || button.Disabled || TopmostControlAt(_partyPanel, button.GetGlobalRect().GetCenter()) != button)
+                    throw new Exception($"队伍 {tab} 标签无法直接点按");
+                if (!button.GetChildren().OfType<TextureRect>().Any(image => image.Texture is not null))
+                    throw new Exception($"队伍 {tab} 标签缺少背景");
+                button.EmitSignal(BaseButton.SignalName.Pressed);
+            }
+            SelectPartyTab("equipment");
+            SelectPartyTab("skills");
             for (var index = 0; index < _loader.MenuPanels.SkillPositions.Length; index++)
             {
                 var button = _partyPanel.FindChild($"PartySkill{index}", true, false) as Button;
@@ -42,7 +52,7 @@ public partial class WorldScene
             }
             Click(_partyPanel, $"PartySkill{_loader.MenuPanels.SkillPositions.Length - 1}");
             if (!_partyPanel.Escape()) throw new Exception("队伍末排技能说明未打开");
-            _partyPanel.DebugTab("info");
+            SelectPartyTab("info");
             Click(_partyPanel, "RosterSlot6");
             Answer(_partyPanel, "Modal", 1);
             var ok = !_party.IsSlotOpen(6) && _session.Money == 19999;

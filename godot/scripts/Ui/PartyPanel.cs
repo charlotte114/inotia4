@@ -316,7 +316,8 @@ public partial class PartyPanel : Control
                 Render();
             }, _content, disabled: member is null);
             var caption = tab switch { "info" => "能力", "equipment" => "装备", _ => "技能" };
-            PanelGfx.SideTab(context.Texture, context.Asset, button, caption, _tab == tab);
+            button.Name = $"PartyTab-{tab}";
+            PanelGfx.PartySideTab(context.Texture, context.Asset, button, caption, _tab == tab);
             if (member is null) button.Modulate = new Color(1f, 1f, 1f, .4f);
         }
 

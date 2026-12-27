@@ -101,6 +101,8 @@
     "party-join": "assets/ui/menus/party-join.png",
     "party-reserve": "assets/ui/menus/party-reserve.png",
     "party-button-pressed": "assets/ui/menus/party-button-pressed.png",
+    "party-side": "assets/ui/menus/party-side.svg",
+    "party-side-active": "assets/ui/menus/party-side-active.svg",
     "party-tab-info": "assets/ui/menus/party-tab-info.png",
     "party-tab-equipment": "assets/ui/menus/party-tab-equipment.png",
     "party-tab-skills": "assets/ui/menus/party-tab-skills.png",

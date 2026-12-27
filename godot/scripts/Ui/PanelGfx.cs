@@ -205,12 +205,17 @@ internal static class PanelGfx
         parent.AddChild(body);
     }
 
-    public static void SideTab(Func<string, Texture2D?> texture, Func<string, string?> asset,
+    public static void PartySideTab(Func<string, Texture2D?> texture, Func<string, string?> asset,
         Button button, string caption, bool selected)
     {
-        Image(texture, asset("page-button-frame"), -5, -5, button.Size.X + 7, button.Size.Y + 10, button);
-        if (selected)
-            Image(texture, asset("page-button-selected"), -5, -5, button.Size.X + 7, button.Size.Y + 10, button);
+        // 背景上下各留四像素，整个标签仍可点按。
+        var path = asset(selected ? "party-side-active" : "party-side");
+        if (Image(texture, path, -2, 4, button.Size.X + 4, button.Size.Y - 8, button) is { } plate)
+        {
+            plate.TextureFilter = CanvasItem.TextureFilterEnum.Linear;
+            button.ButtonDown += () => plate.SelfModulate = new Color(.78f, .78f, .78f);
+            button.ButtonUp += () => plate.SelfModulate = Colors.White;
+        }
         var text = new Label
         {
             Size = button.Size,
@@ -221,7 +226,10 @@ internal static class PanelGfx
         };
         text.AddThemeFontSizeOverride("font_size", 18);
         text.AddThemeConstantOverride("line_spacing", -1);
-        text.AddThemeColorOverride("font_color", new Color(selected ? "#ffde99" : "#c1aa83"));
+        text.AddThemeColorOverride("font_color", new Color(selected ? "#fff6df" : "#d4c9b8"));
+        text.AddThemeColorOverride("font_shadow_color", new Color(0, 0, 0, .8f));
+        text.AddThemeConstantOverride("shadow_offset_y", 1);
+        text.AddThemeConstantOverride("shadow_offset_x", 0);
         button.AddChild(text);
     }
 

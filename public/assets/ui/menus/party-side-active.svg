@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="218" viewBox="0 0 54 109">
+  <defs>
+    <linearGradient id="face" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop stop-color="#353330" stop-opacity=".96"/>
+      <stop offset=".42" stop-color="#766e60" stop-opacity=".91"/>
+      <stop offset="1" stop-color="#49443d" stop-opacity=".94"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop stop-color="#fff0d0"/>
+      <stop offset=".3" stop-color="#b6a589"/>
+      <stop offset=".55" stop-color="#f2dfc1"/>
+      <stop offset="1" stop-color="#a99071"/>
+    </linearGradient>
+  </defs>
+  <path d="M1 2H40L52 14V95L40 107H1Z" fill="#080706" fill-opacity=".55" stroke="#120f0c" stroke-width="2"/>
+  <path d="M1 1H39L51 13V94L39 106H1Z" fill="url(#face)" stroke="url(#rim)" stroke-width="1.7"/>
+  <path d="M5 5H37L47 15V92L37 102H5" fill="none" stroke="#f5e4cc" stroke-opacity=".38"/>
+  <path d="M11 17L21 16L27 11L33 16L43 17L33 18L27 23L21 18ZM11 90L21 89L27 84L33 89L43 90L33 91L27 96L21 91Z" fill="url(#rim)"/>
+  <path d="M23 17L27 13L31 17L27 21ZM23 90L27 86L31 90L27 94Z" fill="#92d2d0" stroke="#453b30"/>
+  <path d="M24 17L27 14V17ZM24 90L27 87V90Z" fill="#fffef0"/>
+</svg>
