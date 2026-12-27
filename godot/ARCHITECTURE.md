@@ -197,7 +197,9 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj
 | `--continue auto --playthroughcheck --renewalcheck` | 通过多巴洛克的两阶段战斗，走到宁静平原，接任务 315 |
 | `--continue auto --playthroughcheck --trialscheck` | 击退黑暗骑士、卓拉德、费罗赛普妮和自身镜像，进入梦幻之森，任务 315、316 已完成 |
 | `--continue auto --playthroughcheck --endingcheck` | 经瑟林草原抵达瑟林湖，片尾后回帝国首都，确认任务 472 进行中，尚未进入记忆之门 |
-| `--boostcheck` | 仅在上述读档续跑时将主角临时物攻设为 1000，保存前清除，读回后检查。Windows 多段自动接续见[走查记录](../docs/mainline-playthrough.md) |
+| `--continue auto --playthroughcheck --memoryspiritcheck` | 从主线通关档靠近记忆之门，打完灵界并接取丛林任务。Windows 下用 `playthrough_chain.py --save <通关档> --engine <引擎> --memory --boost` 接续全部 13 段，见[走查记录](../docs/mainline-playthrough.md#记忆地下城) |
+| `--continue auto --playthroughcheck --memoryfinalcheck` | 从第四层三个祭坛结算后的存档出发，通过铁门，打完最终三场首领战并交任务，验证回首都后的存档 |
+| `--boostcheck` | 仅在读档续跑时将主角临时物攻设为主线 1000、记忆地下城 30000。保存前清除，读回后检查 |
 | `--map training-dungeon-two --combatsoak 600` | 在训练场连续普攻十分钟，对比实际物理步数、游戏时间和战斗时间。测试时主角无敌，目标补血 |
 | `--map shadow-forest-west --encounterplay event-11 --encounterretry` | 模拟战败，验证恢复检查点后战斗仍能续接，胜利后剧情能继续 |
 | `--interactcheck` | 站到营地杂货商人旁边走一遍交互链路：选人 → 计划 → 闲话（无头也能跑） |

@@ -62,7 +62,8 @@ if __name__ == "__main__":
     parser.add_argument("--engine", required=True, help="Godot mono 控制台程序")
     start = parser.add_mutually_exclusive_group(required=True)
     start.add_argument("--save", type=Path, help="首段起点的存档文件")
-    start.add_argument("--new-game", action="store_true", help="从新局开始，按剧情顺序运行所有已登记路线")
+    start.add_argument("--new-game", action="store_true", help="从新局开始，按剧情顺序走完主线")
+    parser.add_argument("--memory", action="store_true", help="从通关档进入记忆地下城，或在新局主线结束后接着走完全程")
     parser.add_argument("--output", type=Path, default=PROJECT / "build")
     parser.add_argument("--boost", action="store_true", help="仅走查期间临时增强主角物理攻击")
     names = re.findall(r'"--([a-z]+)check" => Run\w+Route,', CHECKS.read_text(encoding="utf-8"))
@@ -70,14 +71,16 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if os.name != "nt":
         parser.error("此脚本使用 Windows 的 APPDATA 隔离游戏存档")
-    if args.new_game:
-        if args.routes:
-            parser.error("--new-game 会自动运行全部已登记的路线，无需另填路线名")
-        args.routes = ["rescue", *names]
-    elif not args.routes or any(name not in names for name in args.routes):
-        parser.error("请为存档指定有效的续跑路线，可选 " + " ".join(names))
-    elif not args.save.is_file():
+    if args.save is not None and not args.save.is_file():
         parser.error("找不到起点存档")
+    if (args.new_game or args.memory) and args.routes:
+        parser.error("--new-game 和 --memory 自动安排路线，无需另填路线名")
+    if args.new_game:
+        args.routes = ["rescue", *(name for name in names if not name.startswith("memory"))]
+    if args.memory:
+        args.routes.extend(name for name in names if name.startswith("memory"))
+    if not args.new_game and (not args.routes or any(name not in names for name in args.routes)):
+        parser.error("请为存档指定有效的续跑路线，可选 " + " ".join(names))
     if len(set(args.routes)) != len(args.routes):
         parser.error("请勿重复指定同一段路线")
     run(args.engine, args.save, args.routes, args.output, args.boost)

@@ -27,7 +27,8 @@ public partial class WorldScene
         var args = OS.GetCmdlineUserArgs();
         Func<Task>? continuation = null;
         var rescue = args.Contains("--rescuecheck");
-        const int TestAttack = 1000;
+        var testAttack = 1000;
+        string? memoryAnswer = null;
         var boostAttack = false;
         var stage = "开局";
         var ticks = 0;
@@ -40,7 +41,7 @@ public partial class WorldScene
                 UseRecoveryItem(potion, ControlledId);
             if (CombatRuntime.ActionState(ControlledId) != CombatState.Idle) return;
             if (boostAttack && Conditions.CachedAttribute(PlayerCombatId, "physicalAttack") is null)
-                Conditions.SetTemporaryAttribute(PlayerCombatId, "physicalAttack", TestAttack);
+                Conditions.SetTemporaryAttribute(PlayerCombatId, "physicalAttack", testAttack);
             EnsurePlayerCombat();
             if (skill is null || PlayerCastSkill(skill) is not null)
                 CombatRuntime.Request(ControlledId, targetId: enemy.CombatId);
@@ -61,7 +62,7 @@ public partial class WorldScene
                 if (rescue) SetInvincible(PlayerCombatId, true);
                 if (!_choice.AutoPick && _choice.Visible)
                 {
-                    var answer = _storyEventId switch
+                    var answer = memoryAnswer ?? _storyEventId switch
                     {
                         "event-426" => "黑色",
                         "event-427" => "白色",
@@ -74,7 +75,7 @@ public partial class WorldScene
                         _ => null,
                     };
                     if (answer is not null && ChooseNpcAnswer(answer))
-                        GD.Print($"[playthrough] 机关选择 {answer}");
+                        GD.Print($"[playthrough] 对话选择 {answer}");
                     else if (ChooseNpcAnswer("现在没事了。")) _choice.AutoPick = true;
                 }
                 if (_defeated) throw new InvalidOperationException("全队倒地");
@@ -151,6 +152,9 @@ public partial class WorldScene
                     // 逐个试过同类目标再重试，避免来回追两只隔墙的怪。
                     if (target is { Dead: false }) stalled.Enqueue(target.CombatId);
                     var available = _enemies.Where(e => !e.Dead && e.EnemyInfo.Id == species);
+                    // 灵界一分成三块，隔着传送点无法直接追击。
+                    if (_map.Id == "eternal-world-1-e47b51f2")
+                        available = available.Where(e => e.Home.X > 350 && e.Home.Y < 400);
                     target = available.Where(e => !stalled.Contains(e.CombatId))
                         .MinBy(e => e.Position.DistanceTo(ControlledNode().Position));
                     while (target is null && stalled.TryDequeue(out var retry))
@@ -206,14 +210,14 @@ public partial class WorldScene
         {
             // 所有分段都在这里恢复战斗属性，再写入隔离存档。
             SetInvincible(PlayerCombatId, false);
-            if (boostAttack && Conditions.CachedAttribute(PlayerCombatId, "physicalAttack") == TestAttack)
+            if (boostAttack && Conditions.CachedAttribute(PlayerCombatId, "physicalAttack") == testAttack)
                 Conditions.ClearTemporaryAttribute(PlayerCombatId, "physicalAttack");
             var checkpoint = CaptureSaveGame() ?? throw new InvalidOperationException("走查进度无法保存");
             _saveSlots.Write(1, checkpoint);
             if (LoadFromSlot(1) is string error) throw new InvalidOperationException(error);
             if (_map.Id != map || _journal.StatusOf(quest) != expected ||
                 IsInvincible(PlayerCombatId) ||
-                (boostAttack && Conditions.CachedAttribute(PlayerCombatId, "physicalAttack") == TestAttack))
+                (boostAttack && Conditions.CachedAttribute(PlayerCombatId, "physicalAttack") == testAttack))
                 throw new InvalidOperationException("重读走查进度后地图、任务或临时战斗属性有误");
             if (OS.GetCmdlineUserArgs().Contains("--keepcheck"))
             {
@@ -1570,6 +1574,162 @@ public partial class WorldScene
                 throw new InvalidOperationException("重读通关存档后，试炼、片尾或记忆之门的状态有误");
         }
 
+        async Task MemoryArea(int quest, int boss, string first, string second, string last,
+            string altar, string guide, string? nextAnswer, int nextQuest)
+        {
+            var hub = _map.Id;
+            var kills = $"quest-{quest + 2}";
+            var pieces = $"quest-{quest + 1}";
+            var goals = _loader.Campaign.FindQuest(kills)?.Goals
+                ?? throw new InvalidOperationException("缺少记忆区域击杀目标");
+            var drop = _loader.Campaign.FindQuest(pieces)?.Goals.Single()
+                ?? throw new InvalidOperationException("缺少记忆碎片目标");
+            if (!_loadedFromSave || _journal.StatusOf(kills) != QuestStatus.Active ||
+                _journal.StatusOf(pieces) != QuestStatus.Active)
+                throw new InvalidOperationException($"需要已接取 {kills} 和 {pieces} 的存档");
+            foreach (var map in new[] { first, second })
+            {
+                await Gate(map);
+                if (map == "eternal-world-1-e47b51f2")
+                    await Step("穿过灵界东侧传送点", () => _position.X > 650 && _position.Y < 400,
+                        () => Walk(new Vec2(424, 248)));
+                foreach (var goal in goals.Where(g => _map.EnemySpawns.Any(p => p.EnemyId == g.Target)))
+                    await Pursue($"清理 {goal.Target}", goal.Target,
+                        () => _journal.GoalCount(kills, goal.Id) >= goal.Quantity, drop.Target);
+            }
+            var source = goals.Last(g => _map.EnemySpawns.Any(p => p.EnemyId == g.Target));
+            await Gather("收齐记忆碎片", source.Target, drop.Target, drop.Quantity);
+            await Gate(last);
+            if (_journal.StatusOf(kills) != QuestStatus.Ready || _journal.StatusOf(pieces) != QuestStatus.Ready)
+                throw new InvalidOperationException($"祭坛前置任务未就绪 {kills} {_journal.StatusOf(kills)} {pieces} {_journal.StatusOf(pieces)} {_bag.Count(drop.Target)}");
+            await Talk(altar, $"quest-{boss}");
+            await Gate(second);
+            await Gate(first);
+            if (first == "eternal-world-1-e47b51f2")
+                await Step("返回灵界中央传送点", () => _position.X < 480 && _position.Y > 235,
+                    () => Walk(new Vec2(760, 312)));
+            await Gate(hub);
+            memoryAnswer = nextAnswer;
+            _choice.AutoPick = nextAnswer is null;
+            await Talk(guide, $"quest-{nextQuest}", QuestStatus.Active);
+            VerifyCheckpoint(hub, $"quest-{nextQuest}");
+            foreach (var id in new[] { quest, quest + 1, quest + 2, boss })
+                if (_journal.StatusOf($"quest-{id}") != QuestStatus.Completed)
+                    throw new InvalidOperationException($"记忆区域任务 {id} 未结算");
+        }
+
+        async Task RunMemorySpiritRoute()
+        {
+            if (_map.Id != "berkel-capital" || !_journal.EventDone("event-445"))
+                throw new InvalidOperationException("需要主线通关后在首都的存档");
+            await Interact("door-of-memories-1d4383e7", () => _journal.EventDone("event-560"));
+            await Step("接取灵界任务", () => _journal.EventDone("event-446"));
+            await MemoryArea(372, 386, "eternal-world-1-e47b51f2", "eternal-world-2-918657cd",
+                "eternal-world-3-9676ac48", "sealed-altar-40c37439", "story-elinia-8ac11fea", "黑暗降临的丛林", 377);
+        }
+
+        Task RunMemoryWoodsRoute() =>
+            MemoryArea(375, 387, "dark-woods-1-bc45ec02", "dark-woods-2-02c7c690",
+                "dark-woods-3-2bda69eb", "sealed-altar-d775d77f", "story-elinia-8ac11fea", "哥布林巢穴", 380);
+
+        Task RunMemoryGoblinRoute() =>
+            MemoryArea(378, 388, "goblin-s-lair-1-8c747b73", "goblin-s-lair-2-50b32f60",
+                "goblin-s-lair-3-c47d6e5f", "sealed-altar-b6f9cbc1", "story-elinia-8ac11fea", null, 385);
+
+        async Task RunMemoryMinesRoute()
+        {
+            await Interact("story-2nd-altar-layer-entry-d646234d", () => _journal.EventDone("event-456"));
+            await Step("接取被遗弃的矿山任务", () => _journal.StatusOf("quest-392") == QuestStatus.Active);
+            await MemoryArea(390, 411, "abandoned-mines-1-b31ae85e", "abandoned-mines-2-2fa7e35c",
+                "abandoned-mines-3-219fbb39", "sealed-altar-4bc5d7a9", "elinia-603", "燃烧的沙漠", 395);
+        }
+
+        Task RunMemoryDesertRoute() =>
+            MemoryArea(393, 412, "blazing-desert-1-f2552cd7", "blazing-desert-2-0c8b8e59",
+                "blazing-desert-3-c9bdc250", "sealed-altar-c5d0d023", "elinia-603", "寂静的高原", 398);
+
+        Task RunMemoryPlateauRoute() =>
+            MemoryArea(396, 413, "lonely-plateaus-1-4717fad8", "lonely-plateaus-2-07b3e47c",
+                "lonely-plateaus-3-949e4555", "sealed-altar-ad21dbce", "elinia-603", null, 409);
+
+        async Task RunMemoryCastleRoute()
+        {
+            await Interact("story-3rd-altar-layer-entry-9465eabe", () => _journal.EventDone("event-472"));
+            await Step("接取古旧的城堡任务", () => _journal.StatusOf("quest-418") == QuestStatus.Active);
+            await MemoryArea(416, 430, "wrecked-castle-1-c941aa51", "wrecked-castle-2-7ccec265",
+                "wrecked-castle-3-8c106224", "sealed-altar-1ebf618b", "elinia-604", "死亡之地", 421);
+        }
+
+        Task RunMemoryDeathRoute() =>
+            MemoryArea(419, 431, "land-of-death-1-acf5623d", "land-of-death-2-d10d46f2",
+                "land-of-death-3-69219137", "sealed-altar-d3ef350e", "elinia-604", "幻影之森", 424);
+
+        Task RunMemoryForestRoute() =>
+            MemoryArea(422, 432, "spiritual-forest-1-03adf4d5", "spiritual-forest-2-0dc60bc8",
+                "spiritual-forest-3-972c267b", "sealed-altar-e809d4cf", "elinia-604", null, 429);
+
+        async Task RunMemorySnowRoute()
+        {
+            await Interact("story-4th-altar-layer-entry-34d08712", () => _journal.EventDone("event-497"));
+            await Step("接取无际的雪原任务", () => _journal.StatusOf("quest-435") == QuestStatus.Active);
+            await MemoryArea(433, 448, "endless-snowfield-1-8ea71cda", "endless-snowfield-2-3f6ae6b6",
+                "endless-snowfield-3-7aae3af7", "sealed-altar-1a9d7014", "elinia-605", "试炼之洞穴", 438);
+        }
+
+        Task RunMemoryTrialsRoute() =>
+            MemoryArea(436, 449, "cave-of-trials-1-769fa4fb", "cave-of-trials-2-c1a862a7",
+                "cave-of-trials-3-e9363ac6", "sealed-altar-4bc6df84", "elinia-605", "被遗忘的遗迹", 441);
+
+        Task RunMemoryRuinsRoute() =>
+            MemoryArea(439, 450, "forgotten-ruins-1-1f0b614a", "forgotten-ruins-2-a502bdcc",
+                "forgotten-ruins-3-39193752", "sealed-altar-c8cb6be7", "elinia-605", null, 447);
+
+        async Task RunMemoryFinalRoute()
+        {
+            const string Hall = "kiyan-s-final-memory-layer-1-3f5f502a";
+            const string Door = "kiyan-s-final-memory-layer-2-ecc3d1ca";
+            const string Darius = "kiyan-s-final-memory-layer-3-2d9382f1";
+            const string Portia = "kiyan-s-final-memory-layer-4-a5a86c30";
+            const string Shadow = "kiyan-s-final-memory-layer-5-b43f5857";
+            if (!_loadedFromSave || _map.Id != "kiyan-s-memory-layer-4-d2d5bba8" ||
+                _journal.StatusOf("quest-447") != QuestStatus.Active)
+                throw new InvalidOperationException("需要第四层三个祭坛全部结算后的存档");
+            await Interact("story-last-altar-layer-entry-2d922c16", () => _journal.EventDone("event-516"));
+            await Step("接取最后的记忆", () => _journal.StatusOf("quest-482") == QuestStatus.Active);
+            await Gate(Door);
+            var goals = _loader.Campaign.FindQuest("quest-482")?.Goals
+                ?? throw new InvalidOperationException("缺少最后的记忆铁门目标");
+            foreach (var goal in goals)
+                await Pursue($"清理 {goal.Target}", goal.Target,
+                    () => _journal.GoalCount("quest-482", goal.Id) >= goal.Quantity);
+            await Interact("steel-door-430a2b1b", () => _journal.EventDone("event-563"));
+
+            // 三间首领房都禁止存档，打完沿原路回大厅交任务。
+            await Gate(Darius);
+            await Step("击败卓拉德", () => _journal.EventDone("event-540"));
+            await Gate(Portia);
+            await Step("击败费罗赛普妮", () => _journal.EventDone("event-542"));
+            await Gate(Shadow);
+            await Step("击败黑暗的影子", () => _journal.EventDone("event-546"));
+            if (_journal.StatusOf("quest-453") != QuestStatus.Ready)
+                throw new InvalidOperationException("最后的记忆尚未满足三场首领战目标");
+            await Gate(Portia);
+            await Gate(Darius);
+            await Gate(Door);
+            await Gate(Hall);
+            await Interact("elinia-606", () => _journal.Book.CompletedCycles("quest-453") > 0);
+            await Step("结束最后的记忆并返回首都", () => _journal.EventDone("event-548"));
+            VerifyCheckpoint("berkel-capital", "quest-459");
+            // 首次结局会重置任务 453，读档后要核对已交付次数。
+            if (!_journal.EventDone("event-548") || _journal.Book.CompletedCycles("quest-453") != 1 ||
+                _journal.StatusOf("quest-452") != QuestStatus.Active ||
+                _journal.StatusOf("quest-453") != QuestStatus.Available)
+                throw new InvalidOperationException("最后的记忆交付或再次进入条件有误");
+            foreach (var id in new[] { 454, 455, 456, 457, 458, 482 })
+                if (_journal.StatusOf($"quest-{id}") != QuestStatus.Completed)
+                    throw new InvalidOperationException($"最后的记忆任务 {id} 未结算");
+        }
+
         async Task RunFortRoute()
         {
             if (!_loadedFromSave || _map.Id != "bone-orc-district-2-33ebe13c" ||
@@ -1865,13 +2025,28 @@ public partial class WorldScene
                     "--renewalcheck" => RunRenewalRoute,
                     "--trialscheck" => RunTrialsRoute,
                     "--endingcheck" => RunEndingRoute,
+                    "--memoryspiritcheck" => RunMemorySpiritRoute,
+                    "--memorywoodscheck" => RunMemoryWoodsRoute,
+                    "--memorygoblincheck" => RunMemoryGoblinRoute,
+                    "--memoryminescheck" => RunMemoryMinesRoute,
+                    "--memorydesertcheck" => RunMemoryDesertRoute,
+                    "--memoryplateaucheck" => RunMemoryPlateauRoute,
+                    "--memorycastlecheck" => RunMemoryCastleRoute,
+                    "--memorydeathcheck" => RunMemoryDeathRoute,
+                    "--memoryforestcheck" => RunMemoryForestRoute,
+                    "--memorysnowcheck" => RunMemorySnowRoute,
+                    "--memorytrialscheck" => RunMemoryTrialsRoute,
+                    "--memoryruinscheck" => RunMemoryRuinsRoute,
+                    "--memoryfinalcheck" => RunMemoryFinalRoute,
                     _ => null
                 };
-                if (continuation is not null) break;
+                if (continuation is null) continue;
+                if (arg.StartsWith("--memory", StringComparison.Ordinal)) testAttack = 30000;
+                break;
             }
             rescue |= continuation is not null;
             boostAttack = continuation is not null && args.Contains("--boostcheck");
-            if (boostAttack) GD.Print($"[playthrough] 走查开启主角免伤，临时物理攻击 {TestAttack}，留档前清除");
+            if (boostAttack) GD.Print($"[playthrough] 走查开启主角免伤，临时物理攻击 {testAttack}，留档前清除");
             else if (rescue) GD.Print("[playthrough] 走查开启主角免伤，保留攻击伤害和任务条件");
             if (continuation is not null)
             {
