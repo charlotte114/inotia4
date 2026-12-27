@@ -373,9 +373,8 @@ public partial class WorldScene
             if (!OverlapsFoot(ControlPosition, exit)) continue;
 
             var spawn = new Vec2(exit.Spawn.X, exit.Spawn.Y);
-            LoadMapWithTransition(exit.Destination, spawn, exit.Facing);
             _exitLocked = true;
-            _exitLockAnchor = spawn;
+            LoadMapWithTransition(exit.Destination, spawn, exit.Facing);
             return;
         }
     }

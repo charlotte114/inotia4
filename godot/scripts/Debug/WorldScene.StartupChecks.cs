@@ -30,6 +30,11 @@ public partial class WorldScene
             main.CheckAudio();
             return true;
         }
+        if (arguments.Contains("--landingcheck"))
+        {
+            BeginLandingCheck();
+            return true;
+        }
         if (Array.IndexOf(arguments, "--exitcheck") >= 0) BeginExitCheck();
         if (Array.IndexOf(arguments, "--interactcheck") >= 0) BeginInteractCheck();
         if (Array.IndexOf(arguments, "--questcheck") >= 0)

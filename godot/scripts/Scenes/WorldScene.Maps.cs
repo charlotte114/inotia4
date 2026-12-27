@@ -44,6 +44,10 @@ public partial class WorldScene
 
         _map = _loader.LoadMap(mapId);
         _grid = new CollisionGrid(_map);
+        // 出口和旧档都可能把人放在墙内。进图记账、自动存档和回程保护用同一个落点。
+        // 过场的站位由演出控制，保留脚本指定的位置。
+        if (!_storyPlaying) spawn = _grid.ResolveArrival(spawn);
+        if (_exitLocked) _exitLockAnchor = spawn;
         _nameBanner?.Setup(_map.Name);
         _navigation = null;
         _route = null;

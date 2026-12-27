@@ -164,6 +164,58 @@ internal static class WorldTravelTests
             run.False(fresh.Travel.TryResolve("shadow-camp", out _), "旧档里未记录的地点不能传送");
         });
 
+        run.Case("地图出口：所有格都能踩到，切图后能走出回程保护范围", () =>
+        {
+            var root = FindContentRoot() ?? throw new DirectoryNotFoundException("public");
+            var maps = Directory.EnumerateFiles(Path.Combine(root, "content", "maps"), "*.json")
+                .Select(file => JsonSerializer.Deserialize<MapDefinition>(File.ReadAllText(file))
+                    ?? throw new InvalidDataException(file))
+                .ToDictionary(map => map.Id);
+            var grids = maps.ToDictionary(pair => pair.Key, pair => new CollisionGrid(pair.Value));
+            var directions = new[] { new Vec2(16, 0), new Vec2(-16, 0), new Vec2(0, 16), new Vec2(0, -16) };
+            var links = new HashSet<(string From, string To)>();
+            var total = 0;
+            foreach (var map in maps.Values)
+            foreach (var exit in map.Exits)
+            {
+                total++;
+                if (map.Id != exit.Destination) links.Add((map.Id, exit.Destination));
+                var gate = new Vec2(exit.X + exit.Width / 2, exit.Y + exit.Height / 2);
+                var label = $"{map.Id} {gate} → {exit.Destination}";
+                run.True(grids[map.Id].CanStand(gate), label);
+                var destination = grids[exit.Destination];
+                var requested = new Vec2(exit.Spawn.X, exit.Spawn.Y);
+                var arrival = destination.ResolveArrival(requested);
+                if (destination.CanStand(requested)) run.Equal(requested, arrival, label);
+                run.True(destination.CanStand(arrival) && CanLeave(destination, arrival), label);
+            }
+            run.Equal(3073, total);
+            run.Equal(765, links.Count);
+            var camp = grids["shadow-camp"];
+            var saved = new Vec2(122.3571f, 274.7474f);
+            run.Equal(saved, camp.ResolveArrival(saved), "合法旧档位置保留小数");
+            run.Equal(new Vec2(520, 104), grids["goblin-s-lair-2-86774f0b"].ResolveArrival(new Vec2(616, 88)),
+                "哥布林厨房出口越界，回到最近的空地");
+            run.Equal(new Vec2(568, 632), grids["beacon-hill-floor-1-7f80ae24"].ResolveArrival(new Vec2(584, 632)),
+                "烽火台入口在墙内，向左一格");
+
+            bool CanLeave(CollisionGrid grid, Vec2 start)
+            {
+                var visited = new HashSet<Vec2> { start };
+                var pending = new Queue<Vec2>();
+                pending.Enqueue(start);
+                while (pending.TryDequeue(out var point))
+                foreach (var step in directions)
+                {
+                    var next = point + step;
+                    if (!visited.Add(next) || !Pathfinding.CanTraverse(point, next, grid.CanStand)) continue;
+                    if ((next - start).Length > 24f) return true;
+                    pending.Enqueue(next);
+                }
+                return false;
+            }
+        });
+
         run.Case("区域地图：416 张地图的有向连接、当前出口开关和任务地点", () =>
         {
             var root = FindContentRoot() ?? throw new InvalidOperationException("未找到 public");

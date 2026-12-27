@@ -46,6 +46,46 @@ public partial class WorldScene
         QuitGame(passed ? 0 : 1);
     }
 
+    // 把主角放到每个问题出口格中央，按正常出口处理完成转场，再实际走一步。
+    private async void BeginLandingCheck()
+    {
+        _autoSaver.Suspend();
+        var checkedExits = 0;
+        try
+        {
+            foreach (var source in _loader.World.Maps)
+            foreach (var exit in _loader.LoadMap(source.Id).Exits)
+            {
+                var requested = new Vec2(exit.Spawn.X, exit.Spawn.Y);
+                if (new CollisionGrid(_loader.LoadMap(exit.Destination)).CanStand(requested)) continue;
+
+                var gate = new Vec2(exit.X + exit.Width / 2, exit.Y + exit.Height / 2);
+                LoadMap(source.Id, gate, exit.Facing);
+                _exitLocked = false;
+                CheckExits();
+                for (var tick = 0; _loadingWorld && tick < 360; tick++)
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+                var arrived = _position;
+                var canMove = new[] { new Vec2(2, 0), new Vec2(-2, 0), new Vec2(0, 2), new Vec2(0, -2) }
+                    .Any(MovePlayer);
+                GD.Print($"[landingcheck] {source.Id} → {_map.Id} ({requested.X},{requested.Y}) → " +
+                         $"({arrived.X},{arrived.Y}) 移动={canMove}");
+                if (_loadingWorld || _map.Id != exit.Destination || !_grid.CanStand(arrived) ||
+                    !_exitLocked || _exitLockAnchor != arrived || !canMove)
+                    throw new InvalidOperationException($"从 {source.Id} 的 {gate} 切图后落位失败");
+                checkedExits++;
+            }
+            GD.Print($"[landingcheck] {checkedExits} 个异常落点已验证");
+            QuitGame();
+        }
+        catch (Exception error)
+        {
+            GD.PushError(error.Message);
+            QuitGame(1);
+        }
+    }
+
     private void BeginExitCheck()
     {
         _exitCheck = true;

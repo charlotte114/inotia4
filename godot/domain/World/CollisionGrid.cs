@@ -43,6 +43,31 @@ public sealed class CollisionGrid : IStandability
 
     public bool CanStand(Vec2 point) => CanStandOnTerrain(point.X, point.Y);
 
+    /// <summary>
+    /// 进图先保留合法坐标（读档可能带有小数）。若出口给的是墙内或图外坐标，
+    /// 就近落在可走格的中心，等距时按从上到下、从左到右的顺序选。
+    /// </summary>
+    public Vec2 ResolveArrival(Vec2 requested)
+    {
+        if (CanStand(requested)) return requested;
+
+        var best = requested;
+        var bestDistance = double.PositiveInfinity;
+        for (var row = 0; row < Rows; row++)
+        for (var col = 0; col < Columns; col++)
+        {
+            if (IsBlocked(col, row)) continue;
+            var center = new Vec2((col + 0.5f) * TileSize, (row + 0.5f) * TileSize);
+            var dx = (double)center.X - requested.X;
+            var dy = (double)center.Y - requested.Y;
+            var distance = dx * dx + dy * dy;
+            if (distance >= bestDistance || !CanStand(center)) continue;
+            bestDistance = distance;
+            best = center;
+        }
+        return best;
+    }
+
     public bool CanStandInRect(Rect rect)
     {
         if (TileSize <= 0 || Columns <= 0 || Rows <= 0) return false;
