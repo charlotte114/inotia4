@@ -151,6 +151,9 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj
 | `--continue auto --playthroughcheck --captaincheck` | 从独立救援存档开始，主角免伤走过哥布林机关、队长战和狼人巢穴，回村验证钥匙与存读档。加 `--keepcheck` 保留副本 |
 | `--continue auto --playthroughcheck --minecheck` | 从矮人村钥匙存档起步，收集升降机材料、击败净化石守护灵，至卡姆兰荒野洞穴。主角免伤，加 `--keepcheck` 留下续跑档 |
 | `--continue auto --playthroughcheck --warehousecheck` | 从洞穴任务 58 开始，收集仙人掌油、点燃军用仓库并返回洞穴。主角免伤，加 `--keepcheck` 留下续跑档 |
+| `--continue auto --playthroughcheck --sanctumcheck` | 从仓库任务结束后的洞穴出发，确认穿越次元之门，完成沼泽伏击后回到哨所。只用独立副本，穿越会重置支线 |
+| `--continue auto --playthroughcheck --canyoncheck` | 从哨所经峡谷、石魔战到骨之兽人警卫处，核对伪装任务衔接 |
+| `--continue auto --playthroughcheck --fortcheck` | 从骨之兽人区域进入要塞，依次检查号角、监狱钥匙、顶层首领和护送长老。以上三段均开启主角免伤，加 `--keepcheck` 保留副本 |
 | `--map training-dungeon-two --combatsoak 600` | 在训练场连续普攻十分钟，对比实际物理步数、游戏时间和战斗时间。测试时主角无敌，目标补血 |
 | `--map shadow-forest-west --encounterplay event-11 --encounterretry` | 模拟战败，验证恢复检查点后战斗仍能续接，胜利后剧情能继续 |
 | `--interactcheck` | 站到营地杂货商人旁边走一遍交互链路：选人 → 计划 → 闲话（无头也能跑） |

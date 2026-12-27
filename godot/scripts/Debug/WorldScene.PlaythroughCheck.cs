@@ -23,10 +23,10 @@ public partial class WorldScene
         DirectoryInfo? temporary = null;
         const string TrainingRoom = "shadow-training-dungeon-2-a6b8293b";
         const string TrainingEntrance = "shadow-training-dungeon1-5e8c19b4";
-        var captain = OS.GetCmdlineUserArgs().Contains("--captaincheck");
-        var mine = OS.GetCmdlineUserArgs().Contains("--minecheck");
-        var warehouse = OS.GetCmdlineUserArgs().Contains("--warehousecheck");
-        var rescue = warehouse || mine || captain || OS.GetCmdlineUserArgs().Contains("--rescuecheck");
+        var args = OS.GetCmdlineUserArgs();
+        var continuation = args.FirstOrDefault(arg => arg is "--captaincheck" or "--minecheck" or
+            "--warehousecheck" or "--sanctumcheck" or "--canyoncheck" or "--fortcheck");
+        var rescue = continuation is not null || args.Contains("--rescuecheck");
         if (rescue) GD.Print("[playthrough] 救援走查开启主角无敌，保留攻击伤害和任务条件");
         var stage = "开局";
         var ticks = 0;
@@ -47,7 +47,9 @@ public partial class WorldScene
         {
             stage = label;
             GD.Print($"[playthrough] {stage} {_map.Id} {_position.X:F0},{_position.Y:F0} 血 {_playerHealth}/{PlayerMaxHealth}");
-            // 高生命首领需要更长的战斗时间。寻路、交谈等沿用原超时。
+            // 只在遭遇战确实造成伤害时延长等待，避免追击卡住后一直空等。
+            EnemyNode? opponent = null;
+            var previousHealth = 0;
             for (var i = 0; i < limit; i++)
             {
                 await ToSignal(tree, SceneTree.SignalName.PhysicsFrame);
@@ -62,11 +64,12 @@ public partial class WorldScene
                         .MinBy(e => e.Position.DistanceTo(_player.Position));
                     if (enemy is not null)
                     {
+                        if (rescue && enemy == opponent && enemy.Health < previousHealth)
+                            limit = Math.Max(limit, Math.Min(i + 30000, 420000));
+                        opponent = enemy;
+                        previousHealth = enemy.Health;
                         if (rescue && i % 6000 == 0)
-                        {
                             GD.Print($"[playthrough] {enemy.EnemyInfo.Name} 剩余生命 {enemy.Health}，普攻已触发 {_playerContacts} 次");
-                            limit = Math.Min(i + 30000, 240000);
-                        }
                         Fight(enemy, 0.5);
                     }
                     continue;
@@ -128,7 +131,7 @@ public partial class WorldScene
                     _route = null;
                     Fight(target, .65);
                 }
-            }, limit: mine || warehouse ? 120000 : 30000);
+            }, limit: item is not null && continuation is not null ? 120000 : 30000);
         }
 
         Task Gate(string destination) => Step($"前往 {destination}", () => _map.Id == destination,
@@ -174,6 +177,122 @@ public partial class WorldScene
             }
         }
 
+        Task Collect(string label, string item, int quantity) =>
+            Step($"拾取{label}", () => _bag.Count(item) >= quantity, () =>
+            {
+                var nearest = _session.GroundLoot.ForMap(_map.Id)
+                    .Where(d => d.Reward is Drops.DropReward.ItemDrop drop && drop.Item == item)
+                    .MinBy(d => _player.Position.DistanceTo(new Vector2(d.X, d.Y)));
+                if (nearest is not null) Walk(new Vec2(nearest.X, nearest.Y));
+            });
+
+        async Task RunFortRoute()
+        {
+            if (!_loadedFromSave || _map.Id != "bone-orc-district-2-33ebe13c" ||
+                _journal.StatusOf("quest-121") != QuestStatus.Active)
+                throw new InvalidOperationException("需要通过骨之兽人警卫后的存档");
+            const string Prison = "fort-of-screams-floor-3-c78c50b3";
+            await Gate("fort-of-screams-floor-1-c9fd5293");
+            await Step("进入悲鸣要塞", () => _journal.EventDone("event-108"), () => Walk(new Vec2(120, 424)));
+            await Gate("fort-of-screams-floor-2-17b0bc2d");
+            var horns = _loader.Campaign.FindQuest("quest-121")?.Goals
+                ?? throw new InvalidOperationException("缺少号角任务目标");
+            foreach (var goal in horns)
+                await Interact(goal.Target, () => _journal.Book.State("quest-121")?.GoalCount(goal.Id) == 1);
+            await Gate(Prison);
+            await Step("找到长老", () => _journal.EventDone("event-109"), () => Walk(new Vec2(344, 552)));
+            await Gather("悲鸣监狱钥匙", "enemy-prison-of-screams-headguard-1", "scream-dungeon-key", 1);
+            await Talk("steel-door-430a2b1b", "quest-122");
+            await Step("救出长老", () => _journal.EventDone("event-110"));
+            await Gate("fort-of-screams-top-floor-91c86054");
+            await Talk("zahad-kuruhatt-319", "quest-123");
+            await Step("阻止诅咒", () => _journal.EventDone("event-112"));
+            await Gate(Prison);
+            await Talk("steel-orc-s-elder-318", "quest-124");
+            await Step("护送长老", () => _journal.EventDone("event-113"));
+            SetInvincible(PlayerCombatId, false);
+            VerifyCheckpoint("steel-orc-elder-s-house-8c51a1ae", "quest-125");
+        }
+
+        async Task RunCanyonRoute()
+        {
+            if (!_loadedFromSave || _map.Id != "steel-orc-village-guardpost-296888b5" ||
+                _journal.StatusOf("quest-116") != QuestStatus.Ready)
+                throw new InvalidOperationException("需要影子沼泽返回哨所后的存档");
+            const string Canyon = "hwagan-canyon-2-c2fa2ee1";
+            const string Stranger = "story-stranger-of-hwagan-b390b261";
+            await Gate("steel-orc-village-57c67f8c");
+            await Gate("steel-swamp-2-2dae7d1a");
+            await Gate("hwagan-canyon-1-a557cd60");
+            await Gate(Canyon);
+            await Step("遇见怪人", () => _journal.EventDone("event-97"), () => Walk(new Vec2(648, 520)));
+            await Talk(Stranger, "quest-116");
+            await Step("怪人的剑", () => _journal.EventDone("event-98"));
+            await Gate("hwagan-canyon-3-3ce58aef");
+            await Collect("钛金", "orichalcum", 5);
+            await Gate(Canyon);
+            await Gate("stranger-s-house-b201c183");
+            await Talk(Stranger, "quest-117");
+            await Step("修复刀刃", () => _journal.EventDone("event-99"));
+            await Gate(Canyon);
+            await Gate("hwagan-canyon-4-2fa90a5c");
+            await Gate("hwagan-canyon-cave-1-bdaaf954");
+            await Gate("hwagan-canyon-cave-2-db7ab085");
+            await Gate("hwagan-canyon-cave-3-65c295e1");
+            await Gate("hwagan-canyon-cave-4-229b88ec");
+            await Step("击败石魔", () => _journal.EventDone("event-101"), () => Walk(new Vec2(312, 376)));
+            await Gate("bone-orc-district-1-e7b02a4c");
+            await Step("准备伪装", () => _journal.EventDone("event-102"), () => Walk(new Vec2(504, 504)));
+            await Collect("怪味的泥土", "whiffy-mud", 7);
+            await Gather("红爪熊的头骨", "enemy-red-claw-bear-1", "red-claw-bear-s-skull", 7);
+            await Talk("story-clear-spring-waters-d6162db3", "quest-119");
+            await Step("伪装成骨之兽人", () => _journal.EventDone("event-103"));
+            await Gate("bone-orc-district-2-33ebe13c");
+            await Talk("bone-orc-guard-315", "quest-120");
+            await Step("悲鸣要塞", () => _journal.EventDone("event-107"));
+            SetInvincible(PlayerCombatId, false);
+            VerifyCheckpoint("bone-orc-district-2-33ebe13c", "quest-121");
+        }
+
+        async Task RunSanctumRoute()
+        {
+            if (!_loadedFromSave || _map.Id != "kamuran-wilderness-cave-018dc18d" ||
+                _journal.StatusOf("quest-60") != QuestStatus.Active || _journal.StatusOf("quest-154") != QuestStatus.Ready)
+                throw new InvalidOperationException("需要点燃仓库后回到洞穴的存档");
+            const string SwampOne = "steel-swamp-1-4b04cba4";
+            const string SwampTwo = "steel-swamp-2-2dae7d1a";
+            const string Village = "steel-orc-village-57c67f8c";
+            const string Guardpost = "steel-orc-village-guardpost-296888b5";
+            await Gate("kamuran-wilderness-d37060c8");
+            await Gate("leap-gate-district-1da2f793");
+            await Talk("leap-gate-253891b2", "quest-154");
+            await Step("穿越次元之门", () => _journal.EventDone("event-89"));
+            if (_journal.StatusOf("quest-60") != QuestStatus.Completed || _journal.StatusOf("quest-110") != QuestStatus.Active)
+                throw new InvalidOperationException("逃离卡姆兰后未接到寺院任务");
+            await Gate("secret-sanctum-2-4e041f9e");
+            await Step("被污染的寺院", () => _journal.EventDone("event-90"), () => Walk(new Vec2(360, 152)));
+            await Gate(SwampOne);
+            await Gate(SwampTwo);
+            await Gate(Village);
+            await Step("拜访钢之兽人", () => _journal.EventDone("event-92"), () => Walk(new Vec2(88, 456)));
+            await Gate(Village);
+            await Gate(SwampTwo);
+            await Gate("steel-altar-a048555a");
+            await Step("寻找兽人长老", () => _journal.EventDone("event-93"), () => Walk(new Vec2(296, 184)));
+            await Gate(SwampTwo);
+            await Gate(SwampOne);
+            await Gate("shadow-swamp-7f52a3b0");
+            await Step("影子沼泽的埋伏", () => _journal.EventDone("event-95"), () => Walk(new Vec2(424, 136)));
+            await Gate(SwampOne);
+            await Gate(SwampTwo);
+            await Gate(Village);
+            await Gate(Guardpost);
+            await Talk("story-chief-guard-marduk-9f22e5ce", "quest-115");
+            await Step("长老的起居", () => _journal.EventDone("event-96"));
+            SetInvincible(PlayerCombatId, false);
+            VerifyCheckpoint(Guardpost, "quest-116", QuestStatus.Ready);
+        }
+
         async Task RunWarehouseRoute()
         {
             const string Cave = "kamuran-wilderness-cave-018dc18d";
@@ -215,13 +334,7 @@ public partial class WorldScene
             await Talk(Dolpe, "quest-48");
             await Talk(Dolpe, "quest-49", QuestStatus.Active);
             await Gate("mines-west-section2-b1-83d7f81e");
-            await Step("拾取铜块", () => _bag.Count("lumps-of-copper") >= 5, () =>
-            {
-                var copper = _session.GroundLoot.ForMap(_map.Id)
-                    .Where(d => d.Reward is Drops.DropReward.ItemDrop { Item: "lumps-of-copper" })
-                    .MinBy(d => _player.Position.DistanceTo(new Vector2(d.X, d.Y)));
-                if (copper is not null) Walk(new Vec2(copper.X, copper.Y));
-            });
+            await Collect("铜块", "lumps-of-copper", 5);
             await Gather("铅块", "enemy-rigid-wing-slime-1", "lumps-of-zinc", 10);
             await Gate(West);
             await Talk(Dolpe, "quest-49");
@@ -320,13 +433,20 @@ public partial class WorldScene
 
         try
         {
-            if (captain || mine || warehouse)
+            if (continuation is not null)
             {
                 temporary = Directory.CreateTempSubdirectory("inotia-playthrough-");
                 _saveSlots = new SaveSlots(new FileSaveStorage(temporary.FullName));
-                if (warehouse) await RunWarehouseRoute();
-                else if (mine) await RunMineRoute();
-                else await RunCaptainRoute();
+                await (continuation switch
+                {
+                    "--captaincheck" => RunCaptainRoute(),
+                    "--minecheck" => RunMineRoute(),
+                    "--warehousecheck" => RunWarehouseRoute(),
+                    "--sanctumcheck" => RunSanctumRoute(),
+                    "--canyoncheck" => RunCanyonRoute(),
+                    "--fortcheck" => RunFortRoute(),
+                    _ => throw new InvalidOperationException("未知的续跑路线")
+                });
                 GD.Print($"[playthrough] 通过，{ticks} 步");
                 QuitGame();
                 return;
