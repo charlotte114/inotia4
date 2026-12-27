@@ -419,9 +419,12 @@ internal static class InventoryUiTests
             {
                 var bulk = shop.Bulk;
                 run.Equal(bulk.Width, bulk.Height, "出售圆章的点按范围与图标等宽等高");
-                run.Equal(shop.Bag.X + shop.Bag.Width / 2f, bulk.X + bulk.Width / 2f, "出售按钮与背包网格居中");
-                run.True(bulk.Height >= 48f && bulk.Y >= shop.Title.Y, "出售按钮有完整点按区域，顶边不高于店名");
-                run.True(bulk.Y + bulk.Height < shop.Bag.Y, "出售按钮让开首排物品");
+                var money = shop.Money;
+                run.Equal(shop.Bag.X + shop.Bag.Width, bulk.X + bulk.Width, "出售圆章右边缘与网格对齐");
+                run.Equal(money.Y + money.CoinHeight / 2f, bulk.Y + bulk.Height / 2f, "与铜币垂直居中");
+                run.True(money.Plate.X + money.Plate.Width < bulk.X, "金额底板与出售圆章分开");
+                run.True(bulk.Height >= 48f && bulk.Y > shop.Bag.Y + shop.Bag.Height, "点按范围让开末排物品");
+                run.True(bulk.Y + bulk.Height < shop.BagFrame.Y + shop.BagFrame.Height, "出售圆章不越出底框");
             }
         });
 

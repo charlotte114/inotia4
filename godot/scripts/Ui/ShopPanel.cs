@@ -230,10 +230,9 @@ public partial class ShopPanel : Control
         DrawFrames(context, layout, classified, showingDetails && trade.Kind == TradeKind.Sell);
         DrawShelf(context, layout, trade);
         DrawBag(context, layout, trade);
-        DrawMoney(context, layout);
         DrawSideButtons(context, layout);
-        // 详情页会重画右框顶边，跨顶边的按钮放在它上面，仍在交易弹窗下方。
         if (showingDetails) DrawDescription(context, layout, trade);
+        DrawMoney(context, layout);
         DrawBulkButton(context, layout);
 
         if (_bulk != BulkStep.Off) DrawBulk(context);
@@ -386,8 +385,8 @@ public partial class ShopPanel : Control
     {
         var money = layout.Money;
         PanelGfx.TextPlate(context.Texture, context.Asset, money.Plate.X, money.Plate.Y, money.Plate.Width,
-            _content);
-        MoneyRow(context, _content, context.Session.Money, money.X, money.Y);
+            _overlay);
+        MoneyRow(context, _overlay, context.Session.Money, money.X, money.Y, money.Stride);
     }
 
     /// <summary>
@@ -596,6 +595,17 @@ public partial class ShopPanel : Control
         var buying = trade.Kind == TradeKind.Buy;
         var covered = buying ? layout.BagFrame : layout.LeftFrame;
         var panel = BagLayouts.DescriptionPanel(buying ? BagLayouts.BagDescriptionWidth : covered.Width);
+        if (buying)
+        {
+            // 购买详情和余额共用右栏，整行保留给钱币和一键出售。
+            var menuTop = layout.Bulk.Y - panel.Menu.Height - 6f;
+            panel = panel with
+            {
+                Menu = panel.Menu with { Y = menuTop },
+                Scroll = panel.Scroll with { Height = menuTop - panel.Scroll.Y - 8f },
+            };
+        }
+
         var left = covered.X;
         var top = panel.Y;
 
@@ -819,16 +829,20 @@ public partial class ShopPanel : Control
         return (scroll, list);
     }
 
-    private static void MoneyRow(ShopPanelContext context, Control parent, int amount, float x, float y)
+    private static void MoneyRow(ShopPanelContext context, Control parent, int amount, float x, float y,
+        float? footerStride = null)
     {
         var money = ItemLayout.Money;
         var value = MoneyDisplay.SplitMoney(amount);
         var units = new (string Key, int Amount)[]
             { ("gold", value.Gold), ("silver", value.Silver), ("copper", value.Copper) };
 
+        // 银、铜各占两位。底栏遇到三、四位金币时，给每个额外数字让出一个字宽。
+        var extra = footerStride.HasValue ? Math.Max(0, value.Gold.ToString().Length - 2) * 12f : 0f;
+        var stride = (footerStride ?? money.Stride) - extra / units.Length;
         for (var index = 0; index < units.Length; index += 1)
         {
-            var left = x + index * money.Stride;
+            var left = x + index * stride + (index == 0 ? 0f : extra);
             PanelGfx.Image(context.Texture, context.Asset(units[index].Key), left, y, money.CoinWidth,
                 money.CoinHeight, parent);
             PanelGfx.Text(units[index].Amount.ToString(), left + money.DigitX, y + money.DigitY, 21, White,

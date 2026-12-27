@@ -41,6 +41,7 @@ public readonly record struct ShopLayout(
 /// <c>+34,+368,323</c>）、<c>MONEY_DrawWithUnit @0x1b8b30</c>（先币后数、单位间距 103、
 /// 币 44×40、数字左对齐于币 x+44、y+6、白色）、<c>ITEM_DrawPorting @0x1a219c</c>
 /// （图标 +5/+5 64×64、数量角标 +67/+47 白色右对齐）。
+/// 商店背包底栏为一键出售留出右端，交易弹窗仍按上面的间距排币种。
 /// </summary>
 public static class ShopLayouts
 {
@@ -62,6 +63,11 @@ public static class ShopLayouts
         var bag = new ShopBagGrid(bagFrame.X + 34f, bagFrame.Y + 27f, 323f, 323f,
             ItemLayout.SlotStride, 4);
         const float bulkDiameter = 56f;
+        const float gap = 8f;
+        var bulk = new UiRect(bag.X + bag.Width - bulkDiameter,
+            bagFrame.Y + money.Offset.Y + (money.CoinHeight - bulkDiameter) / 2f, bulkDiameter, bulkDiameter);
+        var plate = new UiRect(bag.X, bagFrame.Y + money.PlateOffset.Y,
+            bulk.X - gap - bag.X, money.PlateOffset.Height);
 
         return new ShopLayout(
             LeftFrame: leftFrame,
@@ -76,8 +82,7 @@ public static class ShopLayouts
                 : new ShopShelf(leftFrame.X + 36f, leftFrame.Y + 80f),
             SideButtons: new SideButtonColumn(bagFrame.X + 389f, bagFrame.Y + 12f, 57f, 57f,
                 ItemLayout.SideButtonOffsets),
-            // 与左栏标题同样跨在顶边，给背包第一排留出点按间隙。
-            Bulk: new UiRect(bag.X + (bag.Width - bulkDiameter) / 2f, title.Y, bulkDiameter, bulkDiameter),
+            Bulk: bulk,
             Category: new ShopCategoryArea(
                 Scroll: new UiRect(leftFrame.X + 10f, leftFrame.Y + 10f, 88f, 412f),
                 Button: new ShopCategoryButton(88f, 69f, 69f),
@@ -90,9 +95,7 @@ public static class ShopLayouts
                 ItemLayout.SlotIcon, ItemLayout.SlotSelection),
             Badge: new CellBadge(67f, 47f, "#ffffff"),
             Money: new MoneySlot(bagFrame.X + money.Offset.X, bagFrame.Y + money.Offset.Y,
-                new UiRect(bagFrame.X + money.PlateOffset.X, bagFrame.Y + money.PlateOffset.Y,
-                    money.PlateOffset.Width, money.PlateOffset.Height),
-                money.Stride, money.CoinWidth, money.CoinHeight,
+                plate, plate.Width / 3f, money.CoinWidth, money.CoinHeight,
                 new UiPoint(money.DigitX, money.DigitY), money.Color));
     }
 }
