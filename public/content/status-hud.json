@@ -20,8 +20,8 @@
     "member-portrait": "assets/ui/status/member-portrait.png",
     "member-portrait-down": "assets/ui/status/member-portrait-down.png",
     "player-portrait-down": "assets/ui/status/player-portrait-down.png",
-    "overhead-frame": "assets/ui/status/overhead-frame.png",
-    "overhead-leader": "assets/ui/status/overhead-leader.png"
+    "overhead-frame": "assets/ui/status/vitals-frame.svg",
+    "overhead-leader": "assets/ui/status/controlled.svg"
   },
   "player": {
     "width": 98,
@@ -222,29 +222,29 @@
   "overhead": {
     "frame": {
       "x": -9,
-      "y": -20,
+      "y": -19,
       "width": 18,
-      "height": 7
+      "height": 5
     },
     "leader": {
-      "x": -16,
-      "y": -20,
-      "width": 8,
-      "height": 7
+      "x": -12.5,
+      "y": -18.5,
+      "width": 4,
+      "height": 4
     },
     "health": {
       "x": -8,
-      "y": -19,
+      "y": -18,
       "width": 16,
-      "height": 2,
-      "color": "#28c000"
+      "height": 1,
+      "color": "#43d69c"
     },
     "mana": {
       "x": -8,
-      "y": -16,
+      "y": -16.125,
       "width": 16,
-      "height": 2,
-      "color": "#0f7cf9"
+      "height": 1,
+      "color": "#469eff"
     }
   }
 }

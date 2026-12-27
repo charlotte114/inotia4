@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using Godot;
 using Inotia4.Domain.Content;
 using Inotia4.Domain.Ui;
@@ -7,29 +6,17 @@ using Inotia4.Domain.Ui;
 namespace Inotia4.Ui;
 
 /// <summary>
-/// 人物头顶的血蓝双条。
-///
-/// 整块挂在角色节点底下，所以它天然跟着人物走、跟着镜头缩放；
-/// 位置取内容里的 <c>headAnchor</c>（相对脚点、y 为负），
-/// 挂上之后就不再需要每帧对世界坐标。
-///
-/// 绘制顺序与皮肤一致：队长标记在最下、底框压住它、两条进度色块在最上。
-/// 宽度一律走 <see cref="GaugeRules.Width"/>：
-/// 向下取整、空槽整条隐藏。
+/// 头顶的双条跟随角色的头部锚点。生命、魔法的可见长度或当前操控角色变化才重画。
 /// </summary>
 public sealed partial class OverheadStatus : Node2D
 {
     private StatusOverheadSkin _skin = new();
 
-    private IReadOnlyDictionary<string, string> _assets = new Dictionary<string, string>();
+    private Texture2D? _frame;
+    private Texture2D? _marker;
+    private bool _controlled;
 
-    private Sprite2D? _frame;
-
-    private Sprite2D? _leader;
-
-    private ColorRect? _health;
-
-    private ColorRect? _mana;
+    public bool Marked => _controlled && _marker is not null;
 
     private Func<(int Health, int MaxHealth, int Mana, int MaxMana)?> _read = () => null;
 
@@ -54,11 +41,9 @@ public sealed partial class OverheadStatus : Node2D
     public OverheadStatus Build(StatusHudSkin hud, Func<string, Texture2D?> texture)
     {
         _skin = hud.Overhead;
-        _assets = hud.Assets;
-        _leader = Part(texture, "overhead-leader", _skin.Leader);
-        _frame = Part(texture, "overhead-frame", _skin.Frame);
-        _health = Bar("health", _skin.Health);
-        _mana = Bar("mana", _skin.Mana);
+        _frame = texture(hud.Assets["overhead-frame"]);
+        _marker = texture(hud.Assets["overhead-leader"]);
+        TextureFilter = TextureFilterEnum.Linear;
         return this;
     }
 
@@ -68,34 +53,24 @@ public sealed partial class OverheadStatus : Node2D
         return this;
     }
 
-    private Sprite2D Part(Func<string, Texture2D?> texture, string key, StatusRectSkin rect)
+    private static Rect2 Bounds(StatusRectSkin rect) => new(rect.X, rect.Y, rect.Width, rect.Height);
+
+    public override void _Draw()
     {
-        var sprite = new Sprite2D
-        {
-            Name = key,
-            Centered = false,
-            Position = new Vector2(rect.X, rect.Y),
-        };
-        var path = _assets.GetValueOrDefault(key);
-        var image = path is null ? null : texture(path);
-        if (image is not null) sprite.Texture = image;
-        AddChild(sprite);
-        return sprite;
+        if (_frame is not null) DrawTextureRect(_frame, Bounds(_skin.Frame), false);
+        Fill(_skin.Health, _healthWidth, lowerEdge: .25f);
+        Fill(_skin.Mana, _manaWidth);
+        if (_controlled && _marker is not null) DrawTextureRect(_marker, Bounds(_skin.Leader), false);
     }
 
-    private ColorRect Bar(string name, StatusBarSkin rect)
+    private void Fill(StatusBarSkin bar, float width, float lowerEdge = 0f)
     {
-        var bar = new ColorRect
-        {
-            Name = name,
-            Position = new Vector2(rect.X, rect.Y),
-            Size = new Vector2(0f, rect.Height),
-            Color = new Color(rect.Color),
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Visible = false,
-        };
-        AddChild(bar);
-        return bar;
+        if (width <= 0f) return;
+        var color = new Color(bar.Color);
+        DrawRect(new Rect2(bar.X, bar.Y, width, bar.Height), color);
+        if (lowerEdge > 0)
+            DrawRect(new Rect2(bar.X, bar.Y + bar.Height, width, lowerEdge), color.Darkened(.28f));
+        DrawRect(new Rect2(bar.X, bar.Y, width, bar.Height * .3f), color.Lightened(.45f));
     }
 
     public void Refresh()
@@ -104,23 +79,22 @@ public sealed partial class OverheadStatus : Node2D
         _hasValues = values is not null;
         var health = values is { } h ? GaugeRules.Width(h.Health, h.MaxHealth, _skin.Health.Width) : 0f;
         var mana = values is { } m ? GaugeRules.Width(m.Mana, m.MaxMana, _skin.Mana.Width) : 0f;
-        if (MathF.Abs(health - _healthWidth) >= 0.5f) Apply(_health, _skin.Health, health, ref _healthWidth);
-        if (MathF.Abs(mana - _manaWidth) >= 0.5f) Apply(_mana, _skin.Mana, mana, ref _manaWidth);
-    }
-
-    private static void Apply(ColorRect? bar, StatusBarSkin rect, float width, ref float cached)
-    {
-        if (bar is null) return;
-        cached = width;
-        bar.Size = new Vector2(width, rect.Height);
-        bar.Visible = width > 0.5f;
+        if (health == _healthWidth && mana == _manaWidth) return;
+        _healthWidth = health;
+        _manaWidth = mana;
+        QueueRedraw();
     }
 
     /// <summary>
     /// 每帧统一对一次显隐与锚点：换装会换掉 <c>headAnchor</c>，所以锚点不是只在建节点时取一次。
     /// </summary>
-    public void Sync(bool shown, AnchorPoint? anchor)
+    public void Sync(bool shown, AnchorPoint? anchor, bool controlled)
     {
+        if (_controlled != controlled)
+        {
+            _controlled = controlled;
+            QueueRedraw();
+        }
         _shown = shown;
         _anchor = anchor is null ? null : new Vector2(anchor.X, anchor.Y);
         if (_anchor is { } point) Position = point;

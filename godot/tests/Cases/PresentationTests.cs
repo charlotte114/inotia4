@@ -248,10 +248,16 @@ internal static class PresentationTests
                 File.ReadAllText(Path.Combine(root, "content", "status-hud.json")), SaveGameStore.JsonOptions)!;
             run.Equal(18f, skin.Overhead.Frame.Width, "底框宽 18");
             run.Equal(-9f, skin.Overhead.Frame.X, "底框以锚点为中（x = -9）");
-            run.Equal(-16f, skin.Overhead.Leader.X, "队长标记露在底框左侧外面");
-            run.Equal(2f, skin.Overhead.Health.Height, "血条高 2");
-            run.Equal("#28c000", skin.Overhead.Health.Color, "血条绿");
-            run.Equal("#0f7cf9", skin.Overhead.Mana.Color, "蓝条蓝");
+            var frame = skin.Overhead.Frame;
+            var health = skin.Overhead.Health;
+            var mana = skin.Overhead.Mana;
+            run.True(skin.Overhead.Leader.X < frame.X, "操控标记露在左边");
+            run.True(health.Y > frame.Y && health.Y + health.Height < mana.Y, "两条之间留出间隔");
+            run.True(mana.Y + mana.Height < frame.Y + frame.Height, "蓝条在边框内");
+            run.True(health.Height > 0 && mana.Height > 0, "血蓝条高度有效");
+            run.True(health.Color != mana.Color, "生命和魔法能按颜色区分");
+            foreach (var bar in new[] { health, mana })
+                run.True(bar.X > frame.X && bar.X + bar.Width < frame.X + frame.Width, "满格仍留出两侧描边");
 
             foreach (var key in new[] { "overhead-frame", "overhead-leader" })
             {

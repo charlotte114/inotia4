@@ -114,7 +114,10 @@ public partial class WorldScene
             return;
         }
 
+        var initialMana = _hero.Player.Mana;
+        var maxMana = _hero.Player.MaxMana;
         var heroMax = _hero.Player.MaxHealth;
+        _hero.SetMana(maxMana);
         _hero.SetHealth(heroMax);
         await Settle();
         var anchor = _player.Definition.HeadAnchor;
@@ -129,8 +132,14 @@ public partial class WorldScene
         if (MathF.Abs(_overhead.HealthFillWidth - skin.Health.Width) > 0.01f)
             problems.Add($"满血宽应为 {skin.Health.Width}，实为 {_overhead.HealthFillWidth}");
 
+        if (!_overhead.Marked) problems.Add("主角缺少操控标记");
+        if (_overhead.ManaFillWidth != skin.Mana.Width) problems.Add("满蓝宽度不对");
+        _hero.SetMana(maxMana / 2);
         _hero.SetHealth(heroMax / 2);
         await Settle();
+        if (_overhead.ManaFillWidth != GaugeRules.Width(maxMana / 2, maxMana, skin.Mana.Width))
+            problems.Add("耗蓝后蓝条宽度不对");
+        _hero.SetMana(0);
         var halfExpected = MathF.Floor(skin.Health.Width / 2f);
         GD.Print($"[overheadcheck] 半血宽 {_overhead.HealthFillWidth:F0}（应为 {halfExpected:F0}）");
         if (MathF.Abs(_overhead.HealthFillWidth - halfExpected) > 0.01f)
@@ -139,6 +148,8 @@ public partial class WorldScene
         _hero.SetHealth(0);
         await Settle();
         GD.Print($"[overheadcheck] 零血宽 {_overhead.HealthFillWidth:F0}");
+        if (_overhead.ManaFillWidth > 0f) problems.Add("空蓝时蓝条没有清空");
+        _hero.SetMana(initialMana);
         if (_overhead.HealthFillWidth > 0.01f) problems.Add("零血时血条该是空的");
         _hero.SetHealth(heroMax);
         await Settle();
@@ -192,6 +203,16 @@ public partial class WorldScene
                 if (MathF.Abs(ally.Overhead.HealthFillWidth - expected) > 0.01f)
                     problems.Add($"队友血条宽应为 {expected:F0}，实为 {ally.Overhead.HealthFillWidth:F0}");
                 if (!ally.Overhead.Shown) problems.Add("非演出状态下队友条没显示");
+                if (ally.Overhead.Marked || !SwitchControl(ally.MemberId)) problems.Add("切换伙伴前的操控标记异常");
+                await Settle();
+                if (_overhead.Marked || !ally.Overhead.Marked) problems.Add("操控标记没跟随到伙伴身上");
+                ToggleBag();
+                await Settle();
+                if (_overhead.Shown || ally.Overhead.Shown) problems.Add("打开背包时队伍头顶条仍显示");
+                ToggleBag();
+                SwitchControl(PlayerCombatId);
+                await Settle();
+                if (!_overhead.Marked || ally.Overhead.Marked) problems.Add("操控标记没切回主角");
             }
         }
 
@@ -202,7 +223,7 @@ public partial class WorldScene
             return;
         }
 
-        GD.Print("[overheadcheck] 通过：主角与队友都画在头顶锚点上，宽度随血量，菜单时主角收起");
+        GD.Print("[overheadcheck] 通过：血蓝双条跟随锚点、消耗和菜单显隐，操控标记跟随队员切换");
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--shot") >= 0) return;
         QuitGame(0);
     }

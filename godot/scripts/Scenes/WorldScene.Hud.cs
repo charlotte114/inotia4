@@ -23,18 +23,18 @@ public partial class WorldScene
 
     private void RefreshOverheadStatus()
     {
-        var heroShown = CanControl() || _layoutEditor is { IsOpen: true };
+        var showBars = CanControl() || _layoutEditor is { IsOpen: true };
         if (_overhead is not null && GodotObject.IsInstanceValid(_overhead))
         {
             _overhead.Refresh();
-            _overhead.Sync(heroShown, _player.Definition.HeadAnchor);
+            _overhead.Sync(showBars, _player.Definition.HeadAnchor, ControlledId == PlayerCombatId);
         }
 
         foreach (var ally in _allies)
         {
             if (!GodotObject.IsInstanceValid(ally.Overhead)) continue;
             ally.Overhead.Refresh();
-            ally.Overhead.Sync(!_storyPlaying, ally.Node.Definition.HeadAnchor);
+            ally.Overhead.Sync(showBars, ally.Node.Definition.HeadAnchor, ControlledId == ally.MemberId);
         }
     }
 
