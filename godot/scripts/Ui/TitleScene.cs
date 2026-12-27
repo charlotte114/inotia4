@@ -37,11 +37,15 @@ public partial class TitleScene : Control
 
     public string? AutoPlay { get; set; }
 
+    internal SaveSummary? SelectedSave { get; private set; }
+
     private Control _canvas = null!;
+    private Control _pageWindow = null!;
     private Control _pageContent = null!;
     private Control _modal = null!;
     private string _page = "home";
     private SaveSlotRef? _deleteConfirm;
+    private bool _openingSlots;
 
     public override void _Ready()
     {
@@ -92,7 +96,9 @@ public partial class TitleScene : Control
             Size = new Vector2(DesignWidth, DesignHeight),
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        _canvas.AddChild(_pageContent);
+        _pageWindow = new Control { Size = _pageContent.Size, MouseFilter = MouseFilterEnum.Ignore };
+        _canvas.AddChild(_pageWindow);
+        _pageWindow.AddChild(_pageContent);
         _modal = new Control
         {
             Position = new Vector2((DesignWidth - ModalWidth) / 2f, 0f),
@@ -106,7 +112,19 @@ public partial class TitleScene : Control
 
         if (AutoPlay is not { Length: > 0 } play) return;
         if (play == "new") StartRequested?.Invoke(null, 0);
-        else if (SaveSlotRef.TryParse(play, out var slot)) StartRequested?.Invoke(slot, null);
+        else if (play == "slots") CallDeferred(nameof(UnrollSlots));
+        else if (SaveSlotRef.TryParse(play, out var slot))
+        {
+            if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--slotintro") >= 0)
+            {
+                var preview = CreateTween();
+                preview.TweenInterval(.5f);
+                preview.TweenCallback(Callable.From(UnrollSlots));
+                preview.TweenInterval(1.15f);
+                preview.TweenCallback(Callable.From(() => Resume(slot, _saves.Peek(slot))));
+            }
+            else Resume(slot, _saves.Peek(slot));
+        }
     }
 
     internal void StopAudio(List<AudioStream>? pendingStreams = null)
@@ -161,7 +179,7 @@ public partial class TitleScene : Control
 
         const float width = 390f, height = 124f;
         var start = PanelGfx.Hit((DesignWidth - width) / 2f, 457f, width, height,
-            () => CallDeferred(nameof(OpenSlots)), _pageContent);
+            () => CallDeferred(nameof(UnrollSlots)), _pageContent);
         PanelGfx.StartButton(path => _lease.Texture(path, .2f), start, 36);
     }
 
@@ -178,7 +196,7 @@ public partial class TitleScene : Control
         var autoReading = _saves.Peek(SaveSlotRef.Auto);
         SaveRowView.Draw(Tex, frame, origin.X, SaveBoard.AutoTop, new SaveRowView.Row(
             autoReading,
-            Action: autoReading is SlotSummaryReading.Ok ? () => Resume(SaveSlotRef.Auto) : null,
+            Action: autoReading is SlotSummaryReading.Ok ? () => Resume(SaveSlotRef.Auto, autoReading) : null,
             Title: SaveBoard.RowTitle(SaveSlotRef.Auto, autoReading),
             Auto: true,
             Delete: null), _pageContent);
@@ -192,7 +210,7 @@ public partial class TitleScene : Control
             var reference = new SaveSlotRef(slot);
             var action = reading switch
             {
-                SlotSummaryReading.Ok => (Action?)(() => Resume(reference)),
+                SlotSummaryReading.Ok => (Action?)(() => Resume(reference, reading)),
                 SlotSummaryReading.Empty => () => StartRequested?.Invoke(null, slot),
                 _ => null,
             };
@@ -298,6 +316,60 @@ public partial class TitleScene : Control
         }
     }
 
+    // 只移动裁剪边界，列表里的头像、文字和触摸区域保持原来的尺寸。
+    private void UnrollSlots()
+    {
+        if (_openingSlots || _page != "home") return;
+        _openingSlots = true;
+        var curtain = new Control { Size = _canvas.Size, MouseFilter = MouseFilterEnum.Stop };
+        _canvas.AddChild(curtain);
+        var center = _canvas.Size / 2;
+        var extent = 0f;
+        curtain.Draw += () =>
+        {
+            foreach (var direction in new[] { -1, 1 })
+            {
+                var point = center + Vector2.Down * extent * direction;
+                var edge = Vector2.Right * (SaveBoard.PanelWidth / 2 + 40);
+                curtain.DrawLine(point - edge, point + edge, new Color("#e8ab4d48"), 8, true);
+                curtain.DrawLine(point - edge, point + edge, new Color("#ffe1a3"), 2, true);
+                var diamond = new Vector2[] { point + Vector2.Up * 10, point + Vector2.Right * 13,
+                    point + Vector2.Down * 10, point + Vector2.Left * 13 };
+                curtain.DrawColoredPolygon(diamond, new Color("#752021"));
+                curtain.DrawPolyline([..diamond, diamond[0]], new Color("#ffdc91"), 2, true);
+                curtain.DrawCircle(point, 3, new Color("#ffda9a"));
+            }
+        };
+        void Unroll(float progress)
+        {
+            extent = center.Y * progress;
+            _pageWindow.Position = new Vector2(0, center.Y - extent);
+            _pageWindow.Size = new Vector2(DesignWidth, extent * 2);
+            _pageContent.Position = -_pageWindow.Position;
+            curtain.Modulate = new Color(1, 1, 1, 1 - Mathf.SmoothStep(.75f, 1, progress));
+            curtain.QueueRedraw();
+        }
+
+        curtain.Modulate = Colors.Transparent;
+        var tween = CreateTween();
+        tween.TweenProperty(_pageContent, "modulate:a", 0f, .12f);
+        tween.TweenCallback(Callable.From(() =>
+        {
+            OpenSlots();
+            _pageWindow.ClipContents = true;
+            _pageContent.Modulate = Colors.White;
+            Unroll(0);
+        }));
+        tween.TweenMethod(Callable.From<float>(Unroll), 0f, 1f, .34f)
+            .SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
+        tween.TweenCallback(Callable.From(() =>
+        {
+            _pageWindow.ClipContents = false;
+            curtain.QueueFree();
+            _openingSlots = false;
+        }));
+    }
+
     private void OpenSlots()
     {
         _deleteConfirm = null;
@@ -320,7 +392,22 @@ public partial class TitleScene : Control
         RefreshAfterInput();
     }
 
-    private void Resume(SaveSlotRef reference) => StartRequested?.Invoke(reference, null);
+    private void Resume(SaveSlotRef reference, SlotSummaryReading reading)
+    {
+        if (SelectedSave is not null) return;
+        SelectedSave = (reading as SlotSummaryReading.Ok)?.Summary;
+        if (_page != "slots" || SelectedSave is null)
+        {
+            StartRequested?.Invoke(reference, null);
+            return;
+        }
+        var shade = new ColorRect { Color = new Color("#090f18"), Modulate = Colors.Transparent };
+        shade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        AddChild(shade);
+        var tween = CreateTween();
+        tween.TweenProperty(shade, "modulate", Colors.White, .12f);
+        tween.TweenCallback(Callable.From(() => StartRequested?.Invoke(reference, null)));
+    }
 
     private void RequestDelete(SaveSlotRef reference)
     {

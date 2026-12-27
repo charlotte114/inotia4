@@ -207,6 +207,7 @@ public partial class WorldScene : Node2D
     private SaveSlotRef? _currentSaveSlot;
 
     public SaveSlotRef? TitleResume { get; set; }
+    internal SaveSummary? TitleSummary { get; set; }
 
     public int? TitleNewSlot { get; set; }
 
@@ -494,6 +495,8 @@ public partial class WorldScene : Node2D
         // 玩家看到的就是「点开始游戏之后画面不动」。所以先建这一层、立刻显示，再分帧干活。
         _loadingLayer = new CanvasLayer { Name = "LoadingLayer", Layer = 100 };
         AddChild(_loadingLayer);
+        _textures ??= new TextureCache();
+        _heroLease = _textures.Lease();
         _loading = new Inotia4.Ui.LoadingOverlay { Name = "Loading" };
         _loadingLayer.AddChild(_loading);
         _transition = new Inotia4.Ui.MapTransitionOverlay { Name = "MapTransition" };
@@ -504,6 +507,7 @@ public partial class WorldScene : Node2D
         if (_loadingFromMenu) return;
         try
         {
+            if (TitleSummary is { } summary) await _loading.IntroduceSave(summary, _heroLease);
             await SetUpWorld();
         }
         catch (Exception error) when (!_worldReady &&
@@ -516,7 +520,7 @@ public partial class WorldScene : Node2D
 
     private async Task SetUpWorld(PreparedSavedGame? incoming = null)
     {
-        await LoadStageAsync("正在读取内容…");
+        await LoadStageAsync(TitleSummary is null ? "正在读取内容…" : "正在读取存档…");
 
         _autoStory = DisplayServer.GetName() == "headless" ||
                      Array.IndexOf(OS.GetCmdlineUserArgs(), "--autoplay") >= 0;
@@ -543,8 +547,6 @@ public partial class WorldScene : Node2D
         _loader ??= new ContentLoader();
         _journal = new QuestJournal(_loader.Campaign);
         _questEnemyWatch = new QuestEnemyWatch(_journal, _loader.Campaign.Quests, _loader.Drops.QuestItems);
-        _textures ??= new TextureCache();
-        _heroLease = _textures.Lease();
         _transition?.SetArt(_heroLease);
 
         _saveSlots ??= UserStorage.OpenSaves();
@@ -624,7 +626,7 @@ public partial class WorldScene : Node2D
         await LoadStageAsync("正在准备界面…");
         SetUpHud();
         _stage.Display = _displaySettings;
-        await LoadStageAsync("正在摆放面板…");
+        await LoadStageAsync(TitleSummary is null ? "正在摆放面板…" : "正在整理行装…");
         SetUpHudPages();
 
         await LoadStageAsync("正在布置地图…");
@@ -673,6 +675,7 @@ public partial class WorldScene : Node2D
                 return;
             }
             var source = TitleResume is null ? "continue" : "title";
+            if (TitleSummary?.MapName == _map.Name) _nameBanner?.SuppressMapAnnouncement();
             GD.Print($"[{source}] 已从{SaveGameStore.SaveSlotLabel(startupSlot)}继续");
         }
         else if (TitleNewSlot is { } titleSlot)
@@ -732,7 +735,7 @@ public partial class WorldScene : Node2D
     private async Task LoadStageAsync(string label)
     {
         if (_loadStages.Count == 0) _loadFirstFrame = Engine.GetFramesDrawn();
-        _loading?.Show(label);
+        _loading?.Show(label, _loadStages.Count + 1);
         _loadStages.Add(new LoadStage(label, _loading?.Label ?? string.Empty,
             _loading?.Visible == true, Time.GetTicksMsec()));
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -768,6 +771,8 @@ public partial class WorldScene : Node2D
         }
 
         if (!(_loading?.Dismissing ?? true)) problems.Add("加载结束后没有收起");
+        if (TitleResume is not null && (_loading?.SaveStepsComplete != true || TitleSummary is null))
+            problems.Add("标题页读档没有走完存档转场");
         _loading?.CompleteFade();
 
         if (_loadStages.Count < 5) problems.Add($"只走了 {_loadStages.Count} 段，分帧没生效");
