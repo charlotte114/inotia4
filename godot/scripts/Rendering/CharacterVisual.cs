@@ -68,6 +68,14 @@ public partial class CharacterVisual : Node2D
 
     public event Action? AnimationFinished;
 
+    public override void _Notification(int what)
+    {
+        // 切图时主角会随父节点变化暂时离树。只在角色画面真正销毁时归还整组帧。
+        if (what != NotificationPredelete) return;
+        foreach (var frames in _frameCache.Values) frames.Dispose();
+        _frameCache.Clear();
+    }
+
     public void Build(ActorDefinition actor, TextureLease lease, string initialAnimation, bool placementFlip)
     {
         _actor = actor;

@@ -20,7 +20,7 @@ public static class DodgeComposer
         width = Math.Max(1, width);
         height = Math.Max(1, height);
 
-        var output = Image.CreateEmpty(width, height, false, Image.Format.Rgba8);
+        using var output = Image.CreateEmpty(width, height, false, Image.Format.Rgba8);
         BlitClipped(ground, output, left, top);
 
         var background = output.GetData();
@@ -47,7 +47,7 @@ public static class DodgeComposer
             }
         }
 
-        var composed = Image.CreateFromData(width, height, false, Image.Format.Rgba8, background);
+        using var composed = Image.CreateFromData(width, height, false, Image.Format.Rgba8, background);
         return ImageTexture.CreateFromImage(composed);
     }
 
@@ -66,7 +66,7 @@ public static class DodgeComposer
         var y1 = Math.Min(source.GetHeight(), top + destination.GetHeight());
         if (x1 <= x0 || y1 <= y0) return;   // 整块都在地图外
 
-        var region = source.GetRegion(new Rect2I(x0, y0, x1 - x0, y1 - y0));
+        using var region = source.GetRegion(new Rect2I(x0, y0, x1 - x0, y1 - y0));
         destination.BlitRect(region, new Rect2I(0, 0, x1 - x0, y1 - y0), new Vector2I(x0 - left, y0 - top));
     }
 }

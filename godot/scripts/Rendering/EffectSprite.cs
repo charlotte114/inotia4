@@ -82,7 +82,7 @@ public partial class EffectSprite : Node2D
             return null;
         }
 
-        var frames = new SpriteFrames();
+        using var frames = new SpriteFrames();
         if (frames.HasAnimation("default")) frames.RemoveAnimation("default");
         frames.AddAnimation("default");
         frames.SetAnimationSpeed("default", clip.FrameRate);

@@ -101,7 +101,7 @@ public partial class TitleBackdrop : Control
     private static float Smooth(float value) =>
         .5f - .5f * Mathf.Cos(Mathf.Tau * Mathf.Clamp(value, 0f, 1f));
 
-    private ImageTexture? _magicCircle;
+    private Texture2D? _magicCircle;
     private bool _debugOnce = true;
     private float _seconds;
     private float _stepBudget;
@@ -123,8 +123,8 @@ public partial class TitleBackdrop : Control
         _exactOscillators = Array.IndexOf(OS.GetCmdlineUserArgs(), "--plumeexact") >= 0;
 
         _lease = new TextureCache().Lease();
-        var background = _lease.Texture(Background);
-        _magicCircle = SliceToImage(background, new Rect2(0, 0, 1200, 640));
+        // 背景已经是整张 1200×640 成图，直接用租约里的贴图，避免每次返标题再读回一张图。
+        _magicCircle = _lease.Texture(Background);
 
         var atlas2 = _lease.Texture(AtlasTwo);
         _plumeTextures = new AtlasTexture[Plumes.Length];
@@ -135,6 +135,9 @@ public partial class TitleBackdrop : Control
 
     public override void _ExitTree()
     {
+        foreach (var plume in _plumeTextures) plume.Dispose();
+        _plumeTextures = [];
+        _magicCircle = null;
         _lease?.Dispose();
         _lease = null;
     }
@@ -223,30 +226,8 @@ public partial class TitleBackdrop : Control
         }
     }
 
-    private static ImageTexture? SliceToImage(Texture2D? atlas, Rect2 region)
+    private static AtlasTexture Slice(Texture2D atlas, Rect2 region)
     {
-        if (atlas is null) return null;
-
-        var image = atlas.GetImage();
-        if (image is null) return null;
-        if (image.GetFormat() != Image.Format.Rgba8) image.Convert(Image.Format.Rgba8);
-
-        var clipped = region.Intersection(new Rect2(Vector2.Zero, atlas.GetSize()));
-        if (clipped.Size.X <= 0 || clipped.Size.Y <= 0)
-            clipped = new Rect2(Vector2.Zero, atlas.GetSize());
-
-        var part = image.GetRegion(new Rect2I(
-            (int)clipped.Position.X, (int)clipped.Position.Y,
-            (int)clipped.Size.X, (int)clipped.Size.Y));
-        var texture = ImageTexture.CreateFromImage(part);
-        part.Dispose();
-        return texture;
-    }
-
-    private static AtlasTexture Slice(Texture2D? atlas, Rect2 region)
-    {
-        if (atlas is null) return null!;
-
         var size = atlas.GetSize();
         var clipped = region.Intersection(new Rect2(Vector2.Zero, size));
         if (clipped.Size.X <= 0 || clipped.Size.Y <= 0) clipped = new Rect2(Vector2.Zero, size);

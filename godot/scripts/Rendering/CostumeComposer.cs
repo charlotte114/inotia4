@@ -21,7 +21,8 @@ public static class CostumeComposer
     {
         var fit = Fit(catalog, recipe, poseId);
         if (fit is null) return null;
-        return ImageTexture.CreateFromImage(Strip(catalog, recipe, fit, atlas));
+        using var strip = Strip(catalog, recipe, fit, atlas);
+        return ImageTexture.CreateFromImage(strip);
     }
 
     public static ComposedClip? Compose(WardrobeCatalog catalog, CostumeRecipe recipe, string poseId,
@@ -29,8 +30,8 @@ public static class CostumeComposer
     {
         var fit = Fit(catalog, recipe, poseId);
         if (fit is null) return null;
-        return new ComposedClip(ImageTexture.CreateFromImage(Strip(catalog, recipe, fit, atlas)),
-            textureKey, BuildClip(fit, textureKey));
+        using var strip = Strip(catalog, recipe, fit, atlas);
+        return new ComposedClip(ImageTexture.CreateFromImage(strip), textureKey, BuildClip(fit, textureKey));
     }
 
     private sealed record PoseFit(int FrameWidth, int FrameHeight, int FrameCount, float Left, float Top,
