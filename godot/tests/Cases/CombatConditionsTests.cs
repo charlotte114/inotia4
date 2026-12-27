@@ -195,6 +195,47 @@ internal static class CombatConditionsTests
             run.False(gate.IsAwaitingDefeat("enemy-1"), "结算结束后不再挂起");
         });
 
+        run.Case("36 门被动逐门学习：主角和伙伴各级的属性与触发效果都能生效", () =>
+        {
+            var catalog = ReadSkills(FindContentRoot() ?? throw new Exception("缺少 public/content"));
+            var count = 0;
+            foreach (var job in catalog.Classes)
+            foreach (var id in job.SkillIds)
+            {
+                if (catalog.Skills[id].IsActive) continue;
+                count++;
+                foreach (var companion in new[] { false, true })
+                {
+                    var skill = catalog.SkillForGrowth(id, companion);
+                    var loadout = new SkillLoadout();
+                    for (var rank = 0; rank < skill.Ranks.Count; rank++)
+                    {
+                        loadout.Levels[id] = rank + 1;
+                        var expected = skill.ReactionsByRank?[rank] ?? [];
+                        var reactions = SkillReactions.LearnedReactions(catalog, job.Id, loadout, companion);
+                        run.True(reactions.SequenceEqual(expected), $"{id} 第 {rank + 1} 级的触发效果");
+                        var units = skill.PassiveUnits ?? [];
+                        run.True(units.Count + reactions.Count > 0, $"{id} 没有任何被动效果");
+                        foreach (var unit in units)
+                        {
+                            var weapon = unit.Condition switch
+                            {
+                                "weapon-mace" => "mace",
+                                "weapon-short-or-long-sword" => "longsword",
+                                "weapon-two-handed" => "two-handed",
+                                _ => "unarmed",
+                            };
+                            var modifiers = PassiveSkills.PassiveModifiers(catalog, job.Id, loadout, weapon,
+                                unit.Condition == "stealthed", companion);
+                            run.True(modifiers.Any(m => m.Attribute == unit.Attribute &&
+                                m.Operation == unit.Ranks[rank]), $"{id} 第 {rank + 1} 级的 {unit.Attribute}");
+                        }
+                    }
+                }
+            }
+            run.Equal(36, count);
+        });
+
         run.Case("被动修正：六个职业 × 七种主手 × 隐身 × 两级逐项对得上基准表", () =>
         {
             var root = FindContentRoot();

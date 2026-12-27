@@ -274,7 +274,8 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj
 | `--restorecheck` | 游戏内读坏档保留现场，跨职业切换后返回原档，核对职业、药水数量、装备、技能与槽位 |
 | `--titleloadcheck` | 从标题页读取损坏自动档后回到选槽页，保留原自动档并显示失败原因，可重新选槽 |
 | `--audiocheck` | 三次进入游戏，两次回到标题页，模拟暂停与恢复，检查旧播放器和按钮音效。可加 `--verbose` 查看退出时仍存活的对象 |
-| `--map training-dungeon-two --memberbarcheck` | 控制伙伴时检查技能等级、耗蓝、冷却独立、缺蓝拒绝施放以及切回主角后的快捷栏 |
+| `--map training-dungeon-two --skillplaycheck --class dark-knight` | 逐个施放该职业的 9 个主动技能，核对动作长度、直接扣血和黑暗之击的剑之灵魂增益。其余职业用 `assassin`、`warlock`、`priest`、`ranger`、`warrior` |
+| `--map training-dungeon-two --memberbarcheck` | 控制伙伴时检查技能等级、耗蓝、冷却独立、缺蓝拒绝施放、痛苦之击扣血与特效、召唤和号令、切回主角后的快捷栏 |
 | `--map leap-gate-district-a474941a --controlcheck` | 切换操控后，验证伙伴脚下拾取、主角位置和区域剧情触发 |
 | `--quickcheck` | 检查左侧存档和地图按钮不重叠且能点击，再点右上角头像进入人物页、确认设置只从系统页进入 |
 | `--warpcheck` | 实点左侧罗盘和右上角按钮，核对区域图景物、地图切换、查看地面、商店和出口时角色保持原位、伯爵任务首个出口和访问条件，逐一传送到 38 个入口检查落点和朝向，并检查教会门口和操控队友传回帝都北门时不会再次切图。窗口模式加 `--shot 2600` 可预览全部地标，再加 `--localshot` 看区域路线 |

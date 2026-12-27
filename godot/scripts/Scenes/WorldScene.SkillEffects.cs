@@ -230,9 +230,16 @@ public partial class WorldScene
             scene.ResolveHitReactions(new AttackContact(hit.CasterId, hit.TargetId, SkillId: hit.Skill.Id),
                 result, kind, hit.Skill.Id, position);
 
-        public void Hit(SkillUnitHit hit, HitResult result, HitPresentation presentation) =>
+        public void Hit(SkillUnitHit hit, HitResult result, HitPresentation presentation)
+        {
+            var damage = scene._skillDamageForCheck;
+            var target = damage is not null && hit.CasterId == PlayerCombatId ? scene.FindEnemy(hit.TargetId) : null;
+            var before = target?.Health ?? 0;
             scene.SettleHit(hit.CasterId, hit.TargetId, result, presentation.Style, periodic: false,
                 sound: presentation.Sound);
+            if (damage is not null && target is not null)
+                damage[hit.Skill.Id] = damage.GetValueOrDefault(hit.Skill.Id) + before - target.Health;
+        }
 
         public void DropMana(string id, int damage, Vec2? position, string? kind) =>
             scene.DropMana(id, damage, position, kind);

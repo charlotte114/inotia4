@@ -96,30 +96,40 @@ public partial class WorldScene
         }
     }
 
+    private Dictionary<string, int>? _skillDamageForCheck;
+
     /// <summary>
-    /// 按职业逐个实放主动技能。核对动作能否走完，黑暗之击还要同时扣血、获得剑之灵魂。
+    /// 按职业逐个实放主动技能。直接攻击要扣血，黑暗之击还要获得剑之灵魂。
     /// <c>--skillplaycheck --map training-dungeon-two --class dark-knight</c>。
     /// </summary>
     private async void BeginSkillPlayCheck()
     {
+        _autoSaver.Suspend();
         await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
         await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
 
         EnsurePlayerCombat();
         // 自检期间免疫：站着让每门技能跑完，不能中途被怪打死。
         SetInvincible(PlayerCombatId, true);
-        // 排除随机闪避，仍走实际的命中、伤害和扣血流程。
-        Conditions.SetTemporaryAttribute(PlayerCombatId, "hitBonus", 2000);
+        var damageBySkill = new Dictionary<string, int>();
+        _skillDamageForCheck = damageBySkill;
 
-        void StageTarget()
+        void StageTarget(SkillAction action)
         {
-            if (!_enemies.Any(enemy => !enemy.Dead)) SpawnArena();
-            foreach (var enemy in _enemies.Where(enemy => !enemy.Dead))
+            bool Hostile(EnemyNode enemy) => !enemy.Dead && !PartySideOf(enemy.CombatId);
+            if (!_enemies.Any(Hostile)) SpawnArena();
+            // 奇袭要有可通行的落点，不能把靶子叠在施法者身上。
+            var distance = action.RearTeleport is null ? 14f : 40f;
+            var targets = _enemies.Where(Hostile).ToList();
+            foreach (var enemy in targets)
             {
-                enemy.TeleportTo(new Vector2(_position.X + 14f, _position.Y));
-                enemy.RestoreHealth(enemy.Fighter.MaxHealth);
+                enemy.TeleportTo(new Vector2(_position.X + distance, _position.Y));
+                RestoreEnemyHealth(enemy, enemy.Fighter.MaxHealth);
                 enemy.HaltMotion();
             }
+            // 优先选能承受多段攻击的怪，避免只打到 1 点血的箱子。
+            if (SkillActionRules.NeedsTarget(action) && targets.MaxBy(enemy => enemy.Health) is { } target)
+                _playerCombat?.SelectTarget(target.CombatId);
         }
 
         var catalog = _loader.Skills;
@@ -144,9 +154,12 @@ public partial class WorldScene
 
         foreach (var skillId in skillIds)
         {
-            StageTarget();
+            var action = catalog.Skills[skillId].Action ?? throw new InvalidOperationException(skillId);
             PrepareSkillsForCheck();
             CombatRuntime.CancelAttack(ControlledId);
+            StageTarget(action);
+            // 排除随机闪避，仍走实际的命中、伤害和扣血流程。
+            Conditions.SetTemporaryAttribute(PlayerCombatId, "hitBonus", 2000);
             _playerDispatchedFrames = 0;
 
             string? failure;
@@ -168,8 +181,6 @@ public partial class WorldScene
 
             started += 1;
 
-            var target = CombatRuntime.SelectedTargetId(ControlledId) is { } id ? FindEnemy(id) : null;
-            var health = target?.Health ?? 0;
             var settled = false;
             for (var frame = 0; frame < 240; frame += 1)
             {
@@ -184,18 +195,27 @@ public partial class WorldScene
             if (!settled)
                 failures.Add($"{skillId} 起手后 240 帧仍停在 {CombatRuntime.ActionState(ControlledId)}");
             var clip = characterClass.Actor.Clips[SkillActionRules.SkillClipName(skillId, "south")];
-            if (catalog.Skills[skillId].Action?.Repeat is null && _playerDispatchedFrames != clip.Frames)
+            if (action.Repeat is null && _playerDispatchedFrames != clip.Frames)
                 failures.Add($"{skillId} 实际派发 {_playerDispatchedFrames} 帧，技能动作 {clip.Frames} 帧");
             if (skillId == "dark-strike")
             {
-                var damage = health - (target?.Health ?? 0);
+                var damage = damageBySkill.GetValueOrDefault(skillId);
                 var bonus = Conditions.Attribute(PlayerCombatId, "skillDamageBonus", 0);
                 GD.Print($"[skillplaycheck] 黑暗之击 {_playerDispatchedFrames} 帧，扣血 {damage}，剑之灵魂加伤 {bonus}‰");
-                if (damage <= 0 || bonus <= 0) failures.Add("黑暗之击缺少直接伤害或剑之灵魂增益");
+                if (bonus <= 0) failures.Add("黑暗之击缺少剑之灵魂增益");
             }
             if (MemberHealth(ControlledId) <= 0)
                 failures.Add($"{skillId} 施放过程中自己倒下了");
         }
+
+        _skillDamageForCheck = null;
+        foreach (var id in skillIds)
+        {
+            if (catalog.Skills[id].Action?.CombatUnits?.Any(u => u.Effect is "physical" or "magic") != true)
+                continue;
+            if (damageBySkill.GetValueOrDefault(id) <= 0) failures.Add($"{id} 未造成直接伤害");
+        }
+        GD.Print($"[skillplaycheck] 直接扣血 {string.Join("，", damageBySkill.Select(pair => $"{pair.Key}={pair.Value}"))}");
 
         var totalActive = catalog.Skills.Count(pair => pair.Value.Action is not null);
         GD.Print($"[skillplaycheck] 职业 {_classId}：主动技能 {skillIds.Count}/{totalActive}，" +
