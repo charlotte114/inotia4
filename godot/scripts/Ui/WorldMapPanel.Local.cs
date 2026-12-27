@@ -136,11 +136,13 @@ public partial class WorldMapPanel
             detail.AddThemeColorOverride("font_color", CurrentColor);
         }
 
-        Button MarkerButton(Vector2 at, string name, string tip, Action onClick)
+        var links = new List<(Button Pin, string? Row, Action Show)>();
+        Button MarkerButton(Vector2 at, string name, string tip, Action onClick, string? rowName = null)
         {
             var button = PanelGfx.Hit(at.X - 13, at.Y - 13, 26, 26, onClick, _content, hitRadius: 13);
             button.Name = name;
             button.TooltipText = tip;
+            links.Add((button, rowName, onClick));
             return button;
         }
 
@@ -174,7 +176,7 @@ public partial class WorldMapPanel
             NumberBadge(_content, badge, i + 1, accent);
             var id = guide.Destinations[i].MapId;
             centers[position] = badge;
-            MarkerButton(badge, $"Gate_{i}", guide.NameOf(id), () => SelectPoint(position, guide.NameOf(id)));
+            MarkerButton(badge, $"Gate_{i}", guide.NameOf(id), () => SelectPoint(position, guide.NameOf(id)), $"ExitRow_{i}");
         }
         for (var i = 0; i < guide.Markers.Count; i++)
         {
@@ -187,7 +189,7 @@ public partial class WorldMapPanel
             occupied.Add(badge);
             centers[marker.Position] = badge;
             var button = MarkerButton(badge, $"Service_{i}", $"{marker.Kind} · {marker.Name}",
-                () => SelectPoint(marker.Position, $"{marker.Kind} · {marker.Name}"));
+                () => SelectPoint(marker.Position, $"{marker.Kind} · {marker.Name}"), $"ServiceRow_{i}");
             Symbol(button, marker.Kind, 13, 13, color, true);
         }
         Diamond(_content, player.X, player.Y, 14, Ink);
@@ -205,6 +207,16 @@ public partial class WorldMapPanel
         _content.AddChild(north);
         _content.AddChild(ring);
         DrawDirections(context, SelectPoint);
+        foreach (var (pin, rowName, show) in links)
+        {
+            var row = rowName is null ? null : _content.FindChild(rowName, owned: false) as Button;
+            pin.MouseEntered += () =>
+            {
+                show();
+                if (row is not null) HighlightRow(row, true);
+            };
+            if (row is not null) pin.MouseExited += () => HighlightRow(row, false);
+        }
     }
 
     private static Color MarkerColor(MapMarker marker) => FacilityColor(marker.Kind);
@@ -300,8 +312,10 @@ public partial class WorldMapPanel
             var top = i * stride;
             var center = top + rowHeight / 2;
             var accent = next ? GoalColor : GateColor;
-            var exitRow = PanelGfx.Hit(0, top, ColumnWidth - 16, rowHeight,
-                () => selectPoint(destination.Positions.MinBy(p => (p - guide.Player).Length), guide.NameOf(destination.MapId)), rows);
+            void ShowExit() => selectPoint(destination.Positions.MinBy(p => (p - guide.Player).Length),
+                guide.NameOf(destination.MapId));
+            var exitRow = PanelGfx.Hit(0, top, ColumnWidth - 16, rowHeight, ShowExit, rows);
+            exitRow.MouseEntered += ShowExit;
             exitRow.Name = $"ExitRow_{i}";
             RowSurface(exitRow, next ? GoalColor : null);
             NumberBadge(rows, new Vector2(22, center), i + 1, accent);
@@ -368,8 +382,9 @@ public partial class WorldMapPanel
         for (var i = 0; i < guide.Markers.Count; i++)
         {
             var marker = guide.Markers[i];
-            var row = PanelGfx.Hit(0, i * RowStride, ColumnWidth - 16, RowHeight,
-                () => selectPoint(marker.Position, $"{marker.Kind} · {marker.Name}"), rows);
+            void ShowMarker() => selectPoint(marker.Position, $"{marker.Kind} · {marker.Name}");
+            var row = PanelGfx.Hit(0, i * RowStride, ColumnWidth - 16, RowHeight, ShowMarker, rows);
+            row.MouseEntered += ShowMarker;
             row.Name = $"ServiceRow_{i}";
             RowSurface(row);
             Symbol(row, marker.Kind, 22, RowHeight / 2, MarkerColor(marker));

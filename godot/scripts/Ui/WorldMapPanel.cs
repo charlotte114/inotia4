@@ -215,11 +215,27 @@ public partial class WorldMapPanel : Control
                 isCurrent || target ? accent : BodyColor, button);
             label.Name = "Caption";
             Shadowed(label);
-            if (!isCurrent)
+            var focus = new Control { Name = "Focus", Visible = false, MouseFilter = MouseFilterEnum.Ignore };
+            button.AddChild(focus);
+            focus.Draw += () =>
             {
-                button.MouseEntered += () => core.Modulate = Colors.White;
-                button.MouseExited += () => core.Modulate = accent;
-            }
+                var bounds = new Rect2(7, 7, 26, 24);
+                focus.DrawRect(bounds, Ink, false, 4);
+                focus.DrawRect(bounds, CurrentColor, false, 2);
+            };
+            button.MouseEntered += () =>
+            {
+                if (_pointers.Count > 0) return;
+                core.Modulate = PlayerColor;
+                focus.Visible = true;
+                if (_rowButtons.TryGetValue(place.Id, out var row)) HighlightRow(row, true);
+            };
+            button.MouseExited += () =>
+            {
+                core.Modulate = accent;
+                focus.Visible = false;
+                if (_rowButtons.TryGetValue(place.Id, out var row)) HighlightRow(row, false);
+            };
         }
     }
 
@@ -331,6 +347,29 @@ public partial class WorldMapPanel : Control
             info.Name = $"Details_{id}";
             RowSurface(info);
             PanelGfx.CenteredAt("详情", 31, 21, 60, 15, TitleColor, info);
+
+            var pin = _mapButtons[id];
+            var focus = pin.GetNode<Control>("Focus");
+            void Preview()
+            {
+                focus.Visible = true;
+                HighlightRow(row, true, reveal: false);
+                var position = pin.GetRect().GetCenter() * _zoom + _offset;
+                if (_zoom > 1 && !new Rect2(Vector2.Zero, MapExtent).Grow(-32 * _zoom).HasPoint(position))
+                {
+                    _offset += MapExtent / 2 - position;
+                    ApplyView();
+                }
+            }
+            void ClearPreview()
+            {
+                focus.Visible = false;
+                HighlightRow(row, false);
+            }
+            row.MouseEntered += Preview;
+            info.MouseEntered += Preview;
+            row.MouseExited += ClearPreview;
+            info.MouseExited += ClearPreview;
         }
     }
 
@@ -428,6 +467,22 @@ public partial class WorldMapPanel : Control
         };
         panel.AddThemeStyleboxOverride("panel", skin);
         parent.AddChild(panel);
+    }
+
+    private static void HighlightRow(Button row, bool active, bool reveal = true)
+    {
+        if (!row.IsInsideTree()) return;
+        var outline = row.GetNodeOrNull<Control>("Outline");
+        if (outline is null)
+        {
+            if (!active) return;
+            outline = new Control { Name = "Outline", MouseFilter = MouseFilterEnum.Ignore };
+            row.AddChild(outline);
+            Surface(outline, new Rect2(Vector2.Zero, row.Size), new Color("#ffcf711b"), CurrentColor);
+        }
+        outline.Visible = active;
+        if (active && reveal && row.GetParent().GetParent() is ScrollContainer scroll)
+            scroll.EnsureControlVisible(row);
     }
 
     private static void RowSurface(Button row, Color? emphasis = null)

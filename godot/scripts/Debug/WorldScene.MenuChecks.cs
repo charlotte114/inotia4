@@ -737,7 +737,13 @@ public partial class WorldScene
             else
             {
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-                await Click(services.GetChild(0).GetChild<Button>(0));
+                var serviceRow = services.GetChild(0).GetChild<Button>(0);
+                var servicePin = _worldMapPanel.GetNode<Button>("Canvas/Content/Service_0");
+                servicePin.EmitSignal(Control.SignalName.MouseEntered);
+                if (serviceRow.GetNodeOrNull<Control>("Outline") is not { Visible: true })
+                    problems.Add("悬停在商店标记上未高亮设施行");
+                servicePin.EmitSignal(Control.SignalName.MouseExited);
+                await Click(serviceRow);
                 if (_worldMapPanel.GetNodeOrNull<Control>("Canvas/Content/Selection") is not { Visible: true })
                     problems.Add("设施列表未高亮图上位置");
             }
@@ -957,6 +963,26 @@ public partial class WorldScene
                 problems.Add("地图复位未恢复完整范围");
         }
         var info = _worldMapPanel.GetNode<Button>("Canvas/Content/Places/Rows/Details_imperial-capital");
+        var capital = layer.GetNode<Button>("MapNode_imperial-capital");
+        var capitalRow = info.GetParent().GetNode<Button>("PlaceRow_imperial-capital");
+        var highlight = capital.GetNode<Control>("Focus");
+        capital.EmitSignal(Control.SignalName.MouseEntered);
+        if (capitalRow.GetNodeOrNull<Control>("Outline") is not { Visible: true })
+            problems.Add("悬停在首都图标时右侧名单未高亮");
+        capital.EmitSignal(Control.SignalName.MouseExited);
+        info.EmitSignal(Control.SignalName.MouseEntered);
+        if (!highlight.Visible || _map.Id != second.EntryMapId || _route is not null)
+            problems.Add("悬停在首都详情时应仅框出图标");
+        if (OS.GetCmdlineUserArgs().Contains("--zoomshot") && OS.GetCmdlineUserArgs().Contains("--shot"))
+        {
+            var anchor = capital.GetGlobalRect().GetCenter();
+            Mouse(anchor, true, MouseButton.WheelUp);
+            Mouse(anchor, true, MouseButton.WheelUp);
+            _shotCountdown = 4;
+            return;
+        }
+        info.EmitSignal(Control.SignalName.MouseExited);
+        if (highlight.Visible) problems.Add("鼠标离开后仍显示悬停框");
         await Click(info);
         if (_worldMapPanel.GetNodeOrNull<Control>("Canvas/Content/PlaceDetails") is not { } overview ||
             !overview.FindChildren("*", "Label", owned: false).OfType<Label>().Any(l => l.Text.Contains("装备商店")) ||
@@ -1022,7 +1048,7 @@ public partial class WorldScene
         _session.Travel.RestoreState(savedTravel);
         foreach (var problem in problems) GD.Print($"[warpcheck] 问题：{problem}");
         GD.Print(problems.Count == 0
-            ? "[warpcheck] 通过：区域图仅定位不移动、任务指引、详情、缩放拖动与 38 个地点触控传送"
+            ? "[warpcheck] 通过：区域图仅定位不移动、任务指引、详情、联动高亮、缩放拖动与 38 个地点触控传送"
             : "[warpcheck] 失败");
         QuitGame(problems.Count == 0 ? 0 : 1);
     }
