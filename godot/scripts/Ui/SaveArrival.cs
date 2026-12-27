@@ -13,6 +13,36 @@ internal sealed record SaveArrival(SaveSummary Summary, TextureCache Art)
         shader_type canvas_item;
         uniform float menu = 0.0;
         uniform float burn = 0.0;
+        uniform sampler2D cape_motion : filter_nearest, repeat_disable;
+        const vec2 CAPE_ORIGIN = vec2(0.0, 300.0);
+        const float COLLAR_X = 405.0;
+
+        // 披风数据对应原画 (0,300) 起的局部区域。R 区分布料、轮廓过渡及背景，
+        // GB 是布料移开后同一段石柱或天空的采样偏移，128 表示不偏移。
+        void windblown_cape(vec2 p, vec2 texel, inout vec2 sample_uv, inout float shade) {
+            vec2 size = vec2(textureSize(cape_motion, 0));
+            float from_neck = COLLAR_X - p.x;
+            float loose = clamp(from_neck / 355.0, 0.0, 1.0);
+            float hem = smoothstep(82.0, 200.0, p.y);
+            // 风从颈后传到左侧。领口只起伏几格，下摆稍慢，末端再叠加小褶。
+            float t = TIME * TAU / 5.0;
+            float wave = 3.0*t - from_neck*0.018 - hem*0.74;
+            float ripple = 5.0*t - from_neck*0.037 + hem*0.85;
+            float lift = (39.0+5.0*sin(t))*sin(wave) + 6.0*sin(ripple);
+            vec2 offset = loose * vec2(7.0*cos(wave), lift);
+            vec2 cloth = p - round(offset);
+            if (texture(cape_motion, cloth/size).r > 0.5) {
+                sample_uv = (cloth+CAPE_ORIGIN)*texel;
+                float fold = 0.09*cos(wave) + 0.045*cos(ripple);
+                shade = 1.0 + loose*fold;
+                return;
+            }
+            vec3 rest = texture(cape_motion,p/size).rgb;
+            if (rest.r > 0.1) {
+                vec2 reveal = round(rest.gb*255.0) - 128.0;
+                sample_uv = (p+CAPE_ORIGIN+reveal)*texel;
+            }
+        }
 
         float hash(vec2 v) {
             vec3 p = fract(v.xyx*vec3(0.1031,0.1030,0.0973));
@@ -59,7 +89,14 @@ internal sealed record SaveArrival(SaveSummary Summary, TextureCache Art)
             float ratio = screen.x / screen.y * TEXTURE_PIXEL_SIZE.x / TEXTURE_PIXEL_SIZE.y;
             vec2 span = min(vec2(1.0),vec2(ratio,1.0/ratio));
             vec2 uv = (UV - vec2(0.5,0.42)) * span + vec2(0.5,0.42);
-            vec3 scene = texture(TEXTURE,uv).rgb;
+            vec2 sample_uv = uv;
+            float cloth_light = 1.0;
+            vec2 cape = floor(uv/TEXTURE_PIXEL_SIZE) + 0.5 - CAPE_ORIGIN;
+            // 只在披风和下摆最多向下摆动 50 像素的范围内查询局部数据。
+            if (cape.x < COLLAR_X && cape.y > 0.0 && cape.y < 244.0+50.0) {
+                windblown_cape(cape, TEXTURE_PIXEL_SIZE, sample_uv, cloth_light);
+            }
+            vec3 scene = texture(TEXTURE,sample_uv).rgb * cloth_light;
             vec2 sun = (uv - vec2(0.48,0.333)) * vec2(1.78,1.0);
             float beam = sin(49.0 * (sun.x + sun.y * 0.83) + 0.52 * TIME);
             float light = exp(-length(sun)*5.0) * (0.085 + 0.025*beam + 0.02*sin(TIME*1.8));
@@ -109,6 +146,7 @@ internal sealed record SaveArrival(SaveSummary Summary, TextureCache Art)
         var material = new ShaderMaterial { Shader = new Shader { Code = LandscapeShader } };
         material.SetShaderParameter("menu", menu ? 1f : 0f);
         material.SetShaderParameter("burn", 0f);
+        material.SetShaderParameter("cape_motion", lease.Texture("assets/ui/title-menu/dawn-cape-motion.png"));
         var view = new TextureRect
         {
             Name = "Dawn", ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
