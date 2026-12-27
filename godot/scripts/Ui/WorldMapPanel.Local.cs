@@ -185,9 +185,7 @@ public partial class WorldMapPanel
             centers[marker.Position] = badge;
             var button = MarkerButton(badge, $"Service_{i}", $"{marker.Kind} · {marker.Name}",
                 () => SelectPoint(marker.Position, $"{marker.Kind} · {marker.Name}"));
-            PanelGfx.Fill(2, 2, 22, 22, color, button);
-            PanelGfx.Fill(3, 3, 20, 20, Ink, button);
-            PanelGfx.CenteredAt(MarkerGlyph(marker), 13, 13, 20, 15, color, button);
+            Symbol(button, marker.Kind, 13, 13, color, true);
         }
         Diamond(_content, player.X, player.Y, 14, Ink);
         Diamond(_content, player.X, player.Y, 10, PlayerColor).Name = "PlayerMarker";
@@ -209,11 +207,6 @@ public partial class WorldMapPanel
     private static Color MarkerColor(MapMarker marker) => marker.Kind switch
     {
         "接取" or "交付" => GoalColor, "宝箱" => CurrentColor, _ => new Color("#9fdaff"),
-    };
-
-    private static string MarkerGlyph(MapMarker marker) => marker.Kind switch
-    {
-        "接取" => "!", "交付" => "?", "宝箱" => "箱", "旅店" => "宿", "复活" => "复", _ => marker.Kind[..1],
     };
 
     // 数字过近时只移动编号，用引线指回出口本身。
@@ -369,9 +362,10 @@ public partial class WorldMapPanel
                 () => selectPoint(marker.Position, $"{marker.Kind} · {marker.Name}"), rows);
             row.Name = $"ServiceRow_{i}";
             RowSurface(row);
-            PanelGfx.Text(marker.Kind, 12, 9, 16, MarkerColor(marker), row);
-            var label = PanelGfx.Text(marker.Name, 74, 9, 16, BodyColor, row);
-            label.Size = new Vector2(ColumnWidth - 170, 26);
+            Symbol(row, marker.Kind, 22, RowHeight / 2, MarkerColor(marker));
+            PanelGfx.Text(marker.Kind, 42, 9, 16, MarkerColor(marker), row);
+            var label = PanelGfx.Text(marker.Name, 90, 9, 16, BodyColor, row);
+            label.Size = new Vector2(ColumnWidth - 184, 26);
             label.ClipText = true;
             label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
             PanelGfx.Right("定位", ColumnWidth - 30, 10, 14, Gold, row, 60);

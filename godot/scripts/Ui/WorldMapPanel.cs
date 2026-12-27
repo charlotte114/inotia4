@@ -200,7 +200,7 @@ public partial class WorldMapPanel : Control
             button.TooltipText = $"{place.Name} · {KindName(place.Kind)}";
             var center = MapHitSize / 2f;
             var accent = isCurrent ? PlayerColor : target ? GoalColor : KindColor(place.Kind);
-            var core = Landmark(button, place.Kind, center, center, accent, isCurrent || target);
+            var core = Symbol(button, KindName(place.Kind), center, center, accent, isCurrent || target);
 
             var width = place.MapLabel.Length * 14f + 8f;
             var labelX = Math.Clamp(cx, MapX + width / 2f + 3f, MapX + MapWidth - width / 2f - 3f) - cx + center;
@@ -309,7 +309,7 @@ public partial class WorldMapPanel : Control
             var target = _suggestion?.Place.Id == place.Id;
             var color = isCurrent ? PlayerColor : target ? GoalColor : KindColor(place.Kind);
             RowSurface(row, isCurrent ? PlayerColor : target ? GoalColor : null);
-            Landmark(row, place.Kind, 24, RowHeight / 2, color, false);
+            Symbol(row, KindName(place.Kind), 24, RowHeight / 2, color, false);
             PanelGfx.Text(KindName(place.Kind), 42, 10, 14, color, row);
             var label = PanelGfx.Text(place.Name, 90f, 8f, 17,
                 isCurrent ? PlayerColor : BodyColor, row);
@@ -390,46 +390,44 @@ public partial class WorldMapPanel : Control
         LandmarkKind.Wild => new("#b5df9b"), _ => new("#d5c2ff"),
     };
 
-    // 在固定的 20 像素范围画城垛、屋顶、山峰和拱门，避免压住短地名。
-    private static Control Landmark(Control parent, LandmarkKind kind, float x, float y, Color color, bool highlight)
+    // 每格 2 个设计像素。图上和名单共用同一份 8×8 图案，浅色为高光，深色为背光。
+    private static readonly Dictionary<string, string[]> Symbols = new()
+    {
+        ["城关"] = [ "#..##..#", "#..##..#", "########", "+##++##+", "+######+", "+##..##+", "+##..##+", "++++++++" ],
+        ["聚落"] = [ "....#...", "...###..", "..#####.", ".######+", "###+++++", ".#.#.#+.", ".###.#+.", ".+++.++." ],
+        ["野外"] = [ "..#.....", ".###..#.", "..#..###", ".###..#.", "####+###", ".+#..+#.", "..+...+.", ".++++++." ],
+        ["殿堂"] = [ "...##...", "..####..", ".##++##.", "##....##", "#+....+#", "#+....+#", "#+....+#", "##....##" ],
+        ["商店"] = [ ".######.", ".#+##+#.", "##+##+##", "##.##.##", ".+....+.", ".+.##.+.", ".######.", ".++++++." ],
+        ["旅店"] = [ "........", "#.......", "#.##....", "#.##++++", "#++++++#", "########", "+......+", "........" ],
+        ["融合"] = [ "..####..", "...#+...", "...#+...", "..#..+..", ".#..##+.", ".#####+.", ".#+++++.", "..++++.." ],
+        ["复活"] = [ "...##...", "...##...", ".######.", ".######.", "...##...", "...##...", "...++...", "........" ],
+        ["宝箱"] = [ "........", ".######.", "##++++##", "#++++++#", "###..###", "#..##..#", "#++++++#", "########" ],
+        ["泉水"] = [ "...#....", "...##...", "..###+..", ".#####+.", ".#.###+.", ".#..##+.", "..++++..", "........" ],
+        ["拔剑"] = [ "......##", ".....##+", "....##+.", ".#.##+..", "..##+...", "..+#....", ".+#.#...", "##......" ],
+        ["接取"] = [ "...##...", "...##...", "...##...", "...##...", "...++...", "........", "...##...", "...++..." ],
+        ["交付"] = [ "..####..", ".##..##.", ".....#+.", "....#+..", "...#+...", "........", "...##...", "...++..." ],
+    };
+
+    private static Control Symbol(Control parent, string kind, float x, float y, Color color, bool highlight = false)
     {
         var icon = new Control
         {
-            Name = "Landmark", Position = new Vector2(x - 10, y - 10), Size = new Vector2(20, 20),
+            Name = "Symbol", Position = new Vector2(x - 10, y - 10), Size = new Vector2(20, 20),
             MouseFilter = MouseFilterEnum.Ignore, Modulate = color,
         };
         parent.AddChild(icon);
         icon.Draw += () =>
         {
-            var center = new Vector2(10, 10);
-            var ink = new Color("#1b1817");
-            icon.DrawCircle(center, 10, ink, antialiased: true);
-            if (highlight) icon.DrawCircle(center, 9, Colors.White, false, 2, true);
-            void Block(float left, float top, float width, float height, bool hollow = false) =>
-                icon.DrawRect(new Rect2(left, top, width, height), hollow ? ink : Colors.White);
-            switch (kind)
+            icon.DrawRect(new Rect2(0, 0, 20, 20), new Color("#161313"));
+            if (highlight) icon.DrawRect(new Rect2(0, 0, 20, 20), Colors.White, false, 2);
+            var rows = Symbols[kind];
+            for (var r = 0; r < rows.Length; r++)
+            for (var c = 0; c < rows[r].Length; c++)
             {
-                case LandmarkKind.Fort:
-                    Block(4, 5, 3, 10);
-                    Block(13, 5, 3, 10);
-                    Block(7, 8, 6, 7);
-                    Block(9, 5, 2, 3);
-                    Block(8.5f, 11, 3, 4, true);
-                    break;
-                case LandmarkKind.Village:
-                    icon.DrawColoredPolygon([new(3, 10), new(10, 4), new(17, 10)], Colors.White);
-                    Block(5, 10, 10, 5);
-                    Block(9, 11, 3, 4, true);
-                    break;
-                case LandmarkKind.Wild:
-                    icon.DrawColoredPolygon([new(2, 14), new(8, 5), new(11, 10), new(13, 7), new(18, 14)], Colors.White);
-                    break;
-                case LandmarkKind.Sanctum:
-                    icon.DrawCircle(center, 6, Colors.White);
-                    Block(4, 10, 12, 5);
-                    icon.DrawCircle(center, 3, ink);
-                    Block(7, 10, 6, 5, true);
-                    break;
+                var cell = rows[r][c];
+                if (cell == '.') continue;
+                icon.DrawRect(new Rect2(2 + c * 2, 2 + r * 2, 2, 2),
+                    cell == '#' ? Colors.White : new Color("#afaaa6"));
             }
         };
         return icon;

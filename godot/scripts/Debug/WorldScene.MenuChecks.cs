@@ -718,6 +718,7 @@ public partial class WorldScene
         if (_worldMapPanel.GetNodeOrNull<Button>("Canvas/Content/Service_0") is { } shop &&
             _worldMapPanel.GetNodeOrNull<Button>("Canvas/Content/ShowMarkers") is { } tab)
         {
+            if (shop.GetNodeOrNull<Control>("Symbol") is null) problems.Add("商店缺少像素图标");
             await Click(shop);
             if (_worldMapPanel.GetNodeOrNull<Label>("Canvas/Content/MarkerDetail") is not { } detail ||
                 !detail.Text.Contains("商店") || _route is not null) problems.Add("点击营地商店应只显示详情");
