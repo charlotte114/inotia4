@@ -499,13 +499,13 @@ public partial class WorldScene : Node2D
         _loadingLayer.AddChild(_loading);
         _transition = new Inotia4.Ui.MapTransitionOverlay { Name = "MapTransition" };
         _loadingLayer.AddChild(_transition);
-        _loading.Show("正在载入…");
+        if (TitleArrival is null) _loading.Show("正在载入…");
 
         // 菜单读档由旧场景等待新场景搭建完毕，再决定是否交接。
         if (_loadingFromMenu) return;
         try
         {
-            if (TitleArrival is { } arrival) await _loading.IntroduceSave(arrival);
+            if (TitleArrival is { } arrival) _loading.ShowSave(arrival);
             await SetUpWorld();
         }
         catch (Exception error) when (!_worldReady &&
@@ -735,9 +735,7 @@ public partial class WorldScene : Node2D
     private async Task LoadStageAsync(string label)
     {
         if (_loadStages.Count == 0) _loadFirstFrame = Engine.GetFramesDrawn();
-        if (TitleArrival is not null && _loading is not null)
-            await _loading.AdvanceSaveAsync(_loadStages.Count + 1);
-        else _loading?.Show(label);
+        if (TitleArrival is null) _loading?.Show(label);
         _loadStages.Add(new LoadStage(label, _loading?.Label ?? string.Empty,
             _loading?.Visible == true, Time.GetTicksMsec()));
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -774,8 +772,8 @@ public partial class WorldScene : Node2D
         }
 
         if (!(_loading?.Dismissing ?? true)) problems.Add("加载结束后没有收起");
-        if (TitleResume is not null && (_loading?.SaveStepsComplete != true || TitleArrival is null))
-            problems.Add("标题页读档没有走完存档转场");
+        if (TitleResume is not null && (_loading?.ShowingSave != true || TitleArrival is null))
+            problems.Add("标题页读档没有显示无字王城背景");
         _loading?.CompleteFade();
 
         if (_loadStages.Count < 5) problems.Add($"只走了 {_loadStages.Count} 段，分帧没生效");
