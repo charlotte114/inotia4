@@ -78,16 +78,20 @@ internal static class PanelGfx
     // 龙翼和框边是不透明的金色。用透明度排除玻璃，再用绿、蓝分量之差排除红宝石。
     private const string SilverFrameShader = """
         shader_type canvas_item;
+        uniform float glint = -0.2;
 
         void fragment() {
             float metal = smoothstep(0.68, 0.88, COLOR.a) * smoothstep(0.01, 0.08, COLOR.g - COLOR.b);
             float light = dot(COLOR.rgb, vec3(0.35, 0.60, 0.05));
             vec3 silver = light * vec3(0.94, 1.0, 1.09);
-            COLOR.rgb = mix(COLOR.rgb, silver, metal);
+            float offset = abs(UV.x + 0.11 * (UV.y - 0.5) - glint);
+            float gleam = 0.48 * (1.0 - smoothstep(0.0, 0.034, offset))
+                        + 0.26 * (1.0 - smoothstep(0.0, 0.13, offset));
+            COLOR.rgb = mix(COLOR.rgb, silver + gleam * vec3(0.88, 0.94, 1.0), metal);
         }
         """;
 
-    public static void StartButton(Func<string, Texture2D?> texture, Button start, int fontSize)
+    public static void StartButton(Func<string, Texture2D?> texture, Button start, int fontSize, bool shimmer = false)
     {
         var width = start.Size.X;
         var height = start.Size.Y;
@@ -97,7 +101,17 @@ internal static class PanelGfx
         if (frame is not null)
         {
             frame.TextureFilter = CanvasItem.TextureFilterEnum.Linear;
-            frame.Material = new ShaderMaterial { Shader = new Shader { Code = SilverFrameShader } };
+            var material = new ShaderMaterial { Shader = new Shader { Code = SilverFrameShader } };
+            frame.Material = material;
+            if (shimmer)
+            {
+                // 只扫过标题页的银框，按钮、文字和触摸范围保持不动。
+                material.SetShaderParameter("glint", -.2f);
+                var sweep = frame.CreateTween().SetLoops();
+                sweep.TweenInterval(.8);
+                sweep.TweenProperty(material, "shader_parameter/glint", 1.2f, 1.65).From(-.2f);
+                sweep.TweenInterval(4.0);
+            }
             start.ButtonDown += () => frame.SelfModulate = new Color(1.25f, 1.25f, 1.25f);
             start.ButtonUp += () => frame.SelfModulate = Colors.White;
             start.MouseExited += () => frame.SelfModulate = Colors.White;

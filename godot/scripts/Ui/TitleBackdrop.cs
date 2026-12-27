@@ -101,7 +101,40 @@ public partial class TitleBackdrop : Control
     private static float Smooth(float value) =>
         .5f - .5f * Mathf.Cos(Mathf.Tau * Mathf.Clamp(value, 0f, 1f));
 
-    private Texture2D? _magicCircle;
+    // 底图的内外圈已经带有符文，只沿原有亮纹提亮，不移动贴图。
+    private const string RuneLight = """
+        shader_type canvas_item;
+        varying vec2 direction;
+        varying float pulse;
+        void vertex() {
+            float angle = TIME * 0.47;
+            direction = vec2(cos(angle), sin(angle));
+            pulse = 0.5 + 0.5 * sin(TIME * 1.10);
+        }
+        void fragment() {
+            vec2 p = (UV - vec2(0.5)) / TEXTURE_PIXEL_SIZE;
+            float r = length(p);
+            float gap = min(abs(r - 217.0), abs(r - 424.0));
+            float band = 1.0 - smoothstep(15.0, 46.0, gap);
+            float arc = dot(p / max(r, 1.0), direction);
+            float glow = 0.08 * pulse + 0.24 * smoothstep(0.72, 1.0, abs(arc));
+            vec2 d = TEXTURE_PIXEL_SIZE * vec2(4.0, 3.0);
+            float nearby = 0.5 * (texture(TEXTURE, UV+d).g + texture(TEXTURE, UV-d).g);
+            float rune = smoothstep(0.015, 0.115, COLOR.g - nearby);
+            COLOR.rgb += vec3(1.0, 0.88, 0.71) * band * glow * (0.19 + 0.81 * rune);
+        }
+        """;
+
+    private TextureRect? _magicCircle;
+    private ShaderMaterial? _runeLight;
+
+    internal void LightRunes(bool enabled)
+    {
+        if (_magicCircle is null) return;
+        _runeLight ??= new ShaderMaterial { Shader = new Shader { Code = RuneLight } };
+        _magicCircle.Material = enabled ? _runeLight : null;
+    }
+
     private bool _debugOnce = true;
     private float _seconds;
     private float _stepBudget;
@@ -124,7 +157,15 @@ public partial class TitleBackdrop : Control
 
         _lease = new TextureCache().Lease();
         // 背景已经是整张 1200×640 成图，直接用租约里的贴图，避免每次返标题再读回一张图。
-        _magicCircle = _lease.Texture(Background);
+        _magicCircle = new TextureRect
+        {
+            Name = "MagicCircle", Texture = _lease.Texture(Background),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
+            ShowBehindParent = true, MouseFilter = MouseFilterEnum.Ignore,
+        };
+        AddChild(_magicCircle);
+        _magicCircle.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
         var atlas2 = _lease.Texture(AtlasTwo);
         _plumeTextures = new AtlasTexture[Plumes.Length];
@@ -138,6 +179,7 @@ public partial class TitleBackdrop : Control
         foreach (var plume in _plumeTextures) plume.Dispose();
         _plumeTextures = [];
         _magicCircle = null;
+        _runeLight = null;
         _lease?.Dispose();
         _lease = null;
     }
@@ -172,14 +214,8 @@ public partial class TitleBackdrop : Control
 
         var viewport = GetViewportRect().Size;
 
-        // ── 魔法阵：固定不动 ──────────────────────────────────
-        // 这一层不转——原版同样不转（见 SO_REVERSE.md §19.8）。
+        // 让烟雾与底图等比铺满同一视口。
         var baseScale = Math.Max(viewport.X / DesignSize.X, viewport.Y / DesignSize.Y);
-        var baseOrigin = (viewport - DesignSize * baseScale) / 2f;
-        DrawSetTransform(baseOrigin, 0f, new Vector2(baseScale, baseScale));
-        DrawTextureRect(_magicCircle, new Rect2(Vector2.Zero, DesignSize), false);
-        DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
-
         var layerOrigin = (viewport - LayerCanvas * baseScale) / 2f;
 
         if (_debugOnce)

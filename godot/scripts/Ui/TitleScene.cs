@@ -155,6 +155,7 @@ public partial class TitleScene : Control
         PanelGfx.Clear(_pageContent);
         PanelGfx.Clear(_modal);
 
+        GetNode<TitleBackdrop>("Backdrop").LightRunes(_page == "home");
         if (_landscape is not null) _landscape.Visible = _page == "slots";
         if (_page == "home") RenderHome();
         else if (_page == "slots") RenderSlots();
@@ -173,14 +174,20 @@ public partial class TitleScene : Control
 
     private void RenderHome()
     {
-        Image(Art("logo"), 291f, 52f, 617f, 353f);
-        Image(Art("subtitle-left"), 305f, 385f, null, 122f);
-        Image(Art("subtitle-right"), 601f, 385f, null, 122f);
+        // 龙尾跨越主标和副标题的拼缝，三块贴图一起落到原来的位置。
+        var crest = new Control { Name = "TitleCrest", MouseFilter = MouseFilterEnum.Ignore };
+        _pageContent.AddChild(crest);
+        Image(Art("logo"), 291f, 52f, 617f, 353f, crest);
+        Image(Art("subtitle-left"), 305f, 385f, null, 122f, crest);
+        Image(Art("subtitle-right"), 601f, 385f, null, 122f, crest);
+        var intro = crest.CreateTween().SetParallel().SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
+        intro.TweenProperty(crest, "position:y", 0f, .82f).From(-15f);
+        intro.TweenProperty(crest, "modulate:a", 1f, .72f).From(.18f);
 
         const float width = 390f, height = 124f;
         var start = PanelGfx.Hit((DesignWidth - width) / 2f, 457f, width, height,
             () => CallDeferred(nameof(EnterSlots)), _pageContent);
-        PanelGfx.StartButton(path => _lease.Texture(path, .2f), start, 36);
+        PanelGfx.StartButton(path => _lease.Texture(path, .2f), start, 36, shimmer: true);
     }
 
     private void RenderSlots()
