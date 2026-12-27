@@ -188,7 +188,7 @@ public partial class Main : Node
 
     private void StartWorld(SaveSlotRef? resume, int? newSlot, string? classId)
     {
-        var summary = _title?.SelectedSave;
+        var arrival = _title?.SelectedSave;
         CloseTitle();
 
         if (_classSelect is not null)
@@ -207,7 +207,7 @@ public partial class Main : Node
 
         var world = new Scenes.WorldScene();
         world.TitleResume = resume;
-        world.TitleSummary = summary;
+        world.TitleArrival = arrival;
         world.TitleNewSlot = newSlot;
         world.TitleClassId = classId;
         world.TitleRequest = ShowTitle;

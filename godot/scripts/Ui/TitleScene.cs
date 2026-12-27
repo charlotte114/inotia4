@@ -37,10 +37,11 @@ public partial class TitleScene : Control
 
     public string? AutoPlay { get; set; }
 
-    internal SaveSummary? SelectedSave { get; private set; }
+    private readonly TextureCache _art = new();
+    internal SaveArrival? SelectedSave { get; private set; }
 
     private Control _canvas = null!;
-    private Control _pageWindow = null!;
+    private TextureRect? _landscape;
     private Control _pageContent = null!;
     private Control _modal = null!;
     private string _page = "home";
@@ -52,7 +53,7 @@ public partial class TitleScene : Control
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         MouseFilter = MouseFilterEnum.Stop;
 
-        _lease = new TextureCache().Lease();
+        _lease = _art.Lease();
         _saves = UserStorage.OpenSaves();
 
         // 标题页也按偏好定帧率：设置里关过高帧率，回标题页不该又冲回 144。
@@ -96,9 +97,7 @@ public partial class TitleScene : Control
             Size = new Vector2(DesignWidth, DesignHeight),
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        _pageWindow = new Control { Size = _pageContent.Size, MouseFilter = MouseFilterEnum.Ignore };
-        _canvas.AddChild(_pageWindow);
-        _pageWindow.AddChild(_pageContent);
+        _canvas.AddChild(_pageContent);
         _modal = new Control
         {
             Position = new Vector2((DesignWidth - ModalWidth) / 2f, 0f),
@@ -112,14 +111,14 @@ public partial class TitleScene : Control
 
         if (AutoPlay is not { Length: > 0 } play) return;
         if (play == "new") StartRequested?.Invoke(null, 0);
-        else if (play == "slots") CallDeferred(nameof(UnrollSlots));
+        else if (play == "slots") CallDeferred(nameof(EnterSlots));
         else if (SaveSlotRef.TryParse(play, out var slot))
         {
             if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--slotintro") >= 0)
             {
                 var preview = CreateTween();
                 preview.TweenInterval(.5f);
-                preview.TweenCallback(Callable.From(UnrollSlots));
+                preview.TweenCallback(Callable.From(EnterSlots));
                 preview.TweenInterval(1.15f);
                 preview.TweenCallback(Callable.From(() => Resume(slot, _saves.Peek(slot))));
             }
@@ -156,6 +155,7 @@ public partial class TitleScene : Control
         PanelGfx.Clear(_pageContent);
         PanelGfx.Clear(_modal);
 
+        if (_landscape is not null) _landscape.Visible = _page == "slots";
         if (_page == "home") RenderHome();
         else if (_page == "slots") RenderSlots();
         else RenderSettings();
@@ -179,7 +179,7 @@ public partial class TitleScene : Control
 
         const float width = 390f, height = 124f;
         var start = PanelGfx.Hit((DesignWidth - width) / 2f, 457f, width, height,
-            () => CallDeferred(nameof(UnrollSlots)), _pageContent);
+            () => CallDeferred(nameof(EnterSlots)), _pageContent);
         PanelGfx.StartButton(path => _lease.Texture(path, .2f), start, 36);
     }
 
@@ -188,20 +188,21 @@ public partial class TitleScene : Control
         var close = PanelGfx.Hit(28f, 21f, 67f, 67f, ShowHome, _pageContent);
         PanelGfx.RoundIcon(Tex, _panels.Asset("close"), close);
 
-        Centered("存档槽", DesignWidth / 2f, 12f, 760f, 38);
-
-        var origin = SaveBoard.Origin(DesignWidth);
+        EnsureLandscape();
+        const float column = 774f;
+        Centered("选择存档", column, 8f, 620f, 34);
+        const float left = column - SaveBoard.PanelWidth / 2f;
         var frame = Art("slot");
 
         var autoReading = _saves.Peek(SaveSlotRef.Auto);
-        SaveRowView.Draw(Tex, frame, origin.X, SaveBoard.AutoTop, new SaveRowView.Row(
+        SaveRowView.Draw(Tex, frame, left, SaveBoard.AutoTop, new SaveRowView.Row(
             autoReading,
             Action: autoReading is SlotSummaryReading.Ok ? () => Resume(SaveSlotRef.Auto, autoReading) : null,
             Title: SaveBoard.RowTitle(SaveSlotRef.Auto, autoReading),
             Auto: true,
             Delete: null), _pageContent);
 
-        SaveRowView.CreateList(origin.X, _pageContent, out var rows);
+        SaveRowView.CreateList(left, _pageContent, out var rows);
         var slots = SaveBoard.NewestFirstSlots(slot => _saves.Peek(slot));
         for (var index = 0; index < slots.Length; index += 1)
         {
@@ -316,56 +317,35 @@ public partial class TitleScene : Control
         }
     }
 
-    // 只移动裁剪边界，列表里的头像、文字和触摸区域保持原来的尺寸。
-    private void UnrollSlots()
+    private TextureRect EnsureLandscape()
+    {
+        if (_landscape is not null) return _landscape;
+        _landscape = SaveArrival.CreateLandscape(_art, menu: true);
+        AddChild(_landscape);
+        MoveChild(_landscape, _canvas.GetIndex());
+        return _landscape;
+    }
+
+    private void EnterSlots()
     {
         if (_openingSlots || _page != "home") return;
         _openingSlots = true;
-        var curtain = new Control { Size = _canvas.Size, MouseFilter = MouseFilterEnum.Stop };
-        _canvas.AddChild(curtain);
-        var center = _canvas.Size / 2;
-        var extent = 0f;
-        curtain.Draw += () =>
-        {
-            foreach (var direction in new[] { -1, 1 })
-            {
-                var point = center + Vector2.Down * extent * direction;
-                var edge = Vector2.Right * (SaveBoard.PanelWidth / 2 + 40);
-                curtain.DrawLine(point - edge, point + edge, new Color("#e8ab4d48"), 8, true);
-                curtain.DrawLine(point - edge, point + edge, new Color("#ffe1a3"), 2, true);
-                var diamond = new Vector2[] { point + Vector2.Up * 10, point + Vector2.Right * 13,
-                    point + Vector2.Down * 10, point + Vector2.Left * 13 };
-                curtain.DrawColoredPolygon(diamond, new Color("#752021"));
-                curtain.DrawPolyline([..diamond, diamond[0]], new Color("#ffdc91"), 2, true);
-                curtain.DrawCircle(point, 3, new Color("#ffda9a"));
-            }
-        };
-        void Unroll(float progress)
-        {
-            extent = center.Y * progress;
-            _pageWindow.Position = new Vector2(0, center.Y - extent);
-            _pageWindow.Size = new Vector2(DesignWidth, extent * 2);
-            _pageContent.Position = -_pageWindow.Position;
-            curtain.Modulate = new Color(1, 1, 1, 1 - Mathf.SmoothStep(.75f, 1, progress));
-            curtain.QueueRedraw();
-        }
-
-        curtain.Modulate = Colors.Transparent;
-        var tween = CreateTween();
-        tween.TweenProperty(_pageContent, "modulate:a", 0f, .12f);
-        tween.TweenCallback(Callable.From(() =>
-        {
-            OpenSlots();
-            _pageWindow.ClipContents = true;
-            _pageContent.Modulate = Colors.White;
-            Unroll(0);
-        }));
-        tween.TweenMethod(Callable.From<float>(Unroll), 0f, 1f, .34f)
+        var landscape = EnsureLandscape();
+        landscape.Show();
+        landscape.Modulate = Colors.Transparent;
+        var shield = new Control { Size = _canvas.Size, MouseFilter = MouseFilterEnum.Stop };
+        _canvas.AddChild(shield);
+        var tween = CreateTween().SetParallel();
+        tween.TweenProperty(_pageContent, "modulate:a", 0f, .16f);
+        tween.TweenProperty(landscape, "modulate:a", 1f, .39f)
             .SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
-        tween.TweenCallback(Callable.From(() =>
+        tween.TweenCallback(Callable.From(OpenSlots)).SetDelay(.18f);
+        tween.TweenProperty(_pageContent, "position:x", 0f, .36f).From(72f).SetDelay(.20f)
+            .SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
+        tween.TweenProperty(_pageContent, "modulate:a", 1f, .30f).From(0f).SetDelay(.22f);
+        tween.Chain().TweenCallback(Callable.From(() =>
         {
-            _pageWindow.ClipContents = false;
-            curtain.QueueFree();
+            shield.QueueFree();
             _openingSlots = false;
         }));
     }
@@ -395,18 +375,20 @@ public partial class TitleScene : Control
     private void Resume(SaveSlotRef reference, SlotSummaryReading reading)
     {
         if (SelectedSave is not null) return;
-        SelectedSave = (reading as SlotSummaryReading.Ok)?.Summary;
+        if (reading is SlotSummaryReading.Ok ok) SelectedSave = new SaveArrival(ok.Summary, _art);
         if (_page != "slots" || SelectedSave is null)
         {
             StartRequested?.Invoke(reference, null);
             return;
         }
-        var shade = new ColorRect { Color = new Color("#090f18"), Modulate = Colors.Transparent };
-        shade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        AddChild(shade);
-        var tween = CreateTween();
-        tween.TweenProperty(shade, "modulate", Colors.White, .12f);
-        tween.TweenCallback(Callable.From(() => StartRequested?.Invoke(reference, null)));
+        var shield = new Control { Size = _canvas.Size, MouseFilter = MouseFilterEnum.Stop };
+        _canvas.AddChild(shield);
+        var tween = CreateTween().SetParallel();
+        tween.TweenProperty(_pageContent, "modulate:a", 0f, .20f);
+        tween.TweenProperty(_pageContent, "position:x", 44f, .22f).SetTrans(Tween.TransitionType.Quad);
+        tween.TweenProperty(EnsureLandscape().Material, "shader_parameter/menu", 0f, .32f)
+            .SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
+        tween.Chain().TweenCallback(Callable.From(() => StartRequested?.Invoke(reference, null)));
     }
 
     private void RequestDelete(SaveSlotRef reference)
