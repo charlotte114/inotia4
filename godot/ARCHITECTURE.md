@@ -149,6 +149,8 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj
 | `--autoplay --playthroughcheck` | 从新局连续走到骑士团制服交付，含战斗、战败重试、存读档与拾取。使用独立用户目录，见[实测方法](../docs/mainline-playthrough.md) |
 | `--autoplay --playthroughcheck --rescuecheck` | 仅在这条路线让主角免伤，从新局走到救出俘虏，关闭免伤后存读档。加 `--keepcheck` 在 `user://playthrough/` 下的独立子目录保留副本 |
 | `--continue auto --playthroughcheck --captaincheck` | 从独立救援存档开始，主角免伤走过哥布林机关、队长战和狼人巢穴，回村验证钥匙与存读档。加 `--keepcheck` 保留副本 |
+| `--continue auto --playthroughcheck --minecheck` | 从矮人村钥匙存档起步，收集升降机材料、击败净化石守护灵，至卡姆兰荒野洞穴。主角免伤，加 `--keepcheck` 留下续跑档 |
+| `--continue auto --playthroughcheck --warehousecheck` | 从洞穴任务 58 开始，收集仙人掌油、点燃军用仓库并返回洞穴。主角免伤，加 `--keepcheck` 留下续跑档 |
 | `--map training-dungeon-two --combatsoak 600` | 在训练场连续普攻十分钟，对比实际物理步数、游戏时间和战斗时间。测试时主角无敌，目标补血 |
 | `--map shadow-forest-west --encounterplay event-11 --encounterretry` | 模拟战败，验证恢复检查点后战斗仍能续接，胜利后剧情能继续 |
 | `--interactcheck` | 站到营地杂货商人旁边走一遍交互链路：选人 → 计划 → 闲话（无头也能跑） |

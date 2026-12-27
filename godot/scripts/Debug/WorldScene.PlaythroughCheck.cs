@@ -24,7 +24,9 @@ public partial class WorldScene
         const string TrainingRoom = "shadow-training-dungeon-2-a6b8293b";
         const string TrainingEntrance = "shadow-training-dungeon1-5e8c19b4";
         var captain = OS.GetCmdlineUserArgs().Contains("--captaincheck");
-        var rescue = captain || OS.GetCmdlineUserArgs().Contains("--rescuecheck");
+        var mine = OS.GetCmdlineUserArgs().Contains("--minecheck");
+        var warehouse = OS.GetCmdlineUserArgs().Contains("--warehousecheck");
+        var rescue = warehouse || mine || captain || OS.GetCmdlineUserArgs().Contains("--rescuecheck");
         if (rescue) GD.Print("[playthrough] 救援走查开启主角无敌，保留攻击伤害和任务条件");
         var stage = "开局";
         var ticks = 0;
@@ -41,12 +43,11 @@ public partial class WorldScene
                 CombatRuntime.Request(ControlledId, targetId: enemy.CombatId);
         }
 
-        async Task Step(string label, Func<bool> arrived, Action? act = null)
+        async Task Step(string label, Func<bool> arrived, Action? act = null, int limit = 30000)
         {
             stage = label;
             GD.Print($"[playthrough] {stage} {_map.Id} {_position.X:F0},{_position.Y:F0} 血 {_playerHealth}/{PlayerMaxHealth}");
             // 高生命首领需要更长的战斗时间。寻路、交谈等沿用原超时。
-            var limit = 30000;
             for (var i = 0; i < limit; i++)
             {
                 await ToSignal(tree, SceneTree.SignalName.PhysicsFrame);
@@ -91,6 +92,8 @@ public partial class WorldScene
         Task Pursue(string label, string species, Func<bool> complete, string? item = null)
         {
             EnemyNode? target = null;
+            var lastDamage = 0;
+            var lastHealth = 0;
             return Step(label, complete, () =>
             {
                 if (item is not null && _session.GroundLoot.ForMap(_map.Id)
@@ -99,22 +102,33 @@ public partial class WorldScene
                     Walk(new Vec2(loot.X, loot.Y));
                     return;
                 }
-                if (target is null || target.Dead)
+                // 隔墙看得见但打不到的敌人，先换目标，避免一直对着墙普攻。
+                if (target is null || target.Dead || ticks - lastDamage > 1200)
                 {
                     _route = null;
+                    var previous = target;
                     target = _enemies.Where(e => !e.Dead && e.EnemyInfo.Id == species)
-                        .MinBy(e => e.Position.DistanceTo(ControlledNode().Position));
+                        .OrderBy(e => e == previous)
+                        .ThenBy(e => e.Position.DistanceTo(ControlledNode().Position)).FirstOrDefault();
+                    lastDamage = ticks;
+                    lastHealth = target?.Health ?? 0;
                     if (target is null) return; // 掉落不足时等同图怪物重新出现。
-                    GD.Print($"[playthrough] {label} 目标 {target.CombatId}");
+                    var count = item is null ? "" : $" 已拾取 {_bag.Count(item)}";
+                    GD.Print($"[playthrough] {label}{count} 目标 {target.CombatId}");
                 }
-                if (target.Position.DistanceTo(ControlledNode().Position) > 85)
+                if (target.Health < lastHealth)
+                {
+                    lastHealth = target.Health;
+                    lastDamage = ticks;
+                }
+                if (target.Position.DistanceTo(ControlledNode().Position) > (ticks - lastDamage > 180 ? 32 : 85))
                     Walk(new Vec2(target.Position.X, target.Position.Y));
                 else
                 {
                     _route = null;
                     Fight(target, .65);
                 }
-            });
+            }, limit: mine || warehouse ? 120000 : 30000);
         }
 
         Task Gate(string destination) => Step($"前往 {destination}", () => _map.Id == destination,
@@ -160,14 +174,93 @@ public partial class WorldScene
             }
         }
 
+        async Task RunWarehouseRoute()
+        {
+            const string Cave = "kamuran-wilderness-cave-018dc18d";
+            const string Wilderness = "kamuran-wilderness-d37060c8";
+            if (!_loadedFromSave || _map.Id != Cave || _journal.StatusOf("quest-58") != QuestStatus.Active)
+                throw new InvalidOperationException("需要躲入卡姆兰荒野洞穴后的存档");
+            await Gate(Wilderness);
+            await Gather("毒刺仙人掌之油", "enemy-poisonous-cactus-1", "poisonous-cactus-oil", 10);
+            await Gate(Cave);
+            await Talk("nirniti-3c3ca603", "quest-58");
+            await Step("制作浓缩液", () => _journal.EventDone("event-71"));
+            await Gate(Wilderness);
+            await Gate("east-kamuran-b52d2b0e");
+            await Step("突破防线", () => _journal.EventDone("event-72"), () => Walk(new Vec2(88, 392)));
+            await Talk("barricade-221", "quest-61");
+            await Step("翻过路障", () => _journal.EventDone("event-80"));
+            await Talk("bundle-of-straw-at-the-storage-3be2dd3c", "quest-62");
+            await Step("点燃仓库", () => _journal.EventDone("event-81"));
+            await Gate(Wilderness);
+            await Step("返回洞穴", () => _journal.EventDone("event-84"), () => Walk(new Vec2(88, 248)));
+            SetInvincible(PlayerCombatId, false);
+            VerifyCheckpoint(Cave, "quest-60");
+        }
+
+        async Task RunMineRoute()
+        {
+            var keys = _bag.Count("west-mine-key");
+            if (!_loadedFromSave || _map.Id != "dwarf-village-f9a49628" ||
+                _journal.StatusOf("quest-48") != QuestStatus.Ready || keys < 1)
+                throw new InvalidOperationException("需要领取西区钥匙后的矮人村存档");
+            const string West = "mines-west-section-b1-92dc85b5";
+            const string Dolpe = "mine-specialist-dolpe-9e540a7c";
+            await Gate("mine-undergrounds-b1-2a701c06");
+            await Talk("barricade-a63be1c1", "quest-50");
+            await Step("打开西区", () => _journal.EventDone("event-63"));
+            if (_bag.Count("west-mine-key") != keys - 1)
+                throw new InvalidOperationException("西区钥匙未消耗");
+            await Gate(West);
+            await Talk(Dolpe, "quest-48");
+            await Talk(Dolpe, "quest-49", QuestStatus.Active);
+            await Gate("mines-west-section2-b1-83d7f81e");
+            await Step("拾取铜块", () => _bag.Count("lumps-of-copper") >= 5, () =>
+            {
+                var copper = _session.GroundLoot.ForMap(_map.Id)
+                    .Where(d => d.Reward is Drops.DropReward.ItemDrop { Item: "lumps-of-copper" })
+                    .MinBy(d => _player.Position.DistanceTo(new Vector2(d.X, d.Y)));
+                if (copper is not null) Walk(new Vec2(copper.X, copper.Y));
+            });
+            await Gather("铅块", "enemy-rigid-wing-slime-1", "lumps-of-zinc", 10);
+            await Gate(West);
+            await Talk(Dolpe, "quest-49");
+            await Step("启动升降机", () => _journal.EventDone("event-64"));
+            await Gate("mine-undergrounds-b3-36207370");
+            await Gate("mine-undergrounds-b4-c02a1615");
+            await Gate("mines-lowest-floor-22a46945");
+            await Talk("purity-stone-0db733e6", "quest-51");
+            await Step("净化石守护灵", () => _journal.EventDone("event-66"));
+            await Gate("werewolf-lair-43f5b4c5");
+            await Talk("amarok-walter-197", "quest-53");
+            await Step("狼人恢复", () => _journal.EventDone("event-67"));
+            await Gate("mine-undergrounds-b2-9407459c");
+            await Gate("mine-undergrounds-b1-2a701c06");
+            await Gate("dwarf-village-f9a49628");
+            await Gate("dwarf-village-mayor-s-house-7d3aec06");
+            await Talk("dwarf-village-mayor-c541de1b", "quest-54");
+            await Step("收下魔法石", () => _journal.EventDone("event-68"));
+            await Gate("dwarf-village-east-30be1f8e");
+            await Gate("south-kamuran-078a9df3");
+            await Gate("kamuran-village-ea786378");
+            await Gate("nirniti-s-house-96a77301");
+            await Talk("nirniti-3c3ca603", "quest-55");
+            await Step("准备修门", () => _journal.EventDone("event-73"));
+            await Gate("kamuran-village-ea786378");
+            await Gate("kamuran-wilderness-d37060c8");
+            await Step("出现伏兵", () => _journal.EventDone("event-69"), () => Walk(new Vec2(88, 24)));
+            await Gate("kamuran-wilderness-d37060c8");
+            await Step("躲进洞穴", () => _journal.EventDone("event-70"), () => Walk(new Vec2(88, 248)));
+            SetInvincible(PlayerCombatId, false);
+            VerifyCheckpoint("kamuran-wilderness-cave-018dc18d", "quest-58");
+        }
+
         async Task RunCaptainRoute()
         {
             if (!_loadedFromSave || _map.Id != "goblin-prison-1-cee53ab6" ||
                 _journal.StatusOf("quest-35") != QuestStatus.Active ||
                 _journal.StatusOf("quest-151") != QuestStatus.Active)
                 throw new InvalidOperationException("需要从救出俘虏后的独立存档出发");
-            temporary = Directory.CreateTempSubdirectory("inotia-playthrough-");
-            _saveSlots = new SaveSlots(new FileSaveStorage(temporary.FullName));
             await Gate("goblin-prison-2-27ab25e1");
             await Gate("goblin-s-lair-1-85ba48c0");
             await Gate("goblin-s-lair-2-49c1710f");
@@ -227,9 +320,13 @@ public partial class WorldScene
 
         try
         {
-            if (captain)
+            if (captain || mine || warehouse)
             {
-                await RunCaptainRoute();
+                temporary = Directory.CreateTempSubdirectory("inotia-playthrough-");
+                _saveSlots = new SaveSlots(new FileSaveStorage(temporary.FullName));
+                if (warehouse) await RunWarehouseRoute();
+                else if (mine) await RunMineRoute();
+                else await RunCaptainRoute();
                 GD.Print($"[playthrough] 通过，{ticks} 步");
                 QuitGame();
                 return;
