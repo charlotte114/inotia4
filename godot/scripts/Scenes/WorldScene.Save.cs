@@ -226,6 +226,10 @@ public partial class WorldScene
         if (_party is { } living ? living.LivingIds.Count == 0 : _playerHealth <= 0) return;
         _ = Conditions;
 
+        // 遭遇战期间检查点先于自动存档。抓取本场等待位置，否则回退后只有怪物复原，
+        // 打赢也续不上剧情。初次读档尚未恢复导演时保留存档带来的位置。
+        _session.StoryCursor = _session.PendingStoryCursor ??
+            (_story.PendingEncounterId is null ? null : _story.CaptureCursor());
         _checkpoint.Capture(_session, new CheckpointLocation(_map.Id, _position.X, _position.Y),
             CaptureWorldState() is { } world
                 ? JsonSerializer.Deserialize<WorldSnapshotState>(world.ToJsonString(), SaveGameStore.JsonOptions)!

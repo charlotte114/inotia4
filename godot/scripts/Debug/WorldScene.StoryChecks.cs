@@ -384,6 +384,8 @@ public partial class WorldScene
         for (var wait = 0; wait < 3600 && _storyPlaying; wait += 1)
             await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
 
+        var retryCheck = Array.IndexOf(OS.GetCmdlineUserArgs(), "--encounterretry") >= 0;
+        if (retryCheck) _autoSaver.Suspend();
         var phaseCheck = Array.IndexOf(OS.GetCmdlineUserArgs(), "--encounterphase") >= 0;
         if (phaseCheck)
         {
@@ -431,6 +433,21 @@ public partial class WorldScene
                                               enemy.SpawnKey.StartsWith(prefix, StringComparison.Ordinal));
         GD.Print($"[encounterplay] 上场 {spawned}/{expected}");
         var ok = expected > 0 && spawned == expected;
+
+        // 死亡后默认回退到战斗开始前。场上有怪还不够，导演和场景都要等同一场战斗。
+        if (retryCheck)
+        {
+            var previousMap = _mapRoot;
+            SetPlayerHealth(0);
+            for (var frame = 0; frame < 600 && (previousMap == _mapRoot || !CanControl()); frame++)
+                await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+            var alive = _enemies.Count(node => !node.Dead &&
+                node.SpawnKey?.StartsWith(prefix, StringComparison.Ordinal) == true);
+            var resumed = previousMap != _mapRoot && _playerHealth > 0 && alive == expected &&
+                _waitingEncounter == id && _story.PendingEncounterId == id && _story.Active;
+            GD.Print($"[encounterretry] 回退后敌人 {alive}/{expected}，同一场战斗等待结算={resumed}");
+            ok &= resumed;
+        }
 
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--encounterdefer") >= 0)
         {
