@@ -31,11 +31,8 @@ public static class SaveBoard
 
     public const int ListTop = AutoTop + RowStep;
 
-    public const int ListHeight = 386;
-
-    public const int EmptyWidth = 173;
-
-    public const int EmptyHeight = 68;
+    // 手动区一屏显示两行。第二行框下留半个透明边距，避免露出下一行顶边。
+    public const int ListHeight = RowStep + RowInset + RowHeight + RowInset / 2;
 
     /// <summary>槽位里立绘的高度：原版槽位立绘约 196×138（<c>UI_TITLESLOT_01</c> 图组 88 的 5/6/7 项）。</summary>
     public const int PortraitHeight = 126;

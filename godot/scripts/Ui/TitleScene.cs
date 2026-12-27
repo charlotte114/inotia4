@@ -167,36 +167,20 @@ public partial class TitleScene : Control
         var close = PanelGfx.Hit(28f, 21f, 67f, 67f, ShowHome, _pageContent);
         PanelGfx.RoundIcon(Tex, _panels.Asset("close"), close);
 
-        Centered("存档槽", 600f, 20f, 760f, 49);
+        Centered("存档槽", DesignWidth / 2f, 12f, 760f, 38);
 
         var origin = SaveBoard.Origin(DesignWidth);
         var frame = Art("slot");
-        var empty = Art("slot-empty");
 
         var autoReading = _saves.Peek(SaveSlotRef.Auto);
-        SaveRowView.Draw(Tex, frame, empty, origin.X, SaveBoard.AutoTop, new SaveRowView.Row(
+        SaveRowView.Draw(Tex, frame, origin.X, SaveBoard.AutoTop, new SaveRowView.Row(
             autoReading,
             Action: autoReading is SlotSummaryReading.Ok ? () => Resume(SaveSlotRef.Auto) : null,
             Title: SaveBoard.RowTitle(SaveSlotRef.Auto, autoReading),
             Auto: true,
             Delete: null), _pageContent);
 
-        var scroll = new ScrollContainer
-        {
-            Name = "Slots",
-            Position = new Vector2(origin.X, SaveBoard.ListTop),
-            Size = new Vector2(SaveBoard.PanelWidth, SaveBoard.ListHeight),
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-        };
-        _pageContent.AddChild(scroll);
-        var rows = new Control
-        {
-            CustomMinimumSize = new Vector2(SaveBoard.PanelWidth,
-                (SaveGameStore.ManualSaveSlotCount - 1) * SaveBoard.RowStep + SaveBoard.FrameHeight),
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
-        scroll.AddChild(rows);
-
+        SaveRowView.CreateList(origin.X, _pageContent, out var rows);
         var slots = SaveBoard.NewestFirstSlots(slot => _saves.Peek(slot));
         for (var index = 0; index < slots.Length; index += 1)
         {
@@ -215,7 +199,7 @@ public partial class TitleScene : Control
                 SlotSummaryReading.Unreadable => () => RequestDelete(reference),
                 _ => null,
             };
-            SaveRowView.Draw(Tex, frame, empty, 0f, index * SaveBoard.RowStep, new SaveRowView.Row(
+            SaveRowView.Draw(Tex, frame, 0f, index * SaveBoard.RowStep, new SaveRowView.Row(
                 reading, action, SaveBoard.RowTitle(reference, reading), false, delete), rows);
         }
     }

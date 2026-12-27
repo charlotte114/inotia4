@@ -366,22 +366,7 @@ public partial class SystemPanel : Control
 
         DrawRow(context, origin.X, SaveBoard.AutoTop, RowOf(context, SaveSlotRef.Auto, loading), page);
 
-        var scroll = new ScrollContainer
-        {
-            Name = "Slots",
-            Position = new Vector2(origin.X, SaveBoard.ListTop),
-            Size = new Vector2(SaveBoard.PanelWidth, SaveBoard.ListHeight),
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-        };
-        page.AddChild(scroll);
-        var rows = new Control
-        {
-            CustomMinimumSize = new Vector2(SaveBoard.PanelWidth,
-                (SaveGameStore.ManualSaveSlotCount - 1) * SaveBoard.RowStep + SaveBoard.FrameHeight),
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
-        scroll.AddChild(rows);
-
+        var scroll = SaveRowView.CreateList(origin.X, page, out var rows);
         var slots = SaveBoard.NewestFirstSlots(slot => context.Slots.Peek(slot));
         for (var index = 0; index < slots.Length; index += 1)
         {
@@ -390,7 +375,7 @@ public partial class SystemPanel : Control
             DrawRow(context, 0f, top, row, rows);
         }
 
-        scroll.ScrollVertical = _slotsScroll;
+        scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, _slotsScroll);
         scroll.GetVScrollBar().ValueChanged += value => _slotsScroll = (int)value;
     }
 
@@ -422,7 +407,7 @@ public partial class SystemPanel : Control
     private void DrawRow(SystemPanelContext context, float originX, float top, SaveRowView.Row row,
         Control? parent = null)
     {
-        SaveRowView.Draw(context.Texture, context.StoryAsset("save-slot"), context.StoryAsset("save-empty"),
+        SaveRowView.Draw(context.Texture, context.StoryAsset("save-slot"),
             originX, top, row, parent ?? _content);
     }
 

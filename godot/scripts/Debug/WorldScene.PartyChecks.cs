@@ -39,7 +39,7 @@ public partial class WorldScene
         AddChild(host);
         var fired = new List<string>();
         SaveRowView.Draw(
-            path => _heroLease.Texture(path), null, null, 0f, 0f,
+            path => _heroLease.Texture(path), null, 0f, 0f,
             new SaveRowView.Row(new SlotSummaryReading.Empty(), () => fired.Add("save"), "存档槽 1", false,
                 () => fired.Add("delete")), host);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);

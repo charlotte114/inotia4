@@ -48,8 +48,7 @@ public partial class SystemPanel
         {
             var hit = PanelGfx.Hit(12f, 154f + 80f * index, 154f, 60f, () => TryTransfer(action), page);
             hit.Name = text;
-            PanelGfx.ButtonSkin(context.Texture, 154f, 60f, hit);
-            PanelGfx.CenteredAt(text, 77f, 30f, 148f, 22, Gold, hit);
+            PanelGfx.MenuAction(context.Texture, hit, text);
         }
 
         if (_transfer != TransferMode.None)

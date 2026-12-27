@@ -38,13 +38,34 @@ internal static class SaveRowView
         }
     }
 
-    public static void Draw(Func<string, Texture2D?> texture, string? framePath, string? emptyPath,
+    public static ScrollContainer CreateList(float originX, Control parent, out Control rows)
+    {
+        var scroll = new ScrollContainer
+        {
+            Name = "Slots",
+            Position = new Vector2(originX, SaveBoard.ListTop),
+            Size = new Vector2(SaveBoard.PanelWidth, SaveBoard.ListHeight),
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        PanelGfx.StyleScrollBar(scroll.GetVScrollBar());
+        parent.AddChild(scroll);
+        rows = new Control
+        {
+            CustomMinimumSize = new Vector2(SaveBoard.PanelWidth,
+                (SaveGameStore.ManualSaveSlotCount - 1) * SaveBoard.RowStep + SaveBoard.FrameHeight),
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        scroll.AddChild(rows);
+        return scroll;
+    }
+
+    public static void Draw(Func<string, Texture2D?> texture, string? framePath,
         float originX, float top, Row row, Control parent)
     {
         PanelGfx.Image(texture, framePath, originX, top,
             SaveBoard.FrameWidth, SaveBoard.FrameHeight, parent);
         var left = originX + SaveBoard.RowInset;
-        var bottom = top + SaveBoard.RowInset;
+        var rowTop = top + SaveBoard.RowInset;
 
         if (row.Reading is SlotSummaryReading.Ok ok)
         {
@@ -54,37 +75,51 @@ internal static class SaveRowView
             var portraitPath = summary.Portrait;
             if (portraitPath is { Length: > 0 } && Safe(texture, portraitPath) is { } portrait)
             {
-                var width = portrait.GetHeight() > 0
+                var portraitWidth = portrait.GetHeight() > 0
                     ? SaveBoard.PortraitHeight * portrait.GetWidth() / portrait.GetHeight()
                     : 0f;
-                PanelGfx.Image(texture, portraitPath, left + 20f, bottom + 12f, width,
+                PanelGfx.Image(texture, portraitPath, left + 20f, rowTop + 12f, portraitWidth,
                     SaveBoard.PortraitHeight, parent);
             }
 
-            PanelGfx.Text(row.Title, left + 170f, bottom + 14f, 22, SlotTextColor, parent);
-            PanelGfx.Text(summary.MapName, left + 170f, bottom + 48f, 20, SlotTextColor, parent);
-            PanelGfx.Text($"LV.{summary.Level} · {summary.ClassName}", left + 170f, bottom + 78f, 18,
-                SlotTextColor, parent);
+            var x = left + 170f;
+            var width = originX + SaveBoard.DeleteLeft - x - 8f;
             var savedAt = SaveBoard.FormatSavedAt(summary.SavedAt);
+            var title = PanelGfx.Text(row.Title, x, rowTop + 16f, 22, SlotTextColor, parent);
+            title.ClipText = true;
+            title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            title.Size = new Vector2(width - (savedAt.Length > 0 ? 170f : 0f), 31f);
             if (savedAt.Length > 0)
-                PanelGfx.Text(savedAt, left + 170f, bottom + 106f, 18, SlotTimeTextColor, parent);
+            {
+                var date = PanelGfx.Text(savedAt, x + width - 165f, rowTop + 20f, 17, SlotTimeTextColor, parent);
+                date.HorizontalAlignment = HorizontalAlignment.Right;
+                date.Size = new Vector2(165f, 26f);
+            }
+            PanelGfx.Fill(x, rowTop + 55f, width, 1f, new Color("#886c44"), parent);
+            var map = PanelGfx.Text(summary.MapName, x, rowTop + 67f, 21, Colors.White, parent);
+            map.ClipText = true;
+            map.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            map.Size = new Vector2(width, 31f);
+            PanelGfx.Text($"Lv. {summary.Level} · {summary.ClassName}", x, rowTop + 104f, 18,
+                SlotTimeTextColor, parent);
         }
         else
         {
-            PanelGfx.Image(texture, emptyPath,
-                originX + (SaveBoard.PanelWidth - SaveBoard.EmptyWidth) / 2f,
-                top + (SaveBoard.FrameHeight - SaveBoard.EmptyHeight) / 2f,
-                SaveBoard.EmptyWidth, SaveBoard.EmptyHeight, parent);
-            if (row.Auto)
-                PanelGfx.Text(row.Title, left + 170f, bottom + 58f, 22, SlotTextColor, parent);
+            var unreadable = row.Reading is SlotSummaryReading.Unreadable;
+            var center = originX + SaveBoard.FrameWidth / 2f;
+            var y = top + SaveBoard.FrameHeight / 2f;
+            PanelGfx.CenteredAt(row.Title, center - 90f, y, 160f, 22, SlotTextColor, parent);
+            PanelGfx.Fill(center - 4f, y - 13f, 1f, 26f, new Color("#886c44"), parent);
+            PanelGfx.CenteredAt(unreadable ? "无法读取" : "尚未保存", center + 80f, y, 152f, 19,
+                unreadable ? new Color("#ffa17d") : new Color("#ab9d86"), parent);
         }
 
         if (row.Action is not null)
         {
             var width = row.Delete is not null
-                ? SaveBoard.DeleteLeft - left
+                ? SaveBoard.DeleteLeft - SaveBoard.RowInset
                 : SaveBoard.RowWidth;
-            PanelGfx.Hit(left, bottom, width, SaveBoard.RowHeight, row.Action, parent);
+            PanelGfx.Hit(left, rowTop, width, SaveBoard.RowHeight, row.Action, parent);
         }
 
         if (row.Delete is not { } delete) return;
