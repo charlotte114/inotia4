@@ -84,10 +84,6 @@ public partial class SystemPanel : Control
 
     private int _slotsScroll;
 
-    private float _settingsScroll;
-
-    private ScrollContainer? _settingsScrollNode;
-
     public override void _Ready()
     {
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -138,8 +134,6 @@ public partial class SystemPanel : Control
     }
 
     public bool IsOpen => Visible;
-
-    public Vector2 ContentPointToViewport(Vector2 point) => _content.GetGlobalTransformWithCanvas() * point;
 
     public Vector2 CanvasPointToViewport(Vector2 point) => _tabs.GetGlobalTransformWithCanvas() * point;
 
@@ -277,155 +271,73 @@ public partial class SystemPanel : Control
 
     private void RenderSettings(SystemPanelContext context)
     {
-        var scroll = new ScrollContainer
+        var rows = new Control { Name = "Settings", Size = ContentSize, MouseFilter = MouseFilterEnum.Ignore };
+        _content.AddChild(rows);
+
+        const float left = 0f, right = 486f, width = 474f;
+        void Section(float x, string title)
         {
-            Name = "Settings",
-            Position = Vector2.Zero,
-            Size = new Vector2(ContentSize.X, ContentSize.Y),
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-        };
-        _content.AddChild(scroll);
-
-        var content = new Control
-        {
-            CustomMinimumSize = new Vector2(ContentSize.X, context.Assists is null ? 975f : 1235f),
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
-        scroll.AddChild(content);
-
-        var display = context.Display;
-        var controls = context.Controls;
-        var audio = context.Audio;
-
-        if (audio is not null)
-        {
-            Row(content, context, "音乐", 80f, audio.Music ? "开启" : "关闭", () =>
-            {
-                context.SetAudio?.Invoke("music", !audio.Music);
-                Render();
-            });
-
-            Row(content, context, "音效", 170f, audio.Effects ? "开启" : "关闭", () =>
-            {
-                context.SetAudio?.Invoke("effects", !audio.Effects);
-                Render();
-            });
+            PanelGfx.Border(context.Texture, context.Asset, x, 0, width, ContentSize.Y, rows);
+            PanelGfx.CenteredAt(title, x + width / 2f, 34, width, 22, Gold, rows);
+            PanelGfx.Fill(x + 24, 55, width - 48, 1, new Color("#95784e"), rows);
         }
 
-        Row(content, context, "帧率显示", 260f, display?.Fps != false ? "开启" : "关闭",
-            () =>
-            {
-                if (display is null) return;
-                display.SetFps(!display.Fps);
-                Render();
-            });
-
-        Row(content, context, "暴击光效", 350f, display?.CriticalDecorations != false ? "开启" : "关闭",
-            () =>
-            {
-                if (display is null) return;
-                display.SetCriticalDecorations(!display.CriticalDecorations);
-                Render();
-            });
-
-        var mode = DisplayServer.WindowGetMode();
-        var fullscreen = mode is DisplayServer.WindowMode.ExclusiveFullscreen or DisplayServer.WindowMode.Fullscreen;
-        Row(content, context, "全屏", 440f, fullscreen ? "开启" : "关闭", () =>
+        void Row(float x, int index, string name, string title, Func<string> read, Action change, string? hint = null)
         {
-            DisplayServer.WindowSetMode(fullscreen
-                ? DisplayServer.WindowMode.Windowed
-                : DisplayServer.WindowMode.Fullscreen);
-            Render();
-        });
+            var top = 62f + index * 58f;
+            PanelGfx.Text(title, x + 32, top + (hint is null ? 12 : 1), 20, Gold, rows);
+            if (hint is not null) PanelGfx.Text(hint, x + 32, top + 28, 14, new Color("#b0c3ce"), rows);
 
-        var style = controls?.MoveStyle ?? MoveControlStyle.Stick;
-        Row(content, context, "移动方式", 530f, ControlSettings.Describe(style), () =>
+            var button = PanelGfx.Hit(x + 232, top, 216, 54, change, rows);
+            button.Name = name;
+            PanelGfx.ButtonSkin(context.Texture, 216, 54, button);
+            var label = PanelGfx.CenteredAt(read(), 108, 27, 188, 19, Gold, button);
+            // 只刷新刚操作的选项，保留其余控件和按下反馈。
+            button.Pressed += () => label.Text = read();
+        }
+
+        void Toggle(float x, int index, string name, string title, Func<bool> read, Action<bool> change) =>
+            Row(x, index, name, title, () => read() ? "开启" : "关闭", () => change(!read()));
+
+        Section(left, "声音与显示");
+        Section(right, "战斗与操作");
+        if (context.Audio is { } audio)
         {
-            if (controls is null) return;
-            controls.SetMoveStyle(ControlSettings.Next(style));
-            Render();
-        });
+            Toggle(left, 0, "Music", "音乐", () => audio.Music, on => context.SetAudio?.Invoke("music", on));
+            Toggle(left, 1, "Effects", "音效", () => audio.Effects, on => context.SetAudio?.Invoke("effects", on));
+        }
 
-        // 高帧率（默认开）：开＝跟屏幕刷新率走，关＝锁 60 并开 vsync。只改渲染上限，
-        // 游戏逻辑本来就是 60，所以关掉不会「变慢」，只是不再多画。
-        // 按钮上顺带显示当前上限：ROM 不放开高刷时，这里会明明白白写着 60。
-        var refreshLabel = display?.HighRefresh == false ? "关闭" : $"开启 {Engine.MaxFps}帧";
-        Row(content, context, "高帧率", 620f, refreshLabel, () =>
+        if (context.Display is { } display)
         {
-            if (display is null) return;
-            display.SetHighRefresh(!display.HighRefresh);
-            var summary = Inotia4.Application.Main.ApplyHighRefresh(display.HighRefresh);
-            context.Notice?.Invoke(summary);
-            Render();
-        });
+            Toggle(left, 2, "Fps", "帧率显示", () => display.Fps, display.SetFps);
+            Row(left, 3, "HighRefresh", "高帧率",
+                () => display.HighRefresh ? $"开启  {Engine.MaxFps} 帧" : "关闭", () =>
+                {
+                    display.SetHighRefresh(!display.HighRefresh);
+                    var summary = Inotia4.Application.Main.ApplyHighRefresh(display.HighRefresh);
+                    context.Notice?.Invoke(summary);
+                });
+            Toggle(left, 4, "Weather", "天气", () => display.Weather, display.SetWeather);
+            Toggle(right, 0, "Critical", "暴击光效", () => display.CriticalDecorations, display.SetCriticalDecorations);
+            Toggle(right, 1, "Haptics", "震动", () => display.Haptics, display.SetHaptics);
+        }
 
-        Row(content, context, "震动", 710f, display?.Haptics != false ? "开启" : "关闭", () =>
-        {
-            if (display is null) return;
-            display.SetHaptics(!display.Haptics);
-            Render();
-        });
+        Toggle(left, 5, "Fullscreen", "全屏",
+            () => DisplayServer.WindowGetMode() is DisplayServer.WindowMode.ExclusiveFullscreen or DisplayServer.WindowMode.Fullscreen,
+            on => DisplayServer.WindowSetMode(on ? DisplayServer.WindowMode.Fullscreen : DisplayServer.WindowMode.Windowed));
 
-        PanelGfx.Text("操作设置", 260f, 800f + 15f, 25, new Color("#e2cb9e"), content);
-        var openEditor = PanelGfx.Hit(485f, 800f, 220f, 66f,
-            () => context.OpenControlEditor?.Invoke(), content);
-        PanelGfx.ButtonSkin(context.Texture, 220f, 66f, openEditor);
-        PanelGfx.CenteredAt("编辑键位", 110f, 33f, 208f, 25, Gold, openEditor);
+        if (context.Controls is { } controls)
+            Row(right, 2, "MoveStyle", "移动方式", () => ControlSettings.Describe(controls.MoveStyle),
+                () => controls.SetMoveStyle(ControlSettings.Next(controls.MoveStyle)));
+        Row(right, 3, "EditLayout", "操作设置", () => "编辑键位", () => context.OpenControlEditor?.Invoke());
 
         if (context.Assists is { } assists)
         {
-            CycleRow(content, context, "附近自动拾取", 890f, () => assists.PickupLabel, assists.CyclePickup);
-            PanelGfx.CenteredAt("仅按品质筛选装备，走近时仍可拾取全部物品。", 480f, 980f, 840f, 19, Gold, content);
-            CycleRow(content, context, "自动喝药", 1010f, () => assists.PotionLabel, assists.CyclePotion);
-            PanelGfx.CenteredAt("按当前操控角色的生命值使用普通恢复药水，跳过已锁定的药水。", 480f, 1100f, 840f, 19, Gold, content);
+            Row(right, 4, "AutoPickup", "附近自动拾取", () => assists.PickupLabel, assists.CyclePickup,
+                "只筛选装备，走近可全部拾取");
+            Row(right, 5, "AutoPotion", "自动喝药", () => assists.PotionLabel, assists.CyclePotion,
+                "当前角色使用，跳过锁定药水");
         }
-
-        Row(content, context, "天气", context.Assists is null ? 890f : 1150f, display?.Weather != false ? "开启" : "关闭", () =>
-        {
-            if (display is null) return;
-            display.SetWeather(!display.Weather);
-            Render();
-        });
-        _settingsScrollNode = scroll;
-        scroll.ScrollVertical = (int)_settingsScroll;
-        scroll.GetVScrollBar().ValueChanged += value => _settingsScroll = (float)value;
-    }
-
-    // 连续切换多档设置时只更新文字，避免重建滚动区后跳回页首。
-    private static void CycleRow(Control content, SystemPanelContext context, string label, float top,
-        Func<string> read, Action cycle)
-    {
-        Label? value = null;
-        value = Row(content, context, label, top, read(), () =>
-        {
-            cycle();
-            if (value is not null) value.Text = read();
-        });
-    }
-
-    private static Label Row(Control content, SystemPanelContext context, string label, float top,
-        string value, Action action)
-    {
-        PanelGfx.Text(label, 260f, top + 15f, 25, new Color("#e2cb9e"), content);
-        var button = PanelGfx.Hit(485f, top, 220f, 66f, action, content);
-        PanelGfx.ButtonSkin(context.Texture, 220f, 66f, button);
-        return PanelGfx.CenteredAt(value, 110f, 33f, 208f, 25, Gold, button);
-    }
-
-    /// <summary>
-    /// 调试用：把设置页滚到某个纵向位置（配 <c>--settingsscroll</c> 截图核对下半页）。
-    /// 内容高度要到下一帧布局完才算得出来，所以先把值记着、再推一次；否则
-    /// <c>ScrollVertical</c> 会被夹回 0，而滚动条的 ValueChanged 又会把字段改回 0。
-    /// </summary>
-    public void DebugScrollSettings(float offset)
-    {
-        _settingsScroll = offset;
-        Render();
-        Callable.From(() =>
-        {
-            _settingsScroll = offset;
-            if (_settingsScrollNode is { } node) node.ScrollVertical = (int)offset;
-        }).CallDeferred();
     }
 
     private void RenderSaveSlots(SystemPanelContext context)

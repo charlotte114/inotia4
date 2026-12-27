@@ -280,11 +280,6 @@ public partial class WorldScene
         var menuIndex = Array.IndexOf(arguments, "--menupage");
         if (menuIndex >= 0 && menuIndex + 1 < arguments.Length) ShowMenuPage(arguments[menuIndex + 1]);
 
-        var settingsScroll = Array.IndexOf(arguments, "--settingsscroll");
-        if (settingsScroll >= 0 && settingsScroll + 1 < arguments.Length &&
-            float.TryParse(arguments[settingsScroll + 1], out var scrollTo))
-            _systemPanel?.DebugScrollSettings(scrollTo);
-
         for (var dropIndex = Array.IndexOf(arguments, "--drop");
              dropIndex >= 0 && dropIndex + 1 < arguments.Length;
              dropIndex = Array.IndexOf(arguments, "--drop", dropIndex + 1))

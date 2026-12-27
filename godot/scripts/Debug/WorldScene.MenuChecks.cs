@@ -35,16 +35,30 @@ public partial class WorldScene
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         GD.Print($"[settingscheck] 设置页 open={_systemPanel.IsOpen}");
 
-        // 设置页的按钮要真的能点到：弹层那一整块若带 STOP，会把 1024×640 全盖住，
-        // 页签和每一行按钮都收不到鼠标（无头模式没有真鼠标，所以按同样的规则走一遍命中链）。
-        var clickPoint = _systemPanel.ContentPointToViewport(new Vector2(485f + 110f, 260f + 33f));
-        var topmost = TopmostControlAt(_systemPanel, clickPoint);
-        var reachable = topmost is Button;
-        ok &= reachable;
-        GD.Print($"[settingscheck] 设置页按钮命中={reachable}（{clickPoint.X:F0},{clickPoint.Y:F0} 命中 " +
-                 $"{topmost?.Name ?? "无"}）");
+        var rows = _systemPanel.GetNode<Control>("Canvas/Content/Settings");
+        var names = new[] { "Music", "Effects", "Fps", "HighRefresh", "Weather", "Fullscreen",
+            "Critical", "Haptics", "MoveStyle", "EditLayout", "AutoPickup", "AutoPotion" };
+        var buttons = new List<Rect2>();
+        foreach (var name in names)
+        {
+            var button = rows.GetNodeOrNull<Button>(name);
+            if (button is null)
+            {
+                GD.Print($"[settingscheck] 缺少按钮 {name}");
+                ok = false;
+                continue;
+            }
+            var rect = button.GetGlobalRect();
+            var reachable = rows.GetGlobalRect().Encloses(rect) && GetViewportRect().Encloses(rect) &&
+                !buttons.Exists(other => other.Intersects(rect)) && TopmostControlAt(_hudLayer, rect.GetCenter()) == button;
+            if (!reachable) GD.Print($"[settingscheck] 按钮越界或被遮挡 {name}");
+            ok &= reachable;
+            buttons.Add(rect);
+        }
+        GD.Print($"[settingscheck] 同屏按钮 {buttons.Count} 个，检查结果 {ok}");
 
-        _displaySettings.SetFps(false);
+        _displaySettings.SetFps(true);
+        rows.GetNode<Button>("Fps").EmitSignal(BaseButton.SignalName.Pressed);
         var display = new DisplaySettings(ReadUserText, WriteUserText);
         ok &= !display.Fps && display.CriticalDecorations;
         GD.Print($"[settingscheck] 画面设置重读 fps={display.Fps} 暴击光效={display.CriticalDecorations}");

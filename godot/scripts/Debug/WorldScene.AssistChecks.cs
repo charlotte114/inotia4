@@ -29,18 +29,13 @@ public partial class WorldScene
                 (key, text) => File.WriteAllText(Path.Combine(directory.FullName, key), text));
             _assists = Load();
             ShowMenuPage(SystemPanel.PageSettings);
-            _systemPanel.DebugScrollSettings(650);
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
-            void Click(float y)
+            void Click(string name)
             {
-                var scroll = _systemPanel.GetNode<ScrollContainer>("Canvas/Content/Settings");
-                var row = y + 33f - scroll.ScrollVertical;
-                Check(row >= 0 && row < scroll.Size.Y, "辅助设置按钮不在可视区");
-                var point = _systemPanel.ContentPointToViewport(new Vector2(595f, row));
-                if (TopmostControlAt(_systemPanel, point) is not Button button)
-                    throw new InvalidOperationException("辅助设置按钮无法点击");
+                var button = _systemPanel.GetNode<Button>($"Canvas/Content/Settings/{name}");
+                var center = button.GetGlobalRect().GetCenter();
+                Check(TopmostControlAt(_systemPanel, center) == button, "辅助设置按钮无法点击");
                 button.EmitSignal(BaseButton.SignalName.Pressed);
             }
 
@@ -56,10 +51,10 @@ public partial class WorldScene
             _session.GroundLoot.Add(_map.Id, point.X + offset.X, point.Y + offset.Y, [new Drops.DropReward.MoneyDrop(3)]);
             CollectGroundLoot();
             Check(_session.Money == before, "关闭时远处金币仍被收取");
-            Click(890);
+            Click("AutoPickup");
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             Check(Load().PickupMinRarity == 0, "开启后没有保存设置");
-            Click(890);
+            Click("AutoPickup");
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             Check(Load().PickupMinRarity == 1, "再次点击没有切换装备品质");
             Check(_session.Money == before, "打开菜单时仍在拾取");
@@ -68,7 +63,7 @@ public partial class WorldScene
             Check(remaining >= 2, "开局缺少普通恢复药水");
             var entry = _bag.Entries.First(item => item.ItemId == potion);
             SetPlayerHealth(1);
-            Click(1010);
+            Click("AutoPotion");
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             Check(Load().PotionPercent == 10 && Load().PickupMinRarity == 1, "喝药设置没有独立保存");
             TryAutoPotion();
