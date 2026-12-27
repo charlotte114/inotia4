@@ -460,6 +460,26 @@ internal static class CraftingTests
             run.Equal(90, pool.Count, "六个职业 90 条可训练技能（原版表 SKILLTRAINBASE 93 行去掉 3 条特殊）");
         });
 
+        run.Case("材料掉落地点按角色等级和剧情可用性选怪，地点优先当前地图", () =>
+        {
+            var index = new EnemyMapIndex(new Dictionary<string, EnemySpawn[]>
+            {
+                ["near"] = [new() { EnemyId = "bat", TierLevel = 1 }, new() { EnemyId = "wolf", TierLevel = 10 }],
+                ["far"] = [new() { EnemyId = "bat" }],
+            });
+            var world = new WorldIndex { Maps = [
+                new() { Id = "far", Name = "山顶" }, new() { Id = "near", Name = "山脚" },
+            ] };
+            var links = new MapConnections(new Dictionary<string, string[]>());
+            var here = new MapDefinition { Id = "near", Exits = [new() { Destination = "far" }] };
+            var early = index.Locate(world, links, here, 1, _ => true, (_, _) => true);
+            run.True(early["bat"].MapId == "near" && !early.ContainsKey("wolf"), "只显示低等级档，优先本图");
+            var later = index.Locate(world, links, here, 10, _ => true, (_, _) => true);
+            run.True(later["wolf"].MapId == "near" && later["bat"].Changes == 1, "切换等级档，低档怪改指向邻图");
+            var hidden = index.Locate(world, links, here, 10, _ => true, (_, enemy) => enemy != "wolf");
+            run.True(!hidden.ContainsKey("wolf") && hidden["bat"].MapId == "near", "剧情隐藏的怪不显示，按地图规则回退");
+        });
+
         run.Case("融合器材料来源按实际配方、进货方式和掉落表区分", () =>
         {
             var root = FindContentRoot() ?? throw new InvalidOperationException("缺少游戏内容");
@@ -473,8 +493,19 @@ internal static class CraftingTests
             using var recipes = JsonDocument.Parse(Read("fusion"));
             var drops = Drops.ParseDrops(dropData.RootElement, items, battle.Enemies.Select(e => e.Id).ToList());
             var fusion = FusionCatalog.Parse(recipes.RootElement);
-            FusionMaterialSources Sources(string id) => FusionMaterialSources.Find(id, fusion, shops, drops, battle);
+            T Load<T>(string name) => JsonSerializer.Deserialize<T>(Read(name)) ?? throw new InvalidDataException(name);
+            var world = Load<WorldIndex>("world");
+            var groups = Load<Dictionary<string, EnemySpawn[]>>("map-enemies");
+            var index = new EnemyMapIndex(groups);
+            run.True(groups.Keys.All(id => world.Maps.Any(map => map.Id == id)), "怪物分布只引用真实地图");
+            foreach (var map in world.Maps) index.Validate(Load<MapDefinition>($"maps/{map.Id}"));
+            var links = new MapConnections(Load<Dictionary<string, string[]>>("map-links"));
+            var hall = Load<MapDefinition>("maps/shadow-hall");
+            var locations = index.Locate(world, links, hall, 1, _ => true, (_, _) => true);
+            FusionMaterialSources Sources(string id) => FusionMaterialSources.Find(id, fusion, shops, drops, battle, locations);
             var leaf = Sources("leaf-of-life");
+            run.True(leaf.Enemies.First().Location is { Changes: 1, MapName.Length: > 0 },
+                "从殿堂出发先给出相邻地图的掉落怪物");
             run.True(leaf.Breakables.Contains("树丛") && !leaf.Breakables.Contains("罐子") &&
                 leaf.FromChest && leaf.Enemies.Length > 0, "生命之叶的野外来源");
             run.True(leaf.RandomShops.Contains("神灯商人") && leaf.Shops.Length == 0, "随机商品单独列出");

@@ -422,7 +422,10 @@ public partial class WorldScene
             usable &= Press($"Recipe-{potions.First().Id}");
             usable &= panel.FindChildren("*", "Label", true, false).OfType<Label>()
                 .Any(label => label.Text.Contains("还差 3 个"));
-            usable &= Press("Material-leaf-of-life") && panel.ModalOpen && Press("InfoBack") && !panel.ModalOpen;
+            usable &= Press("Material-leaf-of-life") && panel.ModalOpen &&
+                panel.FindChildren("*", "Label", true, false).OfType<Label>()
+                    .Any(label => label.Text.StartsWith("怪物掉落") && label.Text.Contains(" · ")) &&
+                Press("InfoBack") && !panel.ModalOpen;
             if (!usable)
             {
                 GD.Print("[craftcheck] 分类、配方滚动或返回按钮检查失败");

@@ -1,14 +1,17 @@
 using Inotia4.Domain.Content;
+using Inotia4.Domain.World;
 
 namespace Inotia4.Domain;
+
+public sealed record MaterialEnemy(string Name, EnemyLocationHint? Location);
 
 /// <summary>查询材料可能的来源，不打开商店、不掷掉落。箱子和随机商品能出的等级随场景变化。</summary>
 public sealed record FusionMaterialSources(
     FusionRecipe? Recipe, string[] Shops, string[] RandomShops, string[] Breakables,
-    bool FromChest, string[] Enemies)
+    bool FromChest, MaterialEnemy[] Enemies)
 {
     public static FusionMaterialSources Find(string item, FusionCatalog fusion, ShopCatalog shops,
-        Drops.DropCatalog drops, BattleContent battle)
+        Drops.DropCatalog drops, BattleContent battle, IReadOnlyDictionary<string, EnemyLocationHint> locations)
     {
         bool InRandomStock(ShopStockRule rule) =>
             rule.Kind == ShopStockRule.KindRandomStock && rule.Attempts > 0 &&
@@ -34,7 +37,11 @@ public sealed record FusionMaterialSources(
         var enemies = battle.Enemies.Where(enemy => Drops.BreakableKindOf(enemy.Id) is null &&
                 drops.Enemies?.GetValueOrDefault(enemy.Id) is { NoNormalDrops: not true, Rolls: > 0 } rule &&
                 CanDrop(rule.Pool, rule.Chances, rule.Fixed, rule.Level))
-            .OrderBy(enemy => enemy.Level).Select(enemy => enemy.Name).Distinct().ToArray();
+            .OrderBy(enemy => enemy.Level)
+            .Select(enemy => new MaterialEnemy(enemy.Name, locations.GetValueOrDefault(enemy.Id)))
+            .OrderBy(enemy => enemy.Location is null)
+            .ThenBy(enemy => enemy.Location?.Changes)
+            .DistinctBy(enemy => enemy.Name).ToArray();
         var breakables = Drops.BreakableEnemyIds
             .Where(pair => drops.Breakables?.GetValueOrDefault(pair.Key) is { } rule && FromContainer(rule))
             .Select(pair => battle.Enemies.FirstOrDefault(enemy => enemy.Id == pair.Value)?.Name)

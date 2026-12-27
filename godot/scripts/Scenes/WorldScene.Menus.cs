@@ -448,10 +448,18 @@ public partial class WorldScene
 
         var crafting = new EquipmentCrafting(_loader.Crafting, _loader.Items, _session, _bag);
         var fusion = new FusionBench(_loader.Fusion, _loader.Items, _session, _bag);
+        IReadOnlyDictionary<string, EnemyLocationHint>? locations = null;
+        FusionMaterialSources Sources(string id)
+        {
+            locations ??= _loader.EnemyMaps.Locate(_loader.World, _loader.Links, _map, _session.PlayerLevel,
+                gate => _session.StoryWorld.ExitEnabled(_map.Id, gate), _session.StoryWorld.EnemyAvailable);
+            return FusionMaterialSources.Find(id, fusion.Catalog, _loader.Shops, _loader.Drops, _loader.Battle, locations);
+        }
+
         _craftPanel.Open(new CraftingPanelContext(crafting, _loader.Items, _loader.Stats, _loader.Shops,
             _loader.MenuPanels, _session, name, _classId, _loader.StoryClasses.NameOf(_classId),
             _session.PlayerLevel, _loader.StoryClasses.Names(), path => _heroLease.Texture(path),
-            id => FusionMaterialSources.Find(id, fusion.Catalog, _loader.Shops, _loader.Drops, _loader.Battle),
+            Sources,
             fusion, Random.Shared.NextDouble, RefreshCharacterFromBag,
             UiSound: name => _audio?.Ui(name),
             Machine: actor is null ? null : () =>

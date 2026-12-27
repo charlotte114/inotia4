@@ -56,6 +56,10 @@ public sealed class ContentLoader
 	private NpcFunctionCatalog? _npcFunctions;
 	private readonly Dictionary<string, MapDefinition> _maps = new();
 
+	private EnemyMapIndex? _enemyMaps;
+	public EnemyMapIndex EnemyMaps => _enemyMaps ??= new EnemyMapIndex(
+		Read<Dictionary<string, EnemySpawn[]>>("content/map-enemies.json"));
+
 	private MapConnections? _links;
 	public MapConnections Links => _links ??= new MapConnections(Read<Dictionary<string, string[]>>("content/map-links.json"));
 
@@ -318,6 +322,7 @@ public sealed class ContentLoader
 		{
 			var map = ReadMapForValidation(id);
 			Links.Validate(map);
+			EnemyMaps.Validate(map);
 			return map;
 		}, battle, campaign);
 

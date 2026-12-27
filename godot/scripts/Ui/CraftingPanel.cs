@@ -1223,7 +1223,7 @@ public partial class CraftingPanel : Control
         var item = context.Items.Get(id);
         var source = context.MaterialSources(id);
         var held = context.Bag.Count(id);
-        var card = InfoCard(context, "MaterialInfo", 400f);
+        var card = InfoCard(context, "MaterialInfo", 454f);
         PanelGfx.ItemSlot(context.Texture, context.Asset("inventory-slot"), 30, 25, 74, 74, card);
         PanelGfx.Image(context.Texture, item.Icon, 35, 30, 64, 64, card);
         Shadowed(PanelGfx.Text(item.Name, 122, 25, 23, Gold, card));
@@ -1233,7 +1233,7 @@ public partial class CraftingPanel : Control
 
         var scroll = new ScrollContainer
         {
-            Position = new Vector2(34, 132), Size = new Vector2(458, 240),
+            Position = new Vector2(34, 132), Size = new Vector2(458, 295),
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
         };
         PanelGfx.StyleScrollBar(scroll.GetVScrollBar());
@@ -1254,8 +1254,11 @@ public partial class CraftingPanel : Control
                 $"{context.Items.Get(m.Item).Name} ×{m.Quantity}")), White);
         if (source.Shops.Length > 0) Line("商店购买    " + string.Join("、", source.Shops), White);
         if (source.Breakables.Length > 0) Line("破坏物件    " + string.Join("、", source.Breakables), White);
-        if (source.Enemies.Length > 0)
-            Line("怪物掉落    " + string.Join("、", source.Enemies.Take(2)) + (source.Enemies.Length > 2 ? "等" : ""), White);
+        foreach (var enemy in source.Enemies.Take(2))
+        {
+            var location = enemy.Location is { } place ? $"  ·  {place.MapName}" : "";
+            Line($"怪物掉落    {enemy.Name}{location}", White);
+        }
         if (source.FromChest) Line("开启宝箱    有机会获得，掉落随等级变化", White);
         if (source.RandomShops.Length > 0) Line("随机进货    " + string.Join("、", source.RandomShops), White);
     }
