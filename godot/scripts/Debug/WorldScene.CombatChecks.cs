@@ -220,8 +220,45 @@ public partial class WorldScene
         ok &= CheckHolySacrifice();
         ok &= CheckCompanionAttackProc();
         ok &= CheckCompanionFollowUp();
+        ok &= CheckPartyControlEffects();
         GD.Print($"[reactioncheck] 反应系统可用={ok}");
         QuitGame(ok ? 0 : 1);
+    }
+
+    private bool CheckPartyControlEffects()
+    {
+        if (_party is null) return false;
+        var member = _party.JoinStory("mercenary-portia");
+        SyncAllies();
+        if (FindPartyAlly(member.Id) is not { } ally) return false;
+        SpawnArena();
+        var enemy = _enemies.Last();
+        enemy.TeleportTo(ally.Node.Position + new Vector2(14, 0));
+        var skill = _loader.Skills.SkillForGrowth("hammer-of-wrath", true);
+        if (skill.Action is not { CombatUnits: { } units } action) return false;
+        var stun = units.FindIndex(unit => unit is StateCombatUnit { State: "stun" });
+        if (stun < 0) return false;
+        // 单独执行天罚之锤的眩晕，排除前一个伤害单元的命中掷骰。
+        bool Stun(string caster, string target) => SkillUnit(new SkillUnitHit
+        {
+            CasterId = caster, TargetId = target, CueIndex = stun, Skill = new SkillPlayback(skill.Id, action, 1),
+        }) == SkillUnitOutcome.Success;
+
+        var applied = Stun(member.Id, enemy.CombatId) && Conditions.HasState(enemy.CombatId, "stun");
+        Conditions.RemoveState(enemy.CombatId, "stun");
+        var summon = SummonCreature(member.Id, "enemy-hell-s-pawn-1", _position);
+        if (summon is null) return false;
+        Conditions.SetTemporaryAttribute(enemy.CombatId, "stateResistance", 1000);
+        var resisted = !Stun(summon, enemy.CombatId);
+        Conditions.ClearTemporaryAttribute(enemy.CombatId, "stateResistance");
+        var summoned = Stun(summon, enemy.CombatId);
+        Conditions.RemoveState(enemy.CombatId, "stun");
+        var controller = ally.Ai.CombatController;
+        var started = controller.RequestTarget(enemy.CombatId) == "started" && controller.State == CombatState.Attacking;
+        var interrupted = Stun(enemy.CombatId, member.Id) && controller.State == CombatState.Idle;
+        GD.Print($"[reactioncheck] 伙伴眩晕={applied} 召唤物眩晕={summoned} 抵抗={resisted} " +
+                 $"伙伴起手={started} 被眩晕立即中断={interrupted}");
+        return applied && summoned && resisted && started && interrupted;
     }
 
     private bool CheckCompanionFollowUp()

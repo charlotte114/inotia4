@@ -87,14 +87,7 @@ public partial class WorldScene
 
     private StateApplicationRequest StateApplicationRequestOf(string sourceId, string targetId, string state)
     {
-        var sourceIsPlayer = sourceId == PlayerCombatId;
-        var targetIsPlayer = targetId == PlayerCombatId;
-        var sourceExists = sourceIsPlayer || FindEnemy(sourceId) is not null;
-        var targetExists = targetIsPlayer || FindEnemy(targetId) is not null;
-
-        var sourceParty = sourceIsPlayer;
-        var targetParty = targetIsPlayer;
-        var equipped = targetIsPlayer ? EquippedInstances(targetId) : [];
+        var equipped = IsPartyMember(targetId) ? EquippedInstances(targetId) : [];
         var immunity = EquipmentAttributes.StateImmunity(equipped, state);
         var immunityAttribute = state == "sleep" ? "sleepImmunity" : state == "stun" ? "stunImmunity" : null;
         var passives = PassivesOf(targetId);
@@ -103,29 +96,21 @@ public partial class WorldScene
         {
             State = state,
             Kind = "buff",
-            SourceRelation = !sourceExists || !targetExists
-                ? "none"
-                : sourceParty == targetParty ? "friendly" : "hostile",
-            Rules = targetIsPlayer ? null : FindEnemy(targetId)?.EnemyInfo.StateRules,
+            SourceRelation = StateApplication.SourceRelation(FindCombatant(sourceId), FindCombatant(targetId)),
+            Rules = FindEnemy(targetId)?.EnemyInfo.StateRules,
             SpecificImmunityValue = immunityAttribute is null
                 ? 0
                 : Conditions.Attribute(targetId, immunityAttribute, immunity, passives),
-            ResistanceThreshold = targetIsPlayer
-                ? 0
-                : Conditions.Attribute(targetId, "stateResistance", 0, passives),
+            ResistanceThreshold = Conditions.Attribute(targetId, "stateResistance", 0, passives),
         };
     }
 
     private void ApplyStateConsequences(string targetId, IReadOnlyList<string> states)
     {
-        var disables = false;
-        foreach (var state in states)
-            if (state is "immobilized" or "stun" or "sleep") disables = true;
-
-        if (!disables) return;
-        if (targetId == PlayerCombatId)
+        if (states.Count == 0 || CombatStateRules.Capabilities(states).CanMove) return;
+        if (IsPartyMember(targetId))
         {
-            _playerCombat?.Cancel();
+            CombatRuntime.CancelAndClearTarget(targetId);
             return;
         }
 

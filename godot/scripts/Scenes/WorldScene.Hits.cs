@@ -247,8 +247,9 @@ public partial class WorldScene
 
         var normal = (int)Math.Truncate(duration * 15 / 10.0);
         var shortened = (int)Math.Truncate((duration >> 1) * 15 / 10.0);
-        Conditions.ApplyStateFrames(targetId, state,
-            decision.DurationScale == 0.5 ? shortened : normal, attributeOwner);
+        if (Conditions.ApplyStateFrames(targetId, state,
+                decision.DurationScale == 0.5 ? shortened : normal, attributeOwner))
+            ApplyStateConsequences(targetId, [state]);
         ApplyStateConsequences(targetId, [state]);
     }
 

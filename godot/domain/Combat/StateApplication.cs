@@ -50,6 +50,10 @@ public sealed record StateApplicationDecision(
 
 public static class StateApplication
 {
+    // CHAR_Act_State 0x9D6C6 检查双方存在，CHAR_SetCharState 0x9D5F6 按阵营判定抵抗。
+    public static string SourceRelation(Combatant? source, Combatant? target) =>
+        source is null || target is null ? "none" : source.Team == target.Team ? "friendly" : "hostile";
+
     public static StateApplicationDecision Resolve(StateApplicationRequest request, Func<double> random)
     {
         if (request.IsAction)

@@ -260,6 +260,28 @@ internal static class CombatConditionsTests
             run.Equal(0, duration);
         });
 
+        run.Case("伙伴眩晕敌人和敌人眩晕伙伴都能生效，召唤物按所在阵营判抵抗", () =>
+        {
+            var ally = new Combatant("ally", "party", Vec2.Zero, new CollisionBox());
+            var summon = ally with { Id = "summon" };
+            var enemy = ally with { Id = "enemy", Team = "hostile" };
+            static StateApplicationDecision Stun(Combatant? caster, Combatant? target, int resistance = 0) =>
+                StateApplication.Resolve(new StateApplicationRequest
+                {
+                    State = "stun", Kind = "action", ChanceThreshold = 1000,
+                    SourceRelation = StateApplication.SourceRelation(caster, target),
+                    ResistanceThreshold = resistance,
+                }, () => 0);
+
+            run.True(Stun(ally, enemy).Allowed);
+            run.True(Stun(enemy, ally).Allowed);
+            run.Equal("resisted", Stun(summon, enemy, 1000).Reason);
+            run.Equal("resisted", Stun(enemy, summon, 1000).Reason);
+            run.Equal("friendly", StateApplication.SourceRelation(summon, ally));
+            run.Equal("missing-source", Stun(null, ally).Reason);
+            run.Equal("missing-source", Stun(ally, null).Reason);
+        });
+
         run.Case("状态施加：无来源、概率、免疫、抵抗四个拒绝理由", () =>
         {
             static StateApplicationRequest Request(string relation, string kind, int chance = 1000, int immunity = 0,
