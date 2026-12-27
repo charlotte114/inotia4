@@ -182,6 +182,29 @@ internal static class PartyTests
             run.Equal(replacement.Id, party.Snapshot().RosterSlots[4], "补进空出来的那一格");
         });
 
+        run.Case("佣兵招募：六职业在 1–105 级都用表内骰面，升级补正不提前加进招募骰", () =>
+        {
+            var root = FindContentRoot() ?? throw new InvalidOperationException("找不到 public/content");
+            var rules = ReadParty(root, "dark-knight").Item2.Catalog.Generation;
+            var maxLevel = ReadStats(root).MaxLevel;
+            foreach (var (classId, dice) in rules.StatDice)
+            foreach (var quality in new[] { 0, 1, 2 })
+            {
+                var rows = quality < 2 ? dice.Ordinary : dice.Rare;
+                for (var level = 1; level <= maxLevel; level++)
+                {
+                    var member = CompanionProgression.Generate(rules, classId, quality, [], level, () => .999999);
+                    run.Equal(level, member.Level);
+                    for (var i = 0; i < rows.Length; i++)
+                    {
+                        var stat = PrimaryStats.All[i];
+                        run.Equal(rows[i].Sides * rows[i].Count, member.BaseAttributes.Get(stat),
+                            $"{classId} 品质 {quality} 在 {level} 级的 {stat} 骰面上限");
+                    }
+                }
+            }
+        });
+
         run.Case("佣兵成长：普通与稀有分段补正，逐级、跳级和重读结果相同", () =>
         {
             var root = FindContentRoot();

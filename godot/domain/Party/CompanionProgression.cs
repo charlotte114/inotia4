@@ -120,7 +120,7 @@ public sealed class GeneratedCompanion
 /// </summary>
 public static class CompanionProgression
 {
-    // 表 3。招募按当时等级增加骰面，入队之后每跨一个分段再补一次固定属性。
+    // 表 3。只对入队后跨过的等级段补属性。
     public static int GrowthTier(int level) => Math.Clamp((level - 1) / 25, 0, 4);
 
     public static readonly string[] MercenaryClassOrder =
@@ -206,6 +206,8 @@ public static class CompanionProgression
         for (var index = 0; index < (tier < 2 ? 1 : 2) && groupPool.Count > 0; index++)
             groupSkills.Add(DrawWithoutReplacement(groupPool, random));
 
+        // CAT_129_AUDIT E8。招募调用方已将等级除以 25，骰面函数再减一并除以 25。
+        // 1–105 级的骰面加值都为零，直接使用职业与品质对应的骰面。
         var dice = rules.StatDice[classId];
         var rows = tier < 2 ? dice.Ordinary : dice.Rare;
         var values = new int[PrimaryStats.All.Length];
@@ -213,7 +215,7 @@ public static class CompanionProgression
         {
             var die = rows[index];
             var value = 0;
-            for (var roll = 0; roll < die.Count; roll++) value += RandomInteger(random, 1, die.Sides + GrowthTier(level));
+            for (var roll = 0; roll < die.Count; roll++) value += RandomInteger(random, 1, die.Sides);
             values[index] = value;
         }
 
