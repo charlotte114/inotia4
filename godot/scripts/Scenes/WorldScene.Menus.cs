@@ -580,10 +580,12 @@ public partial class WorldScene
         return new MapMarker(point, string.IsNullOrWhiteSpace(name) ? kind : name, kind);
     }
 
+    private MapGuide CreateMapGuide() => new(_map, ControlPosition, _loader.World, _loader.Links,
+        gate => _session.StoryWorld.ExitEnabled(_map.Id, gate));
+
     private MapGuide BuildMapGuide()
     {
-        var guide = new MapGuide(_map, ControlPosition, _loader.World, _loader.Links,
-            gate => _session.StoryWorld.ExitEnabled(_map.Id, gate));
+        var guide = CreateMapGuide();
         foreach (var questId in _journal.RunningQuestIds)
             if (_loader.Campaign.FindQuest(questId) is { } quest)
                 guide.Track(quest, _journal.StatusOf(questId), _journal);

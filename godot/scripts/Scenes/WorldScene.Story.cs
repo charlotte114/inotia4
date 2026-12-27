@@ -118,6 +118,8 @@ public partial class WorldScene
         var scriptId = _storyOwnerScript ?? _story.ScriptId ?? string.Empty;
 
         _storyPlaying = true;
+        // 演出会改变可触发的任务地点，即使任务进度本身没变。
+        _shownQuest = null;
         _dialogue.AutoAdvance = _autoStory;
 
         // 队伍动作挂起：演出期间这些人由剧本摆，不能带着旧路径进来。

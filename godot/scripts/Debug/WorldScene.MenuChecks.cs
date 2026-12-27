@@ -514,19 +514,36 @@ public partial class WorldScene
 
         var locationText = _hud.Text;
         var rateText = _fpsHud.Text;
-        var questText = _questHud.Text;
+        var beforeQuest = _journal.Book.Checkpoint();
+        _journal.Accept("grafton-mission", "script");
+        RefreshHudText();
         SetLocationLine("营地 v1 朝东 (1, 2)", "FPS 144");
-        SetHudLine(_questHud, "◆ 刺杀格里普顿伯爵");
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         var gap = _fpsHud.GetGlobalRect().Position.X - _hud.GetGlobalRect().Position.X -
                   _hud.GetThemeFont("font").GetStringSize(_hud.Text, HorizontalAlignment.Left, -1,
                       _hud.GetThemeFontSize("font_size")).X;
         if (gap < 1 || gap > 6) problems.Add($"短地图名和帧率之间的间隔异常：{gap}");
-        if (!_questHud.IsVisibleInTree() || _questHud.Size.Y < _questHud.GetLineHeight() ||
+        if (!_questHud.IsVisibleInTree() || _questHud.Text != "◆ 刺杀格里普顿伯爵 0/1" ||
+            _questHud.Size.Y < _questHud.GetLineHeight() ||
             !Mathf.IsEqualApprox(_questHud.GetGlobalRect().Position.Y, _hud.GetGlobalRect().End.Y))
             problems.Add($"任务文字被裁切或没有紧跟位置行：{_questHud.GetGlobalRect()}");
-        SetHudLine(_questHud, questText);
+        if (!_questPlaceHud.IsVisibleInTree() || _questPlaceHud.Text != "目标地点：沉默之洞2" ||
+            _questPlaceHud.Size.Y < _questPlaceHud.GetLineHeight() ||
+            !Mathf.IsEqualApprox(_questPlaceHud.GetGlobalRect().Position.Y, _questHud.GetGlobalRect().End.Y))
+            problems.Add($"目标地点没有紧跟任务进度：{_questPlaceHud.Text} {_questPlaceHud.GetGlobalRect()}");
+        if (OS.GetCmdlineUserArgs().Contains("--shot"))
+        {
+            SetLocationLine(locationText, rateText);
+            return;
+        }
+        _tracker.ReportDefeat("enemy-earl-grafton-1");
+        RefreshHudText();
+        if (_questPlaceHud.Text != "交付地点：黑暗骑士团营地")
+            problems.Add($"可交付时没有更新地点：{_questPlaceHud.Text}");
+        _journal.Book.RollbackTo(beforeQuest);
+        RefreshHudText();
+        if (_questPlaceHud.Visible) problems.Add("没有可见任务时仍有地点提示");
         SetLocationLine(new string('长', 48) + locationText, "FPS 144");
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);

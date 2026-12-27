@@ -330,17 +330,19 @@ public partial class WorldScene
                 fps.HasValue ? $"FPS {fps}" : string.Empty);
         }
 
-        if (_questHudVersion != _journal.Book.Version)
+        var questSource = (_map.Id, _journal.Book.Version);
+        if (_shownQuest != questSource)
         {
-            _questHudVersion = _journal.Book.Version;
-            SetHudLine(_questHud, QuestHud());
+            _shownQuest = questSource;
+            RefreshQuestHud();
         }
         SetHudLine(_hintHud, InteractionHud());
         SetHudLine(_lootHud, LootHud());
         SetHudLine(_lootMissedHud, LootMissedHud());
     }
 
-    private int _questHudVersion = -1;
+    private (string Map, int Version)? _shownQuest;
+    private Label _questPlaceHud = null!;
 
     private const int FpsGap = 5;
 
@@ -386,15 +388,28 @@ public partial class WorldScene
         return $"交谈：{name}{marker}";
     }
 
-    private string QuestHud()
+    private void RefreshQuestHud()
     {
-        if (_tracker is null) return string.Empty;
-
-        var quest = _tracker.Guidance();
-        if (quest is null) return string.Empty;
+        if (_tracker?.Guidance() is not { } quest)
+        {
+            SetHudLine(_questHud, string.Empty);
+            SetHudLine(_questPlaceHud, string.Empty);
+            return;
+        }
 
         var goal = _tracker.GoalText(quest);
-        return goal.Length > 0 ? $"◆ {quest.Title}：{goal}" : $"◆ {quest.Title}";
+        var progress = goal.Length > 0 ? $"：{goal}" : string.Empty;
+        if (quest.Goals is [{ Label: { Length: > 0 } label }] &&
+            quest.Title.EndsWith(label, StringComparison.Ordinal) && goal.StartsWith(label + " ", StringComparison.Ordinal))
+            progress = goal[label.Length..];
+        SetHudLine(_questHud, $"◆ {quest.Title}{progress}");
+
+        var guide = CreateMapGuide();
+        guide.Track(quest, _journal.StatusOf(quest.Id), _journal);
+        var place = guide.Objectives.FirstOrDefault() is { MapId: { } target } objective
+            ? $"{(objective.Ready ? "交付地点" : "目标地点")}：{guide.NameOf(target)}"
+            : string.Empty;
+        SetHudLine(_questPlaceHud, place);
     }
 
     /// <summary>存档与罗盘沿左侧排列，给下方的移动提示和摇杆留出空间。</summary>
@@ -467,6 +482,12 @@ public partial class WorldScene
         _questHud.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _questHud.MaxLinesVisible = 2;
         _hudColumn.AddChild(_questHud);
+
+        _questPlaceHud = CreateHudLabel(15, GameTheme.PrimaryText);
+        _questPlaceHud.ClipText = false;
+        _questPlaceHud.TextOverrunBehavior = TextServer.OverrunBehavior.NoTrimming;
+        _questPlaceHud.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _hudColumn.AddChild(_questPlaceHud);
 
         _hintHud = CreateHudLabel(15, new Color(0.92f, 0.95f, 1f, 0.9f));
         _hintHud.ClipText = false;
@@ -712,7 +733,7 @@ public partial class WorldScene
         _session.ApplyStoryRuns = runs => _story?.RestoreRuns(runs);
         if (_session.TakePendingStoryRuns() is { } pendingRuns) _story.RestoreRuns(pendingRuns);
         _tracker = new QuestTracker(_loader.Campaign, _journal);
-        _questHudVersion = -1;
+        _shownQuest = null;
     }
 
     private static Label CreateHudLabel(int size, Color color)
