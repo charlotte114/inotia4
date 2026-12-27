@@ -46,7 +46,7 @@ public partial class TutorialCard : PanelContainer
             TutorialHint.Movement => "拖动方向键，或按 WASD 移动\n也可以点地面前往目标位置",
             TutorialHint.Talk => "点「交谈」或按 E 与附近人物对话",
             TutorialHint.LevelUp => "升级了！打开人物页分配能力点（C）\n在技能页学习或提升技能（K）",
-            TutorialHint.Menu => "点上方页签切换功能，人物页可打开设置",
+            TutorialHint.Menu => "点上方页签切换功能，系统页可打开设置",
             _ => string.Empty,
         };
         var panel = GetThemeStylebox("panel") as StyleBoxFlat;

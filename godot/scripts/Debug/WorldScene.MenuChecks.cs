@@ -547,12 +547,12 @@ public partial class WorldScene
             portrait.EmitSignal(Control.SignalName.GuiInput, click);
         }
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        if (_statusPanel is not { IsOpen: true } ||
-            _statusPanel.FindChild("OpenSettings", recursive: true, owned: false) is not Button settings ||
-            TopmostControlAt(_hudLayer, settings.GetGlobalRect().GetCenter()) != settings)
-            problems.Add("点头像后没有可点击的设置入口");
+        if (_statusPanel is not { IsOpen: true })
+            problems.Add("点头像未打开人物页");
         else
         {
+            if (_statusPanel.FindChild("OpenSettings", recursive: true, owned: false) is not null)
+                problems.Add("人物页仍有重复的设置入口");
             foreach (var tab in MenuTabs.All)
             {
                 if (_statusPanel.FindChild($"Tab_{tab.Page}", recursive: true, owned: false) is not Button button ||
@@ -562,16 +562,20 @@ public partial class WorldScene
             var gauges = _statusPanel.FindChildren("*", "ProgressBar", recursive: true, owned: false);
             if (gauges.Count != 3 || gauges.OfType<ProgressBar>().Any(bar => bar.Size.Y > StatusLayouts.GaugeFill.Height))
                 problems.Add("人物页状态条数量或高度异常，可能遮住下一行读数");
-            settings.EmitSignal(BaseButton.SignalName.Pressed);
+            _statusPanel.FindChild($"Tab_{SystemPanel.PageSystem}", true, false)?.EmitSignal(BaseButton.SignalName.Pressed);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             if (_statusPanel.IsOpen || !_systemPanel.IsOpen ||
-                _systemPanel.FindChild("Settings", recursive: true, owned: false) is null)
-                problems.Add("人物页未切换到设置");
-            HandleBackRequest();
-            if (!_statusPanel.IsOpen || _systemPanel.IsOpen)
-                problems.Add("从设置返回时未回到人物页");
-            HandleBackRequest();
-            if (MenuOpen()) problems.Add("退出人物页后仍有菜单打开");
+                _systemPanel.FindChild("OpenSettings", true, false) is not Button settings ||
+                TopmostControlAt(_hudLayer, settings.GetGlobalRect().GetCenter()) != settings)
+                problems.Add("系统页没有可点击的设置入口");
+            else
+            {
+                settings.EmitSignal(BaseButton.SignalName.Pressed);
+                if (_systemPanel.FindChild("Settings", true, false) is null)
+                    problems.Add("系统页未切换到设置");
+                HandleBackRequest();
+                if (MenuOpen()) problems.Add("退出设置后仍有菜单打开");
+            }
         }
 
         if (problems.Count > 0)
@@ -581,7 +585,7 @@ public partial class WorldScene
             return;
         }
 
-        GD.Print("[quickcheck] 通过：存档与地图可点，双箭头无数字且能切换快捷栏，头像打开人物页并可进入设置、逐层返回");
+        GD.Print("[quickcheck] 通过：存档与地图可点，双箭头无数字且能切换快捷栏，头像打开人物页，系统页可进入设置并返回");
         QuitGame(0);
     }
 

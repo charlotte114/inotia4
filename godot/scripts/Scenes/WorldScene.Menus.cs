@@ -129,7 +129,6 @@ public partial class WorldScene
     /// </summary>
     private void ShowMenuPage(string page)
     {
-        var fromStatus = page == SystemPanel.PageSettings && _statusPanel is { IsOpen: true };
         if (_worldMapPanel is { IsOpen: true }) _worldMapPanel.Close();
         if (page != BagPanel.Page && _bagPanel is { IsOpen: true }) _bagPanel.Close();
         if (page != SkillPanel.Page && _skillPanel is { IsOpen: true }) _skillPanel.Close();
@@ -163,7 +162,7 @@ public partial class WorldScene
             case SystemPanel.PageSettings:
             case SystemPanel.PageHelp:
                 if (_systemPanel is { IsOpen: true }) _systemPanel.ShowPage(page);
-                else ToggleSystem(page, returnToStatus: fromStatus);
+                else ToggleSystem(page);
                 break;
             default:
                 GD.Print($"[menu] 未知页签「{page}」");
@@ -171,7 +170,7 @@ public partial class WorldScene
         }
     }
 
-    private void ToggleSystem(string page, SaveSlotRef? quickSlot = null, bool returnToStatus = false)
+    private void ToggleSystem(string page, SaveSlotRef? quickSlot = null)
     {
         _systemPanel.Open(new SystemPanelContext(
             _saveSlots, _loader.MenuPanels, _loader.Interface.Assets,
@@ -192,7 +191,7 @@ public partial class WorldScene
             Audio: _audio?.Settings,
             SetAudio: (channel, enabled) => _audio?.SetEnabled(channel, enabled),
             OpenControlEditor: OpenControlEditor,
-            Notice: ShowHudNotice), page, quickSlot, returnToStatus);
+            Notice: ShowHudNotice), page, quickSlot);
     }
 
     /// <summary>
