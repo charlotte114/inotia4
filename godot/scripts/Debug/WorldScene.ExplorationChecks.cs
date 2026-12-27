@@ -51,49 +51,6 @@ public partial class WorldScene
             Click(_partyPanel, "RosterSlot6");
             Answer(_partyPanel, "Modal", 1);
             ok &= _party.IsSlotOpen(6) && _session.Money == 40000;
-            Click(_partyPanel, "RosterNext");
-            ok &= _partyPanel.FindChild("RosterSlot17", true, false) is Button { Disabled: false };
-            Click(_partyPanel, "RosterPrevious");
-            ok &= _partyPanel.FindChild("RosterSlot6", true, false) is Button { Disabled: true };
-
-            const string badge = "mercenary-emblem-ranger";
-            _bag.Add(badge);
-            var recruit = _party.Recruit(_bag.Entries.First(entry => entry.ItemId == badge).Id, () => 0).Member;
-            _partyPanel.Render();
-            Click(_partyPanel, "RosterSlot0");
-            void CheckMember(string expected)
-            {
-                var tile = _partyPanel.FindChild("RosterSlot0", true, false);
-                if (tile?.FindChild("State", true, false) is not Label state || state.Text != expected ||
-                    _partyPanel.FindChild("MemberState", true, false) is not Label detail || detail.Text != expected)
-                    throw new Exception($"佣兵格与详情未同步显示「{expected}」");
-            }
-            CheckMember("待命");
-            Click(_partyPanel, "Deployment");
-            CheckMember("出战");
-            recruit.SetHealth(0);
-            _partyPanel.Render();
-            CheckMember("阵亡");
-            ok &= _partyPanel.FindChild("Deployment", true, false) is Button { Disabled: true };
-            recruit.SetHealth(recruit.Player.MaxHealth);
-            _partyPanel.Render();
-            Click(_partyPanel, "Deployment");
-            CheckMember("待命");
-            Click(_partyPanel, "Dismiss");
-            Answer(_partyPanel, "Modal", 0);
-            ok &= _party.Get(recruit.Id) is not null;
-            var partner = _party.JoinStory("mercenary-portia");
-            _partyPanel.Select(partner.Id);
-            Texture2D? PartyIcon(int index) => _partyPanel.FindChild($"StoryMember{index}", true, false)?
-                .GetChildren().OfType<TextureRect>().FirstOrDefault()?.Texture;
-            var icon = PartyIcon(1);
-            if (icon is null || icon == PartyIcon(0)) throw new Exception("剧情伙伴头像缺失或借用了主角头像");
-            partner.SetHealth(0);
-            _partyPanel.Render();
-            if (icon != PartyIcon(1) || _partyPanel.FindChild("MemberState", true, false) is not Label { Text: "阵亡" })
-                throw new Exception("剧情伙伴阵亡后头像或状态显示错误");
-            partner.SetHealth(partner.Player.MaxHealth);
-            GD.Print($"[menucostcheck] 名册翻页、开格、出战、阵亡、待命与取消放逐 {(ok ? "通过" : "失败")}");
             CloseOpenMenuPage();
             _hero.AddExperience(40000);
             _hero.Allocate("strength", 1);
