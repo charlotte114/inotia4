@@ -440,7 +440,8 @@ public partial class WorldScene
             _bag.Add("leaf-of-life", 6);
             panel.DebugPickFirst(FusionCatalog.PotionMenu);
             var beforeBatch = _bag.Count("healing-potion-s");
-            usable &= Press("BatchPlus");
+            usable &= Press("BatchPlus") && Press("BatchMinus") && Press("BatchMax") &&
+                panel.FindChild("BatchMax", true, false) is Button { Disabled: true };
             GD.Print($"[craftcheck] 批量 ×2 按钮={usable}");
             panel.Begin();
             GD.Print($"[craftcheck] 批量组合：{(panel.DebugMessage is { } limit ? "被拒「" + limit.Replace("\n", "") + "」" : "出了确认框")}");

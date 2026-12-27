@@ -745,24 +745,27 @@ public partial class CraftingPanel : Control
         var max = MaxBatchOf(context);
 
         var minus = PanelGfx.Hit(layout.X, layout.Y, layout.Step, layout.Height,
-            () => SetBatch(times - 1), _content);
+            () => SetBatch(times - 1), _content, disabled: times <= 1);
         minus.Name = "BatchMinus";
         PanelGfx.RoundIcon(context.Texture, context.Asset("step-minus"), minus);
         if (times <= 1) minus.Modulate = Muted;
 
         var plus = PanelGfx.Hit(layout.X + layout.Width - layout.Step, layout.Y, layout.Step, layout.Height,
-            () => SetBatch(times + 1), _content);
+            () => SetBatch(times + 1), _content, disabled: times >= max);
         plus.Name = "BatchPlus";
         PanelGfx.RoundIcon(context.Texture, context.Asset("step-plus"), plus);
         if (times >= max) plus.Modulate = Muted;
 
-        var middle = PanelGfx.Hit(layout.X + layout.Step, layout.Y,
-            layout.Width - layout.Step * 2f, layout.Height, () => SetBatch(max), _content);
-        middle.Name = "BatchMax";
-        middle.TooltipText = max == 0 ? "材料不足" : $"本次最多合成 {max} 份（点这里直接跳到上限）";
-        Shadowed(PanelGfx.CenteredAt($"批量 ×{times}", (layout.Width - layout.Step * 2f) / 2f,
-            layout.Height / 2f, layout.Width - layout.Step * 2f - 8f, layout.TextSize,
-            times > 1 ? Gold : AreaColor, middle));
+        Shadowed(PanelGfx.CenteredAt($"批量 ×{times}", layout.X + layout.Width / 2f,
+            layout.Y + layout.Height / 2f, layout.Width - layout.Step * 2f - 8f, layout.TextSize,
+            times > 1 ? Gold : AreaColor, _content));
+
+        var maximum = PanelGfx.Hit(layout.X + layout.Width + 10f, layout.Y, 88f, layout.Height,
+            () => SetBatch(max), _content, disabled: times >= max);
+        maximum.Name = "BatchMax";
+        maximum.TooltipText = max == 0 ? "材料不足" : $"本次最多合成 {max} 份";
+        PanelGfx.MenuAction(context.Texture, maximum, "最大", layout.TextSize);
+        if (maximum.Disabled) maximum.Modulate = new Color(1f, 1f, 1f, .52f);
     }
 
     private void DrawProductBlock(CraftingPanelContext context, FusionRecipe? recipe, int times = 1)
