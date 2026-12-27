@@ -43,7 +43,7 @@ public partial class WorldScene
         GD.Print($"[arena] 放了 {_enemies.Count} 只 {definition.Name}，空格或 J 攻击");
     }
 
-    private void UpdateCombat(float seconds)
+    private void UpdateCombat(long elapsedMs)
     {
         _pathBudget.Reset();
 
@@ -60,7 +60,7 @@ public partial class WorldScene
         // 卡顿时最多补 4 帧，避免一次掉帧把伤害结算叠成一串；注意时钟本身也只走
         // 这 4 帧——运行时要求「帧号逐个加一」，时钟跳远了两边的拍子就对不上。
         // 时钟、任务物品生成与冷却都在会话里。
-        var deltaMs = Math.Min((long)(seconds * 1000f), 4L * CombatClock.LogicFrameMs);
+        var deltaMs = Math.Min(elapsedMs, 4L * CombatClock.LogicFrameMs);
         _session.AdvanceCombatFrames(deltaMs, frame =>
         {
             Conditions.Update(CombatClock.LogicFrameMs, ApplyPeriodicTick);

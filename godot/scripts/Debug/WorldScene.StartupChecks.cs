@@ -147,6 +147,13 @@ public partial class WorldScene
         if (Array.IndexOf(arguments, "--stageoutfit") >= 0) RunStageOutfitCheck();
         if (Array.IndexOf(arguments, "--objectcheck") >= 0) RunWorldObjectCheck();
         if (Array.IndexOf(arguments, "--attackcheck") >= 0) BeginPlayerAttackCheck();
+        var soak = Array.IndexOf(arguments, "--combatsoak");
+        if (soak >= 0)
+        {
+            BeginCombatSoak(soak + 1 < arguments.Length && int.TryParse(arguments[soak + 1], out var duration)
+                ? duration : 600);
+            return true;
+        }
         if (Array.IndexOf(arguments, "--attackrepeatcheck") >= 0) BeginAttackRepeatCheck();
         if (Array.IndexOf(arguments, "--attackanimcheck") >= 0) BeginAttackAnimCheck();
         if (Array.IndexOf(arguments, "--attackcyclecheck") >= 0) BeginAttackCycleCheck();

@@ -55,7 +55,7 @@ public partial class WorldScene
 
             for (var guard = 0; guard < 60 && PlayerActionState != CombatState.Idle; guard += 1)
             {
-                UpdateCombat(0.06f);
+                UpdateCombat(60);
                 frames += 1;
             }
 
@@ -90,7 +90,7 @@ public partial class WorldScene
             target.Position = new Vector2(_position.X + 14f, _position.Y);
             PlayerAttack();
             for (var guard = 0; guard < 30 && !CombatRuntime.HasPendingBasicStrike(PlayerCombatId); guard += 1)
-                UpdateCombat(0.06f);
+                UpdateCombat(60);
             if (CombatRuntime.HasPendingBasicStrike(PlayerCombatId))
             {
                 var before = _position;
@@ -100,7 +100,7 @@ public partial class WorldScene
                 ok &= stayed && stillAttacking;
                 GD.Print($"[attackcheck] 攻击中推杆：位置不动={stayed}，动作保持 {PlayerActionState}（出手未落完时摇杆打断无效）");
             }
-            for (var guard = 0; guard < 60 && PlayerActionState != CombatState.Idle; guard += 1) UpdateCombat(0.06f);
+            for (var guard = 0; guard < 60 && PlayerActionState != CombatState.Idle; guard += 1) UpdateCombat(60);
         }
 
         if (_playerCombat is { } attackController)
@@ -479,7 +479,7 @@ public partial class WorldScene
         PlayerAttack();
         for (var guard = 0; guard < 40 && !_statusHud!.TargetVisible; guard += 1)
         {
-            UpdateCombat(0.06f);
+            UpdateCombat(60);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         }
 
@@ -581,7 +581,7 @@ public partial class WorldScene
             var healthBefore = _playerHealth;
             // 敌人的动作也走常驻运行时，所以这里按真实的逻辑帧推进（一步 60 毫秒），
             // 而不是单独去推进某个播放器。
-            for (var frame = 0; frame < 90; frame += 1) UpdateCombat(0.06f);
+            for (var frame = 0; frame < 90; frame += 1) UpdateCombat(60);
 
             var dealt = healthBefore - _playerHealth;
             ok &= dealt > 0;
@@ -594,7 +594,7 @@ public partial class WorldScene
         // trunc((960+36×等级)÷10) 点）。受伤之后在营地里也会慢慢回血就靠这一条。
         // 一次补帧最多 4 个逻辑帧，所以要按帧推够两个脉冲（31 × 2 帧）再收工。
         var healthBeforePulse = _playerHealth;
-        for (var frame = 0; frame < 64; frame += 1) UpdateCombat(0.06f);
+        for (var frame = 0; frame < 64; frame += 1) UpdateCombat(60);
         var recovered = _playerHealth - healthBeforePulse;
         ok &= recovered > 0;
         GD.Print($"[enemycheck] 资源脉冲：{healthBeforePulse} → {_playerHealth}（+{recovered}）");

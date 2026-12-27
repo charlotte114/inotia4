@@ -77,14 +77,14 @@ public partial class WorldScene
             CollectGroundLoot();
             Check(_session.Money == before + 3, "开启后附近金币未入账");
             _bag.SetLocked(entry.Id, true);
-            UpdateCombat(0.07f);
+            UpdateCombat(70);
             Check(_bag.Count(potion) == remaining, "消耗了锁定药水");
             _bag.SetLocked(entry.Id, false);
-            UpdateCombat(0.07f);
+            UpdateCombat(70);
             Check(_bag.Count(potion) == remaining - 1 && _playerHealth > 1 && _session.Recovery.Cooldown().Cooling,
                 "低血量时未按战斗规则恢复生命并开始冷却");
             SetPlayerHealth(1);
-            UpdateCombat(0.07f);
+            UpdateCombat(70);
             Check(_bag.Count(potion) == remaining - 1, "冷却期间重复喝药");
             Check(UseRecoveryItem(entry.Id).Reason == "cooldown", "未与手动用药共享冷却");
             GD.Print("[assistcheck] 通过，自动拾取、自动喝药、菜单暂停、锁定与共享冷却均正常");

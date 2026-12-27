@@ -816,6 +816,8 @@ public partial class WorldScene : Node2D
         else GetTree().Quit(exitCode);
     }
 
+    private readonly PhysicsStepClock _physicsClock = new();
+
     public override void _PhysicsProcess(double delta)
     {
         // 就绪是分帧跑的：加载页还在的时候世界还没建完，这一步什么都不该推进。
@@ -832,7 +834,8 @@ public partial class WorldScene : Node2D
         SyncDeathVisualPause(!enabled || _defeated);
         SyncStealthVisuals();
         SyncStatusColors();
-        if (enabled) _session.Advance((long)(seconds * 1000f));
+        var elapsedMs = enabled ? _physicsClock.TakeMilliseconds(delta) : 0;
+        if (enabled) _session.Advance(elapsedMs);
 
         // 按住普攻键能不能疾跑，每物理步先更新一次；这一帧有没有真的用上倍速另记，动画照着放。
         _sprintApplied = false;
@@ -882,7 +885,7 @@ public partial class WorldScene : Node2D
             // 原版世界战斗一直是开着的，这里此前只有竞技场与遭遇战会驱动。
             // 现在资源恢复脉冲也挂在同一个循环上（回血回蓝、仇恨衰减），
             // 所以没有敌人的地图同样要推进，否则在营地里就永远不会回血。
-            UpdateCombat(seconds);
+            UpdateCombat(elapsedMs);
             // 位移在物理步上推进，
             // 与逻辑帧上的决策分开：追近的敌人不会因为掉帧而少走一段。
             if (_enemies.Count > 0) MoveEnemies(seconds);

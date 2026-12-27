@@ -3,6 +3,23 @@ using System.Text.Json.Serialization;
 
 namespace Inotia4.Domain.Combat;
 
+/// <summary>把引擎的秒数分配给世界和战斗。上一步不足一毫秒的时间在下一步一起计算。</summary>
+public sealed class PhysicsStepClock
+{
+    private double _fractionMs;
+
+    public long TakeMilliseconds(double seconds)
+    {
+        if (!double.IsFinite(seconds) || seconds < 0)
+            throw new ArgumentOutOfRangeException(nameof(seconds));
+        var total = seconds * 1000d + _fractionMs;
+        // 补偿 1/60 等分数换算时落在整数边界下方的浮点误差。
+        var elapsed = (long)Math.Floor(total + 1e-9);
+        _fractionMs = total - elapsed;
+        return elapsed;
+    }
+}
+
 /// <summary>
 /// 时钟快照（原版 <c>CombatClockState</c>）：帧号加不足一帧的余数。
 /// 少了余数，读档后的下一次推进就会把这一段白送掉——所以它必须进存档。

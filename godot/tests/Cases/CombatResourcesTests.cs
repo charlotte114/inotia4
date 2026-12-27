@@ -6,6 +6,28 @@ internal static class CombatResourcesTests
 {
     public static void Register(Harness run)
     {
+        run.Case("物理步：不足一毫秒的时间带入下一步，十分钟后世界和战斗时钟都没有漂移", () =>
+        {
+            foreach (var hz in new[] { 30, 60, 90, 120, 144 })
+            {
+                var clock = new PhysicsStepClock();
+                var session = new Session();
+                for (var step = 0; step < hz * 600; step++)
+                {
+                    var elapsed = clock.TakeMilliseconds(1d / hz);
+                    session.Advance(elapsed);
+                    session.CombatClock.Advance(elapsed);
+                }
+                run.Equal(600_000L, session.GameTimeMs, $"每秒 {hz} 步时的世界时间");
+                run.Equal(10_000L, session.CombatTick, $"每秒 {hz} 步时的战斗帧数");
+                run.Equal(0L, session.CombatClock.FractionalMs);
+            }
+            var partial = new PhysicsStepClock();
+            run.Equal(0L, partial.TakeMilliseconds(.00075));
+            run.Equal(0L, partial.TakeMilliseconds(0));
+            run.Equal(1L, partial.TakeMilliseconds(.00025));
+        });
+
         run.Case("资源默认值：成员按等级回血回魔，怪物不回血", () =>
         {
             var levelOne = CombatResources.DefaultResourceAttributes("member", 1);

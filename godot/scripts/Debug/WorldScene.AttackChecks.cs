@@ -10,6 +10,59 @@ namespace Inotia4.Scenes;
 
 public partial class WorldScene
 {
+    // 使用实际物理步推进，重复攻击一只会补血的训练目标，不手动推进战斗时钟。
+    private async void BeginCombatSoak(int seconds)
+    {
+        _hold = true;
+        _autoSaver.Suspend();
+        var tree = GetTree();
+        try
+        {
+            await ToSignal(tree, SceneTree.SignalName.PhysicsFrame);
+            await ToSignal(tree, SceneTree.SignalName.PhysicsFrame);
+            if (seconds is < 5 or > 3600) throw new ArgumentException("持续秒数应在 5–3600 之间");
+            var target = _enemies.FirstOrDefault(e => !e.Dead && e.Fighter.MaxHealth > 500)
+                ?? throw new InvalidOperationException("需要可持续战斗的目标，使用 --map training-dungeon-two");
+            EnsurePlayerCombat();
+            SetInvincible(PlayerCombatId, true);
+            target.TeleportTo(_player.Position + new Vector2(14, 0));
+            target.HaltMotion();
+            var tickRate = Engine.PhysicsTicksPerSecond;
+            long CombatMs() => _session.CombatTick * CombatClock.LogicFrameMs + _session.CombatClock.FractionalMs;
+            var startCombat = CombatMs();
+            var startWorld = _session.GameTimeMs;
+            var startContacts = _playerContacts;
+            var lastContacts = _playerContacts;
+            _autoAttack.Engage();
+            PlayerAttack();
+            for (var i = 1; i <= seconds * tickRate; i++)
+            {
+                await ToSignal(tree, SceneTree.SignalName.PhysicsFrame);
+                if (!CanControl() || target.Dead) throw new InvalidOperationException($"第 {i} 步中断");
+                if (target.Health < target.Fighter.MaxHealth) target.RestoreHealth(target.Fighter.MaxHealth);
+                if (i % (tickRate * 30) != 0 && i != seconds * tickRate) continue;
+                var elapsed = i / tickRate;
+                var world = _session.GameTimeMs - startWorld;
+                var combat = CombatMs() - startCombat;
+                GD.Print($"[combatsoak] {elapsed} 秒，游戏 {world} ms，战斗 {combat} ms，" +
+                         $"普攻触发 {_playerContacts - startContacts} 次，场景节点 {tree.GetNodeCount()} 个");
+                if (world != elapsed * 1000L || combat != world)
+                    throw new InvalidOperationException($"每秒 {tickRate} 步时，游戏或战斗计时偏离物理步");
+                if (_playerContacts <= lastContacts && elapsed % 30 == 0)
+                    throw new InvalidOperationException("30 秒内没有普攻触发");
+                lastContacts = _playerContacts;
+            }
+            if (_playerContacts <= startContacts) throw new InvalidOperationException("没有触发普攻");
+            GD.Print("[combatsoak] 通过");
+            QuitGame();
+        }
+        catch (Exception error)
+        {
+            GD.PrintErr($"[combatsoak] 失败 {error}");
+            QuitGame(1);
+        }
+    }
+
     private async void BeginDefeatCheck()
     {
         await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
@@ -29,7 +82,7 @@ public partial class WorldScene
 
         void StepFrames(int count)
         {
-            for (var frame = 0; frame < count; frame += 1) UpdateCombat(0.06f);
+            for (var frame = 0; frame < count; frame += 1) UpdateCombat(60);
         }
 
         // 起一次普攻看请求结果，然后立刻收掉：只验「能不能出招」，不推进动作。
@@ -146,7 +199,7 @@ public partial class WorldScene
         for (; frames < 120 && !target.Dead; frames += 1)
         {
             StepPlayerMotion(Vec2.Zero, 1f / 60f);
-            UpdateCombat(0.06f);
+            UpdateCombat(60);
         }
 
         var swings = _playerContacts;
@@ -157,14 +210,14 @@ public partial class WorldScene
         for (var frame = 0; frame < 20 && !target.Dead; frame += 1)
         {
             StepPlayerMotion(Vec2.Zero, 1f / 60f);
-            UpdateCombat(0.06f);
+            UpdateCombat(60);
         }
 
         var afterMoveBaseline = _playerContacts;
         for (var frame = 0; frame < 60 && !target.Dead; frame += 1)
         {
             StepPlayerMotion(Vec2.Zero, 1f / 60f);
-            UpdateCombat(0.06f);
+            UpdateCombat(60);
         }
 
         var afterMoveSwings = _playerContacts - afterMoveBaseline;
@@ -221,7 +274,7 @@ public partial class WorldScene
         for (var frame = 0; frame < 200 && !target.Dead; frame += 1)
         {
             StepPlayerMotion(Vec2.Zero, 1f / 60f);
-            UpdateCombat(0.06f);
+            UpdateCombat(60);
 
             var anim = _player.Visual.Animation ?? string.Empty;
             var index = _player.Visual.Frame;
@@ -319,7 +372,7 @@ public partial class WorldScene
         for (var frame = 0; frame < 480 && recorded.Count < 7 && !target.Dead; frame += 1)
         {
             StepPlayerMotion(Vec2.Zero, 1f / 60f);
-            UpdateCombat(0.06f);
+            UpdateCombat(60);
         }
 
         EffectSpawnedHook = null;
@@ -383,7 +436,7 @@ public partial class WorldScene
         for (var frame = 0; frame < 1500; frame += 1)
         {
             StepPlayerMotion(Vec2.Zero, 1f / 60f);
-            UpdateCombat(0.06f);
+            UpdateCombat(60);
             if (target.Dead)
             {
                 target.RestoreHealth(target.Fighter.MaxHealth);
@@ -486,7 +539,7 @@ public partial class WorldScene
         for (var frame = 0; frame < 1500; frame += 1)
         {
             StepPlayerMotion(Vec2.Zero, 1f / 60f);
-            UpdateCombat(0.06f);
+            UpdateCombat(60);
             if (target.Dead)
             {
                 target.RestoreHealth(target.Fighter.MaxHealth);
@@ -573,7 +626,7 @@ public partial class WorldScene
         for (var frame = 0; frame < 240; frame += 1)
         {
             StepPlayerMotion(Vec2.Zero, 1f / 60f);
-            UpdateCombat(0.06f);
+            UpdateCombat(60);
             if (_player.Visual.Frame >= targetFrame) break;
         }
 
