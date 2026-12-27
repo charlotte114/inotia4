@@ -14,29 +14,23 @@ public partial class WorldMapPanel
     private static readonly Color Ink = new("#221c14");
 
     private bool _local;
+    private SubViewport? _terrain;
     private int _objectiveIndex;
     private MapObjective? Objective => _context?.Guide.Objectives.ElementAtOrDefault(_objectiveIndex);
 
     internal bool LocalVisible => _local && IsOpen;
     internal MapObjective? DebugObjective => Objective;
     internal int DebugGateCount => _context?.Guide.Gates.Length ?? 0;
-    internal bool ClickMode()
-    {
-        if (_content.GetNodeOrNull<Button>("MapMode") is not { } button) return false;
-        button.EmitSignal(BaseButton.SignalName.Pressed);
-        return true;
-    }
 
     private void DrawHeading()
     {
         if (_context is not { } context) return;
         var guide = context.Guide;
         Shadowed(PanelGfx.Text(_local ? "区域地图" : "世界地图", ColumnX, 107, 25, TitleColor, _content));
-        var toggle = PanelGfx.Hit(ColumnX + ColumnWidth - 136, 106, 136, 44,
-            () => { _local = !_local; Render(); }, _content);
+        var toggle = PanelGfx.Hit(ColumnX + ColumnWidth - 200, 100, 200, 54,
+            () => { _local = !_local; Callable.From(Render).CallDeferred(); }, _content);
         toggle.Name = "MapMode";
-        PanelGfx.ButtonSkin(context.Texture, 136, 44, toggle);
-        PanelGfx.CenteredAt(_local ? "世界地图" : "区域地图", 68, 22, 128, 18, Gold, toggle);
+        PanelGfx.MenuAction(context.Texture, toggle, _local ? "切换至世界地图" : "切换至区域地图", 18);
 
         PanelGfx.Fill(ColumnX, 158, ColumnWidth, 82, new Color("#100f0ddf"), _content);
         PanelGfx.Fill(ColumnX, 158, 4, 82, PlayerColor, _content);
@@ -54,11 +48,33 @@ public partial class WorldMapPanel
         var cycle = PanelGfx.Hit(ColumnX + ColumnWidth - 116, 196, 112, 42, () =>
         {
             _objectiveIndex = (_objectiveIndex + 1) % count;
-            Render();
+            Callable.From(Render).CallDeferred();
         }, _content);
         cycle.Name = "NextQuest";
         PanelGfx.Fill(1, 1, 110, 40, new Color("#473723"), cycle);
         PanelGfx.CenteredAt($"切换  {_objectiveIndex + 1}/{count}", 56, 21, 108, 15, Gold, cycle);
+    }
+
+    // 复用场景的地面、景物和树冠绘制。每次打开只画一次，切换任务和地图页时沿用。
+    private Texture2D Terrain(WorldMapPanelContext context)
+    {
+        if (_terrain is null)
+        {
+            var map = context.Guide.Map;
+            _terrain = new SubViewport
+            {
+                Name = "Terrain",
+                Size = new Vector2I(map.Width, map.Height),
+                Disable3D = true,
+                GuiDisableInput = true,
+                RenderTargetUpdateMode = SubViewport.UpdateMode.Once,
+            };
+            AddChild(_terrain);
+            var root = new Node2D { Name = "Scenery", TextureFilter = TextureFilterEnum.Nearest };
+            _terrain.AddChild(root);
+            context.BuildTerrain(root);
+        }
+        return _terrain.GetTexture();
     }
 
     private void DrawLocal(WorldMapPanelContext context)
@@ -75,30 +91,13 @@ public partial class WorldMapPanel
         PanelGfx.Fill(MapX, MapY, MapWidth, MapHeight, new Color("#100f0d"), _content);
         PanelGfx.Centered("北", MapX, MapY + 6, MapWidth, 16, TitleColor, _content);
         PanelGfx.Fill(origin.X - 1, origin.Y - 1, extent.X + 2, extent.Y + 2, new Color("#836742"), _content);
-        // 复用当前地图的贴图租约，关地图时不把区域资源留到下一张图。
-        if (PanelGfx.Image(context.MapTexture, map.Ground, origin.X, origin.Y, extent.X, extent.Y, _content) is { } ground)
-            ground.SelfModulate = new Color(1.3f, 1.3f, 1.3f);
-        PanelGfx.Image(context.MapTexture, map.Canopy, origin.X, origin.Y, extent.X, extent.Y, _content);
-        if (map.Blocked.Length == map.Columns * map.Rows && map.Blocked.Length != 0)
+        _content.AddChild(new TextureRect
         {
-            var pixels = new byte[map.Blocked.Length * 4];
-            for (var i = 0; i < map.Blocked.Length; ++i)
-            {
-                var index = i * 4;
-                pixels[index] = 15;
-                pixels[index + 1] = 14;
-                pixels[index + 2] = 13;
-                pixels[index + 3] = map.Blocked[i] ? (byte)192 : (byte)0;
-            }
-            using var mask = Image.CreateFromData(map.Columns, map.Rows, false, Image.Format.Rgba8, pixels);
-            var overlay = new TextureRect
-            {
-                Texture = ImageTexture.CreateFromImage(mask), Position = origin, Size = extent,
-                TextureFilter = TextureFilterEnum.Nearest, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                MouseFilter = MouseFilterEnum.Ignore,
-            };
-            _content.AddChild(overlay);
-        }
+            Name = "LocalMap", ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            Texture = Terrain(context), Position = origin, Size = extent,
+            TextureFilter = TextureFilterEnum.Linear,
+            MouseFilter = MouseFilterEnum.Ignore,
+        });
 
         var player = Project(guide.Player);
         var occupied = new List<Vector2> { player };
@@ -161,23 +160,26 @@ public partial class WorldMapPanel
     {
         var objective = Objective;
         string hint;
-        if (objective is null) hint = "按编号查看出口。深色地块不可通行。";
+        if (objective is null) hint = "";
         else if (objective.Here.Count > 0)
             hint = objective.Multiple ? "本图有候选点位，橙色菱形标出可能位置。" : "目标就在本图，查看橙色菱形。";
         else if (objective.MapId is not { } target) hint = "尚无明确地点，请查看任务说明。";
         else if (objective.Route is not { } step) hint = $"{guide.NameOf(target)}  ·  暂无步行路线，请查看任务说明。";
         else hint = $"{(objective.Multiple ? "最近候选" : "目标")}  {guide.NameOf(target)}  ·  预计换图 {step.Changes} 次";
-        PanelGfx.Text(hint, ColumnX, 251, 15, objective is null ? MutedColor : GoalColor, _content);
+        if (hint.Length > 0) PanelGfx.Text(hint, ColumnX, 251, 15, GoalColor, _content);
         var destinations = guide.Destinations;
-        PanelGfx.Text($"出口去向  {destinations.Length}", ColumnX, 285, 18, TitleColor, _content);
+        var listTop = objective is null ? 288 : 324;
+        PanelGfx.Text($"出口去向  {destinations.Length}", ColumnX, listTop - 36, 18, TitleColor, _content);
 
         if (destinations.Length == 0)
         {
-            PanelGfx.Text("当前没有开放的出口。", ColumnX, 330, 16, MutedColor, _content);
+            PanelGfx.Text("当前没有开放的出口。", ColumnX, listTop, 16, MutedColor, _content);
             return;
         }
         var route = objective is { MapId: { } id, Route.Changes: > 1 } ? guide.PathTo(id) : null;
-        var height = route is null ? 246 : 158;
+        var height = (route is null ? 570 : 482) - listTop;
+        var stride = Math.Clamp(height / destinations.Length, 34f, RowStride);
+        var rowHeight = stride - 4;
         if (route is not null)
         {
             PanelGfx.Text("沿途地点", ColumnX, 489, 15, TitleColor, _content);
@@ -191,13 +193,13 @@ public partial class WorldMapPanel
         }
         var scroll = new ScrollContainer
         {
-            Name = "Exits", Position = new Vector2(ColumnX, 324), Size = new Vector2(ColumnWidth, height),
+            Name = "Exits", Position = new Vector2(ColumnX, listTop), Size = new Vector2(ColumnWidth, height),
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
         };
         _content.AddChild(scroll);
         var rows = new Control
         {
-            CustomMinimumSize = new Vector2(ColumnWidth - 16, destinations.Length * RowStride),
+            CustomMinimumSize = new Vector2(ColumnWidth - 16, destinations.Length * stride - 4),
             MouseFilter = MouseFilterEnum.Ignore,
         };
         scroll.AddChild(rows);
@@ -207,15 +209,17 @@ public partial class WorldMapPanel
             var destination = destinations[i];
             var next = destination.MapId == objective?.Route?.First;
             if (next && focus == -1) focus = i;
-            var top = i * RowStride;
+            var top = i * stride;
+            var center = top + rowHeight / 2;
             var accent = next ? GoalColor : GateColor;
-            PanelGfx.Fill(0, top, ColumnWidth - 16, RowHeight, next ? new Color("#48311e") : new Color("#ffffff0c"), rows);
-            NumberBadge(rows, new Vector2(22, top + 21), i + 1, accent);
+            PanelGfx.Fill(0, top, ColumnWidth - 16, rowHeight, next ? new Color("#48311e") : new Color("#ffffff0c"), rows);
+            NumberBadge(rows, new Vector2(22, center), i + 1, accent);
             var name = destination.MapId == guide.Map.Id ? "图内通道" : guide.NameOf(destination.MapId);
             if (destination.Positions.Length > 1) name += $"（{destination.Positions.Length} 处）";
-            PanelGfx.Text(name, 47, top + 9, 17, next ? GoalColor : BodyColor, rows);
-            if (next) PanelGfx.Right("建议出口", ColumnWidth - 28, top + 10, 15, GoalColor, rows, 74);
+            PanelGfx.Text(name, 47, center - 12, 17, next ? GoalColor : BodyColor, rows);
+            if (next) PanelGfx.Right("建议出口", ColumnWidth - 28, center - 11, 15, GoalColor, rows, 74);
         }
-        if ((focus + 1) * RowStride > height) scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, (int)(focus * RowStride));
+        if ((focus + 1) * stride - 4 > height)
+            scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, (int)(focus * stride));
     }
 }

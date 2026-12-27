@@ -11,6 +11,7 @@ public partial class WorldScene
     {
         var menu = MenuOpen();
         if (_storyPlaying || _loadingWorld || _defeated || _layoutEditor is { IsOpen: true } ||
+            _worldMapPanel is { IsOpen: true } ||
             !menu && !CanControl())
         {
             _tutorial?.Dismiss();

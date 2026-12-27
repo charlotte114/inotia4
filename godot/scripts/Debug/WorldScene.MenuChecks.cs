@@ -615,7 +615,7 @@ public partial class WorldScene
     }
 
     /// <summary>
-    /// 无头自检快速传送：核对左侧罗盘 → 世界地图只画去过的地点 → 点一次直接传送到
+    /// 无头自检快速传送：核对左侧罗盘 → 区域地图 → 世界地图只画去过的地点 → 点一次直接传送到
     /// 上次离开的站位（没站位时回入口默认点），以及当前地点禁用、未去过地点不生成控件。
     /// 跑法：<c>--warpcheck</c>（默认从开局的黑暗骑士团营地去贝勒塞教团教会再传回来）。
     /// </summary>
@@ -634,6 +634,47 @@ public partial class WorldScene
             GD.Print("[warpcheck] 世界地图面板或左侧按钮没建出来");
             QuitGame(1);
             return;
+        }
+
+        async Task Click(Button button)
+        {
+            var point = button.GetGlobalRect().GetCenter();
+            foreach (var pressed in new[] { true, false })
+            {
+                using var input = new InputEventMouseButton
+                {
+                    Position = point, GlobalPosition = point, ButtonIndex = MouseButton.Left, Pressed = pressed,
+                };
+                GetViewport().PushInput(input, true);
+            }
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+
+        async Task OpenLocal()
+        {
+            await Click(_mapButton.GetChild<Button>(0));
+            if (!_worldMapPanel.LocalVisible || _worldMapPanel.MapNodeIds.Count != 0 ||
+                _worldMapPanel.ListRowIds.Count != 0 ||
+                _worldMapPanel.GetNodeOrNull<TextureRect>("Canvas/Content/LocalMap") is not { Texture: ViewportTexture } preview ||
+                Math.Abs(Math.Max(preview.Size.X, preview.Size.Y) - 360) > 0.1f ||
+                _worldMapPanel.GetNodeOrNull<Node2D>("Terrain/Scenery") is not { } scenery ||
+                scenery.GetNodeOrNull<Sprite2D>("Ground") is null || scenery.GetNodeOrNull<Sprite2D>("Canopy") is null ||
+                scenery.FindChildren("*", "Sprite2D", owned: false).Count != _map.Features.Length + 2)
+                problems.Add("点罗盘应先显示当前区域的地面、景物和树冠，隐藏传送控件");
+        }
+
+        async Task SwitchMap()
+        {
+            var local = _worldMapPanel.LocalVisible;
+            var title = local ? "切换至世界地图" : "切换至区域地图";
+            if (_worldMapPanel.GetNodeOrNull<Button>("Canvas/Content/MapMode") is not { } button ||
+                !button.GetChildren().OfType<Label>().Any(label => label.Text == title))
+            {
+                problems.Add($"缺少{title}按钮");
+                return;
+            }
+            await Click(button);
+            if (_worldMapPanel.LocalVisible == local) problems.Add($"{title}没有生效");
         }
 
         async Task WaitTravelEnd()
@@ -657,15 +698,23 @@ public partial class WorldScene
 
         _autoSaver.Suspend();
         var beforeGuide = _journal.Book.Checkpoint();
-        _journal.Accept("grafton-mission", "script");
+        if (_map.Id == first.EntryMapId) _journal.Accept("grafton-mission", "script");
         // 1. 开局：只有黑暗骑士团营地是去过的，其余地点一个控件都不该建出来。
         if (!_session.Travel.IsVisited(firstId)) problems.Add("开局没有把黑暗骑士团营地记为去过");
         if (!_mapButton.Visible) problems.Add("左侧地图钮开局不可见");
 
-        QuickMap();
+        await OpenLocal();
+        if (OS.GetCmdlineUserArgs().Contains("--localshot") && OS.GetCmdlineUserArgs().Contains("--shot"))
+        {
+            _shotCountdown = 4;
+            return;
+        }
+        if (_worldMapPanel.DebugGateCount != 1 ||
+            _worldMapPanel.DebugObjective?.Route?.First != "shadow-forest-west")
+            problems.Add("区域地图应合并营地东出口，标出伯爵任务的下一站");
+        await SwitchMap();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-
-        if (!_worldMapPanel.IsOpen) problems.Add("点地图钮后世界地图没有打开");
+        if (!_worldMapPanel.IsOpen) problems.Add("世界地图没有打开");
         if (_menuBackdrop.Visible != true) problems.Add("世界地图打开后遮罩没出现");
         if (_menuClose.Visible != true) problems.Add("世界地图打开后关闭钮没出现");
         if (_mapButton.Visible) problems.Add("世界地图打开后左侧按钮没收起来");
@@ -713,19 +762,11 @@ public partial class WorldScene
             problems.Add("名单行中心取不到");
         }
 
-        if (!_worldMapPanel.ClickMode() || !_worldMapPanel.LocalVisible ||
-            _worldMapPanel.DebugGateCount != 1 ||
-            _worldMapPanel.DebugObjective?.Route?.First != "shadow-forest-west" ||
-            _worldMapPanel.MapNodeIds.Count != 0 || _worldMapPanel.ListRowIds.Count != 0)
-            problems.Add("区域地图应合并营地东出口，标出伯爵任务的下一站，隐藏传送控件");
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        if (OS.GetCmdlineUserArgs().Contains("--localshot") && OS.GetCmdlineUserArgs().Contains("--shot"))
-        {
-            _shotCountdown = 4;
-            return;
-        }
-        if (!_worldMapPanel.ClickMode() || _worldMapPanel.LocalVisible ||
-            !_worldMapPanel.DebugMapNodeDisabled(firstId)) problems.Add("切回世界地图后未恢复传送状态");
+        await SwitchMap();
+        if (_worldMapPanel.DebugObjective?.Route?.First != "shadow-forest-west")
+            problems.Add("切回区域地图后丢失任务路线");
+        await SwitchMap();
+        if (!_worldMapPanel.DebugMapNodeDisabled(firstId)) problems.Add("切回世界地图后未恢复传送状态");
         _journal.Book.RollbackTo(beforeGuide);
 
         // 3. 返回键先收世界地图，不能越过它开系统页。
@@ -759,7 +800,8 @@ public partial class WorldScene
             problems.Add("第一个地点的落点不是上次离开时的站位与朝向");
 
         // 5. 再打开：显示两个地点，当前是第二个（禁用），第一个可点。
-        QuickMap();
+        await OpenLocal();
+        await SwitchMap();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         if (!_worldMapPanel.IsOpen) problems.Add("第二次打开世界地图失败");
         if (_worldMapPanel.DebugCurrentPlaceId != secondId)
@@ -797,7 +839,8 @@ public partial class WorldScene
             problems.Add("主角节点没跟着落到记录的位置与朝向");
 
         // 7. 再点地图标记传去第二个地点：没有站位记录，应落到入口默认点。
-        QuickMap();
+        await OpenLocal();
+        await SwitchMap();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         if (!_worldMapPanel.ClickMapNode(secondId))
             problems.Add("点第二个地点的地图标记没有反应");
@@ -810,7 +853,8 @@ public partial class WorldScene
         // 8. 空访问记录：不崩、不建节点、只显示空名单提示。
         var savedTravel = _session.Travel.CaptureState();
         _session.Travel.RestoreState(new WorldTravelState());
-        QuickMap();
+        await OpenLocal();
+        await SwitchMap();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         if (!_worldMapPanel.IsOpen) problems.Add("访问记录为空时世界地图打不开");
         if (_worldMapPanel.MapNodeIds.Count != 0 || _worldMapPanel.ListRowIds.Count != 0)
@@ -825,7 +869,8 @@ public partial class WorldScene
         // 9. 只在隔离的自检中展开全部地点，核对真实布局与命中区。
         foreach (var place in WorldTravelCatalog.Places)
             _session.Travel.EnterMap(place.EntryMapId, place.EntrySpawn, place.EntryFacing);
-        QuickMap();
+        await OpenLocal();
+        await SwitchMap();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         if (_worldMapPanel.MapNodeIds.Count != WorldTravelCatalog.Places.Count)
             problems.Add("完整地图少了地点");

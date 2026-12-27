@@ -6,6 +6,7 @@ using Inotia4.Domain;
 using Inotia4.Domain.Character;
 using Inotia4.Domain.Story;
 using Inotia4.Domain.World;
+using Inotia4.Rendering;
 using Inotia4.Ui;
 
 namespace Inotia4.Scenes;
@@ -489,11 +490,11 @@ public partial class WorldScene
     }
 
     /// <summary>
-    /// 打开世界地图／快速传送面板。只把去过的主要地点交给它，没去过的地点连控件都不建。
+    /// 先看当前区域，切换到世界地图后可传送到已到访的主要地点。
     /// </summary>
     private void QuickMap()
     {
-        if (_map is null || _storyPlaying || _defeated || _loadingWorld || MenuOpen()) return;
+        if (_map is null || _mapLease is not { } lease || _storyPlaying || _defeated || _loadingWorld || MenuOpen()) return;
         if (_worldMapPanel is null)
         {
             GD.PushWarning("世界地图面板还没建好");
@@ -508,7 +509,7 @@ public partial class WorldScene
 
         _worldMapPanel.Open(new WorldMapPanelContext(
             guide,
-            path => _mapLease?.Texture(path),
+            root => MapLayerRenderer.Build(guide.Map, _loader.PropFiles(), lease, root),
             WorldTravelCatalog.Places,
             _session.Travel.Visited,
             _session.Travel.PlaceAt(_session.MapId)?.Id,

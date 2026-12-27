@@ -13,7 +13,7 @@ namespace Inotia4.Ui;
 /// </summary>
 public sealed record WorldMapPanelContext(
     MapGuide Guide,
-    Func<string, Texture2D?> MapTexture,
+    Action<Node2D> BuildTerrain,
     IReadOnlyList<WorldTravelPlace> Places,
     IReadOnlySet<string> Visited,
     string? CurrentPlaceId,
@@ -130,7 +130,7 @@ public partial class WorldMapPanel : Control
     public void Open(WorldMapPanelContext context)
     {
         _context = context;
-        _local = false;
+        _local = true;
         _objectiveIndex = 0;
         Visible = true;
         LayoutCanvas();
@@ -147,6 +147,8 @@ public partial class WorldMapPanel : Control
         _rowOrder.Clear();
         _mapDrawn = false;
         PanelGfx.Clear(_content);
+        _terrain?.QueueFree();
+        _terrain = null;
     }
 
     public void Render()
