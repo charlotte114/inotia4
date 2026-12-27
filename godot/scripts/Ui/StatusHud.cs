@@ -379,11 +379,11 @@ public sealed partial class StatusHud : Control
             var (id, values, living, portrait) = members[index];
             panel.Root.Visible = true;
             panel.Id = id;
-            var portraitPath = living
-                ? portrait ?? _skin.Assets.GetValueOrDefault("member-portrait")
-                : _skin.Assets.GetValueOrDefault(id == "player" ? "player-portrait-down" : "member-portrait-down");
-            var texture = portraitPath is null ? null : _texture(portraitPath);
-            if (texture is not null) panel.Portrait.Texture = texture;
+            // 同伴倒下后仍显示自己的头像，整栏变暗表示阵亡。
+            var portraitPath = !living && id == "player"
+                ? _skin.Assets.GetValueOrDefault("player-portrait-down")
+                : portrait ?? _skin.Assets.GetValueOrDefault("member-portrait");
+            panel.Portrait.Texture = portraitPath is null ? null : _texture(portraitPath);
             var levelText = values.Level.ToString();
             if (panel.Level.Text != levelText)
             {
@@ -494,6 +494,9 @@ public sealed partial class StatusHud : Control
     }
 
     internal IReadOnlyList<TextureRect> PlayerIconsDebug => _playerIcons;
+
+    internal TextureRect? MemberPortraitDebug(string id) =>
+        _panels.FirstOrDefault(panel => panel.Id == id)?.Portrait;
 
     internal string? PlayerPortraitDebug => _playerPortraitPath;
 

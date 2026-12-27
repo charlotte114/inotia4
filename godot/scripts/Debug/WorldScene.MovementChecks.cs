@@ -469,7 +469,26 @@ public partial class WorldScene
             QuitGame(1);
             return;
         }
-        GD.Print("[switchcheck] 通过");
+        _statusHud?.Refresh();
+        if (_party?.Get(ally.MemberId) is not { } companion ||
+            _statusHud?.MemberPortraitDebug(ally.MemberId)?.Texture is not { } original)
+        {
+            GD.Print("[switchcheck] 伙伴小头像缺失");
+            QuitGame(1);
+            return;
+        }
+        companion.SetHealth(0);
+        _statusHud.Refresh();
+        var keptPortrait = _statusHud.MemberPortraitDebug(ally.MemberId)?.Texture == original;
+        var revived = _party.ReviveFallen(100);
+        _statusHud.Refresh();
+        if (!keptPortrait || revived != 1 || _statusHud.MemberPortraitDebug(ally.MemberId)?.Texture != original)
+        {
+            GD.Print("[switchcheck] 伙伴阵亡或复活时头像被替换，或复活失败");
+            QuitGame(1);
+            return;
+        }
+        GD.Print("[switchcheck] 通过，伙伴阵亡和复活均保留本人头像");
         if (!_hold) QuitGame();
     }
 }
