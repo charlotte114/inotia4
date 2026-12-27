@@ -812,11 +812,12 @@ public partial class PartyPanel : Control
         if (_context is not { } context) return null;
         var member = MemberOf(id);
         if (member is null) return context.Asset("party-empty");
-        if (id != "player" && member.Source == "mercenary")
-            return context.Asset($"party-class-{member.ClassId}");
-        var portrait = context.World.Actors.GetValueOrDefault(member.ActorId)?.Portrait ?? "kiyan";
-        return context.Panels.Character.Portraits.GetValueOrDefault(portrait)?.PartyIcon
-               ?? context.Asset($"party-class-{member.ClassId}");
+        var portrait = context.World.Actors.GetValueOrDefault(member.ActorId)?.Portrait;
+        if (id == "player") portrait ??= "kiyan";
+        if (member.Source != "mercenary" && portrait is not null &&
+            context.Panels.Character.Portraits.GetValueOrDefault(portrait)?.PartyIcon is { Length: > 0 } icon)
+            return icon;
+        return context.Asset($"party-class-{member.ClassId}");
     }
 
     private Control NewModal(float width, float height)

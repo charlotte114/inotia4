@@ -82,6 +82,17 @@ public partial class WorldScene
             Click(_partyPanel, "Dismiss");
             Answer(_partyPanel, "Modal", 0);
             ok &= _party.Get(recruit.Id) is not null;
+            var partner = _party.JoinStory("mercenary-portia");
+            _partyPanel.Select(partner.Id);
+            Texture2D? PartyIcon(int index) => _partyPanel.FindChild($"StoryMember{index}", true, false)?
+                .GetChildren().OfType<TextureRect>().FirstOrDefault()?.Texture;
+            var icon = PartyIcon(1);
+            if (icon is null || icon == PartyIcon(0)) throw new Exception("剧情伙伴头像缺失或借用了主角头像");
+            partner.SetHealth(0);
+            _partyPanel.Render();
+            if (icon != PartyIcon(1) || _partyPanel.FindChild("MemberState", true, false) is not Label { Text: "阵亡" })
+                throw new Exception("剧情伙伴阵亡后头像或状态显示错误");
+            partner.SetHealth(partner.Player.MaxHealth);
             GD.Print($"[menucostcheck] 名册翻页、开格、出战、阵亡、待命与取消放逐 {(ok ? "通过" : "失败")}");
             CloseOpenMenuPage();
             _hero.AddExperience(40000);
