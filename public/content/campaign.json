@@ -73367,12 +73367,6 @@
               "status": "prepared",
               "spawns": [
                 {
-                  "id": "enemy-0",
-                  "enemyId": "enemy-mutated-abbot-1",
-                  "x": 184,
-                  "y": 232
-                },
-                {
                   "id": "enemy-1",
                   "enemyId": "enemy-mutated-abbot-1",
                   "x": 152,

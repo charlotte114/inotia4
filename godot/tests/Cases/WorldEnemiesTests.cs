@@ -596,6 +596,20 @@ internal static class WorldEnemiesTests
             run.Equal("lost", world.Encounter("s:prep:battle")!.Status);
         });
 
+        run.Case("礼堂：院长退场前的位置不再生成第二名战斗敌人", () =>
+        {
+            var root = FindContentRoot() ?? throw new DirectoryNotFoundException("public");
+            var campaign = JsonSerializer.Deserialize<CampaignContent>(File.ReadAllText(
+                Path.Combine(root, "content", "campaign.json"))) ?? throw new InvalidDataException();
+            var encounter = campaign.Scripts["event-119"].Nodes.Single(n => n.Exit.Type == "waitEncounter")
+                .Exit.Encounter.Deserialize<StoryEncounter>(SaveGameStore.JsonOptions)
+                ?? throw new InvalidDataException("缺少礼堂遭遇战");
+            // 原包 eventdata 14694 退场，14696 重新出场，14703 在新位置发起战斗。
+            var abbot = encounter.Spawns.Single();
+            run.Equal("enemy-mutated-abbot-1", abbot.EnemyId);
+            run.True(abbot.X == 152 && abbot.Y == 248, "只保留坐标字段 2319 的战斗位置");
+        });
+
         run.Case("读档续上遭遇后，已触发但没播出的首领剧情只能由原生成点补接", () =>
         {
             var root = FindContentRoot() ?? throw new DirectoryNotFoundException("public");
