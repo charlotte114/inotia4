@@ -51,6 +51,38 @@ public partial class WorldScene
             Click(_partyPanel, "RosterSlot6");
             Answer(_partyPanel, "Modal", 1);
             ok &= _party.IsSlotOpen(6) && _session.Money == 40000;
+            Click(_partyPanel, "RosterNext");
+            ok &= _partyPanel.FindChild("RosterSlot17", true, false) is Button { Disabled: false };
+            Click(_partyPanel, "RosterPrevious");
+            ok &= _partyPanel.FindChild("RosterSlot6", true, false) is Button { Disabled: true };
+
+            const string badge = "mercenary-emblem-ranger";
+            _bag.Add(badge);
+            var recruit = _party.Recruit(_bag.Entries.First(entry => entry.ItemId == badge).Id, () => 0).Member;
+            _partyPanel.Render();
+            Click(_partyPanel, "RosterSlot0");
+            void CheckMember(string expected)
+            {
+                var tile = _partyPanel.FindChild("RosterSlot0", true, false);
+                if (tile?.FindChild("State", true, false) is not Label state || state.Text != expected ||
+                    _partyPanel.FindChild("MemberState", true, false) is not Label detail || detail.Text != expected)
+                    throw new Exception($"佣兵格与详情未同步显示「{expected}」");
+            }
+            CheckMember("待命");
+            Click(_partyPanel, "Deployment");
+            CheckMember("出战");
+            recruit.SetHealth(0);
+            _partyPanel.Render();
+            CheckMember("阵亡");
+            ok &= _partyPanel.FindChild("Deployment", true, false) is Button { Disabled: true };
+            recruit.SetHealth(recruit.Player.MaxHealth);
+            _partyPanel.Render();
+            Click(_partyPanel, "Deployment");
+            CheckMember("待命");
+            Click(_partyPanel, "Dismiss");
+            Answer(_partyPanel, "Modal", 0);
+            ok &= _party.Get(recruit.Id) is not null;
+            GD.Print($"[menucostcheck] 名册翻页、开格、出战、阵亡、待命与取消放逐 {(ok ? "通过" : "失败")}");
             CloseOpenMenuPage();
             _hero.AddExperience(40000);
             _hero.Allocate("strength", 1);

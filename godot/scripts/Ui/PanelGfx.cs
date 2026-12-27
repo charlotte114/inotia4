@@ -107,6 +107,45 @@ internal static class PanelGfx
         caption.AddThemeColorOverride("font_outline_color", new Color("#5c4635"));
     }
 
+    public static readonly Color ActionInk = new("#f5efe3");
+
+    public static void StyleAction(Button button, bool primary = false)
+    {
+        button.Flat = false;
+        void Face(string state, float fill, float edge)
+        {
+            using var style = new StyleBoxFlat
+            {
+                BgColor = new Color(ActionInk, fill),
+                BorderColor = new Color(ActionInk, edge),
+            };
+            style.SetBorderWidthAll(1);
+            style.SetCornerRadiusAll(primary ? 9 : 7);
+            button.AddThemeStyleboxOverride(state, style);
+        }
+        Face("normal", primary ? .21f : .11f, primary ? .55f : .29f);
+        Face("hover", primary ? .29f : .18f, primary ? .72f : .48f);
+        Face("pressed", .06f, .66f);
+        Face("disabled", .06f, .15f);
+        if (button.Disabled) button.MouseDefaultCursorShape = Control.CursorShape.Arrow;
+    }
+
+    public static Label ActionCaption(Button button, string text, int size)
+    {
+        var ink = button.Disabled ? new Color(ActionInk, .48f) : ActionInk;
+        var label = PanelGfx.CenteredAt(text, button.Size.X / 2, button.Size.Y / 2, button.Size.X, size, ink, button);
+        label.AddThemeColorOverride("font_shadow_color", new Color(0, 0, 0, .75f));
+        label.AddThemeConstantOverride("shadow_offset_x", 1);
+        label.AddThemeConstantOverride("shadow_offset_y", 1);
+        return label;
+    }
+
+    public static void SoftAction(Button button, string text, int size = 19, bool primary = false)
+    {
+        StyleAction(button, primary);
+        ActionCaption(button, text, size);
+    }
+
     public static void MenuButton(Func<string, Texture2D?> texture, Button button, bool selected = false) =>
         ButtonSkin(texture, button.Size.X, button.Size.Y, button, selected);
 

@@ -40,8 +40,11 @@ public partial class PartyPanel : Control
 
     private static readonly Color ErrorText = new("#e6a191");
 
-    /// <summary>选中队员列那一格的高亮（原版取色 0xffda88）。</summary>
-    private static readonly Color Selection = new("ffda88");
+    private static readonly Color Ink = PanelGfx.ActionInk;
+    private static readonly Color ActiveColor = new("#b5e8bc");
+    private static readonly Color RestColor = new("#c3cfdf");
+    private static readonly Color Line = new(Ink, .19f);
+    private const int PageSize = 9;
 
     /// <summary>详情栏确认弹层的底色（原版取色 0x15100b，不透明度 96%）。</summary>
     private static readonly Color ModalBack = new(0x15 / 255f, 0x10 / 255f, 0x0b / 255f, .96f);
@@ -161,7 +164,7 @@ public partial class PartyPanel : Control
         if (_context is null) return;
         var slots = _context.Party.Snapshot().RosterSlots;
         var slot = slots.IndexOf(id);
-        if (slot >= 0) _page = slot / 9;
+        if (slot >= 0) _page = slot / PageSize;
         _selected = id;
         _error = string.Empty;
         _modalState = null;
@@ -191,8 +194,10 @@ public partial class PartyPanel : Control
         }
         _selected ??= story.Count > 0 ? story[0] : null;
 
-        DrawPageButton(context);
-        DrawStoryColumn(context, story);
+        DrawFrame(context, 0, 474);
+        DrawFrame(context, 482, 409);
+        DrawHeader(context);
+        DrawStoryColumn(context, story, snapshot);
         DrawRoster(context, snapshot);
         DrawDetail(context, snapshot);
 
@@ -202,99 +207,158 @@ public partial class PartyPanel : Control
         if (_modalState is not null) DrawModal(context);
     }
 
-    private void DrawPageButton(PartyPanelContext context)
+    private static void Surface(Control parent, float x, float y, float width, float height,
+        Color fill, Color border = default, int radius = 8, int thickness = 1)
     {
-        var button = PanelGfx.Hit(9f, -4f, 56f, 56f, () =>
+        var panel = new Panel
         {
-            _page = 1 - _page;
-            _selected = null;
-            _modalState = null;
-            _error = string.Empty;
-            Render();
-        }, _content);
-        PanelGfx.Image(context.Texture, context.Asset($"party-page-{_page + 1}"),
-            0f, 0f, 56f, 56f, button);
+            Position = new Vector2(x, y), Size = new Vector2(width, height),
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        using var skin = new StyleBoxFlat { BgColor = fill, BorderColor = border };
+        skin.SetCornerRadiusAll(radius);
+        if (border.A > 0) skin.SetBorderWidthAll(thickness);
+        panel.AddThemeStyleboxOverride("panel", skin);
+        parent.AddChild(panel);
     }
 
-    private void DrawStoryColumn(PartyPanelContext context, List<string> story)
+    private void DrawFrame(PartyPanelContext context, float x, float width)
     {
-        for (var index = 0; index < story.Count; index += 1)
+        Surface(_content, x + 6, 6, width - 12, 419, new Color(.08f, .067f, .055f, .82f), radius: 16);
+        PanelGfx.Border(context.Texture, context.Asset, x, 0, width, 431, _content);
+    }
+
+    private void DrawHeader(PartyPanelContext context)
+    {
+        PanelGfx.CenteredAt("队员", 51, 33, 64, 18, Gold, _content);
+        PanelGfx.Fill(89, 25, 1, 380, Line, _content);
+        PanelGfx.Text("佣兵名册", 105, 19, 21, Gold, _content);
+        var pages = PartyRoster.MercenarySlotCount / PageSize;
+        PanelGfx.CenteredAt($"{_page + 1} / {pages}", 386, 33, 66, 17, Ink, _content);
+        void PageArrow(int direction, float x)
+        {
+            var button = PanelGfx.Hit(x, 12, 44, 44, () =>
+            {
+                _page = (_page + pages + direction) % pages;
+                _selected = null;
+                _modalState = null;
+                _error = string.Empty;
+                Render();
+            }, _content);
+            button.Name = direction > 0 ? "RosterNext" : "RosterPrevious";
+            PanelGfx.Image(context.Texture, CraftingLayouts.TargetArrowImage, 10, 10, 24, 24, button,
+                flipH: direction > 0);
+        }
+        PageArrow(-1, 316);
+        PageArrow(1, 412);
+    }
+
+    private static (string Text, Color Ink) Condition(MemberView member, bool active) =>
+        member.Player.Health <= 0 ? ("阵亡", ErrorText) :
+        active ? ("出战", ActiveColor) : ("待命", RestColor);
+
+    private void DrawStoryColumn(PartyPanelContext context, List<string> story, PartySnapshot snapshot)
+    {
+        var scroll = NewScroll("StoryMembers", 17, 60, 71, 346, _content);
+        var column = new Control
+        {
+            CustomMinimumSize = new Vector2(60, story.Count * 86),
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        scroll.AddChild(column);
+        for (var index = 0; index < story.Count; index++)
         {
             var id = story[index];
-            var member = MemberOf(id)!;
-            var button = PanelGfx.Hit(6f, 80f + index * 91f, 52f, 65f, () => Select(id), _content);
-            var portrait = PanelGfx.Image(context.Texture, PortraitOf(id),
-                0f, 0f, 52f, 58f, button);
-            if (portrait is not null)
-                portrait.Modulate = new Color(1f, 1f, 1f, member.Player.Health > 0 ? 1f : .45f);
-
-            PanelGfx.Centered(id == "player" ? "主角" : "伙伴", 26f - 60f, 63f, 120f, 16, Gold, button);
-
-            if (_selected == id)
-            {
-                PanelGfx.Fill(0f, 0f, 52f, 58f, new Color(Selection, .12f), button);
-                DrawStroke(button, 52f, 58f, 2f, Selection);
-            }
+            if (MemberOf(id) is not { } member) continue;
+            var button = PanelGfx.Hit(3, index * 86, 60, 83, () => Select(id), column);
+            button.Name = $"StoryMember{index}";
+            var selected = id == _selected;
+            Surface(button, 1, 0, 58, 58, new Color(Ink, .08f), selected ? Gold : Line, 8, selected ? 2 : 1);
+            var portrait = PanelGfx.Image(context.Texture, PortraitOf(id), 4, 3, 52, 52, button);
+            if (portrait is not null && member.Player.Health <= 0) portrait.Modulate = new Color(1, 1, 1, .45f);
+            var condition = Condition(member, snapshot.Active.Contains(id));
+            var label = member.Player.Health <= 0 || id != "player" ? condition : ("主角", Gold);
+            PanelGfx.CenteredAt(label.Item1, 30, 70, 60, 16, label.Item2, button);
+            button.TooltipText = NameOf(id);
         }
     }
 
-    private static void DrawStroke(Control parent, float width, float height, float thick, Color color)
+    // 低对比度像素剪影，空格和可解锁格各有自己的符号。
+    private static void VacancyIcon(Control parent, bool locked)
     {
-        PanelGfx.Fill(0f, 0f, width, thick, color, parent);
-        PanelGfx.Fill(0f, height - thick, width, thick, color, parent);
-        PanelGfx.Fill(0f, thick, thick, height - thick * 2f, color, parent);
-        PanelGfx.Fill(width - thick, thick, thick, height - thick * 2f, color, parent);
+        var center = new Vector2(56, 45);
+        if (locked)
+        {
+            var metal = new Color(Gold, .62f);
+            Surface(parent, 46, 29, 20, 21, Colors.Transparent, metal, 9, 3);
+            Surface(parent, 41, 42, 30, 22, metal, radius: 4);
+            PanelGfx.Fill(53, 48, 6, 5, ModalBack, parent);
+            PanelGfx.Fill(55, 53, 2, 5, ModalBack, parent);
+            return;
+        }
+        parent.AddChild(new Polygon2D
+        {
+            Color = new Color(Ink, .16f), Position = center, Scale = Vector2.One * 2,
+            Polygon = [new(-4,-11), new(4,-11), new(4,-10), new(6,-10), new(6,-8),
+                new(7,-8), new(7,-3), new(6,-3), new(6,0), new(4,0), new(4,3),
+                new(7,3), new(7,4), new(10,4), new(10,5), new(12,5), new(12,7),
+                new(13,7), new(13,10), new(-13,10), new(-13,7), new(-12,7), new(-12,5),
+                new(-10,5), new(-10,4), new(-7,4), new(-7,3), new(-4,3), new(-4,0),
+                new(-6,0), new(-6,-3), new(-7,-3), new(-7,-8), new(-6,-8), new(-6,-10), new(-4,-10)],
+        });
     }
 
     private void DrawRoster(PartyPanelContext context, PartySnapshot snapshot)
     {
-        for (var index = 0; index < 9; index += 1)
+        for (var index = 0; index < PageSize; index++)
         {
-            var slot = _page * 9 + index;
+            var slot = _page * PageSize + index;
             var id = snapshot.RosterSlots[slot];
             var locked = !context.Party.IsSlotOpen(slot);
-            var x = 70f + index % 3 * 136f;
-            var y = 5f + index / 3 * 123f;
-
-            var slotId = id;
-            var button = PanelGfx.Hit(x, y, 127f, 114f,
-                () =>
-                {
-                    if (locked)
-                    {
-                        _modalState = new PartyModal { Kind = "unlock", Slot = slot };
-                        Render();
-                    }
-                    else if (slotId is not null) Select(slotId);
-                }, _content);
-
-            button.Name = $"RosterSlot{slot}";
-            PanelGfx.Image(context.Texture, context.Asset("party-slot"), 0, 0, 127, 114, button);
             var member = id is null ? null : MemberOf(id);
-            if (locked)
+            var x = 104 + index % 3 * 119;
+            var y = 60 + index / 3 * 101;
+            var button = PanelGfx.Hit(x, y, 112, 92, () =>
             {
-                PanelGfx.Fill(6, 6, 115, 102, ModalBack, button);
-                PanelGfx.Centered("未开放", 0, 27, 127, 20, Gold, button);
-                PanelGfx.Centered($"{PartyRoster.UnlockCost} 铜", 0, 62, 127, 17, Gold, button);
-            }
-            else if (member is null)
+                if (locked)
+                {
+                    _modalState = new PartyModal { Kind = "unlock", Slot = slot };
+                    Render();
+                }
+                else if (id is not null) Select(id);
+            }, _content, disabled: !locked && member is null);
+            button.Name = $"RosterSlot{slot}";
+            if (locked || member is null || id is null)
             {
-                PanelGfx.Image(context.Texture, context.Asset("party-empty"), 0, 0, 127, 114, button);
-            }
-            else
-            {
-                var portrait = PanelGfx.Image(context.Texture, PortraitOf(id!), 0f, 0f, 127f, 114f, button);
-                var fallen = member.Player.Health <= 0;
-                if (portrait is not null && fallen) portrait.Modulate = new Color(1f, 1f, 1f, .45f);
-                if (fallen)
-                    PanelGfx.Centered("阵亡", 63f - 60f, 88f, 120f, 18, ErrorText, button);
+                if (locked)
+                {
+                    PanelGfx.StyleAction(button);
+                    button.TooltipText = "解锁佣兵位";
+                }
+                else
+                {
+                    button.MouseDefaultCursorShape = CursorShape.Arrow;
+                    Surface(button, 0, 0, 112, 92, new Color(Ink, .07f), new Color(Ink, .12f));
+                }
+                VacancyIcon(button, locked);
+                continue;
             }
 
-            PanelGfx.Image(context.Texture, context.Asset("party-frame"), -7f, -7f, 141f, 128f, button);
-            if (id is not null && id == _selected)
-                PanelGfx.Image(context.Texture, context.Asset("party-selected"), -7f, -7f, 141f, 128f, button);
-            if (id is not null && snapshot.Active.Contains(id))
-                PanelGfx.Image(context.Texture, context.Asset("party-deployed"), 68f, 54f, 78f, 64f, button);
+            var selected = id == _selected;
+            Surface(button, 0, 0, 112, 92, new Color(Ink, .11f), selected ? Gold : Line, 8, selected ? 2 : 1);
+            var portrait = PanelGfx.Image(context.Texture, PortraitOf(id), 13, 3, 86, 77, button);
+            if (portrait is not null && member.Player.Health <= 0) portrait.Modulate = new Color(1, 1, 1, .45f);
+            var state = Condition(member, snapshot.Active.Contains(id));
+            Surface(button, 3, 64, 106, 25, new Color(ModalBack, .9f), radius: 5);
+            PanelGfx.CenteredAt($"Lv.{member.Level}", 31, 76, 56, 15, Ink, button);
+            PanelGfx.CenteredAt(state.Text, 84, 76, 49, 16, state.Ink, button).Name = "State";
+            button.TooltipText = NameOf(id);
+        }
+
+        if (_selected is null || MemberOf(_selected)?.Source != "mercenary")
+        {
+            PanelGfx.Fill(104, 366, 350, 1, Line, _content);
+            PanelGfx.CenteredAt("使用勇士徽章可招募佣兵", 279, 390, 350, 17, new Color(Ink, .78f), _content);
         }
     }
 
@@ -302,10 +366,6 @@ public partial class PartyPanel : Control
     {
         var id = _selected;
         var member = id is null ? null : MemberOf(id);
-
-        PanelGfx.Border(context.Texture, context.Asset, 482f, 0f, 409f, 431f, _content);
-        if (_tab == "info")
-            PanelGfx.RoundBand(context.Texture, context.Asset, 516f, 136f, 341f, 101f, 50, _content);
 
         for (var index = 0; index < Tabs.Length; index += 1)
         {
@@ -325,7 +385,7 @@ public partial class PartyPanel : Control
         switch (_tab)
         {
             case "info":
-                DrawInfo(context, id, member);
+                DrawInfo(context, id, member, snapshot.Active.Contains(id));
                 break;
             case "equipment":
                 DrawEquipment(context, id, member);
@@ -339,7 +399,7 @@ public partial class PartyPanel : Control
         {
             var deployed = snapshot.Active.Contains(id);
             var fallen = member.Player.Health <= 0;
-            MenuButton(context, deployed ? "party-reserve" : "party-join", 70f,
+            RosterAction("Deployment", deployed ? "转为待命" : "出战", 104,
                 () =>
                 {
                     _error = string.Empty;
@@ -354,7 +414,7 @@ public partial class PartyPanel : Control
                     }
                     Render();
                 }, disabled: deployed ? fallen : snapshot.Active.Count >= 3 || fallen);
-            MenuButton(context, "party-dismiss", 272f,
+            RosterAction("Dismiss", "放逐", 284,
                 () =>
                 {
                     _modalState = new PartyModal { Kind = "dismiss", Id = id };
@@ -363,35 +423,40 @@ public partial class PartyPanel : Control
         }
     }
 
-    /// <summary>
-    /// 「加入」「踢出」「放逐」三枚按钮：底图 225×78 压在 197×52 的命中区上。
-    /// 底图本身已经把字印在图上，所以这里只贴图、不再叠标签——叠上去会和图上原有的字压成两层。
-    /// </summary>
-    private void MenuButton(PartyPanelContext context, string image, float x,
-        Action action, bool disabled)
+    private void RosterAction(string name, string text, float x, Action action, bool disabled)
     {
-        var button = PanelGfx.Hit(x, 374f, 197f, 52f, action, _content, disabled);
-        PanelGfx.Image(context.Texture, context.Asset(image), -14f, -13f, 225f, 78f, button);
-        if (disabled) button.Modulate = new Color(1f, 1f, 1f, .4f);
+        var button = PanelGfx.Hit(x, 365, 170, 46, action, _content, disabled);
+        button.Name = name;
+        PanelGfx.SoftAction(button, text, 18, primary: name == "Deployment");
     }
 
-    private void DrawInfo(PartyPanelContext context, string id, MemberView member)
+    private void DrawInfo(PartyPanelContext context, string id, MemberView member, bool active)
     {
         var character = context.Classes.Class(member.ClassId);
-
-        PanelGfx.Centered($"Lv. {member.Level}", 686f - 175f, 21f, 350f, 21, Gold, _content);
-        PanelGfx.Centered(character?.Name ?? member.ClassId, 686f - 175f, 49f, 350f, 21, Gold, _content);
-        PanelGfx.Centered(NameOf(id), 686f - 175f, 78f, 350f, 25, Gold, _content);
+        var state = Condition(member, active);
+        var name = NameOf(id);
+        var job = character?.Name ?? member.ClassId;
+        var subtitle = name == job ? "佣兵" : job;
+        var portrait = PanelGfx.Image(context.Texture, PortraitOf(id), 510, 27, 101, 91, _content);
+        if (portrait is not null && member.Player.Health <= 0) portrait.Modulate = new Color(1, 1, 1, .45f);
+        var title = PanelGfx.Text(name, 630, 34, 25, Ink, _content);
+        title.Size = new Vector2(164, 38);
+        title.ClipText = true;
+        title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        Surface(_content, 799, 37, 64, 30, new Color(state.Ink, .11f), new Color(state.Ink, .34f), 6);
+        PanelGfx.CenteredAt(state.Text, 831, 52, 64, 17, state.Ink, _content).Name = "MemberState";
+        PanelGfx.Text($"Lv. {member.Level}   ·   {subtitle}", 630, 79, 18, Gold, _content);
 
         var rows = character?.Attributes ?? [];
-        for (var index = 0; index < PrimaryStats.All.Length; index += 1)
+        Surface(_content, 509, 140, 355, 84, new Color(Ink, .08f));
+        for (var index = 0; index < PrimaryStats.All.Length; index++)
         {
-            var x = 536f + index % 2 * 162f;
-            var y = 147f + index / 2 * 28f;
-            var name = index < rows.Length ? rows[index].Name : PrimaryStats.All[index];
-            PanelGfx.Text(name, x, y, 18, Gold, _content);
-            PanelGfx.Right(PrimaryAttributeMath.Get(member.Panel.Attributes, PrimaryStats.All[index]).ToString(),
-                x + 138f, y, 18, Colors.White, _content);
+            var center = 545 + index * 71;
+            if (index > 0) PanelGfx.Fill(center - 36, 156, 1, 52, Line, _content);
+            var attribute = index < rows.Length ? rows[index].Name : PrimaryStats.All[index];
+            PanelGfx.CenteredAt(attribute, center, 163, 70, 17, Gold, _content);
+            var points = PrimaryAttributeMath.Get(member.Panel.Attributes, PrimaryStats.All[index]);
+            PanelGfx.CenteredAt(points.ToString(), center, 196, 70, 22, Ink, _content);
         }
 
         DrawGauges(context, member.Player);
@@ -440,13 +505,13 @@ public partial class PartyPanel : Control
             var x = 482f + slot.X;
             var button = PanelGfx.Hit(x, slot.Y, 74f, 74f,
                 () => context.Inspect?.Invoke(id, "bag"), _content);
-            PanelGfx.Image(context.Texture, context.Asset("inventory-slot"), 0, 0, 74, 74, button);
+            PanelGfx.ItemSlot(context.Texture, context.Asset("inventory-slot"), 0, 0, 74, 74, button, empty: item is null);
             PanelGfx.Image(context.Texture, item?.Icon ?? slot.EmptyIcon,
                 item is null ? 13f : 5f, item is null ? 13f : 5f,
                 item is null ? 48f : 64f, item is null ? 48f : 64f, button);
         }
 
-        PanelGfx.MenuAction(context.Texture, PanelGfx.Hit(571f, 366f, 230f, 52f,
+        PanelGfx.SoftAction(PanelGfx.Hit(571f, 366f, 230f, 52f,
             () => context.Inspect?.Invoke(id, "bag"), _content), "更换装备");
 
         PanelGfx.CenteredAt($"Lv. {member.Level}", 686f, 255f, 140f, 19, Gold, _content);
@@ -516,7 +581,7 @@ public partial class PartyPanel : Control
             }
         }
 
-        PanelGfx.MenuAction(context.Texture, PanelGfx.Hit(534f, 366f, 304f, 52f,
+        PanelGfx.SoftAction(PanelGfx.Hit(534f, 366f, 304f, 52f,
             () => context.Inspect?.Invoke(id, "skills"), _content), "技能与自动战斗设置");
     }
 
@@ -529,29 +594,36 @@ public partial class PartyPanel : Control
             return;
         }
 
-        var host = NewModal(718f, 415f);
+        var unlocking = modal.Kind == "unlock";
+        var width = unlocking ? 470f : 718f;
+        var height = unlocking ? 270f : 415f;
+        var host = NewModal(width, height);
 
         // 弹层开着时整页按钮不该还能点。
         var shield = new Control
         {
             Name = "Shield",
-            Position = -new Vector2((DesignWidth - 718f) / 2f, (DesignHeight - 415f) / 2f),
+            Position = -host.Position,
             Size = new Vector2(DesignWidth, DesignHeight),
             MouseFilter = MouseFilterEnum.Stop,
         };
         host.AddChild(shield);
 
-        PanelGfx.Fill(0f, 0f, 718f, 415f, ModalBack, host);
-        PanelGfx.Border(context.Texture, context.Asset, 0f, 0f, 718f, 415f, host);
+        PanelGfx.Fill(0, 0, DesignWidth, DesignHeight, new Color(0, 0, 0, .5f), shield);
+        Surface(host, 6, 6, width - 12, height - 12, ModalBack, radius: 16);
+        PanelGfx.Border(context.Texture, context.Asset, 0, 0, width, height, host);
 
         switch (modal.Kind)
         {
             case "unlock":
-                PanelGfx.Centered($"花 {PartyRoster.UnlockCost} 铜开放第 {modal.Slot + 1} 格？", 0, 104, 718, 26, Gold, host);
-                PanelGfx.Centered($"现有 {context.Balance()} 铜", 0, 168, 718, 22, Gold, host);
-                PanelGfx.Centered(modal.Error, 0, 240, 718, 21, ErrorText, host);
-                PanelGfx.MenuAction(context.Texture, PanelGfx.Hit(270, 350, 170, 48, CancelModal, host), "取消");
-                PanelGfx.MenuAction(context.Texture, PanelGfx.Hit(480, 350, 190, 48, () =>
+                PanelGfx.CenteredAt($"解锁第 {modal.Slot + 1} 个佣兵位？", 235, 50, 412, 23, Gold, host);
+                PanelGfx.CenteredAt($"需要 {PartyRoster.UnlockCost:N0} 铜", 235, 96, 412, 20, Ink, host);
+                var money = context.Balance();
+                PanelGfx.CenteredAt($"持有 {money:N0} 铜", 235, 129, 412, 18,
+                    money < PartyRoster.UnlockCost ? ErrorText : ActiveColor, host);
+                PanelGfx.CenteredAt(modal.Error, 235, 162, 412, 17, ErrorText, host);
+                PanelGfx.SoftAction(PanelGfx.Hit(43, 188, 182, 48, CancelModal, host), "取消");
+                PanelGfx.SoftAction(PanelGfx.Hit(245, 188, 182, 48, () =>
                 {
                     if (_modalState != modal) return;
                     try
@@ -561,7 +633,7 @@ public partial class PartyPanel : Control
                     }
                     catch (InvalidOperationException error) { modal.Error = error.Message; }
                     Render();
-                }, host), "确定");
+                }, host), "确认解锁", primary: true);
                 break;
             case "dismiss":
                 DrawDismissModal(context, modal, host);
@@ -583,8 +655,8 @@ public partial class PartyPanel : Control
         if (modal.Error.Length > 0)
             PanelGfx.Text(modal.Error, 35f, 279f, 22, ErrorText, host);
 
-        PanelGfx.MenuAction(context.Texture, PanelGfx.Hit(270f, 350f, 170f, 48f, CancelModal, host), "取消");
-        PanelGfx.MenuAction(context.Texture, PanelGfx.Hit(480f, 350f, 190f, 48f, () =>
+        PanelGfx.SoftAction(PanelGfx.Hit(270f, 350f, 170f, 48f, CancelModal, host), "取消");
+        PanelGfx.SoftAction(PanelGfx.Hit(480f, 350f, 190f, 48f, () =>
         {
             _modalState = null;
             try
@@ -624,7 +696,7 @@ public partial class PartyPanel : Control
         effect.Position = new Vector2(0f, description.GetMinimumSize().Y + 18f);
         content.CustomMinimumSize = new Vector2(648f, effect.Position.Y + effect.GetMinimumSize().Y);
 
-        PanelGfx.MenuAction(context.Texture, PanelGfx.Hit(480f, 350f, 190f, 48f, CancelModal, host), "关闭");
+        PanelGfx.SoftAction(PanelGfx.Hit(480f, 350f, 190f, 48f, CancelModal, host), "关闭");
     }
 
     private void DrawSkillModal(PartyPanelContext context, PartyModal modal, Control host)
@@ -666,7 +738,7 @@ public partial class PartyPanel : Control
         }
         content.CustomMinimumSize = new Vector2(648f, y);
 
-        PanelGfx.MenuAction(context.Texture, PanelGfx.Hit(480f, 350f, 190f, 48f, CancelModal, host), "关闭");
+        PanelGfx.SoftAction(PanelGfx.Hit(480f, 350f, 190f, 48f, CancelModal, host), "关闭");
     }
 
     private void CancelModal()

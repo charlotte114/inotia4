@@ -59,8 +59,6 @@ public partial class CraftingPanel : Control
 
     private static readonly Color Short = new("#e07a6a");
 
-    private static readonly Color ActionInk = new("#f5efe3");
-
     private static readonly Color PanelFill = new(0.075f, 0.06f, 0.048f, 0.9f);
 
     private static readonly Color BagPanelFill = new(0.068f, 0.055f, 0.045f, 0.92f);
@@ -887,42 +885,13 @@ public partial class CraftingPanel : Control
         DrawCraftButton(times, enough && validTarget && context.Session.Money >= cost);
     }
 
-    // 仅融合器使用这套按键。按钮本身负责按下、悬停和禁用状态，图形不拦截触摸。
-    private static void StyleAction(Button button, bool primary = false)
-    {
-        button.Flat = false;
-        void Face(string state, float fill, float edge)
-        {
-            using var style = new StyleBoxFlat
-            {
-                BgColor = new Color(ActionInk, fill),
-                BorderColor = new Color(ActionInk, edge),
-            };
-            style.SetBorderWidthAll(1);
-            style.SetCornerRadiusAll(primary ? 9 : 7);
-            button.AddThemeStyleboxOverride(state, style);
-        }
-        Face("normal", primary ? .21f : .11f, primary ? .55f : .29f);
-        Face("hover", primary ? .29f : .18f, primary ? .72f : .48f);
-        Face("pressed", .06f, .66f);
-        Face("disabled", .06f, .15f);
-        if (button.Disabled) button.MouseDefaultCursorShape = CursorShape.Arrow;
-    }
-
     private static void StepIcon(Button button, bool plus)
     {
-        StyleAction(button);
+        PanelGfx.StyleAction(button);
         var center = button.Size / 2f;
-        var ink = button.Disabled ? new Color(ActionInk, .38f) : ActionInk;
+        var ink = button.Disabled ? new Color(PanelGfx.ActionInk, .38f) : PanelGfx.ActionInk;
         PanelGfx.Fill(center.X - 10, center.Y - 1.5f, 20, 3, ink, button);
         if (plus) PanelGfx.Fill(center.X - 1.5f, center.Y - 10, 3, 20, ink, button);
-    }
-
-    private static Label ActionCaption(Button button, string text, int size)
-    {
-        var ink = button.Disabled ? new Color(ActionInk, .48f) : ActionInk;
-        var label = PanelGfx.CenteredAt(text, button.Size.X / 2, button.Size.Y / 2, button.Size.X, size, ink, button);
-        return Shadowed(label);
     }
 
     private void DrawBatchRow(CraftingPanelContext context, int times)
@@ -949,8 +918,7 @@ public partial class CraftingPanel : Control
             () => SetBatch(max), _left, disabled: times >= max);
         maximum.Name = "BatchMax";
         maximum.TooltipText = max == 0 ? "材料不足" : $"本次最多合成 {max} 份";
-        StyleAction(maximum);
-        ActionCaption(maximum, "最大", layout.TextSize);
+        PanelGfx.SoftAction(maximum, "最大", layout.TextSize);
     }
 
     private void DrawProductBlock(CraftingPanelContext context, FusionRecipe? recipe, int times = 1)
@@ -1252,8 +1220,7 @@ public partial class CraftingPanel : Control
         PanelGfx.Border(context.Texture, context.Asset, 0, 0, width, height, card);
         var back = PanelGfx.Hit(width - 126f, 26f, 96f, 48f, CloseInfo, card);
         back.Name = "InfoBack";
-        StyleAction(back);
-        ActionCaption(back, "返回", 19);
+        PanelGfx.SoftAction(back, "返回", 19);
         return card;
     }
 
@@ -1324,7 +1291,7 @@ public partial class CraftingPanel : Control
         {
             Position = center,
             Scale = new Vector2(radius * .8f, radius),
-            Color = ActionInk,
+            Color = PanelGfx.ActionInk,
             Antialiased = true,
             Polygon = [new(0, -1), new(.25f, -.25f), new(1, 0), new(.25f, .25f),
                 new(0, 1), new(-.25f, .25f), new(-1, 0), new(-.25f, -.25f)],
@@ -1337,8 +1304,8 @@ public partial class CraftingPanel : Control
         // 变暗时仍可点按，沿用报价流程解释缺少的条件。
         var button = PanelGfx.Hit(box.X, box.Y, box.Width, box.Height, Begin, _left);
         button.Name = "Craft";
-        StyleAction(button, primary: ready);
-        var caption = ActionCaption(button, $"合成 ×{times}", 23);
+        PanelGfx.StyleAction(button, primary: ready);
+        var caption = PanelGfx.ActionCaption(button, $"合成 ×{times}", 23);
         caption.Name = "CraftCount";
         var iconWidth = 38f;
         caption.Position += new Vector2(iconWidth / 2f, 0);
