@@ -657,7 +657,7 @@ public partial class WorldScene
             if (!_worldMapPanel.LocalVisible || _worldMapPanel.MapNodeIds.Count != 0 ||
                 _worldMapPanel.ListRowIds.Count != 0 ||
                 _worldMapPanel.GetNodeOrNull<TextureRect>("Canvas/Content/LocalMap") is not { Texture: ViewportTexture } preview ||
-                Math.Abs(Math.Max(preview.Size.X, preview.Size.Y) - 360) > 0.1f ||
+                Math.Abs(Math.Max(preview.Size.X, preview.Size.Y) - 436) > 0.1f ||
                 _worldMapPanel.GetNodeOrNull<Node2D>("Terrain/Scenery") is not { } scenery ||
                 scenery.GetNodeOrNull<Sprite2D>("Ground") is null || scenery.GetNodeOrNull<Sprite2D>("Canopy") is null ||
                 scenery.FindChildren("*", "Sprite2D", owned: false).Count != _map.Features.Length + 2)
@@ -742,6 +742,9 @@ public partial class WorldScene
         if (_worldMapPanel.DebugGateCount != 1 ||
             _worldMapPanel.DebugObjective?.Route?.First != "shadow-forest-west")
             problems.Add("区域地图应合并营地东出口，标出伯爵任务的下一站");
+        if (_worldMapPanel.GetNodeOrNull<ScrollContainer>("Canvas/Content/Itinerary") is not { } routeList ||
+            routeList.FindChildren("*", "Label", owned: false).OfType<Label>().Count(l => l.Text == "沉默之洞2") != 1)
+            problems.Add("沿途地点应包括任务终点");
         await SwitchMap();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         if (!_worldMapPanel.IsOpen) problems.Add("世界地图没有打开");
@@ -905,6 +908,23 @@ public partial class WorldScene
         if (_worldMapPanel.MapNodeIds.Count != WorldTravelCatalog.Places.Count)
             problems.Add("完整地图少了地点");
         problems.AddRange(_worldMapPanel.CheckMapMarkers());
+        foreach (var category in Enum.GetValues<LandmarkKind>())
+        {
+            if (_worldMapPanel.GetNodeOrNull<Button>($"Canvas/Content/Filter_{category}") is not { } filter)
+            {
+                problems.Add($"缺少地点分类 {category}");
+                continue;
+            }
+            await Click(filter);
+            var expected = WorldTravelCatalog.Places.Where(p => p.Kind == category).Select(p => p.Id).ToHashSet();
+            if (!expected.SetEquals(_worldMapPanel.ListRowIds) ||
+                _worldMapPanel.MapNodeIds.Count != WorldTravelCatalog.Places.Count ||
+                _map.Id != second.EntryMapId || _route is not null)
+                problems.Add($"分类 {category} 应仅筛选右栏，图标和角色位置保持不变");
+        }
+        if (_worldMapPanel.GetNodeOrNull<Button>("Canvas/Content/Filter_All") is { } all) await Click(all);
+        if (_worldMapPanel.ListRowIds.Count != WorldTravelCatalog.Places.Count)
+            problems.Add("切回全部地点后名单缺项");
         foreach (var place in WorldTravelCatalog.Places)
             if (!_worldMapPanel.TryMapNodeCenter(place.Id, out var center) ||
                 TopmostControlAt(_worldMapPanel, center)?.Name.ToString() != $"MapNode_{place.Id}")

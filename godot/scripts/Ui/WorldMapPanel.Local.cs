@@ -28,33 +28,47 @@ public partial class WorldMapPanel
     {
         if (_context is not { } context) return;
         var guide = context.Guide;
-        Shadowed(PanelGfx.Text(_local ? "区域地图" : "世界地图", ColumnX, 107, 25, TitleColor, _content));
-        var toggle = PanelGfx.Hit(ColumnX + ColumnWidth - 200, 100, 200, 54,
+        PanelGfx.Image(context.Texture, "assets/ui/medallions/map.png", ColumnX - 2, 80, 61, 61, _content);
+        PanelGfx.Text(_local ? "区域地图" : "世界地图", ColumnX + 68, 78, 15, MutedColor, _content);
+        var headingSize = Math.Clamp((int)(ColumnWidth - 238) / Math.Max(1, guide.Map.Name.Length), 15, 22);
+        var heading = PanelGfx.Text(guide.Map.Name, ColumnX + 68, 101, headingSize, PlayerColor, _content);
+        Clip(heading, ColumnWidth - 238, 34);
+        var toggle = PanelGfx.Hit(ColumnX + ColumnWidth - 164, 84, 164, 52,
             () => { _local = !_local; Callable.From(Render).CallDeferred(); }, _content);
         toggle.Name = "MapMode";
-        PanelGfx.MenuAction(context.Texture, toggle, _local ? "切换至世界地图" : "切换至区域地图", 18);
+        PanelGfx.MenuAction(context.Texture, toggle, _local ? "切换至世界地图" : "切换至区域地图", 16);
+    }
 
-        PanelGfx.Fill(ColumnX, 158, ColumnWidth, 82, new Color("#100f0ddf"), _content);
-        PanelGfx.Fill(ColumnX, 158, 4, 82, PlayerColor, _content);
-        PanelGfx.Text("当前位置", ColumnX + 14, 169, 14, MutedColor, _content);
-        PanelGfx.Text(guide.Map.Name, ColumnX + 87, 163, 21, PlayerColor, _content);
-        var count = guide.Objectives.Count;
-        var text = Objective is { } objective
-            ? (objective.Ready ? "交付" : "进行中") + "  " + objective.Title
-            : "暂无进行中的任务";
-        var label = PanelGfx.Text(text, ColumnX + 14, 202, 16, count > 0 ? GoalColor : MutedColor, _content);
-        label.Size = new Vector2(ColumnWidth - 134, 27);
+    private static void Clip(Label label, float width, float height)
+    {
+        label.Size = new Vector2(width, height);
         label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         label.ClipText = true;
+        Shadowed(label);
+    }
+
+    private void DrawTask(WorldMapPanelContext context, string hint)
+    {
+        var count = context.Guide.Objectives.Count;
+        Surface(_content, new Rect2(ColumnX, 149, ColumnWidth, 81), new Color("#100f0dde"), new Color("#4e4232"));
+        PanelGfx.Image(context.Texture, "assets/ui/medallions/quests.png", ColumnX + 11, 164, 48, 48, _content);
+        var title = Objective is { } objective
+            ? (objective.Ready ? "交付  " : "") + objective.Title
+            : "暂无进行中的任务";
+        var titleWidth = ColumnWidth - (count > 1 ? 198 : 81);
+        var titleSize = Math.Clamp((int)titleWidth / Math.Max(1, title.Length), 15, 18);
+        var label = PanelGfx.Text(title, ColumnX + 69, 160, titleSize, count > 0 ? GoalColor : MutedColor, _content);
+        Clip(label, titleWidth, 28);
+        var subtitle = PanelGfx.Text(hint, ColumnX + 69, 193, 15, BodyColor, _content);
+        Clip(subtitle, ColumnWidth - 79, 26);
         if (count <= 1) return;
-        var cycle = PanelGfx.Hit(ColumnX + ColumnWidth - 116, 196, 112, 42, () =>
+        var cycle = PanelGfx.Hit(ColumnX + ColumnWidth - 119, 150, 116, 42, () =>
         {
             _objectiveIndex = (_objectiveIndex + 1) % count;
             Callable.From(Render).CallDeferred();
         }, _content);
         cycle.Name = "NextQuest";
-        PanelGfx.Fill(1, 1, 110, 40, new Color("#473723"), cycle);
-        PanelGfx.CenteredAt($"切换  {_objectiveIndex + 1}/{count}", 56, 21, 108, 15, Gold, cycle);
+        PanelGfx.CenteredAt($"切换  {_objectiveIndex + 1}/{count}  ›", 58, 21, 114, 15, Gold, cycle);
     }
 
     // 复用场景的地面、景物和树冠绘制。每次打开只画一次，切换任务和地图页时沿用。
@@ -83,16 +97,15 @@ public partial class WorldMapPanel
     {
         var guide = context.Guide;
         var map = guide.Map;
-        const float size = 360;
+        const float size = 436;
         var scale = size / Math.Max(map.Width, map.Height);
-        var center = new Vector2(MapX + MapWidth / 2, 332);
+        var center = new Vector2(MapX + MapWidth / 2, 307);
         var extent = new Vector2(map.Width, map.Height) * scale;
         var origin = center - extent / 2;
         Vector2 Project(Vec2 point) => origin + new Vector2(point.X, point.Y) * scale;
 
-        PanelGfx.Fill(MapX, MapY, MapWidth, MapHeight, new Color("#100f0d"), _content);
-        PanelGfx.Centered("北", MapX, MapY + 6, MapWidth, 16, TitleColor, _content);
-        PanelGfx.Fill(origin.X - 1, origin.Y - 1, extent.X + 2, extent.Y + 2, new Color("#836742"), _content);
+        Surface(_content, new Rect2(46, 78, 456, 522), new Color("#100f0df5"), new Color("#413b2e"));
+        MapMat(origin, extent);
         _content.AddChild(new TextureRect
         {
             Name = "LocalMap", ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
@@ -101,7 +114,7 @@ public partial class WorldMapPanel
             MouseFilter = MouseFilterEnum.Ignore,
         });
 
-        var detail = PanelGfx.Centered("点击标记或右侧条目查看位置", MapX, 549, MapWidth, 14, Gold, _content);
+        var detail = PanelGfx.Centered("点击标记或右侧条目查看位置", MapX, 569, MapWidth, 15, Gold, _content);
         detail.Name = "MarkerDetail";
         detail.ClipText = true;
         detail.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
@@ -117,6 +130,7 @@ public partial class WorldMapPanel
             ring.Visible = true;
             ring.Position = centers.GetValueOrDefault(spot, Project(spot));
             detail.Text = name;
+            detail.AddThemeColorOverride("font_color", CurrentColor);
         }
 
         Button MarkerButton(Vector2 at, string name, string tip, Action onClick)
@@ -177,11 +191,19 @@ public partial class WorldMapPanel
         }
         Diamond(_content, player.X, player.Y, 14, Ink);
         Diamond(_content, player.X, player.Y, 10, PlayerColor).Name = "PlayerMarker";
-        PanelGfx.Centered("◆  你的位置", MapX, 526, 120, 14, PlayerColor, _content);
-        PanelGfx.Centered("数字  出口", MapX + 120, 526, 120, 14, GateColor, _content);
-        PanelGfx.Centered("◇  任务", MapX + 240, 526, 120, 14, GoalColor, _content);
+        PanelGfx.Centered("◆  你的位置", 60, 539, 126, 15, PlayerColor, _content);
+        PanelGfx.Centered("数字  出口", 186, 539, 112, 15, GateColor, _content);
+        PanelGfx.Centered("◇  任务", 298, 539, 100, 15, GoalColor, _content);
+        PanelGfx.Centered("北", 416, 539, 50, 15, MutedColor, _content);
+        var north = new Control { Position = new Vector2(421, 550), MouseFilter = MouseFilterEnum.Ignore };
+        north.Draw += () =>
+        {
+            north.DrawColoredPolygon([new(0, -9), new(0, 4), new(-6, 8)], Gold);
+            north.DrawColoredPolygon([new(0, -9), new(6, 8), new(0, 4)], new Color("#958368"));
+        };
+        _content.AddChild(north);
         _content.AddChild(ring);
-        DrawDirections(guide, SelectPoint);
+        DrawDirections(context, SelectPoint);
     }
 
     private static Color MarkerColor(MapMarker marker) => marker.Kind switch
@@ -201,7 +223,7 @@ public partial class WorldMapPanel
         for (var turn = 0; turn < (radius == 0 ? 1 : 8); ++turn)
         {
             var pos = point + Vector2.Right.Rotated(turn * MathF.PI / 4) * radius;
-            if (pos.X < MapX + 12 || pos.X > MapX + MapWidth - 12 || pos.Y < 143 || pos.Y > 526) continue;
+            if (pos.X < 60 || pos.X > 488 || pos.Y < 94 || pos.Y > 520) continue;
             if (taken.TrueForAll(other => pos.DistanceSquaredTo(other) >= 23 * 23)) return pos;
         }
         return point;
@@ -216,32 +238,28 @@ public partial class WorldMapPanel
         PanelGfx.CenteredAt(index.ToString(), center.X, center.Y, 21, 14, color, parent);
     }
 
-    private void DrawDirections(MapGuide guide, Action<Vec2, string> selectPoint)
+    private void DrawDirections(WorldMapPanelContext context, Action<Vec2, string> selectPoint)
     {
+        var guide = context.Guide;
         var objective = Objective;
         string hint;
-        if (objective is null) hint = "";
+        if (objective is null) hint = "可在下方查看出口和人物位置。";
         else if (objective.Here.Count > 0)
-            hint = objective.Multiple ? "本图有候选点位，橙色菱形标出可能位置。" : "目标就在本图，查看橙色菱形。";
+            hint = objective.Multiple ? "本图有多个候选地点，请看橙色菱形。" : "目标就在本图，请看橙色菱形。";
         else if (objective.MapId is not { } target) hint = "尚无明确地点，请查看任务说明。";
-        else if (objective.Route is not { } step) hint = $"{guide.NameOf(target)}  ·  暂无步行路线，请查看任务说明。";
+        else if (objective.Route is not { } step) hint = $"{guide.NameOf(target)}  ·  暂无步行路线";
         else hint = $"{(objective.Multiple ? "最近候选" : "目标")}  {guide.NameOf(target)}  ·  预计换图 {step.Changes} 次";
-        if (hint.Length > 0) PanelGfx.Text(hint, ColumnX, 251, 15, GoalColor, _content);
+        DrawTask(context, hint);
         var destinations = guide.Destinations;
-        var listTop = objective is null ? 292 : 330;
+        const int listTop = 290;
         var services = guide.Markers.Count > 0 && (_showMarkers || destinations.Length == 0);
-        void Tab(int x, string title, string name, bool selected)
-        {
-            var tab = PanelGfx.Hit(ColumnX + x, listTop - 43, 174, 39,
-                () => { _showMarkers = !services; Callable.From(Render).CallDeferred(); }, _content, disabled: selected);
-            tab.Name = name;
-            PanelGfx.CenteredAt(title, 87, 18, 174, 16, selected ? Gold : MutedColor, tab);
-            if (selected) PanelGfx.Fill(1, 36, 172, 2, TitleColor, tab);
-        }
+        var both = guide.Markers.Count > 0 && destinations.Length > 0;
+        var width = both ? ColumnWidth / 2 : ColumnWidth;
         if (destinations.Length > 0 || !services)
-            Tab(0, $"出口去向  {destinations.Length}", "ShowExits", !services);
+            Tab(ColumnX, 237, width, $"出口去向  {destinations.Length}", "ShowExits", !services, () => _showMarkers = false);
         if (guide.Markers.Count > 0)
-            Tab(destinations.Length > 0 ? 180 : 0, $"人物与设施  {guide.Markers.Count}", "ShowMarkers", services);
+            Tab(ColumnX + (both ? width : 0), 237, width, $"人物与设施  {guide.Markers.Count}", "ShowMarkers",
+                services, () => _showMarkers = true);
         if (services)
         {
             DrawServices(guide, listTop, selectPoint);
@@ -254,20 +272,10 @@ public partial class WorldMapPanel
             return;
         }
         var route = objective is { MapId: { } id, Route.Changes: > 1 } ? guide.PathTo(id) : null;
-        var height = (route is null ? 570 : 482) - listTop;
-        var stride = Math.Clamp(height / destinations.Length, 34f, RowStride);
-        var rowHeight = stride - 4;
-        if (route is not null)
-        {
-            PanelGfx.Text("沿途地点", ColumnX, 489, 15, TitleColor, _content);
-            var path = PanelGfx.Text(string.Join("  →  ", route.Select(guide.NameOf)),
-                ColumnX, 517, 15, BodyColor, _content);
-            path.Size = new Vector2(ColumnWidth, 56);
-            path.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            path.MaxLinesVisible = 2;
-            path.ClipText = true;
-            path.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        }
+        var height = route is null ? 306 : Math.Min(destinations.Length * RowStride, 3 * RowStride);
+        const float stride = RowStride;
+        const float rowHeight = RowHeight;
+        if (route is not null) DrawItinerary(guide, route, listTop + height + 14);
         var scroll = new ScrollContainer
         {
             Name = "Exits", Position = new Vector2(ColumnX, listTop), Size = new Vector2(ColumnWidth, height),
@@ -289,10 +297,10 @@ public partial class WorldMapPanel
             var top = i * stride;
             var center = top + rowHeight / 2;
             var accent = next ? GoalColor : GateColor;
-            PanelGfx.Fill(0, top, ColumnWidth - 16, rowHeight, next ? new Color("#48311e") : new Color("#ffffff0c"), rows);
             var exitRow = PanelGfx.Hit(0, top, ColumnWidth - 16, rowHeight,
                 () => selectPoint(destination.Positions.MinBy(p => (p - guide.Player).Length), guide.NameOf(destination.MapId)), rows);
             exitRow.Name = $"ExitRow_{i}";
+            RowSurface(exitRow, next ? GoalColor : null);
             NumberBadge(rows, new Vector2(22, center), i + 1, accent);
             var name = destination.MapId == guide.Map.Id ? "图内通道" : guide.NameOf(destination.MapId);
             if (destination.Positions.Length > 1) name += $"（{destination.Positions.Length} 处）";
@@ -307,11 +315,44 @@ public partial class WorldMapPanel
             scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, (int)(focus * stride));
     }
 
+    // 每一站单独一行，长路线可以滚动到最后一站。
+    private void DrawItinerary(MapGuide guide, IReadOnlyList<string> route, float top)
+    {
+        PanelGfx.Text("沿途地点", ColumnX + 4, top, 16, TitleColor, _content);
+        PanelGfx.Fill(ColumnX + 86, top + 13, ColumnWidth - 90, 1, new Color("#655439"), _content);
+        var scroll = new ScrollContainer
+        {
+            Name = "Itinerary", Position = new Vector2(ColumnX, top + 34),
+            Size = new Vector2(ColumnWidth, 562 - top), HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        _content.AddChild(scroll);
+        const int step = 38;
+        var stops = new Control
+        {
+            CustomMinimumSize = new Vector2(ColumnWidth - 16, route.Count * step),
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        scroll.AddChild(stops);
+        PanelGfx.Fill(22, step / 2, 2, (route.Count - 1) * step, new Color("#746044"), stops);
+        for (var i = 0; i < route.Count; ++i)
+        {
+            var y = i * step + step / 2;
+            var last = i == route.Count - 1;
+            var color = last ? GoalColor : i == 0 ? CurrentColor : MutedColor;
+            Diamond(stops, 23, y, 11, Ink);
+            Diamond(stops, 23, y, 8, color);
+            var title = PanelGfx.Text(guide.NameOf(route[i]), 48, y - 12, 16, last ? GoalColor : BodyColor, stops);
+            Clip(title, ColumnWidth - 154, 26);
+            if (last || i == 0)
+                PanelGfx.Right(last ? "任务地点" : "下一站", ColumnWidth - 28, y - 11, 14, color, stops, 84);
+        }
+    }
+
     private void DrawServices(MapGuide guide, float top, Action<Vec2, string> selectPoint)
     {
         var scroll = new ScrollContainer
         {
-            Name = "Services", Position = new Vector2(ColumnX, top), Size = new Vector2(ColumnWidth, 570 - top),
+            Name = "Services", Position = new Vector2(ColumnX, top), Size = new Vector2(ColumnWidth, 596 - top),
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
         };
         _content.AddChild(scroll);
@@ -327,7 +368,7 @@ public partial class WorldMapPanel
             var row = PanelGfx.Hit(0, i * RowStride, ColumnWidth - 16, RowHeight,
                 () => selectPoint(marker.Position, $"{marker.Kind} · {marker.Name}"), rows);
             row.Name = $"ServiceRow_{i}";
-            PanelGfx.Fill(0, 0, ColumnWidth - 16, RowHeight, new Color("#ffffff0c"), row);
+            RowSurface(row);
             PanelGfx.Text(marker.Kind, 12, 9, 16, MarkerColor(marker), row);
             var label = PanelGfx.Text(marker.Name, 74, 9, 16, BodyColor, row);
             label.Size = new Vector2(ColumnWidth - 170, 26);

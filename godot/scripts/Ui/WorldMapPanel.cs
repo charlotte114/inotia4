@@ -34,35 +34,22 @@ public partial class WorldMapPanel : Control
 
     private const float MapSourceHeight = 384f;
 
-    private const float FrameX = 32f;
-
-    private const float FrameY = 84f;
-
-    private const float FrameWidth = 960f;
-
-    private const float FrameHeight = 520f;
-
-    private const float MapX = 60f;
-
-    private const float MapY = 110f;
-
-    private const float MapHeight = 468f;
-
+    private const float FrameX = 22f;
+    private const float FrameY = 54f;
+    private const float FrameWidth = 980f;
+    private const float FrameHeight = 568f;
+    private const float MapX = 74f;
+    private const float MapY = 80f;
+    private const float MapHeight = 516f;
     private const float MapWidth = MapHeight * MapSourceWidth / MapSourceHeight;
-
-    private const float ColumnX = 452f;
-
-    private const float ColumnWidth = 504f;
-
-    private const float ListTop = 306f;
-
-    private const float ListHeight = 272f;
-
+    private const float ColumnX = 528f;
+    private const float ColumnWidth = 440f;
+    private const float ListTop = 326f;
+    private const float ListHeight = 271f;
     private const float RowHeight = 42f;
-
     private const float RowStride = 46f;
-
     private const float MapHitSize = 40f;
+    private LandmarkKind? _filter;
 
     private static readonly Color TitleColor = new("#e2cb9e");
 
@@ -70,7 +57,7 @@ public partial class WorldMapPanel : Control
 
     private static readonly Color BodyColor = new("#e9dfcd");
 
-    private static readonly Color MutedColor = new(1f, 1f, 1f, 0.55f);
+    private static readonly Color MutedColor = new("#baafa0");
 
     private static readonly Color CurrentColor = new("#ffd98a");
 
@@ -133,6 +120,7 @@ public partial class WorldMapPanel : Control
         _context = context;
         _local = true;
         _showMarkers = false;
+        _filter = null;
         _objectiveIndex = Math.Max(0, context.Guide.Objectives.FindIndex(o => o.QuestId == _selectedQuest));
         Visible = true;
         LayoutCanvas();
@@ -167,6 +155,7 @@ public partial class WorldMapPanel : Control
 
         PanelGfx.Fill(FrameX + 6, FrameY + 6, FrameWidth - 12, FrameHeight - 12, new Color("#181611ee"), _content);
         PanelGfx.Border(context.Texture, context.Asset, FrameX, FrameY, FrameWidth, FrameHeight, _content);
+        PanelGfx.Fill(512, 84, 1, 508, new Color("#82705280"), _content);
         DrawHeading();
         if (_local)
             DrawLocal(context);
@@ -180,6 +169,7 @@ public partial class WorldMapPanel : Control
 
     private void DrawMap(WorldMapPanelContext context)
     {
+        MapMat(new Vector2(MapX, MapY), new Vector2(MapWidth, MapHeight));
         if (PanelGfx.Image(context.Texture, MapAsset, MapX, MapY, MapWidth, MapHeight, _content) is not null)
         {
             _mapDrawn = true;
@@ -233,20 +223,25 @@ public partial class WorldMapPanel : Control
             ? suggestion.Changes == 0 ? $"任务地点可直达  ·  {suggestion.Place.Name}"
                 : $"建议传送到{suggestion.Place.Name}  ·  再步行换图约 {suggestion.Changes} 次"
             : Objective?.MapId is { } target
-                ? $"任务地点  {context.Guide.NameOf(target)}  ·  在区域地图查看指引"
-                : "上北下南，区域间位置为示意。点击已到访的地点传送。";
-        var hint = PanelGfx.Text(help, ColumnX, 249f, 14, _suggestion is null ? MutedColor : GoalColor, _content);
-        hint.Size = new Vector2(ColumnWidth, 24);
-        hint.ClipText = true;
-        hint.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        Shadowed(hint);
-
-        var header = PanelGfx.Text("已去过的地点", ColumnX, 280f, 18, TitleColor, _content);
-        Shadowed(header);
+                ? $"任务地点  {context.Guide.NameOf(target)}  ·  详见区域图"
+                : "上北下南，点击已到访的地点传送。";
+        DrawTask(context, help);
+        PanelGfx.Text("传送地点", ColumnX, 239, 17, TitleColor, _content);
+        PanelGfx.Right($"已到访  {context.Visited.Count} / {context.Places.Count}", ColumnX + ColumnWidth, 240, 15,
+            MutedColor, _content);
+        // 筛选仅收窄右栏，不隐藏已解锁的图标。
+        LandmarkKind?[] categories = [null, LandmarkKind.Fort, LandmarkKind.Village, LandmarkKind.Wild, LandmarkKind.Sanctum];
+        var width = ColumnWidth / categories.Length;
+        for (var i = 0; i < categories.Length; i++)
+        {
+            var kind = categories[i];
+            Tab(ColumnX + i * width, 273, width, kind is { } k ? KindName(k) : "全部",
+                $"Filter_{kind?.ToString() ?? "All"}", _filter == kind, () => _filter = kind);
+        }
 
         var visited = new List<WorldTravelPlace>();
         foreach (var place in context.Places)
-            if (context.Visited.Contains(place.Id))
+            if (context.Visited.Contains(place.Id) && (_filter is null || place.Kind == _filter))
             {
                 if (_suggestion?.Place.Id == place.Id) visited.Insert(0, place);
                 else visited.Add(place);
@@ -256,7 +251,8 @@ public partial class WorldMapPanel : Control
         {
             var empty = new Label
             {
-                Text = "还没有去过主要地点。\n\n走到城镇、据点、关口、神殿或大区域入口后，这里才会出现可传送的地点。",
+                Text = _filter is { } chosen ? $"尚未到访{KindName(chosen)}类地点。" :
+                    "还没有去过主要地点。\n\n走到城镇、据点、关口、神殿或大区域入口后，这里才会出现可传送的地点。",
                 Position = new Vector2(ColumnX + 12f, ListTop + 26f),
                 Size = new Vector2(ColumnWidth - 24f, 0f),
                 AutowrapMode = TextServer.AutowrapMode.WordSmart,
@@ -280,15 +276,15 @@ public partial class WorldMapPanel : Control
         };
         scroll.AddThemeStyleboxOverride("panel", PanelGfx.EmptyStyle());
         var bar = scroll.GetVScrollBar();
-        if (bar is not null) bar.Modulate = new Color(1f, 1f, 1f, 0f);
+        if (bar is not null) bar.Modulate = TitleColor;
         _content.AddChild(scroll);
 
         var height = Math.Max(0f, visited.Count * RowStride - 4f);
         var rows = new Control
         {
             Name = "Rows",
-            CustomMinimumSize = new Vector2(ColumnWidth, height),
-            Size = new Vector2(ColumnWidth, height),
+            CustomMinimumSize = new Vector2(ColumnWidth - 16, height),
+            Size = new Vector2(ColumnWidth - 16, height),
             MouseFilter = MouseFilterEnum.Ignore,
         };
         scroll.AddChild(rows);
@@ -304,48 +300,82 @@ public partial class WorldMapPanel : Control
             var top = index * RowStride;
             var id = place.Id;
 
-            var row = PanelGfx.Hit(0f, top, ColumnWidth, RowHeight, () => context.Travel(id), rows,
+            var row = PanelGfx.Hit(0f, top, ColumnWidth - 16, RowHeight, () => context.Travel(id), rows,
                 disabled: isCurrent);
             row.Name = $"PlaceRow_{place.Id}";
             _rowButtons[id] = row;
             _rowOrder.Add(id);
 
-            PanelGfx.Fill(2f, 3f, ColumnWidth - 4f, RowHeight - 6f,
-                isCurrent
-                    ? new Color(0.97f, 0.8f, 0.52f, 0.18f)
-                    : new Color(1f, 0.93f, 0.8f, 0.05f), row);
-            PanelGfx.Fill(2f, 3f, 4f, RowHeight - 6f,
-                isCurrent ? CurrentColor : new Color(0.97f, 0.82f, 0.54f, 0.35f), row);
-
-            if (!isCurrent)
-            {
-                var hover = new ColorRect
-                {
-                    Position = new Vector2(2f, 3f),
-                    Size = new Vector2(ColumnWidth - 4f, RowHeight - 6f),
-                    Color = new Color(1f, 0.94f, 0.82f, 0.09f),
-                    MouseFilter = MouseFilterEnum.Ignore,
-                    Visible = false,
-                };
-                row.AddChild(hover);
-                row.MouseEntered += () => hover.Visible = true;
-                row.MouseExited += () => hover.Visible = false;
-            }
-
             var target = _suggestion?.Place.Id == place.Id;
             var color = isCurrent ? PlayerColor : target ? GoalColor : KindColor(place.Kind);
+            RowSurface(row, isCurrent ? PlayerColor : target ? GoalColor : null);
             Landmark(row, place.Kind, 24, RowHeight / 2, color, false);
             PanelGfx.Text(KindName(place.Kind), 42, 10, 14, color, row);
-            var label = PanelGfx.Text(place.Name, 90f, (RowHeight - 18f) / 2f, 17,
-                isCurrent ? CurrentColor : BodyColor, row);
+            var label = PanelGfx.Text(place.Name, 90f, 8f, 17,
+                isCurrent ? PlayerColor : BodyColor, row);
             label.Size = new Vector2(ColumnWidth - 195f, 26f);
             label.ClipText = true;
             Shadowed(label);
 
-            var tag = PanelGfx.Right(isCurrent ? "当前" : target ? "推荐传送" : "传送", ColumnWidth - 10f, 11f, 13,
-                isCurrent ? CurrentColor : target ? GoalColor : MutedColor, row, 86f);
+            var tag = PanelGfx.Right(isCurrent ? "当前" : target ? "推荐传送" : "传送", ColumnWidth - 30f, 10f, 15,
+                isCurrent ? PlayerColor : target ? GoalColor : Gold, row, 86f);
             Shadowed(tag);
         }
+    }
+
+    private void MapMat(Vector2 origin, Vector2 extent)
+    {
+        var mat = new Control { Position = origin, Size = extent, MouseFilter = MouseFilterEnum.Ignore };
+        _content.AddChild(mat);
+        mat.Draw += () =>
+        {
+            var map = new Rect2(Vector2.Zero, extent);
+            mat.DrawRect(map.Grow(6), new Color("#0d0c0a"));
+            mat.DrawRect(map.Grow(4), new Color("#695a42"), false);
+            foreach (var x in new[] { -1, 1 })
+            foreach (var y in new[] { -1, 1 })
+            {
+                var corner = new Vector2(x < 0 ? -4 : extent.X + 4, y < 0 ? -4 : extent.Y + 4);
+                mat.DrawLine(corner, corner - new Vector2(20 * x, 0), TitleColor, 2);
+                mat.DrawLine(corner, corner - new Vector2(0, 20 * y), TitleColor, 2);
+            }
+        };
+    }
+
+    private static void Surface(Control parent, Rect2 bounds, Color fill, Color border)
+    {
+        using var skin = new StyleBoxFlat { BgColor = fill, BorderColor = border };
+        skin.SetBorderWidthAll(1);
+        skin.SetCornerRadiusAll(5);
+        var panel = new Panel
+        {
+            Position = bounds.Position, Size = bounds.Size, MouseFilter = MouseFilterEnum.Ignore,
+        };
+        panel.AddThemeStyleboxOverride("panel", skin);
+        parent.AddChild(panel);
+    }
+
+    private static void RowSurface(Button row, Color? emphasis = null)
+    {
+        var fill = emphasis == PlayerColor ? new Color("#1a3632") :
+            emphasis == GoalColor ? new Color("#493221") : new Color("#29251feb");
+        Surface(row, new Rect2(Vector2.Zero, row.Size), fill, emphasis?.Darkened(.45f) ?? new Color("#423c32"));
+        if (row.Disabled) return;
+        row.MouseEntered += () => row.Modulate = new Color(1.32f, 1.32f, 1.32f);
+        row.MouseExited += () => row.Modulate = Colors.White;
+    }
+
+    private void Tab(float x, float y, float width, string caption, string name, bool selected, Action select)
+    {
+        var tab = PanelGfx.Hit(x, y, width, 43, () =>
+        {
+            select();
+            Callable.From(Render).CallDeferred();
+        }, _content, disabled: selected);
+        tab.Name = name;
+        if (selected) PanelGfx.Fill(1, 0, width - 2, 41, new Color("#e7bc6721"), tab);
+        PanelGfx.Fill(0, 41, width, selected ? 2 : 1, selected ? CurrentColor : new Color("#61533c"), tab);
+        PanelGfx.CenteredAt(caption, width / 2, 20, width - 4, 17, selected ? CurrentColor : MutedColor, tab);
     }
 
     private static string KindName(LandmarkKind kind) => kind switch
