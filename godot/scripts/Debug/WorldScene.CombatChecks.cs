@@ -219,8 +219,22 @@ public partial class WorldScene
 
         ok &= CheckHolySacrifice();
         ok &= CheckCompanionAttackProc();
+        ok &= CheckCompanionFollowUp();
         GD.Print($"[reactioncheck] 反应系统可用={ok}");
         QuitGame(ok ? 0 : 1);
+    }
+
+    private bool CheckCompanionFollowUp()
+    {
+        if (_party is null) return false;
+        var member = _party.JoinStory("mercenary-portia");
+        var port = new WorldFollowUpPort(this);
+        member.Skills.UpdateLevel(99);
+        var learned = port.Loadout(member.Id);
+        member.Skills.UpdateLevel(member.Level);
+        var rank = learned?.Skills.LevelOf("lightning-of-hell") ?? 0;
+        GD.Print($"[reactioncheck] 伙伴追击读取 {learned?.ClassId} 的地狱之落雷等级 {rank}");
+        return learned?.ClassId == "warlock" && rank > 0 && port.Loadout("dummy") is null;
     }
 
     private bool CheckCompanionAttackProc()

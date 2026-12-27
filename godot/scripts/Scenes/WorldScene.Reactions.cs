@@ -187,8 +187,10 @@ public partial class WorldScene
 
         public (string ClassId, SkillLoadout Skills)? Loadout(string id)
         {
-            if (id != WorldScene.PlayerCombatId || scene._skills is null) return null;
-            return (scene._classId, scene._skills.Draft(scene._loader.Skills, scene._classId));
+            if (id == PlayerCombatId && scene._skills is { } skills)
+                return (scene._classId, skills.Draft(Catalog, scene._classId));
+            if (scene._party?.Get(id) is not { } member) return null;
+            return (member.ClassId, member.Skills.Draft(Catalog, member.ClassId));
         }
 
         public Func<double> Random => scene._random.NextDouble;

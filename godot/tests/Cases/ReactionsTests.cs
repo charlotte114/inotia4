@@ -166,6 +166,36 @@ internal static class ReactionsTests
             run.Equal(73, port.Hits.Single().Damage);
         });
 
+        run.Case("伙伴追击使用自己的地狱之落雷和天之怒雷，未学天之怒雷时不触发", () =>
+        {
+            var root = FindContentRoot();
+            if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+            var catalog = ReadSkills(root);
+            var learned = new SkillLoadout();
+            learned.Levels["lightning-of-hell"] = 1;
+            var warlock = new FollowUpProbe(catalog, "warlock", learned);
+            CombatFollowUps.Run("lightning-of-hell", "ally", "enemy", warlock);
+            warlock.Runtime.Step(1);
+            var bolt = warlock.Hits.Single();
+            run.Equal("ally", bolt.Caster);
+            run.Equal("enemy", bolt.Target);
+            run.True(ReferenceEquals(catalog.Skills["lightning-of-hell"].Companion?.FollowUpAction, bolt.Action));
+
+            learned = new SkillLoadout();
+            learned.Levels["god-of-justice"] = 1;
+            var priest = new FollowUpProbe(catalog, "priest", learned);
+            CombatFollowUps.Run("god-of-justice", "ally", "enemy", priest);
+            run.True(priest.Runtime.Idle);
+            run.Equal(0, priest.Hits.Count);
+            learned.Levels["celestial-lightning"] = 3;
+            CombatFollowUps.Run("god-of-justice", "ally", "enemy", priest);
+            for (var frame = 1; frame <= 8; frame++) priest.Runtime.Step(frame);
+            var strike = priest.Hits.Single();
+            run.Equal("celestial-lightning", strike.Skill);
+            run.Equal(3, strike.Level);
+            run.True(ReferenceEquals(catalog.Skills[strike.Skill].Companion?.Action, strike.Action));
+        });
+
         run.Case("技能反应：22 门技能的特效清单对得上基准表", () =>
         {
             var root = FindContentRoot();

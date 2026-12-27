@@ -30,6 +30,22 @@ sealed class TransitionRecorder : ITransitionPort
     public void Effect(string name, Vec2 position) => Effects.Add(name);
 }
 
+sealed class FollowUpProbe(SkillCatalog catalog, string classId, SkillLoadout skills) : ICombatFollowUpPort
+{
+    public SkillCatalog Catalog => catalog;
+    public CombatRuntime Runtime { get; } = new(() => 0);
+    public (string ClassId, SkillLoadout Skills)? Loadout(string id) => id == "ally" ? (classId, skills) : null;
+    public Func<double> Random => () => 0;
+    public bool Active() => true;
+    public Combatant? Actor(string id) => new(id, id, Vec2.Zero, new CollisionBox());
+    public void CasterStrikes(string casterId, CasterStrikes strikes) { }
+    public ITransitionPort Flight { get; } = new TransitionRecorder(() => null);
+    public List<(string Caster, string? Target, string Skill, int Level, SkillAction Action)> Hits { get; } = [];
+
+    public void Execute(string casterId, string? targetId, string skillId, int level, SkillAction action, Vec2? origin) =>
+        Hits.Add((casterId, targetId, skillId, level, action));
+}
+
 sealed class RecordingActionPort : ICombatActionPort
 {
     private readonly CombatRuntime _runtime;
