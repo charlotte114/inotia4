@@ -22,12 +22,10 @@ public partial class WorldScene
         if (units[start.CueIndex] is not NumericUnit unit) return null;
 
         var sourceId = ValueSourceIdOf(start.CasterId, unit);
-        if (sourceId != PlayerCombatId && FindEnemy(start.CasterId) is null) return null;
-
-        var attributes = sourceId == PlayerCombatId
-            ? _panel.Attributes
-            : new PrimaryAttributes();
-        return DamageFormula.Prepare(unit, start.Skill.Level ?? 1, attributes);
+        var attributes = ActorAttributesOf(sourceId);
+        return attributes is { } source
+            ? DamageFormula.Prepare(unit, start.Skill.Level ?? 1, source.Primary)
+            : null;
     }
 
     private string ValueSourceIdOf(string casterId, ICombatUnit unit)
