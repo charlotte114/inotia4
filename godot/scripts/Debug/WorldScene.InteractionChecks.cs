@@ -420,6 +420,8 @@ public partial class WorldScene
             }
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             usable &= Press($"Recipe-{potions.First().Id}");
+            usable &= panel.FindChildren("*", "Label", true, false).OfType<Label>()
+                .Any(label => label.Text.Contains("还差 3 个"));
             usable &= Press("Material-leaf-of-life") && panel.ModalOpen && Press("InfoBack") && !panel.ModalOpen;
             if (!usable)
             {

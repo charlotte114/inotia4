@@ -846,9 +846,8 @@ public partial class CraftingPanel : Control
 
         PanelGfx.Fill(41f, 164f, 92f, 1f, Divider, _content);
         PanelGfx.Fill(349f, 164f, 92f, 1f, Divider, _content);
-        Shadowed(PanelGfx.CenteredAt("所需材料  ·  持有 / 需要", 241f, 164f, 216f, 18, Gold, _content));
-
-        // 材料格上的「已有／需要」按批量放大：做 3 次就要 9 片叶子，玩家看到的必须是 9。
+        var heading = materials.Length == 1 ? "所需材料" : "所需材料  ·  持有 / 需要";
+        Shadowed(PanelGfx.CenteredAt(heading, 241f, 164f, 216f, 18, Gold, _content));
         DrawMaterials(context, materials, _content, CraftingLayouts.Materials, times);
 
         var bag = context.Bag;
@@ -1105,12 +1104,15 @@ public partial class CraftingPanel : Control
         Control parent, CraftingMaterialRow layout, int times = 1)
     {
         var bag = context.Bag;
+        var single = materials.Length == 1;
+        var preview = parent is Button;
+        if (!single && !preview) layout = layout with { Y = 180f };
         var spacing = materials.Length switch { 2 => 176f, 3 => 134f, _ => layout.Stride };
 
         for (var index = 0; index < materials.Length; index += 1)
         {
             var (item, quantity) = materials[index];
-            var x = layout.X + 1.5f * layout.Stride + (index - (materials.Length - 1) / 2f) * spacing;
+            var x = single ? CraftingLayouts.Target.Slot.X : layout.X + 1.5f * layout.Stride + (index - (materials.Length - 1) / 2f) * spacing;
             var available = bag.Count(item);
             var required = quantity * Math.Max(1, times);
             var definition = context.Items.Items.GetValueOrDefault(item);
@@ -1120,21 +1122,41 @@ public partial class CraftingPanel : Control
             PanelGfx.Image(context.Texture, definition?.Icon, x + layout.Icon.X,
                 layout.Y + layout.Icon.Y, layout.Icon.Size, layout.Icon.Size, parent);
 
-            PanelGfx.Fill(x + 2f, layout.Y + layout.Count.Y, layout.SlotSize - 4f, 24f,
-                new Color(0f, 0f, 0f, .72f), parent);
-            Shadowed(PanelGfx.CenteredAt($"{available}/{required}", x + layout.Count.X, layout.Y + layout.Count.Y + 12f,
-                layout.SlotSize, layout.TextSize, available < required ? Short : ReadyColor, parent));
             var name = definition?.Name ?? item;
-            var width = spacing - 2f;
-            Shadowed(PanelGfx.CenteredAt(name, x + layout.Count.X, layout.Y + layout.SlotSize + 15f,
-                width, 17, Gold, parent));
+            var missing = required - available;
+            var color = missing > 0 ? Short : ReadyColor;
+            if (single)
+            {
+                // 单种材料与上方产物共用两列，整行都能查看来源。
+                var target = CraftingLayouts.Target;
+                Shadowed(PanelGfx.CenteredAt(name, target.Name.X, layout.Y + 19, target.TextWidth, 20, Gold, parent));
+                Shadowed(PanelGfx.CenteredAt(MaterialCount(available, required), target.Power.X,
+                    layout.Y + 54, target.TextWidth, 17, color, parent));
+            }
+            else
+            {
+                var count = preview && missing > 0 ? $"还差 {missing}" : $"{available}/{required}";
+                PanelGfx.Fill(x + 2f, layout.Y + layout.Count.Y, layout.SlotSize - 4f, 24f,
+                    new Color(0f, 0f, 0f, .72f), parent);
+                var center = x + layout.Count.X;
+                Shadowed(PanelGfx.CenteredAt(count, center, layout.Y + layout.Count.Y + 12f,
+                    layout.SlotSize, layout.TextSize, color, parent));
+                Shadowed(PanelGfx.CenteredAt(name, center, layout.Y + layout.SlotSize + 13f,
+                    spacing - 2f, 17, Gold, parent));
+                if (!preview && missing > 0)
+                    Shadowed(PanelGfx.CenteredAt($"还差 {missing} 个", center, layout.Y + layout.SlotSize + 34f,
+                        spacing - 2f, 15, Short, parent));
+            }
             if (definition is null) continue;
-            var hit = PanelGfx.Hit(x, layout.Y, layout.SlotSize, layout.SlotSize + 28f,
+            var hit = PanelGfx.Hit(x, layout.Y, single ? 364f : layout.SlotSize, layout.SlotSize + (single ? 0 : 26f),
                 () => ShowMaterial(context, item, required), parent);
             hit.Name = $"Material-{item}";
             hit.TooltipText = "查看材料与获取途径";
         }
     }
+
+    private static string MaterialCount(int held, int required) =>
+        $"持有 {held}   需要 {required}" + (held < required ? $"   还差 {required - held} 个" : "");
 
     private void CloseInfo()
     {
@@ -1181,7 +1203,7 @@ public partial class CraftingPanel : Control
         PanelGfx.ItemSlot(context.Texture, context.Asset("inventory-slot"), 30, 25, 74, 74, card);
         PanelGfx.Image(context.Texture, item.Icon, 35, 30, 64, 64, card);
         Shadowed(PanelGfx.Text(item.Name, 122, 25, 23, Gold, card));
-        Shadowed(PanelGfx.Text($"持有 {held}    需要 {required}", 122, 62, 18,
+        Shadowed(PanelGfx.Text(MaterialCount(held, required), 122, 62, 17,
             held >= required ? ReadyColor : Short, card));
         PanelGfx.Fill(32, 116, 460, 1, Divider, card);
 
