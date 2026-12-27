@@ -208,7 +208,8 @@ public partial class SkillPanel : Control
         DrawFrames(context);
         DrawPartyColumn(context);
         if (_section is "directory" or "ai") DrawSkills(context, _section == "ai");
-        else if (_section == "settings") DrawSettings(context);
+        if (_section == "ai") DrawCounterattack(context);
+        if (_section == "settings") DrawPresets(context);
         DrawTabs(context);
         DrawHeader(context);
         DrawAside(context);
@@ -272,6 +273,9 @@ public partial class SkillPanel : Control
 
     private void DrawFrames(SkillPanelContext context)
     {
+        PanelGfx.SolidBorder(context.Texture, context.Asset,
+            SkillLayouts.LeftTitle.X, SkillLayouts.LeftTitle.Y,
+            SkillLayouts.LeftTitle.Width, SkillLayouts.LeftTitle.Height, _content);
         PanelGfx.Border(context.Texture, context.Asset,
             SkillLayouts.LeftFrame.X, SkillLayouts.LeftFrame.Y,
             SkillLayouts.LeftFrame.Width, SkillLayouts.LeftFrame.Height, _content);
@@ -299,8 +303,8 @@ public partial class SkillPanel : Control
         {
             var cell = SkillLayouts.GridCell(index, 0, automatic);
             PanelGfx.CenteredAt(context.Panels.SkillColumns[index].Label,
-                cell.X + cell.Width / 2f, 27f, cell.Width, 18, Gold, _content);
-            PanelGfx.Fill(cell.X + 12f, 43f, cell.Width - 24f, 1f, Divider, _content);
+                cell.X + cell.Width / 2f, cell.Y - 20f, cell.Width, 18, Gold, _content);
+            PanelGfx.Fill(cell.X + 12f, cell.Y - 5f, cell.Width - 24f, 1f, Divider, _content);
         }
 
         var skillIds = context.Catalog.SkillsOf(context.Member.ClassId);
@@ -336,43 +340,41 @@ public partial class SkillPanel : Control
         }
     }
 
-    private void DrawSettings(SkillPanelContext context)
+    private void DrawCounterattack(SkillPanelContext context)
     {
-        var party = context.Party;
-        if (party is null) return;
-
-        DrawPresets(context);
-        var labels = context.Panels.SkillPanel.Labels;
-        PanelGfx.Centered(labels.CounterattackTitle, SkillLayouts.SettingsTitleX - 120f,
-            SkillLayouts.SettingsTitleY, 240f, SkillLayouts.SettingsTitleSize, Gold, _content);
-
+        if (context.Party is not { } party) return;
+        var center = SkillLayouts.RightFrame.X + SkillLayouts.RightFrame.Width / 2f;
+        PanelGfx.Fill(SkillLayouts.DescriptionX, 318f, SkillLayouts.DescriptionWidth, 1f, Divider, _content);
+        PanelGfx.CenteredAt(context.Panels.SkillPanel.Labels.CounterattackTitle, center, 340f, 240f, 19, Gold, _content);
         var mode = party.Counterattack(context.MemberId);
-        for (var level = 0; level < 3; level += 1)
+        for (var level = 0; level < SkillLevelAssets.Length; level++)
         {
             var target = level;
-            var button = PanelGfx.Hit(SkillLayouts.SettingsButtonX + level * SkillLayouts.SettingsButtonStride,
-                SkillLayouts.SettingsButtonTop, SkillLayouts.SettingsButtonWidth, SkillLayouts.SettingsButtonHeight,
-                () =>
-                {
-                    party.SetCounterattack(context.MemberId, target);
-                    context.Changed?.Invoke();
-                    Render();
-                }, _content);
-            PanelGfx.Image(context.Texture, context.Asset(SkillLevelAssets[level]),
-                0f, 0f, SkillLayouts.SettingsButtonWidth, SkillLayouts.SettingsButtonHeight, button);
-            button.Modulate = new Color(1f, 1f, 1f, mode == level ? 1f : .55f);
-        }
-
-        if (!context.IsPlayer) return;   // 不是主角就没有「技能点初始化」这一项
-        PanelGfx.Hit(SkillLayouts.ResetButtonX, SkillLayouts.ResetButtonY,
-            SkillLayouts.ResetButtonWidth, SkillLayouts.ResetButtonHeight,
-            () =>
+            var bounds = SkillLayouts.CounterattackButton(level);
+            var button = PanelGfx.Hit(bounds.X, bounds.Y, bounds.Width, bounds.Height, () =>
             {
-                _skillResetConfirm = true;
+                if (target == mode) return;
+                party.SetCounterattack(context.MemberId, target);
+                context.Changed?.Invoke();
                 Render();
-            }, _content).Name = "ResetSkills";
-        PanelGfx.Text(labels.ResetButton, SkillLayouts.ResetButtonX + 24f, SkillLayouts.ResetButtonY + 18f,
-            20, Gold, _content);
+            }, _content);
+            button.Name = $"Counterattack{level}";
+            PanelGfx.Image(context.Texture, context.Asset(SkillLevelAssets[level]),
+                0f, 0f, bounds.Width, bounds.Height, button);
+            if (mode != level) button.Modulate = new Color(1f, 1f, 1f, .55f);
+        }
+    }
+
+    private void DrawResetButton(SkillPanelContext context)
+    {
+        var bounds = SkillLayouts.ResetSkills;
+        var reset = PanelGfx.Hit(bounds.X, bounds.Y, bounds.Width, bounds.Height, () =>
+        {
+            _skillResetConfirm = true;
+            Render();
+        }, _content);
+        reset.Name = "ResetSkills";
+        PanelGfx.MenuAction(context.Texture, reset, context.Panels.SkillPanel.Labels.ResetButton, 17);
     }
 
     private static readonly string[] SkillLevelAssets = ["skill-level-none", "skill-level-normal", "skill-level-high"];
@@ -383,18 +385,26 @@ public partial class SkillPanel : Control
         {
             var section = Sections[index];
             var disabled = section != "directory" && !context.HasParty;
-            var button = PanelGfx.Hit(SkillLayouts.TabX, SkillLayouts.TabTop + index * SkillLayouts.TabStride,
-                SkillLayouts.TabWidth, SkillLayouts.TabHeight, () =>
-                {
-                    if (_section == section) return;
-                    ResetPresetView();
-                    _section = section;
-                    _descriptionScroll = 0;
-                    Render();
-                }, _content, disabled);
+            var bounds = SkillLayouts.Tab(index);
+            var button = PanelGfx.Hit(bounds.X, bounds.Y, bounds.Width, bounds.Height, () =>
+            {
+                if (_section == section) return;
+                ResetPresetView();
+                _section = section;
+                if (section == "ai" && _skill is { } id &&
+                    context.Catalog.Skills.TryGetValue(id, out var skill) && !skill.IsActive)
+                    _skill = null;
+                _descriptionScroll = 0;
+                Render();
+            }, _content, disabled);
             button.Name = $"Tab-{section}";
             var caption = section switch { "directory" => "技能", "ai" => "自动", _ => "方案" };
-            PanelGfx.SideTab(context.Texture, context.Asset, button, caption, _section == section);
+            var selected = _section == section;
+            var center = bounds.Width / 2f;
+            if (index > 0) PanelGfx.Fill(0f, 15f, 1f, 23f, Divider, button);
+            if (selected) PanelGfx.Fill(center - 32f, 42f, 64f, 3f, new Color("#ffda78"), button);
+            PanelGfx.MenuCaption(caption, center, 26f, bounds.Width, 21,
+                selected ? new Color("#ffe09a") : new Color("#c7bba5"), button);
             if (disabled) button.Modulate = new Color(1f, 1f, 1f, SkillLayouts.DisabledAlpha);
         }
     }
@@ -407,6 +417,12 @@ public partial class SkillPanel : Control
                 SkillLayouts.HeaderX, SkillLayouts.HeaderY, SkillLayouts.HeaderSize, Gold, _content);
             return;
         }
+        if (_section == "ai")
+        {
+            PanelGfx.Text("自动施放频率", SkillLayouts.HeaderX, SkillLayouts.HeaderY, SkillLayouts.HeaderSize, Gold, _content);
+            return;
+        }
+        if (context.IsPlayer) DrawResetButton(context);
         var label = context.IsPlayer
             ? $"{context.Panels.Character.Labels.SkillPoints} {context.HeroProgression?.Points ?? 0}"
             : context.Member.Source == "story" ? "伙伴技能" : "佣兵技能";
@@ -426,7 +442,11 @@ public partial class SkillPanel : Control
         var maximum = context.IsPlayer
             ? skill.NormalMaxLevel
             : context.Member.Companion?.Snapshot().SkillCaps.GetValueOrDefault(skill.Id) ?? 0;
-        if (_section == "ai" && level == 0) return;
+        if (_section == "ai" && level == 0)
+        {
+            PanelGfx.CenteredAt("学会主动技能后可设置施放频率", 741.5f, 189f, 355f, 19, Gold, _content);
+            return;
+        }
         var height = _section == "ai" ? SkillLayouts.DescriptionAiHeight : SkillLayouts.DescriptionHeight;
 
         var scroll = new ScrollContainer

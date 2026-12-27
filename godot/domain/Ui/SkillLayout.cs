@@ -2,15 +2,9 @@ namespace Inotia4.Domain.Ui;
 
 public static class SkillLayouts
 {
-    public const float LeftFrameX = 85f;
+    public static readonly UiRect LeftTitle = new(85f, 0f, 409f, 53f);
 
-    public const float FrameY = 0f;
-
-    public const float LeftFrameWidth = 409f;
-
-    public const float FrameHeight = 431f;
-
-    public static readonly UiRect LeftFrame = new(85f, 0f, 409f, 431f);
+    public static readonly UiRect LeftFrame = new(85f, 53f, 409f, 378f);
 
     public static readonly UiRect RightTitle = new(537f, 0f, 409f, 53f);
 
@@ -38,15 +32,12 @@ public static class SkillLayouts
 
     public const int PartySlots = PartyColumnLayout.Slots;
 
-    public const float TabX = 486f;
-
-    public const float TabTop = 38f;
-
-    public const float TabStride = 118f;
-
-    public const float TabWidth = 46f;
-
-    public const float TabHeight = 118f;
+    public static UiRect Tab(int index)
+    {
+        const float inset = 12f;
+        var width = (LeftTitle.Width - 2f * inset) / 3f;
+        return new UiRect(LeftTitle.X + inset + index * width, LeftTitle.Y, width, LeftTitle.Height);
+    }
 
     public const float DisabledAlpha = .4f;
 
@@ -54,12 +45,10 @@ public static class SkillLayouts
 
     public const float HeaderY = 14f;
 
-    public const float HeaderWidth = 350f;
-
     public const int HeaderSize = 19;
 
-    // 技能配置限定为三列六行。避开左边的队员头像与右边的页签，自动页只排两列主动技能。
-    public static readonly UiRect Grid = new(115f, 50f, 360f, 360f);
+    // 技能配置限定为三列六行。避开左侧的队员头像与顶部页签，自动页只排两列主动技能。
+    public static readonly UiRect Grid = new(109.5f, 96f, 360f, 318f);
     public const int GridRows = 6;
     public const int DirectoryColumns = 3;
     public const int ActiveColumns = 2;
@@ -119,7 +108,7 @@ public static class SkillLayouts
 
     public const float DescriptionHeight = 288f;
 
-    public const float DescriptionAiHeight = 342f;
+    public const float DescriptionAiHeight = 240f;
 
     public const int DescriptionSize = 19;
 
@@ -151,27 +140,8 @@ public static class SkillLayouts
 
     public const float AiFrequencyHeight = 42f;
 
-    public const float SettingsTitleX = 289f;
+    public static readonly UiRect ResetSkills = new(793f, 5f, 131f, 43f);
 
-    public const float SettingsTitleY = 40f;
-
-    public const int SettingsTitleSize = 24;
-
-    public const float SettingsButtonX = 147f;
-
-    public const float SettingsButtonTop = 110f;
-
-    public const float SettingsButtonStride = 102f;
-
-    public const float SettingsButtonWidth = 82f;
-
-    public const float SettingsButtonHeight = 42f;
-
-    public const float ResetButtonX = 161f;
-
-    public const float ResetButtonY = 290f;
-
-    public const float ResetButtonWidth = 257f;
-
-    public const float ResetButtonHeight = 63f;
+    public static UiRect CounterattackButton(int level) =>
+        new(599f + level * 102f, 363f, AiFrequencyWidth, AiFrequencyHeight);
 }

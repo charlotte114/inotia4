@@ -67,6 +67,9 @@ public partial class WorldScene
             _skills.Learn(_loader.Skills.SkillsOf(_hero.ClassId)[0]);
             ToggleSkills();
             Click(_skillPanel, "Tab-settings");
+            ok &= _skillPanel.FindChild("ResetSkills", true, false) is null &&
+                _skillPanel.FindChild("Counterattack0", true, false) is null;
+            Click(_skillPanel, "Tab-directory");
             Click(_skillPanel, "ResetSkills");
             Answer(_skillPanel, "Screen", 1);
             ok &= _session.Money == 20000 && _skills.HasLearnedSkills;

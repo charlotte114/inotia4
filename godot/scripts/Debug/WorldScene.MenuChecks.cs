@@ -289,7 +289,7 @@ public partial class WorldScene
 
     /// <summary>
     /// 无头自检：技能页左栏的队员头像要能点。加入一位剧情伙伴、打开技能页，
-    /// 切到「AI 设置」分类后点伙伴头像：面板要换成伙伴的职业技能、分类停在原处；
+    /// 切到「自动」分类后点伙伴头像：面板要换成伙伴的职业技能、分类停在原处；
     /// 再点回主角头像，面板重新显示主角技能。
     /// </summary>
     private async void BeginSkillMemberCheck()
@@ -340,9 +340,11 @@ public partial class WorldScene
             PartyColumnLayout.FrameTop + index * PartyColumnLayout.Stride +
             PartyColumnLayout.HitHeight / 2f));
 
-        Button? TabAt(int index) => ContentButtonAt(new Vector2(
-            SkillLayouts.TabX + SkillLayouts.TabWidth / 2f,
-            SkillLayouts.TabTop + index * SkillLayouts.TabStride + SkillLayouts.TabHeight / 2f));
+        Button? TabAt(int index)
+        {
+            var tab = SkillLayouts.Tab(index);
+            return ContentButtonAt(new Vector2(tab.X + tab.Width / 2f, tab.Y + tab.Height / 2f));
+        }
 
         void CheckSkillButtons(bool automatic)
         {
@@ -364,13 +366,20 @@ public partial class WorldScene
 
         CheckSkillButtons(false);
         var aiTab = TabAt(1);
-        if (aiTab is null) problems.Add("「AI 设置」页签点不到");
+        if (aiTab is null) problems.Add("「自动」页签点不到");
         else aiTab.EmitSignal(BaseButton.SignalName.Pressed);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         if (panel.DebugSection != "ai")
-            problems.Add($"切到 AI 设置后分类是 {panel.DebugSection}");
+            problems.Add($"切到自动页后分类是 {panel.DebugSection}");
 
         CheckSkillButtons(true);
+        for (var level = 0; level < 3; level++)
+        {
+            var bounds = SkillLayouts.CounterattackButton(level);
+            var center = new Vector2(bounds.X + bounds.Width / 2f, bounds.Y + bounds.Height / 2f);
+            if (ContentButtonAt(center)?.Name != $"Counterattack{level}")
+                problems.Add($"自动页反击档位 {level} 点不到");
+        }
         var companionAvatar = AvatarAt(1);
         if (companionAvatar is null) problems.Add("伙伴头像不是可点按钮");
         else companionAvatar.EmitSignal(BaseButton.SignalName.Pressed);
