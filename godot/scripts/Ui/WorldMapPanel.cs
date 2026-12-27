@@ -39,6 +39,7 @@ public partial class WorldMapPanel : Control
     private const float FrameY = 54f;
     private const float FrameWidth = 980f;
     private const float FrameHeight = 568f;
+    private const float FrameInset = 6f;
     private const float MapX = 74f;
     private const float MapY = 80f;
     private const float MapHeight = 516f;
@@ -116,6 +117,10 @@ public partial class WorldMapPanel : Control
 
     public bool IsOpen => Visible;
 
+    // 地图和菜单都居中。以金边交点为圆心，随地图缩放它到画布中心的距离。
+    internal Vector2 CloseButtonOffset =>
+        (new Vector2(FrameX + FrameWidth - FrameInset, FrameY + FrameInset) - _content.Size / 2) * _canvas.Scale;
+
     public void Open(WorldMapPanelContext context)
     {
         _context = context;
@@ -123,8 +128,8 @@ public partial class WorldMapPanel : Control
         _showMarkers = false;
         _filter = null;
         _objectiveIndex = Math.Max(0, context.Guide.Objectives.FindIndex(o => o.QuestId == _selectedQuest));
-        Visible = true;
         LayoutCanvas();
+        Visible = true;
         Render();
     }
 
@@ -156,7 +161,8 @@ public partial class WorldMapPanel : Control
         _rowOrder.Clear();
         _mapDrawn = false;
 
-        PanelGfx.Fill(FrameX + 6, FrameY + 6, FrameWidth - 12, FrameHeight - 12, new Color("#181611ee"), _content);
+        PanelGfx.Fill(FrameX + FrameInset, FrameY + FrameInset, FrameWidth - 2 * FrameInset,
+            FrameHeight - 2 * FrameInset, new Color("#181611ee"), _content);
         PanelGfx.Border(context.Texture, context.Asset, FrameX, FrameY, FrameWidth, FrameHeight, _content);
         PanelGfx.Fill(512, 84, 1, 508, new Color("#82705280"), _content);
         DrawHeading();

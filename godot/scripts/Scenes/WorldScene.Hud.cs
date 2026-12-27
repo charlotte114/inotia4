@@ -658,6 +658,16 @@ public partial class WorldScene
         var menuCloseHit = PanelGfx.Hit(MenuCloseX, MenuCloseY, 51f, 51f, CloseOpenMenuPage, _menuClose);
         PanelGfx.RoundIcon(path => _heroLease.Texture(path), CloseAsset, menuCloseHit);
 
+        // 地图比普通菜单宽，关闭钮跟着地图右上角走，保留原来的触摸大小。
+        void PositionMenuClose()
+        {
+            menuCloseHit.Position = _worldMapPanel.IsOpen
+                ? (_menuClose.Size - menuCloseHit.Size) / 2 + _worldMapPanel.CloseButtonOffset
+                : new Vector2(MenuCloseX, MenuCloseY);
+        }
+        _worldMapPanel.VisibilityChanged += PositionMenuClose;
+        _worldMapPanel.Resized += PositionMenuClose;
+
         _systemPanel = new SystemPanel { Name = "System", ValidateTransfer = ValidateTransfer };
         layer.AddChild(_systemPanel);
 

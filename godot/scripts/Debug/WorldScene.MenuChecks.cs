@@ -664,6 +664,23 @@ public partial class WorldScene
 
         Task Click(Button button) => ClickAt(button.GetGlobalRect().GetCenter());
 
+        // 用地图画布上的金边交点检查关闭钮，避免只点按钮自身的中心而漏掉布局偏移。
+        Vector2 MapCorner() => _worldMapPanel.GetNode<Control>("Canvas/Content")
+            .GetGlobalTransformWithCanvas() * new Vector2(996, 60);
+
+        void CheckMapClose()
+        {
+            if (_worldMapPanel.GetNodeOrNull<Button>("Canvas/Content/MapMode") is not { } toggle)
+            {
+                problems.Add("缺少地图切换按钮，无法核对右上角的关闭位置");
+                return;
+            }
+            var close = _menuClose.GetChild<Button>(0).GetGlobalRect();
+            if (close.GetCenter().DistanceTo(MapCorner()) > 1 || close.Intersects(toggle.GetGlobalRect()) ||
+                !GetViewportRect().Encloses(close))
+                problems.Add($"地图关闭钮应对准右上角且不遮挡切换按钮：{close}");
+        }
+
         async Task ClickAt(Vector2 point)
         {
             foreach (var pressed in new[] { true, false })
@@ -731,6 +748,7 @@ public partial class WorldScene
         if (!_mapButton.Visible) problems.Add("左侧地图钮开局不可见");
 
         await OpenLocal();
+        CheckMapClose();
         if (OS.GetCmdlineUserArgs().Contains("--localshot") && OS.GetCmdlineUserArgs().Contains("--shot"))
         {
             _shotCountdown = 4;
@@ -792,6 +810,7 @@ public partial class WorldScene
         if (!_worldMapPanel.IsOpen) problems.Add("世界地图没有打开");
         if (_menuBackdrop.Visible != true) problems.Add("世界地图打开后遮罩没出现");
         if (_menuClose.Visible != true) problems.Add("世界地图打开后关闭钮没出现");
+        CheckMapClose();
         if (_mapButton.Visible) problems.Add("世界地图打开后左侧按钮没收起来");
         if (!MenuOpen()) problems.Add("世界地图打开后菜单状态没识别");
         if (!IsAnyPanelOpen()) problems.Add("世界地图打开后操作没有锁住");
@@ -851,6 +870,8 @@ public partial class WorldScene
         if (_systemPanel is { IsOpen: true }) problems.Add("返回键越过世界地图开了系统页");
         if (_menuBackdrop.Visible) problems.Add("世界地图关掉后遮罩还在");
         if (_menuClose.Visible) problems.Add("世界地图关掉后关闭钮还在");
+        if (CloseButtonRect().Position != new Vector2(MenuCloseX, MenuCloseY))
+            problems.Add("关掉地图后共用关闭钮没有回到菜单原位");
 
         // 4. 在营地走一步（记录站定位置与朝向），再去第二个主要地点。
         _player.SetFacing("east");
@@ -950,7 +971,7 @@ public partial class WorldScene
         if (!_worldMapPanel.IsOpen) problems.Add("访问记录为空时世界地图打不开");
         if (_worldMapPanel.MapNodeIds.Count != 0 || _worldMapPanel.ListRowIds.Count != 0)
             problems.Add("访问记录为空时还建了地点控件");
-        CloseOpenMenuPage();
+        await ClickAt(MapCorner());
         _session.Travel.RestoreState(savedTravel);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         if (_worldMapPanel.IsOpen) problems.Add("关闭按钮没关掉世界地图");
@@ -1031,7 +1052,9 @@ public partial class WorldScene
             _shotCountdown = 4;
             return;
         }
-        _worldMapPanel.CloseDetails();
+        await ClickAt(MapCorner());
+        if (!_worldMapPanel.IsOpen || _worldMapPanel.HasNode("Canvas/Content/PlaceDetails"))
+            problems.Add("点地图右上角应先关掉地点详情");
         foreach (var category in Enum.GetValues<LandmarkKind>())
         {
             if (_worldMapPanel.GetNodeOrNull<Button>($"Canvas/Content/Filter_{category}") is not { } filter)
