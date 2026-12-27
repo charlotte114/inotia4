@@ -74,19 +74,36 @@ public partial class TitleScene : Control
         backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(backdrop);
 
-        var viewport = GetViewportRect().Size;
-        var factor = Math.Min((viewport.X - SurfacePadding * 2f) / DesignWidth,
-            (viewport.Y - SurfacePadding * 2f) / DesignHeight);
+        // 压低底部白雾的亮度，让标题和开始按钮在烟雾最亮时也能看清。
+        var shade = new TextureRect
+        {
+            Texture = new GradientTexture2D
+            {
+                Width = 2,
+                Height = 512,
+                FillTo = Vector2.Down,
+                Gradient = new Gradient
+                {
+                    Offsets = [0f, .32f, .56f, .78f, .93f, 1f],
+                    Colors = [new("#0c09144d"), new("#100c161c"), new("#110e173d"),
+                        new("#0b0914a3"), new("#090811e6"), new("#08070bfc")],
+                },
+            },
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            TextureFilter = TextureFilterEnum.Linear,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        shade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        AddChild(shade);
+
         _canvas = new Control
         {
-            Position = new Vector2(
-                SurfacePadding + (viewport.X - SurfacePadding * 2f - DesignWidth * factor) / 2f,
-                SurfacePadding + (viewport.Y - SurfacePadding * 2f - DesignHeight * factor) / 2f),
-            Scale = new Vector2(factor, factor),
             Size = new Vector2(DesignWidth, DesignHeight),
             MouseFilter = MouseFilterEnum.Ignore,
         };
         AddChild(_canvas);
+        Resized += LayoutCanvas;
+        LayoutCanvas();
         _pageContent = new Control
         {
             Size = new Vector2(DesignWidth, DesignHeight),
@@ -107,6 +124,15 @@ public partial class TitleScene : Control
         if (AutoPlay is not { Length: > 0 } play) return;
         if (play == "new") StartRequested?.Invoke(null, 0);
         else if (SaveSlotRef.TryParse(play, out var slot)) StartRequested?.Invoke(slot, null);
+    }
+
+    private void LayoutCanvas()
+    {
+        var available = Size - Vector2.One * (2f * SurfacePadding);
+        var scale = Math.Min(available.X / DesignWidth, available.Y / DesignHeight);
+        if (scale <= 0f) return;
+        _canvas.Scale = Vector2.One * scale;
+        _canvas.Position = (Size - _canvas.Size * scale) / 2f;
     }
 
     internal void StopAudio(List<AudioStream>? pendingStreams = null)
@@ -155,11 +181,31 @@ public partial class TitleScene : Control
 
     private void RenderHome()
     {
-        Image(Art("logo"), 291f, 52f, 617f, 353f);
-        Image(Art("subtitle-left"), 305f, 385f, null, 122f);
-        Image(Art("subtitle-right"), 601f, 385f, null, 122f);
+        Image(Art("logo"), 291f, 18f, 617f, 353f);
+        Image(Art("subtitle-left"), 305f, 351f, null, 122f);
+        Image(Art("subtitle-right"), 601f, 351f, null, 122f);
 
-        Button("开始游戏", 416f, 457f, 369f, 124f, 36, () => CallDeferred(nameof(OpenSlots)));
+        const float width = 420f, height = 112f;
+        var start = PanelGfx.Hit((DesignWidth - width) / 2f, 458f, width, height,
+            () => CallDeferred(nameof(OpenSlots)), _pageContent);
+        start.Name = "TitleStart";
+        start.PivotOffset = start.Size / 2f;
+        if (PanelGfx.Image(Tex, Art("start"), 0f, 11f, width, 90f, start) is { } frame)
+            frame.TextureFilter = TextureFilterEnum.Linear;
+        PanelGfx.MenuCaption("开始游戏", width / 2f, height / 2f, width - 120f, 36, new("#fff0c2"), start);
+
+        void Release()
+        {
+            start.Scale = Vector2.One;
+            start.Modulate = Colors.White;
+        }
+        start.ButtonDown += () =>
+        {
+            start.Scale = Vector2.One * .96f;
+            start.Modulate = new Color(1.3f, 1.18f, 1.05f);
+        };
+        start.ButtonUp += Release;
+        start.MouseExited += Release;
     }
 
     private void RenderSlots()
@@ -356,6 +402,7 @@ public partial class TitleScene : Control
         var rect = new TextureRect
         {
             Texture = source,
+            TextureFilter = TextureFilterEnum.Linear,
             Position = new Vector2(x, y),
             Size = size,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
