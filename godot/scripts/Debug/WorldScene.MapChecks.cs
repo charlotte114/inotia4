@@ -159,13 +159,13 @@ public partial class WorldScene
     }
 
     /// <summary>
-    /// 无头自检换图转场：从当前地图最近的出口出发，核对
-    /// 「地图合拢后换图 → 罗盘显示目的地 → 收尾撤幕 → 顶部名条不重复报」。
+    /// 从当前地图最近的出口往返，检查罗盘、银翼、罗盘三次换图的遮盖、报地名和收尾。
     /// 跑法：<c>--transitioncheck</c>（默认在开局的黑暗骑士团营地）。
     /// </summary>
     private async void BeginTransitionCheck()
     {
         _hold = true;
+        _autoSaver.Suspend();
         var problems = new List<string>();
         for (var frame = 0; frame < 120 && _loading is { Visible: true }; frame += 1)
             await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
@@ -181,14 +181,28 @@ public partial class WorldScene
             return;
         }
 
-        var destination = _loader.LoadMap(exit.Destination);
+        var start = _map.Id;
+        var position = _position;
+        var facing = _session.Facing;
+        var spawn = new Vec2(exit.Spawn.X, exit.Spawn.Y);
+        await CheckTransition(exit.Destination, spawn, exit.Facing, false, problems);
+        if (problems.Count == 0) await CheckTransition(start, position, facing, true, problems);
+        if (problems.Count == 0) await CheckTransition(exit.Destination, spawn, exit.Facing, false, problems);
+        foreach (var problem in problems) GD.Print($"[transitioncheck] 问题：{problem}");
+        GD.Print(problems.Count == 0 ? "[transitioncheck] 通过" : "[transitioncheck] 失败");
+        QuitGame(problems.Count == 0 ? 0 : 1);
+    }
+
+    private async Task CheckTransition(string mapId, Vec2 spawn, string facing, bool silverWings, List<string> problems)
+    {
+        var destination = _loader.LoadMap(mapId);
         var origin = _map.Id;
         var transition = _transition;
-        var spawn = new Vec2(exit.Spawn.X, exit.Spawn.Y);
-        LoadMapWithTransition(exit.Destination, spawn, exit.Facing);
+        LoadMapWithTransition(mapId, spawn, facing);
 
         if (!_loadingWorld) problems.Add("转场开始后没有冻住操作");
         if (transition is not { Active: true }) problems.Add("转场画面没显示");
+        else if (transition.SilverWings != silverWings) problems.Add("罗盘和银翼没有按顺序轮换");
         else if (transition.Title != destination.Name)
             problems.Add($"地名卡写的是「{transition.Title}」，应是「{destination.Name}」");
         if (_loading is { Visible: true }) problems.Add("换图还在显示旧的进度条加载页");
@@ -213,18 +227,15 @@ public partial class WorldScene
             await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
         if (_loadingWorld) problems.Add("转场没有收尾");
         if (transition is { Active: true } or { Covered: true }) problems.Add("转场收尾后遮罩还留着");
-        if (_map.Id != exit.Destination) problems.Add($"落地地图是 {_map.Id}，应为 {exit.Destination}");
+        if (_map.Id != mapId) problems.Add($"落地地图是 {_map.Id}，应为 {mapId}");
 
-        for (var frame = 0; frame < 8; frame += 1)
+        for (var frame = 0; frame < 24; frame += 1)
             await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
         if (_nameBanner is { Showing: true }) problems.Add("地名卡之后顶部名条又重复报了一遍");
 
-        GD.Print($"[transitioncheck] {origin} → {_map.Id}（{destination.Name}），" +
+        GD.Print($"[transitioncheck] {(silverWings ? "银翼" : "罗盘")} {origin} → {_map.Id}（{destination.Name}），" +
                  $"换图={swapped}，转场中冻结={frozenAtSwap}，旧加载页可见={_loading is { Visible: true }}，" +
                  $"名条重复={_nameBanner is { Showing: true }}");
-        foreach (var problem in problems) GD.Print($"[transitioncheck] 问题：{problem}");
-        GD.Print(problems.Count == 0 ? "[transitioncheck] 通过" : "[transitioncheck] 失败");
-        QuitGame(problems.Count == 0 ? 0 : 1);
     }
 
     private async void BeginExitDiagnose()

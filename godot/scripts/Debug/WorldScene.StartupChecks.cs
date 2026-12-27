@@ -102,7 +102,7 @@ public partial class WorldScene
             var shotTitle = transitionShot + 1 < arguments.Length && !arguments[transitionShot + 1].StartsWith("--")
                 ? arguments[transitionShot + 1]
                 : _map?.Name ?? string.Empty;
-            _transition?.Preview(shotTitle);
+            _transition?.Preview(shotTitle, arguments.Contains("--wings"));
         }
         if (Array.IndexOf(arguments, "--transitioncheck") >= 0) BeginTransitionCheck();
         if (Array.IndexOf(arguments, "--craftcheck") >= 0) BeginCraftCheck();

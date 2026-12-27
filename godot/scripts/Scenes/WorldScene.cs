@@ -545,7 +545,7 @@ public partial class WorldScene : Node2D
         _questEnemyWatch = new QuestEnemyWatch(_journal, _loader.Campaign.Quests, _loader.Drops.QuestItems);
         _textures ??= new TextureCache();
         _heroLease = _textures.Lease();
-        _transition?.SetChart(_heroLease.Texture(WorldMapPanel.MapAsset));
+        _transition?.SetArt(_heroLease);
 
         _saveSlots ??= UserStorage.OpenSaves();
         _classId = incoming?.Game.Summary.ClassId ?? ResolveClassId();
