@@ -53,6 +53,59 @@ internal static class PanelGfx
         return rect;
     }
 
+    private static StyleBoxFlat MenuStyle(string fill, string edge, int radius)
+    {
+        var style = new StyleBoxFlat
+        {
+            BgColor = new Color(fill),
+            BorderColor = new Color(edge),
+            ContentMarginLeft = 0, ContentMarginRight = 0,
+            ContentMarginTop = 0, ContentMarginBottom = 0,
+        };
+        style.SetBorderWidthAll(1);
+        style.SetCornerRadiusAll(radius);
+        return style;
+    }
+
+    /// <summary>面板内的操作键。边框在点击范围内缩一点，相邻按钮仍各有完整的热区。</summary>
+    public static void MenuButton(Button button, bool selected = false)
+    {
+        button.Flat = false;
+        Skin("normal", selected ? "#184553" : "#253447", selected ? "#f3cf88" : "#a28a61");
+        Skin("disabled", "#1a202b", "#665f53");
+        Skin("hover", "#2a505d", "#ffe2a2");
+        Skin("pressed", "#13606a", "#ffe9a1");
+
+        void Skin(string state, string fill, string edge)
+        {
+            using var style = MenuStyle(fill, edge, 8);
+            style.ExpandMarginLeft = style.ExpandMarginRight = -3;
+            style.ExpandMarginTop = style.ExpandMarginBottom = -4;
+            button.AddThemeStyleboxOverride(state, style);
+        }
+    }
+
+    public static void MenuAction(Button button, string text)
+    {
+        MenuButton(button);
+        var size = button.Size;
+        var width = size.X - 14f;
+        var fontSize = (int)Math.Min(width / Math.Max(1, text.Length), Math.Min(21f, size.Y * .42f));
+        CenteredAt(text, size.X / 2f, size.Y / 2f, width, fontSize, new Color("#f3deb0"), button);
+    }
+
+    public static void MenuInset(float x, float y, float width, float height, Control parent, bool filled = false)
+    {
+        using var style = MenuStyle(filled ? "#304559" : "#202d3d", filled ? "#bc9765" : "#415467", 7);
+        var panel = new Panel
+        {
+            Position = new Vector2(x, y), Size = new Vector2(width, height),
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        panel.AddThemeStyleboxOverride("panel", style);
+        parent.AddChild(panel);
+    }
+
     public static void Fill(float x, float y, float width, float height, Color color, Control parent,
         bool beforeContent = false)
     {

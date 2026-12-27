@@ -328,9 +328,8 @@ public partial class SkillPanel : Control
         for (var index = 0; index < context.Panels.SkillColumns.Length; index += 1)
         {
             var column = context.Panels.SkillColumns[index];
-            PanelGfx.Image(context.Texture, column.Image,
-                bleed + 1f + index * SkillLayouts.CellColumnStride, bleed,
-                SkillLayouts.ColumnImageWidth, SkillLayouts.ColumnImageHeight, content);
+            PanelGfx.CenteredAt(column.Label, bleed + SkillLayouts.CellSize / 2f + index * SkillLayouts.CellColumnStride,
+                bleed + 6f, 84f, 15, Gold, content);
         }
 
         for (var index = 0; index < skillIds.Count && index < positions.Length; index += 1)
@@ -415,9 +414,8 @@ public partial class SkillPanel : Control
         for (var index = 0; index < Math.Min(2, context.Panels.SkillColumns.Length); index += 1)
         {
             var column = context.Panels.SkillColumns[index];
-            PanelGfx.Image(context.Texture, column.Image,
-                bleed + 1f + index * SkillLayouts.AiCellColumnStride, bleed,
-                SkillLayouts.ColumnImageWidth, SkillLayouts.ColumnImageHeight, content);
+            PanelGfx.CenteredAt(column.Label, bleed + SkillLayouts.CellSize / 2f + index * SkillLayouts.AiCellColumnStride,
+                bleed + 6f, 84f, 15, Gold, content);
         }
 
         PanelGfx.Fill(SkillLayouts.AiBandLeft.X + bleed, SkillLayouts.AiBandLeft.Y + bleed,
@@ -663,18 +661,15 @@ public partial class SkillPanel : Control
         }
     }
 
-    /// <summary>
-    /// 说明区底部的菜单行：学习（立即扣点）、快捷键／取消快捷键。三张图里的字是印在图上的，
-    /// 所以按钮不叠文字，标签只留给无障碍与调试。命中区 125×55，原图 149×75 落在 (−12,−9)。
-    /// </summary>
+    /// <summary>技能说明下方的学习、绑定和取消快捷键操作。</summary>
     private void DrawMenu(SkillPanelContext context, SkillDefinition skill, int level)
     {
-        var actions = new List<(string Image, bool Disabled, Action Run)>();
+        var actions = new List<(string Label, bool Disabled, Action Run)>();
 
         if (context.IsPlayer && context.HeroProgression is { } progression)
         {
             var problem = progression.LearningProblem(skill.Id);
-            actions.Add(("skill-learn", problem is not null, () =>
+            actions.Add(("学习", problem is not null, () =>
             {
                 try
                 {
@@ -695,7 +690,7 @@ public partial class SkillPanel : Control
         {
             var bar = context.Bar();
             var assigned = level > 0 && bar.Assigned(ShortcutEntry.SkillKind, skill.Id);
-            actions.Add((assigned ? "skill-shortcut-cancel" : "skill-shortcut", level == 0, () =>
+            actions.Add((assigned ? "取消快捷键" : "设为快捷键", level == 0, () =>
             {
                 if (assigned)
                 {
@@ -717,23 +712,11 @@ public partial class SkillPanel : Control
 
         for (var index = 0; index < actions.Count; index += 1)
         {
-            var (image, disabled, run) = actions[index];
+            var (label, disabled, run) = actions[index];
             var x = rowX + index * menu.ButtonStride;
             var button = PanelGfx.Hit(x, rowY, menu.ButtonWidth, menu.ButtonHeight, run, _overlay, disabled);
 
-            PanelGfx.Image(context.Texture, context.Asset(image),
-                SkillLayouts.MenuImageOffsetX, SkillLayouts.MenuImageOffsetY,
-                SkillLayouts.MenuImageWidth, SkillLayouts.MenuImageHeight, button);
-
-            var pressed = new Control { MouseFilter = MouseFilterEnum.Ignore, Visible = false };
-            button.AddChild(pressed);
-            PanelGfx.Image(context.Texture, context.Asset("skill-button-pressed"),
-                SkillLayouts.MenuImageOffsetX, SkillLayouts.MenuImageOffsetY,
-                SkillLayouts.MenuImageWidth, SkillLayouts.MenuImageHeight, pressed);
-            button.ButtonDown += () => pressed.Visible = true;
-            button.ButtonUp += () => pressed.Visible = false;
-            button.MouseExited += () => pressed.Visible = false;
-
+            PanelGfx.MenuAction(button, label);
             if (disabled) button.Modulate = new Color(1f, 1f, 1f, SkillLayouts.DisabledAlpha);
         }
     }

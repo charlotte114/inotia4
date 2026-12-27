@@ -262,9 +262,9 @@ public partial class SystemPanel : Control
         for (var index = 0; index < actions.Count; index += 1)
         {
             var (label, action) = actions[index];
-            var button = PanelGfx.Hit(320f, 70f + index * gap, 300f, 66f, action, _content);
+            var button = PanelGfx.Hit(330f, 16f + index * gap, 300f, 66f, action, _content);
             if (label == "操作帮助  F1") button.Name = "OpenHelp";
-            PanelGfx.ButtonSkin(context.Texture, 300f, 66f, button);
+            PanelGfx.MenuButton(button);
             PanelGfx.CenteredAt(label, 150f, 33f, 288f, 22, Gold, button);
         }
     }
@@ -290,10 +290,16 @@ public partial class SystemPanel : Control
 
             var button = PanelGfx.Hit(x + 232, top, 216, 54, change, rows);
             button.Name = name;
-            PanelGfx.ButtonSkin(context.Texture, 216, 54, button);
-            var label = PanelGfx.CenteredAt(read(), 108, 27, 188, 19, Gold, button);
-            // 只刷新刚操作的选项，保留其余控件和按下反馈。
-            button.Pressed += () => label.Text = read();
+            PanelGfx.MenuButton(button);
+            var label = PanelGfx.CenteredAt("", 108, 27, 188, 19, Gold, button);
+            void RefreshValue()
+            {
+                var value = read();
+                label.Text = value;
+                label.AddThemeColorOverride("font_color", value == "关闭" ? new Color("#b8c7d4") : new Color("#91ead9"));
+            }
+            RefreshValue();
+            button.Pressed += RefreshValue;
         }
 
         void Toggle(float x, int index, string name, string title, Func<bool> read, Action<bool> change) =>

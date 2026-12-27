@@ -384,7 +384,7 @@ public partial class BagPanel : Control
             var x = frame.X + slot.X;
             var y = slot.Y;
 
-            Image(context.Asset("inventory-slot"), x, y, ItemLayout.SlotSize, ItemLayout.SlotSize, _content, context);
+            PanelGfx.MenuInset(x, y, ItemLayout.SlotSize, ItemLayout.SlotSize, _content, item is not null);
             Image(item?.Icon ?? slot.EmptyIcon, x + (item is null ? 13f : 5f), y + (item is null ? 13f : 5f),
                 item is null ? 48f : 64f, item is null ? 48f : 64f, _content, context);
 
@@ -489,7 +489,7 @@ public partial class BagPanel : Control
 
             if (slot is null || slot.Entry is null)
             {
-                Image(context.Asset("inventory-slot"), x, y, ItemLayout.SlotSize, ItemLayout.SlotSize, content, context);
+                PanelGfx.MenuInset(x, y, ItemLayout.SlotSize, ItemLayout.SlotSize, content);
                 var blank = Hit(x, y, ItemLayout.SlotSize, ItemLayout.SlotSize, () => { }, content);
                 if (slot is not null)
                     _drops.Add(new DropTarget { Node = blank, View = slot.View, Cell = slot.Cell });
@@ -498,7 +498,7 @@ public partial class BagPanel : Control
 
             var entry = slot.Entry;
             var item = context.Items.Items.GetValueOrDefault(entry.ItemId);
-            Image(context.Asset("inventory-slot"), x, y, ItemLayout.SlotSize, ItemLayout.SlotSize, content, context);
+            PanelGfx.MenuInset(x, y, ItemLayout.SlotSize, ItemLayout.SlotSize, content, filled: true);
             Image(item?.Icon, x + 5f, y + 5f, 64f, 64f, content, context);
             if (entry.Id == _selectedItem)
                 Image(context.Asset("inventory-selected"), x - 5f, y - 5f, 84f, 84f, content, context);
@@ -807,7 +807,7 @@ public partial class BagPanel : Control
             }, _overlay);
             tab.Name = slot is null ? "GearDetails" : $"Compare-{slot}";
             var selected = _compareSlot == slot;
-            PanelGfx.ButtonSkin(context.Texture, width - 4f, 46f, tab, selected);
+            PanelGfx.MenuButton(tab, selected);
             PanelGfx.CenteredAt(caption, (width - 4f) / 2f, 23f, width - 10f, 20, selected ? White : Gold, tab);
         }
 
@@ -853,7 +853,7 @@ public partial class BagPanel : Control
                 var button = Hit(left + 15f + index * stride, top + panel.Menu.Y, stride - 2f,
                     panel.Menu.ButtonHeight, () => Run(context, action, entry), _overlay, action.Disabled);
                 button.Name = $"Bag{action.Kind}{action.Slot}";
-                TextButton(context, button, action.Label, stride - 2f, panel.Menu.ButtonHeight);
+                PanelGfx.MenuAction(button, action.Label);
                 if (action.Disabled) button.Modulate = new Color(1, 1, 1, .55f);
             }
             return;
@@ -870,32 +870,10 @@ public partial class BagPanel : Control
             var button = Hit(x, rowY, panel.Menu.ButtonWidth, panel.Menu.ButtonHeight,
                 () => Run(context, action, entry), _overlay, action.Disabled);
             button.Name = $"Bag{action.Kind}{action.Slot}";
-            if (UseTextButton(action))
-            {
-                TextButton(context, button, action.Label, panel.Menu.ButtonWidth, panel.Menu.ButtonHeight);
-                continue;
-            }
-
-            // 按钮图本身就把「使用／快捷键／粉碎」印在图里（所以只贴图，label 只当无障碍标签）。
-            Image(context.Asset(ActionImage(action.Kind)), -12f, -9f, 149f, 75f, button, context);
+            PanelGfx.MenuAction(button, action.Label);
+            if (action.Disabled) button.Modulate = new Color(1, 1, 1, .55f);
         }
     }
-
-    private static string ActionImage(BagActionKind kind) => kind switch
-    {
-        BagActionKind.Unequip => "item-unequip",
-        BagActionKind.Equip => "item-equip",
-        BagActionKind.Use => "item-use",
-        BagActionKind.Discard => "item-discard",
-        BagActionKind.Shortcut => "skill-shortcut",
-        BagActionKind.ClearShortcut => "skill-shortcut-cancel",
-        _ => "item-use",
-    };
-
-    /// <summary>锁定／解锁没有专属按钮图，用文字按钮排在丢弃后面。</summary>
-    private static bool UseTextButton(BagMenuAction action) =>
-        action.Kind is BagActionKind.Lock or BagActionKind.Unlock ||
-        action.Kind == BagActionKind.Equip && action.Label != "装备";
 
     private ItemResult UseItem(BagPanelContext context, ItemInstance entry)
     {
@@ -1050,7 +1028,7 @@ public partial class BagPanel : Control
                 _discard = (pending.Id, Math.Max(1, pending.Quantity - 1));
                 Render();
             }, modal, quantity <= 1);
-            TextButton(context, minus, "−", 80f, 48f);
+            PanelGfx.MenuAction(minus, "−");
 
             PanelGfx.Text(quantity.ToString(), inner.X + 108f, row + 8f, 24, White, modal);
 
@@ -1059,14 +1037,14 @@ public partial class BagPanel : Control
                 _discard = (pending.Id, Math.Min(entry.Quantity, pending.Quantity + 1));
                 Render();
             }, modal, quantity >= entry.Quantity);
-            TextButton(context, plus, "＋", 80f, 48f);
+            PanelGfx.MenuAction(plus, "＋");
 
             var all = Hit(inner.X + 260f, row, inner.Width - 260f, 48f, () =>
             {
                 _discard = (pending.Id, entry.Quantity);
                 Render();
             }, modal);
-            TextButton(context, all, "全部", inner.Width - 260f, 48f);
+            PanelGfx.MenuAction(all, "全部");
         }
 
         var confirm = Hit(box.Button.Left, box.Button.Y, box.Button.Width, box.Button.Height, () =>
@@ -1086,14 +1064,14 @@ public partial class BagPanel : Control
             context.Changed?.Invoke();
             Render();
         }, modal);
-        TextButton(context, confirm, "确定", box.Button.Width, box.Button.Height);
+        PanelGfx.MenuAction(confirm, "确定");
 
         var cancel = Hit(box.Button.Right, box.Button.Y, box.Button.Width, box.Button.Height, () =>
         {
             _discard = null;
             Render();
         }, modal);
-        TextButton(context, cancel, "取消", box.Button.Width, box.Button.Height);
+        PanelGfx.MenuAction(cancel, "取消");
     }
 
     private void DrawLearnConfirm(BagPanelContext context)
@@ -1158,14 +1136,14 @@ public partial class BagPanel : Control
             context.Changed?.Invoke();
             Render();
         }, modal);
-        TextButton(context, confirm, "确定", box.Button.Width, box.Button.Height);
+        PanelGfx.MenuAction(confirm, "确定");
 
         var cancel = Hit(box.Button.Right, box.Button.Y, box.Button.Width, box.Button.Height, () =>
         {
             _learnConfirm = null;
             Render();
         }, modal);
-        TextButton(context, cancel, "取消", box.Button.Width, box.Button.Height);
+        PanelGfx.MenuAction(cancel, "取消");
     }
 
     private Control NewModal(float width, float height)
@@ -1191,13 +1169,6 @@ public partial class BagPanel : Control
         }
 
         _modal = null;
-    }
-
-    private static void TextButton(BagPanelContext context, Button button, string label, float width, float height)
-    {
-        PanelGfx.ButtonSkin(context.Texture, width, height, button);
-        PanelGfx.CenteredAt(label, width / 2f, height / 2f, width - 12f,
-            (int)Math.Min((width - 12f) / Math.Max(1, label.Length), Math.Min(22f, height * .42f)), Gold, button);
     }
 
     private void BeginDrag(string entryId)

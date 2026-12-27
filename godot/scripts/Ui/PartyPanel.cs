@@ -467,8 +467,8 @@ public partial class PartyPanel : Control
                 item is null ? 48f : 64f, item is null ? 48f : 64f, button);
         }
 
-        TextButton(context, PanelGfx.Hit(568f, 374f, 230f, 44f,
-            () => context.Inspect?.Invoke(id, "bag"), _content), "更换装备", 230f, 44f);
+        PanelGfx.MenuAction(PanelGfx.Hit(568f, 374f, 230f, 44f,
+            () => context.Inspect?.Invoke(id, "bag"), _content), "更换装备");
 
         PanelGfx.Centered($"Lv. {member.Level}", 686f - 175f, 331f, 350f, 20, Gold, _content);
     }
@@ -563,8 +563,8 @@ public partial class PartyPanel : Control
         scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, _gridScroll);
         scroll.GetVScrollBar().ValueChanged += value => _gridScroll = (int)value;
 
-        TextButton(context, PanelGfx.Hit(537f, 374f, 305f, 44f,
-            () => context.Inspect?.Invoke(id, "skills"), _content), "技能与自动战斗设置", 305f, 44f);
+        PanelGfx.MenuAction(PanelGfx.Hit(537f, 374f, 305f, 44f,
+            () => context.Inspect?.Invoke(id, "skills"), _content), "技能与自动战斗设置");
     }
 
     private void DrawModal(PartyPanelContext context)
@@ -597,8 +597,8 @@ public partial class PartyPanel : Control
                 PanelGfx.Centered($"花 {PartyRoster.UnlockCost} 铜开放第 {modal.Slot + 1} 格？", 0, 104, 718, 26, Gold, host);
                 PanelGfx.Centered($"现有 {context.Balance()} 铜", 0, 168, 718, 22, Gold, host);
                 PanelGfx.Centered(modal.Error, 0, 240, 718, 21, ErrorText, host);
-                TextButton(context, PanelGfx.Hit(270, 350, 170, 48, CancelModal, host), "取消", 170, 48);
-                TextButton(context, PanelGfx.Hit(480, 350, 190, 48, () =>
+                PanelGfx.MenuAction(PanelGfx.Hit(270, 350, 170, 48, CancelModal, host), "取消");
+                PanelGfx.MenuAction(PanelGfx.Hit(480, 350, 190, 48, () =>
                 {
                     if (_modalState != modal) return;
                     try
@@ -608,7 +608,7 @@ public partial class PartyPanel : Control
                     }
                     catch (InvalidOperationException error) { modal.Error = error.Message; }
                     Render();
-                }, host), "确定", 190, 48);
+                }, host), "确定");
                 break;
             case "dismiss":
                 DrawDismissModal(context, modal, host);
@@ -630,8 +630,8 @@ public partial class PartyPanel : Control
         if (modal.Error.Length > 0)
             PanelGfx.Text(modal.Error, 35f, 279f, 22, ErrorText, host);
 
-        TextButton(context, PanelGfx.Hit(270f, 350f, 170f, 48f, CancelModal, host), "取消", 170f, 48f);
-        TextButton(context, PanelGfx.Hit(480f, 350f, 190f, 48f, () =>
+        PanelGfx.MenuAction(PanelGfx.Hit(270f, 350f, 170f, 48f, CancelModal, host), "取消");
+        PanelGfx.MenuAction(PanelGfx.Hit(480f, 350f, 190f, 48f, () =>
         {
             _modalState = null;
             try
@@ -645,7 +645,7 @@ public partial class PartyPanel : Control
                 _modalState = modal;
             }
             Render();
-        }, host), "确定", 190f, 48f);
+        }, host), "确定");
     }
 
     private void DrawGroupModal(PartyPanelContext context, PartyModal modal, Control host)
@@ -671,7 +671,7 @@ public partial class PartyPanel : Control
         effect.Position = new Vector2(0f, description.GetMinimumSize().Y + 18f);
         content.CustomMinimumSize = new Vector2(648f, effect.Position.Y + effect.GetMinimumSize().Y);
 
-        TextButton(context, PanelGfx.Hit(480f, 350f, 190f, 48f, CancelModal, host), "关闭", 190f, 48f);
+        PanelGfx.MenuAction(PanelGfx.Hit(480f, 350f, 190f, 48f, CancelModal, host), "关闭");
     }
 
     private void DrawSkillModal(PartyPanelContext context, PartyModal modal, Control host)
@@ -713,7 +713,7 @@ public partial class PartyPanel : Control
         }
         content.CustomMinimumSize = new Vector2(648f, y);
 
-        TextButton(context, PanelGfx.Hit(480f, 350f, 190f, 48f, CancelModal, host), "关闭", 190f, 48f);
+        PanelGfx.MenuAction(PanelGfx.Hit(480f, 350f, 190f, 48f, CancelModal, host), "关闭");
     }
 
     private void CancelModal()
@@ -826,14 +826,6 @@ public partial class PartyPanel : Control
         }
 
         _modal = null;
-    }
-
-    private static void TextButton(PartyPanelContext context, Button button, string label,
-        float width, float height)
-    {
-        PanelGfx.ButtonSkin(context.Texture, width, height, button);
-        PanelGfx.CenteredAt(label, width / 2f, height / 2f, width - 12f,
-            (int)Math.Min(22f, height * .42f), Gold, button);
     }
 
     public bool DebugTab(string tab)

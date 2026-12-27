@@ -162,6 +162,18 @@ public partial class QuestPanel : Control
             _detailScroll = 0;
         }
 
+        if (groups.Count == 0)
+        {
+            const float center = 480f;
+            var icon = PanelGfx.Image(context.Texture, context.StoryAssets.GetValueOrDefault(MenuTabs.AssetKey(Page)),
+                center - 54f, 96f, 108f, 108f, _content);
+            if (icon is not null) icon.TextureFilter = TextureFilterEnum.Linear;
+            PanelGfx.CenteredAt("暂无任务", center, 240f, 440f, 25, TitleColor, _content);
+            PanelGfx.CenteredAt("和附近的人交谈，接取任务后可在这里查看进度。", center, 290f, 740f, 19,
+                new Color("#b9cedc"), _content);
+            return;
+        }
+
         PanelGfx.Border(context.Texture, context.Asset,
             QuestLayouts.ListFrameX, QuestLayouts.ListFrameY,
             QuestLayouts.ListFrameWidth, QuestLayouts.ListFrameHeight, _content);
@@ -332,7 +344,7 @@ public partial class QuestPanel : Control
         }, _content, disabled);
         button.Name = name;
         if (disabled) button.Modulate = new Color(0.7f, 0.7f, 0.7f);
-        PanelGfx.ButtonSkin(context.Texture, width, height, button);
+        PanelGfx.MenuButton(button);
         PanelGfx.CenteredAt(text, width / 2f, height / 2f, width - 12f, 20, TitleColor, button);
         _action = button;
     }

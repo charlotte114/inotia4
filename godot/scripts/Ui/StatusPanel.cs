@@ -200,7 +200,7 @@ public partial class StatusPanel : Control
             var settings = PanelGfx.Hit(338f, 16f, 124f, 54f,
                 () => showPage(SystemPanel.PageSettings), _content);
             settings.Name = "OpenSettings";
-            PanelGfx.ButtonSkin(context.Texture, 124f, 54f, settings);
+            PanelGfx.MenuButton(settings, selected: true);
             var gear = PanelGfx.Image(context.Texture, context.StoryAssets.GetValueOrDefault(MenuTabs.AssetKey("system")),
                 10f, 8f, 38f, 38f, settings);
             if (gear is not null) gear.TextureFilter = TextureFilterEnum.Linear;
@@ -295,8 +295,7 @@ public partial class StatusPanel : Control
             var stat = PrimaryStats.All[index];
             var top = index * stride;
 
-            PanelGfx.RoundBand(context.Texture, context.Asset, band.X, top + band.Y, band.Width, band.Height,
-                StatusLayouts.AttributeBandStrength, _content);
+            PanelGfx.MenuInset(band.X, top + band.Y, band.Width, band.Height, _content);
 
             var nameX = adjusting ? StatusLayouts.AttributeAdjustNameX : StatusLayouts.AttributeNameX;
             var name = index < rows.Length ? rows[index].Name : stat;
@@ -375,7 +374,7 @@ public partial class StatusPanel : Control
             var reset = StatusLayouts.ResetButton;
             var button = PanelGfx.Hit(reset.X, reset.Y, reset.Width, reset.Height, ResetAttributes, _content);
             button.Name = "ResetAttributes";
-            TextButton(context, button, "能力初始化", reset.Width, reset.Height);
+            PanelGfx.MenuAction(button, "能力初始化");
             return;
         }
 
@@ -551,14 +550,6 @@ public partial class StatusPanel : Control
         if (_hold is null) return;
         _hold.Remaining += StatusLayouts.HoldRepeatSeconds;
         _hold.Started = true;
-    }
-
-    private static void TextButton(StatusPanelContext context, Button button, string label, float width,
-        float height)
-    {
-        PanelGfx.ButtonSkin(context.Texture, width, height, button);
-        PanelGfx.CenteredAt(label, width / 2f, height / 2f, width - 12f,
-            (int)Math.Min(22f, height * .42f), Gold, button);
     }
 
     public bool DebugAdjust()
