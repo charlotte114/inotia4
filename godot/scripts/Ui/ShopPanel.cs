@@ -458,12 +458,12 @@ public partial class ShopPanel : Control
             float grain = fract(52.982 * fract(dot(floor(p), vec2(0.06711, 0.00584)))) - 0.5;
             float light = (1.0 - smoothstep(0.0, 0.36, UV.y)) * (1.0 - abs(UV.x - 0.5));
             float foot = smoothstep(footer_y - 2.0, footer_y + 3.0, p.y);
-            vec3 leather = vec3(0.113, 0.102, 0.091) + grain * 0.030;
-            leather += vec3(0.23, 0.16, 0.085) * (light + 0.36 * foot);
+            vec3 leather = vec3(0.058, 0.055, 0.051) + grain * 0.019;
+            leather += vec3(0.18, 0.15, 0.112) * (light + 0.30 * foot);
             leather *= 0.34 + 0.66 * smoothstep(1.0, 35.0, inset);
 
             // 内圈在四角收成斜切边，底栏中线刻一枚小菱形。
-            vec3 brass = vec3(0.82, 0.65, 0.40);
+            vec3 brass = vec3(0.76, 0.63, 0.45);
             float rim = 1.0 - smoothstep(0.4, 1.2, abs(inset - 11.0));
             float corner = 1.0 - smoothstep(30.0, 100.0, max(edge.x, edge.y));
             leather = mix(leather, brass, rim * (0.23 + 0.45 * corner));
@@ -477,6 +477,53 @@ public partial class ShopPanel : Control
 
     private ShaderMaterial? _bulkBackdrop;
 
+    // 出售弹窗的标题牌沿用皮面和底栏的菱形刻纹，商人店名仍使用原贴图。
+    private const string BulkTitleShader = """
+        shader_type canvas_item;
+        void fragment() {
+            vec2 p = (UV - 0.5) * vec2(288.0, 66.0);
+            vec2 d = abs(p);
+            float inset = min(28.0 - d.y, (134.0 - d.x - d.y * 0.74) * 0.804);
+            float grain = fract(52.982 * fract(dot(floor(p), vec2(0.06711, 0.00584)))) - 0.5;
+            vec3 face = mix(vec3(0.236, 0.206, 0.17), vec3(0.105, 0.092, 0.085), UV.y);
+            face += grain * 0.027 + 0.055 * (1.0 - smoothstep(-3.0, 1.0, p.y));
+            vec3 gold = mix(vec3(0.54, 0.4, 0.30), vec3(0.95, 0.82, 0.59), 1.0 - UV.y);
+            float bevel = 1.0 - smoothstep(0.65, 1.85, abs(inset - 3.0));
+            float trim = 1.0 - smoothstep(0.2, 1.0, abs(inset - 7.0));
+            float diamond = abs(d.x - 91.0) + d.y;
+            float engraving = 1.0 - smoothstep(0.55, 1.5, abs(diamond - 7.0));
+            float line = (1.0 - smoothstep(0.1, 1.0, d.y)) * smoothstep(63.0, 83.0, d.x);
+            vec3 base = mix(vec3(0.06, 0.039, 0.025), face, smoothstep(4.0, 10.0, inset));
+            float detail = max(engraving, line * smoothstep(6.0, 10.0, diamond)) * smoothstep(6.0, 10.0, inset);
+            COLOR = vec4(mix(base, gold, max(bevel, max(trim * 0.42, detail))), smoothstep(0.0, 1.0, inset));
+        }
+        """;
+
+    private ShaderMaterial? _bulkTitle;
+
+    // 两栏标题和合计沿用商店文字底板的高度，铜色细线和底纹在两端淡出。
+    private const string BulkBandShader = """
+        shader_type canvas_item;
+        void fragment() {
+            float fade = smoothstep(0.0, 0.11, min(UV.x, 1.0 - UV.x));
+            float rim = 1.0 - smoothstep(0.012, 0.048, min(UV.y, 1.0 - UV.y));
+            vec3 bronze = mix(vec3(0.31, 0.26, 0.20), vec3(0.15, 0.13, 0.11), UV.y);
+            COLOR = vec4(mix(bronze, vec3(0.76, 0.62, 0.44), rim), fade * 0.80);
+        }
+        """;
+
+    private ShaderMaterial? _bulkBand;
+
+    private void DrawBulkBand(Control modal, float x, float y, float width)
+    {
+        _bulkBand ??= new ShaderMaterial { Shader = new Shader { Code = BulkBandShader } };
+        modal.AddChild(new ColorRect
+        {
+            Material = _bulkBand, MouseFilter = MouseFilterEnum.Ignore,
+            Position = new Vector2(x, y), Size = new Vector2(width, ItemLayout.Money.PlateOffset.Height),
+        });
+    }
+
     private void DrawBulkBackdrop(Control modal, TradeBulkLayout box)
     {
         if (_bulkBackdrop is null)
@@ -489,6 +536,8 @@ public partial class ShopPanel : Control
         {
             Name = "BulkBackdrop", Material = _bulkBackdrop, Size = modal.Size, MouseFilter = MouseFilterEnum.Ignore,
         });
+        DrawBulkBand(modal, box.Filters.X, box.Filters.Y, box.Filters.Width);
+        DrawBulkBand(modal, box.List.X, box.Filters.Y, box.List.Width);
     }
 
     private static Label BulkText(Control parent, string text, float x, float centerY, float width,
@@ -531,9 +580,13 @@ public partial class ShopPanel : Control
 
         var quote = QuoteBulk(context);
         var confirming = _bulk == BulkStep.Confirm;
-        // 标题牌沿用商店店名的尺寸和上沿偏移，给状态提示单独留一行。
         var center = box.Width / 2f;
-        PanelGfx.Image(context.Texture, context.Asset("merchant-title"), center - 144, -35, 288, 82, modal);
+        _bulkTitle ??= new ShaderMaterial { Shader = new Shader { Code = BulkTitleShader } };
+        modal.AddChild(new ColorRect
+        {
+            Name = "BulkTitle", Material = _bulkTitle, MouseFilter = MouseFilterEnum.Ignore,
+            Position = new Vector2(center - 144, -25), Size = new Vector2(288, 66),
+        });
         PanelGfx.CenteredAt(confirming ? "确认出售" : "一键出售", center, 6, 230, 26, AreaColor, modal);
         var protectedItems = quote.Locked > 0 ? $"已保留 {quote.Locked} 件锁定物品和身上装备" : "已穿戴和已锁定的物品会保留";
         BulkText(modal, _bulkNote ?? protectedItems, box.Filters.X, 56, box.Width - box.Filters.X * 2, 18,
@@ -542,8 +595,6 @@ public partial class ShopPanel : Control
         var filters = box.Filters;
         var dividerX = (filters.X + filters.Width + box.List.X) / 2f;
         PanelGfx.Image(context.Texture, context.Asset("category-divider"), dividerX - 7, filters.Y, 14, filters.Height, modal);
-        PanelGfx.TextPlate(context.Texture, context.Asset, filters.X, filters.Y, filters.Width, modal);
-        PanelGfx.TextPlate(context.Texture, context.Asset, box.List.X, filters.Y, box.List.Width, modal);
         BulkText(modal, confirming ? "出售范围" : "装备品质上限", filters.X, filters.Y + 17, filters.Width,
             21, White, HorizontalAlignment.Center);
         if (confirming) DrawBulkReview(modal, quote);
@@ -555,7 +606,7 @@ public partial class ShopPanel : Control
         var plate = ItemLayout.Money.PlateOffset;
         var priceX = filters.X + 100;
         BulkText(modal, "出售合计", filters.X, totalY, 100, 21, White);
-        PanelGfx.TextPlate(context.Texture, context.Asset, priceX, totalY - plate.Height / 2, plate.Width, modal);
+        DrawBulkBand(modal, priceX, totalY - plate.Height / 2, plate.Width);
         MoneyRow(context, modal, (int)Math.Min(quote.Total, int.MaxValue), priceX,
             totalY - ItemLayout.Money.CoinHeight / 2, ItemLayout.Money.Stride);
 
