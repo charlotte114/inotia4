@@ -140,7 +140,7 @@ public readonly record struct TradeMessageLayout(
     UiRect TextPlate, UiPoint Money, TradeButtonRow Button);
 
 public readonly record struct TradeBulkLayout(
-    float Width, float Height, UiRect Plate, float RatingRow, float RatingHeight, TradeButtonRow Button);
+    float Width, float Height, UiRect Filters, UiRect List, float RowHeight, TradeButtonRow Button);
 
 /// <summary>
 /// 交易弹层的版面。框体、计数区与按钮来自 <c>UIInputItemCount_CreateBaseControl @0x14ec30</c>，
@@ -173,19 +173,13 @@ public static class TradeLayouts
         Money: new UiPoint(63f, 165f),
         Button: new TradeButtonRow(125f, 55f, 275f, 45f, 280f));
 
-    /// <summary>
-    /// 一键出售的品质页不是原版界面，沿用同一套弹层边框，但内容行数比数量框多
-    /// （品质四档、两行说明、仅装备开关、账单、金币与反馈行），所以单独放宽加高，
-    /// 避免提示语和按钮越出黑底。按钮行仍按数量框的左右对称方式排布。
-    /// </summary>
+    /// <summary>左栏选择出售范围，右栏滚动核对物品，合计和操作始终留在底部。</summary>
     public static readonly TradeBulkLayout Bulk = new(
-        Width: 600f,
-        Height: 450f,
-        Plate: new UiRect(PopupFrame.Inset, PopupFrame.Inset,
-            600f - PopupFrame.Inset * 2, 450f - PopupFrame.Inset * 2),
-        RatingRow: 84f,
-        RatingHeight: 52f,
-        Button: new TradeButtonRow(164f, 55f, 368f, 116f, 320f));
+        Width: 820f, Height: 508f,
+        Filters: new UiRect(32, 85, 284, 304),
+        List: new UiRect(364, 125, 424, 264),
+        RowHeight: 66f,
+        Button: new TradeButtonRow(150f, 56f, 427f, 472f, 638f));
 
     public static TradeMessageLayout Message(int lines, bool hasMoney)
     {

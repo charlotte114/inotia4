@@ -1161,6 +1161,12 @@ public partial class WorldScene
         QuitGame(0);
     }
 
+    private void AddBulkScrollItems()
+    {
+        foreach (var itemId in new[] { "standard-weapon-scroll", "life-potion-s", "healing-potion-m", "elixir", "novice-weapon-scroll" })
+            _bag.Add(itemId);
+    }
+
     /// <summary>
     /// 无头自检：一键出售弹层里逐个点品质、卖一次再切档，
     /// 防止品质按钮回调拿到循环结束后的越界档位把整个界面画空。
@@ -1177,6 +1183,8 @@ public partial class WorldScene
         _bag.Add("dagger", 2);
         _bag.Add("healing-potion-s", 3);
         _shopPanel.DebugBulk();
+        for (var frame = 0; frame < 120 && _loading is { Visible: true }; frame++)
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
         var problems = new List<string>();
@@ -1194,11 +1202,58 @@ public partial class WorldScene
                 problems.Add($"点品质 {rating} 后品质页没有画出来");
         }
 
-        // 再走一遍真实按钮路径：选普通档 → 确定 → 确认出售 → 切到珍稀档。
-        if (!_shopPanel.DebugChooseBulkRating(0)) problems.Add("出售前点不到普通档");
-        if (!_shopPanel.DebugOpenBulkConfirm()) problems.Add("品质页的确定按钮点不到");
-        if (!_shopPanel.DebugConfirmBulk()) problems.Add("确认框的确定按钮点不到");
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        // 用真实鼠标事件验证按钮命中区、弹窗遮挡、返回和成交后的空清单。
+        var panel = _shopPanel;
+        T? Find<T>(string name) where T : Control => panel.FindChild(name, true, false) as T;
+        async Task ClickBulk(string name)
+        {
+            if (Find<Button>(name) is not { Disabled: false } button)
+            {
+                problems.Add($"未找到可点的 {name}");
+                return;
+            }
+            var point = button.GetGlobalRect().GetCenter();
+            foreach (var pressed in new[] { true, false })
+            {
+                using var input = new InputEventMouseButton
+                {
+                    Position = point, GlobalPosition = point, ButtonIndex = MouseButton.Left, Pressed = pressed,
+                };
+                GetViewport().PushInput(input, true);
+            }
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+
+        var potions = _bag.Count("healing-potion-s");
+        var cash = _session.Money;
+        await ClickBulk("BulkRating0");
+        if (Find<Button>("BulkSell") is not { } behind ||
+            TopmostControlAt(panel, behind.GetGlobalRect().GetCenter())?.Name != "Shade")
+            problems.Add("弹窗未挡住背后的商店操作");
+        var potionName = _loader.Items.Get("healing-potion-s").Name;
+        bool HasPotion() => panel.FindChildren("SaleItem*", "Label", owned: false)
+            .OfType<Label>().Any(label => label.Text == potionName);
+        if (!HasPotion()) problems.Add("混合出售缺少恢复药水明细");
+        await ClickBulk("EquipmentOnly");
+        if (HasPotion() || Find<Label>("SaleItem0") is null) problems.Add("仅装备未正确过滤清单");
+        await ClickBulk("BulkOpenConfirm");
+        await ClickBulk("BulkBack");
+        if (!panel.DebugBulkChoiceDrawn || HasPotion() || _session.Money != cash || _bag.Count("dagger") < 2)
+            problems.Add("返回修改时发生交易或丢失筛选");
+        await ClickBulk("BulkOpenConfirm");
+        await ClickBulk("BulkConfirm");
+        if (_bag.Count("healing-potion-s") != potions || _bag.Count("dagger") != 0 || _session.Money <= cash)
+            problems.Add("仅装备成交结果与清单不符");
+        if (Find<Label>("EmptySale") is null || Find<Button>("BulkOpenConfirm") is not { Disabled: true } ||
+            Find<Label>("BulkStatus")?.Text.StartsWith("已出售") != true)
+            problems.Add("售后反馈、空原因或禁用状态有误");
+        if (OS.GetCmdlineUserArgs().Contains("--shot"))
+        {
+            _shotCountdown = 4;
+            return;
+        }
+        await ClickBulk("EquipmentOnly");
+        if (!HasPotion()) problems.Add("恢复混合出售后未显示药水");
 
         if (!_shopPanel.DebugChooseBulkRating(3)) problems.Add("出售后切不到珍稀档");
         if (_shopPanel.DebugBulkRating != 3)
@@ -1206,7 +1261,20 @@ public partial class WorldScene
         if (!_shopPanel.DebugBulkChoiceDrawn)
             problems.Add("出售后切档品质页没画出来（界面空白）");
 
-        GD.Print($"[shopbulkcheck] 品质切换与出售后切档：{(problems.Count == 0 ? "通过" : "失败")}");
+        AddBulkScrollItems();
+        await ClickBulk("BulkRating0");
+        if (Find<ScrollContainer>("SaleItems") is { } list)
+        {
+            list.ScrollVertical = 10000;
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (list.ScrollVertical <= 0 || Find<Label>("SaleItem5") is not { } last ||
+                !list.GetGlobalRect().Encloses(last.GetGlobalRect()))
+                problems.Add("清单不能滚动到第六行");
+        }
+        else problems.Add("缺少明细滚动区");
+        await ClickBulk("BulkBack");
+        if (Find<Control>("BulkSale") is not null || !panel.IsOpen) problems.Add("取消后没有回到商店");
+        GD.Print($"[shopbulkcheck] 品质、清单、滚动、仅装备、返回与成交：{(problems.Count == 0 ? "通过" : "失败")}");
         foreach (var problem in problems) GD.Print($"[shopbulkcheck] 问题：{problem}");
         QuitGame(problems.Count == 0 ? 0 : 1);
     }

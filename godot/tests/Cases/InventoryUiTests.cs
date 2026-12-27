@@ -450,17 +450,17 @@ internal static class InventoryUiTests
             run.Equal(35f, many.Text.Y, "撑满时正文顶到黑底上沿");
         });
 
-        run.Case("商店：一键出售品质页单独放宽加高，内容与按钮留在框内", () =>
+        run.Case("商店：一键出售分栏，清单可显示四行且不遮住底部按钮", () =>
         {
-            var bulk = TradeLayouts.Bulk;
-            run.Equal(600f, bulk.Width, "一键出售框宽");
-            run.Equal(450f, bulk.Height, "一键出售框高");
-            run.Equal(35f, bulk.Plate.X, "内框左缩边");
-            run.Equal(530f, bulk.Plate.Width, "内框宽");
-            run.True(bulk.RatingRow + bulk.RatingHeight < bulk.Button.Y, "品质按钮在底部按钮上方");
-            run.True(bulk.Button.Left + bulk.Button.Width < bulk.Button.Right, "确定在取消左侧且不重叠");
-            run.True(bulk.Button.Right + bulk.Button.Width <= bulk.Width, "取消按钮不越出右框");
-            run.True(bulk.Button.Y + bulk.Button.Height <= bulk.Height, "按钮行不越出底框");
+            var box = TradeLayouts.Bulk;
+            run.True(box.Width <= 960 && box.Height <= 600, "整框留在商店画布内");
+            run.True(box.Filters.X + box.Filters.Width < box.List.X, "品质筛选与清单分栏");
+            run.True(box.List.X + box.List.Width < box.Width, "物品小计留在框内");
+            run.Equal(box.RowHeight * 4, box.List.Height, "首屏完整四行");
+            run.True(box.List.Y + box.List.Height < box.Button.Y, "底部合计和按钮不挡清单");
+            run.True(box.Button.Left + box.Button.Width < box.Button.Right, "按钮不重叠");
+            run.True(box.Button.Right + box.Button.Width < box.Width, "按钮不越过右框");
+            run.True(box.Button.Y + box.Button.Height < box.Height, "按钮不越过底框");
         });
     }
 }

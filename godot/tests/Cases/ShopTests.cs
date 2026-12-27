@@ -298,6 +298,11 @@ internal static class ShopTests
             // 不勾仅装备：药水加匕首都能卖。
             var full = shop.QuoteBulkSale(0);
             run.Equal(4, full.Count, "普通档四件全可卖");
+            run.Equal(2, full.Items.Count, "同品质匕首合并，药水堆叠单列");
+            run.Equal(2, full.Items.Single(line => line.ItemId == "dagger").Quantity, "匕首合计两件");
+            run.Equal(2, full.Items.Single(line => line.Rating is null).Quantity, "药水按瓶数计");
+            run.Equal(full.Total, full.Items.Sum(line => line.Income), "逐行合计等于整批售价");
+            run.Equal(0, gearOnly.Items.Single().Rating, "仅装备排除药水");
 
             // 珍稀档上限不改变这四件（包里没有更高品质的货）。
             run.Equal(4, shop.QuoteBulkSale(3).Count, "珍稀档同样四件");
@@ -308,6 +313,7 @@ internal static class ShopTests
 
             var quote = shop.QuoteBulkSale(3);
             run.Equal(1, quote.Count, "只剩没锁的那把匕首");
+            run.Equal(1, quote.Items.Single().Quantity, "锁定物品不出现在预览明细里");
             run.Equal(3, quote.Locked, "锁住的是两瓶药水加一把匕首");
             run.Equal((long)shop.SellPrice(daggers[1]), quote.Total, "账单金额 = 单价 × 件数");
 
@@ -375,6 +381,13 @@ internal static class ShopTests
             run.Equal("普通", ItemRating.LabelOf(0), "普通的名字");
             run.Equal("珍稀", ItemRating.LabelOf(3), "珍稀的名字");
             run.Equal(3, ItemRating.OfRarity(4), "稀有度 4 按珍稀计");
+            var rareGrade = stats.Grades.First(grade => grade.Rarity >= ItemRating.MaxRating);
+            bag.ReceiveDrop(bag.PrepareDrop("dagger", new DropRoll(true,
+                new EquipmentGradeSeed(rareGrade.Index, rareGrade.Name, 0, 0, 0, 0))));
+            var rows = shop.QuoteBulkSale(3, equippedOnly: true).Items;
+            run.Equal(2, rows.Count, "同名不同品质的装备分行列出");
+            run.Equal(3, rows[0].Rating, "高品质装备排在前面");
+            run.Equal(0, rows[1].Rating, "普通装备另列一行");
         });
         run.Case("一键出售：清单即账单、上限拦截与空原因文案", () =>
         {
@@ -405,6 +418,7 @@ internal static class ShopTests
             var before = session.Money;
             var sold = shop.SellBulk(0);
             run.Equal(low.Total, sold, "实际卖得的钱与账单一致");
+            run.Equal(sold, low.Items.Single().Income, "低档预览只含药水，明细与实际成交相同");
             run.Equal(before + low.Total, session.Money, "金币按账单入账");
             run.True(bag.Entries.Any(entry => entry.ItemId == "dagger"), "超档匕首没被卖");
             run.True(!bag.Entries.Any(entry => entry.ItemId == "healing-potion-s"), "药水已卖光");

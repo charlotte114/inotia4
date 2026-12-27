@@ -407,6 +407,9 @@ public sealed class Storefront
         return (int)total;
     }
 
+    /// <summary>出售预览。同名同品质的物品合并为一行，收入为各背包格的实际售价之和。</summary>
+    public sealed record BulkSaleItem(string ItemId, int? Rating, int Quantity, long Income);
+
     /// <summary>
     /// 一键出售的账单：卖什么（品质上限与类型）、能卖几件、能拿多少钱、锁住了几件。
     /// </summary>
@@ -416,6 +419,8 @@ public sealed class Storefront
         public int MaxRating { get; init; }
 
         public bool EquippedOnly { get; init; }
+
+        public IReadOnlyList<BulkSaleItem> Items { get; init; } = [];
 
         /// <summary>这一档之下可以卖的件数（堆叠按数量计）。</summary>
         public int Count { get; init; }
@@ -445,6 +450,11 @@ public sealed class Storefront
         {
             MaxRating = maxRating,
             EquippedOnly = equippedOnly,
+            Items = scan.Lines.GroupBy(line => (line.ItemId, line.Rating))
+                .Select(group => new BulkSaleItem(group.Key.ItemId, group.Key.Rating,
+                    group.Sum(line => line.Quantity), group.Sum(line => line.Income)))
+                .OrderByDescending(item => item.Rating)
+                .ToArray(),
             Count = scan.Count,
             Total = scan.Total,
             Locked = scan.Locked,
@@ -479,7 +489,7 @@ public sealed class Storefront
         });
     }
 
-    private sealed record BulkSaleLine(string EntryId, int Quantity, long Income);
+    private sealed record BulkSaleLine(string EntryId, string ItemId, int? Rating, int Quantity, long Income);
 
     private sealed record BulkSaleScan(
         List<BulkSaleLine> Lines, int Count, long Total, int Locked, bool LockedUnsellable, string? Reason);
@@ -500,8 +510,8 @@ public sealed class Storefront
         {
             var definition = _items.Items.GetValueOrDefault(entry.ItemId);
             var sellable = SellableDefinition(definition);
-            var overQuality = definition?.Equipment is not null &&
-                              Ui.ItemRating.Of(definition, entry.ItemId, entry, _stats) > maxRating;
+            var rating = definition is null ? null : Ui.ItemRating.Of(definition, entry.ItemId, entry, _stats);
+            var overQuality = rating > maxRating;
             var outOfScope = equippedOnly && definition?.Equipment is null;
             var qualifies = sellable && !overQuality && !outOfScope;
             if (qualifies) anySellableAtAll = true;
@@ -517,7 +527,7 @@ public sealed class Storefront
             if (!qualifies) continue;
 
             var income = (long)SellPrice(entry) * entry.Quantity;
-            lines.Add(new BulkSaleLine(entry.Id, entry.Quantity, income));
+            lines.Add(new BulkSaleLine(entry.Id, entry.ItemId, rating, entry.Quantity, income));
             count += entry.Quantity;
             total += income;
         }

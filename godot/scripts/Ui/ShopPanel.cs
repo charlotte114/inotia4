@@ -55,13 +55,13 @@ public partial class ShopPanel : Control
     /// <summary>一键出售的装备评分上限：0 普通、1 优良、2 高级、3 珍稀。</summary>
     private int _bulkRating;
 
-    /// <summary>确认框里「仅装备」勾选态：勾上只扫装备分类，不碰消耗品与材料。</summary>
+    /// <summary>「仅出售装备」打开后，排除消耗品和材料。</summary>
     private bool _bulkEquippedOnly;
 
     /// <summary>一键出售完成后的反馈行，品质页顶部显示一次，再点任意按钮就清掉。</summary>
     private string? _bulkNote;
 
-    /// <summary>反馈行是失败提示时用警示色显示，成功提示仍用金色。</summary>
+    /// <summary>出售失败时用警示色，成功时用金色。</summary>
     private bool _bulkNoteIsError;
 
     private enum BulkStep
@@ -152,9 +152,10 @@ public partial class ShopPanel : Control
     {
         if (_bulk != BulkStep.Off)
         {
-            _bulk = BulkStep.Off;
+            _bulk = _bulk == BulkStep.Confirm ? BulkStep.Choose : BulkStep.Off;
             ClearBulkNote();
-            Render();
+            if (_bulk == BulkStep.Choose && _context is { } context) DrawBulk(context);
+            else ClearModal();
             return;
         }
 
@@ -190,10 +191,8 @@ public partial class ShopPanel : Control
     /// <summary>自检入口：按下品质页里指定的品质按钮（走真实按钮信号）。</summary>
     public bool DebugChooseBulkRating(int rating) => PressBulkButton($"BulkRating{rating}");
 
-    /// <summary>自检入口：品质页「确定」→ 确认框「确定」，走完整一键出售。</summary>
+    /// <summary>自检入口：从筛选进入核对清单。</summary>
     public bool DebugOpenBulkConfirm() => PressBulkButton("BulkOpenConfirm");
-
-    public bool DebugConfirmBulk() => PressBulkButton("BulkConfirm");
 
     public int DebugBulkRating => _bulkRating;
 
@@ -213,13 +212,7 @@ public partial class ShopPanel : Control
 
         PanelGfx.Clear(_content);
         PanelGfx.Clear(_overlay);
-        // 弹层挂在画布上而不是内容块上，所以单独清。
-        if (_modal is not null)
-        {
-            _canvas.RemoveChild(_modal);
-            _modal.QueueFree();
-            _modal = null;
-        }
+        ClearModal();
 
         var classified = context.Store.Shop.Categories.Length > 0;
         var layout = ShopLayouts.Create(classified);
@@ -423,7 +416,7 @@ public partial class ShopPanel : Control
 
     /// <summary>
     /// 「一键出售」按钮与品质弹层。品质沿用说明面板标题的稀有度配色；
-    /// 「仅装备」勾上后不碰消耗品与材料（防止把补给药水一键清空）。
+    /// 打开「仅出售装备」后，消耗品与材料都保留。
     /// </summary>
     private void DrawBulkButton(ShopPanelContext context, ShopLayout layout)
     {
@@ -450,132 +443,268 @@ public partial class ShopPanel : Control
         _bulkNoteIsError = false;
     }
 
+    private static readonly Color[] RatingColors = [White, new("#75d9ff"), new("#ffe600"), new("#d799ff")];
+    private static readonly Color Brass = new("#e8c58c");
+    private static readonly Color Divider = new("#67543a");
+
+    private static Label BulkText(Control parent, string text, float x, float centerY, float width,
+        int size, Color color, HorizontalAlignment align = HorizontalAlignment.Left)
+    {
+        var label = PanelGfx.Text(text, x, centerY - (size + 10) / 2f, size, color, parent);
+        label.Size = new Vector2(width, size + 10);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        label.HorizontalAlignment = align;
+        label.ClipText = true;
+        label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        return label;
+    }
+
+    private static void BulkButtonSkin(Button button, bool active, bool primary = false)
+    {
+        var surface = new Color(primary ? "#854326" : active ? "#523c22" : "#292520");
+        var edge = active ? Brass : new Color("#706047");
+        void Style(string state, Color fill, Color border)
+        {
+            using var skin = new StyleBoxFlat { BgColor = fill, BorderColor = border };
+            skin.SetCornerRadiusAll(5);
+            skin.SetBorderWidthAll(active ? 2 : 1);
+            button.AddThemeStyleboxOverride(state, skin);
+        }
+        button.Flat = false;
+        Style("normal", surface, edge);
+        Style("hover", surface.Lightened(.11f), Brass);
+        Style("pressed", surface.Darkened(.22f), Brass);
+        Style("disabled", new Color("#211e1b"), new Color("#453e34"));
+        if (button.Disabled) button.MouseDefaultCursorShape = CursorShape.Arrow;
+    }
+
     private void DrawBulk(ShopPanelContext context)
     {
-        if (_bulk == BulkStep.Confirm)
-        {
-            DrawBulkConfirm(context);
-            return;
-        }
-
+        // 切换筛选和核对清单时，只更换弹窗，保留货架和背包的滚动位置。
+        ClearModal();
         var box = TradeLayouts.Bulk;
         var modal = NewModal(box.Width, box.Height);
-        PanelGfx.PopupPanel(context.Texture, context.Frame, box.Width, box.Height, modal);
-
-        var inner = box.Plate;
-        PanelGfx.CenteredAt("一键出售", box.Width / 2f, inner.Y + 16f, inner.Width, 26, GameTheme.PrimaryText, modal);
-
-        // 四档品质按钮：颜色与说明面板标题的稀有度配色一致。
-        // 坐标都用弹层自己的坐标，所以这里从 inner.X 起算，不再加画布偏移。
-        string[] colors = ["#ffffff", "#75d9ff", "#ffe600", "#d799ff"];
-        string[] names = ["普通", "优良", "高级", "珍稀"];
-        var row = box.RatingRow;
-        var step = inner.Width / 4f;
-        for (var rating = 0; rating <= ItemRating.MaxRating; rating += 1)
+        modal.Name = "BulkSale";
+        modal.Size = new Vector2(box.Width, box.Height);
+        // 拦住弹窗外的点击和滚轮，避免隔着账单选中背包格。
+        var shade = new ColorRect
         {
-            // C# 的 for 循环变量是所有回调共用的一个变量；不在这里拷一份，
-            // 点任何一档时读到的都会是循环结束后的 4，界面会跟着空白。
-            var optionRating = rating;
-            var x = inner.X + rating * step;
-            var choice = PanelGfx.Hit(x, row, step, box.RatingHeight, () =>
-            {
-                _bulkRating = optionRating;
-                ClearBulkNote();
-                Render();
-            }, modal);
-            choice.Name = $"BulkRating{optionRating}";
-            PanelGfx.MenuButton(context.Texture, choice, optionRating == _bulkRating);
-            PanelGfx.MenuCaption(names[rating], step / 2f, box.RatingHeight / 2f, step - 8f, 21,
-                new Color(colors[rating]), choice);
+            Name = "Shade", Color = new Color("#040303ad"), MouseFilter = MouseFilterEnum.Stop,
+            MouseForcePassScrollEvents = false,
+        };
+        modal.AddChild(shade);
+        void FitShade()
+        {
+            shade.Position = -_canvas.Position / _canvas.Scale - modal.Position;
+            shade.Size = GetViewportRect().Size / _canvas.Scale;
         }
+        FitShade();
+        Resized += FitShade;
+        shade.TreeExiting += () => Resized -= FitShade;
+        PanelGfx.PopupPanel(context.Texture, context.Frame, box.Width, box.Height, modal);
+        PanelGfx.Fill(10, 10, box.Width - 20, box.Height - 20, new Color("#181511"), modal);
+        PanelGfx.Fill(10, 10, box.Width - 20, 60, new Color("#241d16"), modal);
+        PanelGfx.Fill(24, 70, box.Width - 48, 1, Divider, modal);
+        PanelGfx.Fill(340, 88, 1, 300, Divider, modal);
+        PanelGfx.Fill(24, 405, box.Width - 48, 1, Divider, modal);
 
-        var linesTop = row + box.RatingHeight;
-        PanelGfx.CenteredAt($"出售 {ItemRating.LabelOf(_bulkRating)} 及以下的装备", inner.X + inner.Width / 2f,
-            linesTop + 20f, inner.Width, 20, White, modal);
-        var hint = _bulkEquippedOnly
-            ? "品质更高的装备、锁定的物品与穿在身上的都不出售"
-            : "消耗品与材料不看品质，会一并出售；锁定的不卖";
-        PanelGfx.CenteredAt(hint, inner.X + inner.Width / 2f, linesTop + 50f, inner.Width, 20, Notice, modal);
+        var quote = QuoteBulk(context);
+        var confirming = _bulk == BulkStep.Confirm;
+        PanelGfx.Image(context.Texture, context.Frame("bulk-sell"), 26, 16, 48, 48, modal);
+        BulkText(modal, confirming ? "确认出售" : "一键出售", 84, 40, 155, 25, White);
+        var protectedItems = quote.Locked > 0 ? $"已保留 {quote.Locked} 件锁定物品和身上装备" : "已穿戴和已锁定的物品会保留";
+        BulkText(modal, _bulkNote ?? protectedItems, 224, 40, 564, 17,
+            _bulkNoteIsError ? Notice : _bulkNote is null ? GameTheme.SecondaryText : Brass,
+            HorizontalAlignment.Right).Name = "BulkStatus";
 
-        var toggle = PanelGfx.Hit(inner.X, linesTop + 72f, inner.Width, 34f, () =>
+        if (confirming) DrawBulkReview(modal, quote);
+        else DrawBulkFilters(context, modal);
+        DrawBulkItems(context, modal, quote);
+        BulkText(modal, "出售合计", 32, 455, 100, 20, Brass);
+        DrawBulkPrice(context, modal, quote.Total, 138, 455, total: true);
+
+        var buttons = box.Button;
+        var back = PanelGfx.Hit(buttons.Left, buttons.Y, buttons.Width, buttons.Height, Escape, modal);
+        back.Name = "BulkBack";
+        BulkButtonSkin(back, false);
+        BulkText(back, confirming ? "返回修改" : "取消", 0, buttons.Height / 2, buttons.Width,
+            20, White, HorizontalAlignment.Center);
+        var confirm = PanelGfx.Hit(buttons.Right, buttons.Y, buttons.Width, buttons.Height, () =>
+        {
+            if (confirming) CompleteBulkSale(context, quote);
+            else
+            {
+                ClearBulkNote();
+                _bulk = BulkStep.Confirm;
+                DrawBulk(context);
+            }
+        }, modal, disabled: quote.Count == 0);
+        confirm.Name = confirming ? "BulkConfirm" : "BulkOpenConfirm";
+        BulkButtonSkin(confirm, true, primary: true);
+        BulkText(confirm, confirming ? "确认出售" : "核对清单", 0, buttons.Height / 2, buttons.Width,
+            20, confirm.Disabled ? GameTheme.MutedText : GameTheme.GoldAccent, HorizontalAlignment.Center);
+    }
+
+    private void DrawBulkFilters(ShopPanelContext context, Control modal)
+    {
+        var area = TradeLayouts.Bulk.Filters;
+        BulkText(modal, "装备品质上限", area.X, area.Y + 15, area.Width, 19, Brass);
+        var width = (area.Width - 12) / 2;
+        for (var i = 0; i <= ItemRating.MaxRating; i++)
+        {
+            var rating = i;
+            var selected = _bulkRating == rating;
+            var choice = PanelGfx.Hit(area.X + i % 2 * (width + 12), area.Y + 42 + i / 2 * 68, width, 56, () =>
+            {
+                _bulkRating = rating;
+                ClearBulkNote();
+                DrawBulk(context);
+            }, modal);
+            choice.Name = $"BulkRating{rating}";
+            BulkButtonSkin(choice, selected);
+            var color = RatingColors[i];
+            choice.Draw += () =>
+            {
+                var gem = new Vector2(28, 28);
+                var north = gem + Vector2.Up * 11;
+                var south = gem + Vector2.Down * 11;
+                var east = gem + Vector2.Right * 9;
+                var west = gem + Vector2.Left * 9;
+                choice.DrawColoredPolygon([west, north, east, south], color.Darkened(.35f));
+                choice.DrawColoredPolygon([west, north, east, gem], color.Lightened(.35f));
+                choice.DrawColoredPolygon([east, gem, south], color);
+                if (selected)
+                    choice.DrawPolyline([new(width - 25, 29), new(width - 21, 33), new(width - 13, 23)], Brass, 3);
+            };
+            BulkText(choice, ItemRating.LabelOf(i), 48, 28, 58, 20, color);
+        }
+        var scope = _bulkRating switch
+        {
+            0 => "装备只选普通品质",
+            ItemRating.MaxRating => "包含所有品质的装备",
+            _ => $"包含{ItemRating.LabelOf(_bulkRating)}及以下品质的装备",
+        };
+        BulkText(modal, scope, area.X, area.Y + 190, area.Width, 16, GameTheme.SecondaryText);
+        PanelGfx.Fill(area.X, area.Y + 213, area.Width, 1, Divider, modal);
+
+        var toggle = PanelGfx.Hit(area.X, area.Y + 220, area.Width, 53, () =>
         {
             _bulkEquippedOnly = !_bulkEquippedOnly;
             ClearBulkNote();
-            Render();
+            DrawBulk(context);
         }, modal);
-        PanelGfx.CenteredAt($"{(_bulkEquippedOnly ? "☑" : "☐")} 仅装备（勾上不卖消耗品与材料）",
-            inner.X + inner.Width / 2f, linesTop + 89f, inner.Width, 20, GameTheme.PrimaryText, modal);
-
-        var quote = QuoteBulk(context);
-        PanelGfx.CenteredAt(
-            quote.Count > 0 ? $"可出售 {quote.Count} 件，合计" : quote.EmptyReason ?? "没有可以出售的物品",
-            inner.X + inner.Width / 2f, linesTop + 124f, inner.Width, 22,
-            quote.Count > 0 ? GameTheme.PrimaryText : Notice, modal);
-
-        if (quote.Count > 0)
-            MoneyRow(context, modal, (int)Math.Min(quote.Total, int.MaxValue),
-                inner.X + (inner.Width - 3 * ItemLayout.Money.Stride) / 2f, linesTop + 148f);
-
-        if (_bulkNote is { } note)
-            PanelGfx.CenteredAt(note, inner.X + inner.Width / 2f, linesTop + 210f, inner.Width, 20,
-                _bulkNoteIsError ? Notice : GameTheme.PrimaryText, modal);
-
-        var confirm = PanelGfx.Hit(box.Button.Left, box.Button.Y, box.Button.Width, box.Button.Height, () =>
+        toggle.Name = "EquipmentOnly";
+        BulkText(toggle, "仅出售装备", 0, 26, 165, 19, White);
+        var enabled = _bulkEquippedOnly;
+        BulkText(toggle, enabled ? "开" : "关", area.Width - 84, 26, 24, 16, enabled ? Brass : GameTheme.MutedText);
+        toggle.Draw += () =>
         {
-            _bulk = BulkStep.Confirm;
-            Render();
-        }, modal, quote.Count == 0);
-        confirm.Name = "BulkOpenConfirm";
-        TextButton(context, confirm, "确定", box.Button.Width, box.Button.Height);
-
-        var cancel = PanelGfx.Hit(box.Button.Right, box.Button.Y, box.Button.Width, box.Button.Height, () =>
-        {
-            _bulk = BulkStep.Off;
-            ClearBulkNote();
-            Render();
-        }, modal);
-        TextButton(context, cancel, "取消", box.Button.Width, box.Button.Height);
+            var left = new Vector2(area.Width - 42, 26);
+            var right = left + new Vector2(26, 0);
+            var fill = enabled ? new Color("#ae793c") : new Color("#544e46");
+            toggle.DrawCircle(left, 13, fill, antialiased: true);
+            toggle.DrawCircle(right, 13, fill, antialiased: true);
+            toggle.DrawLine(left, right, fill, 26);
+            toggle.DrawCircle(enabled ? right : left, 9, enabled ? GameTheme.GoldAccent : White, antialiased: true);
+        };
+        BulkText(modal, enabled ? "保留消耗品和材料" : "消耗品和材料也会出售",
+            area.X, area.Y + 288, area.Width, 16, enabled ? GameTheme.SecondaryText : Notice);
     }
 
-    private void DrawBulkConfirm(ShopPanelContext context)
+    private static void DrawBulkReview(Control modal, Storefront.BulkSale quote)
     {
-        var quote = QuoteBulk(context);
-        var lines = new List<string?>
+        var area = TradeLayouts.Bulk.Filters;
+        var equipment = quote.Items.Where(item => item.Rating.HasValue).Sum(item => item.Quantity);
+        BulkText(modal, "出售范围", area.X, area.Y + 15, area.Width, 19, Brass);
+        void Summary(string category, int count, float y)
         {
-            $"一键出售 {quote.Count} 件{ItemRating.LabelOf(_bulkRating)}及以下装备？",
-            _bulkEquippedOnly ? null : "消耗品与材料不看品质，会一并出售",
-            quote.Locked > 0 ? $"{quote.Locked} 件同类物品已锁定，将保留在背包" : null,
-            quote.LockedContainsUnsellable ? "锁定的物品里有不可出售的物品" : null,
-        };
+            BulkText(modal, category, area.X, y, 190, 18, White);
+            BulkText(modal, $"{count} 件", area.X + 190, y, area.Width - 190, 18, White, HorizontalAlignment.Right);
+        }
+        Summary("装备", equipment, area.Y + 70);
+        Summary("消耗品和材料", quote.Count - equipment, area.Y + 122);
+        PanelGfx.Fill(area.X, area.Y + 154, area.Width, 1, Divider, modal);
+        BulkText(modal, "请核对右侧物品和售价", area.X, area.Y + 191, area.Width, 18, Brass);
+        BulkText(modal, "确认后将一次卖出清单内的物品", area.X, area.Y + 230, area.Width, 16, Notice);
+        if (quote.LockedContainsUnsellable)
+            BulkText(modal, "锁定物品中含不可出售的物品", area.X, area.Y + 275, area.Width, 16, GameTheme.MutedText);
+    }
 
-        DrawBox(context, lines, () =>
+    private void DrawBulkItems(ShopPanelContext context, Control modal, Storefront.BulkSale quote)
+    {
+        var box = TradeLayouts.Bulk;
+        var area = box.List;
+        BulkText(modal, "待售物品", area.X, 100, 112, 19, Brass);
+        BulkText(modal, $"{quote.Items.Count} 种  ·  {quote.Count} 件", area.X + 116, 100, area.Width - 116, 17,
+            White, HorizontalAlignment.Right).Name = "SaleCount";
+        if (quote.Count == 0)
         {
-            long earned;
-            try
-            {
-                earned = context.Store.SellBulk(_bulkRating, _bulkEquippedOnly);
-            }
-            catch (Exception error)
-            {
-                _bulk = BulkStep.Choose;
-                _bulkNote = $"出售失败：{error.Message}";
-                _bulkNoteIsError = true;
-                Render();
-                GD.PushWarning($"一键出售失败：{error.Message}");
-                return;
-            }
+            BulkText(modal, quote.EmptyReason ?? "没有可以出售的物品", area.X, area.Y + area.Height / 2,
+                area.Width, 18, GameTheme.MutedText, HorizontalAlignment.Center).Name = "EmptySale";
+            return;
+        }
 
-            var value = MoneyDisplay.SplitMoney((int)Math.Min(earned, int.MaxValue));
-            _bulkNote = $"已出售 {quote.Count} 件，获得 {value.Gold} 金{value.Silver} 银{value.Copper} 铜";
-            _bulkNoteIsError = false;
+        var (scroll, rows) = NewScroll(area, box.RowHeight * quote.Items.Count, modal, showBar: true);
+        scroll.Name = "SaleItems";
+        scroll.GetVScrollBar().Modulate = Brass;
+        var width = rows.CustomMinimumSize.X;
+        for (var i = 0; i < quote.Items.Count; i++)
+        {
+            var line = quote.Items[i];
+            var item = context.Items.Get(line.ItemId);
+            var y = i * box.RowHeight;
+            var color = line.Rating is { } rating ? RatingColors[rating] : White;
+            PanelGfx.Fill(0, y, width, box.RowHeight - 3, new Color("#27221c"), rows);
+            PanelGfx.ItemSlot(context.Texture, context.Asset("slot"), 7, y + 6, 51, 51, rows);
+            PanelGfx.Image(context.Texture, item.Icon, 11, y + 10, 43, 43, rows);
+            BulkText(rows, item.Name, 70, y + 20, width - 146, 17, color).Name = $"SaleItem{i}";
+            BulkText(rows, $"×{line.Quantity}", width - 74, y + 20, 62, 17, White, HorizontalAlignment.Right);
+            BulkText(rows, line.Rating is { } grade ? $"{ItemRating.LabelOf(grade)}装备" : item.TypeName,
+                70, y + 46, 148, 15, GameTheme.MutedText);
+            DrawBulkPrice(context, rows, line.Income, width - 12, y + 46, total: false);
+        }
+    }
+
+    private static void DrawBulkPrice(ShopPanelContext context, Control parent, long income, float x, float y, bool total)
+    {
+        var value = MoneyDisplay.SplitMoney((int)Math.Min(income, int.MaxValue));
+        var units = new (string Key, int Amount)[] { ("gold", value.Gold), ("silver", value.Silver), ("copper", value.Copper) };
+        var size = total ? 38 : 25;
+        var font = total ? 22 : 16;
+        int UnitWidth(int amount) => total ? 90 : size + amount.ToString().Length * 10 + 10;
+        if (!total) x -= units.Where(unit => unit.Amount > 0).Sum(unit => UnitWidth(unit.Amount));
+        foreach (var unit in units)
+        {
+            if (!total && unit.Amount == 0) continue;
+            PanelGfx.Image(context.Texture, context.Asset(unit.Key), x, y - size / 2f, size, size, parent);
+            BulkText(parent, unit.Amount.ToString(), x + size, y, total ? 66 : 46, font, White);
+            x += UnitWidth(unit.Amount);
+        }
+    }
+
+    private void CompleteBulkSale(ShopPanelContext context, Storefront.BulkSale quote)
+    {
+        long earned;
+        try
+        {
+            earned = context.Store.SellBulk(_bulkRating, _bulkEquippedOnly);
+        }
+        catch (Exception error)
+        {
             _bulk = BulkStep.Choose;
-            context.Changed?.Invoke();
+            _bulkNote = $"出售失败：{error.Message}";
+            _bulkNoteIsError = true;
             Render();
-        }, total: (int)Math.Min(quote.Total, int.MaxValue), onCancel: () =>
-        {
-            _bulk = BulkStep.Choose;
-            ClearBulkNote();
-        }, yesName: "BulkConfirm");
+            GD.PushWarning($"一键出售失败：{error.Message}");
+            return;
+        }
+
+        var value = MoneyDisplay.SplitMoney((int)Math.Min(earned, int.MaxValue));
+        _bulkNote = $"已出售 {quote.Count} 件，获得 {value.Gold} 金 {value.Silver} 银 {value.Copper} 铜";
+        _bulkNoteIsError = false;
+        _bulk = BulkStep.Choose;
+        context.Changed?.Invoke();
+        Render();
     }
 
     private Storefront.BulkSale QuoteBulk(ShopPanelContext context) =>
@@ -743,8 +872,7 @@ public partial class ShopPanel : Control
     }
 
     private void DrawBox(ShopPanelContext context, IEnumerable<string?> lines, Action confirm,
-        int total = 0, bool disabled = false, bool cancel = true, Action? onCancel = null,
-        string? yesName = null)
+        int total = 0, bool disabled = false, bool cancel = true)
     {
         var shown = lines.Where(line => !string.IsNullOrEmpty(line)).Select(line => line!).ToList();
         var box = TradeLayouts.Message(shown.Count, total > 0);
@@ -779,8 +907,7 @@ public partial class ShopPanel : Control
         {
             var no = PanelGfx.Hit(box.Button.Right, box.Button.Y, box.Button.Width, box.Button.Height, () =>
             {
-                if (onCancel is not null) onCancel();
-                else _trade?.Cancel();
+                _trade?.Cancel();
                 Render();
             }, modal);
             TextButton(context, no, "取消", box.Button.Width, box.Button.Height);
@@ -788,8 +915,15 @@ public partial class ShopPanel : Control
 
         var x = cancel ? box.Button.Left : (box.Width - box.Button.Width) / 2f;
         var yes = PanelGfx.Hit(x, box.Button.Y, box.Button.Width, box.Button.Height, confirm, modal, disabled);
-        if (yesName is not null) yes.Name = yesName;
         TextButton(context, yes, "确定", box.Button.Width, box.Button.Height);
+    }
+
+    private void ClearModal()
+    {
+        if (_modal is null) return;
+        _canvas.RemoveChild(_modal);
+        _modal.QueueFree();
+        _modal = null;
     }
 
     private Control NewModal(float width, float height)
@@ -804,23 +938,25 @@ public partial class ShopPanel : Control
         return modal;
     }
 
-    private (ScrollContainer Scroll, Control Content) NewScroll(UiRect rect, float contentHeight, Control parent)
+    private (ScrollContainer Scroll, Control Content) NewScroll(UiRect rect, float contentHeight, Control parent, bool showBar = false)
     {
         var scroll = new ScrollContainer
         {
             Position = new Vector2(rect.X, rect.Y),
             Size = new Vector2(rect.Width, rect.Height),
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-            VerticalScrollMode = ScrollContainer.ScrollMode.ShowNever,
+            VerticalScrollMode = showBar ? ScrollContainer.ScrollMode.Auto : ScrollContainer.ScrollMode.ShowNever,
             ClipContents = true,
         };
         scroll.AddThemeStyleboxOverride("panel", PanelGfx.EmptyStyle());
         parent.AddChild(scroll);
 
+        var width = showBar && contentHeight > rect.Height
+            ? rect.Width - scroll.GetVScrollBar().GetCombinedMinimumSize().X - 4 : rect.Width;
         var list = new Control
         {
-            CustomMinimumSize = new Vector2(rect.Width, contentHeight),
-            Size = new Vector2(rect.Width, contentHeight),
+            CustomMinimumSize = new Vector2(width, contentHeight),
+            Size = new Vector2(width, contentHeight),
             MouseFilter = MouseFilterEnum.Ignore,
         };
         scroll.AddChild(list);

@@ -361,7 +361,8 @@ public partial class WorldScene
             OpenShop(id);
 
             var stepIndex = Array.IndexOf(arguments, "--shopstep");
-            if (stepIndex >= 0 && stepIndex + 1 < arguments.Length)
+            var bulkPreview = Array.IndexOf(arguments, "--shopbulk") >= 0;
+            if (!bulkPreview && stepIndex >= 0 && stepIndex + 1 < arguments.Length)
             {
                 var step = arguments[stepIndex + 1] switch
                 {
@@ -376,12 +377,16 @@ public partial class WorldScene
             }
 
             // --shopbulk：摆出一键出售弹层（品质页），配 --shot 核对版面。
-            if (Array.IndexOf(arguments, "--shopbulk") >= 0)
+            if (bulkPreview)
             {
                 // 先塞几件装备与消耗品，弹层里的账单才有东西可数。
                 _bag.Add("dagger", 2);
                 _bag.Add("healing-potion-s", 3);
+                if (Array.IndexOf(arguments, "--shopbulklong") >= 0)
+                    AddBulkScrollItems();
                 _shopPanel?.DebugBulk();
+                if (stepIndex >= 0 && stepIndex + 1 < arguments.Length && arguments[stepIndex + 1] == "confirm")
+                    _shopPanel?.DebugOpenBulkConfirm();
             }
 
             if (bulkCheck) BeginShopBulkCheck();
