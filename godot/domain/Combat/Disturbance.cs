@@ -1,10 +1,22 @@
+using System;
 using System.Collections.Generic;
+using Inotia4.Domain.Character;
+using Inotia4.Domain.Content;
 using Inotia4.Domain.World;
 
 namespace Inotia4.Domain.Combat;
 
 public static class Disturbance
 {
+    public static bool Triggers(SkillCatalog catalog, string classId, SkillLoadout skills, bool companion,
+        Func<double> random)
+    {
+        foreach (var reaction in SkillReactions.LearnedReactions(catalog, classId, skills, companion))
+            if (reaction is DisturbanceReaction disturbance)
+                return SkillReactions.Succeeds(disturbance.ChanceThreshold, random);
+        return false;
+    }
+
     public interface IActor : IPlacedRect
     {
         string Id { get; }

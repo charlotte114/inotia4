@@ -164,19 +164,22 @@ public partial class WorldScene
         }
     }
 
+    private (string ClassId, SkillLoadout Skills)? ReactionLoadout(string id)
+    {
+        var catalog = _loader.Skills;
+        if (id == PlayerCombatId && _skills is { } skills)
+            return (_classId, skills.Draft(catalog, _classId));
+        if (_party?.Get(id) is not { } member) return null;
+        return (member.ClassId, member.Skills.Draft(catalog, member.ClassId));
+    }
+
     private sealed class WorldFollowUpPort(WorldScene scene) : ICombatFollowUpPort
     {
         public SkillCatalog Catalog => scene._loader.Skills;
 
         public CombatRuntime Runtime => scene.CombatRuntime;
 
-        public (string ClassId, SkillLoadout Skills)? Loadout(string id)
-        {
-            if (id == PlayerCombatId && scene._skills is { } skills)
-                return (scene._classId, skills.Draft(Catalog, scene._classId));
-            if (scene._party?.Get(id) is not { } member) return null;
-            return (member.ClassId, member.Skills.Draft(Catalog, member.ClassId));
-        }
+        public (string ClassId, SkillLoadout Skills)? Loadout(string id) => scene.ReactionLoadout(id);
 
         public Func<double> Random => scene._random.NextDouble;
 
@@ -227,31 +230,31 @@ public partial class WorldScene
 
     private void DisturbanceReaction(string attackerId, string defenderId)
     {
-        if (defenderId != PlayerCombatId || _skills is null) return;
+        var candidateId = DisturbanceTarget(defenderId, _random.NextDouble);
+        if (candidateId is null || candidateId == CurrentTargetOf(attackerId)) return;
+        ThreatSystem.Taunt(candidateId, attackerId);
+    }
 
-        var catalog = _loader.Skills;
-        var threshold = SkillReactions.LearnedReactions(catalog, _classId, _skills.Draft(catalog, _classId))
-            .OfType<DisturbanceReaction>().FirstOrDefault()?.ChanceThreshold ?? 0;
-        if (!(threshold > 0) || (int)(_random.NextDouble() * 999) + 1 >= threshold) return;
-
+    private string? DisturbanceTarget(string defenderId, Func<double> random)
+    {
+        if (ReactionLoadout(defenderId) is not { } learned ||
+            !Disturbance.Triggers(_loader.Skills, learned.ClassId, learned.Skills, defenderId != PlayerCombatId, random))
+            return null;
         var self = FindCombatant(defenderId);
-        if (self is null) return;
+        if (self is null) return null;
 
-        var selfDefense = Fighter.EffectiveDefense(
-            Math.Max(0, AttributeOf(defenderId, "defense")), Math.Max(0, AttributeOf(defenderId, "defenseRate")));
+        int Defense(string id) => Fighter.EffectiveDefense(
+            Math.Max(0, AttributeOf(id, "defense")), Math.Max(0, AttributeOf(id, "defenseRate")));
         var candidates = new List<Disturbance.IActor>();
         foreach (var actor in AllCombatants())
         {
-            var defense = Fighter.EffectiveDefense(
-                Math.Max(0, AttributeOf(actor.Id, "defense")), Math.Max(0, AttributeOf(actor.Id, "defenseRate")));
+            if (IsPartyMember(actor.Id) && !IsPartyMemberAlive(actor.Id)) continue;
             candidates.Add(new DisturbanceCandidate(actor, actor.Team == self.Team,
-                OwnSummon: false, defense));
+                OwnSummon: FindEnemy(actor.Id)?.SummonedBy == defenderId, Defense(actor.Id)));
         }
 
-        var candidateId = Disturbance.Candidate(
-            new DisturbanceCandidate(self, SameCamp: true, OwnSummon: false, selfDefense), candidates);
-        if (candidateId is null || candidateId == CurrentTargetOf(attackerId)) return;
-        _threat?.Taunt(candidateId, attackerId);
+        return Disturbance.Candidate(
+            new DisturbanceCandidate(self, SameCamp: true, OwnSummon: false, Defense(defenderId)), candidates);
     }
 
     private sealed record DisturbanceCandidate(

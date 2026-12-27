@@ -267,6 +267,25 @@ internal static class AttacksTests
             run.Equal("bystander", targets[0].Id, "原攻击者被剔除");
         });
 
+        run.Case("扰乱按受击者自己的等级及主角或伙伴的触发率判定", () =>
+        {
+            var catalog = ReadSkills(FindContentRoot() ?? throw new DirectoryNotFoundException("找不到 public/content"));
+            var skills = new SkillLoadout();
+            bool Trigger(bool companion, int roll) =>
+                Disturbance.Triggers(catalog, "ranger", skills, companion, () => (roll - 0.5) / 999);
+
+            run.False(Trigger(false, 1));
+            run.False(Trigger(true, 1));
+            skills.Levels["disturbance"] = 1;
+            run.True(Trigger(false, 139));
+            run.False(Trigger(false, 140));
+            run.True(Trigger(true, 109));
+            run.False(Trigger(true, 110));
+            skills.Levels["disturbance"] = 2;
+            run.True(Trigger(true, 169));
+            run.False(Trigger(true, 170));
+        });
+
         run.Case("扰乱候选：格距门槛、召唤物优先、有效防御严格更高", () =>
         {
             DisturbanceActor Actor(string id, Vec2 position, bool sameCamp, bool ownSummon, int defense) =>

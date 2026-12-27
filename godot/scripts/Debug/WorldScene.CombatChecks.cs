@@ -223,6 +223,7 @@ public partial class WorldScene
         ok &= CheckCompanionFollowUp();
         ok &= CheckPartyControlEffects();
         ok &= CheckThreatRates();
+        ok &= CheckCompanionDisturbance();
         GD.Print($"[reactioncheck] 反应系统可用={ok}");
         QuitGame(ok ? 0 : 1);
     }
@@ -242,6 +243,28 @@ public partial class WorldScene
         var taunted = Conditions.StateSource(enemy.CombatId, "taunted") == PlayerCombatId;
         GD.Print($"[reactioncheck] 100 点伤害 × 150% × 80% 产生仇恨 {score}，嘲讽生效={taunted}");
         return score == 120 && taunted;
+    }
+
+    private bool CheckCompanionDisturbance()
+    {
+        if (_party is null) return false;
+        const string badge = "hero-s-emblem-ranger";
+        _bag.Add(badge);
+        var ranger = _party.Recruit(_bag.Entries.First(entry => entry.ItemId == badge).Id, () => 0.75).Member;
+        _party.DeployFirstAvailable(ranger.Id);
+        SyncAllies();
+        if (FindCombatant(ranger.Id) is not { } defender) return false;
+        ranger.Skills.UpdateLevel(30);
+        Conditions.SetTemporaryAttribute(PlayerCombatId, "defense", 10000);
+        var fallback = DisturbanceTarget(ranger.Id, () => 0);
+        var beast = SummonCreature(ranger.Id, "enemy-beast-companion-1", defender.Position);
+        var preferred = DisturbanceTarget(ranger.Id, () => 0);
+        var blocked = DisturbanceTarget(ranger.Id, () => 109.5 / 999) is null;
+        Conditions.ClearTemporaryAttribute(PlayerCombatId, "defense");
+        ranger.Skills.UpdateLevel(ranger.Level);
+        GD.Print($"[reactioncheck] 伙伴扰乱优先自己的驯兽={preferred == beast}，无驯兽转高防队友={fallback}，" +
+                 $"一级伙伴掷出 110 不触发={blocked}");
+        return beast is not null && preferred == beast && fallback == PlayerCombatId && blocked;
     }
 
     private bool CheckBestNormalDamage()
