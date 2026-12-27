@@ -429,6 +429,41 @@ internal static class CheckpointsAndMovementTests
             run.Null(upgraded.Session.StoryCursor, "旧档按没有演到一半处理");
         });
 
+        run.Case("暗影猎手手动走位解除埋伏和狙击，持续移动时速度逐步恢复", () =>
+        {
+            var battle = ReadBattle(FindContentRoot() ?? throw new Exception("找不到 public/content"));
+            var ambush = battle.Skills["ambush"].Action?.CombatUnits?.OfType<BuffCombatUnit>().Single().Ranks[0]
+                ?? throw new Exception("缺少埋伏增益");
+            var sniping = battle.Skills["sniping"].ReactionsByRank?[0]?.OfType<SnipingReaction>().Single().Buff
+                ?? throw new Exception("缺少狙击增益");
+            var conditions = new CombatConditions();
+            foreach (var id in new[] { "hero", "ally" })
+                conditions.ApplyBuff(id, "ambush", ambush.Strength, ambush.Effect);
+            conditions.ApplyBuff("hero", sniping.Key, sniping.RankPriority, sniping.Effect);
+            run.Equal(260, conditions.Attribute("hero", "physicalDamageRate", 0));
+            run.Equal(170, conditions.Attribute("hero", "criticalRate", 0));
+            run.Equal(4, conditions.Attribute("hero", "attackRangeBonusUnits", 0));
+
+            conditions.BreakAmbushOnMove("hero", battle.StatusAttackBuffs);
+            run.False(conditions.HasState("hero", "ambush"));
+            run.True(conditions.CanAutoApproach("hero"));
+            run.Equal(0, conditions.Attribute("hero", "physicalDamageRate", 0));
+            run.Equal(0, conditions.Attribute("hero", "criticalRate", 0));
+            run.Equal(0, conditions.Attribute("hero", "attackRangeBonusUnits", 0));
+            run.True(conditions.HasState("ally", "ambush"), "不影响其他角色");
+
+            foreach (var expected in new[] { 250, 500, 750, 1000 })
+            {
+                conditions.BreakAmbushOnMove("hero", battle.StatusAttackBuffs);
+                run.Equal(expected, conditions.Attribute("hero", "moveSpeed", 1000));
+                conditions.Update(15 * CombatClock.LogicFrameMs);
+            }
+            run.Null(conditions.BuffLifetimeFrames("hero", "ambush-recovery"));
+            conditions.Update(12000);
+            conditions.BreakAmbushOnMove("ally", battle.StatusAttackBuffs);
+            run.Equal(1000, conditions.Attribute("ally", "moveSpeed", 1000), "自然到期后移动不减速");
+        });
+
         run.Case("移动速度折算：水面减半、属性缩放、只在末尾取整", () =>
         {
             const double playerSpeed = 8.0 * 1000.0 / 60.0;

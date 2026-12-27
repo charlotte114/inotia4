@@ -412,6 +412,19 @@ public sealed class CombatConditions
         InvalidateStateAttributes(actorId, id);
     }
 
+    // GAMESTATE_PressKeyPlay 0x7175c–0x7177c：接受方向输入时先解除埋伏和狙击，
+    // 再挂上逐渐恢复移动速度的效果。后续持续走动不刷新减速时间。
+    public void BreakAmbushOnMove(string actorId, IReadOnlyDictionary<string, BattleBuffEffect>? statusBuffs)
+    {
+        if (!HasState(actorId, "ambush")) return;
+
+        RemoveState(actorId, "ambush");
+        RemoveBuff(actorId, "sniping");
+        const string recovery = "ambush-recovery";
+        if (statusBuffs?.GetValueOrDefault(recovery) is { } effect)
+            ApplyBuff(actorId, recovery, 0, effect);
+    }
+
     public void Update(double deltaMs, Action<PeriodicTick>? onTick = null)
     {
         if (double.IsNaN(deltaMs) || double.IsInfinity(deltaMs) || deltaMs <= 0) return;

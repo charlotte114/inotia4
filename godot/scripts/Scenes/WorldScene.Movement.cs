@@ -200,6 +200,12 @@ public partial class WorldScene
 
     private bool MovePlayer(Vec2 step) => MoveActor(_player, step, asHero: true);
 
+    private float ManualMoveStep(float seconds, bool sprinting = false)
+    {
+        Conditions.BreakAmbushOnMove(ControlledId, BattleContent.StatusAttackBuffs);
+        return MovementSpeed(ControlledId, PlayerSpeed, sprinting ? SprintRule.SpeedMultiplier : 1.0) * seconds;
+    }
+
     private void StepPlayerMotion(Vec2 axis, float seconds)
     {
         if (!Conditions.CanMove(PlayerCombatId)) return;
@@ -233,8 +239,7 @@ public partial class WorldScene
                 return;
             }
 
-            var step = MovementSpeed(PlayerCombatId, PlayerSpeed,
-                _sprintGate.Sprinting ? SprintRule.SpeedMultiplier : 1.0) * seconds;
+            var step = ManualMoveStep(seconds, _sprintGate.Sprinting);
             var moved = MovePlayer(axis * step);
             _player.UpdateMotion(axis, moved);
             _sprintApplied = moved && _sprintGate.Sprinting;
@@ -298,8 +303,7 @@ public partial class WorldScene
                 else
                 {
                     allyNode.HaltMotion();
-                    var step = MovementSpeed(ControlledId, PlayerSpeed,
-                        _sprintGate.Sprinting ? SprintRule.SpeedMultiplier : 1.0) * seconds;
+                    var step = ManualMoveStep(seconds, _sprintGate.Sprinting);
                     var moved = Move(axis * step);
                     allyNode.UpdateMotion(axis, moved);
                     _sprintApplied = moved && _sprintGate.Sprinting;
@@ -341,7 +345,7 @@ public partial class WorldScene
         if (distance < 1e-4f) return;
 
         var direction = new Vec2(toTarget.X / distance, toTarget.Y / distance);
-        var stepLength = MathF.Min(MovementSpeed(ControlledId, PlayerSpeed) * seconds, distance);
+        var stepLength = MathF.Min(ManualMoveStep(seconds), distance);
 
         var moved = Move(direction * stepLength);
 

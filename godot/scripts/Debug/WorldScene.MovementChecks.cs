@@ -191,6 +191,20 @@ public partial class WorldScene
         var normal = _position.X - start.X;
         var expectedNormal = MovementSpeed(PlayerCombatId, PlayerSpeed) * frames * seconds;
 
+        // 埋伏在静止时保留，接受方向输入的第一步就应使用减速后的速度。
+        Teleport(spot.Value);
+        var ambush = BattleContent.Skills["ambush"].Action?.CombatUnits?.OfType<BuffCombatUnit>().Single().Ranks[0]
+            ?? throw new InvalidOperationException("缺少埋伏增益");
+        ApplyActorBuff(PlayerCombatId, "ambush", ambush.Strength, ambush.Effect, PlayerCombatId);
+        StepPlayerMotion(Vec2.Zero, seconds);
+        if (!Conditions.HasState(PlayerCombatId, "ambush")) problems.Add("原地不动时埋伏提前解除");
+        start = _position;
+        StepPlayerMotion(new Vec2(1f, 0f), seconds);
+        var firstStep = _position.X - start.X;
+        if (Conditions.HasState(PlayerCombatId, "ambush") ||
+            Math.Abs(firstStep - MovementSpeedRule.Apply(PlayerSpeed, 1, 250, false) * seconds) > 0.01f)
+            problems.Add($"手动走位未解除埋伏或首步未减速，位移 {firstStep:F2}");
+        Conditions.RemoveBuff(PlayerCombatId, "ambush-recovery");
         Teleport(spot.Value);
 
         // ② 安全状态下按住普攻键：位移按 1.5 倍，走路动作随之放快。
