@@ -173,6 +173,10 @@ def verify_review(tasks, groups, writes, checks, details):
     memory = {399, 400, 401, 402, 404, 405, 406, 407, 425, 426, 427, 442, 443, 444, 445, 452}
     require(reopened == memory | MARKERS | {40, 298, 453, 473, 499}, f"仅结算后重开 {sorted(reopened)}")
     require(never == NO_ENTRY | INTERNAL | OPEN_ONLY, f"无结算记录 {sorted(never)}")
+    # 模拟会在这些击杀任务已可交付时再次接取。检验事件没有区分进行中和可交付。
+    for task, event in [(399, 453), (405, 470), (406, 471), (425, 494), (426, 495), (442, 513), (443, 514)]:
+        require(tasks[task]["hidden"] and [goal["kind"] for goal in tasks[task]["goals"]] == ["defeat"] and
+                checks[task] == [(event, "completed")], f"{task} 重接影响范围发生变化")
     for task in NO_ENTRY | SIDE:
         require(not tasks[task].get("giverCharacterId") and not writes[task], f"{task} 入口变化")
     for task in OPEN_ONLY:
