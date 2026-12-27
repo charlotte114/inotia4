@@ -260,17 +260,23 @@ public partial class WorldScene
     private void PlayStage(JsonElement item)
     {
         var declared = StoryType.Text(item, "map");
-        var mapId = StoryType.Bool(item, "mapFromWorld") && _map is not null ? _map.Id : declared;
+        var currentMap = StoryType.Bool(item, "mapFromWorld") ? _map?.Id : null;
+        var retain = StoryType.Bool(item, "retainPlayerPosition");
+        var mapId = currentMap ?? declared;
         if (mapId.Length > 0 && mapId != _stage.StageMapId)
         {
-            var x = StoryType.Float(item, "x", _position.X);
-            var y = StoryType.Float(item, "y", _position.Y);
-            _stage.ShowStageMap(mapId, new Vec2(x, y), StoryType.Text(item, "facing", "south"));
+            // 沿用现场的演出从实际站位开始，不能把占位坐标当成剧中走位。
+            // 之后若演员确有移动，仍由 StoryCommit 提交最终位置。
+            var useCurrentPosition = currentMap is not null && retain;
+            var position = useCurrentPosition ? _position : new Vec2(
+                StoryType.Float(item, "x", _position.X), StoryType.Float(item, "y", _position.Y));
+            var facing = useCurrentPosition ? _player.Facing : StoryType.Text(item, "facing", "south");
+            _stage.ShowStageMap(mapId, position, facing);
         }
 
         if (mapId.Length > 0) _story.StageMap = mapId;
 
-        _stage.RetainPlayerPosition = StoryType.Bool(item, "retainPlayerPosition");
+        _stage.RetainPlayerPosition = retain;
         _stage.SetCast(item);
 
         HideWorld();

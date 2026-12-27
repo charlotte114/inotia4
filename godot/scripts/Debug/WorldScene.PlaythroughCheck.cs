@@ -23,6 +23,8 @@ public partial class WorldScene
         DirectoryInfo? temporary = null;
         const string TrainingRoom = "shadow-training-dungeon-2-a6b8293b";
         const string TrainingEntrance = "shadow-training-dungeon1-5e8c19b4";
+        var rescue = OS.GetCmdlineUserArgs().Contains("--rescuecheck");
+        if (rescue) GD.Print("[playthrough] 救援走查开启主角无敌，保留攻击伤害和任务条件");
         var stage = "开局";
         var ticks = 0;
         var skill = _skills?.ActiveSkills(_loader.Skills, _classId).FirstOrDefault();
@@ -42,10 +44,13 @@ public partial class WorldScene
         {
             stage = label;
             GD.Print($"[playthrough] {stage} {_map.Id} {_position.X:F0},{_position.Y:F0} 血 {_playerHealth}/{PlayerMaxHealth}");
-            for (var i = 0; i < 30000; i++)
+            // 高生命首领需要更长的战斗时间。寻路、交谈等沿用原超时。
+            var limit = 30000;
+            for (var i = 0; i < limit; i++)
             {
                 await ToSignal(tree, SceneTree.SignalName.PhysicsFrame);
                 ticks++;
+                if (rescue) SetInvincible(PlayerCombatId, true);
                 if (ChooseNpcAnswer("现在没事了。")) _choice.AutoPick = true;
                 if (_defeated) throw new InvalidOperationException("全队倒地");
                 if (!CanControl() || _storyResumeQueued) continue;
@@ -53,7 +58,15 @@ public partial class WorldScene
                 {
                     var enemy = _enemies.Where(e => !e.Dead && e.SpawnKey?.StartsWith(battle + ":", StringComparison.Ordinal) == true)
                         .MinBy(e => e.Position.DistanceTo(_player.Position));
-                    if (enemy is not null) Fight(enemy, 0.5);
+                    if (enemy is not null)
+                    {
+                        if (rescue && i % 6000 == 0)
+                        {
+                            GD.Print($"[playthrough] {enemy.EnemyInfo.Name} 剩余生命 {enemy.Health}，普攻已触发 {_playerContacts} 次");
+                            limit = Math.Min(i + 30000, 240000);
+                        }
+                        Fight(enemy, 0.5);
+                    }
                     continue;
                 }
                 if (arrived()) return;
@@ -68,14 +81,52 @@ public partial class WorldScene
             _route = new WalkRoute(_grid, ControlPosition, target, MovementSpeed(ControlledId, PlayerSpeed));
         }
 
-        Task Gate(string destination) => Step($"前往 {destination}", () => _map.Id == destination, () =>
+        Task Hunt(string label, string quest, string species) =>
+            Pursue(label, species, () => _journal.StatusOf(quest) is QuestStatus.Ready or QuestStatus.Completed);
+
+        Task Gather(string label, string species, string item, int quantity) =>
+            Pursue(label, species, () => _bag.Count(item) >= quantity, item);
+
+        Task Pursue(string label, string species, Func<bool> complete, string? item = null)
+        {
+            EnemyNode? target = null;
+            return Step(label, complete, () =>
+            {
+                if (item is not null && _session.GroundLoot.ForMap(_map.Id)
+                    .FirstOrDefault(d => d.Reward is Drops.DropReward.ItemDrop drop && drop.Item == item) is { } loot)
+                {
+                    Walk(new Vec2(loot.X, loot.Y));
+                    return;
+                }
+                if (target is null || target.Dead)
+                {
+                    _route = null;
+                    target = _enemies.Where(e => !e.Dead && e.EnemyInfo.Id == species)
+                        .MinBy(e => e.Position.DistanceTo(ControlledNode().Position));
+                    if (target is null) return; // 掉落不足时等同图怪物重新出现。
+                    GD.Print($"[playthrough] {label} 目标 {target.CombatId}");
+                }
+                if (target.Position.DistanceTo(ControlledNode().Position) > 85)
+                    Walk(new Vec2(target.Position.X, target.Position.Y));
+                else
+                {
+                    _route = null;
+                    Fight(target, .65);
+                }
+            });
+        }
+
+        Task Gate(string destination) => Step($"前往 {destination}", () => _map.Id == destination,
+            () => WalkToGate(destination));
+
+        void WalkToGate(string destination)
         {
             var exit = _map.Exits.FirstOrDefault(e => e.Destination == destination && _session.StoryWorld.ExitEnabled(_map.Id, e))
                        ?? throw new InvalidOperationException("此处无对应出口");
             Walk(new Vec2(exit.X + exit.Width / 2f, exit.Y + exit.Height / 2f));
-        });
+        }
 
-        Task Talk(string actor, string quest) => Step($"交谈 {actor}", () => _journal.StatusOf(quest) == QuestStatus.Completed, () =>
+        Task Talk(string actor, string quest, QuestStatus expected = QuestStatus.Completed) => Step($"交谈 {actor}", () => _journal.StatusOf(quest) == expected, () =>
         {
             if (_nearNpc?.ActorId == actor)
             {
@@ -132,6 +183,12 @@ public partial class WorldScene
             await Gate(TrainingRoom);
             await Step("收集五个灵魂物质", () => _bag.Count("ectoplasm") >= 5, () =>
             {
+                // 在训练场战败会退回礼堂的存档点，按原路线重新进入。
+                if (_map.Id is "shadow-hall" or TrainingEntrance)
+                {
+                    WalkToGate(_map.Id == "shadow-hall" ? TrainingEntrance : TrainingRoom);
+                    return;
+                }
                 if (_map.Id != TrainingRoom) throw new InvalidOperationException("离开训练场");
                 var loot = _session.GroundLoot.ForMap(_map.Id)
                     .FirstOrDefault(d => d.Reward is Drops.DropReward.ItemDrop { Item: "ectoplasm" });
@@ -166,6 +223,100 @@ public partial class WorldScene
             await Step("交付骑士服", () => _journal.EventDone("event-10"));
             if (_bag.Count("ectoplasm") != collected - 5)
                 throw new InvalidOperationException("交付物未正确扣除");
+            if (rescue)
+            {
+                const string Wizard = "wizard-grumman-fe20dafb";
+                const string Forest = "training-dungeon-one";
+                const string Wolves = "training-dungeon-two";
+                await Talk("darius", "quest-168", QuestStatus.Active);
+                var emblem = _bag.Entries.First(item => item.ItemId == "shadow-mercenary-emblem");
+                if (_party is null) throw new InvalidOperationException("未建立队伍");
+                _party.Recruit(emblem.Id);
+
+                _choice.AutoPick = false;
+                await Talk("darius", "quest-168");
+                await Step("领取推荐书", () => _journal.EventDone("event-418") &&
+                    _journal.StatusOf("quest-9") == QuestStatus.Active);
+                await Gate("berkel-capital");
+                await Gate(Forest);
+                await Step("与救援队汇合", () => _journal.EventDone("event-47"), () => Walk(new Vec2(312, 392)));
+                await Gate(Wolves);
+                await Talk(Wizard, "quest-10");
+                if (_journal.StatusOf("quest-11") != QuestStatus.Active)
+                    throw new InvalidOperationException("未接到驱赶野狼任务");
+                await Hunt("驱赶五只野狼", "quest-11", "enemy-wild-wolf-1");
+                await Talk(Wizard, "quest-11");
+                await Step("带格鲁曼返回", () => _journal.EventDone("event-15"));
+                await Gate(Forest);
+                await Step("救援队遇袭", () => _journal.EventDone("event-48"), () => Walk(new Vec2(424, 616)));
+                await Talk("story-lehman-90989efd", "quest-12");
+                await Step("次元之门", () => _journal.EventDone("event-49"));
+                const string Outside = "northwest-side-of-arnen-castle-1b3a4e22";
+                const string Castle = "inside-arnen-castle01-8b6ce276";
+                await Gate(Outside);
+                await Step("进入城堡", () => _journal.EventDone("event-50"), () => Walk(new Vec2(104, 104)));
+                await Gate(Castle);
+                await Hunt("击倒八名哨兵", "quest-39", "enemy-arnen-sentinel-1");
+                await Step("接取单独潜入", () => _journal.EventDone("event-51"));
+                if (_journal.StatusOf("quest-40") != QuestStatus.Active || _journal.EventDone("event-52"))
+                    throw new InvalidOperationException("单独潜入接取顺序错误");
+                await Gate("inside-arnen-castle02-9a1430d7");
+                await Step("解救圣女", () => _journal.EventDone("event-52"), () => Walk(new Vec2(568, 24)));
+                await Gate(Castle);
+                await Step("与莱曼会合", () => _journal.EventDone("event-53"), () => Walk(new Vec2(200, 280)));
+                if (_journal.StatusOf("quest-40") != QuestStatus.Completed)
+                    throw new InvalidOperationException("单独潜入未结算");
+                await Gate(Outside);
+                await Gate("old-sanctuary-54cffd62");
+                await Step("返回次元之门", () => _journal.EventDone("event-19"), () => Walk(new Vec2(104, 88)));
+                if (_map.Id != "hakan-desert-1-f08340a0" || _journal.StatusOf("quest-23") != QuestStatus.Active)
+                    throw new InvalidOperationException("未进入哈坎沙漠或未接到秘密基地任务");
+                await Gate("hakan-desert-2-95444e0c");
+                await Gate("hakan-desert-3-60e61eaf");
+                await Gate("hakan-desert-4-7c711a9e");
+                await Step("寻找圣女", () => _journal.EventDone("event-22"), () => Walk(new Vec2(392, 392)));
+                await Gate("goblin-s-lair-1-2fddb530");
+                const string Kitchen = "goblin-s-lair-2-86774f0b";
+                const string Bats = "goblin-s-lair-3-82cc1474";
+                const string Chef = "chef-robbie-3401d91d";
+                await Gate(Kitchen);
+                await Talk(Chef, "quest-29", QuestStatus.Active);
+                await Gather("石灰洞蛆虫肉", "enemy-calcareous-maggots-1", "calcareous-maggot-flesh", 5);
+                await Gate(Bats);
+                await Gather("吸血蝙蝠之脆骨", "enemy-vampire-bat-1", "vampire-bat-s-softbones", 5);
+                await Gate(Kitchen);
+                await Talk(Chef, "quest-29");
+                await Step("通过哥布林厨房", () => _journal.EventDone("event-26"));
+                await Gate("spider-s-lair-1-bd2e620c");
+                await Gate("spider-s-lair-2-ba4a24b9");
+                await Step("蜘蛛女王", () => _journal.EventDone("event-28"), () => Walk(new Vec2(216, 264)));
+                if (_map.Id != "spider-s-lair-2-ba4a24b9")
+                    throw new InvalidOperationException("开门演出跳过了监狱入口任务");
+                await Gate("goblin-prison-1-cee53ab6");
+                if (!_journal.EventDone("event-29") || _journal.StatusOf("quest-32") != QuestStatus.Active)
+                    throw new InvalidOperationException("进入监狱时未接到营救俘虏任务");
+                await Gather("监狱钥匙", "enemy-goblin-warder-1", "prison-key", 1);
+                await Talk("prison-gates-0d7bba14", "quest-32");
+                await Step("救出俘虏", () => _journal.EventDone("event-32"));
+                SetInvincible(PlayerCombatId, false);
+                if (_journal.StatusOf("quest-32") != QuestStatus.Completed ||
+                    _journal.StatusOf("quest-35") != QuestStatus.Active)
+                    throw new InvalidOperationException("营救俘虏后未接续下一项任务");
+
+                // 验证续跑点。只有显式要求时才留下独立副本，不向正常游戏槽写入。
+                var checkpoint = CaptureSaveGame() ?? throw new InvalidOperationException("监狱进度无法保存");
+                _saveSlots.Write(1, checkpoint);
+                if (LoadFromSlot(1) is string error) throw new InvalidOperationException(error);
+                if (_map.Id != "goblin-prison-1-cee53ab6" || _journal.StatusOf("quest-35") != QuestStatus.Active ||
+                    IsInvincible(PlayerCombatId))
+                    throw new InvalidOperationException("重读监狱进度后地图、任务或无敌状态有误");
+                if (OS.GetCmdlineUserArgs().Contains("--keepcheck"))
+                {
+                    var folder = Path.Combine(OS.GetUserDataDir(), "playthrough", Guid.NewGuid().ToString("N"));
+                    new SaveSlots(new FileSaveStorage(folder)).Write(0, checkpoint);
+                    GD.Print($"[playthrough] 独立续跑存档 {folder}");
+                }
+            }
             GD.Print($"[playthrough] 通过，{ticks} 步");
             QuitGame();
         }
