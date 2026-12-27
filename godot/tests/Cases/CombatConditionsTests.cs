@@ -134,6 +134,28 @@ internal static class CombatConditionsTests
             run.Equal("t15", results[^1].TargetId);
         });
 
+        run.Case("忍者的黑暗奇袭和酷寒之剑舞按八方向距离覆盖最后一格", () =>
+        {
+            // ACTUNITBASE 55–57，CHAR_CanCatchTarget 0x9a998 调 MAP_GetWaitCoordDistance。
+            var catalog = ReadSkills(FindContentRoot() ?? throw new Exception("找不到 public/content"));
+            var caster = new Combatant("caster", "player", Vec2.Zero, new CollisionBox());
+            Combatant Enemy(string id, int x, int y) => new(id, "enemy", new Vec2(x, y), new CollisionBox());
+            foreach (var companion in new[] { false, true })
+            foreach (var (id, radius, diagonal) in new[] { ("dark-attack", 40, 34), ("freeze-extreme", 72, 57) })
+            {
+                var action = catalog.SkillForGrowth(id, companion).Action ?? throw new Exception($"缺少技能动作 {id}");
+                var edge = Enemy("edge", radius + 7, 0);
+                var corner = Enemy("corner", diagonal, diagonal);
+                var outside = Enemy("outside", radius + 8, 0);
+                var cues = action.Events.OfType<UnitsEvent>().Single().Cues;
+                foreach (var cue in cues)
+                {
+                    var targets = CueTargets.Resolve(cue, caster, edge, [edge, corner, outside]);
+                    run.Equal("edge,corner", string.Join(",", targets.Select(actor => actor.Id)), $"{id} 伙伴={companion}");
+                }
+            }
+        });
+
         run.Case("技能几何：固定落点过渡按帧抵达", () =>
         {
             var start = new Vec2(0, 0);
