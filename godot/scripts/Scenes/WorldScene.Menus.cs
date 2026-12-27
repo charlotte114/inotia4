@@ -4,6 +4,7 @@ using System.Linq;
 using Godot;
 using Inotia4.Domain;
 using Inotia4.Domain.Character;
+using Inotia4.Domain.Content;
 using Inotia4.Domain.Story;
 using Inotia4.Domain.World;
 using Inotia4.Rendering;
@@ -81,7 +82,11 @@ public partial class WorldScene
 
     private bool TryCloseMenuPage()
     {
-        if (_worldMapPanel is { IsOpen: true }) { _worldMapPanel.Close(); return true; }
+        if (_worldMapPanel is { IsOpen: true })
+        {
+            if (!_worldMapPanel.CloseDetails()) _worldMapPanel.Close();
+            return true;
+        }
         if (_bagPanel is { IsOpen: true }) { _bagPanel.Close(); return true; }
         if (_skillPanel is { IsOpen: true }) { _skillPanel.Close(); return true; }
         if (_statusPanel is { IsOpen: true }) { _statusPanel.Close(); return true; }
@@ -525,7 +530,54 @@ public partial class WorldScene
             _session.Travel.PlaceAt(_session.MapId)?.Id,
             path => _heroLease.Texture(path),
             key => _loader.MenuPanels.Asset(key),
-            TravelTo));
+            TravelTo, id => DescribeMap(guide, id)));
+    }
+
+    private MapDetails DescribeMap(MapGuide guide, string id)
+    {
+        var map = _loader.LoadMap(id);
+        var story = _session.StoryWorld;
+        var options = new MapSpawnSelectionOptions(_questEnemyWatch?.Snapshot().Ids,
+            spawn => story.Visible(spawn.Id) && story.EnemyAvailable(id, spawn.EnemyId));
+        var enemies = MapDetails.RegularEnemies(map, _loader.Battle, _session.PlayerLevel, options);
+        var facilities = MapDetails.IncludeRooms(map, gate => story.ExitEnabled(id, gate),
+            _loader.LoadMap, Facilities).Distinct().ToArray();
+        return new MapDetails(map.Name, enemies, facilities);
+
+        IEnumerable<MapFacility> Facilities(MapDefinition area)
+        {
+            if (area.Id == guide.Map.Id)
+            {
+                foreach (var marker in guide.Markers.Where(m => MapDetails.IsFacility(m.Kind)))
+                    yield return new MapFacility(marker.Kind, marker.Name);
+                yield break;
+            }
+
+            var active = _loader.Campaign.PlacementTable.Where(p => p.Map == area.Id && IsAuthoredActive(p)).ToArray();
+            var entities = area.Entities.Where(e => !active.Any(p => ReplacesMapEntity(p, e)))
+                .Concat(active.Select(p => new MapEntity { Id = p.Id, Actor = p.Actor, CharacterId = p.CharacterId }))
+                .ToArray();
+            foreach (var e in story.ProjectEntities(area.Id, entities))
+            {
+                if (!story.Visible(e.Id) || _session.Props.IsConsumed(area.Id, e.Id)) continue;
+                var marker = DescribeMarker(e.Actor, e.CharacterId, e.Objective, false, false, Vec2.Zero);
+                if (marker is not null && MapDetails.IsFacility(marker.Kind))
+                    yield return new MapFacility(marker.Kind, marker.Name);
+            }
+        }
+    }
+
+    private MapMarker? DescribeMarker(string actor, string? character, string? objective, bool chest, bool spring, Vec2 point)
+    {
+        var slot = _journal.SlotFor(actor, character);
+        var status = slot is not null && QuestBook.QuestIsVisible(slot)
+            ? _journal.StatusOf(slot.Id) : QuestStatus.Locked;
+        var shop = _loader.Shops.Shops.GetValueOrDefault(actor);
+        var kind = MapGuide.MarkerKind(status, IsFusionMachine(actor), shop is not null && objective is null,
+            _loader.NpcFunctions.ActionOf(character)?.Behavior?.Kind, chest, spring);
+        if (kind is null) return null;
+        var name = kind == "商店" ? shop?.Name : _loader.World.Actors.GetValueOrDefault(actor)?.Name;
+        return new MapMarker(point, string.IsNullOrWhiteSpace(name) ? kind : name, kind);
     }
 
     private MapGuide BuildMapGuide()
@@ -542,18 +594,10 @@ public partial class WorldScene
             if (npc.ChestKind is not null && _session.Chests.IsOpened(_map.Id, npc.EntityId, npc.OneTime)) continue;
             if (npc.Spring && _session.Springs.IsEmpty(_map.Id, npc.EntityId)) continue;
 
-            var slot = _journal.SlotFor(npc.ActorId, npc.CharacterId);
-            var status = slot is not null && QuestBook.QuestIsVisible(slot)
-                ? _journal.StatusOf(slot.Id) : QuestStatus.Locked;
-            var shop = _loader.Shops.Shops.GetValueOrDefault(npc.ActorId);
-            var kind = MapGuide.MarkerKind(status, IsFusionMachine(npc.ActorId),
-                shop is not null && npc.Objective is null, _loader.NpcFunctions.ActionOf(npc.CharacterId)?.Behavior?.Kind,
-                npc.ChestKind is not null, npc.Spring);
-            if (kind is null) continue;
-            var name = kind == "商店" ? shop?.Name : npc.Definition.Name;
             var position = npc.Node.Position;
-            guide.Markers.Add(new MapMarker(new Vec2(position.X, position.Y),
-                string.IsNullOrWhiteSpace(name) ? kind : name, kind));
+            var marker = DescribeMarker(npc.ActorId, npc.CharacterId, npc.Objective, npc.ChestKind is not null,
+                npc.Spring, new Vec2(position.X, position.Y));
+            if (marker is not null) guide.Markers.Add(marker);
         }
         return guide;
     }

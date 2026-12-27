@@ -712,6 +712,15 @@ public partial class WorldScene
         }
         // 点地、查看设施和出口只能改变面板上的选择，不启动移动或关闭面板。
         var beforeSelection = ControlPosition;
+        await Click(_worldMapPanel.GetNode<Button>("Canvas/Content/CurrentDetails"));
+        if (_worldMapPanel.GetNodeOrNull<Control>("Canvas/Content/PlaceDetails") is not { } details ||
+            !details.FindChildren("*", "Label", owned: false).OfType<Label>().Any(l => l.Text.Contains("商店")))
+            problems.Add("本地详情未显示商店与设施");
+        _Notification((int)NotificationWMGoBackRequest);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (!_worldMapPanel.LocalVisible || _worldMapPanel.HasNode("Canvas/Content/PlaceDetails"))
+            problems.Add("返回应仅关闭地点详情");
+
         var terrain = _worldMapPanel.GetNode<TextureRect>("Canvas/Content/LocalMap");
         await ClickAt(terrain.GetGlobalRect().GetCenter());
         if (!_worldMapPanel.LocalVisible || _route is not null) problems.Add("点击地图地面触发了移动");
@@ -909,6 +918,18 @@ public partial class WorldScene
         if (_worldMapPanel.MapNodeIds.Count != WorldTravelCatalog.Places.Count)
             problems.Add("完整地图少了地点");
         problems.AddRange(_worldMapPanel.CheckMapMarkers());
+        var info = _worldMapPanel.GetNode<Button>("Canvas/Content/Places/Rows/Details_imperial-capital");
+        await Click(info);
+        if (_worldMapPanel.GetNodeOrNull<Control>("Canvas/Content/PlaceDetails") is not { } overview ||
+            !overview.FindChildren("*", "Label", owned: false).OfType<Label>().Any(l => l.Text.Contains("装备商店")) ||
+            _map.Id != second.EntryMapId)
+            problems.Add("查看帝国首都详情应显示装备商店且不传送");
+        if (OS.GetCmdlineUserArgs().Contains("--detailshot") && OS.GetCmdlineUserArgs().Contains("--shot"))
+        {
+            _shotCountdown = 4;
+            return;
+        }
+        _worldMapPanel.CloseDetails();
         foreach (var category in Enum.GetValues<LandmarkKind>())
         {
             if (_worldMapPanel.GetNodeOrNull<Button>($"Canvas/Content/Filter_{category}") is not { } filter)

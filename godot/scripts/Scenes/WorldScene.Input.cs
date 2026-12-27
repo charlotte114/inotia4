@@ -54,7 +54,7 @@ public partial class WorldScene
 
             if (_worldMapPanel is { IsOpen: true })
             {
-                if (key.Keycode == Key.Escape) _worldMapPanel.Close();
+                if (key.Keycode == Key.Escape && !_worldMapPanel.CloseDetails()) _worldMapPanel.Close();
                 return;
             }
 

@@ -30,6 +30,9 @@ public partial class WorldMapPanel
         var guide = context.Guide;
         PanelGfx.Image(context.Texture, "assets/ui/medallions/map.png", ColumnX - 2, 80, 61, 61, _content);
         PanelGfx.Text(_local ? "区域地图" : "世界地图", ColumnX + 68, 78, 15, MutedColor, _content);
+        var info = PanelGfx.Hit(ColumnX + 64, 73, 180, 31, () => ShowDetails(guide.Map.Id), _content);
+        info.Name = "CurrentDetails";
+        PanelGfx.Text("详情  ›", 82, 5, 15, Gold, info);
         var headingSize = Math.Clamp((int)(ColumnWidth - 238) / Math.Max(1, guide.Map.Name.Length), 15, 22);
         var heading = PanelGfx.Text(guide.Map.Name, ColumnX + 68, 101, headingSize, PlayerColor, _content);
         Clip(heading, ColumnWidth - 238, 34);

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using Inotia4.Domain.Content;
+using Inotia4.Domain.Combat;
 using Inotia4.Domain.Story;
 
 namespace Inotia4.Domain.World;
@@ -57,6 +58,41 @@ public readonly record struct MapStep(int Changes, string? First, string? Previo
 public sealed record TravelSuggestion(WorldTravelPlace Place, int Changes);
 public sealed record MapGate(string Destination, Vec2 Position);
 public sealed record MapMarker(Vec2 Position, string Name, string Kind);
+public sealed record MapEnemy(string Name, int Level);
+public sealed record MapFacility(string Kind, string Name, string? Via = null);
+public sealed record MapDetails(string Name, MapEnemy[] Enemies, MapFacility[] Facilities)
+{
+    // 预览通常刷出的敌人，不掷宝箱、精英或剧情遭遇的随机数。
+    public static MapEnemy[] RegularEnemies(MapDefinition map, BattleContent battle, int playerLevel,
+        MapSpawnSelectionOptions options)
+    {
+        var raw = map.EnemySpawns.Select(WorldSpawn.From).ToArray();
+        var selected = WorldEnemyRules.SelectMapSpawns(raw, [], playerLevel, options);
+        var ids = selected.Where(s => options.Spawnable?.Invoke(s) ?? true).Select(s => s.EnemyId).ToHashSet();
+        return battle.Enemies.Where(e => ids.Contains(e.Id))
+            .Select(e => new MapEnemy(e.Name, EnemyStatsCalculator.Calculate(e).Level))
+            .Distinct().OrderBy(e => e.Level).ThenBy(e => e.Name, StringComparer.Ordinal).ToArray();
+    }
+
+    public static bool IsFacility(string kind) => kind is "旅店" or "商店" or "融合" or "复活" or "拔剑";
+
+    // 商店或旅店常放在只能原路返回的室内图。只计入当前开放的直达房间，不把相邻村庄算进来。
+    public static IEnumerable<MapFacility> IncludeRooms(MapDefinition map, Func<MapExit, bool> open,
+        Func<string, MapDefinition> load, Func<MapDefinition, IEnumerable<MapFacility>> facilities)
+    {
+        foreach (var facility in facilities(map)) yield return facility;
+        foreach (var id in map.Exits.Where(open).Select(e => e.Destination).Distinct())
+        {
+            if (id == map.Id) continue;
+            var room = load(id);
+            if (!room.Exits.Any(e => e.Destination == map.Id) ||
+                room.Exits.Any(e => e.Destination != map.Id && e.Destination != id)) continue;
+            foreach (var facility in facilities(room))
+                yield return facility with { Via = room.Name };
+        }
+    }
+}
+
 public sealed record GateDestination(string MapId, Vec2[] Positions);
 public sealed record MapObjective(string Title, bool Ready, string? MapId, MapStep? Route,
     IReadOnlyList<Vec2> Here, bool Multiple, string QuestId = "");

@@ -343,6 +343,27 @@ internal static class WorldTravelTests
             run.Null(guide.Objectives.Last().MapId, "没有坐标不生成伪标点");
         });
 
+        run.Case("地点详情：怪物分档按剧情过滤并去重，只列开放出口连接的独立房间", () =>
+        {
+            var map = new MapDefinition { Id = "town", EnemySpawns = [
+                new() { EnemyId = "wolf", TierLevel = 1 }, new() { EnemyId = "wolf", TierLevel = 1 },
+                new() { EnemyId = "bear", TierLevel = 10 }],
+                Exits = [new() { Destination = "inn" }, new() { Destination = "inn" },
+                    new() { Destination = "shop" }, new() { Destination = "other" }] };
+            var battle = new BattleContent { Enemies = [new() { Id = "wolf", Name = "狼", Level = 3 },
+                new() { Id = "bear", Name = "熊", Level = 12 }] };
+            run.Equal(new MapEnemy("熊", 12), MapDetails.RegularEnemies(map, battle, 11, new()).Single());
+            run.Equal(new MapEnemy("狼", 3), MapDetails.RegularEnemies(map, battle, 11,
+                new(Spawnable: s => s.EnemyId != "bear")).Single());
+            run.Equal(0, MapDetails.RegularEnemies(map, battle, 1, new(Spawnable: _ => false)).Length);
+            var facilities = MapDetails.IncludeRooms(map, e => e.Destination != "shop",
+                id => new MapDefinition { Id = id, Name = id, Exits = id == "other"
+                    ? [new() { Destination = "town" }, new() { Destination = "path" }]
+                    : [new() { Destination = "town" }] },
+                area => area.Id == "town" ? [] : [new MapFacility("旅店", "店主")]).ToArray();
+            run.Equal(new MapFacility("旅店", "店主", "inn"), facilities.Single());
+        });
+
         run.Case("区域地图：交付与接取优先于商店、融合，普通人物不标记", () =>
         {
             string? Kind(QuestStatus status, string? behavior = null, bool shop = false, bool fusion = false) =>

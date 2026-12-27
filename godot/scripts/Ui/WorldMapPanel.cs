@@ -19,7 +19,8 @@ public sealed record WorldMapPanelContext(
     string? CurrentPlaceId,
     Func<string, Texture2D?> Texture,
     Func<string, string?> Asset,
-    Action<string> Travel);
+    Action<string> Travel,
+    Func<string, MapDetails> Details);
 
 public partial class WorldMapPanel : Control
 {
@@ -300,7 +301,7 @@ public partial class WorldMapPanel : Control
             var top = index * RowStride;
             var id = place.Id;
 
-            var row = PanelGfx.Hit(0f, top, ColumnWidth - 16, RowHeight, () => context.Travel(id), rows,
+            var row = PanelGfx.Hit(0f, top, ColumnWidth - 82, RowHeight, () => context.Travel(id), rows,
                 disabled: isCurrent);
             row.Name = $"PlaceRow_{place.Id}";
             _rowButtons[id] = row;
@@ -310,17 +311,85 @@ public partial class WorldMapPanel : Control
             var color = isCurrent ? PlayerColor : target ? GoalColor : KindColor(place.Kind);
             RowSurface(row, isCurrent ? PlayerColor : target ? GoalColor : null);
             Symbol(row, KindName(place.Kind), 24, RowHeight / 2, color, false);
-            PanelGfx.Text(KindName(place.Kind), 42, 10, 14, color, row);
-            var label = PanelGfx.Text(place.Name, 90f, 8f, 17,
+
+            var label = PanelGfx.Text(place.Name, 46f, 8f, 17,
                 isCurrent ? PlayerColor : BodyColor, row);
             label.Size = new Vector2(ColumnWidth - 195f, 26f);
             label.ClipText = true;
             Shadowed(label);
 
-            var tag = PanelGfx.Right(isCurrent ? "当前" : target ? "推荐传送" : "传送", ColumnWidth - 30f, 10f, 15,
+            var tag = PanelGfx.Right(isCurrent ? "当前" : target ? "推荐传送" : "传送", ColumnWidth - 94f, 10f, 15,
                 isCurrent ? PlayerColor : target ? GoalColor : Gold, row, 86f);
             Shadowed(tag);
+            var info = PanelGfx.Hit(ColumnWidth - 78, top, 62, RowHeight,
+                () => ShowDetails(place.EntryMapId), rows);
+            info.Name = $"Details_{id}";
+            RowSurface(info);
+            PanelGfx.CenteredAt("详情", 31, 21, 60, 15, TitleColor, info);
         }
+    }
+
+    private void ShowDetails(string mapId)
+    {
+        if (_context is not { } context) return;
+        var data = context.Details(mapId);
+        var modal = new Control
+        {
+            Name = "PlaceDetails", Size = _content.Size, MouseFilter = MouseFilterEnum.Stop,
+        };
+        _content.AddChild(modal);
+        PanelGfx.Fill(FrameX + 10, FrameY + 10, FrameWidth - 20, FrameHeight - 20, new Color("#00000099"), modal);
+        const float x = 263, y = 114, w = 498;
+        Surface(modal, new Rect2(x, y, w, 440), new Color("#181510"), new Color("#a48a60"));
+        var back = PanelGfx.Hit(x + w - 106, y + 11, 92, 44, () => CloseDetails(), modal);
+        back.Name = "Return";
+        PanelGfx.MenuAction(context.Texture, back, "返回", 16);
+        var title = PanelGfx.Text(data.Name, x + 22, y + 16, 21, Gold, modal);
+        Clip(title, w - 140, 33);
+        PanelGfx.Fill(x + 22, y + 62, w - 44, 1, new Color("#685339"), modal);
+        var list = new ScrollContainer
+        {
+            Position = new Vector2(x + 22, y + 73), Size = new Vector2(w - 44, 341),
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        modal.AddChild(list);
+        var rows = new Control { MouseFilter = MouseFilterEnum.Ignore };
+        list.AddChild(rows);
+        var top = 0;
+        void Section(string heading, string note)
+        {
+            PanelGfx.Text(heading, 0, top, 17, TitleColor, rows);
+            PanelGfx.Right(note, 427, top + 2, 15, MutedColor, rows);
+            top += 35;
+        }
+        void Entry(string name, string tag, string? kind = null)
+        {
+            if (kind is not null) Symbol(rows, kind, 13, top + 12, PlayerColor);
+            var start = kind is null ? 0 : 34;
+            Clip(PanelGfx.Text(name, start, top, 16, BodyColor, rows), 266 - start, 26);
+            PanelGfx.Right(tag, 427, top, 15, PlayerColor, rows, 157);
+            top += 33;
+        }
+        var enemies = data.Enemies;
+        var range = enemies.Length == 0 ? "" : enemies[0].Level == enemies[^1].Level
+            ? $"等级 {enemies[0].Level}" : $"等级 {enemies[0].Level} – {enemies[^1].Level}";
+        Section("常见怪物", range);
+        if (enemies.Length == 0) Entry("暂无常规怪物", "");
+        foreach (var enemy in enemies) Entry(enemy.Name, $"等级 {enemy.Level}");
+        top += 16;
+        Section("商店与设施", "所在位置");
+        if (data.Facilities.Length == 0) Entry("暂无已知设施", "");
+        foreach (var item in data.Facilities)
+            Entry(item.Name == item.Kind ? item.Name : $"{item.Kind}  ·  {item.Name}", item.Via ?? "本图", item.Kind);
+        rows.CustomMinimumSize = new Vector2(430, top);
+    }
+
+    internal bool CloseDetails()
+    {
+        if (_content.GetNodeOrNull<Control>("PlaceDetails") is not { } modal) return false;
+        _content.RemoveChild(modal);
+        modal.QueueFree();
+        return true;
     }
 
     private void MapMat(Vector2 origin, Vector2 extent)
