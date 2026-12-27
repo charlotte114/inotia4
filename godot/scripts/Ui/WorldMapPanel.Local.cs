@@ -14,6 +14,8 @@ public partial class WorldMapPanel
     private static readonly Color Ink = new("#221c14");
 
     private bool _local;
+    private bool _showMarkers;
+    private string? _selectedQuest;
     private SubViewport? _terrain;
     private int _objectiveIndex;
     private MapObjective? Objective => _context?.Guide.Objectives.ElementAtOrDefault(_objectiveIndex);
@@ -99,6 +101,32 @@ public partial class WorldMapPanel
             MouseFilter = MouseFilterEnum.Ignore,
         });
 
+        var detail = PanelGfx.Centered("点击标记或右侧条目查看位置", MapX, 549, MapWidth, 14, Gold, _content);
+        detail.Name = "MarkerDetail";
+        detail.ClipText = true;
+        detail.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        var ring = new Control { Name = "Selection", MouseFilter = MouseFilterEnum.Ignore, Visible = false };
+        ring.Draw += () =>
+        {
+            ring.DrawCircle(Vector2.Zero, 16, Ink, false, 4, true);
+            ring.DrawCircle(Vector2.Zero, 16, CurrentColor, false, 2, true);
+        };
+        var centers = new Dictionary<Vec2, Vector2>();
+        void SelectPoint(Vec2 spot, string name)
+        {
+            ring.Visible = true;
+            ring.Position = centers.GetValueOrDefault(spot, Project(spot));
+            detail.Text = name;
+        }
+
+        Button MarkerButton(Vector2 at, string name, string tip, Action onClick)
+        {
+            var button = PanelGfx.Hit(at.X - 13, at.Y - 13, 26, 26, onClick, _content, hitRadius: 13);
+            button.Name = name;
+            button.TooltipText = tip;
+            return button;
+        }
+
         var player = Project(guide.Player);
         var occupied = new List<Vector2> { player };
         if (Objective is { } objective)
@@ -109,6 +137,8 @@ public partial class WorldMapPanel
                 Diamond(_content, point.X, point.Y, 16, Ink);
                 Diamond(_content, point.X, point.Y, 12, GoalColor);
                 Diamond(_content, point.X, point.Y, 5, Ink);
+                MarkerButton(point, "QuestSpot", objective.Title,
+                    () => SelectPoint(spot, objective.Title));
                 occupied.Add(point);
             }
         }
@@ -125,14 +155,44 @@ public partial class WorldMapPanel
             }
             occupied.Add(badge);
             NumberBadge(_content, badge, i + 1, accent);
+            var id = guide.Destinations[i].MapId;
+            centers[position] = badge;
+            MarkerButton(badge, $"Gate_{i}", guide.NameOf(id), () => SelectPoint(position, guide.NameOf(id)));
+        }
+        for (var i = 0; i < guide.Markers.Count; i++)
+        {
+            var marker = guide.Markers[i];
+            var point = Project(marker.Position);
+            var badge = BadgeCenter(point, occupied);
+            var color = MarkerColor(marker);
+            if (badge != point)
+                _content.AddChild(new Line2D { Points = [point, badge], Width = 1.5f, DefaultColor = color });
+            occupied.Add(badge);
+            centers[marker.Position] = badge;
+            var button = MarkerButton(badge, $"Service_{i}", $"{marker.Kind} · {marker.Name}",
+                () => SelectPoint(marker.Position, $"{marker.Kind} · {marker.Name}"));
+            PanelGfx.Fill(2, 2, 22, 22, color, button);
+            PanelGfx.Fill(3, 3, 20, 20, Ink, button);
+            PanelGfx.CenteredAt(MarkerGlyph(marker), 13, 13, 20, 15, color, button);
         }
         Diamond(_content, player.X, player.Y, 14, Ink);
         Diamond(_content, player.X, player.Y, 10, PlayerColor).Name = "PlayerMarker";
-        PanelGfx.Centered("◆  你的位置", MapX, 539, 120, 14, PlayerColor, _content);
-        PanelGfx.Centered("数字  出口", MapX + 120, 539, 120, 14, GateColor, _content);
-        PanelGfx.Centered("◇  任务", MapX + 240, 539, 120, 14, GoalColor, _content);
-        DrawDirections(guide);
+        PanelGfx.Centered("◆  你的位置", MapX, 526, 120, 14, PlayerColor, _content);
+        PanelGfx.Centered("数字  出口", MapX + 120, 526, 120, 14, GateColor, _content);
+        PanelGfx.Centered("◇  任务", MapX + 240, 526, 120, 14, GoalColor, _content);
+        _content.AddChild(ring);
+        DrawDirections(guide, SelectPoint);
     }
+
+    private static Color MarkerColor(MapMarker marker) => marker.Kind switch
+    {
+        "接取" or "交付" => GoalColor, "宝箱" => CurrentColor, _ => new Color("#9fdaff"),
+    };
+
+    private static string MarkerGlyph(MapMarker marker) => marker.Kind switch
+    {
+        "接取" => "!", "交付" => "?", "宝箱" => "箱", "旅店" => "宿", "复活" => "复", _ => marker.Kind[..1],
+    };
 
     // 数字过近时只移动编号，用引线指回出口本身。
     private static Vector2 BadgeCenter(Vector2 point, List<Vector2> taken)
@@ -156,7 +216,7 @@ public partial class WorldMapPanel
         PanelGfx.CenteredAt(index.ToString(), center.X, center.Y, 21, 14, color, parent);
     }
 
-    private void DrawDirections(MapGuide guide)
+    private void DrawDirections(MapGuide guide, Action<Vec2, string> selectPoint)
     {
         var objective = Objective;
         string hint;
@@ -168,8 +228,25 @@ public partial class WorldMapPanel
         else hint = $"{(objective.Multiple ? "最近候选" : "目标")}  {guide.NameOf(target)}  ·  预计换图 {step.Changes} 次";
         if (hint.Length > 0) PanelGfx.Text(hint, ColumnX, 251, 15, GoalColor, _content);
         var destinations = guide.Destinations;
-        var listTop = objective is null ? 288 : 324;
-        PanelGfx.Text($"出口去向  {destinations.Length}", ColumnX, listTop - 36, 18, TitleColor, _content);
+        var listTop = objective is null ? 292 : 330;
+        var services = guide.Markers.Count > 0 && (_showMarkers || destinations.Length == 0);
+        void Tab(int x, string title, string name, bool selected)
+        {
+            var tab = PanelGfx.Hit(ColumnX + x, listTop - 43, 174, 39,
+                () => { _showMarkers = !services; Callable.From(Render).CallDeferred(); }, _content, disabled: selected);
+            tab.Name = name;
+            PanelGfx.CenteredAt(title, 87, 18, 174, 16, selected ? Gold : MutedColor, tab);
+            if (selected) PanelGfx.Fill(1, 36, 172, 2, TitleColor, tab);
+        }
+        if (destinations.Length > 0 || !services)
+            Tab(0, $"出口去向  {destinations.Length}", "ShowExits", !services);
+        if (guide.Markers.Count > 0)
+            Tab(destinations.Length > 0 ? 180 : 0, $"人物与设施  {guide.Markers.Count}", "ShowMarkers", services);
+        if (services)
+        {
+            DrawServices(guide, listTop, selectPoint);
+            return;
+        }
 
         if (destinations.Length == 0)
         {
@@ -213,13 +290,50 @@ public partial class WorldMapPanel
             var center = top + rowHeight / 2;
             var accent = next ? GoalColor : GateColor;
             PanelGfx.Fill(0, top, ColumnWidth - 16, rowHeight, next ? new Color("#48311e") : new Color("#ffffff0c"), rows);
+            var exitRow = PanelGfx.Hit(0, top, ColumnWidth - 16, rowHeight,
+                () => selectPoint(destination.Positions.MinBy(p => (p - guide.Player).Length), guide.NameOf(destination.MapId)), rows);
+            exitRow.Name = $"ExitRow_{i}";
             NumberBadge(rows, new Vector2(22, center), i + 1, accent);
             var name = destination.MapId == guide.Map.Id ? "图内通道" : guide.NameOf(destination.MapId);
             if (destination.Positions.Length > 1) name += $"（{destination.Positions.Length} 处）";
-            PanelGfx.Text(name, 47, center - 12, 17, next ? GoalColor : BodyColor, rows);
-            if (next) PanelGfx.Right("建议出口", ColumnWidth - 28, center - 11, 15, GoalColor, rows, 74);
+            var title = PanelGfx.Text(name, 47, center - 12, 17, next ? GoalColor : BodyColor, rows);
+            title.Size = new Vector2(ColumnWidth - 157, 26);
+            title.ClipText = true;
+            title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            PanelGfx.Right(next ? "建议出口" : "定位", ColumnWidth - 28, center - 11, 15,
+                next ? GoalColor : Gold, rows, 74);
         }
         if ((focus + 1) * stride - 4 > height)
             scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, (int)(focus * stride));
+    }
+
+    private void DrawServices(MapGuide guide, float top, Action<Vec2, string> selectPoint)
+    {
+        var scroll = new ScrollContainer
+        {
+            Name = "Services", Position = new Vector2(ColumnX, top), Size = new Vector2(ColumnWidth, 570 - top),
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        _content.AddChild(scroll);
+        var rows = new Control
+        {
+            CustomMinimumSize = new Vector2(ColumnWidth - 16, guide.Markers.Count * RowStride),
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        scroll.AddChild(rows);
+        for (var i = 0; i < guide.Markers.Count; i++)
+        {
+            var marker = guide.Markers[i];
+            var row = PanelGfx.Hit(0, i * RowStride, ColumnWidth - 16, RowHeight,
+                () => selectPoint(marker.Position, $"{marker.Kind} · {marker.Name}"), rows);
+            row.Name = $"ServiceRow_{i}";
+            PanelGfx.Fill(0, 0, ColumnWidth - 16, RowHeight, new Color("#ffffff0c"), row);
+            PanelGfx.Text(marker.Kind, 12, 9, 16, MarkerColor(marker), row);
+            var label = PanelGfx.Text(marker.Name, 74, 9, 16, BodyColor, row);
+            label.Size = new Vector2(ColumnWidth - 170, 26);
+            label.ClipText = true;
+            label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            PanelGfx.Right("定位", ColumnWidth - 30, 10, 14, Gold, row, 60);
+        }
     }
 }

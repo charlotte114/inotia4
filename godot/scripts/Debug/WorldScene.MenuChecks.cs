@@ -636,9 +636,10 @@ public partial class WorldScene
             return;
         }
 
-        async Task Click(Button button)
+        Task Click(Button button) => ClickAt(button.GetGlobalRect().GetCenter());
+
+        async Task ClickAt(Vector2 point)
         {
-            var point = button.GetGlobalRect().GetCenter();
             foreach (var pressed in new[] { true, false })
             {
                 using var input = new InputEventMouseButton
@@ -709,6 +710,35 @@ public partial class WorldScene
             _shotCountdown = 4;
             return;
         }
+        // 点地、查看设施和出口只能改变面板上的选择，不启动移动或关闭面板。
+        var beforeSelection = ControlPosition;
+        var terrain = _worldMapPanel.GetNode<TextureRect>("Canvas/Content/LocalMap");
+        await ClickAt(terrain.GetGlobalRect().GetCenter());
+        if (!_worldMapPanel.LocalVisible || _route is not null) problems.Add("点击地图地面触发了移动");
+        if (_worldMapPanel.GetNodeOrNull<Button>("Canvas/Content/Service_0") is { } shop &&
+            _worldMapPanel.GetNodeOrNull<Button>("Canvas/Content/ShowMarkers") is { } tab)
+        {
+            await Click(shop);
+            if (_worldMapPanel.GetNodeOrNull<Label>("Canvas/Content/MarkerDetail") is not { } detail ||
+                !detail.Text.Contains("商店") || _route is not null) problems.Add("点击营地商店应只显示详情");
+            await Click(tab);
+            if (_worldMapPanel.GetNodeOrNull<ScrollContainer>("Canvas/Content/Services") is not { } services)
+                problems.Add("人物与设施列表没有显示");
+            else
+            {
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await Click(services.GetChild(0).GetChild<Button>(0));
+                if (_worldMapPanel.GetNodeOrNull<Control>("Canvas/Content/Selection") is not { Visible: true })
+                    problems.Add("设施列表未高亮图上位置");
+            }
+            if (_worldMapPanel.GetNodeOrNull<Button>("Canvas/Content/ShowExits") is { } exits) await Click(exits);
+        }
+        else problems.Add("营地缺商店标记");
+        if (_worldMapPanel.GetNodeOrNull<Button>("Canvas/Content/Gate_0") is { } gate) await Click(gate);
+        else problems.Add("营地东门缺少标记");
+        if (!_worldMapPanel.LocalVisible || _route is not null || ControlPosition != beforeSelection)
+            problems.Add("查看设施和出口时不应离开地图或移动角色");
+
         if (_worldMapPanel.DebugGateCount != 1 ||
             _worldMapPanel.DebugObjective?.Route?.First != "shadow-forest-west")
             problems.Add("区域地图应合并营地东出口，标出伯爵任务的下一站");
@@ -910,7 +940,7 @@ public partial class WorldScene
         _session.Travel.RestoreState(savedTravel);
         foreach (var problem in problems) GD.Print($"[warpcheck] 问题：{problem}");
         GD.Print(problems.Count == 0
-            ? "[warpcheck] 通过：未去过的不显示、点一次直达上次站位、当前地点禁用"
+            ? "[warpcheck] 通过：区域图仅定位不移动、任务指引与 38 个地点手动传送"
             : "[warpcheck] 失败");
         QuitGame(problems.Count == 0 ? 0 : 1);
     }

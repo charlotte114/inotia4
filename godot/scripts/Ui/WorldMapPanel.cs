@@ -132,7 +132,8 @@ public partial class WorldMapPanel : Control
     {
         _context = context;
         _local = true;
-        _objectiveIndex = 0;
+        _showMarkers = false;
+        _objectiveIndex = Math.Max(0, context.Guide.Objectives.FindIndex(o => o.QuestId == _selectedQuest));
         Visible = true;
         LayoutCanvas();
         Render();
@@ -141,6 +142,7 @@ public partial class WorldMapPanel : Control
     public void Close()
     {
         Visible = false;
+        _selectedQuest = Objective?.QuestId;
         _context = null;
         _mapButtons.Clear();
         _rowButtons.Clear();

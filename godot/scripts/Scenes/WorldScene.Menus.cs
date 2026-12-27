@@ -451,6 +451,7 @@ public partial class WorldScene
         _craftPanel.Open(new CraftingPanelContext(crafting, _loader.Items, _loader.Stats, _loader.Shops,
             _loader.MenuPanels, _session, name, _classId, _loader.StoryClasses.NameOf(_classId),
             _session.PlayerLevel, _loader.StoryClasses.Names(), path => _heroLease.Texture(path),
+            id => FusionMaterialSources.Find(id, fusion.Catalog, _loader.Shops, _loader.Drops, _loader.Battle),
             fusion, Random.Shared.NextDouble, RefreshCharacterFromBag,
             UiSound: name => _audio?.Ui(name),
             Machine: actor is null ? null : () =>
@@ -507,12 +508,7 @@ public partial class WorldScene
             return;
         }
 
-        var guide = new MapGuide(_map, ControlPosition, _loader.World, _loader.Links,
-            gate => _session.StoryWorld.ExitEnabled(_map.Id, gate));
-        foreach (var questId in _journal.RunningQuestIds)
-            if (_loader.Campaign.FindQuest(questId) is { } quest)
-                guide.Track(quest, _journal.StatusOf(questId), _journal);
-
+        var guide = BuildMapGuide();
         _worldMapPanel.Open(new WorldMapPanelContext(
             guide,
             root => MapLayerRenderer.Build(guide.Map, _loader.PropFiles(), lease, root),
@@ -522,5 +518,35 @@ public partial class WorldScene
             path => _heroLease.Texture(path),
             key => _loader.MenuPanels.Asset(key),
             TravelTo));
+    }
+
+    private MapGuide BuildMapGuide()
+    {
+        var guide = new MapGuide(_map, ControlPosition, _loader.World, _loader.Links,
+            gate => _session.StoryWorld.ExitEnabled(_map.Id, gate));
+        foreach (var questId in _journal.RunningQuestIds)
+            if (_loader.Campaign.FindQuest(questId) is { } quest)
+                guide.Track(quest, _journal.StatusOf(questId), _journal);
+
+        foreach (var npc in _npcs)
+        {
+            if (!npc.Node.Visible || _session.Props.IsConsumed(_map.Id, npc.EntityId)) continue;
+            if (npc.ChestKind is not null && _session.Chests.IsOpened(_map.Id, npc.EntityId, npc.OneTime)) continue;
+            if (npc.Spring && _session.Springs.IsEmpty(_map.Id, npc.EntityId)) continue;
+
+            var slot = _journal.SlotFor(npc.ActorId, npc.CharacterId);
+            var status = slot is not null && QuestBook.QuestIsVisible(slot)
+                ? _journal.StatusOf(slot.Id) : QuestStatus.Locked;
+            var shop = _loader.Shops.Shops.GetValueOrDefault(npc.ActorId);
+            var kind = MapGuide.MarkerKind(status, IsFusionMachine(npc.ActorId),
+                shop is not null && npc.Objective is null, _loader.NpcFunctions.ActionOf(npc.CharacterId)?.Behavior?.Kind,
+                npc.ChestKind is not null, npc.Spring);
+            if (kind is null) continue;
+            var name = kind == "商店" ? shop?.Name : npc.Definition.Name;
+            var position = npc.Node.Position;
+            guide.Markers.Add(new MapMarker(new Vec2(position.X, position.Y),
+                string.IsNullOrWhiteSpace(name) ? kind : name, kind));
+        }
+        return guide;
     }
 }

@@ -253,6 +253,7 @@ internal static class WorldTravelTests
             }
             var quest = campaign.FindQuest("grafton-mission") ?? throw new InvalidDataException("伯爵任务缺失");
             guide.Track(quest, QuestStatus.Active);
+            run.Equal(quest.Id, guide.Objectives.Single().QuestId, "重新打开地图时按任务编号恢复选择");
             run.Equal("shadow-forest-west", guide.Objectives.Single().Route?.First, "从营地东门去沉默之洞");
             run.Equal(4, guide.Objectives.Single().Route?.Changes ?? -1, "经两片丛林、两层洞窟");
             var path = guide.PathTo("silent-cave-depths");
@@ -340,6 +341,22 @@ internal static class WorldTravelTests
             run.Null(guide.Objectives.Single().MapId, "不在无法步行抵达的候选点中任取其一");
             guide.Track(new QuestDefinition(), QuestStatus.Ready);
             run.Null(guide.Objectives.Last().MapId, "没有坐标不生成伪标点");
+        });
+
+        run.Case("区域地图：交付与接取优先于商店、融合，普通人物不标记", () =>
+        {
+            string? Kind(QuestStatus status, string? behavior = null, bool shop = false, bool fusion = false) =>
+                MapGuide.MarkerKind(status, fusion, shop, behavior, false, false);
+            run.Equal("交付", Kind(QuestStatus.Ready, shop: true));
+            run.Equal("接取", Kind(QuestStatus.Available, fusion: true));
+            run.Equal("商店", Kind(QuestStatus.Active, shop: true));
+            run.Equal("融合", Kind(QuestStatus.Locked, fusion: true));
+            run.Equal("复活", Kind(QuestStatus.Locked, "revive"));
+            run.Equal("旅店", Kind(QuestStatus.Locked, "rest"));
+            run.Equal("拔剑", Kind(QuestStatus.Locked, "pull-sword"));
+            run.Equal("宝箱", MapGuide.MarkerKind(QuestStatus.Active, false, false, null, true, false));
+            run.Equal("泉水", MapGuide.MarkerKind(QuestStatus.Active, false, false, null, false, true));
+            run.Null(Kind(QuestStatus.Locked));
         });
 
         run.Case("世界地图：四类地标，按单向出口推荐能减少换图次数的已访问入口", () =>

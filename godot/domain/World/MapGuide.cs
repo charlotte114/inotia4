@@ -56,9 +56,10 @@ public sealed class MapConnections(IReadOnlyDictionary<string, string[]> links)
 public readonly record struct MapStep(int Changes, string? First, string? Previous = null);
 public sealed record TravelSuggestion(WorldTravelPlace Place, int Changes);
 public sealed record MapGate(string Destination, Vec2 Position);
+public sealed record MapMarker(Vec2 Position, string Name, string Kind);
 public sealed record GateDestination(string MapId, Vec2[] Positions);
 public sealed record MapObjective(string Title, bool Ready, string? MapId, MapStep? Route,
-    IReadOnlyList<Vec2> Here, bool Multiple);
+    IReadOnlyList<Vec2> Here, bool Multiple, string QuestId = "");
 
 /// <summary>一次打开地图的现场快照。记录地点、出口与任务提示，不修改传送权限和存档。</summary>
 public sealed class MapGuide
@@ -71,6 +72,26 @@ public sealed class MapGuide
     public MapGate[] Gates { get; }
     public GateDestination[] Destinations { get; }
     public List<MapObjective> Objectives { get; } = [];
+    public List<MapMarker> Markers { get; } = [];
+
+    public static string? MarkerKind(QuestStatus status, bool fusion, bool shop, string? behavior,
+        bool chest, bool spring)
+    {
+        if (chest) return "宝箱";
+        if (spring) return "泉水";
+        if (status == QuestStatus.Ready) return "交付";
+        if (status == QuestStatus.Available) return "接取";
+        if (fusion) return "融合";
+        if (shop) return "商店";
+        return behavior switch
+        {
+            NpcFunctionBehavior.Rest => "旅店",
+            NpcFunctionBehavior.Revive => "复活",
+            NpcFunctionBehavior.PullSword => "拔剑",
+            _ => null,
+        };
+    }
+
     public string NameOf(string id) => _names.GetValueOrDefault(id, id);
 
     public MapGuide(MapDefinition map, Vec2 player, WorldIndex world, MapConnections links, Func<MapExit, bool> enabled)
@@ -177,6 +198,6 @@ public sealed class MapGuide
             .OrderBy(point => (point - Player).Length).ToArray();
         Objectives.Add(new MapObjective(quest.Title, ready, target?.Map,
             target is not null && _routes.TryGetValue(target.Map, out var route) ? route : null,
-            here, spots.Count > 1));
+            here, spots.Count > 1, quest.Id));
     }
 }
