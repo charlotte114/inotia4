@@ -75,7 +75,7 @@ public partial class SystemPanel : Control
 
     private SaveSlotRef? _saveConfirm;
 
-    private bool _quickSave;
+    private bool _savingBoundSlot;
 
     private SaveSlotRef? _deleteConfirm;
 
@@ -142,6 +142,10 @@ public partial class SystemPanel : Control
 
     public const string PageSave = "save";
 
+    internal const string PageQuickSave = "quick-save";
+
+    internal bool IsQuickSaveOpen => IsOpen && _page == PageQuickSave;
+
     public const string PageLoad = "load";
 
     public const string PageSettings = "settings";
@@ -158,8 +162,8 @@ public partial class SystemPanel : Control
         _slotsScroll = 0;
         Visible = true;
         LayoutCanvas();
-        if (page == PageSave && quickSlot is { IsAuto: false } reference)
-            RequestSave(context, reference, quick: true);
+        if (page == PageQuickSave && quickSlot is { IsAuto: false } reference)
+            RequestSave(context, reference, boundSlot: true);
         else Render();
     }
 
@@ -217,7 +221,7 @@ public partial class SystemPanel : Control
         PanelGfx.Clear(_modal);
 
         // 快捷键已选定目标，只显示覆盖确认，避免为弹窗重读并绘制全部存档。
-        if (_quickSave && _saveConfirm is not null)
+        if (_savingBoundSlot && _saveConfirm is not null)
         {
             RenderModals(context);
             return;
@@ -470,10 +474,10 @@ public partial class SystemPanel : Control
     }
 
     /// <summary>点一个手动槽：空槽直接存，已有存档先问一次再覆盖（不可逆操作都要先确认）。</summary>
-    private void RequestSave(SystemPanelContext context, SaveSlotRef reference, bool quick = false)
+    private void RequestSave(SystemPanelContext context, SaveSlotRef reference, bool boundSlot = false)
     {
         if (reference.IsAuto) return;
-        _quickSave = quick;
+        _savingBoundSlot = boundSlot;
         if (context.Slots.CanSaveWithoutConfirmation(reference))
         {
             SaveToSlot(context, reference);
@@ -496,7 +500,7 @@ public partial class SystemPanel : Control
             }
             context.Slots.Write(reference, captured);
             context.Saved?.Invoke(reference);
-            if (_quickSave)
+            if (_savingBoundSlot)
             {
                 Close();
                 context.Notice?.Invoke($"已保存到{SaveGameStore.SaveSlotLabel(reference)}");
@@ -565,7 +569,7 @@ public partial class SystemPanel : Control
             PanelGfx.NativeMessage(context.Texture, context.Asset,
                 $"确定覆盖{target}的存档？",
                 accept: () => { _saveConfirm = null; SaveToSlot(context, saveSlot); },
-                cancel: () => { _saveConfirm = null; if (_quickSave) Close(); else Render(); },
+                cancel: () => { _saveConfirm = null; if (_savingBoundSlot) Close(); else Render(); },
                 parent: _modal);
         }
 

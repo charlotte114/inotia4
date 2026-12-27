@@ -506,7 +506,7 @@ public partial class WorldScene
             return;
         }
         // 从自动档继续时没有手动槽，交给玩家选择。已绑定的手动槽也走同一套覆盖确认。
-        ToggleSystem(SystemPanel.PageSave, _currentSaveSlot);
+        ToggleSystem(SystemPanel.PageQuickSave, _currentSaveSlot);
     }
 
     /// <summary>

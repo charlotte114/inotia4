@@ -61,6 +61,7 @@ public partial class SystemPanel
         Button(UseClipboard ? "复制存档" : "导出存档", 1, () => SelectSource(TransferMode.Export));
         Button("本机备份", 2, () => SelectSource(TransferMode.Backup));
         Button("恢复备份", 3, () => BeginImport(context, backup: true));
+        if (IsQuickSaveOpen) Button("返回游戏", 4, Back);
     }
 
     private void SelectSource(TransferMode mode)

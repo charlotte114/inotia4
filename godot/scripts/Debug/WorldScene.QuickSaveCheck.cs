@@ -4,6 +4,7 @@ using System.Linq;
 using Godot;
 using Inotia4.Domain;
 using Inotia4.Domain.World;
+using Inotia4.Ui;
 
 namespace Inotia4.Scenes;
 
@@ -32,6 +33,12 @@ public partial class WorldScene
             }
 
             Button[] Buttons() => _systemPanel.GetNode("Canvas/Modal").GetChildren().OfType<Button>().ToArray();
+            void ClickButton(Button button)
+            {
+                var center = button.GetGlobalRect().GetCenter();
+                Check(TopmostControlAt(_hudLayer, center) == button, $"无法点击{button.GetParent().Name}/{button.Name}");
+                button.EmitSignal(BaseButton.SignalName.Pressed);
+            }
             int? Level(int slot) => (_saveSlots.Peek(slot) as SlotSummaryReading.Ok)?.Summary.Level;
             void ClickRow(int index)
             {
@@ -64,9 +71,11 @@ public partial class WorldScene
             Check(!_systemPanel.IsOpen && Level(2) == level, "标题页绑定的手动空槽没有直接保存");
             _saveSlots.Erase(2);
             _currentSaveSlot = null;
-            QuickSave();
+            var shortcut = _hudLayer.GetNode<Control>("QuickSave").GetChild<Button>(0);
+            ClickButton(shortcut);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             Check(_systemPanel.IsOpen && Buttons().Length == 0 && Level(0) == level + 1, "未绑定时未先选槽");
+            Check(_menuClose?.Visible == false, "左侧快捷存档选槽时不应显示右上角关闭钮");
             ClickRow(0);
             Check(Buttons().Length == 2 && Level(0) == level + 1, "选择已有存档未先确认");
             Buttons()[1].EmitSignal(BaseButton.SignalName.Pressed);
@@ -74,16 +83,27 @@ public partial class WorldScene
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             ClickRow(1);
             Check(_currentSaveSlot == new SaveSlotRef(1) && Level(1) == level, "手动选择空槽未保存并绑定");
-            _systemPanel.Close();
+            Buttons().Single().EmitSignal(BaseButton.SignalName.Pressed);
+            ClickButton(_systemPanel.GetNode<Button>("Canvas/Content/SavePage/返回游戏"));
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Check(!_systemPanel.IsOpen, "选槽后无法返回游戏");
 
             _saveSlots.Write(1, game);
-            QuickSave();
+            ClickButton(shortcut);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             Check(_systemPanel.IsOpen && Buttons().Length == 2 && Level(1) == level + 1, "快捷保存未先确认");
+            Check(_menuClose?.Visible == false, "快捷保存确认框不应显示右上角关闭钮");
             Buttons()[1].EmitSignal(BaseButton.SignalName.Pressed);
             Check(!_systemPanel.IsOpen && Level(1) == level + 1, "取消快捷保存仍写入");
             QuickSave();
             Buttons()[0].EmitSignal(BaseButton.SignalName.Pressed);
             Check(!_systemPanel.IsOpen && Level(1) == level && Level(0) == level + 1, "快捷保存覆盖了错误的槽");
+
+            ShowMenuPage(SystemPanel.PageSave);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Check(_menuClose?.Visible == true && !_systemPanel.HasNode("Canvas/Content/SavePage/返回游戏"),
+                "系统菜单的保存游戏页应保留原有关闭钮");
+            _systemPanel.Close();
 
             var error = LoadFromSlot(SaveSlotRef.Auto);
             Check(error is null && _currentSaveSlot is null, error ?? "读自动档后仍沿用手动槽");

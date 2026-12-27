@@ -940,14 +940,12 @@ public partial class WorldScene : Node2D
 
         if (_skipButton is not null) _skipButton.Visible = CanSkipStory();
 
-        // 菜单遮罩与关闭钮：只要有菜单页开着就一起露面（含系统页——它的画布是另一套
-        // 缩放坐标，自己画的那个叉会和这里对不上，所以统一由这一个负责）。
-        // 键位编辑器例外：它自己左上角就有一枚关闭钮，这枚再露出来就是画布右上角多一个叉，
-        // 点下去还会把整个菜单连同编辑现场一起关掉。
+        // 键位编辑器和左侧快捷存档都有自己的退出按钮，只显示遮罩。
         var menuOpen = MenuOpen();
         var editingLayout = _layoutEditor is { IsOpen: true };
         if (_menuBackdrop is not null) _menuBackdrop.Visible = menuOpen;
-        if (_menuClose is not null) _menuClose.Visible = menuOpen && !editingLayout;
+        if (_menuClose is not null)
+            _menuClose.Visible = menuOpen && !editingLayout && !_systemPanel.IsQuickSaveOpen;
         if (_statusHud is not null) _statusHud.Visible = !menuOpen;
         // 非操作状态收起左侧的存档、地图按钮。
         var hudButtons = !menuOpen && !editingLayout && !_storyPlaying && !_defeated;
