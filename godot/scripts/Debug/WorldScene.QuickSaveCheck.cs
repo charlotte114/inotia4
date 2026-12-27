@@ -103,6 +103,9 @@ public partial class WorldScene
             Check(_systemPanel.IsOpen && Buttons().Length == 2 && Level(1) == level + 1, "快捷保存未先确认");
             Check(_menuClose?.Visible == false, "快捷保存确认框不应显示右上角关闭钮");
             var modal = _systemPanel.GetNode<Control>("Canvas/Modal");
+            var prompt = modal.GetChildren().OfType<Label>().Last(label => label.Text.Length > 0);
+            Check(prompt.Text == $"确定覆盖存档槽 2 吗？\n{game.Summary.ClassName}  Lv.{game.Summary.Level}" &&
+                  prompt.GetLineCount() == 2, "覆盖提示应分行显示目标槽和原存档的职业等级");
             var band = modal.GetNode<Control>("MessageBand");
             var viewport = GetViewportRect();
             bool FullWidth(Control part) => Math.Abs(part.GetGlobalRect().Position.X - viewport.Position.X) < 1 &&

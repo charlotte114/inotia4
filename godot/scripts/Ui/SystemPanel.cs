@@ -565,11 +565,10 @@ public partial class SystemPanel : Control
         {
             BeginModal();
             var label = SaveGameStore.SaveSlotLabel(saveSlot);
-            var target = context.Slots.Peek(saveSlot) is SlotSummaryReading.Ok ok
-                ? $"{label}（{ok.Summary.ClassName} Lv.{ok.Summary.Level}）"
-                : label;
-            PanelGfx.NativeMessage(context.Texture, context.Asset,
-                $"确定覆盖{target}的存档？",
+            var prompt = $"确定覆盖{label} 吗？";
+            if (context.Slots.Peek(saveSlot) is SlotSummaryReading.Ok ok)
+                prompt += $"\n{ok.Summary.ClassName}  Lv.{ok.Summary.Level}";
+            PanelGfx.NativeMessage(context.Texture, context.Asset, prompt,
                 accept: () => { _saveConfirm = null; SaveToSlot(context, saveSlot); },
                 cancel: () => { _saveConfirm = null; if (_savingBoundSlot) Close(); else Render(); },
                 parent: _modal);
