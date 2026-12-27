@@ -77,16 +77,14 @@ public partial class WorldScene
     {
         _autoSaver.Suspend();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        RefreshMinimap(1);
         RefreshTutorial();
-        if (_tutorial is not { } card || _minimap is not { } minimap)
+        if (_tutorial is not { } card)
         {
-            GD.PushError("未创建引导或小地图");
+            GD.PushError("未创建引导");
             QuitGame(1);
             return;
         }
-        var ok = minimap.Visible && card.Step == TutorialHint.Movement &&
-                 card.MouseFilter == Control.MouseFilterEnum.Ignore && minimap.MouseFilter == Control.MouseFilterEnum.Ignore;
+        var ok = card.Step == TutorialHint.Movement && card.MouseFilter == Control.MouseFilterEnum.Ignore;
         var size = GetViewportRect().Size;
         card.Place(new Vector2(size.X * .15f, size.Y * .8f), _actionControls.AttackCenter);
         var x = card.Position.X;
@@ -102,8 +100,7 @@ public partial class WorldScene
         ok &= card.Step == TutorialHint.LevelUp;
         ShowMenuPage(SystemPanel.PageSystem);
         RefreshTutorial();
-        RefreshMinimap(1);
-        ok &= card.Step == TutorialHint.Menu && !minimap.Visible;
+        ok &= card.Step == TutorialHint.Menu;
         var helpButton = _systemPanel.FindChild("OpenHelp", true, false) as Button;
         helpButton?.EmitSignal(BaseButton.SignalName.Pressed);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -121,7 +118,7 @@ public partial class WorldScene
         CloseOpenMenuPage();
         RefreshTutorial();
         ok &= !card.Visible && _session.SeenHints == TutorialHint.All;
-        GD.Print($"[guidecheck] 小地图、按键位置、交谈、升级、菜单、帮助翻页和返回、去重 {(ok ? "通过" : "失败")}");
+        GD.Print($"[guidecheck] 按键位置、交谈、升级、菜单、帮助翻页和返回、去重 {(ok ? "通过" : "失败")}");
         QuitGame(ok ? 0 : 1);
     }
 

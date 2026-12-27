@@ -1,6 +1,6 @@
 # 艾诺迪亚 4 · 1.2.9 cat 包移植清单
 
-**21 项功能已实现并回归。** 初次核对为 2026-12-26 至 27 日，项目基线 `b43eedc`，原始清单见提交 `5ff12e7a`。原始包为 `inotia4/艾诺迪亚4_1.2.9_cat.apk`。[核对记录 E1–E7](../inotia4/docs/CAT_129_AUDIT.md)列出文件指纹、函数、表号与样例，[补查 E8](../inotia4/docs/CAT_129_AUDIT.md#e8-移植时的补查)说明新证据和推断。勾选表示过了本项目对应测试。原包仅作静态核对，未在手机上逐帧比对。
+**20 项功能已实现并回归。** 初次核对为 2026-12-26 至 27 日，项目基线 `b43eedc`，原始清单见提交 `5ff12e7a`。原始包为 `inotia4/艾诺迪亚4_1.2.9_cat.apk`。[核对记录 E1–E7](../inotia4/docs/CAT_129_AUDIT.md)列出文件指纹、函数、表号与样例，[补查 E8](../inotia4/docs/CAT_129_AUDIT.md#e8-移植时的补查)说明新证据和推断。勾选表示过了本项目对应测试。原包仅作静态核对，未在手机上逐帧比对。
 
 **继续旧进度**。存档升到 46。读取 45 版时保留全部 18 格、原有成员和已获得的经验，跳过新手提示。新局初始开 6 格。离线价格、任务代办、替代奖励和未证实的细节见下文。[升级逻辑](../godot/domain/SavedGameUpgrades.cs)及[读档回归](../godot/tests/Cases/PartyTests.cs) · `df2549b9`
 
@@ -29,13 +29,12 @@
 - [x] **15 · 复活师**　先报价再确认，费用为 10 加上阵倒地成员等级之和的两倍。5 级和 8 级两人合计 36。全灭仍走战败页。E5 · `676ff189` · [收费规则](../godot/domain/Party/PartyRevival.cs)、`--npccheck --npcfunc 39`
 - [x] **16 · 旅馆与重置**　住宿、菜单重置能力、菜单重置技能每次分别 20,000 铜。取消、余额不足和无效重置不收钱，使用卷轴不再收费。八家旅馆均可原地恢复或按路线出行，落点选目标入口附近可站位置。E5 · `9cf4f988`、`d5b27c3e`、`8a860b95` · [八条路线](../godot/domain/World/Inn.cs)、[重置测试](../godot/tests/Cases/SkillsAndMenusTests.cs)、`--npccheck --npcfunc 0`、`--menucostcheck`
 
-## P2 地图信息、表现与引导
+## P2 表现与引导
 
-- [x] **17 · 场上小地图**　绘制地形、操控者、人物和可通行出口。可交付任务标出本图目标或通往目标的出口，交付或放弃后撤销，缺少依据时不猜位置。远处路线按出口推算，每次换图重新检查。E4 · `d4555944` · [指路测试](../godot/tests/Cases/ControlLayoutTests.cs)、`--guidecheck`
-- [x] **18 · 天气**　恢复六种天气，覆盖 129 图 465 个点。设置开关同时作用于探索和演出，进入无天气房间清场。E4、E8 · `6a681d23` · [导出工具](../inotia4/tools/export_weather.py)、`--weathercheck`
-- [x] **19 · 命中反馈**　按实际操控者、其召唤物和上阵槽判定伤害数字，操控者本人暴击才触发对应震屏，遵守光效设置。E1 · `f228d1ca` · [切控测试](../godot/scripts/Debug/WorldScene.MemberBarCheck.cs)
-- [x] **20 · 新手提示**　移动、交谈、升级、菜单各提示一次，跟随玩家调整后的按键位置，换图读档不重复。E7 · `c6c08156` · [引导测试](../godot/tests/Cases/ControlLayoutTests.cs)、`--guidecheck`
-- [x] **21 · 离线帮助**　系统菜单「操作帮助」或 F1 进入，按当前触屏与键盘操作编写，支持滚动和返回系统页。E7 · `b10cc389` · [帮助页](../godot/scripts/Ui/SystemPanel.Help.cs)、`--guidecheck`、`--backcheck`
+- [x] **17 · 天气**　恢复六种天气，覆盖 129 图 465 个点。设置开关同时作用于探索和演出，进入无天气房间清场。E4、E8 · `6a681d23` · [导出工具](../inotia4/tools/export_weather.py)、`--weathercheck`
+- [x] **18 · 命中反馈**　按实际操控者、其召唤物和上阵槽判定伤害数字，操控者本人暴击才触发对应震屏，遵守光效设置。E1 · `f228d1ca` · [切控测试](../godot/scripts/Debug/WorldScene.MemberBarCheck.cs)
+- [x] **19 · 新手提示**　移动、交谈、升级、菜单各提示一次，跟随玩家调整后的按键位置，换图读档不重复。E7 · `c6c08156` · [引导测试](../godot/tests/Cases/ControlLayoutTests.cs)、`--guidecheck`
+- [x] **20 · 离线帮助**　系统菜单「操作帮助」或 F1 进入，按当前触屏与键盘操作编写，支持滚动和返回系统页。E7 · `b10cc389` · [帮助页](../godot/scripts/Ui/SystemPanel.Help.cs)、`--guidecheck`、`--backcheck`
 
 ## 原清单四项待核实内容的处理结果
 

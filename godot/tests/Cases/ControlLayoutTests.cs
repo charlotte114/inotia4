@@ -27,7 +27,7 @@ internal static class ControlLayoutTests
             run.Equal(TutorialHint.None, resumed.TakeTutorialHint(false, true));
         });
 
-        run.Case("小地图：交付指向可走的门，关闭出口、完成、放弃和无坐标时不指路", () =>
+        run.Case("区域地图：交付只指向开放出口，完成或放弃后不再指路", () =>
         {
             var world = new WorldIndex { Maps = [new MapEntry { Id = "A" }, new MapEntry { Id = "B" }] };
             var map = new MapDefinition { Id = "A", Exits = [new MapExit { Width = 16, Height = 16, Destination = "B" }] };
@@ -35,18 +35,19 @@ internal static class ControlLayoutTests
             var quest = new QuestDefinition { Places = JsonSerializer.Deserialize<JsonElement>("""
                 {"ready":{"type":"alternatives","spots":[{"map":"B","x":8,"y":8}]}}
                 """) };
-            DeliveryMarkers Marks(QuestStatus status, bool open = true)
+            MapGuide Guide(QuestStatus status, bool open = true)
             {
                 var guide = new MapGuide(map, Vec2.Zero, world, links, _ => open);
                 guide.Track(quest, status);
-                guide.Track(new QuestDefinition(), QuestStatus.Ready);
-                return new DeliveryMarkers(guide);
+                return guide;
             }
-            run.True(Marks(QuestStatus.Ready).Doors.Contains(new Vec2(8, 8)));
-            run.Equal(0, Marks(QuestStatus.Ready, false).Doors.Count);
-            run.Equal(0, Marks(QuestStatus.Completed).Doors.Count);
-            run.Equal(0, Marks(QuestStatus.Available).Doors.Count);
-            run.Equal(0, Marks(QuestStatus.Active).Local.Count);
+            var ready = Guide(QuestStatus.Ready);
+            run.Equal(new Vec2(8, 8), ready.Gates.Single().Position);
+            run.Equal("B", ready.Objectives.Single().Route?.First);
+            run.Null(Guide(QuestStatus.Ready, false).Objectives.Single().Route);
+            run.Equal(0, Guide(QuestStatus.Completed).Objectives.Count);
+            run.Equal(0, Guide(QuestStatus.Available).Objectives.Count);
+            run.Null(Guide(QuestStatus.Active).Objectives.Single().MapId);
         });
 
         run.Case("画面开关默认全开，只有显式写 false 才算关", () =>
