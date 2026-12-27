@@ -36,7 +36,7 @@ public partial class WorldScene
 
     private SkillUnitOutcome CommandOwnedSummons(SkillUnitHit hit)
     {
-        if (hit.CasterId != PlayerCombatId) return SkillUnitOutcome.Success;
+        if (!IsPartyMember(hit.CasterId)) return SkillUnitOutcome.Failure;
 
         var caster = FindCombatant(hit.CasterId);
         if (caster is null) return SkillUnitOutcome.Failure;
@@ -52,8 +52,9 @@ public partial class WorldScene
                          CombatController.CanTargetCombatant(caster, candidate)
                 ? current
                 : null;
-            enemy.SummonAi?.Command(command, target, hit.Skill.Level ?? 1);
-            commanded = true;
+            if (enemy.SummonAi?.Command(command, target, hit.Skill.Level ?? 1,
+                    companionOwner: hit.CasterId != PlayerCombatId) == true)
+                commanded = true;
         }
 
         return commanded ? SkillUnitOutcome.Success : SkillUnitOutcome.Failure;
@@ -65,23 +66,21 @@ public partial class WorldScene
     /// </summary>
     private SkillUnitOutcome SummonFromUnit(SkillUnitHit hit, SummonCombatUnit unit, int rank)
     {
-        if (unit.Creature is null || hit.CasterId != PlayerCombatId) return SkillUnitOutcome.Success;
+        if (unit.Creature is null || !IsPartyMember(hit.CasterId)) return SkillUnitOutcome.Failure;
 
         var creature = _loader.Battle.Enemies.FirstOrDefault(enemy => enemy.Id == unit.Creature);
-        if (creature?.Actor.Collision is null) return SkillUnitOutcome.Success;
+        var owner = FindCombatant(hit.CasterId);
+        if (creature?.Actor.Collision is null || owner is null) return SkillUnitOutcome.Failure;
 
-        var ownerLevel = _hero?.Level ?? 1;
         var rankValues = rank >= 0 && rank < unit.Ranks.Count ? unit.Ranks[rank] : null;
         var derived = unit.OwnerDerived is { } derivation
             ? SummonStatsRules.OwnerStats(derivation,
-                (rankValues?.AttackRatePerThousand, rankValues?.HealthRatePerThousand), ownerLevel,
-                _panel.Attributes)
+                (rankValues?.AttackRatePerThousand, rankValues?.HealthRatePerThousand), MemberLevel(owner.Id),
+                ActorAttributesOf(owner.Id)?.Primary)
             : null;
 
-        var position = FindCombatant(hit.CasterId)?.Position ?? _position;
-        var facing = hit.CasterId == PlayerCombatId ? PlayerFacing : FindCombatant(hit.CasterId)?.Facing ?? "south";
-        var spot = NearestSummonSpot(position, creature.Actor.Collision,
-            SkillGeometry.PlanSummonSpot(position, PlayerCombatant().Bounds, facing,
+        var spot = NearestSummonSpot(owner.Position, creature.Actor.Collision,
+            SkillGeometry.PlanSummonSpot(owner.Position, owner.Bounds, owner.Facing ?? "south",
                 new SummonPlacement
                 {
                     OffsetChoices = [new SummonOffset { X = 0, Y = 0 }],

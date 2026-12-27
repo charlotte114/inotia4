@@ -365,11 +365,12 @@ public sealed class FriendlySummonController
         if (!_disposed) _nextDecisionAt = _clock;
     }
 
-    public bool Command(EnemyPlayableSkill skill, string? targetId, int level)
+    public bool Command(EnemyPlayableSkill skill, string? targetId, int level, bool companionOwner = false)
     {
-        if (_disposed || skill.Action is null) return false;
+        var action = companionOwner ? skill.CompanionAction ?? skill.Action : skill.Action;
+        if (_disposed || action is null) return false;
         var result = CombatController.RequestTriggeredAction(
-            new SkillPlayback(skill.Id, skill.Action, level, skill.ManaCost, skill.Clips),
+            new SkillPlayback(skill.Id, action, level, skill.ManaCost, skill.Clips),
             targetId, _behavior.CanTurn);
         if (result != "started") return false;
         ClearPath();

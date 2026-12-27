@@ -90,13 +90,7 @@ public partial class WorldScene
             }
             EffectSpawnedHook += CountImpact;
             Conditions.SetTemporaryAttribute(member.Id, "hitBonus", 2000);
-            // 只推进已起手的动作，避免主角自动普攻也算进伙伴的伤害。
-            for (var i = 0; i < 24 && CombatRuntime.IsCastingSkill(member.Id); i++)
-                _session.AdvanceCombatFrames(CombatClock.LogicFrameMs, frame =>
-                {
-                    CombatRuntime.Step(frame);
-                    return true;
-                });
+            FinishMemberCast(member.Id);
             Conditions.ClearTemporaryAttribute(member.Id, "hitBonus");
             EffectSpawnedHook -= CountImpact;
             var damage = before - (victim?.Health ?? 0);
@@ -112,6 +106,7 @@ public partial class WorldScene
             member.SetMana(cost);
             RefreshShortcutPage();
             var recovered = !_actionControls.DebugSlot(slot).Disabled;
+            var summon = CheckMemberSummon(member.Id, ally.Ai.CombatController);
             memberCooldowns.Start(heroSkill.Id, 120);
             if (!SwitchControl(PlayerCombatId)) throw new InvalidOperationException("切回主角失败");
             RefreshShortcutPage();
@@ -120,10 +115,11 @@ public partial class WorldScene
                            _shortcutActions[heroSlot]?.Level == _skills.Draft(_loader.Skills, _classId).LevelOf(heroSkill.Id);
             var ok = level == 1 && ready && cast is null && spent == cost && damage > 0 && impacts > 0 &&
                      isolated && cooling && reset && feedback &&
-                     disabled && denied == "no-mana" && unspent && recovered && restored;
+                     disabled && denied == "no-mana" && unspent && recovered && summon && restored;
             GD.Print($"[memberbarcheck] 等级={level} 可用={ready} 施放={cast ?? "成功"} 耗蓝={spent} 扣血={damage} " +
                      $"独立={isolated} 冷却={cooling} 缺蓝禁用={disabled} 拒绝={denied} 未扣费={unspent} " +
-                     $"受击特效={impacts} 命中反馈={feedback} 被动清冷却={reset} 恢复={recovered} 切回主角={restored} 通过={ok}");
+                     $"受击特效={impacts} 命中反馈={feedback} 被动清冷却={reset} 恢复={recovered} " +
+                     $"伙伴召唤和号令={summon} 切回主角={restored} 通过={ok}");
             QuitGame(ok ? 0 : 1);
         }
         catch (Exception error)
@@ -131,6 +127,37 @@ public partial class WorldScene
             GD.Print($"[memberbarcheck] {error}");
             QuitGame(1);
         }
+    }
+
+    // 只推进已起手的动作，避免主角自动普攻也算进伙伴的伤害。
+    private void FinishMemberCast(string memberId)
+    {
+        for (var i = 0; i < 48 && CombatRuntime.IsCastingSkill(memberId); i++)
+            _session.AdvanceCombatFrames(CombatClock.LogicFrameMs, frame =>
+            {
+                CombatRuntime.Step(frame);
+                return true;
+            });
+    }
+
+    private bool CheckMemberSummon(string memberId, CombatController controller)
+    {
+        SkillPlayback Playback(string id) => new(id,
+            _loader.Skills.SkillForGrowth(id, true).Action ?? throw new InvalidOperationException(id), 1);
+        var command = Playback("monster-s-scream");
+        if (controller.RequestManualSkill(command) != "unavailable" ||
+            controller.RequestManualSkill(Playback("hell-s-pawn")) != "started") return false;
+        FinishMemberCast(memberId);
+        var summon = _enemies.FirstOrDefault(enemy => enemy.SummonedBy == memberId && !enemy.Dead);
+        if (summon is null || !ActiveSummonsOf(memberId) || ActiveSummonsOf(PlayerCombatId)) return false;
+        var target = _enemies.First(enemy => !enemy.Dead && !PartySideOf(enemy.CombatId));
+        summon.TeleportTo(target.Position + new Vector2(12, 0));
+        Conditions.SetTemporaryAttribute(summon.CombatId, "hitBonus", 2000);
+        var before = target.Health;
+        if (controller.RequestManualSkill(command) != "started" ||
+            summon.Combat?.ActiveAction()?.Skill?.Id != "monster-hell-scream") return false;
+        FinishMemberCast(memberId);
+        return target.Health < before;
     }
 
     private bool CheckControlledFeedback(string memberId)

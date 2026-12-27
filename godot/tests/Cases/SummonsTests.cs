@@ -159,6 +159,23 @@ internal static class SummonsTests
             run.False(summon.Command(skill, null, 1), "动作没做完之前不接受第二道命令");
         });
 
+        run.Case("地狱之兵按主人的身份使用怪兽的哀嚎，伙伴和主角的威力不同", () =>
+        {
+            var battle = ReadBattle(FindContentRoot() ?? throw new Exception("缺少 public/content"));
+            var command = battle.Enemies.Single(enemy => enemy.Id == "enemy-hell-s-pawn-1").CommandAction
+                          ?? throw new Exception("缺少地狱之兵号令");
+            foreach (var companion in new[] { false, true })
+            {
+                var world = new SummonTestWorld { OwnerPosition = new Vec2(320, 320) };
+                var summon = world.AddSummon("summon-1", world.OwnerPosition);
+                run.True(summon.Command(command, null, 1, companion));
+                var action = summon.CombatController.ActiveAction()?.Skill?.Action;
+                var unit = action?.CombatUnits?[0] as NumericUnit ?? throw new Exception("缺少号令伤害");
+                run.Equal(companion ? 1920 : 1980, unit.Ranks[0].Operation.RatePerThousand);
+                run.True(unit.OwnerValues == true);
+            }
+        });
+
         run.Case("召唤物存档快照：静止恢复保留主人与冷却，短期记忆清空", () =>
         {
             var world = new SummonTestWorld();

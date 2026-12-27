@@ -65,8 +65,7 @@ public partial class WorldScene
         var now = SummonNow;
         if (SummonAwareness.QuietFor(now) < 3000) return false;
 
-        var hostiles = _enemies.Where(value =>
-            !value.Dead && !(value.SummonedBy is { } summonOwner && summonOwner == PlayerCombatId)).ToList();
+        var hostiles = _enemies.Where(value => !value.Dead && !PartySideOf(value.CombatId)).ToList();
         foreach (var value in hostiles)
         {
             var snapshot = value.Ai?.Snapshot();
