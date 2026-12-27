@@ -169,25 +169,26 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
     })];
 
     /// <summary>
-    /// 读档用：先验再填。校验口径：任务必须在内容里、
-    /// 「任务 + 轮次」不重复、轮次不超过该任务已完成的轮数、奖励数值都是非负整数、
-    /// 物品在目录里（目录为空时跳过物品这一道校验，不拿空目录把所有旧档判坏）。
+    /// 放弃或重置会推进轮次，但不增加结算次数。用轮次限制回执的时间范围，
+    /// 用结算次数限制回执数量。全部通过后再替换现有记录。
     /// </summary>
     public void RestoreReceipts(IReadOnlyList<QuestReceiptState>? states)
     {
-        _receipts.Clear();
-        _receiptIndex.Clear();
-        if (states is null) return;
-
+        var restored = new List<QuestSettlement>(states?.Count ?? 0);
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var state in states)
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var state in states ?? [])
         {
             var key = ReceiptKey(state.Quest, state.Cycle);
-            var known = Campaign?.FindQuest(state.Quest) ?? null;
-            if (known is null || !seen.Add(key) || state.Cycle < 0)
+            if (string.IsNullOrEmpty(state.Quest) || Book.State(state.Quest) is not { } progress ||
+                !seen.Add(key) || state.Cycle < 0)
                 throw new InvalidOperationException("检查点奖励记录无效");
-            if (state.Cycle > Book.CompletedCycles(state.Quest))
+
+            var count = counts.GetValueOrDefault(state.Quest) + 1;
+            if (count > progress.CompletedCycles || state.Cycle > progress.Cycle ||
+                (state.Cycle == progress.Cycle && progress.Status != QuestStatus.Completed))
                 throw new InvalidOperationException("检查点奖励与任务周期不一致");
+            counts[state.Quest] = count;
             if (state.Experience < 0 || state.Money < 0)
                 throw new InvalidOperationException("检查点奖励内容无效");
 
@@ -200,9 +201,12 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
                 receipt.Items.Add(new RewardItem(item.Item, item.Quantity));
             }
 
-            _receiptIndex[key] = _receipts.Count;
-            _receipts.Add(new QuestSettlement(state.Quest, state.Cycle, receipt));
+            restored.Add(new QuestSettlement(state.Quest, state.Cycle, receipt));
         }
+
+        _receipts.Clear();
+        _receiptIndex.Clear();
+        foreach (var settlement in restored) RecordReceipt(settlement);
     }
 
     public QuestPlan EmitFact(string kind, string target, string source, string? characterId = null,

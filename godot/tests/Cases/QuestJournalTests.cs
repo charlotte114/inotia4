@@ -371,6 +371,82 @@ internal static class QuestJournalTests
             run.Equal("never", result.Stuck.Single().Quest, "仅重置且从未结算的任务仍是未推进");
         });
 
+        run.Case("46 版存档：坤特的狼狗放弃两次再完成，检查点与读档保留奖励且不重发", () =>
+        {
+            const string quest = "quest-18";
+            var root = FindContentRoot() ?? throw new DirectoryNotFoundException("public");
+            var campaign = JsonSerializer.Deserialize<CampaignContent>(File.ReadAllText(
+                Path.Combine(root, "content", "campaign.json"))) ?? throw new InvalidDataException();
+            var (hero, party) = ReadParty(root, "dark-knight");
+            var session = new Session { Bag = hero.Bag, Hero = hero, Party = party };
+            var journal = new QuestJournal(campaign) { Session = session, Bag = hero.Bag };
+            session.Journal = journal;
+            var group = campaign.GroupTable.Single(g => g.QuestIds.Contains(quest));
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                run.True(journal.Accept(quest));
+                run.True(journal.Abandon(group, quest));
+            }
+            run.True(journal.Accept(quest));
+            journal.EmitFact("interact", "story-wolfdog-grayfang-5fe4f208", "npc", "npc-140");
+            run.True(NpcInteraction.Settle(campaign, journal, quest) is not null);
+            run.Equal(2, journal.Receipts.Single().Cycle);
+            run.Equal(1, journal.CompletedCycles(quest));
+            var money = session.Money;
+            var experience = hero.Player.Experience;
+            var checkpoint = session.CaptureState();
+            session.RestoreState(checkpoint);
+            var game = SaveGameStore.CaptureSaveGame(session, null, new SaveSummary { ClassId = hero.ClassId });
+            game.Format = 46;
+            var saved = JsonSerializer.Serialize(game, SaveGameStore.JsonOptions);
+            var legacy = JsonSerializer.Deserialize<SaveGame>(saved, SaveGameStore.JsonOptions)
+                ?? throw new InvalidDataException("旧存档缺失");
+            var current = SavedGameUpgrades.Upgrade(legacy);
+            run.Equal(46, legacy.Format);
+            run.Equal(SaveGameStore.SaveFormat, current.Format);
+            session.GainMoney(5);
+            SaveGameStore.RestoreSaveGame(session, current);
+            run.Equal(QuestStatus.Completed, journal.StatusOf(quest));
+            run.True(journal.HasReceipt(quest, 2));
+            run.False(journal.HasReceipt(quest, 0));
+            run.False(journal.Complete(quest));
+            run.Equal(money, session.Money);
+            run.Equal(experience, hero.Player.Experience);
+            var invalid = session.CaptureState();
+            invalid.Receipts.Add(new QuestReceiptState { Quest = quest, Cycle = 1 });
+            run.Throws(() => session.RestoreState(invalid), "任务周期");
+            run.Equal(2, journal.Receipts.Single().Cycle, "损坏回执不能冲掉当前轮的有效回执");
+        });
+
+        run.Case("重复任务回执：跨过放弃轮保留多次结算，拒绝未完成的当前轮和未来轮", () =>
+        {
+            var campaign = new CampaignContent
+            {
+                Quests = [new QuestDefinition { Id = "daily", Completion = "talk", Repeat = true }],
+            };
+            var journal = new QuestJournal(campaign);
+            run.True(journal.Accept("daily"));
+            run.True(journal.Complete("daily"));
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                run.True(journal.Accept("daily"));
+                run.True(journal.Reset("daily"));
+            }
+            run.True(journal.Accept("daily"));
+            run.True(journal.Complete("daily"));
+            run.True(journal.Accept("daily"));
+            var receipts = journal.CaptureReceipts();
+            run.Equal("0,3", string.Join(",", receipts.Select(r => r.Cycle)));
+            journal.RestoreReceipts(receipts);
+            run.Equal(2, journal.CompletedCycles("daily"));
+            foreach (var cycle in new[] { 4, 5 })
+                run.Throws(() => journal.RestoreReceipts([new QuestReceiptState { Quest = "daily", Cycle = cycle }]),
+                    "任务周期");
+            run.True(journal.HasReceipt("daily", 3));
+            run.True(journal.Complete("daily"));
+            run.True(journal.HasReceipt("daily", 4));
+        });
+
         run.Case("任务簿：坏快照被拒，原状态保留", () =>
         {
             var campaign = new CampaignContent

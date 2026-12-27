@@ -99,6 +99,13 @@ public static class SavedGameUpgrades
         game.Format = 46;
     }
 
+    // 46 → 47：放弃和重置也会推进任务轮次。保留旧档的实际回执轮次，
+    // 由任务簿按当前轮次和结算次数分别校验，不重排回执，也不补发奖励。
+    private static void Upgrade46(SaveGame game)
+    {
+        game.Format = 47;
+    }
+
     public static SaveGame Upgrade(SaveGame game)
     {
         if (game.Format == SaveGameStore.SaveFormat) return game;
@@ -122,6 +129,7 @@ public static class SavedGameUpgrades
                 case 43: Upgrade43(upgraded); break;
                 case 44: Upgrade44(upgraded); break;
                 case 45: Upgrade45(upgraded); break;
+                case 46: Upgrade46(upgraded); break;
                 default: throw new InvalidOperationException("存档版本不受支持");
             }
         }
