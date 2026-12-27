@@ -431,10 +431,11 @@ public partial class ShopPanel : Control
     private void DrawBulkButton(ShopPanelContext context, ShopLayout layout)
     {
         var bulk = layout.Bulk;
-        var button = PanelGfx.Hit(bulk.X, bulk.Y, bulk.Width, bulk.Height, OpenBulk, _overlay);
+        var button = PanelGfx.Hit(bulk.X, bulk.Y, bulk.Width, bulk.Height, OpenBulk, _overlay,
+            hitRadius: bulk.Width / 2f);
         button.Name = "BulkSell";
-        PanelGfx.MenuAction(context.Texture, button, "一键出售");
-        button.TooltipText = "按品质一次性卖掉背包里的物品";
+        PanelGfx.RoundIcon(context.Texture, context.Frame("bulk-sell"), button);
+        button.TooltipText = "一键出售（选择品质后确认）";
     }
 
     private void OpenBulk()

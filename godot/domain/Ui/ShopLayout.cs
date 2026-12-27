@@ -61,7 +61,7 @@ public static class ShopLayouts
         var money = ItemLayout.Money;
         var bag = new ShopBagGrid(bagFrame.X + 34f, bagFrame.Y + 27f, 323f, 323f,
             ItemLayout.SlotStride, 4);
-        const float bulkWidth = 196f;
+        const float bulkDiameter = 56f;
 
         return new ShopLayout(
             LeftFrame: leftFrame,
@@ -77,7 +77,7 @@ public static class ShopLayouts
             SideButtons: new SideButtonColumn(bagFrame.X + 389f, bagFrame.Y + 12f, 57f, 57f,
                 ItemLayout.SideButtonOffsets),
             // 与左栏标题同样跨在顶边，给背包第一排留出点按间隙。
-            Bulk: new UiRect(bag.X + (bag.Width - bulkWidth) / 2f, bag.Y - 60f, bulkWidth, 55f),
+            Bulk: new UiRect(bag.X + (bag.Width - bulkDiameter) / 2f, title.Y, bulkDiameter, bulkDiameter),
             Category: new ShopCategoryArea(
                 Scroll: new UiRect(leftFrame.X + 10f, leftFrame.Y + 10f, 88f, 412f),
                 Button: new ShopCategoryButton(88f, 69f, 69f),
