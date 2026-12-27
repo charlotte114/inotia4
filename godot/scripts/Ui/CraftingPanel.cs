@@ -738,14 +738,13 @@ public partial class CraftingPanel : Control
         }
     }
 
-    private static bool FusionRecipeReady(CraftingPanelContext context, FusionRecipe recipe)
+    private static int AvailableBatch(CraftingPanelContext context, FusionBench bench, FusionRecipe recipe)
     {
-        if (!recipe.Materials.All(material => context.Bag.Count(material.Item) >= material.Quantity))
-            return false;
-        if (!recipe.NeedsTarget) return true;
-        if (context.Fusion is not { } bench) return false;
+        var count = bench.MaxBatch(recipe.Id);
+        if (count == 0 || !recipe.NeedsTarget) return count;
         return context.Bag.Entries.Any(entry =>
-            bench.TargetProblem(recipe, entry.Id) is null && Affords(context, entry.ItemId, recipe.CostPerLevel));
+            bench.TargetProblem(recipe, entry.Id) is null && Affords(context, entry.ItemId, recipe.CostPerLevel))
+            ? count : 0;
     }
 
     private static bool ChaosTierReady(CraftingPanelContext context, string tier)
@@ -860,7 +859,9 @@ public partial class CraftingPanel : Control
 
         if (recipe is not null && context.Fusion?.CanBatch(recipe) == true && cost <= 0) DrawBatchRow(context, times);
 
-        DrawCraftButton(context);
+        var enough = materials.All(material => bag.Count(material.Item) >= material.Quantity * times);
+        var validTarget = !NeedsTargetOf(context) || TargetProblemOf(context, _target) is null;
+        DrawCraftButton(context, times, enough && validTarget && context.Session.Money >= cost);
     }
 
     private void DrawBatchRow(CraftingPanelContext context, int times)
@@ -994,7 +995,10 @@ public partial class CraftingPanel : Control
         Arrow(CraftingLayouts.TargetNext, true, 1, "下一件可合成的道具");
     }
 
-    private sealed record RecipeRow(string Key, string Name, string? Icon, bool Ready, Action Pick);
+    private sealed record RecipeRow(string Key, string Name, string? Icon, int Available, Action Pick)
+    {
+        public bool Ready => Available > 0;
+    }
 
     private void DrawRecipeList(CraftingPanelContext context)
     {
@@ -1005,7 +1009,7 @@ public partial class CraftingPanel : Control
             {
                 if (!context.Crafting.Catalog.Operations.TryGetValue(tier, out var operation)) continue;
                 var icon = context.Items.Get(operation.Materials[0].Item).Icon;
-                rows.Add(new RecipeRow(tier, operation.Name, icon, ChaosTierReady(context, tier), () => PickTier(tier)));
+                rows.Add(new RecipeRow(tier, operation.Name, icon, ChaosTierReady(context, tier) ? 1 : 0, () => PickTier(tier)));
             }
         }
         else if (context.Fusion is { } bench)
@@ -1013,7 +1017,7 @@ public partial class CraftingPanel : Control
             foreach (var recipe in bench.Recipes(_tab))
             {
                 var icon = context.Items.Get(recipe.Product ?? recipe.Materials[^1].Item).Icon;
-                rows.Add(new RecipeRow(recipe.Id, recipe.Name, icon, FusionRecipeReady(context, recipe),
+                rows.Add(new RecipeRow(recipe.Id, recipe.Name, icon, AvailableBatch(context, bench, recipe),
                     () => Pick(recipe.Id)));
             }
         }
@@ -1065,9 +1069,9 @@ public partial class CraftingPanel : Control
             var center = layout.RowHeight / 2f;
             PanelGfx.Image(context.Texture, row.Icon, 16f, center - 22f, 44f, 44f, button);
             Shadowed(PanelGfx.Text(row.Name, 76f, center - 14f, layout.TextSize, new Color("#f2eee8"), button));
-            var status = row.Ready ? "可合成" : IsChaosPage ? "条件不足" : "缺材料";
+            var status = row.Ready ? $"可合成 {row.Available} 份" : IsChaosPage ? "条件不足" : "缺材料";
             var statusColor = row.Ready ? ReadyColor : new Color("#c5bfb8");
-            Shadowed(PanelGfx.Right(status, width - 24f, center - 12f, 17, statusColor, button, 90f));
+            Shadowed(PanelGfx.Right(status, width - 22f, center - 12f, 17, statusColor, button, 120f));
         }
         scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, _recipeOffset);
         scroll.GetVScrollBar().ValueChanged += value => _recipeOffset = (int)value;
@@ -1225,11 +1229,17 @@ public partial class CraftingPanel : Control
         }
     }
 
-    private void DrawCraftButton(CraftingPanelContext context)
+    private void DrawCraftButton(CraftingPanelContext context, int times, bool ready)
     {
         var box = CraftingLayouts.CraftButton;
-        PanelGfx.NativeImageButton(context.Texture, context.Asset, "craft-button", box.X, box.Y, box.Width,
-            box.Height, Begin, _content);
+        // 变暗时仍可点按，沿用报价流程解释缺少的条件。
+        var button = PanelGfx.Hit(box.X, box.Y, box.Width, box.Height, Begin, _content);
+        button.Name = "Craft";
+        PanelGfx.MenuButton(context.Texture, button);
+        var caption = PanelGfx.MenuCaption($"合成 ×{times}", box.Width / 2f, box.Height / 2f,
+            box.Width, 23, ready ? Gold : White, button);
+        caption.Name = "CraftCount";
+        button.Modulate = ready ? new Color(1.14f, 1.12f, 1.08f) : new Color(.8f, .8f, .8f, .7f);
     }
 
     private void DrawBag(CraftingPanelContext context)

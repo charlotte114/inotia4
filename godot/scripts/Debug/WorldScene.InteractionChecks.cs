@@ -402,7 +402,8 @@ public partial class WorldScene
             {
                 var readyRecipe = potions.First(recipe => recipe.Materials.Any(m => m.Item == "fruit-of-cause"));
                 usable &= panel.FindChild($"Recipe-{readyRecipe.Id}", true, false) is Button first &&
-                    first.GetIndex() == 0;
+                    first.GetIndex() == 0 && first.FindChildren("*", "Label", true, false).OfType<Label>()
+                        .Any(label => label.Text == "可合成 1 份");
                 recipes.ScrollVertical = (int)recipes.GetVScrollBar().MaxValue;
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
                 var offset = recipes.ScrollVertical;
@@ -427,8 +428,8 @@ public partial class WorldScene
                 return;
             }
             GD.Print("[craftcheck] 五类页签、配方列表滚动条与返回按钮通过");
-            panel.Begin();
-            GD.Print($"[craftcheck] 组合按钮：{(panel.DebugMessage is { } text ? "提示「" + text.Replace("\n", "") + "」" : "直接出了确认框")}");
+            usable &= panel.FindChild("Craft", true, false) is Button dim && dim.Modulate.A < 1 && Press("Craft");
+            GD.Print($"[craftcheck] 合成按钮：{(panel.DebugMessage is { } text ? "提示「" + text.Replace("\n", "") + "」" : "直接出了确认框")}");
 
             _bag.Add("leaf-of-life", 3);
             panel.DebugPickFirst(FusionCatalog.PotionMenu);
@@ -444,8 +445,9 @@ public partial class WorldScene
             usable &= Press("BatchPlus") && Press("BatchMinus") && Press("BatchMax") &&
                 panel.FindChild("BatchMax", true, false) is Button { Disabled: true };
             GD.Print($"[craftcheck] 批量 ×2 按钮={usable}");
-            panel.Begin();
-            GD.Print($"[craftcheck] 批量组合：{(panel.DebugMessage is { } limit ? "被拒「" + limit.Replace("\n", "") + "」" : "出了确认框")}");
+            usable &= panel.FindChild("CraftCount", true, false) is Label { Text: "合成 ×2" } &&
+                panel.FindChild("Craft", true, false) is Button ready && ready.Modulate.A == 1 && Press("Craft");
+            GD.Print($"[craftcheck] 批量合成：{(panel.DebugMessage is { } limit ? "被拒「" + limit.Replace("\n", "") + "」" : "出了确认框")}");
             panel.Confirm();
             GD.Print($"[craftcheck] 批量后：生命之叶 {_bag.Count("leaf-of-life")} 份、" +
                      $"恢复药水（小）{_bag.Count("healing-potion-s")} 瓶");
