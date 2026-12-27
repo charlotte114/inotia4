@@ -424,21 +424,16 @@ public partial class BagPanel : Control
         DrawSideFilters(context, layout);
     }
 
-    private Button FooterButton(BagPanelContext context, UiRect rect, string icon, string text,
-        Action action, bool selected = false)
+    private Button FooterButton(BagPanelContext context, UiRect rect, string icon, Action action)
     {
         var button = Hit(rect.X, rect.Y, rect.Width, rect.Height, action, _content);
-        PanelGfx.MenuButton(context.Texture, button, selected);
-        var image = PanelGfx.Image(context.Texture, context.StoryAssets.GetValueOrDefault(icon),
-            10, (rect.Height - 28) / 2f, 28, 28, button);
-        if (image is not null) image.TextureFilter = TextureFilterEnum.Linear;
-        PanelGfx.MenuCaption(text, 56, rect.Height / 2f, 36, 16, selected ? White : Gold, button);
+        PanelGfx.RoundIcon(context.Texture, context.StoryAssets.GetValueOrDefault(icon), button);
         return button;
     }
 
     private void DrawOrganize(BagPanelContext context, BagLayout layout)
     {
-        var button = FooterButton(context, layout.Organize, "bag-organize", "整理", () =>
+        var button = FooterButton(context, layout.Organize, "bag-organize", () =>
         {
             _itemResult = null;
             _selectedItem = null;
@@ -525,7 +520,7 @@ public partial class BagPanel : Control
         {
             Fill(0, 120f, grid.Width, 88f, new Color(0, 0, 0, .88f), content);
             Centered("没有符合条件的装备", 0, 134f, grid.Width, 22, Gold, content);
-            Centered("点「已筛」修改条件", 0, 169f, grid.Width, 18, White, content);
+            Centered("点漏斗图标修改条件", 0, 169f, grid.Width, 18, White, content);
         }
         return filled;
     }

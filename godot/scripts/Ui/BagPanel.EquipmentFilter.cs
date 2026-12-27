@@ -17,14 +17,15 @@ public partial class BagPanel
     private void DrawFilterButton(BagPanelContext context, BagLayout layout)
     {
         var active = _equipmentFilter is not null;
-        var button = FooterButton(context, layout.Filter, "bag-filter", active ? "已筛" : "筛选", () =>
+        var button = FooterButton(context, layout.Filter, "bag-filter", () =>
         {
             _swipe = null;
             CancelDrag();
             DrawFilterDialog(context, _equipmentFilter ?? new EquipmentFilter());
-        }, active);
+        });
         button.Name = "GearFilter";
-        button.TooltipText = "按部位、品质、能否穿戴和收藏状态筛选装备";
+        if (active) button.Modulate = new Color(1.5f, 1.2f, .55f);
+        button.TooltipText = active ? "已启用装备筛选，点击修改或清除" : "按部位、品质、能否穿戴和收藏状态筛选装备";
     }
 
     private void ApplyFilter(EquipmentFilter? filter)

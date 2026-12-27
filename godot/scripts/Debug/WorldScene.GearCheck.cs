@@ -52,6 +52,7 @@ public partial class WorldScene
             Click("Wearable", "Modal");
             Click("Apply", "Modal");
             Check(panel.DebugSlotCount == 1 && panel.DebugPage == 0, "收藏筛选或页码错误");
+            var activeTint = panel.GetNode<Button>("Canvas/Content/GearFilter").Modulate;
             Check(panel.SelectById(sword.Id), "筛选后无法选中装备");
             Click("Compare-main-hand");
             Click("BagEquipmain-hand");
@@ -71,8 +72,12 @@ public partial class WorldScene
             Check(panel.DebugSlotCount == count + 1, "清除条件后没有恢复全部物品");
             var filter = panel.GetNode<Button>("Canvas/Content/GearFilter");
             var organize = panel.GetNode<Button>("Canvas/Content/BagOrganize");
+            Check(activeTint != filter.Modulate, "筛选启用和清除后图标没有区别");
             foreach (var action in new[] { filter, organize })
             {
+                Check(action.Text.Length == 0 && action.GetChildCount() == 1 &&
+                      action.GetChild(0) is TextureRect { Texture: not null, Visible: true },
+                    $"{action.Name} 应只显示一个图标");
                 var rect = action.GetGlobalRect();
                 Check(TopmostControlAt(panel, rect.GetCenter()) == action, $"按钮被遮挡 {action.Name}");
                 foreach (var arrow in new[] { "PreviousPage", "NextPage" })
