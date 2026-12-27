@@ -92,7 +92,7 @@ public class StatusRectSkin
 
 /// <summary>
 /// 头顶双条（血槽与蓝槽）：<c>frame</c> 是底框、<c>leader</c> 是队长标记，
-/// <c>health</c>/<c>mana</c> 是两条纯色进度条。坐标都相对人物头顶锚点，
+/// <c>health</c>/<c>mana</c> 定义两条进度条的范围和没有填充贴图时使用的颜色。坐标都相对人物头顶锚点，
 /// 所以整块可以直接挂成角色节点的子节点，跟着人物走、跟着镜头缩放。
 /// </summary>
 public sealed class StatusOverheadSkin

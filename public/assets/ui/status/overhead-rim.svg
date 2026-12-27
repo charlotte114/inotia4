@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="288" height="88" viewBox="0 0 144 44">
+  <defs>
+    <linearGradient id="brass" x2="0" y2="1">
+      <stop stop-color="#fff0bc"/>
+      <stop offset=".18" stop-color="#d29e59"/>
+      <stop offset=".42" stop-color="#74502d"/>
+      <stop offset=".72" stop-color="#946537"/>
+      <stop offset="1" stop-color="#eac285"/>
+    </linearGradient>
+  </defs>
+  <path fill="#100b08" fill-rule="evenodd"
+        d="M12 0H132L144 12V32L132 44H12L0 32V12Z
+           M13 7L8 12V18L13 23H131L136 18V12L131 7Z
+           M10 28L8 30V34L10 36H134L136 34V30L134 28Z"/>
+  <path stroke="url(#brass)" stroke-width="2.8" fill="none"
+        d="M13 3.5H131L140.5 13V31L131 40.5H13L3.5 31V13Z"/>
+  <path fill="#c59658" d="M6 24.5H138V26H6Z"/>
+  <path fill="#ffe1a2" d="M3 15L7 11L11 15L7 19ZM133 15L137 11L141 15L137 19Z"/>
+  <path fill="#1c100a" d="M67 5H77L72 14Z"/>
+  <path fill="#ffdc95" d="M69 5H75L72 10Z"/>
+</svg>

@@ -10,9 +10,12 @@ namespace Inotia4.Ui;
 /// </summary>
 public sealed partial class OverheadStatus : Node2D
 {
+    private static readonly Color EmptyTrack = new("#1b110e");
     private StatusOverheadSkin _skin = new();
 
     private Texture2D? _frame;
+    private Texture2D? _healthFill;
+    private Texture2D? _manaFill;
     private Texture2D? _marker;
     private bool _controlled;
 
@@ -42,8 +45,12 @@ public sealed partial class OverheadStatus : Node2D
     {
         _skin = hud.Overhead;
         _frame = texture(hud.Assets["overhead-frame"]);
+        _healthFill = hud.Assets.TryGetValue("overhead-health", out var health) ? texture(health) : null;
+        _manaFill = hud.Assets.TryGetValue("overhead-mana", out var mana) ? texture(mana) : null;
         _marker = texture(hud.Assets["overhead-leader"]);
         TextureFilter = TextureFilterEnum.Linear;
+        // 附在人物身上的受击、治疗效果占第 1 层。状态条在其上，仍让伤害数字显示在前面。
+        ZIndex = 2;
         return this;
     }
 
@@ -57,20 +64,20 @@ public sealed partial class OverheadStatus : Node2D
 
     public override void _Draw()
     {
+        Fill(_skin.Health, _healthWidth, _healthFill);
+        Fill(_skin.Mana, _manaWidth, _manaFill);
+        // 双槽金边盖在填充层上，半血刻度与两端收角固定不动。
         if (_frame is not null) DrawTextureRect(_frame, Bounds(_skin.Frame), false);
-        Fill(_skin.Health, _healthWidth, lowerEdge: .25f);
-        Fill(_skin.Mana, _manaWidth);
         if (_controlled && _marker is not null) DrawTextureRect(_marker, Bounds(_skin.Leader), false);
     }
 
-    private void Fill(StatusBarSkin bar, float width, float lowerEdge = 0f)
+    private void Fill(StatusBarSkin bar, float width, Texture2D? texture)
     {
+        DrawRect(Bounds(bar), EmptyTrack);
         if (width <= 0f) return;
-        var color = new Color(bar.Color);
-        DrawRect(new Rect2(bar.X, bar.Y, width, bar.Height), color);
-        if (lowerEdge > 0)
-            DrawRect(new Rect2(bar.X, bar.Y + bar.Height, width, lowerEdge), color.Darkened(.28f));
-        DrawRect(new Rect2(bar.X, bar.Y, width, bar.Height * .3f), color.Lightened(.45f));
+        var fill = new Rect2(bar.X, bar.Y, width, bar.Height);
+        if (texture is null) DrawRect(fill, new Color(bar.Color));
+        else DrawTextureRect(texture, fill, false);
     }
 
     public void Refresh()
@@ -93,6 +100,7 @@ public sealed partial class OverheadStatus : Node2D
         if (_controlled != controlled)
         {
             _controlled = controlled;
+            ZIndex = controlled ? 3 : 2;
             QueueRedraw();
         }
         _shown = shown;

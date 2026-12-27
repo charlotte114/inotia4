@@ -259,7 +259,7 @@ internal static class PresentationTests
             foreach (var bar in new[] { health, mana })
                 run.True(bar.X > frame.X && bar.X + bar.Width < frame.X + frame.Width, "满格仍留出两侧描边");
 
-            foreach (var key in new[] { "overhead-frame", "overhead-leader" })
+            foreach (var key in new[] { "overhead-frame", "overhead-leader", "overhead-health", "overhead-mana" })
             {
                 var path = skin.Assets.GetValueOrDefault(key);
                 run.True(path is not null && File.Exists(Path.Combine(root, path)),

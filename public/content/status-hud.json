@@ -21,7 +21,9 @@
     "member-portrait": "assets/ui/status/member-portrait.png",
     "member-portrait-down": "assets/ui/status/member-portrait-down.png",
     "player-portrait-down": "assets/ui/status/player-portrait-down.png",
-    "overhead-frame": "assets/ui/status/vitals-frame.svg",
+    "overhead-frame": "assets/ui/status/overhead-rim.svg",
+    "overhead-health": "assets/ui/status/ruby.svg",
+    "overhead-mana": "assets/ui/status/sapphire.svg",
     "overhead-leader": "assets/ui/status/controlled.svg"
   },
   "player": {
@@ -223,26 +225,26 @@
   "overhead": {
     "frame": {
       "x": -9,
-      "y": -19,
+      "y": -20.5,
       "width": 18,
-      "height": 5
+      "height": 5.5
     },
     "leader": {
       "x": -12.5,
-      "y": -18.5,
+      "y": -19.75,
       "width": 4,
       "height": 4
     },
     "health": {
       "x": -8,
-      "y": -18,
+      "y": -19.625,
       "width": 16,
-      "height": 1,
+      "height": 2,
       "color": "#ee4739"
     },
     "mana": {
       "x": -8,
-      "y": -16.125,
+      "y": -17,
       "width": 16,
       "height": 1,
       "color": "#469eff"
