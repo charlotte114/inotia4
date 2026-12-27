@@ -300,7 +300,7 @@ public sealed class GameAudio
     private const int EffectVoices = 12;
 
     /// <summary>停止播放并解除播放器对音频流的引用。播放器节点随宿主一起释放。</summary>
-    public void Shutdown(List<ulong>? pendingStreams = null)
+    public void Shutdown(List<AudioStream>? pendingStreams = null)
     {
         if (_shutdown) return;
         _shutdown = true;
@@ -319,8 +319,8 @@ public sealed class GameAudio
         foreach (var stream in _decoded.Values)
         {
             if (stream is null || !GodotObject.IsInstanceValid(stream)) continue;
-            pendingStreams?.Add(stream.GetInstanceId());
-            stream.Dispose();
+            if (pendingStreams is null) stream.Dispose();
+            else pendingStreams.Add(stream);
         }
 
         _effects.Clear();

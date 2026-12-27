@@ -101,17 +101,18 @@ public partial class Main : Node
     {
         if (_quitting) return;
         _quitting = true;
-        var pending = new List<ulong>();
+        var pending = new List<AudioStream>();
         _world?.StopAudio(pending);
         _title?.StopAudio(pending);
         ProcessMode = ProcessModeEnum.Disabled;
 
-        // 停播后混音线程可能仍持有上一段声音。只记录实例编号，等引擎释放，
-        // 后台音频驱动如果已暂停，最多等一秒，避免卡在退出画面。
+        // 保留最后一个托管引用，等混音线程归还播放引用再释放。若先 Dispose 再按编号
+        // 查询，Godot 可能在原对象销毁时为同一个音频流创建第二个托管对象并中止进程。
         var tree = GetTree();
         var deadline = Time.GetTicksMsec() + 1000;
-        while (pending.Exists(GodotObject.IsInstanceIdValid) && Time.GetTicksMsec() < deadline)
+        while (Time.GetTicksMsec() < deadline && pending.Exists(stream => stream.GetReferenceCount() > 1))
             await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+        foreach (var stream in pending) stream.Dispose();
         tree.Quit(exitCode);
     }
 

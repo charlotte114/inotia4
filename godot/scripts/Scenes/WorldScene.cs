@@ -790,7 +790,7 @@ public partial class WorldScene : Node2D
         QuitGame(problems.Count == 0 ? 0 : 1);
     }
 
-    internal void StopAudio(List<ulong>? pendingStreams = null)
+    internal void StopAudio(List<AudioStream>? pendingStreams = null)
     {
         if (_audio is not { } audio) return;
         // 新场景可能已经接管按键音，旧场景只能解除自己的回调。
