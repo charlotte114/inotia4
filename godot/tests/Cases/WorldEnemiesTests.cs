@@ -596,6 +596,57 @@ internal static class WorldEnemiesTests
             run.Equal("lost", world.Encounter("s:prep:battle")!.Status);
         });
 
+        run.Case("东部祭坛：封印守护者落在实际地下城，离开后撤下", () =>
+        {
+            var root = FindContentRoot() ?? throw new DirectoryNotFoundException("public");
+            var campaign = JsonSerializer.Deserialize<CampaignContent>(File.ReadAllText(
+                Path.Combine(root, "content", "campaign.json"))) ?? throw new InvalidDataException();
+            const string dungeon = "sealed-dungeon-1-3-3275afd4";
+            var world = new StoryWorldState();
+            world.Apply(new TravelCommand(new StoryLocation { Map = dungeon }));
+            var journal = new QuestJournal(campaign);
+            var director = new StoryDirector(campaign, journal, worldSink: new WorldStateSink(world))
+                { CurrentMap = dungeon };
+            director.Start("event-373");
+            while (director.Next().Kind == StoryStepKind.Presentation) { }
+
+            // 原包 eventdata 28661 在 0x0d0b 放出角色 369，28667 接取任务 326。
+            run.Equal(QuestStatus.Active, journal.StatusOf("quest-326"));
+            var guard = world.EnemySpawns(dungeon).Single();
+            run.Equal("enemy-elf-seal-protector-1", guard.EnemyId);
+            run.True(guard.X == 216 && guard.Y == 184 && guard.Respawn == false);
+            run.Equal(0, world.EnemySpawns("shadow-camp").Count);
+            world.Apply(new TravelCommand(new StoryLocation { Map = "shadow-camp" }));
+            run.Equal(0, world.EnemySpawns(dungeon).Count);
+        });
+
+        run.Case("剧本换幕：开演前的敌人落点使用新舞台，指定地图的命令保持原样", () =>
+        {
+            const string json = """
+            {"scripts":{"test":{"entry":"first","nodes":[
+              {"id":"first","presentation":[{"type":"stage","map":"placeholder","mapFromWorld":true}],
+               "commands":[{"type":"world","command":{"kind":"enemy-location","mapFromStage":true,
+                   "enemyId":"scout","location":{"map":"placeholder","x":8,"y":8}}}],
+               "exit":{"type":"next","target":{"script":"test","node":"second"}}},
+              {"id":"second","presentation":[{"type":"stage","map":"castle"}],
+               "commands":[
+                 {"type":"world","command":{"kind":"enemy-location","mapFromStage":true,"enemyId":"guard","location":{"map":"placeholder","x":8,"y":24}}},
+                 {"type":"world","command":{"kind":"enemy-location","enemyId":"other","location":{"map":"forest","x":8,"y":24}}}],
+               "exit":{"type":"end"}}
+            ]}}}
+            """;
+            var campaign = JsonSerializer.Deserialize<CampaignContent>(json) ?? throw new InvalidDataException();
+            var world = new StoryWorldState();
+            var director = new StoryDirector(campaign, worldSink: new WorldStateSink(world))
+                { CurrentMap = "village", StageMap = "old" };
+            director.Start("test");
+            run.Equal("scout", world.EnemySpawns("village").Single().EnemyId);
+            director.Next();
+            director.Next();
+            run.Equal("guard", world.EnemySpawns("castle").Single().EnemyId);
+            run.Equal("other", world.EnemySpawns("forest").Single().EnemyId);
+        });
+
         run.Case("礼堂：院长退场前的位置不再生成第二名战斗敌人", () =>
         {
             var root = FindContentRoot() ?? throw new DirectoryNotFoundException("public");

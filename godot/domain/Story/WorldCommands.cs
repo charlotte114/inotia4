@@ -24,7 +24,7 @@ public readonly record struct WorldPlace(
 public static class WorldCommands
 {
     public static void Apply(
-        JsonElement command, IWorldCommandSink? sink, ICollection<string> skipped)
+        JsonElement command, IWorldCommandSink? sink, ICollection<string> skipped, string? stageMap = null)
     {
         var body = command.TryGetProperty("command", out var nested) ? nested : command;
         var kind = StoryType.Text(body, "kind");
@@ -106,7 +106,8 @@ public static class WorldCommands
                 if (body.TryGetProperty("location", out var point) && point.ValueKind == JsonValueKind.Object)
                     location = new StoryLocation
                     {
-                        Map = StoryType.Text(point, "map"),
+                        Map = StoryType.Bool(body, "mapFromStage") && stageMap is { Length: > 0 }
+                            ? stageMap : StoryType.Text(point, "map"),
                         X = StoryType.Float(point, "x"),
                         Y = StoryType.Float(point, "y"),
                     };

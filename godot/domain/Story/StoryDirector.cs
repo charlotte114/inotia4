@@ -502,7 +502,12 @@ public sealed class StoryDirector
         // 先把人摆到位，appear/walk 才有对象和坐标。
         // 这类命令也不参与「演完再执行」的批次，否则演员永远站在默认位置上。
         // 摆位同样走整批事务：一条失败整批不落地，不会摆出一半人马。
-        _executor.ApplyBatch(node.Commands.Where(command => StoryType.Of(command) == "world"));
+        // 此刻画面仍在上一幕。带舞台声明的节点先读自己的地图，未换幕的节点沿用已播放的舞台。
+        var stage = node.Presentation.FirstOrDefault(item => StoryType.Of(item) == "stage");
+        var commandMap = StageMap ?? CurrentMap;
+        if (stage.ValueKind == JsonValueKind.Object)
+            commandMap = StoryType.Bool(stage, "mapFromWorld") ? CurrentMap : StoryType.Text(stage, "map");
+        _executor.ApplyBatch(node.Commands.Where(command => StoryType.Of(command) == "world"), commandMap);
 
         _node = node;
         _indexInNode = 0;

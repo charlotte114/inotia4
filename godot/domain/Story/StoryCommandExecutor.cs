@@ -62,7 +62,7 @@ public sealed class StoryCommandExecutor
         _recordingSink.Apply(command);
     }
 
-    public void Apply(JsonElement command)
+    public void Apply(JsonElement command, string? stageMap = null)
     {
         var type = StoryType.Of(command);
 
@@ -102,7 +102,7 @@ public sealed class StoryCommandExecutor
                 return;
 
             case "world":
-                WorldCommands.Apply(command, _recordingSink, _skipped);
+                WorldCommands.Apply(command, _recordingSink, _skipped, stageMap);
                 return;
 
             case "party-join":
@@ -139,7 +139,7 @@ public sealed class StoryCommandExecutor
     /// 缺系统（没挂背包/会话/任务簿）、命令尚未实现或不认识时仍记 <see cref="Skipped"/>，不算失败：
     /// 那只表示这一项当前执行不了，不是「这一批命令不该落地」。
     /// </summary>
-    public void ApplyBatch(IEnumerable<JsonElement> commands)
+    public void ApplyBatch(IEnumerable<JsonElement> commands, string? stageMap = null)
     {
         var bookBefore = _journal.Book.CaptureState();
         var worldBefore = _journal.StoryWorld?.CaptureState();
@@ -147,7 +147,7 @@ public sealed class StoryCommandExecutor
         var sessionBefore = _session?.CaptureState();
         try
         {
-            foreach (var command in commands) Apply(command);
+            foreach (var command in commands) Apply(command, stageMap);
         }
         catch
         {
