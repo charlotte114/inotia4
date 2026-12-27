@@ -62,17 +62,18 @@ internal static class PanelGfx
     }
 
     /// <summary>圆章始终居中等比绘制。只改变图标亮度，不改命中区或父按钮的禁用状态。</summary>
-    public static void RoundIcon(Func<string, Texture2D?> texture, string? path, Button button)
+    public static TextureRect? RoundIcon(Func<string, Texture2D?> texture, string? path, Button button)
     {
         var size = button.Size;
         var diameter = Math.Min(size.X, size.Y);
         var icon = Image(texture, path, (size.X - diameter) / 2f, (size.Y - diameter) / 2f,
             diameter, diameter, button);
-        if (icon is null) return;
+        if (icon is null) return null;
         icon.TextureFilter = CanvasItem.TextureFilterEnum.Linear;
         button.ButtonDown += () => icon.SelfModulate = new Color(1.35f, 1.25f, 1.1f);
         button.ButtonUp += () => icon.SelfModulate = Colors.White;
         button.MouseExited += () => icon.SelfModulate = Colors.White;
+        return icon;
     }
 
     // 龙翼和框边是不透明的金色。用透明度排除玻璃，再用绿、蓝分量之差排除红宝石。
