@@ -457,6 +457,10 @@ public static class Drops
         return rate > 0 && Draw(random, 9999) + 1 < rate + bonus;
     }
 
+    internal static string? ItemAtLevel(DropChoice choice, int level) =>
+        choice.Tiers is null ? choice.Item :
+            choice.Tiers.FirstOrDefault(tier => tier.Level <= level)?.Item ?? choice.Tiers[^1].Item;
+
     private static string? PickPool(DropChoice[] choices, int level, Func<double> random)
     {
         var roll = Draw(random, 10000);
@@ -465,9 +469,7 @@ public static class Drops
         {
             weight += choice.Weight;
             if (roll >= weight) continue;
-            if (choice.Tiers is null) return choice.Item;
-            return choice.Tiers.FirstOrDefault(tier => tier.Level <= level)?.Item ??
-                   choice.Tiers[^1].Item;
+            return ItemAtLevel(choice, level);
         }
 
         return null;

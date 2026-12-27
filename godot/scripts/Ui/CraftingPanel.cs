@@ -27,6 +27,7 @@ public sealed record CraftingPanelContext(
     int Level,
     IReadOnlyDictionary<string, string> ClassNames,
     Func<string, Texture2D?> Texture,
+    Func<string, FusionMaterialSources> MaterialSources,
     FusionBench? Fusion = null,
     Func<double>? Random = null,
     Action? Changed = null,
@@ -78,6 +79,7 @@ public partial class CraftingPanel : Control
     private Control _top = null!;
     private Control _categories = null!;
     private Control? _modal;
+    private Control? _info;
 
     /// <summary>
     /// 当前菜单页：五类之一，取 <c>fusion.json</c> 的菜单 id。五类的先后与内存文本池里那五条
@@ -209,7 +211,7 @@ public partial class CraftingPanel : Control
     public bool IsOpen => Visible;
 
     public bool ModalOpen =>
-        _message is not null || _confirmation is not null || _fusionConfirmation is not null;
+        _info is not null || _message is not null || _confirmation is not null || _fusionConfirmation is not null;
 
     public void Open(CraftingPanelContext context)
     {
@@ -231,6 +233,7 @@ public partial class CraftingPanel : Control
     public void Close()
     {
         Visible = false;
+        CloseInfo();
         PanelGfx.Clear(_top);
         _fusionConfirmation = null;
         _message = null;
@@ -241,6 +244,11 @@ public partial class CraftingPanel : Control
     /// <summary>关闭键：有提示／确认框就先收它，否则关掉整页（Esc 走同一条次序）。</summary>
     public void Escape()
     {
+        if (_info is not null)
+        {
+            CloseInfo();
+            return;
+        }
         if (ModalOpen)
         {
             Cancel();
@@ -503,6 +511,7 @@ public partial class CraftingPanel : Control
     {
         if (_context is not { } context) return;
 
+        CloseInfo();
         PanelGfx.Clear(_content);
         if (_modal is not null)
         {
@@ -970,7 +979,7 @@ public partial class CraftingPanel : Control
         scroll.GetVScrollBar().ValueChanged += value => _recipeOffset = (int)value;
     }
 
-    // 只给配方标题铺底，混沌材料仍共用整行的点击范围。
+    // 只给配方标题铺底，混沌材料图标单独响应点击。
     private static void DrawRecipePlate(Button button, float width, float height)
     {
         using var wash = new StyleBoxFlat { BgColor = new Color("#f5f1eb") };
@@ -994,7 +1003,7 @@ public partial class CraftingPanel : Control
         button.ButtonUp += () => plate.SelfModulate = button.IsHovered() ? hover : idle;
     }
 
-    private static void DrawMaterials(CraftingPanelContext context, (string Item, int Quantity)[] materials,
+    private void DrawMaterials(CraftingPanelContext context, (string Item, int Quantity)[] materials,
         Control parent, CraftingMaterialRow layout, int times = 1)
     {
         var bag = context.Bag;
@@ -1021,7 +1030,90 @@ public partial class CraftingPanel : Control
             var width = spacing - 2f;
             Shadowed(PanelGfx.CenteredAt(name, x + layout.Count.X, layout.Y + layout.SlotSize + 15f,
                 width, 17, Gold, parent));
+            if (definition is null) continue;
+            var hit = PanelGfx.Hit(x, layout.Y, layout.SlotSize, layout.SlotSize + 28f,
+                () => ShowMaterial(context, item, required), parent);
+            hit.Name = $"Material-{item}";
+            hit.TooltipText = "查看材料与获取途径";
         }
+    }
+
+    private void CloseInfo()
+    {
+        if (_info is null) return;
+        _canvas.RemoveChild(_info);
+        _info.QueueFree();
+        _info = null;
+    }
+
+    private Control InfoCard(CraftingPanelContext context, string name, float height)
+    {
+        CancelDrag();
+        var layer = new Control { Name = name, Size = new Vector2(DesignWidth, DesignHeight) };
+        _canvas.AddChild(layer);
+        _info = layer;
+        PanelGfx.Fill(0, 0, DesignWidth, DesignHeight, new Color(0, 0, 0, .56f), layer);
+        PanelGfx.Hit(0, 0, DesignWidth, DesignHeight, CloseInfo, layer);
+
+        const float width = 524f;
+        var card = new Panel
+        {
+            Position = new Vector2((DesignWidth - width) / 2f, (DesignHeight - height) / 2f),
+            Size = new Vector2(width, height),
+            MouseFilter = MouseFilterEnum.Stop,
+        };
+        using var surface = new StyleBoxFlat { BgColor = new Color("#171411") };
+        surface.SetCornerRadiusAll(20);
+        card.AddThemeStyleboxOverride("panel", surface);
+        layer.AddChild(card);
+        PanelGfx.Border(context.Texture, context.Asset, 0, 0, width, height, card);
+        var back = PanelGfx.Hit(width - 126f, 26f, 96f, 48f, CloseInfo, card);
+        back.Name = "InfoBack";
+        PanelGfx.MenuAction(context.Texture, back, "返回", 19);
+        return card;
+    }
+
+    private void ShowMaterial(CraftingPanelContext context, string id, int required)
+    {
+        if (ModalOpen) return;
+        var item = context.Items.Get(id);
+        var source = context.MaterialSources(id);
+        var held = context.Bag.Count(id);
+        var card = InfoCard(context, "MaterialInfo", 400f);
+        PanelGfx.ItemSlot(context.Texture, context.Asset("inventory-slot"), 30, 25, 74, 74, card);
+        PanelGfx.Image(context.Texture, item.Icon, 35, 30, 64, 64, card);
+        Shadowed(PanelGfx.Text(item.Name, 122, 25, 23, Gold, card));
+        Shadowed(PanelGfx.Text($"持有 {held}    需要 {required}", 122, 62, 18,
+            held >= required ? ReadyColor : Short, card));
+        PanelGfx.Fill(32, 116, 460, 1, Divider, card);
+
+        var scroll = new ScrollContainer
+        {
+            Position = new Vector2(34, 132), Size = new Vector2(458, 240),
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        PanelGfx.StyleScrollBar(scroll.GetVScrollBar());
+        card.AddChild(scroll);
+        var lines = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore };
+        lines.AddThemeConstantOverride("separation", 9);
+        scroll.AddChild(lines);
+        void Line(string text, Color color)
+        {
+            var label = PanelGfx.Text(text, 0, 0, 18, color, lines);
+            label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        }
+
+        Line(item.Description.Trim(), White);
+        Line("获取途径", Gold);
+        if (source.Recipe is { } recipe)
+            Line("融合制作    " + string.Join("、", recipe.Materials.Select(m =>
+                $"{context.Items.Get(m.Item).Name} ×{m.Quantity}")), White);
+        if (source.Shops.Length > 0) Line("商店购买    " + string.Join("、", source.Shops), White);
+        if (source.Breakables.Length > 0) Line("破坏物件    " + string.Join("、", source.Breakables), White);
+        if (source.Enemies.Length > 0)
+            Line("怪物掉落    " + string.Join("、", source.Enemies.Take(2)) + (source.Enemies.Length > 2 ? "等" : ""), White);
+        if (source.FromChest) Line("开启宝箱    有机会获得，掉落随等级变化", White);
+        if (source.RandomShops.Length > 0) Line("随机进货    " + string.Join("、", source.RandomShops), White);
     }
 
     private void DrawCost(CraftingPanelContext context, int cost)

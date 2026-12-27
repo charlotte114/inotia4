@@ -460,6 +460,37 @@ internal static class CraftingTests
             run.Equal(90, pool.Count, "六个职业 90 条可训练技能（原版表 SKILLTRAINBASE 93 行去掉 3 条特殊）");
         });
 
+        run.Case("融合器材料来源按实际配方、进货方式和掉落表区分", () =>
+        {
+            var root = FindContentRoot() ?? throw new InvalidOperationException("缺少游戏内容");
+            var (shops, items, _) = ReadShops(root);
+            string Read(string file) => File.ReadAllText(Path.Combine(root, "content", file + ".json"));
+            var options = new JsonSerializerOptions();
+            Inotia4.Domain.Combat.SkillActionJson.Configure(options);
+            var battle = JsonSerializer.Deserialize<BattleContent>(Read("battle"), options) ??
+                throw new InvalidOperationException("缺少敌人表");
+            using var dropData = JsonDocument.Parse(Read("drops"));
+            using var recipes = JsonDocument.Parse(Read("fusion"));
+            var drops = Drops.ParseDrops(dropData.RootElement, items, battle.Enemies.Select(e => e.Id).ToList());
+            var fusion = FusionCatalog.Parse(recipes.RootElement);
+            FusionMaterialSources Sources(string id) => FusionMaterialSources.Find(id, fusion, shops, drops, battle);
+            var leaf = Sources("leaf-of-life");
+            run.True(leaf.Breakables.Contains("树丛") && !leaf.Breakables.Contains("罐子") &&
+                leaf.FromChest && leaf.Enemies.Length > 0, "生命之叶的野外来源");
+            run.True(leaf.RandomShops.Contains("神灯商人") && leaf.Shops.Length == 0, "随机商品单独列出");
+            var potion = Sources("healing-potion-s");
+            run.True(potion.Shops.Contains("杂货商人") && potion.Recipe?.Materials[0].Item == "leaf-of-life",
+                "小药水有常备商店和制作配方");
+            var scale = Sources("chaos-scale");
+            run.True(scale.Enemies.Length > 0 && !scale.FromChest, "混沌之鳞来自特定敌人及可破坏物");
+            foreach (var item in fusion.Recipes.SelectMany(recipe => recipe.Materials).Select(m => m.Item).Distinct())
+            {
+                var source = Sources(item);
+                run.True(source.Recipe is not null || source.FromChest || source.Enemies.Length > 0 ||
+                    source.Breakables.Length + source.Shops.Length + source.RandomShops.Length > 0, item);
+            }
+        });
+
         run.Case("融合器配方表：真实 fusion.json 能解析，五类齐全且与 crafting.json 不冲突", () =>
         {
             var root = FindContentRoot();

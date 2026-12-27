@@ -419,6 +419,7 @@ public partial class WorldScene
             }
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             usable &= Press($"Recipe-{potions.First().Id}");
+            usable &= Press("Material-leaf-of-life") && panel.ModalOpen && Press("InfoBack") && !panel.ModalOpen;
             if (!usable)
             {
                 GD.Print("[craftcheck] 分类、配方滚动或返回按钮检查失败");
@@ -454,7 +455,10 @@ public partial class WorldScene
             usable &= Press("Category-chaos");
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            usable &= Press($"Recipe-{CraftingCatalog.ChaosTier}") && Press("NextTarget");
+            usable &= Press("Material-magic-branch") && panel.ModalOpen;
+            panel.Escape();
+            usable &= panel.DebugChaosList && !panel.ModalOpen &&
+                Press($"Recipe-{CraftingCatalog.ChaosTier}") && Press("NextTarget");
             var beforeCycle = panel.DebugTarget;
             var moved = Press("NextTarget") && beforeCycle is not null && beforeCycle != panel.DebugTarget;
             if (!usable || !moved)
