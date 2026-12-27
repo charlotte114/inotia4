@@ -218,8 +218,25 @@ public partial class WorldScene
         ok &= invincible && !conditions.IsInvincible(PlayerCombatId) && vitals is { MaxHealth: > 0 };
 
         ok &= CheckHolySacrifice();
+        ok &= CheckCompanionAttackProc();
         GD.Print($"[reactioncheck] 反应系统可用={ok}");
         QuitGame(ok ? 0 : 1);
+    }
+
+    private bool CheckCompanionAttackProc()
+    {
+        if (_party is null) return false;
+        var caster = _party.JoinStory("mercenary-portia").Id;
+        Conditions.SetTemporaryAttribute(caster, "physicalAttack", 20);
+        Conditions.SetTemporaryAttribute(caster, "magicAttack", 25);
+        Conditions.SetTemporaryAttribute(caster, "magicDamageRate", 200);
+        Conditions.SetTemporaryAttribute(caster, "darknessStrikeChance", 1000);
+        var before = _playerHealth;
+        AttackProc(new AttackContact(caster, PlayerCombatId), new HitResult(HitKind.Hit, 1));
+        Conditions.ClearTemporary(caster);
+        var damage = before - _playerHealth;
+        GD.Print($"[reactioncheck] 黑魔导伙伴暗击伤害 {damage}，预期 25 × 1.2 × 3 = 90");
+        return damage == 90;
     }
 
     private bool CheckHolySacrifice()

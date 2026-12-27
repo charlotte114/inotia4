@@ -190,6 +190,21 @@ internal static class AttacksTests
             run.Equal("work,sound", string.Join(",", log), "不破隐就只跑主体与音效");
         });
 
+        run.Case("暗击按职业计算普攻基数，黑魔导和祭司使用魔攻，其余使用物攻", () =>
+        {
+            foreach (var (id, expected) in new[]
+                     {
+                         ("warlock", 90), ("priest", 90), ("dark-knight", 66),
+                         ("assassin", 66), ("warrior", 66), ("ranger", 66),
+                     })
+            {
+                var damage = DamageFormula.NormalDamageForClass(20, 100, 0, 25, 200, id);
+                var log = new List<string>();
+                new AttackProcExecutor().Execute(damage, new AttackProcTestPort(() => 0, log, SplashCount: 1));
+                run.True(log.Contains($"damage:{expected}"), id);
+            }
+        });
+
         run.Case("攻击附率执行器：六阶段按序掷骰、火附溅射决定下一段、重入被拒", () =>
         {
             var log = new List<string>();

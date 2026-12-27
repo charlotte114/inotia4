@@ -354,10 +354,11 @@ public partial class WorldScene
 
         var attributes = ActorAttributesOf(contact.CasterId);
         if (attributes is null) return;
-        var classId = contact.CasterId == PlayerCombatId ? _classId : FindEnemy(contact.CasterId)?.EnemyInfo.Id;
+        // CHAR_AttrAttackDamage 0x9EF12 调用 0x9917C，黑魔导和祭司取魔法普攻伤害。
+        var classId = contact.CasterId == PlayerCombatId ? _classId : _party?.Get(contact.CasterId)?.ClassId;
         var baseDamage = DamageFormula.NormalDamageForClass(
             attributes.Value.PhysicalAttack, attributes.Value.PhysicalDamageRate, attributes.Value.StealthDamageRate,
-            attributes.Value.MagicAttack, attributes.Value.MagicDamageRate, null);
+            attributes.Value.MagicAttack, attributes.Value.MagicDamageRate, classId);
 
         _attackProcs.Execute(baseDamage, new AttackProcPort(this, contact));
     }
