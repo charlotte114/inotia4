@@ -4,8 +4,62 @@ using static TestData;
 
 internal static class CombatConditionsTests
 {
+    private sealed class LearnedBuffPorts(SkillCatalog catalog, SkillLoadout loadout, bool companion)
+        : ISkillReactionPorts
+    {
+        public double Random() => 0;
+
+        public SkillReactionBuff? LearnedBuff(string ownerId, string skill) =>
+            SkillReactions.LearnedBuff(catalog, loadout, skill, companion);
+    }
+
     public static void Register(Harness run)
     {
+        run.Case("剑之灵魂按黑暗之击的已学等级给下一击加伤，主角和伙伴各取自己的数值", () =>
+        {
+            var catalog = ReadSkills(FindContentRoot() ?? throw new Exception("找不到 public/content"));
+            var loadout = new SkillLoadout();
+            loadout.Levels["soul-sword"] = 1;
+            run.True(SkillReactions.LearnedBuff(catalog, loadout, "dark-strike", false) is null);
+            foreach (var (companion, level, bonus) in new[] { (false, 1, 210), (false, 4, 300), (true, 1, 220) })
+            {
+                loadout.Levels["dark-strike"] = level;
+                var learned = SkillReactions.LearnedReactions(catalog, "dark-knight", loadout, companion);
+                var commands = SkillReactions.Resolve(learned,
+                    new AttackSuccessEvent { OwnerId = "caster", OpponentId = "enemy" },
+                    new LearnedBuffPorts(catalog, loadout, companion));
+                var applied = commands.OfType<ApplyReactionBuffCommand>().Single();
+                var buff = applied.Buff;
+                var conditions = new CombatConditions();
+                conditions.ApplyBuff(applied.TargetId, buff.Key, buff.RankPriority, buff.Effect, applied.SourceId);
+                run.Equal(bonus, conditions.Attribute("caster", "skillDamageBonus", 0));
+
+                var port = new TestEffectPort(conditions);
+                var executor = new CombatEffectExecutor(port);
+                var action = catalog.SkillForGrowth("phantom-clash", companion).Action
+                    ?? throw new Exception("幻影之剑缺少动作");
+                var hit = new SkillUnitHit
+                {
+                    CasterId = "caster", TargetId = "enemy", Skill = new SkillPlayback("phantom-clash", action, 1),
+                    CueIndex = 0, PreparedDamage = new PreparedDamage("none", 0, 100, CombatOperation.Keep()),
+                };
+                executor.Execute(hit);
+                executor.Execute(hit);
+                run.Equal(100 + bonus / 10, port.Hits[0].Damage);
+                run.Equal(100, port.Hits[1].Damage, "加伤只消耗一次");
+            }
+        });
+
+        run.Case("读取已学增益时区分穿透防具触发的破甲和主动技能自身的效果", () =>
+        {
+            var catalog = ReadSkills(FindContentRoot() ?? throw new Exception("找不到 public/content"));
+            var loadout = new SkillLoadout();
+            loadout.Levels["armor-penetration"] = 1;
+            loadout.Levels["whist"] = 1;
+            run.Equal("armor-break", SkillReactions.LearnedBuff(catalog, loadout, "armor-penetration", false)?.Key);
+            run.Equal("whist", SkillReactions.LearnedBuff(catalog, loadout, "whist", false)?.Key);
+        });
+
         run.Case("黑暗奇袭在第八帧查通路，背后封闭换侧面，四面不通不位移也不打伤害", () =>
         {
             var start = new Vec2(80, 128);

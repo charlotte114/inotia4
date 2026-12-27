@@ -139,32 +139,9 @@ public partial class WorldScene
         var member = _party?.Get(ownerId);
         SkillConfiguration? configuration = ownerId == PlayerCombatId ? _skills : member?.Skills;
         var classId = ownerId == PlayerCombatId ? _classId : member?.ClassId;
-        if (configuration is null || classId is null || !catalog.Skills.ContainsKey(skillId)) return null;
-        var loadout = configuration.Draft(catalog, classId);
-        var level = loadout.LevelOf(skillId);
-        if (level < 1) return null;
-
-        var definition = catalog.SkillForGrowth(skillId, ownerId != PlayerCombatId);
-
-        if (skillId is "armor-penetration" or "revenge-incarnate" or "bard-of-destruction"
-            or "deep-breath" or "sniping" or "blood-revenge")
-        {
-            var ranks = definition?.ReactionsByRank;
-            var index = Math.Min(level, ranks?.Count ?? 0) - 1;
-            if (ranks is null || index < 0 || ranks[index] is not { } tier) return null;
-            return tier.FirstOrDefault(reaction => reaction.Kind == skillId) is global::Inotia4.Domain.Combat.ISkillReactionWithBuff
-                { } withBuff ? withBuff.Buff : null;
-        }
-
-        if (skillId == "whist")
-        {
-            var unit = definition?.Action?.CombatUnits?.OfType<BuffCombatUnit>().FirstOrDefault();
-            if (unit is null || unit.Ranks.Count == 0) return null;
-            var rank = unit.Ranks[Math.Min(level, unit.Ranks.Count) - 1];
-            return new SkillReactionBuff(unit.Buff, rank.Strength, rank.Effect);
-        }
-
-        return null;
+        if (configuration is null || classId is null) return null;
+        return SkillReactions.LearnedBuff(catalog, configuration.Draft(catalog, classId), skillId,
+            companion: ownerId != PlayerCombatId);
     }
 
     private void CombatFollowUp(string kind, string casterId, string targetId) =>

@@ -450,6 +450,26 @@ public interface ISkillReactionPorts
 
 public static class SkillReactions
 {
+    /// <summary>先取命中触发的效果（如穿透防具的破甲），剑之灵魂和残影则沿用已学主动技的同名增益。</summary>
+    public static SkillReactionBuff? LearnedBuff(
+        SkillCatalog catalog, SkillLoadout loadout, string skillId, bool companion)
+    {
+        var level = loadout.LevelOf(skillId);
+        if (level < 1 || !catalog.Skills.ContainsKey(skillId)) return null;
+
+        var skill = catalog.SkillForGrowth(skillId, companion);
+        if (skill.ReactionsByRank is { Count: > 0 } ranks)
+        {
+            var tier = ranks[Math.Min(level, ranks.Count) - 1];
+            return (tier?.FirstOrDefault(reaction => reaction.Kind == skillId) as ISkillReactionWithBuff)?.Buff;
+        }
+
+        var unit = skill.Action?.CombatUnits?.OfType<BuffCombatUnit>().FirstOrDefault(item => item.Buff == skillId);
+        if (unit is null || unit.Ranks.Count == 0) return null;
+        var rank = unit.Ranks[Math.Min(level, unit.Ranks.Count) - 1];
+        return new SkillReactionBuff(unit.Buff, rank.Strength, rank.Effect);
+    }
+
     public static IReadOnlyList<SkillReaction> LearnedReactions(
         SkillCatalog catalog, string classId, SkillLoadout loadout, bool companion = false)
     {
