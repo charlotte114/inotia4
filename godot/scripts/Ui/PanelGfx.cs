@@ -141,7 +141,7 @@ internal static class PanelGfx
 
     // 佣兵团技能和未开放的位置只画图标。等级为零时，显示尚未学习的遮罩。
     public static void SkillIcon(Func<string, Texture2D?> texture, Func<string, string?> asset,
-        Button button, string? icon, int? level, bool automatic = false, bool selected = false)
+        Button button, string? icon, int? level, bool showRank = true)
     {
         var diameter = Math.Min(SkillLayouts.IconSize, button.Size.Y - 8f);
         const float size = SkillLayouts.CellSize;
@@ -153,14 +153,13 @@ internal static class PanelGfx
         };
         button.AddChild(art);
 
-        if (!automatic || level > 0)
-            Image(texture, icon, 0f, 0f, size, size, art);
+        Image(texture, icon, 0f, 0f, size, size, art);
         if (level <= 0)
             Image(texture, asset("skill-locked"), 0f, 0f, size, size, art);
         Image(texture, asset("skill-slot"),
             SkillLayouts.SlotRingInset, SkillLayouts.SlotRingInset,
             SkillLayouts.SlotRingSize, SkillLayouts.SlotRingSize, art);
-        if (!automatic && level > 0)
+        if (showRank && level > 0)
         {
             Image(texture, asset("skill-rank"),
                 SkillLayouts.RankPlateX, SkillLayouts.RankPlateY,
@@ -169,11 +168,6 @@ internal static class PanelGfx
                 SkillLayouts.RankDigitX, SkillLayouts.RankDigitY,
                 SkillLayouts.RankDigitWidth, SkillLayouts.RankDigitHeight, art);
         }
-
-        if (selected)
-            Image(texture, asset(automatic || level <= 0 ? "skill-selected-ai" : "skill-selected"),
-                SkillLayouts.SelectionInset, SkillLayouts.SelectionInset,
-                SkillLayouts.SelectionWidth, SkillLayouts.SelectionHeight, art);
     }
 
     public static void StyleScrollBar(VScrollBar bar)

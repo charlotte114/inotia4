@@ -366,9 +366,11 @@ public partial class WorldScene
                 var x = cell.X + cell.Width * (automatic ? .25f : .5f);
                 if (ContentButtonAt(new Vector2(x, y))?.Name != $"Skill{index}")
                     problems.Add($"{panel.DebugSection} 第 {index + 1} 个技能中心未命中自己的按钮");
-                if (automatic && panel.FindChild($"Frequency{index}", true, false) is Button frequency &&
-                    ContentButtonAt(new Vector2(cell.X + cell.Width * .75f, y)) != frequency)
-                    problems.Add($"第 {index + 1} 个技能的施放频率按钮点不到");
+                if (!automatic) continue;
+                var frequency = panel.FindChild($"Frequency{index}", true, false) as Button;
+                var right = ContentButtonAt(new Vector2(cell.X + cell.Width * .75f, y));
+                if (frequency is null ? right?.Name != $"Skill{index}" : right != frequency)
+                    problems.Add($"第 {index + 1} 个技能的频率或锁定图标点不到");
             }
         }
 
@@ -381,6 +383,22 @@ public partial class WorldScene
             problems.Add($"切到自动页后分类是 {panel.DebugSection}");
 
         CheckSkillButtons(true);
+        if (panel.SelectedSkillId is { } first && _party is { } roster)
+        {
+            var initial = roster.HeroAiFrequency.GetValueOrDefault(first, 1);
+            for (var step = 1; step <= 3; step++)
+            {
+                if (panel.FindChild("Frequency0", true, false) is not Button toggle)
+                {
+                    problems.Add("首个主动技能缺少频率按钮");
+                    break;
+                }
+                toggle.EmitSignal(BaseButton.SignalName.Pressed);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                if (roster.HeroAiFrequency.GetValueOrDefault(first, 1) != (initial + step) % 3)
+                    problems.Add($"第 {step} 次点按没有切换施放频率");
+            }
+        }
         for (var level = 0; level < 3; level++)
         {
             var bounds = SkillLayouts.CounterattackButton(level);

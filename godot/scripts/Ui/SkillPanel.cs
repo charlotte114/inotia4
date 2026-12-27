@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Inotia4.Domain.Character;
+using Inotia4.Domain.Combat;
 using Inotia4.Domain.Content;
 using Inotia4.Domain.Party;
 using Inotia4.Domain.Ui;
@@ -269,21 +270,68 @@ public partial class SkillPanel : Control
         return true;
     }
 
+    // skill-controls.svg 的图标和边框按两倍尺寸绘制，坐标以界面设计尺寸为准。
+    private enum Art
+    {
+        Book, Auto, Presets, Points, Reset, ActiveTab, Primary, Secondary, Selection,
+        Frequency, Option, SelectedOption, Preset, SelectedPreset, ShortcutSlot, Locked,
+    }
+
+    private static void DrawArt(SkillPanelContext context, Control parent, Art art, float cx, float cy,
+        float width = 0, float height = 0)
+    {
+        if (context.Asset("skill-controls") is not { } path || context.Texture(path) is not { } sheet) return;
+        var (x, y, w, h) = art switch
+        {
+            Art.ActiveTab => (0, 32, 128, 46),
+            Art.Primary => (128, 32, 176, 44),
+            Art.Secondary => (304, 32, 176, 44),
+            Art.Selection => (0, 78, 80, 56),
+            Art.Frequency => (80, 78, 84, 40),
+            Art.Option => (164, 78, 96, 40),
+            Art.SelectedOption => (260, 78, 96, 40),
+            Art.Preset => (0, 136, 356, 68),
+            Art.SelectedPreset => (0, 204, 356, 68),
+            Art.ShortcutSlot => (360, 136, 48, 48),
+            Art.Locked => (408, 136, 32, 32),
+            _ => ((int)art * 32, 0, 32, 32),
+        };
+        var icon = new AtlasTexture { Atlas = sheet, Region = new Rect2(x * 2, y * 2, w * 2, h * 2), FilterClip = true };
+        var size = new Vector2(width > 0 ? width : w, height > 0 ? height : h);
+        var image = new TextureRect
+        {
+            Texture = icon, TextureFilter = TextureFilterEnum.Linear,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore,
+        };
+        parent.AddChild(image);
+        image.Size = size;
+        image.Position = new Vector2(cx, cy) - size / 2;
+    }
+
+    private static void ActionSkin(SkillPanelContext context, Button button, string caption, bool primary)
+    {
+        var center = button.Size / 2;
+        DrawArt(context, button, primary ? Art.Primary : Art.Secondary, center.X, center.Y, button.Size.X);
+        PanelGfx.MenuCaption(caption, center.X, center.Y, button.Size.X - 22, 20, GameTheme.PrimaryText, button);
+        if (button.Disabled) button.Modulate = new Color(1, 1, 1, .5f);
+        else PressFeedback(button);
+    }
+
+    private static void PressFeedback(Button button)
+    {
+        button.ButtonDown += () => button.Modulate = new Color(.72f, .72f, .72f);
+        button.ButtonUp += () => button.Modulate = Colors.White;
+    }
+
     private void DrawFrames(SkillPanelContext context)
     {
-        PanelGfx.SolidBorder(context.Texture, context.Asset,
-            SkillLayouts.LeftTitle.X, SkillLayouts.LeftTitle.Y,
-            SkillLayouts.LeftTitle.Width, SkillLayouts.LeftTitle.Height, _content);
-        PanelGfx.Border(context.Texture, context.Asset,
-            SkillLayouts.LeftFrame.X, SkillLayouts.LeftFrame.Y,
-            SkillLayouts.LeftFrame.Width, SkillLayouts.LeftFrame.Height, _content);
-
-        PanelGfx.SolidBorder(context.Texture, context.Asset,
-            SkillLayouts.RightTitle.X, SkillLayouts.RightTitle.Y,
-            SkillLayouts.RightTitle.Width, SkillLayouts.RightTitle.Height, _content);
-        PanelGfx.Border(context.Texture, context.Asset,
-            SkillLayouts.RightFrame.X, SkillLayouts.RightFrame.Y,
-            SkillLayouts.RightFrame.Width, SkillLayouts.RightFrame.Height, _content);
+        void Frame(UiRect frame)
+        {
+            PanelGfx.Border(context.Texture, context.Asset, frame.X, 0, frame.Width, ContentSize.Y, _content);
+            PanelGfx.Fill(frame.X + 20, frame.Y + 2, frame.Width - 40, 1, Divider, _content);
+        }
+        Frame(SkillLayouts.LeftFrame);
+        Frame(SkillLayouts.RightFrame);
     }
 
     private void DrawPartyColumn(SkillPanelContext context)
@@ -300,8 +348,9 @@ public partial class SkillPanel : Control
         for (var index = 0; index < Math.Min(columns, context.Panels.SkillColumns.Length); index++)
         {
             var cell = SkillLayouts.GridCell(index, 0, automatic);
+            if (index > 0) PanelGfx.Fill(cell.X, cell.Y + 5, 1, SkillLayouts.Grid.Height - 12, new Color("#d7c5aa33"), _content);
             PanelGfx.CenteredAt(context.Panels.SkillColumns[index].Label,
-                cell.X + cell.Width / 2f, cell.Y - 20f, cell.Width, 18, GameTheme.PrimaryText, _content);
+                cell.X + cell.Width / 2f, cell.Y - 21f, cell.Width, 17, GameTheme.PrimaryText, _content);
             PanelGfx.Fill(cell.X + 12f, cell.Y - 5f, cell.Width - 24f, 1f, Divider, _content);
         }
 
@@ -320,9 +369,19 @@ public partial class SkillPanel : Control
             var hitWidth = automatic ? slot.Width / 2f : slot.Width;
             var button = PanelGfx.Hit(slot.X, slot.Y, hitWidth, slot.Height, () => Select(id), _content);
             button.Name = $"Skill{index}";
-            PanelGfx.SkillIcon(context.Texture, context.Asset, button, skill.Icon, level, automatic, id == selected);
+            var center = button.Size / 2;
+            if (id == selected) DrawArt(context, button, Art.Selection, center.X, center.Y);
+            PanelGfx.SkillIcon(context.Texture, context.Asset, button, skill.Icon, level, showRank: !automatic);
+            PressFeedback(button);
 
-            if (!automatic || party is null || level <= 0) continue;
+            if (!automatic || party is null) continue;
+            if (level <= 0)
+            {
+                // 未学会的技能仍可查看说明，整格都能点。
+                DrawArt(context, button, Art.Locked, hitWidth + center.X, center.Y, 24, 24);
+                button.Size = new Vector2(slot.Width, slot.Height);
+                continue;
+            }
             var frequency = party.AiFrequency(context.MemberId).GetValueOrDefault(id, 1);
             var toggle = PanelGfx.Hit(slot.X + hitWidth, slot.Y, slot.Width - hitWidth, slot.Height, () =>
             {
@@ -331,12 +390,15 @@ public partial class SkillPanel : Control
                 Render();
             }, _content);
             toggle.Name = $"Frequency{index}";
-            PanelGfx.Image(context.Texture, context.Asset(SkillLevelAssets[frequency]),
-                (toggle.Size.X - SkillLayouts.AiFrequencyWidth) / 2f,
-                (toggle.Size.Y - SkillLayouts.AiFrequencyHeight) / 2f,
-                SkillLayouts.AiFrequencyWidth, SkillLayouts.AiFrequencyHeight, toggle);
+            DrawArt(context, toggle, Art.Frequency, center.X, center.Y);
+            PanelGfx.MenuCaption(Frequencies[frequency], center.X - 6, center.Y, hitWidth - 18, 17,
+                frequency == 0 ? GameTheme.MutedText : GameTheme.PrimaryText, toggle);
+            PressFeedback(toggle);
         }
     }
+
+    private static readonly string[] Frequencies = ["关闭", "常规", "高频"];
+    private static readonly string[] CounterattackLabels = ["关闭", $"受击 {PartyAiConstants.DelayedCounterattackHits} 次", "立即"];
 
     private void DrawCounterattack(SkillPanelContext context)
     {
@@ -345,7 +407,7 @@ public partial class SkillPanel : Control
         PanelGfx.Fill(SkillLayouts.DescriptionX, 318f, SkillLayouts.DescriptionWidth, 1f, Divider, _content);
         PanelGfx.CenteredAt(context.Panels.SkillPanel.Labels.CounterattackTitle, center, 340f, 240f, 19, GameTheme.PrimaryText, _content);
         var mode = party.Counterattack(context.MemberId);
-        for (var level = 0; level < SkillLevelAssets.Length; level++)
+        for (var level = 0; level < CounterattackLabels.Length; level++)
         {
             var target = level;
             var bounds = SkillLayouts.CounterattackButton(level);
@@ -357,9 +419,11 @@ public partial class SkillPanel : Control
                 Render();
             }, _content);
             button.Name = $"Counterattack{level}";
-            PanelGfx.Image(context.Texture, context.Asset(SkillLevelAssets[level]),
-                0f, 0f, bounds.Width, bounds.Height, button);
-            if (mode != level) button.Modulate = new Color(1f, 1f, 1f, .55f);
+            var selected = mode == level;
+            DrawArt(context, button, selected ? Art.SelectedOption : Art.Option, button.Size.X / 2, bounds.Height / 2);
+            PanelGfx.MenuCaption(CounterattackLabels[level], button.Size.X / 2, bounds.Height / 2, 88, 17,
+                selected ? White : GameTheme.SecondaryText, button);
+            PressFeedback(button);
         }
     }
 
@@ -372,10 +436,11 @@ public partial class SkillPanel : Control
             Render();
         }, _content);
         reset.Name = "ResetSkills";
-        PanelGfx.MenuAction(context.Texture, reset, context.Panels.SkillPanel.Labels.ResetButton, 17);
+        DrawArt(context, reset, Art.Secondary, bounds.Width / 2, bounds.Height / 2, bounds.Width, 36);
+        DrawArt(context, reset, Art.Reset, 20, bounds.Height / 2, 20, 20);
+        PanelGfx.MenuCaption(context.Panels.SkillPanel.Labels.ResetButton, 76, bounds.Height / 2, 96, 17, White, reset);
+        PressFeedback(reset);
     }
-
-    private static readonly string[] SkillLevelAssets = ["skill-level-none", "skill-level-normal", "skill-level-high"];
 
     private void DrawTabs(SkillPanelContext context)
     {
@@ -399,32 +464,32 @@ public partial class SkillPanel : Control
             var caption = section switch { "directory" => "技能", "ai" => "自动", _ => "方案" };
             var selected = _section == section;
             var center = bounds.Width / 2f;
-            if (index > 0) PanelGfx.Fill(0f, 15f, 1f, 23f, Divider, button);
-            if (selected) PanelGfx.Fill(center - 32f, 42f, 64f, 3f, new Color("#ffda78"), button);
-            PanelGfx.MenuCaption(caption, center, 26f, bounds.Width, 21,
-                selected ? new Color("#ffe09a") : GameTheme.SecondaryText, button);
+            if (selected) DrawArt(context, button, Art.ActiveTab, center, 33);
+            if (index > 0) PanelGfx.Fill(0, 20, 1, 21, Divider, button);
+            var icon = section switch { "directory" => Art.Book, "ai" => Art.Auto, _ => Art.Presets };
+            DrawArt(context, button, icon, center - 26, 31, 25, 25);
+            PanelGfx.MenuCaption(caption, center + 15, 31, 65, 20,
+                selected ? GameTheme.PrimaryText : GameTheme.SecondaryText, button);
             if (disabled) button.Modulate = new Color(1f, 1f, 1f, SkillLayouts.DisabledAlpha);
+            else if (!selected) button.Modulate = new Color(1, 1, 1, .76f);
         }
     }
 
     private void DrawHeader(SkillPanelContext context)
     {
-        if (_section == "settings")
+        var (icon, title, note) = _section switch
         {
-            PanelGfx.Text($"快捷栏方案   {(context.IsPlayer ? "主角" : "伙伴")} · {context.Member.ClassName}",
-                SkillLayouts.HeaderX, SkillLayouts.HeaderY, SkillLayouts.HeaderSize, GameTheme.PrimaryText, _content);
-            return;
-        }
-        if (_section == "ai")
-        {
-            PanelGfx.Text("自动施放频率", SkillLayouts.HeaderX, SkillLayouts.HeaderY, SkillLayouts.HeaderSize, GameTheme.PrimaryText, _content);
-            return;
-        }
-        if (context.IsPlayer) DrawResetButton(context);
-        var label = context.IsPlayer
-            ? $"{context.Panels.Character.Labels.SkillPoints} {context.HeroProgression?.Points ?? 0}"
-            : context.Member.Source == "story" ? "伙伴技能" : "佣兵技能";
-        PanelGfx.Text(label, SkillLayouts.HeaderX, SkillLayouts.HeaderY, SkillLayouts.HeaderSize, GameTheme.PrimaryText, _content);
+            "settings" => (Art.Presets, "快捷栏方案", $"{(context.IsPlayer ? "主角" : "伙伴")} · {context.Member.ClassName}"),
+            "ai" => (Art.Auto, "自动施放", "点左侧档位切换频率"),
+            _ => (Art.Points, context.IsPlayer
+                ? $"{context.Panels.Character.Labels.SkillPoints} {context.HeroProgression?.Points ?? 0}"
+                : context.Member.Source == "story" ? "伙伴技能" : "佣兵技能", ""),
+        };
+        DrawArt(context, _content, icon, SkillLayouts.HeaderX + 15, 31, 27, 27);
+        PanelGfx.Text(title, SkillLayouts.HeaderX + 38, SkillLayouts.HeaderY, SkillLayouts.HeaderSize, GameTheme.PrimaryText, _content);
+        if (note.Length > 0)
+            PanelGfx.Right(note, SkillLayouts.DescriptionX + SkillLayouts.DescriptionWidth, 19, 16, GameTheme.SecondaryText, _content, 185);
+        if (_section == "directory" && context.IsPlayer) DrawResetButton(context);
     }
 
     private void DrawAside(SkillPanelContext context)
@@ -432,19 +497,12 @@ public partial class SkillPanel : Control
         if (_section == "settings") return;
 
         var configuration = context.Skills;
-        var skillIds = context.Catalog.SkillsOf(context.Member.ClassId);
-        if (skillIds.Count == 0) return;
-
-        var skill = context.Catalog.SkillForGrowth(SelectedSkill(context)!, !context.IsPlayer);
+        if (SelectedSkill(context) is not { } selected) return;
+        var skill = context.Catalog.SkillForGrowth(selected, !context.IsPlayer);
         var level = configuration.Draft(context.Catalog, context.Member.ClassId).LevelOf(skill.Id);
         var maximum = context.IsPlayer
             ? skill.NormalMaxLevel
             : context.Member.Companion?.Snapshot().SkillCaps.GetValueOrDefault(skill.Id) ?? 0;
-        if (_section == "ai" && level == 0)
-        {
-            PanelGfx.CenteredAt("学会主动技能后可设置施放频率", 741.5f, 189f, 355f, 19, GameTheme.PrimaryText, _content);
-            return;
-        }
         var height = _section == "ai" ? SkillLayouts.DescriptionAiHeight : SkillLayouts.DescriptionHeight;
 
         var scroll = new ScrollContainer
@@ -469,6 +527,17 @@ public partial class SkillPanel : Control
         scroll.AddChild(column);
 
         var description = SkillDetailLines.DescriptionParts(skill, level, context.IsPlayer ? null : maximum);
+        var heading = new Control
+        {
+            CustomMinimumSize = new Vector2(SkillLayouts.DescriptionWidth, 49),
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        column.AddChild(heading);
+        PanelGfx.Image(context.Texture, skill.Icon, 0, 1, 38, 38, heading);
+        PanelGfx.Text(skill.Name, 48, 3, 23, White, heading);
+        var rank = level == 0 ? "未学会" : $"Lv. {level}";
+        PanelGfx.Right(rank, SkillLayouts.DescriptionWidth, 6, 18,
+            level == 0 ? GameTheme.MutedText : GameTheme.SecondaryText, heading, 92);
         AppendRich(column, description);
 
         if (_section == "directory" && level < maximum && level < skill.Ranks.Count)
@@ -484,11 +553,12 @@ public partial class SkillPanel : Control
             AppendRich(column, SkillDetailLines.LearningParts(skill.Name, level,
                 context.IsPlayer ? context.HeroProgression?.LearningRequirements(skill.Id) : null,
                 context.IsPlayer ? null
-                    : level < skill.Ranks.Count ? skill.Ranks[level].RequiredCharacterLevel : null));
+                    : level < skill.Ranks.Count ? skill.Ranks[level].RequiredCharacterLevel : null),
+                level == 0 ? "学习条件" : $"下一级   Lv. {level + 1}");
 
             var gap = new Control
             {
-                CustomMinimumSize = new Vector2(SkillLayouts.DescriptionWidth, 20f),
+                CustomMinimumSize = new Vector2(SkillLayouts.DescriptionWidth, 8f),
                 MouseFilter = MouseFilterEnum.Ignore,
             };
             column.AddChild(gap);
@@ -537,7 +607,7 @@ public partial class SkillPanel : Control
         }
     }
 
-    private static readonly Color Divider = new("#967546");
+    private static readonly Color Divider = new("#c2a98788");
 
     private static void DrawSeparator(Control parent) =>
         PanelGfx.Fill(0f, SkillLayouts.SeparatorAdvance / 2f, SkillLayouts.DescriptionWidth, 1f, Divider, parent);
@@ -594,8 +664,7 @@ public partial class SkillPanel : Control
             var bounds = row[index];
             var button = PanelGfx.Hit(SkillLayouts.RightFrame.X + bounds.X, bounds.Y,
                 bounds.Width, bounds.Height, run, _overlay, disabled);
-            PanelGfx.MenuAction(context.Texture, button, label);
-            if (disabled) button.Modulate = new Color(1f, 1f, 1f, SkillLayouts.DisabledAlpha);
+            ActionSkin(context, button, label, index == 0);
         }
     }
 
@@ -659,7 +728,7 @@ public partial class SkillPanel : Control
         Render();
     }
 
-    private static void AppendRich(Container parent, List<DescriptionTextPart> parts)
+    private static void AppendRich(Container parent, List<DescriptionTextPart> parts, string? title = null)
     {
         var label = new RichTextLabel
         {
@@ -669,8 +738,9 @@ public partial class SkillPanel : Control
             CustomMinimumSize = new Vector2(SkillLayouts.DescriptionWidth, 0f),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             MouseFilter = MouseFilterEnum.Ignore,
-            Text = $"[font_size=22][color=#{GameTheme.PrimaryText.ToHtml(false)}]{Escape(parts[0].Text)}[/color][/font_size]" +
-                   Bbcode(parts.Skip(1)),
+            // 首行已由图标标题或下一级标题显示，保留说明中的效果数值与条件颜色。
+            Text = (title is null ? "" : $"[font_size=20]{Escape(title)}[/font_size]\n") +
+                   Bbcode(parts.Skip(1)).TrimEnd(),
         };
         label.AddThemeFontSizeOverride("normal_font_size", SkillLayouts.DescriptionSize);
         label.AddThemeColorOverride("default_color", White);

@@ -62,22 +62,21 @@ public partial class SkillPanel
         var center = SkillLayouts.RightFrame.X + SkillLayouts.RightFrame.Width / 2f;
 
         void ButtonAt(string name, string text, float x, float y, float width, Action action,
-            bool disabled = false)
+            bool primary, bool disabled)
         {
             const float height = 52f;
             var button = PanelGfx.Hit(x, y, width, height, action, body, disabled);
             button.Name = name;
-            PanelGfx.MenuAction(context.Texture, button, text);
-            if (disabled) button.Modulate = new Color(1, 1, 1, .45f);
+            ActionSkin(context, button, text, primary);
         }
 
         var listCenter = SkillLayouts.LeftFrame.X + SkillLayouts.LeftFrame.Width / 2f;
-        PanelGfx.CenteredAt("选择快捷栏方案", listCenter, 98f, 360f, 21, GameTheme.PrimaryText, body);
+        PanelGfx.CenteredAt("选择方案", listCenter, 91f, 360f, 21, GameTheme.PrimaryText, body);
         for (var index = 0; index < previews.Length; index++)
         {
             var slot = index;
             var selected = slot == _presetIndex;
-            var row = PanelGfx.Hit(listCenter - 178f, 133f + slot * 76f, 356f, 68f, () =>
+            var row = PanelGfx.Hit(listCenter - 178f, 121f + slot * 79f, 356f, 68f, () =>
             {
                 if (_presetIndex == slot) return;
                 _presetIndex = slot;
@@ -85,34 +84,35 @@ public partial class SkillPanel
                 DrawPresets(context);
             }, body);
             row.Name = $"Preset{slot}";
-            PanelGfx.Fill(0, 0, 356f, 68f, new Color(selected ? "#93632d88" : "#120e0a88"), row);
-            if (selected) PanelGfx.Fill(0, 0, 4f, 68f, GameTheme.GoldAccent, row);
+            DrawArt(context, row, selected ? Art.SelectedPreset : Art.Preset, 178, 34);
+            PressFeedback(row);
             var entries = previews[slot]?.Saved;
             var summary = entries is null ? "未保存"
                 : $"技能 {entries.Count(e => e?.Kind == ShortcutEntry.SkillKind)}   物品 {entries.Count(e => e?.Kind == ShortcutEntry.ItemKind)}";
-            PanelGfx.MenuCaption($"方案 {slot + 1}", 72f, 34f, 120f, 22, selected ? White : GameTheme.SecondaryText, row);
-            PanelGfx.CenteredAt(summary, 246f, 34f, 190f, 18, selected ? GameTheme.GoldAccent : GameTheme.MutedText, row);
+            PanelGfx.MenuCaption($"方案 {slot + 1}", 102f, 34f, 92f, 21, selected ? White : GameTheme.SecondaryText, row);
+            PanelGfx.Right(summary, 300f, 21f, 18, selected ? White : GameTheme.MutedText, row, 155);
         }
         PanelGfx.CenteredAt(context.IsPlayer ? "主角方案保存在本机" : "同职业的伙伴共用本机方案",
-            listCenter, 385f, 360f, 17, GameTheme.PrimaryText, body);
+            listCenter, 380f, 360f, 17, GameTheme.SecondaryText, body);
 
         var subtitle = preview is null ? "当前快捷栏" : $"方案 {_presetIndex + 1} 预览";
-        PanelGfx.CenteredAt(subtitle, center, 98f, 359f, 21, GameTheme.PrimaryText, body);
+        PanelGfx.CenteredAt(subtitle, center, 91f, 359f, 21, GameTheme.PrimaryText, body);
+        PanelGfx.Fill(left + 5, 115, 351, 1, Divider, body);
         for (var page = 0; page < ShortcutLayout.PageCount; page++)
         {
-            var y = 143f + page * 68f;
-            PanelGfx.CenteredAt($"{page + 1}页", left + 19f, y + 24f, 40f, 18, GameTheme.PrimaryText, body);
+            var y = 135f + page * 66f;
+            PanelGfx.CenteredAt($"第{page + 1}页", left + 24f, y + 24f, 50f, 16, GameTheme.SecondaryText, body);
             for (var slot = 0; slot < ShortcutLayout.SlotCount; slot++)
             {
                 var index = page * ShortcutLayout.SlotCount + slot;
-                var x = left + 46f + slot * 53f;
+                var x = left + 54f + slot * 51f;
                 var cell = new Control
                 {
                     Name = $"PresetCell{index}", MouseFilter = MouseFilterEnum.Ignore,
                     Position = new Vector2(x, y), Size = new Vector2(48f, 48f),
                 };
                 body.AddChild(cell);
-                PanelGfx.Image(context.Texture, context.Asset("inventory-slot"), 0, 0, 48, 48, cell);
+                DrawArt(context, cell, Art.ShortcutSlot, 24, 24);
                 if (saved[index] is not { } entry) continue;
                 var icon = ShortcutScreen.Icon(screen, entry.Kind, entry.Id);
                 var face = PanelGfx.Image(context.Texture, icon, 3, 3, 42, 42, cell);
@@ -124,12 +124,13 @@ public partial class SkillPanel
             }
         }
 
+        PanelGfx.Fill(left + 5, 268, 351, 1, Divider, body);
         var hint = !presets.Readable ? "方案文件无法读取，当前快捷栏不变"
             : preview is { CanApply: false } ? "没有可用的技能或物品，不能应用"
             : preview is { Skipped: > 0 } ? $"标 × 的 {preview.Skipped} 格未学或缺货，将留空"
-            : preview is null ? $"保存后可从方案 {_presetIndex + 1} 恢复这两页"
+            : preview is null ? $"将当前两页保存到方案 {_presetIndex + 1}"
             : current.SequenceEqual(saved) ? "与当前快捷栏相同" : "应用后将替换当前两页快捷栏";
-        PanelGfx.CenteredAt(_presetMessage ?? hint, center, 299f, 362f, 18, White, body);
+        PanelGfx.CenteredAt(_presetMessage ?? hint, center, 303f, 362f, 17, GameTheme.SecondaryText, body);
         ButtonAt("SavePreset", preview is null ? "保存当前" : "覆盖方案", left, 347f, 171f, () =>
         {
             if (preview is null)
@@ -140,12 +141,12 @@ public partial class SkillPanel
             }
             _pendingPreset = PresetOperation.Save;
             DrawPresetConfirm(context);
-        }, disabled: !presets.Readable);
+        }, primary: preview is null, disabled: !presets.Readable);
         ButtonAt("ApplyPreset", "应用方案", left + 190f, 347f, 171f, () =>
         {
             _pendingPreset = PresetOperation.Apply;
             DrawPresetConfirm(context);
-        }, disabled: preview is not { CanApply: true });
+        }, primary: preview is not null, disabled: preview is not { CanApply: true });
     }
 
     private void SavePreset(SkillPanelContext context, ShortcutPresets presets, bool overwrite)

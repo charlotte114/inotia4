@@ -43,9 +43,9 @@ public static class SkillLayouts
 
     public const float HeaderX = 561f;
 
-    public const float HeaderY = 14f;
+    public const float HeaderY = 16f;
 
-    public const int HeaderSize = 19;
+    public const int HeaderSize = 21;
 
     // 技能配置限定为三列六行。避开左侧的队员头像与顶部页签，自动页只排两列主动技能。
     public static readonly UiRect Grid = new(109.5f, 96f, 360f, 318f);
@@ -71,7 +71,7 @@ public static class SkillLayouts
         return new UiRect(PartyGrid.X + column * width, PartyGrid.Y + row * height, width, height);
     }
 
-    // 图标、等级角标和选中光圈沿用同一套素材坐标，绘制时一起缩放。
+    // 图标和等级角标沿用同一套素材坐标，绘制时一起缩放。
     public const float CellSize = 75f;
 
     public const float SlotRingInset = -9f;
@@ -94,19 +94,13 @@ public static class SkillLayouts
 
     public const float RankDigitHeight = 17f;
 
-    public const float SelectionInset = -14f;
-
-    public const float SelectionWidth = 106f;
-
-    public const float SelectionHeight = 102f;
-
     public const float DescriptionX = 565f;
 
     public const float DescriptionY = 71f;
 
     public const float DescriptionWidth = 353f;
 
-    public const float DescriptionHeight = 288f;
+    public const float DescriptionHeight = 283f;
 
     public const float DescriptionAiHeight = 240f;
 
@@ -136,12 +130,8 @@ public static class SkillLayouts
 
     public const string EffectValueColor = "#ff9676";
 
-    public const float AiFrequencyWidth = 82f;
-
-    public const float AiFrequencyHeight = 42f;
-
-    public static readonly UiRect ResetSkills = new(793f, 5f, 131f, 43f);
+    public static readonly UiRect ResetSkills = new(793f, 9f, 131f, 44f);
 
     public static UiRect CounterattackButton(int level) =>
-        new(599f + level * 102f, 363f, AiFrequencyWidth, AiFrequencyHeight);
+        new(592f + level * 102f, 363f, 96f, 42f);
 }
