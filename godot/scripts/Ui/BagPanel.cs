@@ -750,7 +750,7 @@ public partial class BagPanel : Control
 
         if (ids.Count > 0)
         {
-            BodyText(string.Join("\n", ids.Select(Escape)), panel, left, top);
+            PanelGfx.ItemBody(string.Join("\n", ids.Select(Escape)), panel, left, top, _overlay);
         }
         else
         {
@@ -764,18 +764,15 @@ public partial class BagPanel : Control
                     ? new DescriptionSkill(info.Name, info.ClassName)
                     : null);
 
-            var title = Text(body.Title, left + panel.Title.X, top + panel.Title.Y, (int)panel.Title.Size,
-                body.Color is null ? White : new Color(body.Color), _overlay);
-            title.ClipText = true;
-            title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-            title.Size = new Vector2(panel.Close.X - panel.Title.X, 34f);
+            PanelGfx.ItemTitle(body.Title, body.Color is null ? White : new Color(body.Color),
+                panel, left, top, _overlay);
 
             var text = string.Join("\n", body.Rows.Select(row => BuildBbcode(row).TrimEnd('\n'))
                 .Where(value => value.Length > 0));
             if (item.Equipment is not null && worn is null)
                 DrawEquipmentComparison(context, entry, ref panel, left, top, ref text);
-            BodyText(text, panel, left, top);
-            DrawDescriptionMenu(context, panel, left, top, entry, worn);
+            PanelGfx.ItemBody(text, panel, left, top, _overlay);
+            DrawDescriptionMenu(context, panel, left, top, entry);
         }
 
         var close = panel.Close;
@@ -837,40 +834,21 @@ public partial class BagPanel : Control
     }
 
     private void DrawDescriptionMenu(BagPanelContext context, DescriptionPanelLayout panel,
-        float left, float top, ItemInstance entry, string? worn)
+        float left, float top, ItemInstance entry)
     {
         var shortcut = context.Bar.Assigned(ShortcutEntry.ItemKind, entry.ItemId);
         var actions = BagMenu.Build(context.Bag, entry, context.Owner, context.ClassId, context.Level,
             slot => context.Panels.SlotName(slot), shortcut, context.IsPlayer, _compareSlot);
 
-        // 两个可替换位置加上丢弃和锁定，原来的三格菜单装不下。
-        if (actions.Count > 3)
-        {
-            var stride = (panel.Width - 30f) / actions.Count;
-            for (var index = 0; index < actions.Count; index++)
-            {
-                var action = actions[index];
-                var button = Hit(left + 15f + index * stride, top + panel.Menu.Y, stride - 2f,
-                    panel.Menu.ButtonHeight, () => Run(context, action, entry), _overlay, action.Disabled);
-                button.Name = $"Bag{action.Kind}{action.Slot}";
-                PanelGfx.MenuAction(context.Texture, button, action.Label);
-                if (action.Disabled) button.Modulate = new Color(1, 1, 1, .55f);
-            }
-            return;
-        }
-
-        var offset = panel.Menu.Offsets[Math.Min(actions.Count, 3)];
-        var rowX = left + panel.Menu.X + offset;
-        var rowY = top + panel.Menu.Y;
-
+        var row = panel.ActionRow(actions.Select(action => action.Label).ToArray());
         for (var index = 0; index < actions.Count; index += 1)
         {
             var action = actions[index];
-            var x = rowX + index * panel.Menu.ButtonStride;
-            var button = Hit(x, rowY, panel.Menu.ButtonWidth, panel.Menu.ButtonHeight,
+            var bounds = row[index];
+            var button = Hit(left + bounds.X, top + bounds.Y, bounds.Width, bounds.Height,
                 () => Run(context, action, entry), _overlay, action.Disabled);
             button.Name = $"Bag{action.Kind}{action.Slot}";
-            PanelGfx.MenuAction(context.Texture, button, action.Label);
+            PanelGfx.MenuAction(context.Texture, button, action.Label, DescriptionPanelLayout.ActionFontSize(row.Length));
             if (action.Disabled) button.Modulate = new Color(1, 1, 1, .55f);
         }
     }
@@ -1519,28 +1497,6 @@ public partial class BagPanel : Control
             var favorite = item?.Equipment is not null;
             Text(favorite ? "★" : "锁", x + 51f, y + 1f, 19, favorite ? new Color("#ffdc64") : new Color("#e9a08a"), parent);
         }
-    }
-
-    private void BodyText(string bbcode, DescriptionPanelLayout panel, float left, float top)
-    {
-        var body = new RichTextLabel
-        {
-            BbcodeEnabled = true,
-            ScrollActive = true,
-            FitContent = false,
-            Position = new Vector2(left + panel.Scroll.X, top + panel.Scroll.Y),
-            Size = new Vector2(panel.Scroll.Width, panel.Scroll.Height),
-            AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            MouseFilter = MouseFilterEnum.Stop,
-            Text = bbcode,
-        };
-        body.AddThemeFontSizeOverride("normal_font_size", 22);
-        body.AddThemeColorOverride("default_color", White);
-        body.AddThemeConstantOverride("line_separation", 5);
-        var bar = body.GetVScrollBar();
-        foreach (var state in new[] { "scroll", "grabber", "grabber_highlight", "grabber_pressed" })
-            bar.AddThemeStyleboxOverride(state, PanelGfx.EmptyStyle());
-        _overlay.AddChild(body);
     }
 
     private static string BuildBbcode(ItemDescriptionRow row)

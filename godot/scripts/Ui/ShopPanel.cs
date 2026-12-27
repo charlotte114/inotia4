@@ -226,21 +226,21 @@ public partial class ShopPanel : Control
         var classified = context.Store.Shop.Categories.Length > 0;
         var layout = ShopLayouts.Create(classified);
 
-        DrawFrames(context, layout, classified);
+        var showingDetails = _bulk == BulkStep.Off && trade.Step == TradeStep.Description;
+        DrawFrames(context, layout, classified, showingDetails && trade.Kind == TradeKind.Sell);
         DrawShelf(context, layout, trade);
         DrawBag(context, layout, trade);
         DrawMoney(context, layout);
         DrawSideButtons(context, layout);
         // 详情页会重画右框顶边，跨顶边的按钮放在它上面，仍在交易弹窗下方。
-        if (_bulk == BulkStep.Off && trade.Step == TradeStep.Description)
-            DrawDescription(context, layout, trade);
+        if (showingDetails) DrawDescription(context, layout, trade);
         DrawBulkButton(context, layout);
 
         if (_bulk != BulkStep.Off) DrawBulk(context);
         else if (trade.Active && trade.Step != TradeStep.Description) DrawModal(context, trade);
     }
 
-    private void DrawFrames(ShopPanelContext context, ShopLayout layout, bool classified)
+    private void DrawFrames(ShopPanelContext context, ShopLayout layout, bool classified, bool selling)
     {
         PanelGfx.Border(context.Texture, context.Frame,
             layout.LeftFrame.X, layout.LeftFrame.Y, layout.LeftFrame.Width, layout.LeftFrame.Height, _content);
@@ -248,9 +248,11 @@ public partial class ShopPanel : Control
             layout.BagFrame.X, layout.BagFrame.Y, layout.BagFrame.Width, layout.BagFrame.Height, _content);
 
         var title = layout.Title;
-        PanelGfx.Image(context.Texture, context.Asset("merchant-title"), title.X, title.Y, title.Width,
+        // 出售详情会盖住左栏，店名随标题框一起上移，让开物品名称与关闭按钮。
+        var titleY = selling ? layout.LeftFrame.Y - title.Height : title.Y;
+        PanelGfx.Image(context.Texture, context.Asset("merchant-title"), title.X, titleY, title.Width,
             title.Height, _content);
-        PanelGfx.CenteredAt(context.Store.Shop.Name, layout.TitleName.X, layout.TitleName.Y, 230f, 26,
+        PanelGfx.CenteredAt(context.Store.Shop.Name, layout.TitleName.X, layout.TitleName.Y + (titleY - title.Y), 230f, 26,
             AreaColor, _content);
 
         if (!classified) return;
@@ -609,11 +611,11 @@ public partial class ShopPanel : Control
                 : null,
             trade.Concealed);
 
-        PanelGfx.Text(body.Title, left + panel.Title.X, top + panel.Title.Y, (int)panel.Title.Size,
-            body.Color is null ? White : new Color(body.Color), _overlay);
+        PanelGfx.ItemTitle(body.Title, body.Color is null ? White : new Color(body.Color),
+            panel, left, top, _overlay);
 
-        BodyText(context, string.Join("\n", body.Rows.Select(row => BuildBbcode(row).TrimEnd('\n'))
-            .Where(text => text.Length > 0)), panel, left, top);
+        PanelGfx.ItemBody(string.Join("\n", body.Rows.Select(row => BuildBbcode(row).TrimEnd('\n'))
+            .Where(text => text.Length > 0)), panel, left, top, _overlay);
 
         var close = panel.Close;
         var closeButton = PanelGfx.Hit(left + close.X, top + close.Y, close.Width, close.Height, () =>
@@ -623,39 +625,14 @@ public partial class ShopPanel : Control
         }, _overlay);
         PanelGfx.RoundIcon(context.Texture, context.Frame("close"), closeButton);
 
-        var offset = panel.Menu.Offsets[1];
-        var action = PanelGfx.Hit(left + panel.Menu.X + offset, top + panel.Menu.Y, panel.Menu.ButtonWidth,
-            panel.Menu.ButtonHeight, () =>
-            {
-                trade.BeginTrade();
-                Render();
-            }, _overlay);
-        TextButton(context, action, buying ? "购买" : "出售", panel.Menu.ButtonWidth, panel.Menu.ButtonHeight);
-    }
-
-    private void BodyText(ShopPanelContext context, string bbcode, DescriptionPanelLayout panel,
-        float left, float top)
-    {
-        if (bbcode.Length == 0) return;
-
-        var body = new RichTextLabel
+        var label = buying ? "购买" : "出售";
+        var bounds = panel.ActionRow(label)[0];
+        var action = PanelGfx.Hit(left + bounds.X, top + bounds.Y, bounds.Width, bounds.Height, () =>
         {
-            BbcodeEnabled = true,
-            ScrollActive = true,
-            FitContent = false,
-            Position = new Vector2(left + panel.Scroll.X, top + panel.Scroll.Y),
-            Size = new Vector2(panel.Scroll.Width, panel.Scroll.Height),
-            AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            MouseFilter = MouseFilterEnum.Stop,
-            Text = bbcode,
-        };
-        body.AddThemeFontSizeOverride("normal_font_size", 22);
-        body.AddThemeColorOverride("default_color", White);
-        body.AddThemeConstantOverride("line_separation", 5);
-        var bar = body.GetVScrollBar();
-        foreach (var state in new[] { "scroll", "grabber", "grabber_highlight", "grabber_pressed" })
-            bar.AddThemeStyleboxOverride(state, PanelGfx.EmptyStyle());
-        _overlay.AddChild(body);
+            trade.BeginTrade();
+            Render();
+        }, _overlay);
+        PanelGfx.MenuAction(context.Texture, action, label);
     }
 
     private void DrawModal(ShopPanelContext context, ShopTrade trade)

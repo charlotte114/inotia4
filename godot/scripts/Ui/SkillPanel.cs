@@ -474,7 +474,7 @@ public partial class SkillPanel : Control
             ClipContents = true,
         };
         scroll.AddThemeStyleboxOverride("panel", PanelGfx.EmptyStyle());
-        StyleScrollBar(scroll);
+        PanelGfx.StyleScrollBar(scroll.GetVScrollBar());
         _content.AddChild(scroll);
 
         var column = new VBoxContainer
@@ -603,11 +603,14 @@ public partial class SkillPanel : Control
             }));
         }
 
+        var panel = BagLayouts.DescriptionPanel(SkillLayouts.RightFrame.Width);
+        var row = panel.ActionRow(actions.Select(action => action.Label).ToArray());
         for (var index = 0; index < actions.Count; index += 1)
         {
             var (label, disabled, run) = actions[index];
-            var bounds = SkillLayouts.ActionButton(index, actions.Count);
-            var button = PanelGfx.Hit(bounds.X, bounds.Y, bounds.Width, bounds.Height, run, _overlay, disabled);
+            var bounds = row[index];
+            var button = PanelGfx.Hit(SkillLayouts.RightFrame.X + bounds.X, bounds.Y,
+                bounds.Width, bounds.Height, run, _overlay, disabled);
             PanelGfx.MenuAction(context.Texture, button, label);
             if (disabled) button.Modulate = new Color(1f, 1f, 1f, SkillLayouts.DisabledAlpha);
         }
@@ -698,16 +701,6 @@ public partial class SkillPanel : Control
             : $"[color={part.Color}]{Escape(part.Text)}[/color]"));
 
     private static string Escape(string text) => text.Replace("[", "[lb]");
-
-    private static void StyleScrollBar(ScrollContainer scroll)
-    {
-        var bar = scroll.GetVScrollBar();
-        using var track = new StyleBoxFlat { BgColor = new Color("#382b1c"), ContentMarginLeft = 4f };
-        using var thumb = new StyleBoxFlat { BgColor = new Color("#c3a16b"), ContentMarginLeft = 4f };
-        bar.AddThemeStyleboxOverride("scroll", track);
-        foreach (var state in new[] { "grabber", "grabber_highlight", "grabber_pressed" })
-            bar.AddThemeStyleboxOverride(state, thumb);
-    }
 
     public bool SelectById(string id)
     {

@@ -5,11 +5,38 @@ namespace Inotia4.Domain.Ui;
 public readonly record struct DescriptionPanelLayout(
     float Y, float Width, float Height,
     float Inset, uint Background, float BackgroundAlpha,
-    DescriptionTitle Title, UiRect Scroll, UiRect Close, DescriptionMenu Menu)
+    DescriptionTitle Title, UiRect Scroll, UiRect Close, UiRect Menu)
 {
     public float LeftX { get; init; }
 
     public float RightX { get; init; }
+
+    // 两个以内的操作与技能页一样居中。多按钮时先给每个字留等宽空间，
+    // 再平分余量，避免「取消快捷键」比旁边两个字的按钮小一截。
+    public UiRect[] ActionRow(params string[] captions)
+    {
+        if (captions.Length == 0) return [];
+        var count = captions.Length;
+        var gap = count <= 2 ? 8f : 2f;
+        var width = Math.Min(Menu.Width - gap * (count - 1), count == 1 ? 192f : count * 168f);
+        var characters = captions.Sum(label => label.Length);
+        var letterWidth = count <= 2 || characters == 0 ? 0f
+            : Math.Clamp((width - count * ButtonPadding) / characters, 0f, ActionFontSize(count));
+        var padding = (width - characters * letterWidth) / count;
+        var x = Menu.X + (Menu.Width - width - gap * (count - 1)) / 2f;
+        var buttons = new UiRect[count];
+        for (var index = 0; index < count; index++)
+        {
+            var buttonWidth = padding + captions[index].Length * letterWidth;
+            buttons[index] = new UiRect(x, Menu.Y, buttonWidth, Menu.Height);
+            x += buttonWidth + gap;
+        }
+        return buttons;
+    }
+
+    public const float ButtonPadding = 32f;
+
+    public static int ActionFontSize(int count) => count >= 4 ? 18 : 21;
 
     public DescriptionPanelLayout WithWidth(float width)
     {
@@ -25,11 +52,6 @@ public readonly record struct DescriptionPanelLayout(
 }
 
 public readonly record struct DescriptionTitle(float X, float Y, float Right, float Size);
-
-public readonly record struct DescriptionMenu(
-    float X, float Y, float Width, float Height,
-    float ButtonWidth, float ButtonHeight, float ButtonStride,
-    IReadOnlyDictionary<int, float> Offsets);
 
 public readonly record struct SideButtonColumn(
     float X, float Y, float Width, float Height, float[] Offsets);
@@ -65,17 +87,13 @@ public static class BagLayouts
     public const float PagerLabelWidth = 64f;
     public const float PagerWidth = PagerArrowWidth * 2f + PagerGap * 2f + PagerLabelWidth;
 
-    private const float DescriptionMenuButtonStride = 126f;
-
     public static readonly DescriptionPanelLayout Description =
         new(Y: 0f, Width: 442f, Height: 431f,
             Inset: 10f, Background: 0x000000u, BackgroundAlpha: .85f,
             Title: new DescriptionTitle(X: 20f, Y: 22f, Right: 82f, Size: 24f),
-            Scroll: new UiRect(20f, 60f, 358f, 258f),
+            Scroll: new UiRect(20f, 66f, 402f, 281f),
             Close: new UiRect(381f, -6f, 67f, 67f),
-            Menu: new DescriptionMenu(X: 15f, Y: 362f, Width: 377f, Height: 55f,
-                ButtonWidth: 125f, ButtonHeight: 55f, ButtonStride: DescriptionMenuButtonStride,
-                Offsets: new Dictionary<int, float> { [1] = DescriptionMenuButtonStride, [2] = 64f, [3] = 0f }))
+            Menu: new UiRect(15f, 362f, 412f, 55f))
         {
             LeftX = 85f,
             RightX = 496f,

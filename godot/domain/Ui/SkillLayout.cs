@@ -164,13 +164,4 @@ public static class SkillLayouts
     public const float ResetButtonWidth = 257f;
 
     public const float ResetButtonHeight = 63f;
-
-    public static UiRect ActionButton(int index, int count)
-    {
-        const float gap = 8f;
-        var width = count == 1 ? 192f : 168f;
-        var left = RightFrame.X + (RightFrame.Width - count * width - (count - 1) * gap) / 2f;
-        var menu = BagLayouts.Description.Menu;
-        return new UiRect(left + index * (width + gap), menu.Y, width, menu.ButtonHeight);
-    }
 }

@@ -70,12 +70,12 @@ internal static class PanelGfx
     public static void MenuButton(Func<string, Texture2D?> texture, Button button, bool selected = false) =>
         ButtonSkin(texture, button.Size.X, button.Size.Y, button, selected);
 
-    public static void MenuAction(Func<string, Texture2D?> texture, Button button, string text)
+    public static void MenuAction(Func<string, Texture2D?> texture, Button button, string text, int maxFontSize = 21)
     {
         MenuButton(texture, button);
         var size = button.Size;
-        var innerWidth = size.X - 32f;
-        var fontSize = (int)Math.Min(innerWidth / Math.Max(1, text.Length), Math.Min(21f, size.Y * .42f));
+        var innerWidth = size.X - DescriptionPanelLayout.ButtonPadding;
+        var fontSize = (int)Math.Min(innerWidth / Math.Max(1, text.Length), Math.Min(maxFontSize, size.Y * .42f));
         MenuCaption(text, size.X / 2f, size.Y / 2f, size.X, fontSize, new Color("#f3deb0"), button);
     }
 
@@ -87,6 +87,45 @@ internal static class PanelGfx
         label.VerticalAlignment = VerticalAlignment.Center;
         label.Position = new Vector2(x, y) - label.Size / 2f;
         return label;
+    }
+
+    public static void StyleScrollBar(VScrollBar bar)
+    {
+        using var track = new StyleBoxFlat { BgColor = new Color("#382b1c"), ContentMarginLeft = 4f };
+        using var thumb = new StyleBoxFlat { BgColor = new Color("#c3a16b"), ContentMarginLeft = 4f };
+        bar.AddThemeStyleboxOverride("scroll", track);
+        foreach (var state in new[] { "grabber", "grabber_highlight", "grabber_pressed" })
+            bar.AddThemeStyleboxOverride(state, thumb);
+    }
+
+    public static void ItemTitle(string name, Color color, DescriptionPanelLayout panel,
+        float left, float top, Control parent)
+    {
+        var title = Text(name, left + panel.Title.X, top + panel.Title.Y, (int)panel.Title.Size, color, parent);
+        title.ClipText = true;
+        title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        title.Size = new Vector2(panel.Close.X - panel.Title.X, 34f);
+    }
+
+    public static void ItemBody(string bbcode, DescriptionPanelLayout panel,
+        float left, float top, Control parent)
+    {
+        if (bbcode.Length == 0) return;
+        var body = new RichTextLabel
+        {
+            BbcodeEnabled = true,
+            ScrollActive = true,
+            Position = new Vector2(left + panel.Scroll.X, top + panel.Scroll.Y),
+            Size = new Vector2(panel.Scroll.Width, panel.Scroll.Height),
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            MouseFilter = Control.MouseFilterEnum.Stop,
+            Text = bbcode,
+        };
+        body.AddThemeFontSizeOverride("normal_font_size", 19);
+        body.AddThemeColorOverride("default_color", Colors.White);
+        body.AddThemeConstantOverride("line_separation", 3);
+        StyleScrollBar(body.GetVScrollBar());
+        parent.AddChild(body);
     }
 
     public static void SideTab(Func<string, Texture2D?> texture, Func<string, string?> asset,

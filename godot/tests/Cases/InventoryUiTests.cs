@@ -346,22 +346,45 @@ internal static class InventoryUiTests
         {
             var full = BagLayouts.Description;
             run.Equal(442f, full.Width, "设计宽度 442");
-            run.Equal(358f, full.Scroll.Width);
+            run.Equal(402f, full.Scroll.Width);
 
             var bag = BagLayouts.DescriptionPanel(BagLayouts.BagDescriptionWidth);
             run.Equal(384f, bag.Width);
-            run.Equal(300f, bag.Scroll.Width, "滚动区跟着收窄");
+            run.Equal(344f, bag.Scroll.Width, "滚动区跟着收窄");
             run.Equal(323f, bag.Close.X, "关闭钮贴回右边缘");
-            run.Equal(319f, bag.Menu.Width, "按钮行跟着收窄");
+            run.Equal(354f, bag.Menu.Width, "按钮行跟着收窄");
 
             var shelf = BagLayouts.DescriptionPanel(462f);
             run.Equal(462f, shelf.Width);
-            run.Equal(378f, shelf.Scroll.Width);
+            run.Equal(422f, shelf.Scroll.Width);
             run.Equal(401f, shelf.Close.X);
-            run.Equal(397f, shelf.Menu.Width);
+            run.Equal(432f, shelf.Menu.Width);
 
             run.Equal(85f, full.LeftX);
             run.Equal(496f, full.RightX);
+        });
+
+        run.Case("物品说明：操作居中，快捷键和双手替换按钮留足文字空间", () =>
+        {
+            foreach (var width in new[] { 384f, 409f, 462f })
+            {
+                var panel = BagLayouts.DescriptionPanel(width);
+                run.True(panel.Scroll.Y + panel.Scroll.Height < panel.Menu.Y, "详情不压按钮");
+                string[][] rows = [
+                    ["购买"], ["卸下", "收藏锁定"], ["使用", "取消快捷键", "解锁"],
+                    ["使用", "取消快捷键", "丢弃", "锁定"], ["替换主手", "替换副手", "丢弃", "收藏锁定"],
+                ];
+                foreach (var labels in rows)
+                {
+                    var row = panel.ActionRow(labels);
+                    run.True(Math.Abs(row[0].X + row[^1].X + row[^1].Width - width) < .01f, "按钮行居中");
+                    for (var i = 0; i < labels.Length; i++)
+                    {
+                        run.True(row[i].Width >= 32f + 15f * labels[i].Length, "按钮能完整显示标签");
+                        if (i > 0) run.True(row[i - 1].X + row[i - 1].Width < row[i].X, "相邻操作不重叠");
+                    }
+                }
+            }
         });
 
         run.Case("商店：两栏版面与分类列落点对得上商店版式", () =>
