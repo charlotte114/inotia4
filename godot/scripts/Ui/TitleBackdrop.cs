@@ -6,9 +6,8 @@ using Inotia4.Domain.Ui;
 namespace Inotia4.Ui;
 
 /// <summary>
-/// 启动页把法阵和烟雾作为龙形标题的底纹，设置页仍绘制完整背景。
-/// 图层的来源和振荡规则见
-/// <c>inotia4/docs/SO_REVERSE.md</c> §19。
+/// 标题页的动态背景（原版标题页那套叠层，依据见
+/// <c>inotia4/docs/SO_REVERSE.md</c> §19）。
 ///
 /// 原版的画法是「两层 1024×1024 图集 + 六层各自振荡的烟雾」：
 ///
@@ -25,22 +24,6 @@ namespace Inotia4.Ui;
 /// </summary>
 public partial class TitleBackdrop : Control
 {
-    // 在选档全景上只保留法阵的纹路和薄雾，边缘淡出，避免底图白边盖住城堡。
-    public bool Emblem { get; init; }
-
-    private const string EmblemShader = """
-        shader_type canvas_item;
-        render_mode blend_add;
-        varying vec2 pixel;
-        void vertex() { pixel = VERTEX; }
-        void fragment() {
-            float fade = 1.0 - smoothstep(248.0, 319.0, length(pixel));
-            float luma = dot(COLOR.rgb,vec3(0.30,0.59,0.11));
-            float level = smoothstep(0.52,0.89,luma);
-            COLOR = vec4(vec3(1.0,0.58,0.27), COLOR.a * level * fade * 0.30);
-        }
-        """;
-
     private const string AtlasTwo = "assets/ui/title-menu/anim/atlas-02.png";
 
     private const string Background = "assets/ui/title-menu/background.png";
@@ -134,12 +117,7 @@ public partial class TitleBackdrop : Control
     public override void _Ready()
     {
         MouseFilter = MouseFilterEnum.Ignore;
-        if (Emblem)
-        {
-            Size = DesignSize;
-            Material = new ShaderMaterial { Shader = new Shader { Code = EmblemShader } };
-        }
-        else SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
         _plumesEnabled = Array.IndexOf(OS.GetCmdlineUserArgs(), "--noplumes") < 0;
         _exactOscillators = Array.IndexOf(OS.GetCmdlineUserArgs(), "--plumeexact") >= 0;
@@ -192,13 +170,14 @@ public partial class TitleBackdrop : Control
     {
         if (_magicCircle is null) return;
 
-        var viewport = Size;
+        var viewport = GetViewportRect().Size;
 
         // ── 魔法阵：固定不动 ──────────────────────────────────
         // 这一层不转——原版同样不转（见 SO_REVERSE.md §19.8）。
         var baseScale = Math.Max(viewport.X / DesignSize.X, viewport.Y / DesignSize.Y);
-        DrawSetTransform(viewport / 2, 0f, new Vector2(baseScale, baseScale));
-        DrawTextureRect(_magicCircle, new Rect2(-DesignSize / 2, DesignSize), false);
+        var baseOrigin = (viewport - DesignSize * baseScale) / 2f;
+        DrawSetTransform(baseOrigin, 0f, new Vector2(baseScale, baseScale));
+        DrawTextureRect(_magicCircle, new Rect2(Vector2.Zero, DesignSize), false);
         DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
 
         var layerOrigin = (viewport - LayerCanvas * baseScale) / 2f;
