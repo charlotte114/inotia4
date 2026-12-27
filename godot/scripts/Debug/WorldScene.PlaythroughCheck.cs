@@ -25,7 +25,7 @@ public partial class WorldScene
         const string TrainingEntrance = "shadow-training-dungeon1-5e8c19b4";
         var args = OS.GetCmdlineUserArgs();
         var continuation = args.FirstOrDefault(arg => arg is "--captaincheck" or "--minecheck" or
-            "--warehousecheck" or "--sanctumcheck" or "--canyoncheck" or "--fortcheck");
+            "--warehousecheck" or "--sanctumcheck" or "--canyoncheck" or "--chapelcheck" or "--pendrikcheck" or "--redhoodcheck" or "--fortcheck");
         var rescue = continuation is not null || args.Contains("--rescuecheck");
         if (rescue) GD.Print("[playthrough] 救援走查开启主角无敌，保留攻击伤害和任务条件");
         var stage = "开局";
@@ -131,7 +131,7 @@ public partial class WorldScene
                     _route = null;
                     Fight(target, .65);
                 }
-            }, limit: item is not null && continuation is not null ? 120000 : 30000);
+            }, limit: continuation is not null ? 180000 : 30000);
         }
 
         Task Gate(string destination) => Step($"前往 {destination}", () => _map.Id == destination,
@@ -185,6 +185,133 @@ public partial class WorldScene
                     .MinBy(d => _player.Position.DistanceTo(new Vector2(d.X, d.Y)));
                 if (nearest is not null) Walk(new Vec2(nearest.X, nearest.Y));
             });
+
+        async Task RunChapelRoute()
+        {
+            if (!_loadedFromSave || _map.Id != "steel-orc-elder-s-house-8c51a1ae" ||
+                _journal.StatusOf("quest-125") != QuestStatus.Active)
+                throw new InvalidOperationException("需要护送长老回村后的存档");
+            const string MainHall = "noxious-sanctum-main-hall-2e80d907";
+            const string Basement = "noxious-sanctum-basement-1-d0edc449";
+            await Gate("steel-orc-village-57c67f8c");
+            await Gate("steel-swamp-2-2dae7d1a");
+            await Gate("steel-swamp-1-4b04cba4");
+            await Gate("secret-sanctum-2-4e041f9e");
+            await Step("解除封印", () => _journal.EventDone("event-114"), () => Walk(new Vec2(104, 152)));
+            await Gate(MainHall);
+            await Step("击退被污染的祭司", () => _journal.EventDone("event-116"), () => Walk(new Vec2(344, 104)));
+            await Gate("noxious-sanctum-basement-1-15574f1e");
+            await Talk("bloody-den-68a7be08", "quest-127");
+            await Step("查看书房记录", () => _journal.EventDone("event-117"));
+            await Gate(MainHall);
+            await Gate(Basement);
+            await Gate("noxious-sanctum-basement-2-c853be2b");
+            await Gather("礼堂钥匙", "enemy-lunatic-guard-1", "chapel-key", 1);
+            await Gate(Basement);
+            await Gate(MainHall);
+            await Gate("noxious-sanctum-hall-94557645");
+            await Talk("chapel-s-steel-door-257", "quest-128");
+            await Step("打开礼堂", () => _journal.EventDone("event-118"));
+            await Gate("noxious-sanctum-chapel-0f48cdaf");
+            await Step("击败变异院长", () => _journal.EventDone("event-120"), () => Walk(new Vec2(184, 392)));
+            await Step("前往人类领地", () => _journal.EventDone("event-121"), () => Walk(new Vec2(184, 24)));
+            await Step("打听过境消息", () => _journal.EventDone("event-126"));
+            SetInvincible(PlayerCombatId, false);
+            VerifyCheckpoint("border-gateway-67e044a2", "quest-75", QuestStatus.Ready);
+        }
+
+        async Task RunPendrikRoute()
+        {
+            if (!_loadedFromSave || _map.Id != "border-gateway-67e044a2" ||
+                _journal.StatusOf("quest-75") != QuestStatus.Ready)
+                throw new InvalidOperationException("需要在国境关口打听到贝恩消息的存档");
+            const string Plains = "pendrik-northern-plains-e7377ecb";
+            const string Village = "pendrik-village-14276a64";
+            const string Mansion = "ben-s-mansion-6cab4760";
+            const string Marsh = "delos-swamps-1-00698303";
+            const string Ben = "ben-a380d77f";
+            await Gate(Plains);
+            await Gate(Village);
+            await Gate(Mansion);
+            await Talk(Ben, "quest-75");
+            await Step("寻找被抢的交易品", () => _journal.EventDone("event-129"));
+            await Gate(Village);
+            await Gate(Plains);
+            await Gate(Marsh);
+            await Gate("delos-cave-9172c82a");
+            await Gather("贝恩的交易品", "enemy-sly-mimic-1", "ben-s-goods", 10);
+            await Gate(Marsh);
+            await Gate(Plains);
+            await Gate(Village);
+            await Gate(Mansion);
+            await Talk(Ben, "quest-76");
+            await Step("击退沼泽蛇", () => _journal.EventDone("event-130"));
+            await Gate(Village);
+            await Gate(Plains);
+            await Gate(Marsh);
+            await Gate("delos-swamps-2-a4b229dc");
+            await Hunt("消灭十二只沼泽蛇", "quest-77", "enemy-delos-swamp-snake-1");
+            await Gate(Marsh);
+            await Gate(Plains);
+            await Gate(Village);
+            await Gate(Mansion);
+            await Talk(Ben, "quest-77");
+            await Step("追查红帽盗贼团", () => _journal.EventDone("event-132"));
+            SetInvincible(PlayerCombatId, false);
+            VerifyCheckpoint(Village, "quest-78");
+        }
+
+        async Task RunRedhoodRoute()
+        {
+            const string Village = "pendrik-village-14276a64";
+            const string Highlands = "delos-highlands-fe5f9057";
+            const string Hideout = "redhoods-hideout-59b7c357";
+            if (!_loadedFromSave || _map.Id != Village || _journal.StatusOf("quest-78") != QuestStatus.Active)
+                throw new InvalidOperationException("需要贝恩委托刺杀盗贼团首领后的村庄存档");
+
+            // 高原内部各平台互不连通。同图出口要等走到另一端，不能只按地图名判断。
+            Task Passage(int x, int y, int arrivalX, int arrivalY) =>
+                Step($"高原通道 {x},{y}", () => _map.Id == Highlands &&
+                    Math.Abs(_position.X - arrivalX) <= 24 && Math.Abs(_position.Y - arrivalY) <= 24,
+                    () => Walk(new Vec2(x, y)));
+
+            await Gate("pendrik-northern-plains-e7377ecb");
+            await Gate("delos-swamps-1-00698303");
+            await Gate("delos-swamps-2-a4b229dc");
+            await Gate(Highlands);
+            await Step("高原伏击", () => _journal.EventDone("event-133"), () => Walk(new Vec2(184, 232)));
+            await Passage(136, 72, 408, 88);
+            await Passage(232, 152, 760, 280);
+            await Passage(648, 264, 440, 376);
+            await Passage(360, 568, 760, 104);
+            await Gate(Hideout);
+            await Step("进入山寨地下室", () => _journal.EventDone("event-123"), () => Walk(new Vec2(536, 24)));
+            var switches = _loader.Campaign.FindQuest("quest-150")?.Goals
+                ?? throw new InvalidOperationException("缺少山寨机关目标");
+            foreach (var goal in switches)
+                await Interact(goal.Target, () => _journal.Book.State("quest-150")?.GoalCount(goal.Id) == 1);
+            await Talk("bandit-door-295", "quest-150");
+            await Step("打开山寨地下之门", () => _journal.EventDone("event-124"));
+            await Gate("redhoods-boss-room-c9f73fd1");
+            await Step("击败红帽首领", () => _journal.EventDone("event-135"), () => Walk(new Vec2(136, 264)));
+            if (_bag.Count("redhoods-boss-bandanna") < 1)
+                throw new InvalidOperationException("战后未取得首领头巾");
+            await Gate(Hideout);
+            await Gate(Highlands);
+            await Passage(760, 88, 376, 584);
+            await Passage(424, 360, 664, 280);
+            await Passage(760, 264, 248, 168);
+            await Passage(408, 72, 136, 88);
+            await Gate("delos-swamps-2-a4b229dc");
+            await Gate("delos-swamps-1-00698303");
+            await Gate("pendrik-northern-plains-e7377ecb");
+            await Gate(Village);
+            await Gate("ben-s-mansion-6cab4760");
+            await Talk("ben-a380d77f", "quest-79");
+            await Step("与贝恩协商", () => _journal.EventDone("event-138"));
+            SetInvincible(PlayerCombatId, false);
+            VerifyCheckpoint(Village, "quest-80");
+        }
 
         async Task RunFortRoute()
         {
@@ -444,6 +571,9 @@ public partial class WorldScene
                     "--warehousecheck" => RunWarehouseRoute(),
                     "--sanctumcheck" => RunSanctumRoute(),
                     "--canyoncheck" => RunCanyonRoute(),
+                    "--chapelcheck" => RunChapelRoute(),
+                    "--pendrikcheck" => RunPendrikRoute(),
+                    "--redhoodcheck" => RunRedhoodRoute(),
                     "--fortcheck" => RunFortRoute(),
                     _ => throw new InvalidOperationException("未知的续跑路线")
                 });
