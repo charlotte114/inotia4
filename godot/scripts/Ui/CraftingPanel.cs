@@ -59,7 +59,7 @@ public partial class CraftingPanel : Control
 
     private static readonly Color Short = new("#e07a6a");
 
-    private static readonly Color Muted = new(1f, 1f, 1f, 0.32f);
+    private static readonly Color ActionInk = new("#f5efe3");
 
     private static readonly Color PanelFill = new(0.075f, 0.06f, 0.048f, 0.9f);
 
@@ -884,7 +884,45 @@ public partial class CraftingPanel : Control
 
         var enough = materials.All(material => bag.Count(material.Item) >= material.Quantity * times);
         var validTarget = !NeedsTargetOf(context) || TargetProblemOf(context, _target) is null;
-        DrawCraftButton(context, times, enough && validTarget && context.Session.Money >= cost);
+        DrawCraftButton(times, enough && validTarget && context.Session.Money >= cost);
+    }
+
+    // 仅融合器使用这套按键。按钮本身负责按下、悬停和禁用状态，图形不拦截触摸。
+    private static void StyleAction(Button button, bool primary = false)
+    {
+        button.Flat = false;
+        void Face(string state, float fill, float edge)
+        {
+            using var style = new StyleBoxFlat
+            {
+                BgColor = new Color(ActionInk, fill),
+                BorderColor = new Color(ActionInk, edge),
+            };
+            style.SetBorderWidthAll(1);
+            style.SetCornerRadiusAll(primary ? 9 : 7);
+            button.AddThemeStyleboxOverride(state, style);
+        }
+        Face("normal", primary ? .21f : .11f, primary ? .55f : .29f);
+        Face("hover", primary ? .29f : .18f, primary ? .72f : .48f);
+        Face("pressed", .06f, .66f);
+        Face("disabled", .06f, .15f);
+        if (button.Disabled) button.MouseDefaultCursorShape = CursorShape.Arrow;
+    }
+
+    private static void StepIcon(Button button, bool plus)
+    {
+        StyleAction(button);
+        var center = button.Size / 2f;
+        var ink = button.Disabled ? new Color(ActionInk, .38f) : ActionInk;
+        PanelGfx.Fill(center.X - 10, center.Y - 1.5f, 20, 3, ink, button);
+        if (plus) PanelGfx.Fill(center.X - 1.5f, center.Y - 10, 3, 20, ink, button);
+    }
+
+    private static Label ActionCaption(Button button, string text, int size)
+    {
+        var ink = button.Disabled ? new Color(ActionInk, .48f) : ActionInk;
+        var label = PanelGfx.CenteredAt(text, button.Size.X / 2, button.Size.Y / 2, button.Size.X, size, ink, button);
+        return Shadowed(label);
     }
 
     private void DrawBatchRow(CraftingPanelContext context, int times)
@@ -895,26 +933,24 @@ public partial class CraftingPanel : Control
         var minus = PanelGfx.Hit(layout.X, layout.Y, layout.Step, layout.Height,
             () => SetBatch(times - 1), _left, disabled: times <= 1);
         minus.Name = "BatchMinus";
-        PanelGfx.RoundIcon(context.Texture, context.Asset("step-minus"), minus);
-        if (times <= 1) minus.Modulate = Muted;
+        StepIcon(minus, plus: false);
 
-        var plus = PanelGfx.Hit(layout.X + layout.Width - layout.Step, layout.Y, layout.Step, layout.Height,
+        var plus = PanelGfx.Hit(layout.X + layout.StepperWidth - layout.Step, layout.Y, layout.Step, layout.Height,
             () => SetBatch(times + 1), _left, disabled: times >= max);
         plus.Name = "BatchPlus";
-        PanelGfx.RoundIcon(context.Texture, context.Asset("step-plus"), plus);
-        if (times >= max) plus.Modulate = Muted;
+        StepIcon(plus, plus: true);
 
         var quantity = max > 0 ? $"{times} / {max}" : "材料不足";
-        Shadowed(PanelGfx.CenteredAt(quantity, layout.X + layout.Width / 2f,
-            layout.Y + layout.Height / 2f, layout.Width - layout.Step * 2f - 8f, layout.TextSize,
+        Shadowed(PanelGfx.CenteredAt(quantity, layout.X + layout.StepperWidth / 2f,
+            layout.Y + layout.Height / 2f, layout.StepperWidth - layout.Step * 2f - 8f, layout.TextSize,
             times > 1 ? Gold : AreaColor, _left));
 
-        var maximum = PanelGfx.Hit(layout.X + layout.Width + 10f, layout.Y, 88f, layout.Height,
+        var maximum = PanelGfx.Hit(layout.MaxX, layout.Y, layout.MaxWidth, layout.Height,
             () => SetBatch(max), _left, disabled: times >= max);
         maximum.Name = "BatchMax";
         maximum.TooltipText = max == 0 ? "材料不足" : $"本次最多合成 {max} 份";
-        PanelGfx.MenuAction(context.Texture, maximum, "最大", layout.TextSize);
-        if (maximum.Disabled) maximum.Modulate = new Color(1f, 1f, 1f, .52f);
+        StyleAction(maximum);
+        ActionCaption(maximum, "最大", layout.TextSize);
     }
 
     private void DrawProductBlock(CraftingPanelContext context, FusionRecipe? recipe, int times = 1)
@@ -1216,7 +1252,8 @@ public partial class CraftingPanel : Control
         PanelGfx.Border(context.Texture, context.Asset, 0, 0, width, height, card);
         var back = PanelGfx.Hit(width - 126f, 26f, 96f, 48f, CloseInfo, card);
         back.Name = "InfoBack";
-        PanelGfx.MenuAction(context.Texture, back, "返回", 19);
+        StyleAction(back);
+        ActionCaption(back, "返回", 19);
         return card;
     }
 
@@ -1281,17 +1318,34 @@ public partial class CraftingPanel : Control
         }
     }
 
-    private void DrawCraftButton(CraftingPanelContext context, int times, bool ready)
+    private static void Spark(Control parent, Vector2 center, float radius)
+    {
+        parent.AddChild(new Polygon2D
+        {
+            Position = center,
+            Scale = new Vector2(radius * .8f, radius),
+            Color = ActionInk,
+            Antialiased = true,
+            Polygon = [new(0, -1), new(.25f, -.25f), new(1, 0), new(.25f, .25f),
+                new(0, 1), new(-.25f, .25f), new(-1, 0), new(-.25f, -.25f)],
+        });
+    }
+
+    private void DrawCraftButton(int times, bool ready)
     {
         var box = CraftingLayouts.CraftButton;
         // 变暗时仍可点按，沿用报价流程解释缺少的条件。
         var button = PanelGfx.Hit(box.X, box.Y, box.Width, box.Height, Begin, _left);
         button.Name = "Craft";
-        PanelGfx.MenuButton(context.Texture, button);
-        var caption = PanelGfx.MenuCaption($"合成 ×{times}", box.Width / 2f, box.Height / 2f,
-            box.Width, 23, ready ? Gold : White, button);
+        StyleAction(button, primary: ready);
+        var caption = ActionCaption(button, $"合成 ×{times}", 23);
         caption.Name = "CraftCount";
-        button.Modulate = ready ? new Color(1.14f, 1.12f, 1.08f) : new Color(.8f, .8f, .8f, .7f);
+        var iconWidth = 38f;
+        caption.Position += new Vector2(iconWidth / 2f, 0);
+        var center = new Vector2((box.Width - caption.GetMinimumSize().X - iconWidth) / 2f + 11f, box.Height / 2f);
+        Spark(button, center, 13f);
+        Spark(button, center + new Vector2(11f, -8f), 6f);
+        if (!ready) button.Modulate = new Color(White, .65f);
     }
 
     private void DrawBag(CraftingPanelContext context)

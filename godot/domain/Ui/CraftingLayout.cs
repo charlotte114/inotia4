@@ -12,7 +12,11 @@ public readonly record struct CraftingTarget(
     UiRect Slot, UiPoint Name, UiPoint Power, float TextWidth, int NameSize, int PowerSize);
 
 public readonly record struct CraftingBatchRow(
-    float X, float Y, float Width, float Height, float Step, int TextSize);
+    float X, float Y, float Width, float Height, float Step, int TextSize, float MaxWidth, float Gap)
+{
+    public float StepperWidth => Width - Gap - MaxWidth;
+    public float MaxX => X + StepperWidth + Gap;
+}
 
 public readonly record struct NativeMessageLayout(
     float Width, float Height, float Center, float TextWidth, int TextSize,
@@ -55,10 +59,11 @@ public static class CraftingLayouts
         new(X: 102f, Y: 305f, Stride: 100f, CoinWidth: 44f, CoinHeight: 40f,
             Digit: new UiPoint(44f, 6f), TextSize: 20);
 
-    public static readonly UiRect CraftButton = new(138.5f, 350f, 205f, 62f);
+    public static readonly UiRect CraftButton = new(91f, 356f, 300f, 54f);
 
     public static readonly CraftingBatchRow Batch =
-        new(X: 138.5f, Y: 300f, Width: 205f, Height: 46f, Step: 46f, TextSize: 19);
+        new(X: CraftButton.X, Y: 300f, Width: CraftButton.Width, Height: 46f, Step: 46f,
+            TextSize: 19, MaxWidth: 86f, Gap: 12f);
 
     public static readonly NativeMessageLayout Message = new(
         Width: 1024f, Height: 640f, Center: 512f, TextWidth: 410f, TextSize: 24,

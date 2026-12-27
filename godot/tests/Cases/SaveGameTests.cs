@@ -841,7 +841,10 @@ internal static class SaveGameTests
             run.True(batch.Y + batch.Height <= craft.Y, "批量行不压组合钮");
             run.Equal(craft.X, batch.X);
             run.Equal(craft.Width, batch.Width);
-            run.True(batch.Step * 2f < batch.Width, "两端按钮之外还留得下中间的字");
+            run.True(batch.StepperWidth - batch.Step * 2f >= batch.TextSize * 4f, "加减按钮之间放得下材料不足");
+            run.True(batch.MaxX > batch.X + batch.StepperWidth, "最大按钮和加号留有间距");
+            run.Equal(craft.X + craft.Width, batch.MaxX + batch.MaxWidth);
+            run.Equal(frame.X + frame.Width / 2f, craft.X + craft.Width / 2f);
         });
 
         run.Case("背包翻页：每页四列四行（一页铺满网格），页码与格位区间夹取正确", () =>
