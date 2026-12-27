@@ -476,6 +476,21 @@ public partial class WorldScene
         if (map.Position.Y < save.End.Y || map.Position.X != save.Position.X)
             problems.Add("地图和存档按钮重叠或没有对齐");
 
+        var swap = _actionControls.GetNode<Button>("ShortcutSwap/SwitchPage");
+        var number = _actionControls.GetNode<Label>("ShortcutSwap/ShortcutPage");
+        if (TopmostControlAt(_hudLayer, swap.GetGlobalRect().GetCenter()) != swap)
+            problems.Add("快捷栏组号挡住了换组按键");
+        for (var expected = 2; expected >= 1; expected--)
+        {
+            using var tap = new InputEventScreenTouch { Index = 1, Pressed = true };
+            swap.EmitSignal(Control.SignalName.GuiInput, tap);
+            tap.Pressed = false;
+            _actionControls._Input(tap);
+            RefreshShortcutPage();
+            if (_skills?.ShortcutPage(_classId) != expected - 1 || number.Text != expected.ToString())
+                problems.Add($"换组后的快捷栏与组号不一致，应为第 {expected} 组");
+        }
+
         var portrait = _statusHud.GetNode<Control>("ControlledMember");
         if (TopmostControlAt(_hudLayer, portrait.GetGlobalRect().GetCenter()) != portrait)
             problems.Add("右上角头像被遮挡");
@@ -510,7 +525,7 @@ public partial class WorldScene
             return;
         }
 
-        GD.Print("[quickcheck] 通过：存档与地图可点，头像打开人物页并可进入设置、逐层返回");
+        GD.Print("[quickcheck] 通过：存档与地图可点，换组显示正确，头像打开人物页并可进入设置、逐层返回");
         QuitGame(0);
     }
 
