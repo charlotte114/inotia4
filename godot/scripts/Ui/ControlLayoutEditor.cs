@@ -110,7 +110,7 @@ public partial class ControlLayoutEditor : Control
         _toolbar = new Control { Name = "Toolbar", MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_toolbar);
 
-        PanelGfx.NativeImageButton(_texture, _asset, "close", 12f, 12f, 67f, 67f, Close, _toolbar);
+        PanelGfx.RoundIcon(_texture, _asset("close"), PanelGfx.Hit(12f, 12f, 67f, 67f, Close, _toolbar));
 
         _resetButton = PanelGfx.Hit(0f, 12f, ToolbarButtonWidth, ToolbarButtonHeight,
             () =>
@@ -125,15 +125,11 @@ public partial class ControlLayoutEditor : Control
         var sizeColor = new Color("#f3deb0");
         _sizeMinus = PanelGfx.Hit(0f, 12f, SizeButtonSize, SizeButtonSize,
             () => _preferences.NudgeSizeScale(-1), _toolbar);
-        PanelGfx.ButtonSkin(_texture, SizeButtonSize, SizeButtonSize, _sizeMinus);
-        PanelGfx.CenteredAt("-", SizeButtonSize / 2f, SizeButtonSize / 2f,
-            SizeButtonSize - 12f, 32, sizeColor, _sizeMinus);
+        PanelGfx.RoundIcon(_texture, _asset("step-minus"), _sizeMinus);
 
         _sizePlus = PanelGfx.Hit(0f, 12f, SizeButtonSize, SizeButtonSize,
             () => _preferences.NudgeSizeScale(1), _toolbar);
-        PanelGfx.ButtonSkin(_texture, SizeButtonSize, SizeButtonSize, _sizePlus);
-        PanelGfx.CenteredAt("+", SizeButtonSize / 2f, SizeButtonSize / 2f,
-            SizeButtonSize - 12f, 32, sizeColor, _sizePlus);
+        PanelGfx.RoundIcon(_texture, _asset("step-plus"), _sizePlus);
 
         _sizeValue = PanelGfx.CenteredAt("100%", SizeValueWidth / 2f, 12f + SizeButtonSize / 2f,
             SizeValueWidth, 28, sizeColor, _toolbar);
@@ -209,14 +205,14 @@ public partial class ControlLayoutEditor : Control
             {
                 width = height = 210f;
                 Icon(preview, _skin.Asset("stick-base"), 210f, 210f, 0f, 0f);
-                Icon(preview, _skin.Asset("button"), 70f, 70f, 0f, 0f);
+                Icon(preview, _skin.Asset("button"), 70f, 70f, 0f, 0f).TextureFilter = TextureFilterEnum.Linear;
             }
         }
         else if (id == "attack")
         {
-            width = 159f;
-            height = 160f;
-            Icon(preview, _skin.Asset("button"), width, height, 0f, 0f);
+            width = ControlLayouts.AttackWidth;
+            height = ControlLayouts.AttackHeight;
+            Icon(preview, _skin.Asset("attack"), width, height, 0f, 0f).TextureFilter = TextureFilterEnum.Linear;
         }
         else if (id == "swap")
         {
@@ -304,6 +300,8 @@ public partial class ControlLayoutEditor : Control
         _sizeValue.Text = $"{MathF.Round(sizeScale * 100f)}%";
         _sizeMinus.Disabled = sizeScale <= ControlLayoutPreferences.MinSizeScale + 0.001f;
         _sizePlus.Disabled = sizeScale >= ControlLayoutPreferences.MaxSizeScale - 0.001f;
+        _sizeMinus.Modulate = _sizeMinus.Disabled ? new Color(1, 1, 1, .4f) : Colors.White;
+        _sizePlus.Modulate = _sizePlus.Disabled ? new Color(1, 1, 1, .4f) : Colors.White;
     }
 
     public override void _Input(InputEvent @event)

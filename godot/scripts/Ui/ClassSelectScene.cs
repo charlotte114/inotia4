@@ -29,8 +29,7 @@ public partial class ClassSelectScene : Control
     private const float IconWidth = 116f;
     private const float IconHeight = 114f;
 
-    private static string CloseArt => "assets/ui/menus/close.png";
-    private static string ClosePressedArt => "assets/ui/menus/close-pressed.png";
+    private string? _closeArt;
 
     public Action<string>? ClassChosen { get; set; }
 
@@ -57,7 +56,9 @@ public partial class ClassSelectScene : Control
 
         _textures = new TextureCache();
         _lease = _textures.Lease();
-        _catalog = new ContentLoader().StoryClasses;
+        var loader = new ContentLoader();
+        _catalog = loader.StoryClasses;
+        _closeArt = loader.MenuPanels.Asset("close");
 
         var backdrop = new ColorRect
         {
@@ -126,7 +127,7 @@ public partial class ClassSelectScene : Control
         PanelGfx.Image(_lease.Texture, assets.Title, 263f, 20f, 434f, 56f, _surface);
         Text(entry.Name, 480f, 31f, NameFontSize, BodyColor, _surface, TextAlign.Center, 400f);
 
-        ImageButton("", 12f, 16f, 67f, 67f, CloseArt, ClosePressedArt, Back, _surface);
+        PanelGfx.RoundIcon(_lease.Texture, _closeArt, PanelGfx.Hit(12f, 16f, 67f, 67f, Back, _surface));
 
         for (var index = 0; index < _catalog.Classes.Length && index < IconPositions.Length; index += 1)
         {

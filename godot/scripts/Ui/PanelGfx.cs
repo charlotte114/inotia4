@@ -53,50 +53,48 @@ internal static class PanelGfx
         return rect;
     }
 
-    private static StyleBoxFlat MenuStyle(string fill, string edge, int radius)
+    /// <summary>圆章始终居中等比绘制。只改变图标亮度，不改命中区或父按钮的禁用状态。</summary>
+    public static void RoundIcon(Func<string, Texture2D?> texture, string? path, Button button)
     {
-        var style = new StyleBoxFlat
-        {
-            BgColor = new Color(fill),
-            BorderColor = new Color(edge),
-            ContentMarginLeft = 0, ContentMarginRight = 0,
-            ContentMarginTop = 0, ContentMarginBottom = 0,
-        };
-        style.SetBorderWidthAll(1);
-        style.SetCornerRadiusAll(radius);
-        return style;
-    }
-
-    /// <summary>面板内的操作键。边框在点击范围内缩一点，相邻按钮仍各有完整的热区。</summary>
-    public static void MenuButton(Button button, bool selected = false)
-    {
-        button.Flat = false;
-        Skin("normal", selected ? "#184553" : "#253447", selected ? "#f3cf88" : "#a28a61");
-        Skin("disabled", "#1a202b", "#665f53");
-        Skin("hover", "#2a505d", "#ffe2a2");
-        Skin("pressed", "#13606a", "#ffe9a1");
-
-        void Skin(string state, string fill, string edge)
-        {
-            using var style = MenuStyle(fill, edge, 8);
-            style.ExpandMarginLeft = style.ExpandMarginRight = -3;
-            style.ExpandMarginTop = style.ExpandMarginBottom = -4;
-            button.AddThemeStyleboxOverride(state, style);
-        }
-    }
-
-    public static void MenuAction(Button button, string text)
-    {
-        MenuButton(button);
         var size = button.Size;
-        var width = size.X - 14f;
-        var fontSize = (int)Math.Min(width / Math.Max(1, text.Length), Math.Min(21f, size.Y * .42f));
-        CenteredAt(text, size.X / 2f, size.Y / 2f, width, fontSize, new Color("#f3deb0"), button);
+        var diameter = Math.Min(size.X, size.Y);
+        var icon = Image(texture, path, (size.X - diameter) / 2f, (size.Y - diameter) / 2f,
+            diameter, diameter, button);
+        if (icon is null) return;
+        icon.TextureFilter = CanvasItem.TextureFilterEnum.Linear;
+        button.ButtonDown += () => icon.SelfModulate = new Color(1.35f, 1.25f, 1.1f);
+        button.ButtonUp += () => icon.SelfModulate = Colors.White;
+        button.MouseExited += () => icon.SelfModulate = Colors.White;
     }
 
-    public static void SideTab(Button button, string caption, bool selected)
+    public static void MenuButton(Func<string, Texture2D?> texture, Button button, bool selected = false) =>
+        ButtonSkin(texture, button.Size.X, button.Size.Y, button, selected);
+
+    public static void MenuAction(Func<string, Texture2D?> texture, Button button, string text)
     {
-        MenuButton(button, selected);
+        MenuButton(texture, button);
+        var size = button.Size;
+        var innerWidth = size.X - 32f;
+        var fontSize = (int)Math.Min(innerWidth / Math.Max(1, text.Length), Math.Min(21f, size.Y * .42f));
+        MenuCaption(text, size.X / 2f, size.Y / 2f, size.X, fontSize, new Color("#f3deb0"), button);
+    }
+
+    public static Label MenuCaption(string text, float x, float y, float width, int size, Color color, Button button)
+    {
+        var label = CenteredAt(text, x, y, width, size, color, button);
+        label.AddThemeColorOverride("font_outline_color", new Color("#291c11"));
+        label.AddThemeConstantOverride("outline_size", 3);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        label.Position = new Vector2(x, y) - label.Size / 2f;
+        return label;
+    }
+
+    public static void SideTab(Func<string, Texture2D?> texture, Func<string, string?> asset,
+        Button button, string caption, bool selected)
+    {
+        Image(texture, asset("page-button-frame"), -5, -5, button.Size.X + 7, button.Size.Y + 10, button);
+        if (selected)
+            Image(texture, asset("page-button-selected"), -5, -5, button.Size.X + 7, button.Size.Y + 10, button);
         var text = new Label
         {
             Size = button.Size,
@@ -107,18 +105,14 @@ internal static class PanelGfx
         };
         text.AddThemeFontSizeOverride("font_size", 18);
         text.AddThemeConstantOverride("line_spacing", -1);
-        text.AddThemeColorOverride("font_color", new Color(selected ? "#ffde99" : "#c7d4df"));
+        text.AddThemeColorOverride("font_color", new Color(selected ? "#ffde99" : "#c1aa83"));
         button.AddChild(text);
     }
 
-    public static void ResourceBar(Control parent, string key, float x, float y, float width, float height, float ratio)
+    public static void ResourceBar(Func<string, Texture2D?> texture, Func<string, string?> asset, Control parent,
+        string key, float x, float y, float width, float height, float ratio)
     {
-        var tint = key switch
-        {
-            "health" => "#43d69c",
-            "mana" => "#469eff",
-            _ => "#edb864",
-        };
+        Image(texture, asset("character-gauge"), x - 10, y - 12, width + 20, height + 24, parent);
         var bar = new ProgressBar
         {
             Position = new Vector2(x, y),
@@ -128,25 +122,14 @@ internal static class PanelGfx
             MaxValue = 1,
             Value = ratio,
         };
-        using var track = MenuStyle("#0c131e", "#516271", 5);
-        using var fill = MenuStyle(tint, "#121d29", 5);
+        using var track = EmptyStyle();
+        using var fill = new StyleBoxTexture();
+        if (asset($"character-{key}-fill") is { } path) fill.Texture = texture(path);
         bar.AddThemeStyleboxOverride("background", track);
         bar.AddThemeStyleboxOverride("fill", fill);
         parent.AddChild(bar);
         // 入树前的默认百分比文字会撑高最小尺寸，应用主题后再设槽高。
         bar.Size = new Vector2(width, height);
-    }
-
-    public static void MenuInset(float x, float y, float width, float height, Control parent, bool filled = false)
-    {
-        using var style = MenuStyle(filled ? "#304559" : "#202d3d", filled ? "#bc9765" : "#415467", 7);
-        var panel = new Panel
-        {
-            Position = new Vector2(x, y), Size = new Vector2(width, height),
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-        };
-        panel.AddThemeStyleboxOverride("panel", style);
-        parent.AddChild(panel);
     }
 
     public static void Fill(float x, float y, float width, float height, Color color, Control parent,

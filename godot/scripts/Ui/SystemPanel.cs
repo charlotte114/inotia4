@@ -264,8 +264,8 @@ public partial class SystemPanel : Control
             var (label, action) = actions[index];
             var button = PanelGfx.Hit(330f, 16f + index * gap, 300f, 66f, action, _content);
             if (label == "操作帮助  F1") button.Name = "OpenHelp";
-            PanelGfx.MenuButton(button);
-            PanelGfx.CenteredAt(label, 150f, 33f, 288f, 22, Gold, button);
+            PanelGfx.MenuButton(context.Texture, button);
+            PanelGfx.MenuCaption(label, 150f, 33f, 288f, 22, Gold, button);
         }
     }
 
@@ -286,17 +286,17 @@ public partial class SystemPanel : Control
         {
             var top = 62f + index * 58f;
             PanelGfx.Text(title, x + 32, top + (hint is null ? 12 : 1), 20, Gold, rows);
-            if (hint is not null) PanelGfx.Text(hint, x + 32, top + 28, 14, new Color("#b0c3ce"), rows);
+            if (hint is not null) PanelGfx.Text(hint, x + 32, top + 28, 14, new Color("#d7c6a8"), rows);
 
             var button = PanelGfx.Hit(x + 232, top, 216, 54, change, rows);
             button.Name = name;
-            PanelGfx.MenuButton(button);
-            var label = PanelGfx.CenteredAt("", 108, 27, 188, 19, Gold, button);
+            PanelGfx.MenuButton(context.Texture, button);
+            var label = PanelGfx.MenuCaption("", 108, 27, 188, 19, Gold, button);
             void RefreshValue()
             {
                 var value = read();
                 label.Text = value;
-                label.AddThemeColorOverride("font_color", value == "关闭" ? new Color("#b8c7d4") : new Color("#91ead9"));
+                label.AddThemeColorOverride("font_color", value == "关闭" ? new Color("#cdbea7") : new Color("#ffe4a3"));
             }
             RefreshValue();
             button.Pressed += RefreshValue;

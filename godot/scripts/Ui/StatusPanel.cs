@@ -181,7 +181,7 @@ public partial class StatusPanel : Control
                 width, height, _content);
         }
 
-        MenuMemberColumn.Draw(_content, context.Texture, context.MemberIds,
+        MenuMemberColumn.Draw(_content, context.Texture, context.Asset, context.MemberIds,
             context.MemberIconOf, context.Member.Id,
             id => RequestMember(context, id));
     }
@@ -200,11 +200,11 @@ public partial class StatusPanel : Control
             var settings = PanelGfx.Hit(338f, 16f, 124f, 54f,
                 () => showPage(SystemPanel.PageSettings), _content);
             settings.Name = "OpenSettings";
-            PanelGfx.MenuButton(settings, selected: true);
+            PanelGfx.MenuButton(context.Texture, settings);
             var gear = PanelGfx.Image(context.Texture, context.StoryAssets.GetValueOrDefault(MenuTabs.AssetKey("system")),
                 10f, 8f, 38f, 38f, settings);
             if (gear is not null) gear.TextureFilter = TextureFilterEnum.Linear;
-            PanelGfx.CenteredAt("设置", 78f, 27f, 64f, 20, Gold, settings);
+            PanelGfx.MenuCaption("设置", 78f, 27f, 64f, 20, Gold, settings);
         }
 
         PanelGfx.Right($"等级 {context.Member.Level}", StatusLayouts.TextRight, StatusLayouts.LevelY,
@@ -246,7 +246,8 @@ public partial class StatusPanel : Control
                 top + StatusLayouts.GaugeLabelY, StatusLayouts.GaugeValueSize, Gold, _content, 60f);
 
             var gauge = StatusLayouts.GaugeFill;
-            PanelGfx.ResourceBar(_content, key, gauge.X, top + gauge.Y, gauge.Width, gauge.Height, ratio);
+            PanelGfx.ResourceBar(context.Texture, context.Asset, _content, key,
+                gauge.X, top + gauge.Y, gauge.Width, gauge.Height, ratio);
         }
     }
 
@@ -271,7 +272,7 @@ public partial class StatusPanel : Control
             var stat = PrimaryStats.All[index];
             var top = index * stride;
 
-            PanelGfx.MenuInset(band.X, top + band.Y, band.Width, band.Height, _content);
+            PanelGfx.RoundBand(context.Texture, context.Asset, band.X, top + band.Y, band.Width, band.Height, 50, _content);
 
             var nameX = adjusting ? StatusLayouts.AttributeAdjustNameX : StatusLayouts.AttributeNameX;
             var name = index < rows.Length ? rows[index].Name : stat;
@@ -295,11 +296,10 @@ public partial class StatusPanel : Control
         }
 
         var buttonX = adjusting ? StatusLayouts.AdjustButtonWideX : StatusLayouts.AdjustButtonNarrowX;
-        var image = adjusting ? "confirm" : "character-adjust";
+        var image = adjusting ? "confirm" : "step-plus";
         var toggle = PanelGfx.Hit(buttonX, 0f, StatusLayouts.AdjustButtonSize, StatusLayouts.AdjustButtonSize,
             ToggleAllocation, _content, disabled: !context.IsPlayer);
-        PanelGfx.Image(context.Texture, context.Asset(image),
-            0f, 0f, StatusLayouts.AdjustButtonSize, StatusLayouts.AdjustButtonSize, toggle);
+        PanelGfx.RoundIcon(context.Texture, context.Asset(image), toggle);
     }
 
     private void DrawStepper(StatusPanelContext context, string stat, int delta, int index)
@@ -313,32 +313,10 @@ public partial class StatusPanel : Control
         var button = PanelGfx.Hit(x, top, StatusLayouts.StepWidth, StatusLayouts.StepHeight,
             () => Change(stat, delta), _content, !enabled);
 
-        PanelGfx.Image(context.Texture, context.Asset("character-step"),
-            0f, 0f, StatusLayouts.StepWidth, StatusLayouts.StepHeight, button, flipH: delta > 0);
-        var pressed = new Control
-        {
-            MouseFilter = MouseFilterEnum.Ignore,
-            Visible = false,
-            Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
-        };
-        button.AddChild(pressed);
-        PanelGfx.Image(context.Texture, context.Asset("character-step-pressed"),
-            0f, 0f, StatusLayouts.StepWidth, StatusLayouts.StepHeight, pressed, flipH: delta > 0);
-        button.ButtonDown += () =>
-        {
-            pressed.Visible = true;
-            StartHold(stat, delta);
-        };
-        button.ButtonUp += () =>
-        {
-            pressed.Visible = false;
-            _hold = null;
-        };
-        button.MouseExited += () =>
-        {
-            pressed.Visible = false;
-            _hold = null;
-        };
+        PanelGfx.RoundIcon(context.Texture, context.Asset(delta > 0 ? "step-plus" : "step-minus"), button);
+        button.ButtonDown += () => StartHold(stat, delta);
+        button.ButtonUp += () => _hold = null;
+        button.MouseExited += () => _hold = null;
 
         if (!enabled) button.Modulate = new Color(1f, 1f, 1f, .4f);
     }
@@ -350,7 +328,7 @@ public partial class StatusPanel : Control
             var reset = StatusLayouts.ResetButton;
             var button = PanelGfx.Hit(reset.X, reset.Y, reset.Width, reset.Height, ResetAttributes, _content);
             button.Name = "ResetAttributes";
-            PanelGfx.MenuAction(button, "能力初始化");
+            PanelGfx.MenuAction(context.Texture, button, "能力初始化");
             return;
         }
 

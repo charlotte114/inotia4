@@ -357,7 +357,7 @@ public partial class BagPanel : Control
         foreach (var (key, x, y) in new (string, float, float)[] { ("character-nw", 83f, -2f), ("character-ne", 455f, -2f), ("character-sw", 83f, 392f), ("character-se", 455f, 392f) })
             Image(context.Asset(key), x, y, 41f, 41f, _content, context);
 
-        MenuMemberColumn.Draw(_content, context.Texture, context.MemberIds,
+        MenuMemberColumn.Draw(_content, context.Texture, context.Asset, context.MemberIds,
             context.MemberIconOf, context.Owner, context.SelectMember);
 
         if ((context.IsPlayer
@@ -382,7 +382,7 @@ public partial class BagPanel : Control
             var x = frame.X + slot.X;
             var y = slot.Y;
 
-            PanelGfx.MenuInset(x, y, ItemLayout.SlotSize, ItemLayout.SlotSize, _content, item is not null);
+            Image(context.Asset("inventory-slot"), x, y, ItemLayout.SlotSize, ItemLayout.SlotSize, _content, context);
             Image(item?.Icon ?? slot.EmptyIcon, x + (item is null ? 13f : 5f), y + (item is null ? 13f : 5f),
                 item is null ? 48f : 64f, item is null ? 48f : 64f, _content, context);
 
@@ -421,18 +421,18 @@ public partial class BagPanel : Control
             DrawFilterButton(context, layout);
             DrawOrganize(context, layout);
         }
-        DrawSideFilters(layout);
+        DrawSideFilters(context, layout);
     }
 
     private Button FooterButton(BagPanelContext context, UiRect rect, string icon, string text,
         Action action, bool selected = false)
     {
         var button = Hit(rect.X, rect.Y, rect.Width, rect.Height, action, _content);
-        PanelGfx.MenuButton(button, selected);
+        PanelGfx.MenuButton(context.Texture, button, selected);
         var image = PanelGfx.Image(context.Texture, context.StoryAssets.GetValueOrDefault(icon),
-            10, (rect.Height - 29) / 2f, 29, 29, button);
+            10, (rect.Height - 28) / 2f, 28, 28, button);
         if (image is not null) image.TextureFilter = TextureFilterEnum.Linear;
-        PanelGfx.CenteredAt(text, 62, rect.Height / 2f, 44, 18, selected ? White : Gold, button);
+        PanelGfx.MenuCaption(text, 56, rect.Height / 2f, 36, 16, selected ? White : Gold, button);
         return button;
     }
 
@@ -497,9 +497,9 @@ public partial class BagPanel : Control
             var x = offset % grid.Columns * grid.Stride;
             var y = offset / grid.Columns * grid.Stride;
 
+            Image(context.Asset("inventory-slot"), x, y, ItemLayout.SlotSize, ItemLayout.SlotSize, content, context);
             if (slot is null || slot.Entry is null)
             {
-                PanelGfx.MenuInset(x, y, ItemLayout.SlotSize, ItemLayout.SlotSize, content);
                 var blank = Hit(x, y, ItemLayout.SlotSize, ItemLayout.SlotSize, () => { }, content);
                 if (slot is not null)
                     _drops.Add(new DropTarget { Node = blank, View = slot.View, Cell = slot.Cell });
@@ -508,7 +508,6 @@ public partial class BagPanel : Control
 
             var entry = slot.Entry;
             var item = context.Items.Items.GetValueOrDefault(entry.ItemId);
-            PanelGfx.MenuInset(x, y, ItemLayout.SlotSize, ItemLayout.SlotSize, content, filled: true);
             Image(item?.Icon, x + 5f, y + 5f, 64f, 64f, content, context);
             if (entry.Id == _selectedItem)
                 Image(context.Asset("inventory-selected"), x - 5f, y - 5f, 84f, 84f, content, context);
@@ -689,7 +688,7 @@ public partial class BagPanel : Control
         _ = direction;
     }
 
-    private void DrawSideFilters(BagLayout layout)
+    private void DrawSideFilters(BagPanelContext context, BagLayout layout)
     {
         var side = layout.SideButtons;
         var filters = InventoryViews.SideFilters;
@@ -711,10 +710,18 @@ public partial class BagPanel : Control
                 Render();
             }, _content);
 
-            PanelGfx.MenuButton(button, _equipmentFilter is null && _filter == filter);
+            Image(context.Asset("page-button-frame"), -5f, -12f, 0f, 0f, button, context);
+            if (_equipmentFilter is null && _filter == filter)
+                Image(context.Asset("page-button-selected"), -5f, -12f, 0f, 0f, button, context);
             PanelGfx.CenteredAt(InventoryViews.LabelOf(filter), side.Width / 2f, side.Height / 2f, side.Width,
                 BagLayouts.SideFilterTextSize, Gold, button);
         }
+
+        if (_equipmentFilter is null && _filter == filters[0])
+            Image(context.Asset("column-cap-top"), side.X - 19f, side.Y - 12f, 21f, 34f, _content, context);
+        if (_equipmentFilter is null && _filter == filters[^1])
+            Image(context.Asset("column-cap-bottom"), side.X - 19f, side.Y + side.Offsets[^1] + 38f,
+                21f, 34f, _content, context);
     }
 
     private bool HasResultDetails(BagPanelContext context) => ResultLines(context).Count > 0;
@@ -777,13 +784,13 @@ public partial class BagPanel : Control
         }
 
         var close = panel.Close;
-        Hit(left + close.X, top + close.Y, close.Width, close.Height, () =>
+        var closeButton = Hit(left + close.X, top + close.Y, close.Width, close.Height, () =>
         {
             _itemResult = null;
             _selectedItem = null;
             Render();
         }, _overlay);
-        Image(context.Asset("close"), left + close.X, top + close.Y, close.Width, close.Height, _overlay, context);
+        PanelGfx.RoundIcon(context.Texture, context.Asset("close"), closeButton);
     }
 
     private void DrawEquipmentComparison(BagPanelContext context, ItemInstance entry,
@@ -805,8 +812,8 @@ public partial class BagPanel : Control
             }, _overlay);
             tab.Name = slot is null ? "GearDetails" : $"Compare-{slot}";
             var selected = _compareSlot == slot;
-            PanelGfx.MenuButton(tab, selected);
-            PanelGfx.CenteredAt(caption, (width - 4f) / 2f, 23f, width - 10f, 20, selected ? White : Gold, tab);
+            PanelGfx.MenuButton(context.Texture, tab, selected);
+            PanelGfx.MenuCaption(caption, (width - 4f) / 2f, 23f, width - 10f, 20, selected ? White : Gold, tab);
         }
 
         panel = panel with { Scroll = new UiRect(20f, 112f, panel.Width - 40f, 235f) };
@@ -851,7 +858,7 @@ public partial class BagPanel : Control
                 var button = Hit(left + 15f + index * stride, top + panel.Menu.Y, stride - 2f,
                     panel.Menu.ButtonHeight, () => Run(context, action, entry), _overlay, action.Disabled);
                 button.Name = $"Bag{action.Kind}{action.Slot}";
-                PanelGfx.MenuAction(button, action.Label);
+                PanelGfx.MenuAction(context.Texture, button, action.Label);
                 if (action.Disabled) button.Modulate = new Color(1, 1, 1, .55f);
             }
             return;
@@ -868,7 +875,7 @@ public partial class BagPanel : Control
             var button = Hit(x, rowY, panel.Menu.ButtonWidth, panel.Menu.ButtonHeight,
                 () => Run(context, action, entry), _overlay, action.Disabled);
             button.Name = $"Bag{action.Kind}{action.Slot}";
-            PanelGfx.MenuAction(button, action.Label);
+            PanelGfx.MenuAction(context.Texture, button, action.Label);
             if (action.Disabled) button.Modulate = new Color(1, 1, 1, .55f);
         }
     }
@@ -1026,7 +1033,8 @@ public partial class BagPanel : Control
                 _discard = (pending.Id, Math.Max(1, pending.Quantity - 1));
                 Render();
             }, modal, quantity <= 1);
-            PanelGfx.MenuAction(minus, "−");
+            PanelGfx.RoundIcon(context.Texture, context.Asset("step-minus"), minus);
+            if (minus.Disabled) minus.Modulate = new Color(1, 1, 1, .4f);
 
             PanelGfx.Text(quantity.ToString(), inner.X + 108f, row + 8f, 24, White, modal);
 
@@ -1035,14 +1043,15 @@ public partial class BagPanel : Control
                 _discard = (pending.Id, Math.Min(entry.Quantity, pending.Quantity + 1));
                 Render();
             }, modal, quantity >= entry.Quantity);
-            PanelGfx.MenuAction(plus, "＋");
+            PanelGfx.RoundIcon(context.Texture, context.Asset("step-plus"), plus);
+            if (plus.Disabled) plus.Modulate = new Color(1, 1, 1, .4f);
 
             var all = Hit(inner.X + 260f, row, inner.Width - 260f, 48f, () =>
             {
                 _discard = (pending.Id, entry.Quantity);
                 Render();
             }, modal);
-            PanelGfx.MenuAction(all, "全部");
+            PanelGfx.MenuAction(context.Texture, all, "全部");
         }
 
         var confirm = Hit(box.Button.Left, box.Button.Y, box.Button.Width, box.Button.Height, () =>
@@ -1062,14 +1071,14 @@ public partial class BagPanel : Control
             context.Changed?.Invoke();
             Render();
         }, modal);
-        PanelGfx.MenuAction(confirm, "确定");
+        PanelGfx.MenuAction(context.Texture, confirm, "确定");
 
         var cancel = Hit(box.Button.Right, box.Button.Y, box.Button.Width, box.Button.Height, () =>
         {
             _discard = null;
             Render();
         }, modal);
-        PanelGfx.MenuAction(cancel, "取消");
+        PanelGfx.MenuAction(context.Texture, cancel, "取消");
     }
 
     private void DrawLearnConfirm(BagPanelContext context)
@@ -1134,14 +1143,14 @@ public partial class BagPanel : Control
             context.Changed?.Invoke();
             Render();
         }, modal);
-        PanelGfx.MenuAction(confirm, "确定");
+        PanelGfx.MenuAction(context.Texture, confirm, "确定");
 
         var cancel = Hit(box.Button.Right, box.Button.Y, box.Button.Width, box.Button.Height, () =>
         {
             _learnConfirm = null;
             Render();
         }, modal);
-        PanelGfx.MenuAction(cancel, "取消");
+        PanelGfx.MenuAction(context.Texture, cancel, "取消");
     }
 
     private Control NewModal(float width, float height)

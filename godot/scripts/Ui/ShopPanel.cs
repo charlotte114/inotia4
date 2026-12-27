@@ -627,7 +627,7 @@ public partial class ShopPanel : Control
             trade.Cancel();
             Render();
         }, _overlay);
-        PanelGfx.Image(context.Texture, context.Frame("close"), 0f, 0f, close.Width, close.Height, closeButton);
+        PanelGfx.RoundIcon(context.Texture, context.Frame("close"), closeButton);
 
         var offset = panel.Menu.Offsets[1];
         var action = PanelGfx.Hit(left + panel.Menu.X + offset, top + panel.Menu.Y, panel.Menu.ButtonWidth,

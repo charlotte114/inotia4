@@ -290,7 +290,7 @@ public partial class SkillPanel : Control
 
     private void DrawPartyColumn(SkillPanelContext context)
     {
-        MenuMemberColumn.Draw(_content, context.Texture, context.MemberIds,
+        MenuMemberColumn.Draw(_content, context.Texture, context.Asset, context.MemberIds,
             context.MemberIconOf, context.MemberId, context.SelectMember);
     }
 
@@ -525,7 +525,7 @@ public partial class SkillPanel : Control
                 }, _content, disabled);
             button.Name = $"Tab-{section}";
             var caption = section switch { "directory" => "技能", "ai" => "自动", _ => "方案" };
-            PanelGfx.SideTab(button, caption, _section == section);
+            PanelGfx.SideTab(context.Texture, context.Asset, button, caption, _section == section);
             if (disabled) button.Modulate = new Color(1f, 1f, 1f, SkillLayouts.DisabledAlpha);
         }
     }
@@ -716,7 +716,7 @@ public partial class SkillPanel : Control
             var x = rowX + index * menu.ButtonStride;
             var button = PanelGfx.Hit(x, rowY, menu.ButtonWidth, menu.ButtonHeight, run, _overlay, disabled);
 
-            PanelGfx.MenuAction(button, label);
+            PanelGfx.MenuAction(context.Texture, button, label);
             if (disabled) button.Modulate = new Color(1f, 1f, 1f, SkillLayouts.DisabledAlpha);
         }
     }

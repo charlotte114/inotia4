@@ -41,7 +41,6 @@ public partial class ActionControls : Control
     private readonly ActionPressGate _pressGate = new();
 
     private readonly List<HudControl> _controls = [];
-    public string? AttackIcon { get; init; }
     private HudControl _attack = null!;
     private TextureRect? _attackIcon;
     private Label _interaction = null!;
@@ -51,7 +50,8 @@ public partial class ActionControls : Control
         if (_interaction.Text == label) return;
         _interaction.Text = label;
         _interaction.Visible = label.Length != 0;
-        if (_attackIcon is not null) _attackIcon.Visible = label.Length == 0;
+        if (_attackIcon is not null && _skin.Asset(label.Length == 0 ? "attack" : "button") is { } path)
+            _attackIcon.Texture = _texture(path);
     }
 
     private HudControl _swap = null!;
@@ -75,10 +75,11 @@ public partial class ActionControls : Control
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         MouseFilter = MouseFilterEnum.Ignore;
 
-        _attack = BuildControl(ControlLayouts.AttackWidth, ControlLayouts.AttackHeight,
-            ["button"], "button-pressed", () => _handlers.Attack(), badge: false);
-        _attackIcon = PanelGfx.Image(_texture, AttackIcon, -38, -38, 76, 76, _attack.Root);
-        if (_attackIcon is not null) _attackIcon.TextureFilter = TextureFilterEnum.Linear;
+        const float width = ControlLayouts.AttackWidth, height = ControlLayouts.AttackHeight;
+        _attack = BuildControl(width, height, [], "button-pressed", () => _handlers.Attack(), badge: false);
+        _attack.Root.Name = "Attack";
+        _attack.Root.TextureFilter = TextureFilterEnum.Linear;
+        _attackIcon = PanelGfx.Image(_texture, _skin.Asset("attack"), -width / 2, -height / 2, width, height, _attack.Root);
         _interaction = PanelGfx.CenteredAt("", 0, 0, 94, 26, new Color("#fff1bc"), _attack.Root);
         _interaction.AddThemeColorOverride("font_outline_color", new Color("#301b0e"));
         _interaction.AddThemeConstantOverride("outline_size", 6);

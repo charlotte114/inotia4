@@ -98,7 +98,7 @@ public static class PartyMembers
 public static class MenuMemberColumn
 {
     public static void Draw(Control content, Func<string, Texture2D?> texture,
-        IReadOnlyList<string> ids, Func<string, string?> iconOf,
+        Func<string, string?> asset, IReadOnlyList<string> ids, Func<string, string?> iconOf,
         string selectedId, Action<string>? select = null)
     {
         for (var index = 0; index < Math.Min(3, ids.Count); index++)
@@ -107,7 +107,8 @@ public static class MenuMemberColumn
             var top = 49f + index * 113f;
             var button = PanelGfx.Hit(8f, top, 104f, 113f,
                 () => { if (memberId != selectedId) select?.Invoke(memberId); }, content);
-            PanelGfx.MenuButton(button, memberId == selectedId);
+            var frame = PanelGfx.Image(texture, asset("character-party-frame"), 0f, 0f, 104f, 114f, button);
+            if (frame is not null && memberId != selectedId) frame.Modulate = new Color(.6f, .6f, .6f);
             PanelGfx.Image(texture, iconOf(memberId), 9f, 9f, 86f, 96f, button);
         }
     }

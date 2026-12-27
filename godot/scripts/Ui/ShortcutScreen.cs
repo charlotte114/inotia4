@@ -69,9 +69,7 @@ public static class ShortcutScreen
 
         var swapPoint = ToDesign(ControlLayouts.SwapPoint(viewport.X, viewport.Y));
         var swapHit = PanelGfx.Hit(swapPoint.X - 37.5f, swapPoint.Y - 37.5f, 75f, 75f, swap, screen);
-        var swapIcon = PanelGfx.Image(context.Texture, context.Skin("swap"), 0f, 0f, 75f, 75f, swapHit);
-        if (swapIcon is not null) swapIcon.TextureFilter = CanvasItem.TextureFilterEnum.Linear;
-        AddPressedLayer(swapHit, context, "swap-pressed", 0f, 0f, 75f, 75f);
+        PanelGfx.RoundIcon(context.Texture, context.Skin("swap"), swapHit);
 
         var pending = ToDesign(ControlLayouts.PendingPoint(viewport.X, viewport.Y));
         PanelGfx.Image(context.Texture, context.Skin("slot-shadow"),
@@ -86,8 +84,7 @@ public static class ShortcutScreen
 
         // 左上角圆形关闭钮：全菜单统一用菜单页右上角那枚图，这里只是需要更大的命中区，所以 67×67。
         var back = PanelGfx.Hit(12f, 12f, 67f, 67f, close, screen);
-        PanelGfx.Image(context.Texture, context.Asset("close"), 0f, 0f, 67f, 67f, back);
-        AddPressedLayer(back, context, "close-pressed", 0f, 0f, 67f, 67f);
+        PanelGfx.RoundIcon(context.Texture, context.Asset("close"), back);
     }
 
     public static float IconSize(string kind) => kind == ShortcutEntry.ItemKind ? ItemIconSize : SlotIconSize;
@@ -107,21 +104,5 @@ public static class ShortcutScreen
         var size = IconSize(entry.Kind);
         var inset = (hitSize - size) / 2f;
         PanelGfx.Image(context.Texture, icon, inset, inset, size, size, parent);
-    }
-
-    private static void AddPressedLayer(Button button, ShortcutScreenContext context, string key,
-        float x, float y, float width, float height)
-    {
-        var pressed = new Control
-        {
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Visible = false,
-            Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
-        };
-        button.AddChild(pressed);
-        PanelGfx.Image(context.Texture, context.Skin(key), x, y, width, height, pressed);
-        button.ButtonDown += () => pressed.Visible = true;
-        button.ButtonUp += () => pressed.Visible = false;
-        button.MouseExited += () => pressed.Visible = false;
     }
 }

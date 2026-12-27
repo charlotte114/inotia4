@@ -984,21 +984,17 @@ public partial class CraftingPanel : Control
         var layout = CraftingLayouts.Batch;
         var max = MaxBatchOf(context);
 
-        // 整行先铺一条深色圆角底带，三个控件看起来是一组的；两端按钮仍用菜单行那枚胶囊。
         Backdrop(context, layout.X, layout.Y, layout.Width, layout.Height, new Color(0f, 0f, 0f, 0.28f));
 
-        static void SmallButton(CraftingPanelContext context, float x, float y, float width,
-            float height, string glyph, Color color, Action action, Control parent)
-        {
-            var hit = PanelGfx.Hit(x, y, width, height, action, parent);
-            PanelGfx.Patch(context.Texture, CraftingMenuRow.Image, width, height, hit, 10f);
-            Shadowed(PanelGfx.CenteredAt(glyph, width / 2f, height / 2f, width - 6f, 24, color, hit));
-        }
+        var minus = PanelGfx.Hit(layout.X, layout.Y, layout.Step, layout.Height,
+            () => SetBatch(times - 1), _content);
+        PanelGfx.RoundIcon(context.Texture, context.Asset("step-minus"), minus);
+        if (times <= 1) minus.Modulate = Muted;
 
-        SmallButton(context, layout.X, layout.Y, layout.Step, layout.Height, "−",
-            times > 1 ? Gold : Muted, () => SetBatch(times - 1), _content);
-        SmallButton(context, layout.X + layout.Width - layout.Step, layout.Y, layout.Step,
-            layout.Height, "＋", times < max ? Gold : Muted, () => SetBatch(times + 1), _content);
+        var plus = PanelGfx.Hit(layout.X + layout.Width - layout.Step, layout.Y, layout.Step, layout.Height,
+            () => SetBatch(times + 1), _content);
+        PanelGfx.RoundIcon(context.Texture, context.Asset("step-plus"), plus);
+        if (times >= max) plus.Modulate = Muted;
 
         var middle = PanelGfx.Hit(layout.X + layout.Step, layout.Y,
             layout.Width - layout.Step * 2f, layout.Height, () => SetBatch(max), _content);

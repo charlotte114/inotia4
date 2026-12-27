@@ -165,8 +165,7 @@ public partial class TitleScene : Control
     private void RenderSlots()
     {
         var close = PanelGfx.Hit(28f, 21f, 67f, 67f, ShowHome, _pageContent);
-        PanelGfx.Image(Tex, "assets/ui/menus/close.png", 0f, 0f, 67f, 67f, close);
-        AddPressedLayer(close, "assets/ui/menus/close-pressed.png", 67f);
+        PanelGfx.RoundIcon(Tex, _panels.Asset("close"), close);
 
         Centered("存档槽", 600f, 20f, 760f, 49);
 
@@ -224,8 +223,7 @@ public partial class TitleScene : Control
     private void RenderSettings()
     {
         var close = PanelGfx.Hit(28f, 21f, 67f, 67f, ShowHome, _pageContent);
-        PanelGfx.Image(Tex, "assets/ui/menus/close.png", 0f, 0f, 67f, 67f, close);
-        AddPressedLayer(close, "assets/ui/menus/close-pressed.png", 67f);
+        PanelGfx.RoundIcon(Tex, _panels.Asset("close"), close);
 
         Centered("环境设置", 600f, 20f, 760f, 49);
 
@@ -407,23 +405,6 @@ public partial class TitleScene : Control
         label.AddThemeFontSizeOverride("font_size", size);
         label.AddThemeColorOverride("font_color", Gold);
         _pageContent.AddChild(label);
-    }
-
-    private void AddPressedLayer(Button button, string path, float size)
-    {
-        var pressed = new TextureRect
-        {
-            Texture = Tex(path),
-            Size = new Vector2(size, size),
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.Scale,
-            MouseFilter = MouseFilterEnum.Ignore,
-            Visible = false,
-            Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
-        };
-        button.AddChild(pressed);
-        button.ButtonDown += () => pressed.Visible = true;
-        button.ButtonUp += () => pressed.Visible = false;
     }
 
     private void Shield()

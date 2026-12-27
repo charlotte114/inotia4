@@ -104,6 +104,7 @@ public partial class VirtualStick : Control
 
         _stickBase = Image(_skin.Asset("stick-base"), StickBaseRadius * 2f, StickBaseRadius * 2f);
         _stickKnob = Image(_skin.Asset("button"), StickKnobRadius * 2f, StickKnobRadius * 2f);
+        _stickKnob.TextureFilter = TextureFilterEnum.Linear;
 
         _dpadBase = Image(_skin.Asset("stick-base"), null, null);
         _dpadBase.Scale = new Vector2(DpadRuneScale, DpadRuneScale);

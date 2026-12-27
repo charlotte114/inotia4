@@ -407,12 +407,7 @@ public partial class WorldScene
         var root = new Control { Name = name };
         _hudLayer!.AddChild(root);
         var hit = PanelGfx.Hit(0f, 0f, SaveIconSize, SaveIconSize, action, root);
-        var icon = PanelGfx.Image(path => _heroLease.Texture(path), iconPath,
-            0f, 0f, SaveIconSize, SaveIconSize, hit);
-        if (icon is not null) icon.TextureFilter = TextureFilterEnum.Linear;
-        hit.ButtonDown += () => hit.Modulate = new Color(1.3f, 1.25f, 1.1f);
-        hit.ButtonUp += () => hit.Modulate = Colors.White;
-        hit.MouseExited += () => hit.Modulate = Colors.White;
+        PanelGfx.RoundIcon(path => _heroLease.Texture(path), iconPath, hit);
         return root;
     }
 
@@ -491,11 +486,7 @@ public partial class WorldScene
             .Settings(_controlSettings);
         layer.AddChild(_stick);
 
-        _actionControls = new ActionControls
-            {
-                Name = "ActionControls",
-                AttackIcon = _loader.Interface.Assets.GetValueOrDefault(MenuTabs.AssetKey(SkillPanel.Page)),
-            }
+        _actionControls = new ActionControls { Name = "ActionControls" }
             .Skin(_loader.ControlSkin)
             .TextureOf(path => _heroLease.Texture(path))
             .With(new ActionControlsHandlers(
@@ -588,7 +579,7 @@ public partial class WorldScene
         _menuBackdrop = new ColorRect
         {
             Name = "MenuBackdrop", Visible = false,
-            Color = new Color("#070c16d6"),
+            Color = new Color(0f, 0f, 0f, .65f),
             MouseFilter = Control.MouseFilterEnum.Stop,
         };
         _menuBackdrop.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
@@ -662,8 +653,7 @@ public partial class WorldScene
         DesignStage.Center(_menuClose);
         layer.AddChild(_menuClose);
         var menuCloseHit = PanelGfx.Hit(MenuCloseX, MenuCloseY, 51f, 51f, CloseOpenMenuPage, _menuClose);
-        var close = PanelGfx.Image(path => _heroLease.Texture(path), CloseAsset, 0f, 0f, 51f, 51f, menuCloseHit);
-        if (close is not null) close.TextureFilter = TextureFilterEnum.Linear;
+        PanelGfx.RoundIcon(path => _heroLease.Texture(path), CloseAsset, menuCloseHit);
 
         _systemPanel = new SystemPanel { Name = "System", ValidateTransfer = ValidateTransfer };
         layer.AddChild(_systemPanel);

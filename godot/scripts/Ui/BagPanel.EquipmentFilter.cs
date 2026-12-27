@@ -63,8 +63,8 @@ public partial class BagPanel
         {
             var button = Hit(x, y, w, 49f, click, modal);
             button.Name = name;
-            PanelGfx.MenuButton(button, selected);
-            PanelGfx.CenteredAt(caption, w / 2f, 24.5f, w - 8f, 21, selected ? White : Gold, button);
+            PanelGfx.MenuButton(context.Texture, button, selected);
+            PanelGfx.MenuCaption(caption, w / 2f, 24.5f, w - 8f, 21, selected ? White : Gold, button);
             if (selected) Fill(12f, 43f, w - 24f, 3f, new Color("#ffda78"), button);
         }
 

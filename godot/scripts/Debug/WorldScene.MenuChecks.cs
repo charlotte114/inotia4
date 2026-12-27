@@ -484,6 +484,24 @@ public partial class WorldScene
         if (map.Position.Y < save.End.Y || map.Position.X != save.Position.X)
             problems.Add("地图和存档按钮重叠或没有对齐");
 
+        var attack = _actionControls.GetNode<Control>("Attack");
+        Texture2D? AttackFace()
+        {
+            var faces = attack.GetChildren().OfType<TextureRect>().Where(face => face.Visible).ToArray();
+            return faces.Length == 1 ? faces[0].Texture : null;
+        }
+
+        _actionControls.SetInteraction("");
+        var sword = AttackFace();
+        _actionControls.SetInteraction("交谈");
+        var disc = AttackFace();
+        if (disc is null || disc == sword ||
+            !attack.GetChildren().OfType<Label>().Any(label => label.Visible && label.Text == "交谈"))
+            problems.Add("交谈时普攻图标没有换成一枚空底圆章和交谈文字");
+        _actionControls.SetInteraction("");
+        if (sword is null || sword != AttackFace() || attack.GetChildren().OfType<Label>().Any(label => label.Visible))
+            problems.Add("结束交谈后普攻图标未恢复");
+
         var swap = _actionControls.GetNode<Button>("ShortcutSwap/SwitchPage");
         if (_actionControls.GetNode("ShortcutSwap").GetChildren().Any(child => child is Label))
             problems.Add("换组图标上不应显示数字");
@@ -515,6 +533,12 @@ public partial class WorldScene
             problems.Add("点头像后没有可点击的设置入口");
         else
         {
+            foreach (var tab in MenuTabs.All)
+            {
+                if (_statusPanel.FindChild($"Tab_{tab.Page}", recursive: true, owned: false) is not Button button ||
+                    !button.GetChildren().OfType<TextureRect>().Any(icon => icon.Visible && icon.Texture is not null))
+                    problems.Add($"{tab.Label}页签没有显示图标");
+            }
             var gauges = _statusPanel.FindChildren("*", "ProgressBar", recursive: true, owned: false);
             if (gauges.Count != 3 || gauges.OfType<ProgressBar>().Any(bar => bar.Size.Y > StatusLayouts.GaugeFill.Height))
                 problems.Add("人物页状态条数量或高度异常，可能遮住下一行读数");

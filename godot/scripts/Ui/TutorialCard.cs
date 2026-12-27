@@ -54,7 +54,7 @@ public partial class TutorialCard : PanelContainer
         {
             var menu = step == TutorialHint.Menu;
             panel.ContentMarginTop = panel.ContentMarginBottom = menu ? 0 : 8;
-            panel.BgColor = new Color(menu ? "070c1600" : "111d2bf5");
+            panel.BgColor = new Color(menu ? "00000000" : "1c1915f5");
             panel.BorderColor = new Color(menu ? "00000000" : "cfa766");
         }
         ResetSize();

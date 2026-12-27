@@ -272,7 +272,7 @@ public partial class PartyPanel : Control
                 }, _content);
 
             button.Name = $"RosterSlot{slot}";
-            PanelGfx.MenuInset(0, 0, 127, 114, button, id is not null);
+            PanelGfx.Image(context.Texture, context.Asset("party-slot"), 0, 0, 127, 114, button);
             var member = id is null ? null : MemberOf(id);
             if (locked)
             {
@@ -282,14 +282,7 @@ public partial class PartyPanel : Control
             }
             else if (member is null)
             {
-                var emblem = PanelGfx.Image(context.Texture, context.StoryAssets.GetValueOrDefault(Domain.Ui.MenuTabs.AssetKey(Page)),
-                    35, 11, 57, 57, button);
-                if (emblem is not null)
-                {
-                    emblem.TextureFilter = TextureFilterEnum.Linear;
-                    emblem.Modulate = new Color(1, 1, 1, .45f);
-                }
-                PanelGfx.CenteredAt("空位", 63.5f, 85f, 106f, 17, new Color("#aabecf"), button);
+                PanelGfx.Image(context.Texture, context.Asset("party-empty"), 0, 0, 127, 114, button);
             }
             else
             {
@@ -300,8 +293,7 @@ public partial class PartyPanel : Control
                     PanelGfx.Centered("阵亡", 63f - 60f, 88f, 120f, 18, ErrorText, button);
             }
 
-            if (id is not null)
-                PanelGfx.Image(context.Texture, context.Asset("party-frame"), -7f, -7f, 141f, 128f, button);
+            PanelGfx.Image(context.Texture, context.Asset("party-frame"), -7f, -7f, 141f, 128f, button);
             if (id is not null && id == _selected)
                 PanelGfx.Image(context.Texture, context.Asset("party-selected"), -7f, -7f, 141f, 128f, button);
             if (id is not null && snapshot.Active.Contains(id))
@@ -315,7 +307,8 @@ public partial class PartyPanel : Control
         var member = id is null ? null : MemberOf(id);
 
         PanelGfx.Border(context.Texture, context.Asset, 482f, 0f, 409f, 431f, _content);
-        if (_tab == "info") PanelGfx.MenuInset(516f, 136f, 341f, 101f, _content);
+        if (_tab == "info")
+            PanelGfx.RoundBand(context.Texture, context.Asset, 516f, 136f, 341f, 101f, 50, _content);
 
         for (var index = 0; index < Tabs.Length; index += 1)
         {
@@ -327,7 +320,7 @@ public partial class PartyPanel : Control
                 Render();
             }, _content, disabled: member is null);
             var caption = tab switch { "info" => "能力", "equipment" => "装备", _ => "技能" };
-            PanelGfx.SideTab(button, caption, _tab == tab);
+            PanelGfx.SideTab(context.Texture, context.Asset, button, caption, _tab == tab);
             if (member is null) button.Modulate = new Color(1f, 1f, 1f, .4f);
         }
 
@@ -430,7 +423,7 @@ public partial class PartyPanel : Control
             PanelGfx.Right(label, 551f, y + 6f, 18, Gold, _content);
             PanelGfx.Centered(max > 0 ? $"{value} / {max}" : "已满级", 687f - 116f, y - 18f, 232f, 17, Gold, _content);
 
-            PanelGfx.ResourceBar(_content, key, 575f, y + 12f, 223f, 13f, ratio);
+            PanelGfx.ResourceBar(context.Texture, context.Asset, _content, key, 575f, y + 12f, 223f, 13f, ratio);
             PanelGfx.Right($"{(int)Math.Floor(ratio * 100)}%", 863f, y + 8f, 16, Gold, _content, 60f);
         }
     }
@@ -451,13 +444,13 @@ public partial class PartyPanel : Control
             var x = 482f + slot.X;
             var button = PanelGfx.Hit(x, slot.Y, 74f, 74f,
                 () => context.Inspect?.Invoke(id, "bag"), _content);
-            PanelGfx.MenuInset(0, 0, 74, 74, button, item is not null);
+            PanelGfx.Image(context.Texture, context.Asset("inventory-slot"), 0, 0, 74, 74, button);
             PanelGfx.Image(context.Texture, item?.Icon ?? slot.EmptyIcon,
                 item is null ? 13f : 5f, item is null ? 13f : 5f,
                 item is null ? 48f : 64f, item is null ? 48f : 64f, button);
         }
 
-        PanelGfx.MenuAction(PanelGfx.Hit(568f, 374f, 230f, 44f,
+        PanelGfx.MenuAction(context.Texture, PanelGfx.Hit(568f, 374f, 230f, 44f,
             () => context.Inspect?.Invoke(id, "bag"), _content), "更换装备");
 
         PanelGfx.Centered($"Lv. {member.Level}", 686f - 175f, 331f, 350f, 20, Gold, _content);
@@ -553,7 +546,7 @@ public partial class PartyPanel : Control
         scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, _gridScroll);
         scroll.GetVScrollBar().ValueChanged += value => _gridScroll = (int)value;
 
-        PanelGfx.MenuAction(PanelGfx.Hit(537f, 374f, 305f, 44f,
+        PanelGfx.MenuAction(context.Texture, PanelGfx.Hit(537f, 374f, 305f, 44f,
             () => context.Inspect?.Invoke(id, "skills"), _content), "技能与自动战斗设置");
     }
 
@@ -587,8 +580,8 @@ public partial class PartyPanel : Control
                 PanelGfx.Centered($"花 {PartyRoster.UnlockCost} 铜开放第 {modal.Slot + 1} 格？", 0, 104, 718, 26, Gold, host);
                 PanelGfx.Centered($"现有 {context.Balance()} 铜", 0, 168, 718, 22, Gold, host);
                 PanelGfx.Centered(modal.Error, 0, 240, 718, 21, ErrorText, host);
-                PanelGfx.MenuAction(PanelGfx.Hit(270, 350, 170, 48, CancelModal, host), "取消");
-                PanelGfx.MenuAction(PanelGfx.Hit(480, 350, 190, 48, () =>
+                PanelGfx.MenuAction(context.Texture, PanelGfx.Hit(270, 350, 170, 48, CancelModal, host), "取消");
+                PanelGfx.MenuAction(context.Texture, PanelGfx.Hit(480, 350, 190, 48, () =>
                 {
                     if (_modalState != modal) return;
                     try
@@ -620,8 +613,8 @@ public partial class PartyPanel : Control
         if (modal.Error.Length > 0)
             PanelGfx.Text(modal.Error, 35f, 279f, 22, ErrorText, host);
 
-        PanelGfx.MenuAction(PanelGfx.Hit(270f, 350f, 170f, 48f, CancelModal, host), "取消");
-        PanelGfx.MenuAction(PanelGfx.Hit(480f, 350f, 190f, 48f, () =>
+        PanelGfx.MenuAction(context.Texture, PanelGfx.Hit(270f, 350f, 170f, 48f, CancelModal, host), "取消");
+        PanelGfx.MenuAction(context.Texture, PanelGfx.Hit(480f, 350f, 190f, 48f, () =>
         {
             _modalState = null;
             try
@@ -661,7 +654,7 @@ public partial class PartyPanel : Control
         effect.Position = new Vector2(0f, description.GetMinimumSize().Y + 18f);
         content.CustomMinimumSize = new Vector2(648f, effect.Position.Y + effect.GetMinimumSize().Y);
 
-        PanelGfx.MenuAction(PanelGfx.Hit(480f, 350f, 190f, 48f, CancelModal, host), "关闭");
+        PanelGfx.MenuAction(context.Texture, PanelGfx.Hit(480f, 350f, 190f, 48f, CancelModal, host), "关闭");
     }
 
     private void DrawSkillModal(PartyPanelContext context, PartyModal modal, Control host)
@@ -703,7 +696,7 @@ public partial class PartyPanel : Control
         }
         content.CustomMinimumSize = new Vector2(648f, y);
 
-        PanelGfx.MenuAction(PanelGfx.Hit(480f, 350f, 190f, 48f, CancelModal, host), "关闭");
+        PanelGfx.MenuAction(context.Texture, PanelGfx.Hit(480f, 350f, 190f, 48f, CancelModal, host), "关闭");
     }
 
     private void CancelModal()
