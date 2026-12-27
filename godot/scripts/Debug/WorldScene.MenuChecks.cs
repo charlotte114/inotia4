@@ -506,7 +506,7 @@ public partial class WorldScene
         RefreshHudText();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         var coordinates = $"({Mathf.RoundToInt(_position.X)}, {Mathf.RoundToInt(_position.Y)})";
-        if (!_hud.IsVisibleInTree() || _hud.Size.Y < _hud.GetLineHeight() || !_hud.Text.Contains($"{_map.Name}  v{_session.Visit}") ||
+        if (!_hud.IsVisibleInTree() || _hud.Size.Y < _hud.GetLineHeight() || !_hud.Text.Contains($"{_map.Name} v{_session.Visit}") ||
             !_hud.Text.Contains(FacingLabel(_player.Facing)) || !_hud.Text.Contains(coordinates) ||
             _fpsHud.Visible != _displaySettings.Fps ||
             (_fpsHud.Visible && _fpsHud.Text != $"FPS {_shownLocation?.Fps}"))
@@ -514,8 +514,20 @@ public partial class WorldScene
 
         var locationText = _hud.Text;
         var rateText = _fpsHud.Text;
-        SetHudLine(_hud, new string('长', 48) + locationText);
-        SetHudLine(_fpsHud, "FPS 144");
+        var questText = _questHud.Text;
+        SetLocationLine("营地 v1 朝东 (1, 2)", "FPS 144");
+        SetHudLine(_questHud, "◆ 第1章");
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var gap = _fpsHud.GetGlobalRect().Position.X - _hud.GetGlobalRect().Position.X -
+                  _hud.GetThemeFont("font").GetStringSize(_hud.Text, HorizontalAlignment.Left, -1,
+                      _hud.GetThemeFontSize("font_size")).X;
+        if (gap < 1 || gap > 6) problems.Add($"短地图名和帧率之间的间隔异常：{gap}");
+        if (!_questHud.IsVisibleInTree() || _questHud.Size.Y < _questHud.GetLineHeight() ||
+            !Mathf.IsEqualApprox(_questHud.GetGlobalRect().Position.Y, _hud.GetGlobalRect().End.Y))
+            problems.Add($"章节文字被裁切或没有紧跟位置行：{_questHud.GetGlobalRect()}");
+        SetHudLine(_questHud, questText);
+        SetLocationLine(new string('长', 48) + locationText, "FPS 144");
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         var rate = _fpsHud.GetGlobalRect();
@@ -524,8 +536,7 @@ public partial class WorldScene
             !Mathf.IsEqualApprox(rate.Position.Y, location.Position.Y) || rate.Position.X < location.End.X ||
             rate.End.X > _hudColumn.GetGlobalRect().End.X || rate.Size.X < _fpsHud.GetMinimumSize().X)
             problems.Add($"长地图名时帧率未完整保留在首行：{location} / {rate}");
-        SetHudLine(_hud, locationText);
-        SetHudLine(_fpsHud, rateText);
+        SetLocationLine(locationText, rateText);
 
         Rect2 RectOf(Control button) =>
             new(button.Position, Vector2.One * SaveIconSize * button.Scale.X);

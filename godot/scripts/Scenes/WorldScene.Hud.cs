@@ -325,9 +325,9 @@ public partial class WorldScene
         if (_shownLocation != location)
         {
             _shownLocation = location;
-            SetHudLine(_fpsHud, fps.HasValue ? $"FPS {fps}" : string.Empty);
-            var route = _route is null ? string.Empty : $"  →  {_route.State}";
-            SetHudLine(_hud, $"{_map.Name}  v{_session.Visit}  {FacingLabel(_player.Facing)}  ({x}, {y}){route}");
+            var route = _route is null ? string.Empty : $" → {_route.State}";
+            SetLocationLine($"{_map.Name} v{_session.Visit} {FacingLabel(_player.Facing)} ({x}, {y}){route}",
+                fps.HasValue ? $"FPS {fps}" : string.Empty);
         }
 
         if (_questHudVersion != _journal.Book.Version)
@@ -341,6 +341,25 @@ public partial class WorldScene
     }
 
     private int _questHudVersion = -1;
+
+    private const int FpsGap = 5;
+
+    private void SetLocationLine(string location, string rate)
+    {
+        SetHudLine(_hud, location);
+        SetHudLine(_fpsHud, rate);
+        FitLocationLine();
+    }
+
+    private void FitLocationLine()
+    {
+        // 宽屏下帧率紧跟坐标。按锚点计算宽度，缩窄窗口时不受上一次最小宽度限制。
+        var width = GetViewportRect().Size.X * _hudColumn.AnchorRight + _hudColumn.OffsetRight - _hudColumn.OffsetLeft;
+        if (_fpsHud.Visible) width -= _fpsHud.GetCombinedMinimumSize().X + FpsGap;
+        var textWidth = _hud.GetThemeFont("font").GetStringSize(_hud.Text, HorizontalAlignment.Left, -1,
+            _hud.GetThemeFontSize("font_size")).X;
+        _hud.CustomMinimumSize = new Vector2(Mathf.Clamp(Mathf.Ceil(textWidth), 1, Mathf.Floor(width)), 0);
+    }
 
     private string InteractionHud()
     {
@@ -418,15 +437,16 @@ public partial class WorldScene
         _hudColumn.OffsetRight = -8f;
         _hudColumn.OffsetTop = 10f;
         _hudColumn.OffsetBottom = 10f;
-        _hudColumn.AddThemeConstantOverride("separation", 2);
+        _hudColumn.AddThemeConstantOverride("separation", 0);
         layer.AddChild(_hudColumn);
 
         var locationRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
-        locationRow.AddThemeConstantOverride("separation", 8);
+        locationRow.AddThemeConstantOverride("separation", FpsGap);
         _hudColumn.AddChild(locationRow);
 
         var locationColor = new Color(1f, 1f, 1f, 0.8f);
         _hud = CreateHudLabel(14, locationColor);
+        _hud.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
         _hud.ClipText = false;
         _hud.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _hud.TextOverrunBehavior = TextServer.OverrunBehavior.NoTrimming;
@@ -439,9 +459,11 @@ public partial class WorldScene
         _fpsHud.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd;
         _fpsHud.SizeFlagsVertical = Control.SizeFlags.ShrinkBegin;
         locationRow.AddChild(_fpsHud);
+        GetViewport().SizeChanged += FitLocationLine;
 
         _questHud = CreateHudLabel(17, GameTheme.PrimaryText);
         _questHud.ClipText = false;
+        _questHud.TextOverrunBehavior = TextServer.OverrunBehavior.NoTrimming;
         _questHud.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _questHud.MaxLinesVisible = 2;
         _hudColumn.AddChild(_questHud);
