@@ -450,7 +450,9 @@ public partial class WorldScene
             usable &= Press("BatchPlus") && Press("BatchMinus") && Press("BatchMax") &&
                 panel.FindChild("BatchMax", true, false) is Button { Disabled: true };
             GD.Print($"[craftcheck] 批量 ×2 按钮={usable}");
-            usable &= panel.FindChild("CraftCount", true, false) is Label { Text: "合成 ×2" } &&
+            usable &= panel.FindChild("ProductStock", true, false) is Label preview &&
+                preview.Text == $"持有 {beforeBatch}    合成后 {beforeBatch + 2}" &&
+                panel.FindChild("CraftCount", true, false) is Label { Text: "合成 ×2" } &&
                 panel.FindChild("Craft", true, false) is Button ready && ready.Modulate.A == 1 && Press("Craft");
             GD.Print($"[craftcheck] 批量合成：{(panel.DebugMessage is { } limit ? "被拒「" + limit.Replace("\n", "") + "」" : "出了确认框")}");
             panel.Confirm();

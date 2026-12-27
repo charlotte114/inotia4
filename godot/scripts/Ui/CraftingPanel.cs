@@ -904,7 +904,8 @@ public partial class CraftingPanel : Control
         PanelGfx.RoundIcon(context.Texture, context.Asset("step-plus"), plus);
         if (times >= max) plus.Modulate = Muted;
 
-        Shadowed(PanelGfx.CenteredAt($"批量 ×{times}", layout.X + layout.Width / 2f,
+        var quantity = max > 0 ? $"{times} / {max}" : "材料不足";
+        Shadowed(PanelGfx.CenteredAt(quantity, layout.X + layout.Width / 2f,
             layout.Y + layout.Height / 2f, layout.Width - layout.Step * 2f - 8f, layout.TextSize,
             times > 1 ? Gold : AreaColor, _left));
 
@@ -948,8 +949,10 @@ public partial class CraftingPanel : Control
 
             Shadowed(PanelGfx.CenteredAt(product.Name, target.Name.X, target.Name.Y,
                 target.TextWidth, target.NameSize, Gold, _left));
-            Shadowed(PanelGfx.CenteredAt($"合成 ×{times}    持有 {bag.Count(productId)}",
-                target.Power.X, target.Power.Y, target.TextWidth, target.PowerSize, AreaColor, _left));
+            var held = bag.Count(productId);
+            var stock = MaxBatchOf(context) >= times ? $"持有 {held}    合成后 {held + times}" : $"持有 {held}";
+            Shadowed(PanelGfx.CenteredAt(stock, target.Power.X, target.Power.Y, target.TextWidth,
+                target.PowerSize, AreaColor, _left)).Name = "ProductStock";
             return;
         }
 
