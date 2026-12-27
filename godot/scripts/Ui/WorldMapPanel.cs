@@ -120,6 +120,8 @@ public partial class WorldMapPanel : Control
     {
         _context = context;
         _local = true;
+        _zoom = 1;
+        _offset = Vector2.Zero;
         _showMarkers = false;
         _filter = null;
         _objectiveIndex = Math.Max(0, context.Guide.Objectives.FindIndex(o => o.QuestId == _selectedQuest));
@@ -130,6 +132,7 @@ public partial class WorldMapPanel : Control
 
     public void Close()
     {
+        ClearMapView();
         Visible = false;
         _selectedQuest = Objective?.QuestId;
         _context = null;
@@ -147,6 +150,7 @@ public partial class WorldMapPanel : Control
     {
         if (_context is not { } context) return;
 
+        ClearMapView();
         PanelGfx.Clear(_content);
         _mapButtons.Clear();
         _rowButtons.Clear();
@@ -171,7 +175,8 @@ public partial class WorldMapPanel : Control
     private void DrawMap(WorldMapPanelContext context)
     {
         MapMat(new Vector2(MapX, MapY), new Vector2(MapWidth, MapHeight));
-        if (PanelGfx.Image(context.Texture, MapAsset, MapX, MapY, MapWidth, MapHeight, _content) is not null)
+        var layer = CreateMapView();
+        if (PanelGfx.Image(context.Texture, MapAsset, 0, 0, MapWidth, MapHeight, layer) is not null)
         {
             _mapDrawn = true;
         }
@@ -189,10 +194,10 @@ public partial class WorldMapPanel : Control
 
             var isCurrent = place.Id == context.CurrentPlaceId;
             var target = _suggestion?.Place.Id == place.Id;
-            var cx = MapX + place.WorldX * MapWidth;
-            var cy = MapY + place.WorldY * MapHeight;
+            var cx = place.WorldX * MapWidth;
+            var cy = place.WorldY * MapHeight;
             var button = PanelGfx.Hit(cx - MapHitSize / 2f, cy - MapHitSize / 2f,
-                MapHitSize, MapHitSize, () => context.Travel(place.Id), _content,
+                MapHitSize, MapHitSize, () => context.Travel(place.Id), layer,
                 disabled: isCurrent, hitRadius: MapHitSize / 2f);
             button.Name = $"MapNode_{place.Id}";
             _mapButtons[place.Id] = button;
@@ -204,7 +209,7 @@ public partial class WorldMapPanel : Control
             var core = Symbol(button, KindName(place.Kind), center, center, accent, isCurrent || target);
 
             var width = place.MapLabel.Length * 14f + 8f;
-            var labelX = Math.Clamp(cx, MapX + width / 2f + 3f, MapX + MapWidth - width / 2f - 3f) - cx + center;
+            var labelX = Math.Clamp(cx, width / 2f + 3f, MapWidth - width / 2f - 3f) - cx + center;
             PanelGfx.Fill(labelX - width / 2f, center + 10f, width, 19f, new Color("#201911e5"), button);
             var label = PanelGfx.CenteredAt(place.MapLabel, labelX, center + 19f, width, 13,
                 isCurrent || target ? accent : BodyColor, button);
@@ -332,6 +337,7 @@ public partial class WorldMapPanel : Control
     private void ShowDetails(string mapId)
     {
         if (_context is not { } context) return;
+        CancelGesture();
         var data = context.Details(mapId);
         var modal = new Control
         {
@@ -537,7 +543,7 @@ public partial class WorldMapPanel : Control
     internal IEnumerable<string> CheckMapMarkers()
     {
         var targets = new List<(string Id, Rect2 Hit, Rect2 Caption)>();
-        var bounds = new Rect2(MapX, MapY, MapWidth, MapHeight);
+        var bounds = new Rect2(Vector2.Zero, MapExtent);
         foreach (var (id, button) in _mapButtons)
         {
             var hit = button.GetRect();

@@ -885,8 +885,9 @@ public partial class WorldScene
         await OpenLocal();
         await SwitchMap();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        if (!_worldMapPanel.ClickMapNode(secondId))
-            problems.Add("点第二个地点的地图标记没有反应");
+        if (_worldMapPanel.TryMapNodeCenter(secondId, out var secondPoint))
+            await ClickAt(secondPoint);
+        else problems.Add("未找到第二个地点的地图标记");
         await WaitTravelEnd();
         if (_map.Id != second.EntryMapId) problems.Add("点地图标记传送后地图不对");
         if (_session.Position != second.EntrySpawn || _session.Facing != second.EntryFacing)
@@ -918,6 +919,43 @@ public partial class WorldScene
         if (_worldMapPanel.MapNodeIds.Count != WorldTravelCatalog.Places.Count)
             problems.Add("完整地图少了地点");
         problems.AddRange(_worldMapPanel.CheckMapMarkers());
+        var view = _worldMapPanel.GetNode<Control>("Canvas/Content/MapView");
+        var layer = view.GetNode<Control>("Layer");
+        var resetZoom = _worldMapPanel.GetNode<Button>("Canvas/Content/ZoomReset");
+        void Send(InputEvent input)
+        {
+            using (input) GetViewport().PushInput(input, true);
+        }
+        void Touch(int index, Vector2 at, bool pressed) =>
+            Send(new InputEventScreenTouch { Index = index, Position = at, Pressed = pressed });
+        void Mouse(Vector2 at, bool pressed, MouseButton key = MouseButton.Left) =>
+            Send(new InputEventMouseButton { ButtonIndex = key, Position = at, GlobalPosition = at, Pressed = pressed });
+
+        if (_worldMapPanel.TryMapNodeCenter(firstId, out var start))
+        {
+            Mouse(start, true, MouseButton.WheelUp);
+            if (layer.Scale.X <= 1 || !_worldMapPanel.TryMapNodeCenter(firstId, out var after) || start.DistanceTo(after) > 1)
+                problems.Add("滚轮放大没有以鼠标下的标记为中心");
+            var beforeDrag = layer.Position;
+            var moved = start + (view.GetGlobalRect().GetCenter() - start).Normalized() * 12;
+            Mouse(start, true);
+            Send(new InputEventMouseMotion { Position = moved, GlobalPosition = moved, ButtonMask = MouseButtonMask.Left });
+            Mouse(moved, false);
+            if (!_worldMapPanel.IsOpen || layer.Position.IsEqualApprox(beforeDrag))
+                problems.Add("从标记拖动时没有平移地图或误触了传送");
+            await Click(resetZoom);
+            var step = (view.GetGlobalRect().GetCenter() - start).Normalized() * 40;
+            Touch(0, start, true);
+            Touch(1, start + step, true);
+            Send(new InputEventScreenDrag { Index = 1, Position = start + step * 2 });
+            Touch(1, start + step * 2, false);
+            Touch(0, start, false);
+            if (!_worldMapPanel.IsOpen || !Mathf.IsEqualApprox(layer.Scale.X, 2) || _map.Id != second.EntryMapId)
+                problems.Add("双指缩放后比例错误或误触传送");
+            await Click(resetZoom);
+            if (layer.Scale != Vector2.One || layer.Position != Vector2.Zero)
+                problems.Add("地图复位未恢复完整范围");
+        }
         var info = _worldMapPanel.GetNode<Button>("Canvas/Content/Places/Rows/Details_imperial-capital");
         await Click(info);
         if (_worldMapPanel.GetNodeOrNull<Control>("Canvas/Content/PlaceDetails") is not { } overview ||
@@ -968,12 +1006,14 @@ public partial class WorldScene
         {
             await OpenLocal();
             await SwitchMap();
-            if (!_worldMapPanel.ClickMapNode(place.Id))
+            if (!_worldMapPanel.TryMapNodeCenter(place.Id, out var pin))
             {
                 problems.Add($"无法点击 {place.Name}");
                 CloseOpenMenuPage();
                 break;
             }
+            Touch(0, pin, true);
+            Touch(0, pin, false);
             await WaitTravelEnd();
             if (_map.Id != place.EntryMapId || _session.Position != place.EntrySpawn ||
                 _session.Facing != place.EntryFacing)
@@ -982,7 +1022,7 @@ public partial class WorldScene
         _session.Travel.RestoreState(savedTravel);
         foreach (var problem in problems) GD.Print($"[warpcheck] 问题：{problem}");
         GD.Print(problems.Count == 0
-            ? "[warpcheck] 通过：区域图仅定位不移动、任务指引与 38 个地点手动传送"
+            ? "[warpcheck] 通过：区域图仅定位不移动、任务指引、详情、缩放拖动与 38 个地点触控传送"
             : "[warpcheck] 失败");
         QuitGame(problems.Count == 0 ? 0 : 1);
     }
