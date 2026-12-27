@@ -30,6 +30,18 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj     # 域自测，�
 
 无头自检的开关清单（`--autoplay`、`--controlcheck`、`--skillplaycheck`、`--storyaudit` 等）见 [godot/ARCHITECTURE.md](godot/ARCHITECTURE.md)。
 
+## Android 安装包核对
+
+导出前用 `python godot/tools/pack_game_data.py` 生成内容包，需要 Pillow 和 Godot 4.5.1 Mono 的 Android 构建模板。用项目里的 Android 预设导出后，在同一份源代码下核对实际产物。以下命令中的路径换成这次生成的 APK。
+
+```bash
+python godot/tools/check_android_package.py godot/build/inoita4.apk
+apksigner verify --verbose godot/build/inoita4.apk
+zipalign -c -P 16 4 godot/build/inoita4.apk
+```
+
+第一条检查 ARM64 引擎、C# 程序集、脚本资源编号、临时文件和内容包压缩方式，并逐一对照 `public/` 中的文件。转成 WebP 的图片会解码后逐像素比较。后两条使用 Android SDK Build Tools 检查签名和对齐。
+
 ## 目录结构
 
 ```text

@@ -1,6 +1,6 @@
 """把 public/ 下的剧情内容与素材打成一个内容包，供导出时随 APK 分发。
 
-为什么需要这一步：运行时是「进这张图才加载这张图要的素材」，所以 11,565 张 PNG
+为什么需要这一步：运行时是「进这张图才加载这张图要的素材」，所以一万多张 PNG
 走 Godot 的导入管线会把编辑器和首包都拖垮（见 AGENTS.md 第 4 节）。这里改成
 打一个普通的 zip，导出时作为一个非资源文件原样进包；首次启动只写版本标记，文件第一次被读到时才从包里解到应用私有目录。
 
@@ -50,6 +50,17 @@ SOURCE_DIRS = ("content", "assets")
 
 # Godot 的 Android 构建模板。安装模板时生成，重装会覆盖，所以每次打包都检查一遍。
 ANDROID_GRADLE = os.path.join(REPO_ROOT, "godot", "android", "build", "build.gradle")
+
+
+def ignore_dotnet_outputs() -> None:
+    """预设可以排除文件，但只有阻止扫描才能避免把临时脚本的编号写进资源索引。"""
+    for folder in ("bin", "obj"):
+        directory = os.path.join(REPO_ROOT, "godot", "domain", folder)
+        os.makedirs(directory, exist_ok=True)
+        marker = os.path.join(directory, ".gdignore")
+        if not os.path.exists(marker):
+            with open(marker, "xb"):
+                pass
 
 
 def ensure_android_template() -> None:
@@ -130,6 +141,7 @@ def collect() -> list[tuple[str, str]]:
 
 
 def main() -> None:
+    ignore_dotnet_outputs()
     ensure_android_template()
 
     entries = collect()
