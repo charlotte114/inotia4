@@ -630,6 +630,9 @@ public sealed class CombatConditions
     public bool HasState(string actorId, string id) =>
         _states.GetValueOrDefault(actorId)?.ContainsKey(id) == true;
 
+    public string? StateSource(string actorId, string id) =>
+        _states.GetValueOrDefault(actorId)?.GetValueOrDefault(id)?.SourceId;
+
     public IReadOnlyList<string> ActiveStates(string actorId) =>
         _states.TryGetValue(actorId, out var own) ? own.Keys.ToList() : [];
 

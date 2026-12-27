@@ -238,15 +238,15 @@ public partial class WorldScene
         public int ReductionRate(string sourceId) => 0;
 
         public (int Physical, int Magic) NormalDamage(string sourceId) =>
-            scene.FindFighter(sourceId) is { } fighter
-                ? (fighter.PhysicalAttack, fighter.MagicAttack)
+            scene.ActorAttributesOf(sourceId) is { } stats
+                ? (DamageFormula.PhysicalNormalDamage(stats.PhysicalAttack, stats.PhysicalDamageRate, stats.StealthDamageRate),
+                    DamageFormula.MagicNormalDamage(stats.MagicAttack, stats.MagicDamageRate))
                 : (0, 0);
 
-        public string? TauntSource(string ownerId) => null;
+        public CombatConditions Conditions => scene.Conditions;
 
-        public void ApplyTaunt(string sourceId, string targetId)
-        {
-        }
+        public StateApplicationDecision ResolveTaunt(string sourceId, string targetId) =>
+            StateApplication.Resolve(scene.StateApplicationRequestOf(sourceId, targetId, "taunted"), scene._random.NextDouble);
 
         public void CombatStarted(string ownerId) => scene.FindEnemy(ownerId)?.Ai?.OnThreatAdded();
     }

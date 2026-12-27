@@ -50,11 +50,11 @@ sealed class TestThreatPort : ICombatThreatPort
 
     public (int Physical, int Magic) NormalDamage(string sourceId) => (100, 0);
 
-    public string? TauntSource(string ownerId) => null;
+    public CombatConditions Conditions { get; } = new();
 
-    public void ApplyTaunt(string sourceId, string targetId)
-    {
-    }
+    public StateApplicationDecision TauntDecision { get; set; } = StateApplicationDecision.Accept(1, 1, 1);
+
+    public StateApplicationDecision ResolveTaunt(string sourceId, string targetId) => TauntDecision;
 
     public void CombatStarted(string ownerId)
     {

@@ -113,6 +113,41 @@ internal static class EnemyAiTests
             run.Equal("summon", threat.Select("enemy-1", null));
         });
 
+        run.Case("嘲讽先压低其他人的仇恨，持续期间只记录施法者，到期后重新争夺", () =>
+        {
+            var port = new TestThreatPort();
+            port.Add("wolf", "enemy");
+            port.Add("knight", "party");
+            port.Add("ranger", "party");
+            var threat = port.System;
+            threat.Damage("ranger", "wolf", 500);
+            threat.Taunt("knight", "wolf");
+            run.Equal("knight", port.Conditions.StateSource("wolf", "taunted"));
+            run.Equal(80, port.LedgerScore("wolf", "ranger"));
+            run.Equal("knight", threat.Select("wolf", "ranger"));
+            threat.Damage("knight", "wolf", 10);
+            run.Equal(110, port.LedgerScore("wolf", "knight"));
+            port.Conditions.Update(31 * CombatClock.LogicFrameMs);
+            threat.Damage("ranger", "wolf", 500);
+            run.Equal(80, port.LedgerScore("wolf", "ranger"));
+            port.Conditions.Update(CombatClock.LogicFrameMs);
+            threat.Damage("ranger", "wolf", 500);
+            run.Equal("ranger", threat.Select("wolf", "knight"));
+
+            port.TauntDecision = StateApplicationDecision.Accept(0.5, 1, 1);
+            threat.Taunt("knight", "wolf");
+            port.Conditions.Update(16 * CombatClock.LogicFrameMs);
+            run.True(port.Conditions.HasState("wolf", "taunted"));
+            port.Conditions.Update(CombatClock.LogicFrameMs);
+            run.False(port.Conditions.HasState("wolf", "taunted"));
+
+            port.TauntDecision = StateApplicationDecision.Reject("immune");
+            threat.Damage("ranger", "wolf", 500);
+            threat.Taunt("knight", "wolf");
+            run.Equal(88, port.LedgerScore("wolf", "ranger"), "状态免疫仍先压低仇恨");
+            run.False(port.Conditions.HasState("wolf", "taunted"));
+        });
+
         run.Case("仇恨系统：清场与移除角色", () =>
         {
             var port = new TestThreatPort();

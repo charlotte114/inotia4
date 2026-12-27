@@ -1343,3 +1343,12 @@ u16 opcode  |  u16 参数1  |  u16 参数2  |  u16 参数3  |  u16 累计序号
 **自动完成只到状态 2。** 任务事件轮询的尾部 0xbdb04–0xbdb22 是：`IsComplete(0xbcbb0)` 为真 → `ChangeQuestState(id, 2)`，之后没有 `ChangeQuestState(id, 3)`。`IsComplete` 只逐条比对任务目标在 `QUESTCOMPLETEBASE` 里的完成记录，不含「交付/领奖」。
 
 因此，原版中一条「有目标、但没有 `0x0309`」的任务，打完目标会停在状态 2（可交付），不会发奖；如果它又是隐藏任务（`hidden=true`），玩家看不到也交不掉。`quest-178/296/297` 正属此类：`completion=all`、有击杀目标、`hidden=true`、全篇无 `0x0309`，内容侧没有 `delivery`/`script-complete` 是忠实还原。它们的后续剧情以「可交付」为条件接上（`event-203` ← quest-178 ready；`event-336` ← quest-296 ready），不需要也不应该补结算。
+
+## 21. 嘲讽与仇恨值
+
+以下地址来自 `_apk/lib/armeabi-v7a/libgame.orig.so` 的 Thumb 代码。
+
+- `CHAR_Taunt` 在 0x9d760–0x9d78e 先查敌人是否已记录施法者。没有记录时，用施法者的普通物理伤害与普通魔法伤害之和建立仇恨，再查一次，仍无记录就结束。两个伤害函数分别在 0x9910c 和 0x99148，均包含对应的伤害倍率。
+- 0x9d790–0x9d7e0 把同一敌人对其他同阵营角色的仇恨值限制在施法者的 80% 以内。0x9d7e2–0x9d7ee 再调用 `CHAR_SetCharState`，状态号为 0x12，时间参数为 20。先限制仇恨，再判定状态的免疫、缩短与抵抗（0x9d52a–0x9d616）。
+- `CHAR_CreateCharState` 在 0x96400–0x96442 将时间参数乘 15 再除 10，正常末帧为 30，另按怪物标志决定是否减半，并把施法者存在状态的 +8。嘲讽不在 0x9d62a–0x9d63c 的打断动作掩码里。
+- `HATESYSTEM_Add` 在 0xabbe0–0xabbe6 检查状态位 18，0xabc00–0xabc12 查到嘲讽状态后，比对状态的 +8 和本次仇恨来源。两者不同时不计入仇恨。

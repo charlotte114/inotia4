@@ -53,9 +53,9 @@ public interface ICombatThreatPort
 
     (int Physical, int Magic) NormalDamage(string sourceId);
 
-    string? TauntSource(string ownerId);
+    CombatConditions Conditions { get; }
 
-    void ApplyTaunt(string sourceId, string targetId);
+    StateApplicationDecision ResolveTaunt(string sourceId, string targetId);
 
     void CombatStarted(string ownerId);
 }
@@ -71,6 +71,9 @@ public sealed class CombatThreatSystem
     };
 
     private const int SummonArrivalRate = 120;
+
+    // CHAR_Taunt 0x9d7e2–0x9d7ee：持续 20 个十分之一秒，按通常状态规则换算帧数。
+    private static readonly StateDurationProfile TauntDuration = StateApplication.FrameStateDurationProfile(20);
 
     private const int MaxThreatScore = int.MaxValue;
 
@@ -154,7 +157,10 @@ public sealed class CombatThreatSystem
         if (!Has(targetId, sourceId)) return;
 
         _ledger.ClampCompetitors(targetId, sourceId, id => _port.Actor(id)?.Team == source.Team);
-        _port.ApplyTaunt(sourceId, targetId);
+        var decision = _port.ResolveTaunt(sourceId, targetId);
+        if (!decision.Allowed) return;
+        var duration = StateApplication.SelectStateDurationProfile(TauntDuration, decision);
+        _port.Conditions.ApplyStateFrames(targetId, "taunted", duration.LastActiveFrame, sourceId);
     }
 
     public void Notice(string ownerId, string sourceId)
@@ -230,7 +236,8 @@ public sealed class CombatThreatSystem
     {
         if (!owner.TracksThreat) return;
 
-        var allowedSourceId = _port.TauntSource(owner.Id);
+        // HATESYSTEM_Add 0xabc00–0xabc12：嘲讽期间只记发动者的仇恨，不打断敌人当前动作。
+        var allowedSourceId = _port.Conditions.StateSource(owner.Id, "taunted");
         if (allowedSourceId is not null && allowedSourceId != source.Id) return;
 
         var sourceReductionRate = _port.ReductionRate(source.Id);
