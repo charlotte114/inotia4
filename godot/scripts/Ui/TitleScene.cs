@@ -68,30 +68,19 @@ public partial class TitleScene : Control
         _audio.EnterMenu();
         PanelGfx.UiSound = _audio.Ui;
 
-        // 背景：原版是「两层图集 + 六层振荡烟雾」的叠层（见 SO_REVERSE.md §19），
-        // 不是一张静态图。TitleBackdrop 负责魔法阵与烟雾，固定元素（logo、副标题）
-        // 仍由本类按设计坐标画。
-        var backdrop = new TitleBackdrop
-        {
-            Name = "Backdrop",
-            DesignSize = new Vector2(DesignWidth, DesignHeight),
-        };
-        backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        AddChild(backdrop);
+        _page = InitialPage is { Length: > 0 } ? InitialPage : "home";
+        if (_page is not ("home" or "slots"))
+            AddChild(new TitleBackdrop { Name = "Backdrop" });
 
-        var viewport = GetViewportRect().Size;
-        var factor = Math.Min((viewport.X - SurfacePadding * 2f) / DesignWidth,
-            (viewport.Y - SurfacePadding * 2f) / DesignHeight);
         _canvas = new Control
         {
-            Position = new Vector2(
-                SurfacePadding + (viewport.X - SurfacePadding * 2f - DesignWidth * factor) / 2f,
-                SurfacePadding + (viewport.Y - SurfacePadding * 2f - DesignHeight * factor) / 2f),
-            Scale = new Vector2(factor, factor),
+            Name = "Canvas",
             Size = new Vector2(DesignWidth, DesignHeight),
             MouseFilter = MouseFilterEnum.Ignore,
         };
         AddChild(_canvas);
+        Resized += LayoutCanvas;
+        LayoutCanvas();
         _pageContent = new Control
         {
             Size = new Vector2(DesignWidth, DesignHeight),
@@ -106,7 +95,6 @@ public partial class TitleScene : Control
         };
         _canvas.AddChild(_modal);
 
-        _page = InitialPage is { Length: > 0 } ? InitialPage : "home";
         Render();
 
         if (AutoPlay is not { Length: > 0 } play) return;
@@ -124,6 +112,15 @@ public partial class TitleScene : Control
             }
             else Resume(slot, _saves.Peek(slot));
         }
+    }
+
+    private void LayoutCanvas()
+    {
+        var available = Size - Vector2.One * (2 * SurfacePadding);
+        if (available.X <= 0 || available.Y <= 0) return;
+        var scale = Math.Min(available.X / DesignWidth, available.Y / DesignHeight);
+        _canvas.Scale = Vector2.One * scale;
+        _canvas.Position = (Size - _canvas.Size * scale) / 2;
     }
 
     internal void StopAudio(List<AudioStream>? pendingStreams = null)
@@ -155,7 +152,7 @@ public partial class TitleScene : Control
         PanelGfx.Clear(_pageContent);
         PanelGfx.Clear(_modal);
 
-        if (_landscape is not null) _landscape.Visible = _page == "slots";
+        if (_page is "home" or "slots") EnsureLandscape();
         if (_page == "home") RenderHome();
         else if (_page == "slots") RenderSlots();
         else RenderSettings();
@@ -171,16 +168,82 @@ public partial class TitleScene : Control
         }
     }
 
+    // 红色玻璃衬底保留两侧龙翼和红宝石的亮部。只用于启动页。
+    private const string StartShader = """
+        shader_type canvas_item;
+        varying vec4 tint;
+        void vertex() { tint = COLOR; }
+        void fragment() {
+            vec4 source = texture(TEXTURE, UV);
+            float glass = 1.0 - smoothstep(0.64, 0.9, source.a);
+            float light = smoothstep(0.10, 0.82, source.r) * (1.0 - 0.46 * UV.y);
+            vec3 wine = mix(vec3(0.14,0.025,0.045),vec3(0.66,0.15,0.11),light);
+            vec3 frame = source.rgb * vec3(1.0,0.93,0.85);
+            float sweep = mod(TIME, 6.0) * 0.72 - 0.45;
+            float shine = 1.0 - smoothstep(0.0, 0.12, abs(UV.x+UV.y*0.12-sweep));
+            frame += shine * source.r * vec3(0.35,0.29,0.18);
+            float alpha = min(1.0,source.a * (1.0 + 1.45 * glass));
+            COLOR = vec4(mix(frame,wine,glass),alpha) * tint;
+        }
+        """;
+
     private void RenderHome()
     {
-        Image(Art("logo"), 291f, 52f, 617f, 353f);
-        Image(Art("subtitle-left"), 305f, 385f, null, 122f);
-        Image(Art("subtitle-right"), 601f, 385f, null, 122f);
+        const float center = 838f;
+        var seal = new TitleBackdrop { Name = "Backdrop", Emblem = true };
+        _pageContent.AddChild(seal);
+        seal.Position = new Vector2(center, 246) - seal.DesignSize / 2;
 
-        const float width = 390f, height = 124f;
-        var start = PanelGfx.Hit((DesignWidth - width) / 2f, 457f, width, height,
+        // 三块字标按同一基准拼接，龙尾跨过副标题右半块。
+        var logo = new Control
+        {
+            Name = "Logo", Position = new Vector2(center - 308, 13), Size = new Vector2(617, 475),
+            MouseFilter = MouseFilterEnum.Ignore, TextureFilter = TextureFilterEnum.Linear,
+        };
+        _pageContent.AddChild(logo);
+        Image(Art("logo"), 0, 0, null, null, logo);
+        Image(Art("subtitle-left"), 14, 333, null, null, logo);
+        Image(Art("subtitle-right"), 310, 333, null, null, logo);
+
+        const float width = 405, height = 100;
+        var start = PanelGfx.Hit(center - width / 2, 461, width, height,
             () => CallDeferred(nameof(EnterSlots)), _pageContent);
-        PanelGfx.StartButton(path => _lease.Texture(path, .2f), start, 36);
+        start.Name = "Start";
+        var face = new Control
+        {
+            Name = "Face", Size = start.Size, PivotOffset = start.Size / 2, MouseFilter = MouseFilterEnum.Ignore,
+        };
+        start.AddChild(face);
+        var frame = PanelGfx.Image(path => _lease.Texture(path, .25f), Art("start-glass"), 0, 9, width, 82, face);
+        if (frame is not null)
+        {
+            frame.TextureFilter = TextureFilterEnum.Linear;
+            frame.Material = new ShaderMaterial { Shader = new Shader { Code = StartShader } };
+        }
+        var label = PanelGfx.CenteredAt("开始游戏", width / 2, height / 2 - 3, width - 90, 35, new Color("#ffedc8"), face);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        label.AddThemeConstantOverride("outline_size", 4);
+        label.AddThemeColorOverride("font_outline_color", new Color("#321510"));
+
+        start.MouseEntered += () => start.Modulate = new Color(1.25f, 1.19f, 1.12f);
+        start.MouseExited += () => start.Modulate = Colors.White;
+        start.ButtonDown += () => face.Scale = Vector2.One * .965f;
+        start.ButtonUp += () => face.Scale = Vector2.One;
+
+        // 动画只改变绘制内容，按钮命中区在第一帧就固定。
+        var intro = logo.CreateTween().SetParallel().SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
+        intro.TweenProperty(logo, "position:y", logo.Position.Y, .54f).From(logo.Position.Y + 16);
+        intro.TweenProperty(logo, "modulate:a", 1f, .44f).From(.25f);
+        intro.TweenProperty(seal, "modulate:a", 1f, .72f).From(0f);
+        intro.TweenProperty(face, "modulate:a", 1f, .4f).From(.45f);
+    }
+
+    public override void _UnhandledInput(InputEvent input)
+    {
+        if (_page != "home" || _openingSlots || !input.IsActionPressed("ui_accept")) return;
+        GetViewport().SetInputAsHandled();
+        PanelGfx.Select();
+        CallDeferred(nameof(EnterSlots));
     }
 
     private void RenderSlots()
@@ -188,7 +251,6 @@ public partial class TitleScene : Control
         var close = PanelGfx.Hit(28f, 21f, 67f, 67f, ShowHome, _pageContent);
         PanelGfx.RoundIcon(Tex, _panels.Asset("close"), close);
 
-        EnsureLandscape();
         const float column = 774f;
         Centered("选择存档", column, 8f, 620f, 34);
         const float left = column - SaveBoard.PanelWidth / 2f;
@@ -330,15 +392,12 @@ public partial class TitleScene : Control
     {
         if (_openingSlots || _page != "home") return;
         _openingSlots = true;
-        var landscape = EnsureLandscape();
-        landscape.Show();
-        landscape.Modulate = Colors.Transparent;
-        var shield = new Control { Size = _canvas.Size, MouseFilter = MouseFilterEnum.Stop };
+        var shield = new Control { Name = "OpeningSlots", Size = _canvas.Size, MouseFilter = MouseFilterEnum.Stop };
         _canvas.AddChild(shield);
         var tween = CreateTween().SetParallel();
         tween.TweenProperty(_pageContent, "modulate:a", 0f, .16f);
-        tween.TweenProperty(landscape, "modulate:a", 1f, .39f)
-            .SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
+        tween.TweenProperty(_pageContent, "position:x", 34f, .18f)
+            .SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.In);
         tween.TweenCallback(Callable.From(OpenSlots)).SetDelay(.18f);
         tween.TweenProperty(_pageContent, "position:x", 0f, .36f).From(72f).SetDelay(.20f)
             .SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);

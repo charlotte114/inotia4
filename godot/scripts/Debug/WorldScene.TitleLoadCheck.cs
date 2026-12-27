@@ -94,10 +94,33 @@ public partial class WorldScene
                 Check(button.IsInsideTree(), "标题按钮在输入处理结束前被移出场景");
                 await main.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
             }
-            await Click(home.FindChildren("*", "Button", owned: false).OfType<Button>().Single());
-            Check(home.FindChild("Slots", true, false) is ScrollContainer, "开始游戏没有打开存档槽");
-            await Click(home.FindChildren("*", "Button", owned: false).OfType<Button>().First());
-            Check(home.FindChild("Slots", true, false) is null, "选槽页未返回标题");
+            var dawn = home.FindChild("Dawn", true, false);
+            Check(dawn is TextureRect { Visible: true }, "标题页未加载王城");
+            async System.Threading.Tasks.Task CheckSlotsAndReturn()
+            {
+                // 开始后先淡出标题，选档列表滑入并恢复点击后才能测试返回。
+                for (var frame = 0; frame < 180; frame++)
+                {
+                    if (home.FindChild("Slots", true, false) is ScrollContainer &&
+                        !home.HasNode("Canvas/OpeningSlots")) break;
+                    await main.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                }
+                Check(home.FindChild("Slots", true, false) is ScrollContainer && !home.HasNode("Canvas/OpeningSlots"),
+                    "开始游戏后选档页没有恢复操作");
+                Check(home.FindChild("Dawn", true, false) == dawn, "选档时重建了标题背景");
+                await Click(home.FindChildren("*", "Button", owned: false).OfType<Button>().First());
+                Check(home.FindChild("Slots", true, false) is null && home.FindChild("Start", true, false) is Button,
+                    "选槽页未返回标题");
+            }
+            var start = home.FindChildren("*", "Button", owned: false).OfType<Button>().Single();
+            var logo = (Control)home.FindChild("Logo", true, false);
+            Check(home.GetGlobalRect().Encloses(start.GetGlobalRect()) &&
+                  Mathf.Abs(logo.GetGlobalRect().GetCenter().X - start.GetGlobalRect().GetCenter().X) < 1,
+                "启动按钮超出界面或未与标题居中对齐");
+            await Click(start);
+            await CheckSlotsAndReturn();
+            Arrow(Key.Enter);
+            await CheckSlotsAndReturn();
             home.StartRequested?.Invoke(null, 0);
             await main.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
             var selection = main.GetChildren().OfType<ClassSelectScene>().Single();
@@ -128,7 +151,7 @@ public partial class WorldScene
             selection.ClassChosen = id => chosen = id;
             await Click((Button)selection.FindChild("ClassStart", true, false));
             Check(chosen == classes[^1].Id, "开局职业与当前选项不同");
-            GD.Print("[titleloadcheck] 通过，坏档保留且可重试，选槽、点击职业名、方向键切换和确认职业均正常");
+            GD.Print("[titleloadcheck] 通过，坏档保留且可重试，点击与回车选档、返回标题、切换和确认职业均正常");
             main.QuitGame();
         }
         catch (Exception error)
