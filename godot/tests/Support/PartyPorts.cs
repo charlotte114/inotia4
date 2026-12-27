@@ -58,6 +58,13 @@ sealed class PartyTestWorld
 
 sealed class TestPartyPort(PartyTestWorld world) : IPartyPort
 {
+    public int RangeBonus { get; init; }
+
+    public int RangeBonusUnits(string id) => RangeBonus;
+
+    public IReadOnlyList<PartyBuffSlot?> PartySlots() =>
+        Candidates().Where(actor => actor.Team == "party").Select(actor => new PartyBuffSlot(actor, true, true)).ToList();
+
     public Combatant? Actor(string id)
     {
         if (!world._actors.TryGetValue(id, out var position)) return null;

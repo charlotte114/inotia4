@@ -131,10 +131,12 @@ public static class CombatUnitExecution
 
             var selected = selectedTargetId is null ? null : world.Actor(selectedTargetId);
             var slots = cue.Target is "party" or "party-ally" ? world.PartySlots() : null;
+            // CHAR_GetActDistance 0x99304–0x9930e 只在起手时加射程。实际作用范围直接取
+            // ACTUNITBASE（CHAR_ProcessActionDirect 0xa1d10–0xa1d2a），0 表示全队不限距离。
             var resolved = cue.Target == "none"
                 ? [caster.Id]
                 : CueTargets.Resolve(cue, source, selected, world.Candidates(), slots,
-                        world.RangeBonusUnits(casterId), world.HealScore, world.HealCandidates())
+                        healScore: world.HealScore, healCandidates: world.HealCandidates())
                     .Take(SkillUnitSequence.MaxSkillTargets)
                     .Select(actor => actor.Id)
                     .ToList();

@@ -6,6 +6,43 @@ internal static class PartyTests
 {
     public static void Register(Harness run)
     {
+        run.Case("狙击增加射程后，自然之精灵仍覆盖全队，天罗地网和乱射的作用范围不变", () =>
+        {
+            var catalog = ReadSkills(FindContentRoot() ?? throw new Exception("找不到 public/content"));
+            var world = new PartyTestWorld();
+            world.AddMember("hunter", new Vec2(160, 320));
+            world.AddMember("ally", new Vec2(160, 328));
+
+            foreach (var companion in new[] { false, true })
+            foreach (var bonus in new[] { 0, 4 })
+            {
+                var port = new TestPartyPort(world) { RangeBonus = bonus };
+                List<ResolvedSkillUnit> Cast(string skillId)
+                {
+                    var action = catalog.SkillForGrowth(skillId, companion).Action ?? throw new Exception($"缺少技能动作 {skillId}");
+                    return CombatUnitExecution.ExecuteSkillUnits(new SkillExecution
+                    {
+                        CasterId = "hunter", Skill = new SkillPlayback(skillId, action, 1),
+                        Cues = action.Events.OfType<UnitsEvent>().Single().Cues,
+                    }, new SkillExecutionPort { Port = port });
+                }
+
+                var recipients = Cast("spirit-of-nature");
+                foreach (var cue in new[] { 0, 1 })
+                    run.Equal("player,hunter,ally",
+                        string.Join(",", recipients.Where(hit => hit.CueIndex == cue).Select(hit => hit.TargetId)),
+                        "远处队友应同时获得治疗和恢复加成");
+
+                foreach (var (id, radius) in new[] { ("net-shackles", 9), ("rampage", 14) })
+                {
+                    world.AddEnemy("slime", new Vec2(160 + radius * 8 + 7, 320));
+                    run.True(Cast(id).Any(hit => hit.TargetId == "slime"), $"{id} 范围内");
+                    world.AddEnemy("slime", new Vec2(160 + (radius + 1) * 8, 320));
+                    run.False(Cast(id).Any(hit => hit.TargetId == "slime"), $"{id} 范围外");
+                }
+            }
+        });
+
         run.Case("存档：45 版保留所有佣兵格与成员，46 版保存待领经验、开格和引导", () =>
         {
             var root = FindContentRoot();
