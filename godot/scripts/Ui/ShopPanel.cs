@@ -632,6 +632,69 @@ public partial class ShopPanel : Control
         }
     }
 
+    // 四档共用一张切角铜框。未选中时用文字同色的菱形，选中时在同一位置放商店的勾。
+    private const string BulkRatingShader = """
+        shader_type canvas_item;
+        uniform vec2 button_size;
+        uniform bool selected;
+        void fragment() {
+            vec2 p = (UV - 0.5) * button_size;
+            vec2 edge = button_size * 0.5 - abs(p) - vec2(4.0, 3.0);
+            float inset = min(min(edge.x, edge.y), (edge.x + edge.y - 10.0) * 0.7071);
+            vec3 brass = mix(vec3(0.90, 0.76, 0.53), vec3(0.46, 0.34, 0.25), UV.y);
+            vec3 face = mix(vec3(0.22, 0.20, 0.18), vec3(0.085, 0.075, 0.07), UV.y);
+            face += 0.045 * (1.0 - smoothstep(-3.0, 0.0, p.y));
+            if (selected) {
+                face += vec3(0.19, 0.104, 0.023);
+                brass *= 1.35;
+            }
+            float rim = 1.0 - smoothstep(selected ? 0.8 : 0.25, 1.5, abs(inset - 2.5));
+            float trim = 1.0 - smoothstep(0.15, 1.0, abs(inset - 5.5));
+            vec3 surface = mix(vec3(0.05, 0.035, 0.02), face, smoothstep(3.5, 7.0, inset));
+            surface = mix(surface, brass, max(rim, trim * (selected ? 0.55 : 0.22)));
+            if (!selected) {
+                vec2 gem = p + vec2(36.0, 0.0);
+                float dist = abs(gem.x) + abs(gem.y);
+                float facet = gem.y < -abs(gem.x) ? 1.3 : (gem.y > abs(gem.x) ? 0.52 : 0.88);
+                surface = mix(surface, brass, 1.0 - smoothstep(0.3, 1.25, abs(dist - 11.0)));
+                surface = mix(surface, COLOR.rgb * facet, 1.0 - smoothstep(6.5, 8.0, dist));
+            }
+            COLOR = vec4(surface, smoothstep(0.0, 1.0, inset) * COLOR.a);
+        }
+        """;
+
+    private ShaderMaterial? _ratingIdle;
+    private ShaderMaterial? _ratingSelected;
+
+    private void DrawRatingButton(ShopPanelContext context, Button button, int rating)
+    {
+        if (_ratingIdle is null || _ratingSelected is null)
+        {
+            var shader = new Shader { Code = BulkRatingShader };
+            _ratingIdle = new ShaderMaterial { Shader = shader };
+            _ratingSelected = new ShaderMaterial { Shader = shader };
+            _ratingIdle.SetShaderParameter("button_size", button.Size);
+            _ratingSelected.SetShaderParameter("button_size", button.Size);
+            _ratingSelected.SetShaderParameter("selected", true);
+        }
+
+        var selected = _bulkRating == rating;
+        var skin = new ColorRect
+        {
+            Size = button.Size, Color = RatingColors[rating], MouseFilter = MouseFilterEnum.Ignore,
+            Material = selected ? _ratingSelected : _ratingIdle,
+        };
+        button.AddChild(skin);
+        button.ButtonDown += () => skin.SelfModulate = new Color(1f, 1f, 1f, .62f);
+        button.ButtonUp += () => skin.SelfModulate = White;
+        button.MouseExited += () => skin.SelfModulate = White;
+        var center = button.Size / 2;
+        if (selected)
+            PanelGfx.Image(context.Texture, context.Frame("confirm"), center.X - 52, center.Y - 16, 32, 32, button);
+        PanelGfx.MenuCaption(ItemRating.LabelOf(rating), center.X + 14, center.Y,
+            button.Size.X - 60, 21, RatingColors[rating], button);
+    }
+
     private void DrawBulkFilters(ShopPanelContext context, Control modal)
     {
         var area = TradeLayouts.Bulk.Filters;
@@ -639,7 +702,6 @@ public partial class ShopPanel : Control
         for (var i = 0; i <= ItemRating.MaxRating; i++)
         {
             var rating = i;
-            var selected = _bulkRating == rating;
             var choice = PanelGfx.Hit(area.X + i % 2 * width, area.Y + 42 + i / 2 * 64, width, 56, () =>
             {
                 _bulkRating = rating;
@@ -647,11 +709,7 @@ public partial class ShopPanel : Control
                 DrawBulk(context);
             }, modal);
             choice.Name = $"BulkRating{rating}";
-            PanelGfx.MenuButton(context.Texture, choice);
-            if (selected)
-                PanelGfx.Image(context.Texture, context.Frame("confirm"), 19, 13, 30, 30, choice);
-            PanelGfx.MenuCaption(ItemRating.LabelOf(i), width / 2 + (selected ? 12 : 0), 28,
-                width - 48, 21, RatingColors[i], choice);
+            DrawRatingButton(context, choice, rating);
         }
         var scope = _bulkRating switch
         {
