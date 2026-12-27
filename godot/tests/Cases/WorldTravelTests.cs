@@ -191,6 +191,16 @@ internal static class WorldTravelTests
             }
             run.Equal(3073, total);
             run.Equal(765, links.Count);
+            foreach (var place in WorldTravelCatalog.Places)
+            {
+                var map = maps[place.EntryMapId];
+                var grid = grids[map.Id];
+                var point = place.EntrySpawn;
+                run.True(grid.CanStand(point) && CanLeave(grid, point), $"{place.Name} 落点可以站立和走出");
+                run.False(map.Exits.Any(e => point.X >= e.X && point.X < e.X + e.Width &&
+                    point.Y >= e.Y && point.Y < e.Y + e.Height), $"{place.Name} 落点不能压住出口");
+                run.False(map.EnemySpawns.Any(e => e.X == point.X && e.Y == point.Y), $"{place.Name} 落点不能和怪物重合");
+            }
             var camp = grids["shadow-camp"];
             var saved = new Vec2(122.3571f, 274.7474f);
             run.Equal(saved, camp.ResolveArrival(saved), "合法旧档位置保留小数");
@@ -233,6 +243,14 @@ internal static class WorldTravelTests
             run.Equal(1, guide.Gates.Length, "四个相邻出口格应为一扇门");
             run.Equal(new Vec2(392, 336), guide.Gates[0].Position, "营地东门在地图右侧的真实中心");
             var campaign = Read<CampaignContent>("campaign.json");
+            foreach (var place in WorldTravelCatalog.Places)
+            foreach (var trigger in campaign.EventTable.Triggers)
+            {
+                if (trigger.Map != place.EntryMapId || trigger.Region is not { } area) continue;
+                var point = place.EntrySpawn;
+                run.False(point.X >= area.X && point.X < area.Right && point.Y >= area.Y && point.Y < area.Bottom,
+                    $"{place.Name} 默认落点不能触发 {trigger.Id}");
+            }
             var quest = campaign.FindQuest("grafton-mission") ?? throw new InvalidDataException("伯爵任务缺失");
             guide.Track(quest, QuestStatus.Active);
             run.Equal("shadow-forest-west", guide.Objectives.Single().Route?.First, "从营地东门去沉默之洞");

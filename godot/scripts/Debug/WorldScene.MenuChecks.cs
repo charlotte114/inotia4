@@ -885,6 +885,28 @@ public partial class WorldScene
             return;
         }
         CloseOpenMenuPage();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        // 用全访问、无上次站位的记录逐个点标记，确认实际换图后没有被移到别处。
+        _session.Travel.RestoreState(new WorldTravelState
+        {
+            Visited = WorldTravelCatalog.Places.Select(place => place.Id).ToList(),
+        });
+        foreach (var place in WorldTravelCatalog.Places)
+        {
+            await OpenLocal();
+            await SwitchMap();
+            if (!_worldMapPanel.ClickMapNode(place.Id))
+            {
+                problems.Add($"无法点击 {place.Name}");
+                CloseOpenMenuPage();
+                break;
+            }
+            await WaitTravelEnd();
+            if (_map.Id != place.EntryMapId || _session.Position != place.EntrySpawn ||
+                _session.Facing != place.EntryFacing)
+                problems.Add($"{place.Name} 传送后实际落在 {_map.Id} {_session.Position} {_session.Facing}");
+        }
         _session.Travel.RestoreState(savedTravel);
         foreach (var problem in problems) GD.Print($"[warpcheck] 问题：{problem}");
         GD.Print(problems.Count == 0
