@@ -588,6 +588,28 @@ public partial class CraftingPanel : Control
         PanelGfx.Fill(center + 72f, 39f, 1f, 89f, Divider, _top);
     }
 
+    private static void DrawGlow(Control parent, Vector2 center, float radius, Color tint)
+    {
+        var light = new GradientTexture2D
+        {
+            Width = 128, Height = 128,
+            Fill = GradientTexture2D.FillEnum.Radial,
+            FillFrom = new Vector2(.5f, .5f), FillTo = new Vector2(1f, .5f),
+            Gradient = new Gradient
+            {
+                Offsets = [0f, .48f, 1f],
+                Colors = [tint, new Color(tint, tint.A * .7f), new Color(tint, 0f)],
+            },
+        };
+        parent.AddChild(new TextureRect
+        {
+            Texture = light,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            Position = center - Vector2.One * radius, Size = Vector2.One * radius * 2f,
+            MouseFilter = MouseFilterEnum.Ignore,
+        });
+    }
+
     private void DrawCategories(CraftingPanelContext context)
     {
         var tabs = Tabs(context);
@@ -600,12 +622,11 @@ public partial class CraftingPanel : Control
                 () => Choose(key), _categories);
             button.Name = $"Category-{key}";
             var center = bounds.Width / 2f;
+            if (selected) DrawGlow(button, new Vector2(center, 44f), 66f, new Color(1f, .9f, .75f, .52f));
             var rim = PanelGfx.Image(context.Texture, context.Asset("craft-category"), center - 40f, 4f, 80f, 80f, button);
             if (rim is not null) rim.TextureFilter = TextureFilterEnum.Linear;
             PanelGfx.Image(context.Texture, MenuIconPath(context, key), center - 29f, 15f, 58f, 58f, button);
             PanelGfx.MenuCaption(name, center, 102f, bounds.Width, 20, selected ? Gold : White, button);
-            if (selected)
-                PanelGfx.Fill(center - 32f, 122f, 64f, 2f, Gold, button);
             var idle = selected ? White : new Color(1, 1, 1, .72f);
             button.Modulate = idle;
             button.ButtonDown += () => button.Modulate = new Color(1.3f, 1.2f, 1.05f);
