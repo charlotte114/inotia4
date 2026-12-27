@@ -23,6 +23,7 @@ public partial class WorldScene
     // 自检用例里有些只安排后续的动作，有些要直接接管本次启动。
     private bool RunStartupChecks(string[] arguments)
     {
+        if (arguments.Contains("--playthroughcheck")) BeginPlaythroughCheck();
         if (Array.IndexOf(arguments, "--audiocheck") >= 0 && GetParent() is Main main)
         {
             _autoSaver.Suspend();
