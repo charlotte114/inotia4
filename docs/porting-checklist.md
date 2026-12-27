@@ -2,7 +2,7 @@
 
 **20 项功能已实现并回归。** 初次核对为 2026-12-26 至 27 日，项目基线 `b43eedc`，原始清单见提交 `5ff12e7a`。原始包为 `inotia4/艾诺迪亚4_1.2.9_cat.apk`。[核对记录 E1–E7](../inotia4/docs/CAT_129_AUDIT.md)列出文件指纹、函数、表号与样例，[补查 E8](../inotia4/docs/CAT_129_AUDIT.md#e8-移植时的补查)说明新证据和推断。勾选表示过了本项目对应测试。原包仅作静态核对，未在手机上逐帧比对。
 
-**继续旧进度**。存档升到 46。读取 45 版时保留全部 18 格、原有成员和已获得的经验，跳过新手提示。新局初始开 6 格。离线价格、任务代办、替代奖励和未证实的细节见下文。[升级逻辑](../godot/domain/SavedGameUpgrades.cs)及[读档回归](../godot/tests/Cases/PartyTests.cs) · `df2549b9`
+**继续旧进度**。存档升到 47。多次放弃再完成的任务保留原领奖记录，读取 46 版时不补发或重排奖励。见[任务读档回归](../godot/tests/Cases/QuestJournalTests.cs)。读取 45 版时保留全部 18 格、原有成员和已获得的经验，跳过新手提示。新局初始开 6 格。离线价格、任务代办、替代奖励和未证实的细节见下文。[升级逻辑](../godot/domain/SavedGameUpgrades.cs)及[读档回归](../godot/tests/Cases/PartyTests.cs) · `df2549b9`
 
 ## P0 战斗与奖励
 
@@ -52,7 +52,7 @@
 | 职业与战斗 | 6 职业，54 主动、36 被动，动作、技能、状态、敌人决策和召唤已有实现。553 个敌人只逐项验证了基础生命与物攻。 | [E1–E2](../inotia4/docs/CAT_129_AUDIT.md#e1-战斗与动作)、[技能](../godot/tests/Cases/SkillsAndMenusTests.cs)、[敌人行为](../godot/tests/Cases/EnemyAiTests.cs)、[召唤](../godot/tests/Cases/SummonsTests.cs) |
 | 地图、剧情和任务 | 416 张地图，2,735 个实体、2,553 个生成点按图核对位置。693 段剧本、593 个触发、505 个任务。397 次接取和 279 次剧情结算按事件与任务逐次计数相符。 | [E4](../inotia4/docs/CAT_129_AUDIT.md#e4-地图天气与禁存)、[E6](../inotia4/docs/CAT_129_AUDIT.md#e6-任务与剧情)、[剧情测试](../godot/tests/Cases/StoryTests.cs) |
 | 物品、合成与商店 | 998 项物品中 662 件装备，123 项有使用行为定义。18 个商店、69 条配方、189 行材料。已有强化、镶嵌、背包整理、配方登记、限量买卖。 | [E3](../inotia4/docs/CAT_129_AUDIT.md#e3-物品与合成)、[合成笔记 §17](../inotia4/docs/SO_REVERSE.md)、[角色测试](../godot/tests/Cases/CharacterTests.cs)、[商店测试](../godot/tests/Cases/ShopTests.cs) |
-| 存档、音频和操作 | 10 个手动槽和自动槽，存档格式 46。音频目录有 416 张地图、54 个技能条目。已有虚拟摇杆、快捷键、自定义布局、震动和暴击光效开关。 | [E7](../inotia4/docs/CAT_129_AUDIT.md#e7-界面音频与外部服务)、[存档测试](../godot/tests/Cases/SaveGameTests.cs)、[音效测试](../godot/tests/Cases/AudioAndEffectsTests.cs)、[按键布局测试](../godot/tests/Cases/ControlLayoutTests.cs) |
+| 存档、音频和操作 | 10 个手动槽和自动槽，存档格式 47。音频目录有 416 张地图、54 个技能条目。已有虚拟摇杆、快捷键、自定义布局、震动和暴击光效开关。 | [E7](../inotia4/docs/CAT_129_AUDIT.md#e7-界面音频与外部服务)、[存档测试](../godot/tests/Cases/SaveGameTests.cs)、[音效测试](../godot/tests/Cases/AudioAndEffectsTests.cs)、[按键布局测试](../godot/tests/Cases/ControlLayoutTests.cs) |
 
 **不自动回改的设计决定**
 
@@ -63,12 +63,12 @@
 
 ## 验证记录
 
-验证使用 Godot 4.5.1 Mono 桌面无头模式和独立的用户数据目录。各场景开关分次运行。脚本逐段结束、任务数据通路和整局通关分别衡量不同问题。
+[电脑与安卓模拟器验收](runtime-audit.md)记录连续新局、出口、战斗计时和旧档升级。下表汇总 Godot 4.5.1 Mono 在独立用户目录下的桌面检查。各场景开关分次运行。脚本逐段结束、任务数据通路和整局通关分别衡量不同问题。
 
 | 检查 | 结果 |
 |---|---|
 | `dotnet build godot/Inotia4.csproj` | 0 错误，0 警告 |
-| `dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj` | 424 项通过，0 失败 |
+| `dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj` | 431 项通过，0 失败 |
 | `--validatecontent`、`--storyaudit 700` | 416 张地图、505 个任务等全量校验通过，693 段剧本逐段正常结束 |
 | `--map training-dungeon-two --class <职业> --skillplaycheck` | 六职业分别运行，每个职业 9 门，54 门主动技能均受理并跑完 |
 | `--attackanimcheck`、`--attackcyclecheck`、`--memberbarcheck`、`--controlcheck` | 已修复开场换图干扰，支持自动选择所需地图，仍可指定 `--map`。四项重跑通过，见 `5c5a462d` |

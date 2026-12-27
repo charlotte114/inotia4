@@ -46,17 +46,17 @@
 - **工程自包含**。运行、测试与构建只读本仓库的 `godot/` 与 `public/`。`inotia4/` 是逆向资料，不是运行时依赖。
 - **剧情独立创作**。`public/content/campaign.json` 是剧情、任务与角色摆放的源文件；新增字段先定义游戏含义、单位和消费方式，内容加载与校验共用 `godot/domain/Content/` 的校验器。
 - **名字用游戏里的概念**。动画叫 `walk-east`、`idle-south`，地图属性叫 `blocked`、`exits`、`entities`，剧情行为叫 `dialogue`、`choice`。
-- **存档兼容上一版**。当前代码必须能读回最近一次发布的存档格式。改了存档结构或校验口径就把 `SAVE_FORMAT` 加一，同时在升级链里补上旧版到新版的迁移与旧档用例。格式号目前是 **46**（`godot/domain/SaveGame.cs` 的 `SaveFormat`，升级链已铺到 33）。
+- **存档兼容上一版**。当前代码必须能读回最近一次发布的存档格式。改了存档结构或校验口径就把 `SAVE_FORMAT` 加一，同时在升级链里补上旧版到新版的迁移与旧档用例。格式号目前是 **47**（`godot/domain/SaveGame.cs` 的 `SaveFormat`，升级链已铺到 33）。
 
 ## 3. 测试与验证
 
 ```bash
 dotnet build godot/Inotia4.csproj                              # 必须 0 错误 0 警告
-dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj   # 域自测，当前 424 项
+dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj   # 域自测，当前 431 项
 ```
 
 - **把警告当错误对待**：新增警告要么改掉，要么说明为什么留。修可空警告要改成真实的空引用闸门（`is null` 提前返回、`?.`、`TryGetValue`），**不要用 `!` 压**。
-- **规则改动必须带用例**：写进 `godot/tests/`，纯 C#、不依赖引擎。424 项全绿才算完成。
+- **规则改动必须带用例**：写进 `godot/tests/`，纯 C#、不依赖引擎。431 项全绿才算完成。
 - **内容改动跑域自测即可**：里面含内容形状、跨文件引用与素材引用的校验。
 - **场景与表现改动**跑对应的无头自检（`--autoplay`、`--exitcheck`、`--controlcheck`、`--skillplaycheck` 等，清单见 `godot/ARCHITECTURE.md`）。
 - 全量走查（`--storyaudit`、主线 walkthrough）耗时较长，只在相关改动时跑。
