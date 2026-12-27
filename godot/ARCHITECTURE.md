@@ -188,6 +188,15 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj
 | `--continue auto --playthroughcheck --eastsealcheck` | 打开机关室，触发祭坛，击败封印守护者，送多米尼克到医院，接任务 328 |
 | `--continue auto --playthroughcheck --northsealcheck` | 北部洞穴找到纸条，夜间潜入村长之家，查看书架，接任务 331 |
 | `--continue auto --playthroughcheck --basementcheck` | 触发雕像与旧宅祭坛的八次问答，击退召唤兽，在旧宅三层找到钥匙，接任务 337 |
+| `--continue auto --playthroughcheck --graveyardcheck` | 经地下城四次传送，击败艾尔凡，从坟场进入最后的封印之中心，接任务 340 |
+| `--continue auto --playthroughcheck --finalsealcheck` | 解除四方封印，击败守护者，抵达古代精灵神殿入口，完成任务 318 |
+| `--continue auto --playthroughcheck --realitycheck` | 启动现世之关的机关，击败两类标本并取回王室项链，抵达深渊之关，任务 287 可交付 |
+| `--continue auto --playthroughcheck --abysscheck` | 收集五个齿轮，取得王室手镯，击退追兵，进入黄泉之关，接任务 292 |
+| `--continue auto --playthroughcheck --afterlifecheck` | 收集五个魔力之核，取得王室短剑并解除防御魔法，进入转生之关，接任务 309 |
+| `--continue auto --playthroughcheck --rebirthcheck` | 击退大长老和守卫，收集十五个存在之碎片和五个杯子，进入忍耐之屋，接任务 312 |
+| `--continue auto --playthroughcheck --renewalcheck` | 通过多巴洛克的两阶段战斗，走到宁静平原，接任务 315 |
+| `--continue auto --playthroughcheck --trialscheck` | 击退黑暗骑士、卓拉德、费罗赛普妮和自身镜像，进入梦幻之森，任务 315、316 已完成 |
+| `--continue auto --playthroughcheck --endingcheck` | 经瑟林草原抵达瑟林湖，片尾后回帝国首都，确认任务 472 进行中，尚未进入记忆之门 |
 | `--boostcheck` | 仅在上述读档续跑时将主角临时物攻设为 1000，保存前清除，读回后检查。Windows 多段自动接续见[走查记录](../docs/mainline-playthrough.md) |
 | `--map training-dungeon-two --combatsoak 600` | 在训练场连续普攻十分钟，对比实际物理步数、游戏时间和战斗时间。测试时主角无敌，目标补血 |
 | `--map shadow-forest-west --encounterplay event-11 --encounterretry` | 模拟战败，验证恢复检查点后战斗仍能续接，胜利后剧情能继续 |

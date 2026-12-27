@@ -1326,6 +1326,250 @@ public partial class WorldScene
             VerifyCheckpoint("mist-village-deserted-house-3-cb62c9f2", "quest-337");
         }
 
+        async Task RunGraveyardRoute()
+        {
+            const string Village = "mist-village-1b503cf0";
+            const string Woods = "mist-forest-4-5479c20f";
+            const string Entrance = "sealed-dungeon-3-1-91c5d116";
+            const string Maze = "sealed-dungeon-3-2-c961dc79";
+            if (!_loadedFromSave || _map.Id != "mist-village-deserted-house-3-cb62c9f2" ||
+                _journal.StatusOf("quest-337") != QuestStatus.Active || _bag.Count("sealed-dungeon-key-3") < 1)
+                throw new InvalidOperationException("需要在旧宅取得第三把封印地下城钥匙后的存档");
+            await Gate("mist-village-deserted-house-2-cfd8b6d3");
+            await Gate("mist-village-deserted-house-1-bd53f732");
+            await Gate("mist-village-clearings-c1defcd5");
+            await Gate(Village);
+            await Gate(Woods);
+            await Gate(Entrance);
+            await Gate(Maze);
+            // 封印地下城3-2的四次传送都在同一张地图，按出口另一侧的落点判断。
+            Task Passage(int x, int y, int arrivalX, int arrivalY) =>
+                Step($"地下城通道 {x},{y}", () => _map.Id == Maze &&
+                    Math.Abs(_position.X - arrivalX) <= 24 && Math.Abs(_position.Y - arrivalY) <= 24,
+                    () => Walk(new Vec2(x, y)));
+            await Passage(568, 584, 488, 312);
+            await Passage(376, 568, 712, 248);
+            await Passage(568, 296, 248, 584);
+            await Passage(152, 488, 520, 136);
+            await Gate("sealed-dungeon-3-3-11ff2101");
+            await Step("击败艾尔凡及其手下", () => _journal.EventDone("event-386"), () => Walk(new Vec2(56, 264)));
+            await Step("解除栅栏并寻找艾尔凡", () => _journal.EventDone("event-387"));
+            await Gate(Entrance);
+            await Gate(Woods);
+            // 先向东离开洞口，直接向东北走会穿过相邻的第二个入口。
+            await Step("绕开地下城入口", () => ControlPosition.X >= 144, () => Walk(new Vec2(152, 472)));
+            await Gate(Village);
+            await Gate("mist-forest-1-897898be");
+            await Step("来到森林深处坟场", () => _journal.EventDone("event-388"), () => Walk(new Vec2(24, 248)));
+            await Interact("gravestone-3635b2b6", () => _journal.EventDone("event-389"));
+            await Step("穿越至最后的封印之中心", () => _journal.EventDone("event-391"));
+            VerifyCheckpoint("final-seal-s-center-93cc4231", "quest-340");
+        }
+
+        async Task RunFinalSealRoute()
+        {
+            const string Center = "final-seal-s-center-93cc4231";
+            if (!_loadedFromSave || _map.Id != Center || _journal.StatusOf("quest-340") != QuestStatus.Active)
+                throw new InvalidOperationException("需要进入最后的封印之中心后的存档");
+            await Gate("sealed-room-east-eeb848fc");
+            await Interact("sealed-altar-40c37439", () => _journal.EventDone("event-396"));
+            await Gate(Center);
+            await Gate("sealed-room-south-52aee6b4");
+            await Interact("sealed-altar-d775d77f", () => _journal.EventDone("event-397"));
+            await Gate(Center);
+            await Gate("sealed-room-west-a0be4dae");
+            await Interact("sealed-altar-b6f9cbc1", () => _journal.EventDone("event-398"));
+            await Gate(Center);
+            await Gate("sealed-room-north-83f01435");
+            await Interact("sealed-altar-4bc5d7a9", () => _journal.EventDone("event-399"));
+            await Step("解除四方封印", () => _journal.EventDone("event-400"));
+            await Gate(Center);
+            await Interact("sealed-altar-5a136b94", () => _journal.EventDone("event-401"));
+            await Step("抵达古代精灵神殿", () => _journal.EventDone("event-402"));
+            if (_journal.StatusOf("quest-340") != QuestStatus.Completed || _journal.StatusOf("quest-345") != QuestStatus.Completed)
+                throw new InvalidOperationException("封印守护者战斗未结算");
+            VerifyCheckpoint("elven-sanctuary-entrance-36976f1d", "quest-318", QuestStatus.Completed);
+        }
+
+        async Task RunRealityRoute()
+        {
+            const string Hall = "hall-of-reality-bf3cc6de";
+            const string Mechanism = "engine-room-of-reality-a06620c7";
+            const string Ivan = "story-ivan-8dc12928";
+            if (!_loadedFromSave || _map.Id != "elven-sanctuary-entrance-36976f1d" ||
+                _journal.StatusOf("quest-318") != QuestStatus.Completed || !_journal.EventDone("event-402"))
+                throw new InvalidOperationException("需要抵达古代精灵神殿入口后的存档");
+            await Gate(Hall);
+            await Step("调查现世之关大厅", () => _journal.EventDone("event-320"), () => Walk(new Vec2(312, 152)));
+            await Gate(Mechanism);
+            await Interact("trigger-cb2455aa", () => _journal.EventDone("event-321"));
+            await Pursue("击败七尊古代精灵蜡像", "enemy-elven-figure-1",
+                () => _journal.GoalCount("quest-285", "objective") >= 7);
+            await Hunt("击败七只眼球怪标本", "quest-285", "enemy-moving-oogle-doll-1");
+            await Talk(Ivan, "quest-285");
+            await Step("打开先王墓室", () => _journal.EventDone("event-476"));
+            await Gate("royal-burial-chamber-2733bc39");
+            await Step("击败先王墓室的守卫", () => _journal.EventDone("event-322"), () => Walk(new Vec2(72, 184)));
+            await Step("取得王室项链", () => _journal.EventDone("event-323"));
+            await Gate(Mechanism);
+            await Talk(Ivan, "quest-286");
+            await Step("打开现世之关铁门", () => _journal.EventDone("event-477"));
+            await Gate(Hall);
+            await Gate("styx-road-f5f4e846");
+            await Step("沿冥河之路抵达深渊之关", () => _journal.EventDone("event-324"), () => Walk(new Vec2(280, 648)));
+            VerifyCheckpoint("hall-of-abyss-f7a501f5", "quest-287", QuestStatus.Ready);
+        }
+
+        async Task RunAbyssRoute()
+        {
+            const string Hall = "hall-of-abyss-f7a501f5";
+            const string Mechanism = "abyss-engine-room-be5a127f";
+            if (!_loadedFromSave || _map.Id != Hall || _journal.StatusOf("quest-287") != QuestStatus.Ready)
+                throw new InvalidOperationException("需要抵达深渊之关大厅后的存档");
+            await Talk("collapsed-berkel-soldier-2c527b41", "quest-287");
+            await Step("向幸存士兵打听情况", () => _journal.EventDone("event-325"));
+            await Gate(Mechanism);
+            await Interact("trigger-cb2455aa", () => _journal.EventDone("event-326"));
+            await Gate(Hall);
+            await Gate("abyss-warehouse-806a3779");
+            await Collect("齿轮", "gear", 5);
+            await Gate(Hall);
+            await Gate(Mechanism);
+            await Talk("dominique-632", "quest-289");
+            await Step("打开第二间墓室", () => _journal.EventDone("event-327"));
+            await Gate("royal-burial-chamber-2-c16d9342");
+            await Step("击败第二间墓室的守卫", () => _journal.EventDone("event-328"), () => Walk(new Vec2(376, 184)));
+            await Step("取得王室手镯", () => _journal.EventDone("event-329"));
+            await Gate(Mechanism);
+            await Talk("dominique-632", "quest-290");
+            await Step("打开深渊之关铁门", () => _journal.EventDone("event-558"));
+            await Gate(Hall);
+            await Gate("styx-road-2-f4d7dc4d");
+            await Gate("styx-road-3-4d009abf");
+            await Step("击退追击队士兵", () => _journal.EventDone("event-330"), () => Walk(new Vec2(472, 472)));
+            await Step("抵达黄泉之关", () => _journal.EventDone("event-331"));
+            VerifyCheckpoint("hall-of-afterlife-0780bd4c", "quest-292");
+        }
+
+        async Task RunAfterlifeRoute()
+        {
+            const string Hall = "hall-of-afterlife-0780bd4c";
+            const string West = "west-room-of-afterlife-a247174f";
+            const string Guardian = "wrecked-guardian-846f6da3";
+            if (!_loadedFromSave || _map.Id != Hall || _journal.StatusOf("quest-292") != QuestStatus.Active)
+                throw new InvalidOperationException("需要在黄泉之关大厅击退追击队后的存档");
+            await Gate("east-room-of-afterlife-1a5eb722");
+            await Step("找到破碎的石巨人", () => _journal.EventDone("event-332"), () => Walk(new Vec2(232, 376)));
+            await Talk(Guardian, "quest-293");
+            await Step("接受石巨人的委托", () => _journal.EventDone("event-333"));
+            await Gather("魔力之核", "enemy-greedy-chaser-1", "charm-core", 5);
+            await Talk(Guardian, "quest-294");
+            await Step("寻找王室短剑", () => _journal.EventDone("event-334"));
+            await Gate("south-room-of-afterlife-49a62d06");
+            await Gate(West);
+            await Gate("royal-burial-chamber-3-3572199d");
+            await Step("击败精灵王之魂与卫兵", () => _journal.EventDone("event-352"), () => Walk(new Vec2(232, 200)));
+            await Step("取得王室短剑", () => _journal.EventDone("event-353"));
+            await Gate(West);
+            await Talk("altar-of-covenant-e803f6da", "quest-295");
+            await Step("解除黄泉之关的防御魔法", () => _journal.EventDone("event-354"));
+            await Gate(Hall);
+            await Step("进入转生之关", () => _journal.EventDone("event-355"), () => Walk(new Vec2(312, 696)));
+            VerifyCheckpoint("hall-of-resurrection-0784afc3", "quest-309");
+        }
+
+        async Task RunRebirthRoute()
+        {
+            const string Death = "room-of-death-e4cb9150";
+            const string Regression = "room-of-regression-e6dc8769";
+            const string Life = "room-of-life-ec807886";
+            if (!_loadedFromSave || _map.Id != "hall-of-resurrection-0784afc3" ||
+                _journal.StatusOf("quest-309") != QuestStatus.Active)
+                throw new InvalidOperationException("需要抵达转生之关大厅后的存档");
+            await Gate(Death);
+            await Gate(Regression);
+            await Step("击败大长老与神殿守卫", () => _journal.EventDone("event-356"),
+                () => Walk(new Vec2(472, 168)));
+            await Step("接受挽救神殿的委托", () => _journal.EventDone("event-357"));
+            await Gate(Death);
+            await Collect("存在之碎片", "existence-fragment", 15);
+            await Gate(Regression);
+            await Gate(Life);
+            await Gather("盛着力量的杯子", "enemy-royal-family-s-knight-1", "power-cup", 5);
+            await Gate(Regression);
+            await Talk("senior-elf-497", "quest-311");
+            await Step("开启转生之屋", () => _journal.EventDone("event-358"));
+            await Gate(Life);
+            await Gate("room-of-patience-1cfb7d72");
+            VerifyCheckpoint("room-of-patience-1cfb7d72", "quest-312");
+        }
+
+        async Task RunRenewalRoute()
+        {
+            if (!_loadedFromSave || _map.Id != "room-of-patience-1cfb7d72" ||
+                _journal.StatusOf("quest-312") != QuestStatus.Active)
+                throw new InvalidOperationException("需要前往转生之屋前在忍耐之屋留下的存档");
+            await Gate("room-of-resurrection-394abb48");
+            await Step("迎战多巴洛克", () => _journal.EventDone("event-359"), () => Walk(new Vec2(248, 376)));
+            await Step("多巴洛克变身", () => _journal.EventDone("event-360"));
+            await Step("击败变成巨龙的多巴洛克", () => _journal.EventDone("event-361"));
+            await Gate("new-way-of-life-a1b9d47f");
+            await Gate("road-of-renewal-01db105a");
+            await Step("抵达宁静平原", () => _journal.EventDone("event-362"), () => Walk(new Vec2(408, 168)));
+            await Gather("熊肉", "enemy-bigfoot-bear-1", "bear-meat", 10);
+            await Talk("story-veteran-eaf2cb52", "quest-314");
+            await Step("向退役骑士询问失去的记忆", () => _journal.EventDone("event-363"));
+            VerifyCheckpoint("lonely-plains-2171f652", "quest-315");
+        }
+
+        async Task RunTrialsRoute()
+        {
+            if (!_loadedFromSave || _map.Id != "lonely-plains-2171f652" ||
+                _journal.StatusOf("quest-315") != QuestStatus.Active)
+                throw new InvalidOperationException("需要在宁静平原接到寻找被忘却的某物任务后的存档");
+            await Gate("forest-of-enlightenment-b4fad832");
+            await Step("击败四名黑暗骑士", () => _journal.EventDone("event-364"), () => Walk(new Vec2(424, 152)));
+            await Step("离开领悟之森", () => _journal.EventDone("event-414"));
+            await Gate("noxious-sanctum-floor-b1-047319bf");
+            await Gate("noxious-sanctum-floor-b2-06be5919");
+            await Step("迎战卓拉德", () => _journal.EventDone("event-365"), () => Walk(new Vec2(216, 88)));
+            await Step("通过神殿地下二层", () => _journal.EventDone("event-366"));
+            await Gate("noxious-sanctum-floor-b3-a2b38108");
+            await Gate("noxious-sanctum-floor-b4-17f15794");
+            await Step("迎战费罗赛普妮", () => _journal.EventDone("event-367"), () => Walk(new Vec2(296, 104)));
+            await Step("通过神殿地下四层", () => _journal.EventDone("event-368"));
+            await Gate("road-of-crusade-86f796ae");
+            await Gate("room-of-trials-14ea25e4");
+            await Step("迎战自身镜像", () => _journal.EventDone("event-369"), () => Walk(new Vec2(248, 376)));
+            await Step("镜像转入第二场战斗", () => _journal.EventDone("event-370"));
+            await Step("完成最后的试炼", () => _journal.EventDone("event-371"));
+            await Gate("road-of-truth-4458f0db");
+            await Step("找回记忆并抵达梦幻之森", () => _journal.EventDone("event-372"), () => Walk(new Vec2(248, 184)));
+            if (_journal.StatusOf("quest-316") != QuestStatus.Completed)
+                throw new InvalidOperationException("镜像战斗未结算");
+            VerifyCheckpoint("phantom-forest-1-bbe4caac", "quest-315", QuestStatus.Completed);
+        }
+
+        async Task RunEndingRoute()
+        {
+            if (!_loadedFromSave || _map.Id != "phantom-forest-1-bbe4caac" ||
+                _journal.StatusOf("quest-315") != QuestStatus.Completed || !_journal.EventDone("event-372"))
+                throw new InvalidOperationException("需要完成最后的试炼并进入梦幻之森后的存档");
+            await Gate("phantom-forest-2-19d246f5");
+            await Step("穿过梦幻之森", () => _journal.EventDone("event-412"), () => Walk(new Vec2(216, 24)));
+            await Gate("sellen-meadows-2-8fee3900");
+            await Step("抵达瑟林湖", () => _journal.EventDone("event-413"), () => Walk(new Vec2(536, 24)));
+            await Step("播放制作人员名单", () => _journal.EventDone("event-559"));
+            // 片尾会自动进入通关后引导，回首都后停在记忆之门外。
+            await Step("回到帝国首都", () => _journal.EventDone("event-445"));
+            VerifyCheckpoint("berkel-capital", "quest-472");
+            if (!_journal.EventDone("event-413") || !_journal.EventDone("event-559") ||
+                !_journal.EventDone("event-445") || _journal.EventDone("event-560") ||
+                _journal.StatusOf("quest-315") != QuestStatus.Completed ||
+                _journal.StatusOf("quest-316") != QuestStatus.Completed)
+                throw new InvalidOperationException("重读通关存档后，试炼、片尾或记忆之门的状态有误");
+        }
+
         async Task RunFortRoute()
         {
             if (!_loadedFromSave || _map.Id != "bone-orc-district-2-33ebe13c" ||
@@ -1612,6 +1856,15 @@ public partial class WorldScene
                     "--eastsealcheck" => RunEastSealRoute,
                     "--northsealcheck" => RunNorthSealRoute,
                     "--basementcheck" => RunBasementRoute,
+                    "--graveyardcheck" => RunGraveyardRoute,
+                    "--finalsealcheck" => RunFinalSealRoute,
+                    "--realitycheck" => RunRealityRoute,
+                    "--abysscheck" => RunAbyssRoute,
+                    "--afterlifecheck" => RunAfterlifeRoute,
+                    "--rebirthcheck" => RunRebirthRoute,
+                    "--renewalcheck" => RunRenewalRoute,
+                    "--trialscheck" => RunTrialsRoute,
+                    "--endingcheck" => RunEndingRoute,
                     _ => null
                 };
                 if (continuation is not null) break;
