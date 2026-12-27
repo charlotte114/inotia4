@@ -66,7 +66,7 @@ public sealed partial class OverheadStatus : Node2D
     {
         Fill(_skin.Health, _healthWidth, _healthFill);
         Fill(_skin.Mana, _manaWidth, _manaFill);
-        // 双槽金边盖在填充层上，半血刻度与两端收角固定不动。
+        // 外框最后画，血量和魔法值变化时只缩短槽内的填充。
         if (_frame is not null) DrawTextureRect(_frame, Bounds(_skin.Frame), false);
         if (_controlled && _marker is not null) DrawTextureRect(_marker, Bounds(_skin.Leader), false);
     }
