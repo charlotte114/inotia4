@@ -222,8 +222,26 @@ public partial class WorldScene
         ok &= CheckCompanionAttackProc();
         ok &= CheckCompanionFollowUp();
         ok &= CheckPartyControlEffects();
+        ok &= CheckThreatRates();
         GD.Print($"[reactioncheck] 反应系统可用={ok}");
         QuitGame(ok ? 0 : 1);
+    }
+
+    private bool CheckThreatRates()
+    {
+        SpawnArena();
+        var enemy = _enemies.Last();
+        Conditions.SetTemporaryAttribute(PlayerCombatId, "threatGenerationRate", 1500);
+        Conditions.SetTemporaryAttribute(PlayerCombatId, "threatReductionRate", 200);
+        ThreatSystem.Damage(PlayerCombatId, enemy.CombatId, 100);
+        Conditions.ClearTemporaryAttribute(PlayerCombatId, "threatGenerationRate");
+        Conditions.ClearTemporaryAttribute(PlayerCombatId, "threatReductionRate");
+        var score = ThreatSystem.CaptureState().Entries.FirstOrDefault(entry =>
+            entry.OwnerId == enemy.CombatId && entry.SourceId == PlayerCombatId)?.Score;
+        ThreatSystem.Taunt(PlayerCombatId, enemy.CombatId);
+        var taunted = Conditions.StateSource(enemy.CombatId, "taunted") == PlayerCombatId;
+        GD.Print($"[reactioncheck] 100 点伤害 × 150% × 80% 产生仇恨 {score}，嘲讽生效={taunted}");
+        return score == 120 && taunted;
     }
 
     private bool CheckBestNormalDamage()

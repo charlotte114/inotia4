@@ -233,9 +233,9 @@ public partial class WorldScene
 
         public long LogicTick() => scene._combatClock.Frame;
 
-        public int GenerationRate(string sourceId) => 1000;
+        public int GenerationRate(string sourceId) => scene.AttributeOf(sourceId, "threatGenerationRate");
 
-        public int ReductionRate(string sourceId) => 0;
+        public int ReductionRate(string sourceId) => scene.AttributeOf(sourceId, "threatReductionRate");
 
         public (int Physical, int Magic) NormalDamage(string sourceId) =>
             scene.ActorAttributesOf(sourceId) is { } stats

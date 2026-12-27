@@ -19,6 +19,10 @@ internal static class EnemyAiTests
             run.Equal(15, ThreatLedger.CalculateHealingThreat(1000, 31));
 
             run.Equal(100, ThreatLedger.CalculateStateThreat(50));
+            // 先按技能的仇恨倍率换算，再扣除装备带来的减免。
+            run.Equal(120, ThreatLedger.ReduceThreat(ThreatLedger.CalculateDamageThreat(100, 10, 1500), 200));
+            run.Equal(24, ThreatLedger.ReduceThreat(ThreatLedger.CalculateHealingThreat(1000, 10, 1500), 200));
+            run.Equal(120, ThreatLedger.ReduceThreat(ThreatLedger.CalculateStateThreat(50, 1500), 200));
         });
 
         run.Case("仇恨账本：新增、抬分、切换阈值与清空", () =>
