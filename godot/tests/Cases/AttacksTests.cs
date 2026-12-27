@@ -378,6 +378,35 @@ internal static class AttacksTests
             run.Equal(3, restored.Select("player", null, 3), "移出队伍就忘掉");
         });
 
+        run.Case("战斗本能按攻击者自己的主手武器提高重置概率，伙伴也能受益", () =>
+        {
+            var root = FindContentRoot() ?? throw new DirectoryNotFoundException("战斗本能回归需要 public/content");
+            var (hero, _) = ReadParty(root, "dark-knight");
+            var bag = hero.Bag;
+            bag.AddEquipped("basic-greatsword", "main-hand", "warrior-ally");
+            bag.AddEquipped("basic-longsword", "main-hand", "sword-ally");
+            run.False(EquipmentAttributes.HasTwoHandedWeapon(bag, "player"));
+            run.False(EquipmentAttributes.HasTwoHandedWeapon(bag, "unarmed"));
+
+            var loadout = new SkillLoadout();
+            loadout.Levels["warrior-s-instinct"] = 1;
+            var modifiers = PassiveSkills.PassiveModifiers(ReadSkills(root), "warrior", loadout,
+                "two-handed", companion: true);
+            var chance = AttributeModifier.Apply("cooldownResetChance", 0, modifiers);
+            run.Equal(10, chance);
+
+            // 固定掷出 12，落在单手阈值 10 和双手阈值 15 之间。
+            IReadOnlyList<SkillReactionCommand> Attack(string owner) => SkillReactions.Resolve([],
+                new PhysicalInstinctEvent
+                {
+                    OwnerId = owner, ChanceThreshold = chance,
+                    MainHandTwoHanded = EquipmentAttributes.HasTwoHandedWeapon(bag, owner),
+                }, new ReactionPorts(7, false));
+            run.Equal(0, Attack("sword-ally").Count);
+            var reset = (ResetReactionCooldownsCommand)Attack("warrior-ally").Single();
+            run.Equal("warrior-ally", reset.TargetId);
+        });
+
         run.Case("装备词条：攻击附率、减仇恨、副手率与恢复三件", () =>
         {
             static ItemInstance With(params (string Stat, int Value)[] modifiers)

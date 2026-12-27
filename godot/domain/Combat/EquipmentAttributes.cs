@@ -84,6 +84,10 @@ public static class EquipmentAttributes
         return reduction;
     }
 
+    public static bool HasTwoHandedWeapon(Bag bag, string owner) =>
+        bag.EquippedItemId(owner, "main-hand") is { } itemId &&
+        bag.Catalog.Items.GetValueOrDefault(itemId)?.Equipment?.TwoHanded == true;
+
     public static int BaseOffhandAttackChance(string classId, string offhandKind, string armorKind)
     {
         if (classId != "assassin" && classId != "warrior") return 0;
