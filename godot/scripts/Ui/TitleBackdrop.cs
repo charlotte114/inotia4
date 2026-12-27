@@ -17,6 +17,7 @@ namespace Inotia4.Ui;
 /// 3. 六层烟雾各画一次图集 80 的 idx 1 / idx 2，透明度由
 ///    <see cref="TitleAnimation"/> 逐帧算出（这是原版行为）。
 ///
+/// 当前启动页另外加入内圈与六芒星的旋转，背景雾色和外圈仍然固定。
 /// **烟雾的落点照逆向，自转是表现层的处理**（见 §19.8 与 §19.9）：
 /// 反汇编里六层只有透明度在变、落点固定（§19.2）；但只做明暗时，叠在本身已经烘着
 /// 静态烟的背景图上，画面几乎看不出变化。所以每层贴图绕自身中心慢慢自转——位置不动，
@@ -101,27 +102,65 @@ public partial class TitleBackdrop : Control
     private static float Smooth(float value) =>
         .5f - .5f * Mathf.Cos(Mathf.Tau * Mathf.Clamp(value, 0f, 1f));
 
-    // 底图的内外圈已经带有符文，只沿原有亮纹提亮，不移动贴图。
+    // 首页的旋转是表现层效果。法阵和雾在同一张图里，按像素半径分离亮纹，
+    // 保留原位置的底色。外圈超出底图上下边界，只做流光，避免旋转露边。
     private const string RuneLight = """
         shader_type canvas_item;
+        uniform sampler2D art : source_color, filter_linear, repeat_disable;
+        const float TURN_SECONDS = 72.0;
+        const vec2 CENTER = vec2(600.0, 323.0);
+        varying vec2 turn;
         varying vec2 direction;
         varying float pulse;
+
         void vertex() {
             float angle = TIME * 0.47;
             direction = vec2(cos(angle), sin(angle));
             pulse = 0.5 + 0.5 * sin(TIME * 1.10);
+            float rotation = TIME * TAU / TURN_SECONDS;
+            turn = vec2(cos(rotation), sin(rotation));
         }
+
+        // 星阵线条的底色取两侧像素；符文字带较宽，取字带内外缘的雾色。
+        vec3 strokes(vec2 pixel, vec2 p, float r, vec3 value) {
+            vec2 uv = (CENTER + p) * pixel;
+            vec3 base;
+            if (r > 251.5) {
+                vec2 radial = (p / r) * pixel;
+                vec3 inner = texture(art, uv + radial * (252.0 - r)).rgb;
+                vec3 outer = texture(art, uv + radial * (273.0 - r)).rgb;
+                base = mix(inner, outer, clamp((r - 252.0) / 21.0, 0.0, 1.0));
+            } else {
+                vec2 d = pixel * 5.5;
+                vec3 h = texture(art, uv + vec2(d.x,0.0)).rgb + texture(art, uv - vec2(d.x,0.0)).rgb;
+                vec3 v = texture(art, uv + vec2(0.0,d.y)).rgb + texture(art, uv - vec2(0.0,d.y)).rgb;
+                base = min(h,v) * 0.5;
+            }
+            return clamp(value - base, 0.0, 0.20);
+        }
+
         void fragment() {
-            vec2 p = (UV - vec2(0.5)) / TEXTURE_PIXEL_SIZE;
+            vec2 p = UV / TEXTURE_PIXEL_SIZE - CENTER;
             float r = length(p);
-            float gap = min(abs(r - 217.0), abs(r - 424.0));
-            float band = 1.0 - smoothstep(15.0, 46.0, gap);
             float arc = dot(p / max(r, 1.0), direction);
             float glow = 0.08 * pulse + 0.24 * smoothstep(0.72, 1.0, abs(arc));
-            vec2 d = TEXTURE_PIXEL_SIZE * vec2(4.0, 3.0);
-            float nearby = 0.5 * (texture(TEXTURE, UV+d).g + texture(TEXTURE, UV-d).g);
-            float rune = smoothstep(0.015, 0.115, COLOR.g - nearby);
-            COLOR.rgb += vec3(1.0, 0.88, 0.71) * band * glow * (0.19 + 0.81 * rune);
+            float rune = 0.0;
+            if (r < 273.0) {
+                vec2 source = vec2(dot(p, turn), dot(p, vec2(-turn.y,turn.x)));
+                vec3 oldInk = strokes(TEXTURE_PIXEL_SIZE, p, r, COLOR.rgb);
+                vec3 value = texture(TEXTURE, (CENTER + source) * TEXTURE_PIXEL_SIZE).rgb;
+                vec3 newInk = strokes(TEXTURE_PIXEL_SIZE, source, r, value);
+                COLOR.rgb += newInk - oldInk;
+                rune = smoothstep(0.02, 0.15, newInk.g);
+            } else if (abs(r - 424.0) < 46.0) {
+                vec2 d = TEXTURE_PIXEL_SIZE * vec2(4.0, 3.0);
+                float nearby = 0.5 * (texture(TEXTURE, UV+d).g + texture(TEXTURE, UV-d).g);
+                rune = smoothstep(0.015, 0.115, COLOR.g - nearby);
+            }
+            float gap = min(abs(r - 245.0), abs(r - 424.0));
+            float band = 1.0 - smoothstep(17.0, 46.0, gap);
+            float headroom = 1.0 - smoothstep(0.65, 1.0, COLOR.g);
+            COLOR.rgb += vec3(1.0, 0.88, 0.71) * band * glow * (0.19 + 0.81 * rune) * headroom;
         }
         """;
 
@@ -131,7 +170,12 @@ public partial class TitleBackdrop : Control
     internal void LightRunes(bool enabled)
     {
         if (_magicCircle is null) return;
-        _runeLight ??= new ShaderMaterial { Shader = new Shader { Code = RuneLight } };
+        if (enabled && _runeLight is null)
+        {
+            _runeLight = new ShaderMaterial { Shader = new Shader { Code = RuneLight } };
+            _runeLight.SetShaderParameter("art", _magicCircle.Texture);
+        }
+        _magicCircle.TextureFilter = enabled ? TextureFilterEnum.Linear : TextureFilterEnum.ParentNode;
         _magicCircle.Material = enabled ? _runeLight : null;
     }
 
