@@ -512,16 +512,20 @@ public partial class CraftingPanel : Control
         Shadowed(PanelGfx.Text($"{title}完成", 140, 26, 22, Gold, card));
         Shadowed(PanelGfx.Text(item.Name, 140, 62, 19, White, card));
         PanelGfx.Fill(32, 116, 460, 1, Divider, card);
-        Shadowed(PanelGfx.CenteredAt("改造前", 238, 141, 144, 17, Gold, card));
-        Shadowed(PanelGfx.CenteredAt("改造后", 414, 141, 144, 17, Gold, card));
+        Shadowed(PanelGfx.CenteredAt("改造前", 200, 141, 100, 17, Gold, card));
+        Shadowed(PanelGfx.CenteredAt("改造后", 305, 141, 100, 17, Gold, card));
+        Shadowed(PanelGfx.CenteredAt("变化", 428, 141, 124, 17, Gold, card));
         var y = 181f;
         foreach (var (attribute, old, current, unit) in changes)
         {
-            var color = old == current || attribute == "装备等级" ? White : current > old ? ReadyColor : Short;
-            Shadowed(PanelGfx.CenteredAt(attribute, 94, y, 126, 19, White, card));
-            Shadowed(PanelGfx.CenteredAt($"{old}{unit}", 238, y, 144, 19, White, card));
-            Shadowed(PanelGfx.CenteredAt("→", 326, y, 32, 19, Gold, card));
-            Shadowed(PanelGfx.CenteredAt($"{current}{unit}", 414, y, 144, 19, color, card));
+            var delta = current - old;
+            var color = delta == 0 || attribute == "装备等级" ? White : delta > 0 ? ReadyColor : Short;
+            var change = delta == 0 ? "—" : delta.ToString("+0;-0") + (unit == "%" ? " 个百分点" : "");
+            Shadowed(PanelGfx.CenteredAt(attribute, 86, y, 114, 19, White, card));
+            Shadowed(PanelGfx.CenteredAt($"{old}{unit}", 200, y, 100, 19, White, card));
+            Shadowed(PanelGfx.CenteredAt($"{current}{unit}", 305, y, 100, 19, color, card));
+            Shadowed(PanelGfx.CenteredAt(change, 428, y, 128, unit == "%" ? 16 : 19, color, card))
+                .Name = $"Change-{attribute}";
             y += 40f;
         }
     }

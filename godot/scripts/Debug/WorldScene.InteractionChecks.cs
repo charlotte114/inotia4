@@ -488,6 +488,8 @@ public partial class WorldScene
             var compared = percent is not null && panel.ModalOpen &&
                 panel.FindChild("EquipmentResult", true, false) is Control result &&
                 result.FindChildren("*", "Label", true, false).OfType<Label>().Any(label => label.Text == $"{percent}%") &&
+                result.FindChild("Change-属性倍率", true, false) is Label change &&
+                change.Text == (percent == 100 ? "—" : $"{percent - 100:+0;-0} 个百分点") &&
                 Press("InfoBack") && !panel.ModalOpen;
             GD.Print($"[craftcheck] 混沌改造结果与装备实际倍率一致，返回可用={compared}");
             if (!compared)
@@ -508,7 +510,8 @@ public partial class WorldScene
             var holes = socketId is null ? null : _bag.Get(socketId)?.Numbers?.Sockets;
             var socketShown = quoted && holes is > 0 &&
                 panel.FindChild("EquipmentResult", true, false) is Control socketResult &&
-                socketResult.FindChildren("*", "Label", true, false).OfType<Label>().Any(label => label.Text == holes.ToString());
+                socketResult.FindChildren("*", "Label", true, false).OfType<Label>().Any(label => label.Text == holes.ToString()) &&
+                socketResult.FindChild("Change-宝石孔", true, false) is Label added && added.Text == $"+{holes}";
             panel.Escape();
             GD.Print($"[craftcheck] 宝石孔结果显示与实际孔数一致={socketShown}");
             if (!socketShown || panel.ModalOpen || !panel.IsOpen)
