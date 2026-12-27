@@ -12,12 +12,14 @@ public partial class SystemPanel
         ("能力与技能", "按 C 打开人物页分配能力点，按 K 学习技能、设置快捷键。切到伙伴头像可查看该伙伴的技能。菜单重置能力或技能各需 20,000 铜，技能重置还会恢复初始快捷键。"),
         ("背包与消耗品", "按 I 打开背包。选中物品可查看用途和限制，常用药水可放到快捷栏。潜力和经验增幅卷轴作用于合资格的上阵队员，退出游戏后失效。经验增幅只影响击杀。"),
         ("融合与装备", "和融合器交谈，先选配方再查看材料。可堆叠物品每批最多 99 份。装备一次加工一件，已有宝石孔的装备不能再次开孔。"),
-        ("存档与操作设置", "禁存地图内请先离开再存档。系统设置里可以切换天气、移动方式和震动，也能调整按键位置。按 Esc 或手机返回键逐层返回。"),
+        ("存档与操作设置", "点左侧存档，禁存时请先离开地图。点右上角头像，再点人物页的「设置」，可切换天气、移动方式、震动和调整按键位置。按 Esc 或手机返回键逐层返回。"),
     ];
 
     public void Back()
     {
-        if (_page == PageHelp) ShowPage(PageSystem);
+        if (_page == PageSettings && _returnToStatus && _context?.ShowPage is { } showPage)
+            showPage(StatusPanel.Page);
+        else if (_page == PageHelp) ShowPage(PageSystem);
         else Close();
     }
 

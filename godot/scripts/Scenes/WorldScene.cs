@@ -30,8 +30,6 @@ public partial class WorldScene : Node2D
 
     private const string SaveIconPath = "assets/ui/story/save.png";
 
-    private const string SettingsIconPath = "assets/ui/story/settings.png";
-
     private const string MapIconPath = "assets/ui/story/world-map.png";
 
     private const string StartMapId = "shadow-camp";
@@ -173,7 +171,6 @@ public partial class WorldScene : Node2D
 
     private Control? _saveButton;
 
-    private Control? _settingsButton;
 
     private Control? _mapButton;
 
@@ -946,10 +943,10 @@ public partial class WorldScene : Node2D
         var editingLayout = _layoutEditor is { IsOpen: true };
         if (_menuBackdrop is not null) _menuBackdrop.Visible = menuOpen;
         if (_menuClose is not null) _menuClose.Visible = menuOpen && !editingLayout;
-        // 左侧那三枚钮：菜单、演出、阵亡期间收起来——那几种状态下不该让人存档／开设置／传送。
+        if (_statusHud is not null) _statusHud.Visible = !menuOpen;
+        // 非操作状态收起左侧的存档、地图按钮。
         var hudButtons = !menuOpen && !editingLayout && !_storyPlaying && !_defeated;
         if (_saveButton is not null) _saveButton.Visible = hudButtons;
-        if (_settingsButton is not null) _settingsButton.Visible = hudButtons;
         if (_mapButton is not null) _mapButton.Visible = hudButtons;
 
         if (_autoPress && ++_pressFrames % 8 == 0)

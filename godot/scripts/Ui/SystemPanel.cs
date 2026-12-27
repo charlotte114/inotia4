@@ -69,6 +69,7 @@ public partial class SystemPanel : Control
     private Control _modal = null!;
 
     private string _page = "system";
+    private bool _returnToStatus;
 
     /// <summary>三种不可逆操作各自停在哪个槽上。</summary>
     private SaveSlotRef? _loadConfirm;
@@ -154,8 +155,10 @@ public partial class SystemPanel : Control
 
     public const string PageHelp = "help";
 
-    public void Open(SystemPanelContext context, string page, SaveSlotRef? quickSlot = null)
+    public void Open(SystemPanelContext context, string page, SaveSlotRef? quickSlot = null,
+        bool returnToStatus = false)
     {
+        _returnToStatus = returnToStatus;
         _context = context;
         ResetTransfer();
         _page = page;
@@ -171,6 +174,7 @@ public partial class SystemPanel : Control
 
     public void ShowPage(string page)
     {
+        if (page != PageSettings) _returnToStatus = false;
         ResetTransfer();
         _page = page;
         _loadConfirm = _saveConfirm = _deleteConfirm = null;
@@ -204,6 +208,7 @@ public partial class SystemPanel : Control
         SetSuppressed(false);
         ResetTransfer();
         _page = PageSystem;
+        _returnToStatus = false;
         _loadConfirm = _saveConfirm = _deleteConfirm = null;
         _notice = null;
     }

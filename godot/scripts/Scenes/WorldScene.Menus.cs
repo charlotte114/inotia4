@@ -129,6 +129,7 @@ public partial class WorldScene
     /// </summary>
     private void ShowMenuPage(string page)
     {
+        var fromStatus = page == SystemPanel.PageSettings && _statusPanel is { IsOpen: true };
         if (_worldMapPanel is { IsOpen: true }) _worldMapPanel.Close();
         if (page != BagPanel.Page && _bagPanel is { IsOpen: true }) _bagPanel.Close();
         if (page != SkillPanel.Page && _skillPanel is { IsOpen: true }) _skillPanel.Close();
@@ -162,7 +163,7 @@ public partial class WorldScene
             case SystemPanel.PageSettings:
             case SystemPanel.PageHelp:
                 if (_systemPanel is { IsOpen: true }) _systemPanel.ShowPage(page);
-                else ToggleSystem(page);
+                else ToggleSystem(page, returnToStatus: fromStatus);
                 break;
             default:
                 GD.Print($"[menu] 未知页签「{page}」");
@@ -170,7 +171,7 @@ public partial class WorldScene
         }
     }
 
-    private void ToggleSystem(string page, SaveSlotRef? quickSlot = null)
+    private void ToggleSystem(string page, SaveSlotRef? quickSlot = null, bool returnToStatus = false)
     {
         _systemPanel.Open(new SystemPanelContext(
             _saveSlots, _loader.MenuPanels, _loader.Interface.Assets,
@@ -191,7 +192,7 @@ public partial class WorldScene
             Audio: _audio?.Settings,
             SetAudio: (channel, enabled) => _audio?.SetEnabled(channel, enabled),
             OpenControlEditor: OpenControlEditor,
-            Notice: ShowHudNotice), page, quickSlot);
+            Notice: ShowHudNotice), page, quickSlot, returnToStatus);
     }
 
     /// <summary>
@@ -474,12 +475,6 @@ public partial class WorldScene
                      $"防 {panel.BaseDefense}，物理减伤 {panel.PhysicalResistance}‰，" +
                      $"命中 {panel.HitRate}‰，回避 {panel.EvasionRate}‰，" +
                      $"暴击 {panel.CriticalRate}‰，盾挡 {(panel.OffHandShield ? panel.ShieldBlock : 0)}‰");
-    }
-
-    private void QuickSettings()
-    {
-        if (_map is null || _storyPlaying || _defeated || MenuOpen()) return;
-        ToggleSystem(SystemPanel.PageSettings);
     }
 
     private void QuickSave()

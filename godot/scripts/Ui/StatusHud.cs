@@ -254,6 +254,7 @@ public sealed partial class StatusHud : Control
         var layout = _skin.Player;
         _playerRoot = new Control
         {
+            Name = "ControlledMember",
             Size = new Vector2(layout.Width, layout.Height),
             MouseFilter = ReferenceEquals(_onFocus, NoFocus) && _onTap is null
                 ? MouseFilterEnum.Ignore

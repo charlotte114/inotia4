@@ -424,7 +424,7 @@ public partial class WorldScene
         _hold = true;
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
-        if (_saveButton is null || _settingsButton is null || _mapButton is null || _hudLayer is null)
+        if (_saveButton is null || _statusHud is null || _mapButton is null || _hudLayer is null)
         {
             GD.Print("[quickcheck] 左侧按钮没建出来");
             QuitGame(1);
@@ -438,13 +438,12 @@ public partial class WorldScene
             new(button.Position, Vector2.One * SaveIconSize * button.Scale.X);
 
         var save = RectOf(_saveButton);
-        var settings = RectOf(_settingsButton);
         var map = RectOf(_mapButton);
-        GD.Print($"[quickcheck] 存档钮 {save}，设置钮 {settings}，地图钮 {map}（视口 {size}）");
+        GD.Print($"[quickcheck] 存档钮 {save}，地图钮 {map}（视口 {size}）");
 
         foreach (var (label, button, rect) in new[]
                  {
-                     ("存档", _saveButton, save), ("设置", _settingsButton, settings),
+                     ("存档", _saveButton, save),
                      ("地图", _mapButton, map),
                  })
         {
@@ -460,13 +459,35 @@ public partial class WorldScene
             if (topmost is not Button) problems.Add($"{label}钮中心点被别的东西挡住了");
         }
 
-        // 三枚钮依次落在上一枚下面，不能压着上一枚（也就不能抢它的点击）。
-        if (settings.Position.Y < save.End.Y - 0.5f)
-            problems.Add($"设置钮压在存档钮上（{settings.Position.Y:F0} < {save.End.Y:F0}）");
-        if (map.Position.Y < settings.End.Y - 0.5f)
-            problems.Add($"地图钮压在设置钮上（{map.Position.Y:F0} < {settings.End.Y:F0}）");
-        if (settings.Position.X != save.Position.X || map.Position.X != save.Position.X)
-            problems.Add("三枚钮没有对齐左缘");
+        if (map.Position.Y < save.End.Y || map.Position.X != save.Position.X)
+            problems.Add("地图和存档按钮重叠或没有对齐");
+
+        var portrait = _statusHud.GetNode<Control>("ControlledMember");
+        if (TopmostControlAt(_hudLayer, portrait.GetGlobalRect().GetCenter()) != portrait)
+            problems.Add("右上角头像被遮挡");
+        foreach (var pressed in new[] { true, false })
+        {
+            using var click = new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = pressed };
+            portrait.EmitSignal(Control.SignalName.GuiInput, click);
+        }
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (_statusPanel is not { IsOpen: true } ||
+            _statusPanel.FindChild("OpenSettings", recursive: true, owned: false) is not Button settings ||
+            TopmostControlAt(_hudLayer, settings.GetGlobalRect().GetCenter()) != settings)
+            problems.Add("点头像后没有可点击的设置入口");
+        else
+        {
+            settings.EmitSignal(BaseButton.SignalName.Pressed);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (_statusPanel.IsOpen || !_systemPanel.IsOpen ||
+                _systemPanel.FindChild("Settings", recursive: true, owned: false) is null)
+                problems.Add("人物页未切换到设置");
+            HandleBackRequest();
+            if (!_statusPanel.IsOpen || _systemPanel.IsOpen)
+                problems.Add("从设置返回时未回到人物页");
+            HandleBackRequest();
+            if (MenuOpen()) problems.Add("退出人物页后仍有菜单打开");
+        }
 
         if (problems.Count > 0)
         {
@@ -475,12 +496,12 @@ public partial class WorldScene
             return;
         }
 
-        GD.Print("[quickcheck] 通过：贴着左缘、上下三枚不叠、都点得到");
+        GD.Print("[quickcheck] 通过：存档与地图可点，头像打开人物页并可进入设置、逐层返回");
         QuitGame(0);
     }
 
     /// <summary>
-    /// 无头自检快速传送：核对左侧第三枚钮 → 世界地图只画去过的地点 → 点一次直接传送到
+    /// 无头自检快速传送：核对左侧罗盘 → 世界地图只画去过的地点 → 点一次直接传送到
     /// 上次离开的站位（没站位时回入口默认点），以及当前地点禁用、未去过地点不生成控件。
     /// 跑法：<c>--warpcheck</c>（默认从开局的黑暗骑士团营地去贝勒塞教团教会再传回来）。
     /// </summary>

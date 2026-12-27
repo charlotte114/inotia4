@@ -46,7 +46,7 @@ public partial class TutorialCard : PanelContainer
             TutorialHint.Movement => "拖动方向键，或按 WASD 移动\n也可以点地面前往目标位置",
             TutorialHint.Talk => "靠近人物后，点攻击键交谈\n键盘按 E 或空格",
             TutorialHint.LevelUp => "升级了！打开人物页分配能力点（C）\n在技能页学习或提升技能（K）",
-            TutorialHint.Menu => "点上方页签切换功能，按 Q 查看任务\n系统页可查阅操作帮助",
+            TutorialHint.Menu => "点上方页签切换功能，人物页可打开设置",
             _ => string.Empty,
         };
         ResetSize();
@@ -64,10 +64,11 @@ public partial class TutorialCard : PanelContainer
         var anchor = Step == TutorialHint.Movement ? move : attack;
         var size = Size;
         var scale = Mathf.Clamp(Mathf.Min(screen.X / 960f, screen.Y / 640f), .72f, 1.4f);
+        if (Step == TutorialHint.Menu) scale *= .8f;
         Scale = Vector2.One * scale;
         size *= scale;
         var x = (screen.X - size.X) / 2;
-        var y = Step == TutorialHint.Menu ? screen.Y - size.Y - 10 : screen.Y * .22f;
+        var y = Step == TutorialHint.Menu ? screen.Y - size.Y - 2 : screen.Y * .22f;
         if (Step is TutorialHint.Movement or TutorialHint.Talk)
         {
             x = anchor.X - size.X / 2;

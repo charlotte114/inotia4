@@ -195,6 +195,16 @@ public partial class StatusPanel : Control
 
     private void DrawHeader(StatusPanelContext context)
     {
+        if (!_adjusting && context.ShowPage is { } showPage)
+        {
+            var settings = PanelGfx.Hit(338f, 16f, 124f, 54f,
+                () => showPage(SystemPanel.PageSettings), _content);
+            settings.Name = "OpenSettings";
+            PanelGfx.ButtonSkin(context.Texture, 124f, 54f, settings);
+            PanelGfx.Image(context.Texture, "assets/ui/story/settings.png", 10f, 8f, 38f, 38f, settings);
+            PanelGfx.CenteredAt("设置", 78f, 27f, 64f, 20, Gold, settings);
+        }
+
         PanelGfx.Right($"等级 {context.Member.Level}", StatusLayouts.TextRight, StatusLayouts.LevelY,
             StatusLayouts.TextSize, AreaText, _content);
         PanelGfx.Right(context.Member.ClassName, StatusLayouts.TextRight, StatusLayouts.ClassY,

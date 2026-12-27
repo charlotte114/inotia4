@@ -362,32 +362,18 @@ public partial class WorldScene
         return goal.Length > 0 ? $"◆ {quest.Title}：{goal}" : $"◆ {quest.Title}";
     }
 
-    /// <summary>
-    /// 左侧三枚圆钮的落点：贴着左缘竖排，最上面一枚在屏幕纵向四分之一附近。
-    ///
-    /// 左下角是摇杆（中心距底 129、半径 105，放大到 140% 时半径 147），右下角是六格，
-    /// 所以左侧只剩中间这一条空档。缩放跟操作区同一个基准（<see cref="ControlLayouts.ActionScale"/>），
-    /// 换屏、换分辨率都跟别的 HUD 一起走，不会各自错位。三枚加起来会超过原来的
-    /// 24% 起点，所以整列上移到不越过屏幕 60% 的位置，免得最下面一枚压到摇杆。
-    /// </summary>
+    /// <summary>存档与罗盘沿左侧排列，给下方的移动提示和摇杆留出空间。</summary>
     private void PlaceHudButtons()
     {
-        if (_saveButton is null || _settingsButton is null || _mapButton is null) return;
+        if (_saveButton is null || _mapButton is null) return;
         var size = GetViewportRect().Size;
         if (size.X <= 1f || size.Y <= 1f) return;
 
-        var scale = MathF.Max(0.6f, ControlLayouts.ActionScale(size.X, size.Y));
-        var x = 2f * scale;
-        var step = (SaveIconSize + HudIconGap) * scale;
-        var total = 3f * SaveIconSize * scale + 2f * HudIconGap * scale;
-        var y = MathF.Min(size.Y * 0.24f, size.Y * 0.6f - total - 4f);
-
-        _saveButton.Position = new Vector2(x, y);
-        _saveButton.Scale = new Vector2(scale, scale);
-        _settingsButton.Position = new Vector2(x, y + step);
-        _settingsButton.Scale = new Vector2(scale, scale);
-        _mapButton.Position = new Vector2(x, y + 2f * step);
-        _mapButton.Scale = new Vector2(scale, scale);
+        var scale = MathF.Max(0.6f, 0.88f * ControlLayouts.ActionScale(size.X, size.Y));
+        var origin = new Vector2(8f * scale, size.Y * 0.225f);
+        _saveButton.Position = origin;
+        _mapButton.Position = origin + Vector2.Down * (SaveIconSize + HudIconGap) * scale;
+        _saveButton.Scale = _mapButton.Scale = Vector2.One * scale;
     }
 
     private Control CreateHudIconButton(string name, string iconPath, Action action)
@@ -441,7 +427,6 @@ public partial class WorldScene
         hudColumn.AddChild(_lootMissedHud);
 
         _saveButton = CreateHudIconButton("QuickSave", SaveIconPath, QuickSave);
-        _settingsButton = CreateHudIconButton("QuickSettings", SettingsIconPath, QuickSettings);
         _mapButton = CreateHudIconButton("QuickMap", MapIconPath, QuickMap);
         PlaceHudButtons();
 
@@ -502,7 +487,12 @@ public partial class WorldScene
                 () => _session.CombatTick,
                 () => { if (CanControl()) FocusSelected(); },
                 () => HudPortraitFor(ControlledId),
-                () => { if (CanControl()) ToggleStatus(); });
+                () =>
+                {
+                    if (!CanControl()) return;
+                    _menuMemberId = ControlledId;
+                    ToggleStatus();
+                });
         layer.AddChild(_statusHud);
 
         _hudNotice = new Label
