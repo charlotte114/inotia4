@@ -169,15 +169,20 @@ public partial class WorldScene
         QuitGame(ok ? 0 : 1);
     }
 
+    // 连击取样需要一个能挨多次普攻的目标。随机刷出的箱子可能排在第一位，一击就碎。
+    private EnemyNode? AttackCheckTarget() => _enemies
+        .Where(enemy => !enemy.Dead && enemy.EnemyInfo.Behavior.Aggression != "none")
+        .MaxBy(enemy => enemy.Fighter.MaxHealth);
+
     private async void BeginAttackRepeatCheck()
     {
         await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
         await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
 
-        var target = _enemies.FirstOrDefault(enemy => !enemy.Dead);
+        var target = AttackCheckTarget();
         if (target is null)
         {
-            GD.Print($"[attackrepeatcheck] {_map?.Id} 场上没有敌人，换一张有怪的地图（例如 training-dungeon-two）");
+            GD.Print($"[attackrepeatcheck] {_map?.Id} 没有可供连击的敌人，换一张有怪的地图（例如 training-dungeon-two）");
             QuitGame(1);
             return;
         }
@@ -243,10 +248,10 @@ public partial class WorldScene
         await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
         await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
 
-        var target = _enemies.FirstOrDefault(enemy => !enemy.Dead);
+        var target = AttackCheckTarget();
         if (target is null)
         {
-            GD.Print($"[attackanimcheck] {_map?.Id} 场上没有敌人，换一张有怪的地图");
+            GD.Print($"[attackanimcheck] {_map?.Id} 没有可供连击的敌人，换一张有怪的地图");
             QuitGame(1);
             return;
         }
@@ -328,7 +333,9 @@ public partial class WorldScene
             ? clip.Frames : 0;
         GD.Print($"[attackanimcheck] 人物素材 {_player.Definition.Id}，{clipName} {clipFrames} 帧，" +
                  $"有效周期 {_playerAttack?.EffectiveCycleFrames ?? 0}，当前姿态 {CurrentStanceKey()}");
-        var ok = lines.Count >= cycle.Length + 1 && problems.Count == 0;
+        if (lines.Count < cycle.Length + 1)
+            problems.Add($"完整取样需要至少 {cycle.Length + 1} 击，目标 {target.EnemyInfo.Id}，已倒下={target.Dead}");
+        var ok = problems.Count == 0;
         GD.Print($"[attackanimcheck] 连打 {swingCount} 击，完整取样 {lines.Count} 击，人物动作每 {cycle.Length} 击循环");
         GD.Print($"[attackanimcheck] 通过：{ok}" +
                  (ok ? string.Empty : $"（{string.Join("，", problems)}）"));
@@ -344,10 +351,10 @@ public partial class WorldScene
         await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
         await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
 
-        var target = _enemies.FirstOrDefault(enemy => !enemy.Dead);
+        var target = AttackCheckTarget();
         if (target is null)
         {
-            GD.Print($"[attackcyclecheck] {_map?.Id} 场上没有敌人，换一张有怪的地图");
+            GD.Print($"[attackcyclecheck] {_map?.Id} 没有可供连击的敌人，换一张有怪的地图");
             QuitGame(1);
             return;
         }
@@ -405,10 +412,10 @@ public partial class WorldScene
             return;
         }
 
-        var target = _enemies.FirstOrDefault(enemy => !enemy.Dead);
+        var target = AttackCheckTarget();
         if (target is null)
         {
-            GD.Print($"[frenzycheck] {_map?.Id} 场上没有敌人，换一张有怪的地图");
+            GD.Print($"[frenzycheck] {_map?.Id} 没有可供连击的敌人，换一张有怪的地图");
             QuitGame(1);
             return;
         }
@@ -490,10 +497,10 @@ public partial class WorldScene
             return;
         }
 
-        var target = _enemies.FirstOrDefault(enemy => !enemy.Dead);
+        var target = AttackCheckTarget();
         if (target is null)
         {
-            GD.Print($"[dualcheck] {_map?.Id} 场上没有敌人，换一张有怪的地图");
+            GD.Print($"[dualcheck] {_map?.Id} 没有可供连击的敌人，换一张有怪的地图");
             QuitGame(1);
             return;
         }
