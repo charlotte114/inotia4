@@ -256,7 +256,8 @@ public partial class WorldScene
             var prepared = DamageFormula.Prepare(damage, 1, attributes.Value.Primary);
             var amount = prepared is null
                 ? 0
-                : DamageFormula.Resolve(prepared, DamageSourceValue(attributes.Value, prepared.Source));
+                : BasicAttackRules.StrikeDamage(prepared, DamageSourceValue(attributes.Value, prepared.Source),
+                    hand, _bag, casterId, _loader.Stats);
 
             var hit = damageKind == "magic"
                 ? HitResolver.RollMagic(source, target, _random.NextDouble, amount)

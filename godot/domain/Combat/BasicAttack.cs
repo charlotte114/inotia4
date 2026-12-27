@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Serialization;
+using Inotia4.Domain.Character;
 using Inotia4.Domain.Content;
 using Inotia4.Domain.World;
 
@@ -98,6 +99,21 @@ public static class BasicAttackRules
             return strikes.Where(strike => strike.Frame == index).Select(strike => strike.Hand).ToArray();
 
         return attack.StrikeFrame == index ? ["main-hand"] : [];
+    }
+
+    public static int StrikeDamage(PreparedDamage prepared, int sourceValue, string? hand,
+        Bag bag, string owner, CharacterStatsCatalog stats)
+    {
+        if (hand != "offhand") return DamageFormula.Resolve(prepared, sourceValue);
+
+        // CHAR_ProcessActUnit 0xa16a6–0xa16c0 在加成求和后、执行数值运算前调用 CHAR_GetLeftDamage。
+        var attack = EquipmentAttributes.OffhandPhysicalAttack(prepared.BaseValue(sourceValue),
+            WeaponPower("main-hand"), WeaponPower("off-hand"));
+        return CombatOperations.Apply(attack, prepared.Operation);
+
+        int WeaponPower(string slot) => bag.EquippedItem(owner, slot) is { } item
+            ? EquipmentPowerCalculator.Power(stats.GetEquipment(item.ItemId), item).Attack
+            : 0;
     }
 
     public static ResolvedBasicAttack Resolve(

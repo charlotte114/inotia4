@@ -344,12 +344,14 @@ public sealed class Bag
         WornBy(owner) is { } equipment ? new(equipment) : [];
 
     /// <summary>读取一格装备的物品编号，无需复制该成员的整套装备。</summary>
-    public string? EquippedItemId(string owner, string slot) =>
-        WornBy(owner) is { } equipment && equipment.TryGetValue(slot, out var id)
-            ? _instances.GetValueOrDefault(id)?.ItemId
-            : null;
+    public string? EquippedItemId(string owner, string slot) => EquippedItem(owner, slot)?.ItemId;
 
     // 仅供域内即时计算装备属性。不要将内部实例暴露给场景或保存在快照里。
+    internal ItemInstance? EquippedItem(string owner, string slot) =>
+        WornBy(owner) is { } equipment && equipment.TryGetValue(slot, out var id)
+            ? _instances.GetValueOrDefault(id)
+            : null;
+
     internal IEnumerable<ItemInstance> EquippedBy(string owner)
     {
         if (WornBy(owner) is not { } equipment) yield break;

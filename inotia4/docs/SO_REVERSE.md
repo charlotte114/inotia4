@@ -1354,3 +1354,9 @@ u16 opcode  |  u16 参数1  |  u16 参数2  |  u16 参数3  |  u16 累计序号
 - `HATESYSTEM_Add` 在 0xabbe0–0xabbe6 检查状态位 18，0xabc00–0xabc12 查到嘲讽状态后，比对状态的 +8 和本次仇恨来源。两者不同时不计入仇恨。
 - 驯兽命中时，`CHAR_SuccessOnPhysicalAttack` 在 0xa0d06–0xa0d2a 查询主人并处理回魔。0xa0d2a–0xa0d52 在敌人当前目标不是驯兽时读取主人属性 0x62。正值才抽 1 至 999 的随机数，小于该值时由驯兽对被击中的敌人执行 `CHAR_Taunt`，之后才在 0xa0d56 处理主人的冷却重置。魔法命中的对应位置 0xa019c–0xa01c0 只处理回魔。
 - `CHAR_AddDamage` 在 0x9e798–0x9e7b2 读取来源的仇恨倍率（属性 0x5e），将伤害仇恨乘倍率再除 1000，传给 `HATESYSTEM_Add`。状态仇恨在 0x9d71e–0x9d736 也使用这个倍率。`HATESYSTEM_Add` 在 0xabbe8–0xabbfe 读取来源的减仇恨属性 0x54，正值时把仇恨增量乘这一数值再除以 -1000（常量地址 0xabc6c），加回增量。
+
+## 22. 双持普攻的副手伤害
+
+`_apk/lib/armeabi-v7a/libgame.orig.so` 中，`CHAR_ProcessActUnit` 在 0xa16a2–0xa16c0 先将属性值和两项加成求和。角色 +0x391 的最高位为 1 时，先用 `CHAR_GetLeftDamage` 换算副手伤害，再交给 `UTIL_Calculate` 执行数值运算。主手跳过换算。
+
+`CHAR_GetLeftDamage` 在 0x967c2–0x967ea 读取出手角色的 5、6 号装备位，分别用 `ITEM_GetDamage` 取武器攻击力。算法为 `((输入值 - 主手攻击力) >> 1) + 副手攻击力`，右移为算术右移，空装备位按零处理。

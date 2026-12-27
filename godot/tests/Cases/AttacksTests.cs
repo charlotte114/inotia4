@@ -441,6 +441,47 @@ internal static class AttacksTests
             run.Equal("warrior-ally", reset.TargetId);
         });
 
+        run.Case("双持连击按出手帧区分主副手，副手使用各自的武器和强化数值", () =>
+        {
+            var root = FindContentRoot() ?? throw new DirectoryNotFoundException("双持回归需要 public/content");
+            var (_, items, stats) = ReadShops(root);
+            var wardrobe = JsonSerializer.Deserialize<WardrobeCatalog>(
+                File.ReadAllText(Path.Combine(root, "content", "wardrobe.json")), SkillActionJson.Options)
+                ?? throw new InvalidDataException("换装目录缺失");
+            var attacks = wardrobe.DualWieldAttacks ?? throw new InvalidDataException("双持动作缺失");
+            var bag = new Bag(catalog: items);
+            bag.AddEquipped("basic-longsword", "main-hand", "player");
+            var dagger = bag.AddEquipped("basic-dagger", "off-hand", "player");
+            bag.AddEquipped("basic-dagger", "main-hand", "ally");
+            bag.AddEquipped("basic-longsword", "off-hand", "ally");
+            var state = bag.CaptureState();
+            var enhanced = state.Instances.Single(item => item.Id == dagger);
+            enhanced.Numbers = new ItemNumbers { BaseAttack = 6, EnhancementRule = new EnhancementRule { Step = 3 } };
+            enhanced.Enhancement = 2;
+            bag.RestoreState(state);
+
+            foreach (var (owner, stance, expected) in new[]
+                     {
+                         ("player", "longsword:dagger", 18), // (20 - 7) / 2 + 12
+                         ("ally", "dagger:longsword", 14),   // (20 - 5) / 2 + 7
+                     })
+            {
+                var attack = attacks[stance];
+                var strikes = attack.Strikes ?? throw new InvalidDataException("双持打击帧缺失");
+                var damage = DamageFormula.Prepare(attack.Damage, 1, new PrimaryAttributes())
+                    ?? throw new InvalidDataException("双持伤害缺失");
+                int Hit(string? hand) => BasicAttackRules.StrikeDamage(damage, 20, hand, bag, owner, stats);
+                run.Equal(2, strikes.Length);
+                run.Equal(20, Hit(strikes[0].Hand), "首击用面板攻击力");
+                run.Equal(expected, Hit(strikes[1].Hand), "次击扣主手、减半并加副手攻击力");
+                run.Equal(20, Hit(null), "未标手的普通攻击不折减");
+            }
+
+            var scaled = new PreparedDamage("physicalAttack", 3, 4, new CombatOperation { Kind = "multiply", Factor = 2 });
+            run.Equal(44, BasicAttackRules.StrikeDamage(scaled, 20, "offhand", bag, "player", stats),
+                "先合计加成，再按副手换算，最后乘倍率");
+        });
+
         run.Case("装备词条：攻击附率、减仇恨、副手率与恢复三件", () =>
         {
             static ItemInstance With(params (string Stat, int Value)[] modifiers)

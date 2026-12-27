@@ -71,7 +71,10 @@ public sealed class NumericUnit : ICombatUnit
     [JsonPropertyName("alsoAppliesLearnedBuff")] public string? AlsoAppliesLearnedBuff { get; init; }
 }
 
-public sealed record PreparedDamage(string Source, int WeightedAddition, int FixedAddition, CombatOperation Operation);
+public sealed record PreparedDamage(string Source, int WeightedAddition, int FixedAddition, CombatOperation Operation)
+{
+    internal int BaseValue(int sourceValue) => (Source == "none" ? 0 : sourceValue) + WeightedAddition + FixedAddition;
+}
 
 /// <summary>
 /// 伤害公式：把内容里的伤害定义算成一个数值。
@@ -119,9 +122,6 @@ public static class DamageFormula
             formula.ToOperation());
     }
 
-    public static int Resolve(PreparedDamage prepared, int sourceValue)
-    {
-        var baseValue = prepared.Source == "none" ? 0 : sourceValue;
-        return CombatOperations.Apply(baseValue + prepared.WeightedAddition + prepared.FixedAddition, prepared.Operation);
-    }
+    public static int Resolve(PreparedDamage prepared, int sourceValue) =>
+        CombatOperations.Apply(prepared.BaseValue(sourceValue), prepared.Operation);
 }
