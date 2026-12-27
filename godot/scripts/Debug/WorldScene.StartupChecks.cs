@@ -148,7 +148,11 @@ public partial class WorldScene
         if (Array.IndexOf(arguments, "--skillcheck") >= 0) RunSkillCheck();
         if (Array.IndexOf(arguments, "--skillmembercheck") >= 0) BeginSkillMemberCheck();
         if (Array.IndexOf(arguments, "--presetcheck") >= 0) BeginShortcutPresetCheck();
-        if (Array.IndexOf(arguments, "--skillplaycheck") >= 0) BeginSkillPlayCheck();
+        if (Array.IndexOf(arguments, "--skillplaycheck") >= 0)
+        {
+            BeginSkillPlayCheck();
+            return true;
+        }
         if (Array.IndexOf(arguments, "--enemycastcheck") >= 0) BeginEnemyCastCheck();
         if (Array.IndexOf(arguments, "--conditioncheck") >= 0) RunConditionCheck();
         if (Array.IndexOf(arguments, "--reactioncheck") >= 0) RunReactionCheck();

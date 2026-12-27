@@ -166,6 +166,58 @@ internal static class CombatResourcesTests
             run.Equal(54, checkedSkills, "基准覆盖 54 个主动技能");
         });
 
+        run.Case("技能动作：主角与伙伴四个朝向都能播到最后一次结算，黑暗之击不借用普攻帧数", () =>
+        {
+            var catalog = ReadSkills(FindContentRoot() ?? throw new Exception("缺少 public/content"));
+            var checkedSkills = 0;
+            foreach (var job in catalog.Classes)
+            foreach (var id in job.SkillIds)
+            {
+                if (catalog.Skills[id].Action is null) continue;
+                checkedSkills++;
+                foreach (var companion in new[] { false, true })
+                {
+                    var skill = catalog.SkillForGrowth(id, companion);
+                    var action = skill.Action ?? throw new Exception($"{id} 缺少动作");
+                    foreach (var facing in new[] { "south", "west", "north", "east" })
+                    for (var level = 1; level <= skill.Ranks.Count; level++)
+                    {
+                        var playback = new SkillPlayback(id, action, level);
+                        var frames = playback.SourceFrames(job.Actor, facing);
+                        run.Equal(job.Actor.Clips[$"skill-{id}-{facing}"].Frames, frames, id);
+                        var duration = SkillActionRules.SkillDurationFrames(action, level, frames);
+                        var events = Enumerable.Range(0, duration)
+                            .SelectMany(frame => SkillActionRules.SkillPlaybackEvents(action, frame, level))
+                            .OfType<UnitsEvent>().ToList();
+                        var repeats = action.Repeat is null ? 1 : SkillActionRules.RepeatCount(action, level);
+                        run.Equal(action.Events.OfType<UnitsEvent>().Count() * repeats, events.Count, id);
+                        run.Equal(frames - 1, SkillActionRules.SkillPoseFrame(action, level, duration - 1), id);
+                    }
+                }
+            }
+            run.Equal(54, checkedSkills);
+
+            var strike = catalog.Skills["dark-strike"].Action ?? throw new Exception("缺少黑暗之击");
+            var actor = catalog.Classes.Single(job => job.Id == "dark-knight").Actor;
+            var skillPlayback = new SkillPlayback("dark-strike", strike, 1);
+            var port = new TestCombatPort { Target = new Combatant("target", "hostile", new Vec2(14, 0), new CollisionBox()) };
+            var controller = new CombatController("caster", FakeAttack(6), port);
+            run.Equal("started", controller.RequestManualSkill(skillPlayback, "target"));
+            run.Null(port.PlayedAttack, "技能不能同时启动普攻");
+            run.Equal(19, skillPlayback.SourceFrames(actor, port.PlayedFacing));
+            port.PendingFrame?.Invoke(7);
+            run.Equal(0, port.Units.Count);
+            port.PendingFrame?.Invoke(8);
+            run.Equal(3, port.Units.Count);
+            run.Equal("target", port.Units[0].TargetId);
+            run.Equal("caster", port.Units[2].TargetId);
+            var unit = strike.CombatUnits?[0] as NumericUnit ?? throw new Exception("缺少直接伤害");
+            run.Equal("physical", unit.Effect);
+            var formula = DamageFormula.Prepare(unit, 1, new PrimaryAttributes { Strength = 10, Intelligence = 8 })
+                          ?? throw new Exception("缺少伤害公式");
+            run.Equal(84, DamageFormula.Resolve(formula, 20), "(20 + 10 × 1.2 + 8) × 210.5%");
+        });
+
         run.Case("技能动作：连续施放按整次施放取事件，靶子倒下后停在整击边界", () =>
         {
             var root = FindContentRoot();

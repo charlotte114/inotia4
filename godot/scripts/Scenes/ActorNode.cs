@@ -75,6 +75,7 @@ public partial class ActorNode : Node2D
 
     /// <summary>挥击动作播放期间不接受移动动画覆盖，否则出招会被走路瞬间打断。</summary>
     private ulong _busyUntilMs;
+    private bool _playingSkill;
 
     /// <summary>
     /// 开始一次按逻辑帧驱动的普攻。原版取帧方式（<c>CHAR_Draw</c>）。
@@ -110,8 +111,22 @@ public partial class ActorNode : Node2D
         Visual.Frame = pose ?? sequence[Math.Min(index, sequence.Length - 1)];
     }
 
+    public void DrawSkillFrame(string name, string facing, int frame)
+    {
+        if (!Definition.Clips.TryGetValue(name, out var clip)) return;
+        Facing = facing;
+        if (!_playingSkill || Visual.Animation != name)
+        {
+            _playingSkill = true;
+            Visual.Pause();
+            Visual.SetAnimation(name);
+        }
+        Visual.Frame = Math.Min(frame, clip.Frames - 1);
+    }
+
     public void EndAttack()
     {
+        _playingSkill = false;
         _busyUntilMs = 0;
 
         var wanted = "idle-" + Facing;
@@ -123,7 +138,7 @@ public partial class ActorNode : Node2D
 
     public void UpdateMotion(Vec2 axis, bool moving)
     {
-        if (Time.GetTicksMsec() < _busyUntilMs) return;   // 出招中，把镜头让给攻击动作
+        if (_playingSkill || Time.GetTicksMsec() < _busyUntilMs) return;
 
         if (moving) Facing = FacingFor(axis);
 

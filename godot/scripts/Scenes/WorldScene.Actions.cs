@@ -18,10 +18,8 @@ public partial class WorldScene
 
         if (action.Skill is { } skill)
         {
-            var name = skill.Clips?.GetValueOrDefault(action.Facing)
-                       ?? SkillActionRules.SkillClipName(skill.Id, action.Facing);
-            if (!node.Definition.HasClip(name)) return;
-            if (node.Visual.Animation != name) node.Visual.Play(name);
+            node.DrawSkillFrame(skill.ClipName(action.Facing), action.Facing,
+                SkillActionRules.SkillPoseFrame(skill.Action, skill.Level ?? 1, index, action.RepeatState));
             return;
         }
 

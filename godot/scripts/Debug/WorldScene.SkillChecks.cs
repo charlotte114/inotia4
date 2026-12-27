@@ -45,9 +45,10 @@ public partial class WorldScene
         GD.Print($"[skillcheck] 技能 {catalog.Skills.Count}，主动动作 {actions}，事件 {events}，" +
                  $"结算单元 {units}，需要站位 {needsTarget}，连续施放 {repeats}，特效名 {effectNames}");
 
-        if (catalog.Skills.GetValueOrDefault("dark-strike")?.Action is { } sample)
+        if (catalog.Skills.GetValueOrDefault("dark-strike")?.Action is { } sample &&
+            catalog.Class("dark-knight") is { } knight)
             GD.Print($"[skillcheck] dark-strike 冷却 {sample.CooldownFrames} 帧，" +
-                     $"序列 {SkillActionRules.SkillSequence(sample, 1, 6).Length} 帧，" +
+                     $"动作 {new SkillPlayback("dark-strike", sample).SourceFrames(knight.Actor, "south")} 帧，" +
                      $"第 8 帧事件 {SkillActionRules.SkillEvents(sample, 8).Count}，" +
                      $"站位 {SkillActionRules.NeedsTarget(sample)}");
 
@@ -96,15 +97,8 @@ public partial class WorldScene
     }
 
     /// <summary>
-    /// 自检：主动技能冒烟（规格票 06 的验收项）。技能按职业归属（battle.json 的
-    /// <c>classes[].skills</c>），所以只冒烟**当前职业**的那一组——切职业会牵动角色卡、
-    /// 装备与外观重建，不该为自检去动。要覆盖别的职业就用 <c>--class</c> 换一次。
-    ///
-    /// 每门技能走真实起手路径（<see cref="PlayerCastSkill"/> →
-    /// <c>CombatController.RequestManualSkill</c>），然后只喂渲染帧把动作推到结束。
-    /// 判据：要么「受理并跑完」，要么以明确原因被拒（还没学、蓝不够、冷却中、没目标）；
-    /// **不接受的只有异常与卡死**——这才叫「实放一次不报错」。
-    /// 需要一张有敌人的地图：<c>--skillplaycheck --map training-dungeon-two</c>。
+    /// 按职业逐个实放主动技能。核对动作能否走完，黑暗之击还要同时扣血、获得剑之灵魂。
+    /// <c>--skillplaycheck --map training-dungeon-two --class dark-knight</c>。
     /// </summary>
     private async void BeginSkillPlayCheck()
     {
@@ -114,6 +108,8 @@ public partial class WorldScene
         EnsurePlayerCombat();
         // 自检期间免疫：站着让每门技能跑完，不能中途被怪打死。
         SetInvincible(PlayerCombatId, true);
+        // 排除随机闪避，仍走实际的命中、伤害和扣血流程。
+        Conditions.SetTemporaryAttribute(PlayerCombatId, "hitBonus", 2000);
 
         void StageTarget()
         {
@@ -151,6 +147,7 @@ public partial class WorldScene
             StageTarget();
             PrepareSkillsForCheck();
             CombatRuntime.CancelAttack(ControlledId);
+            _playerDispatchedFrames = 0;
 
             string? failure;
             try
@@ -171,6 +168,8 @@ public partial class WorldScene
 
             started += 1;
 
+            var target = CombatRuntime.SelectedTargetId(ControlledId) is { } id ? FindEnemy(id) : null;
+            var health = target?.Health ?? 0;
             var settled = false;
             for (var frame = 0; frame < 240; frame += 1)
             {
@@ -184,6 +183,16 @@ public partial class WorldScene
 
             if (!settled)
                 failures.Add($"{skillId} 起手后 240 帧仍停在 {CombatRuntime.ActionState(ControlledId)}");
+            var clip = characterClass.Actor.Clips[SkillActionRules.SkillClipName(skillId, "south")];
+            if (catalog.Skills[skillId].Action?.Repeat is null && _playerDispatchedFrames != clip.Frames)
+                failures.Add($"{skillId} 实际派发 {_playerDispatchedFrames} 帧，技能动作 {clip.Frames} 帧");
+            if (skillId == "dark-strike")
+            {
+                var damage = health - (target?.Health ?? 0);
+                var bonus = Conditions.Attribute(PlayerCombatId, "skillDamageBonus", 0);
+                GD.Print($"[skillplaycheck] 黑暗之击 {_playerDispatchedFrames} 帧，扣血 {damage}，剑之灵魂加伤 {bonus}‰");
+                if (damage <= 0 || bonus <= 0) failures.Add("黑暗之击缺少直接伤害或剑之灵魂增益");
+            }
             if (MemberHealth(ControlledId) <= 0)
                 failures.Add($"{skillId} 施放过程中自己倒下了");
         }
@@ -200,8 +209,6 @@ public partial class WorldScene
         // 被拒（哪怕是 no-target 这种正常理由）也说明这一门没验到，算失败——
         // 否则「9 门全被拒」也会打印通过，冒烟就白跑了。
         var ok = failures.Count == 0 && rejected.Count == 0 && started == skillIds.Count;
-        if (!ok) GD.PrintErr($"[skillplaycheck] 未达成「每门都实放一次」：本职业共 {skillIds.Count} 门，" +
-                             $"实放 {started}，拒绝 {rejected.Count}");
         GD.Print(ok ? "[skillplaycheck] 通过" : "[skillplaycheck] 失败");
         QuitGame(ok ? 0 : 1);
     }

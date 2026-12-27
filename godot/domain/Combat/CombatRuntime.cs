@@ -288,7 +288,7 @@ public sealed class CombatRuntime
             throw new ArgumentException("战斗动作周期无效", nameof(timing));
 
         var frames = action.BasicAttackWait ?? (action.Skill is { } skill
-            ? SkillActionRules.SkillSequence(skill.Action, skill.Level ?? 1, timing.SourceFrames).Length
+            ? SkillActionRules.SkillDurationFrames(skill.Action, skill.Level ?? 1, timing.SourceFrames)
             : action.BasicAttack!.EffectiveCycleFrames);
 
         var id = ++_serial;

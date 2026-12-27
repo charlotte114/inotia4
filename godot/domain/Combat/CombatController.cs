@@ -31,7 +31,19 @@ public sealed record SkillPlayback(
     SkillAction Action,
     int? Level = null,
     int? ManaCost = null,
-    IReadOnlyDictionary<string, string>? Clips = null);
+    IReadOnlyDictionary<string, string>? Clips = null)
+{
+    public string ClipName(string facing) =>
+        Clips?.GetValueOrDefault(facing) ?? SkillActionRules.SkillClipName(Id, facing);
+
+    public int SourceFrames(ActorDefinition actor, string facing)
+    {
+        if (actor.Clips.TryGetValue(ClipName(facing), out var clip) && clip.Frames > 0) return clip.Frames;
+        // 缺少姿态的角色仍需执行到最后一个技能事件。
+        return Action.Events.Select(e => e is SpawnEvent spawn ? spawn.Until : e.Frame + 1)
+            .DefaultIfEmpty(1).Max();
+    }
+}
 
 public sealed record CapturedTarget(string Id, Vec2 Position);
 
@@ -513,7 +525,7 @@ public sealed class CombatController
 
         var selection = skill is null && _basic is not null
             ? _port.SelectBasicAttack(_basic)
-            : _basic is null ? null : BasicAttackSelection.Of(_basic);
+            : null;
         var basicAttack = selection?.Attack;
         // CHAR_SetAction 0x9ce78：双持与狂气判定优先。仅连续普通攻击轮换动作，
         // 每一段仍按这一击的目标位置决定朝向。

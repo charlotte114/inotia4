@@ -146,15 +146,18 @@ public partial class WorldScene
         action.GetAttackSpeedRate = () =>
             Conditions.Attribute(action.Caster.Id, "attackSpeedRate", 1000, PassivesOf(action.Caster.Id));
 
-        if (action.BasicAttack is { } attack) node.BeginAttack(attack, action.Facing);
+        var timing = new ActionTiming(1, CombatClock.LogicFrameMs);
+        if (action.Skill is { } skill)
+            timing = new ActionTiming(skill.SourceFrames(node.Definition, action.Facing), CombatClock.LogicFrameMs);
+        else if (action.BasicAttack is { } attack)
+        {
+            node.BeginAttack(attack, action.Facing);
+            var frames = attack.Clips.TryGetValue(action.Facing, out var name) &&
+                         node.Definition.Clips.TryGetValue(name, out var clip) ? clip.Frames : 1;
+            timing = new ActionTiming(frames, attack.FrameDurationMs);
+        }
 
-        var sourceFrames = action.BasicAttack is { } basic
-            ? (basic.Clips.TryGetValue(action.Facing, out var name) &&
-               node.Definition.Clips.TryGetValue(name, out var clip) ? clip.Frames : 1)
-            : 1;
-        var frameMs = action.BasicAttack?.FrameDurationMs ?? CombatClock.LogicFrameMs;
-
-        var cancel = CombatRuntime.Play(action, new ActionTiming(sourceFrames, frameMs), frame, () =>
+        var cancel = CombatRuntime.Play(action, timing, frame, () =>
         {
             if (GodotObject.IsInstanceValid(node)) node.EndAttack();
             complete();

@@ -190,14 +190,23 @@ public static class SkillActionRules
         return filtered;
     }
 
+    public static int SkillPoseFrame(SkillAction action, int level, int frame, SkillRepeatState? state = null)
+    {
+        if (action.Repeat is not { } repeat) return frame;
+        if (state?.StoppedAtFrame is { } stop && frame >= stop) return frame - stop + repeat.RestartAfterFrame;
+        var repeatedFrames = repeat.RestartAfterFrame * RepeatCount(action, level);
+        return frame < repeatedFrames ? frame % repeat.RestartAfterFrame : frame - repeatedFrames;
+    }
+
+    public static int SkillDurationFrames(SkillAction action, int level, int clipFrames) =>
+        clipFrames + (action.Repeat is { } repeat ? repeat.RestartAfterFrame * RepeatCount(action, level) : 0);
+
     public static int[] SkillSequence(SkillAction action, int level, int clipFrames)
     {
-        var repeat = action.Repeat;
-        var repeatedFrames = repeat is null ? 0 : repeat.RestartAfterFrame * RepeatCount(action, level);
-        var total = repeatedFrames + clipFrames;
+        var total = SkillDurationFrames(action, level, clipFrames);
         var sequence = new int[total];
         for (var frame = 0; frame < total; frame += 1)
-            sequence[frame] = frame < repeatedFrames ? frame % repeat!.RestartAfterFrame : frame - repeatedFrames;
+            sequence[frame] = SkillPoseFrame(action, level, frame);
         return sequence;
     }
 
