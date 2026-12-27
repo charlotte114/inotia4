@@ -450,7 +450,9 @@ public partial class WorldScene
             GD.Print($"[craftcheck] 批量后：生命之叶 {_bag.Count("leaf-of-life")} 份、" +
                      $"恢复药水（小）{_bag.Count("healing-potion-s")} 瓶");
 
-            usable &= _bag.Count("healing-potion-s") == beforeBatch + 2;
+            usable &= _bag.Count("healing-potion-s") == beforeBatch + 2 &&
+                panel.FindChild("StockChange", true, false) is Label stock &&
+                stock.Text == $"持有  {beforeBatch} → {beforeBatch + 2}" && !panel.ModalOpen;
             _bag.Add("dagger", 2);
             usable &= Press("Category-chaos");
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);

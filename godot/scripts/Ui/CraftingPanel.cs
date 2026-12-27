@@ -425,13 +425,16 @@ public partial class CraftingPanel : Control
         _confirmation = null;
         _fusionConfirmation = null;
         var target = _target;
+        var product = fusion is null ? null : context.Fusion?.Catalog.Recipe(fusion.RecipeId)?.Product;
+        var previousCount = product is null ? 0 : context.Bag.Count(product);
         _target = null;
 
         var committed = false;
         try
         {
             if (quote is not null) context.Crafting.Commit(quote, context.Random ?? Random.Shared.NextDouble);
-            else context.Fusion!.Commit(fusion!);
+            else if (fusion is not null && context.Fusion is { } bench) bench.Commit(fusion);
+            else throw new FusionError(CraftingCatalog.Notice.Target);
 
             committed = true;
             context.UiSound?.Invoke("craft");
@@ -458,6 +461,46 @@ public partial class CraftingPanel : Control
         }
 
         Render();
+        if (committed && product is not null)
+            ShowProduct(context, product, previousCount);
+    }
+
+    private static void RevealIcon(CraftingPanelContext context, Control parent, string? icon, Vector2 center)
+    {
+        var reveal = new Control
+        {
+            Position = center + new Vector2(0, 12), MouseFilter = MouseFilterEnum.Ignore,
+            Scale = Vector2.One * .72f,
+        };
+        parent.AddChild(reveal);
+        DrawGlow(reveal, Vector2.Zero, 54, new Color(.8f, .95f, 1f, .58f));
+        PanelGfx.Image(context.Texture, icon, -32, -32, 64, 64, reveal);
+        var appear = reveal.CreateTween().SetParallel().SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
+        appear.TweenProperty(reveal, "position", center, .28);
+        appear.TweenProperty(reveal, "scale", Vector2.One, .24);
+    }
+
+    private void ShowProduct(CraftingPanelContext context, string id, int previous)
+    {
+        var item = context.Items.Get(id);
+        var count = context.Bag.Count(id);
+        var result = new Panel
+        {
+            Name = "FusionResult", MouseFilter = MouseFilterEnum.Ignore,
+            Position = new Vector2(36, 56), Size = new Vector2(410, 96),
+        };
+        using var surface = new StyleBoxFlat { BgColor = new Color("#201e1b") };
+        surface.SetCornerRadiusAll(12);
+        result.AddThemeStyleboxOverride("panel", surface);
+        _content.AddChild(result);
+        RevealIcon(context, result, item.Icon, new Vector2(64, 48));
+        Shadowed(PanelGfx.CenteredAt($"{item.Name}  +{count - previous}", 252, 31, 308, 21, ReadyColor, result));
+        var stock = Shadowed(PanelGfx.CenteredAt($"持有  {previous} → {count}", 252, 66, 308, 18, White, result));
+        stock.Name = "StockChange";
+        var fade = result.CreateTween();
+        fade.TweenInterval(1.35);
+        fade.TweenProperty(result, "modulate:a", 0f, .32);
+        fade.TweenCallback(Callable.From(result.QueueFree));
     }
 
     public void Cancel()
