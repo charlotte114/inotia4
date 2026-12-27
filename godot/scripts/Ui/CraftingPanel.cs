@@ -1271,7 +1271,7 @@ public partial class CraftingPanel : Control
             {
                 var blank = PanelGfx.Hit(x, y, ItemLayout.SlotSize, ItemLayout.SlotSize, () => { }, list);
                 PanelGfx.ItemSlot(context.Texture, context.Asset("inventory-slot"), 0f, 0f,
-                    ItemLayout.SlotSize, ItemLayout.SlotSize, blank);
+                    ItemLayout.SlotSize, ItemLayout.SlotSize, blank, empty: true);
                 _drops.Add(new DropTarget { Node = blank, View = cell.View, Cell = cell.Cell });
                 continue;
             }

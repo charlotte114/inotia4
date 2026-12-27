@@ -301,9 +301,9 @@ public partial class ShopPanel : Control
         {
             var x = layout.Shelf.X + index % 4 * slot.Stride;
             var y = layout.Shelf.Y + index / 4 * slot.Stride;
-            PanelGfx.ItemSlot(context.Texture, context.Asset("slot"), x, y, slot.Size, slot.Size, _content);
-
             var offer = index < offers.Count ? offers[index] : null;
+            PanelGfx.ItemSlot(context.Texture, context.Asset("slot"), x, y, slot.Size, slot.Size, _content,
+                empty: offer is null || offer.Sold);
             if (offer is null || offer.Sold) continue;
 
             var item = context.Items.Items.GetValueOrDefault(offer.Instance.ItemId);
@@ -340,7 +340,7 @@ public partial class ShopPanel : Control
         {
             var x = index % grid.Columns * grid.Stride;
             var y = index / grid.Columns * grid.Stride;
-            PanelGfx.ItemSlot(context.Texture, context.Asset("slot"), x, y, slot.Size, slot.Size, list);
+            PanelGfx.ItemSlot(context.Texture, context.Asset("slot"), x, y, slot.Size, slot.Size, list, empty: index >= entries.Count);
 
             if (index >= entries.Count) continue;
 
