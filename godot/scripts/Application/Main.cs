@@ -91,6 +91,8 @@ public partial class Main : Node
     }
 
     private bool _quitting;
+    // 切场景后混音线程可能还在释放旧的播放实例。保留音频流，退出时一起等它们释放。
+    private readonly List<AudioStream> _pendingAudio = new();
 
     public override void _Notification(int what)
     {
@@ -101,7 +103,7 @@ public partial class Main : Node
     {
         if (_quitting) return;
         _quitting = true;
-        var pending = new List<AudioStream>();
+        var pending = _pendingAudio;
         _world?.StopAudio(pending);
         _title?.StopAudio(pending);
         ProcessMode = ProcessModeEnum.Disabled;
@@ -113,6 +115,7 @@ public partial class Main : Node
         while (Time.GetTicksMsec() < deadline && pending.Exists(stream => stream.GetReferenceCount() > 1))
             await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
         foreach (var stream in pending) stream.Dispose();
+        pending.Clear();
         tree.Quit(exitCode);
     }
 
@@ -120,6 +123,7 @@ public partial class Main : Node
     {
         if (_world is not null)
         {
+            _world.StopAudio(_pendingAudio);
             _world.QueueFree();
             _world = null;
         }
@@ -144,6 +148,14 @@ public partial class Main : Node
         _title?.ShowLoadError(message);
     }
 
+    private void CloseTitle()
+    {
+        if (_title is null) return;
+        _title.StopAudio(_pendingAudio);
+        _title.QueueFree();
+        _title = null;
+    }
+
     private void OnTitleStart(SaveSlotRef? resume, int? newSlot)
     {
         if (resume is not null)
@@ -158,11 +170,7 @@ public partial class Main : Node
 
     private void ShowClassSelect(int? newSlot, string? presetClass, bool autoPlay = false)
     {
-        if (_title is not null)
-        {
-            _title.QueueFree();
-            _title = null;
-        }
+        CloseTitle();
 
         _pendingSlot = newSlot;
         var scene = new ClassSelectScene
@@ -180,11 +188,7 @@ public partial class Main : Node
 
     private void StartWorld(SaveSlotRef? resume, int? newSlot, string? classId)
     {
-        if (_title is not null)
-        {
-            _title.QueueFree();
-            _title = null;
-        }
+        CloseTitle();
 
         if (_classSelect is not null)
         {
@@ -363,6 +367,13 @@ public partial class Main : Node
 
     public override void _Process(double delta)
     {
+        if (_pendingAudio.Count > 0)
+            _pendingAudio.RemoveAll(static stream =>
+            {
+                if (stream.GetReferenceCount() > 1) return false;
+                stream.Dispose();
+                return true;
+            });
         if (_shotCountdown > 0 && --_shotCountdown == 0) SaveShot();
     }
 
