@@ -634,10 +634,15 @@ public sealed class CombatConditions
     private static JsonSerializerOptions CreateSnapshotOptions()
     {
         var options = new JsonSerializerOptions();
+        ConfigureSnapshotConverters(options);
+        return options;
+    }
+
+    internal static void ConfigureSnapshotConverters(JsonSerializerOptions options)
+    {
         options.Converters.Add(new SnapshotDefinitionConverter<BuffReaction>());
         options.Converters.Add(new SnapshotDefinitionConverter<BuffPeriodicEffect>());
         options.Converters.Add(new SnapshotDefinitionConverter<BuffOnApply>());
-        return options;
     }
 
     private static T CopySnapshot<T>(T value) =>

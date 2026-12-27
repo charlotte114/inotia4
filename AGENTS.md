@@ -46,7 +46,7 @@
 - **工程自包含**。运行、测试与构建只读本仓库的 `godot/` 与 `public/`。`inotia4/` 是逆向资料，不是运行时依赖。
 - **剧情独立创作**。`public/content/campaign.json` 是剧情、任务与角色摆放的源文件；新增字段先定义游戏含义、单位和消费方式，内容加载与校验共用 `godot/domain/Content/` 的校验器。
 - **名字用游戏里的概念**。动画叫 `walk-east`、`idle-south`，地图属性叫 `blocked`、`exits`、`entities`，剧情行为叫 `dialogue`、`choice`。
-- **存档兼容上一版**。当前代码必须能读回最近一次发布的存档格式。改了存档结构或校验口径就把 `SAVE_FORMAT` 加一，同时在升级链里补上旧版到新版的迁移与旧档用例。格式号目前是 **47**（`godot/domain/SaveGame.cs` 的 `SaveFormat`，升级链已铺到 33）。
+- **存档兼容上一版**。当前代码必须能读回最近一次发布的存档格式。改了存档结构或校验口径就把 `SAVE_FORMAT` 加一，同时在升级链里补上旧版到新版的迁移与旧档用例。格式号目前是 **48**（`godot/domain/SaveGame.cs` 的 `SaveFormat`，升级链已铺到 33）。
 
 ## 3. 测试与验证
 

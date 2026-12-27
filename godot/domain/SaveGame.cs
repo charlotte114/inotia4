@@ -11,9 +11,9 @@ public static class SaveGameStore
 {
     public const int ManualSaveSlotCount = 10;
 
-    public const int SaveFormat = 47;
+    public const int SaveFormat = 48;
 
-    public static readonly int[] LegacySaveFormats = [46, 45, 44, 43, 42, 41, 40, 39, 38, 37, 36, 35, 34, 33];
+    public static readonly int[] LegacySaveFormats = [47, 46, 45, 44, 43, 42, 41, 40, 39, 38, 37, 36, 35, 34, 33];
 
     public static bool IsReadableSaveFormat(int format) =>
         format == SaveFormat || LegacySaveFormats.Contains(format);
@@ -78,12 +78,19 @@ public static class SaveGameStore
         return game.World;
     }
 
-    public static readonly JsonSerializerOptions JsonOptions = new()
+    public static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
+
+    private static JsonSerializerOptions CreateJsonOptions()
     {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        Converters = { new DropRewardConverter() },
-    };
+        var options = new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+            Converters = { new DropRewardConverter() },
+        };
+        Combat.CombatConditions.ConfigureSnapshotConverters(options);
+        return options;
+    }
 }
 
 public readonly record struct SaveSlotRef(int? Slot)

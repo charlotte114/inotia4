@@ -493,6 +493,55 @@ internal static class SaveGameTests
             }), "场景差量演员实例重复：world|m1|w1", "现值重复即拒绝");
         });
 
+        run.Case("世界快照：临时伙伴的增益反应、周期效果和挂载动作保留具体参数", () =>
+        {
+            var conditions = new CombatConditionsState();
+            conditions.Buffs["guest"] =
+            [
+                new StoredBuff
+                {
+                    Id = "counter", SourceId = "guest", Strength = 1, StackCount = 1,
+                    RemainingMs = 500,
+                    Effect = new BattleBuffEffect
+                    {
+                        DurationMs = 1000, TickMs = 100,
+                        Reactions = [new ManaOnPhysicalSuccessReaction
+                            { Kind = "mana-on-physical-success", Amount = 3, Effect = "spark" }],
+                        Periodic = [new FixedDamageTick { Kind = "fixed-damage", Amount = 8 }],
+                        OnApply = [new AddManaOnApply { Kind = "add-mana", Value = 9 }],
+                    },
+                },
+            ];
+            var node = JsonSerializer.SerializeToNode(new WorldSnapshotState { Conditions = conditions },
+                SaveGameStore.JsonOptions);
+            var effect = node?.Deserialize<WorldSnapshotState>(SaveGameStore.JsonOptions)
+                ?.Conditions?.Buffs["guest"].Single().Effect ?? throw new Exception("丢失增益");
+            run.True(effect.Reactions?.Single() is ManaOnPhysicalSuccessReaction { Amount: 3, Effect: "spark" });
+            run.True(effect.Periodic.Single() is FixedDamageTick { Amount: 8 });
+            run.True(effect.OnApply?.Single() is AddManaOnApply { Value: 9 });
+        });
+
+        run.Case("47 版旧档：增益缺失动作参数仍能读回，保留有效反应、持续时间和原档", () =>
+        {
+            var old = MakeGame();
+            old.Format = 47;
+            old.World = JsonNode.Parse("""
+                {"conditions":{"buffs":{"guest":[{"id":"counter","sourceId":"guest","strength":1,
+                "stackCount":1,"remainingMs":500,"effect":{"durationMs":1000,"tickMs":100,
+                "reactions":[{"kind":"weapon-block-counter"},{"kind":"physical-success-threat"}],
+                "periodic":[{"kind":"fixed-damage"}],"onApply":[{"kind":"add-mana"}]}}]}}}
+                """);
+            var current = SavedGameUpgrades.Upgrade(old);
+            run.Equal(SaveGameStore.SaveFormat, current.Format);
+            var buff = current.World?.Deserialize<WorldSnapshotState>(SaveGameStore.JsonOptions)
+                ?.Conditions?.Buffs["guest"].Single() ?? throw new Exception("丢失旧档增益");
+            run.Equal(500d, buff.RemainingMs);
+            run.True(buff.Effect.Reactions?.Single() is PhysicalSuccessThreatReaction);
+            run.Equal(0, buff.Effect.Periodic.Count);
+            run.Equal(0, buff.Effect.OnApply?.Count ?? -1);
+            run.True(old.World?.ToJsonString().Contains("weapon-block-counter") == true);
+        });
+
         run.Case("世界快照：掷骰结果、场景与音轨随存档往返", () =>
         {
             var state = new WorldSnapshotState

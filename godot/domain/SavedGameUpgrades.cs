@@ -106,6 +106,38 @@ public static class SavedGameUpgrades
         game.Format = 47;
     }
 
+    // 旧版只写入抽象基类的 kind。无法推回具体数值的临时动作不再执行，
+    // 保留所属增益的时长、属性以及不需要额外参数的仇恨反应。
+    private static void Upgrade47(SaveGame game)
+    {
+        if (game.World is JsonObject world && world["conditions"] is JsonObject conditions &&
+            conditions["buffs"] is JsonObject buffs)
+        {
+            foreach (var entry in buffs.Select(pair => pair.Value).OfType<JsonArray>()
+                         .SelectMany(entries => entries.OfType<JsonObject>()))
+            {
+                if (entry["effect"] is not JsonObject effect) continue;
+                RemoveMissingParameters(effect["reactions"], "physical-avoidance", "physical-success-party",
+                    "weapon-block-counter", "mana-on-physical-success", "weapon-block-stun");
+                RemoveMissingParameters(effect["periodic"], "fixed-damage", "magic-curse", "normal-damage",
+                    "attack-damage", "healing", "attribute-damage", "visual");
+                RemoveMissingParameters(effect["onApply"], "restore-health-from-max-health", "add-mana");
+            }
+        }
+        game.Format = 48;
+
+        static void RemoveMissingParameters(JsonNode? node, params string[] kinds)
+        {
+            if (node is not JsonArray actions) return;
+            for (var i = actions.Count - 1; i >= 0; i--)
+            {
+                if (actions[i] is JsonObject { Count: 1 } action && action["kind"] is JsonValue kind &&
+                    kind.TryGetValue<string>(out var name) && kinds.Contains(name))
+                    actions.RemoveAt(i);
+            }
+        }
+    }
+
     public static SaveGame Upgrade(SaveGame game)
     {
         if (game.Format == SaveGameStore.SaveFormat) return game;
@@ -130,6 +162,7 @@ public static class SavedGameUpgrades
                 case 44: Upgrade44(upgraded); break;
                 case 45: Upgrade45(upgraded); break;
                 case 46: Upgrade46(upgraded); break;
+                case 47: Upgrade47(upgraded); break;
                 default: throw new InvalidOperationException("存档版本不受支持");
             }
         }
