@@ -937,10 +937,10 @@ public partial class CraftingPanel : Control
             DrawRecipePlate(button, width, layout.RowHeight);
             var center = layout.RowHeight / 2f;
             PanelGfx.Image(context.Texture, row.Icon, 16f, center - 22f, 44f, 44f, button);
-            PanelGfx.Text(row.Name, 88f, center - 14f, layout.TextSize, new Color("#182431"), button);
+            Shadowed(PanelGfx.Text(row.Name, 76f, center - 14f, layout.TextSize, new Color("#f2eee8"), button));
             var status = row.Ready ? "可合成" : IsChaosPage ? "条件不足" : "缺材料";
-            var statusColor = row.Ready ? new Color("#09533e") : new Color("#394353");
-            PanelGfx.Right(status, width - 24f, center - 12f, 17, statusColor, button, 90f);
+            var statusColor = row.Ready ? ReadyColor : new Color("#c5bfb8");
+            Shadowed(PanelGfx.Right(status, width - 24f, center - 12f, 17, statusColor, button, 90f));
         }
         scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, _recipeOffset);
         scroll.GetVScrollBar().ValueChanged += value => _recipeOffset = (int)value;
@@ -949,40 +949,25 @@ public partial class CraftingPanel : Control
     // 只给配方标题铺底，混沌材料仍共用整行的点击范围。
     private static void DrawRecipePlate(Button button, float width, float height)
     {
-        var plate = new Control
+        using var wash = new StyleBoxFlat { BgColor = new Color("#f5f1eb") };
+        wash.SetCornerRadiusAll(6);
+        var plate = new Panel
         {
             Name = "RecipePlate",
             MouseFilter = MouseFilterEnum.Ignore,
             Position = new Vector2(5f, 4f),
             Size = new Vector2(width - 10f, height - 8f),
         };
+        plate.AddThemeStyleboxOverride("panel", wash);
         button.AddChild(plate);
-        var w = plate.Size.X;
-        var h = plate.Size.Y;
-        var mid = h / 2f;
-        plate.Draw += () =>
-        {
-            // 切角银边，上沿受光，图标与配方名之间嵌一枚菱钉。
-            void Layer(float inset, float cut, Color top, Color bottom)
-            {
-                var right = w - inset;
-                var lower = h - inset;
-                plate.DrawPolygon(
-                    [new(cut, inset), new(w - cut, inset), new(right, cut), new(right, h - cut),
-                     new(w - cut, lower), new(cut, lower), new(inset, h - cut), new(inset, cut)],
-                    [top, top, top, bottom, bottom, bottom, bottom, top]);
-            }
-            Layer(0f, 8f, new Color("#ebf3fa"), new Color("#697685"));
-            Layer(1f, 9f, new Color("#cbd5df"), new Color("#97a5b4"));
-            plate.DrawLine(new(65, 6), new(65, h - 6), new Color("#758595"));
-            plate.DrawColoredPolygon([new(65, mid - 5), new(68, mid), new(65, mid + 5), new(62, mid)],
-                new Color("#506276"));
-        };
-        var hover = new Color(1.08f, 1.08f, 1.08f);
-        button.MouseEntered += () => plate.Modulate = hover;
-        button.MouseExited += () => plate.Modulate = White;
-        button.ButtonDown += () => plate.Modulate = new Color(.9f, .93f, .97f);
-        button.ButtonUp += () => plate.Modulate = button.IsHovered() ? hover : White;
+
+        var idle = new Color(White, .11f);
+        var hover = new Color(White, .17f);
+        plate.SelfModulate = idle;
+        button.MouseEntered += () => plate.SelfModulate = hover;
+        button.MouseExited += () => plate.SelfModulate = idle;
+        button.ButtonDown += () => plate.SelfModulate = new Color(White, .23f);
+        button.ButtonUp += () => plate.SelfModulate = button.IsHovered() ? hover : idle;
     }
 
     private static void DrawMaterials(CraftingPanelContext context, (string Item, int Quantity)[] materials,
