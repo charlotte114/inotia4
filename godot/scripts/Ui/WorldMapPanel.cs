@@ -27,7 +27,7 @@ public partial class WorldMapPanel : Control
 
     private const float DesignHeight = 640f;
 
-    private const string MapAsset = "assets/worldmap/worldmap.png";
+    internal const string MapAsset = "assets/worldmap/worldmap.png";
 
     // 底图原图 299×384：高度定死，宽度按原比例算，不裁切、不拉伸、不旋转。
     private const float MapSourceWidth = 299f;

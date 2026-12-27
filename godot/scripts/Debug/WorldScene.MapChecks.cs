@@ -160,7 +160,7 @@ public partial class WorldScene
 
     /// <summary>
     /// 无头自检换图转场：从当前地图最近的出口出发，核对
-    /// 「压黑前不换图 → 全黑下完成换图 → 地名卡写着目的地 → 收尾撤幕 → 顶部名条不重复报」。
+    /// 「地图合拢后换图 → 罗盘显示目的地 → 收尾撤幕 → 顶部名条不重复报」。
     /// 跑法：<c>--transitioncheck</c>（默认在开局的黑暗骑士团营地）。
     /// </summary>
     private async void BeginTransitionCheck()
@@ -192,7 +192,7 @@ public partial class WorldScene
         else if (transition.Title != destination.Name)
             problems.Add($"地名卡写的是「{transition.Title}」，应是「{destination.Name}」");
         if (_loading is { Visible: true }) problems.Add("换图还在显示旧的进度条加载页");
-        if (_map.Id != origin) problems.Add("还没压黑就换图了");
+        if (_map.Id != origin || transition is { Covered: true }) problems.Add("转场开始时应仍显示原场景");
 
         var swapped = false;
         for (var frame = 0; frame < 240; frame += 1)
@@ -205,13 +205,14 @@ public partial class WorldScene
             }
         }
         if (!swapped) problems.Add("转场中没有换图");
+        if (transition is not { Active: true, Covered: true }) problems.Add("换图时地图未完全盖住场景");
         var frozenAtSwap = _loadingWorld;
         if (!frozenAtSwap) problems.Add("换图后转场立刻放开了操作（地名卡还没演完）");
 
         for (var frame = 0; frame < 600 && _loadingWorld; frame += 1)
             await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
         if (_loadingWorld) problems.Add("转场没有收尾");
-        if (transition is { Active: true }) problems.Add("转场收尾后遮罩还留着");
+        if (transition is { Active: true } or { Covered: true }) problems.Add("转场收尾后遮罩还留着");
         if (_map.Id != exit.Destination) problems.Add($"落地地图是 {_map.Id}，应为 {exit.Destination}");
 
         for (var frame = 0; frame < 8; frame += 1)
