@@ -94,19 +94,11 @@ public partial class WorldScene
                 Check(button.IsInsideTree(), "标题按钮在输入处理结束前被移出场景");
                 await main.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
             }
-            Button TitleButton(string name) => home.FindChild(name, true, false) as Button
-                ?? throw new InvalidOperationException($"标题页缺少按钮 {name}");
-
-            await Click(TitleButton("TitleSettings"));
-            Check(home.FindChildren("*", "Button", owned: false).OfType<Button>().Count(b => b.IsVisibleInTree()) == 9,
-                "环境设置未显示返回按钮和八项设置");
-            await Click(TitleButton("TitleBack"));
-            Check(TitleButton("TitleSettings").IsVisibleInTree(), "设置页未返回标题");
-            await Click(TitleButton("TitleStart"));
+            await Click(home.FindChildren("*", "Button", owned: false).OfType<Button>().Single());
             Check(home.FindChild("Slots", true, false) is ScrollContainer, "开始游戏没有打开存档槽");
-            await Click(TitleButton("TitleBack"));
+            await Click(home.FindChildren("*", "Button", owned: false).OfType<Button>().First());
             Check(home.FindChild("Slots", true, false) is null, "选槽页未返回标题");
-            GD.Print("[titleloadcheck] 通过，坏档未覆盖自动槽，可重试，设置与选槽均可打开并返回标题");
+            GD.Print("[titleloadcheck] 通过，坏档未覆盖自动槽，标题页提示原因，可重试并返回标题页");
             main.QuitGame();
         }
         catch (Exception error)

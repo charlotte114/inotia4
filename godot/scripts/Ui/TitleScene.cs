@@ -37,7 +37,6 @@ public partial class TitleScene : Control
 
     public string? AutoPlay { get; set; }
 
-    private Button _settingsButton = null!;
     private Control _canvas = null!;
     private Control _pageContent = null!;
     private Control _modal = null!;
@@ -75,36 +74,19 @@ public partial class TitleScene : Control
         backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(backdrop);
 
-        // 压低底部白雾的亮度，让标题和开始按钮在烟雾最亮时也能看清。
-        var shade = new TextureRect
-        {
-            Texture = new GradientTexture2D
-            {
-                Width = 2,
-                Height = 512,
-                FillTo = Vector2.Down,
-                Gradient = new Gradient
-                {
-                    Offsets = [0f, .32f, .56f, .78f, .93f, 1f],
-                    Colors = [new("#0c09144d"), new("#100c161c"), new("#110e173d"),
-                        new("#0b0914a3"), new("#090811e6"), new("#08070bfc")],
-                },
-            },
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            TextureFilter = TextureFilterEnum.Linear,
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
-        shade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        AddChild(shade);
-
+        var viewport = GetViewportRect().Size;
+        var factor = Math.Min((viewport.X - SurfacePadding * 2f) / DesignWidth,
+            (viewport.Y - SurfacePadding * 2f) / DesignHeight);
         _canvas = new Control
         {
+            Position = new Vector2(
+                SurfacePadding + (viewport.X - SurfacePadding * 2f - DesignWidth * factor) / 2f,
+                SurfacePadding + (viewport.Y - SurfacePadding * 2f - DesignHeight * factor) / 2f),
+            Scale = new Vector2(factor, factor),
             Size = new Vector2(DesignWidth, DesignHeight),
             MouseFilter = MouseFilterEnum.Ignore,
         };
         AddChild(_canvas);
-        Resized += LayoutCanvas;
-        LayoutCanvas();
         _pageContent = new Control
         {
             Size = new Vector2(DesignWidth, DesignHeight),
@@ -119,31 +101,12 @@ public partial class TitleScene : Control
         };
         _canvas.AddChild(_modal);
 
-        _settingsButton = PanelGfx.Hit(0, 0, 58, 58, () =>
-        {
-            _page = "settings";
-            RefreshAfterInput();
-        }, this);
-        _settingsButton.Name = "TitleSettings";
-        _settingsButton.TooltipText = "环境设置";
-        _settingsButton.SetAnchorsAndOffsetsPreset(LayoutPreset.TopRight, LayoutPresetMode.KeepSize, 18);
-        PanelGfx.RoundIcon(Tex, loader.Interface.Assets.GetValueOrDefault(MenuTabs.AssetKey("system")), _settingsButton);
-
         _page = InitialPage is { Length: > 0 } ? InitialPage : "home";
         Render();
 
         if (AutoPlay is not { Length: > 0 } play) return;
         if (play == "new") StartRequested?.Invoke(null, 0);
         else if (SaveSlotRef.TryParse(play, out var slot)) StartRequested?.Invoke(slot, null);
-    }
-
-    private void LayoutCanvas()
-    {
-        var available = Size - Vector2.One * (2f * SurfacePadding);
-        var scale = Math.Min(available.X / DesignWidth, available.Y / DesignHeight);
-        if (scale <= 0f) return;
-        _canvas.Scale = Vector2.One * scale;
-        _canvas.Position = (Size - _canvas.Size * scale) / 2f;
     }
 
     internal void StopAudio(List<AudioStream>? pendingStreams = null)
@@ -175,7 +138,6 @@ public partial class TitleScene : Control
         PanelGfx.Clear(_pageContent);
         PanelGfx.Clear(_modal);
 
-        _settingsButton.Visible = _page == "home";
         if (_page == "home") RenderHome();
         else if (_page == "slots") RenderSlots();
         else RenderSettings();
@@ -193,43 +155,17 @@ public partial class TitleScene : Control
 
     private void RenderHome()
     {
-        Image(Art("logo"), 291f, 18f, 617f, 353f);
-        Image(Art("subtitle-left"), 305f, 351f, null, 122f);
-        Image(Art("subtitle-right"), 601f, 351f, null, 122f);
+        Image(Art("logo"), 291f, 52f, 617f, 353f);
+        Image(Art("subtitle-left"), 305f, 385f, null, 122f);
+        Image(Art("subtitle-right"), 601f, 385f, null, 122f);
 
-        const float width = 420f, height = 112f;
-        var start = PanelGfx.Hit((DesignWidth - width) / 2f, 458f, width, height,
-            () => CallDeferred(nameof(OpenSlots)), _pageContent);
-        start.Name = "TitleStart";
-        start.PivotOffset = start.Size / 2f;
-        if (PanelGfx.Image(Tex, Art("start"), 0f, 11f, width, 90f, start) is { } frame)
-            frame.TextureFilter = TextureFilterEnum.Linear;
-        PanelGfx.MenuCaption("开始游戏", width / 2f, height / 2f, width - 120f, 36, new("#fff0c2"), start);
-
-        void Release()
-        {
-            start.Scale = Vector2.One;
-            start.Modulate = Colors.White;
-        }
-        start.ButtonDown += () =>
-        {
-            start.Scale = Vector2.One * .96f;
-            start.Modulate = new Color(1.3f, 1.18f, 1.05f);
-        };
-        start.ButtonUp += Release;
-        start.MouseExited += Release;
-    }
-
-    private void RenderBack()
-    {
-        var close = PanelGfx.Hit(28f, 21f, 67f, 67f, ShowHome, _pageContent);
-        close.Name = "TitleBack";
-        PanelGfx.RoundIcon(Tex, _panels.Asset("close"), close);
+        Button("开始游戏", 416f, 457f, 369f, 124f, 36, () => CallDeferred(nameof(OpenSlots)));
     }
 
     private void RenderSlots()
     {
-        RenderBack();
+        var close = PanelGfx.Hit(28f, 21f, 67f, 67f, ShowHome, _pageContent);
+        PanelGfx.RoundIcon(Tex, _panels.Asset("close"), close);
 
         Centered("存档槽", DesignWidth / 2f, 12f, 760f, 38);
 
@@ -270,57 +206,93 @@ public partial class TitleScene : Control
 
     private void RenderSettings()
     {
-        RenderBack();
-        var heading = PanelGfx.CenteredAt("环境设置", DesignWidth / 2f, 58, 760, 38, Gold, _pageContent);
-        heading.AddThemeColorOverride("font_outline_color", new Color("#261b14"));
-        heading.AddThemeConstantOverride("outline_size", 4);
+        var close = PanelGfx.Hit(28f, 21f, 67f, 67f, ShowHome, _pageContent);
+        PanelGfx.RoundIcon(Tex, _panels.Asset("close"), close);
 
-        const float left = 80, right = 610, width = 510;
-        void Section(float x, string title)
-        {
-            PanelGfx.Fill(x + 6, 117, width - 12, 448, new Color("#080609db"), _pageContent);
-            PanelGfx.Border(Tex, key => _panels.Asset(key), x, 111, width, 460, _pageContent);
-            PanelGfx.CenteredAt(title, x + width / 2f, 162, width, 29, Gold, _pageContent);
-            PanelGfx.Fill(x + 28, 197, width - 56, 2, new Color("#95784e"), _pageContent);
-        }
+        Centered("环境设置", 600f, 20f, 760f, 49);
 
-        void Row(float x, int index, string title, Func<string> read, Action change)
+        const float panelX = 200f, panelY = 126f, panelWidth = 800f, panelHeight = 425f;
+        Image(Art("slot"), panelX, panelY, panelWidth, panelHeight);
+        var scroll = new ScrollContainer
         {
-            var top = 214f + index * 83f;
-            PanelGfx.Text(title, x + 42, top + 13, 28, Gold, _pageContent);
-            var button = PanelGfx.Hit(x + 258, top, 214, 66, change, _pageContent);
-            PanelGfx.MenuButton(Tex, button);
-            var caption = PanelGfx.MenuCaption("", 107, 33, 184, 26, Gold, button);
-            void RefreshValue()
+            Position = new Vector2(panelX + 40f, panelY + 64f),
+            Size = new Vector2(panelWidth - 80f, panelHeight - 128f),
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        _pageContent.AddChild(scroll);
+        var content = new Control { MouseFilter = MouseFilterEnum.Ignore };
+        scroll.AddChild(content);
+
+        var rows = new List<(string Label, string Value, Action Action)>();
+        foreach (var (channel, label) in new[] { ("music", "背景音乐"), ("effects", "音效") })
+        {
+            var enabled = _audioSettings.Enabled(channel);
+            rows.Add((label, enabled ? "开" : "关", () =>
             {
-                var value = read();
-                caption.Text = value;
-                caption.AddThemeColorOverride("font_color", value == "关闭" ? new("#cdbea7") : new("#ffe4a3"));
-            }
-            RefreshValue();
-            button.Pressed += RefreshValue;
+                _audio?.SetEnabled(channel, !enabled);
+                RefreshAfterInput();
+            }));
         }
 
-        void Toggle(float x, int index, string title, Func<bool> read, Action<bool> set) =>
-            Row(x, index, title, () => read() ? "开启" : "关闭", () => set(!read()));
-
-        Section(left, "声音与显示");
-        Section(right, "战斗与操作");
-        Toggle(left, 0, "背景音乐", () => _audioSettings.Enabled("music"), on => _audio?.SetEnabled("music", on));
-        Toggle(left, 1, "音效", () => _audioSettings.Enabled("effects"), on => _audio?.SetEnabled("effects", on));
-        Toggle(left, 2, "全屏",
-            () => DisplayServer.WindowGetMode() is DisplayServer.WindowMode.Fullscreen or DisplayServer.WindowMode.ExclusiveFullscreen,
-            on => DisplayServer.WindowSetMode(on ? DisplayServer.WindowMode.Fullscreen : DisplayServer.WindowMode.Windowed));
-        Toggle(left, 3, "高帧率", () => _display.HighRefresh, on =>
+        var decorations = _display.CriticalDecorations;
+        rows.Add(("暴击光效", decorations ? "开" : "关", () =>
         {
-            _display.SetHighRefresh(on);
+            _display.SetCriticalDecorations(!decorations);
+            RefreshAfterInput();
+        }));
+
+        var mode = DisplayServer.WindowGetMode();
+        var fullscreen = mode is DisplayServer.WindowMode.ExclusiveFullscreen or DisplayServer.WindowMode.Fullscreen;
+        rows.Add(("全屏", fullscreen ? "开" : "关", () =>
+        {
+            DisplayServer.WindowSetMode(fullscreen ? DisplayServer.WindowMode.Windowed
+                : DisplayServer.WindowMode.Fullscreen);
+            RefreshAfterInput();
+        }));
+
+        var style = _controls.MoveStyle;
+        rows.Add(("移动方式", ControlSettings.Describe(style), () =>
+        {
+            _controls.SetMoveStyle(ControlSettings.Next(style));
+            RefreshAfterInput();
+        }));
+
+        var highRefresh = _display.HighRefresh;
+        rows.Add(("高帧率", highRefresh ? "开" : "关", () =>
+        {
+            _display.SetHighRefresh(!highRefresh);
             Inotia4.Application.Main.ApplyHighRefresh(_display.HighRefresh);
-        });
-        Toggle(right, 0, "暴击光效", () => _display.CriticalDecorations, _display.SetCriticalDecorations);
-        Toggle(right, 1, "天气", () => _display.Weather, _display.SetWeather);
-        Toggle(right, 2, "震动", () => _display.Haptics, _display.SetHaptics);
-        Row(right, 3, "移动方式", () => ControlSettings.Describe(_controls.MoveStyle),
-            () => _controls.SetMoveStyle(ControlSettings.Next(_controls.MoveStyle)));
+            RefreshAfterInput();
+        }));
+
+        var haptics = _display.Haptics;
+        rows.Add(("震动", haptics ? "开" : "关", () =>
+        {
+            _display.SetHaptics(!haptics);
+            RefreshAfterInput();
+        }));
+
+        rows.Add(("天气", _display.Weather ? "开" : "关", () =>
+        {
+            _display.SetWeather(!_display.Weather);
+            RefreshAfterInput();
+        }));
+        content.CustomMinimumSize = new Vector2(500, rows.Count * 100);
+        for (var index = 0; index < rows.Count; index += 1)
+        {
+            var (label, value, action) = rows[index];
+            var top = 20 + index * 100;
+            var labelText = new Label
+            {
+                Text = label,
+                Position = new Vector2(38f, top + 12f),
+                MouseFilter = MouseFilterEnum.Ignore,
+            };
+            labelText.AddThemeFontSizeOverride("font_size", 34);
+            labelText.AddThemeColorOverride("font_color", Gold);
+            content.AddChild(labelText);
+            Button(value, 270f, top, 190f, 67f, value.Length > 2 ? 30 : 34, action, parent: content);
+        }
     }
 
     private void OpenSlots()
@@ -384,7 +356,6 @@ public partial class TitleScene : Control
         var rect = new TextureRect
         {
             Texture = source,
-            TextureFilter = TextureFilterEnum.Linear,
             Position = new Vector2(x, y),
             Size = size,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
@@ -394,6 +365,15 @@ public partial class TitleScene : Control
         (parent ?? _pageContent).AddChild(rect);
         rect.Position = new Vector2(x, y);
         rect.Size = size;
+    }
+
+    private void Button(string label, float x, float y, float width, float height, int fontSize,
+        Action action, bool disabled = false, Control? parent = null)
+    {
+        var button = PanelGfx.Hit(x, y, width, height, action, parent ?? _pageContent, disabled);
+        PanelGfx.ButtonSkin(Tex, width, height, button);
+        PanelGfx.CenteredAt(label, width / 2f, height / 2f, width - 12f, fontSize, Gold, button);
+        if (disabled) button.Modulate = new Color(1f, 1f, 1f, 0.4f);
     }
 
     private void Centered(string text, float x, float y, float width, int size)
