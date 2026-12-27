@@ -185,6 +185,16 @@ public partial class WorldScene
         }
     }
 
+    internal bool CanSelectPartySkill(string memberId, SkillAction action)
+    {
+        // 快捷栏也会调用。只在相应技能上查装备、召唤物和生命上限。
+        var hasShield = action.RequiredOffhand == "shield" && (memberId == PlayerCombatId
+            ? PlayerHasOffhandShield : _party?.Get(memberId)?.Panel.OffHandShield == true);
+        var maxHealth = action.MinHealthRatePerThousand is null ? 0 : ResourceCapacityOf(memberId, "maxHealth");
+        return SkillActionRules.CanSelectPartySkill(action, MemberHealth(memberId), maxHealth,
+            hasShield, action.RequiresActiveSummon && ActiveSummonsOf(memberId));
+    }
+
     internal int? PartySkillManaCost(string memberId, string skillId, int level, int? fallback = null)
     {
         if (!_loader.Skills.Skills.TryGetValue(skillId, out var skill)) return fallback;

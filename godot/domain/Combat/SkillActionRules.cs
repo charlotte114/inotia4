@@ -152,6 +152,15 @@ public static class SkillActionRules
         return [.. names];
     }
 
+    public static bool CanSelectPartySkill(SkillAction action, int health, int maxHealth,
+        bool hasShield, bool hasSummon)
+    {
+        if (action.MinHealthRatePerThousand is { } gate &&
+            (maxHealth <= 0 || health * 1000L <= (long)maxHealth * gate)) return false;
+        if (action.RequiresActiveSummon && !hasSummon) return false;
+        return action.RequiredOffhand != "shield" || hasShield;
+    }
+
     public static bool NeedsTarget(SkillAction action)
     {
         if (action.RequiresTarget is { } declared) return declared;

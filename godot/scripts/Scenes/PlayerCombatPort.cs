@@ -32,27 +32,8 @@ public sealed class PlayerCombatPort(WorldScene scene) : ICombatPort
 
     public int? HealScore(string id) => scene.HealScoreFor(id);
 
-    /// <summary>
-/// 手动技能的起手资格：生命门槛严格大于、需要活动召唤的必须有召唤、
-    /// 需要活动召唤的必须有召唤、要求副手盾的要真装了盾。
-    /// </summary>
-    public bool CanSelectSkill(SkillPlayback skill)
-    {
-        var action = skill.Action;
-        // 没有生命门槛的技能无需为快捷栏重新计算生命上限。
-        if (action.MinHealthRatePerThousand is { } gate)
-        {
-            var maxHealth = scene.ResourceCapacityOf(WorldScene.PlayerCombatId, "maxHealth");
-            if (maxHealth <= 0 || scene.PlayerHealth <= (int)Math.Truncate(maxHealth * (double)gate / 1000))
-                return false;
-        }
-
-        // 没有自己的活动召唤就不能起手；这条判定在扣蓝与冷却之前，所以不会白扣蓝。
-        if (action.RequiresActiveSummon && !scene.ActiveSummonsOf(WorldScene.PlayerCombatId)) return false;
-
-        if (action.RequiredOffhand != "shield") return true;
-        return scene.PlayerHasOffhandShield;
-    }
+    public bool CanSelectSkill(SkillPlayback skill) =>
+        scene.CanSelectPartySkill(WorldScene.PlayerCombatId, skill.Action);
 
     public int? ManaCost(SkillPlayback skill) =>
         scene.PartySkillManaCost(WorldScene.PlayerCombatId, skill.Id, skill.Level ?? 1, skill.ManaCost);

@@ -263,6 +263,29 @@ internal static class CombatResourcesTests
             run.Equal(2, checkedSkills, "基准里有两个连续施放动作");
         });
 
+        run.Case("主角和伙伴施放技能前检查自己的盾牌、地狱之兵和生命值", () =>
+        {
+            var catalog = ReadSkills(FindContentRoot() ?? throw new Exception("缺少 public/content"));
+            foreach (var companion in new[] { false, true })
+            {
+                bool Ready(string id, int hp = 100, bool shield = false, bool summon = false)
+                {
+                    var action = catalog.SkillForGrowth(id, companion).Action ?? throw new Exception(id);
+                    return SkillActionRules.CanSelectPartySkill(action, hp, 100, shield, summon);
+                }
+                foreach (var id in new[] { "shield-bash", "divine-strike" })
+                {
+                    run.False(Ready(id));
+                    run.True(Ready(id, shield: true));
+                }
+                run.False(Ready("monster-s-scream"));
+                run.True(Ready("monster-s-scream", summon: true));
+                run.False(Ready("pain-overture", hp: 5));
+                run.True(Ready("pain-overture", hp: 6));
+                run.True(Ready("dark-strike", hp: 1));
+            }
+        });
+
         run.Case("技能冷却：绝对截止帧、千分率缩放与快照", () =>
         {
             long now = 0;

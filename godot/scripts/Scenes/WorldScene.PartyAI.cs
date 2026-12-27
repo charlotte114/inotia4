@@ -29,6 +29,8 @@ public partial class WorldScene
         public BasicAttackSelection SelectBasicAttack(ResolvedBasicAttack normal) =>
             scene.SelectBasicAttack(memberId, scene.MemberClassId(memberId), normal);
 
+        public bool CanSelectSkill(SkillPlayback skill) => scene.CanSelectPartySkill(memberId, skill.Action);
+
         public IReadOnlyList<PartyBuffSlot?>? PartySlots() => scene.PartyBuffSlots();
 
         public int RangeBonusUnits(string id) => scene.AttributeOf(id, "attackRangeBonusUnits");
