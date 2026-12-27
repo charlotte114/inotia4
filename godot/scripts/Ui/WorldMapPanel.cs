@@ -120,8 +120,6 @@ public partial class WorldMapPanel : Control
     {
         _context = context;
         _local = true;
-        _zoom = 1;
-        _offset = Vector2.Zero;
         _showMarkers = false;
         _filter = null;
         _objectiveIndex = Math.Max(0, context.Guide.Objectives.FindIndex(o => o.QuestId == _selectedQuest));
@@ -354,12 +352,6 @@ public partial class WorldMapPanel : Control
             {
                 focus.Visible = true;
                 HighlightRow(row, true, reveal: false);
-                var position = pin.GetRect().GetCenter() * _zoom + _offset;
-                if (_zoom > 1 && !new Rect2(Vector2.Zero, MapExtent).Grow(-32 * _zoom).HasPoint(position))
-                {
-                    _offset += MapExtent / 2 - position;
-                    ApplyView();
-                }
             }
             void ClearPreview()
             {

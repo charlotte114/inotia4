@@ -952,8 +952,8 @@ public partial class WorldScene
             problems.Add("完整地图少了地点");
         problems.AddRange(_worldMapPanel.CheckMapMarkers());
         var view = _worldMapPanel.GetNode<Control>("Canvas/Content/MapView");
-        var layer = view.GetNode<Control>("Layer");
-        var resetZoom = _worldMapPanel.GetNode<Button>("Canvas/Content/ZoomReset");
+        if (_worldMapPanel.FindChildren("Zoom*", "Button", owned: false).Count > 0)
+            problems.Add("完整世界图不应显示缩放或复位按钮");
         void Send(InputEvent input)
         {
             using (input) GetViewport().PushInput(input, true);
@@ -965,31 +965,36 @@ public partial class WorldScene
 
         if (_worldMapPanel.TryMapNodeCenter(firstId, out var start))
         {
-            Mouse(start, true, MouseButton.WheelUp);
-            if (layer.Scale.X <= 1 || !_worldMapPanel.TryMapNodeCenter(firstId, out var after) || start.DistanceTo(after) > 1)
-                problems.Add("滚轮放大没有以鼠标下的标记为中心");
-            var beforeDrag = layer.Position;
+            var bounds = view.GetGlobalRect();
+            void CheckFixedMap(string gesture)
+            {
+                if (!_worldMapPanel.IsOpen || _map.Id != second.EntryMapId ||
+                    view.GetGlobalRect() != bounds || !_worldMapPanel.TryMapNodeCenter(firstId, out var after) ||
+                    start.DistanceTo(after) > 1)
+                    problems.Add($"{gesture}后世界图发生缩放、移动或误触传送");
+            }
+            foreach (var wheel in new[] { MouseButton.WheelUp, MouseButton.WheelDown })
+            {
+                Mouse(start, true, wheel);
+                Mouse(start, false, wheel);
+                CheckFixedMap("滚动鼠标滚轮");
+            }
             var moved = start + (view.GetGlobalRect().GetCenter() - start).Normalized() * 12;
             Mouse(start, true);
             Send(new InputEventMouseMotion { Position = moved, GlobalPosition = moved, ButtonMask = MouseButtonMask.Left });
             Mouse(moved, false);
-            if (!_worldMapPanel.IsOpen || layer.Position.IsEqualApprox(beforeDrag))
-                problems.Add("从标记拖动时没有平移地图或误触了传送");
-            await Click(resetZoom);
+            CheckFixedMap("拖动标记");
             var step = (view.GetGlobalRect().GetCenter() - start).Normalized() * 40;
             Touch(0, start, true);
             Touch(1, start + step, true);
             Send(new InputEventScreenDrag { Index = 1, Position = start + step * 2 });
             Touch(1, start + step * 2, false);
             Touch(0, start, false);
-            if (!_worldMapPanel.IsOpen || !Mathf.IsEqualApprox(layer.Scale.X, 2) || _map.Id != second.EntryMapId)
-                problems.Add("双指缩放后比例错误或误触传送");
-            await Click(resetZoom);
-            if (layer.Scale != Vector2.One || layer.Position != Vector2.Zero)
-                problems.Add("地图复位未恢复完整范围");
+            CheckFixedMap("双指滑动");
         }
+        else problems.Add("缺少用于检查世界图手势的营地标记");
         var info = _worldMapPanel.GetNode<Button>("Canvas/Content/Places/Rows/Details_imperial-capital");
-        var capital = layer.GetNode<Button>("MapNode_imperial-capital");
+        var capital = view.GetNode<Button>("MapNode_imperial-capital");
         var capitalRow = info.GetParent().GetNode<Button>("PlaceRow_imperial-capital");
         var highlight = capital.GetNode<Control>("Focus");
         capital.EmitSignal(Control.SignalName.MouseEntered);
@@ -999,14 +1004,6 @@ public partial class WorldScene
         info.EmitSignal(Control.SignalName.MouseEntered);
         if (!highlight.Visible || _map.Id != second.EntryMapId || _route is not null)
             problems.Add("悬停在首都详情时应仅框出图标");
-        if (OS.GetCmdlineUserArgs().Contains("--zoomshot") && OS.GetCmdlineUserArgs().Contains("--shot"))
-        {
-            var anchor = capital.GetGlobalRect().GetCenter();
-            Mouse(anchor, true, MouseButton.WheelUp);
-            Mouse(anchor, true, MouseButton.WheelUp);
-            _shotCountdown = 4;
-            return;
-        }
         info.EmitSignal(Control.SignalName.MouseExited);
         if (highlight.Visible) problems.Add("鼠标离开后仍显示悬停框");
         await Click(info);
@@ -1074,7 +1071,7 @@ public partial class WorldScene
         _session.Travel.RestoreState(savedTravel);
         foreach (var problem in problems) GD.Print($"[warpcheck] 问题：{problem}");
         GD.Print(problems.Count == 0
-            ? "[warpcheck] 通过：区域图仅定位不移动、任务指引、详情、联动高亮、缩放拖动与 38 个地点触控传送"
+            ? "[warpcheck] 通过：区域图仅定位不移动、任务指引、详情、联动高亮、世界图固定全览与 38 个地点触控传送"
             : "[warpcheck] 失败");
         QuitGame(problems.Count == 0 ? 0 : 1);
     }

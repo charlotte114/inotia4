@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Linq;
 using Godot;
 
 namespace Inotia4.Ui;
@@ -7,15 +6,10 @@ namespace Inotia4.Ui;
 public partial class WorldMapPanel
 {
     private static readonly Vector2 MapExtent = new(MapWidth, MapHeight);
-    private const float ZoomStep = 1.25f;
     private const float DragThreshold = 6f;
     private const int MousePointer = -1;
     private Control? _mapView;
-    private Control? _mapLayer;
-    private Label? _scaleLabel;
-    private float _zoom = 1;
-    private Vector2 _offset;
-    private readonly Dictionary<int, Vector2> _pointers = [];
+    private readonly HashSet<int> _pointers = [];
     private Vector2 _pressPoint;
     private string? _pressedPlace;
     private bool _dragged;
@@ -25,33 +19,16 @@ public partial class WorldMapPanel
         _mapView = new Control
         {
             Name = "MapView", Position = new Vector2(MapX, MapY), Size = MapExtent,
-            ClipContents = true, MouseFilter = MouseFilterEnum.Stop,
+            ClipContents = true, MouseFilter = MouseFilterEnum.Stop, MouseForcePassScrollEvents = false,
         };
         _content.AddChild(_mapView);
-        _mapLayer = new Control { Name = "Layer", Size = MapExtent, MouseFilter = MouseFilterEnum.Ignore };
-        _mapView.AddChild(_mapLayer);
-
-        void ZoomButton(string name, string caption, int y, System.Action action)
-        {
-            var button = PanelGfx.Hit(31, y, 36, 43, action, _content);
-            button.Name = name;
-            RowSurface(button);
-            PanelGfx.CenteredAt(caption, 18, 21, 36, caption.Length == 1 ? 23 : 14, GameTheme.PrimaryText, button);
-        }
-        var center = MapExtent / 2;
-        ZoomButton("ZoomIn", "+", 252, () => ZoomAt(_zoom * ZoomStep, center));
-        _scaleLabel = PanelGfx.CenteredAt("", 49, 312, 40, 13, BodyColor, _content);
-        ZoomButton("ZoomOut", "−", 328, () => ZoomAt(_zoom / ZoomStep, center));
-        ZoomButton("ZoomReset", "复位", 384, () => ZoomAt(1, center));
-        ApplyView();
-        return _mapLayer;
+        return _mapView;
     }
 
     private void ClearMapView()
     {
         CancelGesture();
-        _mapView = _mapLayer = null;
-        _scaleLabel = null;
+        _mapView = null;
     }
 
     private void CancelGesture()
@@ -67,28 +44,10 @@ public partial class WorldMapPanel
             CancelGesture();
     }
 
-    private void ZoomAt(float scale, Vector2 anchor)
-    {
-        var next = Mathf.Clamp(scale, 1, 3);
-        _offset = anchor - (anchor - _offset) * (next / _zoom);
-        _zoom = next;
-        ApplyView();
-    }
-
-    private void ApplyView()
-    {
-        if (_mapLayer is null) return;
-        _offset = _offset.Clamp(MapExtent * (1 - _zoom), Vector2.Zero);
-        _mapLayer.Scale = Vector2.One * _zoom;
-        _mapLayer.Position = _offset;
-        if (_scaleLabel is not null) _scaleLabel.Text = $"{Mathf.RoundToInt(_zoom * 100)}%";
-    }
-
     private string? PlaceAt(Vector2 point)
     {
-        var local = (point - _offset) / _zoom;
         foreach (var (id, button) in _mapButtons)
-            if (!button.Disabled && local.DistanceTo(button.GetRect().GetCenter()) <= MapHitSize / 2)
+            if (!button.Disabled && point.DistanceTo(button.GetRect().GetCenter()) <= MapHitSize / 2)
                 return id;
         return null;
     }
@@ -107,18 +66,13 @@ public partial class WorldMapPanel
         });
         var inside = new Rect2(Vector2.Zero, MapExtent).HasPoint(point);
         // 触屏会额外生成鼠标事件，不能让第二次按下落到地图按钮上。
-        if (input is InputEventMouse && (input.Device == -1 || _pointers.Count > 0 && !_pointers.ContainsKey(MousePointer)))
+        if (input is InputEventMouse && (input.Device == -1 || _pointers.Count > 0 && !_pointers.Contains(MousePointer)))
         {
             if (inside || _pointers.Count > 0) GetViewport().SetInputAsHandled();
             return;
         }
         switch (input)
         {
-            case InputEventMouseButton { ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown } wheel when inside:
-                GetViewport().SetInputAsHandled();
-                if (wheel.Pressed && _pointers.Count == 0)
-                    ZoomAt(wheel.ButtonIndex == MouseButton.WheelUp ? _zoom * ZoomStep : _zoom / ZoomStep, point);
-                break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Left } click:
                 PointerButton(MousePointer, point, inside, click.Pressed, click.Canceled);
                 break;
@@ -147,7 +101,7 @@ public partial class WorldMapPanel
                 _dragged = false;
             }
             else _dragged = true;
-            _pointers[id] = point;
+            _pointers.Add(id);
             return;
         }
         if (!_pointers.Remove(id)) return;
@@ -161,23 +115,8 @@ public partial class WorldMapPanel
 
     private void MovePointer(int id, Vector2 point)
     {
-        if (!_pointers.TryGetValue(id, out var previous)) return;
+        if (!_pointers.Contains(id)) return;
         GetViewport().SetInputAsHandled();
-        if (!_dragged && point.DistanceTo(_pressPoint) < DragThreshold) return;
-        _dragged = true;
-        _pointers[id] = point;
-        if (_pointers.Count == 2)
-        {
-            var other = _pointers.First(p => p.Key != id).Value;
-            var distance = previous.DistanceTo(other);
-            var scale = distance < 1 ? _zoom : _zoom * point.DistanceTo(other) / distance;
-            _offset += (point - previous) / 2;
-            ZoomAt(scale, (point + other) / 2);
-        }
-        else if (_pointers.Count == 1)
-        {
-            _offset += point - previous;
-            ApplyView();
-        }
+        if (point.DistanceTo(_pressPoint) >= DragThreshold) _dragged = true;
     }
 }
