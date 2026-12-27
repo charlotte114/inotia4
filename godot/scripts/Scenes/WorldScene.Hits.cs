@@ -145,7 +145,7 @@ public partial class WorldScene
     /// <see cref="CombatReactionPipeline.Resolve"/>）。
     /// 每一步的先后都不能挪：骰子按次序消耗。
     /// </summary>
-    private void ResolveHitReactions(AttackContact contact, HitResult hit, string damageKind,
+    private HitResult ResolveHitReactions(AttackContact contact, HitResult hit, string damageKind,
         string actionId, Vec2? targetPosition) =>
         CombatReactionPipeline.Resolve(contact, hit, damageKind, actionId,
             new WorldReactionPort(this), targetPosition);

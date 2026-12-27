@@ -101,6 +101,20 @@ public static class HitResolver
         return new HitResult(kind, Math.Max(0, damage));
     }
 
+    /// <summary>
+    /// 圣徒之牺牲：先从队友所受伤害中扣去分摊量，再对分摊量单独计算祭司的抗性。
+    /// libgame.orig.so：物理 0xA1182–0xA11A0，魔法 0xA0212–0xA022C，抗性 0x9E8F0。
+    /// </summary>
+    public static (HitResult TargetHit, int ProtectorDamage) HolySacrifice(
+        HitResult hit, string damageKind, int ratePerThousand, Fighter protector)
+    {
+        if (hit.Damage <= 0 || ratePerThousand is <= 0 or >= 1000) return (hit, 0);
+        var transferred = (int)((long)hit.Damage * ratePerThousand / 1000);
+        var resistance = damageKind == "physical" ? protector.PhysicalResistance : protector.MagicResistance;
+        var protectorDamage = (int)((long)transferred * (1000 - resistance) / 1000);
+        return (hit with { Damage = hit.Damage - transferred }, Math.Max(0, protectorDamage));
+    }
+
     private static int CriticalDamage(int damage, Fighter attacker, Fighter target) =>
         Div(Div(damage * (1000 + attacker.CriticalDamage), 1000) * (1000 - target.CriticalDamageResistance), 1000);
 

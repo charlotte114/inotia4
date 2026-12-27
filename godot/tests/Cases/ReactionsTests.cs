@@ -119,6 +119,53 @@ internal static class ReactionsTests
             }));
         });
 
+        run.Case("圣徒之牺牲先分担伤害，祭司只对自己分到的部分计算抗性", () =>
+        {
+            var priest = new Fighter { PhysicalResistance = 200, MagicResistance = 500 };
+            var critical = new HitResult(HitKind.Critical, 101);
+            var physical = HitResolver.HolySacrifice(critical, "physical", 275, priest);
+            run.Equal(new HitResult(HitKind.Critical, 74), physical.TargetHit);
+            run.Equal(21, physical.ProtectorDamage, "先分担 27 点，再减免 20%");
+
+            var magic = HitResolver.HolySacrifice(critical, "magic", 241, priest);
+            run.Equal(new HitResult(HitKind.Critical, 77), magic.TargetHit);
+            run.Equal(12, magic.ProtectorDamage, "伙伴祭司分担 24 点，再减免 50%");
+            foreach (var rate in new[] { 0, 1, 1000 })
+                run.Equal((critical, 0), HitResolver.HolySacrifice(critical, "physical", rate, priest),
+                    "分担不足一点或超过可分担值时保留原伤害");
+        });
+
+        run.Case("圣徒之牺牲对技能命中只结算一次，队友只承受分担后的余量", () =>
+        {
+            var transferred = new List<int>();
+            var port = new TestEffectPort(new CombatConditions())
+            {
+                ResolveReactions = (hit, kind) =>
+                {
+                    var split = HitResolver.HolySacrifice(hit, kind, 275, new Fighter());
+                    transferred.Add(split.ProtectorDamage);
+                    return split.TargetHit;
+                },
+            };
+            var action = new SkillAction
+            {
+                CooldownFrames = 0,
+                ApproachDistanceUnits = 4,
+                SearchRadiusPx = 100,
+                CombatUnits = [new NumericUnit
+                {
+                    Effect = "magic", Ranks = [new DamageRank { FixedAddition = 100 }],
+                }],
+            };
+            var result = new CombatEffectExecutor(port).Execute(new SkillUnitHit
+            {
+                CasterId = "caster", TargetId = "enemy", CueIndex = 0, Skill = new SkillPlayback("test", action, 1),
+            });
+            run.Equal(SkillUnitOutcome.Success, result);
+            run.Equal(27, transferred.Single());
+            run.Equal(73, port.Hits.Single().Damage);
+        });
+
         run.Case("技能反应：22 门技能的特效清单对得上基准表", () =>
         {
             var root = FindContentRoot();

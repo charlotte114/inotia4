@@ -229,7 +229,7 @@ public partial class WorldScene
 
         public int RearBonus(string sourceId, string targetId) => scene.RearPenetrationBonus(sourceId, targetId);
 
-        public void Reactions(SkillUnitHit hit, HitResult result, string kind, Vec2? position) =>
+        public HitResult Reactions(SkillUnitHit hit, HitResult result, string kind, Vec2? position) =>
             scene.ResolveHitReactions(new AttackContact(hit.CasterId, hit.TargetId, SkillId: hit.Skill.Id),
                 result, kind, hit.Skill.Id, position);
 
@@ -279,7 +279,7 @@ public partial class WorldScene
 
         public void MoltenReflection(AttackContact contact, int rate) => scene.MoltenReflection(contact, rate);
 
-        public void HolySacrificeTransfer(AttackContact contact, HitResult hit, string damageKind) =>
+        public HitResult HolySacrificeTransfer(AttackContact contact, HitResult hit, string damageKind) =>
             scene.HolySacrificeTransfer(contact, hit, damageKind);
 
         public void AttackProc(AttackContact contact, HitResult hit, Vec2? position = null) =>

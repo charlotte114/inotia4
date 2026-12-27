@@ -46,7 +46,7 @@ public interface IHitReactionPort
 
     void MoltenReflection(AttackContact contact, int rate);
 
-    void HolySacrificeTransfer(AttackContact contact, HitResult hit, string damageKind);
+    HitResult HolySacrificeTransfer(AttackContact contact, HitResult hit, string damageKind);
 
     void AttackProc(AttackContact contact, HitResult hit, Vec2? position = null);
 }
@@ -59,7 +59,7 @@ public interface IHitReactionPort
 /// </summary>
 public static class CombatReactionPipeline
 {
-    public static void Resolve(
+    public static HitResult Resolve(
         AttackContact contact,
         HitResult hit,
         string damageKind,
@@ -92,7 +92,7 @@ public static class CombatReactionPipeline
             }
         }
 
-        if (hit.Kind == HitKind.Miss || (damageKind == "magic" && hit.Kind == HitKind.ShieldBlock)) return;
+        if (hit.Kind == HitKind.Miss || (damageKind == "magic" && hit.Kind == HitKind.ShieldBlock)) return hit;
 
         if (damageKind == "magic" && hit.Kind == HitKind.Critical)
             port.LightningOfHellReaction(contact.CasterId, contact.TargetId);
@@ -265,7 +265,7 @@ public static class CombatReactionPipeline
             HasMoltenArmor = port.ActorAttribute(contact.CasterId, "moltenReflectionPerThousand") > 0,
         });
 
-        port.HolySacrificeTransfer(contact, hit, damageKind);
+        hit = port.HolySacrificeTransfer(contact, hit, damageKind);
 
         if (damageKind == "physical")
             port.React(new PhysicalHitReceivedEvent { OwnerId = contact.TargetId });
@@ -280,5 +280,6 @@ public static class CombatReactionPipeline
         if (hit.Damage > 0) port.Conditions.RemoveState(contact.TargetId, "sleep");
 
         port.AttackProc(contact, hit, targetPosition);
+        return hit;
     }
 }

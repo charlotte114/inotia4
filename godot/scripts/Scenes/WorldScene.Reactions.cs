@@ -330,29 +330,21 @@ public partial class WorldScene
         SettleHit(casterId, targetId, new HitResult(HitKind.Hit, damage));
     }
 
-    private void HolySacrificeTransfer(AttackContact contact, HitResult hit, string damageKind)
+    private HitResult HolySacrificeTransfer(AttackContact contact, HitResult hit, string damageKind)
     {
         var rate = AttributeOf(contact.TargetId, "damageTransferPerThousand");
-        if (rate <= 0) return;
+        if (rate <= 0) return hit;
 
         var protector = Conditions.Snapshot(contact.TargetId)
             .FirstOrDefault(condition => condition.Kind == "buff" && condition.Id == "holy-sacrifice")?.SourceId;
-        if (protector is null || !IsCombatantAlive(protector)) return;
+        if (protector is null || protector == contact.TargetId || !IsCombatantAlive(protector) ||
+            FindFighter(protector) is not { } fighter) return hit;
 
-        var damage = hit.Damage;
-        var transferred = (int)Math.Truncate(damage * (double)rate / 1000);
-        if (damageKind == "physical" && damage * rate < 1000) return;
-        if (transferred >= damage) return;
-
-        var protectorFighter = FindFighter(protector);
-        if (protectorFighter is null) return;
-        var resistance = damageKind == "physical"
-            ? protectorFighter.PhysicalResistance
-            : protectorFighter.MagicResistance;
-        var damageToProtector = (int)Math.Truncate(transferred * (1000 - resistance) / 1000.0);
-        hit = hit with { Damage = damage - transferred };
-        if (damageToProtector > 0 && Conditions.CanLoseHealth(protector))
-            SettleHit(contact.CasterId, protector, new HitResult(HitKind.Hit, damageToProtector));
+        var split = HitResolver.HolySacrifice(hit, damageKind, rate, fighter);
+        // 分摊直接扣血，不能再触发命中反应，否则互相保护时会反复分摊。
+        if (split.ProtectorDamage > 0 && Conditions.CanLoseHealth(protector))
+            SettleHit(contact.CasterId, protector, new HitResult(HitKind.Hit, split.ProtectorDamage));
+        return split.TargetHit;
     }
 
     private void AttackProc(AttackContact contact, HitResult hit, Vec2? targetPosition = null)

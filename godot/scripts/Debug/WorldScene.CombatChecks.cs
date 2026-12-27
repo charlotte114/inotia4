@@ -217,8 +217,33 @@ public partial class WorldScene
                  $"主角上限 血 {vitals?.MaxHealth}／魔 {vitals?.MaxMana}");
         ok &= invincible && !conditions.IsInvincible(PlayerCombatId) && vitals is { MaxHealth: > 0 };
 
+        ok &= CheckHolySacrifice();
         GD.Print($"[reactioncheck] 反应系统可用={ok}");
         QuitGame(ok ? 0 : 1);
+    }
+
+    private bool CheckHolySacrifice()
+    {
+        if (_party is null) return false;
+        _autoSaver.Suspend();
+        var member = _party.JoinStory("mercenary-portia");
+        // 双方互相保护。只允许祭司承担的部分再算一次抗性，不能往回分摊。
+        foreach (var (caster, target) in new[] { (member.Id, PlayerCombatId), (PlayerCombatId, member.Id) })
+        {
+            var skill = _loader.Skills.SkillForGrowth("holy-sacrifice", caster != PlayerCombatId);
+            var buff = skill.Action?.CombatUnits?.OfType<BuffCombatUnit>().Single();
+            if (buff is null) return false;
+            var rank = buff.Ranks[0];
+            if (!ApplyActorBuff(target, buff.Buff, rank.Strength, rank.Effect, caster)) return false;
+        }
+
+        var before = member.Player.Health;
+        var heroBefore = _playerHealth;
+        var remaining = ResolveHitReactions(new AttackContact("dummy", PlayerCombatId),
+            new HitResult(HitKind.Hit, 100), "physical", "basic-attack", null);
+        var absorbed = before - member.Player.Health;
+        GD.Print($"[reactioncheck] 圣徒之牺牲：队友应承受 {remaining.Damage}，保护者减伤后承受 {absorbed}");
+        return remaining.Damage == 76 && absorbed is > 0 and <= 24 && heroBefore == _playerHealth;
     }
 
     private void RunNoticeCheck()
@@ -458,9 +483,7 @@ public partial class WorldScene
         {
         }
 
-        public void HolySacrificeTransfer(AttackContact contact, HitResult hit, string damageKind)
-        {
-        }
+        public HitResult HolySacrificeTransfer(AttackContact contact, HitResult hit, string damageKind) => hit;
 
         public void AttackProc(AttackContact contact, HitResult hit, Vec2? position = null) => Steps.Add("proc");
     }

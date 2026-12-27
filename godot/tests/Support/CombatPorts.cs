@@ -353,9 +353,10 @@ sealed class TestEffectPort : ICombatEffectPort
 
     public int RearBonus(string sourceId, string targetId) => 0;
 
-    public void Reactions(SkillUnitHit hit, HitResult result, string kind, Vec2? position)
-    {
-    }
+    public Func<HitResult, string, HitResult>? ResolveReactions { get; init; }
+
+    public HitResult Reactions(SkillUnitHit hit, HitResult result, string kind, Vec2? position) =>
+        ResolveReactions?.Invoke(result, kind) ?? result;
 
     public void Hit(SkillUnitHit hit, HitResult result, HitPresentation presentation) => Hits.Add(result);
 

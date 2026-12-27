@@ -57,7 +57,7 @@ public interface ICombatEffectPort
 
     int RearBonus(string sourceId, string targetId);
 
-    void Reactions(SkillUnitHit hit, HitResult result, string kind, Vec2? position);
+    HitResult Reactions(SkillUnitHit hit, HitResult result, string kind, Vec2? position);
 
     void Hit(SkillUnitHit hit, HitResult result, HitPresentation presentation);
 
@@ -244,7 +244,7 @@ public sealed class CombatEffectExecutor(ICombatEffectPort port)
                     if (bonus > 0 && result.Kind != HitKind.Miss)
                         p.Conditions.RemoveBuff(hit.CasterId, "dark-strike");
 
-                    p.Reactions(hit, result, numeric.Effect, position);
+                    result = p.Reactions(hit, result, numeric.Effect, position);
                     p.Hit(hit, result, presentation);
                     p.DropMana(hit.CasterId, result.Damage, position, hit.Skill.Action.ManaGemDrop);
                     return result.Damage > 0 ? SkillUnitOutcome.Success : SkillUnitOutcome.Failure;

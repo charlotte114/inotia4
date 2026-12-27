@@ -262,7 +262,7 @@ public partial class WorldScene
                 ? HitResolver.RollMagic(source, target, _random.NextDouble, amount)
                 : HitResolver.RollPhysical(source, target, _random.NextDouble, amount, rear);
 
-            ResolveHitReactions(new AttackContact(casterId, targetId, Hand: hand, BasicAttack: attack),
+            hit = ResolveHitReactions(new AttackContact(casterId, targetId, Hand: hand, BasicAttack: attack),
                 hit, damageKind, "basic-attack",
                 FindCombatant(targetId)?.Position);
             SettleHit(casterId, targetId, hit, attack.Definition.HitEffectStyle ?? "weapon");
