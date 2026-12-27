@@ -76,4 +76,4 @@
 | `--menucostcheck`、`--quicksavecheck`、`--questcheck`、`--scrollcheck`、`--lampcheck` | 开格与重置收费、禁存、放弃与重接、符文、卷轴和商人通过 |
 | `--map training-dungeon-two --savecheck`、`--restorecheck`、`--titleloadcheck`、`--transfercheck` | 保存并恢复战斗现场、拒绝坏档、跨职业切换、导入与备份均通过。坏档测试故意制造非法任务或剧情，日志会给出预期的读档警告。见 `bcd63b41` |
 | `py -X utf8 -B inotia4/tools/export_missing_scenery.py`、`py -X utf8 -B inotia4/tools/export_wardrobe_poses.py --check` | 22,151 处景物核对通过，256 条姿态无差异 |
-| `py -X utf8 -B godot/tools/quest_path_audit.py` | **退出码 1**。505 条中 487 条有通路，18 条与[原有记录](quest-paths.md)相同，含 9 条无接取入口、6 条内部记账、3 条搁置。另 5 条只开不结在原记录里单列，未虚构触发条件或结算。 |
+| `py -X utf8 -B godot/tools/quest_path_audit.py` | **退出码 1**。505 条中 487 条有通路，18 条与[原有记录](quest-paths.md)相同，含 9 条无接取入口、6 条内部记账、3 个[控制重复剧情的隐藏开关](../inotia4/docs/QUEST_REOPEN_AUDIT.md)。另 5 条只开不结在原记录里单列，未虚构触发条件或结算。 |

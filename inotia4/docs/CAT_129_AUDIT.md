@@ -123,7 +123,7 @@
 
 ## E6 任务与剧情
 
-**接取与放弃**。`QUESTSYSTEM_ChangeQuestState` 请求状态 1 时，原状态为 2 会提前跳过。一般接取在 `0xbd50e` 拒绝已有 45 条的情况。非演出状态接支线时，`0xbd518–0xbd55a` 另看可见在册任务数，达到 10 即拒绝。`QUESTSYSTEM_GetUserQuestSize`（`0xbca9c`）跳过表 65 的 +13 第 5 位标记的隐藏任务。这个计数包含可见主线。任务页 `0x8c5e0` 弹确认，`UIQuestMenu_Quit` 在 `0x8d018–0x8d07c` 查选中组内的首个匹配任务，清任务物品、转状态 0、重载地图关联。哪些组允许显示放弃按钮需再验。
+**接取与放弃**。`QUESTSYSTEM_ChangeQuestState` 请求状态 1 时，若原状态为 2，`0xbd506` 会跳过接取准备，`0xbd622` 仍写入 1。项目处理与原包的差异见[重开核对](QUEST_REOPEN_AUDIT.md)。一般接取在 `0xbd50e` 拒绝已有 45 条的情况。非演出状态接支线时，`0xbd518–0xbd55a` 另看可见在册任务数，达到 10 即拒绝。`QUESTSYSTEM_GetUserQuestSize`（`0xbca9c`）跳过表 65 的 +13 第 5 位标记的隐藏任务。这个计数包含可见主线。任务页 `0x8c5e0` 弹确认，`UIQuestMenu_Quit` 在 `0x8d018–0x8d07c` 查选中组内的首个匹配任务，清任务物品、转状态 0、重载地图关联。哪些组允许显示放弃按钮需再验。
 
 **额外地下城的快捷达成**。任务页 `0x8cec2` 调 `QUESTSYSTEM_CanUseClear`（`0xbe5f0`）。`0x17bcb6` 处为 13 对有符号的 16 位任务号。要求首项在册、组号相符且处于状态 1。`UIQuestMenu_ButtonClearExe` 在 `0x8c6c8` 选中服务项 **997** 并进入网络商店。回调 `0x8cb50` 调 `QUESTSYSTEM_UseClearInApp`，`0xbe6e2/0xbe6f4` 把该组非负任务号转成状态 **2 可交付**。奖励在状态 3 才发，见 [§20.6](SO_REVERSE.md)。
 

@@ -25,13 +25,13 @@ VERDICT_NO_OPENER = "有落点但没人给任务，也没有剧本接取"
 VERDICT_NO_SETTLE = "接得到，但没有交付对象，也没有剧本结算"
 VERDICT_STORY_STUCK = "等剧本推进，但没有任何剧本推进它"
 VERDICT_INTERNAL = "内部任务（剧本内部记账，不对玩家开放）"
-VERDICT_DROPPED = "原版已搁置的任务（有残留数据，不改）"
+VERDICT_MARKER = "控制重复剧情的隐藏开关（不单独接取）"
 
 # 原版 `eventdata` 里「有接取指令、到末尾都没有结算指令」的任务下标。
 #
 # 依据 `inotia4/docs/APK_FILES.md` §4.2.6 与 `SO_REVERSE.md` §20：
 # 原版带 `0x0109`（接取）的任务 364 条，带 `0x0309`（结算）的 257 条，
-# 差集 112 条。这 112 条原版就只开不结，内容侧照原样还原，不算缺口。
+# 差集 112 条。还要排除有交付对象的任务，才能判断没有结算路径。
 #
 # 其中有两类，工具都不要求它们有交付/结算：
 # - 459/472：`completion=story`、`goals=[]`，连完成记录都没有；
@@ -43,8 +43,7 @@ VERDICT_DROPPED = "原版已搁置的任务（有残留数据，不改）"
 #   自动路径 0xbdb04–0xbdb22 只调用 ChangeQuestState(id, 2)，
 #   状态 3 的奖励链只在显式结算时进入。
 #
-# 注意只收「确实没有结算指令」的快照。像 504–506 那种原版已搁置的任务
-# 另见 DROPPED_QUESTS；不要因为「看起来没接上」就手工补 0x0309。
+# 504–506 有直接结算指令和重置指令，另见 REPEAT_MARKERS。
 #
 # 本工具不读 APK（`inotia4/` 是逆资料、不是运行时依赖），所以这里是一份
 # 人工核对过的快照；复核方法见 `SO_REVERSE.md` §20.3。
@@ -52,9 +51,8 @@ ORIGINAL_ACCEPT_ONLY = frozenset({
     178, 296, 297, 459, 472,
 })
 
-# 原版已废弃（韩语标题以「보류_」＝搁置 开头）：没有接取入口，只剩残留的
-# 结算指令与 `reset`。它们不该被要求走通，也不该去「修」，补了反而与原版不一致。
-DROPPED_QUESTS = frozenset({504, 505, 506})
+# 任务号 → 未接取条件事件、清除事件，详见 inotia4/docs/QUEST_REOPEN_AUDIT.md。
+REPEAT_MARKERS = {504: (595, 601), 505: (597, 602), 506: (599, 603)}
 
 
 def load():
@@ -143,8 +141,8 @@ def analyse(qid, quest, accept, settle):
         return VERDICT_INTERNAL, prereq
 
     number = quest_number(qid)
-    if number in DROPPED_QUESTS:
-        return VERDICT_DROPPED, prereq
+    if number in REPEAT_MARKERS:
+        return VERDICT_MARKER, prereq
 
     # 接取这一环：要么有「走到就能接」的落点，要么有剧本 accept。
     # available 槽写成 unavailable 是明确表示"原版没有入口"，不算入口。
@@ -201,9 +199,9 @@ def render(rows):
     lines.append(f"共 {total} 条有归属的任务，其中 {total - len(gaps)} 条没有缺口，"
                  f"{len(gaps)} 条存在缺口。")
     lines.append("")
-    lines.append("判定标准：一条任务只要「接得到」并且「交得掉（或由剧本结算）」就算有通路；"
-                 "原版本身没有结算指令的任务按原版处理，不要求补结算。")
-    lines.append("分支独占不算缺口——一次通关本来就只能走一条分支。")
+    lines.append("检查玩家能否接取并交付任务，或由剧本结算。分支独占和下文列出的 5 项只接不结均按原包处理。")
+    lines.append("缺口沿用原有统计，包含内部任务和[控制重复剧情的隐藏开关](../inotia4/docs/QUEST_REOPEN_AUDIT.md)。"
+                 "这些任务没有独立的玩家接取入口。")
     lines.append("")
 
     for kind, label in kinds:
@@ -279,8 +277,10 @@ def describe(row):
         bits.append("没有交付对象，也没有剧本结算")
     elif row["verdict"] == VERDICT_STORY_STUCK:
         bits.append("没有剧本调用 script-complete")
-    elif row["verdict"] == VERDICT_DROPPED:
-        bits.append("原版韩语标题带「보류_」（搁置）前缀，只剩残留脚本，不建议补")
+    elif row["verdict"] == VERDICT_MARKER:
+        trigger, reset = REPEAT_MARKERS[quest_number(row["quest"])]
+        scripts = "、".join(f"`{s}`" for s in row["settle"]) or "未找到设置事件"
+        bits.append(f"`event-{trigger}` 需要未接取，{scripts} 直接标为完成，`event-{reset}` 清除")
     else:
         bits.append("—")
 
