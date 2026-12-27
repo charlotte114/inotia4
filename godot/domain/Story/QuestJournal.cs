@@ -334,6 +334,16 @@ public sealed class QuestJournal : IStoryWorld, IStoryConditionContext
     {
         if (StoryWorld is not null) StoryWorld.Apply(new ChoiceCommand(choiceId, value));
         else _choices[choiceId] = value;
+
+        // 只有玩家重新作答才重新开放对应分支。读档只恢复选择值，不会走这里。
+        // 沿用事件完成记录，这一刻存档也能区分已处理的旧答案和还没派发的新答案。
+        if (Campaign is null) return;
+        foreach (var trigger in Campaign.EventTable.Triggers)
+        {
+            if (trigger.Source == "choice" && trigger.Repeat && trigger.Key == choiceId &&
+                EventDone(trigger.Id) && trigger.TestCondition(this, null))
+                RestartEvent(trigger.Id);
+        }
     }
 
     public string? ChoiceOf(string choiceId) =>

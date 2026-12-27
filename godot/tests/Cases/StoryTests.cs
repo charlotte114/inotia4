@@ -87,6 +87,66 @@ internal static class StoryTests
             run.True(director.UnknownConditions.Contains("unknown-test"));
         });
 
+        run.Case("记忆祭坛：读档不重复接取已交付的碎片任务，同一选项再次作答仍能触发", () =>
+        {
+            var root = FindContentRoot() ?? throw new DirectoryNotFoundException("public");
+            var campaign = JsonSerializer.Deserialize<CampaignContent>(File.ReadAllText(
+                Path.Combine(root, "content", "campaign.json"))) ?? throw new InvalidDataException();
+            var (hero, party) = ReadParty(root, "dark-knight");
+            var journal = new QuestJournal(campaign) { Bag = hero.Bag };
+            var session = new Session { Journal = journal, Bag = hero.Bag, Hero = hero, Party = party };
+            var director = new StoryDirector(campaign, journal, session: session);
+            var first = campaign.EventTable.Triggers.Single(t => t.Id == "event-446");
+            var second = campaign.EventTable.Triggers.Single(t => t.Id == "event-447");
+            journal.RecordChoice("choice-17", "option-0");
+            journal.MarkEventStarted(first.Id);
+            journal.MarkEventDone(first.Id);
+            hero.Bag.Add("memory-pieces", 30);
+            journal.Apply(QuestCommand.Accept("quest-373", source: "script"),
+                QuestCommand.ScriptComplete("quest-373"));
+            var settled = session.CaptureState();
+            journal.RecordChoice("choice-17", "option-1");
+            run.True(director.MeetsTriggerCondition(second));
+            session.RestoreState(settled);
+            run.Equal("option-0", journal.ChoiceOf("choice-17"));
+            run.Equal(QuestStatus.Completed, journal.StatusOf("quest-373"));
+            run.False(director.MeetsTriggerCondition(first), "读回旧选择不能重新执行接取命令");
+            run.False(director.MeetsTriggerCondition(second));
+
+            journal.RecordChoice("choice-17", "option-0");
+            var pending = session.CaptureState();
+            run.True(director.MeetsTriggerCondition(first), "主动再选同一项也要派发");
+            journal.MarkEventDone(first.Id);
+            session.RestoreState(pending);
+            run.True(director.MeetsTriggerCondition(first), "选择已保存但对应剧本还没播，读档应继续");
+        });
+
+        run.Case("重复选择：新回答只重新开放选中的分支，不影响其他选择、一次性事件和地点触发", () =>
+        {
+            var campaign = JsonSerializer.Deserialize<CampaignContent>("""
+            {"events":[
+                {"id":"east","script":"east","source":"choice","key":"path","repeat":true,
+                 "condition":{"type":"choice","choice":"path","value":"east"}},
+                {"id":"west","script":"west","source":"choice","key":"path","repeat":true,
+                 "condition":{"type":"choice","choice":"path","value":"west"}},
+                {"id":"other","script":"other","source":"choice","key":"other","repeat":true,
+                 "condition":{"type":"choice","choice":"other","value":"east"}},
+                {"id":"once","script":"once","source":"choice","key":"path",
+                 "condition":{"type":"choice","choice":"path","value":"east"}},
+                {"id":"near","script":"near","source":"near","repeat":true,
+                 "condition":{"type":"choice","choice":"path","value":"east"}}
+            ]}
+            """) ?? throw new InvalidDataException();
+            var journal = new QuestJournal(campaign);
+            var director = new StoryDirector(campaign, journal);
+            var triggers = campaign.EventTable.Triggers;
+            foreach (var trigger in triggers) journal.MarkEventDone(trigger.Id);
+            journal.RecordChoice("path", "east");
+            run.True(director.MeetsTriggerCondition(triggers[0]));
+            run.True(director.MeetsTriggerCondition(triggers[4]));
+            foreach (var trigger in triggers.Skip(1)) run.True(journal.EventDone(trigger.Id), trigger.Id);
+        });
+
         run.Case("条件不成立时走 otherwise", () =>
         {
             const string json = """

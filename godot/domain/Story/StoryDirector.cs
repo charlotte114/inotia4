@@ -390,6 +390,8 @@ public sealed class StoryDirector
         StoryCondition.Evaluate(condition, Journal, _recordUnknownCondition);
 
     public bool MeetsTriggerCondition(StoryEventTrigger trigger) =>
+        // 选择值会随存档恢复。可重复指的是再次作答，旧答案已播完不能重接任务。
+        !(trigger.Source == "choice" && trigger.Repeat && Journal.EventDone(trigger.Id)) &&
         trigger.TestCondition(Journal, _recordUnknownCondition);
 
     /// <summary>
