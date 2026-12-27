@@ -4,6 +4,7 @@ using Godot;
 using Inotia4.Domain.Character;
 using Inotia4.Domain.Content;
 using Inotia4.Domain.Party;
+using Inotia4.Domain.Ui;
 
 namespace Inotia4.Ui;
 
@@ -85,8 +86,6 @@ public partial class PartyPanel : Control
 
     private string _error = string.Empty;
 
-    private int _gridScroll;
-
     public override void _Ready()
     {
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -165,7 +164,6 @@ public partial class PartyPanel : Control
         if (slot >= 0) _page = slot / 9;
         _selected = id;
         _error = string.Empty;
-        _gridScroll = 0;
         _modalState = null;
         Render();
     }
@@ -212,7 +210,6 @@ public partial class PartyPanel : Control
             _selected = null;
             _modalState = null;
             _error = string.Empty;
-            _gridScroll = 0;
             Render();
         }, _content);
         PanelGfx.Image(context.Texture, context.Asset($"party-page-{_page + 1}"),
@@ -316,7 +313,6 @@ public partial class PartyPanel : Control
             var button = PanelGfx.Hit(892f, 33f + index * 117f, 50f, 117f, () =>
             {
                 _tab = tab;
-                _gridScroll = 0;
                 Render();
             }, _content, disabled: member is null);
             var caption = tab switch { "info" => "能力", "equipment" => "装备", _ => "技能" };
@@ -450,10 +446,10 @@ public partial class PartyPanel : Control
                 item is null ? 48f : 64f, item is null ? 48f : 64f, button);
         }
 
-        PanelGfx.MenuAction(context.Texture, PanelGfx.Hit(568f, 374f, 230f, 44f,
+        PanelGfx.MenuAction(context.Texture, PanelGfx.Hit(571f, 366f, 230f, 52f,
             () => context.Inspect?.Invoke(id, "bag"), _content), "更换装备");
 
-        PanelGfx.Centered($"Lv. {member.Level}", 686f - 175f, 331f, 350f, 20, Gold, _content);
+        PanelGfx.CenteredAt($"Lv. {member.Level}", 686f, 255f, 140f, 19, Gold, _content);
     }
 
     private void DrawSkills(PartyPanelContext context, string id, MemberView member)
@@ -465,22 +461,17 @@ public partial class PartyPanel : Control
         var loadout = configuration.Draft(context.Catalog, member.ClassId);
         var companion = id == "player" ? null : member.Companion!.Snapshot();
 
-        var scroll = NewScroll("Skills", 503f, 18f, 374f, 342f, _content);
-
-        var content = new Control
+        var mercenary = companion is { Source: "mercenary" };
+        void Header(int column, string caption)
         {
-            CustomMinimumSize = new Vector2(374f, 554f),
-            Size = new Vector2(374f, 554f),
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
-        scroll.AddChild(content);
-
-        for (var index = 0; index < context.Panels.SkillColumns.Length; index += 1)
-        {
-            var column = context.Panels.SkillColumns[index];
-            PanelGfx.Image(context.Texture, column.Image,
-                index * 91f, 0f, 72f, 17f, content);
+            var cell = SkillLayouts.PartyCell(column, 0, mercenary);
+            PanelGfx.CenteredAt(caption, cell.X + cell.Width / 2f, 25f, cell.Width,
+                mercenary ? 16 : 18, Gold, _content);
+            PanelGfx.Fill(cell.X + 10f, 41f, cell.Width - 20f, 1f, new Color("#967546"), _content);
         }
+
+        for (var index = 0; index < context.Panels.SkillColumns.Length; index++)
+            Header(index, context.Panels.SkillColumns[index].Label);
 
         var skillIds = character.SkillIds;
         for (var index = 0; index < skillIds.Length && index < context.Panels.SkillPositions.Length; index += 1)
@@ -491,35 +482,20 @@ public partial class PartyPanel : Control
             var position = context.Panels.SkillPositions[index];
             var level = loadout.LevelOf(skillId);
             var available = companion is null || companion.SkillCaps.ContainsKey(skillId);
-            var x = position.Column * 91f;
-            var y = 20f + position.Row * 89f;
-
-            var target = skillId;
-            var button = PanelGfx.Hit(x, y, 75f, 75f,
-                () =>
-                {
-                    _modalState = new PartyModal { Kind = "skill", Id = id, Skill = target };
-                    Render();
-                }, content);
-            PanelGfx.Image(context.Texture,
-                available ? skill.Icon : context.Asset("party-skill-unavailable"),
-                0f, 0f, 75f, 75f, button);
-            PanelGfx.Image(context.Texture, context.Asset("skill-slot"), -9f, -9f, 93f, 93f, button);
-
-            if (available && level > 0)
+            var cell = SkillLayouts.PartyCell(position.Column, position.Row, mercenary);
+            var button = PanelGfx.Hit(cell.X, cell.Y, cell.Width, cell.Height, () =>
             {
-                PanelGfx.Image(context.Texture, context.Asset("skill-rank"), 57f, 51f, 24f, 25f, button);
-                PanelGfx.Centered(level.ToString(), 69f - 40f, 54f, 80f, 18, Gold, button);
-            }
-            else if (available)
-            {
-                PanelGfx.Image(context.Texture, context.Asset("skill-locked"), 0f, 0f, 75f, 75f, button);
-            }
+                _modalState = new PartyModal { Kind = "skill", Id = id, Skill = skillId };
+                Render();
+            }, _content);
+            button.Name = $"PartySkill{index}";
+            PanelGfx.SkillIcon(context.Texture, context.Asset, button,
+                available ? skill.Icon : context.Asset("party-skill-unavailable"), available ? level : null);
         }
 
         if (companion is { Source: "mercenary" })
         {
-            PanelGfx.Centered("佣兵团", 309f - 80f, 0f, 160f, 17, Gold, content);
+            Header(SkillLayouts.DirectoryColumns, "佣兵团");
             for (var index = 0; index < 2; index += 1)
             {
                 var group = index < companion.GroupSkills.Count ? companion.GroupSkills[index] : null;
@@ -528,25 +504,19 @@ public partial class PartyPanel : Control
                     ? entry
                     : null;
 
-                var target = group;
-                var button = PanelGfx.Hit(273f, 20f + index * 178f, 75f, 75f,
-                    () =>
-                    {
-                        if (target is null) return;
-                        _modalState = new PartyModal { Kind = "group", Id = id, Group = target };
-                        Render();
-                    }, content, disabled: skill is null);
-                PanelGfx.Image(context.Texture,
-                    skill?.Icon ?? context.Asset("party-skill-unavailable"),
-                    0f, 0f, 75f, 75f, button);
-                PanelGfx.Image(context.Texture, context.Asset("skill-slot"), -9f, -9f, 93f, 93f, button);
+                var cell = SkillLayouts.PartyCell(SkillLayouts.DirectoryColumns, index * 2, mercenary);
+                var button = PanelGfx.Hit(cell.X, cell.Y, cell.Width, cell.Height, () =>
+                {
+                    if (group is null) return;
+                    _modalState = new PartyModal { Kind = "group", Id = id, Group = group };
+                    Render();
+                }, _content, disabled: skill is null);
+                PanelGfx.SkillIcon(context.Texture, context.Asset, button,
+                    skill?.Icon ?? context.Asset("party-skill-unavailable"), null);
             }
         }
 
-        scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, _gridScroll);
-        scroll.GetVScrollBar().ValueChanged += value => _gridScroll = (int)value;
-
-        PanelGfx.MenuAction(context.Texture, PanelGfx.Hit(537f, 374f, 305f, 44f,
+        PanelGfx.MenuAction(context.Texture, PanelGfx.Hit(534f, 366f, 304f, 52f,
             () => context.Inspect?.Invoke(id, "skills"), _content), "技能与自动战斗设置");
     }
 
@@ -718,18 +688,9 @@ public partial class PartyPanel : Control
             ClipContents = true,
         };
         scroll.AddThemeStyleboxOverride("panel", PanelGfx.EmptyStyle());
-        HideScrollBar(scroll);
+        PanelGfx.StyleScrollBar(scroll.GetVScrollBar());
         parent.AddChild(scroll);
         return scroll;
-    }
-
-    private static void HideScrollBar(ScrollContainer scroll)
-    {
-        var bar = scroll.GetVScrollBar();
-        bar.AddThemeStyleboxOverride("scroll", PanelGfx.EmptyStyle());
-        bar.AddThemeStyleboxOverride("grabber", PanelGfx.EmptyStyle());
-        bar.AddThemeStyleboxOverride("grabber_highlight", PanelGfx.EmptyStyle());
-        bar.AddThemeStyleboxOverride("grabber_pressed", PanelGfx.EmptyStyle());
     }
 
     private static Label WrappedText(string value, float x, float y, float width, int size,
@@ -815,7 +776,6 @@ public partial class PartyPanel : Control
     {
         if (_context is null || Array.IndexOf(Tabs, tab) < 0) return false;
         _tab = tab;
-        _gridScroll = 0;
         Render();
         return _tab == tab;
     }

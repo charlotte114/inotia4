@@ -72,6 +72,16 @@ public static class SkillLayouts
         return new UiRect(Grid.X + column * width, Grid.Y + row * height, width, height);
     }
 
+    // 队伍右栏底部保留设置按钮。佣兵另有一列佣兵团技能。
+    public static readonly UiRect PartyGrid = new(500f, 46f, 372f, 318f);
+
+    public static UiRect PartyCell(int column, int row, bool mercenary)
+    {
+        var width = PartyGrid.Width / (mercenary ? DirectoryColumns + 1 : DirectoryColumns);
+        var height = PartyGrid.Height / GridRows;
+        return new UiRect(PartyGrid.X + column * width, PartyGrid.Y + row * height, width, height);
+    }
+
     // 图标、等级角标和选中光圈沿用同一套素材坐标，绘制时一起缩放。
     public const float CellSize = 75f;
 

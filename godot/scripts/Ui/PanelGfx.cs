@@ -89,6 +89,43 @@ internal static class PanelGfx
         return label;
     }
 
+    // 佣兵团技能和未开放的位置只画图标。等级为零时，显示尚未学习的遮罩。
+    public static void SkillIcon(Func<string, Texture2D?> texture, Func<string, string?> asset,
+        Button button, string? icon, int? level, bool automatic = false, bool selected = false)
+    {
+        var diameter = Math.Min(SkillLayouts.IconSize, button.Size.Y - 8f);
+        const float size = SkillLayouts.CellSize;
+        var art = new Control
+        {
+            Position = (button.Size - Vector2.One * diameter) / 2f,
+            Scale = Vector2.One * (diameter / size),
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        button.AddChild(art);
+
+        if (!automatic || level > 0)
+            Image(texture, icon, 0f, 0f, size, size, art);
+        if (level <= 0)
+            Image(texture, asset("skill-locked"), 0f, 0f, size, size, art);
+        Image(texture, asset("skill-slot"),
+            SkillLayouts.SlotRingInset, SkillLayouts.SlotRingInset,
+            SkillLayouts.SlotRingSize, SkillLayouts.SlotRingSize, art);
+        if (!automatic && level > 0)
+        {
+            Image(texture, asset("skill-rank"),
+                SkillLayouts.RankPlateX, SkillLayouts.RankPlateY,
+                SkillLayouts.RankPlateWidth, SkillLayouts.RankPlateHeight, art);
+            Image(texture, asset($"skill-rank-{level}"),
+                SkillLayouts.RankDigitX, SkillLayouts.RankDigitY,
+                SkillLayouts.RankDigitWidth, SkillLayouts.RankDigitHeight, art);
+        }
+
+        if (selected)
+            Image(texture, asset(automatic || level <= 0 ? "skill-selected-ai" : "skill-selected"),
+                SkillLayouts.SelectionInset, SkillLayouts.SelectionInset,
+                SkillLayouts.SelectionWidth, SkillLayouts.SelectionHeight, art);
+    }
+
     public static void StyleScrollBar(VScrollBar bar)
     {
         using var track = new StyleBoxFlat { BgColor = new Color("#382b1c"), ContentMarginLeft = 4f };

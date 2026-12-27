@@ -318,7 +318,7 @@ public partial class SkillPanel : Control
             var hitWidth = automatic ? slot.Width / 2f : slot.Width;
             var button = PanelGfx.Hit(slot.X, slot.Y, hitWidth, slot.Height, () => Select(id), _content);
             button.Name = $"Skill{index}";
-            DrawSkillIcon(context, button, skill, level, automatic, id == selected);
+            PanelGfx.SkillIcon(context.Texture, context.Asset, button, skill.Icon, level, automatic, id == selected);
 
             if (!automatic || party is null || level <= 0) continue;
             var frequency = party.AiFrequency(context.MemberId).GetValueOrDefault(id, 1);
@@ -334,41 +334,6 @@ public partial class SkillPanel : Control
                 (toggle.Size.Y - SkillLayouts.AiFrequencyHeight) / 2f,
                 SkillLayouts.AiFrequencyWidth, SkillLayouts.AiFrequencyHeight, toggle);
         }
-    }
-
-    private static void DrawSkillIcon(SkillPanelContext context, Button button, SkillDefinition skill,
-        int level, bool automatic, bool selected)
-    {
-        const float size = SkillLayouts.CellSize;
-        var art = new Control
-        {
-            Position = (button.Size - Vector2.One * SkillLayouts.IconSize) / 2f,
-            Scale = Vector2.One * (SkillLayouts.IconSize / size),
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
-        button.AddChild(art);
-
-        if (!automatic || level > 0)
-            PanelGfx.Image(context.Texture, skill.Icon, 0f, 0f, size, size, art);
-        if (level <= 0)
-            PanelGfx.Image(context.Texture, context.Asset("skill-locked"), 0f, 0f, size, size, art);
-        PanelGfx.Image(context.Texture, context.Asset("skill-slot"),
-            SkillLayouts.SlotRingInset, SkillLayouts.SlotRingInset,
-            SkillLayouts.SlotRingSize, SkillLayouts.SlotRingSize, art);
-        if (!automatic && level > 0)
-        {
-            PanelGfx.Image(context.Texture, context.Asset("skill-rank"),
-                SkillLayouts.RankPlateX, SkillLayouts.RankPlateY,
-                SkillLayouts.RankPlateWidth, SkillLayouts.RankPlateHeight, art);
-            PanelGfx.Image(context.Texture, context.Asset($"skill-rank-{level}"),
-                SkillLayouts.RankDigitX, SkillLayouts.RankDigitY,
-                SkillLayouts.RankDigitWidth, SkillLayouts.RankDigitHeight, art);
-        }
-
-        if (selected)
-            PanelGfx.Image(context.Texture, context.Asset(automatic || level <= 0 ? "skill-selected-ai" : "skill-selected"),
-                SkillLayouts.SelectionInset, SkillLayouts.SelectionInset,
-                SkillLayouts.SelectionWidth, SkillLayouts.SelectionHeight, art);
     }
 
     private void DrawSettings(SkillPanelContext context)
