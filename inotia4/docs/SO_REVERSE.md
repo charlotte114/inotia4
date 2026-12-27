@@ -1360,3 +1360,13 @@ u16 opcode  |  u16 参数1  |  u16 参数2  |  u16 参数3  |  u16 累计序号
 `_apk/lib/armeabi-v7a/libgame.orig.so` 中，`CHAR_ProcessActUnit` 在 0xa16a2–0xa16c0 先将属性值和两项加成求和。角色 +0x391 的最高位为 1 时，先用 `CHAR_GetLeftDamage` 换算副手伤害，再交给 `UTIL_Calculate` 执行数值运算。主手跳过换算。
 
 `CHAR_GetLeftDamage` 在 0x967c2–0x967ea 读取出手角色的 5、6 号装备位，分别用 `ITEM_GetDamage` 取武器攻击力。算法为 `((输入值 - 主手攻击力) >> 1) + 副手攻击力`，右移为算术右移，空装备位按零处理。
+
+## 23. 黑暗之击的直接伤害与剑之灵魂
+
+黑暗骑士的「黑暗之击」命中时会直接伤害敌人，施法者还会获得剑之灵魂，用来提高下一招的伤害。这两个效果能在原包里分别查到。
+
+- 用 `tools/inotia_dat.py` 读取 `_apk/assets/common/game_res/game.dat.orig.jpg`。以下下标和字节偏移均从 0 开始。`SKILLTRAINBASE[0]` 的 +1 指向动作 20。`ACTDATABASE[20]` 开头的 `d8 04` 对应名称 1240，`SKILLDESCBASE[0]` 开头的 `14 00 84 05` 把动作 20 关联到说明 1412。见 [简体中文文本 1412–1415](../data/memorytext_zhhans.txt#L1413)，其中列出了打击、力量与智力系数、增伤和持续时间。
+- `ACTDATABASE[20]` 的 +17 到 +19 为 `10 00 03`，即从 `ACTUNITBASE[16]` 开始连续执行三项。第 16 项以 `00 02 04` 开头，对当前敌人造成物理伤害。第 17 项以 `11 02 04` 开头，给目标附加表现效果。第 18 项以 `02 01 04` 开头，给自己施加增益。
+- 第 16 项的 +4 为 `0x71`，+11 和 +14 分别为 12 和 10，对应力量 × 1.2 和智力 × 1.0。`_apk/lib/armeabi-v7a/libgame.orig.so` 中的 `CHAR_GetAttr` 在 0x989e4–0x98a02 比较物理与魔法普攻伤害（0x9910c、0x99148），取计入当前加成后的较高值。
+
+重写版曾误用普攻动作的长度。使用初始装备时只执行了编号 0 到 7 的帧，正好漏掉编号 8 的三项效果。[动作与伤害回归用例](../../godot/tests/Cases/CombatResourcesTests.cs#L169) 检查技能自身的 19 帧、三项效果的目标和一级伤害计算。[剑之灵魂回归用例](../../godot/tests/Cases/CombatConditionsTests.cs#L18) 检查主角和伙伴各自的加成及只消耗一次的行为。
