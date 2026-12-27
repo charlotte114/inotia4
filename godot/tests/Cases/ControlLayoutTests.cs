@@ -6,6 +6,15 @@ internal static class ControlLayoutTests
 {
     public static void Register(Harness run)
     {
+        run.Case("菜单导航：六个页签互不遮挡，给关闭钮和面板留出空间", () =>
+        {
+            run.Equal(6, MenuTabs.All.Select(tab => tab.Page).Distinct().Count());
+            run.True(MenuTabs.Width <= MenuTabs.Stride);
+            var right = MenuTabs.FirstX + (MenuTabs.All.Length - 1) * MenuTabs.Stride + MenuTabs.Width;
+            run.True(right <= 928f);
+            run.True(MenuTabs.Y + MenuTabs.Height <= 156f);
+        });
+
         run.Case("新手操作：移动、交谈、菜单、升级只提示一次，切图和读档保留", () =>
         {
             var session = new Session { Bag = new Bag(), Journal = new QuestJournal() };

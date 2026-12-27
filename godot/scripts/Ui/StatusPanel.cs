@@ -201,7 +201,9 @@ public partial class StatusPanel : Control
                 () => showPage(SystemPanel.PageSettings), _content);
             settings.Name = "OpenSettings";
             PanelGfx.ButtonSkin(context.Texture, 124f, 54f, settings);
-            PanelGfx.Image(context.Texture, "assets/ui/story/settings.png", 10f, 8f, 38f, 38f, settings);
+            var gear = PanelGfx.Image(context.Texture, context.StoryAssets.GetValueOrDefault(MenuTabs.AssetKey("system")),
+                10f, 8f, 38f, 38f, settings);
+            if (gear is not null) gear.TextureFilter = TextureFilterEnum.Linear;
             PanelGfx.CenteredAt("设置", 78f, 27f, 64f, 20, Gold, settings);
         }
 

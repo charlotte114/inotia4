@@ -543,7 +543,7 @@ public partial class WorldScene
         _menuBackdrop = new ColorRect
         {
             Name = "MenuBackdrop", Visible = false,
-            Color = new Color(0f, 0f, 0f, 0.65f),
+            Color = new Color("#070c16d6"),
             MouseFilter = Control.MouseFilterEnum.Stop,
         };
         _menuBackdrop.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
@@ -605,11 +605,7 @@ public partial class WorldScene
         _worldMapPanel = new WorldMapPanel { Name = "WorldMap" };
         layer.AddChild(_worldMapPanel);
 
-        // 右上角关闭钮：原版每页都画，系统页自带一份（它还有子页），这里补其余五页。
-        // 原版写的是 947,24 51×51——那是按「画布宽 ≈ 1010」排的（947+51=998）。
-        // 本项目的逻辑视口是 960 宽，照搬会出界 38 像素、只剩一条边，所以按 960
-        // 重新右对齐：960 - 51 - 13 = 896，右边距 13。
-        // 素材用 story-interface 的 close（与系统页同一张图）。
+        // 共用关闭钮独立于面板，切换页签时位置不变。
         _menuClose = new Control
         {
             Name = "MenuClose", Visible = false,
@@ -621,7 +617,8 @@ public partial class WorldScene
         DesignStage.Center(_menuClose);
         layer.AddChild(_menuClose);
         var menuCloseHit = PanelGfx.Hit(MenuCloseX, MenuCloseY, 51f, 51f, CloseOpenMenuPage, _menuClose);
-        PanelGfx.Image(path => _heroLease.Texture(path), CloseAsset, 0f, 0f, 51f, 51f, menuCloseHit);
+        var close = PanelGfx.Image(path => _heroLease.Texture(path), CloseAsset, 0f, 0f, 51f, 51f, menuCloseHit);
+        if (close is not null) close.TextureFilter = TextureFilterEnum.Linear;
 
         _systemPanel = new SystemPanel { Name = "System", ValidateTransfer = ValidateTransfer };
         layer.AddChild(_systemPanel);

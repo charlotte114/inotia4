@@ -290,9 +290,9 @@ public partial class WorldScene : Node2D
 
     private const float MenuCloseX = 960f - 51f - 13f;
 
-    private const float MenuCloseY = 24f;
+    private const float MenuCloseY = 54f;
 
-    private string? CloseAsset => _loader.Interface.Assets.GetValueOrDefault("close");
+    private string? CloseAsset => _loader.Interface.Assets.GetValueOrDefault("menu-close");
 
     private CanvasLayer _hudLayer = null!;
 

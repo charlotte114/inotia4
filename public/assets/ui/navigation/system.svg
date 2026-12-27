@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 96 96">
+  <defs>
+    <linearGradient id="gold" x2="0.3" y2="1">
+      <stop stop-color="#fff8c4"/><stop offset=".38" stop-color="#f3c476"/><stop offset=".72" stop-color="#b67536"/><stop offset="1" stop-color="#f4cc84"/>
+    </linearGradient>
+    <linearGradient id="steel" x2=".7" y2="1">
+      <stop stop-color="#f5fffe"/><stop offset=".42" stop-color="#b5d6e5"/><stop offset="1" stop-color="#506881"/>
+    </linearGradient>
+  </defs>
+  <g stroke="#161720" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round">
+    <path fill="url(#gold)" d="M39.7 17.1 40.5 5.7 55.5 5.7 56.3 17.1 64 20.3 72.7 12.8 83.2 23.3 75.7 32 78.9 39.7 90.3 40.5 90.3 55.5 78.9 56.3 75.7 64 83.2 72.7 72.7 83.2 64 75.7 56.3 78.9 55.5 90.3 40.5 90.3 39.7 78.9 32 75.7 23.3 83.2 12.8 72.7 20.3 64 17.1 56.3 5.7 55.5 5.7 40.5 17.1 39.7 20.3 32 12.8 23.3 23.3 12.8 32 20.3Z"/>
+    <path fill="none" stroke="#ffedb0" stroke-width="2" d="M20 41Q24 20 48 19Q69 20 76 41"/>
+    <circle cx="48" cy="48" r="24" fill="#243644" stroke-width="3"/>
+    <circle cx="48" cy="48" r="19.5" fill="url(#steel)" stroke="#0b111a"/>
+    <path fill="#20647b" d="M48 26L66 48L48 70L30 48Z"/>
+    <path fill="#52ced6" stroke="none" d="M48 30L34 48H48L48 66L62 48Z"/>
+    <path fill="#bcffff" stroke="none" d="M48 30L34 48L48 44L62 48ZM47 39L50 46L57 48L50 50L48 57L46 50L39 48L46 46Z"/>
+    <path fill="#ffe094" stroke="#874d24" stroke-width="1.5" d="M48 9L53 15L48 21L43 15ZM48 75L53 81L48 87L43 81ZM9 48L15 43L21 48L15 53ZM75 48L81 43L87 48L81 53Z"/>
+  </g>
+</svg>
