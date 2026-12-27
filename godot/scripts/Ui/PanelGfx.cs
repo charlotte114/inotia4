@@ -53,6 +53,14 @@ internal static class PanelGfx
         return rect;
     }
 
+    // 只淡化格底，物品、数量和选中框仍用各自的亮度。
+    public static void ItemSlot(Func<string, Texture2D?> texture, string? path, float x, float y,
+        float width, float height, Control parent)
+    {
+        if (Image(texture, path, x, y, width, height, parent) is { } background)
+            background.SelfModulate = new Color(1f, 1f, 1f, .38f);
+    }
+
     /// <summary>圆章始终居中等比绘制。只改变图标亮度，不改命中区或父按钮的禁用状态。</summary>
     public static void RoundIcon(Func<string, Texture2D?> texture, string? path, Button button)
     {

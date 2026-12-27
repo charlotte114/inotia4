@@ -301,7 +301,7 @@ public partial class ShopPanel : Control
         {
             var x = layout.Shelf.X + index % 4 * slot.Stride;
             var y = layout.Shelf.Y + index / 4 * slot.Stride;
-            PanelGfx.Image(context.Texture, context.Asset("slot"), x, y, slot.Size, slot.Size, _content);
+            PanelGfx.ItemSlot(context.Texture, context.Asset("slot"), x, y, slot.Size, slot.Size, _content);
 
             var offer = index < offers.Count ? offers[index] : null;
             if (offer is null || offer.Sold) continue;
@@ -340,7 +340,7 @@ public partial class ShopPanel : Control
         {
             var x = index % grid.Columns * grid.Stride;
             var y = index / grid.Columns * grid.Stride;
-            PanelGfx.Image(context.Texture, context.Asset("slot"), x, y, slot.Size, slot.Size, list);
+            PanelGfx.ItemSlot(context.Texture, context.Asset("slot"), x, y, slot.Size, slot.Size, list);
 
             if (index >= entries.Count) continue;
 

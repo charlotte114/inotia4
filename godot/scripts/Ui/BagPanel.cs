@@ -382,7 +382,7 @@ public partial class BagPanel : Control
             var x = frame.X + slot.X;
             var y = slot.Y;
 
-            Image(context.Asset("inventory-slot"), x, y, ItemLayout.SlotSize, ItemLayout.SlotSize, _content, context);
+            PanelGfx.ItemSlot(context.Texture, context.Asset("inventory-slot"), x, y, ItemLayout.SlotSize, ItemLayout.SlotSize, _content);
             Image(item?.Icon ?? slot.EmptyIcon, x + (item is null ? 13f : 5f), y + (item is null ? 13f : 5f),
                 item is null ? 48f : 64f, item is null ? 48f : 64f, _content, context);
 
@@ -492,7 +492,7 @@ public partial class BagPanel : Control
             var x = offset % grid.Columns * grid.Stride;
             var y = offset / grid.Columns * grid.Stride;
 
-            Image(context.Asset("inventory-slot"), x, y, ItemLayout.SlotSize, ItemLayout.SlotSize, content, context);
+            PanelGfx.ItemSlot(context.Texture, context.Asset("inventory-slot"), x, y, ItemLayout.SlotSize, ItemLayout.SlotSize, content);
             if (slot is null || slot.Entry is null)
             {
                 var blank = Hit(x, y, ItemLayout.SlotSize, ItemLayout.SlotSize, () => { }, content);

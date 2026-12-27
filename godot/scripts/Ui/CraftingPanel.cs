@@ -782,7 +782,7 @@ public partial class CraftingPanel : Control
             Render();
         }, _content);
         slot.Name = "ProductSlot";
-        PanelGfx.Image(context.Texture, context.Asset("inventory-slot"), 0f, 0f, target.Slot.Width,
+        PanelGfx.ItemSlot(context.Texture, context.Asset("inventory-slot"), 0f, 0f, target.Slot.Width,
             target.Slot.Height, slot);
         var candidates = needsTarget ? TargetCandidates(context).Count : 0;
         if (needsTarget)
@@ -984,7 +984,7 @@ public partial class CraftingPanel : Control
             var required = quantity * Math.Max(1, times);
             var definition = context.Items.Items.GetValueOrDefault(item);
 
-            PanelGfx.Image(context.Texture, context.Asset("inventory-slot"), x, layout.Y,
+            PanelGfx.ItemSlot(context.Texture, context.Asset("inventory-slot"), x, layout.Y,
                 layout.SlotSize, layout.SlotSize, parent);
             PanelGfx.Image(context.Texture, definition?.Icon, x + layout.Icon.X,
                 layout.Y + layout.Icon.Y, layout.Icon.Size, layout.Icon.Size, parent);
@@ -1060,7 +1060,7 @@ public partial class CraftingPanel : Control
             if (cell.Entry is null)
             {
                 var blank = PanelGfx.Hit(x, y, ItemLayout.SlotSize, ItemLayout.SlotSize, () => { }, list);
-                PanelGfx.Image(context.Texture, context.Asset("inventory-slot"), 0f, 0f,
+                PanelGfx.ItemSlot(context.Texture, context.Asset("inventory-slot"), 0f, 0f,
                     ItemLayout.SlotSize, ItemLayout.SlotSize, blank);
                 _drops.Add(new DropTarget { Node = blank, View = cell.View, Cell = cell.Cell });
                 continue;
@@ -1070,7 +1070,7 @@ public partial class CraftingPanel : Control
             var item = context.Items.Items.GetValueOrDefault(entry.ItemId);
             var button = PanelGfx.Hit(x, y, ItemLayout.SlotSize, ItemLayout.SlotSize,
                 () => Select(entry.Id), list);
-            PanelGfx.Image(context.Texture, context.Asset("inventory-slot"), 0f, 0f, ItemLayout.SlotSize,
+            PanelGfx.ItemSlot(context.Texture, context.Asset("inventory-slot"), 0f, 0f, ItemLayout.SlotSize,
                 ItemLayout.SlotSize, button);
             PanelGfx.Image(context.Texture, item?.Icon, 5f, 5f, 64f, 64f, button);
             if (choosingEquipment && TargetProblemOf(context, entry.Id) is not null)
