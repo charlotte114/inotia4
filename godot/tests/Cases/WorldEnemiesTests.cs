@@ -620,6 +620,46 @@ internal static class WorldEnemiesTests
             run.Equal(0, world.EnemySpawns(dungeon).Count);
         });
 
+        run.Case("东部祭坛：守护者战封住西北两门，恢复现场后仍封闭，击败后全部开放", () =>
+        {
+            const string dungeon = "sealed-dungeon-1-3-3275afd4";
+            var root = FindContentRoot() ?? throw new DirectoryNotFoundException("public");
+            var campaign = JsonSerializer.Deserialize<CampaignContent>(File.ReadAllText(
+                Path.Combine(root, "content", "campaign.json"))) ?? throw new InvalidDataException();
+            var map = JsonSerializer.Deserialize<MapDefinition>(File.ReadAllText(
+                Path.Combine(root, "content", "maps", dungeon + ".json"))) ?? throw new InvalidDataException();
+            var world = new StoryWorldState();
+            world.Apply(new TravelCommand(new StoryLocation { Map = dungeon }));
+            var journal = new QuestJournal(campaign);
+            var director = new StoryDirector(campaign, journal, worldSink: new WorldStateSink(world))
+                { CurrentMap = dungeon };
+            run.Equal(6, map.Exits.Length);
+            run.True(map.Exits.All(exit => world.ExitEnabled(dungeon, exit)));
+            director.Start("event-373");
+            while (director.Next().Kind == StoryStepKind.Presentation) { }
+
+            // 原包 eventdata 28668–28671 摆放西口的四块透明巨石，28796–28798 解除两处封锁。
+            var state = world.CaptureState();
+            var rocks = state.Entities.Where(e => e.Map == dungeon && e.CharacterId == "npc-303").ToList();
+            run.Equal(4, rocks.Count);
+            run.True(rocks.All(e => e.X == 8 && e.MapVisit == world.Visit && world.Visible(e.Id)));
+            run.True(rocks.Select(e => e.Y).Order().SequenceEqual(new float?[] { 344, 360, 376, 392 }));
+            run.True(map.Exits.All(exit => !world.ExitEnabled(dungeon, exit)));
+
+            var json = JsonSerializer.Serialize(state, SaveGameStore.JsonOptions);
+            world.RestoreState(JsonSerializer.Deserialize<StoryWorldSnapshot>(json, SaveGameStore.JsonOptions)
+                ?? throw new InvalidDataException());
+            run.True(map.Exits.All(exit => !world.ExitEnabled(dungeon, exit)));
+            var guardian = world.EnemySpawns(dungeon).Single();
+            new QuestTracker(campaign, journal).ReportDefeat(guardian.EnemyId);
+            run.Equal(QuestStatus.Ready, journal.StatusOf("quest-326"));
+            director.Start("event-374");
+            while (director.Next().Kind == StoryStepKind.Presentation) { }
+            run.Equal(QuestStatus.Completed, journal.StatusOf("quest-326"));
+            run.True(rocks.All(e => !world.Visible(e.Id)));
+            run.True(map.Exits.All(exit => world.ExitEnabled(dungeon, exit)));
+        });
+
         run.Case("剧本换幕：开演前的敌人落点使用新舞台，指定地图的命令保持原样", () =>
         {
             const string json = """
