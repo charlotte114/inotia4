@@ -218,11 +218,39 @@ public partial class WorldScene
         ok &= invincible && !conditions.IsInvincible(PlayerCombatId) && vitals is { MaxHealth: > 0 };
 
         ok &= CheckHolySacrifice();
+        ok &= CheckBestNormalDamage();
         ok &= CheckCompanionAttackProc();
         ok &= CheckCompanionFollowUp();
         ok &= CheckPartyControlEffects();
         GD.Print($"[reactioncheck] 反应系统可用={ok}");
         QuitGame(ok ? 0 : 1);
+    }
+
+    private bool CheckBestNormalDamage()
+    {
+        if (_party is null) return false;
+        var ok = true;
+        foreach (var id in new[] { PlayerCombatId, _party.JoinStory("mercenary-portia").Id })
+        {
+            Conditions.SetTemporaryAttribute(id, "physicalAttack", 100);
+            Conditions.SetTemporaryAttribute(id, "physicalDamageRate", 200);
+            Conditions.SetTemporaryAttribute(id, "magicAttack", 110);
+            Conditions.SetTemporaryAttribute(id, "magicDamageRate", 0);
+            Conditions.SetTemporaryAttribute(id, "stealthAttackEnabled", 0);
+            Conditions.SetTemporaryAttribute(id, "stealthDamageRate", 600);
+            Conditions.SetTemporaryAttribute(id, "skillDamageBonus", 210);
+            Conditions.SetTemporaryAttribute(id, "conditionalMagicDamageRate", 500);
+            var physical = AttributeOf(id, "bestNormalDamage");
+            Conditions.SetTemporaryAttribute(id, "magicDamageRate", 500);
+            var magic = AttributeOf(id, "bestNormalDamage");
+            Conditions.SetTemporaryAttribute(id, "stealthAttackEnabled", 1);
+            var stealth = AttributeOf(id, "bestNormalDamage");
+            Conditions.ClearTemporary(id);
+            GD.Print($"[reactioncheck] {id} 技能基数：物攻占优 {physical}，魔攻占优 {magic}，隐身 {stealth}");
+            ok &= physical == 120 && magic == 165 && stealth == 180;
+        }
+
+        return ok;
     }
 
     private bool CheckPartyControlEffects()

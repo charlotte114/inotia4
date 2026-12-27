@@ -74,6 +74,11 @@ public partial class WorldScene
         if (key is "maxHealth" or "maxMana") return ResourceCapacityOf(id, key);
         if (Conditions.CachedAttribute(id, key) is { } temporary) return temporary;
 
+        // CHAR_GetAttr 0x98962 → 0x989E4：比较当前物理和魔法普攻，包含各自增幅。
+        // 从面板基础攻击和实时增幅分别计算。剑之灵魂等技能专属加成留到命中时处理。
+        if (key == "bestNormalDamage")
+            return ActorAttributesOf(id) is { } current ? DamageSourceValue(current, key) : 0;
+
         var isPlayer = id == PlayerCombatId;
         var member = isPlayer ? null : _party?.Get(id);
         var isMember = isPlayer || member is not null;
@@ -82,13 +87,6 @@ public partial class WorldScene
         var fighter = isPlayer ? _playerFighter : member?.Panel.ToFighter() ?? enemy?.Fighter;
         var level = isPlayer ? _hero?.Level ?? 1 : member?.Level ?? fighter?.Level ?? 0;
         var defaults = CombatResources.DefaultResourceAttributes(isMember ? "member" : "monster", level);
-
-        if (key == "bestNormalDamage")
-        {
-            return fighter is null ? 0 : DamageFormula.BestNormalDamage(
-                fighter.PhysicalAttack, fighter.PhysicalDamageRate, fighter.StealthDamageRate,
-                fighter.MagicAttack, fighter.MagicDamageRate);
-        }
 
         int original;
         if (Array.IndexOf(AttackProcKeys, key) >= 0)

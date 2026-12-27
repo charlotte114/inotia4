@@ -53,6 +53,25 @@ internal static class WorldAndStatsTests
             run.Equal(150, best, "物攻 100 加 50% 增幅 = 150，高于魔攻 40");
         });
 
+        run.Case("黑暗之击先取当前较高的普攻伤害，剑之灵魂只在命中时加一次", () =>
+        {
+            var root = FindContentRoot();
+            if (root is null) { Console.WriteLine("      跳过：没找到 public/content"); return; }
+            var action = ReadSkills(root).Skills["dark-strike"].Action;
+            var unit = action?.CombatUnits?.OfType<NumericUnit>().Single()
+                ?? throw new InvalidOperationException("黑暗之击缺少伤害单元");
+            var prepared = DamageFormula.Prepare(unit, 1, new PrimaryAttributes())
+                ?? throw new InvalidOperationException("黑暗之击缺少等级公式");
+            run.Equal("bestNormalDamage", prepared.Source);
+            var best = DamageFormula.BestNormalDamage(100, 200, 0, 110, 500);
+            run.Equal(165, best, "物理 120，魔法 165");
+            var baseDamage = DamageFormula.Resolve(prepared, best);
+            run.Equal(347, baseDamage, "165 × 210.5%，向零截断");
+            var fighter = new Fighter { HitBase = 100, PhysicalDamageRate = 200, MagicDamageRate = 500 };
+            var hit = HitResolver.RollPhysical(fighter, new Fighter(), () => 0.5, baseDamage, 210);
+            run.Equal(489, hit.Damage, "物理命中只计物伤与剑之灵魂增幅，347 × (1 + 20% + 21%)");
+        });
+
         run.Case("五维贡献按权重求和再除十截断", () =>
         {
             var unit = new NumericUnit
