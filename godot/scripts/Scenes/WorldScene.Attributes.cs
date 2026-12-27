@@ -56,6 +56,9 @@ public partial class WorldScene
 
         var enemy = FindEnemy(id);
         if (enemy is null) return null;
+        // 召唤物没有地图出生点，生命上限取创建时按主人属性算出的值。
+        if (enemy.SummonedBy is not null)
+            return (enemy.Health, 0, enemy.EnemyInfo.Attributes.MaxMana, enemy.Fighter.MaxHealth);
         var snapshot = enemy.SpawnKey is { Length: > 0 } key
             ? _mapRoster?.EnemySnapshot(key, enemy.EnemyInfo, _hero?.Level ?? 1)
             : null;

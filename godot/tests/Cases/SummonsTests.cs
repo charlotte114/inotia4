@@ -6,6 +6,32 @@ internal static class SummonsTests
 {
     public static void Register(Harness run)
     {
+        run.Case("恢复术能选中受伤的友方召唤物，驯兽与地狱之兵自身不消耗魔力", () =>
+        {
+            var battle = ReadBattle(FindContentRoot() ?? throw new Exception("找不到 public/content"));
+            var prayer = battle.Skills["prayer-of-recovery"].Action ?? throw new Exception("缺少恢复术动作");
+            var cue = prayer.Events.OfType<UnitsEvent>().Single().Cues[0];
+            var caster = new Combatant("player", "party", Vec2.Zero, new CollisionBox());
+            foreach (var skillId in new[] { "beast-companion", "hell-s-pawn" })
+            {
+                var summon = battle.Skills[skillId].Action?.CombatUnits?.OfType<SummonCombatUnit>().Single()
+                    ?? throw new Exception($"缺少召唤动作 {skillId}");
+                var creature = battle.Enemies.Single(enemy => enemy.Id == summon.Creature);
+                run.Equal(0, creature.Attributes.MaxMana);
+                run.Equal(0, creature.CommandAction?.ManaCost ?? 0);
+                run.False(creature.Skills?.Any(skill => skill.ManaCost > 0) == true);
+
+                // CHAR_SelectHealTarget 0x9a878–0x9a932 在友方角色中比较生命比例，不限于三个队伍栏位。
+                var target = new Combatant(creature.Id, "party", new Vec2(16, 0), creature.Actor.Collision);
+                var picked = CueTargets.Resolve(cue, caster, null, [target], healCandidates:
+                [
+                    new HealSlot(caster, true, true, HealTarget.Score(80, 100, false)),
+                    new HealSlot(target, true, true, HealTarget.Score(1, creature.MaxHealth, true)),
+                ]);
+                run.Equal(target.Id, picked.Single().Id);
+            }
+        });
+
         run.Case("战术观察：命中入册、主人目标与威胁、1800 毫秒过期", () =>
         {
             var now = 0L;

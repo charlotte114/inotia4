@@ -123,10 +123,8 @@ public partial class WorldScene
         }
 
         var enemy = FindEnemy(id);
-        if (enemy is null || enemy.Dead || enemy.SpawnKey is not { Length: > 0 } key) return;
-        var snapshot = _mapRoster?.EnemySnapshot(key, enemy.EnemyInfo, _hero?.Level ?? 1);
-        if (snapshot is null || snapshot.Health <= 0) return;
-        _mapRoster!.SetEnemyHealth(key, Math.Min(snapshot.MaxHealth, snapshot.Health + amount), enemy.EnemyInfo);
+        if (enemy is null || enemy.Dead) return;
+        RestoreEnemyHealth(enemy, enemy.Health + amount);
     }
 
     public void RestoreMana(string id, int amount)

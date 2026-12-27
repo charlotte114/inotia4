@@ -793,9 +793,50 @@ public partial class WorldScene
         var stayedDown = member.Player.Health == 0;
         GD.Print($"[recoverycheck] 倒下的伙伴保持 0 血={stayedDown}");
 
+        var summonHealed = CheckSummonHealing();
         var ok = heroAfter > heroBefore && allyAfter > allyBefore &&
-                 allyManaAfter > allyManaBefore && stayedDown;
+                 allyManaAfter > allyManaBefore && stayedDown && summonHealed;
         GD.Print($"[recoverycheck] 通过={ok}");
         QuitGame(ok ? 0 : 1);
+    }
+
+    private bool CheckSummonHealing()
+    {
+        var port = new SkillExecutionPort { Port = new PlayerCombatPort(this) };
+        List<ResolvedSkillUnit> Cast(string skillId)
+        {
+            var action = BattleContent.Skills[skillId].Action ?? throw new InvalidOperationException($"缺少技能动作 {skillId}");
+            return CombatUnitExecution.ExecuteSkillUnits(new SkillExecution
+            {
+                CasterId = PlayerCombatId, Skill = new SkillPlayback(skillId, action, 1),
+                Cues = action.Events.OfType<UnitsEvent>().Single().Cues,
+            }, port);
+        }
+
+        Cast("beast-companion");
+        var beast = _enemies.FirstOrDefault(node => node.SummonedBy == PlayerCombatId && !node.Dead);
+        if (beast is null || beast.SpawnKey is not null)
+        {
+            GD.PrintErr("[recoverycheck] 未生成独立于地图出生点的驯兽");
+            return false;
+        }
+
+        beast.TeleportTo(_player.Position + new Vector2(16, 0));
+        beast.RestoreHealth(1);
+        var id = beast.CombatId;
+        var partyHeal = Cast("spirit-of-nature");
+        var partyOnly = partyHeal.Any(hit => hit.TargetId == PlayerCombatId) &&
+                        partyHeal.All(hit => hit.TargetId != id) && beast.Health == 1;
+        var targeted = Cast("prayer-of-recovery").Any(hit => hit.TargetId == id && hit.Outcome == SkillUnitOutcome.Success);
+        var healed = beast.Health;
+        var vitals = VitalsOf(id);
+        RestoreHealth(id, beast.Fighter.MaxHealth);
+        var capped = beast.Health == beast.Fighter.MaxHealth;
+        beast.RestoreHealth(0);
+        RestoreHealth(id, 100);
+        GD.Print($"[recoverycheck] 自然之精灵只选队员={partyOnly}，恢复术治疗驯兽 1 → {healed}，" +
+                 $"生命上限生效={capped}，倒下不复活={beast.Dead}");
+        return partyOnly && targeted && healed > 1 && vitals?.Health == healed &&
+               vitals?.MaxHealth == beast.Fighter.MaxHealth && capped && beast.Dead;
     }
 }
