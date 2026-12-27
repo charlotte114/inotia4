@@ -39,6 +39,7 @@ public sealed class MapConnections(IReadOnlyDictionary<string, string[]> links)
 
 public readonly record struct MapStep(int Changes, string? First, string? Previous = null);
 public sealed record MapGate(string Destination, Vec2 Position);
+public sealed record GateDestination(string MapId, Vec2[] Positions);
 public sealed record MapObjective(string Title, bool Ready, string? MapId, MapStep? Route,
     IReadOnlyList<Vec2> Here, bool Multiple);
 
@@ -50,6 +51,7 @@ public sealed class MapGuide
     public MapDefinition Map { get; }
     public Vec2 Player { get; }
     public MapGate[] Gates { get; }
+    public GateDestination[] Destinations { get; }
     public List<MapObjective> Objectives { get; } = [];
     public string NameOf(string id) => _names.GetValueOrDefault(id, id);
 
@@ -59,13 +61,16 @@ public sealed class MapGuide
         Player = player;
         _names = world.Maps.ToDictionary(entry => entry.Id, entry => entry.Name);
         Gates = GroupExits(map.Exits.Where(enabled)).OrderBy(g => g.Position.Y).ThenBy(g => g.Position.X).ToArray();
-        _routes = links.Routes(map.Id, Gates.Select(gate => gate.Destination));
+        // 同一地点共用一个编号，分开的门仍各自标在原位。
+        Destinations = Gates.GroupBy(g => g.Destination)
+            .Select(group => new GateDestination(group.Key, group.Select(g => g.Position).ToArray())).ToArray();
+        _routes = links.Routes(map.Id, Destinations.Select(d => d.MapId));
     }
 
-    // 只合并通往同一落点的相邻出口格。隔开的门即使通向同一张图，也要各自保留。
+    // 宽门的每个格子在对面可以有不同落点。地图标记只看本侧相邻关系，不改实际传送落点。
     private static IEnumerable<MapGate> GroupExits(IEnumerable<MapExit> exits)
     {
-        foreach (var group in exits.GroupBy(e => (e.Destination, e.Spawn.X, e.Spawn.Y)))
+        foreach (var group in exits.GroupBy(e => e.Destination))
         {
             var pending = group.ToList();
             while (pending.Count > 0)
@@ -85,7 +90,7 @@ public sealed class MapGuide
                     }
                 }
                 var center = new Vec2(cells.Average(e => e.X + e.Width / 2), cells.Average(e => e.Y + e.Height / 2));
-                yield return new MapGate(group.Key.Destination, center);
+                yield return new MapGate(group.Key, center);
             }
         }
     }

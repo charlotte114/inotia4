@@ -284,6 +284,24 @@ internal static class WorldTravelTests
             run.Null(guide.Objectives.Last().MapId, "播完不重复标注");
         });
 
+        run.Case("区域地图：首都宽门只标一次，武器店两扇门共用一个地名", () =>
+        {
+            var root = FindContentRoot() ?? throw new InvalidOperationException("未找到 public");
+            var file = Path.Combine(root, "content", "maps", "berkel-capital.json");
+            var map = JsonSerializer.Deserialize<MapDefinition>(File.ReadAllText(file)) ?? throw new InvalidDataException(file);
+            var network = new MapConnections(new Dictionary<string, string[]>());
+            var guide = new MapGuide(map, Vec2.Zero, new WorldIndex(), network, _ => true);
+            run.Equal(8, guide.Destinations.Length, "八个目的地各列一次");
+            run.Equal(9, guide.Gates.Length, "九处独立门标");
+            var north = guide.Destinations.Single(d => d.MapId == "divine-berkelen-knights-5824a33e");
+            run.Equal(new Vec2(488, 8), north.Positions.Single(), "三个落点不同的相邻格共用中心门标");
+            var shop = guide.Destinations.Single(d => d.MapId == "weapons-store-217e4dc9");
+            run.Equal(2, shop.Positions.Length, "两扇门均可见");
+            var closed = new MapGuide(map, Vec2.Zero, new WorldIndex(), network, exit => exit.Y != 0 || exit.X != 480);
+            run.Equal(2, closed.Destinations.Single(d => d.MapId == north.MapId).Positions.Length,
+                "中间一格关闭时，不跨过它合并两侧");
+        });
+
         run.Case("区域地图：不同的门不合并，候选点不跨区域猜测", () =>
         {
             var world = new WorldIndex { Maps = new[] { "A", "B", "C", "D" }.Select(id => new MapEntry { Id = id }).ToArray() };

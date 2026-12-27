@@ -113,11 +113,11 @@ public partial class WorldMapPanel
                 occupied.Add(point);
             }
         }
-        for (var i = 0; i < guide.Gates.Length; i++)
+        for (var i = 0; i < guide.Destinations.Length; i++)
+        foreach (var position in guide.Destinations[i].Positions)
         {
-            var gate = guide.Gates[i];
-            var point = Project(gate.Position);
-            var accent = gate.Destination == Objective?.Route?.First ? GoalColor : GateColor;
+            var point = Project(position);
+            var accent = guide.Destinations[i].MapId == Objective?.Route?.First ? GoalColor : GateColor;
             var badge = BadgeCenter(point, occupied);
             if (badge != point)
             {
@@ -168,9 +168,10 @@ public partial class WorldMapPanel
         else if (objective.Route is not { } step) hint = $"{guide.NameOf(target)}  ·  暂无步行路线，请查看任务说明。";
         else hint = $"{(objective.Multiple ? "最近候选" : "目标")}  {guide.NameOf(target)}  ·  预计换图 {step.Changes} 次";
         PanelGfx.Text(hint, ColumnX, 251, 15, objective is null ? MutedColor : GoalColor, _content);
-        PanelGfx.Text($"本图出口  {guide.Gates.Length}", ColumnX, 285, 18, TitleColor, _content);
+        var destinations = guide.Destinations;
+        PanelGfx.Text($"出口去向  {destinations.Length}", ColumnX, 285, 18, TitleColor, _content);
 
-        if (guide.Gates.Length == 0)
+        if (destinations.Length == 0)
         {
             PanelGfx.Text("当前没有开放的出口。", ColumnX, 330, 16, MutedColor, _content);
             return;
@@ -196,21 +197,23 @@ public partial class WorldMapPanel
         _content.AddChild(scroll);
         var rows = new Control
         {
-            CustomMinimumSize = new Vector2(ColumnWidth - 16, guide.Gates.Length * RowStride),
+            CustomMinimumSize = new Vector2(ColumnWidth - 16, destinations.Length * RowStride),
             MouseFilter = MouseFilterEnum.Ignore,
         };
         scroll.AddChild(rows);
         var focus = -1;
-        for (var i = 0; i < guide.Gates.Length; ++i)
+        for (var i = 0; i < destinations.Length; ++i)
         {
-            var gate = guide.Gates[i];
-            var next = gate.Destination == objective?.Route?.First;
+            var destination = destinations[i];
+            var next = destination.MapId == objective?.Route?.First;
             if (next && focus == -1) focus = i;
             var top = i * RowStride;
             var accent = next ? GoalColor : GateColor;
             PanelGfx.Fill(0, top, ColumnWidth - 16, RowHeight, next ? new Color("#48311e") : new Color("#ffffff0c"), rows);
             NumberBadge(rows, new Vector2(22, top + 21), i + 1, accent);
-            PanelGfx.Text(guide.NameOf(gate.Destination), 47, top + 9, 17, next ? GoalColor : BodyColor, rows);
+            var name = destination.MapId == guide.Map.Id ? "图内通道" : guide.NameOf(destination.MapId);
+            if (destination.Positions.Length > 1) name += $"（{destination.Positions.Length} 处）";
+            PanelGfx.Text(name, 47, top + 9, 17, next ? GoalColor : BodyColor, rows);
             if (next) PanelGfx.Right("建议出口", ColumnWidth - 28, top + 10, 15, GoalColor, rows, 74);
         }
         if ((focus + 1) * RowStride > height) scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, (int)(focus * RowStride));
