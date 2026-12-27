@@ -13279,42 +13279,6 @@
                 "all": false,
                 "map": "shadow-forest-west"
               }
-            },
-            {
-              "type": "world",
-              "command": {
-                "kind": "enemy-location",
-                "enemyId": "enemy-berkel-soldier-3",
-                "location": {
-                  "map": "shadow-forest-west",
-                  "x": 504,
-                  "y": 408
-                }
-              }
-            },
-            {
-              "type": "world",
-              "command": {
-                "kind": "enemy-location",
-                "enemyId": "enemy-berkel-soldier-4",
-                "location": {
-                  "map": "shadow-forest-west",
-                  "x": 456,
-                  "y": 440
-                }
-              }
-            },
-            {
-              "type": "world",
-              "command": {
-                "kind": "enemy-location",
-                "enemyId": "enemy-berkel-soldier-5",
-                "location": {
-                  "map": "shadow-forest-west",
-                  "x": 552,
-                  "y": 440
-                }
-              }
             }
           ],
           "exit": {

@@ -433,6 +433,15 @@ public partial class WorldScene
                                               enemy.SpawnKey.StartsWith(prefix, StringComparison.Ordinal));
         GD.Print($"[encounterplay] 上场 {spawned}/{expected}");
         var ok = expected > 0 && spawned == expected;
+        // event-11 的三名士兵既有地点登记又参加遭遇。把普通刷怪也算进来，避免漏掉重复上场。
+        int CountForestSoldiers() => _enemies.Count(enemy => !enemy.Dead &&
+            enemy.EnemyInfo.Id is "enemy-berkel-soldier-3" or "enemy-berkel-soldier-4" or "enemy-berkel-soldier-5");
+        if (scriptId == "event-11")
+        {
+            var soldiers = CountForestSoldiers();
+            GD.Print($"[encounterplay] 西部森林在场士兵 {soldiers}/3");
+            ok &= soldiers == 3;
+        }
 
         // 死亡后默认回退到战斗开始前。场上有怪还不够，导演和场景都要等同一场战斗。
         if (retryCheck)
@@ -494,6 +503,7 @@ public partial class WorldScene
         var status = _session.StoryWorld.Encounter(id)?.Status;
         GD.Print($"[encounterplay] 续播结束：遭遇状态 {status}，剧本运行中={_story.Active}");
         ok &= status == "won";
+        if (scriptId == "event-11") ok &= CountForestSoldiers() == 0;
 
         // 暂缓的那段剧本要在结算后被接上，不能就此丢掉。
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--encounterdefer") >= 0)
