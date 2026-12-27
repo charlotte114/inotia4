@@ -190,7 +190,8 @@ public sealed partial class StatusHud : Control
     private Control _targetRoot = null!;
     private Label _targetName = null!;
     private Gauge _targetGauge = null!;
-    private string _targetSignature = string.Empty;
+    private TargetStatus? _lastTarget;
+    private int _lastPlayerLevel;
 
     private void BuildTargetPanel()
     {
@@ -213,6 +214,9 @@ public sealed partial class StatusHud : Control
         _targetName.AddThemeColorOverride("font_color", Colors.White);
         _targetRoot.AddChild(_targetName);
 
+        var gauge = layout.Gauge;
+        PanelGfx.Fill(gauge.X - 1, gauge.Y - 1, gauge.FillOffset + gauge.FillWidth + gauge.EndWidth + 2,
+            gauge.Height + 2, new Color("#120d16da"), _targetRoot);
         _targetGauge = new Gauge(layout.Gauge, part => _skin.Assets.GetValueOrDefault($"target-{part}"), _texture);
         _targetRoot.AddChild(_targetGauge.Fill);
         _targetRoot.AddChild(_targetGauge.Start);
@@ -227,16 +231,17 @@ public sealed partial class StatusHud : Control
 
     public void SetTarget(TargetStatus? target)
     {
+        if (target is null)
+        {
+            if (_lastTarget is not null) _targetRoot.Visible = false;
+            _lastTarget = null;
+            return;
+        }
         var playerLevel = _readControlled?.Invoke().Level ?? 1;
-        var signature = target is null
-            ? string.Empty
-            : $"{target.Id}|{target.Name}|{target.Level}|{target.Health}/{target.MaxHealth}|{target.SceneLevel}|{playerLevel}";
-        if (signature == _targetSignature) return;
-        _targetSignature = signature;
-
-        _targetRoot.Visible = target is not null;
-        if (target is null) return;
-
+        if (_lastTarget == target && _lastPlayerLevel == playerLevel) return;
+        _lastTarget = target;
+        _lastPlayerLevel = playerLevel;
+        _targetRoot.Visible = true;
         _targetName.Text = $"{target.Name} (Lv.{target.Level})";
         var color = StatusTargetRules.NameColor(_skin, playerLevel, target);
         _targetName.AddThemeColorOverride("font_color", color is null ? Colors.White : new Color(color));
@@ -536,13 +541,19 @@ public sealed partial class StatusHud : Control
             rect.Y + (rect.Height - text.Y * scale) / 2f);
     }
 
-    private static Label HudText(int size) => new()
+    private static Label HudText(int size)
     {
-        Text = string.Empty,
-        HorizontalAlignment = HorizontalAlignment.Center,
-        VerticalAlignment = VerticalAlignment.Center,
-        MouseFilter = MouseFilterEnum.Ignore,
-    };
+        var label = new Label
+        {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        label.AddThemeFontSizeOverride("font_size", size);
+        label.AddThemeColorOverride("font_outline_color", new Color("#090c14"));
+        label.AddThemeConstantOverride("outline_size", 4);
+        return label;
+    }
 
     private sealed class Gauge(StatusGaugeSkin layout, Func<string, string?> assetPath,
         Func<string, Texture2D?> texture)

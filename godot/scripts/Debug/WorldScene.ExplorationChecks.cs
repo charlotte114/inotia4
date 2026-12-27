@@ -94,6 +94,7 @@ public partial class WorldScene
         _nearNpc = _npcs.First(npc => npc.Node.Visible && !npc.Spring && npc.ChestKind is null);
         RefreshTutorial();
         ok &= card.Step == TutorialHint.Talk;
+        ok &= !_actionControls.OverlapsButton(card.GetGlobalRect());
         card.Dismiss();
         _hero?.AddExperience(12802);
         RefreshTutorial();

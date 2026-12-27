@@ -41,7 +41,18 @@ public partial class ActionControls : Control
     private readonly ActionPressGate _pressGate = new();
 
     private readonly List<HudControl> _controls = [];
+    public string? AttackIcon { get; init; }
     private HudControl _attack = null!;
+    private TextureRect? _attackIcon;
+    private Label _interaction = null!;
+
+    public void SetInteraction(string label)
+    {
+        if (_interaction.Text == label) return;
+        _interaction.Text = label;
+        _interaction.Visible = label.Length != 0;
+        if (_attackIcon is not null) _attackIcon.Visible = label.Length == 0;
+    }
     private HudControl _swap = null!;
     private bool _shortcutsPainted;
     private readonly HudShortcutSlot[] _slots = new HudShortcutSlot[ShortcutLayout.SlotCount];
@@ -65,6 +76,12 @@ public partial class ActionControls : Control
 
         _attack = BuildControl(ControlLayouts.AttackWidth, ControlLayouts.AttackHeight,
             ["button"], "button-pressed", () => _handlers.Attack(), badge: false);
+        _attackIcon = PanelGfx.Image(_texture, AttackIcon, -38, -38, 76, 76, _attack.Root);
+        if (_attackIcon is not null) _attackIcon.TextureFilter = TextureFilterEnum.Linear;
+        _interaction = PanelGfx.CenteredAt("", 0, 0, 94, 26, new Color("#fff1bc"), _attack.Root);
+        _interaction.AddThemeColorOverride("font_outline_color", new Color("#301b0e"));
+        _interaction.AddThemeConstantOverride("outline_size", 6);
+        _interaction.Visible = false;
         for (var index = 0; index < ShortcutLayout.SlotCount; index += 1)
         {
             var slotIndex = index;
@@ -169,6 +186,13 @@ public partial class ActionControls : Control
     /// <summary>普攻键此刻有没有被按住（触摸或鼠标按下都没松）。</summary>
     public Vector2 AttackCenter => _attack.Root.GlobalPosition;
 
+    public bool OverlapsButton(Rect2 rect)
+    {
+        foreach (var control in _controls)
+            if (rect.Intersects(control.Button.GetGlobalRect())) return true;
+        return false;
+    }
+
     public bool AttackHeld => _attack is not null && _attack.Pointer is not null;
 
     /// <summary>
@@ -261,6 +285,7 @@ public partial class ActionControls : Control
     private void PaintSlot(HudControl control, HudShortcutSlot slot)
     {
         var entry = slot.Entry;
+        control.Root.Modulate = entry is null ? new Color(1f, 1f, 1f, .42f) : Colors.White;
         var isItem = entry?.Kind == ShortcutEntry.ItemKind;
 
         var iconSize = isItem ? ItemIconSize : SlotIconSize;

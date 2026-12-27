@@ -49,7 +49,7 @@ public partial class WorldScene
     {
         if (_nameBanner is null) return;
         _nameBanner.Sync(
-            CanControl() || _layoutEditor is { IsOpen: true },
+            (CanControl() && _statusHud is not { TargetVisible: true }) || _layoutEditor is { IsOpen: true },
             _nearNpc is { } near && near.Definition.Name.Length > 0 ? near.Definition.Name : null);
     }
 
@@ -326,6 +326,34 @@ public partial class WorldScene
 
     private static void WriteUserText(string key, string content) => UserStorage.Write(key, content);
 
+    private void RefreshHudText()
+    {
+        var fps = _displaySettings.Fps ? (int)Engine.GetFramesPerSecond() : 0;
+        if (_probeFps)
+        {
+            var route = _route is null ? string.Empty : $"  →  {_route.State}";
+            SetHudLine(_hud, $"{_map.Name}  v{_session.Visit}  {FacingLabel(_player.Facing)}  " +
+                $"({Mathf.RoundToInt(_position.X)}, {Mathf.RoundToInt(_position.Y)})" +
+                $"{(fps > 0 ? $"  {fps} fps" : string.Empty)}{route}");
+        }
+        else if (fps != _shownFps)
+        {
+            _shownFps = fps;
+            SetHudLine(_hud, fps > 0 ? $"{fps} FPS" : string.Empty);
+        }
+
+        if (_questHudVersion != _journal.Book.Version)
+        {
+            _questHudVersion = _journal.Book.Version;
+            SetHudLine(_questHud, QuestHud());
+        }
+        SetHudLine(_hintHud, InteractionHud());
+        SetHudLine(_lootHud, LootHud());
+        SetHudLine(_lootMissedHud, LootMissedHud());
+    }
+
+    private int _questHudVersion = -1;
+
     private string InteractionHud()
     {
         if (_nearNpc is not { } npc || _storyPlaying) return string.Empty;
@@ -381,8 +409,12 @@ public partial class WorldScene
         var root = new Control { Name = name };
         _hudLayer!.AddChild(root);
         var hit = PanelGfx.Hit(0f, 0f, SaveIconSize, SaveIconSize, action, root);
-        PanelGfx.Image(path => _heroLease.Texture(path), iconPath,
+        var icon = PanelGfx.Image(path => _heroLease.Texture(path), iconPath,
             0f, 0f, SaveIconSize, SaveIconSize, hit);
+        if (icon is not null) icon.TextureFilter = TextureFilterEnum.Linear;
+        hit.ButtonDown += () => hit.Modulate = new Color(1.3f, 1.25f, 1.1f);
+        hit.ButtonUp += () => hit.Modulate = Colors.White;
+        hit.MouseExited += () => hit.Modulate = Colors.White;
         return root;
     }
 
@@ -392,42 +424,49 @@ public partial class WorldScene
         AddChild(layer);
         _hudLayer = layer;
 
-        var hudColumn = new VBoxContainer
+        _hudColumn = new VBoxContainer
         {
             Name = "HudText",
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
-        hudColumn.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopWide);
-        hudColumn.OffsetLeft = 16f;
-        hudColumn.OffsetRight = -16f;
-        hudColumn.OffsetTop = 10f;
-        hudColumn.OffsetBottom = 10f;
-        hudColumn.AddThemeConstantOverride("separation", 2);
-        layer.AddChild(hudColumn);
+        _hudColumn.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopWide);
+        _hudColumn.OffsetLeft = 16f;
+        _hudColumn.AnchorRight = _probeFps ? 1f : .34f;
+        _hudColumn.OffsetRight = -8f;
+        _hudColumn.OffsetTop = 10f;
+        _hudColumn.OffsetBottom = 10f;
+        _hudColumn.AddThemeConstantOverride("separation", 2);
+        layer.AddChild(_hudColumn);
 
         _hud = CreateHudLabel(14, new Color(1f, 1f, 1f, 0.8f));
-        hudColumn.AddChild(_hud);
+        _hudColumn.AddChild(_hud);
 
         _questHud = CreateHudLabel(17, new Color(1f, 0.85f, 0.48f));
-        hudColumn.AddChild(_questHud);
+        _questHud.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _questHud.MaxLinesVisible = 2;
+        _hudColumn.AddChild(_questHud);
 
         _hintHud = CreateHudLabel(15, new Color(0.92f, 0.95f, 1f, 0.9f));
+        _hintHud.ClipText = false;
+        _hintHud.TextOverrunBehavior = TextServer.OverrunBehavior.NoTrimming;
+        _hintHud.MouseFilter = Control.MouseFilterEnum.Stop;
+        _hintHud.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
         _hintHud.GuiInput += @event =>
         {
             if (@event is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) return;
             if (_nearNpc is null || _storyPlaying || !CanControl()) return;
             TryInteract();
         };
-        hudColumn.AddChild(_hintHud);
+        _hudColumn.AddChild(_hintHud);
 
         _lootHud = CreateHudLabel(15, new Color(1f, 0.85f, 0.48f));
-        hudColumn.AddChild(_lootHud);
+        _hudColumn.AddChild(_lootHud);
 
         _lootMissedHud = CreateHudLabel(15, new Color(0.92f, 0.59f, 0.53f));
-        hudColumn.AddChild(_lootMissedHud);
+        _hudColumn.AddChild(_lootMissedHud);
 
-        _saveButton = CreateHudIconButton("QuickSave", SaveIconPath, QuickSave);
-        _mapButton = CreateHudIconButton("QuickMap", MapIconPath, QuickMap);
+        _saveButton = CreateHudIconButton("QuickSave", _loader.Interface.Assets["quick-save"], QuickSave);
+        _mapButton = CreateHudIconButton("QuickMap", _loader.Interface.Assets["quick-map"], QuickMap);
         PlaceHudButtons();
 
         // 键位／画面／操作方式三份偏好都存 user://（原版是 localStorage）。
@@ -450,7 +489,11 @@ public partial class WorldScene
             .Settings(_controlSettings);
         layer.AddChild(_stick);
 
-        _actionControls = new ActionControls { Name = "ActionControls" }
+        _actionControls = new ActionControls
+            {
+                Name = "ActionControls",
+                AttackIcon = _loader.Interface.Assets.GetValueOrDefault(MenuTabs.AssetKey(SkillPanel.Page)),
+            }
             .Skin(_loader.ControlSkin)
             .TextureOf(path => _heroLease.Texture(path))
             .With(new ActionControlsHandlers(
@@ -642,6 +685,7 @@ public partial class WorldScene
         _session.ApplyStoryRuns = runs => _story?.RestoreRuns(runs);
         if (_session.TakePendingStoryRuns() is { } pendingRuns) _story.RestoreRuns(pendingRuns);
         _tracker = new QuestTracker(_loader.Campaign, _journal);
+        _questHudVersion = -1;
     }
 
     private static Label CreateHudLabel(int size, Color color)
@@ -649,7 +693,9 @@ public partial class WorldScene
         var label = new Label
         {
             MouseFilter = Control.MouseFilterEnum.Ignore,
-            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            Visible = false,
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             Text = string.Empty,
         };
@@ -662,7 +708,9 @@ public partial class WorldScene
 
     private static void SetHudLine(Label label, string text)
     {
-        if (label.Text != text) label.Text = text;
+        if (label.Text == text) return;
+        label.Text = text;
+        label.Visible = text.Length > 0;
     }
 
     private void PlayFadeIn()

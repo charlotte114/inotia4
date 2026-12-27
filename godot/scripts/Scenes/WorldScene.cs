@@ -28,10 +28,6 @@ public partial class WorldScene : Node2D
 
     private const float HudIconGap = 14f;
 
-    private const string SaveIconPath = "assets/ui/story/save.png";
-
-    private const string MapIconPath = "assets/ui/story/world-map.png";
-
     private const string StartMapId = "shadow-camp";
 
     private const string FallbackClassId = "dark-knight";
@@ -69,7 +65,9 @@ public partial class WorldScene : Node2D
 
     private VirtualStick _stick = null!;
 
+    private VBoxContainer _hudColumn = null!;
     private Label _hud = null!;
+    private int _shownFps = -1;
 
     private Label _questHud = null!;
 
@@ -993,23 +991,22 @@ public partial class WorldScene : Node2D
 
         RefreshTutorial();
         if (_hud is null) return;
-        var route = _route is null ? string.Empty : $"  →  {_route.State}";
-        SetHudLine(_hud, $"{_map.Name}  v{_session.Visit}  {FacingLabel(_player.Facing)}  " +
-                        $"({Mathf.RoundToInt(_position.X)}, {Mathf.RoundToInt(_position.Y)})" +
-                        $"{(_displaySettings.Fps ? $"  {Engine.GetFramesPerSecond()} fps" : string.Empty)}{route}");
-        SetHudLine(_questHud, QuestHud());
-        SetHudLine(_hintHud, InteractionHud());
-        // 有可交互对象时才吃点击，否则让开——不然这行会把左上角的触摸全吞掉。
-        _hintHud.MouseFilter = _nearNpc is not null && !_storyPlaying
-            ? Control.MouseFilterEnum.Stop
-            : Control.MouseFilterEnum.Ignore;
-        SetHudLine(_lootHud, LootHud());
-        SetHudLine(_lootMissedHud, LootMissedHud());
+        _hudColumn.Visible = !menuOpen && !editingLayout && !_storyPlaying && !_defeated;
+        if (_hudColumn.Visible) RefreshHudText();
 
         if (_actionControls is not null)
         {
-            _actionControls.Visible = CanControl();
-            _stick.SetStickVisible(CanControl());
+            var playing = CanControl();
+            _actionControls.Visible = playing;
+            _stick.SetStickVisible(playing);
+            if (playing)
+                _actionControls.SetInteraction(_nearNpc switch
+                {
+                    null => "",
+                    { ChestKind: not null } => "开箱",
+                    { Spring: true } => "饮水",
+                    _ => "交谈",
+                });
             RefreshShortcutPage();
         }
 

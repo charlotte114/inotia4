@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 96 96">
+  <defs>
+    <linearGradient id="gold" x2="0.3" y2="1">
+      <stop stop-color="#fff8c4"/><stop offset=".38" stop-color="#f3c476"/><stop offset=".72" stop-color="#b67536"/><stop offset="1" stop-color="#f4cc84"/>
+    </linearGradient>
+    <linearGradient id="steel" x2=".7" y2="1">
+      <stop stop-color="#f5fffe"/><stop offset=".42" stop-color="#b5d6e5"/><stop offset="1" stop-color="#506881"/>
+    </linearGradient>
+  </defs>
+  <g stroke="#161720" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M20 3H76L93 20V76L76 93H20L3 76V20Z" fill="#10151d" stroke="#09101a" stroke-width="5"/>
+    <path d="M20 5H76L91 20V76L76 91H20L5 76V20Z" fill="#162431" stroke="url(#gold)" stroke-width="3"/>
+    <path d="M22 10H74L86 22V74L74 86H22L10 74V22Z" fill="#0c161f" stroke="#516477" stroke-width="1.6"/>
+    <path d="M7 26V19L20 6H39L21 10ZM89 26V19L76 6H57L75 10ZM7 70V77L20 90H39L21 86ZM89 70V77L76 90H57L75 86Z" stroke="none" fill="#f7d385"/>
+    <path fill="url(#gold)" d="M13 26L36 16L59 24L79 16L84 68L64 78L40 70L14 80Z"/>
+    <path fill="#ffe7ad" stroke="none" d="M17 29L34 21L38 66L18 74ZM61 28L76 21L80 64L65 72Z"/>
+    <path fill="#b37841" stroke="none" d="M37 21L57 28L61 73L41 66Z"/>
+    <path fill="#488c75" stroke="none" d="M18 56L25 41L31 45L34 32L49 53L40 63L33 61L26 65L19 62Z"/>
+    <path fill="#55c8cf" stroke="none" d="M19 56L29 54L37 58L45 48L45 55L37 63L27 58L19 60Z"/>
+    <path d="M21 31L27 37M27 31L21 37" stroke="#a14332" stroke-width="3.5"/>
+    <circle cx="58" cy="51" r="26" fill="url(#gold)"/>
+    <circle cx="58" cy="51" r="21" fill="#173849" stroke="#fff0b5" stroke-width="1.6"/>
+    <path fill="#709598" stroke="none" d="M58 30L62 46L78 51L63 56L58 72L53 56L38 51L54 46Z"/>
+    <path fill="#e5ffff" d="M43 72L51 46L73 30L65 57Z"/>
+    <path fill="#ff5841" stroke="#ffdb93" stroke-width="1.5" d="M51 46L73 30L65 57Z"/>
+    <path fill="#9b241e" stroke="none" d="M58 51L70 34L64 55Z"/>
+    <circle cx="58" cy="51" r="4" fill="#ffde89" stroke-width="1.5"/>
+  </g>
+</svg>

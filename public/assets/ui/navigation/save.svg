@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 96 96">
+  <defs>
+    <linearGradient id="gold" x2="0.3" y2="1">
+      <stop stop-color="#fff8c4"/><stop offset=".38" stop-color="#f3c476"/><stop offset=".72" stop-color="#b67536"/><stop offset="1" stop-color="#f4cc84"/>
+    </linearGradient>
+    <linearGradient id="steel" x2=".7" y2="1">
+      <stop stop-color="#f5fffe"/><stop offset=".42" stop-color="#b5d6e5"/><stop offset="1" stop-color="#506881"/>
+    </linearGradient>
+  </defs>
+  <g stroke="#161720" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M20 3H76L93 20V76L76 93H20L3 76V20Z" fill="#10151d" stroke="#09101a" stroke-width="5"/>
+    <path d="M20 5H76L91 20V76L76 91H20L5 76V20Z" fill="#162431" stroke="url(#gold)" stroke-width="3"/>
+    <path d="M22 10H74L86 22V74L74 86H22L10 74V22Z" fill="#0c161f" stroke="#516477" stroke-width="1.6"/>
+    <path d="M7 26V19L20 6H39L21 10ZM89 26V19L76 6H57L75 10ZM7 70V77L20 90H39L21 86ZM89 70V77L76 90H57L75 86Z" stroke="none" fill="#f7d385"/>
+    <path fill="url(#gold)" d="M13 59L21 44H35L48 56L61 44H75L83 59L78 78H18Z"/>
+    <path fill="#8b4e2a" d="M21 64H75L73 74H23Z"/>
+    <path fill="#111c30" stroke="#f9de94" stroke-width="1.5" d="M21 58L26 49H70L75 58Z"/>
+    <path fill="url(#gold)" stroke-width="2" d="M13 59H83V65H13ZM22 64H29V78H22ZM67 64H74V78H67Z"/>
+    <path fill="#6bf6ff" stroke="#fff5ad" stroke-width="2" d="M41 69L48 62L55 69L48 76Z"/>
+    <path fill="#2387ad" stroke-width="4" d="M36 14H60V35H75L48 62L21 35H36Z"/>
+    <path fill="#4bd0e8" stroke="#d9fbff" stroke-width="2.5" d="M39 17H57V37H70L48 58L26 37H39Z"/>
+    <path fill="#08769e" stroke="none" d="M48 54V21L54 18V40H64Z"/>
+    <path fill="#a3ffff" stroke="none" d="M42 20H48V47L35 39H42Z"/>
+  </g>
+</svg>

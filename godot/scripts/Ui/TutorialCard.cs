@@ -44,11 +44,19 @@ public partial class TutorialCard : PanelContainer
         _label.Text = step switch
         {
             TutorialHint.Movement => "拖动方向键，或按 WASD 移动\n也可以点地面前往目标位置",
-            TutorialHint.Talk => "靠近人物后，点攻击键交谈\n键盘按 E 或空格",
+            TutorialHint.Talk => "点「交谈」或按 E 与附近人物对话",
             TutorialHint.LevelUp => "升级了！打开人物页分配能力点（C）\n在技能页学习或提升技能（K）",
             TutorialHint.Menu => "点上方页签切换功能，人物页可打开设置",
             _ => string.Empty,
         };
+        var panel = GetThemeStylebox("panel") as StyleBoxFlat;
+        if (panel is not null)
+        {
+            var menu = step == TutorialHint.Menu;
+            panel.ContentMarginTop = panel.ContentMarginBottom = menu ? 0 : 8;
+            panel.BgColor = new Color(menu ? "070c1600" : "111d2bf5");
+            panel.BorderColor = new Color(menu ? "00000000" : "cfa766");
+        }
         ResetSize();
         Modulate = Colors.White;
         Visible = true;
@@ -64,7 +72,8 @@ public partial class TutorialCard : PanelContainer
         var anchor = Step == TutorialHint.Movement ? move : attack;
         var size = Size;
         var scale = Mathf.Clamp(Mathf.Min(screen.X / 960f, screen.Y / 640f), .72f, 1.4f);
-        if (Step == TutorialHint.Menu) scale *= .8f;
+        if (Step == TutorialHint.Menu)
+            scale = Mathf.Min(screen.X / 1024f, screen.Y / 640f) * .78f;
         Scale = Vector2.One * scale;
         size *= scale;
         var x = (screen.X - size.X) / 2;
@@ -72,10 +81,12 @@ public partial class TutorialCard : PanelContainer
         if (Step is TutorialHint.Movement or TutorialHint.Talk)
         {
             x = anchor.X - size.X / 2;
+            if (Step == TutorialHint.Talk)
+                x = anchor.X > screen.X / 2 ? anchor.X - size.X - 190 * scale : anchor.X + 190 * scale;
             var gap = 120 * scale;
             y = anchor.Y >= size.Y + gap ? anchor.Y - size.Y - gap : anchor.Y + gap;
         }
         Position = new Vector2(Mathf.Clamp(x, 6, Mathf.Max(6, screen.X - size.X - 6)),
-            Mathf.Clamp(y, 6, Mathf.Max(6, screen.Y - size.Y - 6)));
+            Mathf.Clamp(y, 6, Mathf.Max(6, screen.Y - size.Y - 2)));
     }
 }
