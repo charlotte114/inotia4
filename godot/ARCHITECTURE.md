@@ -170,6 +170,10 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj
 | `--continue auto --playthroughcheck --reunioncheck` | 追上圣女，经过事件 242、264 两场战斗，由事件 198 转入灵界，接任务 175 |
 | `--continue auto --playthroughcheck --spiritcheck` | 交付十二个肉身碎片和四个灵魂碎片，击败守护灵，返回艾多伦丛林，接任务 179 |
 | `--continue auto --playthroughcheck --rinoencheck` | 击退黑帽盗贼，送出十个野草莓，向村长和村妇打听消息，在罗尼恩村接任务 187 |
+| `--continue auto --playthroughcheck --blackhoodcheck` | 确认路障还在，击退十名盗贼、启动两个机关，击败首领，取回仓库补给品，任务 212 可交付 |
+| `--continue auto --playthroughcheck --deponincheck` | 向追击队交还补给品，找圣女领取处方，通过原路障，各收集七份药材交付，药店内接任务 216 |
+| `--continue auto --playthroughcheck --ooglecheck` | 操作三个机关，取得近卫兵眼睛和女王魔力袋，回药店取治疗药，任务 219 可交付 |
+| `--continue auto --playthroughcheck --crossingcheck` | 治疗鑫迪，选择出发，击退侦察队。事件 261 后鑫迪离队，读档落在永恒之森入口，任务 221 已完成 |
 | `--boostcheck` | 仅在上述读档续跑时将主角临时物攻设为 1000，保存前清除，读回后检查。Windows 多段自动接续见[走查记录](../docs/mainline-playthrough.md) |
 | `--map training-dungeon-two --combatsoak 600` | 在训练场连续普攻十分钟，对比实际物理步数、游戏时间和战斗时间。测试时主角无敌，目标补血 |
 | `--map shadow-forest-west --encounterplay event-11 --encounterretry` | 模拟战败，验证恢复检查点后战斗仍能续接，胜利后剧情能继续 |

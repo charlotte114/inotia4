@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -97,6 +98,7 @@ public partial class WorldScene
         Task Pursue(string label, string species, Func<bool> complete, string? item = null)
         {
             EnemyNode? target = null;
+            var stalled = new Queue<string>();
             var lastDamage = 0;
             var lastHealth = 0;
             return Step(label, complete, () =>
@@ -111,10 +113,13 @@ public partial class WorldScene
                 if (target is null || target.Dead || ticks - lastDamage > 1200)
                 {
                     _route = null;
-                    var previous = target;
-                    target = _enemies.Where(e => !e.Dead && e.EnemyInfo.Id == species)
-                        .OrderBy(e => e == previous)
-                        .ThenBy(e => e.Position.DistanceTo(ControlledNode().Position)).FirstOrDefault();
+                    // 逐个试过同类目标再重试，避免来回追两只隔墙的怪。
+                    if (target is { Dead: false }) stalled.Enqueue(target.CombatId);
+                    var available = _enemies.Where(e => !e.Dead && e.EnemyInfo.Id == species);
+                    target = available.Where(e => !stalled.Contains(e.CombatId))
+                        .MinBy(e => e.Position.DistanceTo(ControlledNode().Position));
+                    while (target is null && stalled.TryDequeue(out var retry))
+                        target = available.FirstOrDefault(e => e.CombatId == retry);
                     lastDamage = ticks;
                     lastHealth = target?.Health ?? 0;
                     if (target is null) return; // 掉落不足时等同图怪物重新出现。
@@ -685,6 +690,125 @@ public partial class WorldScene
             VerifyCheckpoint("rinoen-village-07e6707c", "quest-187");
         }
 
+        async Task RunBlackhoodRoute()
+        {
+            const string Hideout = "blackhoods-hideout-86afa206";
+            const string Dormitory = "blackhoods-stronghold-1-734bd36d";
+            if (!_loadedFromSave || _map.Id != "rinoen-village-07e6707c" ||
+                _journal.StatusOf("quest-187") != QuestStatus.Active || _journal.StatusOf("quest-473") != QuestStatus.Active)
+                throw new InvalidOperationException("需要已接到寻找补给品任务且德普尼恩道路尚未开放的存档");
+            await Gate("rinoen-forest-4e3bc80a");
+            await Step("确认德普尼恩方向仍有路障", () => _journal.EventDone("event-262"),
+                () => Walk(new Vec2(568, 408)));
+            await Step("进入黑帽盗贼团根据地", () => _journal.EventDone("event-212"), () => Walk(new Vec2(520, 24)));
+            await Hunt("击败十名黑帽盗贼", "quest-188", "enemy-blackhood-thieves-2");
+            await Step("调查仓库钥匙", () => _journal.EventDone("event-213"));
+            await Gate(Dormitory);
+            await Gate("blackhoods-stronghold-2-4dc049d1");
+            await Interact("switch-6d46d3c1", () => _journal.EventDone("event-243"));
+            await Interact("switch-006515f8", () => _journal.EventDone("event-244"));
+            await Step("打开宿舍铁门", () => _journal.EventDone("event-245"));
+            await Gate("blackhoods-boss-room-2b6ae48c");
+            await Step("击败黑帽盗贼团头领", () => _journal.EventDone("event-214"), () => Walk(new Vec2(216, 328)));
+            await Step("取得仓库钥匙", () => _journal.EventDone("event-215"));
+            await Gate(Dormitory);
+            await Gate(Hideout);
+            await Talk("barricade-a1eb664e", "quest-467");
+            await Step("打开黑帽盗贼团仓库", () => _journal.EventDone("event-247"));
+            await Gate("blackhoods-storage-0bf7e1a1");
+            await Talk("supplies-46445ec0", "quest-468");
+            await Step("收回补给品", () => _journal.EventDone("event-216"));
+            VerifyCheckpoint("blackhoods-storage-0bf7e1a1", "quest-212", QuestStatus.Ready);
+        }
+
+        async Task RunDeponinRoute()
+        {
+            const string Village = "deponin-village-7e425d51";
+            const string Apothecary = "deponin-s-herbhouse-b551b38c";
+            const string Mabel = "herbal-pharmicist-mabel-10b5f0ef";
+            if (!_loadedFromSave || _map.Id != "blackhoods-storage-0bf7e1a1" ||
+                _journal.StatusOf("quest-212") != QuestStatus.Ready || _journal.StatusOf("quest-473") != QuestStatus.Active)
+                throw new InvalidOperationException("需要在黑帽盗贼团仓库取回补给品后的存档");
+            await Gate("blackhoods-hideout-86afa206");
+            await Gate("rinoen-forest-4e3bc80a");
+            await Gate("rinoen-village-07e6707c");
+            await Talk("captain-of-arnen-chasers-c9df1bc7", "quest-212");
+            await Step("交还补给品", () => _journal.EventDone("event-217"));
+            await Gate("rinoen-safehouse-109e5fcb");
+            await Talk("story-eara-e221699c", "quest-213");
+            await Step("领取鑫迪的处方", () => _journal.EventDone("event-218"));
+            if (_journal.StatusOf("quest-473") != QuestStatus.Completed || _bag.Count("prescription") < 1)
+                throw new InvalidOperationException("与圣女会面后未解除路障或未拿到处方");
+            await Gate("rinoen-village-07e6707c");
+            await Gate("rinoen-forest-4e3bc80a");
+            await Gate("western-deponin-9159ab84");
+            await Gate(Village);
+            await Gate(Apothecary);
+            await Talk(Mabel, "quest-214");
+            await Talk(Mabel, "quest-215", QuestStatus.Active);
+            await Gate(Village);
+            await Gate("southern-deponin-2c09661f");
+            await Gather("沼泽植物之根", "enemy-swamp-plants-1", "swamp-plant-roots", 7);
+            await Gather("沼泽蛇之毒", "enemy-swamp-snakes-1", "swamp-snake-s-poison", 7);
+            await Gather("潮湿粘液怪之果冻", "enemy-damp-slime-1", "damp-slime-jelly", 7);
+            await Gate(Village);
+            await Gate(Apothecary);
+            await Talk(Mabel, "quest-215");
+            await Talk(Mabel, "quest-216", QuestStatus.Active);
+            VerifyCheckpoint(Apothecary, "quest-216");
+        }
+
+        async Task RunOogleRoute()
+        {
+            const string Apothecary = "deponin-s-herbhouse-b551b38c";
+            const string Village = "deponin-village-7e425d51";
+            const string Entrance = "oogle-habitat-1-f4a8baa3";
+            if (!_loadedFromSave || _map.Id != Apothecary || _journal.StatusOf("quest-216") != QuestStatus.Active ||
+                _journal.StatusOf("quest-384") != QuestStatus.Active)
+                throw new InvalidOperationException("需要药剂师委托取得眼球怪女王魔力袋后的存档");
+            await Gate(Village);
+            await Gate("southern-deponin-2c09661f");
+            await Gate(Entrance);
+            await Gate("oogle-habitat-2-92d8a154");
+            await Gate("oogle-habitat-3-85b56ac1");
+            await Interact("trigger-0d07cb12", () => _journal.EventDone("event-249"));
+            await Interact("switch-e4c96085", () => _journal.EventDone("event-250"));
+            await Interact("switch-4771fd96", () => _journal.EventDone("event-251"));
+            await Hunt("击败眼球怪近卫兵", "quest-217", "enemy-oogle-guardsman-1");
+            await Step("用近卫兵的眼睛移开巨石", () => _journal.EventDone("event-252"));
+            await Gate("oogle-queen-s-room-e76e8b18");
+            await Step("击败眼球怪女王", () => _journal.EventDone("event-253"), () => Walk(new Vec2(280, 376)));
+            await Step("取得女王的魔力袋", () => _journal.EventDone("event-254"));
+            await Gate(Entrance);
+            await Step("离开眼球怪栖息地", () => _journal.EventDone("event-255"), () => Walk(new Vec2(24, 424)));
+            await Gate(Village);
+            await Gate(Apothecary);
+            await Talk("herbal-pharmicist-mabel-10b5f0ef", "quest-216");
+            await Step("取得鑫迪的治疗药", () => _journal.EventDone("event-451"));
+            if (_bag.Count("shin-s-healing-potion") < 1)
+                throw new InvalidOperationException("药剂师未交付鑫迪的治疗药");
+            VerifyCheckpoint(Apothecary, "quest-219", QuestStatus.Ready);
+        }
+
+        async Task RunCrossingRoute()
+        {
+            if (!_loadedFromSave || _map.Id != "deponin-s-herbhouse-b551b38c" ||
+                _journal.StatusOf("quest-219") != QuestStatus.Ready || _bag.Count("shin-s-healing-potion") < 1)
+                throw new InvalidOperationException("需要在德普尼恩药店取得鑫迪治疗药后的存档");
+            await Gate("deponin-village-7e425d51");
+            await Gate("western-deponin-9159ab84");
+            await Gate("rinoen-forest-4e3bc80a");
+            await Gate("rinoen-village-07e6707c");
+            await Step("回安全住宅治疗鑫迪", () => _journal.EventDone("event-256"), () => Walk(new Vec2(152, 216)));
+            await Talk("shinty", "quest-414");
+            // 选择已经准备好出发。鑫迪在侦察队战斗前入队，过关后离队。
+            await Step("与鑫迪一同击退侦察队", () => _journal.EventDone("event-260"));
+            await Step("穿越至永恒之森入口", () => _journal.EventDone("event-261"));
+            if (_party?.Get("story-mercenary-shin") is not null)
+                throw new InvalidOperationException("进入永恒之森后鑫迪仍在队中");
+            VerifyCheckpoint("eternal-forest-entrance-e878e87b", "quest-221", QuestStatus.Completed);
+        }
+
         async Task RunFortRoute()
         {
             if (!_loadedFromSave || _map.Id != "bone-orc-district-2-33ebe13c" ||
@@ -952,6 +1076,10 @@ public partial class WorldScene
                     "--reunioncheck" => RunReunionRoute,
                     "--spiritcheck" => RunSpiritRoute,
                     "--rinoencheck" => RunRinoenRoute,
+                    "--blackhoodcheck" => RunBlackhoodRoute,
+                    "--deponincheck" => RunDeponinRoute,
+                    "--ooglecheck" => RunOogleRoute,
+                    "--crossingcheck" => RunCrossingRoute,
                     "--fortcheck" => RunFortRoute,
                     _ => null
                 };
