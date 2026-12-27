@@ -23,7 +23,8 @@ public partial class WorldScene
         DirectoryInfo? temporary = null;
         const string TrainingRoom = "shadow-training-dungeon-2-a6b8293b";
         const string TrainingEntrance = "shadow-training-dungeon1-5e8c19b4";
-        var rescue = OS.GetCmdlineUserArgs().Contains("--rescuecheck");
+        var captain = OS.GetCmdlineUserArgs().Contains("--captaincheck");
+        var rescue = captain || OS.GetCmdlineUserArgs().Contains("--rescuecheck");
         if (rescue) GD.Print("[playthrough] 救援走查开启主角无敌，保留攻击伤害和任务条件");
         var stage = "开局";
         var ticks = 0;
@@ -126,7 +127,10 @@ public partial class WorldScene
             Walk(new Vec2(exit.X + exit.Width / 2f, exit.Y + exit.Height / 2f));
         }
 
-        Task Talk(string actor, string quest, QuestStatus expected = QuestStatus.Completed) => Step($"交谈 {actor}", () => _journal.StatusOf(quest) == expected, () =>
+        Task Talk(string actor, string quest, QuestStatus expected = QuestStatus.Completed) =>
+            Interact(actor, () => _journal.StatusOf(quest) == expected);
+
+        Task Interact(string actor, Func<bool> done) => Step($"交谈 {actor}", done, () =>
         {
             if (_nearNpc?.ActorId == actor)
             {
@@ -139,8 +143,97 @@ public partial class WorldScene
             Walk(new Vec2(npc.Node.Position.X, npc.Node.Position.Y));
         });
 
+        void VerifyCheckpoint(string map, string quest, QuestStatus expected = QuestStatus.Active)
+        {
+            // 验证续跑点。只有显式要求时才留下独立副本，不向正常游戏槽写入。
+            var checkpoint = CaptureSaveGame() ?? throw new InvalidOperationException("走查进度无法保存");
+            _saveSlots.Write(1, checkpoint);
+            if (LoadFromSlot(1) is string error) throw new InvalidOperationException(error);
+            if (_map.Id != map || _journal.StatusOf(quest) != expected ||
+                IsInvincible(PlayerCombatId))
+                throw new InvalidOperationException("重读走查进度后地图、任务或无敌状态有误");
+            if (OS.GetCmdlineUserArgs().Contains("--keepcheck"))
+            {
+                var folder = Path.Combine(OS.GetUserDataDir(), "playthrough", Guid.NewGuid().ToString("N"));
+                new SaveSlots(new FileSaveStorage(folder)).Write(0, checkpoint);
+                GD.Print($"[playthrough] 独立续跑存档 {folder}");
+            }
+        }
+
+        async Task RunCaptainRoute()
+        {
+            if (!_loadedFromSave || _map.Id != "goblin-prison-1-cee53ab6" ||
+                _journal.StatusOf("quest-35") != QuestStatus.Active ||
+                _journal.StatusOf("quest-151") != QuestStatus.Active)
+                throw new InvalidOperationException("需要从救出俘虏后的独立存档出发");
+            temporary = Directory.CreateTempSubdirectory("inotia-playthrough-");
+            _saveSlots = new SaveSlots(new FileSaveStorage(temporary.FullName));
+            await Gate("goblin-prison-2-27ab25e1");
+            await Gate("goblin-s-lair-1-85ba48c0");
+            await Gate("goblin-s-lair-2-49c1710f");
+            await Step("发现机关", () => _journal.EventDone("event-35"), () => Walk(new Vec2(264, 552)));
+            await Gate("goblin-s-lair-1-85ba48c0");
+            await Gate("goblins-store-ee1cf9e6");
+            await Gate("goblin-s-lair-2-49c1710f");
+            await Talk("switch-6d46d3c1", "quest-151");
+            await Gate("goblins-store-ee1cf9e6");
+            await Gate("goblin-s-lair-1-85ba48c0");
+            await Gate("goblin-s-lair-2-49c1710f");
+            await Interact("switch-006515f8", () => _journal.EventDone("event-38"));
+            await Gate("goblin-s-lair-3-c6e77244");
+            await Step("哥布林队长", () => _journal.EventDone("event-42"), () => Walk(new Vec2(216, 440)));
+            if (_journal.StatusOf("quest-35") != QuestStatus.Completed)
+                throw new InvalidOperationException("队长战后未救出圣女");
+            await Gate("hakan-desert-5-5067c1d3");
+            await Step("离开沙漠", () => _journal.EventDone("event-43"), () => Walk(new Vec2(568, 344)));
+            await Step("卡姆兰荒野", () => _journal.EventDone("event-44"), () => Walk(new Vec2(88, 8)));
+            await Talk("story-lehman-7f389159", "quest-153");
+            await Step("次元之门", () => _journal.EventDone("event-45"));
+            await Gate("kamuran-village-ea786378");
+            await Gate("nirniti-s-house-96a77301");
+            await Talk("nirniti-3c3ca603", "quest-38");
+            await Step("魔法石", () => _journal.EventDone("event-58"));
+            const string Village = "dwarf-village-f9a49628";
+            const string House = "dwarf-village-mayor-s-house-7d3aec06";
+            const string Mayor = "dwarf-village-mayor-c541de1b";
+            const string Guard = "dwarf-village-guard-8826e45e";
+            const string MineOne = "mine-undergrounds-b1-2a701c06";
+            const string MineTwo = "mine-undergrounds-b2-9407459c";
+            await Gate("south-kamuran-078a9df3");
+            await Gate("dwarf-village-east-30be1f8e");
+            await Talk(Guard, "quest-44");
+            if (_journal.StatusOf("quest-45") != QuestStatus.Ready)
+                throw new InvalidOperationException("警卫未交代前往村长家");
+            await Gate(Village);
+            await Gate(House);
+            await Talk(Mayor, "quest-45");
+            await Step("接受驱赶狼人", () => _journal.EventDone("event-59"));
+            await Gate(Village);
+            await Gate(MineOne);
+            await Gate(MineTwo);
+            await Gate("werewolf-lair-43f5b4c5");
+            await Step("击败狼王", () => _journal.EventDone("event-61"), () => Walk(new Vec2(312, 152)));
+            await Gate(MineTwo);
+            await Gate(MineOne);
+            await Gate(Village);
+            await Gate(House);
+            await Talk(Mayor, "quest-47");
+            await Step("矿山西区钥匙", () => _journal.EventDone("event-62"));
+            SetInvincible(PlayerCombatId, false);
+            VerifyCheckpoint(Village, "quest-48", QuestStatus.Ready);
+            if (_bag.Count("west-mine-key") < 1 || _journal.StatusOf("quest-46") != QuestStatus.Completed)
+                throw new InvalidOperationException("未保留矿山钥匙或狼王任务进度");
+        }
+
         try
         {
+            if (captain)
+            {
+                await RunCaptainRoute();
+                GD.Print($"[playthrough] 通过，{ticks} 步");
+                QuitGame();
+                return;
+            }
             if (!OS.GetCmdlineUserArgs().Contains("--autoplay") || _map.Id != "shadow-camp" || _loadedFromSave)
                 throw new InvalidOperationException("自检需要 --autoplay，从新局出发");
             await Step("开场", () => _journal.EventDone("event-0"));
@@ -303,19 +396,7 @@ public partial class WorldScene
                     _journal.StatusOf("quest-35") != QuestStatus.Active)
                     throw new InvalidOperationException("营救俘虏后未接续下一项任务");
 
-                // 验证续跑点。只有显式要求时才留下独立副本，不向正常游戏槽写入。
-                var checkpoint = CaptureSaveGame() ?? throw new InvalidOperationException("监狱进度无法保存");
-                _saveSlots.Write(1, checkpoint);
-                if (LoadFromSlot(1) is string error) throw new InvalidOperationException(error);
-                if (_map.Id != "goblin-prison-1-cee53ab6" || _journal.StatusOf("quest-35") != QuestStatus.Active ||
-                    IsInvincible(PlayerCombatId))
-                    throw new InvalidOperationException("重读监狱进度后地图、任务或无敌状态有误");
-                if (OS.GetCmdlineUserArgs().Contains("--keepcheck"))
-                {
-                    var folder = Path.Combine(OS.GetUserDataDir(), "playthrough", Guid.NewGuid().ToString("N"));
-                    new SaveSlots(new FileSaveStorage(folder)).Write(0, checkpoint);
-                    GD.Print($"[playthrough] 独立续跑存档 {folder}");
-                }
+                VerifyCheckpoint("goblin-prison-1-cee53ab6", "quest-35");
             }
             GD.Print($"[playthrough] 通过，{ticks} 步");
             QuitGame();

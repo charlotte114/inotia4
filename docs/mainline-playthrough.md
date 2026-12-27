@@ -1,4 +1,4 @@
-# 主线连续走查，从新局到救出俘虏
+# 主线连续走查，从新局到矮人矿山
 
 2026-12-27 用 Godot 4.5.1 mono 的无头模式连续跑了三次。默认职业黑暗骑士，从新局出发，完成森林伏击、路障、格里普顿伯爵、回营复命、首都会面、礼堂接任务、存档读档、训练场打怪拾取和制服交付。三次都经过 11 张不同的地图，并到达 `event-10` 结束。后续另用主角免伤模式走到哥布林监狱，详见下文。
 
@@ -52,3 +52,23 @@ $env:APPDATA = Join-Path $env:TEMP "inotia-route-$PID"
 - 交付制服后招募佣兵、送推荐信、找到格鲁曼，击败 5 只狼和 8 名哨兵。任务 40 先由 `event-51` 接取，再触发 `event-52` 解救圣女，最后由 `event-53` 完成。本路线没有重开任务 40。
 - 进入沙漠和哥布林洞穴，向厨师交付两种材料各 5 份，击败蜘蛛女王。修复前，开门演出把占位坐标当作玩家位置，落点被调整到出口，导致跳过任务 32。现在要求保留位置的当前地图演出从玩家实际位置和朝向开始。走查检查进监狱时 `event-29` 已触发且任务 32 已接取，再击倒看守、拾取钥匙、打开牢门。
 - `event-32` 结束后任务 32 完成，任务 35、151 进行中。关闭免伤后保存并读回，检查地图、任务 35 和免伤状态。加 `--keepcheck` 时日志给出独立副本位置。另将副本放入全新应用数据目录的自动存档槽，启动新进程用 `--continue auto` 成功回到哥布林监狱一层。后续章节、任务 298 和 473 仍待连续走查。
+
+## 从救援存档继续到矮人矿山
+
+沿用上文的独立应用数据目录，在刚完成救援走查的窗口运行。下面的命令将最新的救援副本放进一个全新的测试目录，保留源文件。只在救出俘虏的进度使用 `--captaincheck`。
+
+```powershell
+$source = Get-ChildItem "$env:APPDATA/Godot/app_userdata/inoita4/playthrough/*/inotia4.story.v1.slot0.json" |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if (-not $source) { throw '找不到救援存档' }
+$env:APPDATA = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
+$saves = New-Item -ItemType Directory -Force "$env:APPDATA/Godot/app_userdata/inoita4/saves"
+Copy-Item -LiteralPath $source.FullName -Destination "$saves/inotia4.story.v1.auto.json"
+& $engine --path godot --headless --fixed-fps 20 -- --continue auto --playthroughcheck --captaincheck --keepcheck
+```
+
+- 根据地二层的两条通道隔着墙。看到机关提示后折回一层，经仓库进入北侧，启动第一个开关完成任务 151。再经仓库和一层返回南侧，打开第二个开关，前往队长之屋。地图出口和墙体见 `public/content/maps/goblin-s-lair-2-49c1710f.json`，机关对应 `campaign.json` 的事件 35、36、38。
+- 击败哥布林队长后，事件 42 完成任务 35、36。离开绿洲，经哈坎沙漠和卡姆兰荒野前往次元之门，找莱曼，再进村找尼罗妮蒂。向矮人警卫交付任务 44 时，任务 45 会直接变为可交付，下一步去村长家。
+- 进入矿山地下二层和狼人巢穴，击败狼人头领后沿原路回村长家。事件 62 后回到矮人村，任务 46、47 已完成，48、50 可交付。关闭免伤后保存再读回，核对任务 48、矿山西区钥匙和所在地图。
+
+本段经过 19 张不同地图（包括起点），共 146,741 个物理步。另用新进程正常速度读回副本，确认从矮人村继续。用固定帧率加速后立即退出时曾出现 MP3 音频对象未释放警告，正常速度复测未出现。后续应找多普并验证矿山西区大门。任务 298、473 在跳地图模拟中仍有结算后重开的情况，尚未走到对应地点。
