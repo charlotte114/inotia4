@@ -427,6 +427,8 @@ public partial class CraftingPanel : Control
         var target = _target;
         var product = fusion is null ? null : context.Fusion?.Catalog.Recipe(fusion.RecipeId)?.Product;
         var previousCount = product is null ? 0 : context.Bag.Count(product);
+        var equipmentId = quote?.Target ?? fusion?.Target;
+        var previousEquipment = equipmentId is null ? null : context.Bag.Get(equipmentId)?.Clone();
         _target = null;
 
         var committed = false;
@@ -463,6 +465,55 @@ public partial class CraftingPanel : Control
         Render();
         if (committed && product is not null)
             ShowProduct(context, product, previousCount);
+        else if (committed && previousEquipment is not null && context.Bag.Get(previousEquipment.Id) is { } current)
+            ShowEquipmentResult(context, previousEquipment, current, quote?.Tier);
+    }
+
+    private void ShowEquipmentResult(CraftingPanelContext context, ItemInstance before, ItemInstance after, string? tier)
+    {
+        var item = context.Items.Get(after.ItemId);
+        var changes = new List<(string Attribute, int Old, int Current, string Unit)>();
+        if (tier is null)
+        {
+            changes.Add(("宝石孔", before.Numbers?.Sockets ?? 0, after.Numbers?.Sockets ?? 0, ""));
+        }
+        else
+        {
+            changes.Add(("装备等级", ChaosEquipment.EquipmentLevel(item.Level, before),
+                ChaosEquipment.EquipmentLevel(item.Level, after), ""));
+            changes.Add(("属性倍率", before.Numbers?.Chaos?.ValuePercent ?? 100,
+                after.Numbers?.Chaos?.ValuePercent ?? 100, "%"));
+            if (context.Stats.Equipment.TryGetValue(after.ItemId, out var stats))
+            {
+                var oldPower = EquipmentPowerCalculator.Power(stats, before);
+                var power = EquipmentPowerCalculator.Power(stats, after);
+                if (item.PriceKind == "weapon")
+                {
+                    changes.Add(("物理攻击", oldPower.Attack, power.Attack, ""));
+                    changes.Add(("魔法攻击", oldPower.MagicAttack, power.MagicAttack, ""));
+                }
+                else changes.Add(("防御力", oldPower.Defense, power.Defense, ""));
+            }
+        }
+
+        var card = InfoCard(context, "EquipmentResult", 184f + 40f * changes.Count);
+        RevealIcon(context, card, item.Icon, new Vector2(74, 61));
+        var title = tier is null ? "宝石孔生成" : context.Crafting.Catalog.Operations[tier].Name;
+        Shadowed(PanelGfx.Text($"{title}完成", 140, 26, 22, Gold, card));
+        Shadowed(PanelGfx.Text(item.Name, 140, 62, 19, White, card));
+        PanelGfx.Fill(32, 116, 460, 1, Divider, card);
+        Shadowed(PanelGfx.CenteredAt("改造前", 238, 141, 144, 17, Gold, card));
+        Shadowed(PanelGfx.CenteredAt("改造后", 414, 141, 144, 17, Gold, card));
+        var y = 181f;
+        foreach (var (attribute, old, current, unit) in changes)
+        {
+            var color = old == current || attribute == "装备等级" ? White : current > old ? ReadyColor : Short;
+            Shadowed(PanelGfx.CenteredAt(attribute, 94, y, 126, 19, White, card));
+            Shadowed(PanelGfx.CenteredAt($"{old}{unit}", 238, y, 144, 19, White, card));
+            Shadowed(PanelGfx.CenteredAt("→", 326, y, 32, 19, Gold, card));
+            Shadowed(PanelGfx.CenteredAt($"{current}{unit}", 414, y, 144, 19, color, card));
+            y += 40f;
+        }
     }
 
     private static void RevealIcon(CraftingPanelContext context, Control parent, string? icon, Vector2 center)

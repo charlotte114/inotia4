@@ -472,6 +472,44 @@ public partial class WorldScene
             GD.Print($"[craftcheck] 目标切换：候选 {panel.DebugTargetCount()} 件，" +
                      $"切一次={moved}，{beforeCycle} → {panel.DebugTarget}");
 
+            foreach (var material in _loader.Crafting.Operations[CraftingCatalog.ChaosTier].Materials)
+                _bag.Add(material.Item, material.Quantity);
+            var equipmentId = panel.DebugTarget;
+            panel.Begin();
+            panel.Confirm();
+            var percent = equipmentId is null ? null : _bag.Get(equipmentId)?.Numbers?.Chaos?.ValuePercent;
+            var compared = percent is not null && panel.ModalOpen &&
+                panel.FindChild("EquipmentResult", true, false) is Control result &&
+                result.FindChildren("*", "Label", true, false).OfType<Label>().Any(label => label.Text == $"{percent}%") &&
+                Press("InfoBack") && !panel.ModalOpen;
+            GD.Print($"[craftcheck] 混沌改造结果与装备实际倍率一致，返回可用={compared}");
+            if (!compared)
+            {
+                QuitGame(1);
+                return;
+            }
+
+            var socket = _loader.Fusion.OfMenu(FusionCatalog.SocketMenu).Single();
+            foreach (var material in socket.Materials) _bag.Add(material.Item, material.Quantity);
+            var blank = _bag.PrepareDrop("dagger");
+            if (blank.Numbers is { } numbers) numbers.Sockets = 0;
+            _bag.ReceiveDrop(blank);
+            panel.Choose(FusionCatalog.SocketMenu);
+            var quoted = panel.DebugQuote();
+            var socketId = panel.DebugTarget;
+            panel.Confirm();
+            var holes = socketId is null ? null : _bag.Get(socketId)?.Numbers?.Sockets;
+            var socketShown = quoted && holes is > 0 &&
+                panel.FindChild("EquipmentResult", true, false) is Control socketResult &&
+                socketResult.FindChildren("*", "Label", true, false).OfType<Label>().Any(label => label.Text == holes.ToString());
+            panel.Escape();
+            GD.Print($"[craftcheck] 宝石孔结果显示与实际孔数一致={socketShown}");
+            if (!socketShown || panel.ModalOpen || !panel.IsOpen)
+            {
+                QuitGame(1);
+                return;
+            }
+
             // 右上角那个叉：走的是菜单页共用的关闭入口，融合器也必须被关掉。
             CloseOpenMenuPage();
             GD.Print($"[craftcheck] 点关闭钮后合成台{(_craftPanel is { IsOpen: true } ? "仍开着（错）" : "已关掉")}");
