@@ -164,7 +164,8 @@ public partial class WorldScene
 
         void VerifyCheckpoint(string map, string quest, QuestStatus expected = QuestStatus.Active)
         {
-            // 验证续跑点。只有显式要求时才留下独立副本，不向正常游戏槽写入。
+            // 所有分段都在这里恢复战斗属性，再写入隔离存档。
+            SetInvincible(PlayerCombatId, false);
             if (boostAttack && Conditions.CachedAttribute(PlayerCombatId, "physicalAttack") == TestAttack)
                 Conditions.ClearTemporaryAttribute(PlayerCombatId, "physicalAttack");
             var checkpoint = CaptureSaveGame() ?? throw new InvalidOperationException("走查进度无法保存");
@@ -221,7 +222,6 @@ public partial class WorldScene
             await Step("击败变异院长", () => _journal.EventDone("event-120"), () => Walk(new Vec2(184, 392)));
             await Step("前往人类领地", () => _journal.EventDone("event-121"), () => Walk(new Vec2(184, 24)));
             await Step("打听过境消息", () => _journal.EventDone("event-126"));
-            SetInvincible(PlayerCombatId, false);
             VerifyCheckpoint("border-gateway-67e044a2", "quest-75", QuestStatus.Ready);
         }
 
@@ -262,7 +262,6 @@ public partial class WorldScene
             await Gate(Mansion);
             await Talk(Ben, "quest-77");
             await Step("追查红帽盗贼团", () => _journal.EventDone("event-132"));
-            SetInvincible(PlayerCombatId, false);
             VerifyCheckpoint(Village, "quest-78");
         }
 
@@ -314,7 +313,6 @@ public partial class WorldScene
             await Gate("ben-s-mansion-6cab4760");
             await Talk("ben-a380d77f", "quest-79");
             await Step("与贝恩协商", () => _journal.EventDone("event-138"));
-            SetInvincible(PlayerCombatId, false);
             VerifyCheckpoint(Village, "quest-80");
         }
 
@@ -353,7 +351,6 @@ public partial class WorldScene
             await Step("穿过巨石", () => _journal.EventDone("event-147"));
             await Gate("smugglers-secret-entrance-2-4fe1a00d");
             await Step("进入古老地下城", () => _journal.EventDone("event-148"), () => Walk(new Vec2(232, 248)));
-            SetInvincible(PlayerCombatId, false);
             VerifyCheckpoint("land-of-exile-1-8e5e8e5e", "quest-85");
         }
 
@@ -378,7 +375,6 @@ public partial class WorldScene
                 _journal.StatusOf("quest-96") != QuestStatus.Completed ||
                 _journal.StatusOf("quest-97") != QuestStatus.Completed)
                 throw new InvalidOperationException("返回首都后地下城或草原任务未结算");
-            SetInvincible(PlayerCombatId, false);
             VerifyCheckpoint("divine-berkelen-knights-5824a33e", "quest-99", QuestStatus.Ready);
         }
 
@@ -413,7 +409,6 @@ public partial class WorldScene
             await Gate(Warehouse);
             await Talk(Leiden, "quest-102");
             await Step("交付雷顿的材料", () => _journal.EventDone("event-158"));
-            SetInvincible(PlayerCombatId, false);
             VerifyCheckpoint("kiyan-s-room-3b44ed56", "quest-103", QuestStatus.Ready);
         }
 
@@ -450,7 +445,6 @@ public partial class WorldScene
                 () => Walk(new Vec2(56, 328)));
             // 雷顿之家禁止存档。完成剧情后从正常出口前往丛林再留档。
             await Gate("hanun-forest-3-3a1017a4");
-            SetInvincible(PlayerCombatId, false);
             VerifyCheckpoint("hanun-forest-3-3a1017a4", "quest-109");
         }
 
@@ -480,8 +474,215 @@ public partial class WorldScene
             await Gate(Forest);
             await Step("护送雷顿回家", () => _journal.EventDone("event-167"), () => Walk(new Vec2(552, 88)));
             await Gate(Forest);
-            SetInvincible(PlayerCombatId, false);
             VerifyCheckpoint(Forest, "quest-139");
+        }
+
+        async Task RunBaronRoute()
+        {
+            if (!_loadedFromSave || _map.Id != "hanun-forest-3-3a1017a4" ||
+                _journal.StatusOf("quest-139") != QuestStatus.Active)
+                throw new InvalidOperationException("需要护送雷顿回家并接到调查博鲁扎男爵任务后的存档");
+            await Gate("training-dungeon-one");
+            await Gate("berkel-capital");
+            // 追踪剧情在出口前一格触发，演出会将队伍移到下一张地图。
+            await Step("在广场发现博鲁扎男爵", () => _journal.EventDone("event-168"), () => Walk(new Vec2(40, 696)));
+            await Step("追入首都小巷一", () => _journal.EventDone("event-169"), () => Walk(new Vec2(24, 440)));
+            await Step("追入首都小巷二", () => _journal.EventDone("event-170"), () => Walk(new Vec2(24, 360)));
+            await Step("追入首都小巷三", () => _journal.EventDone("event-171"), () => Walk(new Vec2(360, 408)));
+            await Gate("empire-capital-alley-4-6f3073bb");
+            await Step("击败博鲁扎男爵和贝勒塞士兵", () => _journal.EventDone("event-172"),
+                () => Walk(new Vec2(56, 56)));
+            await Step("发现证据被毁", () => _journal.EventDone("event-173"));
+            if (_map.Id != "empire-capital-alley-3-b7bc4d6b" || _journal.StatusOf("quest-142") != QuestStatus.Ready)
+                throw new InvalidOperationException("击败男爵后未回到小巷三或未接到向费罗赛普妮报告的任务");
+            await Gate("empire-capital-alley-2-fedba5da");
+            await Gate("empire-capital-alley-1-81ac0655");
+            await Gate("berkel-capital-square-3807c990");
+            await Gate("berkel-capital");
+            await Gate("shadow-hall");
+            await Talk("portia", "quest-142");
+            // 事件174的第一项同意回房休息并结束本章网络任务，随后事件176切换到骑士团总部。
+            await Step("回房休息并接到守护圣女的任务", () => _journal.EventDone("event-176"));
+            VerifyCheckpoint("berkelen-knights-headquarters-8ee0e218", "quest-144");
+        }
+
+        async Task RunKnightsRoute()
+        {
+            const string Knights = "divine-berkelen-knights-5824a33e";
+            const string Capital = "berkel-capital";
+            if (!_loadedFromSave || _map.Id != "berkelen-knights-headquarters-8ee0e218" ||
+                _journal.StatusOf("quest-144") != QuestStatus.Active || !_journal.EventDone("event-176"))
+                throw new InvalidOperationException("需要在骑士团总部接到守护圣女任务后的存档");
+            await Gate(Knights);
+            await Gate(Capital);
+            await Step("前往广场守护圣女", () => _journal.EventDone("event-178"), () => Walk(new Vec2(40, 696)));
+            await Step("追击护卫骑士", () => _journal.EventDone("event-179"), () => Walk(new Vec2(568, 440)));
+            await Step("追至小巷四并返回广场", () => _journal.EventDone("event-180"), () => Walk(new Vec2(8, 344)));
+            await Step("离开广场", () => _journal.EventDone("event-181"), () => Walk(new Vec2(440, 120)));
+            await Step("前往神圣骑士团", () => _journal.EventDone("event-182"), () => Walk(new Vec2(488, 24)));
+            await Gate(Capital);
+            await Step("向费罗赛普妮报告", () => _journal.EventDone("event-183"), () => Walk(new Vec2(56, 136)));
+            await Gate(Capital);
+            await Gate(Knights);
+            await Step("与追击队会合", () => _journal.EventDone("event-219"), () => Walk(new Vec2(200, 472)));
+            VerifyCheckpoint("piolren-meadows-1-b925efce", "quest-189");
+        }
+
+        async Task RunMeadowsRoute()
+        {
+            const string Camp = "piolren-meadows-1-b925efce";
+            const string Mountain = "piolren-rocky-mountain-d5173358";
+            if (!_loadedFromSave || _map.Id != Camp || _journal.StatusOf("quest-189") != QuestStatus.Active)
+                throw new InvalidOperationException("需要在比奥利安草原接到侦察任务后的存档");
+            await Gate(Mountain);
+            await Step("从石山侦察圣女的位置", () => _journal.EventDone("event-220"), () => Walk(new Vec2(280, 696)));
+            // 侦察结束时站在草原二北侧的出口。这片高地只能原路折返石山。
+            await Step("离开石山出口", () => ControlPosition.Y >= 32, () => Walk(new Vec2(520, 40)));
+            await Gate(Mountain);
+            await Gate(Camp);
+            await Talk("story-tindalrose-3aed1899", "quest-190");
+            await Step("向丁达罗斯报告", () => _journal.EventDone("event-221"));
+            await Gate("piolren-meadows-2-3af4c9e5");
+            await Step("击退卡娜召唤的精灵", () => _journal.EventDone("event-222"), () => Walk(new Vec2(376, 424)));
+            await Step("绕过巨石", () => _journal.EventDone("event-223"));
+            await Gate("piolren-meadows-3-c38ac6b1");
+            await Gate("piolren-meadows-4-391c0785");
+            await Step("击败越狱犯", () => _journal.EventDone("event-224"), () => Walk(new Vec2(296, 504)));
+            await Step("继续追击圣女", () => _journal.EventDone("event-225"));
+            await Gate("piolren-meadows-5-0f858895");
+            await Gate("maze-of-death-1-516dea72");
+            await Step("陷入蝎群", () => _journal.EventDone("event-226"), () => Walk(new Vec2(104, 24)));
+            await Hunt("击败十只艾伦尼猛毒蝎子", "quest-196", "enemy-arnen-s-poisonous-scorpion-1");
+            await Step("打开迷宫栅栏", () => _journal.EventDone("event-424"));
+            await Gate("maze-of-death-3-9ec0d0d0");
+            await Gate("maze-of-death-4-d1ddaa6a");
+            await Step("击败召唤的牛头怪", () => _journal.EventDone("event-227"), () => Walk(new Vec2(120, 280)));
+            await Step("解除迷宫出口的封锁", () => _journal.EventDone("event-228"));
+            await Gate("piolren-meadows-6-24b3a457");
+            await Step("接受收集解毒剂材料的任务", () => _journal.EventDone("event-229"), () => Walk(new Vec2(216, 536)));
+            VerifyCheckpoint("piolren-meadows-6-24b3a457", "quest-197");
+        }
+
+        async Task RunAntidoteRoute()
+        {
+            const string Camp = "piolren-meadows-6-24b3a457";
+            if (!_loadedFromSave || _map.Id != Camp || _journal.StatusOf("quest-197") != QuestStatus.Active)
+                throw new InvalidOperationException("需要在比奥利安草原六接到解毒剂材料任务后的存档");
+            await Gate("takal-woods-51810b26");
+            await Collect("小勾儿茶之根", "supplejack-roots", 5);
+            await Gather("蓝色树丛蜘蛛的毒牙", "enemy-blue-bushspider-1", "blue-bushspider-s-fangs", 10);
+            await Talk("well-dc439825", "quest-198");
+            await Gate(Camp);
+            await Talk("story-chasers-medic-2d56c4c6", "quest-197");
+            await Step("交付解毒剂材料", () => _journal.EventDone("event-230"));
+            await Gate("piolren-underground-cave-1-c52909b2");
+            await Gate("piolren-underground-cave-2-39c07842");
+            await Gate("piolren-meadows-7-4c61d9fe");
+            await Step("击败沙暴队", () => _journal.EventDone("event-231"), () => Walk(new Vec2(472, 408)));
+            await Step("追击圣女到卢安克悬崖", () => _journal.EventDone("event-232"));
+            await Step("击败悬崖的狼人和炮龟", () => _journal.EventDone("event-233"), () => Walk(new Vec2(280, 24)));
+            await Step("寻找昏迷的士兵", () => _journal.EventDone("event-234"));
+            await Talk("story-fainted-arnen-soldier-9c962b05", "quest-203");
+            await Step("获得烽火台的线索", () => _journal.EventDone("event-235"));
+            VerifyCheckpoint("ronarck-cliffs-4f1b6c32", "quest-204");
+        }
+
+        async Task RunBeaconRoute()
+        {
+            const string Cliffs = "ronarck-cliffs-4f1b6c32";
+            const string CanyonOne = "ronarck-canyon-1-ae9578a7";
+            const string CanyonTwo = "ronarck-canyon-2-8b7ae7cb";
+            const string First = "beacon-hill-floor-1-7f80ae24";
+            const string Second = "beacon-hill-floor-2-62359518";
+            const string Third = "beacon-hill-floor-3-d41d0a7d";
+            if (!_loadedFromSave || _map.Id != Cliffs || _journal.StatusOf("quest-204") != QuestStatus.Active)
+                throw new InvalidOperationException("需要在卢安克悬崖接到前往烽火台任务后的存档");
+            await Gate(CanyonOne);
+            await Gate(CanyonTwo);
+            await Gate(First);
+            await Step("寻找太阳之水晶", () => _journal.EventDone("event-236"), () => Walk(new Vec2(280, 616)));
+            await Gate(Second);
+            await Gate(Third);
+            await Step("击败烽火台守卫", () => _journal.EventDone("event-237"), () => Walk(new Vec2(296, 312)));
+            await Step("取得太阳之水晶", () => _journal.EventDone("event-238"));
+            await Gate("beacon-hill-rooftop-bdd50817");
+            await Talk("torch-427", "quest-205");
+            await Step("点燃烽火台", () => _journal.EventDone("event-239"));
+            await Gate(Third);
+            await Gate(Second);
+            await Gate(First);
+            await Gate(CanyonTwo);
+            await Gate(CanyonOne);
+            await Gate(Cliffs);
+            await Talk("story-chasers-adjutant-c69e578f", "quest-207");
+            await Step("与追击队副官会合", () => _journal.EventDone("event-240"));
+            await Gate("piolren-meadows-7-4c61d9fe");
+            await Gate("piolren-meadows-8-15074cb1");
+            await Gate("piolren-meadows-9-8fb6c766");
+            await Gate("eldorn-gateway-ccbaaf87");
+            await Step("追至艾多伦关口", () => _journal.EventDone("event-241"), () => Walk(new Vec2(328, 408)));
+            VerifyCheckpoint("eldorn-gateway-ccbaaf87", "quest-209");
+        }
+
+        async Task RunReunionRoute()
+        {
+            if (!_loadedFromSave || _map.Id != "eldorn-gateway-ccbaaf87" ||
+                _journal.StatusOf("quest-209") != QuestStatus.Active)
+                throw new InvalidOperationException("需要通过艾多伦关口并接到再会任务后的存档");
+            await Gate("eldorn-forest-1-2ed30fcf");
+            await Gate("eldorn-forest-2-88398fe9");
+            await Gate("eldorn-forest-3-6672bfd8");
+            await Step("追上圣女与护卫骑士", () => _journal.EventDone("event-242"), () => Walk(new Vec2(72, 264)));
+            await Step("击退丁达罗斯与追击队", () => _journal.EventDone("event-264"));
+            await Step("进入灵界", () => _journal.EventDone("event-198"));
+            VerifyCheckpoint("eternal-world-1-0d80e2c5", "quest-175");
+        }
+
+        async Task RunSpiritRoute()
+        {
+            if (!_loadedFromSave || _map.Id != "eternal-world-1-0d80e2c5" ||
+                _journal.StatusOf("quest-175") != QuestStatus.Active)
+                throw new InvalidOperationException("需要进入灵界并接到收集肉身碎片任务后的存档");
+            await Gather("肉身的碎片", "enemy-evil-creatures-1", "flesh-fragment", 12);
+            await Talk("bowl-of-flesh-8437464e", "quest-175");
+            await Step("填满肉体之容器", () => _journal.EventDone("event-199"));
+            await Step("进入灵界二", () => _journal.EventDone("event-200"), () => Walk(new Vec2(120, 24)));
+            await Gather("灵魂碎片", "enemy-sin-carrier-1", "soul-fragment", 4);
+            await Talk("bowl-of-soul-63903c00", "quest-176");
+            await Step("填满灵魂之容器", () => _journal.EventDone("event-201"));
+            await Gate("eternal-world-3-a8c872e8");
+            await Step("击败掌管因果的守护灵", () => _journal.EventDone("event-202"), () => Walk(new Vec2(312, 360)));
+            await Step("返回艾多伦丛林", () => _journal.EventDone("event-203"));
+            VerifyCheckpoint("eldorn-forest-4-280f2bf7", "quest-179");
+            if (_journal.StatusOf("quest-178") != QuestStatus.Ready ||
+                _journal.StatusOf("quest-473") != QuestStatus.Active)
+                throw new InvalidOperationException("离开灵界后守护灵目标或罗尼恩丛林的隐藏任务状态有误");
+        }
+
+        async Task RunRinoenRoute()
+        {
+            const string Forest = "eldorn-forest-4-280f2bf7";
+            const string Clearing = "eldorn-forest-clearings-9c7ba488";
+            if (!_loadedFromSave || _map.Id != Forest || _journal.StatusOf("quest-179") != QuestStatus.Active)
+                throw new InvalidOperationException("需要返回艾多伦丛林并接到小精灵与项链任务后的存档");
+            await Gate(Clearing);
+            await Step("击退黑帽盗贼团", () => _journal.EventDone("event-206"), () => Walk(new Vec2(232, 376)));
+            await Step("接受小精灵的委托", () => _journal.EventDone("event-207"));
+            await Gate(Forest);
+            await Collect("野草莓", "raspberries", 10);
+            await Gate(Clearing);
+            await Talk("story-yirien-27c6ae81", "quest-183");
+            await Step("送给小精灵野草莓", () => _journal.EventDone("event-208"));
+            await Gate(Forest);
+            await Gate("eldorn-forest-5-952a3f2b");
+            await Gate("west-rinoen-4886d4f6");
+            await Step("进入罗尼恩村", () => _journal.EventDone("event-209"), () => Walk(new Vec2(632, 152)));
+            await Gate("rinoen-mayor-s-house-31c42422");
+            await Talk("rinoen-village-mayor-6e9c7cb7", "quest-185");
+            await Step("向村长打听圣女的去向", () => _journal.EventDone("event-210"));
+            await Talk("village-woman-828eb08e", "quest-186");
+            await Step("接下寻找补给品的委托", () => _journal.EventDone("event-211"));
+            VerifyCheckpoint("rinoen-village-07e6707c", "quest-187");
         }
 
         async Task RunFortRoute()
@@ -508,7 +709,6 @@ public partial class WorldScene
             await Gate(Prison);
             await Talk("steel-orc-s-elder-318", "quest-124");
             await Step("护送长老", () => _journal.EventDone("event-113"));
-            SetInvincible(PlayerCombatId, false);
             VerifyCheckpoint("steel-orc-elder-s-house-8c51a1ae", "quest-125");
         }
 
@@ -548,7 +748,6 @@ public partial class WorldScene
             await Gate("bone-orc-district-2-33ebe13c");
             await Talk("bone-orc-guard-315", "quest-120");
             await Step("悲鸣要塞", () => _journal.EventDone("event-107"));
-            SetInvincible(PlayerCombatId, false);
             VerifyCheckpoint("bone-orc-district-2-33ebe13c", "quest-121");
         }
 
@@ -587,7 +786,6 @@ public partial class WorldScene
             await Gate(Guardpost);
             await Talk("story-chief-guard-marduk-9f22e5ce", "quest-115");
             await Step("长老的起居", () => _journal.EventDone("event-96"));
-            SetInvincible(PlayerCombatId, false);
             VerifyCheckpoint(Guardpost, "quest-116", QuestStatus.Ready);
         }
 
@@ -611,7 +809,6 @@ public partial class WorldScene
             await Step("点燃仓库", () => _journal.EventDone("event-81"));
             await Gate(Wilderness);
             await Step("返回洞穴", () => _journal.EventDone("event-84"), () => Walk(new Vec2(88, 248)));
-            SetInvincible(PlayerCombatId, false);
             VerifyCheckpoint(Cave, "quest-60");
         }
 
@@ -662,7 +859,6 @@ public partial class WorldScene
             await Step("出现伏兵", () => _journal.EventDone("event-69"), () => Walk(new Vec2(88, 24)));
             await Gate("kamuran-wilderness-d37060c8");
             await Step("躲进洞穴", () => _journal.EventDone("event-70"), () => Walk(new Vec2(88, 248)));
-            SetInvincible(PlayerCombatId, false);
             VerifyCheckpoint("kamuran-wilderness-cave-018dc18d", "quest-58");
         }
 
@@ -723,7 +919,6 @@ public partial class WorldScene
             await Gate(House);
             await Talk(Mayor, "quest-47");
             await Step("矿山西区钥匙", () => _journal.EventDone("event-62"));
-            SetInvincible(PlayerCombatId, false);
             VerifyCheckpoint(Village, "quest-48", QuestStatus.Ready);
             if (_bag.Count("west-mine-key") < 1 || _journal.StatusOf("quest-46") != QuestStatus.Completed)
                 throw new InvalidOperationException("未保留矿山钥匙或狼王任务进度");
@@ -749,6 +944,14 @@ public partial class WorldScene
                     "--leidencheck" => RunLeidenRoute,
                     "--traineecheck" => RunTraineeRoute,
                     "--monasterycheck" => RunMonasteryRoute,
+                    "--baroncheck" => RunBaronRoute,
+                    "--knightscheck" => RunKnightsRoute,
+                    "--meadowscheck" => RunMeadowsRoute,
+                    "--antidotecheck" => RunAntidoteRoute,
+                    "--beaconcheck" => RunBeaconRoute,
+                    "--reunioncheck" => RunReunionRoute,
+                    "--spiritcheck" => RunSpiritRoute,
+                    "--rinoencheck" => RunRinoenRoute,
                     "--fortcheck" => RunFortRoute,
                     _ => null
                 };
@@ -924,7 +1127,6 @@ public partial class WorldScene
                 await Gather("监狱钥匙", "enemy-goblin-warder-1", "prison-key", 1);
                 await Talk("prison-gates-0d7bba14", "quest-32");
                 await Step("救出俘虏", () => _journal.EventDone("event-32"));
-                SetInvincible(PlayerCombatId, false);
                 if (_journal.StatusOf("quest-32") != QuestStatus.Completed ||
                     _journal.StatusOf("quest-35") != QuestStatus.Active)
                     throw new InvalidOperationException("营救俘虏后未接续下一项任务");

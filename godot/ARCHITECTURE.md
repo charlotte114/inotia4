@@ -162,6 +162,14 @@ dotnet run --project godot/tests/Inotia4.Domain.Tests.csproj
 | `--continue auto --playthroughcheck --leidencheck` | 从贝伦多的差事开始，收集并向雷顿交付三种材料 |
 | `--continue auto --playthroughcheck --traineecheck` | 从凯恩的房间出发，救出训练兵，再到雷顿之家击退士兵 |
 | `--continue auto --playthroughcheck --monasterycheck` | 从雷顿之家门外的哈怒恩丛林出发，收集降灵术材料，前往修道院救人。以上五段仅走查时主角免伤，加 `--keepcheck` 留下续跑副本 |
+| `--continue auto --playthroughcheck --baroncheck` | 追入首都小巷四，击败男爵和士兵，向费罗赛普妮报告，转到骑士团总部接任务 144 |
+| `--continue auto --playthroughcheck --knightscheck` | 从广场追击护卫骑士，向费罗赛普妮报告，与追击队会合，到草原一接任务 189 |
+| `--continue auto --playthroughcheck --meadowscheck` | 石山侦察后原路返回，绕过巨石，击败十只毒蝎和牛头怪，在草原六接任务 197 |
+| `--continue auto --playthroughcheck --antidotecheck` | 取水、采集五个根和十个毒牙，交付后穿过地下洞穴，到悬崖接任务 204 |
+| `--continue auto --playthroughcheck --beaconcheck` | 取得太阳之水晶，在楼顶点火，返回悬崖报告，从艾多伦关口继续任务 209 |
+| `--continue auto --playthroughcheck --reunioncheck` | 追上圣女，经过事件 242、264 两场战斗，由事件 198 转入灵界，接任务 175 |
+| `--continue auto --playthroughcheck --spiritcheck` | 交付十二个肉身碎片和四个灵魂碎片，击败守护灵，返回艾多伦丛林，接任务 179 |
+| `--continue auto --playthroughcheck --rinoencheck` | 击退黑帽盗贼，送出十个野草莓，向村长和村妇打听消息，在罗尼恩村接任务 187 |
 | `--boostcheck` | 仅在上述读档续跑时将主角临时物攻设为 1000，保存前清除，读回后检查。Windows 多段自动接续见[走查记录](../docs/mainline-playthrough.md) |
 | `--map training-dungeon-two --combatsoak 600` | 在训练场连续普攻十分钟，对比实际物理步数、游戏时间和战斗时间。测试时主角无敌，目标补血 |
 | `--map shadow-forest-west --encounterplay event-11 --encounterretry` | 模拟战败，验证恢复检查点后战斗仍能续接，胜利后剧情能继续 |
