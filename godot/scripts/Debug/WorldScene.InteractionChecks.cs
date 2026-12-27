@@ -458,6 +458,7 @@ public partial class WorldScene
                 panel.FindChild("StockChange", true, false) is Label stock &&
                 stock.Text == $"持有  {beforeBatch} → {beforeBatch + 2}" && !panel.ModalOpen;
             _bag.Add("dagger", 2);
+            var originalOrder = _bag.AllCells.Select(entry => entry?.Id).ToArray();
             usable &= Press("Category-chaos");
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -465,6 +466,8 @@ public partial class WorldScene
             panel.Escape();
             usable &= panel.DebugChaosList && !panel.ModalOpen &&
                 Press($"Recipe-{CraftingCatalog.ChaosTier}") && Press("NextTarget");
+            usable &= panel.FindChild($"BagEntry-{panel.DebugTarget}", true, false) is Button firstGear &&
+                firstGear.Position == Vector2.Zero && originalOrder.SequenceEqual(_bag.AllCells.Select(entry => entry?.Id));
             var beforeCycle = panel.DebugTarget;
             var moved = Press("NextTarget") && beforeCycle is not null && beforeCycle != panel.DebugTarget;
             if (!usable || !moved)

@@ -271,6 +271,7 @@ public partial class CraftingPanel : Control
 
         _recipeOffset = 0;
         _showRecipes = NeedsRecipeList();
+        if (!_showRecipes && _context is { } current && NeedsTargetOf(current)) ResetTargetView();
         PanelGfx.Clear(_categories);
         if (_context is { } context) DrawCategories(context);
 
@@ -290,10 +291,17 @@ public partial class CraftingPanel : Control
         Render();
     }
 
+    private void ResetTargetView()
+    {
+        _filter = InventoryViewKind.All;
+        _offset = 0;
+    }
+
     public void PickTier(string tier)
     {
         if (ModalOpen || _committing) return;
         _tab = tier;
+        ResetTargetView();
         _showRecipes = false;
         _target = null;
         Render();
@@ -303,6 +311,7 @@ public partial class CraftingPanel : Control
     {
         if (ModalOpen || _committing) return;
         _recipe = recipeId;
+        if (_context is { } current && NeedsTargetOf(current)) ResetTargetView();
         _batch = 1;
         _showRecipes = false;
         Render();
@@ -1292,7 +1301,10 @@ public partial class CraftingPanel : Control
         };
         scroll.AddChild(list);
 
-        var choosingEquipment = !_showRecipes && NeedsTargetOf(context);
+        // 只重排显示用的格子。每格仍保留背包的实际格号，拖放仍交给原有的背包逻辑。
+        var candidates = !_showRecipes && NeedsTargetOf(context) ? TargetCandidates(context).ToHashSet() : null;
+        if (candidates is { Count: > 0 })
+            slots = slots.OrderByDescending(cell => cell.Entry is { } entry && candidates.Contains(entry.Id)).ToList();
         for (var index = 0; index < slotCount; index += 1)
         {
             var cell = slots[index];
@@ -1312,10 +1324,11 @@ public partial class CraftingPanel : Control
             var item = context.Items.Items.GetValueOrDefault(entry.ItemId);
             var button = PanelGfx.Hit(x, y, ItemLayout.SlotSize, ItemLayout.SlotSize,
                 () => Select(entry.Id), list);
+            button.Name = $"BagEntry-{entry.Id}";
             PanelGfx.ItemSlot(context.Texture, context.Asset("inventory-slot"), 0f, 0f, ItemLayout.SlotSize,
                 ItemLayout.SlotSize, button);
             PanelGfx.Image(context.Texture, item?.Icon, 5f, 5f, 64f, 64f, button);
-            if (choosingEquipment && TargetProblemOf(context, entry.Id) is not null)
+            if (candidates is not null && !candidates.Contains(entry.Id))
                 button.Modulate = new Color(1, 1, 1, .48f);
             if (entry.Id == _target)
                 PanelGfx.Image(context.Texture, context.Asset("inventory-selected"), -5f, -5f, 84f, 84f,
