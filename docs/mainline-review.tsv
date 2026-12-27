@@ -301,7 +301,7 @@ quest-397	寂静的高原2	可见	走通		Completed	Completed	Completed	Complete
 quest-398	寂静的高原1	可见	走通		Completed	Completed	Completed	Completed	Completed	Completed	Available	Available	Completed	-
 quest-399	灵界4	隐藏	完成后回退		Ready	Ready	Ready	Ready	Ready	Ready	Ready	Ready	Ready	main, all, choices, branch-0, branch-1, branch-2, guided-main, guided-all, memory
 quest-400	黑暗降临的丛林4	隐藏	完成后回退		Ready	Ready	Ready	Ready	Ready	Ready	Ready	Ready	Ready	main, all, choices, branch-0, branch-1, branch-2, guided-main, guided-all, memory
-quest-401	哥布林巢穴4	隐藏	完成后回退		Ready	Ready	Ready	Ready	Ready	Ready	Ready	Ready	Ready	main, all, choices, branch-0, branch-1, branch-2, memory
+quest-401	哥布林巢穴4	隐藏	完成后回退		Ready	Ready	Ready	Ready	Ready	Ready	Ready	Ready	Ready	main, all, choices, branch-0, branch-1, branch-2, guided-main, guided-all, memory
 quest-402	保留1	隐藏	完成后回退		Active	Active	Active	Active	Active	Active	Active	Active	Active	main, all, choices, branch-0, branch-1, branch-2, guided-main, guided-all, memory
 quest-403	无限地下城1连接	隐藏	走通		Completed	Completed	Completed	Completed	Completed	Completed	Active	Active	Completed	-
 quest-404	被遗弃的矿山4	隐藏	完成后回退		Ready	Ready	Ready	Ready	Ready	Ready	Available	Available	Ready	main, all, choices, branch-0, branch-1, branch-2, memory
@@ -387,6 +387,6 @@ quest-500	街边的小混混3	可见	其他路线走通	存在接取剧本，本
 quest-501	街边的小混混4	可见	其他路线走通	条件一直没满足（availableWhen 不成立）	Locked	Locked	Locked	Locked	Locked	Locked	Completed	Completed	Locked	-
 quest-502	危险的研究5	可见	其他路线走通	条件一直没满足（availableWhen 不成立）	Locked	Locked	Locked	Locked	Locked	Locked	Completed	Completed	Locked	-
 quest-503	危险的研究6	可见	其他路线走通	条件一直没满足（availableWhen 不成立）	Locked	Locked	Locked	Locked	Locked	Locked	Completed	Completed	Locked	-
-quest-504	보류_베스킨의 목걸이	隐藏	静态通路清单内	内容没写接取入口（places.available 全是 unavailable）	Available	Available	Available	Available	Available	Available	Available	Available	Available	-
+quest-504	보류_베스킨의 목걸이	隐藏	静态通路清单内	内容没写接取入口（places.available 全是 unavailable）	Available	Available	Available	Available	Available	Available	Available	Available	Available	guided-main, guided-all
 quest-505	보류_뒷골목의 무법자들	隐藏	静态通路清单内	内容没写接取入口（places.available 全是 unavailable）	Available	Available	Available	Available	Available	Available	Available	Available	Available	guided-main, guided-all
 quest-506	보류_위험한 연구	隐藏	静态通路清单内	内容没写接取入口（places.available 全是 unavailable）	Available	Available	Available	Available	Available	Available	Available	Available	Available	guided-main, guided-all

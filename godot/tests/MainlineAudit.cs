@@ -319,7 +319,11 @@ internal sealed class MainlineAudit
             else if (channel == "script") _result.ScriptChannel += 1;
             else _result.OffChain += 1;
 
-            if (!completed.Contains(quest.Id) && _journal.StatusOf(quest.Id) == QuestStatus.Completed)
+            // 任务可能在同一轮内先结算再被新剧情重接或清除（401、504）。
+            // 用结算记录补上轮末看不到的历史，不能把这些任务当作仍然完成。
+            if (_journal.CompletedCycles(quest.Id) > 0) finishedOnce.Add(quest.Id);
+            if (_journal.StatusOf(quest.Id) == QuestStatus.Completed ||
+                (quest.Repeat && finishedOnce.Contains(quest.Id)))
                 completed.Add(quest.Id);
 
             if (completed.Contains(quest.Id))

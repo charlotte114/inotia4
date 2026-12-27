@@ -334,6 +334,43 @@ internal static class QuestJournalTests
             run.Equal(QuestStatus.Active, journal.StatusOf("main"), "主线不受影响");
         });
 
+        run.Case("主线走查：同一轮先结算再重接或清除，保留结算记录并和最终完成分开", () =>
+        {
+            var campaign = JsonSerializer.Deserialize<CampaignContent>("""
+            {
+              "start": { "map": "shadow-camp", "script": "start" },
+              "scripts": {
+                "start": { "entry": "a", "nodes": [{
+                  "id": "a", "commands": [
+                    { "type": "quest", "command": { "type": "script-complete", "quest": "quest-401" } },
+                    { "type": "quest", "command": { "type": "accept", "quest": "quest-401" } },
+                    { "type": "quest", "command": { "type": "script-complete", "quest": "quest-504" } },
+                    { "type": "quest", "command": { "type": "reset", "quest": "quest-504" } },
+                    { "type": "quest", "command": { "type": "script-complete", "quest": "done" } },
+                    { "type": "quest", "command": { "type": "reset", "quest": "never" } }
+                  ], "exit": { "type": "end" }
+                }] }
+              },
+              "quests": [
+                { "id": "quest-401", "completion": "story", "hidden": true },
+                { "id": "quest-504", "completion": "story", "hidden": true },
+                { "id": "done", "completion": "story" },
+                { "id": "never", "completion": "story" }
+              ]
+            }
+            """) ?? throw new InvalidDataException("走查样例内容错误");
+            var root = FindContentRoot() ?? throw new DirectoryNotFoundException("public");
+            var (_, items, stats) = ReadShops(root);
+            var companions = JsonSerializer.Deserialize<CompanionCatalog>(File.ReadAllText(
+                Path.Combine(root, "content", "companions.json"))) ?? throw new InvalidDataException();
+            var result = MainlineAudit.Walk(campaign, items, stats, companions, "all");
+            run.True(result.NoScriptErrors, string.Join("，", result.ScriptErrors));
+            run.Equal(4, result.Total);
+            run.Equal(1, result.Cleared);
+            run.Equal(2, result.Reopened);
+            run.Equal("never", result.Stuck.Single().Quest, "仅重置且从未结算的任务仍是未推进");
+        });
+
         run.Case("任务簿：坏快照被拒，原状态保留", () =>
         {
             var campaign = new CampaignContent
