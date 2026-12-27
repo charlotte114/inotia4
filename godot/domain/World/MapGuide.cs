@@ -11,6 +11,22 @@ namespace Inotia4.Domain.World;
 /// <summary>地图出口的单向索引，只在打开地图时查找，不需要逐图加载。</summary>
 public sealed class MapConnections(IReadOnlyDictionary<string, string[]> links)
 {
+    // 从所有已解锁入口同时出发，按出口方向逐层扩展。换图次数相同时优先保留步行路线。
+    public TravelSuggestion? Shortcut(string target, IEnumerable<WorldTravelPlace> entries, int walkingChanges)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var queue = new Queue<(string Map, TravelSuggestion Origin)>();
+        foreach (var place in entries)
+            if (seen.Add(place.EntryMapId)) queue.Enqueue((place.EntryMapId, new(place, 0)));
+        while (queue.TryDequeue(out var node) && node.Origin.Changes < walkingChanges)
+        {
+            if (node.Map == target) return node.Origin;
+            foreach (var next in links.GetValueOrDefault(node.Map) ?? [])
+                if (seen.Add(next)) queue.Enqueue((next, node.Origin with { Changes = node.Origin.Changes + 1 }));
+        }
+        return null;
+    }
+
     public void Validate(MapDefinition map)
     {
         if (!links.TryGetValue(map.Id, out var outgoing) ||
@@ -38,6 +54,7 @@ public sealed class MapConnections(IReadOnlyDictionary<string, string[]> links)
 }
 
 public readonly record struct MapStep(int Changes, string? First, string? Previous = null);
+public sealed record TravelSuggestion(WorldTravelPlace Place, int Changes);
 public sealed record MapGate(string Destination, Vec2 Position);
 public sealed record GateDestination(string MapId, Vec2[] Positions);
 public sealed record MapObjective(string Title, bool Ready, string? MapId, MapStep? Route,
@@ -46,6 +63,7 @@ public sealed record MapObjective(string Title, bool Ready, string? MapId, MapSt
 /// <summary>一次打开地图的现场快照。记录地点、出口与任务提示，不修改传送权限和存档。</summary>
 public sealed class MapGuide
 {
+    private readonly MapConnections _links;
     private readonly Dictionary<string, string> _names;
     private readonly Dictionary<string, MapStep> _routes;
     public MapDefinition Map { get; }
@@ -57,6 +75,7 @@ public sealed class MapGuide
 
     public MapGuide(MapDefinition map, Vec2 player, WorldIndex world, MapConnections links, Func<MapExit, bool> enabled)
     {
+        _links = links;
         Map = map;
         Player = player;
         _names = world.Maps.ToDictionary(entry => entry.Id, entry => entry.Name);
@@ -94,6 +113,13 @@ public sealed class MapGuide
             }
         }
     }
+
+    public TravelSuggestion? SuggestTravel(MapObjective? objective, IReadOnlyList<WorldTravelPlace> places,
+        IReadOnlySet<string> visited) =>
+        objective?.MapId is { } target && target != Map.Id
+            ? _links.Shortcut(target, places.Where(p => p.EntryMapId != Map.Id && visited.Contains(p.Id)),
+                objective.Route?.Changes ?? int.MaxValue)
+            : null;
 
     public IReadOnlyList<string> PathTo(string destination)
     {

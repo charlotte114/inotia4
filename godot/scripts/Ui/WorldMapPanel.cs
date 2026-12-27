@@ -91,6 +91,7 @@ public partial class WorldMapPanel : Control
     private readonly List<string> _rowOrder = [];
 
     private bool _mapDrawn;
+    private TravelSuggestion? _suggestion;
 
     public override void _Ready()
     {
@@ -169,6 +170,7 @@ public partial class WorldMapPanel : Control
             DrawLocal(context);
         else
         {
+            _suggestion = context.Guide.SuggestTravel(Objective, context.Places, context.Visited);
             DrawMap(context);
             DrawColumn(context);
         }
@@ -193,7 +195,7 @@ public partial class WorldMapPanel : Control
             if (!context.Visited.Contains(place.Id)) continue;
 
             var isCurrent = place.Id == context.CurrentPlaceId;
-            var target = Objective?.MapId == place.EntryMapId;
+            var target = _suggestion?.Place.Id == place.Id;
             var cx = MapX + place.WorldX * MapWidth;
             var cy = MapY + place.WorldY * MapHeight;
             var button = PanelGfx.Hit(cx - MapHitSize / 2f, cy - MapHitSize / 2f,
@@ -203,15 +205,10 @@ public partial class WorldMapPanel : Control
             _mapButtons[place.Id] = button;
             _mapOrder.Add(place.Id);
 
-            button.TooltipText = place.Name;
+            button.TooltipText = $"{place.Name} · {KindName(place.Kind)}";
             var center = MapHitSize / 2f;
-            var outline = new Color("#291c10");
-            var accent = isCurrent ? PlayerColor : target ? GoalColor : CurrentColor;
-            if (isCurrent)
-                Diamond(button, center, center, 20f, outline);
-            Diamond(button, center, center, isCurrent ? 17f : 14f, isCurrent ? accent : outline);
-            var core = Diamond(button, center, center, isCurrent ? 11f : 9f, isCurrent ? outline : accent);
-            if (isCurrent) Diamond(button, center, center, 6f, accent);
+            var accent = isCurrent ? PlayerColor : target ? GoalColor : KindColor(place.Kind);
+            var core = Landmark(button, place.Kind, center, center, accent, isCurrent || target);
 
             var width = place.MapLabel.Length * 14f + 8f;
             var labelX = Math.Clamp(cx, MapX + width / 2f + 3f, MapX + MapWidth - width / 2f - 3f) - cx + center;
@@ -222,18 +219,24 @@ public partial class WorldMapPanel : Control
             Shadowed(label);
             if (!isCurrent)
             {
-                button.MouseEntered += () => core.Color = Colors.White;
-                button.MouseExited += () => core.Color = accent;
+                button.MouseEntered += () => core.Modulate = Colors.White;
+                button.MouseExited += () => core.Modulate = accent;
             }
         }
     }
 
     private void DrawColumn(WorldMapPanelContext context)
     {
-        var help = Objective?.MapId is { } target
-            ? $"任务{(Objective.Multiple ? "候选地点" : "地点")}  {context.Guide.NameOf(target)}  ·  在区域地图查看指引"
-            : "上北下南，区域间位置为示意。点击已到访的地点传送。";
-        var hint = PanelGfx.Text(help, ColumnX, 249f, 14, MutedColor, _content);
+        var help = _suggestion is { } suggestion
+            ? suggestion.Changes == 0 ? $"任务地点可直达  ·  {suggestion.Place.Name}"
+                : $"建议传送到{suggestion.Place.Name}  ·  再步行换图约 {suggestion.Changes} 次"
+            : Objective?.MapId is { } target
+                ? $"任务地点  {context.Guide.NameOf(target)}  ·  在区域地图查看指引"
+                : "上北下南，区域间位置为示意。点击已到访的地点传送。";
+        var hint = PanelGfx.Text(help, ColumnX, 249f, 14, _suggestion is null ? MutedColor : GoalColor, _content);
+        hint.Size = new Vector2(ColumnWidth, 24);
+        hint.ClipText = true;
+        hint.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         Shadowed(hint);
 
         var header = PanelGfx.Text("已去过的地点", ColumnX, 280f, 18, TitleColor, _content);
@@ -242,7 +245,10 @@ public partial class WorldMapPanel : Control
         var visited = new List<WorldTravelPlace>();
         foreach (var place in context.Places)
             if (context.Visited.Contains(place.Id))
-                visited.Add(place);
+            {
+                if (_suggestion?.Place.Id == place.Id) visited.Insert(0, place);
+                else visited.Add(place);
+            }
 
         if (visited.Count == 0)
         {
@@ -324,17 +330,77 @@ public partial class WorldMapPanel : Control
                 row.MouseExited += () => hover.Visible = false;
             }
 
-            var label = PanelGfx.Text(place.Name, 16f, (RowHeight - 18f) / 2f, 17,
+            var target = _suggestion?.Place.Id == place.Id;
+            var color = isCurrent ? PlayerColor : target ? GoalColor : KindColor(place.Kind);
+            Landmark(row, place.Kind, 24, RowHeight / 2, color, false);
+            PanelGfx.Text(KindName(place.Kind), 42, 10, 14, color, row);
+            var label = PanelGfx.Text(place.Name, 90f, (RowHeight - 18f) / 2f, 17,
                 isCurrent ? CurrentColor : BodyColor, row);
-            label.Size = new Vector2(ColumnWidth - 110f, 26f);
+            label.Size = new Vector2(ColumnWidth - 195f, 26f);
             label.ClipText = true;
             Shadowed(label);
 
-            var target = Objective?.MapId == place.EntryMapId;
-            var tag = PanelGfx.Right(isCurrent ? "当前" : target ? "任务 · 传送" : "传送", ColumnWidth - 10f, 11f, 13,
+            var tag = PanelGfx.Right(isCurrent ? "当前" : target ? "推荐传送" : "传送", ColumnWidth - 10f, 11f, 13,
                 isCurrent ? CurrentColor : target ? GoalColor : MutedColor, row, 86f);
             Shadowed(tag);
         }
+    }
+
+    private static string KindName(LandmarkKind kind) => kind switch
+    {
+        LandmarkKind.Fort => "城关", LandmarkKind.Village => "聚落",
+        LandmarkKind.Wild => "野外", _ => "殿堂",
+    };
+
+    private static Color KindColor(LandmarkKind kind) => kind switch
+    {
+        LandmarkKind.Fort => new("#ffdb8e"), LandmarkKind.Village => new("#ffb69a"),
+        LandmarkKind.Wild => new("#b5df9b"), _ => new("#d5c2ff"),
+    };
+
+    // 在固定的 20 像素范围画城垛、屋顶、山峰和拱门，避免压住短地名。
+    private static Control Landmark(Control parent, LandmarkKind kind, float x, float y, Color color, bool highlight)
+    {
+        var icon = new Control
+        {
+            Name = "Landmark", Position = new Vector2(x - 10, y - 10), Size = new Vector2(20, 20),
+            MouseFilter = MouseFilterEnum.Ignore, Modulate = color,
+        };
+        parent.AddChild(icon);
+        icon.Draw += () =>
+        {
+            var center = new Vector2(10, 10);
+            var ink = new Color("#1b1817");
+            icon.DrawCircle(center, 10, ink, antialiased: true);
+            if (highlight) icon.DrawCircle(center, 9, Colors.White, false, 2, true);
+            void Block(float left, float top, float width, float height, bool hollow = false) =>
+                icon.DrawRect(new Rect2(left, top, width, height), hollow ? ink : Colors.White);
+            switch (kind)
+            {
+                case LandmarkKind.Fort:
+                    Block(4, 5, 3, 10);
+                    Block(13, 5, 3, 10);
+                    Block(7, 8, 6, 7);
+                    Block(9, 5, 2, 3);
+                    Block(8.5f, 11, 3, 4, true);
+                    break;
+                case LandmarkKind.Village:
+                    icon.DrawColoredPolygon([new(3, 10), new(10, 4), new(17, 10)], Colors.White);
+                    Block(5, 10, 10, 5);
+                    Block(9, 11, 3, 4, true);
+                    break;
+                case LandmarkKind.Wild:
+                    icon.DrawColoredPolygon([new(2, 14), new(8, 5), new(11, 10), new(13, 7), new(18, 14)], Colors.White);
+                    break;
+                case LandmarkKind.Sanctum:
+                    icon.DrawCircle(center, 6, Colors.White);
+                    Block(4, 10, 12, 5);
+                    icon.DrawCircle(center, 3, ink);
+                    Block(7, 10, 6, 5, true);
+                    break;
+            }
+        };
+        return icon;
     }
 
     private static ColorRect Diamond(Control parent, float cx, float cy, float size, Color color)

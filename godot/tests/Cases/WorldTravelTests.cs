@@ -342,6 +342,31 @@ internal static class WorldTravelTests
             run.Null(guide.Objectives.Last().MapId, "没有坐标不生成伪标点");
         });
 
+        run.Case("世界地图：四类地标，按单向出口推荐能减少换图次数的已访问入口", () =>
+        {
+            var places = WorldTravelCatalog.Places;
+            run.Equal(4, places.Select(p => p.Kind).Distinct().Count());
+            var camp = places.Single(p => p.Id == "shadow-camp");
+            var hall = places.Single(p => p.Id == "shadow-hall");
+            var church = places.Single(p => p.Id == "sanctus-church");
+            var links = new MapConnections(new Dictionary<string, string[]>
+            {
+                [camp.EntryMapId] = ["X"], ["X"] = ["goal"], [hall.EntryMapId] = ["goal"],
+                ["goal"] = [church.EntryMapId],
+            });
+            var guide = new MapGuide(new MapDefinition { Id = "here" }, Vec2.Zero, new WorldIndex(), links, _ => true);
+            var objective = new MapObjective("测试", false, "goal", null, [], false);
+            var visited = new HashSet<string> { church.Id };
+            run.Null(guide.SuggestTravel(objective, places, visited));
+            visited.Add(camp.Id);
+            run.Equal(2, guide.SuggestTravel(objective, places, visited)?.Changes);
+            visited.Add(hall.Id);
+            run.Equal(hall.Id, guide.SuggestTravel(objective, places, visited)?.Place.Id);
+            run.Null(guide.SuggestTravel(objective with { Route = new MapStep(1, "goal") }, places, visited));
+            run.Equal(0, guide.SuggestTravel(objective with { MapId = church.EntryMapId }, places, visited)?.Changes);
+            run.Null(guide.SuggestTravel(objective with { MapId = "here" }, places, visited));
+        });
+
         run.Case("地图方位：首都、沙漠、兽人沼泽和艾多伦出入口的相对方向", () =>
         {
             var places = WorldTravelCatalog.Places.ToDictionary(place => place.Id);
